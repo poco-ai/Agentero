@@ -1,6 +1,6 @@
 //! Guarded replacement of a local PDF after editing its outline in a worker.
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use sha2::{Digest, Sha256};
 use std::{path::Path, sync::Mutex};
@@ -57,15 +57,15 @@ pub async fn pdf_save_bookmarks(
     path: String,
     expected_hash: String,
     bytes_base64: String,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     run_blocking(move || {
         let result = STANDARD
             .decode(bytes_base64)
             .map_err(|_| AppError::message("invalid"))
             .and_then(|bytes| replace_pdf(Path::new(&path), &expected_hash, &bytes));
         match result {
-            Ok(()) => ApiResult::ok(()),
-            Err(e) => map_err(e),
+            Ok(()) => Ok(()),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await

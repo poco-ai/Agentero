@@ -2,7 +2,7 @@
 
 use crate::app::vault_session::VaultHolders;
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::core::http::{self, BROWSER_USER_AGENT};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
@@ -22,7 +22,7 @@ pub struct WebProxyAllowHostArgs {
 /// caller learns that through `false` and can surface it before the frame
 /// fails to load.
 #[tauri::command]
-pub async fn web_proxy_allow_host(args: WebProxyAllowHostArgs) -> Result<ApiResult<bool>, String> {
+pub async fn web_proxy_allow_host(args: WebProxyAllowHostArgs) -> Result<bool, CommandError> {
     let host = super::allowlist::normalize_host(&args.host);
     let accepted = super::allowlist::is_public_dns_host(&host);
     if accepted {
@@ -30,7 +30,7 @@ pub async fn web_proxy_allow_host(args: WebProxyAllowHostArgs) -> Result<ApiResu
     } else {
         log::warn!(target: "agentero::web_proxy", "refused to allow non-public host: {host}");
     }
-    Ok(ApiResult::ok(accepted))
+    Ok(accepted)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -174,23 +174,23 @@ mod image_target {
 #[tauri::command]
 pub async fn web_proxy_resolve_image(
     args: WebProxyResolveImageArgs,
-) -> Result<ApiResult<Option<WebProxyResolvedImage>>, String> {
+) -> Result<Option<WebProxyResolvedImage>, CommandError> {
     let raw = args.url.trim().to_string();
     let parsed = match url::Url::parse(&raw) {
         Ok(url) if matches!(url.scheme(), "http" | "https") => url,
         _ => {
-            return Ok(ApiResult::ok(None));
+            return Ok(None);
         }
     };
     let Some(start_host) = parsed.host_str().map(str::to_string) else {
-        return Ok(ApiResult::ok(None));
+        return Ok(None);
     };
     if !super::allowlist::is_public_dns_host(&start_host) {
         log::warn!(
             target: "agentero::web_proxy",
             "refused image resolve for non-public host: {start_host}"
         );
-        return Ok(ApiResult::ok(None));
+        return Ok(None);
     }
     super::allowlist::allow_host(&start_host);
 
@@ -202,7 +202,7 @@ pub async fn web_proxy_resolve_image(
         Ok(client) => client,
         Err(err) => {
             log::warn!(target: "agentero::web_proxy", "image resolve client build failed: {err}");
-            return Ok(ApiResult::ok(None));
+            return Ok(None);
         }
     };
 
@@ -210,7 +210,7 @@ pub async fn web_proxy_resolve_image(
         Ok(response) => response,
         Err(err) => {
             log::warn!(target: "agentero::web_proxy", "image resolve HEAD failed: {err}");
-            return Ok(ApiResult::ok(None));
+            return Ok(None);
         }
     };
     let status = response.status().as_u16();
@@ -238,19 +238,19 @@ pub async fn web_proxy_resolve_image(
         location.as_deref(),
         content_type.as_deref(),
     ) else {
-        return Ok(ApiResult::ok(None));
+        return Ok(None);
     };
 
     if let Ok(target_url) = url::Url::parse(&target) {
         if let Some(host) = target_url.host_str() {
             if !super::allowlist::is_public_dns_host(host) {
-                return Ok(ApiResult::ok(None));
+                return Ok(None);
             }
             super::allowlist::allow_host(host);
         }
     }
 
-    Ok(ApiResult::ok(Some(WebProxyResolvedImage { url: target })))
+    Ok(Some(WebProxyResolvedImage { url: target }))
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -276,36 +276,24 @@ pub struct HtmlPreviewGrant {
 pub async fn html_preview_grant(
     app: tauri::AppHandle,
     args: HtmlPreviewGrantArgs,
-) -> Result<ApiResult<HtmlPreviewGrant>, String> {
+) -> Result<HtmlPreviewGrant, CommandError> {
     let roots = app.state::<VaultHolders>().vault_keys();
     let path = args.path;
-    let prepared = run_blocking(move || match super::html_preview::prepare(&roots, &path) {
-        Ok(prepared) => ApiResult::ok(PreparedWire {
+    let wire = run_blocking(move || match super::html_preview::prepare(&roots, &path) {
+        Ok(prepared) => Ok(PreparedWire {
             dir: prepared.dir.to_string_lossy().into_owned(),
             name: prepared.name,
         }),
-        Err(err) => map_err(err),
+        Err(err) => Err(CommandError::from(err)),
     })
-    .await;
-    if !prepared.ok {
-        return Ok(ApiResult {
-            ok: false,
-            data: None,
-            error: prepared.error,
-        });
-    }
-    let Some(wire) = prepared.data else {
-        return Ok(map_err(crate::core::error::AppError::message(
-            "html preview file is unreadable",
-        )));
-    };
+    .await?;
     let token = app
         .state::<super::html_preview::HtmlPreviewGrants>()
         .insert(std::path::PathBuf::from(wire.dir));
-    Ok(ApiResult::ok(HtmlPreviewGrant {
+    Ok(HtmlPreviewGrant {
         token,
         name: wire.name,
-    }))
+    })
 }
 
 #[derive(Serialize)]

@@ -2,7 +2,7 @@
  * to the task panel and never enter this store. */
 import { commands, events, type JobSnapshot, type JobState } from "./bindings";
 import { errorText } from "./error";
-import { callApiResult } from "./ipc";
+import { callCommand } from "./ipc";
 import { logger } from "./logger";
 import { isTauri } from "./tauri";
 
@@ -74,7 +74,7 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 }
 
 function listJobs(jobId?: string) {
-	return callApiResult(
+	return callCommand(
 		() => commands.jobList(jobId ? { jobId } : { activeOnly: true }),
 		{
 			fallback: "job list failed",

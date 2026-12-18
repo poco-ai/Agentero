@@ -1,4 +1,4 @@
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use agentero_core::features::sync::{config, lock::SyncLock, writing_cloud_database};
 use rusqlite::{Connection, OptionalExtension};
 use std::path::Path;
@@ -104,13 +104,13 @@ pub async fn writing_cloud_state(
     vault_path: String,
     project_id: String,
     checkpoint: Option<String>,
-) -> ApiResult<Option<String>> {
+) -> Result<Option<String>, CommandError> {
     match tokio::task::spawn_blocking(move || cloud_state(&vault_path, &project_id, checkpoint))
         .await
     {
-        Ok(Ok(value)) => ApiResult::ok(value),
-        Ok(Err(error)) => ApiResult::err(error),
-        Err(error) => ApiResult::err(AppError::message(error.to_string())),
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(CommandError::from(error)),
+        Err(error) => Err(CommandError::from(AppError::message(error.to_string()))),
     }
 }
 

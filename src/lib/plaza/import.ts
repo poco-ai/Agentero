@@ -16,7 +16,7 @@
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
 import { enqueueTaskSettled, type TaskExecutorContext } from "@/lib/core/tasks";
 import { lookupSubmit } from "@/lib/paper/import-actions";
@@ -163,7 +163,7 @@ export async function runPlazaImportJob(
 	const parentDir = params.parentDir?.trim() || currentLookupParentDir();
 	const result =
 		params.source === "pwc"
-			? await callApiResult(
+			? await callCommand(
 					() =>
 						commands.paperPwcImport({
 							vaultPath,
@@ -174,7 +174,7 @@ export async function runPlazaImportJob(
 						}),
 					{ fallback: i18n.t("app:plazaImport.failed") },
 				)
-			: await callApiResult(
+			: await callCommand(
 					() =>
 						commands.paperCoolpapersImport({
 							vaultPath,

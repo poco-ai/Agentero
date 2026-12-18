@@ -88,7 +88,7 @@ export async function openDocWindow(
 			opts?.title?.trim() || fileName || i18n.t("app:windows.titleDocument"),
 		);
 		if (res.status === "error") {
-			notifyError(res.error);
+			notifyError(res.error.message);
 			return false;
 		}
 		return true;

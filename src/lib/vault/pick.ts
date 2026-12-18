@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import {
 	remoteEnsureVault,
@@ -59,7 +59,7 @@ export async function createVault(
 
 	const { logOp } = await import("@/lib/core/logger");
 	return logOp("createVault", { path, locale }, async () => {
-		return callApi(() => commands.vaultCreate(path, locale ?? null), {
+		return callCommand(() => commands.vaultCreate(path, locale ?? null), {
 			fallback: i18n.t("app:vault.createFailed"),
 		});
 	});
@@ -83,7 +83,7 @@ export async function ensureVault(
 		if (remoteSessionId) {
 			return remoteEnsureVault(remoteSessionId, locale);
 		}
-		return callApi(() => commands.vaultEnsure(path, locale ?? null), {
+		return callCommand(() => commands.vaultEnsure(path, locale ?? null), {
 			fallback: i18n.t("app:vault.createFailed"),
 		});
 	});

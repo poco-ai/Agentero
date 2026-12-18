@@ -3,7 +3,7 @@
  */
 
 import { commands } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 
 export type McpTunnelPhase =
@@ -33,15 +33,15 @@ const idle = (): McpTunnelStatus => ({
 
 export async function mcpTunnelStatus(): Promise<McpTunnelStatus> {
 	if (!isTauri()) return idle();
-	return callApi(() => commands.mcpTunnelStatus());
+	return callCommand(() => commands.mcpTunnelStatus());
 }
 
 export async function mcpTunnelStart(mcpUrl: string): Promise<McpTunnelStatus> {
 	if (!isTauri()) return idle();
-	return callApiResult(() => commands.mcpTunnelStart({ mcpUrl }));
+	return callCommand(() => commands.mcpTunnelStart({ mcpUrl }));
 }
 
 export async function mcpTunnelStop(): Promise<McpTunnelStatus> {
 	if (!isTauri()) return idle();
-	return callApi(() => commands.mcpTunnelStop());
+	return callCommand(() => commands.mcpTunnelStop());
 }

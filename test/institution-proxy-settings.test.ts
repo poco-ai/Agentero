@@ -174,10 +174,10 @@ let root: Root;
 beforeEach(async () => {
 	vi.clearAllMocks();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	mocks.institutionProxyPresets.mockResolvedValue({ ok: true, data: [] });
-	mocks.networkSystemProxy.mockResolvedValue({ ok: true, data: null });
+	mocks.institutionProxyPresets.mockResolvedValue({ status: "ok", data: [] });
+	mocks.networkSystemProxy.mockResolvedValue({ status: "ok", data: null });
 	mocks.settingsSet.mockImplementation(async (next: AppSettings) => ({
-		ok: true,
+		status: "ok",
 		data: next,
 	}));
 	applyRealExternalSettings(DEFAULT_SETTINGS);
@@ -249,7 +249,7 @@ describe("Institution proxy settings (#1383)", () => {
 
 		// 1. No saved cookie -> notLoggedIn (never cookieExpired)
 		mocks.institutionProxyProbe.mockResolvedValueOnce({
-			ok: false,
+			status: "error",
 			error: {
 				code: "institution_proxy_not_logged_in",
 				message: "not logged in: no saved institution proxy cookie",
@@ -271,7 +271,7 @@ describe("Institution proxy settings (#1383)", () => {
 		// 2. Active session (PDF unverified / bot wall) -> Session scope, no error toast
 		mocks.notifyError.mockClear();
 		mocks.institutionProxyProbe.mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: { scope: "session", kind: "wengine", bytes: 0 },
 		});
 		await act(async () => {
@@ -284,7 +284,7 @@ describe("Institution proxy settings (#1383)", () => {
 
 		// 3. Saved cookie rejected / redirected to login -> cookieExpired
 		mocks.institutionProxyProbe.mockResolvedValueOnce({
-			ok: false,
+			status: "error",
 			error: {
 				code: "institution_proxy_auth_required",
 				message: "authentication required: gateway redirected to login",
@@ -313,7 +313,7 @@ describe("Institution proxy settings (#1383)", () => {
 			institutionProxyCookie: "",
 		};
 		mocks.institutionProxyLoginClear.mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: clearedSettings,
 		});
 		await act(async () => {
@@ -341,7 +341,7 @@ describe("Institution proxy settings (#1383)", () => {
 		expect(testBtns.length).toBeGreaterThan(0);
 
 		mocks.institutionProxyProbe.mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: { scope: "session", kind: "carsi", bytes: 0 },
 		});
 		await act(async () => {
@@ -376,7 +376,7 @@ describe("Institution proxy settings (#1383)", () => {
 			type === "carsi" ? "carsi" : prefix.trim().replace(/\/+$/, "");
 
 		mocks.institutionProxyPresets.mockResolvedValue({
-			ok: true,
+			status: "ok",
 			data: [
 				{ id: "zju", kind: "wengine", prefix: zjuPrefix, autoLogin: false },
 				{ id: "ustc", kind: "wengine", prefix: ustcPrefix, autoLogin: false },
@@ -391,7 +391,7 @@ describe("Institution proxy settings (#1383)", () => {
 				? incoming.institutionProxyCookie
 				: (hostBuckets[bucket] ?? "");
 			return {
-				ok: true,
+				status: "ok",
 				data: {
 					...incoming,
 					institutionProxyCookie: hydratedCookie,
@@ -405,7 +405,7 @@ describe("Institution proxy settings (#1383)", () => {
 				const target = targetPrefix?.trim().replace(/\/+$/, "") || "";
 				delete hostBuckets[target];
 				return {
-					ok: true,
+					status: "ok",
 					data: {
 						...current,
 						institutionProxyCookie:
@@ -491,7 +491,7 @@ describe("Institution proxy settings (#1383)", () => {
 		expect(cookieInput()?.value).toBe("********");
 
 		mocks.institutionProxyProbe.mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: { scope: "session", kind: "wengine", bytes: 0 },
 		});
 		const testBtn = buttonByText(i18n.t("general.institutionProxy.test"));
@@ -512,7 +512,7 @@ describe("Institution proxy settings (#1383)", () => {
 			[zjuPrefix]: "*****",
 		};
 		mocks.institutionProxyPresets.mockResolvedValue({
-			ok: true,
+			status: "ok",
 			data: [
 				{ id: "pku", kind: "wengine", prefix: pkuPrefix, autoLogin: true },
 				{ id: "zju", kind: "wengine", prefix: zjuPrefix, autoLogin: false },
@@ -524,7 +524,7 @@ describe("Institution proxy settings (#1383)", () => {
 				hostBuckets[incoming.institutionProxyPrefix] ||
 				"";
 			return {
-				ok: true,
+				status: "ok",
 				data: {
 					...incoming,
 					institutionProxyCookie: hydratedCookie,
@@ -538,7 +538,7 @@ describe("Institution proxy settings (#1383)", () => {
 			return { status: "ok", data: true };
 		});
 		mocks.institutionProxyProbe.mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: { scope: "session", kind: "wengine", bytes: 0 },
 		});
 
@@ -636,7 +636,7 @@ describe("Institution proxy settings (#1383)", () => {
 			institutionProxyCookie: "****",
 		});
 		mocks.institutionProxyLoginClear.mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: {
 				...DEFAULT_SETTINGS,
 				institutionProxyType: "carsi",

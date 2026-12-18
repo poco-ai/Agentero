@@ -1,5 +1,5 @@
 import { commands, type LayoutWriteTarget } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import {
 	assessLayoutReadiness,
@@ -297,7 +297,7 @@ async function writeSidecar(
 ): Promise<void> {
 	const content = `${JSON.stringify(sidecar, null, 2)}\n`;
 	if (isTauri() && !paper.startsWith("remote:")) {
-		await callApi(() =>
+		await callCommand(() =>
 			commands.layoutSidecarWrite(paper, target ?? null, index, content),
 		);
 	} else {

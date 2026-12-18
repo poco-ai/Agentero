@@ -6,7 +6,7 @@ import type { PdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highli
 import type { SuggestedHighlight } from "@/components/viewer/pdf/types";
 import { commands, type JobSnapshot } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { waitForTerminal } from "@/lib/core/job-store";
 import { notifyError } from "@/lib/core/notify";
 import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
@@ -126,7 +126,7 @@ export function usePdfSmartHighlights({
 	const handleSmartHighlight = useCallback(async () => {
 		if (!vaultPath || !paperRelPath) return;
 		try {
-			const snapshot = await callApiResult(() =>
+			const snapshot = await callCommand(() =>
 				commands.jobJevSmartHighlightsEnqueue({
 					vaultPath,
 					path: paperRelPath,

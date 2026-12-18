@@ -1,6 +1,6 @@
 //! Recycle-bin commands: undoable delete + restore (local + remote).
 
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::core::remote::parse_remote_handle;
 use crate::features::jobs::{emit_job_changed, JobCenter};
@@ -26,7 +26,7 @@ pub async fn path_trash(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     center: State<'_, JobCenter>,
     args: PathTrashArgs,
-) -> Result<ApiResult<trash::TrashResult>, String> {
+) -> Result<trash::TrashResult, CommandError> {
     let n = args.rels.len();
     let op = OpTimer::start_with("path_trash", format!("count={n}"));
     if let Some(sid) = parse_remote_handle(args.vault_path.trim()) {
@@ -37,11 +37,11 @@ pub async fn path_trash(
                     trunc(&res.batch_id, 40),
                     res.count
                 ));
-                Ok(ApiResult::ok(res))
+                Ok(res)
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     } else {
@@ -65,7 +65,7 @@ pub async fn path_trash(
                     trunc(&res.batch_id, 40),
                     res.count
                 ));
-                Ok(ApiResult::ok(res))
+                Ok(res)
             }
             Err(e) => {
                 // Files are already in the batch when catalog update fails.
@@ -88,7 +88,7 @@ pub async fn path_trash(
                     }
                 }
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     }
@@ -105,17 +105,17 @@ pub struct TrashVaultArgs {
 pub async fn path_list_trash(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashVaultArgs,
-) -> Result<ApiResult<Vec<trash::TrashEntry>>, String> {
+) -> Result<Vec<trash::TrashEntry>, CommandError> {
     if let Some(sid) = parse_remote_handle(args.vault_path.trim()) {
         match remote.list_trash_remote(sid).await {
-            Ok(items) => Ok(ApiResult::ok(items)),
-            Err(e) => Ok(map_err(e)),
+            Ok(items) => Ok(items),
+            Err(e) => Err(CommandError::from(e)),
         }
     } else {
         let vault = PathBuf::from(args.vault_path.trim());
         match trash::list_trash(&vault) {
-            Ok(items) => Ok(ApiResult::ok(items)),
-            Err(e) => Ok(map_err(e)),
+            Ok(items) => Ok(items),
+            Err(e) => Err(CommandError::from(e)),
         }
     }
 }
@@ -125,17 +125,17 @@ pub async fn path_list_trash(
 pub async fn path_purge_trash(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashVaultArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let op = OpTimer::start("path_purge_trash");
     if let Some(sid) = parse_remote_handle(args.vault_path.trim()) {
         match remote.purge_all_remote(sid).await {
             Ok(()) => {
                 op.finish_ok();
-                Ok(ApiResult::ok(()))
+                Ok(())
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     } else {
@@ -143,11 +143,11 @@ pub async fn path_purge_trash(
         match trash::purge_all(&vault) {
             Ok(()) => {
                 op.finish_ok();
-                Ok(ApiResult::ok(()))
+                Ok(())
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     }
@@ -174,7 +174,7 @@ pub struct PathRestoreItemResult {
 pub async fn path_restore_item(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashItemArgs,
-) -> Result<ApiResult<PathRestoreItemResult>, String> {
+) -> Result<PathRestoreItemResult, CommandError> {
     let op = OpTimer::start_with(
         "path_restore_item",
         format!(
@@ -190,11 +190,11 @@ pub async fn path_restore_item(
         {
             Ok(rel) => {
                 op.finish_ok_extra(format!("rel={}", trunc(&rel, 120)));
-                Ok(ApiResult::ok(PathRestoreItemResult { rel }))
+                Ok(PathRestoreItemResult { rel })
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     } else {
@@ -202,11 +202,11 @@ pub async fn path_restore_item(
         match trash::restore_item(&vault, &args.batch_id, &args.stored) {
             Ok(rel) => {
                 op.finish_ok_extra(format!("rel={}", trunc(&rel, 120)));
-                Ok(ApiResult::ok(PathRestoreItemResult { rel }))
+                Ok(PathRestoreItemResult { rel })
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     }
@@ -217,7 +217,7 @@ pub async fn path_restore_item(
 pub async fn path_purge_item(
     remote: State<'_, Arc<dyn RemoteTrashOps>>,
     args: TrashItemArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let op = OpTimer::start_with(
         "path_purge_item",
         format!(
@@ -233,11 +233,11 @@ pub async fn path_purge_item(
         {
             Ok(()) => {
                 op.finish_ok();
-                Ok(ApiResult::ok(()))
+                Ok(())
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     } else {
@@ -245,11 +245,11 @@ pub async fn path_purge_item(
         match trash::purge_item(&vault, &args.batch_id, &args.stored) {
             Ok(()) => {
                 op.finish_ok();
-                Ok(ApiResult::ok(()))
+                Ok(())
             }
             Err(e) => {
                 op.finish_err(&e);
-                Ok(map_err(e))
+                Err(CommandError::from(e))
             }
         }
     }

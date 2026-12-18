@@ -1,6 +1,6 @@
 import { commands, type LayoutModelStatus } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { enqueueTask, enqueueTaskSettled } from "@/lib/core/tasks";
 import { isTauri } from "@/lib/core/tauri";
@@ -16,7 +16,7 @@ export function layoutModelLocalUrl(fileName = "pp-doclayoutv3.onnx"): string {
 
 export async function getLayoutModelStatus(): Promise<LayoutModelStatus | null> {
 	if (!isTauri()) return null;
-	return callApi(() => commands.layoutModelStatus());
+	return callCommand(() => commands.layoutModelStatus());
 }
 
 function modelDownloadSpec() {

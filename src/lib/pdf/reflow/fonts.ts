@@ -1,6 +1,6 @@
 import { readFile } from "@tauri-apps/plugin-fs";
 import { commands } from "@/lib/core/bindings";
-import { type ApiError, callApi } from "@/lib/core/ipc";
+import { type ApiError, callCommand } from "@/lib/core/ipc";
 import { logOp } from "@/lib/core/logger";
 import { basenameOf } from "@/lib/core/path";
 import type { FontKey } from "./types";
@@ -19,7 +19,7 @@ export class ReflowFontError extends Error {
 }
 
 async function readFonts(): Promise<ReflowFontsAsset> {
-	const files = await callApi(() => commands.ensureReflowFonts()).catch(
+	const files = await callCommand(() => commands.ensureReflowFonts()).catch(
 		(error: ApiError) => {
 			const file = (error.details as { file?: string } | undefined)?.file ?? "";
 			throw new ReflowFontError(

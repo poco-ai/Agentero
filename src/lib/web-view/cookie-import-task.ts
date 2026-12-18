@@ -17,14 +17,16 @@ import {
 	events,
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { toSafeDisposer } from "@/lib/core/tauri-events";
 
 function command(action: BrowserCookieCommand, viewId = "") {
-	return callResult(() => commands.sidebarBrowserCookieCommand(viewId, action));
+	return callCommand(() =>
+		commands.sidebarBrowserCookieCommand(viewId, action),
+	);
 }
 
 function row(id: string) {

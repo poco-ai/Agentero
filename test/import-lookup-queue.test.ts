@@ -24,7 +24,7 @@ vi.mock("@/lib/core/bindings", () => ({ commands: {} }));
 vi.mock("@/lib/core/error", () => ({
 	errorText: (error: unknown) => String(error),
 }));
-vi.mock("@/lib/core/ipc", () => ({ callApiResult: vi.fn() }));
+vi.mock("@/lib/core/ipc", () => ({ callCommand: vi.fn() }));
 vi.mock("@/lib/core/logger", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));

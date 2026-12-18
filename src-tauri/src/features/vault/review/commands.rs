@@ -2,7 +2,7 @@
 
 use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::vault::review::{
     self, ReviewFileDiff, ReviewSummary, VaultReviewChangedPayload,
@@ -28,7 +28,7 @@ pub(crate) fn emit_review_changed(
 
 /// Initialize or sync the vault-external baseline snapshot cache and return pending changes.
 #[tauri::command]
-pub async fn vault_review_init(vault_path: String) -> ApiResult<ReviewSummary> {
+pub async fn vault_review_init(vault_path: String) -> Result<ReviewSummary, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_init",
@@ -42,7 +42,7 @@ pub async fn vault_review_init(vault_path: String) -> ApiResult<ReviewSummary> {
 
 /// Scan and return all pending unreviewed changes and recently confirmed items for the vault.
 #[tauri::command]
-pub async fn vault_review_list(vault_path: String) -> ApiResult<ReviewSummary> {
+pub async fn vault_review_list(vault_path: String) -> Result<ReviewSummary, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_list",
@@ -61,7 +61,7 @@ pub async fn vault_review_get_diff(
     rel_path: String,
     before_snapshot_id: Option<String>,
     after_snapshot_id: Option<String>,
-) -> ApiResult<ReviewFileDiff> {
+) -> Result<ReviewFileDiff, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_get_diff",
@@ -85,7 +85,7 @@ pub async fn vault_review_accept(
     vault_path: String,
     rel_paths: Vec<String>,
     accept_all: bool,
-) -> ApiResult<ReviewSummary> {
+) -> Result<ReviewSummary, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_accept",
@@ -113,7 +113,7 @@ pub async fn vault_review_set_baseline(
     vault_path: String,
     rel_path: String,
     baseline_text: String,
-) -> ApiResult<ReviewSummary> {
+) -> Result<ReviewSummary, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_set_baseline",
@@ -144,7 +144,7 @@ pub async fn vault_review_note_user_save(
     abs_path: String,
     content: String,
     previous_saved: Option<String>,
-) -> ApiResult<bool> {
+) -> Result<bool, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_note_user_save",
@@ -167,7 +167,7 @@ pub async fn vault_review_note_user_save(
 pub async fn vault_review_read_snapshot(
     vault_path: String,
     snapshot_id: String,
-) -> ApiResult<String> {
+) -> Result<String, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_review_read_snapshot",

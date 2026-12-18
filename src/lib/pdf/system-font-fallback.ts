@@ -2,7 +2,7 @@ import type { FontFallbackConfig } from "@embedpdf/engines/pdfium";
 import { FontCharset } from "@embedpdf/models";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
 
@@ -96,7 +96,7 @@ export function loadSystemCjkFontFallback(): Promise<SystemFontFallback | null> 
 	if (!isTauri() || isMobileApp()) return Promise.resolve(null);
 	if (fontFallbackPromise) return fontFallbackPromise;
 
-	fontFallbackPromise = callApi(() => commands.exportSystemCjkFont(), {
+	fontFallbackPromise = callCommand(() => commands.exportSystemCjkFont(), {
 		fallback: "export_system_cjk_font failed",
 	})
 		.then((payload) => {

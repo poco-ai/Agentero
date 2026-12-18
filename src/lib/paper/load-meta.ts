@@ -2,7 +2,7 @@ import {
 	commands,
 	type PaperRecord_Serialize as PaperRecordWire,
 } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { toVaultRelative } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 import { arxivUrls } from "@/lib/paper/arxiv";
@@ -58,10 +58,10 @@ export async function loadPaperOpenBundle(
 			"@/lib/vault/remote/remote-vault"
 		);
 		if (isRemoteVaultHandle(vaultRoot)) return null;
-		void callApiResult(() =>
+		void callCommand(() =>
 			commands.jobFocusPaper({ vaultPath: vaultRoot, path }),
 		).catch(() => undefined);
-		const data = await callApiResult(() =>
+		const data = await callCommand(() =>
 			commands.paperOpenBundle({ vaultPath: vaultRoot, path }),
 		);
 		if (!data?.paper?.id) return null;
@@ -107,7 +107,7 @@ export async function loadPaperMetadata(
 				})) as PaperRecordWire;
 			}
 		} else {
-			record = await callApi(() =>
+			record = await callCommand(() =>
 				commands.paperGet({ vaultPath: vaultRoot, path }),
 			);
 		}

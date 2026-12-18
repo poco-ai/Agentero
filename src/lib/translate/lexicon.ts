@@ -24,7 +24,7 @@ export async function lookupDictionary(
 	}
 	try {
 		const result = await commands.dictionaryLookup(text, targetLang);
-		if (!result.ok || !result.data) return [];
+		if (result.status !== "ok") return [];
 		cache.set(key, result.data);
 		while (cache.size > MAX_ENTRIES)
 			cache.delete(cache.keys().next().value as string);

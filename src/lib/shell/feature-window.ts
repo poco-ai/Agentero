@@ -56,7 +56,7 @@ export async function setCurrentWindowAlwaysOnTop(
 	if (!isTauri()) return false;
 	const res = await commands.windowSetAlwaysOnTop(alwaysOnTop);
 	if (res.status === "error") {
-		notifyError(res.error);
+		notifyError(res.error.message);
 		return false;
 	}
 	return res.data;
@@ -119,7 +119,7 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 		);
 		if (res.status === "error") {
 			handoff?.stop();
-			notifyError(res.error);
+			notifyError(res.error.message);
 			return;
 		}
 		if (handoff && !(await handoff.delivered)) {

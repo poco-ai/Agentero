@@ -1,6 +1,6 @@
 //! Tauri command shells for Agentero Agent Swarm mode.
 
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::features::agent::remote_host::RemoteAgentHosts;
 use crate::features::agent::runtime::gates::AskUserGate;
 use crate::features::agent::swarm::manager::SwarmManager;
@@ -24,7 +24,7 @@ pub async fn agent_swarm_start(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     swarms: State<'_, Arc<SwarmManager>>,
     request: SwarmStartRequest,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms
         .inner()
         .start(
@@ -39,8 +39,8 @@ pub async fn agent_swarm_start(
         )
         .await
     {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -57,7 +57,7 @@ pub async fn agent_swarm_send(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     swarms: State<'_, Arc<SwarmManager>>,
     request: SwarmSendRequest,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms
         .inner()
         .send(
@@ -72,8 +72,8 @@ pub async fn agent_swarm_send(
         )
         .await
     {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -81,10 +81,10 @@ pub async fn agent_swarm_send(
 #[tauri::command]
 pub async fn agent_swarm_list(
     swarms: State<'_, Arc<SwarmManager>>,
-) -> Result<ApiResult<Vec<SwarmSnapshot>>, String> {
+) -> Result<Vec<SwarmSnapshot>, CommandError> {
     match swarms.inner().list() {
-        Ok(list) => Ok(ApiResult::ok(list)),
-        Err(e) => Ok(map_err(e)),
+        Ok(list) => Ok(list),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -93,10 +93,10 @@ pub async fn agent_swarm_list(
 pub async fn agent_swarm_get(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms.inner().get(&swarm_id) {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -113,7 +113,7 @@ pub async fn agent_swarm_add_member(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     swarms: State<'_, Arc<SwarmManager>>,
     request: SwarmAddMemberRequest,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms
         .inner()
         .add_member(
@@ -128,8 +128,8 @@ pub async fn agent_swarm_add_member(
         )
         .await
     {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -139,10 +139,10 @@ pub async fn agent_swarm_kill_member(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
     member_name: String,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms.inner().kill_member(&swarm_id, &member_name) {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -151,10 +151,10 @@ pub async fn agent_swarm_kill_member(
 pub async fn agent_swarm_interrupt(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms.inner().interrupt(&swarm_id) {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -163,10 +163,10 @@ pub async fn agent_swarm_interrupt(
 pub async fn agent_swarm_stop(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
-) -> Result<ApiResult<SwarmSnapshot>, String> {
+) -> Result<SwarmSnapshot, CommandError> {
     match swarms.inner().stop(&swarm_id) {
-        Ok(snapshot) => Ok(ApiResult::ok(snapshot)),
-        Err(e) => Ok(map_err(e)),
+        Ok(snapshot) => Ok(snapshot),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -175,9 +175,9 @@ pub async fn agent_swarm_stop(
 pub async fn agent_swarm_delete(
     swarms: State<'_, Arc<SwarmManager>>,
     swarm_id: String,
-) -> Result<ApiResult<bool>, String> {
+) -> Result<bool, CommandError> {
     match swarms.inner().delete(&swarm_id) {
-        Ok(deleted) => Ok(ApiResult::ok(deleted)),
-        Err(e) => Ok(map_err(e)),
+        Ok(deleted) => Ok(deleted),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

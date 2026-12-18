@@ -38,7 +38,7 @@ import {
 	type Json,
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import {
 	activeJobs,
 	initialActiveJobs,
@@ -155,7 +155,7 @@ async function claimJobOffer(jobId: string): Promise<boolean> {
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
 			return (
-				(await callApiResult(() =>
+				(await callCommand(() =>
 					commands.jobRendererClaim({ jobId, instance: rendererInstance }),
 				)) === true
 			);
@@ -237,7 +237,7 @@ export async function jobReport(args: {
 	state?: JobState | null;
 	params?: Json | null;
 }): Promise<void> {
-	await callApiResult(() =>
+	await callCommand(() =>
 		commands.jobReport({
 			instance: rendererInstance,
 			jobId: args.jobId,
@@ -695,7 +695,7 @@ export function projectJobToBackgroundTask(
 }
 
 export function requestJobCancel(jobId: string): void {
-	void callApiResult(() => commands.jobCancel(jobId), {
+	void callCommand(() => commands.jobCancel(jobId), {
 		fallback: "job cancellation failed",
 	})
 		.then(async (accepted) => {

@@ -80,10 +80,12 @@ pub async fn sidebar_browser_cookie_command(
     window: WebviewWindow,
     view_id: String,
     command: BrowserCookieCommand,
-) -> Result<BrowserCookieResult, String> {
+) -> Result<BrowserCookieResult, crate::core::error::CommandError> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        desktop::execute(window, view_id, command).await
+        desktop::execute(window, view_id, command)
+            .await
+            .map_err(Into::into)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {

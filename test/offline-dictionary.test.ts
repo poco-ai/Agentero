@@ -46,7 +46,7 @@ describe("bundled dictionary", () => {
 	beforeEach(() => vi.mocked(commands.dictionaryLookup).mockReset());
 	it("looks up locally and reuses normalized queries without a second Host call", async () => {
 		vi.mocked(commands.dictionaryLookup).mockResolvedValue({
-			ok: true,
+			status: "ok",
 			data: [
 				{
 					word: "example",
@@ -72,7 +72,7 @@ describe("bundled dictionary", () => {
 			new Error("missing resource"),
 		);
 		vi.mocked(commands.dictionaryLookup).mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: [],
 		});
 		expect(await lookupDictionary("unknown-dictionary-entry", "zh-CN")).toEqual(

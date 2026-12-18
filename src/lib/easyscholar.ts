@@ -7,7 +7,7 @@
  */
 
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import {
 	EASY_SCHOLAR_TAG_PREFIX,
@@ -32,7 +32,7 @@ export async function probeEasyScholarKey(
 ): Promise<boolean> {
 	if (!isTauri()) return false;
 	try {
-		const ok = await callApi(() => commands.easyScholarProbe(), {
+		const ok = await callCommand(() => commands.easyScholarProbe(), {
 			fallback: "EasyScholar probe failed",
 		});
 		if (signal?.aborted) return false;

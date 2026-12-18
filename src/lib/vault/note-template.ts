@@ -4,7 +4,7 @@
  */
 
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 export type NotesTemplateSeedResult = {
 	/** `false` when `.agentero/templates/NOTES.md` already exists. */
@@ -15,5 +15,5 @@ export type NotesTemplateSeedResult = {
 export async function notesTemplateSeed(
 	vaultPath: string,
 ): Promise<NotesTemplateSeedResult> {
-	return callApi(() => commands.notesTemplateSeed(vaultPath));
+	return callCommand(() => commands.notesTemplateSeed(vaultPath));
 }

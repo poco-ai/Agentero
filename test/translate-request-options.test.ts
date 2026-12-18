@@ -10,7 +10,7 @@ vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/core/bindings", () => ({
 	commands: {
 		translateText: vi.fn(async () => ({
-			ok: true,
+			status: "ok",
 			data: { text: "你好", provider: "openaicompatible" },
 		})),
 	},
@@ -29,9 +29,8 @@ describe("translation request options", () => {
 		],
 	])("localizes %s at the display boundary", async (code, message) => {
 		vi.mocked(commands.translateText).mockResolvedValueOnce({
-			ok: false,
-			data: null,
-			error: { code, message: "Host fallback" },
+			status: "error",
+			error: { code, message: "Host fallback", details: null },
 		});
 		const result = invokeTranslateText({
 			text: "Hi",

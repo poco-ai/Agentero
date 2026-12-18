@@ -6,7 +6,7 @@ use super::{
 };
 use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::system::settings::AppSettingsStore;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -33,13 +33,13 @@ pub struct RecommendArxivArgs {
 pub async fn recommend_arxiv(
     app: AppHandle,
     args: RecommendArxivArgs,
-) -> ApiResult<RecommendResult> {
+) -> Result<RecommendResult, CommandError> {
     let vault = try_vault!(&args.vault_path);
     // Read managed state before awaiting: the guard must not cross an await.
     let embedding = app.state::<AppSettingsStore>().embedding_config();
     match recommend(&vault, args.categories, args.top_n, args.force, embedding).await {
-        Ok(result) => ApiResult::ok(result),
-        Err(e) => map_err(e),
+        Ok(result) => Ok(result),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -53,12 +53,12 @@ pub struct RecommendArxivLastArgs {
 #[tauri::command]
 pub async fn recommend_arxiv_last(
     args: RecommendArxivLastArgs,
-) -> ApiResult<Option<RecommendResult>> {
+) -> Result<Option<RecommendResult>, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match last_result(&vault) {
-            Ok(result) => ApiResult::ok(result),
-            Err(e) => map_err(e),
+            Ok(result) => Ok(result),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await
@@ -89,14 +89,14 @@ pub struct ProbeEmbeddingArgs {
 pub async fn probe_embedding(
     app: AppHandle,
     args: ProbeEmbeddingArgs,
-) -> ApiResult<ProbeEmbeddingResult> {
+) -> Result<ProbeEmbeddingResult, CommandError> {
     // Read managed state before awaiting: the guard must not cross an await.
     let settings = app.state::<AppSettingsStore>();
     let uses_builtin = settings.embedding_is_builtin();
     let stored = settings.embedding_config();
     let (base_url, api_key, model) = match stored {
         Some(triple) => triple,
-        None => return ApiResult::err(AppError::message(ERR_NO_EMBEDDING)),
+        None => return Err(CommandError::from(AppError::message(ERR_NO_EMBEDDING))),
     };
     // The built-in key is shared, not the caller's, so an override would let
     // any webview redirect it to an arbitrary host.
@@ -125,10 +125,10 @@ pub async fn probe_embedding(
         )
     };
     if resolved_base.trim().is_empty() || resolved_model.trim().is_empty() {
-        return ApiResult::err(AppError::message(ERR_NO_EMBEDDING));
+        return Err(CommandError::from(AppError::message(ERR_NO_EMBEDDING)));
     }
     match probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model).await {
-        Ok(result) => ApiResult::ok(result),
-        Err(e) => map_err(e),
+        Ok(result) => Ok(result),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

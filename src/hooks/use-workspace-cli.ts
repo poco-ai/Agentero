@@ -105,7 +105,7 @@ async function dispatch(
 				typeof args.section === "string" ? args.section : null,
 				vault,
 			);
-			if (res.status === "error") throw new Error(res.error);
+			if (res.status === "error") throw new Error(res.error.message);
 			return { window: "settings" };
 		}
 		if (feature !== "agent" && feature !== "annotations")

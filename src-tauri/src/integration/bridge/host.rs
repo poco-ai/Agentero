@@ -7,7 +7,7 @@ use super::{
 };
 use crate::core::error::AppError;
 #[cfg(not(target_os = "ios"))]
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 #[cfg(not(target_os = "ios"))]
 use crate::features::agent::models::{
     AskUserResponseRequest, ElicitationResponseRequest, PermissionResponseRequest, RunOnceRequest,
@@ -1049,8 +1049,8 @@ async fn dispatch_rpc(
 #[cfg(not(target_os = "ios"))]
 fn api_service_data<T: Serialize>(result: Result<T, AppError>) -> Result<Value, AppError> {
     api_result_data(match result {
-        Ok(value) => ApiResult::ok(value),
-        Err(err) => map_err(err),
+        Ok(value) => Ok(value),
+        Err(err) => Err(CommandError::from(err)),
     })
 }
 
@@ -1132,14 +1132,14 @@ async fn dispatch_agent_rpc(
         }
         "agent_respond_permission" => {
             let request: PermissionResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_permission(
+            api_result_data(Ok(agent_service::respond_permission(
                 app.state::<PermissionGate>().inner(),
                 request,
             )))
         }
         "agent_respond_elicitation" => {
             let request: ElicitationResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_elicitation(
+            api_result_data(Ok(agent_service::respond_elicitation(
                 app.state::<crate::features::agent::ElicitationGate>()
                     .inner(),
                 request,
@@ -1147,7 +1147,7 @@ async fn dispatch_agent_rpc(
         }
         "agent_respond_ask_user" => {
             let request: AskUserResponseRequest = serde_json::from_value(params)?;
-            api_result_data(ApiResult::ok(agent_service::respond_ask_user(
+            api_result_data(Ok(agent_service::respond_ask_user(
                 app.state::<crate::features::agent::AskUserGate>().inner(),
                 request,
             )))
@@ -1217,20 +1217,11 @@ async fn dispatch_agent_rpc(
 }
 
 #[cfg(not(target_os = "ios"))]
-fn api_result_data<T: Serialize>(result: ApiResult<T>) -> Result<Value, AppError> {
-    if result.ok {
-        return result
-            .data
-            .map(to_value)
-            .transpose()?
-            .ok_or_else(|| AppError::message("Agent RPC returned no data"));
+fn api_result_data<T: Serialize>(result: Result<T, CommandError>) -> Result<Value, AppError> {
+    match result {
+        Ok(data) => Ok(to_value(data)?),
+        Err(error) => Err(AppError::message(error.message)),
     }
-    Err(AppError::message(
-        result
-            .error
-            .map(|error| error.message)
-            .unwrap_or_else(|| "Agent RPC failed".to_string()),
-    ))
 }
 
 #[cfg(not(target_os = "ios"))]

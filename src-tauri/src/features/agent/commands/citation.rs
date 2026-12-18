@@ -1,6 +1,6 @@
 //! Tauri command for resolving agent inline citation links.
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::agent::citation::{resolve_citation, CitationTarget};
 use crate::features::agent::remote_host::RemoteAgentHosts;
 use std::path::PathBuf;
@@ -17,13 +17,13 @@ pub async fn agent_resolve_citation(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     vault_path: Option<String>,
     source: String,
-) -> Result<ApiResult<CitationTarget>, String> {
+) -> Result<CitationTarget, CommandError> {
     let remote = match remote_registry.resolve_target(vault_path.as_deref()).await {
         Ok(t) => t,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     if remote.is_some() {
-        return Ok(map_err(AppError::domain(
+        return Err(CommandError::from(AppError::domain(
             "citation_remote_unsupported",
             "citation resolution for remote vaults is not supported yet",
         )));
@@ -42,12 +42,12 @@ pub async fn agent_resolve_citation(
         });
     let vault = match vault {
         Ok(vault) => vault,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
 
     match resolve_citation(&vault, &source) {
-        Ok(target) => Ok(ApiResult::ok(target)),
-        Err(e) => Ok(map_err(e)),
+        Ok(target) => Ok(target),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -56,15 +56,15 @@ pub async fn agent_resolve_citation(
 pub async fn agent_resolve_evidence(
     vault_path: String,
     source: String,
-) -> Result<(String, agentero_core::json::JsonValue), String> {
+) -> Result<(String, agentero_core::json::JsonValue), CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         agentero_core::features::evidence::resolve_citation(
             std::path::Path::new(&vault_path),
             &source,
         )
         .map(|(path, loc)| (path, agentero_core::json::JsonValue(loc)))
-        .map_err(|e| e.to_string())
+        .map_err(CommandError::from)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| CommandError::message(e.to_string()))?
 }

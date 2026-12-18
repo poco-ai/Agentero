@@ -2,7 +2,7 @@ import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation";
 import { marked } from "marked";
 import i18n from "@/i18n";
 import { commands, type ImportedReadingRecord } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { reviveAnnotationDates } from "@/lib/pdf/highlight/annotation-items";
@@ -76,7 +76,7 @@ export async function importAlphaXivNotes(input: {
 	arxivId: string;
 }): Promise<AlphaXivNotesSummary> {
 	const { vaultPath, path, paperGroupId, arxivId } = input;
-	const records = await callApi(() =>
+	const records = await callCommand(() =>
 		commands.alphaxivPrepareNotes(vaultPath, path, paperGroupId, arxivId),
 	);
 	if (getVaultPath() !== vaultPath)

@@ -43,7 +43,7 @@ import { useImeGuard } from "@/hooks/use-ime-guard";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { type ChatImportExtractResult, commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { inferLookupSource } from "@/lib/paper/import-actions";
 import type { TreeCreateKind } from "@/lib/vault/store";
@@ -181,7 +181,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 				(s) => inferLookupSource(s) === "skill",
 			);
 			if (isTauri() && !hasSkillSegment) {
-				const extracted = await callApiResult(
+				const extracted = await callCommand(
 					() => commands.chatImportExtract({ text: raw }),
 					{ fallback: t("lookup.fetchFailed") },
 				);

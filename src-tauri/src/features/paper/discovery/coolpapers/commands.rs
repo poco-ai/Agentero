@@ -1,7 +1,7 @@
 //! `paper_coolpapers_notes` / `paper_coolpapers_import` — papers.cool commands.
 
-use crate::app::command_util::try_vault_ok;
-use crate::core::error::ApiResult;
+use crate::app::command_util::try_vault;
+use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::paper::import::AssetProgressContext;
 use serde::Deserialize;
@@ -48,12 +48,12 @@ pub struct CoolPapersImportArgs {
 pub async fn paper_coolpapers_import(
     app: tauri::AppHandle,
     args: CoolPapersImportArgs,
-) -> Result<ApiResult<crate::features::paper::import::paper_import::PaperCommitResult>, String> {
+) -> Result<crate::features::paper::import::paper_import::PaperCommitResult, CommandError> {
     let op = OpTimer::start_with(
         "paper_coolpapers_import",
         format!("branch={} id={}", args.branch, trunc(&args.id, 80)),
     );
-    let vault = try_vault_ok!(&args.vault_path, op);
+    let vault = try_vault!(&args.vault_path, op);
     let host_app = crate::features::host_hooks::wrap(&app);
     let result = super::page::import_page(super::page::ImportPageArgs {
         vault: &vault,
@@ -73,7 +73,7 @@ pub async fn paper_coolpapers_import(
             crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &commit.path);
         }
     }
-    Ok(op.finish_result(result))
+    op.finish_result(result)
 }
 
 /// Append the papers.cool Kimi analysis for one paper to its NOTES.md.
@@ -83,7 +83,7 @@ pub async fn paper_coolpapers_import(
 #[tauri::command]
 pub async fn paper_coolpapers_notes(
     args: CoolPapersNotesArgs,
-) -> Result<ApiResult<super::CoolPapersNotes>, String> {
+) -> Result<super::CoolPapersNotes, CommandError> {
     let op = OpTimer::start_with(
         "paper_coolpapers_notes",
         format!(
@@ -93,7 +93,7 @@ pub async fn paper_coolpapers_notes(
             args.arxiv_id.as_deref().unwrap_or("-")
         ),
     );
-    let vault = try_vault_ok!(&args.vault_path, op);
+    let vault = try_vault!(&args.vault_path, op);
     let result = super::fetch_notes(super::FetchNotesRequest {
         vault: &vault,
         paper_rel: &args.path,
@@ -103,5 +103,5 @@ pub async fn paper_coolpapers_notes(
         title: args.title.as_deref(),
     })
     .await;
-    Ok(op.finish_result(result))
+    op.finish_result(result)
 }

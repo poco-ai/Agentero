@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { commands, type MetricPoint } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import {
@@ -58,7 +58,7 @@ export function RunDetailDrawer({
 		if (!run.remoteRunDir) return;
 		setLogsLoading(true);
 		try {
-			const text = await callApiResult(() =>
+			const text = await callCommand(() =>
 				commands.labRunLogs({
 					vault: vaultPath,
 					campaignId,

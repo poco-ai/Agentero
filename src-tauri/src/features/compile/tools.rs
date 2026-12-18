@@ -1,5 +1,5 @@
 use super::resolve_engine;
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use serde::Serialize;
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::process::Command;
@@ -200,11 +200,11 @@ pub async fn latex_synctex_forward(
     tex_path: String,
     line: u32,
     column: u32,
-) -> ApiResult<Vec<SyncTexLocation>> {
+) -> Result<Vec<SyncTexLocation>, CommandError> {
     if line == 0 || !Path::new(&pdf_path).is_file() {
-        return ApiResult::err(AppError::message(
+        return Err(CommandError::from(AppError::message(
             "PDF is missing or source line is invalid",
-        ));
+        )));
     }
     let tool_tex = super::types::tool_path(Path::new(&tex_path));
     let args = vec![
@@ -223,8 +223,8 @@ pub async fn latex_synctex_forward(
     )
     .await
     {
-        Ok(text) => ApiResult::ok(parse_forward(&text)),
-        Err(e) => ApiResult::err(AppError::message(e)),
+        Ok(text) => Ok(parse_forward(&text)),
+        Err(e) => Err(CommandError::from(AppError::message(e))),
     }
 }
 
@@ -234,11 +234,11 @@ pub async fn latex_synctex_backward(
     page: u32,
     x: f64,
     y: f64,
-) -> ApiResult<Option<SyncTexSource>> {
+) -> Result<Option<SyncTexSource>, CommandError> {
     if page == 0 || !x.is_finite() || !y.is_finite() || !Path::new(&pdf_path).is_file() {
-        return ApiResult::err(AppError::message(
+        return Err(CommandError::from(AppError::message(
             "PDF is missing or coordinates are invalid",
-        ));
+        )));
     }
     let cwd = Path::new(&pdf_path).parent().unwrap_or(Path::new("."));
     let tool_pdf = super::types::tool_path(Path::new(&pdf_path));
@@ -275,9 +275,9 @@ pub async fn latex_synctex_backward(
                             .max(1),
                     }
                 });
-            ApiResult::ok(found)
+            Ok(found)
         }
-        Err(e) => ApiResult::err(AppError::message(e)),
+        Err(e) => Err(CommandError::from(AppError::message(e))),
     }
 }
 
@@ -285,14 +285,16 @@ pub async fn latex_synctex_backward(
 pub async fn latex_clean(
     root_path: String,
     build: Option<super::types::LatexBuildOptions>,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let root = Path::new(&root_path);
     if !root.is_file() {
-        return ApiResult::err(AppError::message("LaTeX root file does not exist"));
+        return Err(CommandError::from(AppError::message(
+            "LaTeX root file does not exist",
+        )));
     }
     let artifact = match super::types::artifacts(root, &build.unwrap_or_default()) {
         Ok(v) => v,
-        Err(e) => return ApiResult::err(AppError::message(e)),
+        Err(e) => return Err(CommandError::from(AppError::message(e))),
     };
     let name = Path::new(&artifact.pdf_path)
         .file_stem()
@@ -307,8 +309,8 @@ pub async fn latex_clean(
         super::types::tool_path(root).to_string_lossy().into_owned(),
     ];
     match tool_output("latexmk", &args, root.parent().unwrap_or(Path::new("."))).await {
-        Ok(_) => ApiResult::ok(()),
-        Err(e) => ApiResult::err(AppError::message(e)),
+        Ok(_) => Ok(()),
+        Err(e) => Err(CommandError::from(AppError::message(e))),
     }
 }
 

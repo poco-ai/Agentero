@@ -27,7 +27,7 @@ import { textLanguageExtensions } from "@/components/viewer/text-editor-language
 let view: EditorView | null = null;
 beforeEach(() => {
 	vi.clearAllMocks();
-	chktexLint.mockResolvedValue({ ok: true, data: [] });
+	chktexLint.mockResolvedValue({ status: "ok", data: [] });
 });
 afterEach(() => {
 	view?.destroy();
@@ -76,7 +76,7 @@ describe("configured LaTeX editor lint", () => {
 		);
 		// These are the native ChkTeX 1.7.9 results for the two newblock lines.
 		chktexLint.mockResolvedValue({
-			ok: true,
+			status: "ok",
 			data: [46, 47].map((line) => ({
 				line,
 				column: 10,

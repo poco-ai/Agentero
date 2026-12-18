@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { doctorCheckNetwork, type NetworkDoctorReport } from "@/lib/doctor/api";
@@ -37,7 +37,7 @@ export function ProxyStep({
 	useEffect(() => {
 		if (!isTauri()) return;
 		let cancelled = false;
-		void callApi(() => commands.networkSystemProxy())
+		void callCommand(() => commands.networkSystemProxy())
 			.then((proxy) => {
 				if (!cancelled) setSystemProxy(proxy ?? null);
 			})

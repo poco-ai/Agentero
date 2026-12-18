@@ -36,7 +36,7 @@ beforeEach(() => {
 
 describe("cleanTexAuxFiles", () => {
 	it("runs latexmk -c for the path and toasts success", async () => {
-		cleanLatexAuxFilesMock.mockResolvedValue({ ok: true, data: null });
+		cleanLatexAuxFilesMock.mockResolvedValue({ status: "ok", data: null });
 
 		const ok = await cleanTexAuxFiles(TEX_PATH);
 
@@ -51,11 +51,11 @@ describe("cleanTexAuxFiles", () => {
 			name: "surfaces the backend message when the clean fails",
 			setup: () =>
 				cleanLatexAuxFilesMock.mockResolvedValue({
-					ok: false,
-					data: null,
+					status: "error",
 					error: {
 						code: "message",
 						message: "latexmk not found on this system",
+						details: null,
 					},
 				}),
 			message: "latexmk not found on this system",
@@ -64,9 +64,8 @@ describe("cleanTexAuxFiles", () => {
 			name: "notifies a fallback when the failure carries no message",
 			setup: () =>
 				cleanLatexAuxFilesMock.mockResolvedValue({
-					ok: false,
-					data: null,
-					error: null,
+					status: "error",
+					error: { code: "message", message: "", details: null },
 				}),
 			message: undefined,
 		},

@@ -10,7 +10,7 @@ use super::SyncService;
 use crate::app::events_contract::{
     emit_global, SyncMirrorEvent, SyncProgressEvent, SyncStateEvent,
 };
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::paper::catalog::commands::{emit_catalog_changed, CatalogChangeKind};
 use agentero_core::features::sync::lock::SyncLock;
 use serde::{Deserialize, Serialize};
@@ -213,29 +213,29 @@ fn vault_dir(vault_path: &str) -> Result<PathBuf, AppError> {
 pub async fn sync_get_status(
     args: SyncVaultArgs,
     service: State<'_, SyncService>,
-) -> Result<ApiResult<SyncStatus>, String> {
+) -> Result<SyncStatus, CommandError> {
     let running = service.is_running(args.vault_path.trim());
     let dir = match vault_dir(&args.vault_path) {
         Ok(dir) => dir,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let meta = match local::read_meta(&dir) {
         Ok(meta) => meta,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let config = config::get(args.vault_path.trim());
     let mirrors = config
         .as_ref()
         .map(|binding| mirror_statuses(&dir, binding))
         .unwrap_or_default();
-    Ok(ApiResult::ok(SyncStatus {
+    Ok(SyncStatus {
         configured: config.is_some(),
         config: config.map(|binding| binding.primary.masked()),
         running,
         last_sync_at: meta.last_sync_at,
         last_version: meta.last_version,
         mirrors,
-    }))
+    })
 }
 
 /// Per-mirror status in configuration order.
@@ -264,7 +264,7 @@ pub async fn sync_configure(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncConfigureArgs,
-) -> Result<ApiResult<SyncStatus>, String> {
+) -> Result<SyncStatus, CommandError> {
     let key = args.vault_path.trim().to_string();
     let inner = async {
         let dir = vault_dir(&args.vault_path)?;
@@ -309,10 +309,7 @@ pub async fn sync_configure(
     if result.is_ok() {
         service.restart_scheduler(&app, &key);
     }
-    Ok(match result {
-        Ok(status) => ApiResult::ok(status),
-        Err(e) => map_err(e),
-    })
+    result.map_err(CommandError::from)
 }
 
 /// Remove the binding and local sync state (remote data stays untouched).
@@ -320,36 +317,33 @@ pub async fn sync_configure(
 pub async fn sync_disconnect(
     service: State<'_, SyncService>,
     args: SyncVaultArgs,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     let key = args.vault_path.trim().to_string();
     let inner = || {
         let dir = vault_dir(&args.vault_path)?;
         let lock = SyncLock::acquire(&dir)?;
         config::disconnect(&key, &lock)
     };
-    Ok(match inner() {
+    match inner() {
         Ok(()) => {
             service.stop_scheduler(&key);
-            ApiResult::ok(())
+            Ok(())
         }
-        Err(e) => map_err(e),
-    })
+        Err(e) => Err(CommandError::from(e)),
+    }
 }
 
 #[tauri::command]
 pub async fn sync_scope_sizes(
     args: SyncVaultArgs,
-) -> Result<ApiResult<snapshot::SyncScopeSizes>, String> {
+) -> Result<snapshot::SyncScopeSizes, CommandError> {
     let inner = async {
         let dir = vault_dir(&args.vault_path)?;
         tokio::task::spawn_blocking(move || snapshot::scope_sizes(&dir))
             .await
             .map_err(|e| AppError::message(format!("scope sizes: {e}")))?
     };
-    Ok(match inner.await {
-        Ok(sizes) => ApiResult::ok(sizes),
-        Err(e) => map_err(e),
-    })
+    inner.await.map_err(CommandError::from)
 }
 
 // A pass can repair an interrupted catalog rebuild during its initial scan,
@@ -446,7 +440,7 @@ pub async fn sync_now(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncVaultArgs,
-) -> Result<ApiResult<SyncOutcome>, String> {
+) -> Result<SyncOutcome, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let vault_key = args.vault_path.trim().to_string();
@@ -460,11 +454,11 @@ pub async fn sync_now(
                 outcome.downloaded,
                 outcome.conflict_copies.len()
             ));
-            Ok(ApiResult::ok(outcome))
+            Ok(outcome)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -480,7 +474,7 @@ pub struct SyncOverwriteArgs {
 #[tauri::command]
 pub async fn sync_overwrite_preview(
     args: SyncOverwriteArgs,
-) -> Result<ApiResult<engine::OverwritePreview>, String> {
+) -> Result<engine::OverwritePreview, CommandError> {
     let key = args.vault_path.trim().to_string();
     let inner = async {
         let dir = vault_dir(&key)?;
@@ -488,10 +482,7 @@ pub async fn sync_overwrite_preview(
             config::get(&key).ok_or_else(|| AppError::message("sync is not configured"))?;
         engine::overwrite_preview(&dir, &binding.primary, args.direction).await
     };
-    Ok(match inner.await {
-        Ok(preview) => ApiResult::ok(preview),
-        Err(error) => map_err(error),
-    })
+    inner.await.map_err(CommandError::from)
 }
 
 /// Manual overwrite: `remoteToLocal` mirrors the remote HEAD onto disk
@@ -502,7 +493,7 @@ pub async fn sync_overwrite(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncOverwriteArgs,
-) -> Result<ApiResult<SyncOutcome>, String> {
+) -> Result<SyncOutcome, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let vault_key = args.vault_path.trim().to_string();
@@ -551,11 +542,11 @@ pub async fn sync_overwrite(
                 "version={} up={} down={} deletedLocal={}",
                 outcome.version, outcome.uploaded, outcome.downloaded, outcome.deleted_local
             ));
-            Ok(ApiResult::ok(outcome))
+            Ok(outcome)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }
@@ -594,9 +585,9 @@ fn signed_out_usage() -> SyncCloudUsage {
 pub async fn sync_cloud_usage(
     app: AppHandle,
     args: SyncCloudUsageArgs,
-) -> Result<ApiResult<SyncCloudUsage>, String> {
+) -> Result<SyncCloudUsage, CommandError> {
     let Some(token) = session_bearer(&app).await else {
-        return Ok(ApiResult::ok(signed_out_usage()));
+        return Ok(signed_out_usage());
     };
     let subject = if args.subject == "organization" {
         "organization"
@@ -604,10 +595,10 @@ pub async fn sync_cloud_usage(
         "user"
     };
     if subject == "organization" && args.org_id.as_deref().unwrap_or("").trim().is_empty() {
-        return Ok(ApiResult::ok(SyncCloudUsage {
+        return Ok(SyncCloudUsage {
             signed_in: true,
             ..signed_out_usage()
-        }));
+        });
     }
     let mut url = format!("{}/api/sync/usage?subject={subject}", account_api_origin());
     if subject == "organization" {
@@ -624,29 +615,33 @@ pub async fn sync_cloud_usage(
     }
     let client = match crate::core::http::client_builder().build() {
         Ok(client) => client,
-        Err(e) => return Ok(map_err(AppError::message(e.to_string()))),
+        Err(e) => return Err(CommandError::from(AppError::message(e.to_string()))),
     };
     let response = match client.get(url).bearer_auth(token).send().await {
         Ok(response) => response,
-        Err(e) => return Ok(map_err(AppError::message(e.to_string()))),
+        Err(e) => return Err(CommandError::from(AppError::message(e.to_string()))),
     };
     if response.status().as_u16() == 401 {
-        return Ok(ApiResult::ok(signed_out_usage()));
+        return Ok(signed_out_usage());
     }
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
-        return Ok(map_err(AppError::message(format!(
+        return Err(CommandError::from(AppError::message(format!(
             "cloud usage: {status} {}",
             body.chars().take(180).collect::<String>()
         ))));
     }
     let payload: serde_json::Value = match response.json().await {
         Ok(payload) => payload,
-        Err(e) => return Ok(map_err(AppError::message(format!("cloud usage: {e}")))),
+        Err(e) => {
+            return Err(CommandError::from(AppError::message(format!(
+                "cloud usage: {e}"
+            ))))
+        }
     };
     let data = payload.get("data").cloned().unwrap_or(payload);
-    Ok(ApiResult::ok(SyncCloudUsage {
+    Ok(SyncCloudUsage {
         signed_in: true,
         used: data.get("used").and_then(|v| v.as_u64()).unwrap_or(0),
         limit: data.get("limit").and_then(|v| v.as_i64()).unwrap_or(0),
@@ -660,7 +655,7 @@ pub async fn sync_cloud_usage(
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-    }))
+    })
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -693,9 +688,9 @@ pub struct SyncCloudVault {
 pub async fn sync_list_cloud_vaults(
     app: AppHandle,
     args: SyncCloudVaultsArgs,
-) -> Result<ApiResult<Vec<SyncCloudVault>>, String> {
+) -> Result<Vec<SyncCloudVault>, CommandError> {
     let Some(token) = session_bearer(&app).await else {
-        return Ok(ApiResult::ok(Vec::new()));
+        return Ok(Vec::new());
     };
     let subject = if args.subject == "organization" {
         "organization"
@@ -703,7 +698,7 @@ pub async fn sync_list_cloud_vaults(
         "user"
     };
     if subject == "organization" && args.org_id.as_deref().unwrap_or("").trim().is_empty() {
-        return Ok(ApiResult::ok(Vec::new()));
+        return Ok(Vec::new());
     }
     let cfg = config::SyncBackendConfig {
         backend: config::SyncBackendKind::Agentero,
@@ -733,10 +728,7 @@ pub async fn sync_list_cloud_vaults(
                 .collect::<Vec<_>>(),
         )
     };
-    Ok(match inner.await {
-        Ok(vaults) => ApiResult::ok(vaults),
-        Err(e) => map_err(e),
-    })
+    inner.await.map_err(CommandError::from)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -760,7 +752,7 @@ pub async fn sync_join_cloud_vault(
     app: AppHandle,
     service: State<'_, SyncService>,
     args: SyncJoinCloudVaultArgs,
-) -> Result<ApiResult<SyncStatus>, String> {
+) -> Result<SyncStatus, CommandError> {
     use crate::core::log_util::{trunc, OpTimer};
 
     let key = args.vault_path.trim().to_string();
@@ -839,11 +831,11 @@ pub async fn sync_join_cloud_vault(
     match result {
         Ok(status) => {
             op.finish_ok();
-            Ok(ApiResult::ok(status))
+            Ok(status)
         }
         Err(e) => {
             op.finish_err(&e);
-            Ok(map_err(e))
+            Err(CommandError::from(e))
         }
     }
 }

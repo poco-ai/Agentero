@@ -150,8 +150,8 @@ export async function startTexLiveSession(
 	if (!pending) {
 		pending = (async () => {
 			const result = await commands.rtexStart(rootPath, vaultPath, true);
-			if (!result.ok || !result.data) {
-				throw new Error(result.error?.message ?? "cannot start rtex session");
+			if (result.status === "error") {
+				throw new Error(result.error.message || "cannot start rtex session");
 			}
 			const session: TexLiveSession = {
 				id: result.data.sessionId,
@@ -251,7 +251,7 @@ export function texLiveApplyUpdate(
 				edit.end,
 				edit.text,
 			);
-			if (!result.ok) {
+			if (result.status === "error") {
 				// A file created after the session started is unknown to rtex;
 				// seed the whole buffer once, then later keystrokes use edits.
 				await commands.rtexSetDocument(

@@ -17,15 +17,12 @@ vi.mock("@tauri-apps/api/core", () => ({
 	invoke: async (command: string, args?: { settings: unknown }) => {
 		if (command === "settings_set") {
 			host.settings = JSON.parse(JSON.stringify(args?.settings));
-			return { ok: true, data: host.settings };
+			return host.settings;
 		}
 		return {
-			ok: true,
-			data: {
-				settings: host.settings,
-				existed: host.existed,
-				path: "/tmp/settings.json",
-			},
+			settings: host.settings,
+			existed: host.existed,
+			path: "/tmp/settings.json",
 		};
 	},
 }));

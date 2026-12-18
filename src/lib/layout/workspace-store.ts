@@ -7,7 +7,7 @@
  */
 
 import { commands, type Json } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { perfActive } from "@/lib/core/perf";
 import {
 	readJsonStorage,
@@ -148,9 +148,12 @@ export async function preloadWorkspaceLayout(
 
 	try {
 		if (isTauri()) {
-			const res = await callApi(() => commands.layoutWorkspaceGet(vaultPath), {
-				fallback: "layout_workspace_get failed",
-			});
+			const res = await callCommand(
+				() => commands.layoutWorkspaceGet(vaultPath),
+				{
+					fallback: "layout_workspace_get failed",
+				},
+			);
 			if (opts?.isCurrent && !opts.isCurrent()) return null;
 			if (res.unreadable) {
 				unreadableVaults.add(vaultKey);
@@ -169,7 +172,7 @@ export async function preloadWorkspaceLayout(
 					);
 					if (!perfActive()) {
 						enqueueVaultWrite(vaultKey, async () => {
-							await callApi(
+							await callCommand(
 								() =>
 									commands.layoutWorkspacePatch(vaultPath, {
 										mainDock: migrated.mainDock ?? null,
@@ -290,7 +293,7 @@ export function patchWorkspaceLayout(
 
 	if (isTauri() && opts?.storage === undefined) {
 		enqueueVaultWrite(vaultKey, async () => {
-			await callApi(
+			await callCommand(
 				() =>
 					commands.layoutWorkspacePatch(vaultPath, {
 						...(patch.mainDock !== undefined

@@ -1,7 +1,7 @@
 import { lstat, stat } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
 import { commands, type HtmlPreviewGrant } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import {
 	basenameOf,
 	dirnameOf,
@@ -425,9 +425,7 @@ export async function readSidebarFile(
 	switch (target.kind) {
 		case "html":
 			return {
-				htmlGrant: await callApiResult(() =>
-					commands.htmlPreviewGrant({ path }),
-				),
+				htmlGrant: await callCommand(() => commands.htmlPreviewGrant({ path })),
 			};
 		case "notes":
 			try {

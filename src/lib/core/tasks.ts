@@ -37,7 +37,7 @@ import {
 	type Json,
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import {
 	jobFailureMessage,
 	jobReport,
@@ -286,7 +286,7 @@ const _ALL_JOB_KINDS_COVERED: _AssertAllJobKindsCovered = true;
 void _ALL_JOB_KINDS_COVERED;
 
 export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
-	return callApiResult(
+	return callCommand(
 		() => {
 			switch (spec.kind) {
 				case "import":

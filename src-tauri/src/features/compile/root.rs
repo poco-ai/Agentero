@@ -24,7 +24,7 @@ use agentero_core::features::vault::tree::should_ignore;
 
 use super::project::subfile_parent;
 use crate::core::blocking::run_blocking;
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 
 /// How the compile root was determined — for logs/debugging only; the compile
 /// pipeline treats every variant identically.
@@ -61,14 +61,17 @@ const MAX_SCAN_FILES: usize = 5000;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 #[tauri::command]
-pub async fn resolve_latex_root(tex_path: String, vault_path: String) -> ApiResult<LatexRoot> {
+pub async fn resolve_latex_root(
+    tex_path: String,
+    vault_path: String,
+) -> Result<LatexRoot, CommandError> {
     run_blocking(move || {
         let tex = PathBuf::from(&tex_path);
         if !tex.is_file() {
-            return ApiResult::err(AppError::message(format!(
+            return Err(CommandError::from(AppError::message(format!(
                 "tex file not found: {}",
                 tex.display()
-            )));
+            ))));
         }
         let vault = PathBuf::from(&vault_path);
         let vault = if vault.as_os_str().is_empty() {
@@ -83,7 +86,7 @@ pub async fn resolve_latex_root(tex_path: String, vault_path: String) -> ApiResu
             root.root_path,
             root.source
         );
-        ApiResult::ok(root)
+        Ok(root)
     })
     .await
 }

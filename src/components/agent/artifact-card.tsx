@@ -21,7 +21,7 @@ import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { commands, type PresentedFile } from "@/lib/core/bindings";
 import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { callApiResult, callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
@@ -93,13 +93,13 @@ export function ArtifactCard({ file, onOpen }: ArtifactCardProps) {
 			return;
 		}
 		runDesktopAction(() =>
-			callResult(() => commands.workspaceOpenSource(file.vault, file.path)),
+			callCommand(() => commands.workspaceOpenSource(file.vault, file.path)),
 		);
 	};
 
 	const openWithDefaultApp = () => {
 		runDesktopAction(() =>
-			callApiResult(() => commands.pathOpenDefault(absolutePath)),
+			callCommand(() => commands.pathOpenDefault(absolutePath)),
 		);
 	};
 

@@ -18,7 +18,7 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::core::process::{appimage_library_env, AppImageEnvMode};
 
 /// Upper bound on a single read; larger chunks make the webview's per-chunk
@@ -497,24 +497,27 @@ fn ensure_main_window(window: &tauri::WebviewWindow) -> Result<(), AppError> {
 pub async fn terminal_spawn(
     window: tauri::WebviewWindow,
     args: TerminalSpawnArgs,
-) -> ApiResult<TerminalSpawnResult> {
+) -> Result<TerminalSpawnResult, CommandError> {
     if let Err(error) = ensure_main_window(&window) {
-        return map_err(error);
+        return Err(CommandError::from(error));
     }
     match spawn(window.label(), args) {
-        Ok(result) => ApiResult::ok(result),
-        Err(error) => map_err(error),
+        Ok(result) => Ok(result),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
 #[tauri::command]
-pub async fn terminal_read(window: tauri::WebviewWindow, id: String) -> ApiResult<TerminalChunk> {
+pub async fn terminal_read(
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<TerminalChunk, CommandError> {
     if let Err(error) = ensure_main_window(&window) {
-        return map_err(error);
+        return Err(CommandError::from(error));
     }
     match read_next(&id).await {
-        Ok(chunk) => ApiResult::ok(chunk),
-        Err(error) => map_err(error),
+        Ok(chunk) => Ok(chunk),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -523,13 +526,13 @@ pub async fn terminal_write(
     window: tauri::WebviewWindow,
     id: String,
     data: String,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     if let Err(error) = ensure_main_window(&window) {
-        return map_err(error);
+        return Err(CommandError::from(error));
     }
     match write(&id, &data) {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(error),
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -539,24 +542,24 @@ pub async fn terminal_resize(
     id: String,
     cols: u16,
     rows: u16,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     if let Err(error) = ensure_main_window(&window) {
-        return map_err(error);
+        return Err(CommandError::from(error));
     }
     match resize(&id, cols, rows) {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(error),
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
 #[tauri::command]
-pub async fn terminal_kill(window: tauri::WebviewWindow, id: String) -> ApiResult<()> {
+pub async fn terminal_kill(window: tauri::WebviewWindow, id: String) -> Result<(), CommandError> {
     if let Err(error) = ensure_main_window(&window) {
-        return map_err(error);
+        return Err(CommandError::from(error));
     }
     match kill(&id) {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(error),
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 

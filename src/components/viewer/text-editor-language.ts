@@ -369,7 +369,7 @@ export function texChktexLintSource(
 	return async (view) => {
 		try {
 			const res = await commands.chktexLint(path, view.state.doc.toString());
-			if (!res.ok) return [];
+			if (res.status !== "ok") return [];
 			return chktexDiagnostics(res.data ?? [], view.state.doc);
 		} catch {
 			return [];

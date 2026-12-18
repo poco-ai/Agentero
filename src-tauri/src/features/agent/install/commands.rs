@@ -1,4 +1,4 @@
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 
 use super::{
     add_shim_dir_to_user_path, auto_install_opted_out, clean_managed_cache, cli_command_name,
@@ -11,12 +11,16 @@ use tauri::{AppHandle, Runtime};
 static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tauri::command]
-pub async fn cli_install_status<R: Runtime>(app: AppHandle<R>) -> ApiResult<CliInstallStatus> {
+pub async fn cli_install_status<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<CliInstallStatus, CommandError> {
     // `collect_status` spawns the CLI binary to read its version; on the main
     // thread (sync command) that freezes the whole UI on every About open.
     match tauri::async_runtime::spawn_blocking(move || collect_status(&app)).await {
-        Ok(status) => ApiResult::ok(status),
-        Err(e) => map_err(AppError::message(format!("CLI status probe failed: {e}"))),
+        Ok(status) => Ok(status),
+        Err(e) => Err(CommandError::from(AppError::message(format!(
+            "CLI status probe failed: {e}"
+        )))),
     }
 }
 
@@ -24,7 +28,7 @@ pub async fn cli_install_status<R: Runtime>(app: AppHandle<R>) -> ApiResult<CliI
 pub async fn cli_install_command<R: Runtime>(
     app: AppHandle<R>,
     automatic: Option<bool>,
-) -> ApiResult<CliInstallResult> {
+) -> Result<CliInstallResult, CommandError> {
     let _guard = INSTALL_LOCK.lock().await;
     let automatic = automatic.unwrap_or(false);
     let shim = managed_shim_path();
@@ -34,15 +38,15 @@ pub async fn cli_install_command<R: Runtime>(
     }
     let (binary, action) = match ensure_cli_binary(&app).await {
         Ok(v) => v,
-        Err(e) => return map_err(e),
+        Err(e) => return Err(CommandError::from(e)),
     };
     if let Err(e) = install_shim(&binary, &shim) {
-        return map_err(e);
+        return Err(CommandError::from(e));
     }
     clean_managed_cache(binary.parent());
     if !automatic {
         if let Err(e) = set_auto_install_enabled(true) {
-            return map_err(e);
+            return Err(CommandError::from(e));
         }
     }
     // Windows: register the shim dir on the user PATH so `agentero-cli` works in
@@ -72,24 +76,28 @@ pub async fn cli_install_command<R: Runtime>(
             cli_command_name()
         ));
     }
-    ApiResult::ok(CliInstallResult {
+    Ok(CliInstallResult {
         status,
         action: action.into(),
     })
 }
 
 #[tauri::command]
-pub async fn cli_uninstall_command<R: Runtime>(app: AppHandle<R>) -> ApiResult<CliInstallResult> {
+pub async fn cli_uninstall_command<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<CliInstallResult, CommandError> {
     let _guard = INSTALL_LOCK.lock().await;
     match tauri::async_runtime::spawn_blocking(move || run_uninstall(&app)).await {
-        Ok(Ok(result)) => ApiResult::ok(result),
-        Ok(Err(e)) => map_err(e),
-        Err(e) => map_err(AppError::message(format!("CLI uninstall failed: {e}"))),
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(e)) => Err(CommandError::from(e)),
+        Err(e) => Err(CommandError::from(AppError::message(format!(
+            "CLI uninstall failed: {e}"
+        )))),
     }
 }
 
-fn skipped<R: Runtime>(app: &AppHandle<R>) -> ApiResult<CliInstallResult> {
-    ApiResult::ok(CliInstallResult {
+fn skipped<R: Runtime>(app: &AppHandle<R>) -> Result<CliInstallResult, CommandError> {
+    Ok(CliInstallResult {
         status: collect_status(app),
         action: "skipped".into(),
     })

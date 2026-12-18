@@ -21,7 +21,7 @@ import {
 	type ZoteroScan_Serialize,
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 
 export type { ZoteroMigrateResult };
@@ -112,7 +112,7 @@ export async function scanZotero(zoteroDir: string): Promise<ZoteroScan> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:zoteroMigrate.desktopOnly"));
 	}
-	const scan = await callApi(() => commands.zoteroScan({ zoteroDir }), {
+	const scan = await callCommand(() => commands.zoteroScan({ zoteroDir }), {
 		fallback: "zotero_scan failed",
 	});
 	return { ...scan, warning: scan.warning ?? undefined };
@@ -146,7 +146,7 @@ export async function migrateZotero(opts: {
 		onProgress.onmessage = (m) =>
 			cb(m.current, m.total, m.phase as ZoteroMigratePhase);
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.zoteroMigrate(
 				{

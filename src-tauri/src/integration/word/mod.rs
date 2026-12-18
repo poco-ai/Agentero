@@ -153,7 +153,7 @@ pub async fn word_set_enabled(
     ctrl: State<'_, WordController>,
     connector: State<'_, Arc<ConnectorController>>,
     enabled: bool,
-) -> Result<WordStatus, String> {
+) -> Result<WordStatus, crate::core::error::CommandError> {
     if ctrl.busy.load(Ordering::SeqCst) {
         return Err("word.busy".into());
     }
@@ -180,7 +180,7 @@ pub fn word_cancel(
     app: AppHandle,
     ctrl: State<'_, WordController>,
     request_id: String,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     let mut pending = ctrl.pending.lock().unwrap();
     if pending.as_ref().is_none_or(|p| p.view.id != request_id) {
         return Err("word.expired".into());
@@ -348,7 +348,7 @@ pub async fn word_submit(
     app: AppHandle,
     ctrl: State<'_, WordController>,
     args: WordSubmit,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     let pending = {
         let mut slot = ctrl.pending.lock().unwrap();
         if slot.as_ref().is_none_or(|p| p.view.id != args.request_id) {
@@ -362,7 +362,7 @@ pub async fn word_submit(
         *ctrl.error.lock().unwrap() = Some(error.clone());
     }
     ctrl.changed(&app);
-    result
+    result.map_err(Into::into)
 }
 
 async fn apply(app: &AppHandle, mut pending: Pending, args: WordSubmit) -> Result<(), String> {

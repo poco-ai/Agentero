@@ -7,7 +7,7 @@ const { lookupSubmit, notifyError } = vi.hoisted(() => ({
 vi.mock("@/lib/paper/import-actions", () => ({ lookupSubmit }));
 vi.mock("@/lib/core/notify", () => ({ notifyError }));
 vi.mock("@/lib/core/bindings", () => ({ commands: {} }));
-vi.mock("@/lib/core/ipc", () => ({ callApi: vi.fn() }));
+vi.mock("@/lib/core/ipc", () => ({ callCommand: vi.fn() }));
 
 import { type FeedItem, importFeedItem } from "@/lib/plaza/feeds";
 

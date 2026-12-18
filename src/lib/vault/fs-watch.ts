@@ -1,5 +1,5 @@
 import { commands, type VaultFileChangedEvent } from "@/lib/core/bindings";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
@@ -17,11 +17,11 @@ export async function startVaultWatch(
 	if (!isTauri() || !vaultPath) return;
 	// Remote vaults (`remote:<sessionId>`) have no local notify path.
 	if (isRemoteVaultHandle(vaultPath)) return stopVaultWatch();
-	await callResult(() => commands.fsWatchStart(vaultPath, generation));
+	await callCommand(() => commands.fsWatchStart(vaultPath, generation));
 }
 
 /** Stop watching the Vault for this window. */
 export async function stopVaultWatch(): Promise<void> {
 	if (!isTauri()) return;
-	await callResult(() => commands.fsWatchStop());
+	await callCommand(() => commands.fsWatchStop());
 }

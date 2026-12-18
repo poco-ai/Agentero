@@ -1,6 +1,6 @@
 /** Shared document execution: local prepared items, Host snapshots across windows. */
 import { commands, type JobSnapshot, type Json } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import {
 	isTerminalJobState,
 	jobSnapshot,
@@ -284,7 +284,7 @@ export async function observePaperTranslation(options: {
 			return null;
 		}
 		const job = options.start
-			? await callApiResult(() =>
+			? await callCommand(() =>
 					commands.jobLayoutTranslateEnqueue({
 						vaultPath: options.vaultPath,
 						path: options.paperPath,
@@ -295,7 +295,7 @@ export async function observePaperTranslation(options: {
 					}),
 				)
 			: (
-					await callApiResult(() =>
+					await callCommand(() =>
 						commands.jobList({
 							vaultPath: options.vaultPath,
 							path: options.paperPath,

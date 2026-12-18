@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { z } from "zod";
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { refreshTree } from "@/lib/vault/store";
 import {
@@ -84,7 +84,7 @@ function announceCheckoutChange() {
 }
 
 export async function readCheckout(vault: string, id: string) {
-	const value = await callApi(() =>
+	const value = await callCommand(() =>
 		commands.writingCloudState(vault, id, null),
 	);
 	return value ? persisted.parse(JSON.parse(value)) : null;
@@ -107,7 +107,7 @@ export function saveCheckout(
 		projection,
 		manifest,
 	} satisfies LocalCheckout);
-	return callApi(() => commands.writingCloudState(vault, id, value));
+	return callCommand(() => commands.writingCloudState(vault, id, value));
 }
 
 function toBase64(state: Uint8Array) {
@@ -128,7 +128,7 @@ export function restoreCheckout(checkout: LocalCheckout) {
 }
 
 export async function removeCheckout(vault: string, id: string) {
-	await callApi(() => commands.writingCloudState(vault, id, ""));
+	await callCommand(() => commands.writingCloudState(vault, id, ""));
 	announceCheckoutChange();
 }
 

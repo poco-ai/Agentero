@@ -12,7 +12,7 @@ import {
 	type ReviewFileDiff,
 	type ReviewSummary,
 } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
@@ -34,7 +34,7 @@ export async function vaultReviewInit(
 	vaultPath: string,
 ): Promise<ReviewSummary | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
-	return callApi(() => commands.vaultReviewInit(vaultPath), {
+	return callCommand(() => commands.vaultReviewInit(vaultPath), {
 		fallback: "Failed to initialize vault review baselines",
 	});
 }
@@ -43,7 +43,7 @@ export async function vaultReviewList(
 	vaultPath: string,
 ): Promise<ReviewSummary | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
-	return callApi(() => commands.vaultReviewList(vaultPath), {
+	return callCommand(() => commands.vaultReviewList(vaultPath), {
 		fallback: "Failed to list vault changes",
 	});
 }
@@ -57,7 +57,7 @@ export async function vaultReviewGetDiff(
 	},
 ): Promise<ReviewFileDiff | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
-	return callApi(
+	return callCommand(
 		() =>
 			commands.vaultReviewGetDiff(
 				vaultPath,
@@ -75,7 +75,7 @@ export async function vaultReviewAccept(
 	acceptAll = false,
 ): Promise<ReviewSummary | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
-	return callApi(
+	return callCommand(
 		() => commands.vaultReviewAccept(vaultPath, relPaths, acceptAll),
 		{ fallback: "Failed to accept changes" },
 	);
@@ -87,7 +87,7 @@ export async function vaultReviewSetBaseline(
 	baselineText: string,
 ): Promise<ReviewSummary | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
-	return callApi(
+	return callCommand(
 		() => commands.vaultReviewSetBaseline(vaultPath, relPath, baselineText),
 		{ fallback: "Failed to update file baseline" },
 	);
@@ -98,7 +98,7 @@ export async function vaultReviewReadSnapshot(
 	snapshotId: string,
 ): Promise<string | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
-	return callApi(
+	return callCommand(
 		() => commands.vaultReviewReadSnapshot(vaultPath, snapshotId),
 		{ fallback: "Failed to read snapshot" },
 	);
@@ -115,7 +115,7 @@ export function noteUserSaveBaseline(
 	previousSaved?: string,
 ): void {
 	if (!canUseLocalReview(vaultPath)) return;
-	void callApi(
+	void callCommand(
 		() =>
 			commands.vaultReviewNoteUserSave(
 				vaultPath,

@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/select";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { commands, events, type WordRequest } from "@/lib/core/bindings";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { wordError } from "@/lib/word/errors";
@@ -72,7 +72,7 @@ function WordCitationForm({
 	const cancel = async () => {
 		if (busy) return;
 		try {
-			await callResult(() => commands.wordCancel(request.id));
+			await callCommand(() => commands.wordCancel(request.id));
 			onClose();
 		} catch (error) {
 			notifyError(wordError(error));
@@ -82,7 +82,7 @@ function WordCitationForm({
 		if (busy || (picking && !selected.length)) return;
 		setBusy(true);
 		try {
-			await callResult(() =>
+			await callCommand(() =>
 				commands.wordSubmit({
 					requestId: request.id,
 					selected,

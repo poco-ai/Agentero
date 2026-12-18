@@ -2,7 +2,7 @@
 
 use super::service::{load_campaign_and_run, start_poller, LabRunUpdatedPayload};
 use crate::app::events_contract::{emit_global, LabRunUpdatedEvent};
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use agentero_core::features::lab::machines::{
     load_machines, remove_machine, resolve_machine, save_machine, update_machine_hardware,
     MachineConfig, MachineProbe,
@@ -150,29 +150,27 @@ pub struct LabCampaignDetail {
 }
 
 #[tauri::command]
-pub async fn lab_machines_list(
-    vault: Option<String>,
-) -> Result<ApiResult<Vec<MachineConfig>>, String> {
+pub async fn lab_machines_list(vault: Option<String>) -> Result<Vec<MachineConfig>, CommandError> {
     let pb = vault.as_deref().map(PathBuf::from);
     match load_machines(pb.as_deref()) {
-        Ok(list) => Ok(ApiResult::ok(list)),
-        Err(e) => Ok(map_err(e)),
+        Ok(list) => Ok(list),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_machine_save(machine: MachineConfig) -> Result<ApiResult<MachineConfig>, String> {
+pub async fn lab_machine_save(machine: MachineConfig) -> Result<MachineConfig, CommandError> {
     match save_machine(machine) {
-        Ok(saved) => Ok(ApiResult::ok(saved)),
-        Err(e) => Ok(map_err(e)),
+        Ok(saved) => Ok(saved),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_machine_remove(id: String) -> Result<ApiResult<bool>, String> {
+pub async fn lab_machine_remove(id: String) -> Result<bool, CommandError> {
     match remove_machine(&id) {
-        Ok(removed) => Ok(ApiResult::ok(removed)),
-        Err(e) => Ok(map_err(e)),
+        Ok(removed) => Ok(removed),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -180,11 +178,11 @@ pub async fn lab_machine_remove(id: String) -> Result<ApiResult<bool>, String> {
 pub async fn lab_machine_probe(
     vault: Option<String>,
     machine_id: String,
-) -> Result<ApiResult<MachineProbe>, String> {
+) -> Result<MachineProbe, CommandError> {
     let pb = vault.as_deref().map(PathBuf::from);
     let machine = match resolve_machine(pb.as_deref(), Some(&machine_id)) {
         Ok(m) => m,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let probe = probe_machine(&machine).await;
     if probe.online {
@@ -205,15 +203,15 @@ pub async fn lab_machine_probe(
             let _ = update_machine_hardware(&machine.id, parts.join(" · "));
         }
     }
-    Ok(ApiResult::ok(probe))
+    Ok(probe)
 }
 
 #[tauri::command]
-pub async fn lab_machine_exec(args: LabMachineExecArgs) -> Result<ApiResult<ExecOutput>, String> {
+pub async fn lab_machine_exec(args: LabMachineExecArgs) -> Result<ExecOutput, CommandError> {
     let pb = args.vault.as_deref().map(PathBuf::from);
     let machine = match resolve_machine(pb.as_deref(), Some(&args.machine)) {
         Ok(m) => m,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     match exec_command(
         &machine,
@@ -224,17 +222,17 @@ pub async fn lab_machine_exec(args: LabMachineExecArgs) -> Result<ApiResult<Exec
     )
     .await
     {
-        Ok(out) => Ok(ApiResult::ok(out)),
-        Err(e) => Ok(map_err(e)),
+        Ok(out) => Ok(out),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_campaigns_list(vault: String) -> Result<ApiResult<Vec<CampaignRecord>>, String> {
+pub async fn lab_campaigns_list(vault: String) -> Result<Vec<CampaignRecord>, CommandError> {
     let store = LabStore::new(PathBuf::from(vault));
     match store.list_campaigns() {
-        Ok(items) => Ok(ApiResult::ok(items)),
-        Err(e) => Ok(map_err(e)),
+        Ok(items) => Ok(items),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -242,26 +240,26 @@ pub async fn lab_campaigns_list(vault: String) -> Result<ApiResult<Vec<CampaignR
 pub async fn lab_campaign_get(
     vault: String,
     campaign_id: String,
-) -> Result<ApiResult<LabCampaignDetail>, String> {
+) -> Result<LabCampaignDetail, CommandError> {
     let store = LabStore::new(PathBuf::from(vault));
     match (
         store.load_campaign(&campaign_id),
         store.list_runs(&campaign_id),
     ) {
-        (Ok(campaign), Ok(runs)) => Ok(ApiResult::ok(LabCampaignDetail {
+        (Ok(campaign), Ok(runs)) => Ok(LabCampaignDetail {
             results_table_rel: LabStore::results_table_rel(&campaign.id),
             study_note_rel: LabStore::study_note_rel(&campaign.id),
             campaign,
             runs,
-        })),
-        (Err(e), _) | (_, Err(e)) => Ok(map_err(e)),
+        }),
+        (Err(e), _) | (_, Err(e)) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
 pub async fn lab_campaign_create(
     args: LabCreateCampaignArgs,
-) -> Result<ApiResult<CampaignRecord>, String> {
+) -> Result<CampaignRecord, CommandError> {
     let store = LabStore::new(PathBuf::from(args.vault));
     let primary_metric = args
         .metric_name
@@ -294,15 +292,15 @@ pub async fn lab_campaign_create(
         locale: args.locale,
     };
     match store.create_campaign(input) {
-        Ok(created) => Ok(ApiResult::ok(created)),
-        Err(e) => Ok(map_err(e)),
+        Ok(created) => Ok(created),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
 pub async fn lab_campaign_update(
     args: LabUpdateCampaignArgs,
-) -> Result<ApiResult<CampaignRecord>, String> {
+) -> Result<CampaignRecord, CommandError> {
     let store = LabStore::new(PathBuf::from(args.vault));
     let budget = args.max_runs.map(|max_runs| CampaignBudget {
         max_runs: Some(max_runs),
@@ -326,25 +324,22 @@ pub async fn lab_campaign_update(
             ..Default::default()
         },
     ) {
-        Ok(updated) => Ok(ApiResult::ok(updated)),
-        Err(e) => Ok(map_err(e)),
+        Ok(updated) => Ok(updated),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_campaign_delete(
-    vault: String,
-    campaign_id: String,
-) -> Result<ApiResult<bool>, String> {
+pub async fn lab_campaign_delete(vault: String, campaign_id: String) -> Result<bool, CommandError> {
     let store = LabStore::new(PathBuf::from(vault));
     match store.delete_campaign(&campaign_id) {
-        Ok(removed) => Ok(ApiResult::ok(removed)),
-        Err(e) => Ok(map_err(e)),
+        Ok(removed) => Ok(removed),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_run_propose(args: LabProposeRunArgs) -> Result<ApiResult<RunRecord>, String> {
+pub async fn lab_run_propose(args: LabProposeRunArgs) -> Result<RunRecord, CommandError> {
     let store = LabStore::new(PathBuf::from(args.vault));
     match store.create_run(ProposeRunInput {
         campaign_id: args.campaign_id,
@@ -357,8 +352,8 @@ pub async fn lab_run_propose(args: LabProposeRunArgs) -> Result<ApiResult<RunRec
         use_worktree: args.use_worktree,
         params: args.params,
     }) {
-        Ok(run) => Ok(ApiResult::ok(run)),
-        Err(e) => Ok(map_err(e)),
+        Ok(run) => Ok(run),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -366,16 +361,16 @@ pub async fn lab_run_propose(args: LabProposeRunArgs) -> Result<ApiResult<RunRec
 pub async fn lab_run_start(
     app: tauri::AppHandle,
     args: LabRunKeyArgs,
-) -> Result<ApiResult<RunRecord>, String> {
+) -> Result<RunRecord, CommandError> {
     let vault_pb = PathBuf::from(&args.vault);
     let (_store, campaign, run) =
         match load_campaign_and_run(&args.vault, &args.campaign_id, &args.run_id) {
             Ok(triple) => triple,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
     let machine = match resolve_machine(Some(&vault_pb), Some(&run.machine_id)) {
         Ok(m) => m,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     match start_run(&vault_pb, &machine, &campaign, run).await {
         Ok(started) => {
@@ -387,9 +382,9 @@ pub async fn lab_run_start(
                     new_metrics_count: 0,
                 }),
             );
-            Ok(ApiResult::ok(started))
+            Ok(started)
         }
-        Err(e) => Ok(map_err(e)),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -397,7 +392,7 @@ pub async fn lab_run_start(
 pub async fn lab_run_list(
     vault: String,
     campaign_id: Option<String>,
-) -> Result<ApiResult<Vec<RunRecord>>, String> {
+) -> Result<Vec<RunRecord>, CommandError> {
     let store = LabStore::new(PathBuf::from(vault));
     let res = match campaign_id
         .as_deref()
@@ -408,35 +403,35 @@ pub async fn lab_run_list(
         None => store.list_all_runs(),
     };
     match res {
-        Ok(runs) => Ok(ApiResult::ok(runs)),
-        Err(e) => Ok(map_err(e)),
+        Ok(runs) => Ok(runs),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_run_metrics(args: LabRunKeyArgs) -> Result<ApiResult<Vec<MetricPoint>>, String> {
+pub async fn lab_run_metrics(args: LabRunKeyArgs) -> Result<Vec<MetricPoint>, CommandError> {
     let store = LabStore::new(PathBuf::from(args.vault));
     match store.read_metrics(&args.campaign_id, &args.run_id) {
-        Ok(points) => Ok(ApiResult::ok(points)),
-        Err(e) => Ok(map_err(e)),
+        Ok(points) => Ok(points),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub async fn lab_run_logs(args: LabRunLogsArgs) -> Result<ApiResult<String>, String> {
+pub async fn lab_run_logs(args: LabRunLogsArgs) -> Result<String, CommandError> {
     let vault_pb = PathBuf::from(&args.vault);
     let (_store, _campaign, run) =
         match load_campaign_and_run(&args.vault, &args.campaign_id, &args.run_id) {
             Ok(triple) => triple,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
     let machine = match resolve_machine(Some(&vault_pb), Some(&run.machine_id)) {
         Ok(m) => m,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     match tail_run_logs(&machine, &run, args.lines.unwrap_or(150)).await {
-        Ok(text) => Ok(ApiResult::ok(text)),
-        Err(e) => Ok(map_err(e)),
+        Ok(text) => Ok(text),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -444,16 +439,16 @@ pub async fn lab_run_logs(args: LabRunLogsArgs) -> Result<ApiResult<String>, Str
 pub async fn lab_run_cancel(
     app: tauri::AppHandle,
     args: LabRunKeyArgs,
-) -> Result<ApiResult<RunRecord>, String> {
+) -> Result<RunRecord, CommandError> {
     let vault_pb = PathBuf::from(&args.vault);
     let (_store, campaign, run) =
         match load_campaign_and_run(&args.vault, &args.campaign_id, &args.run_id) {
             Ok(triple) => triple,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
     let machine = match resolve_machine(Some(&vault_pb), Some(&run.machine_id)) {
         Ok(m) => m,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     match cancel_run(&vault_pb, &machine, &campaign, run).await {
         Ok(cancelled) => {
@@ -465,9 +460,9 @@ pub async fn lab_run_cancel(
                     new_metrics_count: 0,
                 }),
             );
-            Ok(ApiResult::ok(cancelled))
+            Ok(cancelled)
         }
-        Err(e) => Ok(map_err(e)),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -475,12 +470,12 @@ pub async fn lab_run_cancel(
 pub async fn lab_run_decide(
     app: tauri::AppHandle,
     args: LabRunDecideArgs,
-) -> Result<ApiResult<RunRecord>, String> {
+) -> Result<RunRecord, CommandError> {
     let vault_pb = PathBuf::from(&args.vault);
     let (_store, mut campaign, run) =
         match load_campaign_and_run(&args.vault, &args.campaign_id, &args.run_id) {
             Ok(triple) => triple,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
     let machine = resolve_machine(Some(&vault_pb), Some(&run.machine_id)).ok();
     match decide_run(
@@ -502,9 +497,9 @@ pub async fn lab_run_decide(
                     new_metrics_count: 0,
                 }),
             );
-            Ok(ApiResult::ok(updated))
+            Ok(updated)
         }
-        Err(e) => Ok(map_err(e)),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -512,11 +507,11 @@ pub async fn lab_run_decide(
 pub async fn lab_metric_log(
     app: tauri::AppHandle,
     args: LabMetricLogArgs,
-) -> Result<ApiResult<RunRecord>, String> {
+) -> Result<RunRecord, CommandError> {
     let (store, campaign, mut run) =
         match load_campaign_and_run(&args.vault, &args.campaign_id, &args.run_id) {
             Ok(triple) => triple,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
     let mut metrics = HashMap::new();
     for (k, v) in args.values {
@@ -526,7 +521,7 @@ pub async fn lab_metric_log(
         }
     }
     if metrics.is_empty() {
-        return Ok(map_err(AppError::domain(
+        return Err(CommandError::from(AppError::domain(
             "invalid_metric",
             "values must contain at least one finite number",
         )));
@@ -541,7 +536,7 @@ pub async fn lab_metric_log(
         .and_then(|_| store.save_run(&run))
         .and_then(|_| store.sync_run_to_table(&campaign, &run))
     {
-        return Ok(map_err(e));
+        return Err(CommandError::from(e));
     }
     let _ = emit_global(
         &app,
@@ -551,7 +546,7 @@ pub async fn lab_metric_log(
             new_metrics_count: 1,
         }),
     );
-    Ok(ApiResult::ok(run))
+    Ok(run)
 }
 
 #[tauri::command]
@@ -559,9 +554,9 @@ pub async fn lab_start_polling(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     vault: String,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     start_poller(app, vault, window.label().to_owned()).await;
-    Ok(ApiResult::ok(()))
+    Ok(())
 }
 
 #[tauri::command]
@@ -569,7 +564,7 @@ pub async fn lab_stop_polling(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     vault: String,
-) -> Result<ApiResult<()>, String> {
+) -> Result<(), CommandError> {
     super::service::stop_poller(&app, &vault, window.label()).await;
-    Ok(ApiResult::ok(()))
+    Ok(())
 }

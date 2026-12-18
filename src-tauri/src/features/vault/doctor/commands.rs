@@ -7,7 +7,7 @@ use super::{
 };
 use crate::app::command_util::{lock_wiki_index, try_vault};
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::markdown::wiki::WikiIndexState;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -70,22 +70,22 @@ pub fn doctor_set_dirty_paths(
     window: tauri::WebviewWindow,
     args: DoctorSetDirtyPathsArgs,
     state: State<'_, DoctorDirtyPathsState>,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     match state.set(window.label(), &args.vault_path, &args.dirty_paths) {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(AppError::message(format!(
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(AppError::message(format!(
             "doctor dirty paths lock: {error}"
-        ))),
+        )))),
     }
 }
 
 #[tauri::command]
-pub async fn doctor_check(args: DoctorCheckArgs) -> ApiResult<DoctorReport> {
+pub async fn doctor_check(args: DoctorCheckArgs) -> Result<DoctorReport, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match diagnose(&vault) {
-            Ok(report) => ApiResult::ok(report),
-            Err(error) => map_err(error),
+            Ok(report) => Ok(report),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
     .await
@@ -100,24 +100,26 @@ pub struct DoctorFixCatalogDuplicatesArgs {
 #[tauri::command]
 pub async fn doctor_fix_catalog_duplicates(
     args: DoctorFixCatalogDuplicatesArgs,
-) -> ApiResult<DuplicateRepairResult> {
+) -> Result<DuplicateRepairResult, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match apply_catalog_duplicate_repairs(&vault) {
-            Ok(result) => ApiResult::ok(result),
-            Err(error) => map_err(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
     .await
 }
 
 #[tauri::command]
-pub async fn doctor_ignore_aliases(args: DoctorIgnoreAliasesArgs) -> ApiResult<DoctorVaultState> {
+pub async fn doctor_ignore_aliases(
+    args: DoctorIgnoreAliasesArgs,
+) -> Result<DoctorVaultState, CommandError> {
     run_blocking(move || {
         let vault = PathBuf::from(&args.vault_path);
         match set_ignored_alias_paths(&vault, &args.paths, args.ignore) {
-            Ok(state) => ApiResult::ok(state),
-            Err(error) => map_err(error),
+            Ok(state) => Ok(state),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
     .await
@@ -129,16 +131,16 @@ async fn run_repair<T: serde::Serialize + Send + 'static>(
     dirty_state: State<'_, DoctorDirtyPathsState>,
     root: String,
     mut dirty_paths: Vec<String>,
-    repair: impl FnOnce(&str, &[String]) -> ApiResult<T> + Send + 'static,
-) -> ApiResult<T> {
+    repair: impl FnOnce(&str, &[String]) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
     let state = dirty_state.inner().clone();
     run_blocking(move || {
         match state.get(&root) {
             Ok(paths) => dirty_paths.extend(paths),
             Err(error) => {
-                return map_err(AppError::message(format!(
+                return Err(CommandError::from(AppError::message(format!(
                     "doctor dirty paths lock: {error}"
-                )))
+                ))))
             }
         }
         repair(&root, &dirty_paths)
@@ -151,9 +153,9 @@ pub async fn doctor_apply_aliases(
     args: DoctorApplyAliasesArgs,
     index: State<'_, WikiIndexState>,
     dirty_state: State<'_, DoctorDirtyPathsState>,
-) -> Result<ApiResult<AliasRepairResult>, String> {
+) -> Result<AliasRepairResult, CommandError> {
     let index = index.handle();
-    Ok(run_repair(
+    run_repair(
         dirty_state,
         args.vault_path,
         args.dirty_paths,
@@ -164,33 +166,35 @@ pub async fn doctor_apply_aliases(
                     if !result.updated_paths.is_empty() {
                         let mut guard = lock_wiki_index!(index);
                         if let Err(error) = guard.rebuild(root) {
-                            return map_err(AppError::message(format!(
+                            return Err(CommandError::from(AppError::message(format!(
                                 "aliases updated but Wiki index rebuild failed: {error}"
-                            )));
+                            ))));
                         }
                     }
-                    ApiResult::ok(result)
+                    Ok(result)
                 }
-                Err(error) => ApiResult::err_with_details(
+                Err(error) => Err(CommandError::from_err_with_details(
                     AppError::message(error.to_string()),
                     serde_json::to_value(&error).unwrap_or_default(),
-                ),
+                )),
             }
         },
     )
-    .await)
+    .await
 }
 
 #[tauri::command]
-pub async fn doctor_plan_wikilinks(args: DoctorPlanWikilinksArgs) -> ApiResult<WikilinkRepairPlan> {
+pub async fn doctor_plan_wikilinks(
+    args: DoctorPlanWikilinksArgs,
+) -> Result<WikilinkRepairPlan, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match plan_wikilink_repairs(&vault) {
-            Ok(plan) => ApiResult::ok(plan),
-            Err(error) => ApiResult::err_with_details(
+            Ok(plan) => Ok(plan),
+            Err(error) => Err(CommandError::from_err_with_details(
                 AppError::message(error.to_string()),
                 serde_json::to_value(&error).unwrap_or_default(),
-            ),
+            )),
         }
     })
     .await
@@ -209,20 +213,20 @@ pub struct DoctorApplyVisualMarksArgs {
 pub async fn doctor_apply_visual_marks(
     args: DoctorApplyVisualMarksArgs,
     dirty_state: State<'_, DoctorDirtyPathsState>,
-) -> Result<ApiResult<VisualMarkRepairResult>, String> {
-    Ok(run_repair(
+) -> Result<VisualMarkRepairResult, CommandError> {
+    run_repair(
         dirty_state,
         args.vault_path,
         args.dirty_paths,
         move |root, dirty_paths| {
             let vault = PathBuf::from(root);
             match apply_visual_mark_repairs(&vault, &args.changes, dirty_paths) {
-                Ok(result) => ApiResult::ok(result),
-                Err(error) => map_err(error),
+                Ok(result) => Ok(result),
+                Err(error) => Err(CommandError::from(error)),
             }
         },
     )
-    .await)
+    .await
 }
 
 #[tauri::command]
@@ -230,9 +234,9 @@ pub async fn doctor_apply_wikilinks(
     args: DoctorApplyWikilinksArgs,
     index: State<'_, WikiIndexState>,
     dirty_state: State<'_, DoctorDirtyPathsState>,
-) -> Result<ApiResult<WikilinkRepairResult>, String> {
+) -> Result<WikilinkRepairResult, CommandError> {
     let index = index.handle();
-    Ok(run_repair(
+    run_repair(
         dirty_state,
         args.vault_path,
         args.dirty_paths,
@@ -243,19 +247,19 @@ pub async fn doctor_apply_wikilinks(
                     if !result.updated_paths.is_empty() {
                         let mut guard = lock_wiki_index!(index);
                         if let Err(error) = guard.rebuild(root) {
-                            return map_err(AppError::message(format!(
+                            return Err(CommandError::from(AppError::message(format!(
                                 "wikilinks updated but Wiki index rebuild failed: {error}"
-                            )));
+                            ))));
                         }
                     }
-                    ApiResult::ok(result)
+                    Ok(result)
                 }
-                Err(error) => ApiResult::err_with_details(
+                Err(error) => Err(CommandError::from_err_with_details(
                     AppError::message(error.to_string()),
                     serde_json::to_value(&error).unwrap_or_default(),
-                ),
+                )),
             }
         },
     )
-    .await)
+    .await
 }

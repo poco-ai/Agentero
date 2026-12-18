@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/tooltip";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
@@ -93,15 +93,21 @@ export function AlphaXivAuthCard({ alphaxiv }: { alphaxiv: AlphaXivSettings }) {
 		setPending("test");
 		try {
 			if (pastedNew) {
-				const result = await callApi(() => commands.alphaxivSaveKey(trimmed), {
-					fallback: t("general.alphaxiv.testFailed"),
-				});
+				const result = await callCommand(
+					() => commands.alphaxivSaveKey(trimmed),
+					{
+						fallback: t("general.alphaxiv.testFailed"),
+					},
+				);
 				applyExternalSettings(result.settings as AppSettings);
 				setProbedLabel(result.account.label);
 			} else {
-				const account = await callApi(() => commands.alphaxivTestKey(trimmed), {
-					fallback: t("general.alphaxiv.testFailed"),
-				});
+				const account = await callCommand(
+					() => commands.alphaxivTestKey(trimmed),
+					{
+						fallback: t("general.alphaxiv.testFailed"),
+					},
+				);
 				setProbedLabel(account.label);
 			}
 			setProbe("ok");
@@ -119,7 +125,7 @@ export function AlphaXivAuthCard({ alphaxiv }: { alphaxiv: AlphaXivSettings }) {
 		if (pending) return;
 		setPending("clear");
 		try {
-			const next = await callApi(() => commands.alphaxivClearKey(), {
+			const next = await callCommand(() => commands.alphaxivClearKey(), {
 				fallback: t("general.alphaxiv.clearFailed"),
 			});
 			applyExternalSettings(next as AppSettings);

@@ -4,7 +4,7 @@ import { SettingsRow } from "@/components/settings/settings-layout";
 import { Switch } from "@/components/ui/switch";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { commands, events, type WordStatus } from "@/lib/core/bindings";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isMacOS, isTauri, isWindows } from "@/lib/core/tauri";
 import { wordError } from "@/lib/word/errors";
@@ -38,7 +38,9 @@ export function WordSettings() {
 				onCheckedChange={async (enabled) => {
 					setBusy(true);
 					try {
-						setStatus(await callResult(() => commands.wordSetEnabled(enabled)));
+						setStatus(
+							await callCommand(() => commands.wordSetEnabled(enabled)),
+						);
 					} catch (error) {
 						notifyError(wordError(error));
 					} finally {

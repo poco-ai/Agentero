@@ -136,7 +136,7 @@ export function SidebarBrowserAnnotations({
 				},
 			});
 			if (id !== operation.current) return;
-			if (response.status === "error") throw new Error(response.error);
+			if (response.status === "error") throw new Error(response.error.message);
 			if (!response.data) return;
 			const capture = normalizeBrowserCapture(response.data);
 			const image = await cropBrowserAnnotation(

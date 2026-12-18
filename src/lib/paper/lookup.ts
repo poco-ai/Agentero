@@ -12,7 +12,7 @@ import {
 	type SkillDiscovery,
 	type SkillImportResult,
 } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { type AppSettings, DEFAULT_TRANSLATOR_BASE_URL } from "@/lib/settings";
 
@@ -150,7 +150,7 @@ export async function addPapersByIdentifiers(opts: {
 		throw new Error(i18n.t("sidebar:lookup.batchEmpty"));
 	}
 
-	const result = await callApiResult(
+	const result = await callCommand(
 		() =>
 			commands.lookupImportBatch({
 				vaultPath: opts.vaultRoot,
@@ -183,7 +183,7 @@ export async function installDiscoveredSkills(opts: {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:lookup.desktopOnly"));
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.skillInstall({
 				vaultPath: opts.vaultRoot,
@@ -198,7 +198,7 @@ export async function discardSkillDiscovery(
 	discoveryId: string,
 ): Promise<void> {
 	if (!isTauri()) return;
-	await callApi(() => commands.skillDiscard(discoveryId), {
+	await callCommand(() => commands.skillDiscard(discoveryId), {
 		fallback: i18n.t("sidebar:lookup.fetchFailed"),
 	});
 }
@@ -271,7 +271,7 @@ export async function importLocalPdfs(opts: {
 	}
 	if (!entries.length) return null;
 
-	const result = await callApiResult(
+	const result = await callCommand(
 		() =>
 			commands.paperImportLocalPdf({
 				vaultPath: opts.vaultRoot,

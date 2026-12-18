@@ -4,7 +4,7 @@ import {
 	commands,
 	events,
 } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 export type BridgeStatus = {
 	enabled: boolean;
@@ -65,23 +65,23 @@ export async function bridgeStart(args: {
 	hostName: string;
 	relayEndpoint?: string;
 }): Promise<BridgeStatus> {
-	return statusFromWire(await callApi(() => commands.bridgeStart(args)));
+	return statusFromWire(await callCommand(() => commands.bridgeStart(args)));
 }
 
 export async function bridgeStop(): Promise<void> {
-	await callApi(() => commands.bridgeStop());
+	await callCommand(() => commands.bridgeStop());
 }
 
 export async function bridgeHostStatus(): Promise<BridgeStatus> {
-	return statusFromWire(await callApi(() => commands.bridgeStatus()));
+	return statusFromWire(await callCommand(() => commands.bridgeStatus()));
 }
 
 export function bridgeOffer(): Promise<BridgeOfferResult> {
-	return callApi(() => commands.bridgeOffer());
+	return callCommand(() => commands.bridgeOffer());
 }
 
 export async function bridgeDevices(): Promise<BridgeDevice[]> {
-	const devices = await callApi(() => commands.bridgeDevices());
+	const devices = await callCommand(() => commands.bridgeDevices());
 	return devices.map(deviceFromWire);
 }
 
@@ -91,13 +91,13 @@ export function bridgeRespondToPairing(
 	write: boolean,
 	agent: boolean,
 ): Promise<boolean> {
-	return callApi(() =>
+	return callCommand(() =>
 		commands.bridgePairRespond(requestId, allowed, write, agent),
 	);
 }
 
 export function bridgeRevokeDevice(deviceId: string): Promise<boolean> {
-	return callApi(() => commands.bridgeRevokeDevice(deviceId));
+	return callCommand(() => commands.bridgeRevokeDevice(deviceId));
 }
 
 export function listenPairingRequest(

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { commands } from "@/lib/core/bindings";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { errorMessage, notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
@@ -19,7 +19,7 @@ let nativeRecordingQueue = Promise.resolve();
 let nativeRecordingHolds = 0;
 function setNativeRecording(recording: boolean): Promise<void> {
 	const request = nativeRecordingQueue.then(async () => {
-		await callResult(() => commands.setMenuShortcutRecording(recording));
+		await callCommand(() => commands.setMenuShortcutRecording(recording));
 	});
 	nativeRecordingQueue = request.catch(() => {});
 	return request;

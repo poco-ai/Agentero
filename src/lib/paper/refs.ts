@@ -4,7 +4,7 @@
  * the rebuildable `{paper}/source/agentero-cite.json`.
  */
 import { commands } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 export type CitationMeta = {
 	title?: string;
@@ -113,7 +113,7 @@ export async function citationCheckList(
 	vaultPath: string,
 	path: string,
 ): Promise<CitationCheckSidecar | null> {
-	const sidecar = (await callApi(
+	const sidecar = (await callCommand(
 		() => commands.paperCitationCheckList({ vaultPath, path }),
 		{ fallback: "paper_citation_check_list failed" },
 	)) as CitationCheckSidecar | null;
@@ -129,7 +129,7 @@ export async function enqueueCitationCheck(
 	path: string,
 	force = false,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.jobCitationCheckEnqueue({ vaultPath, path, force }),
 		{ fallback: "citation check enqueue failed" },
 	);
@@ -145,7 +145,7 @@ export async function enqueueClaimCheck(
 	path: string,
 	force = false,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.jobClaimCheckEnqueue({ vaultPath, path, force }),
 		{ fallback: "claim check enqueue failed" },
 	);
@@ -161,7 +161,7 @@ export async function attachClaimEvidence(
 	citationId: string,
 	sourcePath: string,
 ): Promise<void> {
-	await callApi(
+	await callCommand(
 		() =>
 			commands.paperClaimEvidenceAttach({
 				vaultPath,
@@ -180,7 +180,7 @@ export async function paperRefsList(
 ): Promise<CiteSidecar | null> {
 	// Wire sidecars carry serde `null` on absent optionals; domain readers
 	// treat them as absent, so fold once at the boundary.
-	const sidecar = (await callApi(
+	const sidecar = (await callCommand(
 		() => commands.paperRefsList({ vaultPath, path }),
 		{ fallback: "paper_refs_list failed" },
 	)) as CiteSidecar | null;
@@ -193,7 +193,7 @@ export async function paperRefsParse(
 	path: string,
 	force = false,
 ): Promise<CiteSidecar> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.paperRefsParse({ vaultPath, path, force }),
 		{ fallback: "paper_refs_parse failed" },
 	)) as CiteSidecar;
@@ -211,7 +211,7 @@ export async function loadPaperRefsReadOnly(
 ): Promise<CiteSidecar | null> {
 	const sidecar = await paperRefsList(vaultPath, path).catch(() => null);
 	if (!sidecar) {
-		void callApiResult(
+		void callCommand(
 			() => commands.jobParseRefsEnqueue({ vaultPath, path, force: false }),
 			{ fallback: "refs parse enqueue failed" },
 		).catch(() => undefined);
@@ -271,7 +271,7 @@ export async function libraryCitingScan(
 		force?: boolean;
 	} = {},
 ): Promise<CitingScanResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.libraryCitingScan({
 				vaultPath,

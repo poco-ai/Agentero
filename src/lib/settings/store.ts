@@ -5,7 +5,7 @@ import {
 	commands,
 	events,
 } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { listenEventSafe } from "@/lib/core/tauri-events";
 import {
@@ -158,7 +158,7 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 	loadPromise = (async () => {
 		try {
 			if (isTauri()) {
-				const res = await callApi(() => commands.settingsGet(), {
+				const res = await callCommand(() => commands.settingsGet(), {
 					fallback: "settings_get failed",
 				});
 				let next = normalizeSettings(fromSettingsWire(res.settings));
@@ -331,7 +331,7 @@ export async function saveSettingsAsync(
 	} catch (error) {
 		// A subsequent save or Host notification owns the newer snapshot.
 		if (rollbackOnError && cache === optimistic) {
-			const persisted = await callApi(() => commands.settingsGet())
+			const persisted = await callCommand(() => commands.settingsGet())
 				.then((result) => fromSettingsWire(result.settings))
 				.catch(() => previous);
 			if (cache === optimistic) {
@@ -347,7 +347,7 @@ async function persistToHost(
 	settings: AppSettings,
 	token: number,
 ): Promise<AppSettings> {
-	const res = await callApi(() => commands.settingsSet(settings), {
+	const res = await callCommand(() => commands.settingsSet(settings), {
 		fallback: "settings_set failed",
 	});
 	const next = normalizeSettings(fromSettingsWire(res));

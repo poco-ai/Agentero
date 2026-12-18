@@ -342,12 +342,12 @@ pub(super) fn caller_path(reported: &str, request: &std::path::Path) -> String {
 pub async fn latex_build_artifacts(
     root_path: String,
     build: Option<LatexBuildOptions>,
-) -> crate::core::error::ApiResult<LatexArtifacts> {
+) -> Result<LatexArtifacts, crate::core::error::CommandError> {
     match artifacts(std::path::Path::new(&root_path), &build.unwrap_or_default()) {
-        Ok(value) => crate::core::error::ApiResult::ok(value),
-        Err(message) => {
-            crate::core::error::ApiResult::err(crate::core::error::AppError::message(message))
-        }
+        Ok(value) => Ok(value),
+        Err(message) => Err(crate::core::error::CommandError::from(
+            crate::core::error::AppError::message(message),
+        )),
     }
 }
 

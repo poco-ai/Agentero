@@ -10,7 +10,7 @@ import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
 import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { commands } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import {
 	reconcileProjectedJobsForVault,
 	registerActiveVaultLookup,
@@ -150,7 +150,7 @@ export function registerLifecycleHandlers(): () => void {
 				void maybeShowPaperBackfill(vaultId);
 				// Auto-ingest: adopt bare papers/ folders created while the app
 				// was closed; the FS watcher only covers the live session.
-				void callApiResult(
+				void callCommand(
 					() => commands.paperIngestReconcile({ vaultPath: vaultId }),
 					{ fallback: "paper ingest reconcile failed" },
 				).catch(() => undefined);

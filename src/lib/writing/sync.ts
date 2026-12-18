@@ -4,7 +4,7 @@
  */
 
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 export type {
 	WritingGitCommit,
@@ -18,10 +18,10 @@ export const syncWritingProject = (
 	projectDir: string,
 	remote: string,
 	branch: string,
-) => callApi(() => commands.writingSyncProject(projectDir, remote, branch));
+) => callCommand(() => commands.writingSyncProject(projectDir, remote, branch));
 export const loadWritingGitLog = (projectDir: string) =>
-	callApi(() => commands.writingGitLog(projectDir));
+	callCommand(() => commands.writingGitLog(projectDir));
 export const loadWritingGitDiff = (projectDir: string, commit: string) =>
-	callApi(() => commands.writingGitDiff(projectDir, commit));
+	callCommand(() => commands.writingGitDiff(projectDir, commit));
 export const restoreWritingRevision = (projectDir: string, commit: string) =>
-	callApi(() => commands.writingGitRestore(projectDir, commit));
+	callCommand(() => commands.writingGitRestore(projectDir, commit));

@@ -1,8 +1,8 @@
 //! `paper_refs_parse` / `paper_refs_list` / `library_citing_scan` — reference
 //! commands.
 
-use crate::app::command_util::{try_vault, try_vault_ok};
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::app::command_util::try_vault;
+use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
 use agentero_core::features::paper::import::download::AssetDownloadProgress;
 use serde::Deserialize;
@@ -46,18 +46,20 @@ pub struct LibraryCitingScanArgs {
 #[tauri::command]
 pub async fn paper_refs_parse(
     args: PaperRefsParseArgs,
-) -> Result<ApiResult<super::CiteSidecar>, String> {
+) -> Result<super::CiteSidecar, CommandError> {
     let op = OpTimer::start_with(
         "paper_refs_parse",
         format!("path={} force={}", trunc(&args.path, 120), args.force),
     );
-    let vault = try_vault_ok!(&args.vault_path, op);
-    Ok(op.finish_result(super::parse_paper_refs(&vault, &args.path, true, args.force).await))
+    let vault = try_vault!(&args.vault_path, op);
+    op.finish_result(super::parse_paper_refs(&vault, &args.path, true, args.force).await)
 }
 
 /// Read the existing reference sidecar; `None` when it has not been parsed yet.
 #[tauri::command]
-pub async fn paper_refs_list(args: PaperRefsListArgs) -> ApiResult<Option<super::CiteSidecar>> {
+pub async fn paper_refs_list(
+    args: PaperRefsListArgs,
+) -> Result<Option<super::CiteSidecar>, CommandError> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
             "paper_refs_list",
@@ -69,7 +71,7 @@ pub async fn paper_refs_list(args: PaperRefsListArgs) -> ApiResult<Option<super:
             Err(_) => {
                 let err = AppError::message("invalid paper path");
                 op.finish_err(&err);
-                return map_err(err);
+                return Err(CommandError::from(err));
             }
         };
         let sidecar_path = vault.join(rel).join("source").join(super::SIDECAR_FILE);
@@ -96,7 +98,9 @@ pub struct CitationCitedByArgs {
 /// reference sidecar (same matching rules as the reference panel's
 /// "In library" check), so it stays a lazy, per-expand lookup.
 #[tauri::command]
-pub async fn citation_cited_by(args: CitationCitedByArgs) -> ApiResult<Vec<super::CitedByPaper>> {
+pub async fn citation_cited_by(
+    args: CitationCitedByArgs,
+) -> Result<Vec<super::CitedByPaper>, CommandError> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
             "citation_cited_by",
@@ -127,7 +131,7 @@ pub struct PaperCitationCheckListArgs {
 #[tauri::command]
 pub async fn paper_citation_check_list(
     args: PaperCitationCheckListArgs,
-) -> ApiResult<Option<super::CitationCheckSidecar>> {
+) -> Result<Option<super::CitationCheckSidecar>, CommandError> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
             "paper_citation_check_list",
@@ -139,7 +143,7 @@ pub async fn paper_citation_check_list(
             Err(_) => {
                 let err = AppError::message("invalid paper path");
                 op.finish_err(&err);
-                return map_err(err);
+                return Err(CommandError::from(err));
             }
         };
         let sidecar_path = vault
@@ -156,7 +160,7 @@ pub async fn paper_citation_check_list(
 pub async fn library_citing_scan(
     app: tauri::AppHandle,
     args: LibraryCitingScanArgs,
-) -> Result<ApiResult<super::citing::CitingScanResult>, String> {
+) -> Result<super::citing::CitingScanResult, CommandError> {
     let op = OpTimer::start_with(
         "library_citing_scan",
         format!(
@@ -164,7 +168,7 @@ pub async fn library_citing_scan(
             args.since_days, args.budget, args.force
         ),
     );
-    let vault = try_vault_ok!(&args.vault_path, op);
+    let vault = try_vault!(&args.vault_path, op);
 
     let mut opts = super::citing::ScanOptions::default();
     if let Some(days) = args.since_days {
@@ -217,7 +221,7 @@ pub async fn library_citing_scan(
     )
     .await;
 
-    Ok(op.finish_result(result))
+    op.finish_result(result)
 }
 
 #[tauri::command]
@@ -225,7 +229,7 @@ pub async fn library_similarity_graph(
     vault_path: String,
     paths: Vec<String>,
     extra: Vec<String>,
-) -> ApiResult<super::similarity::SimilarityGraph> {
+) -> Result<super::similarity::SimilarityGraph, CommandError> {
     crate::core::blocking::run_blocking(move || {
         let vault = try_vault!(&vault_path);
         OpTimer::start("library_similarity_graph")
@@ -235,14 +239,20 @@ pub async fn library_similarity_graph(
 }
 
 #[tauri::command]
-pub async fn library_graph_enrich(vault_path: String, queries: Vec<String>) -> ApiResult<()> {
+pub async fn library_graph_enrich(
+    vault_path: String,
+    queries: Vec<String>,
+) -> Result<(), CommandError> {
     let vault = try_vault!(&vault_path);
     OpTimer::start("library_graph_enrich")
         .finish_result(super::similarity::enrich(&vault, queries).await)
 }
 
 #[tauri::command]
-pub async fn library_graph_discover(vault_path: String, query: String) -> ApiResult<Vec<String>> {
+pub async fn library_graph_discover(
+    vault_path: String,
+    query: String,
+) -> Result<Vec<String>, CommandError> {
     let vault = try_vault!(&vault_path);
     OpTimer::start("library_graph_discover")
         .finish_result(super::similarity::discover(&vault, &query).await)
@@ -261,7 +271,9 @@ pub struct PaperClaimEvidenceAttachArgs {
 /// Store a full text the user supplies for one cited reference, so the claim
 /// check can read it when the open-access copy sits behind a login wall.
 #[tauri::command]
-pub async fn paper_claim_evidence_attach(args: PaperClaimEvidenceAttachArgs) -> ApiResult<String> {
+pub async fn paper_claim_evidence_attach(
+    args: PaperClaimEvidenceAttachArgs,
+) -> Result<String, CommandError> {
     crate::core::blocking::run_blocking(move || {
         let op = OpTimer::start_with(
             "paper_claim_evidence_attach",
@@ -273,7 +285,7 @@ pub async fn paper_claim_evidence_attach(args: PaperClaimEvidenceAttachArgs) -> 
             Err(_) => {
                 let err = AppError::message("invalid paper path");
                 op.finish_err(&err);
-                return map_err(err);
+                return Err(CommandError::from(err));
             }
         };
         op.finish_result(super::attach_claim_evidence(

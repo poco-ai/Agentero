@@ -25,7 +25,7 @@ import i18n from "@/i18n";
 import type { AlphaXivFolder, AlphaXivFolderPaper } from "@/lib/core/bindings";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { type ApiError, callApi } from "@/lib/core/ipc";
+import { type ApiError, callCommand } from "@/lib/core/ipc";
 import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { isMobileApp, isTauri } from "@/lib/core/tauri";
@@ -291,7 +291,7 @@ export function AlphaXivImportDialog({
 			return;
 		}
 		setLoading(true);
-		void callApi(() => commands.alphaxivListFolders(), {
+		void callCommand(() => commands.alphaxivListFolders(), {
 			fallback: i18n.t("sidebar:alphaxivImport.loadFailed"),
 		})
 			.then((loaded) => {

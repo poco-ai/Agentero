@@ -5,7 +5,7 @@ import {
 	commands,
 	type PropertyOption_Serialize,
 } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { isTauri } from "@/lib/core/tauri";
 import { patchSettings, settingsStore } from "@/lib/settings/react-store";
@@ -67,7 +67,7 @@ export async function loadCustomProperties(
 	}
 	customPropertiesStore.setState({ loading: true });
 	try {
-		const data = await callApi(() =>
+		const data = await callCommand(() =>
 			commands.catalogListProperties({ vaultPath }),
 		);
 		if (!currentRead()) return;
@@ -109,7 +109,7 @@ export async function createCustomProperty(
 	if (vaultPathOverride && vaultPathOverride !== vaultPath) return null;
 	if (!vaultPath || !isTauri()) return null;
 	try {
-		const prop = await callApi(() =>
+		const prop = await callCommand(() =>
 			commands.catalogCreateProperty({
 				vaultPath,
 				name,
@@ -150,7 +150,7 @@ export async function updateCustomProperty(
 	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return null;
 	try {
-		const updated = await callApi(() =>
+		const updated = await callCommand(() =>
 			commands.catalogUpdateProperty({
 				vaultPath,
 				property: {
@@ -194,7 +194,7 @@ export async function deleteCustomProperty(
 	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
-		await callApi(() =>
+		await callCommand(() =>
 			commands.catalogDeleteProperty({ vaultPath, propertyId }),
 		);
 		if (!session.isActive()) return false;
@@ -236,7 +236,7 @@ export async function setPaperCustomProperty(
 	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
-		await callApi(() =>
+		await callCommand(() =>
 			commands.catalogSetPaperProperty({
 				vaultPath,
 				paperPath,
@@ -276,7 +276,7 @@ export async function createOptionAndSetCustomProperty(
 	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
-		const res = await callApi(() =>
+		const res = await callCommand(() =>
 			commands.catalogCreateOptionAndSet({
 				vaultPath,
 				paperPath,
@@ -313,7 +313,7 @@ export async function deleteCustomPropertyOption(
 	const { vaultPath } = session;
 	if (!vaultPath || !isTauri()) return false;
 	try {
-		const updated = await callApi(() =>
+		const updated = await callCommand(() =>
 			commands.catalogDeletePropertyOption({
 				vaultPath,
 				propertyId,

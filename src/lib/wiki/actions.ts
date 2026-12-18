@@ -6,7 +6,7 @@
 
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { isUnderPapers } from "@/lib/paper";
 import { refreshLibrary } from "@/lib/paper/library-store";
@@ -189,7 +189,7 @@ export async function handleExternalRename(
 	// workspace remap below still keeps tabs pointing at the new disk path.
 	if (isUnderPapers(fromAbs) && isUnderPapers(toAbs)) {
 		try {
-			await callApi(() =>
+			await callCommand(() =>
 				commands.paperRepath({ vaultPath: root, fromRel, toRel }),
 			);
 		} catch (error) {

@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
 
-use crate::core::error::ApiResult;
 use crate::core::error::AppError;
+use crate::core::error::CommandError;
 use crate::features::jobs::JobCenter;
 use crate::features::jobs::JobKind;
 use crate::features::jobs::RunOutcome;
@@ -109,11 +109,11 @@ fn latexmk_engine_flag(engine: &str) -> Option<&'static str> {
 /// omitted (not greyed out); without latexmk the list is empty and the compile
 /// button stays hidden.
 #[tauri::command]
-pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
+pub async fn detect_latex_engines() -> Result<Vec<LatexEngine>, CommandError> {
     // latexmk drives the whole build (engine, bibtex, reruns); without it
     // there is nothing to offer.
     let Some(latexmk) = resolve_engine("latexmk") else {
-        return ApiResult::ok(Vec::new());
+        return Ok(Vec::new());
     };
 
     let engines = LATEX_ENGINES
@@ -127,7 +127,7 @@ pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
         .collect::<Vec<_>>();
 
     log::debug!("detected LaTeX engines: {:?}", engines);
-    ApiResult::ok(engines)
+    Ok(engines)
 }
 
 /// Clean the regenerable LaTeX intermediates for one source (`latexmk -c`):
@@ -139,28 +139,34 @@ pub async fn detect_latex_engines() -> ApiResult<Vec<LatexEngine>> {
 /// pdflatex gave an error in previous invocation". Clearing the
 /// intermediates resets that database so the next compile is a full run.
 #[tauri::command]
-pub async fn clean_latex_aux_files(tex_path: String) -> ApiResult<()> {
+pub async fn clean_latex_aux_files(tex_path: String) -> Result<(), CommandError> {
     let tex_path = PathBuf::from(&tex_path);
     if !tex_path.is_file() {
-        return ApiResult::err(AppError::message(format!(
+        return Err(CommandError::from(AppError::message(format!(
             "tex file not found: {}",
             tex_path.display()
-        )));
+        ))));
     }
     let Some(cwd) = tex_path.parent().map(Path::to_path_buf) else {
-        return ApiResult::err(AppError::message("cannot determine parent directory"));
+        return Err(CommandError::from(AppError::message(
+            "cannot determine parent directory",
+        )));
     };
     let Some(basename) = tex_path
         .file_name()
         .and_then(|n| n.to_str())
         .map(str::to_string)
     else {
-        return ApiResult::err(AppError::message("invalid tex file name"));
+        return Err(CommandError::from(AppError::message(
+            "invalid tex file name",
+        )));
     };
     // GUI apps inherit launchd's minimal PATH — resolve latexmk the same way
     // the compile runner does and spawn the absolute path.
     let Some(latexmk) = resolve_engine("latexmk") else {
-        return ApiResult::err(AppError::message("latexmk not found on this system"));
+        return Err(CommandError::from(AppError::message(
+            "latexmk not found on this system",
+        )));
     };
 
     log::info!(
@@ -183,10 +189,14 @@ pub async fn clean_latex_aux_files(tex_path: String) -> ApiResult<()> {
 
     let output = match crate::core::process::command_output(&mut cmd).await {
         Ok(output) => output,
-        Err(e) => return ApiResult::err(AppError::message(format!("failed to run latexmk: {e}"))),
+        Err(e) => {
+            return Err(CommandError::from(AppError::message(format!(
+                "failed to run latexmk: {e}"
+            ))))
+        }
     };
     if output.status.success() {
-        return ApiResult::ok(());
+        return Ok(());
     }
     // Prefer stderr for the failure message; latexmk -c reports its errors
     // there, falling back to whatever stdout captured.
@@ -208,11 +218,11 @@ pub async fn clean_latex_aux_files(tex_path: String) -> ApiResult<()> {
     } else {
         tail
     };
-    ApiResult::err(AppError::message(if tail.is_empty() {
+    Err(CommandError::from(AppError::message(if tail.is_empty() {
         format!("latexmk clean exited with {}", output.status)
     } else {
         tail
-    }))
+    })))
 }
 
 /// One chktex finding, mapped to editor coordinates (1-based line/column plus
@@ -271,9 +281,12 @@ fn parse_chktex_output(stdout: &str) -> Vec<LatexLintDiagnostic> {
 /// empty list when chktex is absent: linting degrades to the language pack's
 /// built-in checks instead of erroring on every keystroke.
 #[tauri::command]
-pub async fn chktex_lint(tex_path: String, content: String) -> ApiResult<Vec<LatexLintDiagnostic>> {
+pub async fn chktex_lint(
+    tex_path: String,
+    content: String,
+) -> Result<Vec<LatexLintDiagnostic>, CommandError> {
     let Some(chktex) = resolve_engine("chktex") else {
-        return ApiResult::ok(Vec::new());
+        return Ok(Vec::new());
     };
     let mut cmd = tokio::process::Command::new(&chktex);
     cmd.args(["-q", "-I0", "-f%l:%c:%d:%k:%n:%m\n"])
@@ -292,7 +305,11 @@ pub async fn chktex_lint(tex_path: String, content: String) -> ApiResult<Vec<Lat
 
     let mut child = match crate::core::process::ProcessTree::spawn(&mut cmd) {
         Ok(child) => child,
-        Err(e) => return ApiResult::err(AppError::message(format!("failed to run chktex: {e}"))),
+        Err(e) => {
+            return Err(CommandError::from(AppError::message(format!(
+                "failed to run chktex: {e}"
+            ))))
+        }
     };
     // Feed the buffer and close stdin (EOF) from a side task so a large
     // document cannot deadlock against stdout being drained.
@@ -307,12 +324,16 @@ pub async fn chktex_lint(tex_path: String, content: String) -> ApiResult<Vec<Lat
         match tokio::time::timeout(std::time::Duration::from_secs(15), child.wait_with_output())
             .await
         {
-            Err(_) => return ApiResult::err(AppError::message("chktex timed out")),
-            Ok(Err(e)) => return ApiResult::err(AppError::message(format!("chktex failed: {e}"))),
+            Err(_) => return Err(CommandError::from(AppError::message("chktex timed out"))),
+            Ok(Err(e)) => {
+                return Err(CommandError::from(AppError::message(format!(
+                    "chktex failed: {e}"
+                ))))
+            }
             Ok(Ok(output)) => output,
         };
 
-    ApiResult::ok(parse_chktex_output(&String::from_utf8_lossy(
+    Ok(parse_chktex_output(&String::from_utf8_lossy(
         &output.stdout,
     )))
 }

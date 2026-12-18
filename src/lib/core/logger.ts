@@ -7,7 +7,7 @@
 
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { perfEmit } from "@/lib/core/perf";
 import { isTauri } from "@/lib/core/tauri";
 
@@ -82,7 +82,7 @@ export const logger = {
 /** Delete / truncate Host log files under the app log directory. */
 export async function clearLogs(): Promise<number> {
 	if (!isTauri()) return 0;
-	return callApi(() => commands.logsClear(), {
+	return callCommand(() => commands.logsClear(), {
 		fallback: "logs_clear failed",
 	});
 }

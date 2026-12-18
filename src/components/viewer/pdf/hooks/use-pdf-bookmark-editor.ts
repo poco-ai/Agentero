@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { notifyError } from "@/lib/core/notify";
 import { isMobileApp } from "@/lib/core/tauri";
@@ -165,7 +165,7 @@ export function usePdfBookmarkEditor({
 			).join("");
 			const saved = await buildPdf(current.bytes, current.nodes);
 			noteBookmarkWrite(filePath);
-			await callApi(() =>
+			await callCommand(() =>
 				commands.pdfSaveBookmarks(filePath, hash, base64(saved)),
 			);
 			// Keep the open document mounted. Swapping pdfBytes mints a new

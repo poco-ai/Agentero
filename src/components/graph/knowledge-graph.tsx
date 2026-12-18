@@ -8,7 +8,7 @@ import {
 } from "@/hooks/use-app-stores";
 import { commands, type JobKind } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
 import type {
@@ -121,7 +121,7 @@ export function KnowledgeGraph({
 
 			setLoading(true);
 			try {
-				const data = await callApiResult(
+				const data = await callCommand(
 					() => commands.vaultGraphSnapshot({ vaultPath: targetVault }),
 					{ fallback: t("sidebarGraph.loadFailed") },
 				);

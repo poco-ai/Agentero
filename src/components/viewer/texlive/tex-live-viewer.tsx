@@ -401,7 +401,7 @@ export function TexLiveViewer({
 				return;
 			}
 			const result = await commands.rtexReadTexFile(session.id, path);
-			if (!result.ok || !result.data) return;
+			if (result.status !== "ok" || !result.data) return;
 			const binary = atob(result.data);
 			const bytes = new Uint8Array(binary.length);
 			for (let i = 0; i < binary.length; i += 1)

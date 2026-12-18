@@ -71,7 +71,7 @@ export async function openSidebarCitation(
 				vault,
 				reference.href,
 			);
-			if (evidence.status === "error") throw new Error(evidence.error);
+			if (evidence.status === "error") throw new Error(evidence.error.message);
 			const { fragment, line: evidenceLine } = evidenceLinkFragment(
 				evidence.data[1],
 			);

@@ -33,7 +33,8 @@ export function useInstitutionProxyHealth(): void {
 				const result = await commands.institutionProxyProbe(null);
 				if (
 					!cancelled &&
-					result.error?.code === "institution_proxy_auth_required"
+					result.status === "error" &&
+					result.error.code === "institution_proxy_auth_required"
 				) {
 					notifyError(
 						i18n.t("settings:general.institutionProxy.cookieExpired"),

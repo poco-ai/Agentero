@@ -18,7 +18,7 @@ import {
 	type MetricPoint,
 	type RunRecord_Serialize,
 } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { matchesVault } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
@@ -113,7 +113,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	loading: false,
 
 	async loadMachines(vault = null) {
-		const machines = await callApiResult(() =>
+		const machines = await callCommand(() =>
 			commands.labMachinesList(vault ?? null),
 		);
 
@@ -122,7 +122,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async saveMachine(machine) {
-		const saved = await callApiResult(() => commands.labMachineSave(machine));
+		const saved = await callCommand(() => commands.labMachineSave(machine));
 		set((s) => {
 			const idx = s.machines.findIndex((m) => m.id === saved.id);
 			const machines =
@@ -135,7 +135,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async removeMachine(id) {
-		const removed = await callApiResult(() => commands.labMachineRemove(id));
+		const removed = await callCommand(() => commands.labMachineRemove(id));
 		if (removed) {
 			set((s) => ({
 				machines: s.machines.filter((m) => m.id !== id),
@@ -147,7 +147,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	async probeMachine(machineId, vault = null) {
 		set((s) => ({ probingIds: { ...s.probingIds, [machineId]: true } }));
 		try {
-			const probe = await callApiResult(() =>
+			const probe = await callCommand(() =>
 				commands.labMachineProbe(vault ?? null, machineId),
 			);
 			set((s) => ({
@@ -176,10 +176,8 @@ export const useLabStore = create<LabState>((set, get) => ({
 	async loadCampaigns(vault) {
 		set({ loading: true });
 		try {
-			const list = await callApiResult(() => commands.labCampaignsList(vault));
-			const allRuns = await callApiResult(() =>
-				commands.labRunList(vault, null),
-			);
+			const list = await callCommand(() => commands.labCampaignsList(vault));
+			const allRuns = await callCommand(() => commands.labRunList(vault, null));
 			const runsByCampaign: Record<string, LabRun[]> = {};
 			for (const c of list) runsByCampaign[c.id] = [];
 			for (const r of allRuns) {
@@ -195,7 +193,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async loadCampaignDetail(vault, campaignId) {
-		const raw = await callApiResult(() =>
+		const raw = await callCommand(() =>
 			commands.labCampaignGet(vault, campaignId),
 		);
 		const campaign = raw.campaign;
@@ -221,7 +219,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async createCampaign(args) {
-		const created = await callApiResult(() =>
+		const created = await callCommand(() =>
 			commands.labCampaignCreate({
 				...args,
 				locale: args.locale ?? i18n.language,
@@ -236,7 +234,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async updateCampaign(args) {
-		const updated = await callApiResult(() => commands.labCampaignUpdate(args));
+		const updated = await callCommand(() => commands.labCampaignUpdate(args));
 		set((s) => ({
 			campaigns: s.campaigns.map((c) => (c.id === updated.id ? updated : c)),
 		}));
@@ -245,7 +243,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async deleteCampaign(vault, campaignId) {
-		const ok = await callApiResult(() =>
+		const ok = await callCommand(() =>
 			commands.labCampaignDelete(vault, campaignId),
 		);
 		if (ok) {
@@ -263,7 +261,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async proposeRun(args) {
-		const run = await callApiResult(() => commands.labRunPropose(args));
+		const run = await callCommand(() => commands.labRunPropose(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -271,7 +269,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async startRun(args) {
-		const run = await callApiResult(() => commands.labRunStart(args));
+		const run = await callCommand(() => commands.labRunStart(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -279,7 +277,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async loadRunMetrics(args) {
-		const points = await callApiResult(() => commands.labRunMetrics(args));
+		const points = await callCommand(() => commands.labRunMetrics(args));
 		set((s) => ({
 			metricsByRun: {
 				...s.metricsByRun,
@@ -290,7 +288,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async cancelRun(args) {
-		const run = await callApiResult(() => commands.labRunCancel(args));
+		const run = await callCommand(() => commands.labRunCancel(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -298,7 +296,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async decideRun(args) {
-		const run = await callApiResult(() => commands.labRunDecide(args));
+		const run = await callCommand(() => commands.labRunDecide(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -306,7 +304,7 @@ export const useLabStore = create<LabState>((set, get) => ({
 	},
 
 	async logMetric(args) {
-		const run = await callApiResult(() => commands.labMetricLog(args));
+		const run = await callCommand(() => commands.labMetricLog(args));
 		set((s) => ({
 			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
 		}));
@@ -380,18 +378,18 @@ export function startLabListeners(vaultPath: string): () => void {
 	scope.onDispose(() => {
 		if (!pollingStarted) return;
 		pollingStarted = false;
-		void callApiResult(() => commands.labStopPolling(vaultPath)).catch(
+		void callCommand(() => commands.labStopPolling(vaultPath)).catch(
 			() => undefined,
 		);
 	});
 	void Promise.all([stopUpdates.ready, stopWakeups.ready])
 		.then(async () => {
 			if (!scope.isActive()) return;
-			await callApiResult(() => commands.labStartPolling(vaultPath));
+			await callCommand(() => commands.labStartPolling(vaultPath));
 			if (scope.isActive()) {
 				pollingStarted = true;
 			} else {
-				void callApiResult(() => commands.labStopPolling(vaultPath)).catch(
+				void callCommand(() => commands.labStopPolling(vaultPath)).catch(
 					() => undefined,
 				);
 			}

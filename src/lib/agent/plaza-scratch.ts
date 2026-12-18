@@ -9,7 +9,7 @@
 
 import { plazaMentionArxivId } from "@/lib/agent/plaza-mention";
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 const PREPARE_TIMEOUT_MS = 60_000;
 
@@ -52,7 +52,7 @@ export async function preparePlazaScratch(
 
 	try {
 		const entries = await withTimeout(
-			callApi(
+			callCommand(
 				() =>
 					commands.plazaScratchPrepare({
 						arxivIds: [...pathsByArxivId.keys()],
@@ -82,14 +82,14 @@ export async function preparePlazaScratch(
 
 /** Scratch cache usage for the Settings row. Throws on IPC failure. */
 export async function plazaScratchStats(): Promise<PlazaScratchStats> {
-	return callApi(() => commands.plazaScratchStats(), {
+	return callCommand(() => commands.plazaScratchStats(), {
 		fallback: "plaza.scratchFailed",
 	});
 }
 
 /** Delete every scratch paper; returns the freed byte count. Throws on failure. */
 export async function plazaScratchClear(): Promise<PlazaScratchClearResult> {
-	return callApi(() => commands.plazaScratchClear(), {
+	return callCommand(() => commands.plazaScratchClear(), {
 		fallback: "plaza.scratchFailed",
 	});
 }

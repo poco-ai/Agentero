@@ -76,8 +76,80 @@ impl AppError {
 pub struct ErrorBody {
     pub code: String,
     pub message: String,
-    #[specta(skip)]
+    #[specta(type = Option<crate::json::Json>)]
     pub details: Option<serde_json::Value>,
+}
+
+/// Unified IPC error returned by `#[tauri::command]` handlers (`Result<T, CommandError>`).
+pub type CommandError = ErrorBody;
+
+impl std::fmt::Display for ErrorBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl ErrorBody {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    pub fn message(message: impl Into<String>) -> Self {
+        Self::new("message", message)
+    }
+
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
+    pub fn from_err_with_details(err: AppError, details: serde_json::Value) -> Self {
+        Self::from(err).with_details(details)
+    }
+}
+
+impl From<AppError> for ErrorBody {
+    fn from(err: AppError) -> Self {
+        Self {
+            code: err.code().to_string(),
+            message: err.to_string(),
+            details: err.details().cloned(),
+        }
+    }
+}
+
+impl From<String> for ErrorBody {
+    fn from(message: String) -> Self {
+        Self::message(message)
+    }
+}
+
+impl From<&str> for ErrorBody {
+    fn from(message: &str) -> Self {
+        Self::message(message)
+    }
+}
+
+impl From<std::io::Error> for ErrorBody {
+    fn from(err: std::io::Error) -> Self {
+        Self::from(AppError::from(err))
+    }
+}
+
+impl From<serde_json::Error> for ErrorBody {
+    fn from(err: serde_json::Error) -> Self {
+        Self::from(AppError::from(err))
+    }
+}
+
+impl From<rusqlite::Error> for ErrorBody {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::from(AppError::from(err))
+    }
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -101,11 +173,7 @@ impl<T: Serialize> ApiResult<T> {
         ApiResult {
             ok: false,
             data: None,
-            error: Some(ErrorBody {
-                code: err.code().to_string(),
-                message: err.to_string(),
-                details: err.details().cloned(),
-            }),
+            error: Some(ErrorBody::from(err)),
         }
     }
 
@@ -113,11 +181,7 @@ impl<T: Serialize> ApiResult<T> {
         Self {
             ok: false,
             data: None,
-            error: Some(ErrorBody {
-                code: err.code().to_string(),
-                message: err.to_string(),
-                details: Some(details),
-            }),
+            error: Some(ErrorBody::from_err_with_details(err, details)),
         }
     }
 }

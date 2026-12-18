@@ -5,7 +5,7 @@ const enqueueTaskSettledMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/core/bindings", () => ({
 	commands: {
 		detectLatexEngines: vi.fn(async () => ({
-			ok: true,
+			status: "ok",
 			data: [{ id: "xelatex", label: "XeLaTeX", path: "/usr/bin/xelatex" }],
 		})),
 	},

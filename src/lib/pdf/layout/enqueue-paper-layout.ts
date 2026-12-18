@@ -7,7 +7,7 @@
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import {
 	awaitTaskSettled,
@@ -132,7 +132,7 @@ export function enqueuePaperLayoutAnalysis(opts: {
 		try {
 			const cached = await readLayoutSidecar(paperAbsPath);
 			if (cached?.regions?.length) return;
-			await callApiResult(
+			await callCommand(
 				() =>
 					commands.jobLayoutAnalyzeEnqueue({
 						vaultPath,
@@ -145,7 +145,7 @@ export function enqueuePaperLayoutAnalysis(opts: {
 			);
 			// Enqueue dedupes with an existing job without changing its lane.
 			if (opts.focus) {
-				await callApiResult(
+				await callCommand(
 					() => commands.jobFocusPaper({ vaultPath, path: paperRelPath }),
 					{ fallback: "layout analysis priority failed" },
 				);
@@ -227,7 +227,7 @@ export async function runPaperLayoutAnalysisJob(opts: {
 		opts.paperRelPath,
 	);
 	if (!scope) return null;
-	const job = await callApiResult(
+	const job = await callCommand(
 		() =>
 			commands.jobLayoutAnalyzeEnqueue({
 				vaultPath: scope.vaultPath,
@@ -239,7 +239,7 @@ export async function runPaperLayoutAnalysisJob(opts: {
 		{ fallback: "layout analysis enqueue failed" },
 	);
 	// Promote an existing deduped normal/idle job to focus.
-	await callApiResult(
+	await callCommand(
 		() =>
 			commands.jobFocusPaper({
 				vaultPath: scope.vaultPath,
@@ -286,7 +286,7 @@ export async function forcePaperLayoutAnalysis(opts: {
 	const pdfPath = await findCanonicalPaperPdfPath(paperAbsPath);
 	if (!pdfPath) throw new LayoutReanalyzeError("missing-pdf");
 
-	await callApiResult(
+	await callCommand(
 		() =>
 			commands.jobLayoutAnalyzeEnqueue({
 				vaultPath,

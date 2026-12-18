@@ -10,7 +10,7 @@
 //! only non-secret fields, and nothing here is ever written into
 //! `AppSettings`, so the key cannot reach `settings.json` or the webview.
 
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 use serde::Serialize;
 
 /// Fallback gateway. Not a secret: it ships inside every client binary and can
@@ -83,8 +83,8 @@ pub fn status() -> BuiltinProviderStatus {
 }
 
 #[tauri::command]
-pub fn builtin_provider_status() -> ApiResult<BuiltinProviderStatus> {
-    ApiResult::ok(status())
+pub fn builtin_provider_status() -> Result<BuiltinProviderStatus, CommandError> {
+    Ok(status())
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@
  */
 
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 
 /** Built-in non-system tokens shown at the top of the font picker. */
@@ -158,7 +158,7 @@ export async function listSystemFonts(): Promise<string[]> {
 async function loadSystemFonts(): Promise<string[]> {
 	if (!isTauri()) return [];
 	try {
-		const fonts = await callApi(() => commands.listSystemFonts(), {
+		const fonts = await callCommand(() => commands.listSystemFonts(), {
 			fallback: "Failed to list system fonts",
 		});
 		if (!Array.isArray(fonts)) return [];

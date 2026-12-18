@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/tooltip";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
@@ -167,7 +167,7 @@ export function ExperimentalPane({
 
 			setProbeStatus("probing");
 			try {
-				await callApiResult(() => commands.jevProbeHealth());
+				await callCommand(() => commands.jevProbeHealth());
 				setProbeStatus("ok");
 			} catch (err) {
 				setProbeStatus("fail");

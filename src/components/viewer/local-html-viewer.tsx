@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";
 import { commands, type HtmlPreviewGrant } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { UI_THEME_STYLE_ID } from "@/lib/ui/theme";
@@ -136,7 +136,7 @@ export function LocalHtmlViewer({
 			try {
 				const grant =
 					sameFile ??
-					(await callApiResult(() => commands.htmlPreviewGrant({ path })));
+					(await callCommand(() => commands.htmlPreviewGrant({ path })));
 				if (cancelled) return;
 				grantRef.current = { path, token: grant.token, name: grant.name };
 				setSrc(localHtmlPreviewUrl(grant.token, grant.name, reloadKey));

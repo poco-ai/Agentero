@@ -17,7 +17,7 @@ export function openSettingsWindow(section?: string): void {
 				getVaultPath(),
 			);
 			if (res.status === "error") {
-				notifyError(res.error);
+				notifyError(res.error.message);
 				return;
 			}
 			setSettingsOpenState(true);

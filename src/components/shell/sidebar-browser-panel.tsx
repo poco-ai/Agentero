@@ -36,7 +36,7 @@ import { DOCKVIEW_DRAGGING_CLASS } from "@/lib/workspace/dockview-drag-selection
 
 async function browserCommand(viewId: string, command: SidebarBrowserCommand) {
 	const result = await commands.sidebarBrowserCommand(viewId, command);
-	if (result.status === "error") throw new Error(result.error);
+	if (result.status === "error") throw new Error(result.error.message);
 	return result.data;
 }
 
@@ -171,7 +171,7 @@ export function SidebarBrowserPanel({
 					!annotationPreview.current
 				) {
 					const result = await commands.sidebarBrowserSnapshot(api.id);
-					if (result.status === "error") throw new Error(result.error);
+					if (result.status === "error") throw new Error(result.error.message);
 					if (result.data) {
 						const image = new Image();
 						image.src = `data:${result.data.mimeType};base64,${result.data.data}`;

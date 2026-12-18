@@ -1,6 +1,6 @@
 import { commands, type VaultTreeNode_Serialize } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { toVaultRelative } from "@/lib/core/path";
 import { perfOp } from "@/lib/core/perf";
 import { compareNaturalName } from "@/lib/core/sort";
@@ -418,7 +418,7 @@ export async function listVaultDirChildren(
 		return buildTree(remoteTreeAdapter(rootPath), dirAbsPath, rel, 0, true);
 	}
 	// Local: single IPC; the Host applies the same eager/lazy semantics.
-	const nodes = await callApiResult(() =>
+	const nodes = await callCommand(() =>
 		commands.vaultTreeChildren(rootPath, dirAbsPath),
 	);
 	return mapHostTreeNodes(nodes);
@@ -647,7 +647,7 @@ export async function loadVaultTree(rootPath: string): Promise<FileNode[]> {
 		}
 		await ensureLocalFsScope(rootPath);
 		// Local: the Host walks the vault in-process and returns the tree in one IPC.
-		const nodes = await callApiResult(() => commands.vaultTreeBuild(rootPath));
+		const nodes = await callCommand(() => commands.vaultTreeBuild(rootPath));
 		return mapHostTreeNodes(nodes);
 	});
 }

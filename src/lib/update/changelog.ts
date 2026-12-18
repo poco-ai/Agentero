@@ -22,8 +22,8 @@ let refresh: Promise<ChangelogRequest> | undefined;
 
 async function requestChangelog(request: ChangelogRequest) {
 	const { commands } = await import("@/lib/core/bindings");
-	const { callResult } = await import("@/lib/core/ipc");
-	return callResult(() => commands.appChangelog(request));
+	const { callCommand } = await import("@/lib/core/ipc");
+	return callCommand(() => commands.appChangelog(request));
 }
 
 function acceptChangelog(data: Changelog | null) {

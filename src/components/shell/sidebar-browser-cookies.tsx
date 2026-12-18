@@ -73,7 +73,7 @@ const COOKIE_EDITOR_EXTENSION_ID = "dhdfnoenjedcedipmdoeibpnmpojjpce";
 
 async function cookieCommand(viewId: string, command: BrowserCookieCommand) {
 	const result = await commands.sidebarBrowserCookieCommand(viewId, command);
-	if (result.status === "error") throw new Error(result.error);
+	if (result.status === "error") throw new Error(result.error.message);
 	return result.data;
 }
 

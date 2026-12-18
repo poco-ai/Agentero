@@ -3,7 +3,7 @@
  */
 
 import { commands } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 
 export const DEFAULT_MCP_PORT = 8765;
@@ -28,28 +28,28 @@ const idle = (port = DEFAULT_MCP_PORT): McpStatus => ({
 
 export async function mcpGetStatus(): Promise<McpStatus> {
 	if (!isTauri()) return idle();
-	return callApi(() => commands.mcpGetStatus());
+	return callCommand(() => commands.mcpGetStatus());
 }
 
 export async function mcpSetEnabled(enabled: boolean): Promise<McpStatus> {
 	if (!isTauri()) return idle();
-	return callApiResult(() => commands.mcpSetEnabled({ enabled }));
+	return callCommand(() => commands.mcpSetEnabled({ enabled }));
 }
 
 export async function mcpSetPort(port: number): Promise<McpStatus> {
 	if (!isTauri()) return idle(port);
-	return callApiResult(() => commands.mcpSetPort({ port }));
+	return callCommand(() => commands.mcpSetPort({ port }));
 }
 
 export async function mcpSetVault(vaultPath: string | null): Promise<void> {
 	if (!isTauri()) return;
-	await callApi(() => commands.mcpSetVault({ vaultPath }));
+	await callCommand(() => commands.mcpSetVault({ vaultPath }));
 }
 
 /** Sync recent local vaults so MCP `vault_list` can target any of them. */
 export async function mcpSetKnownVaults(vaults: string[]): Promise<void> {
 	if (!isTauri()) return;
-	await callApi(() => commands.mcpSetKnownVaults({ vaults }));
+	await callCommand(() => commands.mcpSetKnownVaults({ vaults }));
 }
 
 export async function mcpSetParentDir(parentDir: string): Promise<void> {
@@ -59,5 +59,5 @@ export async function mcpSetParentDir(parentDir: string): Promise<void> {
 		.replace(/\\/g, "/")
 		.replace(/^\/+|\/+$/g, "");
 	if (!dir) return;
-	await callApi(() => commands.mcpSetParentDir({ parentDir: dir }));
+	await callCommand(() => commands.mcpSetParentDir({ parentDir: dir }));
 }

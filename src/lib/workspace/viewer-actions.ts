@@ -388,10 +388,9 @@ export async function closeTexLive(texPath: string): Promise<void> {
 export async function openTexLive(texPath: string): Promise<void> {
 	if (!isTexPath(texPath) || !isTauri()) return;
 	const status = await commands.rtexStatus();
-	if (!status.ok || !status.data?.available) {
+	if (status.status === "error" || !status.data.available) {
 		notifyError(
-			status.error?.message ??
-				status.data?.error ??
+			(status.status === "error" ? status.error.message : status.data.error) ??
 				i18n.t("sidebar:fileTree.livePreviewUnavailable"),
 		);
 		return;
@@ -1167,7 +1166,7 @@ export function openCitation(source: string): void {
 		void commands
 			.agentResolveEvidence(vault, href)
 			.then((res) => {
-				if (res.status === "error") throw new Error(res.error);
+				if (res.status === "error") throw new Error(res.error.message);
 				if (vault === getVaultPath())
 					return openEvidenceLocation(res.data[0], res.data[1]);
 			})

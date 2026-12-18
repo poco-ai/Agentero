@@ -14,7 +14,7 @@ import {
 	events,
 	type ChromeLayoutPatch as WireChromeLayoutPatch,
 } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { perfActive } from "@/lib/core/perf";
 import {
 	readJsonStorage,
@@ -113,7 +113,7 @@ function queueHostChromePatch(patch: ChromeLayoutPatch): void {
 	inFlightPatches += 1;
 	patchQueue = patchQueue
 		.then(async () => {
-			const updated = await callApi(
+			const updated = await callCommand(
 				() => commands.layoutChromePatch(patch as WireChromeLayoutPatch),
 				{ fallback: "layout_chrome_patch failed" },
 			);
@@ -169,7 +169,7 @@ export async function ensureChromeLayoutLoaded(
 		try {
 			sweepLegacySecondaryWindowKeys();
 			if (isTauri()) {
-				const res = await callApi(() => commands.layoutChromeGet(), {
+				const res = await callCommand(() => commands.layoutChromeGet(), {
 					fallback: "layout_chrome_get failed",
 				});
 				let next = normalizeChromeLayout(res.layout);
@@ -180,7 +180,7 @@ export async function ensureChromeLayoutLoaded(
 						if (!perfActive()) {
 							try {
 								next = normalizeChromeLayout(
-									await callApi(
+									await callCommand(
 										() =>
 											commands.layoutChromePatch(
 												migrated as WireChromeLayoutPatch,

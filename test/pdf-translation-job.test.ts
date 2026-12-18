@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/core/ipc", () => ({
-	callApiResult: (fn: () => Promise<unknown>) => fn(),
+	callCommand: (fn: () => Promise<unknown>) => fn(),
 }));
 vi.mock("@/lib/core/bindings", () => ({
 	commands: { jobList: mocks.list, jobLayoutTranslateEnqueue: mocks.enqueue },

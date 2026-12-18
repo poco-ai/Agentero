@@ -11,7 +11,7 @@ import {
 	type LayoutWriteTarget,
 } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { logger } from "@/lib/core/logger";
 import { isTauri } from "@/lib/core/tauri";
 import {
@@ -735,7 +735,7 @@ export async function writeLayoutTranslateSidecar(
 	};
 	if (options.signal?.aborted) return;
 	if (isTauri() && !paperAbsPath.startsWith("remote:")) {
-		await callApi(() =>
+		await callCommand(() =>
 			commands.layoutTranslateCacheWrite({
 				paperAbsPath,
 				target: options.target ?? null,

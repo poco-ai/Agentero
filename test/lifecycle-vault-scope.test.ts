@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => {
 	type CommandSpy = ReturnType<typeof vi.fn>;
 	const commandSpies = new Map<string, CommandSpy>();
 	return {
-		/** Plain `ApiResult<T>` envelope, as returned by non-typedError commands. */
+		/** Unified `Result<T, CommandError>` envelope. */
 		commandSpy: (name: string): CommandSpy => {
 			let spy = commandSpies.get(name);
 			if (!spy) {
 				spy = vi.fn(async () => ({
-					ok: true,
+					status: "ok",
 					data: name === "vaultHold" ? 7 : null,
 				}));
 				commandSpies.set(name, spy);
@@ -20,15 +20,13 @@ const mocks = vi.hoisted(() => {
 			return spy;
 		},
 		// Faithful to the real helper: invoke the bound command and unwrap.
-		callApi: vi.fn(
-			async (fn: () => Promise<{ ok: boolean; data?: unknown }>) => {
+		callCommand: vi.fn(
+			async (fn: () => Promise<{ status: string; data?: unknown }>) => {
 				const res = await fn();
-				if (!res.ok) throw new Error("host error");
+				if (res.status === "error") throw new Error("host error");
 				return res.data;
 			},
 		),
-		callApiResult: vi.fn(async () => undefined),
-		callResult: vi.fn(async () => undefined),
 		clearLibraryVaultState: vi.fn(),
 		maybeShowPaperBackfill: vi.fn(),
 		dismissPaperBackfill: vi.fn(),
@@ -49,9 +47,7 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/core/ipc", () => ({
-	callApi: mocks.callApi,
-	callApiResult: mocks.callApiResult,
-	callResult: mocks.callResult,
+	callCommand: mocks.callCommand,
 }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
 	getCurrentWebviewWindow: () => ({ label: "main" }),
@@ -199,7 +195,7 @@ describe("vault:opened scope", () => {
 			"/vault-a",
 			7,
 		);
-		expect(mocks.callApi).toHaveBeenCalledWith(expect.any(Function), {
+		expect(mocks.callCommand).toHaveBeenCalledWith(expect.any(Function), {
 			fallback: "vault release failed",
 		});
 	});

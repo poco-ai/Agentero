@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useWebViewSelection } from "@/components/viewer/web-view/use-web-view-selection";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";
 import { commands } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import { isArxivHostedUrl } from "@/lib/paper/arxiv";
@@ -101,7 +101,7 @@ export function HtmlViewer({
 				return;
 			}
 			try {
-				const accepted = await callApiResult(() =>
+				const accepted = await callCommand(() =>
 					commands.webProxyAllowHost({ host }),
 				);
 				if (!cancelled) setGate(accepted ? "ready" : "denied");

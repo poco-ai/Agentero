@@ -1,6 +1,6 @@
 use crate::app::command_util::{try_vault, vault_path_arg};
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::vault::tree::VaultTreeNode;
 use crate::features::vault::{self, tree, CreateVaultResult};
@@ -8,7 +8,10 @@ use tauri::State;
 
 /// Create / scaffold a Agentero vault at the given absolute path.
 #[tauri::command]
-pub async fn vault_create(path: String, locale: Option<String>) -> ApiResult<CreateVaultResult> {
+pub async fn vault_create(
+    path: String,
+    locale: Option<String>,
+) -> Result<CreateVaultResult, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with("vault_create", format!("path={}", trunc(&path, 200)));
         let locale = vault::resolve_vault_locale(locale.as_deref().unwrap_or(""));
@@ -16,7 +19,7 @@ pub async fn vault_create(path: String, locale: Option<String>) -> ApiResult<Cre
             Ok(p) => op.finish_result(vault::create_vault(&p, locale)),
             Err(err) => {
                 op.finish_err(&err);
-                map_err(err)
+                Err(CommandError::from(err))
             }
         }
     })
@@ -25,7 +28,10 @@ pub async fn vault_create(path: String, locale: Option<String>) -> ApiResult<Cre
 
 /// Ensure directories, localized onboarding and fresh-vault instructions.
 #[tauri::command]
-pub async fn vault_ensure(path: String, locale: Option<String>) -> ApiResult<CreateVaultResult> {
+pub async fn vault_ensure(
+    path: String,
+    locale: Option<String>,
+) -> Result<CreateVaultResult, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with("vault_ensure", format!("path={}", trunc(&path, 200)));
         let locale = vault::resolve_vault_locale(locale.as_deref().unwrap_or(""));
@@ -33,7 +39,7 @@ pub async fn vault_ensure(path: String, locale: Option<String>) -> ApiResult<Cre
             Ok(p) => op.finish_result(vault::ensure_vault(&p, locale)),
             Err(err) => {
                 op.finish_err(&err);
-                map_err(err)
+                Err(CommandError::from(err))
             }
         }
     })
@@ -45,9 +51,9 @@ pub async fn vault_ensure(path: String, locale: Option<String>) -> ApiResult<Cre
 pub async fn vault_tree_build(
     vault_path: String,
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
-) -> Result<ApiResult<Vec<VaultTreeNode>>, String> {
+) -> Result<Vec<VaultTreeNode>, CommandError> {
     let caps = caps.inner().clone();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_tree_build",
             format!("vault={}", trunc(&vault_path, 200)),
@@ -55,7 +61,7 @@ pub async fn vault_tree_build(
         let root = try_vault!(&vault_path, op);
         op.finish_result(Ok(tree::build_tree(&root, &caps)))
     })
-    .await)
+    .await
 }
 
 /// List one directory's children (lazy expand / targeted tree refresh).
@@ -64,9 +70,9 @@ pub async fn vault_tree_children(
     vault_path: String,
     dir_path: String,
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
-) -> Result<ApiResult<Vec<VaultTreeNode>>, String> {
+) -> Result<Vec<VaultTreeNode>, CommandError> {
     let caps = caps.inner().clone();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let op = OpTimer::start_with(
             "vault_tree_children",
             format!("dir={}", trunc(&dir_path, 200)),
@@ -75,17 +81,17 @@ pub async fn vault_tree_children(
             Ok(root) => root,
             Err(err) => {
                 op.finish_err(&err);
-                return map_err(err);
+                return Err(CommandError::from(err));
             }
         };
         let dir = match vault_path_arg(&dir_path) {
             Ok(dir) => dir,
             Err(err) => {
                 op.finish_err(&err);
-                return map_err(err);
+                return Err(CommandError::from(err));
             }
         };
         op.finish_result(tree::list_children(&root, &dir, &caps))
     })
-    .await)
+    .await
 }

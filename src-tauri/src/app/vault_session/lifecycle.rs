@@ -3,7 +3,7 @@
 use crate::app::command_util::vault_path_arg;
 use crate::app::vault_session::holder_key;
 use crate::app::vault_session::VaultHolders;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::jobs::{emit_job_changed, JobCenter};
 use crate::features::paper::catalog::CapsCache;
@@ -16,11 +16,11 @@ use tauri::Manager;
 /// so the vault-global release below only runs when the last window lets go.
 /// Returns the lease required to release this activation.
 #[tauri::command]
-pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> ApiResult<u64> {
+pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> Result<u64, CommandError> {
     let op = OpTimer::start_with("vault_hold", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
         op.finish_err(&err);
-        return map_err(err);
+        return Err(CommandError::from(err));
     }
     let holders = window.state::<VaultHolders>();
     let lease = holders.reserve(window.label());
@@ -43,11 +43,11 @@ pub async fn vault_release(
     window: tauri::WebviewWindow,
     path: String,
     lease: u64,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let op = OpTimer::start_with("vault_release", format!("path={}", trunc(&path, 200)));
     if let Err(err) = vault_path_arg(&path) {
         op.finish_err(&err);
-        return map_err(err);
+        return Err(CommandError::from(err));
     }
     // Same key normalization as `vault_hold`; the canonical key doubles as the
     // vault path for the release sequence (`cancel_for_vault` /

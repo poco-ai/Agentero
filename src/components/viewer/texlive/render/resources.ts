@@ -231,7 +231,7 @@ export class ResourceLoader {
 		if (!pending) {
 			pending = (async () => {
 				const result = await commands.rtexKpsewhich(this.sessionId, file);
-				return result.ok ? (result.data ?? undefined) : undefined;
+				return result.status === "ok" ? (result.data ?? undefined) : undefined;
 			})().catch(() => undefined);
 			this.kpseCache.set(file, pending);
 		}
@@ -240,8 +240,8 @@ export class ResourceLoader {
 
 	private async read(path: string): Promise<Uint8Array> {
 		const result = await commands.rtexReadTexFile(this.sessionId, path);
-		if (!result.ok || !result.data) {
-			throw new Error(result.error?.message ?? `cannot read ${path}`);
+		if (result.status === "error") {
+			throw new Error(result.error.message || `cannot read ${path}`);
 		}
 		return decodeBase64(result.data);
 	}

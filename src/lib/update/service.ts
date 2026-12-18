@@ -35,9 +35,10 @@ async function resolveProxyUrl(): Promise<string | undefined> {
 		url = settings.networkProxyUrl.trim() || undefined;
 	} else {
 		try {
-			const { callApi } = await import("@/lib/core/ipc");
+			const { callCommand } = await import("@/lib/core/ipc");
 			const { commands } = await import("@/lib/core/bindings");
-			url = (await callApi(() => commands.networkSystemProxy())) ?? undefined;
+			url =
+				(await callCommand(() => commands.networkSystemProxy())) ?? undefined;
 		} catch {
 			url = undefined;
 		}
@@ -56,10 +57,10 @@ async function requestUpdate(
 	proxy: string | undefined,
 	retryOnTimeout = false,
 ): Promise<Update | null> {
-	const { callResult } = await import("@/lib/core/ipc");
+	const { callCommand } = await import("@/lib/core/ipc");
 	const { commands } = await import("@/lib/core/bindings");
 	const { Update } = await import("@tauri-apps/plugin-updater");
-	const metadata = await callResult(() =>
+	const metadata = await callCommand(() =>
 		commands.appUpdateCheck(proxy ?? null, retryOnTimeout),
 	);
 	if (!metadata) return null;

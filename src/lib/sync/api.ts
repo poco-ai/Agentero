@@ -11,7 +11,7 @@ import {
 	type SyncStateEvent_Deserialize,
 	type SyncStatus_Serialize,
 } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 /**
  * Which bulky paper assets take part in sync. Notes, metadata sidecars,
@@ -218,12 +218,12 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 
 export async function syncGetStatus(vaultPath: string): Promise<SyncStatus> {
 	return statusFromWire(
-		await callApiResult(() => commands.syncGetStatus({ vaultPath })),
+		await callCommand(() => commands.syncGetStatus({ vaultPath })),
 	);
 }
 
 export function syncScopeSizes(vaultPath: string): Promise<SyncScopeSizes> {
-	return callApiResult(() => commands.syncScopeSizes({ vaultPath }));
+	return callCommand(() => commands.syncScopeSizes({ vaultPath }));
 }
 
 export async function syncConfigure(
@@ -232,18 +232,18 @@ export async function syncConfigure(
 	mirrors: SyncBackendConfig[] = [],
 ): Promise<SyncStatus> {
 	return statusFromWire(
-		await callApiResult(() =>
+		await callCommand(() =>
 			commands.syncConfigure({ vaultPath, config, mirrors }),
 		),
 	);
 }
 
 export async function syncDisconnect(vaultPath: string): Promise<void> {
-	await callApiResult(() => commands.syncDisconnect({ vaultPath }));
+	await callCommand(() => commands.syncDisconnect({ vaultPath }));
 }
 
 export function syncNow(vaultPath: string): Promise<SyncOutcome> {
-	return callApiResult(() => commands.syncNow({ vaultPath }));
+	return callCommand(() => commands.syncNow({ vaultPath }));
 }
 
 /** Which side wins a manual overwrite. */
@@ -262,7 +262,7 @@ export function syncOverwritePreview(
 	vaultPath: string,
 	direction: SyncOverwriteDirection,
 ): Promise<SyncOverwritePreview> {
-	return callApiResult(() =>
+	return callCommand(() =>
 		commands.syncOverwritePreview({ vaultPath, direction }),
 	);
 }
@@ -272,7 +272,7 @@ export function syncOverwrite(
 	vaultPath: string,
 	direction: SyncOverwriteDirection,
 ): Promise<SyncOutcome> {
-	return callApiResult(() => commands.syncOverwrite({ vaultPath, direction }));
+	return callCommand(() => commands.syncOverwrite({ vaultPath, direction }));
 }
 
 export type SyncCloudUsage = {
@@ -287,7 +287,7 @@ export function syncCloudUsage(
 	subject: "user" | "organization",
 	orgId?: string,
 ): Promise<SyncCloudUsage> {
-	return callApiResult(() =>
+	return callCommand(() =>
 		commands.syncCloudUsage({ subject, orgId: orgId ?? null }),
 	);
 }
@@ -310,7 +310,7 @@ export function syncListCloudVaults(
 	subject: "user" | "organization",
 	orgId?: string,
 ): Promise<SyncCloudVault[]> {
-	return callApiResult(() =>
+	return callCommand(() =>
 		commands.syncListCloudVaults({
 			vaultPath: vaultPath ?? null,
 			subject,
@@ -331,7 +331,7 @@ export async function syncJoinCloudVault(
 	orgId?: string,
 ): Promise<SyncStatus> {
 	return statusFromWire(
-		await callApiResult(() =>
+		await callCommand(() =>
 			commands.syncJoinCloudVault({
 				vaultPath,
 				vaultId,

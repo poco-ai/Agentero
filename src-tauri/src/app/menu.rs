@@ -410,7 +410,7 @@ pub fn release_window(app: &tauri::AppHandle, label: &str) {
 pub fn set_menu_shortcut_recording(
     window: tauri::WebviewWindow,
     recording: bool,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     #[cfg(target_os = "macos")]
     {
         let app = window.app_handle();
@@ -432,7 +432,10 @@ pub fn set_menu_shortcut_recording(
 
 /// Rebuild the menu with the renderer-resolved locale, including system language.
 #[tauri::command]
-pub fn set_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> {
+pub fn set_locale(
+    app: tauri::AppHandle,
+    locale: String,
+) -> Result<(), crate::core::error::CommandError> {
     #[cfg(target_os = "macos")]
     {
         app.state::<NativeMenuState>()

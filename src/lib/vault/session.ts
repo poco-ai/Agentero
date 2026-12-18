@@ -1,6 +1,6 @@
 import i18n from "@/i18n";
 import { commands } from "@/lib/core/bindings";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { perfActive } from "@/lib/core/perf";
 import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
 import { isTauri } from "@/lib/core/tauri";
@@ -123,5 +123,5 @@ export async function openNewWindow(): Promise<void> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.openDesktopOnly"));
 	}
-	await callResult(() => commands.windowNew());
+	await callCommand(() => commands.windowNew());
 }

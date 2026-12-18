@@ -8,7 +8,7 @@ import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError, notifyUndo } from "@/lib/core/notify";
 import { basenameOf, matchesVault, normalizePath } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
@@ -229,7 +229,7 @@ export async function revertReviewFile(
 
 		if (diff.status === "added") {
 			const discardedText = diff.afterText;
-			await callApiResult(
+			await callCommand(
 				() => commands.pathTrash({ vaultPath, rels: [diff.relPath] }),
 				{
 					fallback: "Failed to revert added file",
@@ -267,7 +267,7 @@ export async function revertReviewFile(
 				void (async () => {
 					try {
 						if (wasDeleted) {
-							await callApiResult(
+							await callCommand(
 								() => commands.pathTrash({ vaultPath, rels: [diff.relPath] }),
 								{
 									fallback: "Failed to restore deletion",

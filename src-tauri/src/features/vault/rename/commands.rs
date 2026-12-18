@@ -7,7 +7,7 @@
 
 use crate::app::command_util::{lock_wiki_index, try_vault};
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::paper::catalog::papers;
 use crate::features::vault::rename::{
     run_local_rename_transaction, run_prepared_external_rename_repair, ExternalRenameRepairStore,
@@ -56,9 +56,9 @@ pub struct WikiApplyExternalRenameArgs {
 pub async fn wiki_move(
     args: WikiMoveArgs,
     index: State<'_, WikiIndexState>,
-) -> Result<ApiResult<WikiRenameResult>, String> {
+) -> Result<WikiRenameResult, CommandError> {
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let mut guard = lock_wiki_index!(index);
         match run_local_rename_transaction(
@@ -79,12 +79,12 @@ pub async fn wiki_move(
                     &args.from_rel,
                     &args.to_rel,
                 );
-                ApiResult::ok(result)
+                Ok(result)
             }
-            Err(error) => map_err(AppError::message(error.to_string())),
+            Err(error) => Err(CommandError::from(AppError::message(error.to_string()))),
         }
     })
-    .await)
+    .await
 }
 
 /// Preserve a pre-rename semantic plan for an externally observed local rename.
@@ -95,10 +95,10 @@ pub async fn wiki_external_rename_preview(
     args: WikiExternalRenamePreviewArgs,
     index: State<'_, WikiIndexState>,
     repairs: State<'_, ExternalRenameRepairStore>,
-) -> Result<ApiResult<WikiExternalRenamePreview>, String> {
+) -> Result<WikiExternalRenamePreview, CommandError> {
     let index = index.handle();
     let repairs = repairs.inner().clone();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let guard = lock_wiki_index!(index);
         let transaction = match WikiRenameTransaction::plan_external_repair(
@@ -108,10 +108,10 @@ pub async fn wiki_external_rename_preview(
             &args.to_rel,
         ) {
             Ok(transaction) => transaction,
-            Err(error) => return map_err(AppError::message(error.to_string())),
+            Err(error) => return Err(CommandError::from(AppError::message(error.to_string()))),
         };
         if let Err(error) = transaction.reject_dirty_paths(&args.dirty_paths) {
-            return map_err(AppError::message(error.to_string()));
+            return Err(CommandError::from(AppError::message(error.to_string())));
         }
         let affected_sources = transaction.updated_sources();
         let skipped = transaction.skipped().to_vec();
@@ -119,17 +119,17 @@ pub async fn wiki_external_rename_preview(
         let to = transaction.moved_path().to_string();
         drop(guard);
         match repairs.insert(transaction) {
-            Ok(candidate_id) => ApiResult::ok(WikiExternalRenamePreview {
+            Ok(candidate_id) => Ok(WikiExternalRenamePreview {
                 candidate_id,
                 from,
                 to,
                 affected_sources,
                 skipped,
             }),
-            Err(error) => map_err(AppError::message(error.to_string())),
+            Err(error) => Err(CommandError::from(AppError::message(error.to_string()))),
         }
     })
-    .await)
+    .await
 }
 
 /// Apply one previously previewed external rename repair. The Host rechecks the
@@ -139,14 +139,14 @@ pub async fn wiki_apply_external_rename_repair(
     args: WikiApplyExternalRenameArgs,
     index: State<'_, WikiIndexState>,
     repairs: State<'_, ExternalRenameRepairStore>,
-) -> Result<ApiResult<WikiRenameResult>, String> {
+) -> Result<WikiRenameResult, CommandError> {
     let index = index.handle();
     let repairs = repairs.inner().clone();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let transaction = match repairs.get(&args.candidate_id) {
             Ok(transaction) => transaction,
-            Err(error) => return map_err(AppError::message(error.to_string())),
+            Err(error) => return Err(CommandError::from(AppError::message(error.to_string()))),
         };
         let mut guard = lock_wiki_index!(index);
         match run_prepared_external_rename_repair(
@@ -157,22 +157,22 @@ pub async fn wiki_apply_external_rename_repair(
         ) {
             Ok(result) => {
                 repairs.remove(&args.candidate_id);
-                ApiResult::ok(result)
+                Ok(result)
             }
             Err(error) => {
                 if error.code != WikiRenameErrorCode::UnsavedEdits {
                     repairs.remove(&args.candidate_id);
                 }
-                ApiResult::err_with_details(
+                Err(CommandError::from_err_with_details(
                     AppError::message(error.to_string()),
                     serde_json::json!({
                         "code": error.code,
                         "rollback": error.rollback,
                         "paths": error.paths,
                     }),
-                )
+                ))
             }
         }
     })
-    .await)
+    .await
 }

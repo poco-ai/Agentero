@@ -1,5 +1,5 @@
-use crate::app::command_util::try_vault_ok;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::app::command_util::try_vault;
+use crate::core::error::{AppError, CommandError};
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ macro_rules! try_job_paper {
     ($args:expr) => {
         match $crate::features::jobs::validate_job_paper(&$args.vault_path, &$args.path) {
             Ok(valid) => valid,
-            Err(err) => return Ok($crate::core::error::map_err(err)),
+            Err(err) => return Err($crate::core::error::CommandError::from(err)),
         }
     };
 }
@@ -170,30 +170,28 @@ pub async fn job_parse_refs_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let lane = parse_lane(args.lane);
     if !is_paper_scope_async(&vault, &path).await {
-        return Ok(ApiResult::ok(JobSnapshot::skipped(
+        return Ok(JobSnapshot::skipped(
             JobKind::ParseRefs,
             vault.to_string_lossy().to_string(),
             Some(path),
             lane,
             "not a paper folder",
-        )));
+        ));
     }
     if let Some(snapshot) =
         deferred_if_recognizing(&center, &vault, &path, JobKind::ParseRefs, lane, args.force).await
     {
-        return Ok(ApiResult::ok(snapshot));
+        return Ok(snapshot);
     }
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_parse_refs(&vault, &path, lane, args.force)
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_parse_refs(&vault, &path, lane, args.force)
+        })
+        .await)
 }
 
 /// Enqueue a tier-2 claim entailment check: every in-text claim is verified
@@ -204,25 +202,23 @@ pub async fn job_claim_check_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let lane = parse_lane(args.lane);
     if !is_paper_scope_async(&vault, &path).await {
-        return Ok(ApiResult::ok(JobSnapshot::skipped(
+        return Ok(JobSnapshot::skipped(
             JobKind::ClaimCheck,
             vault.to_string_lossy().to_string(),
             Some(path),
             lane,
             "not a paper folder",
-        )));
+        ));
     }
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_claim_check(&vault, &path, lane, args.force)
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_claim_check(&vault, &path, lane, args.force)
+        })
+        .await)
 }
 
 /// Enqueue a citation existence check: every parsed reference is resolved
@@ -233,25 +229,23 @@ pub async fn job_citation_check_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let lane = parse_lane(args.lane);
     if !is_paper_scope_async(&vault, &path).await {
-        return Ok(ApiResult::ok(JobSnapshot::skipped(
+        return Ok(JobSnapshot::skipped(
             JobKind::CitationCheck,
             vault.to_string_lossy().to_string(),
             Some(path),
             lane,
             "not a paper folder",
-        )));
+        ));
     }
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_citation_check(&vault, &path, lane, args.force)
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_citation_check(&vault, &path, lane, args.force)
+        })
+        .await)
 }
 
 #[tauri::command]
@@ -259,21 +253,19 @@ pub async fn job_parse_body_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobParseBodyEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let lane = parse_lane(args.lane);
     if let Some(snapshot) =
         deferred_if_recognizing(&center, &vault, &path, JobKind::ParseBody, lane, args.force).await
     {
-        return Ok(ApiResult::ok(snapshot));
+        return Ok(snapshot);
     }
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_parse_body(&vault, &path, lane, args.force, args.task_id)
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_parse_body(&vault, &path, lane, args.force, args.task_id)
+        })
+        .await)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -293,10 +285,10 @@ pub async fn job_reconcile_paper(
     center: State<'_, JobCenter>,
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: JobReconcilePaperArgs,
-) -> Result<ApiResult<Vec<JobSnapshot>>, String> {
+) -> Result<Vec<JobSnapshot>, CommandError> {
     let (vault, path) = try_job_paper!(args);
     if !is_paper_scope_async(&vault, &path).await {
-        return Ok(ApiResult::ok(Vec::new()));
+        return Ok(Vec::new());
     }
     // Reconcile defers unconditionally: the recognize runner orchestrates the
     // same backfills against the post-rename path when recognition lands.
@@ -311,7 +303,7 @@ pub async fn job_reconcile_paper(
     .await
     .is_some()
     {
-        return Ok(ApiResult::ok(Vec::new()));
+        return Ok(Vec::new());
     }
     // This command is also the recovery path for imports made by another
     // process. The watcher normally invalidates CapsCache, but an external
@@ -358,7 +350,7 @@ pub async fn job_reconcile_paper(
                 .await,
         );
     }
-    Ok(ApiResult::ok(enqueued))
+    Ok(enqueued)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -371,16 +363,16 @@ pub struct JobBackfillPreviewArgs {
 #[tauri::command]
 pub async fn job_backfill_preview(
     args: JobBackfillPreviewArgs,
-) -> Result<ApiResult<agentero_core::features::paper::source::backfill::BackfillPreview>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
+) -> Result<agentero_core::features::paper::source::backfill::BackfillPreview, CommandError> {
+    let vault = try_vault!(&args.vault_path);
     match tauri::async_runtime::spawn_blocking(move || {
         agentero_core::features::paper::source::backfill::preview(&vault)
     })
     .await
     {
-        Ok(Ok(preview)) => Ok(ApiResult::ok(preview)),
-        Ok(Err(error)) => Ok(map_err(error)),
-        Err(error) => Err(error.to_string()),
+        Ok(Ok(preview)) => Ok(preview),
+        Ok(Err(error)) => Err(CommandError::from(error)),
+        Err(error) => Err(error.to_string().into()),
     }
 }
 
@@ -397,8 +389,8 @@ pub async fn job_backfill_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobBackfillEnqueueArgs,
-) -> Result<ApiResult<u32>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
+) -> Result<u32, CommandError> {
+    let vault = try_vault!(&args.vault_path);
     let mut paths = std::collections::BTreeSet::new();
     // Validate the whole selection before starting any work.
     for path in args.paths {
@@ -406,7 +398,7 @@ pub async fn job_backfill_enqueue(
             Ok((_, path)) => {
                 paths.insert(path);
             }
-            Err(error) => return Ok(map_err(error)),
+            Err(error) => return Err(CommandError::from(error)),
         }
     }
     let mut enqueued = 0;
@@ -431,7 +423,7 @@ pub async fn job_backfill_enqueue(
             .await;
         enqueued += 1;
     }
-    Ok(ApiResult::ok(enqueued))
+    Ok(enqueued)
 }
 
 /// Explicit whole-library repair. Imports use only the paths they committed.
@@ -439,14 +431,11 @@ pub async fn job_backfill_enqueue(
 pub async fn job_download_missing_assets(
     app: tauri::AppHandle,
     vault_path: String,
-) -> Result<ApiResult<usize>, String> {
-    let vault = try_vault_ok!(&vault_path);
-    Ok(
-        match enqueue_missing_assets(&app, &vault, None, JobLane::Idle).await {
-            Ok(count) => ApiResult::ok(count),
-            Err(error) => map_err(error),
-        },
-    )
+) -> Result<usize, CommandError> {
+    let vault = try_vault!(&vault_path);
+    enqueue_missing_assets(&app, &vault, None, JobLane::Idle)
+        .await
+        .map_err(CommandError::from)
 }
 
 pub(crate) async fn enqueue_missing_assets(
@@ -519,7 +508,7 @@ pub async fn job_layout_translate_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobLayoutTranslateEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     center.refresh_layout_backend().await;
     let purpose = match args.purpose.as_deref() {
@@ -536,7 +525,7 @@ pub async fn job_layout_translate_enqueue(
         emit_job_changed(&app, snapshot);
     }
     center.drain_and_spawn(&app).await;
-    Ok(ApiResult::ok(center.snapshot(&job.id).await.unwrap_or(job)))
+    Ok(center.snapshot(&job.id).await.unwrap_or(job))
 }
 
 async fn enqueue_layout_translation(
@@ -842,18 +831,16 @@ pub async fn job_renderer_claim(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
     args: JobRendererClaimArgs,
-) -> Result<ApiResult<bool>, String> {
-    Ok(ApiResult::ok(
-        center
-            .claim_renderer(
-                &args.job_id,
-                super::RendererId {
-                    label: window.label().to_owned(),
-                    instance: args.instance,
-                },
-            )
-            .await,
-    ))
+) -> Result<bool, CommandError> {
+    Ok(center
+        .claim_renderer(
+            &args.job_id,
+            super::RendererId {
+                label: window.label().to_owned(),
+                instance: args.instance,
+            },
+        )
+        .await)
 }
 
 #[tauri::command]
@@ -861,7 +848,7 @@ pub async fn job_renderer_release(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
     instance: String,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     center
         .release_renderer(window.app_handle(), window.label(), Some(&instance))
         .await;
@@ -873,7 +860,7 @@ pub async fn job_layout_analyze_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobLayoutAnalyzeEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     if let Some(snapshot) = deferred_if_recognizing(
         &center,
@@ -885,7 +872,7 @@ pub async fn job_layout_analyze_enqueue(
     )
     .await
     {
-        return Ok(ApiResult::ok(snapshot));
+        return Ok(snapshot);
     }
     // A forced reparse replaces this paper's layout. Cancel translation first
     // so it cannot write a sidecar for the layout that is about to be replaced.
@@ -927,7 +914,7 @@ pub async fn job_layout_analyze_enqueue(
         // running job); the finish event would then never wake the dependent.
         start_enqueued_job(&app, &center, &translate).await;
     }
-    Ok(ApiResult::ok(center.announce_and_start(&app, layout).await))
+    Ok(center.announce_and_start(&app, layout).await)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -951,8 +938,8 @@ pub async fn job_latex_compile_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobLatexCompileEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
-    let vault = try_vault_ok!(&args.vault_path);
+) -> Result<JobSnapshot, CommandError> {
+    let vault = try_vault!(&args.vault_path);
     // The .tex source is addressed by absolute path (it can live anywhere in
     // the vault, including outside papers/); resolve vault-relative input.
     let raw = Path::new(&args.tex_path);
@@ -966,7 +953,7 @@ pub async fn job_latex_compile_enqueue(
         .await
         .unwrap_or(false);
     if !exists {
-        return Ok(map_err(AppError::message(format!(
+        return Err(CommandError::from(AppError::message(format!(
             "tex file not found: {}",
             tex_path.display()
         ))));
@@ -975,13 +962,11 @@ pub async fn job_latex_compile_enqueue(
     let params =
         serde_json::json!({ "texPath": tex_path, "engine": args.engine, "build": args.build });
     let lane = parse_lane(args.lane);
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_latex_compile(&vault, &tex_path, lane, args.force, Some(params))
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_latex_compile(&vault, &tex_path, lane, args.force, Some(params))
+        })
+        .await)
 }
 
 #[tauri::command]
@@ -989,16 +974,14 @@ pub async fn job_download_assets_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let lane = parse_lane(args.lane);
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_download_assets(&vault, &path, lane, args.force)
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_download_assets(&vault, &path, lane, args.force)
+        })
+        .await)
 }
 
 #[tauri::command]
@@ -1006,16 +989,14 @@ pub async fn job_jev_smart_highlights_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let lane = parse_lane(args.lane);
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_jev_smart_highlights(&vault, &path, lane, args.force)
-            })
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_jev_smart_highlights(&vault, &path, lane, args.force)
+        })
+        .await)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -1042,7 +1023,7 @@ pub async fn job_window_enqueue(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
     args: JobWindowEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let path = match args.kind {
         JobKind::Import => args.path.filter(|s| !s.is_empty()),
         JobKind::CitingScan | JobKind::LibraryIo | JobKind::MetadataRefresh
@@ -1050,7 +1031,11 @@ pub async fn job_window_enqueue(
         {
             None
         }
-        _ => return Ok(map_err(AppError::message("invalid window job or scope"))),
+        _ => {
+            return Err(CommandError::from(AppError::message(
+                "invalid window job or scope",
+            )))
+        }
     };
     let vault = if args.kind == JobKind::Import
         && crate::core::remote::parse_remote_handle(&args.vault_path).is_some()
@@ -1058,7 +1043,7 @@ pub async fn job_window_enqueue(
         // The import command resolves the remote session, never a local directory.
         PathBuf::from(args.vault_path.trim())
     } else {
-        try_vault_ok!(&args.vault_path)
+        try_vault!(&args.vault_path)
     };
     let owner = super::RendererId {
         label: window.label().into(),
@@ -1078,16 +1063,14 @@ pub async fn job_window_enqueue(
     // Dedupe can find another window's job. Never wait on a result held in its WebView.
     let id = super::JobId(snapshot.id.clone());
     if center.inner.lock().await.renderer_owners.get(&id) != Some(&owner) {
-        return Ok(map_err(AppError::domain(
+        return Err(CommandError::from(AppError::domain(
             "job_owner",
             "This operation is already running in another window",
         )));
     }
-    Ok(ApiResult::ok(
-        center
-            .announce_and_start(window.app_handle(), snapshot)
-            .await,
-    ))
+    Ok(center
+        .announce_and_start(window.app_handle(), snapshot)
+        .await)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -1107,13 +1090,11 @@ pub async fn job_model_download_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobModelDownloadEnqueueArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     let lane = parse_lane(args.lane);
-    Ok(ApiResult::ok(
-        center
-            .submit_and_spawn(&app, || center.enqueue_model_download(lane, args.force))
-            .await,
-    ))
+    Ok(center
+        .submit_and_spawn(&app, || center.enqueue_model_download(lane, args.force))
+        .await)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -1137,7 +1118,7 @@ pub struct PaperAssetsStatus {
 pub async fn job_paper_assets_status(
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: JobPaperAssetsStatusArgs,
-) -> Result<ApiResult<PaperAssetsStatus>, String> {
+) -> Result<PaperAssetsStatus, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let caps_handle = (*caps).clone();
     let status = match tauri::async_runtime::spawn_blocking(move || {
@@ -1152,12 +1133,12 @@ pub async fn job_paper_assets_status(
     {
         Ok(status) => status,
         Err(e) => {
-            return Ok(map_err(AppError::message(format!(
+            return Err(CommandError::from(AppError::message(format!(
                 "paper assets status failed: {e}"
             ))))
         }
     };
-    Ok(ApiResult::ok(status))
+    Ok(status)
 }
 
 #[tauri::command]
@@ -1165,13 +1146,13 @@ pub async fn job_focus_paper(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobFocusPaperArgs,
-) -> Result<ApiResult<Vec<JobSnapshot>>, String> {
+) -> Result<Vec<JobSnapshot>, CommandError> {
     let (vault, path) = try_job_paper!(args);
     let promoted = center.promote_paper(&vault, &path).await;
     for snapshot in &promoted {
         emit_job_changed(&app, snapshot.clone());
     }
-    Ok(ApiResult::ok(promoted))
+    Ok(promoted)
 }
 
 #[tauri::command]
@@ -1179,16 +1160,16 @@ pub async fn job_cancel(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     job_id: String,
-) -> Result<ApiResult<bool>, String> {
+) -> Result<bool, CommandError> {
     let Some(snapshot) = center.request_cancel(&job_id).await else {
-        return Ok(ApiResult::ok(false));
+        return Ok(false);
     };
     let settled = snapshot.state == JobState::Cancelled;
     emit_job_changed(&app, snapshot);
     if settled {
         center.drain_and_spawn(&app).await;
     }
-    Ok(ApiResult::ok(true))
+    Ok(true)
 }
 
 #[tauri::command]
@@ -1197,15 +1178,15 @@ pub async fn job_report(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,
     args: JobReportArgs,
-) -> Result<ApiResult<JobSnapshot>, String> {
+) -> Result<JobSnapshot, CommandError> {
     match center.report_renderer(window.label(), args).await {
         Some(snapshot) => {
             emit_job_changed(&app, snapshot.clone());
             // Terminal transitions notify `renderer_offer_runner`'s waiter,
             // and `run_job` runs `wake_and_spawn_dependents` -> `drain_and_spawn`.
-            Ok(ApiResult::ok(snapshot))
+            Ok(snapshot)
         }
-        None => Ok(map_err(crate::core::error::AppError::message(
+        None => Err(CommandError::from(crate::core::error::AppError::message(
             "job not running or owned by another renderer",
         ))),
     }
@@ -1215,11 +1196,9 @@ pub async fn job_report(
 pub async fn job_list(
     center: State<'_, JobCenter>,
     args: JobListArgs,
-) -> Result<ApiResult<Vec<JobSnapshot>>, String> {
+) -> Result<Vec<JobSnapshot>, CommandError> {
     if let Some(id) = args.job_id {
-        return Ok(ApiResult::ok(
-            center.snapshot(&id).await.into_iter().collect(),
-        ));
+        return Ok(center.snapshot(&id).await.into_iter().collect());
     }
     let vault = args
         .vault_path
@@ -1227,11 +1206,9 @@ pub async fn job_list(
         .map(str::trim)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
-    Ok(ApiResult::ok(
-        center
-            .list_filtered(vault.as_deref(), args.path.as_deref(), args.active_only)
-            .await,
-    ))
+    Ok(center
+        .list_filtered(vault.as_deref(), args.path.as_deref(), args.active_only)
+        .await)
 }
 
 /// Which generated parse artifacts a bulk clear/reparse command touches.
@@ -1389,13 +1366,13 @@ pub async fn clear_parse_results(
     center: State<'_, JobCenter>,
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: ClearParseResultsArgs,
-) -> Result<ApiResult<ClearParseResultsResult>, String> {
+) -> Result<ClearParseResultsResult, CommandError> {
     match clear_parse_results_core(&args.vault_path, args.scope, &caps, &app, &center).await {
-        Ok((_, papers_scanned, files_removed, _)) => Ok(ApiResult::ok(ClearParseResultsResult {
+        Ok((_, papers_scanned, files_removed, _)) => Ok(ClearParseResultsResult {
             papers_scanned,
             files_removed,
-        })),
-        Err(e) => Ok(map_err(e)),
+        }),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -1407,11 +1384,11 @@ pub async fn clear_and_reparse(
     center: State<'_, JobCenter>,
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: ClearParseResultsArgs,
-) -> Result<ApiResult<ClearAndReparseResult>, String> {
+) -> Result<ClearAndReparseResult, CommandError> {
     let (vault, papers_scanned, files_removed, affected_paths) =
         match clear_parse_results_core(&args.vault_path, args.scope, &caps, &app, &center).await {
             Ok(result) => result,
-            Err(e) => return Ok(map_err(e)),
+            Err(e) => return Err(CommandError::from(e)),
         };
 
     let mut layout_enqueued = 0u32;
@@ -1449,10 +1426,10 @@ pub async fn clear_and_reparse(
         }
     }
 
-    Ok(ApiResult::ok(ClearAndReparseResult {
+    Ok(ClearAndReparseResult {
         papers_scanned,
         files_removed,
         layout_enqueued,
         paper_enqueued,
-    }))
+    })
 }

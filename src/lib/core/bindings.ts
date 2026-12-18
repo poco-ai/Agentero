@@ -6,7 +6,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<SettingsGetResult_Serialize>>("settings_get", undefined, options),
+	settingsGet: (options?: InvokeOptions) => typedError<SettingsGetResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("settings_get", undefined, options)),
 	/**
 	 * Persist the full settings snapshot and broadcast `settings:changed`.
 	 *
@@ -20,24 +20,24 @@ export const commands = {
 	 * `AppHandle` argument rather than `State<'_, _>`: an async command cannot
 	 * borrow the invoke context.
 	 */
-	settingsSet: (settings: AppSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AppSettings_Serialize>>("settings_set", { settings }, options),
+	settingsSet: (settings: AppSettings_Deserialize, options?: InvokeOptions) => typedError<AppSettings_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("settings_set", { settings }, options)),
 	/** Read the device-local chrome layout preferences (`chrome.json`). */
-	layoutChromeGet: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ChromeLayoutGetResult_Serialize>>("layout_chrome_get", undefined, options),
+	layoutChromeGet: (options?: InvokeOptions) => typedError<ChromeLayoutGetResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_chrome_get", undefined, options)),
 	/**
 	 * Apply a field-level patch to `chrome.json` and broadcast `layout:chrome-changed`
 	 * to all open windows when persisted state changed.
 	 */
-	layoutChromePatch: (patch: ChromeLayoutPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ChromeLayout_Serialize>>("layout_chrome_patch", { patch }, options),
+	layoutChromePatch: (patch: ChromeLayoutPatch_Deserialize, options?: InvokeOptions) => typedError<ChromeLayout_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_chrome_patch", { patch }, options)),
 	/** Read the device-local workspace layout snapshot for a vault. */
-	layoutWorkspaceGet: (vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<WorkspaceLayoutGetResult_Serialize>>("layout_workspace_get", { vaultPath }, options),
+	layoutWorkspaceGet: (vaultPath: string, options?: InvokeOptions) => typedError<WorkspaceLayoutGetResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_workspace_get", { vaultPath }, options)),
 	/** Apply a field-level patch to a vault's workspace layout snapshot. */
-	layoutWorkspacePatch: (vaultPath: string, patch: WorkspaceLayoutPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("layout_workspace_patch", { vaultPath, patch }, options),
+	layoutWorkspacePatch: (vaultPath: string, patch: WorkspaceLayoutPatch_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_workspace_patch", { vaultPath, patch }, options)),
 	/**
 	 * Detected OS system proxy (Windows "Internet Settings"). Host requests
 	 * already fall back to it when the app proxy is off; the updater plugin and
 	 * the settings UI query it here.
 	 */
-	networkSystemProxy: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string | null>>("network_system_proxy", undefined, options),
+	networkSystemProxy: (options?: InvokeOptions) => typedError<string | null, ErrorBody_Serialize>(__TAURI_INVOKE("network_system_proxy", undefined, options)),
 	/**
 	 * Return unique system font family names (sorted). Empty on mobile / failure.
 	 *
@@ -45,72 +45,72 @@ export const commands = {
 	 * `run_blocking` and the result is cached for the process lifetime — the
 	 * installed-font set does not change while the app is running.
 	 */
-	listSystemFonts: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string[]>>("list_system_fonts", undefined, options),
+	listSystemFonts: (options?: InvokeOptions) => typedError<string[], ErrorBody_Serialize>(__TAURI_INVOKE("list_system_fonts", undefined, options)),
 	/**
 	 * Probe the configured EasyScholar key by querying a stable journal.
 	 * Returns false when no key is configured, the request fails, or the API
 	 * rejects the key (non-200 / non-200 code).
 	 */
-	easyScholarProbe: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("easy_scholar_probe", undefined, options),
+	easyScholarProbe: (options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("easy_scholar_probe", undefined, options)),
 	/** Verify access to the preset's campus page or the default publisher PDF. */
-	institutionProxyProbe: (prefixOverride: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<InstitutionProxyProbe>>("institution_proxy_probe", { prefixOverride }, options),
+	institutionProxyProbe: (prefixOverride: string | null, options?: InvokeOptions) => typedError<InstitutionProxyProbe, ErrorBody_Serialize>(__TAURI_INVOKE("institution_proxy_probe", { prefixOverride }, options)),
 	/**
 	 * Built-in institution gateway presets for the settings quick-fill menu.
 	 * The registry lives in `agentero-core/.../institution_proxy/presets.json`;
 	 * exposing it here keeps the UI free of a duplicated address list.
 	 */
-	institutionProxyPresets: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<InstitutionProxyPreset_Serialize[]>>("institution_proxy_presets", undefined, options),
+	institutionProxyPresets: (options?: InvokeOptions) => typedError<InstitutionProxyPreset_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("institution_proxy_presets", undefined, options)),
 	/**
 	 * Open the configured gateway for interactive SSO. Automatic preset selection
 	 * may reuse a verified session. A manual request opens the gateway portal.
 	 * Returns true when the gateway session was verified.
 	 */
-	institutionProxyLoginOpen: (prefix: string, autoLogin: boolean | null, options?: InvokeOptions) => typedError<boolean, string>(__TAURI_INVOKE("institution_proxy_login_open", { prefix, autoLogin }, options)),
+	institutionProxyLoginOpen: (prefix: string, autoLogin: boolean | null, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("institution_proxy_login_open", { prefix, autoLogin }, options)),
 	/**
 	 * Clear the saved institution proxy cookie, close any open login window for
 	 * the gateway, and delete matching gateway (and CARSI publisher) cookies from
 	 * the WebView cookie store so the next sign-in starts fresh.
 	 */
-	institutionProxyLoginClear: (prefix: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AppSettings_Serialize>>("institution_proxy_login_clear", { prefix }, options),
+	institutionProxyLoginClear: (prefix: string | null, options?: InvokeOptions) => typedError<AppSettings_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("institution_proxy_login_clear", { prefix }, options)),
 	/** Use the official sign-in page, including any MFA required by the account. */
-	openreviewAuthLoginOpen: (options?: InvokeOptions) => typedError<boolean, string>(__TAURI_INVOKE("openreview_auth_login_open", undefined, options)),
+	openreviewAuthLoginOpen: (options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("openreview_auth_login_open", undefined, options)),
 	/** Return the expiry of the account session for the Settings indicator. */
 	openreviewAccountExpiry: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("openreview_account_expiry", undefined, options),
-	builtinProviderStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BuiltinProviderStatus>>("builtin_provider_status", undefined, options),
-	decisionGatewayDecide: (request: DecisionGatewayRequest, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DecisionGatewayResponse_Serialize>>("decision_gateway_decide", { request }, options),
+	builtinProviderStatus: (options?: InvokeOptions) => typedError<BuiltinProviderStatus, ErrorBody_Serialize>(__TAURI_INVOKE("builtin_provider_status", undefined, options)),
+	decisionGatewayDecide: (request: DecisionGatewayRequest, options?: InvokeOptions) => typedError<DecisionGatewayResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("decision_gateway_decide", { request }, options)),
 	/**
 	 * Prepare all six pinned fonts in the application cache. Concurrent windows
 	 * share both success and failure. A later call verifies the cache again.
 	 */
-	ensureReflowFonts: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReflowFontFiles>>("ensure_reflow_fonts", undefined, options),
-	layoutPaperIdentity: (paperAbsPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string>>("layout_paper_identity", { paperAbsPath }, options),
-	layoutSidecarWrite: (paperAbsPath: string, target: LayoutWriteTarget_Deserialize | null, index: boolean, content: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("layout_sidecar_write", { paperAbsPath, target, index, content }, options),
-	layoutModelStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LayoutModelStatus_Serialize>>("layout_model_status", undefined, options),
-	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LayoutRemoteAnalyzePdfResult_Serialize>>("layout_remote_analyze_pdf", { args }, options),
+	ensureReflowFonts: (options?: InvokeOptions) => typedError<ReflowFontFiles, ErrorBody_Serialize>(__TAURI_INVOKE("ensure_reflow_fonts", undefined, options)),
+	layoutPaperIdentity: (paperAbsPath: string, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("layout_paper_identity", { paperAbsPath }, options)),
+	layoutSidecarWrite: (paperAbsPath: string, target: LayoutWriteTarget_Deserialize | null, index: boolean, content: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_sidecar_write", { paperAbsPath, target, index, content }, options)),
+	layoutModelStatus: (options?: InvokeOptions) => typedError<LayoutModelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_model_status", undefined, options)),
+	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteAnalyzePdfResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_analyze_pdf", { args }, options)),
 	/**
 	 * Cancel one in-flight remote layout analyze command. Unknown or already
 	 * settled request ids are a no-op so unmount cleanup can fire unconditionally.
 	 */
-	layoutRemoteCancel: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("layout_remote_cancel", { requestId }, options),
-	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LayoutRemoteProbeResult>>("layout_remote_probe", { args }, options),
-	agentListAgents: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AgentListResponse_Serialize>>("agent_list_agents", undefined, options),
-	agentListSkills: (vaultPath: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<AgentSkill_Serialize[]>, string>(__TAURI_INVOKE("agent_list_skills", { vaultPath }, options)),
-	agentScanCatalog: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CatalogScanResponse_Serialize>>("agent_scan_catalog", undefined, options),
+	layoutRemoteCancel: (requestId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_cancel", { requestId }, options)),
+	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
+	agentListAgents: (options?: InvokeOptions) => typedError<AgentListResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_agents", undefined, options)),
+	agentListSkills: (vaultPath: string | null, options?: InvokeOptions) => typedError<AgentSkill_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_skills", { vaultPath }, options)),
+	agentScanCatalog: (options?: InvokeOptions) => typedError<CatalogScanResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_scan_catalog", undefined, options)),
 	/**
 	 * Scan catalog and compare installed CLI versions against silent-update
 	 * targets (npm latest). Settings shows Upgrade only when
 	 * `updateAvailable === true`. Network / `--version` I/O runs on a worker.
 	 */
-	agentCheckCatalogUpdates: (options?: InvokeOptions) => typedError<ApiResult_Serialize<CatalogScanResponse_Serialize>, string>(__TAURI_INVOKE("agent_check_catalog_updates", undefined, options)),
-	agentUpsertAgent: (request: UpsertAgentRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AgentOnly_Serialize>>("agent_upsert_agent", { request }, options),
-	agentEnsureCatalog: (templateId: string, setDefault: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AgentOnly_Serialize>>("agent_ensure_catalog", { templateId, setDefault }, options),
-	agentRemoveAgent: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<Json>>("agent_remove_agent", { id }, options),
-	agentSetDefault: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AgentListResponse_Serialize>>("agent_set_default", { id }, options),
-	agentSetUserAgent: (userAgent: string, userAgentProviderIds: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AgentUserAgentResponse>>("agent_set_user_agent", { userAgent, userAgentProviderIds }, options),
-	agentProbe: (id: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<ProbeResult_Serialize>, string>(__TAURI_INVOKE("agent_probe", { id }, options)),
+	agentCheckCatalogUpdates: (options?: InvokeOptions) => typedError<CatalogScanResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_check_catalog_updates", undefined, options)),
+	agentUpsertAgent: (request: UpsertAgentRequest_Deserialize, options?: InvokeOptions) => typedError<AgentOnly_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_upsert_agent", { request }, options)),
+	agentEnsureCatalog: (templateId: string, setDefault: boolean, options?: InvokeOptions) => typedError<AgentOnly_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_ensure_catalog", { templateId, setDefault }, options)),
+	agentRemoveAgent: (id: string, options?: InvokeOptions) => typedError<Json, ErrorBody_Serialize>(__TAURI_INVOKE("agent_remove_agent", { id }, options)),
+	agentSetDefault: (id: string | null, options?: InvokeOptions) => typedError<AgentListResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_set_default", { id }, options)),
+	agentSetUserAgent: (userAgent: string, userAgentProviderIds: string, options?: InvokeOptions) => typedError<AgentUserAgentResponse, ErrorBody_Serialize>(__TAURI_INVOKE("agent_set_user_agent", { userAgent, userAgentProviderIds }, options)),
+	agentProbe: (id: string, options?: InvokeOptions) => typedError<ProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_probe", { id }, options)),
 	/** Ensure catalog agent is registered, then run ACP initialize probe. */
-	agentProbeCatalog: (templateId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<ProbeResult_Serialize>, string>(__TAURI_INVOKE("agent_probe_catalog", { templateId }, options)),
-	doctorCheckHost: (options?: InvokeOptions) => typedError<ApiResult_Serialize<HostDoctorReport_Serialize>, string>(__TAURI_INVOKE("doctor_check_host", undefined, options)),
+	agentProbeCatalog: (templateId: string, options?: InvokeOptions) => typedError<ProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_probe_catalog", { templateId }, options)),
+	doctorCheckHost: (options?: InvokeOptions) => typedError<HostDoctorReport_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check_host", undefined, options)),
 	/**
 	 * One-click install of Node.js via the host package manager (winget / brew),
 	 * then re-probe. Can take several minutes while the installer downloads.
@@ -118,14 +118,14 @@ export const commands = {
 	 * `taskId` opts into background progress (`agent-lifecycle:progress`) and
 	 * cooperative cancel via `agent_lifecycle_cancel`.
 	 */
-	doctorInstallNode: (taskId: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<NodeInstallResult_Serialize>, string>(__TAURI_INVOKE("doctor_install_node", { taskId }, options)),
+	doctorInstallNode: (taskId: string | null, options?: InvokeOptions) => typedError<NodeInstallResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_install_node", { taskId }, options)),
 	/**
 	 * Re-probe every registered Agent over ACP and return classified failures.
 	 * Can take up to ~30s per slow agent (probes run with limited concurrency).
 	 */
-	doctorCheckAgents: (options?: InvokeOptions) => typedError<ApiResult_Serialize<AgentAcpDiagnostic_Serialize[]>, string>(__TAURI_INVOKE("doctor_check_agents", undefined, options)),
+	doctorCheckAgents: (options?: InvokeOptions) => typedError<AgentAcpDiagnostic_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check_agents", undefined, options)),
 	/** Open the template-owned CLI login command in a confirm-to-run terminal. */
-	doctorOpenAgentLoginTerminal: (templateId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("doctor_open_agent_login_terminal", { templateId }, options),
+	doctorOpenAgentLoginTerminal: (templateId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_open_agent_login_terminal", { templateId }, options)),
 	/**
 	 * Open the installed Agent's interactive host CLI in a terminal.
 	 *
@@ -134,112 +134,112 @@ export const commands = {
 	 * resolved against the registered Agent env like
 	 * [`doctor_open_agent_login_terminal`].
 	 */
-	doctorOpenAgentCliTerminal: (templateId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("doctor_open_agent_cli_terminal", { templateId }, options),
-	doctorCheckNetwork: (options?: InvokeOptions) => typedError<ApiResult_Serialize<NetworkDoctorReport_Serialize>, string>(__TAURI_INVOKE("doctor_check_network", undefined, options)),
+	doctorOpenAgentCliTerminal: (templateId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_open_agent_cli_terminal", { templateId }, options)),
+	doctorCheckNetwork: (options?: InvokeOptions) => typedError<NetworkDoctorReport_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check_network", undefined, options)),
 	/** List which known desktop apps are installed on this machine. */
-	desktopAppsProbe: (options?: InvokeOptions) => typedError<ApiResult_Serialize<DesktopAppStatus_Serialize[]>, string>(__TAURI_INVOKE("desktop_apps_probe", undefined, options)),
+	desktopAppsProbe: (options?: InvokeOptions) => typedError<DesktopAppStatus_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("desktop_apps_probe", undefined, options)),
 	/** Launch one installed desktop app (macOS, Windows or Linux). */
-	desktopAppOpen: (id: DesktopAppId, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("desktop_app_open", { id }, options)),
+	desktopAppOpen: (id: DesktopAppId, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("desktop_app_open", { id }, options)),
 	/**
 	 * Retarget the handed-off agent runs that emit to `source_label` so later events
 	 * go to `target_label`. The frontend calls this only after the target window
 	 * acknowledges the session snapshot; until then emitters keep the source label.
 	 */
-	agentRebindEventWindow: (sourceLabel: string, targetLabel: string, sessionIds: string[], options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("agent_rebind_event_window", { sourceLabel, targetLabel, sessionIds }, options),
+	agentRebindEventWindow: (sourceLabel: string, targetLabel: string, sessionIds: string[], options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("agent_rebind_event_window", { sourceLabel, targetLabel, sessionIds }, options)),
 	/** Request cooperative cancellation for a currently streaming ACP session. */
-	agentCancelRun: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("agent_cancel_run", { sessionId }, options),
+	agentCancelRun: (sessionId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("agent_cancel_run", { sessionId }, options)),
 	/** Send a mid-turn ACP `_session/steering` message to a currently running session. */
-	agentSteerRun: (sessionId: string, prompt: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<AgentSteerOutcome>, string>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt }, options)),
-	jobParseRefsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_parse_refs_enqueue", { args }, options)),
+	agentSteerRun: (sessionId: string, prompt: string, options?: InvokeOptions) => typedError<AgentSteerOutcome, ErrorBody_Serialize>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt }, options)),
+	jobParseRefsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_parse_refs_enqueue", { args }, options)),
 	/**
 	 * Enqueue a citation existence check: every parsed reference is resolved
 	 * against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
 	 * to `source/agentero-citation-check.json`.
 	 */
-	jobCitationCheckEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_citation_check_enqueue", { args }, options)),
+	jobCitationCheckEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_citation_check_enqueue", { args }, options)),
 	/**
 	 * Enqueue a tier-2 claim entailment check: every in-text claim is verified
 	 * against the cited paper's full text through the configured decision
 	 * provider; verdicts merge into the citation-check sidecar.
 	 */
-	jobClaimCheckEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_claim_check_enqueue", { args }, options)),
-	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_parse_body_enqueue", { args }, options)),
-	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
+	jobClaimCheckEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_claim_check_enqueue", { args }, options)),
+	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_parse_body_enqueue", { args }, options)),
+	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
-	jobLayoutTranslateEnqueue: (args: JobLayoutTranslateEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_layout_translate_enqueue", { args }, options)),
+	jobLayoutTranslateEnqueue: (args: JobLayoutTranslateEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_translate_enqueue", { args }, options)),
 	/**
 	 * Claim a running renderer-executed job for the calling window. Rust
 	 * broadcasts every `job:offer` to all windows; only the first claimer runs
 	 * the frontend executor, so uploads / cloud calls happen once per job.
 	 */
-	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
-	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
-	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
+	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
+	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
+	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
 	/** Dialogs, drafts and completion callbacks belong to the originating WebView. */
-	jobWindowEnqueue: (args: JobWindowEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_window_enqueue", { args }, options)),
+	jobWindowEnqueue: (args: JobWindowEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_window_enqueue", { args }, options)),
 	/**
 	 * Enqueue the global layout-model download (XDG cache; no vault/paper
 	 * target). Concurrent triggers dedupe into one active `ModelDownload` job
 	 * whose Host runner streams byte progress under the job id.
 	 */
-	jobModelDownloadEnqueue: (args: JobModelDownloadEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_model_download_enqueue", { args }, options)),
-	jobPaperAssetsStatus: (args: JobPaperAssetsStatusArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperAssetsStatus>, string>(__TAURI_INVOKE("job_paper_assets_status", { args }, options)),
+	jobModelDownloadEnqueue: (args: JobModelDownloadEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_model_download_enqueue", { args }, options)),
+	jobPaperAssetsStatus: (args: JobPaperAssetsStatusArgs, options?: InvokeOptions) => typedError<PaperAssetsStatus, ErrorBody_Serialize>(__TAURI_INVOKE("job_paper_assets_status", { args }, options)),
 	/**
 	 * Per-paper reconcile (pipeline-orchestration §7.4 入口②): backfill a
 	 * `ParseBody` job when the paper has a PDF but no TeX and no `PAPER.md`, and
 	 * a `ParseRefs` job when the cite sidecar is absent. Returns the enqueued
 	 * jobs (empty when nothing needs doing).
 	 */
-	jobReconcilePaper: (args: JobReconcilePaperArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize[]>, string>(__TAURI_INVOKE("job_reconcile_paper", { args }, options)),
+	jobReconcilePaper: (args: JobReconcilePaperArgs, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_reconcile_paper", { args }, options)),
 	/** Preview vault-wide backfill and inline local catalog repairs. Never enqueues work. */
-	jobBackfillPreview: (args: JobBackfillPreviewArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<BackfillPreview>, string>(__TAURI_INVOKE("job_backfill_preview", { args }, options)),
+	jobBackfillPreview: (args: JobBackfillPreviewArgs, options?: InvokeOptions) => typedError<BackfillPreview, ErrorBody_Serialize>(__TAURI_INVOKE("job_backfill_preview", { args }, options)),
 	/** Enqueue only the explicitly confirmed paths, without rescanning the catalog. */
-	jobBackfillEnqueue: (args: JobBackfillEnqueueArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("job_backfill_enqueue", { args }, options)),
+	jobBackfillEnqueue: (args: JobBackfillEnqueueArgs, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("job_backfill_enqueue", { args }, options)),
 	/**
 	 * Startup reconcile: adopt bare `papers/` child folders and loose PDFs (created while the
 	 * app was closed) into the library. Fire-and-forget from the frontend's
 	 * `vault:opened` handler; returns the adopted count.
 	 */
-	paperIngestReconcile: (args: PaperIngestReconcileArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("paper_ingest_reconcile", { args }, options)),
+	paperIngestReconcile: (args: PaperIngestReconcileArgs, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("paper_ingest_reconcile", { args }, options)),
 	/** Explicit whole-library repair. Imports use only the paths they committed. */
-	jobDownloadMissingAssets: (vaultPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("job_download_missing_assets", { vaultPath }, options)),
-	jobFocusPaper: (args: JobFocusPaperArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize[]>, string>(__TAURI_INVOKE("job_focus_paper", { args }, options)),
-	jobCancel: (jobId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("job_cancel", { jobId }, options)),
-	jobReport: (args: JobReportArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_report", { args }, options)),
-	jobList: (args: JobListArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize[]>, string>(__TAURI_INVOKE("job_list", { args }, options)),
-	labMachinesList: (vault: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<MachineConfig_Serialize[]>, string>(__TAURI_INVOKE("lab_machines_list", { vault }, options)),
-	labMachineSave: (machine: MachineConfig_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<MachineConfig_Serialize>, string>(__TAURI_INVOKE("lab_machine_save", { machine }, options)),
-	labMachineRemove: (id: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("lab_machine_remove", { id }, options)),
-	labMachineProbe: (vault: string | null, machineId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<MachineProbe_Serialize>, string>(__TAURI_INVOKE("lab_machine_probe", { vault, machineId }, options)),
-	labMachineExec: (args: LabMachineExecArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<ExecOutput>, string>(__TAURI_INVOKE("lab_machine_exec", { args }, options)),
-	labCampaignsList: (vault: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<CampaignRecord_Serialize[]>, string>(__TAURI_INVOKE("lab_campaigns_list", { vault }, options)),
-	labCampaignGet: (vault: string, campaignId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<LabCampaignDetail_Serialize>, string>(__TAURI_INVOKE("lab_campaign_get", { vault, campaignId }, options)),
-	labCampaignCreate: (args: LabCreateCampaignArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CampaignRecord_Serialize>, string>(__TAURI_INVOKE("lab_campaign_create", { args }, options)),
-	labCampaignUpdate: (args: LabUpdateCampaignArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CampaignRecord_Serialize>, string>(__TAURI_INVOKE("lab_campaign_update", { args }, options)),
-	labCampaignDelete: (vault: string, campaignId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("lab_campaign_delete", { vault, campaignId }, options)),
-	labRunPropose: (args: LabProposeRunArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_propose", { args }, options)),
-	labRunStart: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_start", { args }, options)),
-	labRunList: (vault: string, campaignId: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize[]>, string>(__TAURI_INVOKE("lab_run_list", { vault, campaignId }, options)),
-	labRunMetrics: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<MetricPoint_Serialize[]>, string>(__TAURI_INVOKE("lab_run_metrics", { args }, options)),
-	labRunLogs: (args: LabRunLogsArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<string>, string>(__TAURI_INVOKE("lab_run_logs", { args }, options)),
-	labRunCancel: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_cancel", { args }, options)),
-	labRunDecide: (args: LabRunDecideArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_run_decide", { args }, options)),
-	labMetricLog: (args: LabMetricLogArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunRecord_Serialize>, string>(__TAURI_INVOKE("lab_metric_log", { args }, options)),
-	labStartPolling: (vault: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("lab_start_polling", { vault }, options)),
-	labStopPolling: (vault: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("lab_stop_polling", { vault }, options)),
+	jobDownloadMissingAssets: (vaultPath: string, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("job_download_missing_assets", { vaultPath }, options)),
+	jobFocusPaper: (args: JobFocusPaperArgs, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_focus_paper", { args }, options)),
+	jobCancel: (jobId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("job_cancel", { jobId }, options)),
+	jobReport: (args: JobReportArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_report", { args }, options)),
+	jobList: (args: JobListArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_list", { args }, options)),
+	labMachinesList: (vault: string | null, options?: InvokeOptions) => typedError<MachineConfig_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_machines_list", { vault }, options)),
+	labMachineSave: (machine: MachineConfig_Deserialize, options?: InvokeOptions) => typedError<MachineConfig_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_save", { machine }, options)),
+	labMachineRemove: (id: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_remove", { id }, options)),
+	labMachineProbe: (vault: string | null, machineId: string, options?: InvokeOptions) => typedError<MachineProbe_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_probe", { vault, machineId }, options)),
+	labMachineExec: (args: LabMachineExecArgs_Deserialize, options?: InvokeOptions) => typedError<ExecOutput, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_exec", { args }, options)),
+	labCampaignsList: (vault: string, options?: InvokeOptions) => typedError<CampaignRecord_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaigns_list", { vault }, options)),
+	labCampaignGet: (vault: string, campaignId: string, options?: InvokeOptions) => typedError<LabCampaignDetail_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_get", { vault, campaignId }, options)),
+	labCampaignCreate: (args: LabCreateCampaignArgs_Deserialize, options?: InvokeOptions) => typedError<CampaignRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_create", { args }, options)),
+	labCampaignUpdate: (args: LabUpdateCampaignArgs_Deserialize, options?: InvokeOptions) => typedError<CampaignRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_update", { args }, options)),
+	labCampaignDelete: (vault: string, campaignId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_delete", { vault, campaignId }, options)),
+	labRunPropose: (args: LabProposeRunArgs_Deserialize, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_propose", { args }, options)),
+	labRunStart: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_start", { args }, options)),
+	labRunList: (vault: string, campaignId: string | null, options?: InvokeOptions) => typedError<RunRecord_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_list", { vault, campaignId }, options)),
+	labRunMetrics: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<MetricPoint_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_metrics", { args }, options)),
+	labRunLogs: (args: LabRunLogsArgs_Deserialize, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_logs", { args }, options)),
+	labRunCancel: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_cancel", { args }, options)),
+	labRunDecide: (args: LabRunDecideArgs_Deserialize, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_decide", { args }, options)),
+	labMetricLog: (args: LabMetricLogArgs, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_metric_log", { args }, options)),
+	labStartPolling: (vault: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("lab_start_polling", { vault }, options)),
+	labStopPolling: (vault: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("lab_stop_polling", { vault }, options)),
 	/** Delete generated layout/paper parse artifacts for every paper in the vault. */
-	clearParseResults: (args: ClearParseResultsArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ClearParseResultsResult>, string>(__TAURI_INVOKE("clear_parse_results", { args }, options)),
+	clearParseResults: (args: ClearParseResultsArgs, options?: InvokeOptions) => typedError<ClearParseResultsResult, ErrorBody_Serialize>(__TAURI_INVOKE("clear_parse_results", { args }, options)),
 	/**
 	 * Delete generated parse artifacts and enqueue force reparse jobs for the
 	 * affected papers. Uses the idle lane so the bulk work does not starve focus.
 	 */
-	clearAndReparse: (args: ClearParseResultsArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ClearAndReparseResult>, string>(__TAURI_INVOKE("clear_and_reparse", { args }, options)),
+	clearAndReparse: (args: ClearParseResultsArgs, options?: InvokeOptions) => typedError<ClearAndReparseResult, ErrorBody_Serialize>(__TAURI_INVOKE("clear_and_reparse", { args }, options)),
 	/** Answer a pending ACP permission request (ask mode). `option_id = None` cancels. */
-	agentRespondPermission: (request: PermissionResponseRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PermissionResponded>>("agent_respond_permission", { request }, options),
+	agentRespondPermission: (request: PermissionResponseRequest_Deserialize, options?: InvokeOptions) => typedError<PermissionResponded, ErrorBody_Serialize>(__TAURI_INVOKE("agent_respond_permission", { request }, options)),
 	/** Answer a pending ACP form elicitation (`elicitation/create`). */
-	agentRespondElicitation: (request: ElicitationResponseRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PermissionResponded>>("agent_respond_elicitation", { request }, options),
+	agentRespondElicitation: (request: ElicitationResponseRequest_Deserialize, options?: InvokeOptions) => typedError<PermissionResponded, ErrorBody_Serialize>(__TAURI_INVOKE("agent_respond_elicitation", { request }, options)),
 	/** Answer a pending Grok `_x.ai/ask_user_question` extension request. */
-	agentRespondAskUser: (request: AskUserResponseRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PermissionResponded>>("agent_respond_ask_user", { request }, options),
+	agentRespondAskUser: (request: AskUserResponseRequest_Deserialize, options?: InvokeOptions) => typedError<PermissionResponded, ErrorBody_Serialize>(__TAURI_INVOKE("agent_respond_ask_user", { request }, options)),
 	/**
 	 * Resolve a vault-relative citation link to PDF coordinates.
 	 *
@@ -247,44 +247,44 @@ export const commands = {
 	 * `#algorithm=1`, `#formula=5`, `#region=figure-1`, and `#page=3`.
 	 * Remote vaults are not supported yet.
 	 */
-	agentResolveCitation: (vaultPath: string | null, source: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<CitationTarget_Serialize>, string>(__TAURI_INVOKE("agent_resolve_citation", { vaultPath, source }, options)),
+	agentResolveCitation: (vaultPath: string | null, source: string, options?: InvokeOptions) => typedError<CitationTarget_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_resolve_citation", { vaultPath, source }, options)),
 	/** Resolve a revision-bound research citation for navigation in the active Vault. */
-	agentResolveEvidence: (vaultPath: string, source: string, options?: InvokeOptions) => typedError<[string, Json], string>(__TAURI_INVOKE("agent_resolve_evidence", { vaultPath, source }, options)),
+	agentResolveEvidence: (vaultPath: string, source: string, options?: InvokeOptions) => typedError<[string, Json], ErrorBody_Serialize>(__TAURI_INVOKE("agent_resolve_evidence", { vaultPath, source }, options)),
 	workspaceCliReply: (reply: WorkspaceReply_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("workspace_cli_reply", { reply }, options),
-	workspaceOpenSource: (vault: string, source: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("workspace_open_source", { vault, source }, options)),
-	graphGetBacklinks: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<BacklinksResponse_Serialize>, string>(__TAURI_INVOKE("graph_get_backlinks", { vaultPath, path }, options)),
-	wikiResolve: (vaultPath: string, sourcePath: string, linkText: string, syntax: InternalLinkSyntax | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiResolveResponse_Serialize>, string>(__TAURI_INVOKE("wiki_resolve", { vaultPath, sourcePath, linkText, syntax }, options)),
+	workspaceOpenSource: (vault: string, source: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("workspace_open_source", { vault, source }, options)),
+	graphGetBacklinks: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<BacklinksResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("graph_get_backlinks", { vaultPath, path }, options)),
+	wikiResolve: (vaultPath: string, sourcePath: string, linkText: string, syntax: InternalLinkSyntax | null, options?: InvokeOptions) => typedError<WikiResolveResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("wiki_resolve", { vaultPath, sourcePath, linkText, syntax }, options)),
 	/** Resolve and read the exact source projection for one `![[...]]` embed. */
-	wikiEmbedRead: (vaultPath: string, sourcePath: string, linkText: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiEmbedResponse_Serialize>, string>(__TAURI_INVOKE("wiki_embed_read", { vaultPath, sourcePath, linkText }, options)),
-	wikiSearch: (vaultPath: string, query: string, path: string | null, kind: WikiSearchCandidateKind | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiSearchCandidate_Serialize[]>, string>(__TAURI_INVOKE("wiki_search", { vaultPath, query, path, kind }, options)),
+	wikiEmbedRead: (vaultPath: string, sourcePath: string, linkText: string, options?: InvokeOptions) => typedError<WikiEmbedResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("wiki_embed_read", { vaultPath, sourcePath, linkText }, options)),
+	wikiSearch: (vaultPath: string, query: string, path: string | null, kind: WikiSearchCandidateKind | null, options?: InvokeOptions) => typedError<WikiSearchCandidate_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("wiki_search", { vaultPath, query, path, kind }, options)),
 	/**
 	 * Explicitly rename one saved heading and rewrite every resolved inbound
 	 * heading fragment as one rollback-capable local transaction.
 	 */
-	wikiRenameHeading: (args: WikiRenameHeadingArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiRenameHeadingResult>, string>(__TAURI_INVOKE("wiki_rename_heading", { args }, options)),
-	graphRebuild: (vaultPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<RebuildResult>, string>(__TAURI_INVOKE("graph_rebuild", { vaultPath }, options)),
+	wikiRenameHeading: (args: WikiRenameHeadingArgs_Deserialize, options?: InvokeOptions) => typedError<WikiRenameHeadingResult, ErrorBody_Serialize>(__TAURI_INVOKE("wiki_rename_heading", { args }, options)),
+	graphRebuild: (vaultPath: string, options?: InvokeOptions) => typedError<RebuildResult, ErrorBody_Serialize>(__TAURI_INVOKE("graph_rebuild", { vaultPath }, options)),
 	/**
 	 * Update the wiki index from known paths. A cold index, or a path that is not
 	 * a file or a single paper folder, falls back to [`graph_rebuild`].
 	 */
-	graphApplyPaths: (args: GraphApplyPathsArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RebuildResult>, string>(__TAURI_INVOKE("graph_apply_paths", { args }, options)),
+	graphApplyPaths: (args: GraphApplyPathsArgs, options?: InvokeOptions) => typedError<RebuildResult, ErrorBody_Serialize>(__TAURI_INVOKE("graph_apply_paths", { args }, options)),
 	/**
 	 * Build the unified Vault knowledge graph snapshot (Markdown wikilinks,
 	 * library papers, paper-attached notes, and co-cited unimported ghost papers).
 	 */
-	vaultGraphSnapshot: (args: VaultGraphSnapshotArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<VaultGraphSnapshot_Serialize>, string>(__TAURI_INVOKE("vault_graph_snapshot", { args }, options)),
-	doctorCheck: (args: DoctorCheckArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DoctorReport_Serialize>>("doctor_check", { args }, options),
-	doctorApplyAliases: (args: DoctorApplyAliasesArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<AliasRepairResult>, string>(__TAURI_INVOKE("doctor_apply_aliases", { args }, options)),
-	doctorIgnoreAliases: (args: DoctorIgnoreAliasesArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DoctorVaultState_Serialize>>("doctor_ignore_aliases", { args }, options),
-	doctorSetDirtyPaths: (args: DoctorSetDirtyPathsArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("doctor_set_dirty_paths", { args }, options),
-	doctorPlanWikilinks: (args: DoctorPlanWikilinksArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<WikilinkRepairPlan_Serialize>>("doctor_plan_wikilinks", { args }, options),
-	doctorApplyWikilinks: (args: DoctorApplyWikilinksArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikilinkRepairResult>, string>(__TAURI_INVOKE("doctor_apply_wikilinks", { args }, options)),
-	doctorApplyVisualMarks: (args: DoctorApplyVisualMarksArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<VisualMarkRepairResult>, string>(__TAURI_INVOKE("doctor_apply_visual_marks", { args }, options)),
-	doctorFixCatalogDuplicates: (args: DoctorFixCatalogDuplicatesArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DuplicateRepairResult>>("doctor_fix_catalog_duplicates", { args }, options),
+	vaultGraphSnapshot: (args: VaultGraphSnapshotArgs_Deserialize, options?: InvokeOptions) => typedError<VaultGraphSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_graph_snapshot", { args }, options)),
+	doctorCheck: (args: DoctorCheckArgs, options?: InvokeOptions) => typedError<DoctorReport_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check", { args }, options)),
+	doctorApplyAliases: (args: DoctorApplyAliasesArgs_Deserialize, options?: InvokeOptions) => typedError<AliasRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_apply_aliases", { args }, options)),
+	doctorIgnoreAliases: (args: DoctorIgnoreAliasesArgs_Deserialize, options?: InvokeOptions) => typedError<DoctorVaultState_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_ignore_aliases", { args }, options)),
+	doctorSetDirtyPaths: (args: DoctorSetDirtyPathsArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_set_dirty_paths", { args }, options)),
+	doctorPlanWikilinks: (args: DoctorPlanWikilinksArgs, options?: InvokeOptions) => typedError<WikilinkRepairPlan_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_plan_wikilinks", { args }, options)),
+	doctorApplyWikilinks: (args: DoctorApplyWikilinksArgs_Deserialize, options?: InvokeOptions) => typedError<WikilinkRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_apply_wikilinks", { args }, options)),
+	doctorApplyVisualMarks: (args: DoctorApplyVisualMarksArgs_Deserialize, options?: InvokeOptions) => typedError<VisualMarkRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_apply_visual_marks", { args }, options)),
+	doctorFixCatalogDuplicates: (args: DoctorFixCatalogDuplicatesArgs, options?: InvokeOptions) => typedError<DuplicateRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_fix_catalog_duplicates", { args }, options)),
 	/** Create / scaffold a Agentero vault at the given absolute path. */
-	vaultCreate: (path: string, locale: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CreateVaultResult>>("vault_create", { path, locale }, options),
+	vaultCreate: (path: string, locale: string | null, options?: InvokeOptions) => typedError<CreateVaultResult, ErrorBody_Serialize>(__TAURI_INVOKE("vault_create", { path, locale }, options)),
 	/** Ensure directories, localized onboarding and fresh-vault instructions. */
-	vaultEnsure: (path: string, locale: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CreateVaultResult>>("vault_ensure", { path, locale }, options),
+	vaultEnsure: (path: string, locale: string | null, options?: InvokeOptions) => typedError<CreateVaultResult, ErrorBody_Serialize>(__TAURI_INVOKE("vault_ensure", { path, locale }, options)),
 	/**
 	 * Extend the fs-plugin scope so the renderer can read/write this vault dir.
 	 *
@@ -294,7 +294,7 @@ export const commands = {
 	 * call with "forbidden path" until the user re-picks it. Called whenever a
 	 * local vault becomes active, before the file tree loads. Idempotent.
 	 */
-	vaultAllowFsScope: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("vault_allow_fs_scope", { path }, options),
+	vaultAllowFsScope: (path: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("vault_allow_fs_scope", { path }, options)),
 	/**
 	 * Register this window as a holder of `vault`.
 	 *
@@ -303,7 +303,7 @@ export const commands = {
 	 * so the vault-global release below only runs when the last window lets go.
 	 * Returns the lease required to release this activation.
 	 */
-	vaultHold: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<number>>("vault_hold", { path }, options),
+	vaultHold: (path: string, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("vault_hold", { path }, options)),
 	/**
 	 * Release Host-side resources held for a vault the app switched away from.
 	 *
@@ -311,180 +311,180 @@ export const commands = {
 	 * orchestrates the cross-feature release sequence, and only once the calling
 	 * window was the last holder of the vault (see [`VaultHolders`]).
 	 */
-	vaultRelease: (path: string, lease: number, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("vault_release", { path, lease }, options),
+	vaultRelease: (path: string, lease: number, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("vault_release", { path, lease }, options)),
 	/** Build the whole vault file tree in one pass (single IPC). */
-	vaultTreeBuild: (vaultPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_build", { vaultPath }, options)),
+	vaultTreeBuild: (vaultPath: string, options?: InvokeOptions) => typedError<VaultTreeNode_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("vault_tree_build", { vaultPath }, options)),
 	/** List one directory's children (lazy expand / targeted tree refresh). */
-	vaultTreeChildren: (vaultPath: string, dirPath: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<VaultTreeNode_Serialize[]>, string>(__TAURI_INVOKE("vault_tree_children", { vaultPath, dirPath }, options)),
+	vaultTreeChildren: (vaultPath: string, dirPath: string, options?: InvokeOptions) => typedError<VaultTreeNode_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("vault_tree_children", { vaultPath, dirPath }, options)),
 	/** Initialize or sync the vault-external baseline snapshot cache and return pending changes. */
-	vaultReviewInit: (vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReviewSummary_Serialize>>("vault_review_init", { vaultPath }, options),
+	vaultReviewInit: (vaultPath: string, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_init", { vaultPath }, options)),
 	/** Scan and return all pending unreviewed changes and recently confirmed items for the vault. */
-	vaultReviewList: (vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReviewSummary_Serialize>>("vault_review_list", { vaultPath }, options),
+	vaultReviewList: (vaultPath: string, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_list", { vaultPath }, options)),
 	/** Read the before/after diff payload for a vault-relative file (live vs baseline, or snapshot pair). */
-	vaultReviewGetDiff: (vaultPath: string, relPath: string, beforeSnapshotId: string | null, afterSnapshotId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReviewFileDiff>>("vault_review_get_diff", { vaultPath, relPath, beforeSnapshotId, afterSnapshotId }, options),
+	vaultReviewGetDiff: (vaultPath: string, relPath: string, beforeSnapshotId: string | null, afterSnapshotId: string | null, options?: InvokeOptions) => typedError<ReviewFileDiff, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_get_diff", { vaultPath, relPath, beforeSnapshotId, afterSnapshotId }, options)),
 	/** Accept (confirm) pending changes for the specified relative paths, or all pending changes. */
-	vaultReviewAccept: (vaultPath: string, relPaths: string[], acceptAll: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReviewSummary_Serialize>>("vault_review_accept", { vaultPath, relPaths, acceptAll }, options),
+	vaultReviewAccept: (vaultPath: string, relPaths: string[], acceptAll: boolean, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_accept", { vaultPath, relPaths, acceptAll }, options)),
 	/** Advance a single file's baseline directly (used for per-hunk Accept). */
-	vaultReviewSetBaseline: (vaultPath: string, relPath: string, baselineText: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReviewSummary_Serialize>>("vault_review_set_baseline", { vaultPath, relPath, baselineText }, options),
+	vaultReviewSetBaseline: (vaultPath: string, relPath: string, baselineText: string, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_set_baseline", { vaultPath, relPath, baselineText }, options)),
 	/** Update baseline on a user editor save when the file has no unreviewed external/agent diff. */
-	vaultReviewNoteUserSave: (vaultPath: string, absPath: string, content: string, previousSaved: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("vault_review_note_user_save", { vaultPath, absPath, content, previousSaved }, options),
+	vaultReviewNoteUserSave: (vaultPath: string, absPath: string, content: string, previousSaved: string | null, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_note_user_save", { vaultPath, absPath, content, previousSaved }, options)),
 	/** Read a stored snapshot blob by ID (for safe frontend revert/undo). */
-	vaultReviewReadSnapshot: (vaultPath: string, snapshotId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string>>("vault_review_read_snapshot", { vaultPath, snapshotId }, options),
+	vaultReviewReadSnapshot: (vaultPath: string, snapshotId: string, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_read_snapshot", { vaultPath, snapshotId }, options)),
 	/** Move or rename one local Vault path while updating resolved internal links. */
-	wikiMove: (args: WikiMoveArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiRenameResult>, string>(__TAURI_INVOKE("wiki_move", { args }, options)),
+	wikiMove: (args: WikiMoveArgs_Deserialize, options?: InvokeOptions) => typedError<WikiRenameResult, ErrorBody_Serialize>(__TAURI_INVOKE("wiki_move", { args }, options)),
 	/**
 	 * Preserve a pre-rename semantic plan for an externally observed local rename.
 	 * This is intentionally a read-only preflight: the caller must explicitly apply
 	 * it, or opt into the `always` policy in the renderer.
 	 */
-	wikiExternalRenamePreview: (args: WikiExternalRenamePreviewArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiExternalRenamePreview>, string>(__TAURI_INVOKE("wiki_external_rename_preview", { args }, options)),
+	wikiExternalRenamePreview: (args: WikiExternalRenamePreviewArgs_Deserialize, options?: InvokeOptions) => typedError<WikiExternalRenamePreview, ErrorBody_Serialize>(__TAURI_INVOKE("wiki_external_rename_preview", { args }, options)),
 	/**
 	 * Apply one previously previewed external rename repair. The Host rechecks the
 	 * candidate's source hashes and current dirty paths before touching Markdown.
 	 */
-	wikiApplyExternalRenameRepair: (args: WikiApplyExternalRenameArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<WikiRenameResult>, string>(__TAURI_INVOKE("wiki_apply_external_rename_repair", { args }, options)),
+	wikiApplyExternalRenameRepair: (args: WikiApplyExternalRenameArgs_Deserialize, options?: InvokeOptions) => typedError<WikiRenameResult, ErrorBody_Serialize>(__TAURI_INVOKE("wiki_apply_external_rename_repair", { args }, options)),
 	/** Move files/folders into the vault recycle bin (undoable delete). */
-	pathTrash: (args: PathTrashArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<TrashResult>, string>(__TAURI_INVOKE("path_trash", { args }, options)),
+	pathTrash: (args: PathTrashArgs, options?: InvokeOptions) => typedError<TrashResult, ErrorBody_Serialize>(__TAURI_INVOKE("path_trash", { args }, options)),
 	/** List every item currently in the recycle bin (Recycle Bin view). */
-	pathListTrash: (args: TrashVaultArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<TrashEntry_Serialize[]>, string>(__TAURI_INVOKE("path_list_trash", { args }, options)),
+	pathListTrash: (args: TrashVaultArgs, options?: InvokeOptions) => typedError<TrashEntry_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("path_list_trash", { args }, options)),
 	/** Restore a single recycle-bin item to its original path. */
-	pathRestoreItem: (args: TrashItemArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<PathRestoreItemResult>, string>(__TAURI_INVOKE("path_restore_item", { args }, options)),
+	pathRestoreItem: (args: TrashItemArgs, options?: InvokeOptions) => typedError<PathRestoreItemResult, ErrorBody_Serialize>(__TAURI_INVOKE("path_restore_item", { args }, options)),
 	/** Permanently delete a single recycle-bin item. */
-	pathPurgeItem: (args: TrashItemArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("path_purge_item", { args }, options)),
+	pathPurgeItem: (args: TrashItemArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("path_purge_item", { args }, options)),
 	/** Empty the entire recycle bin (permanent). */
-	pathPurgeTrash: (args: TrashVaultArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("path_purge_trash", { args }, options)),
-	translateText: (args: TranslateTextArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<TranslateTextResult>>("translate_text", { args }, options),
+	pathPurgeTrash: (args: TrashVaultArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("path_purge_trash", { args }, options)),
+	translateText: (args: TranslateTextArgs_Deserialize, options?: InvokeOptions) => typedError<TranslateTextResult, ErrorBody_Serialize>(__TAURI_INVOKE("translate_text", { args }, options)),
 	/**
 	 * Streaming translate: pushes each increment through `on_delta`, then returns
 	 * the final text. Providers without a streaming path fall back to one-shot
 	 * translation (no deltas, final text only). Streaming calls are timed by
 	 * silence, not by a total deadline.
 	 */
-	translateTextStream: (args: TranslateTextArgs_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<TranslateTextResult>>("translate_text_stream", { args, onDelta }, options),
-	dictionaryLookup: (text: string, targetLang: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<DictionaryEntry[]>>("dictionary_lookup", { text, targetLang }, options),
-	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("layout_translate_cache_write", { args }, options),
+	translateTextStream: (args: TranslateTextArgs_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => typedError<TranslateTextResult, ErrorBody_Serialize>(__TAURI_INVOKE("translate_text_stream", { args, onDelta }, options)),
+	dictionaryLookup: (text: string, targetLang: string, options?: InvokeOptions) => typedError<DictionaryEntry[], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup", { text, targetLang }, options)),
+	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_translate_cache_write", { args }, options)),
 	/**
 	 * Batch resolve identifiers and write papers into vault.
 	 * Deduplicates within the batch and against existing catalog entries.
 	 */
-	lookupImportBatch: (args: LookupImportBatchArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<LookupImportBatchResult_Serialize>, string>(__TAURI_INVOKE("lookup_import_batch", { args }, options)),
+	lookupImportBatch: (args: LookupImportBatchArgs_Deserialize, options?: InvokeOptions) => typedError<LookupImportBatchResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lookup_import_batch", { args }, options)),
 	/**
 	 * Extract paper identifiers from pasted chat text or an AI-chat share URL
 	 * (#652). Deterministic scanner — no LLM; pasted text never leaves the
 	 * machine, share pages are fetched once and the page text is dropped after
 	 * extraction.
 	 */
-	chatImportExtract: (args: ChatImportExtractArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ChatImportExtractResult_Serialize>, string>(__TAURI_INVOKE("chat_import_extract", { args }, options)),
-	skillInstall: (args: SkillInstallArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<SkillImportResult[]>>("skill_install", { args }, options),
-	skillDiscard: (discoveryId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("skill_discard", { discoveryId }, options),
+	chatImportExtract: (args: ChatImportExtractArgs, options?: InvokeOptions) => typedError<ChatImportExtractResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("chat_import_extract", { args }, options)),
+	skillInstall: (args: SkillInstallArgs_Deserialize, options?: InvokeOptions) => typedError<SkillImportResult[], ErrorBody_Serialize>(__TAURI_INVOKE("skill_install", { args }, options)),
+	skillDiscard: (discoveryId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("skill_discard", { discoveryId }, options)),
 	/** Import local PDF file(s) into the vault as paper folders (copy + catalog + liteparse). */
-	paperImportLocalPdf: (args: ImportLocalPdfArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<ImportLocalPdfResult_Serialize>, string>(__TAURI_INVOKE("paper_import_local_pdf", { args }, options)),
+	paperImportLocalPdf: (args: ImportLocalPdfArgs_Deserialize, options?: InvokeOptions) => typedError<ImportLocalPdfResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_import_local_pdf", { args }, options)),
 	/**
 	 * Resolve an identifier (DOI/arXiv) to metadata without importing — backs
 	 * Edit Metadata's identifier refresh. Identifier lookup first (so a DOI /
 	 * arXiv id is not sent to title search); S2 `publicationVenue` enriches
 	 * truncated Crossref / empty Translator venues. Title search is fallback.
 	 */
-	paperResolveIdentifier: (args: PaperResolveIdentifierArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRecord_Serialize>>("paper_resolve_identifier", { args }, options),
+	paperResolveIdentifier: (args: PaperResolveIdentifierArgs, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_resolve_identifier", { args }, options)),
 	/** Stage a path-less OS drop (File bytes as base64) into `~/.agentero/import-tmp/`. */
-	paperStageImportFile: (args: StageImportFileArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<StageImportFileResult>>("paper_stage_import_file", { args }, options),
+	paperStageImportFile: (args: StageImportFileArgs, options?: InvokeOptions) => typedError<StageImportFileResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_stage_import_file", { args }, options)),
 	/**
 	 * Re-fetch the readable snapshot (`webpage.html` + `PAPER.md`) of a webpage
 	 * entry. Backs the library "recapture" action for pages imported while the
 	 * origin was unreachable or behind a WAF.
 	 */
-	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<WebpageSnapshotResult>, string>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
+	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
 	/** Verify access to a PDF on the catalog entry the user chose to retry. */
-	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, string>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
+	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, ErrorBody_Serialize>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
 	/**
 	 * Seed `{vault}/.agentero/templates/NOTES.md` with a starting template for
 	 * the `custom` paper-note mode. Never overwrites an existing template.
 	 */
-	notesTemplateSeed: (vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<NotesTemplateSeedResult>>("notes_template_seed", { vaultPath }, options),
+	notesTemplateSeed: (vaultPath: string, options?: InvokeOptions) => typedError<NotesTemplateSeedResult, ErrorBody_Serialize>(__TAURI_INVOKE("notes_template_seed", { vaultPath }, options)),
 	/**
 	 * Export catalog papers: BibTeX / text citations are generated locally,
 	 * other formats go via Translator `POST /export`. Accepts a selection
 	 * (folder / explicit papers / whole catalog).
 	 */
-	paperExport: (args: PaperExportArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperExportResult_Serialize>>("paper_export", { args }, options),
+	paperExport: (args: PaperExportArgs_Deserialize, options?: InvokeOptions) => typedError<PaperExportResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_export", { args }, options)),
 	/**
 	 * Read-only export preview for the export panel: generate BibTeX or text
 	 * citations locally (offline) with the preflight report. No files, no
 	 * translator round-trip.
 	 */
-	paperExportPreview: (args: PaperExportPreviewArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperExportPreviewResult_Serialize>>("paper_export_preview", { args }, options),
+	paperExportPreview: (args: PaperExportPreviewArgs_Deserialize, options?: InvokeOptions) => typedError<PaperExportPreviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_export_preview", { args }, options)),
 	/** Import BibTeX/RIS/… via Translator `POST /import`, write papers into vault + catalog. */
-	paperImport: (args: PaperImportArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperImportResult>, string>(__TAURI_INVOKE("paper_import", { args }, options)),
+	paperImport: (args: PaperImportArgs_Deserialize, options?: InvokeOptions) => typedError<PaperImportResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_import", { args }, options)),
 	/**
 	 * Parse (or refresh with `force`) the reference sidecar for one paper. Online
 	 * reference lookup is always on; local bib/bbl parsing still runs.
 	 */
-	paperRefsParse: (args: PaperRefsParseArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CiteSidecar_Serialize>, string>(__TAURI_INVOKE("paper_refs_parse", { args }, options)),
+	paperRefsParse: (args: PaperRefsParseArgs_Deserialize, options?: InvokeOptions) => typedError<CiteSidecar_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_parse", { args }, options)),
 	/** Read the existing reference sidecar; `None` when it has not been parsed yet. */
-	paperRefsList: (args: PaperRefsListArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CiteSidecar_Serialize | null>>("paper_refs_list", { args }, options),
+	paperRefsList: (args: PaperRefsListArgs, options?: InvokeOptions) => typedError<CiteSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_list", { args }, options)),
 	/**
 	 * Read the persisted citation-check sidecar; `null` when the check has not
 	 * run for this paper yet.
 	 */
-	paperCitationCheckList: (args: PaperCitationCheckListArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CitationCheckSidecar_Serialize | null>>("paper_citation_check_list", { args }, options),
+	paperCitationCheckList: (args: PaperCitationCheckListArgs, options?: InvokeOptions) => typedError<CitationCheckSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_citation_check_list", { args }, options)),
 	/**
 	 * Store a full text the user supplies for one cited reference, so the claim
 	 * check can read it when the open-access copy sits behind a login wall.
 	 */
-	paperClaimEvidenceAttach: (args: PaperClaimEvidenceAttachArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string>>("paper_claim_evidence_attach", { args }, options),
+	paperClaimEvidenceAttach: (args: PaperClaimEvidenceAttachArgs, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("paper_claim_evidence_attach", { args }, options)),
 	/**
 	 * Which other papers in the vault also cite one reference. Reads every
 	 * reference sidecar (same matching rules as the reference panel's
 	 * "In library" check), so it stays a lazy, per-expand lookup.
 	 */
-	citationCitedBy: (args: CitationCitedByArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CitedByPaper[]>>("citation_cited_by", { args }, options),
+	citationCitedBy: (args: CitationCitedByArgs_Deserialize, options?: InvokeOptions) => typedError<CitedByPaper[], ErrorBody_Serialize>(__TAURI_INVOKE("citation_cited_by", { args }, options)),
 	/** Scan the whole library for new papers that cite it but are not imported yet. */
-	libraryCitingScan: (args: LibraryCitingScanArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CitingScanResult_Serialize>, string>(__TAURI_INVOKE("library_citing_scan", { args }, options)),
-	librarySimilarityGraph: (vaultPath: string, paths: string[], extra: string[], options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<SimilarityGraph_Serialize>>("library_similarity_graph", { vaultPath, paths, extra }, options),
-	libraryGraphEnrich: (vaultPath: string, queries: string[], options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("library_graph_enrich", { vaultPath, queries }, options),
-	libraryGraphDiscover: (vaultPath: string, query: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string[]>>("library_graph_discover", { vaultPath, query }, options),
+	libraryCitingScan: (args: LibraryCitingScanArgs_Deserialize, options?: InvokeOptions) => typedError<CitingScanResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("library_citing_scan", { args }, options)),
+	librarySimilarityGraph: (vaultPath: string, paths: string[], extra: string[], options?: InvokeOptions) => typedError<SimilarityGraph_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("library_similarity_graph", { vaultPath, paths, extra }, options)),
+	libraryGraphEnrich: (vaultPath: string, queries: string[], options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("library_graph_enrich", { vaultPath, queries }, options)),
+	libraryGraphDiscover: (vaultPath: string, query: string, options?: InvokeOptions) => typedError<string[], ErrorBody_Serialize>(__TAURI_INVOKE("library_graph_discover", { vaultPath, query }, options)),
 	/**
 	 * Append the papers.cool Kimi analysis for one paper to its NOTES.md.
 	 *
 	 * Resolves by Cool Papers URL / venue catalog id, then arXiv id, then title.
 	 * A paper that cannot be resolved returns `found: false` and writes nothing.
 	 */
-	paperCoolpapersNotes: (args: CoolPapersNotesArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CoolPapersNotes_Serialize>, string>(__TAURI_INVOKE("paper_coolpapers_notes", { args }, options)),
+	paperCoolpapersNotes: (args: CoolPapersNotesArgs_Deserialize, options?: InvokeOptions) => typedError<CoolPapersNotes_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_coolpapers_notes", { args }, options)),
 	/**
 	 * Import one papers.cool row straight from its page metadata.
 	 *
 	 * Bypasses the Translator: the page's `citation_*` fields cover every branch
 	 * papers.cool aggregates and also carry the PDF URL.
 	 */
-	paperCoolpapersImport: (args: CoolPapersImportArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperCommitResult_Serialize>, string>(__TAURI_INVOKE("paper_coolpapers_import", { args }, options)),
-	catalogListProperties: (args: CatalogListPropertiesArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CustomProperty_Serialize[]>>("catalog_list_properties", { args }, options),
-	catalogCreateProperty: (args: CatalogCreatePropertyArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CustomProperty_Serialize>>("catalog_create_property", { args }, options),
-	catalogUpdateProperty: (args: CatalogUpdatePropertyArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CustomProperty_Serialize>>("catalog_update_property", { args }, options),
-	catalogDeleteProperty: (args: CatalogDeletePropertyArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("catalog_delete_property", { args }, options),
-	catalogSetPaperProperty: (args: CatalogSetPaperPropertyArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRecord_Serialize>>("catalog_set_paper_property", { args }, options),
-	catalogCreateOptionAndSet: (args: CatalogCreateOptionAndSetArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CatalogCreateOptionAndSetResult_Serialize>>("catalog_create_option_and_set", { args }, options),
-	catalogDeletePropertyOption: (args: CatalogDeletePropertyOptionArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CustomProperty_Serialize>>("catalog_delete_property_option", { args }, options),
+	paperCoolpapersImport: (args: CoolPapersImportArgs_Deserialize, options?: InvokeOptions) => typedError<PaperCommitResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_coolpapers_import", { args }, options)),
+	catalogListProperties: (args: CatalogListPropertiesArgs, options?: InvokeOptions) => typedError<CustomProperty_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("catalog_list_properties", { args }, options)),
+	catalogCreateProperty: (args: CatalogCreatePropertyArgs_Deserialize, options?: InvokeOptions) => typedError<CustomProperty_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("catalog_create_property", { args }, options)),
+	catalogUpdateProperty: (args: CatalogUpdatePropertyArgs_Deserialize, options?: InvokeOptions) => typedError<CustomProperty_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("catalog_update_property", { args }, options)),
+	catalogDeleteProperty: (args: CatalogDeletePropertyArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("catalog_delete_property", { args }, options)),
+	catalogSetPaperProperty: (args: CatalogSetPaperPropertyArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("catalog_set_paper_property", { args }, options)),
+	catalogCreateOptionAndSet: (args: CatalogCreateOptionAndSetArgs_Deserialize, options?: InvokeOptions) => typedError<CatalogCreateOptionAndSetResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("catalog_create_option_and_set", { args }, options)),
+	catalogDeletePropertyOption: (args: CatalogDeletePropertyOptionArgs, options?: InvokeOptions) => typedError<CustomProperty_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("catalog_delete_property_option", { args }, options)),
 	/** Bundle local paper-open data for the renderer's focus path. */
-	paperOpenBundle: (args: PaperOpenBundleArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperOpenBundle_Serialize>, string>(__TAURI_INVOKE("paper_open_bundle", { args }, options)),
+	paperOpenBundle: (args: PaperOpenBundleArgs, options?: InvokeOptions) => typedError<PaperOpenBundle_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_open_bundle", { args }, options)),
 	/** Get one paper's metadata from catalog.sqlite. */
-	paperGet: (args: PaperGetArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRecord_Serialize>>("paper_get", { args }, options),
+	paperGet: (args: PaperGetArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_get", { args }, options)),
 	/**
 	 * List all papers for the library table (catalog.sqlite).
 	 *
 	 * Returns one row per logical paper `id` so the Library never shows duplicate
 	 * entries when the same paper was imported under multiple paths (#248).
 	 */
-	paperList: (args: PaperListArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperListRow_Serialize[]>, string>(__TAURI_INVOKE("paper_list", { args }, options)),
+	paperList: (args: PaperListArgs, options?: InvokeOptions) => typedError<PaperListRow_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("paper_list", { args }, options)),
 	/**
 	 * Move an item into another `papers/` folder on disk and rewrite matching
 	 * catalog path prefixes. Never overwrites an existing target.
 	 */
-	paperMove: (args: PaperMoveArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperMoveResult>, string>(__TAURI_INVOKE("paper_move", { args }, options)),
+	paperMove: (args: PaperMoveArgs_Deserialize, options?: InvokeOptions) => typedError<PaperMoveResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_move", { args }, options)),
 	/**
 	 * Duplicate a folder into another `papers/` folder (the library's batch
 	 * "copy to folder"). Never overwrites; the source keeps its links and row.
 	 */
-	paperCopy: (args: PaperCopyArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperCopyResult>>("paper_copy", { args }, options),
+	paperCopy: (args: PaperCopyArgs, options?: InvokeOptions) => typedError<PaperCopyResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_copy", { args }, options)),
 	/**
 	 * Rewrite catalog `path` prefixes after an item was moved outside the app.
 	 *
@@ -492,22 +492,22 @@ export const commands = {
 	 * `pdf_page_counts` in sync with the new disk layout so titles/metadata are
 	 * not lost after a Finder/CLI move.
 	 */
-	paperRepath: (args: PaperRepathArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRepathResult>>("paper_repath", { args }, options),
+	paperRepath: (args: PaperRepathArgs, options?: InvokeOptions) => typedError<PaperRepathResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_repath", { args }, options)),
 	/** Update catalog `is_read` after paper-reader workflow completes (or reset). */
-	paperSetIsRead: (args: PaperSetIsReadArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRecord_Serialize>>("paper_set_is_read", { args }, options),
+	paperSetIsRead: (args: PaperSetIsReadArgs, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_is_read", { args }, options)),
 	/**
 	 * Manually edit paper metadata (patch semantics: only provided fields change,
 	 * empty strings clear). Marks the row `meta_source = "manual"`.
 	 */
-	paperUpdateMeta: (args: PaperUpdateMetaArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRecord_Serialize>>("paper_update_meta", { args }, options),
+	paperUpdateMeta: (args: PaperUpdateMetaArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_update_meta", { args }, options)),
 	/** Replace catalog tags for a paper (syncs metadata.json projection). */
-	paperSetTags: (args: PaperSetTagsArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRecord_Serialize>>("paper_set_tags", { args }, options),
+	paperSetTags: (args: PaperSetTagsArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_tags", { args }, options)),
 	/**
 	 * Single Host-side publication sync: refresh the `#submitted:` projection,
 	 * remove retired `#venue:` tags, and refresh EasyScholar metrics when a key is
 	 * configured. The renderer never writes these system tags itself.
 	 */
-	paperSyncPublication: (args: PaperSyncPublicationArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<VenueSyncReport>>("paper_sync_publication", { args }, options),
+	paperSyncPublication: (args: PaperSyncPublicationArgs, options?: InvokeOptions) => typedError<VenueSyncReport, ErrorBody_Serialize>(__TAURI_INVOKE("paper_sync_publication", { args }, options)),
 	/**
 	 * Read-only EasyScholar metrics for one publication name — powers the
 	 * citation hover card for references that are not in the library
@@ -515,80 +515,80 @@ export const commands = {
 	 * Nothing is written to the catalog; results are cached per venue for the
 	 * session (misses included, with a shorter TTL).
 	 */
-	paperVenueRanks: (args: PaperVenueRanksArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperVenueRanksResult>>("paper_venue_ranks", { args }, options),
+	paperVenueRanks: (args: PaperVenueRanksArgs, options?: InvokeOptions) => typedError<PaperVenueRanksResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_venue_ranks", { args }, options)),
 	/**
 	 * Refresh citation counts for papers in the vault using Crossref, Semantic Scholar,
 	 * and OpenAlex without overwriting other bibliographic fields or `meta_source`.
 	 */
-	paperRefreshCitations: (args: PaperRefreshCitationsArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CitationRefreshReport>>("paper_refresh_citations", { args }, options),
+	paperRefreshCitations: (args: PaperRefreshCitationsArgs_Deserialize, options?: InvokeOptions) => typedError<CitationRefreshReport, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refresh_citations", { args }, options)),
 	/**
 	 * Rebuild catalog rows from `papers/` metadata.json — recovers papers that are
 	 * on disk but missing from the catalog (added externally, or a lost row).
 	 */
-	paperRescan: (args: PaperRescanArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperRescanResult>>("paper_rescan", { args }, options),
+	paperRescan: (args: PaperRescanArgs, options?: InvokeOptions) => typedError<PaperRescanResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_rescan", { args }, options)),
 	/**
 	 * Ensure catalog rows for watcher paths. Falls back to a full rescan only
 	 * when a path under `papers/` is not one paper folder.
 	 */
-	paperEnsureRows: (args: PaperEnsureRowsArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PaperEnsureRowsResult>>("paper_ensure_rows", { args }, options),
+	paperEnsureRows: (args: PaperEnsureRowsArgs, options?: InvokeOptions) => typedError<PaperEnsureRowsResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_ensure_rows", { args }, options)),
 	/** Cached PDF page counts keyed by vault-relative paper path. */
-	paperPageCounts: (args: PaperPageCountsArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<{ [key in string]: number }>>("paper_page_counts", { args }, options),
+	paperPageCounts: (args: PaperPageCountsArgs, options?: InvokeOptions) => typedError<{ [key in string]: number }, ErrorBody_Serialize>(__TAURI_INVOKE("paper_page_counts", { args }, options)),
 	/** Persist newly discovered PDF page counts (heatmap page-count cache). */
-	paperSetPageCounts: (args: PaperSetPageCountsArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("paper_set_page_counts", { args }, options),
+	paperSetPageCounts: (args: PaperSetPageCountsArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_page_counts", { args }, options)),
 	/**
 	 * Batch-read reading activity (`marks/*.json` sidecars) for many papers in
 	 * one IPC round-trip — replaces the Library heatmap's per-paper
 	 * highlights/asks/translates fan-out (an IPC storm at 500+ papers).
 	 */
-	paperReadingActivityBatch: (args: PaperReadingActivityBatchArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<{ [key in string]: ReadingActivityPoint[] }>>("paper_reading_activity_batch", { args }, options),
+	paperReadingActivityBatch: (args: PaperReadingActivityBatchArgs, options?: InvokeOptions) => typedError<{ [key in string]: ReadingActivityPoint[] }, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_activity_batch", { args }, options)),
 	/**
 	 * Full-text search over the Vault's Markdown files. See `services::search`.
 	 *
 	 * Async + `run_blocking`: the walk reads every Markdown file, which must not
 	 * run on the main thread (Windows UI message pump).
 	 */
-	vaultSearch: (args: VaultSearchArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<VaultSearchResult_Serialize>>("vault_search", { args }, options),
+	vaultSearch: (args: VaultSearchArgs_Deserialize, options?: InvokeOptions) => typedError<VaultSearchResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_search", { args }, options)),
 	/**
 	 * Walk the vault for research tables. See `research_table::lookup`.
 	 *
 	 * Async + `run_blocking`: the walk reads table files and must not run on the
 	 * main thread (Windows UI message pump).
 	 */
-	researchTableList: (args: ResearchTableListArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ResearchTableListResult_Serialize>>("research_table_list", { args }, options),
+	researchTableList: (args: ResearchTableListArgs, options?: InvokeOptions) => typedError<ResearchTableListResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("research_table_list", { args }, options)),
 	/** Notes that embed a research table by path or id. */
-	researchTableBacklinks: (args: ResearchTableBacklinkArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ResearchTableBacklinkResult>>("research_table_backlinks", { args }, options),
+	researchTableBacklinks: (args: ResearchTableBacklinkArgs_Deserialize, options?: InvokeOptions) => typedError<ResearchTableBacklinkResult, ErrorBody_Serialize>(__TAURI_INVOKE("research_table_backlinks", { args }, options)),
 	/** Run one read-only DuckDB SQL statement over the vault's research tables. */
-	analyticsQuery: (args: AnalyticsQueryArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AnalyticsQueryResult>>("analytics_query", { args }, options),
+	analyticsQuery: (args: AnalyticsQueryArgs_Deserialize, options?: InvokeOptions) => typedError<AnalyticsQueryResult, ErrorBody_Serialize>(__TAURI_INVOKE("analytics_query", { args }, options)),
 	/** Export one research table to a new vault-relative Parquet file. */
-	analyticsExport: (args: AnalyticsExportArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AnalyticsExportResult>>("analytics_export", { args }, options),
-	activityRecordEvents: (args: ActivityRecordArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<number>, string>(__TAURI_INVOKE("activity_record_events", { args }, options)),
-	usageClear: (args: UsageClearArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<number>>("usage_clear", { args }, options),
-	usageBoardQuery: (args: UsageBoardArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<UsageBoard_Serialize>>("usage_board_query", { args }, options),
-	feedbackSubmit: (args: FeedbackSubmitArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("feedback_submit", { args }, options),
-	logsClear: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<number>>("logs_clear", undefined, options),
-	feedsList: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedList_Serialize>>("feeds_list", undefined, options),
-	feedsAdd: (args: FeedsAddArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedSub_Serialize>>("feeds_add", { args }, options),
-	feedsRemove: (args: FeedsIdArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("feeds_remove", { args }, options),
-	feedsRename: (args: FeedsRenameArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedSub_Serialize>>("feeds_rename", { args }, options),
-	feedsRefresh: (args: FeedsRefreshArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedRefreshResult_Serialize>>("feeds_refresh", { args }, options),
-	feedsItems: (args: FeedsItemsArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedItemsPage_Serialize>>("feeds_items", { args }, options),
-	feedsSetRead: (args: FeedsSetReadArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedItem_Serialize>>("feeds_set_read", { args }, options),
-	feedsMarkImported: (args: FeedsIdArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedItem_Serialize>>("feeds_mark_imported", { args }, options),
-	paperPwcImport: (args: PwcImportArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperCommitResult_Serialize>, string>(__TAURI_INVOKE("paper_pwc_import", { args }, options)),
-	plazaScratchPrepare: (args: PlazaScratchPrepareArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PlazaScratchEntry_Serialize[]>>("plaza_scratch_prepare", { args }, options),
-	plazaScratchStats: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ScratchStats>>("plaza_scratch_stats", undefined, options),
-	plazaScratchClear: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ScratchClearResult>>("plaza_scratch_clear", undefined, options),
-	feedsSetPinned: (args: FeedsSetPinnedArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedSub_Serialize>>("feeds_set_pinned", { args }, options),
-	feedsResolveBody: (args: FeedsIdArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FeedItem_Serialize>>("feeds_resolve_body", { args }, options),
+	analyticsExport: (args: AnalyticsExportArgs, options?: InvokeOptions) => typedError<AnalyticsExportResult, ErrorBody_Serialize>(__TAURI_INVOKE("analytics_export", { args }, options)),
+	activityRecordEvents: (args: ActivityRecordArgs_Deserialize, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("activity_record_events", { args }, options)),
+	usageClear: (args: UsageClearArgs_Deserialize, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("usage_clear", { args }, options)),
+	usageBoardQuery: (args: UsageBoardArgs, options?: InvokeOptions) => typedError<UsageBoard_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("usage_board_query", { args }, options)),
+	feedbackSubmit: (args: FeedbackSubmitArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("feedback_submit", { args }, options)),
+	logsClear: (options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("logs_clear", undefined, options)),
+	feedsList: (options?: InvokeOptions) => typedError<FeedList_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_list", undefined, options)),
+	feedsAdd: (args: FeedsAddArgs_Deserialize, options?: InvokeOptions) => typedError<FeedSub_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_add", { args }, options)),
+	feedsRemove: (args: FeedsIdArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_remove", { args }, options)),
+	feedsRename: (args: FeedsRenameArgs, options?: InvokeOptions) => typedError<FeedSub_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_rename", { args }, options)),
+	feedsRefresh: (args: FeedsRefreshArgs_Deserialize, options?: InvokeOptions) => typedError<FeedRefreshResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_refresh", { args }, options)),
+	feedsItems: (args: FeedsItemsArgs_Deserialize, options?: InvokeOptions) => typedError<FeedItemsPage_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_items", { args }, options)),
+	feedsSetRead: (args: FeedsSetReadArgs, options?: InvokeOptions) => typedError<FeedItem_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_set_read", { args }, options)),
+	feedsMarkImported: (args: FeedsIdArgs, options?: InvokeOptions) => typedError<FeedItem_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_mark_imported", { args }, options)),
+	paperPwcImport: (args: PwcImportArgs_Deserialize, options?: InvokeOptions) => typedError<PaperCommitResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_pwc_import", { args }, options)),
+	plazaScratchPrepare: (args: PlazaScratchPrepareArgs, options?: InvokeOptions) => typedError<PlazaScratchEntry_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("plaza_scratch_prepare", { args }, options)),
+	plazaScratchStats: (options?: InvokeOptions) => typedError<ScratchStats, ErrorBody_Serialize>(__TAURI_INVOKE("plaza_scratch_stats", undefined, options)),
+	plazaScratchClear: (options?: InvokeOptions) => typedError<ScratchClearResult, ErrorBody_Serialize>(__TAURI_INVOKE("plaza_scratch_clear", undefined, options)),
+	feedsSetPinned: (args: FeedsSetPinnedArgs, options?: InvokeOptions) => typedError<FeedSub_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_set_pinned", { args }, options)),
+	feedsResolveBody: (args: FeedsIdArgs, options?: InvokeOptions) => typedError<FeedItem_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_resolve_body", { args }, options)),
 	/**
 	 * Rank today's arXiv papers against the Vault library.
 	 *
 	 * Reuses the stored same-day run unless `force` is set, so the vault-open
 	 * prewarm and repeated page opens stay free.
 	 */
-	recommendArxiv: (args: RecommendArxivArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<RecommendResult_Serialize>>("recommend_arxiv", { args }, options),
+	recommendArxiv: (args: RecommendArxivArgs_Deserialize, options?: InvokeOptions) => typedError<RecommendResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("recommend_arxiv", { args }, options)),
 	/** Stored recommendation run, if any — lets the page render before refreshing. */
-	recommendArxivLast: (args: RecommendArxivLastArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<RecommendResult_Serialize | null>>("recommend_arxiv_last", { args }, options),
+	recommendArxivLast: (args: RecommendArxivLastArgs, options?: InvokeOptions) => typedError<RecommendResult_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("recommend_arxiv_last", { args }, options)),
 	/**
 	 * Liveness check for the user's configured embedding endpoint.
 	 *
@@ -597,21 +597,21 @@ export const commands = {
 	 * committed yet. Returns `ERR_NO_EMBEDDING` when nothing is configured so
 	 * the UI can route the user to the settings page.
 	 */
-	probeEmbedding: (args: ProbeEmbeddingArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ProbeEmbeddingResult>>("probe_embedding", { args }, options),
+	probeEmbedding: (args: ProbeEmbeddingArgs_Deserialize, options?: InvokeOptions) => typedError<ProbeEmbeddingResult, ErrorBody_Serialize>(__TAURI_INVOKE("probe_embedding", { args }, options)),
 	/** Rebuild the menu with the renderer-resolved locale, including system language. */
-	setLocale: (locale: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("set_locale", { locale }, options)),
+	setLocale: (locale: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("set_locale", { locale }, options)),
 	/**
 	 * Suspend all native accelerators until the calling window finishes recording.
 	 * Other platforms have no native menu and need only the renderer recording guard.
 	 */
-	setMenuShortcutRecording: (recording: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("set_menu_shortcut_recording", { recording }, options)),
-	bridgeStart: (args: BridgeStartArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeStatus_Serialize>>("bridge_start", { args }, options),
-	bridgeStop: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("bridge_stop", undefined, options),
-	bridgeStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeStatus_Serialize>>("bridge_status", undefined, options),
-	bridgeOffer: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeOfferResult_Serialize>>("bridge_offer", undefined, options),
-	bridgePairRespond: (requestId: string, allowed: boolean, write: boolean, agent: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("bridge_pair_respond", { requestId, allowed, write, agent }, options),
-	bridgeDevices: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<BridgeDevice_Serialize[]>>("bridge_devices", undefined, options),
-	bridgeRevokeDevice: (deviceId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("bridge_revoke_device", { deviceId }, options),
+	setMenuShortcutRecording: (recording: boolean, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("set_menu_shortcut_recording", { recording }, options)),
+	bridgeStart: (args: BridgeStartArgs_Deserialize, options?: InvokeOptions) => typedError<BridgeStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("bridge_start", { args }, options)),
+	bridgeStop: (options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("bridge_stop", undefined, options)),
+	bridgeStatus: (options?: InvokeOptions) => typedError<BridgeStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("bridge_status", undefined, options)),
+	bridgeOffer: (options?: InvokeOptions) => typedError<BridgeOfferResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("bridge_offer", undefined, options)),
+	bridgePairRespond: (requestId: string, allowed: boolean, write: boolean, agent: boolean, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("bridge_pair_respond", { requestId, allowed, write, agent }, options)),
+	bridgeDevices: (options?: InvokeOptions) => typedError<BridgeDevice_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("bridge_devices", undefined, options)),
+	bridgeRevokeDevice: (deviceId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("bridge_revoke_device", { deviceId }, options)),
 	/**
 	 * Silently install, update or uninstall a catalog Agent CLI (and ACP adapter
 	 * when needed). Uninstall also removes the registry entry on success.
@@ -623,76 +623,76 @@ export const commands = {
 	 *
 	 * Blocking work runs on a worker thread so the async runtime is not stalled.
 	 */
-	agentRunToolLifecycle: (templateId: string, action: string, taskId: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<Json>, string>(__TAURI_INVOKE("agent_run_tool_lifecycle", { templateId, action, taskId }, options)),
+	agentRunToolLifecycle: (templateId: string, action: string, taskId: string | null, options?: InvokeOptions) => typedError<Json, ErrorBody_Serialize>(__TAURI_INVOKE("agent_run_tool_lifecycle", { templateId, action, taskId }, options)),
 	/**
 	 * Silently uninstall only the host CLI, only the ACP adapter, or both for a
 	 * catalog template. Like `agent_run_tool_lifecycle`, the Host scopes the work
 	 * from PATH/state — the UI only passes a known template id and scope.
 	 */
-	agentRunPartialUninstall: (templateId: string, scope: string, taskId: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<Json>, string>(__TAURI_INVOKE("agent_run_partial_uninstall", { templateId, scope, taskId }, options)),
+	agentRunPartialUninstall: (templateId: string, scope: string, taskId: string | null, options?: InvokeOptions) => typedError<Json, ErrorBody_Serialize>(__TAURI_INVOKE("agent_run_partial_uninstall", { templateId, scope, taskId }, options)),
 	/**
 	 * Request cooperative cancellation of an in-flight tool lifecycle run; the
 	 * Host supervision loop kills the installer child process.
 	 */
-	agentLifecycleCancel: (taskId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("agent_lifecycle_cancel", { taskId }, options),
+	agentLifecycleCancel: (taskId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("agent_lifecycle_cancel", { taskId }, options)),
 	/**
 	 * What a silent uninstall of this template would remove (npm commands and
 	 * managed dirs); null when the template has no managed uninstall.
 	 */
-	agentToolUninstallInfo: (templateId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<UninstallInfo | null>>("agent_tool_uninstall_info", { templateId }, options),
+	agentToolUninstallInfo: (templateId: string, options?: InvokeOptions) => typedError<UninstallInfo | null, ErrorBody_Serialize>(__TAURI_INVOKE("agent_tool_uninstall_info", { templateId }, options)),
 	/**
 	 * 探测已配置的知乎 Access Secret：发起一次最小检索，成功即视为可用。
 	 * 未配置或请求失败返回 false。
 	 */
-	zhihuProbe: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("zhihu_probe", undefined, options),
+	zhihuProbe: (options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("zhihu_probe", undefined, options)),
 	/**
 	 * 按标题 / 关键词检索知乎内容，供知乎 Agent 空态的推荐卡片使用。
 	 * 只返回相关度达标的条目（`RankingScore ≥ SEARCH_SCORE_FLOOR`）；未配置凭证返回
 	 * `zhihuNoSecret` 域错误，其余失败原样透传。
 	 */
-	zhihuSearch: (query: string, count: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ZhihuSearchItem[]>>("zhihu_search", { query, count }, options),
+	zhihuSearch: (query: string, count: number | null, options?: InvokeOptions) => typedError<ZhihuSearchItem[], ErrorBody_Serialize>(__TAURI_INVOKE("zhihu_search", { query, count }, options)),
 	/**
 	 * 生成知乎提问草稿：标题优先用直答译成中文（未配凭证/失败时回退原标题），
 	 * 正文为论文信息 + 摘要。桌面端无法像扩展那样直接填知乎提问弹窗，前端拿到草稿后
 	 * 复制到剪贴板并打开知乎。
 	 */
-	zhihuQuestionDraft: (input: QuestionDraftInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ZhihuQuestionDraft>>("zhihu_question_draft", { input }, options),
-	agentRunOnce: (request: RunOnceRequest_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RunOnceAccepted>, string>(__TAURI_INVOKE("agent_run_once", { request }, options)),
+	zhihuQuestionDraft: (input: QuestionDraftInput_Deserialize, options?: InvokeOptions) => typedError<ZhihuQuestionDraft, ErrorBody_Serialize>(__TAURI_INVOKE("zhihu_question_draft", { input }, options)),
+	agentRunOnce: (request: RunOnceRequest_Deserialize, options?: InvokeOptions) => typedError<RunOnceAccepted, ErrorBody_Serialize>(__TAURI_INVOKE("agent_run_once", { request }, options)),
 	/** List ACP sessions for an agent via `session/list`. */
-	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<AcpListSessionsResult_Serialize>, string>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor }, options)),
+	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null, options?: InvokeOptions) => typedError<AcpListSessionsResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor }, options)),
 	/** Load an ACP session's history via `session/load`. */
-	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<AcpLoadSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath }, options)),
+	agentLoadSession: (agentId: string | null, sessionId: string, vaultPath: string | null, options?: InvokeOptions) => typedError<AcpLoadSessionResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_load_session", { agentId, sessionId, vaultPath }, options)),
 	/** Fork an ACP session via `session/fork` when supported by the agent. */
-	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null, beforeUser: string[] | null, responseLanguage: string | null, personalPrompt: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<AcpForkSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath, beforeUser, responseLanguage, personalPrompt }, options)),
+	agentForkSession: (agentId: string | null, sessionId: string, vaultPath: string | null, beforeUser: string[] | null, responseLanguage: string | null, personalPrompt: string | null, options?: InvokeOptions) => typedError<AcpForkSessionResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_fork_session", { agentId, sessionId, vaultPath, beforeUser, responseLanguage, personalPrompt }, options)),
 	/**
 	 * Remove one session from history.
 	 *
 	 * Always hides the id from later `session/list` results. Sends ACP
 	 * `session/delete` only when the agent advertises that capability.
 	 */
-	agentDeleteSession: (agentId: string | null, sessionId: string, vaultPath: string | null, options?: InvokeOptions) => typedError<ApiResult_Serialize<AcpDeleteSessionResult_Serialize>, string>(__TAURI_INVOKE("agent_delete_session", { agentId, sessionId, vaultPath }, options)),
+	agentDeleteSession: (agentId: string | null, sessionId: string, vaultPath: string | null, options?: InvokeOptions) => typedError<AcpDeleteSessionResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_delete_session", { agentId, sessionId, vaultPath }, options)),
 	/** Background ACP start when Chat opens — loads models/context without a user prompt. */
-	agentWarm: (request: WarmRequest_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<WarmResult_Serialize>, string>(__TAURI_INVOKE("agent_warm", { request }, options)),
+	agentWarm: (request: WarmRequest_Deserialize, options?: InvokeOptions) => typedError<WarmResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_warm", { request }, options)),
 	/** Start a new Agent Swarm with a coordinator harness and optional worker/role hints. */
-	agentSwarmStart: (request: SwarmStartRequest_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_start", { request }, options)),
+	agentSwarmStart: (request: SwarmStartRequest_Deserialize, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_start", { request }, options)),
 	/** Send a user follow-up message to the coordinator or a named member in a Swarm. */
-	agentSwarmSend: (request: SwarmSendRequest_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_send", { request }, options)),
+	agentSwarmSend: (request: SwarmSendRequest_Deserialize, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_send", { request }, options)),
 	/** List all persisted and active Swarms sorted newest-first. */
-	agentSwarmList: (options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize[]>, string>(__TAURI_INVOKE("agent_swarm_list", undefined, options)),
+	agentSwarmList: (options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_list", undefined, options)),
 	/** Fetch the full snapshot for a single Swarm. */
-	agentSwarmGet: (swarmId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_get", { swarmId }, options)),
+	agentSwarmGet: (swarmId: string, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_get", { swarmId }, options)),
 	/** Manually add a worker member to an active or waiting Swarm. */
-	agentSwarmAddMember: (request: SwarmAddMemberRequest_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_add_member", { request }, options)),
+	agentSwarmAddMember: (request: SwarmAddMemberRequest_Deserialize, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_add_member", { request }, options)),
 	/** Stop and kill a single worker member in a Swarm. */
-	agentSwarmKillMember: (swarmId: string, memberName: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_kill_member", { swarmId, memberName }, options)),
+	agentSwarmKillMember: (swarmId: string, memberName: string, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_kill_member", { swarmId, memberName }, options)),
 	/** Interrupt all running turns in a Swarm and pause automatic wakeups. */
-	agentSwarmInterrupt: (swarmId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_interrupt", { swarmId }, options)),
+	agentSwarmInterrupt: (swarmId: string, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_interrupt", { swarmId }, options)),
 	/** Permanently stop a Swarm and cancel all active member turns. */
-	agentSwarmStop: (swarmId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<SwarmSnapshot_Serialize>, string>(__TAURI_INVOKE("agent_swarm_stop", { swarmId }, options)),
+	agentSwarmStop: (swarmId: string, options?: InvokeOptions) => typedError<SwarmSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_stop", { swarmId }, options)),
 	/** Delete a Swarm from memory and disk, cancelling active turns if any. */
-	agentSwarmDelete: (swarmId: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("agent_swarm_delete", { swarmId }, options)),
+	agentSwarmDelete: (swarmId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("agent_swarm_delete", { swarmId }, options)),
 	/** Read Pi's effective project-trust decision for a local Vault. */
-	agentPiProjectTrustStatus: (agentId: string, vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PiProjectTrustStatus>>("agent_pi_project_trust_status", { agentId, vaultPath }, options),
+	agentPiProjectTrustStatus: (agentId: string, vaultPath: string, options?: InvokeOptions) => typedError<PiProjectTrustStatus, ErrorBody_Serialize>(__TAURI_INVOKE("agent_pi_project_trust_status", { agentId, vaultPath }, options)),
 	/**
 	 * Trust this Vault for Pi, then drop the agent's warm connections so the next
 	 * session starts with project resources loaded.
@@ -701,67 +701,67 @@ export const commands = {
 	 * a grant made outside Agentero (Pi's own prompt, settings edit) invalidates
 	 * them on the next turn too.
 	 */
-	agentPiProjectTrustGrant: (agentId: string, vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<PiProjectTrustStatus>>("agent_pi_project_trust_grant", { agentId, vaultPath }, options),
-	remoteConnect: (args: RemoteConnectArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemoteSessionInfo>, string>(__TAURI_INVOKE("remote_connect", { args }, options)),
+	agentPiProjectTrustGrant: (agentId: string, vaultPath: string, options?: InvokeOptions) => typedError<PiProjectTrustStatus, ErrorBody_Serialize>(__TAURI_INVOKE("agent_pi_project_trust_grant", { agentId, vaultPath }, options)),
+	remoteConnect: (args: RemoteConnectArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteSessionInfo, ErrorBody_Serialize>(__TAURI_INVOKE("remote_connect", { args }, options)),
 	/** Detect the remote OS, CLI/agent runtimes and the login home. */
-	remoteProbe: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemoteProbeResult_Serialize>, string>(__TAURI_INVOKE("remote_probe", { args }, options)),
+	remoteProbe: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_probe", { args }, options)),
 	/** List the sub-directories of one remote folder for the work-directory picker. */
-	remoteBrowse: (args: RemoteBrowseArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemoteBrowseResult_Serialize>, string>(__TAURI_INVOKE("remote_browse", { args }, options)),
+	remoteBrowse: (args: RemoteBrowseArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteBrowseResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_browse", { args }, options)),
 	/**
 	 * Install the same-version CLI on a remote host: reuse the bundled binary for
 	 * the same platform, otherwise download the matching Release asset, then put
 	 * it on `~/.local/bin/agentero` over SFTP.
 	 */
-	remoteInstallCli: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<string>, string>(__TAURI_INVOKE("remote_install_cli", { args }, options)),
+	remoteInstallCli: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("remote_install_cli", { args }, options)),
 	/** Host entries from `~/.ssh/config` for the connect dialog's suggestions (#339). */
-	remoteSshConfigHosts: (options?: InvokeOptions) => typedError<ApiResult_Serialize<SshConfigHost_Serialize[]>, string>(__TAURI_INVOKE("remote_ssh_config_hosts", undefined, options)),
-	remoteDisconnect: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_disconnect", { args }, options)),
+	remoteSshConfigHosts: (options?: InvokeOptions) => typedError<SshConfigHost_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("remote_ssh_config_hosts", undefined, options)),
+	remoteDisconnect: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("remote_disconnect", { args }, options)),
 	/** Bootstrap a fresh remote vault without replacing existing instructions. */
-	remoteVaultEnsure: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<CreateVaultResult>, string>(__TAURI_INVOKE("remote_vault_ensure", { args }, options)),
-	vaultInstructions: (path: string, request: InstructionRequest, options?: InvokeOptions) => typedError<ApiResult_Serialize<InstructionPlan_Serialize>, string>(__TAURI_INVOKE("vault_instructions", { path, request }, options)),
-	remoteList: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<FsDirEntry[]>, string>(__TAURI_INVOKE("remote_list", { args }, options)),
-	remoteReadText: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<string>, string>(__TAURI_INVOKE("remote_read_text", { args }, options)),
-	remoteWriteText: (args: RemoteWriteTextArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_write_text", { args }, options)),
-	remoteMkdir: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_mkdir", { args }, options)),
-	remoteRemove: (args: RemoteRemoveArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_remove", { args }, options)),
-	remoteWriteBytes: (args: RemoteWriteBytesArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("remote_write_bytes", { args }, options)),
-	remotePaperList: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperRecord_Serialize[]>, string>(__TAURI_INVOKE("remote_paper_list", { args }, options)),
-	remotePaperGet: (args: RemotePaperGetArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperRecord_Serialize>, string>(__TAURI_INVOKE("remote_paper_get", { args }, options)),
-	remotePaperRescan: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemotePaperRescanResult>, string>(__TAURI_INVOKE("remote_paper_rescan", { args }, options)),
-	remotePaperSetTags: (args: RemotePaperSetTagsArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperRecord_Serialize>, string>(__TAURI_INVOKE("remote_paper_set_tags", { args }, options)),
-	remotePaperSetIsRead: (args: RemotePaperSetIsReadArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<PaperRecord_Serialize>, string>(__TAURI_INVOKE("remote_paper_set_is_read", { args }, options)),
-	remoteCacheFile: (args: RemoteCacheFileArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemoteCacheFileResult>, string>(__TAURI_INVOKE("remote_cache_file", { args }, options)),
-	remoteCacheClear: (args: RemoteCacheClearArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemoteCacheClearResult>, string>(__TAURI_INVOKE("remote_cache_clear", { args }, options)),
+	remoteVaultEnsure: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<CreateVaultResult, ErrorBody_Serialize>(__TAURI_INVOKE("remote_vault_ensure", { args }, options)),
+	vaultInstructions: (path: string, request: InstructionRequest, options?: InvokeOptions) => typedError<InstructionPlan_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_instructions", { path, request }, options)),
+	remoteList: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<FsDirEntry[], ErrorBody_Serialize>(__TAURI_INVOKE("remote_list", { args }, options)),
+	remoteReadText: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("remote_read_text", { args }, options)),
+	remoteWriteText: (args: RemoteWriteTextArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("remote_write_text", { args }, options)),
+	remoteMkdir: (args: RemotePathArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("remote_mkdir", { args }, options)),
+	remoteRemove: (args: RemoteRemoveArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("remote_remove", { args }, options)),
+	remoteWriteBytes: (args: RemoteWriteBytesArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("remote_write_bytes", { args }, options)),
+	remotePaperList: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("remote_paper_list", { args }, options)),
+	remotePaperGet: (args: RemotePaperGetArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_paper_get", { args }, options)),
+	remotePaperRescan: (args: RemoteSessionArgs_Deserialize, options?: InvokeOptions) => typedError<RemotePaperRescanResult, ErrorBody_Serialize>(__TAURI_INVOKE("remote_paper_rescan", { args }, options)),
+	remotePaperSetTags: (args: RemotePaperSetTagsArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_paper_set_tags", { args }, options)),
+	remotePaperSetIsRead: (args: RemotePaperSetIsReadArgs, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_paper_set_is_read", { args }, options)),
+	remoteCacheFile: (args: RemoteCacheFileArgs, options?: InvokeOptions) => typedError<RemoteCacheFileResult, ErrorBody_Serialize>(__TAURI_INVOKE("remote_cache_file", { args }, options)),
+	remoteCacheClear: (args: RemoteCacheClearArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteCacheClearResult, ErrorBody_Serialize>(__TAURI_INVOKE("remote_cache_clear", { args }, options)),
 	/** Catalog-style scan of common agents on the remote host (`command -v`). */
-	remoteAgentScan: (args: RemoteAgentScanArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<RemoteAgentScanResponse_Serialize>, string>(__TAURI_INVOKE("remote_agent_scan", { args }, options)),
+	remoteAgentScan: (args: RemoteAgentScanArgs, options?: InvokeOptions) => typedError<RemoteAgentScanResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_agent_scan", { args }, options)),
 	/** ACP initialize probe for one catalog template on the remote vault host. */
-	remoteAgentProbe: (args: RemoteAgentProbeArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ProbeResult_Serialize>, string>(__TAURI_INVOKE("remote_agent_probe", { args }, options)),
+	remoteAgentProbe: (args: RemoteAgentProbeArgs, options?: InvokeOptions) => typedError<ProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_agent_probe", { args }, options)),
 	/**
 	 * Open a local terminal that SSHes into the remote host and runs the template's
 	 * install command after the user presses Enter (same confirm UX as local install).
 	 */
-	remoteAgentOpenInstallTerminal: (args: RemoteAgentInstallArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<Json>, string>(__TAURI_INVOKE("remote_agent_open_install_terminal", { args }, options)),
+	remoteAgentOpenInstallTerminal: (args: RemoteAgentInstallArgs, options?: InvokeOptions) => typedError<Json, ErrorBody_Serialize>(__TAURI_INVOKE("remote_agent_open_install_terminal", { args }, options)),
 	/**
 	 * Open the preferred terminal (or the system default when unset/unavailable)
 	 * at `path`. Directories open as themselves; files open their parent directory.
 	 */
-	pathOpenInTerminal: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<OpenInTerminalResult>>("path_open_in_terminal", { path }, options),
+	pathOpenInTerminal: (path: string, options?: InvokeOptions) => typedError<OpenInTerminalResult, ErrorBody_Serialize>(__TAURI_INVOKE("path_open_in_terminal", { path }, options)),
 	/** List known external terminals for the "Open in Terminal" preference. */
-	terminalAppsProbe: (options?: InvokeOptions) => typedError<ApiResult_Serialize<TerminalAppStatus[]>, string>(__TAURI_INVOKE("terminal_apps_probe", undefined, options)),
+	terminalAppsProbe: (options?: InvokeOptions) => typedError<TerminalAppStatus[], ErrorBody_Serialize>(__TAURI_INVOKE("terminal_apps_probe", undefined, options)),
 	/**
 	 * List the menu rows for the path bar "Open with" control: the system file
 	 * manager, the editors installed on this machine, and the terminal. Icons are
 	 * real application icons (PNG data URLs) when the host can extract them.
 	 */
-	pathOpenWithApps: (options?: InvokeOptions) => typedError<ApiResult_Serialize<OpenWithApp_Serialize[]>, string>(__TAURI_INVOKE("path_open_with_apps", undefined, options)),
+	pathOpenWithApps: (options?: InvokeOptions) => typedError<OpenWithApp_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("path_open_with_apps", undefined, options)),
 	/**
 	 * Open `path` with a probed row id: `"finder"` (file manager), `"terminal"`
 	 * (Settings-preferred terminal), or an installed editor. Directories open as
 	 * themselves; files open their parent directory.
 	 */
-	pathOpenWith: (appId: string, path: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("path_open_with", { appId, path }, options)),
+	pathOpenWith: (appId: string, path: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("path_open_with", { appId, path }, options)),
 	/** Open a local file with the system default application. */
-	pathOpenDefault: (path: string, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("path_open_default", { path }, options)),
+	pathOpenDefault: (path: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("path_open_default", { path }, options)),
 	/**
 	 * Open a fresh Agentero window without restoring the last vault (`?fresh=1`).
 	 *
@@ -773,34 +773,34 @@ export const commands = {
 	 * off the main thread, so window creation is queued onto the event loop
 	 * instead of nested inside another handler.
 	 */
-	windowNew: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("window_new", undefined, options)),
+	windowNew: (options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("window_new", undefined, options)),
 	/**
 	 * Open a singleton native Settings window, or focus it if already open.
 	 *
 	 * See [`window_new`] for why this must stay `async`.
 	 */
-	settingsWindowOpen: (section: string | null, vaultPath: string | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("settings_window_open", { section, vaultPath }, options)),
+	settingsWindowOpen: (section: string | null, vaultPath: string | null, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("settings_window_open", { section, vaultPath }, options)),
 	/**
 	 * Open (or focus) a singleton feature window for a right-rail view.
 	 *
 	 * See [`window_new`] for why this must stay `async`.
 	 */
-	featureWindowOpen: (view: string, vaultPath: string | null, activePath: string | null, paperTitle: string | null, title: string | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("feature_window_open", { view, vaultPath, activePath, paperTitle, title }, options)),
+	featureWindowOpen: (view: string, vaultPath: string | null, activePath: string | null, paperTitle: string | null, title: string | null, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("feature_window_open", { view, vaultPath, activePath, paperTitle, title }, options)),
 	/** Toggle always-on-top pinning for the current window (used by floating Agent popout). */
-	windowSetAlwaysOnTop: (alwaysOnTop: boolean, options?: InvokeOptions) => typedError<boolean, string>(__TAURI_INVOKE("window_set_always_on_top", { alwaysOnTop }, options)),
+	windowSetAlwaysOnTop: (alwaysOnTop: boolean, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("window_set_always_on_top", { alwaysOnTop }, options)),
 	/**
 	 * Open (or focus) a per-path document window.
 	 *
 	 * See [`window_new`] for why this must stay `async`.
 	 */
-	docWindowOpen: (path: string, mode: string | null, vaultPath: string | null, title: string | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("doc_window_open", { path, mode, vaultPath, title }, options)),
+	docWindowOpen: (path: string, mode: string | null, vaultPath: string | null, title: string | null, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doc_window_open", { path, mode, vaultPath, title }, options)),
 	/** Read-only preview of a Zotero data directory (item + local-PDF counts). */
-	zoteroScan: (args: ZoteroScanArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ZoteroScan_Serialize>>("zotero_scan", { args }, options),
+	zoteroScan: (args: ZoteroScanArgs, options?: InvokeOptions) => typedError<ZoteroScan_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("zotero_scan", { args }, options)),
 	/**
 	 * Migrate a Zotero library into `papers/…` + catalog; optionally copy PDFs.
 	 * Streams `{current,total,phase}` progress to the UI via `on_progress`.
 	 */
-	zoteroMigrate: (args: ZoteroMigrateArgs_Deserialize, onProgress: Channel<MigrateProgress>, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ZoteroMigrateResult_Serialize>>("zotero_migrate", { args, onProgress }, options),
+	zoteroMigrate: (args: ZoteroMigrateArgs_Deserialize, onProgress: Channel<MigrateProgress>, options?: InvokeOptions) => typedError<ZoteroMigrateResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("zotero_migrate", { args, onProgress }, options)),
 	/**
 	 * One bidirectional sync pass: pull (metadata/notes/annotations) then push
 	 * (NOTES.md → marked Zotero child notes). Streams `{current,total,phase}`.
@@ -809,52 +809,52 @@ export const commands = {
 	 * Vault notes, which must not run on the main thread. The progress `Channel`
 	 * is `Send` and keeps streaming from the blocking pool.
 	 */
-	zoteroSync: (args: ZoteroSyncArgs_Deserialize, onProgress: Channel<SyncProgress>, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ZoteroSyncResult>>("zotero_sync", { args, onProgress }, options),
+	zoteroSync: (args: ZoteroSyncArgs_Deserialize, onProgress: Channel<SyncProgress>, options?: InvokeOptions) => typedError<ZoteroSyncResult, ErrorBody_Serialize>(__TAURI_INVOKE("zotero_sync", { args, onProgress }, options)),
 	/**
 	 * Check an AlphaXiv API key with `GET /folders/v3` without saving it.
 	 * An empty value or a mask rechecks the key already stored in Host settings.
 	 */
-	alphaxivTestKey: (apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AlphaXivAccount>>("alphaxiv_test_key", { apiKey }, options),
+	alphaxivTestKey: (apiKey: string, options?: InvokeOptions) => typedError<AlphaXivAccount, ErrorBody_Serialize>(__TAURI_INVOKE("alphaxiv_test_key", { apiKey }, options)),
 	/**
 	 * Validate a pasted AlphaXiv API key with `GET /folders/v3`, then store it.
 	 * The returned settings snapshot masks the key. A failed check stores nothing.
 	 */
-	alphaxivSaveKey: (apiKey: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AlphaXivSaveResult_Serialize>>("alphaxiv_save_key", { apiKey }, options),
+	alphaxivSaveKey: (apiKey: string, options?: InvokeOptions) => typedError<AlphaXivSaveResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("alphaxiv_save_key", { apiKey }, options)),
 	/** Remove the stored AlphaXiv API key and the saved profile. */
-	alphaxivClearKey: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AppSettings_Serialize>>("alphaxiv_clear_key", undefined, options),
+	alphaxivClearKey: (options?: InvokeOptions) => typedError<AppSettings_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("alphaxiv_clear_key", undefined, options)),
 	/**
 	 * List the signed-in user's AlphaXiv folders. Each folder already includes
 	 * its papers. Uses the stored key only.
 	 */
-	alphaxivListFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<AlphaXivFolder[]>>("alphaxiv_list_folders", undefined, options),
-	alphaxivPrepareNotes: (vaultPath: string, path: string, paperGroupId: string, arxivId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ImportedReadingRecord_Serialize[]>>("alphaxiv_prepare_notes", { vaultPath, path, paperGroupId, arxivId }, options),
+	alphaxivListFolders: (options?: InvokeOptions) => typedError<AlphaXivFolder[], ErrorBody_Serialize>(__TAURI_INVOKE("alphaxiv_list_folders", undefined, options)),
+	alphaxivPrepareNotes: (vaultPath: string, path: string, paperGroupId: string, arxivId: string, options?: InvokeOptions) => typedError<ImportedReadingRecord_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("alphaxiv_prepare_notes", { vaultPath, path, paperGroupId, arxivId }, options)),
 	/** Current sync binding + last-pass info for the settings pane. */
-	syncGetStatus: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncStatus_Serialize>, string>(__TAURI_INVOKE("sync_get_status", { args }, options)),
+	syncGetStatus: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<SyncStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("sync_get_status", { args }, options)),
 	/** Validate + connection-test + persist the S3 binding for a vault. */
-	syncConfigure: (args: SyncConfigureArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncStatus_Serialize>, string>(__TAURI_INVOKE("sync_configure", { args }, options)),
+	syncConfigure: (args: SyncConfigureArgs_Deserialize, options?: InvokeOptions) => typedError<SyncStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("sync_configure", { args }, options)),
 	/** Remove the binding and local sync state (remote data stays untouched). */
-	syncDisconnect: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("sync_disconnect", { args }, options)),
+	syncDisconnect: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("sync_disconnect", { args }, options)),
 	/** One full sync pass (manual trigger from the settings pane). */
-	syncNow: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncOutcome>, string>(__TAURI_INVOKE("sync_now", { args }, options)),
+	syncNow: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<SyncOutcome, ErrorBody_Serialize>(__TAURI_INVOKE("sync_now", { args }, options)),
 	/** Read-only impact preview for the manual-overwrite confirmation dialog. */
-	syncOverwritePreview: (args: SyncOverwriteArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<OverwritePreview>, string>(__TAURI_INVOKE("sync_overwrite_preview", { args }, options)),
+	syncOverwritePreview: (args: SyncOverwriteArgs, options?: InvokeOptions) => typedError<OverwritePreview, ErrorBody_Serialize>(__TAURI_INVOKE("sync_overwrite_preview", { args }, options)),
 	/**
 	 * Manual overwrite: `remoteToLocal` mirrors the remote HEAD onto disk
 	 * (discarding divergent local content); `localToRemote` publishes the local
 	 * scan as the new HEAD. The UI confirms with a preview before calling this.
 	 */
-	syncOverwrite: (args: SyncOverwriteArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncOutcome>, string>(__TAURI_INVOKE("sync_overwrite", { args }, options)),
-	syncScopeSizes: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncScopeSizes>, string>(__TAURI_INVOKE("sync_scope_sizes", { args }, options)),
+	syncOverwrite: (args: SyncOverwriteArgs, options?: InvokeOptions) => typedError<SyncOutcome, ErrorBody_Serialize>(__TAURI_INVOKE("sync_overwrite", { args }, options)),
+	syncScopeSizes: (args: SyncVaultArgs, options?: InvokeOptions) => typedError<SyncScopeSizes, ErrorBody_Serialize>(__TAURI_INVOKE("sync_scope_sizes", { args }, options)),
 	/**
 	 * Used and included bytes for the signed-in personal or team space.
 	 * The bearer stays in the keychain; the webview only sees the numbers.
 	 */
-	syncCloudUsage: (args: SyncCloudUsageArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncCloudUsage>, string>(__TAURI_INVOKE("sync_cloud_usage", { args }, options)),
+	syncCloudUsage: (args: SyncCloudUsageArgs_Deserialize, options?: InvokeOptions) => typedError<SyncCloudUsage, ErrorBody_Serialize>(__TAURI_INVOKE("sync_cloud_usage", { args }, options)),
 	/**
 	 * Cloud vaults already registered under the signed-in subject, so the
 	 * settings pane can offer linking or downloading one. Unsigned in → empty.
 	 */
-	syncListCloudVaults: (args: SyncCloudVaultsArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncCloudVault[]>, string>(__TAURI_INVOKE("sync_list_cloud_vaults", { args }, options)),
+	syncListCloudVaults: (args: SyncCloudVaultsArgs_Deserialize, options?: InvokeOptions) => typedError<SyncCloudVault[], ErrorBody_Serialize>(__TAURI_INVOKE("sync_list_cloud_vaults", { args }, options)),
 	/**
 	 * Rebind a local vault onto an existing cloud vault: adopt its identity,
 	 * drop the previous binding and local sync state, then persist the binding.
@@ -862,59 +862,59 @@ export const commands = {
 	 * any other vault: identical files align, divergent notes keep conflict
 	 * copies, files deleted locally but present remotely come back).
 	 */
-	syncJoinCloudVault: (args: SyncJoinCloudVaultArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<SyncStatus_Serialize>, string>(__TAURI_INVOKE("sync_join_cloud_vault", { args }, options)),
+	syncJoinCloudVault: (args: SyncJoinCloudVaultArgs_Deserialize, options?: InvokeOptions) => typedError<SyncStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("sync_join_cloud_vault", { args }, options)),
 	/**
 	 * Start (or restart) watching `vault_path` for this window. Emits
 	 * `vault:file-changed` to this window when files change on disk.
 	 */
-	fsWatchStart: (vaultPath: string, generation: number, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("fs_watch_start", { vaultPath, generation }, options)),
+	fsWatchStart: (vaultPath: string, generation: number, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("fs_watch_start", { vaultPath, generation }, options)),
 	/** Stop watching for this window (no-op if not watching). */
-	fsWatchStop: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("fs_watch_stop", undefined, options)),
+	fsWatchStop: (options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("fs_watch_stop", undefined, options)),
 	wordGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<WordStatus_Serialize>("word_get_status", undefined, options),
-	wordSetEnabled: (enabled: boolean, options?: InvokeOptions) => typedError<WordStatus_Serialize, string>(__TAURI_INVOKE("word_set_enabled", { enabled }, options)),
-	wordCancel: (requestId: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("word_cancel", { requestId }, options)),
-	wordSubmit: (args: WordSubmit, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("word_submit", { args }, options)),
-	connectorGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ConnectorStatus_Serialize>>("connector_get_status", undefined, options),
-	connectorSetEnabled: (args: ConnectorSetEnabledArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ConnectorStatus_Serialize>, string>(__TAURI_INVOKE("connector_set_enabled", { args }, options)),
-	connectorSetVault: (args: ConnectorSetVaultArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("connector_set_vault", { args }, options),
+	wordSetEnabled: (enabled: boolean, options?: InvokeOptions) => typedError<WordStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("word_set_enabled", { enabled }, options)),
+	wordCancel: (requestId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("word_cancel", { requestId }, options)),
+	wordSubmit: (args: WordSubmit, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("word_submit", { args }, options)),
+	connectorGetStatus: (options?: InvokeOptions) => typedError<ConnectorStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("connector_get_status", undefined, options)),
+	connectorSetEnabled: (args: ConnectorSetEnabledArgs, options?: InvokeOptions) => typedError<ConnectorStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("connector_set_enabled", { args }, options)),
+	connectorSetVault: (args: ConnectorSetVaultArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("connector_set_vault", { args }, options)),
 	/** Remember the default save location (also exposed as selected collection). */
-	connectorSetParentDir: (args: ConnectorSetParentDirArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("connector_set_parent_dir", { args }, options),
-	connectorSetPort: (args: ConnectorSetPortArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<ConnectorStatus_Serialize>, string>(__TAURI_INVOKE("connector_set_port", { args }, options)),
-	mcpGetStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<McpStatus_Serialize>>("mcp_get_status", undefined, options),
-	mcpSetEnabled: (args: McpSetEnabledArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<McpStatus_Serialize>, string>(__TAURI_INVOKE("mcp_set_enabled", { args }, options)),
-	mcpSetPort: (args: McpSetPortArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<McpStatus_Serialize>, string>(__TAURI_INVOKE("mcp_set_port", { args }, options)),
-	mcpSetVault: (args: McpSetVaultArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("mcp_set_vault", { args }, options),
+	connectorSetParentDir: (args: ConnectorSetParentDirArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("connector_set_parent_dir", { args }, options)),
+	connectorSetPort: (args: ConnectorSetPortArgs, options?: InvokeOptions) => typedError<ConnectorStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("connector_set_port", { args }, options)),
+	mcpGetStatus: (options?: InvokeOptions) => typedError<McpStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_get_status", undefined, options)),
+	mcpSetEnabled: (args: McpSetEnabledArgs, options?: InvokeOptions) => typedError<McpStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_set_enabled", { args }, options)),
+	mcpSetPort: (args: McpSetPortArgs, options?: InvokeOptions) => typedError<McpStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_set_port", { args }, options)),
+	mcpSetVault: (args: McpSetVaultArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_set_vault", { args }, options)),
 	/**
 	 * Sync the renderer's recent local vaults so MCP `vault_list` can advertise
 	 * every vault the user has opened, not only the currently open one.
 	 */
-	mcpSetKnownVaults: (args: McpSetKnownVaultsArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("mcp_set_known_vaults", { args }, options),
-	mcpSetParentDir: (args: McpSetParentDirArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("mcp_set_parent_dir", { args }, options),
-	mcpTunnelStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<McpTunnelStatus_Serialize>>("mcp_tunnel_status", undefined, options),
-	mcpTunnelStart: (args: McpTunnelStartArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<McpTunnelStatus_Serialize>, string>(__TAURI_INVOKE("mcp_tunnel_start", { args }, options)),
-	mcpTunnelStop: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<McpTunnelStatus_Serialize>>("mcp_tunnel_stop", undefined, options),
+	mcpSetKnownVaults: (args: McpSetKnownVaultsArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_set_known_vaults", { args }, options)),
+	mcpSetParentDir: (args: McpSetParentDirArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_set_parent_dir", { args }, options)),
+	mcpTunnelStatus: (options?: InvokeOptions) => typedError<McpTunnelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_tunnel_status", undefined, options)),
+	mcpTunnelStart: (args: McpTunnelStartArgs, options?: InvokeOptions) => typedError<McpTunnelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_tunnel_start", { args }, options)),
+	mcpTunnelStop: (options?: InvokeOptions) => typedError<McpTunnelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_tunnel_stop", undefined, options)),
 	/** Take the pending open path (startup race: frontend ready after Host queued). */
-	vaultOpenTakePending: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string | null>>("vault_open_take_pending", undefined, options),
+	vaultOpenTakePending: (options?: InvokeOptions) => typedError<string | null, ErrorBody_Serialize>(__TAURI_INVOKE("vault_open_take_pending", undefined, options)),
 	/** Take the pending UI action request (startup race for `ui:request`). */
-	uiRequestTakePending: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<UiRequestPayload_Serialize | null>>("ui_request_take_pending", undefined, options),
-	appUpdateCheck: (proxy: string | null, retryOnTimeout: boolean, options?: InvokeOptions) => typedError<AppUpdate_Serialize | null, string>(__TAURI_INVOKE("app_update_check", { proxy, retryOnTimeout }, options)),
-	appChangelog: (request: ChangelogRequest, options?: InvokeOptions) => typedError<Changelog_Serialize | null, string>(__TAURI_INVOKE("app_changelog", { request }, options)),
-	cliInstallStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CliInstallStatus_Serialize>>("cli_install_status", undefined, options),
-	cliInstallCommand: (automatic: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CliInstallResult_Serialize>>("cli_install_command", { automatic }, options),
-	cliUninstallCommand: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<CliInstallResult_Serialize>>("cli_uninstall_command", undefined, options),
-	finderServiceStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FinderServiceStatus_Serialize>>("finder_service_status", undefined, options),
-	finderServiceInstall: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FinderServiceStatus_Serialize>>("finder_service_install", undefined, options),
-	finderServiceUninstall: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<FinderServiceStatus_Serialize>>("finder_service_uninstall", undefined, options),
+	uiRequestTakePending: (options?: InvokeOptions) => typedError<UiRequestPayload_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("ui_request_take_pending", undefined, options)),
+	appUpdateCheck: (proxy: string | null, retryOnTimeout: boolean, options?: InvokeOptions) => typedError<AppUpdate_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("app_update_check", { proxy, retryOnTimeout }, options)),
+	appChangelog: (request: ChangelogRequest, options?: InvokeOptions) => typedError<Changelog_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("app_changelog", { request }, options)),
+	cliInstallStatus: (options?: InvokeOptions) => typedError<CliInstallStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("cli_install_status", undefined, options)),
+	cliInstallCommand: (automatic: boolean | null, options?: InvokeOptions) => typedError<CliInstallResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("cli_install_command", { automatic }, options)),
+	cliUninstallCommand: (options?: InvokeOptions) => typedError<CliInstallResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("cli_uninstall_command", undefined, options)),
+	finderServiceStatus: (options?: InvokeOptions) => typedError<FinderServiceStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("finder_service_status", undefined, options)),
+	finderServiceInstall: (options?: InvokeOptions) => typedError<FinderServiceStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("finder_service_install", undefined, options)),
+	finderServiceUninstall: (options?: InvokeOptions) => typedError<FinderServiceStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("finder_service_uninstall", undefined, options)),
 	/**
 	 * Read a system font suitable for PDF export and PDFium's local CJK fallback.
 	 *
 	 * Async + `run_blocking`: reading a multi-megabyte font file must not run on
 	 * the main thread (Windows UI message pump).
 	 */
-	exportSystemCjkFont: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ExportFontPayload>>("export_system_cjk_font", undefined, options),
+	exportSystemCjkFont: (options?: InvokeOptions) => typedError<ExportFontPayload, ErrorBody_Serialize>(__TAURI_INVOKE("export_system_cjk_font", undefined, options)),
 	/** Replace only the exact PDF revision the outline editor read. */
-	pdfSaveBookmarks: (path: string, expectedHash: string, bytesBase64: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("pdf_save_bookmarks", { path, expectedHash, bytesBase64 }, options),
-	pdfSaveAnnotations: (vaultPath: string, path: string, expected: string | null, data: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<boolean>>("pdf_save_annotations", { vaultPath, path, expected, data }, options),
+	pdfSaveBookmarks: (path: string, expectedHash: string, bytesBase64: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_bookmarks", { path, expectedHash, bytesBase64 }, options)),
+	pdfSaveAnnotations: (vaultPath: string, path: string, expected: string | null, data: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_annotations", { vaultPath, path, expected, data }, options)),
 	/**
 	 * Ensure `host` may be served by the `agentero-web` proxy before its viewer
 	 * frame loads.
@@ -924,7 +924,7 @@ export const commands = {
 	 * caller learns that through `false` and can surface it before the frame
 	 * fails to load.
 	 */
-	webProxyAllowHost: (args: WebProxyAllowHostArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<boolean>, string>(__TAURI_INVOKE("web_proxy_allow_host", { args }, options)),
+	webProxyAllowHost: (args: WebProxyAllowHostArgs, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("web_proxy_allow_host", { args }, options)),
 	/**
 	 * HEAD `url` without following redirects. When the response names an
 	 * inline-decodable image (Location `.jpg`/`.png`/… or Content-Type), allowlist
@@ -936,18 +936,18 @@ export const commands = {
 	 * at the corpus URL after this command allowlists it (same idea as eLife's
 	 * direct CDN rewrite).
 	 */
-	webProxyResolveImage: (args: WebProxyResolveImageArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<WebProxyResolvedImage | null>, string>(__TAURI_INVOKE("web_proxy_resolve_image", { args }, options)),
+	webProxyResolveImage: (args: WebProxyResolveImageArgs, options?: InvokeOptions) => typedError<WebProxyResolvedImage | null, ErrorBody_Serialize>(__TAURI_INVOKE("web_proxy_resolve_image", { args }, options)),
 	/**
 	 * Mint a preview token for one HTML file inside a vault this window holds.
 	 *
 	 * The token names that file's directory. The `agentero-html` scheme serves
 	 * only paths under it. Closing the vault revokes the token.
 	 */
-	htmlPreviewGrant: (args: HtmlPreviewGrantArgs, options?: InvokeOptions) => typedError<ApiResult_Serialize<HtmlPreviewGrant>, string>(__TAURI_INVOKE("html_preview_grant", { args }, options)),
-	sidebarBrowserCommand: (viewId: string, command: SidebarBrowserCommand, options?: InvokeOptions) => typedError<SidebarBrowserState | null, string>(__TAURI_INVOKE("sidebar_browser_command", { viewId, command }, options)),
-	sidebarBrowserSnapshot: (viewId: string, options?: InvokeOptions) => typedError<PromptImage | null, string>(__TAURI_INVOKE("sidebar_browser_snapshot", { viewId }, options)),
-	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand, options?: InvokeOptions) => typedError<BrowserCookieResult_Serialize, string>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command }, options)),
-	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand, options?: InvokeOptions) => typedError<BrowserAnnotationCapture_Serialize | null, string>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command }, options)),
+	htmlPreviewGrant: (args: HtmlPreviewGrantArgs, options?: InvokeOptions) => typedError<HtmlPreviewGrant, ErrorBody_Serialize>(__TAURI_INVOKE("html_preview_grant", { args }, options)),
+	sidebarBrowserCommand: (viewId: string, command: SidebarBrowserCommand, options?: InvokeOptions) => typedError<SidebarBrowserState | null, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_command", { viewId, command }, options)),
+	sidebarBrowserSnapshot: (viewId: string, options?: InvokeOptions) => typedError<PromptImage | null, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_snapshot", { viewId }, options)),
+	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand, options?: InvokeOptions) => typedError<BrowserCookieResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command }, options)),
+	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand, options?: InvokeOptions) => typedError<BrowserAnnotationCapture_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command }, options)),
 	/**
 	 * Detect available LaTeX engines on the system.
 	 * Returns the engines that can actually compile — latexmk (the orchestrator)
@@ -955,25 +955,25 @@ export const commands = {
 	 * omitted (not greyed out); without latexmk the list is empty and the compile
 	 * button stays hidden.
 	 */
-	detectLatexEngines: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexEngine_Serialize[]>>("detect_latex_engines", undefined, options),
-	rtexStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<RtexStatus_Serialize>>("rtex_status", undefined, options),
-	rtexStart: (texPath: string, vaultPath: string, fresh: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<RtexStartResult>>("rtex_start", { texPath, vaultPath, fresh }, options),
-	rtexEdit: (sessionId: string, path: string, start: number, end: number, text: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("rtex_edit", { sessionId, path, start, end, text }, options),
-	rtexSetDocument: (sessionId: string, path: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("rtex_set_document", { sessionId, path, text }, options),
-	rtexRequestLayout: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("rtex_request_layout", { sessionId }, options),
-	rtexPauseBackground: (sessionId: string, paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("rtex_pause_background", { sessionId, paused }, options),
-	rtexStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("rtex_stop", { sessionId }, options),
+	detectLatexEngines: (options?: InvokeOptions) => typedError<LatexEngine_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("detect_latex_engines", undefined, options)),
+	rtexStatus: (options?: InvokeOptions) => typedError<RtexStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_status", undefined, options)),
+	rtexStart: (texPath: string, vaultPath: string, fresh: boolean, options?: InvokeOptions) => typedError<RtexStartResult, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_start", { texPath, vaultPath, fresh }, options)),
+	rtexEdit: (sessionId: string, path: string, start: number, end: number, text: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_edit", { sessionId, path, start, end, text }, options)),
+	rtexSetDocument: (sessionId: string, path: string, text: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_set_document", { sessionId, path, text }, options)),
+	rtexRequestLayout: (sessionId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_request_layout", { sessionId }, options)),
+	rtexPauseBackground: (sessionId: string, paused: boolean, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_pause_background", { sessionId, paused }, options)),
+	rtexStop: (sessionId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_stop", { sessionId }, options)),
 	/**
 	 * `kpsewhich <name>` through the same TeX Live bin resolution as the rest of
 	 * the app. Resolved files are added to the session's read allow-list.
 	 */
-	rtexKpsewhich: (sessionId: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string | null>>("rtex_kpsewhich", { sessionId, name }, options),
+	rtexKpsewhich: (sessionId: string, name: string, options?: InvokeOptions) => typedError<string | null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_kpsewhich", { sessionId, name }, options)),
 	/**
 	 * Read a font/image/layout file for the renderer. Only files resolved by
 	 * `kpsewhich`, or under the project/build roots, are readable — this command
 	 * must never become a general filesystem read for the WebView.
 	 */
-	rtexReadTexFile: (sessionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string>>("rtex_read_tex_file", { sessionId, path }, options),
+	rtexReadTexFile: (sessionId: string, path: string, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_read_tex_file", { sessionId, path }, options)),
 	/**
 	 * Clean the regenerable LaTeX intermediates for one source (`latexmk -c`):
 	 * drops `.aux` / `.log` / `.fls` / `.fdb_latexmk` / … while keeping the PDF.
@@ -984,7 +984,7 @@ export const commands = {
 	 * pdflatex gave an error in previous invocation". Clearing the
 	 * intermediates resets that database so the next compile is a full run.
 	 */
-	cleanLatexAuxFiles: (texPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("clean_latex_aux_files", { texPath }, options),
+	cleanLatexAuxFiles: (texPath: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("clean_latex_aux_files", { texPath }, options)),
 	/**
 	 * Lint the in-memory TeX buffer with chktex — the rule set Overleaf and VS
 	 * Code's LaTeX Workshop run. Content goes in via stdin (`-I0`), so findings
@@ -993,26 +993,26 @@ export const commands = {
 	 * empty list when chktex is absent: linting degrades to the language pack's
 	 * built-in checks instead of erroring on every keystroke.
 	 */
-	chktexLint: (texPath: string, content: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexLintDiagnostic[]>>("chktex_lint", { texPath, content }, options),
-	resolveLatexRoot: (texPath: string, vaultPath: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexRoot>>("resolve_latex_root", { texPath, vaultPath }, options),
-	latexBuildArtifacts: (rootPath: string, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexArtifacts>>("latex_build_artifacts", { rootPath, build }, options),
-	latexProjectInspect: (texPath: string, vaultPath: string, rootPath: string | null, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<LatexProjectInfo>>("latex_project_inspect", { texPath, vaultPath, rootPath, build }, options),
-	latexSynctexForward: (pdfPath: string, texPath: string, line: number, column: number, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<SyncTexLocation[]>>("latex_synctex_forward", { pdfPath, texPath, line, column }, options),
-	latexSynctexBackward: (pdfPath: string, page: number, x: number | null, y: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<SyncTexSource | null>>("latex_synctex_backward", { pdfPath, page, x, y }, options),
-	latexClean: (rootPath: string, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("latex_clean", { rootPath, build }, options),
-	jobLatexCompileEnqueue: (args: JobLatexCompileEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_latex_compile_enqueue", { args }, options)),
-	jobJevSmartHighlightsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<ApiResult_Serialize<JobSnapshot_Serialize>, string>(__TAURI_INVOKE("job_jev_smart_highlights_enqueue", { args }, options)),
-	jevProbeHealth: (options?: InvokeOptions) => typedError<ApiResult_Serialize<null>, string>(__TAURI_INVOKE("jev_probe_health", undefined, options)),
-	writingCloudState: (vaultPath: string, projectId: string, checkpoint: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<string | null>>("writing_cloud_state", { vaultPath, projectId, checkpoint }, options),
-	writingSyncProject: (projectDir: string, remote: string, branch: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<WritingSyncReport>>("writing_sync_project", { projectDir, remote, branch }, options),
-	writingGitLog: (projectDir: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<WritingGitLog>>("writing_git_log", { projectDir }, options),
-	writingGitDiff: (projectDir: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<WritingGitDiff>>("writing_git_diff", { projectDir, commit }, options),
-	writingGitRestore: (projectDir: string, commit: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<WritingSyncReport>>("writing_git_restore", { projectDir, commit }, options),
-	terminalSpawn: (args: TerminalSpawnArgs_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<TerminalSpawnResult>>("terminal_spawn", { args }, options),
-	terminalRead: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<TerminalChunk_Serialize>>("terminal_read", { id }, options),
-	terminalWrite: (id: string, data: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("terminal_write", { id, data }, options),
-	terminalResize: (id: string, cols: number, rows: number, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("terminal_resize", { id, cols, rows }, options),
-	terminalKill: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<null>>("terminal_kill", { id }, options),
+	chktexLint: (texPath: string, content: string, options?: InvokeOptions) => typedError<LatexLintDiagnostic[], ErrorBody_Serialize>(__TAURI_INVOKE("chktex_lint", { texPath, content }, options)),
+	resolveLatexRoot: (texPath: string, vaultPath: string, options?: InvokeOptions) => typedError<LatexRoot, ErrorBody_Serialize>(__TAURI_INVOKE("resolve_latex_root", { texPath, vaultPath }, options)),
+	latexBuildArtifacts: (rootPath: string, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => typedError<LatexArtifacts, ErrorBody_Serialize>(__TAURI_INVOKE("latex_build_artifacts", { rootPath, build }, options)),
+	latexProjectInspect: (texPath: string, vaultPath: string, rootPath: string | null, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => typedError<LatexProjectInfo, ErrorBody_Serialize>(__TAURI_INVOKE("latex_project_inspect", { texPath, vaultPath, rootPath, build }, options)),
+	latexSynctexForward: (pdfPath: string, texPath: string, line: number, column: number, options?: InvokeOptions) => typedError<SyncTexLocation[], ErrorBody_Serialize>(__TAURI_INVOKE("latex_synctex_forward", { pdfPath, texPath, line, column }, options)),
+	latexSynctexBackward: (pdfPath: string, page: number, x: number | null, y: number | null, options?: InvokeOptions) => typedError<SyncTexSource | null, ErrorBody_Serialize>(__TAURI_INVOKE("latex_synctex_backward", { pdfPath, page, x, y }, options)),
+	latexClean: (rootPath: string, build: LatexBuildOptions_Deserialize | null, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("latex_clean", { rootPath, build }, options)),
+	jobLatexCompileEnqueue: (args: JobLatexCompileEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_latex_compile_enqueue", { args }, options)),
+	jobJevSmartHighlightsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_jev_smart_highlights_enqueue", { args }, options)),
+	jevProbeHealth: (options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("jev_probe_health", undefined, options)),
+	writingCloudState: (vaultPath: string, projectId: string, checkpoint: string | null, options?: InvokeOptions) => typedError<string | null, ErrorBody_Serialize>(__TAURI_INVOKE("writing_cloud_state", { vaultPath, projectId, checkpoint }, options)),
+	writingSyncProject: (projectDir: string, remote: string, branch: string, options?: InvokeOptions) => typedError<WritingSyncReport, ErrorBody_Serialize>(__TAURI_INVOKE("writing_sync_project", { projectDir, remote, branch }, options)),
+	writingGitLog: (projectDir: string, options?: InvokeOptions) => typedError<WritingGitLog, ErrorBody_Serialize>(__TAURI_INVOKE("writing_git_log", { projectDir }, options)),
+	writingGitDiff: (projectDir: string, commit: string, options?: InvokeOptions) => typedError<WritingGitDiff, ErrorBody_Serialize>(__TAURI_INVOKE("writing_git_diff", { projectDir, commit }, options)),
+	writingGitRestore: (projectDir: string, commit: string, options?: InvokeOptions) => typedError<WritingSyncReport, ErrorBody_Serialize>(__TAURI_INVOKE("writing_git_restore", { projectDir, commit }, options)),
+	terminalSpawn: (args: TerminalSpawnArgs_Deserialize, options?: InvokeOptions) => typedError<TerminalSpawnResult, ErrorBody_Serialize>(__TAURI_INVOKE("terminal_spawn", { args }, options)),
+	terminalRead: (id: string, options?: InvokeOptions) => typedError<TerminalChunk_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("terminal_read", { id }, options)),
+	terminalWrite: (id: string, data: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("terminal_write", { id, data }, options)),
+	terminalResize: (id: string, cols: number, rows: number, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("terminal_resize", { id, cols, rows }, options)),
+	terminalKill: (id: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("terminal_kill", { id }, options)),
 };
 
 /** Events */
@@ -2307,20 +2307,6 @@ export type AnalyticsTableInfo = {
 	table: string,
 	path: string,
 	rows: number,
-};
-
-export type ApiResult<T> = ApiResult_Serialize<T> | ApiResult_Deserialize<T>;
-
-export type ApiResult_Deserialize<T> = {
-	ok: boolean,
-	data?: T | null,
-	error?: ErrorBody | null,
-};
-
-export type ApiResult_Serialize<T> = {
-	ok: boolean,
-	data: T | null,
-	error: ErrorBody | null,
 };
 
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
@@ -4870,9 +4856,18 @@ export type EmbeddingSettings_Serialize = {
 
 export type EndpointId = "baidu" | "google" | "google-scholar" | "github" | "arxiv" | "semantic-scholar";
 
-export type ErrorBody = {
+export type ErrorBody = ErrorBody_Serialize | ErrorBody_Deserialize;
+
+export type ErrorBody_Deserialize = {
 	code: string,
 	message: string,
+	details?: Json | null,
+};
+
+export type ErrorBody_Serialize = {
+	code: string,
+	message: string,
+	details: Json | null,
 };
 
 /**

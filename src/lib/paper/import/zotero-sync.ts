@@ -12,7 +12,7 @@ import {
 	type SyncProgress,
 	type ZoteroSyncResult,
 } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 
 export type ZoteroSyncPhase = "read" | "pull" | "push";
@@ -40,7 +40,7 @@ export async function syncZotero(opts: {
 		onProgress.onmessage = (m) =>
 			cb(m.current, m.total, m.phase as ZoteroSyncPhase);
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.zoteroSync(
 				{

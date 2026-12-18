@@ -1,7 +1,7 @@
 import i18n from "@/i18n";
 import { commands, type OpenReviewPdfIssue } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError, notifyReminder } from "@/lib/core/notify";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { basenameOf } from "@/lib/core/path";
@@ -82,7 +82,7 @@ export function notifyOpenReviewDownloadIssue(
 		verifying.add(id);
 		try {
 			const verification = verifyFirst
-				? await callResult(() =>
+				? await callCommand(() =>
 						commands.paperVerifyOpenreviewPdf(vaultPath, path),
 					)
 				: null;

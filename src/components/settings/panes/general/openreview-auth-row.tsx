@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/tooltip";
 import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { notifyError } from "@/lib/core/notify";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { isTauri } from "@/lib/core/tauri";
@@ -77,7 +77,7 @@ export function OpenReviewAuthRow({
 	const login = useCallback(async () => {
 		setPending(true);
 		try {
-			await callResult(() => commands.openreviewAuthLoginOpen());
+			await callCommand(() => commands.openreviewAuthLoginOpen());
 			setAccountExpiry(await commands.openreviewAccountExpiry());
 		} catch (error) {
 			notifyError(t("general.openreviewAuth.loginFailed"), {

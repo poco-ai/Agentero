@@ -8,7 +8,7 @@
 //! writes exist once. The remote shells add their catalog push
 //! (`RemoteSession::push_catalog`) around the shared result.
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::core::fs::resolve_vault;
 use crate::features::paper::catalog::papers::{self, PaperRecord, PaperTag};
 use crate::features::vault::rename::WikiIndex;
@@ -62,19 +62,23 @@ pub(crate) fn get_paper(
     root: &Path,
     path: Option<&str>,
     id: Option<&str>,
-) -> ApiResult<PaperRecord> {
+) -> Result<PaperRecord, CommandError> {
     let result = if let Some(path) = path.map(str::trim).filter(|s| !s.is_empty()) {
         let path = path.trim_matches('/').replace('\\', "/");
         papers::get_by_path(root, &path)
     } else if let Some(id) = id.map(str::trim).filter(|s| !s.is_empty()) {
         papers::get_by_id(root, id)
     } else {
-        return map_err(AppError::message("path or id is required"));
+        return Err(CommandError::from(AppError::message(
+            "path or id is required",
+        )));
     };
     match result {
-        Ok(Some(row)) => ApiResult::ok(row),
-        Ok(None) => map_err(AppError::message("paper not found in catalog")),
-        Err(e) => map_err(e),
+        Ok(Some(row)) => Ok(row),
+        Ok(None) => Err(CommandError::from(AppError::message(
+            "paper not found in catalog",
+        ))),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -90,18 +94,26 @@ pub(crate) fn normalize_paper_path(path: &str) -> Result<String, AppError> {
 }
 
 /// Replace tags behind `paper_set_tags` / `remote_paper_set_tags`.
-pub(crate) fn set_tags(root: &Path, path: &str, tags: &[PaperTag]) -> ApiResult<PaperRecord> {
+pub(crate) fn set_tags(
+    root: &Path,
+    path: &str,
+    tags: &[PaperTag],
+) -> Result<PaperRecord, CommandError> {
     match normalize_paper_path(path).and_then(|path| papers::set_tags(root, &path, tags)) {
-        Ok(row) => ApiResult::ok(row),
-        Err(e) => map_err(e),
+        Ok(row) => Ok(row),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 /// Set the read flag behind `paper_set_is_read` / `remote_paper_set_is_read`.
-pub(crate) fn set_is_read(root: &Path, path: &str, is_read: bool) -> ApiResult<PaperRecord> {
+pub(crate) fn set_is_read(
+    root: &Path,
+    path: &str,
+    is_read: bool,
+) -> Result<PaperRecord, CommandError> {
     match normalize_paper_path(path).and_then(|path| papers::set_is_read(root, &path, is_read)) {
-        Ok(row) => ApiResult::ok(row),
-        Err(e) => map_err(e),
+        Ok(row) => Ok(row),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -194,21 +206,19 @@ mod tests {
 
         // get: separator/whitespace normalization, id fallback, error text.
         let by_path = get_paper(root, Some(" /papers\\inbox/demo/ "), None);
-        assert!(by_path.ok);
-        assert_eq!(by_path.data.unwrap().id, "demo");
-        assert!(get_paper(root, None, Some(" demo ")).ok);
+        assert_eq!(by_path.unwrap().id, "demo");
+        assert!(get_paper(root, None, Some(" demo ")).is_ok());
         assert_eq!(
-            get_paper(root, None, None).error.unwrap().message,
+            get_paper(root, None, None).unwrap_err().message,
             "path or id is required"
         );
         assert_eq!(
-            get_paper(root, Some("///"), None).error.unwrap().message,
+            get_paper(root, Some("///"), None).unwrap_err().message,
             "paper not found in catalog"
         );
         assert_eq!(
             get_paper(root, Some("papers/missing"), None)
-                .error
-                .unwrap()
+                .unwrap_err()
                 .message,
             "paper not found in catalog"
         );
@@ -216,17 +226,16 @@ mod tests {
         // set_is_read / set_tags: empty path rejected before any write,
         // normalized path accepted on both.
         assert_eq!(
-            set_is_read(root, "  ", true).error.unwrap().message,
+            set_is_read(root, "  ", true).unwrap_err().message,
             "path is required"
         );
         assert!(
             set_is_read(root, "papers/inbox/demo", true)
-                .data
                 .unwrap()
                 .is_read
         );
         let tagged = set_tags(root, "\\papers\\inbox\\demo", &[papers::PaperTag::new("x")]);
-        assert_eq!(tagged.data.unwrap().tags.len(), 1);
+        assert_eq!(tagged.unwrap().tags.len(), 1);
         assert!(
             papers::get_by_path(root, "papers/inbox/demo")
                 .unwrap()

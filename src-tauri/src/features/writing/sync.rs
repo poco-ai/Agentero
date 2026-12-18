@@ -2,7 +2,7 @@
 //! bound to it. Older vaults keep `thesis/` itself as the project. Build
 //! products are gitignored. Nothing here runs on autosave.
 
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -102,26 +102,29 @@ pub async fn writing_sync_project(
     project_dir: String,
     remote: String,
     branch: String,
-) -> ApiResult<WritingSyncReport> {
+) -> Result<WritingSyncReport, CommandError> {
     match sync_project(Path::new(&project_dir), &remote, &branch).await {
-        Ok(value) => ApiResult::ok(value),
-        Err(err) => ApiResult::err(err),
+        Ok(value) => Ok(value),
+        Err(err) => Err(CommandError::from(err)),
     }
 }
 
 #[tauri::command]
-pub async fn writing_git_log(project_dir: String) -> ApiResult<WritingGitLog> {
+pub async fn writing_git_log(project_dir: String) -> Result<WritingGitLog, CommandError> {
     match read_git_log(Path::new(&project_dir)).await {
-        Ok(value) => ApiResult::ok(value),
-        Err(err) => ApiResult::err(err),
+        Ok(value) => Ok(value),
+        Err(err) => Err(CommandError::from(err)),
     }
 }
 
 #[tauri::command]
-pub async fn writing_git_diff(project_dir: String, commit: String) -> ApiResult<WritingGitDiff> {
+pub async fn writing_git_diff(
+    project_dir: String,
+    commit: String,
+) -> Result<WritingGitDiff, CommandError> {
     match read_git_diff(Path::new(&project_dir), &commit).await {
-        Ok(value) => ApiResult::ok(value),
-        Err(err) => ApiResult::err(err),
+        Ok(value) => Ok(value),
+        Err(err) => Err(CommandError::from(err)),
     }
 }
 
@@ -129,10 +132,10 @@ pub async fn writing_git_diff(project_dir: String, commit: String) -> ApiResult<
 pub async fn writing_git_restore(
     project_dir: String,
     commit: String,
-) -> ApiResult<WritingSyncReport> {
+) -> Result<WritingSyncReport, CommandError> {
     match restore_tree(Path::new(&project_dir), &commit).await {
-        Ok(value) => ApiResult::ok(value),
-        Err(err) => ApiResult::err(err),
+        Ok(value) => Ok(value),
+        Err(err) => Err(CommandError::from(err)),
     }
 }
 

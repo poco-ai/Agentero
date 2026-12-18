@@ -17,7 +17,7 @@ import {
 	dataTransferLooksLikeOsFiles,
 	hasPdfExtension,
 } from "@/lib/core/file-accept";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { basenameOf } from "@/lib/core/path";
 import { isTauri } from "@/lib/core/tauri";
 
@@ -305,7 +305,7 @@ async function stageImportBytes(
 	bytes: Uint8Array,
 ): Promise<string> {
 	const contentBase64 = uint8ToBase64(bytes);
-	const result = await callApi(() =>
+	const result = await callCommand(() =>
 		commands.paperStageImportFile({
 			fileName: fileName || "drop.pdf",
 			contentBase64,

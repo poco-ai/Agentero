@@ -15,7 +15,7 @@ import {
 	type WikilinkRepairResidual_Serialize,
 	type WikilinkRepairSuggestion_Serialize,
 } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 export type HostToolStatus = "available" | "missing" | "unusable";
 export type HostToolDiagnostic = {
@@ -76,47 +76,40 @@ type VisualMarkRepairChange = {
 };
 
 export function doctorCheck(vaultPath: string): Promise<DoctorReport> {
-	return callApi(() => commands.doctorCheck({ vaultPath }));
+	return callCommand(() => commands.doctorCheck({ vaultPath }));
 }
 
 export function doctorCheckHost(): Promise<HostDoctorReport> {
-	// Must go through specta `typedError` (same as doctorCheckAgents). Raw
-	// `invoke` returns bare `ApiResult`, which `callApiResult` misreads as a
-	// failed TypedResult and surfaces the "Host command failed" fallback.
-	return callApiResult(() => commands.doctorCheckHost());
+	return callCommand(() => commands.doctorCheckHost());
 }
 
 /** One-click install of Node.js via the host package manager, then re-probe. */
 export function doctorInstallNode(taskId?: string): Promise<NodeInstallResult> {
-	return callApiResult(() => commands.doctorInstallNode(taskId ?? null));
+	return callCommand(() => commands.doctorInstallNode(taskId ?? null));
 }
 
 /** Re-probe every registered Agent over ACP; may take up to ~30s per agent. */
 export function doctorCheckAgents(): Promise<AgentAcpDiagnostic[]> {
-	return callApiResult(() => commands.doctorCheckAgents());
+	return callCommand(() => commands.doctorCheckAgents());
 }
 
 /** Open a trusted template-owned CLI login command in a confirm-to-run terminal. */
 export async function doctorOpenAgentLoginTerminal(
 	templateId: string,
 ): Promise<void> {
-	// Envelope 1 (plain ApiResult): the command bypasses specta typedError,
-	// so callApiResult would misread the bare envelope as an IPC error.
-	await callApi(() => commands.doctorOpenAgentLoginTerminal(templateId));
+	await callCommand(() => commands.doctorOpenAgentLoginTerminal(templateId));
 }
 
 /** Probe network connectivity to paper sources and common hosts. */
 export function doctorCheckNetwork(): Promise<NetworkDoctorReport> {
-	return callApiResult(() => commands.doctorCheckNetwork());
+	return callCommand(() => commands.doctorCheckNetwork());
 }
 
 export function doctorApplyAliases(
 	vaultPath: string,
 	changes: AliasRepairChange[],
 ): Promise<{ updatedPaths: string[] }> {
-	return callApiResult(() =>
-		commands.doctorApplyAliases({ vaultPath, changes }),
-	);
+	return callCommand(() => commands.doctorApplyAliases({ vaultPath, changes }));
 }
 
 /** Persist ignore/restore for paper-alias candidates (vault `.agentero/doctor.json`). */
@@ -125,7 +118,7 @@ export function doctorIgnoreAliases(
 	paths: string[],
 	ignore: boolean,
 ): Promise<DoctorVaultState> {
-	return callApi(() =>
+	return callCommand(() =>
 		commands.doctorIgnoreAliases({ vaultPath, paths, ignore }),
 	);
 }
@@ -133,14 +126,14 @@ export function doctorIgnoreAliases(
 export function doctorPlanWikilinks(
 	vaultPath: string,
 ): Promise<WikilinkRepairPlan> {
-	return callApi(() => commands.doctorPlanWikilinks({ vaultPath }));
+	return callCommand(() => commands.doctorPlanWikilinks({ vaultPath }));
 }
 
 export function doctorApplyWikilinks(
 	vaultPath: string,
 	changes: WikilinkRepairChange[],
 ): Promise<{ updatedPaths: string[] }> {
-	return callApiResult(() =>
+	return callCommand(() =>
 		commands.doctorApplyWikilinks({ vaultPath, changes }),
 	);
 }
@@ -149,14 +142,16 @@ export async function doctorSetDirtyPaths(
 	vaultPath: string,
 	dirtyPaths: string[],
 ): Promise<void> {
-	await callApi(() => commands.doctorSetDirtyPaths({ vaultPath, dirtyPaths }));
+	await callCommand(() =>
+		commands.doctorSetDirtyPaths({ vaultPath, dirtyPaths }),
+	);
 }
 
 export function doctorApplyVisualMarks(
 	vaultPath: string,
 	changes: VisualMarkRepairChange[],
 ): Promise<{ updatedPaths: string[] }> {
-	return callApiResult(() =>
+	return callCommand(() =>
 		commands.doctorApplyVisualMarks({ vaultPath, changes }),
 	);
 }
@@ -164,5 +159,5 @@ export function doctorApplyVisualMarks(
 export function doctorFixCatalogDuplicates(
 	vaultPath: string,
 ): Promise<DuplicateRepairResult> {
-	return callApi(() => commands.doctorFixCatalogDuplicates({ vaultPath }));
+	return callCommand(() => commands.doctorFixCatalogDuplicates({ vaultPath }));
 }

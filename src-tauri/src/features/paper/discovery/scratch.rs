@@ -1,6 +1,6 @@
 //! Tauri commands for the plaza paper scratch workspace (Agent `@` full text).
 
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use agentero_core::features::paper::discovery::scratch;
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +24,7 @@ pub struct PlazaScratchEntry {
 #[tauri::command]
 pub async fn plaza_scratch_prepare(
     args: PlazaScratchPrepareArgs,
-) -> ApiResult<Vec<PlazaScratchEntry>> {
+) -> Result<Vec<PlazaScratchEntry>, CommandError> {
     // Sequential on purpose: a turn references a handful of papers and the
     // arXiv endpoint should not see a burst from one prompt.
     let mut out = Vec::with_capacity(args.arxiv_ids.len());
@@ -47,18 +47,18 @@ pub async fn plaza_scratch_prepare(
         };
         out.push(entry);
     }
-    ApiResult::ok(out)
+    Ok(out)
 }
 
 #[tauri::command]
-pub async fn plaza_scratch_stats() -> ApiResult<scratch::ScratchStats> {
-    ApiResult::ok(scratch::stats())
+pub async fn plaza_scratch_stats() -> Result<scratch::ScratchStats, CommandError> {
+    Ok(scratch::stats())
 }
 
 #[tauri::command]
-pub async fn plaza_scratch_clear() -> ApiResult<scratch::ScratchClearResult> {
+pub async fn plaza_scratch_clear() -> Result<scratch::ScratchClearResult, CommandError> {
     match scratch::clear().await {
-        Ok(data) => ApiResult::ok(data),
-        Err(e) => map_err(e),
+        Ok(data) => Ok(data),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

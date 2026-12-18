@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/core/ipc", () => ({
-	callApi: async (fn: () => unknown) => fn(),
+	callCommand: async (fn: () => unknown) => fn(),
 }));
 vi.mock("@/lib/core/bindings", async (importOriginal) => {
 	const original = await importOriginal<typeof import("@/lib/core/bindings")>();

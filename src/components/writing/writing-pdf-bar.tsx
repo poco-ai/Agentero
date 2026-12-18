@@ -263,11 +263,11 @@ export function WritingPdfBar({
 		}
 		if (!isTauri()) return;
 		const status = await commands.rtexStatus();
-		if (!status.ok || !status.data?.available) {
+		if (status.status === "error" || !status.data.available) {
 			notifyError(
-				status.error?.message ??
-					status.data?.error ??
-					t("fileTree.livePreviewUnavailable"),
+				(status.status === "error"
+					? status.error.message
+					: status.data.error) ?? t("fileTree.livePreviewUnavailable"),
 			);
 			return;
 		}

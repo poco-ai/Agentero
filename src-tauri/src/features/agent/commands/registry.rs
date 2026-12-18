@@ -2,7 +2,7 @@
 
 use super::AgentUserAgentResponse;
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::agent::models::{
     AgentListResponse, AgentOnly, AgentSkill, CatalogScanResponse, ProbeResult, UpsertAgentRequest,
 };
@@ -13,11 +13,11 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 #[tauri::command]
-pub async fn agent_list_agents(app: AppHandle) -> ApiResult<AgentListResponse> {
+pub async fn agent_list_agents(app: AppHandle) -> Result<AgentListResponse, CommandError> {
     run_blocking(
         move || match service::list_agents(&app.state::<AgentRegistry>()) {
-            Ok(s) => ApiResult::ok(s),
-            Err(e) => map_err(e),
+            Ok(s) => Ok(s),
+            Err(e) => Err(CommandError::from(e)),
         },
     )
     .await
@@ -27,30 +27,30 @@ pub async fn agent_list_agents(app: AppHandle) -> ApiResult<AgentListResponse> {
 pub async fn agent_list_skills(
     remote_registry: State<'_, Arc<dyn RemoteAgentHosts>>,
     vault_path: Option<String>,
-) -> Result<ApiResult<Vec<AgentSkill>>, String> {
+) -> Result<Vec<AgentSkill>, CommandError> {
     let remote_target = match remote_registry.resolve_target(vault_path.as_deref()).await {
         Ok(target) => target,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     if let Some(remote) = remote_target {
         if let Err(e) = remote.ensure_vault_skills(None).await {
-            return Ok(map_err(e));
+            return Err(CommandError::from(e));
         }
         if let Err(e) = remote.materialize_skills().await {
-            return Ok(map_err(e));
+            return Err(CommandError::from(e));
         }
         let work_root = remote.work_root().to_string_lossy().to_string();
-        return Ok(ApiResult::ok(list_agent_skills(Some(&work_root))));
+        return Ok(list_agent_skills(Some(&work_root)));
     }
-    Ok(ApiResult::ok(list_agent_skills(vault_path.as_deref())))
+    Ok(list_agent_skills(vault_path.as_deref()))
 }
 
 #[tauri::command]
-pub async fn agent_scan_catalog(app: AppHandle) -> ApiResult<CatalogScanResponse> {
+pub async fn agent_scan_catalog(app: AppHandle) -> Result<CatalogScanResponse, CommandError> {
     run_blocking(
         move || match service::scan_catalog(&app.state::<AgentRegistry>()) {
-            Ok(s) => ApiResult::ok(s),
-            Err(e) => map_err(e),
+            Ok(s) => Ok(s),
+            Err(e) => Err(CommandError::from(e)),
         },
     )
     .await
@@ -62,10 +62,10 @@ pub async fn agent_scan_catalog(app: AppHandle) -> ApiResult<CatalogScanResponse
 #[tauri::command]
 pub async fn agent_check_catalog_updates(
     registry: State<'_, AgentRegistry>,
-) -> Result<ApiResult<CatalogScanResponse>, String> {
+) -> Result<CatalogScanResponse, CommandError> {
     let mut scan = match service::scan_catalog(registry.inner()) {
         Ok(s) => s,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let (proxy_enabled, proxy_url) = registry.proxy_settings().unwrap_or_default();
     let scan = tokio::task::spawn_blocking(move || {
@@ -78,7 +78,7 @@ pub async fn agent_check_catalog_updates(
     })
     .await
     .map_err(|e| format!("catalog update check join error: {e}"))?;
-    Ok(ApiResult::ok(scan))
+    Ok(scan)
 }
 
 #[tauri::command]
@@ -86,13 +86,13 @@ pub fn agent_upsert_agent(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
     request: UpsertAgentRequest,
-) -> ApiResult<AgentOnly> {
+) -> Result<AgentOnly, CommandError> {
     match registry.upsert(request) {
         Ok(agent) => {
             emit_registry_changed(&app);
-            ApiResult::ok(AgentOnly { agent })
+            Ok(AgentOnly { agent })
         }
-        Err(e) => map_err(e),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -102,10 +102,10 @@ pub fn agent_ensure_catalog(
     registry: State<'_, AgentRegistry>,
     template_id: String,
     set_default: bool,
-) -> ApiResult<AgentOnly> {
+) -> Result<AgentOnly, CommandError> {
     match service::ensure_catalog(&app, registry.inner(), &template_id, set_default) {
-        Ok(agent) => ApiResult::ok(agent),
-        Err(e) => map_err(e),
+        Ok(agent) => Ok(agent),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -114,13 +114,13 @@ pub fn agent_remove_agent(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
     id: String,
-) -> ApiResult<crate::core::json::JsonValue> {
+) -> Result<crate::core::json::JsonValue, CommandError> {
     match registry.remove(&id) {
         Ok(()) => {
             emit_registry_changed(&app);
-            ApiResult::ok(crate::core::json::JsonValue::null())
+            Ok(crate::core::json::JsonValue::null())
         }
-        Err(e) => map_err(e),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -129,13 +129,13 @@ pub fn agent_set_default(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
     id: Option<String>,
-) -> ApiResult<AgentListResponse> {
+) -> Result<AgentListResponse, CommandError> {
     match registry.set_default(id) {
         Ok(s) => {
             emit_registry_changed(&app);
-            ApiResult::ok(service::list_from_state(s))
+            Ok(service::list_from_state(s))
         }
-        Err(e) => map_err(e),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -144,13 +144,13 @@ pub fn agent_set_user_agent(
     registry: State<'_, AgentRegistry>,
     user_agent: String,
     user_agent_provider_ids: String,
-) -> ApiResult<AgentUserAgentResponse> {
+) -> Result<AgentUserAgentResponse, CommandError> {
     match registry.set_user_agent(user_agent, user_agent_provider_ids) {
-        Ok(s) => ApiResult::ok(AgentUserAgentResponse {
+        Ok(s) => Ok(AgentUserAgentResponse {
             user_agent: s.user_agent,
             user_agent_provider_ids: s.user_agent_provider_ids,
         }),
-        Err(e) => map_err(e),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -159,17 +159,17 @@ pub async fn agent_probe(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
     id: String,
-) -> Result<ApiResult<ProbeResult>, String> {
+) -> Result<ProbeResult, CommandError> {
     let desc = match registry.get(&id) {
         Ok(d) => d,
-        Err(e) => return Ok(map_err(e)),
+        Err(e) => return Err(CommandError::from(e)),
     };
     // Built-in agents have no ACP process to probe; report them ready.
     if crate::features::agent::models::is_builtin_template(&desc.template) {
         let result = crate::features::agent::models::builtin_probe_result(&desc);
         let _ = registry.apply_probe_result(&id, &result);
         emit_registry_changed(&app);
-        return Ok(ApiResult::ok(result));
+        return Ok(result);
     }
     if !desc.available {
         let result = ProbeResult {
@@ -185,20 +185,20 @@ pub async fn agent_probe(
         };
         let _ = registry.apply_probe_result(&id, &result);
         emit_registry_changed(&app);
-        return Ok(ApiResult::ok(result));
+        return Ok(result);
     }
     let result = probe_agent(&desc, None).await;
     let _ = registry.apply_probe_result(&id, &result);
     emit_registry_changed(&app);
-    Ok(ApiResult::ok(result))
+    Ok(result)
 }
 
 /// Request cooperative cancellation of an in-flight tool lifecycle run; the
 /// Host supervision loop kills the installer child process.
 #[tauri::command]
-pub fn agent_lifecycle_cancel(task_id: String) -> ApiResult<bool> {
+pub fn agent_lifecycle_cancel(task_id: String) -> Result<bool, CommandError> {
     crate::features::agent::registry::lifecycle::request_lifecycle_cancel(&task_id);
-    ApiResult::ok(true)
+    Ok(true)
 }
 
 /// Silently install, update or uninstall a catalog Agent CLI (and ACP adapter
@@ -217,7 +217,7 @@ pub async fn agent_run_tool_lifecycle(
     template_id: String,
     action: String,
     task_id: Option<String>,
-) -> Result<ApiResult<crate::core::json::JsonValue>, String> {
+) -> Result<crate::core::json::JsonValue, CommandError> {
     use crate::features::agent::registry::lifecycle::{
         run_template_lifecycle, ToolLifecycleAction,
     };
@@ -225,7 +225,7 @@ pub async fn agent_run_tool_lifecycle(
     let action_label = action.clone();
     let action = match ToolLifecycleAction::parse(&action) {
         Ok(a) => a,
-        Err(e) => return Ok(map_err(AppError::message(e))),
+        Err(e) => return Err(CommandError::from(AppError::message(e))),
     };
     let (proxy_enabled, proxy_url) = registry.proxy_settings().unwrap_or_default();
     let template_id_for_log = template_id.clone();
@@ -264,7 +264,7 @@ pub async fn agent_run_tool_lifecycle(
             // row goes back to "not installed" (never leave a stale entry).
             if matches!(action, ToolLifecycleAction::Uninstall) {
                 if let Err(e) = registry.remove_catalog_template(&template_id_for_log) {
-                    return Ok(map_err(e));
+                    return Err(CommandError::from(e));
                 }
             }
             log::info!(
@@ -272,14 +272,14 @@ pub async fn agent_run_tool_lifecycle(
                 "tool_lifecycle ok template={template_id_for_log} action={action_label}"
             );
             emit_registry_changed(&app_for_emit);
-            Ok(ApiResult::ok(crate::core::json::JsonValue::null()))
+            Ok(crate::core::json::JsonValue::null())
         }
         Err(e) => {
             log::warn!(
                 target: "agentero::agent",
                 "tool_lifecycle failed template={template_id_for_log} action={action_label}: {e}"
             );
-            Ok(map_err(AppError::message(e)))
+            Err(CommandError::from(AppError::message(e)))
         }
     }
 }
@@ -294,7 +294,7 @@ pub async fn agent_run_partial_uninstall(
     template_id: String,
     scope: String,
     task_id: Option<String>,
-) -> Result<ApiResult<crate::core::json::JsonValue>, String> {
+) -> Result<crate::core::json::JsonValue, CommandError> {
     use crate::features::agent::registry::lifecycle::{
         run_partial_template_uninstall, UninstallScope,
     };
@@ -302,7 +302,7 @@ pub async fn agent_run_partial_uninstall(
     let scope_label = scope.clone();
     let scope = match UninstallScope::parse(&scope) {
         Ok(s) => s,
-        Err(e) => return Ok(map_err(AppError::message(e))),
+        Err(e) => return Err(CommandError::from(AppError::message(e))),
     };
     let (proxy_enabled, proxy_url) = registry.proxy_settings().unwrap_or_default();
     let template_id_for_log = template_id.clone();
@@ -330,7 +330,7 @@ pub async fn agent_run_partial_uninstall(
             // stale; drop it. Removing only the ACP adapter keeps the host usable.
             if matches!(scope, UninstallScope::Agent | UninstallScope::All) {
                 if let Err(e) = registry.remove_catalog_template(&template_id_for_log) {
-                    return Ok(map_err(e));
+                    return Err(CommandError::from(e));
                 }
             }
             log::info!(
@@ -338,14 +338,14 @@ pub async fn agent_run_partial_uninstall(
                 "partial_uninstall ok template={template_id_for_log} scope={scope_label}"
             );
             emit_registry_changed(&app_for_emit);
-            Ok(ApiResult::ok(crate::core::json::JsonValue::null()))
+            Ok(crate::core::json::JsonValue::null())
         }
         Err(e) => {
             log::warn!(
                 target: "agentero::agent",
                 "partial_uninstall failed template={template_id_for_log} scope={scope_label}: {e}"
             );
-            Ok(map_err(AppError::message(e)))
+            Err(CommandError::from(AppError::message(e)))
         }
     }
 }
@@ -355,8 +355,8 @@ pub async fn agent_run_partial_uninstall(
 #[tauri::command]
 pub fn agent_tool_uninstall_info(
     template_id: String,
-) -> ApiResult<Option<crate::features::agent::registry::lifecycle::UninstallInfo>> {
-    ApiResult::ok(crate::features::agent::registry::lifecycle::uninstall_info(
+) -> Result<Option<crate::features::agent::registry::lifecycle::UninstallInfo>, CommandError> {
+    Ok(crate::features::agent::registry::lifecycle::uninstall_info(
         &template_id,
     ))
 }
@@ -367,9 +367,9 @@ pub async fn agent_probe_catalog(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
     template_id: String,
-) -> Result<ApiResult<ProbeResult>, String> {
+) -> Result<ProbeResult, CommandError> {
     match service::probe_catalog(&app, registry.inner(), &template_id).await {
-        Ok(result) => Ok(ApiResult::ok(result)),
-        Err(e) => Ok(map_err(e)),
+        Ok(result) => Ok(result),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

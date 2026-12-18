@@ -3,7 +3,7 @@ import { PdfAnnotationSubtype } from "@embedpdf/models";
 import type { TrackedAnnotation } from "@embedpdf/plugin-annotation";
 import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation/react";
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import {
 	compactNativeAnnotationCopies,
@@ -155,7 +155,7 @@ export async function mergeAnnotationItems<Result>(
 		if (data === raw && !legacy) return result;
 		markSelfWrite(annotationsPath(paperAbsPath));
 		if (
-			await callApi(() =>
+			await callCommand(() =>
 				commands.pdfSaveAnnotations(vault, relative, raw, data),
 			)
 		)

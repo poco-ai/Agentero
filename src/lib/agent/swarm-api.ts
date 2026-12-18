@@ -2,7 +2,7 @@
  * Tauri IPC wrapper and event subscriptions for Agentero Swarm Mode.
  *
  * Uses the generated `tauri-specta` command & event bindings from
- * `@/lib/core/bindings` wrapped in {@link callApiResult} so Rust and
+ * `@/lib/core/bindings` wrapped in {@link callCommand} so Rust and
  * TypeScript stay compile-time verified, and subscribes window-targeted
  * `agent:stream` / `agent:tool` listeners on the current WebviewWindow.
  */
@@ -18,14 +18,14 @@ import type {
 	SwarmUpdatedEvent,
 } from "@/lib/agent/swarm-types";
 import { commands, events } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 
 const SWARM_CALL_OPTS = {
 	desktopOnly: "Swarm mode requires the Tauri desktop app.",
 };
 
 export function startSwarm(request: SwarmStartRequest): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
+	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmStart(request),
 		SWARM_CALL_OPTS,
 	);
@@ -34,21 +34,21 @@ export function startSwarm(request: SwarmStartRequest): Promise<SwarmSnapshot> {
 export function sendSwarmMessage(
 	request: SwarmSendRequest,
 ): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
+	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmSend(request),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function listSwarms(): Promise<SwarmSnapshot[]> {
-	return callApiResult<SwarmSnapshot[]>(
+	return callCommand<SwarmSnapshot[]>(
 		() => commands.agentSwarmList(),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function getSwarm(swarmId: string): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
+	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmGet(swarmId),
 		SWARM_CALL_OPTS,
 	);
@@ -58,28 +58,28 @@ export function killSwarmMember(
 	swarmId: string,
 	memberName: string,
 ): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
+	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmKillMember(swarmId, memberName),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function interruptSwarm(swarmId: string): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
+	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmInterrupt(swarmId),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function stopSwarm(swarmId: string): Promise<SwarmSnapshot> {
-	return callApiResult<SwarmSnapshot>(
+	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmStop(swarmId),
 		SWARM_CALL_OPTS,
 	);
 }
 
 export function deleteSwarm(swarmId: string): Promise<boolean> {
-	return callApiResult<boolean>(
+	return callCommand<boolean>(
 		() => commands.agentSwarmDelete(swarmId),
 		SWARM_CALL_OPTS,
 	);

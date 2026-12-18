@@ -28,7 +28,7 @@ import {
 } from "@/lib/agent/session-handoff";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
 import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { lifecycle } from "@/lib/lifecycle";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
 import {
@@ -283,7 +283,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 		clearTimeout(timer);
 		const rebound =
 			!running.length ||
-			(await callApi(() =>
+			(await callCommand(() =>
 				commands.agentRebindEventWindow(sourceLabel, targetLabel, running),
 			));
 		if (scope.isActive()) finish(rebound);

@@ -22,7 +22,7 @@ import {
 } from "@/lib/core/background-tasks";
 import { commands, events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 import { listenEventSafe } from "@/lib/core/tauri-events";
 import { doctorInstallNode, type NodeInstallResult } from "@/lib/doctor/api";
@@ -70,7 +70,7 @@ export async function installNodeInBackground(
 		progress: null,
 	});
 	registerBackgroundTaskCancelHandler(rowId, () => {
-		void callApi(() => commands.agentLifecycleCancel(taskId))
+		void callCommand(() => commands.agentLifecycleCancel(taskId))
 			.catch(() => false)
 			.then((accepted) => {
 				if (!accepted) updateBackgroundTask(rowId, { cancelPending: false });

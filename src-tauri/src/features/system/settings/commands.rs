@@ -6,7 +6,7 @@
 //! at app assembly, so this feature imports no other domain.
 
 use super::openreview_account;
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::features::system::settings::{AppSettings, AppSettingsStore, SettingsGetResult};
 use agentero_core::features::paper::import::institution_proxy::{
     completes_on_publisher_landing, cookie_for_url, has_institutional_auth_cookie,
@@ -248,7 +248,7 @@ pub async fn institution_proxy_login_open(
     caller: tauri::WebviewWindow,
     prefix: String,
     auto_login: Option<bool>,
-) -> Result<bool, String> {
+) -> Result<bool, CommandError> {
     let app = caller.app_handle().clone();
     let prefix = prefix.trim().trim_end_matches('/').to_string();
     let url = proxy_gateway_url(&prefix)?;
@@ -869,7 +869,7 @@ async fn verify_cookie(url: &Url, cookie: &str, require_pdf: bool) -> bool {
 
 /// Use the official sign-in page, including any MFA required by the account.
 #[tauri::command]
-pub async fn openreview_auth_login_open(app: AppHandle) -> Result<bool, String> {
+pub async fn openreview_auth_login_open(app: AppHandle) -> Result<bool, CommandError> {
     let url = Url::parse(OPENREVIEW_LOGIN_URL).expect("constant login URL");
     if !open_verification_window(&app, OPENREVIEW_ACCOUNT_WINDOW, &url) {
         return Err("Could not open the OpenReview login window".into());
@@ -889,7 +889,7 @@ pub async fn openreview_auth_login_open(app: AppHandle) -> Result<bool, String> 
             if let Some(window) = app.get_webview_window(OPENREVIEW_ACCOUNT_WINDOW) {
                 let _ = window.close();
             }
-            return result;
+            return result.map_err(Into::into);
         }
     }
 }
@@ -1063,10 +1063,10 @@ pub fn install_web_verification_hook(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn settings_get(store: State<'_, AppSettingsStore>) -> ApiResult<SettingsGetResult> {
+pub fn settings_get(store: State<'_, AppSettingsStore>) -> Result<SettingsGetResult, CommandError> {
     match store.get() {
-        Ok(r) => ApiResult::ok(r),
-        Err(e) => map_err(e),
+        Ok(r) => Ok(r),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -1074,8 +1074,8 @@ pub fn settings_get(store: State<'_, AppSettingsStore>) -> ApiResult<SettingsGet
 /// already fall back to it when the app proxy is off; the updater plugin and
 /// the settings UI query it here.
 #[tauri::command]
-pub fn network_system_proxy() -> ApiResult<Option<String>> {
-    ApiResult::ok(crate::core::http::system_proxy_url())
+pub fn network_system_proxy() -> Result<Option<String>, CommandError> {
+    Ok(crate::core::http::system_proxy_url())
 }
 
 /// Return unique system font family names (sorted). Empty on mobile / failure.
@@ -1084,10 +1084,10 @@ pub fn network_system_proxy() -> ApiResult<Option<String>> {
 /// `run_blocking` and the result is cached for the process lifetime — the
 /// installed-font set does not change while the app is running.
 #[tauri::command]
-pub async fn list_system_fonts() -> ApiResult<Vec<String>> {
+pub async fn list_system_fonts() -> Result<Vec<String>, CommandError> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     {
-        ApiResult::ok(Vec::new())
+        Ok(Vec::new())
     }
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
@@ -1096,7 +1096,7 @@ pub async fn list_system_fonts() -> ApiResult<Vec<String>> {
 
         static FONTS: OnceLock<Vec<String>> = OnceLock::new();
         if let Some(names) = FONTS.get() {
-            return ApiResult::ok(names.clone());
+            return Ok(names.clone());
         }
         run_blocking(move || {
             let names = FONTS.get_or_init(|| {
@@ -1114,7 +1114,7 @@ pub async fn list_system_fonts() -> ApiResult<Vec<String>> {
                 }
                 names.into_iter().collect()
             });
-            ApiResult::ok(names.clone())
+            Ok(names.clone())
         })
         .await
     }
@@ -1132,13 +1132,16 @@ pub async fn list_system_fonts() -> ApiResult<Vec<String>> {
 /// `AppHandle` argument rather than `State<'_, _>`: an async command cannot
 /// borrow the invoke context.
 #[tauri::command]
-pub async fn settings_set(app: AppHandle, settings: AppSettings) -> ApiResult<AppSettings> {
+pub async fn settings_set(
+    app: AppHandle,
+    settings: AppSettings,
+) -> Result<AppSettings, CommandError> {
     let store = app.state::<AppSettingsStore>();
     if let Err(e) = crate::core::http::configure_proxy(
         settings.network_proxy_enabled,
         &settings.network_proxy_url,
     ) {
-        return map_err(e);
+        return Err(CommandError::from(e));
     }
     match store.set(settings) {
         Ok(s) => {
@@ -1147,9 +1150,9 @@ pub async fn settings_set(app: AppHandle, settings: AppSettings) -> ApiResult<Ap
                 &app,
                 &crate::app::events_contract::SettingsChangedEvent(s.clone()),
             );
-            ApiResult::ok(s)
+            Ok(s)
         }
-        Err(e) => map_err(e),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -1157,8 +1160,8 @@ pub async fn settings_set(app: AppHandle, settings: AppSettings) -> ApiResult<Ap
 /// The registry lives in `agentero-core/.../institution_proxy/presets.json`;
 /// exposing it here keeps the UI free of a duplicated address list.
 #[tauri::command]
-pub fn institution_proxy_presets() -> ApiResult<Vec<InstitutionProxyPreset>> {
-    ApiResult::ok(agentero_core::features::paper::import::institution_proxy::presets())
+pub fn institution_proxy_presets() -> Result<Vec<InstitutionProxyPreset>, CommandError> {
+    Ok(agentero_core::features::paper::import::institution_proxy::presets())
 }
 
 /// Verify access to the preset's campus page or the default publisher PDF.
@@ -1166,7 +1169,7 @@ pub fn institution_proxy_presets() -> ApiResult<Vec<InstitutionProxyPreset>> {
 pub async fn institution_proxy_probe(
     app: AppHandle,
     prefix_override: Option<String>,
-) -> ApiResult<InstitutionProxyProbe> {
+) -> Result<InstitutionProxyProbe, CommandError> {
     let store = app.state::<AppSettingsStore>();
     let (kind, prefix, cookie) = match prefix_override {
         // Per-publisher CARSI checks probe a preset without changing the saved
@@ -1185,16 +1188,16 @@ pub async fn institution_proxy_probe(
         }
         None => {
             let Some(configured) = store.institution_proxy() else {
-                return ApiResult::err(agentero_core::error::AppError::message(
+                return Err(CommandError::from(agentero_core::error::AppError::message(
                     "prefix not configured",
-                ));
+                )));
             };
             configured
         }
     };
     match probe_institution_proxy(kind, &prefix, &cookie).await {
-        Ok(probe) => ApiResult::ok(probe),
-        Err(e) => ApiResult::err(agentero_core::error::AppError::domain(
+        Ok(probe) => Ok(probe),
+        Err(e) => Err(CommandError::from(agentero_core::error::AppError::domain(
             if e.contains("not logged in") {
                 "institution_proxy_not_logged_in"
             } else if e.contains("authentication required") || e.contains("HTTP 401") {
@@ -1203,7 +1206,7 @@ pub async fn institution_proxy_probe(
                 "institution_proxy_probe_failed"
             },
             e,
-        )),
+        ))),
     }
 }
 
@@ -1214,7 +1217,7 @@ pub async fn institution_proxy_probe(
 pub async fn institution_proxy_login_clear(
     caller: tauri::WebviewWindow,
     prefix: Option<String>,
-) -> ApiResult<AppSettings> {
+) -> Result<AppSettings, CommandError> {
     PROXY_CLEAR_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     let app = caller.app_handle().clone();
     let store = app.state::<AppSettingsStore>();
@@ -1228,7 +1231,7 @@ pub async fn institution_proxy_login_clear(
     );
     let settings = match store.clear_institution_proxy_cookie(prefix.as_deref()) {
         Ok(s) => s,
-        Err(e) => return map_err(e),
+        Err(e) => return Err(CommandError::from(e)),
     };
     let _ = crate::app::events_contract::emit_global(
         &app,
@@ -1242,19 +1245,19 @@ pub async fn institution_proxy_login_clear(
     if !target_hosts.is_empty() {
         settle_cleared_institution_cookies(&caller, target_hosts).await;
     }
-    ApiResult::ok(settings)
+    Ok(settings)
 }
 
 /// Probe the configured EasyScholar key by querying a stable journal.
 /// Returns false when no key is configured, the request fails, or the API
 /// rejects the key (non-200 / non-200 code).
 #[tauri::command]
-pub async fn easy_scholar_probe(app: AppHandle) -> ApiResult<bool> {
+pub async fn easy_scholar_probe(app: AppHandle) -> Result<bool, CommandError> {
     use crate::features::paper::scholar_api::sources::easy_scholar::EasyScholarApi;
 
     let store = app.state::<AppSettingsStore>();
     let Some(key) = store.easy_scholar_key() else {
-        return ApiResult::ok(false);
+        return Ok(false);
     };
     let source = EasyScholarApi::new(key);
     let ok = match source.fetch_raw("Nature").await {
@@ -1264,7 +1267,7 @@ pub async fn easy_scholar_probe(app: AppHandle) -> ApiResult<bool> {
             .is_some_and(|code| code == 200),
         Err(_) => false,
     };
-    ApiResult::ok(ok)
+    Ok(ok)
 }
 
 #[cfg(test)]

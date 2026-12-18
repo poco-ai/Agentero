@@ -80,7 +80,7 @@ export function ensureTexEngines(): Promise<void> {
 			texCompileStore.setState({ enginesLoading: true });
 			try {
 				const res = await commands.detectLatexEngines();
-				if (res.ok && res.data && res.data.length > 0) {
+				if (res.status === "ok" && res.data.length > 0) {
 					texCompileStore.setState({ engines: res.data });
 				} else {
 					// Failed scan or engine-less host: allow a later retry (a
@@ -191,7 +191,7 @@ export async function resolveTexRootInfo(
 			texPath,
 			vaultStore.getState().vaultPath ?? "",
 		);
-		if (res.ok && res.data?.rootPath) {
+		if (res.status === "ok" && res.data.rootPath) {
 			return {
 				rootPath: res.data.rootPath,
 				fallbackSelf: res.data.source === "fallbackSelf",
@@ -230,9 +230,9 @@ export async function cleanTexAuxFiles(texPath: string): Promise<boolean> {
 			return true;
 		}
 		const res = await commands.cleanLatexAuxFiles(root);
-		if (!res.ok) {
+		if (res.status === "error") {
 			notifyError(
-				res.error?.message || i18n.t("sidebar:fileTree.cleanAuxFailed"),
+				res.error.message || i18n.t("sidebar:fileTree.cleanAuxFailed"),
 			);
 			return false;
 		}

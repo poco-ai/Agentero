@@ -4,7 +4,7 @@
 //!
 //! [`AppHandle`]: crate::core::app_handle::AppHandle
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::paper::analyze::layout::hosted::engine::{
     engine_for, HostedProviderCredentials, LayoutAnalyzeContext,
 };
@@ -97,7 +97,7 @@ fn unknown_provider(provider: &str) -> AppError {
 pub async fn layout_remote_analyze_pdf(
     app: AppHandle,
     mut args: LayoutRemoteAnalyzePdfArgs,
-) -> ApiResult<LayoutRemoteAnalyzePdfResult> {
+) -> Result<LayoutRemoteAnalyzePdfResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let request_id = args
@@ -113,7 +113,7 @@ pub async fn layout_remote_analyze_pdf(
         .clone()
         .unwrap_or_else(|| DEFAULT_REMOTE_PROVIDER.to_string());
     let Some(engine) = engine_for(&provider) else {
-        return map_err(unknown_provider(&provider));
+        return Err(CommandError::from(unknown_provider(&provider)));
     };
 
     // Host keeps the real access token; the WebView sends a `*`-mask or nothing.
@@ -140,11 +140,11 @@ pub async fn layout_remote_analyze_pdf(
     match result {
         Ok(r) => {
             op.finish_ok();
-            ApiResult::ok(r)
+            Ok(r)
         }
         Err(e) => {
             op.finish_err(&e);
-            map_err(e)
+            Err(CommandError::from(e))
         }
     }
 }
@@ -152,16 +152,16 @@ pub async fn layout_remote_analyze_pdf(
 /// Cancel one in-flight remote layout analyze command. Unknown or already
 /// settled request ids are a no-op so unmount cleanup can fire unconditionally.
 #[tauri::command]
-pub fn layout_remote_cancel(request_id: String) -> ApiResult<bool> {
+pub fn layout_remote_cancel(request_id: String) -> Result<bool, CommandError> {
     let cancellation = ACTIVE_REMOTE_LAYOUT_RUNS
         .lock()
         .ok()
         .and_then(|runs| runs.get(&request_id).cloned());
     if let Some(cancellation) = cancellation {
         cancellation.cancel();
-        ApiResult::ok(true)
+        Ok(true)
     } else {
-        ApiResult::ok(false)
+        Ok(false)
     }
 }
 
@@ -169,7 +169,7 @@ pub fn layout_remote_cancel(request_id: String) -> ApiResult<bool> {
 pub async fn layout_remote_probe(
     app: AppHandle,
     mut args: LayoutRemoteProbeArgs,
-) -> ApiResult<LayoutRemoteProbeResult> {
+) -> Result<LayoutRemoteProbeResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let provider = args
@@ -177,7 +177,7 @@ pub async fn layout_remote_probe(
         .clone()
         .unwrap_or_else(|| DEFAULT_REMOTE_PROVIDER.to_string());
     let Some(engine) = engine_for(&provider) else {
-        return map_err(unknown_provider(&provider));
+        return Err(CommandError::from(unknown_provider(&provider)));
     };
 
     let credentials = inject_provider_credentials(&app, engine.id(), &mut args.api_key);
@@ -186,11 +186,11 @@ pub async fn layout_remote_probe(
     match engine.probe(&credentials, args).await {
         Ok(r) => {
             op.finish_ok();
-            ApiResult::ok(r)
+            Ok(r)
         }
         Err(e) => {
             op.finish_err(&e);
-            map_err(e)
+            Err(CommandError::from(e))
         }
     }
 }
@@ -204,13 +204,11 @@ mod tests {
         let first = RemoteLayoutRun::register("layout-remote-test-a".into());
         let token = first.cancellation.clone();
         let cancelled = layout_remote_cancel("layout-remote-test-a".into());
-        assert!(cancelled.ok);
-        assert_eq!(cancelled.data, Some(true));
+        assert_eq!(cancelled.ok(), Some(true));
         assert!(token.is_cancelled());
         drop(first);
         let settled = layout_remote_cancel("layout-remote-test-a".into());
-        assert!(settled.ok);
-        assert_eq!(settled.data, Some(false));
+        assert_eq!(settled.ok(), Some(false));
     }
 
     #[test]
@@ -219,8 +217,7 @@ mod tests {
         let active = RemoteLayoutRun::register("layout-remote-test-b".into());
         drop(stale);
         let cancelled = layout_remote_cancel("layout-remote-test-b".into());
-        assert!(cancelled.ok);
-        assert_eq!(cancelled.data, Some(true));
+        assert_eq!(cancelled.ok(), Some(true));
         assert!(active.cancellation.is_cancelled());
     }
 }

@@ -1,13 +1,13 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ApiResult } from "@/lib/core/bindings";
+import { toCommandError } from "@/lib/core/ipc";
 import { isTauri } from "@/lib/core/tauri";
 
 /**
  * iOS bridge **client** commands (`client_commands.rs`) are mobile-gated and
  * not part of the desktop specta bindings, so this file keeps the string
- * invoke path with the same `ApiResult` envelope semantics as the typed
- * helpers in `@/lib/core/ipc`.
+ * invoke path with the same `Result<T, CommandError>` semantics as
+ * {@link callCommand} in `@/lib/core/ipc`.
  */
 async function invokeBridgeApi<T>(
 	cmd: string,
@@ -19,20 +19,11 @@ async function invokeBridgeApi<T>(
 			fallback ?? `Command ${cmd} requires the Tauri desktop app.`,
 		);
 	}
-	const res = await invoke<ApiResult<T>>(cmd, args);
-	if (!res.ok) {
-		const body = res.error as {
-			code: string;
-			message: string;
-			details?: unknown;
-		} | null;
-		const error = new Error(
-			body?.message ?? fallback ?? `Command ${cmd} failed`,
-		) as Error & { details?: unknown };
-		error.details = body?.details;
-		throw error;
+	try {
+		return await invoke<T>(cmd, args);
+	} catch (err) {
+		throw toCommandError(err, fallback ?? `Command ${cmd} failed`);
 	}
-	return res.data as T;
 }
 
 export type BridgeClientStatus = {

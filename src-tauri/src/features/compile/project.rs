@@ -5,7 +5,7 @@ use super::{
 };
 use crate::core::{
     blocking::run_blocking,
-    error::{ApiResult, AppError},
+    error::{AppError, CommandError},
 };
 use serde::Serialize;
 use std::{
@@ -134,7 +134,7 @@ pub async fn latex_project_inspect(
     vault_path: String,
     root_path: Option<String>,
     build: Option<LatexBuildOptions>,
-) -> ApiResult<LatexProjectInfo> {
+) -> Result<LatexProjectInfo, CommandError> {
     run_blocking(move || {
         let tex = PathBuf::from(&tex_path);
         let vault = PathBuf::from(&vault_path);
@@ -145,7 +145,9 @@ pub async fn latex_project_inspect(
             )
         });
         if !root_file.is_file() {
-            return ApiResult::err(AppError::message("LaTeX root file does not exist"));
+            return Err(CommandError::from(AppError::message(
+                "LaTeX root file does not exist",
+            )));
         }
         let declared = crate::features::writing::project_directory_for_main(&vault, &root_file);
         let scan_dir = declared.unwrap_or_else(|| root_file.parent().unwrap_or(Path::new(".")));
@@ -167,7 +169,7 @@ pub async fn latex_project_inspect(
         }
         let artifact = match artifacts(&root_file, &build.unwrap_or_default()) {
             Ok(v) => v,
-            Err(e) => return ApiResult::err(AppError::message(e)),
+            Err(e) => return Err(CommandError::from(AppError::message(e))),
         };
         let dependencies = read_fls(Path::new(&artifact.fls_path), scan_dir);
         for dependency in &dependencies {
@@ -181,7 +183,7 @@ pub async fn latex_project_inspect(
                 _ => {}
             }
         }
-        ApiResult::ok(LatexProjectInfo {
+        Ok(LatexProjectInfo {
             root_path: root_file.to_string_lossy().into_owned(),
             candidates: candidates.into_iter().collect(),
             tex_files: tex_files.into_iter().collect(),
@@ -247,9 +249,9 @@ mod tests {
             }),
         )
         .await;
-        assert!(result.ok);
+        let info = result.expect("latex_project_inspect ok");
         assert_eq!(
-            result.data.unwrap().dependencies,
+            info.dependencies,
             vec![dir.path().join("figure.pdf").to_string_lossy().into_owned()]
         );
     }

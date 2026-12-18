@@ -1,7 +1,7 @@
 use std::{fs, io::ErrorKind, path::Path, sync::Mutex};
 
 use crate::core::blocking::run_blocking;
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -44,7 +44,7 @@ pub async fn pdf_save_annotations(
     path: String,
     expected: Option<String>,
     data: String,
-) -> ApiResult<bool> {
+) -> Result<bool, CommandError> {
     run_blocking(move || {
         let result = (|| {
             let vault = agentero_core::fs::resolve_vault(&vault_path)?.canonicalize()?;
@@ -61,8 +61,8 @@ pub async fn pdf_save_annotations(
             write_if_current(&paper, expected.as_deref(), &data)
         })();
         match result {
-            Ok(saved) => ApiResult::ok(saved),
-            Err(error) => ApiResult::err(error),
+            Ok(saved) => Ok(saved),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
     .await

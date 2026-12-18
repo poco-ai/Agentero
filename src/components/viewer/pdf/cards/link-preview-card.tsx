@@ -20,7 +20,7 @@ import {
 import type { ScreenPoint } from "@/components/viewer/pdf/types";
 import { parseWebBridgeMessage } from "@/components/viewer/web-view/bridge-message";
 import { commands } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/core/ipc";
 import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import {
@@ -162,7 +162,7 @@ export function PdfLinkPreviewCard({
 		try {
 			let loadUrl = resolved.href;
 			if (kind === "image" && isPlosSupplementaryFileUrl(resolved.href)) {
-				const hostResolved = await callApiResult(() =>
+				const hostResolved = await callCommand(() =>
 					commands.webProxyResolveImage({ url: resolved.href }),
 				);
 				const finalUrl = plosSupplementaryPreviewLoadUrl(
@@ -176,7 +176,7 @@ export function PdfLinkPreviewCard({
 				// Host already allowlisted journals + corpus public DNS hosts.
 				loadUrl = finalUrl;
 			} else {
-				const accepted = await callApiResult(() =>
+				const accepted = await callCommand(() =>
 					commands.webProxyAllowHost({ host: resolved.hostname }),
 				);
 				if (!accepted) {

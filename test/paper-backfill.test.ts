@@ -34,7 +34,7 @@ vi.mock("@/lib/core/bindings", () => ({
 	},
 }));
 vi.mock("@/lib/core/ipc", () => ({
-	callApiResult: (fn: () => unknown) => fn(),
+	callCommand: (fn: () => unknown) => fn(),
 }));
 vi.mock("sonner", () => ({
 	toast: { custom: mocks.custom, dismiss: mocks.dismiss },
