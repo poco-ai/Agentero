@@ -103,9 +103,14 @@ pub struct ClaimCheckEntry {
     /// Verbatim passage from the cited paper that settles the verdict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
-    /// `library` (the matched paper's PAPER.md) or `open-access-pdf`.
+    /// `library` (the matched paper's PAPER.md), `open-access-pdf` or
+    /// `attached` (a full text the user supplied for this reference).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_source: Option<String>,
+    /// Vault-relative path of the full text the evidence came from, when the
+    /// user attached one; the panel opens it at the quoted passage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -1413,6 +1418,7 @@ mod tests {
             verdict: "supported".into(),
             evidence: Some("verbatim passage".into()),
             evidence_source: Some("library".into()),
+            evidence_path: None,
         };
         let summary = ClaimCheckSummary {
             total: 1,

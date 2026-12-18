@@ -1675,6 +1675,7 @@ function PdfViewerInner({
 		searchState,
 		scroll: readerEnabled ? null : scroll,
 		paperPath: paperRelPath,
+		filePath: pdfPath,
 		// Reflowed reader text is real DOM; canvas selections never reach
 		// `window.getSelection()`, so fall back to the settled quote.
 		getSeed: () =>

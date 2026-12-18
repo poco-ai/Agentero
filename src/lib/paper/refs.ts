@@ -93,8 +93,10 @@ export type CitationClaimEntry = {
 		| "error";
 	/** Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string;
-	/** library | open-access-pdf. */
+	/** library | open-access-pdf | attached. */
 	evidenceSource?: string;
+	/** Vault-relative path of the attached full text, when there is one. */
+	evidencePath?: string;
 };
 
 export type CitationClaimSummary = {

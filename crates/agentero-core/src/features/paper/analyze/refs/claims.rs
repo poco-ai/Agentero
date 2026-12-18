@@ -493,16 +493,47 @@ pub fn attach_claim_evidence(
     Ok(file_name)
 }
 
-/// Text of a full text the user attached for this reference, when there is one.
-fn attached_evidence_text(vault: &Path, paper_path: &str, citation_id: &str) -> Option<String> {
+/// The attached full text for this reference: `(path, extension)`.
+fn attached_evidence_file(
+    vault: &Path,
+    paper_path: &str,
+    citation_id: &str,
+) -> Option<(std::path::PathBuf, &'static str)> {
     let stem = attached_evidence_stem(citation_id)?;
     let dir = vault
         .join(paper_path)
         .join("source")
         .join(ATTACHED_EVIDENCE_DIR);
     for ext in ["pdf", "txt", "md"] {
-        let Ok(bytes) = std::fs::read(dir.join(format!("{stem}.{ext}"))) else {
-            continue;
+        let path = dir.join(format!("{stem}.{ext}"));
+        if path.is_file() {
+            return Some((path, ext));
+        }
+    }
+    None
+}
+
+/// Vault-relative path of the full text attached for this reference, so the
+/// panel can open it next to the claim it settles.
+pub fn attached_evidence_rel_path(
+    vault: &Path,
+    paper_path: &str,
+    citation_id: &str,
+) -> Option<String> {
+    let (path, _) = attached_evidence_file(vault, paper_path, citation_id)?;
+    let name = path.file_name()?.to_str()?;
+    Some(format!(
+        "{}/source/{ATTACHED_EVIDENCE_DIR}/{name}",
+        paper_path.trim_matches('/')
+    ))
+}
+
+/// Text of a full text the user attached for this reference, when there is one.
+fn attached_evidence_text(vault: &Path, paper_path: &str, citation_id: &str) -> Option<String> {
+    let (path, ext) = attached_evidence_file(vault, paper_path, citation_id)?;
+    {
+        let Ok(bytes) = std::fs::read(path) else {
+            return None;
         };
         let text = if ext == "pdf" {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]

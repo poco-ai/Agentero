@@ -63,7 +63,7 @@ import {
 import { claimFindQuery, evidenceFindQuery } from "@/lib/pdf/find-query";
 import { requestPdfFind } from "@/lib/pdf/find-request";
 import { joinVaultPath } from "@/lib/vault/path";
-import { openPaper } from "@/lib/workspace/actions";
+import { openPaper, openPath } from "@/lib/workspace/actions";
 
 type ReferencesPanelProps = {
 	vaultPath: string | null;
@@ -231,7 +231,7 @@ export function ReferencesPanel({
 	const locateClaim = useCallback(
 		(sentence: string) => {
 			const query = claimFindQuery(sentence);
-			if (query) requestPdfFind(query, paperPath);
+			if (query) requestPdfFind(query, { paperPath });
 		},
 		[paperPath],
 	);
@@ -251,7 +251,25 @@ export function ReferencesPanel({
 			if (!vaultPath || !citation.localMatch) return;
 			openPaper(joinVaultPath(vaultPath, citation.localMatch.paperPath));
 			const query = evidence ? evidenceFindQuery(evidence) : null;
-			if (query) requestPdfFind(query, citation.localMatch.paperPath);
+			if (query) {
+				requestPdfFind(query, { paperPath: citation.localMatch.paperPath });
+			}
+		},
+		[vaultPath],
+	);
+
+	// Open a full text the user attached for a reference, at the passage that
+	// settled the claim when the file is a PDF.
+	const openEvidence = useCallback(
+		(relPath: string, evidence?: string) => {
+			if (!vaultPath) return;
+			const absolute = joinVaultPath(vaultPath, relPath);
+			openPath(absolute);
+			const query =
+				evidence && /\.pdf$/i.test(relPath)
+					? evidenceFindQuery(evidence)
+					: null;
+			if (query) requestPdfFind(query, { filePath: absolute });
 		},
 		[vaultPath],
 	);
@@ -489,6 +507,7 @@ export function ReferencesPanel({
 						onAttachEvidence={(citationId) => void attachEvidence(citationId)}
 						onLocate={locateClaim}
 						onOpenCited={openCited}
+						onOpenEvidence={openEvidence}
 					/>
 				</div>
 			)}
@@ -717,6 +736,7 @@ function ClaimCheckSection({
 	onAttachEvidence,
 	onLocate,
 	onOpenCited,
+	onOpenEvidence,
 }: {
 	claims: ClaimEntry[];
 	citationById: Map<string, Citation>;
@@ -729,6 +749,7 @@ function ClaimCheckSection({
 	onAttachEvidence: (citationId: string) => void;
 	onLocate: (sentence: string) => void;
 	onOpenCited: (citation: Citation, evidence?: string) => void;
+	onOpenEvidence: (relPath: string, evidence?: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const [filter, setFilter] = useState<string>("all");
@@ -856,6 +877,7 @@ function ClaimCheckSection({
 								onAttachEvidence={onAttachEvidence}
 								onLocate={onLocate}
 								onOpenCited={onOpenCited}
+								onOpenEvidence={onOpenEvidence}
 							/>
 						</li>
 					))}
@@ -872,12 +894,14 @@ function ClaimCard({
 	onAttachEvidence,
 	onLocate,
 	onOpenCited,
+	onOpenEvidence,
 }: {
 	claim: ClaimEntry;
 	citation?: Citation;
 	onAttachEvidence: (citationId: string) => void;
 	onLocate: (sentence: string) => void;
 	onOpenCited: (citation: Citation, evidence?: string) => void;
+	onOpenEvidence: (relPath: string, evidence?: string) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	const [expanded, setExpanded] = useState(false);
@@ -885,6 +909,7 @@ function ClaimCard({
 	const verdict = claim.verdict;
 	const { icon: Icon, tone, edge } = CLAIM_VERDICT_LOOK[verdict];
 	const evidence = claim.evidence ?? "";
+	const evidencePath = claim.evidencePath;
 	const sourceLabel =
 		claim.evidenceSource === "library" ||
 		claim.evidenceSource === "open-access-pdf" ||
@@ -970,7 +995,25 @@ function ClaimCard({
 					</blockquote>
 					<div className="mt-1 flex items-center gap-2 pl-2 text-[11px] leading-4 text-muted-foreground">
 						{sourceLabel ? (
-							<span className="truncate">{sourceLabel}</span>
+							evidencePath ? (
+								<button
+									type="button"
+									className={cn(
+										FOCUS_RING,
+										"truncate text-left hover:text-foreground hover:underline",
+									)}
+									title={
+										/\.pdf$/i.test(evidencePath)
+											? t("references.claimsOpenCitedAtEvidence")
+											: t("references.claimsOpenAttached")
+									}
+									onClick={() => onOpenEvidence(evidencePath, evidence)}
+								>
+									{sourceLabel}
+								</button>
+							) : (
+								<span className="truncate">{sourceLabel}</span>
+							)
 						) : null}
 						{evidence.length > LONG_EVIDENCE_CHARS ? (
 							<button

@@ -277,6 +277,7 @@
 		"checkShowAllIssues": "Show all issues",
 		"claimsOpenCited": "Open the cited paper",
 		"claimsOpenCitedAtEvidence": "Open the cited paper at the supporting passage",
+		"claimsOpenAttached": "Open the full text you attached",
 		"claimsCitedCount_one": "Cited by {{count}} claim",
 		"claimsCitedCount_other": "Cited by {{count}} claims",
 		"claimsOnlyCitation": "Only claims citing \u201c{{title}}\u201d",

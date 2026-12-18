@@ -277,6 +277,7 @@
 		"checkShowAllIssues": "显示全部问题",
 		"claimsOpenCited": "打开被引论文",
 		"claimsOpenCitedAtEvidence": "打开被引论文并定位到证据段落",
+		"claimsOpenAttached": "打开你提供的全文",
 		"claimsCitedCount": "被 {{count}} 条论断引用",
 		"claimsOnlyCitation": "只看引用「{{title}}」的论断",
 		"claimsLocate": "在 PDF 中定位这句话",

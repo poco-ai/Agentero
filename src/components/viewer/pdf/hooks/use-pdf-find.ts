@@ -47,6 +47,8 @@ export type UsePdfFindOptions = {
 	getSeed?: () => string | null;
 	/** Paper this viewer shows; scopes the find requests side panels publish. */
 	paperPath?: string | null;
+	/** The PDF file itself, when the request targets one file rather than a paper. */
+	filePath?: string | null;
 };
 
 export type PdfFind = {
@@ -70,6 +72,7 @@ export function usePdfFind({
 	scroll,
 	getSeed,
 	paperPath = null,
+	filePath = null,
 }: UsePdfFindOptions): PdfFind {
 	const [findOpen, setFindOpen] = useState(false);
 	const [findQuery, setFindQuery] = useState("");
@@ -132,12 +135,15 @@ export function usePdfFind({
 
 	// Side panels can ask the viewer to locate a sentence they know about.
 	useEffect(() => {
-		return subscribePdfFind((request) => {
-			setFindQuery(request.query);
-			setFindOpen(true);
-			search?.startSearch();
-		}, paperPath);
-	}, [search, paperPath]);
+		return subscribePdfFind(
+			(request) => {
+				setFindQuery(request.query);
+				setFindOpen(true);
+				search?.startSearch();
+			},
+			{ paperPath, filePath },
+		);
+	}, [search, paperPath, filePath]);
 
 	const scrollToResult = useCallback(
 		(idx: number) => {

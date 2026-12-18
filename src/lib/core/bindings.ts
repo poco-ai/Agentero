@@ -3884,8 +3884,16 @@ export type ClaimCheckEntry_Deserialize = {
 	verdict: string,
 	/**  Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string | null,
-	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	/**
+	 *  `library` (the matched paper's PAPER.md), `open-access-pdf` or
+	 *  `attached` (a full text the user supplied for this reference).
+	 */
 	evidenceSource?: string | null,
+	/**
+	 *  Vault-relative path of the full text the evidence came from, when the
+	 *  user attached one; the panel opens it at the quoted passage.
+	 */
+	evidencePath?: string | null,
 };
 
 /**
@@ -3901,8 +3909,16 @@ export type ClaimCheckEntry_Serialize = {
 	verdict: string,
 	/**  Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string,
-	/**  `library` (the matched paper's PAPER.md) or `open-access-pdf`. */
+	/**
+	 *  `library` (the matched paper's PAPER.md), `open-access-pdf` or
+	 *  `attached` (a full text the user supplied for this reference).
+	 */
 	evidenceSource?: string,
+	/**
+	 *  Vault-relative path of the full text the evidence came from, when the
+	 *  user attached one; the panel opens it at the quoted passage.
+	 */
+	evidencePath?: string,
 };
 
 export type ClaimCheckSummary = {

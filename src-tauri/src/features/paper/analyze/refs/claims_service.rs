@@ -12,8 +12,8 @@ use crate::core::decision::SystemOneProvider;
 use crate::core::error::AppError;
 use agentero_core::features::paper::analyze::refs;
 use agentero_core::features::paper::analyze::refs::{
-    claim_evidence, extract_claims, quote_is_grounded, top_passages, ClaimCandidate,
-    ClaimCheckEntry, ClaimCheckSummary, EvidenceOutcome,
+    attached_evidence_rel_path, claim_evidence, extract_claims, quote_is_grounded, top_passages,
+    ClaimCandidate, ClaimCheckEntry, ClaimCheckSummary, EvidenceOutcome, EvidenceSource,
 };
 use agentero_core::features::paper::with_paper_target;
 use futures_util::stream::{self, StreamExt};
@@ -136,6 +136,7 @@ async fn verify_claim(
         verdict: "error".into(),
         evidence: None,
         evidence_source: None,
+        evidence_path: None,
     };
     if cancel_token.is_cancelled() {
         return entry;
@@ -169,6 +170,11 @@ async fn verify_claim(
             return entry;
         }
     };
+    // A full text the user attached is a file they can open: record where it
+    // lives so the panel can jump to the quoted passage inside it.
+    if matches!(source, EvidenceSource::Attached) {
+        entry.evidence_path = attached_evidence_rel_path(vault, paper_path, &citation.id);
+    }
     let passages = top_passages(&claim.sentence, &text, PASSAGES_PER_CLAIM);
     if passages.is_empty() {
         // Nothing in the full text relates to the claim: honest

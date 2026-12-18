@@ -18,9 +18,9 @@ pub use check::{
     ClaimCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
 };
 pub use claims::{
-    attach_claim_evidence, claim_evidence, extract_claims, quote_is_grounded,
-    read_check_sidecar_for_claims, top_passages, ClaimCandidate, EvidenceOutcome, EvidenceSource,
-    ATTACHED_EVIDENCE_DIR, MAX_CLAIMS,
+    attach_claim_evidence, attached_evidence_rel_path, claim_evidence, extract_claims,
+    quote_is_grounded, read_check_sidecar_for_claims, top_passages, ClaimCandidate,
+    EvidenceOutcome, EvidenceSource, ATTACHED_EVIDENCE_DIR, MAX_CLAIMS,
 };
 
 use crate::error::AppError;
