@@ -655,6 +655,31 @@ impl JobCenter {
         true
     }
 
+    /// A window can switch vaults without unloading. Its unclaimed offers
+    /// cannot run in another renderer, even when that vault still has holders.
+    pub(crate) async fn cancel_unclaimed_for_window(
+        &self,
+        label: &str,
+        vault: &Path,
+    ) -> Vec<JobSnapshot> {
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<_> = inner
+            .renderer_owners
+            .iter()
+            .filter(|(id, owner)| {
+                owner.label == label
+                    && inner
+                        .jobs
+                        .get(*id)
+                        .is_some_and(|job| job.vault_path == vault && !job.renderer_claimed)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.iter()
+            .filter_map(|id| cancel_locked(&mut inner, id))
+            .collect()
+    }
+
     pub async fn release_renderer(
         &self,
         app: &tauri::AppHandle,

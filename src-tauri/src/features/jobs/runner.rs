@@ -49,12 +49,7 @@ pub(super) fn renderer_offer_runner(
             }
             None => {
                 let holders = app.state::<crate::core::vault_session::VaultHolders>();
-                let mut labels = holders.workspace_holders_for(&canonical_vault);
-                if labels.is_empty() && holders.has_pending() {
-                    // Wait for an in-flight `vault_hold` transition to complete on cold boot.
-                    let _transition = holders.lock_transition().await;
-                    labels = holders.workspace_holders_for(&canonical_vault);
-                }
+                let labels = holders.ready_workspace_holders(&canonical_vault).await;
                 if labels.is_empty() {
                     log::info!(
                         target: "agentero::jobs",

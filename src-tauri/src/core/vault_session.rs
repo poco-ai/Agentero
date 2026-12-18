@@ -26,6 +26,7 @@ pub struct VaultHolders {
     // A new holder cannot become active in the middle of last-holder cleanup.
     // Path resolution and window destruction never wait on disk under this gate.
     transitions: tokio::sync::Mutex<()>,
+    hold_changed: tokio::sync::Notify,
 }
 
 #[derive(Default)]
@@ -62,8 +63,25 @@ impl VaultHolders {
         self.lock().active.contains_key(key)
     }
 
-    pub fn has_pending(&self) -> bool {
-        !self.lock().pending.is_empty()
+    /// Canonicalization happens before the transition lock. Wait for a real
+    /// hold or withdrawal, without blocking either operation on that lock.
+    pub async fn ready_workspace_holders(&self, key: &str) -> Vec<String> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let changed = self.hold_changed.notified();
+            let pending = self
+                .lock()
+                .pending
+                .keys()
+                .any(|label| is_workspace_label(label));
+            let labels = self.workspace_holders_for(key);
+            if !labels.is_empty() || !pending {
+                return labels;
+            }
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                return self.workspace_holders_for(key);
+            }
+        }
     }
 
     /// Workspace windows (`main` or `agentero-*`) currently holding `key`,
@@ -146,6 +164,7 @@ impl VaultHolders {
             return false;
         }
         state.pending.remove(label);
+        self.hold_changed.notify_waiters();
         if key.is_empty() || label.is_empty() {
             return false;
         }
@@ -177,6 +196,7 @@ impl VaultHolders {
     pub fn drain_window(&self, label: &str) -> Vec<String> {
         let mut state = self.lock();
         state.pending.remove(label);
+        self.hold_changed.notify_waiters();
         let mut drained = Vec::new();
         state.active.retain(|vault, labels| {
             labels.remove(label);

@@ -54,7 +54,21 @@ pub async fn vault_release(
     let key = holder_key(&path).await;
 
     let holders = window.state::<VaultHolders>();
+    let transition = holders.lock_transition().await;
     if let Some(last) = holders.release(&key, window.label(), lease) {
+        let jobs = app.state::<JobCenter>().handle();
+        let cancelled = jobs
+            .cancel_unclaimed_for_window(window.label(), std::path::Path::new(&key))
+            .await;
+        drop(transition);
+        if !cancelled.is_empty() {
+            for snapshot in cancelled {
+                emit_job_changed(&app, snapshot);
+            }
+            if !last {
+                jobs.drain_and_spawn(&app).await;
+            }
+        }
         crate::features::agent::hosted_turn::revoke_window(
             window.label(),
             Some(std::path::Path::new(&key)),
