@@ -62,8 +62,62 @@ pub fn strip_tex(input: &str) -> String {
     collapse_ws(&out)
 }
 
-/// First plausible publication year (1900–2099, not embedded in a longer number).
+/// First plausible publication year (1900–2099) that is not part of an
+/// identifier: an arXiv id (`1903.10520`), a DOI and a URL all carry digit
+/// runs that read exactly like a year, and bibliographies lead with them.
 pub fn extract_year(text: &str) -> Option<i32> {
+    scan_year(&mask_identifiers(text))
+}
+
+/// Replace identifiers with spaces (same length, so offsets stay valid).
+fn mask_identifiers(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < text.len() {
+        let rest = &text[i..];
+        let skip = identifier_len(rest);
+        if skip > 0 {
+            out.extend(std::iter::repeat_n(' ', skip));
+            i += skip;
+            continue;
+        }
+        let ch = rest.chars().next().expect("char at offset");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Byte length of the identifier starting here, 0 when none does.
+fn identifier_len(rest: &str) -> usize {
+    let bytes = rest.as_bytes();
+    if starts_with_ignore_case(rest, "arxiv:")
+        || starts_with_ignore_case(rest, "arxiv.org/abs/")
+        || starts_with_ignore_case(rest, "http://")
+        || starts_with_ignore_case(rest, "https://")
+        || (rest.starts_with("10.") && bytes.get(3).is_some_and(u8::is_ascii_digit))
+    {
+        return rest.find(char::is_whitespace).unwrap_or(rest.len());
+    }
+    // A bare arXiv id: four digits, a dot, then four or five digits.
+    if bytes.len() >= 9 && bytes[..4].iter().all(u8::is_ascii_digit) && bytes[4] == b'.' {
+        let tail = bytes[5..]
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        if tail == 4 || tail == 5 {
+            return 5 + tail;
+        }
+    }
+    0
+}
+
+fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
+    text.len() >= prefix.len()
+        && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+}
+
+fn scan_year(text: &str) -> Option<i32> {
     let b = text.as_bytes();
     for i in 0..b.len().saturating_sub(3) {
         if !(b[i] as char).is_ascii_digit() {
@@ -243,5 +297,18 @@ mod tests {
     fn ignores_page_ranges_for_year() {
         assert_eq!(extract_year("pages 11731–11783, 2020."), Some(2020));
         assert_eq!(extract_year("pp. 123-145"), None);
+    }
+
+    #[test]
+    fn identifier_digits_are_not_a_year() {
+        // The arXiv id leads the entry; the year follows the venue.
+        assert_eq!(
+            extract_year("arXiv preprint arXiv:1903.10520, 2019."),
+            Some(2019)
+        );
+        assert_eq!(extract_year("arXiv:1910.04867, 2019"), Some(2019));
+        assert_eq!(extract_year("CoRR abs/2003.07853 (2020)"), Some(2020));
+        // A DOI alone carries no publication year.
+        assert_eq!(extract_year("doi:10.1109/CVPR.2016.90"), None);
     }
 }
