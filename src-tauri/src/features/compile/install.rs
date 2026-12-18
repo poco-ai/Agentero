@@ -550,15 +550,24 @@ mod tests {
     }
 
     #[test]
-    fn apply_proxy_env_sets_upper_lower_and_no_proxy_loopback() {
+    fn apply_proxy_env_sets_proxy_and_loopback_bypass() {
         let mut cmd = Command::new("tlmgr");
         apply_proxy_env(&mut cmd, Some("http://127.0.0.1:7890"));
+        // Windows coalesces differently cased names into one environment entry.
+        // On Unix each spelling must be present independently.
+        let env_key = |key: &str| {
+            if cfg!(windows) {
+                key.to_ascii_uppercase()
+            } else {
+                key.to_owned()
+            }
+        };
         let envs: HashMap<String, Option<String>> = cmd
             .as_std()
             .get_envs()
             .map(|(k, v)| {
                 (
-                    k.to_string_lossy().into_owned(),
+                    env_key(&k.to_string_lossy()),
                     v.map(|val| val.to_string_lossy().into_owned()),
                 )
             })
@@ -572,13 +581,15 @@ mod tests {
             "all_proxy",
         ] {
             assert_eq!(
-                envs.get(key).and_then(|v| v.as_deref()),
+                envs.get(&env_key(key)).and_then(|v| v.as_deref()),
                 Some("http://127.0.0.1:7890"),
                 "missing {key}"
             );
         }
-        let no_proxy = envs.get("NO_PROXY").and_then(|v| v.as_deref()).unwrap();
-        assert!(no_proxy.contains("127.0.0.1"));
-        assert!(no_proxy.contains("localhost"));
+        for key in ["NO_PROXY", "no_proxy"] {
+            let bypass = envs.get(&env_key(key)).and_then(|v| v.as_deref()).unwrap();
+            assert!(bypass.contains("127.0.0.1"));
+            assert!(bypass.contains("localhost"));
+        }
     }
 }
