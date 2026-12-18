@@ -177,6 +177,10 @@ pub fn run() {
     }
 
     builder = builder.setup(|app| {
+        use tauri_specta::collect_events;
+        tauri_specta::Builder::<tauri::Wry>::new()
+            .events(events_contract::desktop_events!(collect_events))
+            .mount_events(app)?;
         // Wire desktop-app CLI discovery/cache invalidation into `agentero-agent`
         // before any catalog scan / spawn path runs.
         crate::features::agent::host::init_desktop_app_cli_resolver(Arc::new(

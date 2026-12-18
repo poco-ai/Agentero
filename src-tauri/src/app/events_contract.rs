@@ -456,7 +456,6 @@ pub struct RtexEventPayload {
 pub struct RtexEventEvt(pub RtexEventPayload);
 
 /// All desktop events exported into `src/lib/core/bindings.ts`.
-#[cfg(any(test, feature = "bindings-export"))]
 macro_rules! desktop_events {
     ($collect:ident) => {
         $collect![
@@ -525,7 +524,6 @@ macro_rules! desktop_events {
         ]
     };
 }
-#[cfg(any(test, feature = "bindings-export"))]
 pub(crate) use desktop_events;
 
 #[cfg(test)]
