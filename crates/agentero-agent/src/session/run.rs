@@ -1276,6 +1276,7 @@ impl RunOnceContext {
                 &self.agent_id,
                 &session.acp_session_id,
                 session.config_options,
+                self.policy.dsh_account_model_fallback,
                 Some(cancellation),
             )
             .await

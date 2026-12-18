@@ -17,6 +17,9 @@
 //! - v12: durable pending metadata sidecar paths
 //! - v13: `code_repo_manual` — set when Edit Metadata writes `code_repo`, so a
 //!   cleared value is not filled again from the PDF
+//! - v14: `paper_reading_progress` — how far the reader got in each paper's PDF
+//!   and whether they marked it finished (side table: recording a page must
+//!   not bump `papers.updated_at` and reorder the library)
 
 use crate::error::AppError;
 use crate::sqlite::MigrationStep;
@@ -27,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Current catalog schema version written to `schema_meta`.
-pub const SCHEMA_VERSION: i32 = 13;
+pub const SCHEMA_VERSION: i32 = 14;
 
 const DDL_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -133,6 +136,20 @@ CREATE TABLE IF NOT EXISTS arxiv_rec_state (
     computed_at     TEXT NOT NULL,
     categories_json TEXT NOT NULL,
     results_json    TEXT NOT NULL
+);
+"#;
+
+/// Schema v14: per-paper reading progress. Keyed by vault-relative paper path,
+/// like `pdf_page_counts`; deliberately not a `papers` column so a page turn
+/// never touches the library's ordering or rewrites a metadata sidecar.
+const MIGRATE_V13_TO_V14: &str = r#"
+CREATE TABLE IF NOT EXISTS paper_reading_progress (
+    path          TEXT PRIMARY KEY NOT NULL,
+    current_page  INTEGER NOT NULL DEFAULT 0,
+    furthest_page INTEGER NOT NULL DEFAULT 0,
+    page_count    INTEGER NOT NULL DEFAULT 0,
+    finished      INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT NOT NULL
 );
 "#;
 
@@ -311,7 +328,7 @@ pub fn with_catalog<T>(
 
 /// Migration ladder, applied by [`crate::sqlite::run_migrations`] (per-step
 /// version re-read, stamping, `newer than app` guard).
-const MIGRATION_STEPS: [MigrationStep; 13] = [
+const MIGRATION_STEPS: [MigrationStep; 14] = [
     MigrationStep::batch(1, DDL_V1),
     // SQLite ADD COLUMN is not fully batch-safe across existing cols; the
     // v2–v4 entries run one-by-one and ignore duplicate-column errors.
@@ -327,6 +344,7 @@ const MIGRATION_STEPS: [MigrationStep; 13] = [
     MigrationStep::script_tolerant(11, MIGRATE_V10_TO_V11),
     MigrationStep::batch(12, MIGRATE_V11_TO_V12),
     MigrationStep::script_tolerant(13, MIGRATE_V12_TO_V13),
+    MigrationStep::script(14, MIGRATE_V13_TO_V14),
 ];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {

@@ -934,10 +934,12 @@
 				"help": "仅在使用自建服务时打开。"
 			},
 			"model": {
-				"label": "模型"
+				"label": "模型",
+				"presetsAria": "模型预设"
 			},
 			"tier": {
-				"label": "解析档位"
+				"label": "解析档位",
+				"presetsAria": "解析档位预设"
 			},
 			"prompt": {
 				"label": "提示词",

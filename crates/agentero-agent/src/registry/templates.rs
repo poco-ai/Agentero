@@ -708,6 +708,10 @@ pub struct AgentPolicy {
     /// `session/load` is not implemented; the transcript lives in a local
     /// durable log recovered by `session/dsh_history` (history.rs).
     pub local_durable_history: bool,
+    /// Dsh (`dsh --profile acp`) defaults to `["deepseek-official","deepseek-v4-flash"]`
+    /// even when `DEEPSEEK_API_KEY` is unset. Prefer `deepseek-account` models when
+    /// signed in, and omit unconfigured API placeholders from the catalog.
+    pub dsh_account_model_fallback: bool,
 }
 
 /// The per-template policy table.
@@ -732,6 +736,7 @@ pub fn agent_policy(template: &AgentTemplate) -> AgentPolicy {
         Dsh => AgentPolicy {
             windows_npm_shim: true,
             local_durable_history: true,
+            dsh_account_model_fallback: true,
             ..AgentPolicy::default()
         },
         Hermes | Opencode | MimoCode => AgentPolicy {

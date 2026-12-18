@@ -3,7 +3,15 @@
  * Each entry pairs header meta (label / width / min-width) with a per-paper
  * cell renderer; the table body just walks visible columns.
  */
-import { ArrowDown, ArrowUp, ArrowUpDown, FileWarning } from "lucide-react";
+import {
+	ArrowDown,
+	ArrowUp,
+	ArrowUpDown,
+	Circle,
+	CircleCheck,
+	CircleDot,
+	FileWarning,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { LibraryPaperTag } from "@/components/library/library-paper-tag";
 import {
@@ -32,6 +40,7 @@ import {
 	publicationDateTimeValue,
 	publicationYearText,
 } from "@/lib/paper";
+import { readingFraction, readingState } from "@/lib/paper/reading-progress";
 import { type VenueStatus, venueInfo } from "@/lib/paper/venue-info";
 
 const COPY_CELL_BASE =
@@ -171,6 +180,76 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 					) : null}
 				</span>
 			</CopyCellButton>
+		</td>
+	);
+}
+
+/** Reading progress: how far the reader got, and the manual finished mark. */
+function ReadingProgressCell({
+	paper,
+	ctx,
+}: {
+	paper: PaperLibraryRow;
+	ctx: CellCtx;
+}) {
+	const state = readingState(ctx.progress);
+	const fraction = readingFraction(ctx.progress);
+	const pages =
+		ctx.progress && ctx.progress.pageCount > 0
+			? ctx.t("papersLibrary.progressPages", {
+					read: Math.min(ctx.progress.furthestPage, ctx.progress.pageCount),
+					total: ctx.progress.pageCount,
+				})
+			: null;
+	const toggle = ctx.onToggleFinished;
+	const Icon =
+		state === "read" ? CircleCheck : state === "reading" ? CircleDot : Circle;
+	return (
+		<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
+			<div className="flex min-w-0 items-center gap-2">
+				{toggle ? (
+					<button
+						type="button"
+						className={cn(
+							"shrink-0 rounded-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+							state === "read"
+								? "text-emerald-600 dark:text-emerald-500"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+						aria-label={ctx.t(
+							state === "read"
+								? "papersLibrary.progressMarkUnread"
+								: "papersLibrary.progressMarkRead",
+						)}
+						title={ctx.t(
+							state === "read"
+								? "papersLibrary.progressMarkUnread"
+								: "papersLibrary.progressMarkRead",
+						)}
+						onClick={(event) => {
+							// The row itself opens the paper.
+							event.stopPropagation();
+							toggle(paper, state !== "read");
+						}}
+					>
+						<Icon className="size-4" aria-hidden />
+					</button>
+				) : (
+					<Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+				)}
+				<span className="flex min-w-0 flex-1 flex-col gap-1">
+					<span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+						<span
+							className="block h-full rounded-full bg-primary transition-all"
+							style={{ width: `${Math.round(fraction * 100)}%` }}
+						/>
+					</span>
+					<span className="truncate text-[10px] text-muted-foreground">
+						{ctx.t(`papersLibrary.progressState.${state}`)}
+						{pages ? ` · ${pages}` : ""}
+					</span>
+				</span>
+			</div>
 		</td>
 	);
 }
@@ -327,6 +406,12 @@ export const COLUMN_META = {
 				</CopyTd>
 			);
 		},
+	},
+	progress: {
+		labelKey: "papersLibrary.colProgress",
+		widthWeight: 12,
+		headerClassName: "min-w-[140px]",
+		render: (p, ctx) => <ReadingProgressCell paper={p} ctx={ctx} />,
 	},
 	citations: {
 		labelKey: "papersLibrary.colCitations",

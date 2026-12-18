@@ -25,6 +25,7 @@ import {
 	type AgentModelChoice,
 	type AgentSkill,
 	type CatalogScanResponse,
+	clearModelPref,
 	invalidateCatalogScan,
 	listAgentSkills,
 	listAgents,
@@ -51,7 +52,11 @@ import {
 	ensureModelsInclude,
 	errorChatLine,
 	errorText,
+	isDshOfficialModelId,
+	isStaleDshOfficialPref,
 	mergeModelChoices,
+	parseDshModelRoute,
+	sanitizeDshCachedCatalog,
 } from "@/lib/agent/chat-state";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import {
@@ -202,10 +207,23 @@ export function useAgentConfig({
 			models: AgentModelChoice[];
 		}) => {
 			const cur = selectedAgentIdRef.current;
-			const pref = loadModelPref(ev.agentId)?.trim() || null;
+			const rawPref = loadModelPref(ev.agentId)?.trim() || null;
 			const current = ev.currentId?.trim() || null;
 			const incoming = dedupeModelsClient(ev.models);
-			const seen = modelsSeenRef.current.get(ev.agentId);
+			const isDshAccountOnly =
+				incoming.length > 0 &&
+				incoming.every((m) => parseDshModelRoute(m.id) !== null) &&
+				!incoming.some((m) => isDshOfficialModelId(m.id));
+			let pref = rawPref;
+			if (isStaleDshOfficialPref(rawPref, incoming)) {
+				clearModelPref(ev.agentId);
+				pref = null;
+			}
+			const rawSeen = modelsSeenRef.current.get(ev.agentId);
+			const seen =
+				rawSeen && isDshAccountOnly
+					? rawSeen.filter((m) => !isDshOfficialModelId(m.id))
+					: rawSeen;
 			const base =
 				seen && seen.length > incoming.length
 					? mergeModelChoices(seen, incoming)
@@ -223,9 +241,16 @@ export function useAgentConfig({
 			if (cur && cur !== ev.agentId) return;
 			setModelId((prev) => {
 				const prevId = prev?.trim() || null;
-				const next = pref || prevId || current || catalogModels[0]?.id || null;
+				const next =
+					pref ||
+					current ||
+					(prevId && catalogModels.some((m) => m.id === prevId)
+						? prevId
+						: null) ||
+					catalogModels[0]?.id ||
+					null;
 				// Nested setState: keep free-form selection visible in the picker.
-				setModels(ensureModelsInclude(catalogModels, [next, prevId]));
+				setModels(ensureModelsInclude(catalogModels, [next]));
 				return next;
 			});
 		},
@@ -386,8 +411,16 @@ export function useAgentConfig({
 		setUsage(null);
 		setUsageBySession({});
 		setFavoriteIds(loadModelFavorites(selectedAgentId));
-		const catalog = loadModelCatalog(selectedAgentId);
-		const pref = loadModelPref(selectedAgentId);
+		const rawCatalog = loadModelCatalog(selectedAgentId);
+		const catalog = rawCatalog ? sanitizeDshCachedCatalog(rawCatalog) : null;
+		let pref = loadModelPref(selectedAgentId);
+		if (rawCatalog && catalog && catalog !== rawCatalog) {
+			saveModelCatalog(selectedAgentId, catalog);
+			if (isDshOfficialModelId(pref)) {
+				clearModelPref(selectedAgentId);
+				pref = null;
+			}
+		}
 		if (catalog?.models.length) {
 			const preferred =
 				(pref?.trim() ? pref.trim() : null) ||

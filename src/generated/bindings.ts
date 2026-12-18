@@ -541,6 +541,15 @@ export const commands = {
 	 * highlights/asks/translates fan-out (an IPC storm at 500+ papers).
 	 */
 	paperReadingActivityBatch: (args: PaperReadingActivityBatchArgs, options?: InvokeOptions) => typedError<{ [key in string]: ReadingActivityPoint[] }, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_activity_batch", { args }, options)),
+	/** Reading progress for every paper that has one, keyed by vault-relative path. */
+	paperReadingProgressList: (args: PaperReadingProgressListArgs, options?: InvokeOptions) => typedError<{ [key in string]: ReadingProgress }, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_progress_list", { args }, options)),
+	/**
+	 * Record where the reader is in a paper's PDF. The furthest page only grows,
+	 * and a manual "finished" mark is never touched.
+	 */
+	paperReadingProgressSet: (args: PaperReadingProgressSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_progress_set", { args }, options)),
+	/** Mark a paper finished (or back to unfinished); pages read are kept. */
+	paperReadingFinishedSet: (args: PaperReadingFinishedSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_finished_set", { args }, options)),
 	/**
 	 * Full-text search over the Vault's Markdown files. See `services::search`.
 	 *
@@ -949,6 +958,9 @@ export const commands = {
 	sidebarBrowserCookieCommand: (viewId: string, command: BrowserCookieCommand, options?: InvokeOptions) => typedError<BrowserCookieResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_cookie_command", { viewId, command }, options)),
 	sidebarBrowserAnnotationCommand: (viewId: string, command: BrowserAnnotationCommand, options?: InvokeOptions) => typedError<BrowserAnnotationCapture_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("sidebar_browser_annotation_command", { viewId, command }, options)),
 	detectLatexEngines: (options?: InvokeOptions) => typedError<LatexEngine_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("detect_latex_engines", undefined, options)),
+	latexInstallInfo: (options?: InvokeOptions) => typedError<LatexInstallInfo_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("latex_install_info", undefined, options)),
+	installLatexRuntime: (taskId: string | null, options?: InvokeOptions) => typedError<LatexEngine_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("install_latex_runtime", { taskId }, options)),
+	cancelLatexInstall: (taskId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("cancel_latex_install", { taskId }, options)),
 	rtexStatus: (options?: InvokeOptions) => typedError<RtexStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_status", undefined, options)),
 	rtexStart: (texPath: string, vaultPath: string, fresh: boolean, options?: InvokeOptions) => typedError<RtexStartResult, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_start", { texPath, vaultPath, fresh }, options)),
 	rtexEdit: (sessionId: string, path: string, start: number, end: number, text: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("rtex_edit", { sessionId, path, start, end, text }, options)),
@@ -6296,6 +6308,26 @@ export type LatexEngine_Serialize = {
 	path: string | null,
 };
 
+export type LatexInstallInfo = LatexInstallInfo_Serialize | LatexInstallInfo_Deserialize;
+
+export type LatexInstallInfo_Deserialize = {
+	canInstall: boolean,
+	installedManaged: boolean,
+	installDir: string,
+	downloadUrl?: string | null,
+	manualCommand?: string | null,
+	proxyUrl?: string | null,
+};
+
+export type LatexInstallInfo_Serialize = {
+	canInstall: boolean,
+	installedManaged: boolean,
+	installDir: string,
+	downloadUrl: string | null,
+	manualCommand: string | null,
+	proxyUrl: string | null,
+};
+
 /**
  *  One chktex finding, mapped to editor coordinates (1-based line/column plus
  *  match length). `code` is chktex's warning number — suppress one inline with
@@ -7772,6 +7804,27 @@ export type PaperReadingActivityBatchArgs = {
 	paths: string[],
 };
 
+export type PaperReadingFinishedSetArgs = {
+	vaultPath: string,
+	/**  Vault-relative paper folder path. */
+	path: string,
+	finished: boolean,
+};
+
+export type PaperReadingProgressListArgs = {
+	vaultPath: string,
+};
+
+export type PaperReadingProgressSetArgs = {
+	vaultPath: string,
+	/**  Vault-relative paper folder path. */
+	path: string,
+	/**  1-based page the reader is on. */
+	currentPage: number,
+	/**  Pages in the PDF as the viewer counted them. */
+	pageCount: number,
+};
+
 /**
  *  The single paper model: catalog row, `metadata.json` sidecar, IPC payload.
  *  JSON stays snake_case to match the frontend's `PaperMetadata`.
@@ -8473,6 +8526,19 @@ export type ReadingActivityPoint = {
 	y: number | null,
 	/**  Contribution weight (≥ 1). */
 	weight: number | null,
+};
+
+/**  What the catalog knows about one paper's reading. */
+export type ReadingProgress = {
+	/**  1-based page the reader is on; 0 when the PDF was never opened. */
+	currentPage: number,
+	/**  Furthest page reached — scrolling back must not lose progress. */
+	furthestPage: number,
+	/**  Pages in the PDF as the reader's viewer counted them; 0 when unknown. */
+	pageCount: number,
+	/**  The reader marked the paper finished (always a deliberate act). */
+	finished: boolean,
+	updatedAt: string,
 };
 
 export type RebuildResult = {

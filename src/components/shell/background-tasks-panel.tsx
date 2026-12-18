@@ -82,6 +82,7 @@ const KIND_ICONS: Partial<Record<BackgroundTaskKind, BackgroundTaskIcon>> = {
 	latexCompile: "fileCode",
 	paperRead: "read",
 	nodeInstall: "download",
+	latexInstall: "download",
 	agentWarm: "plug",
 	vaultSync: "cloud",
 	cookieImport: "fileUp",

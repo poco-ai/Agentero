@@ -4,6 +4,7 @@
 pub use agentero_core::features::compile::*;
 
 pub mod commands;
+pub mod install;
 
 use crate::features::jobs::{JobCenter, JobKind, RunOutcome, StartedJob};
 use async_trait::async_trait;

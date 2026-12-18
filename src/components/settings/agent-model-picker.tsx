@@ -14,7 +14,10 @@ import {
 	saveModelCatalog,
 	warmAgent,
 } from "@/lib/agent";
-import { ensureModelsInclude } from "@/lib/agent/chat-state";
+import {
+	ensureModelsInclude,
+	sanitizeDshCachedCatalog,
+} from "@/lib/agent/chat-state";
 import { isTauri } from "@/lib/platform/tauri";
 import { listAvailableAgents } from "@/lib/translate";
 import { SettingsRow } from "./settings-layout";
@@ -90,7 +93,11 @@ export function useAgentModelCatalog({
 			return;
 		}
 		const pinnedModelId = value.modelId;
-		const cached = loadModelCatalog(resolvedAgentId);
+		const rawCached = loadModelCatalog(resolvedAgentId);
+		const cached = rawCached ? sanitizeDshCachedCatalog(rawCached) : null;
+		if (rawCached && cached && cached !== rawCached) {
+			saveModelCatalog(resolvedAgentId, cached);
+		}
 		setModels(
 			ensureModelsInclude(cached?.models ?? [], [
 				pinnedModelId,
@@ -128,7 +135,8 @@ export function useAgentModelCatalog({
 			.catch(() => undefined);
 		const tmr = window.setTimeout(() => {
 			if (cancelled) return;
-			const next = loadModelCatalog(resolvedAgentId);
+			const rawNext = loadModelCatalog(resolvedAgentId);
+			const next = rawNext ? sanitizeDshCachedCatalog(rawNext) : null;
 			if (next?.models?.length) {
 				setModels((prev) => {
 					const extras = prev

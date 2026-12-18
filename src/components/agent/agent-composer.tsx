@@ -484,6 +484,9 @@ export function AgentComposer(props: AgentComposerProps) {
 		onFileDragOver,
 		onFileDropHighlightEnd,
 	} = useComposerFileDrag();
+	// Dragging the rail across the compact threshold must keep the quick
+	// actions and the toolbar above them anchored to the panel bottom.
+	const compactQuickBar = compact && (wide || seamless);
 	// Workspace tabs round the input shell more and float it a little higher
 	// off the panel bottom (the rail keeps its tighter spacing).
 	const shellRadiusClass = seamless ? "rounded-2xl" : "rounded-xl";
@@ -501,7 +504,8 @@ export function AgentComposer(props: AgentComposerProps) {
 					? "border-t-0 bg-transparent pb-4.5"
 					: "border-t bg-muted/10 pb-3",
 				wide ? "px-5 lg:px-10" : "px-3",
-				compact ? "gap-1 pt-2" : "gap-2 pt-3",
+				compactQuickBar ? "gap-1" : "gap-2",
+				compact ? "pt-2" : "pt-3",
 			)}
 		>
 			{hasQueuedMessages ? (
@@ -803,7 +807,7 @@ export function AgentComposer(props: AgentComposerProps) {
 			</div>
 			<ComposerQuickBar
 				disabled={switching}
-				compact={compact}
+				compact={compactQuickBar}
 				data={addMenuData}
 				directoryPaths={props.directoryPathSet}
 				paperPaths={props.paperPathSet}

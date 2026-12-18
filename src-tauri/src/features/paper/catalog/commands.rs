@@ -10,6 +10,7 @@ use crate::core::error::{AppError, CommandError};
 use crate::core::fs::{ensure_vault_dir, resolve_paper_dir};
 use crate::core::log_util::OpTimer;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
+use crate::features::paper::catalog::reading_progress::{self, ReadingProgress};
 use crate::features::paper::catalog::{probe_paper_caps, CapsCache};
 use crate::features::pdf::marks::activity as reading_activity;
 use serde::{Deserialize, Serialize};
@@ -695,6 +696,88 @@ pub async fn paper_set_page_counts(args: PaperSetPageCountsArgs) -> Result<(), C
             .collect();
         match papers::set_page_counts(&vault, &counts) {
             Ok(()) => Ok(()),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadingProgressListArgs {
+    pub vault_path: String,
+}
+
+/// Reading progress for every paper that has one, keyed by vault-relative path.
+#[tauri::command]
+pub async fn paper_reading_progress_list(
+    args: PaperReadingProgressListArgs,
+) -> Result<std::collections::HashMap<String, ReadingProgress>, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match reading_progress::list_reading_progress(&vault) {
+            Ok(progress) => Ok(progress),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadingProgressSetArgs {
+    pub vault_path: String,
+    /// Vault-relative paper folder path.
+    pub path: String,
+    /// 1-based page the reader is on.
+    pub current_page: i64,
+    /// Pages in the PDF as the viewer counted them.
+    pub page_count: i64,
+}
+
+/// Record where the reader is in a paper's PDF. The furthest page only grows,
+/// and a manual "finished" mark is never touched.
+#[tauri::command]
+pub async fn paper_reading_progress_set(
+    args: PaperReadingProgressSetArgs,
+) -> Result<ReadingProgress, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match service::normalize_paper_path(&args.path).and_then(|path| {
+            reading_progress::record_reading_progress(
+                &vault,
+                &path,
+                args.current_page,
+                args.page_count,
+            )
+        }) {
+            Ok(progress) => Ok(progress),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadingFinishedSetArgs {
+    pub vault_path: String,
+    /// Vault-relative paper folder path.
+    pub path: String,
+    pub finished: bool,
+}
+
+/// Mark a paper finished (or back to unfinished); pages read are kept.
+#[tauri::command]
+pub async fn paper_reading_finished_set(
+    args: PaperReadingFinishedSetArgs,
+) -> Result<ReadingProgress, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match service::normalize_paper_path(&args.path)
+            .and_then(|path| reading_progress::set_reading_finished(&vault, &path, args.finished))
+        {
+            Ok(progress) => Ok(progress),
             Err(e) => Err(CommandError::from(e)),
         }
     })

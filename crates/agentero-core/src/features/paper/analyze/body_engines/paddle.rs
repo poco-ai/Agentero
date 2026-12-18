@@ -14,7 +14,7 @@ use serde_json::Value;
 /// Markdown-producing model. `PP-StructureV3` is the layout-analysis model
 /// (it returns `layout_det_res` boxes for the figures panel); the VL models
 /// are the ones that emit `markdown.text`.
-pub(crate) const DEFAULT_PADDLE_BODY_MODEL: &str = "PaddleOCR-VL-1.6";
+pub(crate) const DEFAULT_PADDLE_BODY_MODEL: &str = "PaddleOCR-VL-1.8";
 
 pub(crate) struct PaddleBodyEngine;
 

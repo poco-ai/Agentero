@@ -7,12 +7,17 @@ pub mod copy_paper;
 pub mod move_paper;
 pub mod papers;
 pub mod properties;
+pub mod reading_progress;
 mod schema;
 pub mod sidecar;
 
 pub use crate::features::paper::capabilities::{
     find_local_pdf, has_local_pdf, has_local_tex, has_paper_md, probe_paper_caps, CapsCache,
     PaperCaps,
+};
+pub use reading_progress::{
+    get_reading_progress, list_reading_progress, record_reading_progress, set_reading_finished,
+    ReadingProgress,
 };
 pub use schema::{
     catalog_db_path, ensure_catalog, evict_catalog_conn, schema_version, with_catalog,

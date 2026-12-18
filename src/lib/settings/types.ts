@@ -42,7 +42,8 @@ export type BuiltinLibraryColumnKey =
 	| "publication"
 	| "tags"
 	| "id"
-	| "citations";
+	| "citations"
+	| "progress";
 
 /** Sortable / customizable columns in the papers Library table, including custom properties. */
 export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
@@ -69,6 +70,7 @@ export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
 	"tags",
 	"id",
 	"citations",
+	"progress",
 	"addedAt",
 ];
 

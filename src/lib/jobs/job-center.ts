@@ -752,7 +752,7 @@ function handleJobProgress(payload: JobProgressEvent): void {
 	if (!task || isFinishedBackgroundTask(task)) return;
 	const subject = resolveTaskSubject(id);
 	const { downloadedBytes, totalBytes, currentCount, totalCount } = payload;
-	if (payload.phase === "parse") {
+	if (payload.phase === "parse" || payload.phase === "latex-extract") {
 		updateBackgroundTask(id, {
 			progress: mapDownloadProgress(payload.phase, payload.progress),
 			detail: joinTaskDetail(subject, phaseLabel(payload.phase)),

@@ -239,7 +239,7 @@ pub(crate) const PROXY_LOOPBACK_BYPASS: &[&str] = &["127.0.0.1", "localhost", ":
 
 /// Merge the loopback bypass into an existing NO_PROXY value (dedup, keep
 /// user entries first). Shared by every site that injects proxy env vars.
-pub(crate) fn merge_no_proxy(existing: Option<&String>) -> String {
+pub fn merge_no_proxy(existing: Option<&String>) -> String {
     let mut entries: Vec<String> = existing
         .map(|value| {
             value

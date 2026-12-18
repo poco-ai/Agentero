@@ -4,7 +4,7 @@
 use crate::acp::client::{timed_acp_request, wait_for_cancellation};
 use crate::acp::updates::{
     collaboration_from_config_options, effort_from_config_options, fast_mode_value_to_set,
-    is_fast_option, models_from_config_options,
+    is_fast_option, models_from_config_options, resolve_dsh_model_preference,
 };
 use crate::models::AgentModelsEvent;
 use agent_client_protocol::v1::schema::{
@@ -194,6 +194,7 @@ pub(crate) async fn apply_model_preference(
 impl RunPreferences {
     /// Each response replaces the entire option set. A model switch can change
     /// the available modes, efforts and service tiers. Only cancellation stops the turn.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn apply(
         &self,
         connection: &ConnectionTo<Agent>,
@@ -201,9 +202,15 @@ impl RunPreferences {
         agent_id: &str,
         session_id: &SessionId,
         mut options: Vec<SessionConfigOption>,
+        dsh_account_model_fallback: bool,
         mut cancellation: Option<&mut watch::Receiver<bool>>,
     ) -> Option<Vec<SessionConfigOption>> {
-        if let Some(model) = self.model_id.as_deref() {
+        let (effective_model, effective_force) = if dsh_account_model_fallback {
+            resolve_dsh_model_preference(&options, self.model_id.as_deref(), self.force_model)
+        } else {
+            (self.model_id.clone(), self.force_model)
+        };
+        if let Some(model) = effective_model.as_deref() {
             if let Some(models) = models_from_config_options(runtime_session_id, agent_id, &options)
             {
                 match apply_model_preference(
@@ -212,7 +219,7 @@ impl RunPreferences {
                     session_id,
                     &models,
                     model,
-                    self.force_model,
+                    effective_force,
                     cancellation.as_deref_mut(),
                 )
                 .await
@@ -301,6 +308,7 @@ pub(crate) async fn apply_model_and_collaboration_prefs(
     preferred_model: Option<String>,
     force_model: bool,
     preferred_collab: Option<String>,
+    dsh_account_model_fallback: bool,
 ) -> Vec<SessionConfigOption> {
     RunPreferences {
         model_id: preferred_model,
@@ -314,6 +322,7 @@ pub(crate) async fn apply_model_and_collaboration_prefs(
         agent_id,
         acp_session_id,
         config_options,
+        dsh_account_model_fallback,
         None,
     )
     .await

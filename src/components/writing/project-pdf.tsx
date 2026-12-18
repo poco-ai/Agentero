@@ -2,15 +2,31 @@
  * Compiled PDF (or live TeX preview) pane for a LaTeX writing project.
  */
 
+import { Check, Copy, Download, ExternalLink, Loader2, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { Button } from "@/components/ui/button";
+import { commands } from "@/generated/bindings";
 import { useTexLiveStatusStore } from "@/hooks/use-tex-live-status";
 import { normalizePath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import {
+	type BackgroundTask,
+	backgroundTasksStore,
+	cancelBackgroundTask,
+} from "@/lib/jobs/background-tasks";
 import { localFileToArrayBuffer } from "@/lib/paper/media";
+import { callCommand } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { texBuildStore } from "@/lib/tex/build-state";
-import { resolveTexPdfPath } from "@/lib/tex/compile-store";
+import {
+	canInstallLatexRuntime,
+	installLatexRuntimeInBackground,
+	latexDownloadUrl,
+	resolveTexPdfPath,
+	texCompileStore,
+} from "@/lib/tex/compile-store";
 
 const PdfViewer = lazy(() =>
 	import("@/components/viewer/pdf/pdf-viewer").then((mod) => ({
@@ -51,6 +67,18 @@ export function ProjectPdf({
 	const isRunning = useStore(
 		texBuildStore,
 		(state) => state.byRoot[rootKey]?.status === "running",
+	);
+	const engines = useStore(texCompileStore, (state) => state.engines);
+	const enginesLoading = useStore(
+		texCompileStore,
+		(state) => state.enginesLoading,
+	);
+	const latexInstallTask = useStore(backgroundTasksStore, (state) =>
+		state.tasks.find(
+			(task) =>
+				task.kind === "latexInstall" &&
+				(task.status === "queued" || task.status === "running"),
+		),
 	);
 	const [pdf, setPdf] = useState<PdfState>({
 		status: "loading",
@@ -165,11 +193,147 @@ export function ProjectPdf({
 		);
 	}
 
+	if (pdf.status === "missing" && !enginesLoading && engines.length === 0) {
+		return <MissingLatexEmptyState installTask={latexInstallTask} />;
+	}
+
 	return (
 		<div className="text-muted-foreground flex h-full items-center justify-center px-6 text-center text-sm">
 			{pdf.status === "loading"
 				? t("writing.previewLoading")
 				: t("writing.previewEmpty")}
+		</div>
+	);
+}
+
+function MissingLatexEmptyState({
+	installTask,
+}: {
+	installTask: BackgroundTask | undefined;
+}) {
+	const { t } = useTranslation(["sidebar", "app"]);
+	const canInstall = canInstallLatexRuntime();
+	const [manualCommand, setManualCommand] = useState<string | null>(null);
+	const [copied, setCopied] = useState(false);
+
+	useEffect(() => {
+		if (!canInstall) return;
+		let cancelled = false;
+		void callCommand(() => commands.latexInstallInfo())
+			.then((res) => {
+				if (!cancelled) {
+					setManualCommand(res.manualCommand ?? null);
+				}
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [canInstall]);
+
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(false), 1800);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
+
+	const installing = Boolean(installTask);
+	const copyCommand = async () => {
+		if (!manualCommand) return;
+		try {
+			await navigator.clipboard.writeText(manualCommand);
+			setCopied(true);
+		} catch {
+			// Ignore clipboard failures in restricted environments.
+		}
+	};
+
+	return (
+		<div className="flex h-full items-center justify-center px-6">
+			<div className="w-full max-w-md space-y-3 text-center">
+				<div className="space-y-1">
+					<p className="font-medium text-foreground text-sm">
+						{t("fileTree.noLatexEngine")}
+					</p>
+					<p className="text-muted-foreground text-xs leading-relaxed">
+						{canInstall
+							? t("fileTree.installTinyTexHint")
+							: t("fileTree.downloadLatexHint")}
+					</p>
+				</div>
+				{canInstall ? (
+					<>
+						<div className="flex items-center justify-center gap-2">
+							<Button
+								type="button"
+								size="sm"
+								disabled={installing}
+								onClick={() => {
+									void installLatexRuntimeInBackground();
+								}}
+							>
+								{installing ? (
+									<Loader2 className="animate-spin" aria-hidden />
+								) : (
+									<Download aria-hidden />
+								)}
+								{installing
+									? installTask?.detail || t("fileTree.installingTinyTex")
+									: t("fileTree.installTinyTex")}
+							</Button>
+							{installTask ? (
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="ghost"
+									aria-label={t("app:tasks.cancel")}
+									title={t("app:tasks.cancel")}
+									disabled={installTask.cancelPending}
+									onClick={() => cancelBackgroundTask(installTask.id)}
+								>
+									<X aria-hidden />
+								</Button>
+							) : null}
+						</div>
+						{manualCommand ? (
+							<div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-left">
+								<code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+									{manualCommand}
+								</code>
+								<Button
+									type="button"
+									size="icon-sm"
+									variant="ghost"
+									className="shrink-0"
+									aria-label={t("fileTree.copyInstallCommand")}
+									title={t("fileTree.copyInstallCommand")}
+									onClick={() => {
+										void copyCommand();
+									}}
+								>
+									{copied ? (
+										<Check className="text-emerald-600" aria-hidden />
+									) : (
+										<Copy aria-hidden />
+									)}
+								</Button>
+							</div>
+						) : null}
+					</>
+				) : (
+					<div className="flex items-center justify-center">
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							onClick={() => openExternalUrl(latexDownloadUrl())}
+						>
+							<ExternalLink aria-hidden />
+							{t("fileTree.downloadLatex")}
+						</Button>
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }

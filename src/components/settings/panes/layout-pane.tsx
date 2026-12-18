@@ -1,4 +1,11 @@
-import { ChevronRight, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import {
+	Check,
+	ChevronDown,
+	ChevronRight,
+	ExternalLink,
+	RefreshCw,
+	Trash2,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -28,6 +35,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -719,24 +732,81 @@ function ProviderConfigCard({
 						}
 						htmlFor={`layout-provider-${provider.id}-model`}
 					>
-						<Input
-							id={`layout-provider-${provider.id}-model`}
-							type="text"
-							value={displayModel}
-							placeholder={modelPresets[0]}
-							list={`layout-provider-${provider.id}-model-presets`}
-							className={PROVIDER_INPUT_CLASS}
-							spellCheck={false}
-							autoComplete="off"
-							onChange={(e) =>
-								setDraft((prev) => ({ ...prev, model: e.target.value }))
-							}
-						/>
-						<datalist id={`layout-provider-${provider.id}-model-presets`}>
-							{modelPresets.map((preset) => (
-								<option key={preset} value={preset} />
-							))}
-						</datalist>
+						{modelPresets.length > 0 ? (
+							<div className="relative min-w-0 flex-1">
+								<Input
+									id={`layout-provider-${provider.id}-model`}
+									type="text"
+									value={displayModel}
+									placeholder={modelPresets[0]}
+									className={cn(PROVIDER_INPUT_CLASS, "w-full pr-7")}
+									spellCheck={false}
+									autoComplete="off"
+									onChange={(e) =>
+										setDraft((prev) => ({ ...prev, model: e.target.value }))
+									}
+								/>
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-xs"
+											className="absolute top-1/2 right-1 size-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+											aria-label={t(
+												provider.id === "llamaparse"
+													? "layout.providerConfig.tier.presetsAria"
+													: "layout.providerConfig.model.presetsAria",
+											)}
+											title={t(
+												provider.id === "llamaparse"
+													? "layout.providerConfig.tier.presetsAria"
+													: "layout.providerConfig.model.presetsAria",
+											)}
+										>
+											<ChevronDown className="size-3.5" aria-hidden />
+										</Button>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent
+										align="end"
+										className="w-auto min-w-52 max-w-72"
+									>
+										{modelPresets.map((preset) => {
+											const selected = displayModel.trim() === preset;
+											return (
+												<DropdownMenuItem
+													key={preset}
+													className="flex items-center justify-between gap-2 font-mono text-xs"
+													onSelect={() =>
+														setDraft((prev) => ({ ...prev, model: preset }))
+													}
+												>
+													<span className="truncate">{preset}</span>
+													{selected ? (
+														<Check
+															className="size-3.5 shrink-0 text-primary"
+															aria-hidden
+														/>
+													) : null}
+												</DropdownMenuItem>
+											);
+										})}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</div>
+						) : (
+							<Input
+								id={`layout-provider-${provider.id}-model`}
+								type="text"
+								value={displayModel}
+								className={PROVIDER_INPUT_CLASS}
+								spellCheck={false}
+								autoComplete="off"
+								onChange={(e) =>
+									setDraft((prev) => ({ ...prev, model: e.target.value }))
+								}
+							/>
+						)}
 					</ProviderFieldRow>
 				) : null}
 				{provider.supportsPrompt ? (

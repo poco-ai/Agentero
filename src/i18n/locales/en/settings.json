@@ -937,10 +937,12 @@
 				"help": "Enable only when using a self-hosted server."
 			},
 			"model": {
-				"label": "Model"
+				"label": "Model",
+				"presetsAria": "Model presets"
 			},
 			"tier": {
-				"label": "Tier"
+				"label": "Tier",
+				"presetsAria": "Tier presets"
 			},
 			"prompt": {
 				"label": "Prompt",
