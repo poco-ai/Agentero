@@ -541,6 +541,15 @@ export const commands = {
 	 * highlights/asks/translates fan-out (an IPC storm at 500+ papers).
 	 */
 	paperReadingActivityBatch: (args: PaperReadingActivityBatchArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<{ [key in string]: ReadingActivityPoint[] }>>("paper_reading_activity_batch", { args }, options),
+	/** Reading progress for every paper that has one, keyed by vault-relative path. */
+	paperReadingProgressList: (args: PaperReadingProgressListArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<{ [key in string]: ReadingProgress }>>("paper_reading_progress_list", { args }, options),
+	/**
+	 * Record where the reader is in a paper's PDF. The furthest page only grows,
+	 * and a manual "finished" mark is never touched.
+	 */
+	paperReadingProgressSet: (args: PaperReadingProgressSetArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReadingProgress>>("paper_reading_progress_set", { args }, options),
+	/** Mark a paper finished (or back to unfinished); pages read are kept. */
+	paperReadingFinishedSet: (args: PaperReadingFinishedSetArgs, options?: InvokeOptions) => __TAURI_INVOKE<ApiResult_Serialize<ReadingProgress>>("paper_reading_finished_set", { args }, options),
 	/**
 	 * Full-text search over the Vault's Markdown files. See `services::search`.
 	 *
@@ -7826,6 +7835,27 @@ export type PaperReadingActivityBatchArgs = {
 	paths: string[],
 };
 
+export type PaperReadingFinishedSetArgs = {
+	vaultPath: string,
+	/**  Vault-relative paper folder path. */
+	path: string,
+	finished: boolean,
+};
+
+export type PaperReadingProgressListArgs = {
+	vaultPath: string,
+};
+
+export type PaperReadingProgressSetArgs = {
+	vaultPath: string,
+	/**  Vault-relative paper folder path. */
+	path: string,
+	/**  1-based page the reader is on. */
+	currentPage: number,
+	/**  Pages in the PDF as the viewer counted them. */
+	pageCount: number,
+};
+
 /**
  *  The single paper model: catalog row, `metadata.json` sidecar, IPC payload.
  *  JSON stays snake_case to match the frontend's `PaperMetadata`.
@@ -8531,6 +8561,19 @@ export type ReadingActivityPoint = {
 	y: number | null,
 	/**  Contribution weight (≥ 1). */
 	weight: number | null,
+};
+
+/**  What the catalog knows about one paper's reading. */
+export type ReadingProgress = {
+	/**  1-based page the reader is on; 0 when the PDF was never opened. */
+	currentPage: number,
+	/**  Furthest page reached — scrolling back must not lose progress. */
+	furthestPage: number,
+	/**  Pages in the PDF as the reader's viewer counted them; 0 when unknown. */
+	pageCount: number,
+	/**  The reader marked the paper finished (always a deliberate act). */
+	finished: boolean,
+	updatedAt: string,
 };
 
 export type RebuildResult = {
