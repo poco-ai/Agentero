@@ -7,11 +7,15 @@ import {
 	BookMarked,
 	CheckCircle2,
 	CircleDashed,
+	CircleHelp,
 	CircleSlash,
+	FileQuestion,
 	Import,
 	Loader2,
+	Lock,
 	MessageSquareCheck,
 	RefreshCw,
+	Search,
 	ShieldCheck,
 	XCircle,
 } from "lucide-react";
@@ -508,6 +512,37 @@ const CLAIM_VERDICT_ORDER = [
 ] as const;
 
 /**
+ * How each verdict reads. Every one of them is settled, so none of them may
+ * look like work in progress; what still needs the reader is amber.
+ */
+const CLAIM_VERDICT_LOOK: Record<
+	ClaimEntry["verdict"],
+	{ icon: typeof CheckCircle2; tone: string; edge?: string }
+> = {
+	supported: {
+		icon: CheckCircle2,
+		tone: "text-emerald-600 dark:text-emerald-500",
+		edge: "border-l-2 border-l-emerald-500/60",
+	},
+	contradicted: {
+		icon: XCircle,
+		tone: "text-destructive",
+		edge: "border-l-2 border-l-destructive/70",
+	},
+	inconclusive: {
+		icon: CircleHelp,
+		tone: "text-amber-600 dark:text-amber-500",
+		edge: "border-l-2 border-l-amber-500/60",
+	},
+	"no-text": { icon: FileQuestion, tone: "text-muted-foreground" },
+	paywalled: { icon: Lock, tone: "text-amber-600 dark:text-amber-500" },
+	error: { icon: AlertCircle, tone: "text-muted-foreground" },
+};
+
+/** Longer quotes are worth reading in full; shorter ones always fit. */
+const LONG_EVIDENCE_CHARS = 160;
+
+/**
  * References / claims switch. Claims live on their own tab: burying them
  * under a 60-entry reference list made the second audit undiscoverable.
  */
@@ -772,47 +807,36 @@ function ClaimCard({
 	onOpenCited: (citation: Citation) => void;
 }) {
 	const { t } = useTranslation("viewer");
+	const [expanded, setExpanded] = useState(false);
+	const [copied, setCopied] = useState(false);
 	const verdict = claim.verdict;
-	const tone =
-		verdict === "supported"
-			? "text-emerald-600 dark:text-emerald-500"
-			: verdict === "contradicted"
-				? "text-destructive"
-				: "text-muted-foreground";
-	const icon =
-		verdict === "supported" ? (
-			<CheckCircle2
-				className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
-				aria-hidden
-			/>
-		) : verdict === "contradicted" ? (
-			<XCircle className="size-3.5 shrink-0 text-destructive" aria-hidden />
-		) : (
-			<Loader2
-				className="size-3.5 shrink-0 text-muted-foreground"
-				aria-hidden
-			/>
-		);
+	const { icon: Icon, tone, edge } = CLAIM_VERDICT_LOOK[verdict];
+	const evidence = claim.evidence ?? "";
+	const sourceLabel =
+		claim.evidenceSource === "library" ||
+		claim.evidenceSource === "open-access-pdf"
+			? t(`references.claimsEvidenceSource.${claim.evidenceSource}`)
+			: null;
+	const needsText =
+		verdict === "paywalled" || verdict === "no-text" || verdict === "error";
 	return (
-		<PanelCard
-			className={
-				verdict === "contradicted"
-					? "border-l-2 border-l-destructive/70"
-					: verdict === "supported"
-						? "border-l-2 border-l-emerald-500/60"
-						: undefined
-			}
-		>
+		<PanelCard className={edge}>
 			<button
 				type="button"
-				className="line-clamp-3 text-left text-xs leading-relaxed text-foreground hover:underline"
+				className="group flex w-full items-start gap-1 text-left"
 				title={t("references.claimsLocate")}
 				onClick={() => onLocate(claim.sentence)}
 			>
-				{claim.sentence}
+				<Search
+					className="mt-0.5 size-3 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground"
+					aria-hidden
+				/>
+				<span className="line-clamp-3 text-xs leading-relaxed text-foreground group-hover:underline">
+					{claim.sentence}
+				</span>
 			</button>
 			<div className="mt-1 flex items-center gap-1.5">
-				{icon}
+				<Icon className={cn("size-3.5 shrink-0", tone)} aria-hidden />
 				<span className={cn("text-caption", tone)}>
 					{t(`references.claimVerdict.${verdict}`)}
 				</span>
@@ -837,9 +861,7 @@ function ClaimCard({
 					{t("references.claimsPaywallHint")}
 				</p>
 			) : null}
-			{verdict === "paywalled" ||
-			verdict === "no-text" ||
-			verdict === "error" ? (
+			{needsText ? (
 				<button
 					type="button"
 					className="mt-1 text-[11px] leading-4 text-primary hover:underline"
@@ -848,10 +870,50 @@ function ClaimCard({
 					{t("references.claimsAttach")}
 				</button>
 			) : null}
-			{claim.evidence ? (
-				<blockquote className="mt-1.5 line-clamp-3 border-l-2 border-border/60 pl-2 text-[11px] leading-4 text-muted-foreground italic">
-					{claim.evidence}
-				</blockquote>
+			{evidence ? (
+				<div className="mt-1.5">
+					<blockquote
+						className={cn(
+							"border-l-2 border-border/60 pl-2 text-[11px] leading-4 text-muted-foreground italic",
+							expanded ? "whitespace-pre-line" : "line-clamp-3",
+						)}
+					>
+						{evidence}
+					</blockquote>
+					<div className="mt-1 flex items-center gap-2 pl-2 text-[11px] leading-4 text-muted-foreground">
+						{sourceLabel ? (
+							<span className="truncate">{sourceLabel}</span>
+						) : null}
+						{evidence.length > LONG_EVIDENCE_CHARS ? (
+							<button
+								type="button"
+								className="shrink-0 hover:text-foreground hover:underline"
+								onClick={() => setExpanded((value) => !value)}
+							>
+								{expanded
+									? t("references.claimsCollapseEvidence")
+									: t("references.claimsExpandEvidence")}
+							</button>
+						) : null}
+						<button
+							type="button"
+							className="ml-auto shrink-0 hover:text-foreground hover:underline"
+							onClick={() => {
+								void copyTextToClipboard(evidence).then(
+									() => {
+										setCopied(true);
+										setTimeout(() => setCopied(false), 1500);
+									},
+									(error) => notifyError(error),
+								);
+							}}
+						>
+							{copied
+								? t("references.checkCopied")
+								: t("references.claimsCopyEvidence")}
+						</button>
+					</div>
+				</div>
 			) : null}
 		</PanelCard>
 	);
@@ -994,9 +1056,11 @@ function ReferenceCardBody({
 	const { t } = useTranslation("viewer");
 	const m = citation.metadata;
 	const [copied, setCopied] = useState(false);
+	const [allIssues, setAllIssues] = useState(false);
 	const matched = Boolean(citation.localMatch);
 	const status = entry?.status;
 	const matchedRecord = entry?.matched ?? null;
+	const issues = entry?.issues ?? [];
 
 	const metaParts = [
 		m.authors?.length
@@ -1033,8 +1097,8 @@ function ReferenceCardBody({
 					/>
 				) : null}
 				{status === "error" ? (
-					<Loader2
-						className="size-3 shrink-0 animate-spin text-muted-foreground"
+					<AlertCircle
+						className="size-3 shrink-0 text-amber-500"
 						aria-label={t("references.checkFlag.error")}
 					/>
 				) : null}
@@ -1052,14 +1116,14 @@ function ReferenceCardBody({
 					{metaParts.join(" · ")}
 				</p>
 			) : null}
-			{entry && (entry.issues?.length ?? 0) > 0 ? (
+			{issues.length > 0 ? (
 				<ul className="mt-1 space-y-0.5">
-					{(entry.issues ?? []).slice(0, 2).map((issue) => (
+					{(allIssues ? issues : issues.slice(0, 2)).map((issue) => (
 						<li
 							key={`${issue.field}-${issue.message}`}
 							className={cn(
 								"line-clamp-2 text-[11px] leading-4",
-								entry.status === "major"
+								entry?.status === "major"
 									? "text-destructive/90"
 									: "text-amber-600 dark:text-amber-500",
 							)}
@@ -1067,9 +1131,19 @@ function ReferenceCardBody({
 							{issue.message}
 						</li>
 					))}
-					{(entry.issues?.length ?? 0) > 2 ? (
-						<li className="text-[11px] leading-4 text-muted-foreground">
-							+{(entry.issues?.length ?? 0) - 2}
+					{issues.length > 2 && !allIssues ? (
+						<li>
+							<button
+								type="button"
+								className="text-[11px] leading-4 text-muted-foreground hover:text-foreground hover:underline"
+								aria-label={t("references.checkShowAllIssues")}
+								onClick={(event) => {
+									event.stopPropagation();
+									setAllIssues(true);
+								}}
+							>
+								+{issues.length - 2}
+							</button>
 						</li>
 					) : null}
 				</ul>

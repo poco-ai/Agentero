@@ -266,6 +266,14 @@
 		"claimsAttachFilter": "Full text",
 		"claimsAttachDone": "Full text attached, re-running the check",
 		"claimsAttachFailed": "Failed to attach the full text",
+		"claimsExpandEvidence": "Expand",
+		"claimsCollapseEvidence": "Collapse",
+		"claimsCopyEvidence": "Copy evidence",
+		"claimsEvidenceSource": {
+			"library": "Library full text",
+			"open-access-pdf": "Open-access PDF"
+		},
+		"checkShowAllIssues": "Show all issues",
 		"claimsLocate": "Find this claim in the PDF",
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
