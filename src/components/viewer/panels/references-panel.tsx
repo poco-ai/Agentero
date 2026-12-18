@@ -74,6 +74,10 @@ type ReferencesPanelProps = {
 	compact?: boolean;
 };
 
+/** Keyboard focus ring for the panel's bare buttons: chips, inline links, card rows. */
+const FOCUS_RING =
+	"rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-ring";
+
 /** The two audits the panel shows: reference existence, claim entailment. */
 type AuditTab = "references" | "claims";
 
@@ -676,7 +680,10 @@ function AuditProgressStrip({
 				) : null}
 				<button
 					type="button"
-					className="shrink-0 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+					className={cn(
+						FOCUS_RING,
+						"shrink-0 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline",
+					)}
 					disabled={cancelling}
 					onClick={() => requestJobCancel(job.id)}
 				>
@@ -787,7 +794,7 @@ function ClaimCheckSection({
 					</span>
 					<button
 						type="button"
-						className="shrink-0 text-primary hover:underline"
+						className={cn(FOCUS_RING, "shrink-0 text-primary hover:underline")}
 						onClick={onClearCitationFilter}
 					>
 						{t("references.checkShowAll")}
@@ -799,6 +806,7 @@ function ClaimCheckSection({
 					type="button"
 					aria-pressed={active === "all"}
 					className={cn(
+						FOCUS_RING,
 						"rounded-full border px-1.5 py-0.5 transition-colors",
 						active === "all"
 							? "border-primary/40 bg-primary/10 text-foreground"
@@ -816,6 +824,7 @@ function ClaimCheckSection({
 							type="button"
 							aria-pressed={active === verdict}
 							className={cn(
+								FOCUS_RING,
 								"rounded-full border px-1.5 py-0.5 transition-colors",
 								active === verdict
 									? "border-primary/40 bg-primary/10 text-foreground"
@@ -888,7 +897,10 @@ function ClaimCard({
 		<PanelCard className={edge}>
 			<button
 				type="button"
-				className="group flex w-full items-start gap-1 text-left"
+				className={cn(
+					FOCUS_RING,
+					"group flex w-full items-start gap-1 text-left",
+				)}
 				title={t("references.claimsLocate")}
 				onClick={() => onLocate(claim.sentence)}
 			>
@@ -909,7 +921,10 @@ function ClaimCard({
 					citation.localMatch ? (
 						<button
 							type="button"
-							className="truncate text-left text-muted-foreground text-[11px] hover:text-foreground hover:underline"
+							className={cn(
+								FOCUS_RING,
+								"truncate text-left text-muted-foreground text-[11px] hover:text-foreground hover:underline",
+							)}
 							title={
 								evidence
 									? t("references.claimsOpenCitedAtEvidence")
@@ -934,7 +949,10 @@ function ClaimCard({
 			{needsText ? (
 				<button
 					type="button"
-					className="mt-1 text-[11px] leading-4 text-primary hover:underline"
+					className={cn(
+						FOCUS_RING,
+						"mt-1 text-[11px] leading-4 text-primary hover:underline",
+					)}
 					onClick={() => onAttachEvidence(claim.citationId)}
 				>
 					{t("references.claimsAttach")}
@@ -957,7 +975,10 @@ function ClaimCard({
 						{evidence.length > LONG_EVIDENCE_CHARS ? (
 							<button
 								type="button"
-								className="shrink-0 hover:text-foreground hover:underline"
+								className={cn(
+									FOCUS_RING,
+									"shrink-0 hover:text-foreground hover:underline",
+								)}
 								onClick={() => setExpanded((value) => !value)}
 							>
 								{expanded
@@ -967,7 +988,10 @@ function ClaimCard({
 						) : null}
 						<button
 							type="button"
-							className="ml-auto shrink-0 hover:text-foreground hover:underline"
+							className={cn(
+								FOCUS_RING,
+								"ml-auto shrink-0 hover:text-foreground hover:underline",
+							)}
 							onClick={() => {
 								void copyTextToClipboard(evidence).then(
 									() => {
@@ -1069,6 +1093,7 @@ function CitationCheckSummaryRow({
 					type="button"
 					aria-pressed={active === id}
 					className={cn(
+						FOCUS_RING,
 						"flex items-center gap-1 rounded-full border px-1.5 py-0.5 transition-colors",
 						active === id
 							? "border-primary/40 bg-primary/10 text-foreground"
@@ -1083,7 +1108,10 @@ function CitationCheckSummaryRow({
 			{active !== "all" ? (
 				<button
 					type="button"
-					className="rounded-full px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
+					className={cn(
+						FOCUS_RING,
+						"rounded-full px-1.5 py-0.5 text-muted-foreground hover:text-foreground",
+					)}
 					onClick={() => onSelect("all")}
 				>
 					{t("references.checkShowAll")}
@@ -1103,7 +1131,7 @@ function CitationCheckSummaryRow({
 					{t("references.checkRetryHint")}
 					<button
 						type="button"
-						className="underline hover:no-underline"
+						className={cn(FOCUS_RING, "underline hover:no-underline")}
 						onClick={onRetryFailed}
 					>
 						{t("references.checkRetryFailed")}
@@ -1194,6 +1222,7 @@ function ReferenceCardBody({
 				<button
 					type="button"
 					className={cn(
+						FOCUS_RING,
 						"mt-1 flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] leading-4 transition-colors",
 						claims.some((claim) => claim.verdict === "contradicted")
 							? "border-destructive/40 text-destructive"
@@ -1227,7 +1256,10 @@ function ReferenceCardBody({
 						<li>
 							<button
 								type="button"
-								className="text-[11px] leading-4 text-muted-foreground hover:text-foreground hover:underline"
+								className={cn(
+									FOCUS_RING,
+									"text-[11px] leading-4 text-muted-foreground hover:text-foreground hover:underline",
+								)}
 								aria-label={t("references.checkShowAllIssues")}
 								onClick={(event) => {
 									event.stopPropagation();
@@ -1244,7 +1276,10 @@ function ReferenceCardBody({
 				<div className="mt-1 flex items-baseline gap-2">
 					<button
 						type="button"
-						className="min-w-0 flex-1 truncate text-left text-[11px] leading-4 text-primary hover:underline"
+						className={cn(
+							FOCUS_RING,
+							"min-w-0 flex-1 truncate text-left text-[11px] leading-4 text-primary hover:underline",
+						)}
 						title={matchedRecord.title}
 						onClick={(event) => {
 							event.stopPropagation();
@@ -1260,7 +1295,10 @@ function ReferenceCardBody({
 					</button>
 					<button
 						type="button"
-						className="shrink-0 text-[11px] leading-4 text-primary hover:underline"
+						className={cn(
+							FOCUS_RING,
+							"shrink-0 text-[11px] leading-4 text-primary hover:underline",
+						)}
 						onClick={(event) => {
 							event.stopPropagation();
 							void copyTextToClipboard(matchedRecordBibtex(matchedRecord)).then(
