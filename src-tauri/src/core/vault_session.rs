@@ -59,6 +59,13 @@ impl VaultHolders {
         self.lock().active.keys().cloned().collect()
     }
 
+    pub(crate) fn holds(&self, key: &str, label: &str) -> bool {
+        self.lock()
+            .active
+            .get(key)
+            .is_some_and(|windows| windows.contains_key(label))
+    }
+
     pub fn is_held(&self, key: &str) -> bool {
         self.lock().active.contains_key(key)
     }

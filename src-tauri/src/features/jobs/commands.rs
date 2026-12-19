@@ -245,15 +245,19 @@ pub struct JobRendererClaimArgs {
     pub job_id: String,
 }
 
-/// Claim a running renderer-executed job for the calling window. Rust
-/// broadcasts every `job:offer` to all windows; only the first claimer runs
-/// the frontend executor, so uploads / cloud calls happen once per job.
+#[derive(serde::Serialize, specta::Type)]
+pub struct JobRendererClaim {
+    #[specta(type = Option<crate::core::json::Json>)]
+    pub params: Option<serde_json::Value>,
+}
+
 #[tauri::command]
 pub async fn job_renderer_claim(
     window: tauri::WebviewWindow,
     center: State<'_, JobCenter>,
+    holders: State<'_, crate::core::vault_session::VaultHolders>,
     args: JobRendererClaimArgs,
-) -> Result<bool, CommandError> {
+) -> Result<Option<JobRendererClaim>, CommandError> {
     center
         .reap_stale_renderer_instances(window.app_handle(), window.label(), &args.instance)
         .await;
@@ -264,8 +268,31 @@ pub async fn job_renderer_claim(
                 label: window.label().to_owned(),
                 instance: args.instance,
             },
+            &holders,
         )
         .await)
+}
+
+#[tauri::command]
+pub async fn job_read_result(
+    window: tauri::WebviewWindow,
+    center: State<'_, JobCenter>,
+    holders: State<'_, crate::core::vault_session::VaultHolders>,
+    job_id: String,
+) -> Result<JobRendererClaim, CommandError> {
+    let inner = center.inner.lock().await;
+    let job = inner
+        .jobs
+        .get(&super::JobId(job_id))
+        .filter(|job| {
+            job.kind == JobKind::JevSmartHighlights
+                && job.state == JobState::Succeeded
+                && holders.holds(&job.vault_path.to_string_lossy(), window.label())
+        })
+        .ok_or_else(|| CommandError::message("Job result no longer available"))?;
+    Ok(JobRendererClaim {
+        params: job.params.clone(),
+    })
 }
 
 #[tauri::command]

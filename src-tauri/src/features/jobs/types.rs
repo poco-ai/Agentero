@@ -276,6 +276,7 @@ pub struct JobChangedPayload {
 /// transitioned to `Running`. Runners must not re-mark the job themselves.
 #[derive(Debug)]
 pub struct StartedJob {
+    pub(crate) input: Option<serde_json::Value>,
     pub(super) permit: Option<super::queue::HostPermit>,
     pub snapshot: JobSnapshot,
     pub vault_path: PathBuf,
@@ -367,8 +368,54 @@ pub(super) struct Job {
     pub(super) error: Option<String>,
     pub(super) force: bool,
     pub(super) host: ExecHost,
+    pub(super) input: Option<serde_json::Value>,
     pub(super) params: Option<serde_json::Value>,
     pub(super) task_id: Option<String>,
+}
+
+/// Only whitelisted presentation metadata is copied to progress snapshots.
+/// The full input stays private until the winning executor claims it.
+pub(super) fn input_summary(
+    kind: JobKind,
+    input: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let input = input?.as_object()?;
+    let mut summary = serde_json::Map::new();
+    let keys: &[&str] = match kind {
+        JobKind::Import => &["mode", "title"],
+        JobKind::LibraryIo => &["op"],
+        JobKind::MetadataRefresh => &["mode"],
+        JobKind::LayoutTranslate => &["purpose"],
+        _ => &[],
+    };
+    for &key in keys {
+        if let Some(value) = input.get(key).and_then(|v| v.as_str()) {
+            summary.insert(
+                key.into(),
+                value.chars().take(100).collect::<String>().into(),
+            );
+        }
+    }
+    if matches!(kind, JobKind::Import | JobKind::MetadataRefresh) {
+        for key in ["papers", "syncPaths", "entries", "texts"] {
+            if let Some(values) = input.get(key).and_then(|v| v.as_array()) {
+                summary.insert(format!("{key}Count"), values.len().into());
+            }
+        }
+        if let Some(file) = input
+            .get("entries")
+            .and_then(|v| v.get(0))
+            .and_then(|v| v.get("filePath"))
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.rsplit(['/', '\\']).next())
+        {
+            summary.insert(
+                "firstFile".into(),
+                file.chars().take(100).collect::<String>().into(),
+            );
+        }
+    }
+    (!summary.is_empty()).then_some(summary.into())
 }
 
 impl Job {
@@ -389,7 +436,11 @@ impl Job {
             phase: self.phase.clone(),
             error: self.error.clone(),
             force: self.force,
-            params: self.params.clone(),
+            params: if self.kind == JobKind::JevSmartHighlights {
+                None
+            } else {
+                self.params.clone()
+            },
             host: self.host,
         }
     }
@@ -410,7 +461,7 @@ pub struct RendererId {
     pub instance: String,
 }
 
-/// Remote layout jobs are just HTTP; they must not share the ONNX cap of 1.
+/// Remote jobs also hold PDF buffers and engine state. Limit simultaneous uploads.
 /// Any non-`local` backend is treated as remote so new providers need no
 /// change here.
 pub fn layout_analyze_concurrency(backend: &str) -> usize {
@@ -418,7 +469,7 @@ pub fn layout_analyze_concurrency(backend: &str) -> usize {
     if backend.is_empty() || backend.eq_ignore_ascii_case("local") {
         1
     } else {
-        usize::MAX
+        2
     }
 }
 

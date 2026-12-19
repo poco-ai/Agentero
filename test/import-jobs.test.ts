@@ -65,7 +65,7 @@ const mocks = vi.hoisted(() => {
 // Renderer jobs are offered to every window; these tests run as the winner.
 mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	status: "ok",
-	data: { ok: true, data: true },
+	data: { ok: true, data: { params: null } },
 });
 
 vi.mock("@/lib/platform/tauri", () => ({
@@ -182,13 +182,19 @@ import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function offer(jobId: string, kind: string, params: unknown) {
+	mocks
+		.commandSpy("jobRendererClaim")
+		.mockResolvedValueOnce({
+			status: "ok",
+			data: { ok: true, data: { params } },
+		});
 	mocks.emit("jobOffer", {
 		jobId,
 		kind,
 		vaultPath: "/vault",
 		paperPath: "papers",
 		force: false,
-		params,
+		params: null,
 	});
 }
 

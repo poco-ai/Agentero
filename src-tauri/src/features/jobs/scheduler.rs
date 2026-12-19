@@ -554,6 +554,7 @@ impl JobCenter {
         };
         let paper_path = path.filter(|s| !s.is_empty());
         let fingerprint = kind.fingerprint(force, params.as_ref());
+        let summary = super::types::input_summary(kind, params.as_ref());
         let key = JobKey {
             kind,
             vault_path: vault_path.clone(),
@@ -603,7 +604,8 @@ impl JobCenter {
             error: None,
             force,
             host: kind.exec_host(),
-            params,
+            input: params,
+            params: summary,
             task_id,
         };
         let snapshot = job.snapshot();
@@ -652,30 +654,41 @@ impl JobCenter {
     /// `job:offer`, the first claim wins and the losers follow `job:changed`.
     /// A reload gets a new instance and cannot replay the previous instance's writes.
     /// Ownership is released when the job reaches a terminal state.
-    pub async fn claim_renderer(&self, job_id: &str, window: RendererId) -> bool {
+    pub(super) async fn claim_renderer(
+        &self,
+        job_id: &str,
+        window: RendererId,
+        holders: &crate::core::vault_session::VaultHolders,
+    ) -> Option<super::commands::JobRendererClaim> {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
+        let job = inner.jobs.get(&id)?;
         if inner.closing
-            || !inner.jobs.get(&id).is_some_and(|job| {
-                job.kind.exec_host() == ExecHost::Renderer && job.state == JobState::Running
-            })
+            || job.host != ExecHost::Renderer
+            || job.state != JobState::Running
+            || window.instance.trim().is_empty()
         {
-            return false;
+            return None;
         }
-        if inner
-            .renderer_owners
-            .entry(id.clone())
-            .or_insert_with(|| window.clone())
-            != &window
-        {
-            return false;
+        let key = job.vault_path.to_string_lossy();
+        if !key.is_empty() && !holders.holds(&key, &window.label) {
+            return None;
         }
-        inner
-            .jobs
-            .get_mut(&id)
-            .expect("running job")
-            .renderer_claimed = true;
-        true
+        if let Some(owner) = inner.renderer_owners.get(&id) {
+            if owner != &window {
+                return None;
+            }
+        } else {
+            if !crate::core::vault_session::is_workspace_label(&window.label) {
+                return None;
+            }
+            inner.renderer_owners.insert(id.clone(), window);
+        }
+        let job = inner.jobs.get_mut(&id)?;
+        job.renderer_claimed = true;
+        Some(super::commands::JobRendererClaim {
+            params: job.input.clone(),
+        })
     }
 
     /// A window can switch vaults without unloading. Its unclaimed offers
@@ -1454,6 +1467,27 @@ impl JobCenter {
                 return None;
             }
         }
+        let mut patch = args.params;
+        if let Some(meta) = patch
+            .as_mut()
+            .and_then(|p| p.get_mut("layoutTranslate"))
+            .and_then(|v| v.as_object_mut())
+        {
+            meta.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    "cacheKey"
+                        | "revision"
+                        | "completedCount"
+                        | "totalCount"
+                        | "targetLang"
+                        | "fromCache"
+                        | "cacheOnly"
+                        | "layoutWarnings"
+                        | "layoutPageCount"
+                )
+            });
+        }
         Self::apply_report(
             &mut inner,
             &id,
@@ -1461,7 +1495,7 @@ impl JobCenter {
             args.phase,
             args.error,
             args.state,
-            args.params,
+            patch,
         )
     }
 
@@ -1591,6 +1625,7 @@ impl JobCenter {
             error: None,
             force: false,
             host: kind.exec_host(),
+            input: None,
             params: None,
             task_id: None,
         };

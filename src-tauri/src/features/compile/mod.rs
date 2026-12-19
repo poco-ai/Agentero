@@ -54,9 +54,7 @@ fn latex_compile_runner(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
         let params = started
-            .snapshot
-            .params
-            .clone()
+            .input
             .and_then(|value| serde_json::from_value::<LatexCompileParams>(value).ok());
         let Some(params) = params else {
             return RunOutcome::Failed(Some("latex compile job is missing its params".into()));

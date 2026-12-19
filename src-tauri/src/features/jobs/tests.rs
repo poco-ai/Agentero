@@ -666,7 +666,7 @@ async fn layout_analyze_concurrency_cap_is_one() {
 }
 
 #[tokio::test]
-async fn layout_analyze_paddle_backend_has_no_concurrency_cap() {
+async fn layout_analyze_paddle_backend_allows_two_parallel_jobs() {
     let center = JobCenter::new();
     center.apply_layout_backend("paddle").await;
     let a = center
@@ -1490,14 +1490,30 @@ async fn renderer_claim_executes_in_one_window_and_keeps_terminal_snapshot() {
             None,
         )
         .await;
-    assert!(!center.claim_renderer(&job.id, renderer("a")).await);
+    let holders = crate::core::vault_session::VaultHolders::new();
+    for label in ["agentero-a", "agentero-b"] {
+        holders.hold(&job.vault_path, label, holders.reserve(label));
+    }
+    assert!(center
+        .claim_renderer(&job.id, renderer("agentero-a"), &holders)
+        .await
+        .is_none());
     assert!(matches!(
         center.try_start(&job.id).await,
         StartOutcome::Started(..)
     ));
-    assert!(center.claim_renderer(&job.id, renderer("a")).await);
-    assert!(!center.claim_renderer(&job.id, renderer("b")).await);
-    assert!(center.claim_renderer(&job.id, renderer("a")).await);
+    assert!(center
+        .claim_renderer(&job.id, renderer("agentero-a"), &holders)
+        .await
+        .is_some());
+    assert!(center
+        .claim_renderer(&job.id, renderer("agentero-b"), &holders)
+        .await
+        .is_none());
+    assert!(center
+        .claim_renderer(&job.id, renderer("agentero-a"), &holders)
+        .await
+        .is_some());
     let report = |instance: &str, state| commands::JobReportArgs {
         instance: instance.into(),
         job_id: job.id.clone(),
@@ -1515,24 +1531,24 @@ async fn renderer_claim_executes_in_one_window_and_keeps_terminal_snapshot() {
         })),
     };
     assert!(center
-        .report_renderer("a", report("stale", JobState::Succeeded))
+        .report_renderer("agentero-a", report("stale", JobState::Succeeded))
         .await
         .is_none());
     assert!(center
-        .report_renderer("b", report("webview", JobState::Failed))
+        .report_renderer("agentero-b", report("webview", JobState::Failed))
         .await
         .is_none());
     assert!(center
-        .report_renderer("a", report("webview", JobState::Queued))
+        .report_renderer("agentero-a", report("webview", JobState::Queued))
         .await
         .is_none());
     assert!(center.snapshot(&job.id).await.unwrap().params.is_none());
     let result = center
-        .report_renderer("a", report("webview", JobState::Succeeded))
+        .report_renderer("agentero-a", report("webview", JobState::Succeeded))
         .await
         .unwrap();
     assert!(center
-        .report_renderer("a", report("webview", JobState::Failed))
+        .report_renderer("agentero-a", report("webview", JobState::Failed))
         .await
         .is_none());
     let lt = &result.params.as_ref().unwrap()["layoutTranslate"];
@@ -1542,7 +1558,10 @@ async fn renderer_claim_executes_in_one_window_and_keeps_terminal_snapshot() {
         lt.get("items").is_none(),
         "terminal settle must strip heavy layoutTranslate.items blob"
     );
-    assert!(!center.claim_renderer(&job.id, renderer("a")).await);
+    assert!(center
+        .claim_renderer(&job.id, renderer("agentero-a"), &holders)
+        .await
+        .is_none());
 }
 
 #[tokio::test]
@@ -1564,7 +1583,11 @@ async fn renderer_claim_rejects_host_executed_jobs() {
         StartOutcome::Started(..)
     ));
     // Rust runs this kind itself; a renderer must never claim it.
-    assert!(!center.claim_renderer(&job.id, renderer("a")).await);
+    let holders = crate::core::vault_session::VaultHolders::new();
+    assert!(center
+        .claim_renderer(&job.id, renderer("agentero-a"), &holders)
+        .await
+        .is_none());
 }
 
 #[tokio::test]
@@ -1751,7 +1774,10 @@ async fn settle_preserves_jev_highlights_params() {
         .await
         .unwrap();
     assert_eq!(
-        done.params.unwrap()["result"]["highlights"][0]["quote"],
+        center.inner.lock().await.jobs[&JobId(done.id)]
+            .params
+            .as_ref()
+            .unwrap()["result"]["highlights"][0]["quote"],
         "hello"
     );
 }

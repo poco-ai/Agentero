@@ -93,11 +93,15 @@ export function usePdfSmartHighlights({
 		}
 		const controller = new AbortController();
 		void waitForTerminal(pending, controller.signal)
-			.then((job) => {
+			.then(async (job) => {
 				if (controller.signal.aborted) return;
 				if (job.state === "succeeded") {
+					const { params } = await callCommand(() =>
+						commands.jobReadResult(job.id),
+					);
+					if (controller.signal.aborted) return;
 					const result = (
-						job.params as {
+						params as {
 							result?: { highlights?: SuggestedHighlight[] };
 						} | null
 					)?.result;

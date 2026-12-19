@@ -168,41 +168,6 @@ pub(super) fn kind_effective_running(inner: &JobCenterInner, kind: JobKind) -> u
     logical.max(physical)
 }
 
-/// Strip heavy ephemeral blobs from `params` when a job transitions to a
-/// terminal state, so neither the terminal broadcast nor the retained `finished`
-/// ring keeps large payloads in memory. Small metadata fields needed by UI/
-/// consumers (`purpose`, `mode`, `op`, `label`, `layoutTranslate` progress
-/// metadata, `RecognizeMetadata` warnings, `JevSmartHighlights` `result.highlights`)
-/// are preserved.
-pub(super) fn compact_terminal_params(kind: JobKind, params: &mut Option<serde_json::Value>) {
-    let Some(root) = params.as_mut().and_then(serde_json::Value::as_object_mut) else {
-        return;
-    };
-    match kind {
-        JobKind::LayoutTranslate => {
-            if let Some(lt) = root
-                .get_mut("layoutTranslate")
-                .and_then(serde_json::Value::as_object_mut)
-            {
-                lt.remove("items");
-            }
-        }
-        JobKind::Import => {
-            root.remove("texts");
-            root.remove("entries");
-            root.remove("selections");
-        }
-        JobKind::MetadataRefresh => {
-            root.remove("papers");
-            root.remove("syncPaths");
-        }
-        JobKind::LatexCompile => {
-            root.remove("options");
-        }
-        _ => {}
-    }
-}
-
 // All terminal transitions release ownership under the scheduler lock.
 // Only an explicit cancel signals the runner. A renderer report is already final.
 pub(super) fn settle_locked(
@@ -229,7 +194,7 @@ pub(super) fn settle_locked(
     let kind = job.kind;
     job.state = state;
     job.seq = seq;
-    compact_terminal_params(kind, &mut job.params);
+    job.input = None;
     let snapshot = job.snapshot();
     inner.active_keys.remove(&key);
     if previous == JobState::Running {
@@ -362,6 +327,11 @@ pub(super) fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Opt
         }
     });
     Some(StartedJob {
+        input: if job.host == super::ExecHost::Host {
+            job.input.take()
+        } else {
+            None
+        },
         permit,
         registration: TaskCancelRegistration::new(
             task_id.as_deref().unwrap_or(&snapshot.id),

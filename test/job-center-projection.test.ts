@@ -92,7 +92,7 @@ const mocks = vi.hoisted(() => {
 // Renderer jobs are offered to every window; these tests run as the winner.
 mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	status: "ok",
-	data: { ok: true, data: true },
+	data: { ok: true, data: { params: null } },
 });
 
 vi.mock("@/lib/platform/tauri", () => ({
@@ -369,7 +369,7 @@ describe("job task projection", () => {
 		// `job:changed` still projects the owned job in this window's panel.
 		mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
 			status: "ok",
-			data: { ok: true, data: false },
+			data: { ok: true, data: null },
 		});
 		mocks.emit("jobOffer", offer("job-claim-lose", "papers/b"));
 		await flush();
@@ -447,7 +447,7 @@ describe("job task projection", () => {
 				"A Paper",
 			],
 			[
-				{ mode: "localPdf", entries: [{ filePath: "/tmp/a.pdf" }] },
+				{ mode: "localPdf", firstFile: "a.pdf", entriesCount: 1 },
 				"fileUp",
 				"Import PDF",
 				"a.pdf",
@@ -495,7 +495,8 @@ describe("job task projection", () => {
 				id: "job-import-many",
 				params: {
 					mode: "localPdf",
-					entries: [{ filePath: "/tmp/a.pdf" }, { filePath: "/tmp/b.pdf" }],
+					firstFile: "a.pdf",
+					entriesCount: 2,
 				},
 			}),
 		);
@@ -556,7 +557,7 @@ describe("job task projection", () => {
 			paperPath: "",
 			progress: null,
 			phase: "queued",
-			params: { papers: [{ path: "papers/a" }, { path: "papers/b" }] },
+			params: { papersCount: 2 },
 		} as JobChangedSnapshot);
 		expect(task("job-refresh-1")?.kind).toBe("metadataRefresh");
 		expect(task("job-refresh-1")?.title).toBe("Sync publication info");
@@ -570,7 +571,7 @@ describe("job task projection", () => {
 			paperPath: "",
 			progress: 50,
 			phase: "1 / 2 · 1 updated · 0 failed · 0 not found",
-			params: { papers: [{ path: "papers/a" }, { path: "papers/b" }] },
+			params: { papersCount: 2 },
 		} as JobChangedSnapshot);
 		expect(task("job-refresh-1")?.progress).toBe(50);
 		expect(task("job-refresh-1")?.detail).toBe(

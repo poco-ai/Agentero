@@ -31,7 +31,7 @@ pub(super) fn renderer_offer_runner(
             vault_path: snapshot.vault_id,
             paper_path: snapshot.paper_path,
             force: snapshot.force,
-            params: snapshot.params,
+            params: None,
         };
         let target = center
             .inner
