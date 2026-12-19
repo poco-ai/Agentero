@@ -43,10 +43,23 @@ export type CiteSidecar = {
 	messages: string[];
 };
 
+/** Detected reference category from tier-1 checking. */
+export type ReferenceKind =
+	| "paper"
+	| "preprint"
+	| "tech-report"
+	| "blog"
+	| "code"
+	| "dataset"
+	| "docs"
+	| "webpage";
+
 /** Citation-check verdict for one reference (`#1366`, tier 1). */
 export type CitationCheckEntry = {
 	citationId: string;
 	status: "verified" | "minor" | "major" | "error";
+	/** Detected reference type (blog, code, dataset, docs, webpage, preprint, tech-report, paper). */
+	refKind?: ReferenceKind | string;
 	/** Omitted on the wire when empty. */
 	issues?: { field: string; message: string }[];
 	/** Omitted on the wire when `None`. */
@@ -57,6 +70,7 @@ export type CitationCheckEntry = {
 		venue?: string;
 		doi?: string;
 		arxivId?: string;
+		pdfUrl?: string;
 		source: string;
 	} | null;
 };
@@ -91,6 +105,8 @@ export type CitationClaimEntry = {
 		| "no-text"
 		| "paywalled"
 		| "error";
+	/** One concise sentence explaining why the evidence settles or cannot settle the claim. */
+	rationale?: string;
 	/** Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string;
 	/** library | open-access-pdf | attached. */
@@ -105,6 +121,7 @@ export type CitationClaimSummary = {
 	contradicted: number;
 	inconclusive: number;
 	noText: number;
+	paywalled?: number;
 	failed: number;
 };
 
@@ -284,39 +301,90 @@ export async function libraryCitingScan(
 	)) as CitingScanResult;
 }
 
-/** Identifier usable by magic-wand import for an unmatched citation. */
-export function citationImportIdentifier(citation: Citation): string | null {
-	const { arxivId, doi } = citation.metadata;
-	if (arxivId?.trim()) return `arXiv:${arxivId.trim()}`;
-	if (doi?.trim()) return doi.trim();
+/**
+ * Identifier usable by magic-wand import for an unmatched citation.
+ * Falls back to the tier-1 matched record when the raw bibliography entry
+ * carried no DOI or arXiv id of its own.
+ */
+export function citationImportIdentifier(
+	citation: Citation,
+	matched?: CitationCheckEntry["matched"],
+): string | null {
+	const arxivId = citation.metadata.arxivId?.trim() || matched?.arxivId?.trim();
+	if (arxivId) return `arXiv:${arxivId}`;
+	const doi = citation.metadata.doi?.trim() || matched?.doi?.trim();
+	if (doi) return doi;
 	return null;
 }
 
-/** Best external link for a citation: url → DOI resolver → arXiv abs page. */
-export function citationExternalUrl(citation: Citation): string | null {
+/**
+ * Best external link for a citation: url → DOI resolver → arXiv abs page,
+ * falling back to the tier-1 matched record when the raw entry had none.
+ */
+export function citationExternalUrl(
+	citation: Citation,
+	matched?: CitationCheckEntry["matched"],
+): string | null {
 	const { url, doi, arxivId } = citation.metadata;
 	if (url?.trim()) return url.trim();
-	if (doi?.trim()) return `https://doi.org/${doi.trim()}`;
-	if (arxivId?.trim()) return `https://arxiv.org/abs/${arxivId.trim()}`;
+	const effectiveDoi = doi?.trim() || matched?.doi?.trim();
+	if (effectiveDoi) return `https://doi.org/${effectiveDoi}`;
+	const effectiveArxiv = arxivId?.trim() || matched?.arxivId?.trim();
+	if (effectiveArxiv) return `https://arxiv.org/abs/${effectiveArxiv}`;
+	if (matched?.pdfUrl?.trim()) return matched.pdfUrl.trim();
 	return null;
 }
 
 type MatchedRecord = NonNullable<CitationCheckEntry["matched"]>;
 
-function bibtexKey(record: MatchedRecord): string {
-	const surname =
-		record.authors?.[0]?.trim().split(/\s+/).pop()?.toLowerCase() ??
-		"reference";
+/** Best external URL for a tier-1 matched record itself. */
+export function matchedRecordUrl(record: MatchedRecord): string | null {
+	if (record.doi?.trim()) return `https://doi.org/${record.doi.trim()}`;
+	if (record.arxivId?.trim())
+		return `https://arxiv.org/abs/${record.arxivId.trim()}`;
+	if (record.pdfUrl?.trim()) return record.pdfUrl.trim();
+	return null;
+}
+
+function firstAuthorSurname(author: string | undefined): string | null {
+	const trimmed = author?.trim();
+	if (!trimmed) return null;
+	const commaIdx = trimmed.indexOf(",");
+	const head = commaIdx >= 0 ? trimmed.slice(0, commaIdx) : trimmed;
+	return head.trim().split(/\s+/).pop()?.toLowerCase() ?? null;
+}
+
+function bibtexKey(
+	record: MatchedRecord,
+	preferredKey?: string | null,
+): string {
+	const cleanedPreferred = preferredKey?.trim().replace(/[\s,{}%\\]/g, "");
+	if (cleanedPreferred) return cleanedPreferred;
+	const surname = firstAuthorSurname(record.authors?.[0]) ?? "reference";
 	const year = record.year != null ? String(record.year) : "";
 	const ascii = `${surname}${year}`.replace(/[^a-z0-9]/g, "");
 	return ascii || "reference";
 }
 
+function looksLikeConferenceVenue(venue: string | undefined): boolean {
+	if (!venue) return false;
+	return /\b(proceedings|proc\.?|conference|symposium|workshop|neurips|nips|icml|iclr|cvpr|iccv|eccv|wacv|bmvc|acl|emnlp|naacl|eacl|coling|aaai|ijcai|kdd|sigir|wsdm|www|icassp|interspeech|chi|icra|iros|corl|osdi|sosp|nsdi|ccs|icse|sigmod|vldb|miccai|aistats|uai|colt)\b/i.test(
+		venue,
+	);
+}
+
 /**
  * BibTeX entry for the record a reference matched, so a drifted bibliography
- * entry can be replaced with the authoritative one.
+ * entry can be replaced with the authoritative one without breaking existing
+ * `\cite{key}` keys when `preferredKey` is supplied.
  */
-export function matchedRecordBibtex(record: MatchedRecord): string {
+export function matchedRecordBibtex(
+	record: MatchedRecord,
+	preferredKey?: string | null,
+): string {
+	const isConference = looksLikeConferenceVenue(record.venue);
+	const entryType = isConference ? "inproceedings" : "article";
+	const venueField = isConference ? "booktitle" : "journal";
 	const fields: [string, string | undefined][] = [
 		["title", record.title],
 		[
@@ -324,14 +392,136 @@ export function matchedRecordBibtex(record: MatchedRecord): string {
 			record.authors?.length ? record.authors.join(" and ") : undefined,
 		],
 		["year", record.year != null ? String(record.year) : undefined],
-		["journal", record.venue],
+		[venueField, record.venue],
 		["doi", record.doi],
 		["eprint", record.arxivId],
-		["url", record.doi ? `https://doi.org/${record.doi}` : undefined],
+		[
+			"url",
+			record.doi
+				? `https://doi.org/${record.doi}`
+				: record.arxivId
+					? `https://arxiv.org/abs/${record.arxivId}`
+					: undefined,
+		],
 	];
 	const body = fields
 		.filter(([, value]) => value?.trim())
 		.map(([name, value]) => `  ${name} = {${(value ?? "").trim()}}`)
 		.join(",\n");
-	return `@article{${bibtexKey(record)},\n${body}\n}`;
+	return `@${entryType}{${bibtexKey(record, preferredKey)},\n${body}\n}`;
+}
+
+/** True when a tier-1 error entry is a retryable lookup failure (not an unconfirmed different-author match). */
+export function isRetryableCheckEntry(entry: CitationCheckEntry): boolean {
+	if (entry.status !== "error") return false;
+	return !(entry.issues ?? []).every((issue) => issue.field === "unconfirmed");
+}
+
+/**
+ * Render a clean Markdown citation-audit report suitable for peer review,
+ * research notes, or manuscript revision checklists.
+ */
+export function formatCitationAuditMarkdown(
+	citations: Citation[],
+	check: CitationCheckSidecar,
+): string {
+	const byId = new Map(
+		citations.map((c, idx) => [c.id, { c, ordinal: idx + 1 }]),
+	);
+	const lines: string[] = ["# Citation Audit Report", ""];
+
+	const { summary } = check;
+	if (summary.total > 0) {
+		lines.push(
+			`- **References checked**: ${summary.total} (${summary.verified} verified, ${summary.minor} minor drift, ${summary.major} major/not found, ${summary.failed} unsettled)`,
+		);
+	}
+	const claims = check.claims ?? [];
+	if (claims.length > 0) {
+		const counts = new Map<string, number>();
+		for (const claim of claims) {
+			counts.set(claim.verdict, (counts.get(claim.verdict) ?? 0) + 1);
+		}
+		const parts = [
+			`${counts.get("supported") ?? 0} supported`,
+			`${counts.get("contradicted") ?? 0} contradicted`,
+			`${counts.get("inconclusive") ?? 0} inconclusive`,
+			`${counts.get("paywalled") ?? 0} paywalled`,
+			`${counts.get("no-text") ?? 0} no full text`,
+		];
+		lines.push(`- **Claims verified**: ${claims.length} (${parts.join(", ")})`);
+	}
+
+	const flaggedRefs = (check.entries ?? []).filter(
+		(e) => e.status === "major" || e.status === "minor" || e.status === "error",
+	);
+	if (flaggedRefs.length > 0) {
+		lines.push("", "## Reference Findings", "");
+		const rank: Record<string, number> = { major: 0, minor: 1, error: 2 };
+		flaggedRefs.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
+		for (const entry of flaggedRefs) {
+			const hit = byId.get(entry.citationId);
+			const label =
+				hit?.c.display ?? (hit ? `[${hit.ordinal}]` : entry.citationId);
+			const title =
+				hit?.c.metadata.title ??
+				hit?.c.raw ??
+				hit?.c.rawKey ??
+				entry.citationId;
+			const tag = entry.status.toUpperCase();
+			const kindSuffix =
+				entry.refKind && entry.refKind !== "paper" ? ` (${entry.refKind})` : "";
+			lines.push(`- **[${tag}] ${label}${kindSuffix}** ${title}`);
+			for (const issue of entry.issues ?? []) {
+				lines.push(`  - \`${issue.field}\`: ${issue.message}`);
+			}
+			if (entry.matched) {
+				const meta = [
+					entry.matched.year ? String(entry.matched.year) : null,
+					entry.matched.venue ?? null,
+					entry.matched.doi ? `doi:${entry.matched.doi}` : null,
+				]
+					.filter(Boolean)
+					.join(" · ");
+				lines.push(
+					`  - Matched (${entry.matched.source}): *${entry.matched.title}*${meta ? ` (${meta})` : ""}`,
+				);
+			}
+		}
+	}
+
+	const flaggedClaims = claims.filter(
+		(c) =>
+			c.verdict === "contradicted" ||
+			c.verdict === "inconclusive" ||
+			c.verdict === "paywalled" ||
+			c.verdict === "no-text",
+	);
+	if (flaggedClaims.length > 0) {
+		lines.push("", "## Claims Needing Review", "");
+		const rank: Record<string, number> = {
+			contradicted: 0,
+			inconclusive: 1,
+			paywalled: 2,
+			"no-text": 3,
+		};
+		flaggedClaims.sort(
+			(a, b) => (rank[a.verdict] ?? 9) - (rank[b.verdict] ?? 9),
+		);
+		for (const claim of flaggedClaims) {
+			const hit = byId.get(claim.citationId);
+			const refTitle = hit?.c.metadata.title ?? claim.citationId;
+			lines.push(
+				`- **[${claim.verdict.toUpperCase()}]** ${claim.sentence} *(cites: ${refTitle})*`,
+			);
+			if (claim.rationale) {
+				lines.push(`  - Rationale: ${claim.rationale}`);
+			}
+			if (claim.evidence) {
+				lines.push(`  - Evidence: "${claim.evidence}"`);
+			}
+		}
+	}
+
+	return lines.join("\n");
 }

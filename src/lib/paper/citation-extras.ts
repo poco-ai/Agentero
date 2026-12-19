@@ -47,6 +47,12 @@ export function invalidateCitationCheckCache(): void {
 	checkSidecarCache.clear();
 }
 
+/** Invalidate all session citation-extras caches (after re-parsing references). */
+export function invalidateCitationExtrasCache(): void {
+	checkSidecarCache.clear();
+	citedByCache.clear();
+}
+
 /**
  * EasyScholar metric tags (`#easyscholar:if=25.6`, …) for a venue name,
  * or `null` when unavailable (no key configured / no data / offline).
