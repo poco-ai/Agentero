@@ -354,7 +354,6 @@ export function loadWindowVaultLayout(
 			lastReadUnreadable = true;
 			return null;
 		}
-		markLegacyLayoutMigrated();
 		lastReadUnreadable = false;
 		return parsed;
 	}
@@ -370,7 +369,6 @@ export function loadWindowVaultLayout(
 			markWorkspaceLayoutUnreadable(vaultPath, true);
 			return null;
 		}
-		markLegacyLayoutMigrated();
 		return parsed;
 	}
 
@@ -413,23 +411,18 @@ export function saveWorkspaceLayout(
 	if (perfActive() || !vaultPath || label !== "main") return;
 	if (!shouldWritePersistedLayout(layout, vaultPath)) return;
 	retainPrimaryRawForRollback();
-	removeStorageKey(workspaceLayoutStorageKey(label, vaultPath));
-	if (hasPanels(layout)) {
-		patchWorkspaceLayout(
-			vaultPath,
-			{ mainDock: layout as Json },
-			{ label, fresh: false },
-		);
-		markWorkspaceLayoutUnreadable(vaultPath, false);
-		lastReadUnreadable = false;
-	} else {
-		patchWorkspaceLayout(
-			vaultPath,
-			{ clearMainDock: true },
-			{ label, fresh: false },
-		);
-		markWorkspaceLayoutUnreadable(vaultPath, false);
-		lastReadUnreadable = false;
-	}
-	markLegacyLayoutMigrated();
+	patchWorkspaceLayout(
+		vaultPath,
+		hasPanels(layout) ? { mainDock: layout as Json } : { clearMainDock: true },
+		{
+			label,
+			fresh: false,
+			onSaved() {
+				removeStorageKey(workspaceLayoutStorageKey(label, vaultPath));
+				markWorkspaceLayoutUnreadable(vaultPath, false);
+				lastReadUnreadable = false;
+				markLegacyLayoutMigrated();
+			},
+		},
+	);
 }

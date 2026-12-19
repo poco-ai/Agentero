@@ -344,7 +344,6 @@ export function migrateLegacyWorkspaceLayout(
 			const candidate = readLegacyDockPayload(legacyGlobal);
 			if (candidate) {
 				mainDock = candidate;
-				writeStorageRaw(LEGACY_OPEN_TABS_MIGRATED_KEY, "1", storage);
 			}
 		}
 	}
@@ -432,4 +431,11 @@ export function sweepLegacySecondaryWindowKeys(
 		}
 	}
 	return toDelete.length;
+}
+
+// Reading legacy data is side-effect free. Call only after the new snapshot is durable.
+export function confirmLegacyWorkspaceMigration(
+	storage: StorageLike | null = defaultStorage(),
+) {
+	if (storage) writeStorageRaw(LEGACY_OPEN_TABS_MIGRATED_KEY, "1", storage);
 }
