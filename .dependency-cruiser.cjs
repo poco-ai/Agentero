@@ -9,9 +9,11 @@
 module.exports = {
 	forbidden: [
 		{
-			name: "vault-and-paper-do-not-orchestrate-workspace",
+			name: "domains-do-not-orchestrate-workspace",
 			severity: "error",
-			from: { path: "^src/lib/(vault|paper)/" },
+			from: {
+				path: "^src/lib/(vault|paper|wiki|review|plaza|pdf|markdown|web-view)/",
+			},
 			to: { path: "^src/lib/workspace/" },
 		},
 		{

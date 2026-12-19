@@ -55,14 +55,22 @@ console.log("Cross-domain edges", counts, "reciprocal pairs", pairs.length);
 const baseline = new Set(
 	readFileSync(new URL("./domain-pairs.txt", import.meta.url), "utf8")
 		.trim()
-		.split(/\r?\n/),
+		.split(/\r?\n/)
+		.filter(Boolean),
 );
 for (const pair of pairs) {
-	if (baseline.has(pair)) continue;
+	if (baseline.delete(pair)) continue;
 	console.error(
 		pair,
 		edges.get(pair),
 		edges.get(pair.split(" ").reverse().join(" ")),
+	);
+	process.exitCode = 1;
+}
+for (const pair of baseline) {
+	console.error(
+		"Remove obsolete reciprocal pair from scripts/domain-pairs.txt:",
+		pair,
 	);
 	process.exitCode = 1;
 }
