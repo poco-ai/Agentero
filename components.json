@@ -16,7 +16,7 @@
 	"menuAccent": "subtle",
 	"aliases": {
 		"components": "@/components",
-		"utils": "@/lib/utils",
+		"utils": "@/lib/core/utils",
 		"ui": "@/components/ui",
 		"lib": "@/lib",
 		"hooks": "@/hooks"

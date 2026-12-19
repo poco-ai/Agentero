@@ -13,8 +13,8 @@ import {
 	XIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { FloatingPill } from "@/components/ui/pill";
-import { SelectionPill } from "@/components/ui/selection-pill";
+import { FloatingPill } from "@/components/shared/pill";
+import { SelectionPill } from "@/components/shared/selection-pill";
 
 export function LibrarySelectionBar({
 	count,

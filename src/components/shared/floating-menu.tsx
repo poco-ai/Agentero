@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { ViewportFloating } from "@/components/ui/viewport-floating";
+import { ViewportFloating } from "@/components/shared/viewport-floating";
 import { cn } from "@/lib/core/utils";
 
 /**

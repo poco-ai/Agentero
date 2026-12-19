@@ -89,6 +89,7 @@ import {
 	selectionSurfaceProps,
 	useSelectionSource,
 } from "@/components/selection/selection-surface";
+import { Shimmer } from "@/components/shared/shimmer";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -101,7 +102,6 @@ import {
 	MessageScrollerItem,
 	useMessageScroller,
 } from "@/components/ui/message-scroller";
-import { Shimmer } from "@/components/ui/shimmer";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PresentedFile } from "@/generated/bindings";
 import { useActiveChatLines } from "@/hooks/use-agent-scope";

@@ -19,6 +19,11 @@ import {
 	PlazaFeedItemDetail,
 	PlazaFeedItemRow,
 } from "@/components/plaza/plaza-feeds-item";
+import {
+	FloatingMenu,
+	FloatingMenuItem,
+	FloatingMenuSeparator,
+} from "@/components/shared/floating-menu";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -27,11 +32,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	FloatingMenu,
-	FloatingMenuItem,
-	FloatingMenuSeparator,
-} from "@/components/ui/floating-menu";
 import { Input } from "@/components/ui/input";
 import {
 	Tooltip,

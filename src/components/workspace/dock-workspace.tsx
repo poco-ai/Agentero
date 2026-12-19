@@ -37,7 +37,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { PaperTitle } from "@/components/paper/paper-title";
-import { MathText } from "@/components/ui/math-text";
+import { MathText } from "@/components/shared/math-text";
 import {
 	Tooltip,
 	TooltipContent,

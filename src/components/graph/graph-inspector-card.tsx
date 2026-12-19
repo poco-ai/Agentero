@@ -2,8 +2,8 @@ import { FileText, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { Button } from "@/components/ui/button";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { cn } from "@/lib/core/utils";
 import {
 	formatAuthors,

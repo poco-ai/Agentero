@@ -6,8 +6,8 @@
 import { FolderInput, Trash2 } from "lucide-react";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { FloatingPill } from "@/components/ui/pill";
-import { SelectionPill } from "@/components/ui/selection-pill";
+import { FloatingPill } from "@/components/shared/pill";
+import { SelectionPill } from "@/components/shared/selection-pill";
 
 export function TreeSelectionBar({
 	count,

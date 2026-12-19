@@ -40,6 +40,7 @@ import {
 	ComposerSkillMenu,
 	ComposerSlashMenu,
 } from "@/components/agent/composer/composer-quick-menus";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -52,7 +53,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { Switch } from "@/components/ui/switch";
 import { useComposerQuickActions } from "@/hooks/use-app-stores";
 import type { AgentSkill } from "@/lib/agent/api";

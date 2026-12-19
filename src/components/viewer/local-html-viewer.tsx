@@ -1,7 +1,7 @@
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState } from "@/components/shared/empty-state";
 import { commands, type HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";

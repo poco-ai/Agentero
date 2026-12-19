@@ -41,8 +41,8 @@ import {
 } from "@/components/agent/open-in-chat";
 import { UserMessageResponse } from "@/components/agent/rendering/user-message-response";
 import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
+import { Shimmer } from "@/components/shared/shimmer";
 import { Button } from "@/components/ui/button";
-import { Shimmer } from "@/components/ui/shimmer";
 import { SelectionCard } from "@/components/viewer/pdf/cards/selection-card";
 import { isEditableClipboardTarget } from "@/components/viewer/pdf/host-dom";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";

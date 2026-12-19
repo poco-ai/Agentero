@@ -9,10 +9,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/shared/empty-state";
 import { SidebarBrowserAnnotations } from "@/components/shell/sidebar-browser-annotations";
 import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookies";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import {
 	commands,

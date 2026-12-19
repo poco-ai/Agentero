@@ -15,7 +15,7 @@
 
 ## 实现
 
-- 优先复用上游公开接口；`src/components/ui/` 保持通用，业务逻辑放业务目录；升级先看上游能否替代补丁。
+- 优先复用上游公开接口；`src/components/ui/` 存放 shadcn 基础组件，项目自定义通用组件放 `src/components/shared/`，业务逻辑放业务目录；升级先看上游能否替代补丁。
 - UI 少加无关 i18n，能用 icon 就不加文字；能复用的窗口/组件不新创；失败用 `notifyError`，文案用 `t()` 并同步 `en`、`zh-CN`。
 - 窗口命令用 async；macOS 原生 Overlay，新窗统一用 `with_platform_chrome`。Windows 无边框，由 `WindowHeader` 渲染 `WindowControls`。Linux 保留 GTK 原生边框和缩放手柄。
 - Windows 本地 ACP 经 `agentero-cli --acp-wrap --`，同版本且 `--probe` 通过，否则原样启动。

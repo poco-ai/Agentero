@@ -41,6 +41,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { contextPathIcon } from "@/components/agent/path-icon";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu";
 import { Button } from "@/components/ui/button";
@@ -51,7 +52,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {

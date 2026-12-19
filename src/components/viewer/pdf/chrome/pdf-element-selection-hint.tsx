@@ -20,7 +20,7 @@ import {
 	PILL_SURFACE,
 	PillDivider,
 	PillLabel,
-} from "@/components/ui/pill";
+} from "@/components/shared/pill";
 import { cn } from "@/lib/core/utils";
 import { isMacOS } from "@/lib/platform/tauri";
 

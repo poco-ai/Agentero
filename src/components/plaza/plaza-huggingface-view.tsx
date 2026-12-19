@@ -30,10 +30,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { SiGithub } from "react-icons/si";
 import { SelectionSurface } from "@/components/selection/selection-surface";
+import { EmptyState } from "@/components/shared/empty-state";
 import { MoveDestinationPicker } from "@/components/sidebar/file-tree/move-destination-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import {

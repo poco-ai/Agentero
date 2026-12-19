@@ -49,7 +49,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageResponse } from "@/components/agent/message";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import {
 	Tooltip,
 	TooltipContent,

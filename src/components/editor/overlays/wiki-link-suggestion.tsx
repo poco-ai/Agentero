@@ -19,7 +19,7 @@ import {
 	type CompletionMenuController,
 	useCompletionMenu,
 } from "@/components/editor/hooks/use-completion-menu";
-import { ViewportFloating } from "@/components/ui/viewport-floating";
+import { ViewportFloating } from "@/components/shared/viewport-floating";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {

@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MathText } from "@/components/ui/math-text";
+import { MathText } from "@/components/shared/math-text";
 import {
 	Tooltip,
 	TooltipContent,

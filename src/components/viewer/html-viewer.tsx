@@ -1,8 +1,8 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { useWebViewSelection } from "@/components/viewer/web-view/use-web-view-selection";
 import { commands } from "@/generated/bindings";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";

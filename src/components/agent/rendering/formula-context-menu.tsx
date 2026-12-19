@@ -1,7 +1,10 @@
 import { Copy } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { FloatingMenu, FloatingMenuItem } from "@/components/ui/floating-menu";
+import {
+	FloatingMenu,
+	FloatingMenuItem,
+} from "@/components/shared/floating-menu";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export type FormulaContextMenuState = {

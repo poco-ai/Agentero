@@ -6,9 +6,8 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { PaneHeader } from "@/components/shell/pane-header";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import {
 	PanelCard,
 	PanelCardActions,

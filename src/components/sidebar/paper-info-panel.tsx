@@ -44,6 +44,7 @@ import {
 	useLibraryTagSuggestions,
 } from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
+import { MathText } from "@/components/shared/math-text";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -51,7 +52,6 @@ import {
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { MathText } from "@/components/ui/math-text";
 import {
 	Popover,
 	PopoverAnchor,

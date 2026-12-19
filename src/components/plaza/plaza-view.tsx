@@ -9,7 +9,7 @@ import { PlazaCcfDeadlinesView } from "@/components/plaza/plaza-ccf-deadlines-vi
 import { PlazaFeedsView } from "@/components/plaza/plaza-feeds-view";
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
 import { PlazaWebFrame } from "@/components/plaza/plaza-web-frame";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState } from "@/components/shared/empty-state";
 import { plazaSourceForPath, plazaSourceLabel } from "@/lib/plaza";
 
 export function PlazaView({

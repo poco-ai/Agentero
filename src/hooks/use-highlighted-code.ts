@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { loadHighlighter } from "@/components/ui/highlighter";
+import { loadHighlighter } from "@/components/shared/highlighter";
 
 export function useHighlightedCode(value: string, language: string) {
 	// A trailing newline would render as an extra empty line.

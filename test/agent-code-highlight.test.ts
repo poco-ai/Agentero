@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { highlightCode, loadHighlighter } from "@/components/ui/highlighter";
+import {
+	highlightCode,
+	loadHighlighter,
+} from "@/components/shared/highlighter";
 
 describe("agent code highlighting", () => {
 	it("continues a multiline grammar across streamed chunks", async () => {

@@ -1,7 +1,7 @@
 import { XIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { PILL_SURFACE, PillDivider, PillLabel } from "@/components/shared/pill";
 import { Button } from "@/components/ui/button";
-import { PILL_SURFACE, PillDivider, PillLabel } from "@/components/ui/pill";
 import {
 	Tooltip,
 	TooltipContent,
