@@ -5,7 +5,7 @@
  * - No default PAPERS.md / library.bib
  * - Paper folders as minimal units (flat + nested under papers/)
  * - Loose PDFs / images outside papers/ (center-pane preview fixtures)
- * - Catalog SQLite schema_version = 3 (matches Host schema.rs)
+ * - Seed a v3 catalog for the desktop Host to migrate on first open
  * - Optional metadata.json for transition / external tools
  *
  * Usage:
@@ -28,8 +28,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
-/** Must match `src-tauri/src/services/catalog/schema.rs` SCHEMA_VERSION. */
-const SCHEMA_VERSION = 3;
+/** Version of the fixture DDL below, before the Host opens it. */
+const SEED_SCHEMA_VERSION = 3;
+const DESKTOP_SCHEMA_VERSION = 14;
 
 /**
  * Fresh CREATE for schema v3 (v1 base + v2 Translator cols + v3 is_read).
@@ -522,7 +523,7 @@ function sqlQuote(s) {
 function buildCatalogSql(papers) {
 	const lines = [
 		DDL.trim(),
-		`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('schema_version', '${SCHEMA_VERSION}');`,
+		`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('schema_version', '${SEED_SCHEMA_VERSION}');`,
 		`INSERT OR REPLACE INTO schema_meta(key, value) VALUES('agentero_app', 'agentero');`,
 	];
 	for (const p of papers) {
@@ -716,11 +717,19 @@ async function verifyVault(root) {
 				[dbPath, "SELECT value FROM schema_meta WHERE key='schema_version';"],
 				{ encoding: "utf8" },
 			).trim();
+			// Accept the original fixture or the fully migrated desktop catalog.
+			const migrated = ver === String(DESKTOP_SCHEMA_VERSION);
 			checks.push({
 				name: "schema_version",
-				ok: ver === String(SCHEMA_VERSION),
-				detail: `got ${ver}, expect ${SCHEMA_VERSION}`,
+				ok: ver === String(SEED_SCHEMA_VERSION) || migrated,
+				detail: `got ${ver}, expect seed v${SEED_SCHEMA_VERSION} or desktop v${DESKTOP_SCHEMA_VERSION}`,
 			});
+			if (migrated) {
+				execFileSync("sqlite3", [
+					dbPath,
+					"SELECT path, current_page, furthest_page, finished FROM paper_reading_progress LIMIT 0;",
+				]);
+			}
 			const count = execFileSync(
 				"sqlite3",
 				[dbPath, "SELECT COUNT(*) FROM papers;"],
@@ -927,7 +936,7 @@ async function main() {
 		console.log(
 			`  loose PDFs: ${LOOSE_MEDIA.pdfs.length} · images: ${LOOSE_MEDIA.images.length}`,
 		);
-		console.log(`  catalog schema_version: ${SCHEMA_VERSION}`);
+		console.log(`  catalog schema_version: ${SEED_SCHEMA_VERSION}`);
 	}
 
 	const result = await verifyVault(root);
