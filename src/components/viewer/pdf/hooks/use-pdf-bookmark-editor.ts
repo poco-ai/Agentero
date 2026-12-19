@@ -16,7 +16,7 @@ import {
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isMobileApp } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 type Draft = {
 	nodes: EditableBookmark[];

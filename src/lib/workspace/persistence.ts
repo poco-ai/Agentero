@@ -17,7 +17,7 @@ import {
 	notifyReminder,
 	notifyUndo,
 	notifyWarning,
-} from "@/lib/shell/notify";
+} from "@/lib/platform/notify";
 import {
 	commitVaultText,
 	isMarkdownPath,

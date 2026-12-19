@@ -8,7 +8,7 @@ import { isMacOS } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { SettingsContent } from "./settings-content";
 

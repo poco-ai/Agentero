@@ -80,7 +80,7 @@ import {
 	referenceRectsOverlap,
 } from "@/lib/pdf/text-references";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 type AnnotationCapabilityProvides = ReturnType<
 	typeof useAnnotationCapability

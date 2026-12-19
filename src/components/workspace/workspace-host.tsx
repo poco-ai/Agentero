@@ -35,7 +35,7 @@ import { resolveFontFamilyCss } from "@/lib/settings";
 import { patchSettings } from "@/lib/settings/store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault";
-import { handleTrashChanged } from "@/lib/vault/actions";
+import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree, setTreeSelectedPath } from "@/lib/vault/store";
 import { renameWikiHeadingAction } from "@/lib/wiki/actions";

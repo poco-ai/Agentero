@@ -17,7 +17,7 @@ import {
 	mcpSetVault,
 } from "@/lib/mcp/status";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { currentWindowLabel } from "@/lib/workspace/store";

@@ -45,7 +45,7 @@ import {
 	notifyError,
 	notifySuccess,
 	notifyWarning,
-} from "@/lib/shell/notify";
+} from "@/lib/platform/notify";
 import { setZoteroOpen } from "@/lib/shell/ui-store";
 import type { FileNode } from "@/lib/vault";
 import {

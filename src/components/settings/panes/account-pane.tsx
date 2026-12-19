@@ -43,7 +43,7 @@ import { accountWebOrigin } from "@/lib/account/client";
 import { apiErrorMessage } from "@/lib/account/errors";
 import { cn } from "@/lib/core/utils";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 function openWeb(path: string, t: TFunction<"account">) {
 	void openUrl(`${accountWebOrigin}${path}`).catch((error) =>

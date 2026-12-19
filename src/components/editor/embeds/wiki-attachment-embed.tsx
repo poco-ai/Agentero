@@ -15,7 +15,7 @@ import { paperDirFromPath } from "@/lib/paper/detect";
 import { findLocalPdfPath, localFileToArrayBuffer } from "@/lib/paper/media";
 import { layoutKindFromCitationFragment } from "@/lib/pdf/layout/store";
 import type { PdfNavigationTarget } from "@/lib/pdf/pending-pdf-page";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { normalizePathKey, vaultRelativePath } from "@/lib/vault/path";
 import { type LinkFragment, wikiFragmentSuffix } from "@/lib/wiki/api";
 import { imageMimeFromPath, isPlainPdfPath } from "@/lib/workspace/viewer";

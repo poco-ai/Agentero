@@ -70,7 +70,7 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/shell/notify";
+import { errorMessage, notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	isSyncMirrorPhase,
 	isSyncProgressPhase,

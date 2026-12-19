@@ -140,7 +140,7 @@ vi.mock("@/lib/jobs/tasks", async (importOriginal) => ({
 	},
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: (...args: unknown[]) => io.errors.push(args),
 	notifyWarning: (...args: unknown[]) => io.warnings.push(args),
 	notifySuccess: () => {},

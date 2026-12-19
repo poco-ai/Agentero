@@ -23,14 +23,14 @@ vi.mock("@/lib/vault", async (importOriginal) => ({
 	},
 }));
 vi.mock("@/lib/wiki/api", () => ({ applyWikiPaths: index }));
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifyReminder: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { vaultStore } from "@/lib/vault/store";
 import { clearWikiVaultState } from "@/lib/wiki/store";
 import { applyDiskChange, persistFile } from "@/lib/workspace/persistence";

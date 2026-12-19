@@ -24,7 +24,7 @@ import {
 } from "@/lib/doctor/api";
 import { buildDoctorWikilinkAgentPrompt } from "@/lib/doctor/wikilink-prompt";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { closeSettingsWindow } from "@/lib/shell/settings-window";
 import { DoctorSection, WikiIssueRows, WikiLinkDiff } from "./doctor-sections";
 

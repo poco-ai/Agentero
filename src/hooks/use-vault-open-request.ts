@@ -7,8 +7,8 @@ import { events } from "@/generated/bindings";
 import { takePendingVaultOpen } from "@/lib/cli/api";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { notifyError } from "@/lib/shell/notify";
-import { openLocalVaultPath } from "@/lib/vault/actions";
+import { notifyError } from "@/lib/platform/notify";
+import { openLocalVaultPath } from "@/lib/workspace/vault-actions";
 
 export function useVaultOpenRequest(): void {
 	useEffect(() => {

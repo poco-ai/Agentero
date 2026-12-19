@@ -10,7 +10,7 @@ import { localFileToArrayBuffer } from "@/lib/paper";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import {
 	cancelScheduledTexAutoBuild,

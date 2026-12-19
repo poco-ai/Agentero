@@ -41,7 +41,7 @@ import { cancelTask } from "@/lib/jobs/tasks";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
 import {
 	canInstallLatexRuntime,

@@ -13,7 +13,7 @@ import {
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: vi.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root;
 let host: HTMLDivElement;

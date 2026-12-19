@@ -42,7 +42,7 @@ import {
 import { cn } from "@/lib/core/utils";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 
 const TAB_ORDER: readonly SwarmSidePaneTab[] = [
 	"overview",

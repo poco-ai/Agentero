@@ -9,7 +9,7 @@ import {
 	type PdfNavigationTarget,
 } from "@/lib/pdf/pending-pdf-page";
 import { callCommandResult } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { normalizePathKey } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";

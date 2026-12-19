@@ -46,7 +46,7 @@ import {
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import {
 	openOrActivateSidebarTarget,
 	sidebarSwarmState,

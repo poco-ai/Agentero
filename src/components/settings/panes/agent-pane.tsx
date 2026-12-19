@@ -41,7 +41,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { remoteAgentOpenInstallTerminal } from "@/lib/vault/remote/remote-vault";
 import { InstructionsBlock } from "./agent/instructions-block";
 

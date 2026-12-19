@@ -111,7 +111,7 @@ import {
 	refreshAll,
 	removeRecent,
 	revealSelectedInFinder,
-} from "@/lib/vault/actions";
+} from "@/lib/workspace/vault-actions";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
 import { handleExternalRename } from "@/lib/wiki/actions";
 import {

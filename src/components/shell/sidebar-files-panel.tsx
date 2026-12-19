@@ -55,7 +55,7 @@ import {
 	refreshVaultReview,
 	reviewStore,
 } from "@/lib/review/store";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	clearSidebarFilesFocus,
 	type SidebarPanelParams,

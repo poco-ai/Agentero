@@ -45,10 +45,6 @@ vi.mock("sonner", () => ({
 		success: vi.fn(),
 	},
 }));
-vi.mock("@/lib/shell/notify", () => ({
-	notifyError: vi.fn(),
-	notifySuccess: vi.fn(),
-}));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (key: string) => key }),

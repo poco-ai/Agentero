@@ -10,7 +10,7 @@ import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import { waitForTerminal } from "@/lib/jobs/job-store";
 import { normalizeHighlightColor } from "@/lib/pdf/highlight/palette";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /** Smart-highlight job submission, result application, and subscription lifetime. */
 export function usePdfSmartHighlights({

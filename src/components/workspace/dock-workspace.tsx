@@ -70,7 +70,7 @@ import { installLayoutFlushListeners, registerLayoutFlush } from "@/lib/layout";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { isPlazaVirtualPath } from "@/lib/plaza/sources";
 import { moveDocToWindow } from "@/lib/shell/leaf";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";

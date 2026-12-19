@@ -6,7 +6,7 @@ import { enqueueTaskSettled, JobFailedError } from "@/lib/jobs/tasks";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import { callCommand } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";

@@ -34,7 +34,7 @@ import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function McpSettingsBlock({
 	settings,

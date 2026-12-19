@@ -6,7 +6,7 @@ import {
 } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyAction, notifySuccess } from "@/lib/shell/notify";
+import { notifyAction, notifySuccess } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { getVaultPath } from "@/lib/vault/store";
 

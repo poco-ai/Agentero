@@ -29,7 +29,7 @@ import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { AgentDraft } from "./agent-draft";
 import { clearMobileAgentStorage } from "./agent-storage";
 import { MobileInbox } from "./mobile-inbox";

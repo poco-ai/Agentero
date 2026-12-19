@@ -5,7 +5,7 @@
 import { commands } from "@/generated/bindings";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { getVaultPath } from "@/lib/vault/store";
 import { setSettingsOpenState, uiStore } from "./ui-store";
 

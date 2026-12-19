@@ -64,7 +64,7 @@ import {
 	subscribeFeedDetail,
 	takePendingFeedDetailId,
 } from "@/lib/plaza/mention-open";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 const STALE_REFRESH_MS = 15 * 60 * 1000;
 

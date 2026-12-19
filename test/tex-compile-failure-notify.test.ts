@@ -35,14 +35,14 @@ vi.mock("@/lib/vault/fs", async (importOriginal) => ({
 	readVaultFile: vi.fn(async () => "documentclass{article}"),
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
 // Import after the mocks: compileTexFile runs through mocked barrels.
 import { compileTexFile, texCompileStore } from "@/lib/tex/compile-store";

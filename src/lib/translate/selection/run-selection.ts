@@ -18,7 +18,7 @@ import { type AgentResultPayload, attachAgentRun, runOnce } from "@/lib/agent";
 import type { AgentRunRefs } from "@/lib/agent/run-attach";
 import { errorText } from "@/lib/core/error";
 import { loadSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	buildTranslatePrompt,
 	displayTranslateError,

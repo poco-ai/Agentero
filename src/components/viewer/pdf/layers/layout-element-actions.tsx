@@ -48,7 +48,7 @@ import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
 import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-rects";
 import { unionNormalizedRegions } from "@/lib/pdf/region";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 type DocumentManagerCapability = ReturnType<
 	typeof useDocumentManagerCapability

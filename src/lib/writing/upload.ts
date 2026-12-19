@@ -5,7 +5,7 @@
 
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
 import type { WritingGitHubLink } from "@/lib/writing/github";

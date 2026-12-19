@@ -1,7 +1,7 @@
 import i18n from "@/i18n";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { currentVaultSession } from "@/lib/vault/store";
 import { getSidebarDocuments } from "./sidebar-documents";

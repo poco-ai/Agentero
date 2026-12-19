@@ -63,7 +63,7 @@ import {
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { featureWindowLabel } from "@/lib/shell/feature-window";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	broadcastAgentSessionHandoff,
 	listenAgentSessionHandoff,

@@ -54,7 +54,7 @@ import {
 } from "@/lib/plaza";
 import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";

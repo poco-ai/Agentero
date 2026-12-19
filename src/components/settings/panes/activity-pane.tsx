@@ -25,7 +25,7 @@ import { track } from "@/lib/activity/track";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { emitToWindowSafe } from "@/lib/platform/tauri-events";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 	const { t } = useTranslation("settings");

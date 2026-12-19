@@ -49,7 +49,7 @@ import {
 } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import { applyExternalSettings } from "@/lib/settings/store";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { requestSystemNotificationPermission } from "@/lib/system/notifications";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";

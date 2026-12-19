@@ -63,7 +63,7 @@ import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	isCookieImportRunning,
 	runCookieImport,

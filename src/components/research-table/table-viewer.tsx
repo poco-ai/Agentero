@@ -60,7 +60,7 @@ import {
 	type TableSort,
 	visibleRowIndexes,
 } from "@/lib/research-table/view";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { notifyWikiEmbedTargets } from "@/lib/wiki/embed-refresh";
 import {
 	createAutosave,

@@ -10,7 +10,7 @@ import { errorText } from "@/lib/core/error";
 import { displayPath } from "@/lib/core/path";
 import { paperDirFromPath } from "@/lib/paper/detect";
 import { notesPathForPaper } from "@/lib/paper/paths";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	closeSidebarTab,
 	openOrActivateSidebarTarget,

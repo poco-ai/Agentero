@@ -10,7 +10,7 @@ import {
 	lookupAnnotationRef,
 	paperAbsFromWikiTarget,
 } from "@/lib/pdf/annotation-ref";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { createVaultFile, joinVaultPath, vaultPathExists } from "@/lib/vault";
 import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
 import {

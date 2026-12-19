@@ -6,7 +6,7 @@ import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyReleaseDownloadError } from "@/lib/settings/download-error";
 import { ensureSettingsLoaded } from "@/lib/settings/store";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { UpdateSnapshot } from "@/lib/update/types";
 
 const UNSUPPORTED: UpdateSnapshot = { phase: "unsupported" };

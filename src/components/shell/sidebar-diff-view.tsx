@@ -78,7 +78,7 @@ import {
 	revertReviewFile,
 	revertReviewHunk,
 } from "@/lib/review/store";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { DIFF_STAT_CLASS, DIFF_TONES } from "@/lib/ui/diff-tokens";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";

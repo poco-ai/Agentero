@@ -74,7 +74,7 @@ import {
 } from "@/lib/plaza/huggingface";
 import { importPlazaPaper } from "@/lib/plaza/import";
 import { matchingImportedIds } from "@/lib/plaza/imported";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 

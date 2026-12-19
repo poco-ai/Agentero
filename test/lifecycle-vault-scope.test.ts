@@ -109,7 +109,7 @@ vi.mock("@/lib/shell/ui-store", () => ({
 	setFeaturePoppedOut: vi.fn(),
 	setSettingsOpenState: vi.fn(),
 }));
-vi.mock("@/lib/vault/actions", () => ({
+vi.mock("@/lib/workspace/vault-actions", () => ({
 	seedVaultSkills: mocks.seedVaultSkills,
 }));
 vi.mock("@/lib/vault/path", () => ({

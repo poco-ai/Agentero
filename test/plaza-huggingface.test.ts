@@ -18,7 +18,7 @@ import {
 	todayUtcDate,
 	writeHuggingFacePrefs,
 } from "@/lib/plaza/huggingface";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 import { deferred } from "./helpers/deferred";
@@ -41,7 +41,7 @@ vi.mock("@/components/selection/selection-surface", () => ({
 vi.mock("@/components/sidebar/file-tree/move-destination-picker", () => ({
 	MoveDestinationPicker: () => null,
 }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/paper/library-actions", () => ({
 	currentLookupParentDir: vi.fn(),
 }));

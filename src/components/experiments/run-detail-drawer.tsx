@@ -20,7 +20,7 @@ import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import type { LabMachine, LabRun } from "@/lib/experiments/lab-store";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { LiveMetricsChart } from "./mini-charts";
 
 type DrawerTab = "summary" | "curves" | "logs";

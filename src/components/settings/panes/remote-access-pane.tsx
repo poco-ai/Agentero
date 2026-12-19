@@ -34,7 +34,7 @@ import { errorText } from "@/lib/core/error";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	isRemoteVaultHandle,
 	remoteCacheClear,

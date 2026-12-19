@@ -38,7 +38,7 @@ import {
 	previewRows,
 	type ResearchTable,
 } from "@/lib/research-table/model";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 

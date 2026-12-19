@@ -10,7 +10,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	DESKTOP_APP_IDS,
 	type DesktopAppId,

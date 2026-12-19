@@ -22,7 +22,7 @@ import { bridgeRpc } from "@/lib/bridge/client";
 import { cn } from "@/lib/core/utils";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { computeDiffChanges } from "@/lib/review/cjk-diff";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { MobileSheet } from "./mobile-sheet";
 import { noteExcerpts } from "./reader-source";

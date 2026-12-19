@@ -11,7 +11,7 @@ import {
 	removeStorageKey,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { emptyLibraryFilters, filterLibraryPapers } from "./library-filters";
 import { MobileSheet } from "./mobile-sheet";

@@ -6,7 +6,7 @@ import { commands, events, type WordStatus } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { callCommand } from "@/lib/platform/ipc";
 import { isMacOS, isTauri, isWindows } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { wordError } from "@/lib/word/errors";
 
 export function WordSettings() {

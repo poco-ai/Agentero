@@ -30,7 +30,7 @@ import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { openRightTab } from "@/lib/shell/ui-window-actions";
 import { getTabs, updateTab } from "@/lib/workspace/store";
 

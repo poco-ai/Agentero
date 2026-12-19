@@ -12,7 +12,7 @@ import {
 	citationImportIdentifier,
 	paperRefsParse,
 } from "@/lib/paper/refs";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /**
  * Magic-wand import of one citation into the library, shared by the References

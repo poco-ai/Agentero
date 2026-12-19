@@ -15,7 +15,7 @@ import i18n from "@/i18n";
 import { shouldScheduleAgentSessionHandoff } from "@/lib/agent/session-handoff";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { FeatureViewType } from "@/lib/shell/ui-store";
 import { getVaultPath } from "@/lib/vault/store";
 

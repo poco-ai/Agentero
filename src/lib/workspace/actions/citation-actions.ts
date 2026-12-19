@@ -25,7 +25,7 @@ import {
 import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { tryOpenWritingSource } from "@/lib/tex/editor-navigation";
 import { joinVaultPath, vaultPathExists, vaultRelativePath } from "@/lib/vault";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";

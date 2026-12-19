@@ -10,7 +10,7 @@ import { isUnderPapers } from "@/lib/paper";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { callCommand } from "@/lib/platform/ipc";
 import { getSettings } from "@/lib/settings/store";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";

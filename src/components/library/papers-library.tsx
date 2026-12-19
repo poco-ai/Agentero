@@ -145,7 +145,7 @@ import {
 } from "@/lib/settings";
 import { patchSettings } from "@/lib/settings/store";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
@@ -158,7 +158,7 @@ import {
 	type MovedPathPair,
 	movePathsTo,
 	trashPathsAndNotify,
-} from "@/lib/vault/actions";
+} from "@/lib/workspace/vault-actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { setTreeSelectedPath } from "@/lib/vault/store";
 import {

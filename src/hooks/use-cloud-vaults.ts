@@ -4,7 +4,7 @@ import { authClient } from "@/lib/account/client";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import {
 	type CloudVaultItem,
 	listAccountCloudVaults,

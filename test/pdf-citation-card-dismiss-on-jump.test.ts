@@ -45,7 +45,7 @@ vi.mock("@/hooks/use-paper-refs-sidecar", () => ({
 vi.mock("@/hooks/use-papers-org-folders", () => ({
 	usePapersOrgFolders: () => [],
 }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: () => {} }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: () => {} }));
 vi.mock("@/lib/platform/open-external", () => ({
 	openExternalUrl: (url: string) => io.openedUrls.push(url),
 }));

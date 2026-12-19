@@ -12,7 +12,7 @@ import {
 } from "@/lib/cli/api";
 import { errorText } from "@/lib/core/error";
 import { isMacOS, isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 
 /**
  * Finder "Open with Agentero" Quick Action (macOS only).

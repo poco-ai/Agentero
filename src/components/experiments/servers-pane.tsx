@@ -38,7 +38,7 @@ import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import type { LabMachine } from "@/lib/experiments/lab-store";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	remoteSshConfigHosts,
 	type SshConfigHost,

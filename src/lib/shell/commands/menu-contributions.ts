@@ -11,7 +11,7 @@
 import { errorText } from "@/lib/core/error";
 import { listCommands } from "@/lib/shell/commands/registry";
 import type { MenuContext } from "@/lib/shell/commands/types";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export type { MenuContext } from "@/lib/shell/commands/types";
 

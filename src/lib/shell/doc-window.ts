@@ -11,7 +11,7 @@ import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type DocMoveRefusal,
 	type DocMoveRequest,

@@ -22,7 +22,7 @@ import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/jobs/background-tasks";
 import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { ensureVault } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
 

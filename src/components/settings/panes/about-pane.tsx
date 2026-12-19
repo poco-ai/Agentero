@@ -41,7 +41,7 @@ import {
 import { clearLogs } from "@/lib/platform/logger";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	checkForUpdate,
 	getUpdateSnapshot,

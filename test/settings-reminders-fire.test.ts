@@ -6,7 +6,7 @@ const openSettingsWindow = vi.fn();
 vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => true,
 }));
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyReminder: (...args: unknown[]) => notifyReminder(...args),
 	setNetworkFailureReporter: vi.fn(),
 }));

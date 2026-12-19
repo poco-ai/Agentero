@@ -44,7 +44,7 @@ vi.mock("@/generated/bindings", () => ({
 	},
 }));
 vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: mocks.notifyError,
 	notifySuccess: mocks.notifySuccess,
 }));

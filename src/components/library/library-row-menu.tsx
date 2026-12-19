@@ -65,7 +65,7 @@ import {
 	activateMenuContribution,
 	visibleMenuContributions,
 } from "@/lib/shell/commands/menu-contributions";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";
 

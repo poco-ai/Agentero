@@ -39,7 +39,7 @@ import {
 	visibleAnchorTop,
 } from "@/lib/markdown/source-mode-alignment";
 import { logger } from "@/lib/platform/logger";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 type SourceMode = "rendered" | "entering" | "source" | "leaving";
 

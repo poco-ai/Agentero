@@ -26,7 +26,7 @@ import { enqueueTaskSettled } from "@/lib/jobs/tasks";
 import { callCommand, callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { startTexAutoBuild } from "@/lib/tex/auto-build";
 import {
 	beginTexBuild,

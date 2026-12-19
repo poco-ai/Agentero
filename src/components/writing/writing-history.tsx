@@ -18,7 +18,7 @@ import {
 } from "@/hooks/use-writing-project";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { reloadOpenWritingFiles } from "@/lib/writing/history";
 import { writingStore } from "@/lib/writing/store";

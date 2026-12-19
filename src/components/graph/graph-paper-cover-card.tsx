@@ -19,7 +19,7 @@ import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { formatAuthors } from "@/lib/graph";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { runTranslate } from "@/lib/translate";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";

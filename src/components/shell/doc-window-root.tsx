@@ -40,7 +40,7 @@ import {
 } from "@/lib/shell/doc-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
-import { attachWindowToVault } from "@/lib/vault/actions";
+import { attachWindowToVault } from "@/lib/workspace/vault-actions";
 import {
 	getVaultPath,
 	refreshTree,

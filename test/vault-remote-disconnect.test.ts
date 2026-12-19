@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
-import { activateVault } from "@/lib/vault/actions";
+import { activateVault } from "@/lib/workspace/vault-actions";
 import {
 	getRemoteSessionMeta,
 	remoteDisconnect,

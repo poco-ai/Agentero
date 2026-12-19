@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { bridgeRpc } from "@/lib/bridge/client";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { MobileSheet } from "./mobile-sheet";
 import type {
 	AcpDeleteSessionResult,

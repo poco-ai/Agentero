@@ -21,7 +21,7 @@ import {
 	resolveDroppedPdfPaths,
 	snapshotDataTransfer,
 } from "@/lib/shell/external-file-drop";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	dataTransferLooksLikeOsFiles,
 	dataTransferLooksLikePdfs,

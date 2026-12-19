@@ -48,7 +48,7 @@ import {
 	type DecisionProviderId,
 	type DecisionSettings,
 } from "@/lib/settings/types";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 function clampHighlightTimeout(raw: string, fallback: number): number {

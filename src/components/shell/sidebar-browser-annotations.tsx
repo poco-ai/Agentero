@@ -23,7 +23,7 @@ import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { addBrowserVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
 import { callCommandResult, fireCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type BrowserCapture,
 	cropBrowserAnnotation,

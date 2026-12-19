@@ -16,7 +16,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 	useTranslation: () => ({ t: mocks.t }),
 }));
 vi.mock("@/lib/agent/api", () => ({ resolvePdfCitation: mocks.resolve }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/paper/media", () => ({
 	localFileToArrayBuffer: async () => new ArrayBuffer(8),
 	findLocalPdfPath: async (root: string) => `${root}/demo.pdf`,

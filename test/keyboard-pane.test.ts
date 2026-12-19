@@ -33,8 +33,8 @@ vi.mock("@/lib/platform/tauri", () => ({
 vi.mock("@/generated/bindings", () => ({
 	commands: { setMenuShortcutRecording: native.setRecording },
 }));
-vi.mock("@/lib/shell/notify", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/shell/notify")>()),
+vi.mock("@/lib/platform/notify", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/notify")>()),
 	notifyError: native.notifyError,
 }));
 vi.mock("@/lib/settings/store", async () => {

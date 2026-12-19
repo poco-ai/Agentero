@@ -118,7 +118,7 @@ import {
 } from "@/lib/markdown/source-block-lines";
 import { scrollBehavior } from "@/lib/platform/motion";
 import { isTauri } from "@/lib/platform/tauri";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/shell/notify";
+import { errorMessage, notifyError, notifySuccess } from "@/lib/platform/notify";
 import { formatModShortcut, isFindShortcut } from "@/lib/shell/shortcuts";
 import { readVaultFile } from "@/lib/vault";
 import type { LinkFragment, WikiRenameHeadingRequest } from "@/lib/wiki";

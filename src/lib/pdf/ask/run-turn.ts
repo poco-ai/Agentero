@@ -24,7 +24,7 @@ import { errorText } from "@/lib/core/error";
 import { newMessageId } from "@/lib/pdf/ask/io";
 import type { PdfAskMessage, PdfAskThread } from "@/lib/pdf/ask/types";
 import { loadSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { resolveTranslateAgent } from "@/lib/translate";
 
 export type ResolvedAskAgent = Awaited<

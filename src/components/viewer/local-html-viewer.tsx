@@ -7,7 +7,7 @@ import { useSettings } from "@/hooks/use-app-stores";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";
 import { cn } from "@/lib/core/utils";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { UI_THEME_STYLE_ID } from "@/lib/ui/theme";
 import {
 	isLocalHtmlThemeRequest,

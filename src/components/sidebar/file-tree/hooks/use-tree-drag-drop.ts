@@ -24,7 +24,7 @@ import {
 	resolveDroppedPdfPaths,
 	snapshotDataTransfer,
 } from "@/lib/shell/external-file-drop";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { FileNode } from "@/lib/vault";
 import { dataTransferTypes } from "@/lib/vault/file-accept";
 import {

@@ -25,7 +25,7 @@ import {
 	sessionPaperRef,
 } from "@/lib/agent/session-meta-store";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export type AgentRelatedSessionsProps = {
 	paperId: string | null;

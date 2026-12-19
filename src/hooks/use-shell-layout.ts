@@ -32,7 +32,7 @@ import {
 import { MOTION_MS, prefersReducedMotion } from "@/lib/platform/motion";
 import { isTauri } from "@/lib/platform/tauri";
 import type { LayoutPresetMode } from "@/lib/shell/layout-presets";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	relayoutSidebarDock,
 	settleSidebarComparisons,

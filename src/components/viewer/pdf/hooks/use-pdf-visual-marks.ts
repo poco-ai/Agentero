@@ -41,7 +41,7 @@ import type {
 	PdfHistoryPlugin,
 	PdfHistoryScope,
 } from "@/lib/pdf/highlight/history";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /** History topic for region-crop visual marks, beside the plugin's `annotations`. */
 const VISUAL_MARK_HISTORY_TOPIC = "visual-marks";

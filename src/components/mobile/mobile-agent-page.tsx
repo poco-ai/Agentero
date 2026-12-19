@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/message-scroller";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type AgentDraft,
 	emptyDraft,

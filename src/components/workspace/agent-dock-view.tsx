@@ -24,7 +24,7 @@ import {
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
 import { errorText } from "@/lib/core/error";
 import type { ApiError } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { updateTab } from "@/lib/workspace/store";
 import type { DocTab } from "@/lib/workspace/tabs";

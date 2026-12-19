@@ -183,7 +183,7 @@ vi.mock("@/lib/settings/store", () => ({
 	getSettings: deps.getSettings,
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyWarning: deps.notifyWarning,
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),

@@ -89,7 +89,7 @@ import {
 	type TranslationWireMeta,
 } from "@/lib/pdf/layout/translation-job";
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
-import { notifyError, notifyWarning } from "@/lib/shell/notify";
+import { notifyError, notifyWarning } from "@/lib/platform/notify";
 import { displayTranslateError } from "@/lib/translate";
 import { type ReflowContext, usePdfReflow } from "./use-pdf-reflow";
 

@@ -24,7 +24,7 @@ import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
 import {

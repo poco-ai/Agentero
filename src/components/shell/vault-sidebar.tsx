@@ -55,7 +55,7 @@ import {
 	readPaper,
 	rescanLibraryPapers,
 } from "@/lib/paper/library-actions";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
@@ -86,7 +86,7 @@ import {
 	startCreate,
 	startRenamePath,
 	trashPathsAndNotify,
-} from "@/lib/vault/actions";
+} from "@/lib/workspace/vault-actions";
 import { createContextFor } from "@/lib/vault/create-menu";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";

@@ -18,7 +18,7 @@ import {
 } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	remoteAgentProbe,
 	remoteAgentScan,

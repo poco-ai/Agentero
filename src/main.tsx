@@ -35,7 +35,7 @@ import {
 } from "@/lib/settings";
 import { initSettingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
-import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { startSidebarLauncherPinsSync } from "@/lib/shell/sidebar-launcher-pins";
 import { startUiChromeSync } from "@/lib/shell/ui-store";
 import {

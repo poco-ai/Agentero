@@ -26,7 +26,7 @@ import {
 	doctorApplyAliases,
 	doctorIgnoreAliases,
 } from "@/lib/doctor/api";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { DoctorSection } from "./doctor-sections";
 
 type CandidateDraft = AliasRepairCandidate & { selected: boolean };

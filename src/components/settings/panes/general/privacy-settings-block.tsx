@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { clearUsage } from "@/lib/activity";
 import { errorText } from "@/lib/core/error";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 
 export function PrivacySettingsBlock({
 	settings,

@@ -3,7 +3,7 @@ import { EMBED_PAGE_ATTR, pageElByIndex } from "@/components/viewer/pdf/coords";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import { syncTexBackward } from "@/lib/tex/host";
 import { registerTexPdfViewer } from "@/lib/tex/synctex";

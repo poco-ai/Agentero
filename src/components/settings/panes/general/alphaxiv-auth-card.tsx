@@ -24,7 +24,7 @@ import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 import { applyExternalSettings } from "@/lib/settings/store";
 import type { AlphaXivSettings } from "@/lib/settings/types";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const ALPHA_XIV_KEY_PAGE = "https://www.alphaxiv.org/settings/api-keys";

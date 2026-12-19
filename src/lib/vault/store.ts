@@ -12,7 +12,7 @@ import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { collectPaperFoldersFromTree } from "@/lib/paper/detect";
 import { perfActive, perfWait } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	collectDirectoryRelPaths,
 	collectFileRelPaths,

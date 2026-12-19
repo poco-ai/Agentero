@@ -33,7 +33,7 @@ import {
 } from "@/lib/research-chart/model";
 import { missingChartFields } from "@/lib/research-chart/series";
 import type { ResearchTable } from "@/lib/research-table/model";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 function defaultTitle(table: ResearchTable, x: string, y: string): string {
 	const name = (id: string) =>

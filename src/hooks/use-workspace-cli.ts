@@ -13,7 +13,7 @@ import { normalizePath } from "@/lib/core/path";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { openLocalVaultPath } from "@/lib/vault/actions";
+import { openLocalVaultPath } from "@/lib/workspace/vault-actions";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
 import { dockHandle } from "@/lib/workspace/dock-registry";

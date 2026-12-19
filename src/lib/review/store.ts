@@ -15,7 +15,7 @@ import {
 	listenEventSafe,
 	listenWindowEventSafe,
 } from "@/lib/platform/tauri-events";
-import { notifyError, notifyUndo } from "@/lib/shell/notify";
+import { notifyError, notifyUndo } from "@/lib/platform/notify";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";

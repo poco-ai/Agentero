@@ -23,7 +23,7 @@ import { formatAuthors } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import type { PaperMetadata } from "@/lib/paper";
 import { MOTION_MS } from "@/lib/platform/motion";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openPaperNotes } from "@/lib/workspace/actions";

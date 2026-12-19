@@ -54,7 +54,7 @@ import {
 	clearAgentHandoffIncomplete,
 	isFeatureViewType,
 } from "@/lib/shell/feature-window";
-import { notifySuccess } from "@/lib/shell/notify";
+import { notifySuccess } from "@/lib/platform/notify";
 import {
 	clearUiVaultState,
 	setFeaturePoppedOut,
@@ -65,7 +65,7 @@ import {
 	startTexProjectIndex,
 } from "@/lib/tex/project-index";
 import { playCue } from "@/lib/ui/sound";
-import { seedVaultSkills } from "@/lib/vault/actions";
+import { seedVaultSkills } from "@/lib/workspace/vault-actions";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import {

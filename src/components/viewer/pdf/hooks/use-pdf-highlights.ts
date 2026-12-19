@@ -92,7 +92,7 @@ import type { NormalizedRect } from "@/lib/pdf/selection";
 import { marksDir } from "@/lib/pdf/selection";
 import { deleteMarkFile } from "@/lib/pdf/selection/marks-io";
 import { MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import { joinVaultPath, normalizePathKey } from "@/lib/vault/path";
 

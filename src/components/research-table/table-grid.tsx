@@ -30,7 +30,7 @@ import {
 	rowLabel,
 	type TableSort,
 } from "@/lib/research-table/view";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export type TableRowRef = {
 	index: number;

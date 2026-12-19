@@ -20,7 +20,7 @@ import {
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
-import { errorMessage } from "@/lib/shell/notify";
+import { errorMessage } from "@/lib/platform/notify";
 
 /**
  * When clearing a provider key, fall active backends back to local if they

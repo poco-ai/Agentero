@@ -88,7 +88,7 @@ import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { ApiError } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	type SidebarLauncherItemId,

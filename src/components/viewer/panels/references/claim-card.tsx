@@ -36,7 +36,7 @@ import {
 } from "@/lib/paper/refs";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 const LONG_EVIDENCE_CHARS = 160;
 

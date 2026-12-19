@@ -36,7 +36,7 @@ import {
 import { refreshLibrary, setCitingScanDraft } from "@/lib/paper/library-store";
 import { libraryCitingScan } from "@/lib/paper/refs";
 import { logger } from "@/lib/platform/logger";
-import { notifyWarning } from "@/lib/shell/notify";
+import { notifyWarning } from "@/lib/platform/notify";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 /** Register the library-scope executors (before `startTaskRuntime`). */

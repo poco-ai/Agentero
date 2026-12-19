@@ -22,7 +22,7 @@ import {
 import { connectorStatusError } from "@/lib/paper/import/connector-errors";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function ConnectorSettingsBlock({
 	settings,

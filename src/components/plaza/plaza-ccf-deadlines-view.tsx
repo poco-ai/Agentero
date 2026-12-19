@@ -46,7 +46,7 @@ import {
 	ccfCategoriesOf,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
 

@@ -20,7 +20,7 @@ import {
 	type FeatureViewType,
 	openFeatureWindow,
 } from "@/lib/shell/feature-window";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { currentVaultSession } from "@/lib/vault/store";
 import { commitMainPanelRemoval } from "@/lib/workspace/dock-transfer";
 import { hasUnsavedChanges, prepareLeave } from "@/lib/workspace/prepare-leave";

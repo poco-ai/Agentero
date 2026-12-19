@@ -42,7 +42,7 @@ import { libraryStore } from "@/lib/paper/library-store";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";

@@ -28,7 +28,7 @@ import { startCookieImportProjection } from "@/lib/web-view/cookie-import-task";
 import { activeReadingPath } from "@/lib/workspace/navigation";
 // Side-effect: register catalog title lookup for JobCenter task subjects.
 import "@/lib/paper/task-label";
-import { validateRestoredVault } from "@/lib/vault/actions";
+import { validateRestoredVault } from "@/lib/workspace/vault-actions";
 import { setTree, setTreeLoading, vaultStore } from "@/lib/vault/store";
 
 export function useAppBootstrap(): void {

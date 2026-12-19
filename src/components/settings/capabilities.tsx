@@ -24,7 +24,7 @@ import {
 import { accountWebOrigin } from "@/lib/account/client";
 import { cn } from "@/lib/core/utils";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function CloudCapabilities({
 	user,

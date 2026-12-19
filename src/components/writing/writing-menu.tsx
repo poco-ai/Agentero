@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/context-menu";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
 import {

@@ -48,7 +48,7 @@ import {
 	isImportTempPath,
 	normalizeDroppedPath,
 } from "@/lib/shell/external-file-drop";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/platform/notify";
 import {
 	addPaperSearchDraft,
 	bumpLookupOpenSignal,

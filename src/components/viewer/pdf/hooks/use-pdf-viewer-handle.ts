@@ -42,7 +42,7 @@ import { setFocusedLayoutRegion } from "@/lib/pdf/layout";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { planVisualTraceJump } from "@/lib/pdf/visual-trace-jump";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { writeVaultBytes } from "@/lib/vault/fs";
 
 /** Longest edge of a figure-rail thumbnail crop (px). */

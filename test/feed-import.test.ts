@@ -5,7 +5,7 @@ const { lookupSubmit, notifyError } = vi.hoisted(() => ({
 	notifyError: vi.fn(),
 }));
 vi.mock("@/lib/paper/import-actions", () => ({ lookupSubmit }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError }));
 vi.mock("@/generated/bindings", () => ({ commands: {} }));
 vi.mock("@/lib/platform/ipc", () => ({ callCommand: vi.fn() }));
 

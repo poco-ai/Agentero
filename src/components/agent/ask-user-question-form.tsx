@@ -21,7 +21,7 @@ import {
 import type { AskUserAnswer, AskUserQuestion } from "@/lib/agent/chat-state";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /** ACP response adapters consume labels in question order; UI state belongs to Questionnaire. */
 export function AskUserQuestionForm({

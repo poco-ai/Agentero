@@ -15,7 +15,7 @@ import {
 	loadSettings,
 	saveSettingsAsync,
 } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const CARSI_LABEL_KEYS = {

@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import {
 	emptyLibraryFilters,

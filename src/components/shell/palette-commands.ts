@@ -28,7 +28,7 @@ import {
 	openVault,
 	refreshAll,
 	revealSelectedInFinder,
-} from "@/lib/vault/actions";
+} from "@/lib/workspace/vault-actions";
 import { getVaultPath } from "@/lib/vault/store";
 import {
 	closeTabOrWindow,

@@ -16,7 +16,7 @@ import {
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { errorText } from "@/lib/core/error";
 import { openPlazaMentionPath } from "@/lib/plaza/mention-open";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	focusSidebarFilesPath,
 	openOrActivateSidebarTarget,

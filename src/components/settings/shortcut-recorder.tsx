@@ -5,7 +5,7 @@ import { commands } from "@/generated/bindings";
 import { cn } from "@/lib/core/utils";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import {
 	formatShortcut,
 	type ShortcutDisplay,

@@ -6,7 +6,7 @@
 
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import type { ApiError } from "@/lib/platform/ipc";
-import { errorMessage } from "@/lib/shell/notify";
+import { errorMessage } from "@/lib/platform/notify";
 import {
 	emptySyncConfig,
 	type SyncBackendConfig,

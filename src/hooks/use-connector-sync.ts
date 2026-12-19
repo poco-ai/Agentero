@@ -17,7 +17,7 @@ import {
 import { connectorStatusError } from "@/lib/paper/import/connector-errors";
 import { scheduleLibraryRefresh } from "@/lib/paper/library-store";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault";
 import { getVaultPath, scheduleTreeRefresh } from "@/lib/vault/store";
 import { openPaper } from "@/lib/workspace/actions";
