@@ -1,34 +1,29 @@
 /**
  * Vault review store: tracks pending unreviewed file changes (`M`/`A`/`D`),
- * recently confirmed history, revert/accept actions with Undo support, and
+ * recently confirmed history, accept actions, and
  * cross-surface navigation into the right-sidebar Diff viewer.
  */
 
 import { createStore } from "zustand/vanilla";
-import { commands, events } from "@/generated/bindings";
-import i18n from "@/i18n";
+import { events } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { basenameOf, matchesVault, normalizePath } from "@/lib/core/path";
-import { callCommand } from "@/lib/platform/ipc";
-import { notifyError, notifyUndo } from "@/lib/platform/notify";
+import { matchesVault, normalizePath } from "@/lib/core/path";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	listenEventSafe,
 	listenWindowEventSafe,
 } from "@/lib/platform/tauri-events";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
-import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getVaultPath, refreshTree } from "@/lib/vault/store";
-import { applyDiskChange } from "@/lib/workspace/persistence";
+import { getVaultPath } from "@/lib/vault/store";
 import {
 	type ConfirmedReviewChange,
 	type ReviewChangeStatus,
 	type ReviewFileChange,
 	type ReviewSummary,
 	vaultReviewAccept,
-	vaultReviewGetDiff,
 	vaultReviewInit,
 	vaultReviewList,
 	vaultReviewSetBaseline,
@@ -205,124 +200,6 @@ export async function acceptReviewHunk(
 		);
 		if (!summary) return false;
 		applySummary(vaultPath, summary);
-		return true;
-	} catch (error) {
-		notifyError(errorText(error));
-		return false;
-	}
-}
-
-/**
- * Safely revert a pending file to its baseline content (or trash if newly added),
- * reload open editors via `applyDiskChange`, refresh the file tree when needed,
- * and offer an Undo toast to re-apply the discarded text.
- */
-export async function revertReviewFile(
-	vaultPath: string,
-	relPath: string,
-): Promise<boolean> {
-	try {
-		const diff = await vaultReviewGetDiff(vaultPath, relPath);
-		if (!diff) return false;
-		const absPath = joinVaultPath(vaultPath, diff.relPath);
-		const name = basenameOf(diff.relPath);
-
-		if (diff.status === "added") {
-			const discardedText = diff.afterText;
-			await callCommand(
-				() => commands.pathTrash({ vaultPath, rels: [diff.relPath] }),
-				{
-					fallback: "Failed to revert added file",
-				},
-			);
-			await refreshTree(vaultPath);
-			await refreshVaultReview(vaultPath);
-			notifyUndo(i18n.t("app:reviewDiff.revertedFile", { name }), {
-				actionLabel: i18n.t("app:reviewDiff.undo"),
-				onAction: () => {
-					void (async () => {
-						try {
-							await writeVaultFile(absPath, discardedText);
-							await refreshTree(vaultPath);
-							await refreshVaultReview(vaultPath);
-						} catch (error) {
-							notifyError(errorText(error));
-						}
-					})();
-				},
-			});
-			return true;
-		}
-
-		const discardedText = diff.afterText;
-		const wasDeleted = diff.status === "deleted";
-		await writeVaultFile(absPath, diff.beforeText);
-		await applyDiskChange(absPath);
-		if (wasDeleted) await refreshTree(vaultPath);
-		await refreshVaultReview(vaultPath);
-
-		notifyUndo(i18n.t("app:reviewDiff.revertedFile", { name }), {
-			actionLabel: i18n.t("app:reviewDiff.undo"),
-			onAction: () => {
-				void (async () => {
-					try {
-						if (wasDeleted) {
-							await callCommand(
-								() => commands.pathTrash({ vaultPath, rels: [diff.relPath] }),
-								{
-									fallback: "Failed to restore deletion",
-								},
-							);
-							await refreshTree(vaultPath);
-						} else {
-							await writeVaultFile(absPath, discardedText);
-							await applyDiskChange(absPath);
-						}
-						await refreshVaultReview(vaultPath);
-					} catch (error) {
-						notifyError(errorText(error));
-					}
-				})();
-			},
-		});
-		return true;
-	} catch (error) {
-		notifyError(errorText(error));
-		return false;
-	}
-}
-
-/**
- * Safely revert one hunk by writing `nextDiskContent` to disk, reloading open
- * editors, and offering Undo back to `previousDiskContent`.
- */
-export async function revertReviewHunk(
-	vaultPath: string,
-	relPath: string,
-	previousDiskContent: string,
-	nextDiskContent: string,
-): Promise<boolean> {
-	try {
-		const absPath = joinVaultPath(vaultPath, relPath);
-		const name = basenameOf(relPath);
-		await writeVaultFile(absPath, nextDiskContent);
-		await applyDiskChange(absPath);
-		await refreshVaultReview(vaultPath);
-
-		notifyUndo(i18n.t("app:reviewDiff.revertedHunk", { name }), {
-			actionLabel: i18n.t("app:reviewDiff.undo"),
-			onAction: () => {
-				void (async () => {
-					try {
-						await writeVaultFile(absPath, previousDiskContent);
-						await applyDiskChange(absPath);
-						await refreshVaultReview(vaultPath);
-					} catch (error) {
-						notifyError(errorText(error));
-					}
-				})();
-			},
-		});
 		return true;
 	} catch (error) {
 		notifyError(errorText(error));

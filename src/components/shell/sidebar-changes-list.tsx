@@ -29,12 +29,9 @@ import type {
 	ReviewChangeStatus,
 	ReviewFileChange,
 } from "@/lib/review/api";
-import {
-	acceptAllReviewFiles,
-	acceptReviewFile,
-	revertReviewFile,
-} from "@/lib/review/store";
+import { acceptAllReviewFiles, acceptReviewFile } from "@/lib/review/store";
 import { DIFF_TONES } from "@/lib/ui/diff-tokens";
+import { revertReviewFile } from "@/lib/workspace/actions/review-revert";
 
 function statusLetter(status: ReviewChangeStatus): "M" | "A" | "D" {
 	if (status === "added") return "A";

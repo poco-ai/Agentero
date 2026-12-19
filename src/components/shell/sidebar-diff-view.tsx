@@ -76,12 +76,14 @@ import {
 	acceptReviewFile,
 	acceptReviewHunk,
 	refreshVaultReview,
-	revertReviewFile,
-	revertReviewHunk,
 } from "@/lib/review/store";
 import { DIFF_STAT_CLASS, DIFF_TONES } from "@/lib/ui/diff-tokens";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
+import {
+	revertReviewFile,
+	revertReviewHunk,
+} from "@/lib/workspace/actions/review-revert";
 import { applyDiskChange } from "@/lib/workspace/persistence";
 
 type DiffDisplayMode = "prose" | "unified";
