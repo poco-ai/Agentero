@@ -119,16 +119,16 @@ pub struct LayoutRemoteAnalyzePdfResult {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudProgressPayload {
-    phase: String,
-    extracted_pages: Option<u64>,
-    total_pages: Option<u64>,
+    pub phase: String,
+    pub extracted_pages: Option<u64>,
+    pub total_pages: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    request_id: Option<String>,
+    pub request_id: Option<String>,
     /// 1-based chunk index when a provider splits one PDF into several jobs.
     #[serde(skip_serializing_if = "Option::is_none")]
-    segment_index: Option<u32>,
+    pub segment_index: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    segment_total: Option<u32>,
+    pub segment_total: Option<u32>,
 }
 
 /// Emit one `layout-remote:progress` event (payload shared by all engines).

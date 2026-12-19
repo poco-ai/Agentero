@@ -1,5 +1,5 @@
 import { createStore, useStore } from "zustand";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { isWorkStatusSectionId, type WorkStatusSectionId } from "./sections";
 
 /**

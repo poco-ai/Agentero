@@ -20,9 +20,9 @@
  * Both belong to tauri-plugin-notification / notify-rust, not to this app.
  */
 
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
-import { getSettings } from "@/lib/settings/react-store";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
+import { getSettings } from "@/lib/settings/store";
 
 export type SystemNotificationInput = {
 	title: string;

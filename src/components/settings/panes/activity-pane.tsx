@@ -11,6 +11,7 @@ import {
 	PageTitle,
 	settingsCardClassName,
 } from "@/components/settings/settings-layout";
+import { events, type UiRequestPayload } from "@/generated/bindings";
 import { useUsageBoard } from "@/hooks/use-usage-board";
 import {
 	type ActivityMetric,
@@ -21,10 +22,10 @@ import {
 	tokensReported,
 } from "@/lib/activity/board";
 import { track } from "@/lib/activity/track";
-import type { UiRequestPayload } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { emitToWindowSafe } from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 
 export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 	const { t } = useTranslation("settings");
@@ -282,10 +283,7 @@ async function openActivityPaper(
 	failure: string,
 ): Promise<void> {
 	try {
-		const [{ emitTo }, { WebviewWindow }] = await Promise.all([
-			import("@tauri-apps/api/event"),
-			import("@tauri-apps/api/webviewWindow"),
-		]);
+		const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
 		const main = await WebviewWindow.getByLabel("main");
 		if (!main) {
 			notifyError(failure);
@@ -296,7 +294,7 @@ async function openActivityPaper(
 			vaultPath,
 			path,
 		};
-		await emitTo("main", "ui:request", request);
+		await emitToWindowSafe(events.uiRequest, "main", request);
 		try {
 			await main.setFocus();
 		} catch {

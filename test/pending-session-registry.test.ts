@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createPendingSessionRegistry } from "@/lib/core/pending-session-registry";
+import { createPendingSessionRegistry } from "@/lib/agent/pending-session-registry";
 
 type Write = { id: string };
 

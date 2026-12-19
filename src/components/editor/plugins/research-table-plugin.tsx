@@ -24,7 +24,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { notifyError } from "@/lib/core/notify";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {
 	listResearchTables,
 	type ResearchTableSummary,
@@ -38,9 +38,9 @@ import {
 	previewRows,
 	type ResearchTable,
 } from "@/lib/research-table/model";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 
 const Grid = lazy(() =>
 	import("@/components/research-table/table-grid").then((m) => ({

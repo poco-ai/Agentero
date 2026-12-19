@@ -7,7 +7,6 @@
 //!
 //! Assembly lives in [`app`]; domain logic in [`features`].
 
-#[cfg(feature = "desktop")]
 mod app;
 /// Cross-cutting foundations (error, fs, paths, logging helpers).
 pub mod core;
@@ -18,7 +17,6 @@ pub mod features;
 /// External integrations (bridge, MCP, remote vault, cloud sync).
 /// Desktop-only; CLI must not depend on these.
 pub mod integration;
-#[cfg(feature = "desktop")]
 pub use app::run;
 
 /// Point the unit-test binary's XDG config/data/cache/state homes at a fresh

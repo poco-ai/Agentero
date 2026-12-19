@@ -6,11 +6,11 @@ import {
 	type UsePdfLayoutTranslateOptions,
 	usePdfLayoutTranslate,
 } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
+import type { JobSnapshot } from "@/generated/bindings";
 import {
 	type BackgroundTask,
 	backgroundTasksStore,
-} from "@/lib/core/background-tasks";
-import type { JobSnapshot } from "@/lib/core/bindings";
+} from "@/lib/jobs/background-tasks";
 import type { PdfLayoutSidecar } from "@/lib/pdf/layout/io";
 import { LAYOUT_TEXT_ORDER_VERSION } from "@/lib/pdf/layout/io";
 import type { LayoutTranslateSidecar } from "@/lib/pdf/layout/layout-translate";
@@ -133,14 +133,14 @@ vi.mock("@/lib/pdf/layout/translation-job", () => ({
 	},
 }));
 
-vi.mock("@/lib/core/tasks", async (importOriginal) => ({
+vi.mock("@/lib/jobs/tasks", async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	cancelTask: (id: string) => {
 		io.cancels.push(id);
 	},
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: (...args: unknown[]) => io.errors.push(args),
 	notifyWarning: (...args: unknown[]) => io.warnings.push(args),
 	notifySuccess: () => {},

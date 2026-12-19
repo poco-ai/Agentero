@@ -29,7 +29,7 @@ vi.mock("@/lib/agent/selection-quick-chat", () => ({
 	runSelectionQuickChat: mocks.quick,
 	runSelectionAddToChat: mocks.add,
 }));
-vi.mock("@/lib/core/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
+vi.mock("@/lib/platform/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
 vi.mock("@/lib/pdf/translate", () => ({
 	createTranslateRecord: vi.fn(),
 	runSelectionTranslate: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock("@/lib/shell/shortcuts", () => ({
 	getShortcut: mocks.getShortcut,
 	resolveShortcutId: mocks.resolve,
 }));
-vi.mock("@/lib/settings/react-store", () => ({
+vi.mock("@/lib/settings/store", () => ({
 	settingsStore: {
 		getState: () => mocks.settings,
 		subscribe: (listener: () => void) => {

@@ -2,8 +2,8 @@ import { CloudDownload, LoaderCircle, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatLocaleTimestamp } from "@/i18n";
-import { errorMessage, notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import type { SyncProgressEvent } from "@/lib/sync/api";
 import {
 	type CloudVaultItem,

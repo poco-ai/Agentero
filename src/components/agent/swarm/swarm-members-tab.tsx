@@ -27,8 +27,8 @@ import {
 	type SwarmSnapshot,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
-import { scrollBehavior } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
+import { scrollBehavior } from "@/lib/platform/motion";
 
 export type SwarmMembersTabProps = {
 	swarm: SwarmSnapshot;

@@ -9,8 +9,8 @@
 import { appCacheDir, join } from "@tauri-apps/api/path";
 import { mkdir, readDir, remove, stat } from "@tauri-apps/plugin-fs";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { isTauri } from "@/lib/core/tauri";
 import { reflowIrCacheDirectory } from "@/lib/pdf/reflow/cache";
+import { isTauri } from "@/lib/platform/tauri";
 
 const IR_DIR = "reflow-ir";
 const BUILD_DIR = "reflow-build";

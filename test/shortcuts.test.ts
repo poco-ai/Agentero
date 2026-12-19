@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/core/tauri", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/core/tauri")>();
+vi.mock("@/lib/platform/tauri", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/platform/tauri")>();
 	return {
 		...actual,
 		getPlatformOS: vi.fn(() => "macos"),
 	};
 });
 
-import { getPlatformOS } from "@/lib/core/tauri";
+import { getPlatformOS } from "@/lib/platform/tauri";
 import { loadSettings, saveSettings } from "@/lib/settings";
 import {
 	findShortcutConflict,

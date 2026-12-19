@@ -42,7 +42,8 @@ export type BuiltinLibraryColumnKey =
 	| "publication"
 	| "tags"
 	| "id"
-	| "citations";
+	| "citations"
+	| "progress";
 
 /** Sortable / customizable columns in the papers Library table, including custom properties. */
 export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
@@ -69,6 +70,7 @@ export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
 	"tags",
 	"id",
 	"citations",
+	"progress",
 	"addedAt",
 ];
 
@@ -529,6 +531,8 @@ export type DecisionSettings = {
 	smartHighlight: boolean;
 	/** In-flight smart-highlight batches. One of 1, 2, 4, 16. */
 	smartHighlightConcurrency: number;
+	/** Scoring questions per request. One of 8, 16, 32, 64. */
+	smartHighlightQuestionLimit: number;
 	/** Seconds for one smart-highlight batch, counted from send. */
 	smartHighlightTimeoutSecs: number;
 };

@@ -18,8 +18,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { changelogStore, refreshChangelog } from "@/lib/update/changelog";
 import { getUpdateReleaseUrl } from "@/lib/update/release";
 import type { ChangelogView } from "@/lib/update/types";

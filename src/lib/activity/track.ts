@@ -3,13 +3,13 @@
  * to Host `activity_record_events` → XDG `usage.sqlite`.
  */
 
+import type { Json } from "@/generated/bindings";
 import { type ActivityRecord, recordActivityEvents } from "@/lib/activity/api";
 import { type ActivityKind, isActivityKind } from "@/lib/activity/kinds";
-import type { Json } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import { toVaultRelative } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { getVaultPath } from "@/lib/vault/store";
 
 const FLUSH_MS = 5000;

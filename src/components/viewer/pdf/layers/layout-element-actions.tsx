@@ -35,8 +35,6 @@ import {
 } from "@/lib/agent/selection-quick-chat";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { addVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { notifyError } from "@/lib/core/notify";
 import type { PdfAskAnchor, PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
@@ -49,6 +47,8 @@ import {
 import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
 import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-rects";
 import { unionNormalizedRegions } from "@/lib/pdf/region";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/shell/notify";
 
 type DocumentManagerCapability = ReturnType<
 	typeof useDocumentManagerCapability

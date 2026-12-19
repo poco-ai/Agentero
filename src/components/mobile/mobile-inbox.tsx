@@ -5,13 +5,13 @@ import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { notifyError } from "@/lib/core/notify";
+import type { PaperMetadata } from "@/lib/paper/types";
 import {
 	readJsonStorage,
 	removeStorageKey,
 	writeJsonStorage,
-} from "@/lib/core/storage";
-import type { PaperMetadata } from "@/lib/paper/types";
+} from "@/lib/platform/storage";
+import { notifyError } from "@/lib/shell/notify";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { emptyLibraryFilters, filterLibraryPapers } from "./library-filters";
 import { MobileSheet } from "./mobile-sheet";

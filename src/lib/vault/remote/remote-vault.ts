@@ -2,16 +2,16 @@
  * Remote vault client (SSH/SFTP). Host commands live in `src-tauri/src/integration/remote/commands.rs`.
  */
 
-import type { CatalogEntry, ProbeResult } from "@/lib/agent/api-types";
 import {
 	commands,
 	type FsDirEntry,
 	type RemoteSessionInfo,
 	type SshConfigHost_Serialize,
-} from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import type { CatalogEntry, ProbeResult } from "@/lib/agent/api-types";
+import { callCommand } from "@/lib/platform/ipc";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type { RemoteSessionInfo };
 export type RemoteDirEntry = FsDirEntry;
@@ -80,7 +80,7 @@ export async function remoteConnect(args: {
 	if (!isTauri()) {
 		throw new Error("Remote vault requires the desktop app");
 	}
-	return callApiResult(() => commands.remoteConnect(args), {
+	return callCommand(() => commands.remoteConnect(args), {
 		fallback: "Failed to connect remote vault",
 	});
 }
@@ -95,7 +95,7 @@ export type SshConfigHost = {
 /** Host entries from `~/.ssh/config` for connect-dialog suggestions (#339). */
 export async function remoteSshConfigHosts(): Promise<SshConfigHost[]> {
 	if (!isTauri()) return [];
-	const hosts = await callApiResult(() => commands.remoteSshConfigHosts());
+	const hosts = await callCommand(() => commands.remoteSshConfigHosts());
 	return hosts.map((host: SshConfigHost_Serialize) => ({
 		alias: host.alias,
 		user: host.user ?? undefined,
@@ -116,7 +116,7 @@ export async function remoteEnsureVault(
 	sessionId: string,
 	locale?: string,
 ): Promise<RemoteVaultEnsureResult> {
-	return callApiResult(
+	return callCommand(
 		() => commands.remoteVaultEnsure({ sessionId, locale: locale ?? null }),
 		{
 			fallback: "Failed to update remote vault skills",
@@ -126,7 +126,7 @@ export async function remoteEnsureVault(
 
 export async function remoteDisconnect(sessionId: string): Promise<void> {
 	if (!isTauri()) return;
-	await callApiResult(() => commands.remoteDisconnect({ sessionId }), {
+	await callCommand(() => commands.remoteDisconnect({ sessionId }), {
 		fallback: "Failed to disconnect",
 	});
 }
@@ -135,7 +135,7 @@ export async function remoteList(
 	sessionId: string,
 	path = "",
 ): Promise<RemoteDirEntry[]> {
-	return callApiResult(() => commands.remoteList({ sessionId, path }), {
+	return callCommand(() => commands.remoteList({ sessionId, path }), {
 		fallback: "Failed to list remote directory",
 	});
 }
@@ -144,7 +144,7 @@ export async function remoteReadText(
 	sessionId: string,
 	path: string,
 ): Promise<string> {
-	return callApiResult(() => commands.remoteReadText({ sessionId, path }), {
+	return callCommand(() => commands.remoteReadText({ sessionId, path }), {
 		fallback: "Failed to read remote file",
 	});
 }
@@ -154,7 +154,7 @@ export async function remoteWriteText(
 	path: string,
 	content: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.remoteWriteText({ sessionId, path, content }),
 		{
 			fallback: "Failed to write remote file",
@@ -166,7 +166,7 @@ export async function remoteMkdir(
 	sessionId: string,
 	path: string,
 ): Promise<void> {
-	await callApiResult(() => commands.remoteMkdir({ sessionId, path }), {
+	await callCommand(() => commands.remoteMkdir({ sessionId, path }), {
 		fallback: "Failed to mkdir",
 	});
 }
@@ -176,7 +176,7 @@ export async function remoteRemove(
 	path: string,
 	recursive = true,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.remoteRemove({ sessionId, path, recursive }),
 		{
 			fallback: "Failed to remove remote path",
@@ -189,7 +189,7 @@ export async function remoteWriteBytes(
 	path: string,
 	data: Uint8Array,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() =>
 			commands.remoteWriteBytes({ sessionId, path, data: Array.from(data) }),
 		{
@@ -202,7 +202,7 @@ export async function remotePaperGet(
 	sessionId: string,
 	args: { path?: string; id?: string },
 ): Promise<unknown> {
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.remotePaperGet({
 				sessionId,
@@ -231,7 +231,7 @@ export function parseRemoteJoinedPath(
 }
 
 export async function remotePaperList(sessionId: string): Promise<unknown[]> {
-	return callApiResult(() => commands.remotePaperList({ sessionId }), {
+	return callCommand(() => commands.remotePaperList({ sessionId }), {
 		fallback: "Failed to list papers",
 	});
 }
@@ -239,7 +239,7 @@ export async function remotePaperList(sessionId: string): Promise<unknown[]> {
 export async function remotePaperRescan(
 	sessionId: string,
 ): Promise<{ count: number }> {
-	return callApiResult(() => commands.remotePaperRescan({ sessionId }), {
+	return callCommand(() => commands.remotePaperRescan({ sessionId }), {
 		fallback: "Failed to rescan",
 	});
 }
@@ -254,7 +254,7 @@ export type RemoteAgentScanResponse = {
 export async function remoteAgentScan(
 	sessionId: string,
 ): Promise<RemoteAgentScanResponse> {
-	return callApiResult(() => commands.remoteAgentScan({ sessionId }), {
+	return callCommand(() => commands.remoteAgentScan({ sessionId }), {
 		fallback: "Failed to scan remote agents",
 	});
 }
@@ -264,7 +264,7 @@ export async function remoteAgentProbe(
 	sessionId: string,
 	templateId: string,
 ): Promise<ProbeResult> {
-	return callApiResult(
+	return callCommand(
 		() => commands.remoteAgentProbe({ sessionId, templateId }),
 		{
 			fallback: "Failed to probe remote agent",
@@ -280,7 +280,7 @@ export async function remoteAgentOpenInstallTerminal(
 	sessionId: string,
 	templateId: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.remoteAgentOpenInstallTerminal({ sessionId, templateId }),
 		{
 			fallback: "Failed to open remote install terminal",
@@ -293,7 +293,7 @@ export async function remoteCacheFile(
 	sessionId: string,
 	path: string,
 ): Promise<string> {
-	const r = await callApiResult(
+	const r = await callCommand(
 		() => commands.remoteCacheFile({ sessionId, path }),
 		{
 			fallback: "Failed to cache remote file",
@@ -306,7 +306,7 @@ export async function remoteCacheFile(
 export async function remoteCacheClear(
 	sessionId?: string | null,
 ): Promise<{ freedBytes: number }> {
-	return callApiResult(
+	return callCommand(
 		() => commands.remoteCacheClear({ sessionId: sessionId ?? null }),
 		{
 			fallback: "Failed to clear remote cache",

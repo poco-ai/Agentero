@@ -63,29 +63,32 @@ import { PaperNoteMenu } from "@/components/workspace/paper-note-switcher";
 import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
 import { sidebarTabIcon } from "@/components/workspace/tab-icon";
-import { useAgentScope } from "@/hooks/use-agent-scope";
+import {
+	AgentSessionScopeContext,
+	useAgentScope,
+} from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
 	useSettings,
+	useSwarmStore,
 	useUiStore,
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
-import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import { listAgents } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
-import { swarmStore, useSwarmStore } from "@/lib/agent/swarm-store";
+import { swarmStore } from "@/lib/agent/swarm-store";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
-import type { ApiError } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import type { ApiError } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	type SidebarLauncherItemId,

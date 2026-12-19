@@ -1,6 +1,7 @@
 import type {
 	ActiveGraph,
 	CameraTarget,
+	GraphLayoutMode,
 	GraphNode,
 	GraphNodeStyle,
 	GraphScope,
@@ -80,20 +81,57 @@ export function computeNodeRadius(
 	return 14 + Math.min(7, degree * 1.1);
 }
 
+export interface LineageLayoutOptions {
+	direction?: "asc" | "desc";
+	nodeStyle?: GraphNodeStyle;
+	nodeMonths?: ReadonlyMap<string, number | null>;
+}
+
+/**
+ * Extract 1–12 publication month from a catalog `date` (`YYYY-MM` / `YYYY-MM-DD`)
+ * or a standard arXiv identifier (`YYMM.NNNNN`).
+ */
+export function parsePaperMonth(
+	date?: string | null,
+	arxivId?: string | null,
+): number | null {
+	if (date) {
+		const m = date.trim().match(/^(\d{4})[-/](\d{1,2})(?:$|[-/T\s])/);
+		if (m) {
+			const month = Number(m[2]);
+			if (Number.isInteger(month) && month >= 1 && month <= 12) return month;
+		}
+	}
+	if (arxivId) {
+		const m = arxivId
+			.trim()
+			.match(/^(?:arXiv:)?(\d{2})(0[1-9]|1[0-2])\.\d{4,5}/i);
+		if (m) {
+			const month = Number(m[2]);
+			if (Number.isInteger(month) && month >= 1 && month <= 12) return month;
+		}
+	}
+	return null;
+}
+
 /**
  * Compute deterministic Vertical Citation Lineage positions:
- * - Library & Ghost papers arranged top-to-bottom by publication year
- *   (older foundational papers at top -> newer papers at bottom; unknown year
- *   at the bottom band).
+ * - Library & Ghost papers arranged top-to-bottom by publication year & month
+ *   (ascending or descending; unknown year at the bottom band), wrapping
+ *   wide bands into balanced sub-rows and expanding vertically as needed.
  * - Vault notes & unfolded paper sub-notes placed along a parallel right-hand
- *   semantic track, vertically aligned near the papers they bridge to.
+ *   semantic track cleared past the widest paper sub-row.
  */
 export function computeLineageLayout(
 	graph: ActiveGraph,
 	focusNodeId: string | null,
 	width: number,
 	height: number,
+	options?: LineageLayoutOptions,
 ): LineageLayoutResult {
+	const direction = options?.direction ?? "asc";
+	const nodeStyle = options?.nodeStyle ?? "year-bubble";
+	const nodeMonths = options?.nodeMonths;
 	const paperNodes = graph.nodes.filter(
 		(n) => n.kind === "paper" || n.kind === "ghost",
 	);
@@ -107,7 +145,7 @@ export function computeLineageLayout(
 	const yearBands: YearBand[] = [];
 
 	const safeW = Math.max(280, width);
-	const safeH = Math.max(280, height);
+	void height;
 
 	// Pure-notes vault fallback: center notes cleanly in a vertical rhythm
 	if (!hasPapers) {
@@ -138,55 +176,215 @@ export function computeLineageLayout(
 		};
 	}
 
-	// Collect distinct known years ascending, plus optional null band at bottom
-	const knownYears = Array.from(
-		new Set(
-			paperNodes
-				.map((p) => p.year)
-				.filter((yr): yr is number => yr !== null && Number.isFinite(yr)),
-		),
-	).sort((a, b) => a - b);
+	const paperAreaWidth = hasNotes ? safeW * 0.62 : safeW * 0.84;
+	const spacingX = nodeStyle === "compact-pill" ? 168 : 124;
+	const maxPerRow =
+		nodeStyle === "compact-pill"
+			? Math.max(2, Math.min(5, Math.floor(paperAreaWidth / spacingX)))
+			: Math.max(3, Math.min(7, Math.floor(paperAreaWidth / spacingX)));
+	const subRowGap = nodeStyle === "compact-pill" ? 48 : 54;
+	const subBandGap = 68;
+	const majorBandGap = 104;
 
-	const hasUnknownYear = paperNodes.some(
-		(p) => p.year === null || !Number.isFinite(p.year),
-	);
-
-	const bandKeys: Array<number | null> = [
-		...knownYears,
-		...(hasUnknownYear ? [null] : []),
-	];
-
-	const totalSpanY = Math.max(
-		240,
-		Math.min(Math.max(safeH - 170, bandKeys.length * 82), bandKeys.length * 98),
-	);
-	const startY = -totalSpanY / 2 + 12;
-	const stepY = bandKeys.length > 1 ? totalSpanY / (bandKeys.length - 1) : 0;
-
-	const spineX = hasNotes ? -Math.min(76, safeW * 0.16) : 0;
-	const noteTrackX = Math.min(144, Math.max(98, safeW * 0.28));
-
-	const bandToY = new Map<number | null, number>();
-	bandKeys.forEach((yr, idx) => {
-		const y = bandKeys.length === 1 ? 0 : startY + idx * stepY;
-		bandToY.set(yr, y);
-		yearBands.push({
-			year: yr,
-			label: yr === null ? "—" : String(yr),
-			y,
-		});
-	});
-
-	// Group papers by year band
-	const byBand = new Map<number | null, GraphNode[]>();
+	// Partition papers into known years (with optional month) and unknown-year nodes
+	const byYear = new Map<
+		number,
+		Array<{ node: GraphNode; month: number | null }>
+	>();
+	const unknownYearNodes: GraphNode[] = [];
 	for (const p of paperNodes) {
-		const key = p.year !== null && Number.isFinite(p.year) ? p.year : null;
-		const bucket = byBand.get(key);
-		if (bucket) bucket.push(p);
-		else byBand.set(key, [p]);
+		const year = p.year !== null && Number.isFinite(p.year) ? p.year : null;
+		if (year === null) {
+			unknownYearNodes.push(p);
+			continue;
+		}
+		const rawMonth = nodeMonths?.get(p.id) ?? parsePaperMonth(null, p.arxivId);
+		const month =
+			rawMonth !== null &&
+			Number.isInteger(rawMonth) &&
+			rawMonth >= 1 &&
+			rawMonth <= 12
+				? rawMonth
+				: null;
+		const list = byYear.get(year);
+		if (list) list.push({ node: p, month });
+		else byYear.set(year, [{ node: p, month }]);
 	}
 
-	for (const [bandKey, list] of byBand.entries()) {
+	const sortedYears = Array.from(byYear.keys()).sort((a, b) =>
+		direction === "desc" ? b - a : a - b,
+	);
+
+	interface TimelineBandSpec {
+		year: number | null;
+		month: number | null;
+		monthEnd: number | null;
+		isYearStart: boolean;
+		label: string;
+		nodes: GraphNode[];
+	}
+
+	const formatMonthBucketLabel = (
+		year: number,
+		minM: number,
+		maxM: number,
+	): string => {
+		const pad = (m: number) => String(m).padStart(2, "0");
+		return minM === maxM
+			? `${year}.${pad(minM)}`
+			: `${year}.${pad(minM)}–${pad(maxM)}`;
+	};
+
+	const bandSpecs: TimelineBandSpec[] = [];
+	const minBucketSize = Math.max(2, Math.floor(maxPerRow * 0.5));
+
+	for (const year of sortedYears) {
+		const yearItems = byYear.get(year) ?? [];
+		const yearOnly: GraphNode[] = [];
+		const byMonth = new Map<number, GraphNode[]>();
+		for (const item of yearItems) {
+			if (item.month === null) {
+				yearOnly.push(item.node);
+			} else {
+				const bucket = byMonth.get(item.month);
+				if (bucket) bucket.push(item.node);
+				else byMonth.set(item.month, [item.node]);
+			}
+		}
+
+		// Sparse years or single-month years collapse into one whole-year band
+		if (yearItems.length <= maxPerRow || byMonth.size < 2) {
+			bandSpecs.push({
+				year,
+				month: null,
+				monthEnd: null,
+				isYearStart: true,
+				label: String(year),
+				nodes: yearItems.map((i) => i.node),
+			});
+			continue;
+		}
+
+		const sortedMonths = Array.from(byMonth.keys()).sort((a, b) =>
+			direction === "desc" ? b - a : a - b,
+		);
+
+		const buckets: Array<{
+			minM: number;
+			maxM: number;
+			nodes: GraphNode[];
+		}> = [];
+
+		for (const m of sortedMonths) {
+			const mNodes = byMonth.get(m) ?? [];
+			const curr = buckets[buckets.length - 1];
+			if (!curr) {
+				buckets.push({ minM: m, maxM: m, nodes: [...mNodes] });
+				continue;
+			}
+			const nextMin = Math.min(curr.minM, m);
+			const nextMax = Math.max(curr.maxM, m);
+			const nextSpan = nextMax - nextMin;
+			const combined = curr.nodes.length + mNodes.length;
+			const canMerge =
+				(combined <= maxPerRow && nextSpan <= 5) ||
+				((curr.nodes.length < minBucketSize || mNodes.length < minBucketSize) &&
+					combined <= maxPerRow + 1 &&
+					nextSpan <= 5);
+			if (canMerge) {
+				curr.minM = nextMin;
+				curr.maxM = nextMax;
+				curr.nodes.push(...mNodes);
+			} else {
+				buckets.push({ minM: m, maxM: m, nodes: [...mNodes] });
+			}
+		}
+
+		// Tail orphan merge so the final sub-band isn't a lone sparse sliver
+		if (buckets.length > 1) {
+			const last = buckets[buckets.length - 1];
+			const prev = buckets[buckets.length - 2];
+			if (
+				last &&
+				prev &&
+				last.nodes.length < minBucketSize &&
+				prev.nodes.length + last.nodes.length <= maxPerRow + 2 &&
+				Math.max(prev.maxM, last.maxM) - Math.min(prev.minM, last.minM) <= 5
+			) {
+				prev.minM = Math.min(prev.minM, last.minM);
+				prev.maxM = Math.max(prev.maxM, last.maxM);
+				prev.nodes.push(...last.nodes);
+				buckets.pop();
+			}
+		}
+
+		// If everything merged into one wide bucket spanning >= 7 months, show whole year
+		if (
+			buckets.length === 1 &&
+			yearOnly.length === 0 &&
+			buckets[0] &&
+			buckets[0].maxM - buckets[0].minM >= 7
+		) {
+			bandSpecs.push({
+				year,
+				month: null,
+				monthEnd: null,
+				isYearStart: true,
+				label: String(year),
+				nodes: buckets[0].nodes,
+			});
+			continue;
+		}
+
+		const yearBandsList: Array<Omit<TimelineBandSpec, "isYearStart">> = [];
+		const pushYearOnlyBand = () => {
+			if (yearOnly.length > 0) {
+				yearBandsList.push({
+					year,
+					month: null,
+					monthEnd: null,
+					label: String(year),
+					nodes: yearOnly,
+				});
+			}
+		};
+
+		if (direction === "asc") pushYearOnlyBand();
+		for (const b of buckets) {
+			yearBandsList.push({
+				year,
+				month: b.minM,
+				monthEnd: b.maxM,
+				label: formatMonthBucketLabel(year, b.minM, b.maxM),
+				nodes: b.nodes,
+			});
+		}
+		if (direction === "desc") pushYearOnlyBand();
+
+		yearBandsList.forEach((b, idx) => {
+			bandSpecs.push({
+				...b,
+				isYearStart: idx === 0,
+			});
+		});
+	}
+
+	if (unknownYearNodes.length > 0) {
+		bandSpecs.push({
+			year: null,
+			month: null,
+			monthEnd: null,
+			isYearStart: true,
+			label: "—",
+			nodes: unknownYearNodes,
+		});
+	}
+
+	const bandSubRows: GraphNode[][][] = [];
+	let maxRowLen = 1;
+
+	for (const spec of bandSpecs) {
+		const list = [...spec.nodes];
 		list.sort((a, b) => {
 			if (a.id === focusNodeId) return -1;
 			if (b.id === focusNodeId) return 1;
@@ -206,19 +404,70 @@ export function computeLineageLayout(
 			return a.id.localeCompare(b.id);
 		});
 
-		const baseY = bandToY.get(bandKey) ?? 0;
-		const maxRowWidth = hasNotes ? safeW * 0.52 : safeW * 0.78;
-		const spacing = Math.min(
-			112,
-			Math.max(72, maxRowWidth / Math.max(1, list.length)),
-		);
+		const rowCount = Math.max(1, Math.ceil(list.length / maxPerRow));
+		const baseSize = Math.floor(list.length / rowCount);
+		const extra = list.length % rowCount;
+		const rows: GraphNode[][] = [];
+		let cursor = 0;
+		for (let r = 0; r < rowCount; r++) {
+			const size = baseSize + (r < extra ? 1 : 0);
+			const row = list.slice(cursor, cursor + size);
+			if (row.length > maxRowLen) maxRowLen = row.length;
+			rows.push(row);
+			cursor += size;
+		}
+		bandSubRows.push(rows);
+	}
 
-		list.forEach((paper, idx) => {
-			const offset = (idx - (list.length - 1) / 2) * spacing;
-			const staggerY = list.length >= 3 ? (idx % 2 === 0 ? -10 : 10) : 0;
-			targets.set(paper.id, {
-				x: spineX + offset,
-				y: baseY + staggerY,
+	const spineX = hasNotes ? -Math.min(76, safeW * 0.16) : 0;
+	const maxPaperHalfW = ((maxRowLen - 1) / 2) * spacingX;
+	const noteTrackX = maxPaperHalfW + 104;
+
+	// Adaptively stack bands vertically without clamping to safeH
+	const bandLayout: Array<{
+		spec: TimelineBandSpec;
+		topY: number;
+		rows: GraphNode[][];
+	}> = [];
+	let cursorY = 0;
+	let lastBottomY = 0;
+	for (let i = 0; i < bandSpecs.length; i++) {
+		const spec = bandSpecs[i];
+		if (!spec) continue;
+		const rows = bandSubRows[i] ?? [];
+		const innerH = Math.max(0, rows.length - 1) * subRowGap;
+		const gap = spec.isYearStart ? majorBandGap : subBandGap;
+		const topY = i === 0 ? 0 : lastBottomY + gap;
+		const bottomY = topY + innerH;
+		bandLayout.push({
+			spec,
+			topY,
+			rows,
+		});
+		lastBottomY = bottomY;
+		cursorY = bottomY;
+	}
+	const midOffsetY = cursorY / 2;
+
+	for (const band of bandLayout) {
+		const firstRowY = band.topY - midOffsetY;
+		yearBands.push({
+			year: band.spec.year,
+			month: band.spec.month,
+			monthEnd: band.spec.monthEnd,
+			isYearStart: band.spec.isYearStart,
+			label: band.spec.label,
+			y: firstRowY,
+		});
+
+		band.rows.forEach((row, rIdx) => {
+			const rowY = firstRowY + rIdx * subRowGap;
+			row.forEach((paper, idx) => {
+				const offset = (idx - (row.length - 1) / 2) * spacingX;
+				targets.set(paper.id, {
+					x: spineX + offset,
+					y: rowY,
+				});
 			});
 		});
 	}
@@ -329,13 +578,21 @@ export function stepForceLayout(
 	const isLarge = nCount > 160;
 	const repulsion = options.scope === "global" ? (isLarge ? 2600 : 3600) : 4200;
 	const idealLen = options.scope === "global" ? (isLarge ? 86 : 96) : 108;
-	const maxRepelDistSq = isLarge ? 320 * 320 : Number.POSITIVE_INFINITY;
+	const maxRepelDistSq = nCount > 80 ? 320 * 320 : Number.POSITIVE_INFINITY;
+
+	const simArr: Array<SimNodeState | undefined> = new Array(nCount);
+	const radiiArr: number[] = new Array(nCount);
+	for (let i = 0; i < nCount; i++) {
+		const node = nodes[i];
+		if (!node) continue;
+		simArr[i] = simNodes.get(node.id);
+		radiiArr[i] = options.radii?.get(node.id) ?? 0;
+	}
 
 	for (let i = 0; i < nCount; i++) {
 		const nodeA = nodes[i];
-		if (!nodeA) continue;
-		const a = simNodes.get(nodeA.id);
-		if (!a) continue;
+		const a = simArr[i];
+		if (!nodeA || !a) continue;
 
 		const isFocus =
 			nodeA.id === options.focusNodeId && options.scope === "local";
@@ -343,10 +600,9 @@ export function stepForceLayout(
 		a.vx -= a.x * gravity;
 		a.vy -= a.y * gravity;
 
+		const rA = radiiArr[i] ?? 0;
 		for (let j = i + 1; j < nCount; j++) {
-			const nodeB = nodes[j];
-			if (!nodeB) continue;
-			const b = simNodes.get(nodeB.id);
+			const b = simArr[j];
 			if (!b) continue;
 
 			let dx = b.x - a.x;
@@ -362,12 +618,7 @@ export function stepForceLayout(
 				distSq = dx * dx + dy * dy;
 			}
 			const dist = Math.sqrt(distSq);
-			const overlap = options.radii
-				? (options.radii.get(nodeA.id) ?? 0) +
-					(options.radii.get(nodeB.id) ?? 0) +
-					24 -
-					dist
-				: 0;
+			const overlap = options.radii ? rA + (radiiArr[j] ?? 0) + 24 - dist : 0;
 			const force = repulsion / (distSq + 160) + Math.max(0, overlap) * 0.28;
 			const fx = (dx / dist) * force;
 			const fy = (dy / dist) * force;
@@ -481,6 +732,7 @@ export function computeFitCamera(
 		height: number;
 		inspectorHeight?: number;
 		nodeStyle?: GraphNodeStyle;
+		layout?: GraphLayoutMode;
 	},
 ): CameraTarget {
 	if (graph.nodes.length === 0) {
@@ -514,8 +766,9 @@ export function computeFitCamera(
 	const padBottom = Math.max(64, (viewport.inspectorHeight ?? 0) + 28);
 	const availW = Math.max(160, viewport.width - 56);
 	const availH = Math.max(160, viewport.height - padTop - padBottom);
+	const minZoom = viewport.layout === "lineage" ? 0.62 : 0.45;
 	const zoom = Math.max(
-		0.45,
+		minZoom,
 		Math.min(1.22, Math.min(availW / bw, availH / bh)),
 	);
 

@@ -1,7 +1,7 @@
 //! List `*.table.json` files and the notes that embed one of them.
 
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::core::log_util::OpTimer;
 use crate::features::markdown::tables::{
     self, ResearchTableBacklinkArgs, ResearchTableBacklinkResult, ResearchTableListArgs,
@@ -15,17 +15,17 @@ use crate::features::markdown::tables::{
 #[tauri::command]
 pub async fn research_table_list(
     args: ResearchTableListArgs,
-) -> ApiResult<ResearchTableListResult> {
+) -> Result<ResearchTableListResult, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start("research_table_list");
         match tables::list_research_tables(args) {
             Ok(result) => {
                 op.finish_ok();
-                ApiResult::ok(result)
+                Ok(result)
             }
             Err(error) => {
                 op.finish_err(&error);
-                map_err(error)
+                Err(CommandError::from(error))
             }
         }
     })
@@ -36,17 +36,17 @@ pub async fn research_table_list(
 #[tauri::command]
 pub async fn research_table_backlinks(
     args: ResearchTableBacklinkArgs,
-) -> ApiResult<ResearchTableBacklinkResult> {
+) -> Result<ResearchTableBacklinkResult, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start("research_table_backlinks");
         match tables::research_table_backlinks(args) {
             Ok(result) => {
                 op.finish_ok();
-                ApiResult::ok(result)
+                Ok(result)
             }
             Err(error) => {
                 op.finish_err(&error);
-                map_err(error)
+                Err(CommandError::from(error))
             }
         }
     })
@@ -58,7 +58,7 @@ pub async fn research_table_backlinks(
 #[tauri::command]
 pub async fn analytics_query(
     args: agentero_core::features::analytics::AnalyticsQueryArgs,
-) -> ApiResult<agentero_core::features::analytics::AnalyticsQueryResult> {
+) -> Result<agentero_core::features::analytics::AnalyticsQueryResult, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start("analytics_query");
         let result = agentero_core::fs::resolve_vault(&args.vault_path).and_then(|vault| {
@@ -71,11 +71,11 @@ pub async fn analytics_query(
         match result {
             Ok(result) => {
                 op.finish_ok();
-                ApiResult::ok(result)
+                Ok(result)
             }
             Err(error) => {
                 op.finish_err(&error);
-                map_err(error)
+                Err(CommandError::from(error))
             }
         }
     })
@@ -87,7 +87,7 @@ pub async fn analytics_query(
 #[tauri::command]
 pub async fn analytics_export(
     args: agentero_core::features::analytics::AnalyticsExportArgs,
-) -> ApiResult<agentero_core::features::analytics::AnalyticsExportResult> {
+) -> Result<agentero_core::features::analytics::AnalyticsExportResult, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start("analytics_export");
         let result = agentero_core::fs::resolve_vault(&args.vault_path).and_then(|vault| {
@@ -96,11 +96,11 @@ pub async fn analytics_export(
         match result {
             Ok(result) => {
                 op.finish_ok();
-                ApiResult::ok(result)
+                Ok(result)
             }
             Err(error) => {
                 op.finish_err(&error);
-                map_err(error)
+                Err(CommandError::from(error))
             }
         }
     })

@@ -10,7 +10,7 @@
  * drop conversations.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import {
 	type AgentSessionRecord,
 	type AgentSessionStoreApi,
@@ -221,11 +221,6 @@ export const zenStore = createStore<ZenState>((set, get) => ({
 		set({ slots: [], activeSlotId: null });
 	},
 }));
-
-/** React binding for the module store (rows derive their own slot store). */
-export function useZenStore<T>(selector: (state: ZenState) => T): T {
-	return useStore(zenStore, selector);
-}
 
 /** Close the Zen tab: stop every slot's in-flight turn and drop the list. */
 export function closeZenWorkspace(): void {

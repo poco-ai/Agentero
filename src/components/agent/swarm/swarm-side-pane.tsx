@@ -1,3 +1,4 @@
+import { useSwarmStore } from "@/hooks/use-app-stores";
 /**
  * Right-side Swarm Panel (`SwarmSidePane`) modeled after Antigravity's
  * 4-tab Swarm UI:
@@ -8,7 +9,6 @@
  * - Preserves window-targeted `AgentPermissionDialog` queue tagged `[memberName]`
  */
 
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { OctagonX, PauseCircle, X } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,23 +27,22 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { events } from "@/generated/bindings";
 import type { PermissionRequest } from "@/lib/agent/api";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
 	type SwarmSidePaneTab,
 	subscribeSwarmEvents,
 	swarmStore,
-	useSwarmStore,
 } from "@/lib/agent/swarm-store";
 import {
 	isActiveSwarmStatus,
 	parseSwarmSessionId,
 } from "@/lib/agent/swarm-types";
-import { events } from "@/lib/core/bindings";
-import { errorMessage, notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
 import { cn } from "@/lib/core/utils";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 
 const TAB_ORDER: readonly SwarmSidePaneTab[] = [
 	"overview",
@@ -105,19 +104,16 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 	// Window-targeted permission request queue for standalone SwarmSidePane usage.
 	useEffect(() => {
 		if (!isTauri() || !handlePermissions) return;
-		return listenEventSafe(
-			events.agentPermissionRequest(getCurrentWebviewWindow()),
-			(payload) => {
-				const parsed = parseSwarmSessionId(payload.sessionId);
-				if (!parsed || (swarmId && parsed.swarmId !== swarmId)) return;
-				if (!claimInteractiveRequest(payload.requestId)) return;
-				const tagged: PermissionRequest = {
-					...payload,
-					title: `[${parsed.memberName}] ${payload.title}`,
-				};
-				setPermissionQueue((prev) => [...prev, tagged]);
-			},
-		);
+		return listenWindowEventSafe(events.agentPermissionRequest, (payload) => {
+			const parsed = parseSwarmSessionId(payload.sessionId);
+			if (!parsed || (swarmId && parsed.swarmId !== swarmId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			const tagged: PermissionRequest = {
+				...payload,
+				title: `[${parsed.memberName}] ${payload.title}`,
+			};
+			setPermissionQueue((prev) => [...prev, tagged]);
+		});
 	}, [handlePermissions, swarmId]);
 
 	const activeMembersCount = useMemo(() => {

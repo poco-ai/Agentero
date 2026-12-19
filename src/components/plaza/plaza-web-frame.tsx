@@ -33,9 +33,9 @@ import {
 } from "@/components/ui/tooltip";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { useIframeDragShield } from "@/hooks/use-iframe-drag-shield";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { importPlazaPaper, type PlazaImportRequest } from "@/lib/plaza/import";
 import { importedIdsInLibrary } from "@/lib/plaza/imported";
 import { usePlazaFrameZoom } from "./use-plaza-frame-zoom";

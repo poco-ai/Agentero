@@ -1,5 +1,5 @@
 use super::{BridgeController, BridgeDevice, BridgeOffer, BridgeStatus};
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -24,42 +24,46 @@ pub fn bridge_start(
     app: AppHandle,
     controller: State<'_, BridgeController>,
     args: BridgeStartArgs,
-) -> ApiResult<BridgeStatus> {
+) -> Result<BridgeStatus, CommandError> {
     match controller.start(app, args.vault_path, args.host_name, args.relay_endpoint) {
-        Ok(status) => ApiResult::ok(status),
-        Err(error) => map_err(error),
+        Ok(status) => Ok(status),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
 #[tauri::command]
-pub fn bridge_stop(controller: State<'_, BridgeController>) -> ApiResult<()> {
+pub fn bridge_stop(controller: State<'_, BridgeController>) -> Result<(), CommandError> {
     match controller.stop() {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(error),
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[tauri::command]
-pub fn bridge_status(controller: State<'_, BridgeController>) -> ApiResult<BridgeStatus> {
+pub fn bridge_status(
+    controller: State<'_, BridgeController>,
+) -> Result<BridgeStatus, CommandError> {
     match controller.status() {
-        Ok(status) => ApiResult::ok(status),
-        Err(error) => map_err(error),
+        Ok(status) => Ok(status),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
 #[tauri::command]
-pub fn bridge_offer(controller: State<'_, BridgeController>) -> ApiResult<BridgeOfferResult> {
+pub fn bridge_offer(
+    controller: State<'_, BridgeController>,
+) -> Result<BridgeOfferResult, CommandError> {
     let offer = match controller.offer() {
         Ok(offer) => offer,
-        Err(error) => return map_err(error),
+        Err(error) => return Err(CommandError::from(error)),
     };
     match offer.to_pair_url() {
-        Ok(url) => ApiResult::ok(BridgeOfferResult {
+        Ok(url) => Ok(BridgeOfferResult {
             offer,
             url: url.to_string(),
         }),
-        Err(error) => map_err(error),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -70,18 +74,20 @@ pub fn bridge_pair_respond(
     allowed: bool,
     write: bool,
     agent: bool,
-) -> ApiResult<bool> {
+) -> Result<bool, CommandError> {
     match controller.respond_to_pairing(&request_id, allowed, write, agent) {
-        Ok(found) => ApiResult::ok(found),
-        Err(error) => map_err(error),
+        Ok(found) => Ok(found),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
 #[tauri::command]
-pub fn bridge_devices(controller: State<'_, BridgeController>) -> ApiResult<Vec<BridgeDevice>> {
+pub fn bridge_devices(
+    controller: State<'_, BridgeController>,
+) -> Result<Vec<BridgeDevice>, CommandError> {
     match controller.devices() {
-        Ok(devices) => ApiResult::ok(devices),
-        Err(error) => map_err(error),
+        Ok(devices) => Ok(devices),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -89,12 +95,14 @@ pub fn bridge_devices(controller: State<'_, BridgeController>) -> ApiResult<Vec<
 pub fn bridge_revoke_device(
     controller: State<'_, BridgeController>,
     device_id: String,
-) -> ApiResult<bool> {
+) -> Result<bool, CommandError> {
     if device_id.trim().is_empty() {
-        return map_err(AppError::message("device ID is required"));
+        return Err(CommandError::from(AppError::message(
+            "device ID is required",
+        )));
     }
     match controller.revoke_device(&device_id) {
-        Ok(revoked) => ApiResult::ok(revoked),
-        Err(error) => map_err(error),
+        Ok(revoked) => Ok(revoked),
+        Err(error) => Err(CommandError::from(error)),
     }
 }

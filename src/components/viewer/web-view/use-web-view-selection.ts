@@ -10,10 +10,10 @@ import {
 	runSelectionAddToChat,
 	runSelectionQuickChat,
 } from "@/lib/agent/selection-quick-chat";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { getPlatformOS } from "@/lib/core/tauri";
-import { settingsStore } from "@/lib/settings/react-store";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { getPlatformOS } from "@/lib/platform/tauri";
+import { settingsStore } from "@/lib/settings/store";
 import { getShortcut, resolveShortcutId } from "@/lib/shell/shortcuts";
 import { toggleChat } from "@/lib/shell/ui-window-actions";
 import { webViewProxyOrigins } from "@/lib/web-view/proxy-url";

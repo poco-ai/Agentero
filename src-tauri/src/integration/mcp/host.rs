@@ -2,10 +2,11 @@
 //! index, and job cancellation. The shared tool surface calls these hooks
 //! and does not name Tauri itself.
 
-use agentero_mcp::{ImportContext, McpController, McpHost, McpStatus, MCP_STATUS_EVENT};
+use crate::app::events_contract::{emit_global, McpStatusEvent};
+use agentero_mcp::{ImportContext, McpController, McpHost, McpStatus};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 struct DesktopMcpHost {
     app: AppHandle,
@@ -60,7 +61,7 @@ impl McpHost for DesktopMcpHost {
     }
 
     fn on_status(&self, status: &McpStatus) {
-        let _ = self.app.emit(MCP_STATUS_EVENT, status);
+        let _ = emit_global(&self.app, &McpStatusEvent(status.clone()));
     }
 }
 

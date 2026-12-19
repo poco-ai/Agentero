@@ -11,9 +11,9 @@ import {
 	type ProbeEmbeddingResult,
 	type RecommendItem,
 	type RecommendResult,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { callCommand } from "@/lib/platform/ipc";
 
 /** Read models come straight from the generated wire contract. */
 export type { ProbeEmbeddingResult, RecommendItem, RecommendResult };
@@ -55,7 +55,7 @@ export async function probeEmbedding(opts?: {
 	apiKey?: string;
 	model?: string;
 }): Promise<ProbeEmbeddingResult> {
-	return callApi(
+	return callCommand(
 		() =>
 			commands.probeEmbedding({
 				baseUrl: opts?.baseUrl ?? null,
@@ -76,7 +76,7 @@ export async function recommendArxiv(opts: {
 	topN?: number;
 	force?: boolean;
 }): Promise<RecommendResult> {
-	return callApi(
+	return callCommand(
 		() =>
 			commands.recommendArxiv({
 				vaultPath: opts.vaultPath,
@@ -92,7 +92,7 @@ export async function recommendArxiv(opts: {
 export async function recommendArxivLast(
 	vaultPath: string,
 ): Promise<RecommendResult | null> {
-	const result = await callApi(
+	const result = await callCommand(
 		() => commands.recommendArxivLast({ vaultPath }),
 		{ fallback: "recommend.failed" },
 	);

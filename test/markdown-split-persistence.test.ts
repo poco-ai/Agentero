@@ -10,8 +10,8 @@ const write = vi.hoisted(() =>
 );
 const index = vi.hoisted(() => vi.fn(async () => {}));
 
-vi.mock("@/lib/core/tauri", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/lib/core/tauri")>()),
+vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/tauri")>()),
 	isTauri: () => true,
 }));
 vi.mock("@/lib/vault", async (importOriginal) => ({
@@ -20,14 +20,14 @@ vi.mock("@/lib/vault", async (importOriginal) => ({
 	writeVaultFile: write,
 }));
 vi.mock("@/lib/wiki/api", () => ({ applyWikiPaths: index }));
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
 	notifyReminder: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError, notifyReminder } from "@/lib/core/notify";
+import { notifyError, notifyReminder } from "@/lib/shell/notify";
 import { vaultStore } from "@/lib/vault/store";
 import { clearWikiVaultState } from "@/lib/wiki/store";
 import { applyDiskChange, persistFile } from "@/lib/workspace/persistence";

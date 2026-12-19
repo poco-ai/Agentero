@@ -1,6 +1,11 @@
 import type { EditorView, ViewUpdate } from "@codemirror/view";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { normalizeSlashes } from "@/lib/core/path";
+import {
+	callCommand,
+	callCommandResult,
+	fireCommand,
+} from "@/lib/platform/ipc";
 import {
 	ByteIndex,
 	editsFromUpdate,
@@ -79,7 +84,10 @@ function holdBackgroundPasses(session: TexLiveSession): void {
 	// The first layout comes from a background pass too — never hold it.
 	if (!layoutsSeen.has(session.id)) return;
 	if (!backgroundHolds.has(session.id)) {
-		void commands.rtexPauseBackground(session.id, true);
+		void fireCommand(
+			() => commands.rtexPauseBackground(session.id, true),
+			"rtexPauseBackground",
+		);
 	}
 	const timer = backgroundHolds.get(session.id);
 	if (timer) clearTimeout(timer);
@@ -87,7 +95,10 @@ function holdBackgroundPasses(session: TexLiveSession): void {
 		session.id,
 		setTimeout(() => {
 			backgroundHolds.delete(session.id);
-			void commands.rtexPauseBackground(session.id, false);
+			void fireCommand(
+				() => commands.rtexPauseBackground(session.id, false),
+				"rtexPauseBackground",
+			);
 		}, BACKGROUND_IDLE_MS),
 	);
 }
@@ -108,7 +119,10 @@ function attachEditor(
 	fileSessions.set(normalized(path), session.id);
 	const text = source.getText();
 	enqueue(path, async () => {
-		await commands.rtexSetDocument(session.id, rel, text);
+		await fireCommand(
+			() => commands.rtexSetDocument(session.id, rel, text),
+			"rtexSetDocument",
+		);
 	});
 }
 
@@ -129,7 +143,12 @@ function retain(session: TexLiveSession): TexLiveSession {
 	attachAllEditors(session);
 	// A reused session already delivered its first layout to an earlier pane;
 	// ask for a fresh one so this pane cannot sit on "waiting for first page".
-	if (active) void commands.rtexRequestLayout(session.id);
+	if (active) {
+		void fireCommand(
+			() => commands.rtexRequestLayout(session.id),
+			"rtexRequestLayout",
+		);
+	}
 	return session;
 }
 
@@ -149,15 +168,15 @@ export async function startTexLiveSession(
 	let pending = starting.get(key);
 	if (!pending) {
 		pending = (async () => {
-			const result = await commands.rtexStart(rootPath, vaultPath, true);
-			if (!result.ok || !result.data) {
-				throw new Error(result.error?.message ?? "cannot start rtex session");
-			}
+			const data = await callCommand(
+				() => commands.rtexStart(rootPath, vaultPath, true),
+				{ fallback: "cannot start rtex session" },
+			);
 			const session: TexLiveSession = {
-				id: result.data.sessionId,
+				id: data.sessionId,
 				rootPath,
-				projectRoot: result.data.projectRoot,
-				mainFile: result.data.mainFile,
+				projectRoot: data.projectRoot,
+				mainFile: data.mainFile,
 				refs: 0,
 			};
 			sessions.set(session.id, session);
@@ -180,7 +199,7 @@ async function finalizeStop(sessionId: string): Promise<void> {
 	for (const [path, id] of [...fileSessions]) {
 		if (id === sessionId) fileSessions.delete(path);
 	}
-	await commands.rtexStop(sessionId);
+	await fireCommand(() => commands.rtexStop(sessionId), "rtexStop");
 }
 
 /**
@@ -244,20 +263,22 @@ export function texLiveApplyUpdate(
 	holdBackgroundPasses(session);
 	enqueue(path, async () => {
 		for (const edit of [...edits].reverse()) {
-			const result = await commands.rtexEdit(
-				session.id,
-				rel,
-				edit.start,
-				edit.end,
-				edit.text,
+			const result = await callCommandResult(
+				() =>
+					commands.rtexEdit(session.id, rel, edit.start, edit.end, edit.text),
+				{ fallback: "rtexEdit failed" },
 			);
-			if (!result.ok) {
+			if (result.status === "error") {
 				// A file created after the session started is unknown to rtex;
 				// seed the whole buffer once, then later keystrokes use edits.
-				await commands.rtexSetDocument(
-					session.id,
-					rel,
-					update.state.doc.toString(),
+				await fireCommand(
+					() =>
+						commands.rtexSetDocument(
+							session.id,
+							rel,
+							update.state.doc.toString(),
+						),
+					"rtexSetDocument",
 				);
 				break;
 			}
@@ -276,7 +297,10 @@ export function texLiveSetDocument(path: string, text: string): void {
 	const rel = projectRelative(path, session.projectRoot);
 	if (!rel) return;
 	enqueue(path, async () => {
-		await commands.rtexSetDocument(session.id, rel, text);
+		await fireCommand(
+			() => commands.rtexSetDocument(session.id, rel, text),
+			"rtexSetDocument",
+		);
 	});
 }
 

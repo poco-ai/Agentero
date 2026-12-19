@@ -4,7 +4,7 @@
 //! main thread (Windows UI message pump) is never blocked.
 
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::core::usage::{
     clear_default, record_default, usage_board, usage_db_path, UsageBoard, UsageBoardQuery,
     UsageRecord,
@@ -22,17 +22,17 @@ pub struct ActivityRecordArgs {
 pub async fn activity_record_events(
     app: AppHandle,
     args: ActivityRecordArgs,
-) -> Result<ApiResult<usize>, String> {
+) -> Result<usize, CommandError> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     forward_to_telemetry(&app, &args.events);
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let _ = &app;
 
-    Ok(run_blocking(move || match record_default(&args.events) {
-        Ok(n) => ApiResult::ok(n),
-        Err(e) => map_err(e),
+    run_blocking(move || match record_default(&args.events) {
+        Ok(n) => Ok(n),
+        Err(e) => Err(CommandError::from(e)),
     })
-    .await)
+    .await
 }
 
 /// Project events to their sanitized PostHog shape and forward them. No-op
@@ -68,7 +68,7 @@ pub struct UsageBoardArgs {
 }
 
 #[tauri::command]
-pub async fn usage_board_query(args: UsageBoardArgs) -> ApiResult<UsageBoard> {
+pub async fn usage_board_query(args: UsageBoardArgs) -> Result<UsageBoard, CommandError> {
     run_blocking(move || {
         let query = UsageBoardQuery {
             vault: args.vault.clone(),
@@ -79,9 +79,9 @@ pub async fn usage_board_query(args: UsageBoardArgs) -> ApiResult<UsageBoard> {
         match usage_board(&usage_db_path(), &query) {
             Ok(mut board) => {
                 attach_paper_titles(&args.vault, &mut board);
-                ApiResult::ok(board)
+                Ok(board)
             }
-            Err(e) => map_err(e),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await
@@ -95,7 +95,7 @@ fn attach_paper_titles(vault: &str, board: &mut UsageBoard) {
     let root = std::path::Path::new(vault);
     for paper in &mut board.papers {
         let Ok(Some(record)) =
-            crate::features::paper::catalog::papers::get_by_path(root, &paper.path)
+            agentero_core::features::paper::catalog::papers::get_by_path(root, &paper.path)
         else {
             continue;
         };
@@ -107,10 +107,10 @@ fn attach_paper_titles(vault: &str, board: &mut UsageBoard) {
 }
 
 #[tauri::command]
-pub async fn usage_clear(args: UsageClearArgs) -> ApiResult<u64> {
+pub async fn usage_clear(args: UsageClearArgs) -> Result<u64, CommandError> {
     run_blocking(move || match clear_default(args.vault.as_deref()) {
-        Ok(n) => ApiResult::ok(n),
-        Err(e) => map_err(e),
+        Ok(n) => Ok(n),
+        Err(e) => Err(CommandError::from(e)),
     })
     .await
 }

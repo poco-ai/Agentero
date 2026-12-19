@@ -1,10 +1,10 @@
 import { deleteScopedFiles } from "@/lib/bridge/file-cache";
+import type { PaperMetadata } from "@/lib/paper/types";
 import {
 	readJsonStorage,
 	removeStorageKey,
 	writeJsonStorage,
-} from "@/lib/core/storage";
-import type { PaperMetadata } from "@/lib/paper/types";
+} from "@/lib/platform/storage";
 
 export type LibrarySnapshot = { papers: PaperMetadata[]; updated: number };
 export type PinnedPaper = {

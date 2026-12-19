@@ -1,8 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
 
-import { logger } from "@/lib/core/logger";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
+import { logger } from "@/lib/platform/logger";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";
 
 export function useSaveOnWindowClose() {

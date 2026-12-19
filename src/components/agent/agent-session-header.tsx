@@ -1,3 +1,4 @@
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
 /**
  * Compact Workspace Session Header Bar for Agent tabs (and popout window).
  *
@@ -49,10 +50,9 @@ import {
 	lookupSessionMeta,
 	sessionMetaKey,
 	sessionMetaStore,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export type AgentSessionHeaderProps = {
 	agentId: string | null;

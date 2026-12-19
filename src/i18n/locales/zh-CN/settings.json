@@ -934,10 +934,12 @@
 				"help": "仅在使用自建服务时打开。"
 			},
 			"model": {
-				"label": "模型"
+				"label": "模型",
+				"presetsAria": "模型预设"
 			},
 			"tier": {
-				"label": "解析档位"
+				"label": "解析档位",
+				"presetsAria": "解析档位预设"
 			},
 			"prompt": {
 				"label": "提示词",
@@ -991,6 +993,10 @@
 			"concurrency": {
 				"label": "并发请求数",
 				"description": "若自建模型出现请求排队，请调低此值。"
+			},
+			"questionLimit": {
+				"label": "单次请求上限",
+				"description": "限制每次请求包含的评分问题数量，默认值为 64。"
 			},
 			"timeout": {
 				"label": "单批超时（秒）",

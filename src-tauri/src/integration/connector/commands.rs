@@ -1,6 +1,6 @@
 //! Tauri commands for the Zotero Connector–compatible local server.
 
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 use crate::integration::connector::{ConnectorController, ConnectorStatus};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -9,8 +9,8 @@ use tauri::State;
 #[tauri::command]
 pub fn connector_get_status(
     ctrl: State<'_, Arc<ConnectorController>>,
-) -> ApiResult<ConnectorStatus> {
-    ApiResult::ok(ctrl.status())
+) -> Result<ConnectorStatus, CommandError> {
+    Ok(ctrl.status())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -23,7 +23,7 @@ pub struct ConnectorSetEnabledArgs {
 pub async fn connector_set_enabled(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetEnabledArgs,
-) -> Result<ApiResult<ConnectorStatus>, String> {
+) -> Result<ConnectorStatus, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let op = OpTimer::start_with("connector_set_enabled", format!("enabled={}", args.enabled));
@@ -44,7 +44,7 @@ pub async fn connector_set_enabled(
             status.listening, status.port
         ));
     }
-    Ok(ApiResult::ok(status))
+    Ok(status)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -59,9 +59,9 @@ pub fn connector_set_vault(
     window: tauri::WebviewWindow,
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetVaultArgs,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     ctrl.set_target(args.vault_path, args.parent_dir, window.label());
-    ApiResult::ok(())
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -76,9 +76,9 @@ pub struct ConnectorSetParentDirArgs {
 pub fn connector_set_parent_dir(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetParentDirArgs,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     ctrl.set_parent_dir(args.parent_dir);
-    ApiResult::ok(())
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -91,7 +91,7 @@ pub struct ConnectorSetPortArgs {
 pub async fn connector_set_port(
     ctrl: State<'_, Arc<ConnectorController>>,
     args: ConnectorSetPortArgs,
-) -> Result<ApiResult<ConnectorStatus>, String> {
+) -> Result<ConnectorStatus, CommandError> {
     let ctrl = Arc::clone(&ctrl);
-    Ok(ApiResult::ok(ctrl.set_port(args.port).await))
+    Ok(ctrl.set_port(args.port).await)
 }

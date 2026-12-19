@@ -5,5 +5,4 @@
 
 pub use agentero_core::features::paper::discovery::pwc::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

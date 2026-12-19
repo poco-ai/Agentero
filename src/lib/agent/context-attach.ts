@@ -8,15 +8,15 @@
  * cross-window popout.
  */
 
-import { isTauri } from "@/lib/core/tauri";
-import { broadcastSafe } from "@/lib/core/tauri-events";
+import {
+	type AgentAttachContextPayload,
+	emitWindowEvent,
+	listenWindowEvent,
+	WINDOW_EVENTS,
+} from "@/lib/shell/window-events";
 
-export const AGENT_ATTACH_CONTEXT_EVENT = "agent:attach-context";
-
-export type AgentAttachContextPayload = {
-	/** Absolute (or vault-relative) paths; Agent converts to vault-relative. */
-	paths: string[];
-};
+export const AGENT_ATTACH_CONTEXT_EVENT = WINDOW_EVENTS.agentAttachContext;
+export type { AgentAttachContextPayload };
 
 type Listener = (paths: string[]) => void;
 
@@ -55,23 +55,23 @@ export function broadcastAgentAttachContext(paths: string[]): void {
 	const normalized = paths.filter(Boolean);
 	if (!normalized.length) return;
 	setPendingAgentContextPaths(normalized);
-	broadcastSafe(AGENT_ATTACH_CONTEXT_EVENT, {
+	emitWindowEvent(WINDOW_EVENTS.agentAttachContext, {
 		paths: normalized,
-	} satisfies AgentAttachContextPayload);
+	});
 }
 
 export async function listenAgentAttachContext(
 	handler: (paths: string[]) => void,
 ): Promise<() => void> {
-	if (!isTauri()) return () => {};
-	const { listen } = await import("@tauri-apps/api/event");
-	return listen<AgentAttachContextPayload>(
-		AGENT_ATTACH_CONTEXT_EVENT,
-		(event) => {
-			const paths = event.payload?.paths;
+	const dispose = listenWindowEvent(
+		WINDOW_EVENTS.agentAttachContext,
+		(payload) => {
+			const paths = payload?.paths;
 			if (Array.isArray(paths) && paths.length) {
 				handler(paths);
 			}
 		},
 	);
+	await dispose.ready;
+	return dispose;
 }

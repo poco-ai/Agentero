@@ -8,9 +8,9 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import type { BackfillPreview } from "@/lib/core/bindings";
+import type { BackfillPreview } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 
 export function BackfillSummary({ preview }: { preview: BackfillPreview }) {
 	const { t } = useTranslation("settings");

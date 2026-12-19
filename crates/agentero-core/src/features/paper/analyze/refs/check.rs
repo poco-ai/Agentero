@@ -1,21 +1,21 @@
 //! Citation existence checking (#1366, tier 1 of the Antigravity-style
 //! two-tier audit): every reference in the cite sidecar is resolved against
-//! Semantic Scholar → Crossref → OpenAlex and compared field by field,
+//! Crossref / OpenAlex / arXiv / Semantic Scholar and compared field by field,
 //! flagging likely hallucinated references and minor attribute drift.
 //! Results persist to the rebuildable sidecar
 //! `{paper}/source/agentero-citation-check.json`.
-//!
-//! The claim-entailment tier (LLM reading the cited full texts) is future
-//! work and will extend the same sidecar schema.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::error::AppError;
+use crate::features::paper::analyze::refs::latex;
 use crate::features::paper::scholar_api::scoring::{title_similarity, title_similarity_key};
+use crate::features::paper::scholar_api::sources::arxiv::ArxivApi;
 use crate::features::paper::scholar_api::sources::crossref::CrossrefApi;
 use crate::features::paper::scholar_api::sources::openalex::OpenAlexApi;
 use crate::features::paper::scholar_api::sources::semantic_scholar::SemanticScholarApi;
@@ -29,6 +29,27 @@ pub const CHECK_SCHEMA_VERSION: u32 = 1;
 /// already polices total HTTP concurrency (global semaphore of 4); this only
 /// keeps the pipeline moving while one lookup waits on the network.
 const RESOLVE_CONCURRENCY: usize = 3;
+
+/// When Semantic Scholar answers 429, pause hitting it for a short cooldown
+/// window so remaining references settle quickly through Crossref / OpenAlex /
+/// arXiv instead of burning 15s of backoff retries each.
+const S2_COOLDOWN_SECS: u64 = 45;
+static S2_COOLDOWN_UNTIL_SECS: AtomicU64 = AtomicU64::new(0);
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn s2_cooled_down() -> bool {
+    unix_now_secs() < S2_COOLDOWN_UNTIL_SECS.load(Ordering::Relaxed)
+}
+
+fn note_s2_rate_limited() {
+    S2_COOLDOWN_UNTIL_SECS.store(unix_now_secs() + S2_COOLDOWN_SECS, Ordering::Relaxed);
+}
 
 /// The authoritative record a reference matched, for "use the correct
 /// reference" fixes, deep links and (tier 2) evidence full texts.
@@ -50,12 +71,13 @@ pub struct MatchedRecord {
     /// download it as evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf_url: Option<String>,
-    /// `s2` | `crossref` | `openalex`.
+    /// `s2` | `crossref` | `openalex` | `arxiv` | `web`.
     pub source: String,
 }
 
 /// One finding on a reference: a machine field code (`title`, `year`,
-/// `venue`, `authors`, `doi`, `not-found`, `error`) plus a human sentence.
+/// `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`) plus
+/// a human sentence.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CitationCheckIssue {
@@ -72,6 +94,10 @@ pub struct CitationCheckEntry {
     /// Matches `Citation.id` in the cite sidecar.
     pub citation_id: String,
     pub status: String,
+    /// Detected reference type: `paper` | `preprint` | `tech-report` | `blog` |
+    /// `code` | `dataset` | `docs` | `webpage`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ref_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<CitationCheckIssue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,7 +116,7 @@ pub struct CitationCheckSummary {
 }
 
 /// Verdict for one in-text claim's attribution to a reference (tier 2):
-/// `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+/// `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimCheckEntry {
@@ -100,12 +126,21 @@ pub struct ClaimCheckEntry {
     /// Sidecar citation id the claim is attributed to.
     pub citation_id: String,
     pub verdict: String,
+    /// One concise sentence explaining why the evidence settles or cannot
+    /// settle the claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rationale: Option<String>,
     /// Verbatim passage from the cited paper that settles the verdict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
-    /// `library` (the matched paper's PAPER.md) or `open-access-pdf`.
+    /// `library` (the matched paper's PAPER.md), `open-access-pdf` or
+    /// `attached` (a full text the user supplied for this reference).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_source: Option<String>,
+    /// Vault-relative path of the full text the evidence came from, when the
+    /// user attached one; the panel opens it at the quoted passage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -118,6 +153,9 @@ pub struct ClaimCheckSummary {
     pub inconclusive: usize,
     /// No full text was available for the cited reference.
     pub no_text: usize,
+    /// The cited full text sits behind a paywall or login wall.
+    #[serde(default)]
+    pub paywalled: usize,
     /// Verification requests that failed (network / provider).
     pub failed: usize,
 }
@@ -189,13 +227,17 @@ enum MatchBasis {
     Title,
 }
 
-/// Best-effort title extracted from a raw bibliography entry — the middle
-/// sentence of `"Authors. Title. In Venue, year."`. Good enough to search
-/// with **and to verify a match against**, which a full raw citation is not.
+/// Best-effort title extracted from a raw bibliography entry — either a quoted
+/// title (IEEE/ACM style: `A. Author, "Title," in Venue, 2020.`) or the middle
+/// sentence of `"Authors. Title. In Venue, year."`. Good enough to search with
+/// **and to verify a match against**, which a full raw citation is not.
 fn raw_title_guess(raw: &str) -> Option<String> {
     let raw = raw.trim();
     if raw.is_empty() {
         return None;
+    }
+    if let Some(quoted) = extract_quoted_title(raw) {
+        return Some(quoted);
     }
     let mut sentences = raw.split(". ").filter(|part| !part.trim().is_empty());
     // Leading author sentence ("N. Author and F. Author").
@@ -203,7 +245,7 @@ fn raw_title_guess(raw: &str) -> Option<String> {
     for candidate in sentences {
         let candidate = candidate.trim().trim_end_matches('.');
         if candidate.chars().count() < 8 {
-            continue; // initials / stray fragments
+            continue; // initials / stray fragments / bare year "(2017)"
         }
         let lower = candidate.to_lowercase();
         if lower == "et al" || lower.ends_with(" et al") {
@@ -221,13 +263,207 @@ fn raw_title_guess(raw: &str) -> Option<String> {
     None
 }
 
-/// Resolve one reference against Semantic Scholar → Crossref → OpenAlex.
-/// Returns the matched record (plus which identifier matched) or `None`
-/// when no source knows the reference; `Err` only when every source that
-/// could answer failed (network / rate limit).
+fn extract_quoted_title(raw: &str) -> Option<String> {
+    for (open, close) in [('“', '”'), ('"', '"')] {
+        let Some(start) = raw.find(open) else {
+            continue;
+        };
+        let rest = &raw[start + open.len_utf8()..];
+        let Some(end) = rest.find(close) else {
+            continue;
+        };
+        let inner = rest[..end].trim().trim_end_matches([',', '.']).trim();
+        if inner.chars().count() >= 8 {
+            return Some(inner.to_string());
+        }
+    }
+    None
+}
+
+/// True when the citation specifies a real conference/journal venue rather
+/// than a preprint server or blank field.
+fn citation_has_real_venue(citation: &super::Citation) -> bool {
+    citation
+        .metadata
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .is_some_and(|v| !is_non_venue(&venue_key(&decode_entities(v))))
+}
+
+/// True when the matched record carries no venue or only a preprint/repository
+/// label (e.g. "arXiv (Cornell University)").
+fn paper_has_preprint_only_venue(paper: &ApiPaper) -> bool {
+    match paper
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        None => true,
+        Some(v) => is_non_venue(&venue_key(&decode_entities(v))),
+    }
+}
+
+/// Try to enrich an arXiv-matched record that has no published venue (or only
+/// "arXiv") when the citation itself names a published venue. Uses OpenAlex
+/// and Crossref first (polite quotas), falling back to S2 only when needed so
+/// S2's tight unauthenticated quota stays available for title-only matches.
+async fn enrich_arxiv_published_venue(
+    paper: &mut ApiPaper,
+    bare_arxiv: &str,
+    citation: &super::Citation,
+) {
+    if !citation_has_real_venue(citation) || !paper_has_preprint_only_venue(paper) {
+        return;
+    }
+    let title_key = title_similarity_key(&paper.title);
+    if !title_key.is_empty() {
+        for api in [
+            &OpenAlexApi as &dyn AcademicApi,
+            &CrossrefApi as &dyn AcademicApi,
+        ] {
+            let Ok(rows) = api.fetch(&ApiQuery::Title(paper.title.clone())).await else {
+                continue;
+            };
+            let best = rows
+                .into_iter()
+                .filter(|cand| {
+                    !paper_has_preprint_only_venue(cand)
+                        && title_similarity(&title_key, &title_similarity_key(&cand.title)) >= 90
+                        && same_first_author_papers(paper, cand)
+                })
+                .max_by_key(|cand| {
+                    (
+                        venue_agrees(citation, cand),
+                        same_year(citation, cand),
+                        title_similarity(&title_key, &title_similarity_key(&cand.title)),
+                        cand.identifiers.doi.is_some(),
+                    )
+                });
+            if let Some(published) = best {
+                merge_published_details(paper, &published);
+                if !paper_has_preprint_only_venue(paper) {
+                    return;
+                }
+            }
+        }
+    }
+    if !s2_cooled_down() {
+        match SemanticScholarApi
+            .fetch(&ApiQuery::ArxivId(bare_arxiv.to_string()))
+            .await
+        {
+            Ok(rows) => {
+                if let Some(s2_paper) = rows.into_iter().next() {
+                    merge_published_details(paper, &s2_paper);
+                }
+            }
+            Err(ApiError::RateLimited) => note_s2_rate_limited(),
+            Err(_) => {}
+        }
+    }
+}
+
+fn same_first_author_papers(a: &ApiPaper, b: &ApiPaper) -> bool {
+    match (a.authors.first(), b.authors.first()) {
+        (Some(fa), Some(fb)) => authors_match_person(fa, fb),
+        _ => true,
+    }
+}
+
+fn merge_published_details(target: &mut ApiPaper, published: &ApiPaper) {
+    if !paper_has_preprint_only_venue(published) {
+        target.venue = published.venue.clone();
+    }
+    if target.urls.pdf.is_none() && published.urls.pdf.is_some() {
+        target.urls.pdf = published.urls.pdf.clone();
+    }
+    let target_is_arxiv_doi = target
+        .identifiers
+        .doi
+        .as_deref()
+        .is_some_and(|d| normalize_doi(d).starts_with("10.48550/arxiv."));
+    if (target.identifiers.doi.is_none() || target_is_arxiv_doi)
+        && published.identifiers.doi.is_some()
+    {
+        target.identifiers.doi = published.identifiers.doi.clone();
+    }
+    if target.authors.is_empty() && !published.authors.is_empty() {
+        target.authors = published.authors.clone();
+    }
+}
+
+/// Evaluate a batch of title-search candidates, returning either the best
+/// confirmed match or (when every close title match belongs to a different
+/// work) the strongest unconfirmed explanation.
+enum CandidatePick {
+    Confirmed(Box<ApiPaper>),
+    Unconfirmed(String),
+    None,
+}
+
+fn pick_best_candidate(
+    rows: Vec<ApiPaper>,
+    citation: &super::Citation,
+    local_key: &str,
+) -> CandidatePick {
+    let mut confirmed: Vec<(i32, ApiPaper)> = Vec::new();
+    let mut unconfirmed: Option<String> = None;
+
+    for paper in rows {
+        let remote_key = title_similarity_key(&paper.title);
+        let sim = title_similarity(local_key, &remote_key);
+        let title_ok = sim >= 80
+            || (sim >= 45
+                && is_subtitle_prefix(local_key, &remote_key)
+                && same_first_author(citation, &paper)
+                && same_year(citation, &paper));
+        if !title_ok {
+            continue;
+        }
+        match unconfirmed_reason(citation, &paper, sim) {
+            None => confirmed.push((sim, paper)),
+            Some(reason) => {
+                unconfirmed.get_or_insert_with(|| unconfirmed_note(&paper, reason));
+            }
+        }
+    }
+
+    if let Some((_, best)) = confirmed.into_iter().max_by_key(|(sim, paper)| {
+        (
+            same_year(citation, paper),
+            venue_agrees(citation, paper),
+            !paper_has_preprint_only_venue(paper),
+            *sim,
+            paper.identifiers.doi.is_some(),
+            paper.urls.pdf.is_some(),
+        )
+    }) {
+        return CandidatePick::Confirmed(Box::new(best));
+    }
+    match unconfirmed {
+        Some(note) => CandidatePick::Unconfirmed(note),
+        None => CandidatePick::None,
+    }
+}
+
+/// True when one title is a clean leading prefix of the other (at least 4
+/// words), covering citations that drop a subtitle after `:`.
+fn is_subtitle_prefix(a: &str, b: &str) -> bool {
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let words = short.split_whitespace().count();
+    words >= 4 && long.starts_with(short) && long.as_bytes().get(short.len()) == Some(&b' ')
+}
+
+/// Resolve one reference against Crossref / OpenAlex / arXiv / Semantic Scholar.
+/// Polite high-quota sources (Crossref, OpenAlex, arXiv) run first so S2's
+/// tight unauthenticated rate limit never stalls a check or turns clean
+/// not-found verdicts into rate-limit errors.
 async fn resolve_reference(
     citation: &super::Citation,
-) -> Result<Option<(ApiPaper, &'static str, MatchBasis)>, AppError> {
+) -> Result<Option<(ApiPaper, &'static str, MatchBasis)>, ResolveFailure> {
     let m = &citation.metadata;
     let doi = m.doi.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let arxiv = m
@@ -236,44 +472,152 @@ async fn resolve_reference(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let s2 = SemanticScholarApi;
-    // Track whether any source actually answered: "all calls errored" must
-    // surface as a retryable lookup failure, not as "reference not found".
-    let mut answered = false;
-    let mut last_error: Option<ApiError> = None;
+    // Track two distinct signals:
+    // - `any_clean_source`: at least one source answered cleanly (prevents a
+    //   stale network error from overriding clean negative answers).
+    // - `comprehensive_title_clean`: number of *comprehensive* scholarly title
+    //   indexes (OpenAlex, Crossref, Semantic Scholar — excluding arXiv and
+    //   synthetic DOI misses) that cleanly reported no match. Requiring >= 2
+    //   comprehensive title misses before overriding a transient rate limit
+    //   prevents a bursty OpenAlex 429 from turning classic non-Crossref /
+    //   non-arXiv papers (JMLR Dropout, pre-2014 ACL) into false "not-found"
+    //   hallucination alerts.
+    let mut any_clean_source = false;
+    let mut comprehensive_title_clean: u8 = 0;
+    let mut last_transient: Option<ApiError> = None;
+    let mut last_other: Option<ApiError> = None;
 
     if let Some(doi) = doi {
-        for (api, source) in [
-            (&s2 as &dyn AcademicApi, "s2"),
-            (&CrossrefApi as &dyn AcademicApi, "crossref"),
-            (&OpenAlexApi as &dyn AcademicApi, "openalex"),
-        ] {
+        let mut doi_apis: Vec<(&dyn AcademicApi, &'static str)> =
+            vec![(&CrossrefApi, "crossref"), (&OpenAlexApi, "openalex")];
+        if !s2_cooled_down() {
+            doi_apis.push((&s2, "s2"));
+        }
+        for (api, source) in doi_apis {
             match api.fetch(&ApiQuery::Doi(doi.to_string())).await {
                 Ok(rows) => {
-                    answered = true;
+                    any_clean_source = true;
                     if let Some(first) = rows.into_iter().next() {
                         return Ok(Some((first, source, MatchBasis::Doi)));
                     }
                 }
-                Err(e) => last_error = Some(e),
+                Err(ApiError::NotFound) => {
+                    any_clean_source = true;
+                }
+                Err(ApiError::RateLimited) => {
+                    if source == "s2" {
+                        note_s2_rate_limited();
+                    }
+                    last_transient = Some(ApiError::RateLimited);
+                }
+                Err(e) if is_transient(&e) => last_transient = Some(e),
+                Err(e) => last_other = Some(e),
             }
         }
-    } else if let Some(arxiv) = arxiv {
-        // Semantic Scholar is the only source that fetches by arXiv id.
-        match s2.fetch(&ApiQuery::ArxivId(arxiv.to_string())).await {
-            Ok(rows) => {
-                answered = true;
-                if let Some(first) = rows.into_iter().next() {
-                    return Ok(Some((first, "s2", MatchBasis::Arxiv)));
+        // DataCite arXiv DOIs (`10.48550/arXiv.xxxx`) may miss Crossref; fall
+        // back to the arXiv Atom API directly.
+        let norm_doi = normalize_doi(doi);
+        if let Some(bare) = norm_doi.strip_prefix("10.48550/arxiv.") {
+            let bare = latex::strip_arxiv_version(bare);
+            if !bare.is_empty() {
+                match ArxivApi.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
+                    Ok(rows) => {
+                        any_clean_source = true;
+                        if let Some(mut paper) = rows.into_iter().next() {
+                            enrich_arxiv_published_venue(&mut paper, bare, citation).await;
+                            return Ok(Some((paper, "arxiv", MatchBasis::Doi)));
+                        }
+                    }
+                    Err(ApiError::NotFound) => {
+                        any_clean_source = true;
+                    }
+                    Err(e) if is_transient(&e) => last_transient = Some(e),
+                    Err(e) => last_other = Some(e),
                 }
             }
-            Err(e) => last_error = Some(e),
+        }
+    }
+
+    if let Some(arxiv) = arxiv {
+        let bare = latex::strip_arxiv_version(arxiv);
+        if !bare.is_empty() {
+            let arxiv_doi = format!("10.48550/arXiv.{bare}");
+            let mut matched_arxiv: Option<(ApiPaper, &'static str)> = None;
+
+            // OpenAlex indexes arXiv preprints by DataCite DOI and often
+            // carries the published venue and OA PDF url in one polite call.
+            // Guard against occasional corrupted OpenAlex DataCite merges
+            // (e.g. `10.48550/arXiv.2110.14168` returning an unrelated work):
+            // if OpenAlex's title does not match the cited title, defer to the
+            // authoritative arXiv Atom API below.
+            match OpenAlexApi.fetch(&ApiQuery::Doi(arxiv_doi)).await {
+                Ok(rows) => {
+                    any_clean_source = true;
+                    if let Some(mut paper) = rows.into_iter().next() {
+                        if arxiv_openalex_title_agrees(citation, &paper) {
+                            if paper.identifiers.arxiv_id.is_none() {
+                                paper.identifiers.arxiv_id = Some(bare.to_string());
+                            }
+                            if paper.urls.pdf.is_none() {
+                                paper.urls.pdf = Some(format!("https://arxiv.org/pdf/{bare}"));
+                            }
+                            matched_arxiv = Some((paper, "openalex"));
+                        }
+                    }
+                }
+                Err(ApiError::NotFound) => {
+                    any_clean_source = true;
+                }
+                Err(e) if is_transient(&e) => last_transient = Some(e),
+                Err(e) => last_other = Some(e),
+            }
+
+            if matched_arxiv.is_none() {
+                match ArxivApi.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
+                    Ok(rows) => {
+                        any_clean_source = true;
+                        if let Some(paper) = rows.into_iter().next() {
+                            matched_arxiv = Some((paper, "arxiv"));
+                        }
+                    }
+                    Err(ApiError::NotFound) => {
+                        any_clean_source = true;
+                    }
+                    Err(e) if is_transient(&e) => last_transient = Some(e),
+                    Err(e) => last_other = Some(e),
+                }
+            }
+
+            if matched_arxiv.is_none() && !s2_cooled_down() {
+                match s2.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
+                    Ok(rows) => {
+                        any_clean_source = true;
+                        if let Some(paper) = rows.into_iter().next() {
+                            matched_arxiv = Some((paper, "s2"));
+                        }
+                    }
+                    Err(ApiError::NotFound) => {
+                        any_clean_source = true;
+                    }
+                    Err(ApiError::RateLimited) => {
+                        note_s2_rate_limited();
+                        last_transient = Some(ApiError::RateLimited);
+                    }
+                    Err(e) if is_transient(&e) => last_transient = Some(e),
+                    Err(e) => last_other = Some(e),
+                }
+            }
+
+            if let Some((mut paper, source)) = matched_arxiv {
+                enrich_arxiv_published_venue(&mut paper, bare, citation).await;
+                return Ok(Some((paper, source, MatchBasis::Arxiv)));
+            }
         }
     }
 
     // Title match. The verification title is the metadata title, or the
-    // middle sentence of a raw bibliography entry; without one, search
-    // results cannot be verified and only an identifier-backed
-    // Semantic Scholar match is trustworthy.
+    // extracted title of a raw bibliography entry; without one, search results
+    // cannot be verified and only an identifier-backed S2 match is trustworthy.
     let comparison_title: Option<String> = m
         .title
         .as_deref()
@@ -292,77 +636,364 @@ async fn resolve_reference(
         return Ok(None);
     };
 
-    if let Ok(Some(paper)) = SemanticScholarApi.search_match(&query).await {
-        answered = true;
-        // Acceptance: with a verification title, S2's best match must clear
-        // the similarity gate — identifiers alone cannot excuse a wrong
-        // match. Without one, require identifiers so an unrelated match
-        // cannot silently verify a raw-only reference.
-        let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
-        let accept = match comparison_title.as_deref() {
-            Some(title) => {
-                title_similarity(
-                    &title_similarity_key(title),
-                    &title_similarity_key(&paper.title),
-                ) >= 70
-            }
-            None => solid,
-        };
-        if accept {
-            return Ok(Some((paper, "s2", MatchBasis::Title)));
-        }
-    }
-    // Search-result fallbacks are only meaningful with a verification title
-    // to score against; a bare raw-citation query returns loosely related
-    // records that must never be accepted unverified.
+    let mut unconfirmed: Option<String> = None;
+    // Keep a confirmed match whose venue disagrees (or is preprint-only when
+    // the citation names a published venue) while letting a second source look
+    // for the published record.
+    let mut fallback_match: Option<(ApiPaper, &'static str)> = None;
+    let citation_wants_venue = citation_has_real_venue(citation);
+
+    // Search OpenAlex and Crossref first (fast, polite, generous quotas).
     if let Some(title) = comparison_title.as_deref() {
         let local_key = title_similarity_key(title);
         for (api, source) in [
-            (&s2 as &dyn AcademicApi, "s2"),
-            (&CrossrefApi as &dyn AcademicApi, "crossref"),
             (&OpenAlexApi as &dyn AcademicApi, "openalex"),
+            (&CrossrefApi as &dyn AcademicApi, "crossref"),
         ] {
             match api.fetch(&ApiQuery::Title(query.clone())).await {
                 Ok(rows) => {
-                    answered = true;
-                    let best = rows
-                        .into_iter()
-                        .filter(|paper| {
-                            title_similarity(&local_key, &title_similarity_key(&paper.title)) >= 80
-                        })
-                        .max_by_key(|paper| {
-                            title_similarity(&local_key, &title_similarity_key(&paper.title))
-                        });
-                    if let Some(paper) = best {
-                        return Ok(Some((paper, source, MatchBasis::Title)));
+                    any_clean_source = true;
+                    comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
+                    match pick_best_candidate(rows, citation, &local_key) {
+                        CandidatePick::Confirmed(paper) => {
+                            let paper = *paper;
+                            let ideal = same_year(citation, &paper)
+                                && venue_agrees(citation, &paper)
+                                && (!citation_wants_venue
+                                    || !paper_has_preprint_only_venue(&paper));
+                            if ideal {
+                                return Ok(Some((paper, source, MatchBasis::Title)));
+                            }
+                            // Keep the highest-scoring non-ideal candidate
+                            // (e.g. a later journal reprint or preprint copy)
+                            // while letting other sources look for the exact
+                            // year + venue edition the author cited.
+                            let replace = match &fallback_match {
+                                None => true,
+                                Some((prev, _)) => {
+                                    candidate_rank(citation, &paper)
+                                        > candidate_rank(citation, prev)
+                                }
+                            };
+                            if replace {
+                                fallback_match = Some((paper, source));
+                            }
+                        }
+                        CandidatePick::Unconfirmed(note) => {
+                            unconfirmed.get_or_insert(note);
+                        }
+                        CandidatePick::None => {}
                     }
                 }
-                Err(e) => last_error = Some(e),
+                Err(ApiError::NotFound) => {
+                    any_clean_source = true;
+                    comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
+                }
+                Err(e) if is_transient(&e) => last_transient = Some(e),
+                Err(e) => last_other = Some(e),
             }
         }
     }
-    // A rate-limited source means "unknown", not "not found": surface a
-    // retryable failure instead of a red verdict.
-    if last_error
-        .as_ref()
-        .is_some_and(|e| matches!(e, ApiError::RateLimited))
-    {
-        return Err(last_error.expect("checked").into());
+
+    // If neither OpenAlex nor Crossref settled an ideal match (for instance,
+    // Crossref only knows a later journal reprint such as CACM 2017 for
+    // NeurIPS 2012 AlexNet), check Semantic Scholar (when not cooled down).
+    if !s2_cooled_down() {
+        match SemanticScholarApi.search_match(&query).await {
+            Ok(Some(paper)) => {
+                any_clean_source = true;
+                comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
+                let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
+                let sim = comparison_title.as_deref().map_or(100, |title| {
+                    title_similarity(
+                        &title_similarity_key(title),
+                        &title_similarity_key(&paper.title),
+                    )
+                });
+                let accept = match comparison_title.as_deref() {
+                    Some(_) => sim >= 70,
+                    None => solid,
+                };
+                if accept {
+                    match unconfirmed_reason(citation, &paper, sim) {
+                        None if same_year(citation, &paper) && venue_agrees(citation, &paper) => {
+                            return Ok(Some((paper, "s2", MatchBasis::Title)));
+                        }
+                        None => {
+                            let replace = match &fallback_match {
+                                None => true,
+                                Some((prev, _)) => {
+                                    candidate_rank(citation, &paper)
+                                        > candidate_rank(citation, prev)
+                                }
+                            };
+                            if replace {
+                                fallback_match = Some((paper, "s2"));
+                            }
+                        }
+                        Some(reason) => {
+                            unconfirmed.get_or_insert_with(|| unconfirmed_note(&paper, reason));
+                        }
+                    }
+                }
+            }
+            Ok(None) | Err(ApiError::NotFound) => {
+                any_clean_source = true;
+                comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
+            }
+            Err(ApiError::RateLimited) => {
+                note_s2_rate_limited();
+                last_transient = Some(ApiError::RateLimited);
+            }
+            Err(e) if is_transient(&e) => last_transient = Some(e),
+            Err(e) => last_other = Some(e),
+        }
     }
-    if !answered {
-        if let Some(error) = last_error {
-            return Err(error.into());
+
+    if fallback_match.is_none() {
+        if let Some(title) = comparison_title.as_deref() {
+            let local_key = title_similarity_key(title);
+            match ArxivApi.fetch(&ApiQuery::Title(query.clone())).await {
+                Ok(rows) => {
+                    any_clean_source = true;
+                    match pick_best_candidate(rows, citation, &local_key) {
+                        CandidatePick::Confirmed(paper) => {
+                            return Ok(Some((*paper, "arxiv", MatchBasis::Title)));
+                        }
+                        CandidatePick::Unconfirmed(note) => {
+                            unconfirmed.get_or_insert(note);
+                        }
+                        CandidatePick::None => {}
+                    }
+                }
+                Err(ApiError::NotFound) => {
+                    any_clean_source = true;
+                }
+                Err(e) if is_transient(&e) => last_transient = Some(e),
+                Err(e) => last_other = Some(e),
+            }
+        }
+    }
+
+    if let Some((paper, source)) = fallback_match {
+        return Ok(Some((paper, source, MatchBasis::Title)));
+    }
+    if let Some(note) = unconfirmed {
+        return Err(ResolveFailure::Unconfirmed(note));
+    }
+    // Two independent comprehensive scholarly indexes (e.g. OpenAlex + Crossref)
+    // cleanly reported no match: do not let a rate-limited third source
+    // (typically S2) mask a likely hallucinated reference as a transient error.
+    if comprehensive_title_clean >= 2 {
+        return Ok(None);
+    }
+    if let Some(error) = last_transient {
+        return Err(ResolveFailure::Transient(error.into()));
+    }
+    if !any_clean_source {
+        if let Some(error) = last_other {
+            return Err(ResolveFailure::Other(error.into()));
         }
     }
     Ok(None)
 }
 
+/// Sanity-check an OpenAlex record retrieved via an arXiv DataCite DOI
+/// (`10.48550/arXiv.xxxx`) before trusting it over the authoritative arXiv Atom
+/// API.
+fn arxiv_openalex_title_agrees(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    let Some(local) = citation
+        .metadata
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return true;
+    };
+    let local_key = title_similarity_key(local);
+    let remote_key = title_similarity_key(&paper.title);
+    title_similarity(&local_key, &remote_key) >= 55 || is_subtitle_prefix(&local_key, &remote_key)
+}
+
+/// Preference score for comparing two confirmed candidates for the same work:
+/// prefers the edition whose year and venue agree with the citation over a
+/// later journal reprint or preprint mirror.
+fn candidate_rank(citation: &super::Citation, paper: &ApiPaper) -> (bool, bool, bool) {
+    (
+        same_year(citation, paper),
+        venue_agrees(citation, paper),
+        !paper_has_preprint_only_venue(paper),
+    )
+}
+
+/// True when a source asked us to come back later instead of answering.
+fn is_transient(error: &ApiError) -> bool {
+    matches!(error, ApiError::RateLimited | ApiError::Unavailable(_))
+}
+
+/// A title match only counts when the first author is the cited one. Either
+/// side may be missing (an institutional author, a stripped record), which
+/// cannot be held against the citation.
+fn same_first_author(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    match (
+        citation.metadata.authors.first().map(String::as_str),
+        paper.authors.first().map(String::as_str),
+    ) {
+        (Some(local), Some(remote)) => authors_match_person(local, remote),
+        _ => true,
+    }
+}
+
+/// True when the record's venue is the one the author cited, or when either
+/// side has no venue to compare.
+fn venue_agrees(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    match (
+        citation
+            .metadata
+            .venue
+            .as_deref()
+            .map(str::trim)
+            .filter(|venue| !venue.is_empty()),
+        paper
+            .venue
+            .as_deref()
+            .map(str::trim)
+            .filter(|venue| !venue.is_empty()),
+    ) {
+        (Some(local), Some(remote)) => same_venue(local, remote),
+        _ => true,
+    }
+}
+
+/// A title search that lands on a record from another year is a different
+/// work — a reprint, a book chapter, a paper citing the famous one — not this
+/// reference. Preprint and published versions stay within a couple of years.
+fn same_year(citation: &super::Citation, paper: &ApiPaper) -> bool {
+    match (
+        citation.metadata.year,
+        paper.year.filter(|year| (1900..=2100).contains(year)),
+    ) {
+        (Some(local), Some(remote)) => (local - remote).abs() <= 2,
+        _ => true,
+    }
+}
+
+/// Why a record that matched the title is not the cited work, in the reader's
+/// words; `None` when nothing speaks against it.
+///
+/// When both sides carry authors, the first author matches, and the title is
+/// nearly identical (`>= 92`), a year gap is attributed to a typo in the
+/// citation (minor year drift) rather than a different work.
+fn unconfirmed_reason(
+    citation: &super::Citation,
+    paper: &ApiPaper,
+    title_sim: i32,
+) -> Option<String> {
+    if !same_first_author(citation, paper) {
+        return Some(format!(
+            "its first author is {}",
+            paper
+                .authors
+                .first()
+                .map(String::as_str)
+                .unwrap_or("unknown")
+        ));
+    }
+    let both_have_authors = !citation.metadata.authors.is_empty() && !paper.authors.is_empty();
+    if !same_year(citation, paper) && !(both_have_authors && title_sim >= 92) {
+        return Some(format!(
+            "it was published in {}",
+            paper.year.unwrap_or_default()
+        ));
+    }
+    None
+}
+
+fn unconfirmed_note(paper: &ApiPaper, reason: String) -> String {
+    format!(
+        "a record titled \u{201c}{}\u{201d} exists, but {reason} \u{2014} the reference could not be confirmed",
+        paper.title,
+    )
+}
+
+/// Why one reference could not be resolved. A source that asked us to come
+/// back later is worth another attempt; anything else is final.
+enum ResolveFailure {
+    Transient(AppError),
+    /// A same-titled record exists, but it is not the cited work.
+    Unconfirmed(String),
+    Other(AppError),
+}
+
+/// Wait before each in-run retry of a lookup the source asked us to repeat.
+const RATE_LIMIT_BACKOFF: [std::time::Duration; 3] = [
+    std::time::Duration::from_millis(1500),
+    std::time::Duration::from_millis(4000),
+    std::time::Duration::from_millis(10_000),
+];
+
+/// Retry a throttled lookup inside the run. Filing it as a failed reference
+/// would hand the user a red "lookup failed" they can only clear by re-running
+/// the check a minute later — which is what the databases ask for anyway.
+/// Cancelling ends the retries immediately.
+async fn with_rate_limit_retry<T, F, Fut>(
+    mut lookup: F,
+    cancelled: &Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    backoff: &[std::time::Duration],
+) -> Result<T, ResolveFailure>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ResolveFailure>>,
+{
+    let mut attempt = 0;
+    loop {
+        match lookup().await {
+            Err(ResolveFailure::Transient(error)) if attempt < backoff.len() => {
+                if cancelled
+                    .as_ref()
+                    .is_some_and(|is_cancelled| is_cancelled())
+                {
+                    return Err(ResolveFailure::Transient(error));
+                }
+                tokio::time::sleep(backoff[attempt]).await;
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Fold common Latin diacritics to ASCII so "Müller" and "Muller" or
+/// "Schölkopf" and "Scholkopf" compare equal.
+fn fold_latin_char(ch: char) -> char {
+    match ch {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' | 'ħ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' => 's',
+        'ţ' | 'ť' | 'ŧ' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        other => other,
+    }
+}
+
 /// First author's family name, normalized for comparison. Handles both
-/// "Last, First" (BibTeX) and "First [Middle] Last" (API display names):
-/// the family is the **last** whitespace token of the pre-comma part (or of
-/// the whole string when there is no comma), so "Ashish Vaswani" and
-/// "Vaswani, Ashish" both yield `vaswani`, and "Wil van der Aalst" and
-/// "van der Aalst, Wil" both yield `aalst`.
+/// "Last, First" (BibTeX) and "First [Middle] Last" (API display names),
+/// strips trailing punctuation and folds Latin diacritics.
 fn first_author_family(author: &str) -> Option<String> {
     let author = author.trim();
     if author.is_empty() {
@@ -370,8 +1001,514 @@ fn first_author_family(author: &str) -> Option<String> {
     }
     let head = author.split_once(',').map_or(author, |(family, _)| family);
     let family = head.split_whitespace().last()?;
-    let lowered = family.to_lowercase();
+    let lowered: String = family
+        .to_lowercase()
+        .chars()
+        .map(fold_latin_char)
+        .filter(|c| c.is_alphanumeric())
+        .collect();
     (!lowered.is_empty()).then_some(lowered)
+}
+
+/// Normalized alphabetic tokens of an author name (diacritics folded,
+/// punctuation stripped). Used to recognize Western ↔ East Asian name-order
+/// swaps like `"Jin Xu"` vs `"Xu Jin"`.
+fn author_name_tokens(author: &str) -> Vec<String> {
+    author
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '-' | '\''))
+        .map(|part| {
+            part.to_lowercase()
+                .chars()
+                .map(fold_latin_char)
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+        })
+        .filter(|tok| !tok.is_empty())
+        .collect()
+}
+
+/// True when two first-author display names refer to the same person: either
+/// their family names agree (`"First Last"` / `"Last, First"` / initials), or
+/// two unpunctuated names carry the same first and last tokens in reversed
+/// order (common for East Asian names across arXiv vs OpenAlex, e.g.
+/// `"Jin Xu"` vs `"Xu Jin"`, `"Jin Hong Xu"` vs `"Xu Jin"`).
+fn authors_match_person(local: &str, remote: &str) -> bool {
+    let (Some(lf), Some(rf)) = (first_author_family(local), first_author_family(remote)) else {
+        return true;
+    };
+    if lf == rf {
+        return true;
+    }
+    if local.contains(',') || remote.contains(',') {
+        return false;
+    }
+    let lt: Vec<String> = author_name_tokens(local)
+        .into_iter()
+        .filter(|t| t.chars().count() >= 2)
+        .collect();
+    let rt: Vec<String> = author_name_tokens(remote)
+        .into_iter()
+        .filter(|t| t.chars().count() >= 2)
+        .collect();
+    lt.len() >= 2 && rt.len() >= 2 && lt.first() == rt.last() && lt.last() == rt.first()
+}
+
+/// True when the raw bibliography string (`tex+s2` / `bbl+s2`) already names
+/// the authoritative first author in its leading author span. Protects against
+/// online enrichment (`tex+s2`) overwriting a paper's real author list with an
+/// institutional group name (e.g. `"Alibaba Token Foundry"` over `"Chuanmeng Bian"`).
+fn raw_leads_with_author(raw: &str, remote_first: &str) -> bool {
+    let Some(family) = first_author_family(remote_first) else {
+        return false;
+    };
+    if family.chars().count() < 2 {
+        return false;
+    }
+    let author_span = raw.split('.').next().unwrap_or(raw);
+    let prefix: String = author_span.chars().take(160).collect();
+    let tokens = author_name_tokens(&prefix);
+    tokens.iter().any(|t| t == &family)
+}
+
+fn citation_url(citation: &super::Citation) -> Option<String> {
+    citation
+        .metadata
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(str::to_string)
+        .or_else(|| citation.raw.as_deref().and_then(latex::extract_url))
+}
+
+fn url_host_and_path(url: &str) -> Option<(String, String)> {
+    let parsed = reqwest::Url::parse(url.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let path = parsed.path().to_ascii_lowercase();
+    Some((host, path))
+}
+
+fn is_scholarly_host(host: &str) -> bool {
+    const SCHOLARLY: &[&str] = &[
+        "arxiv.org",
+        "doi.org",
+        "dx.doi.org",
+        "aclanthology.org",
+        "openreview.net",
+        "proceedings.mlr.press",
+        "proceedings.neurips.cc",
+        "proceedings.iclr.cc",
+        "papers.nips.cc",
+        "openaccess.thecvf.com",
+        "ieeexplore.ieee.org",
+        "dl.acm.org",
+        "link.springer.com",
+        "sciencedirect.com",
+        "nature.com",
+        "science.org",
+        "jmlr.org",
+        "isca-archive.org",
+        "pubmed.ncbi.nlm.nih.gov",
+        "ncbi.nlm.nih.gov",
+        "semanticscholar.org",
+        "openalex.org",
+        "dblp.org",
+        "aaai.org",
+        "usenix.org",
+        "wiley.com",
+        "onlinelibrary.wiley.com",
+        "tandfonline.com",
+        "sagepub.com",
+        "academic.oup.com",
+        "cambridge.org",
+        "mdpi.com",
+        "frontiersin.org",
+        "plos.org",
+        "biorxiv.org",
+        "medrxiv.org",
+        "ssrn.com",
+        "eurasip.org",
+        "hal.science",
+    ];
+    SCHOLARLY
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+fn is_web_resource_kind(kind: &str) -> bool {
+    matches!(kind, "blog" | "code" | "dataset" | "docs" | "webpage")
+}
+
+fn classify_url_kind(host: &str, path: &str) -> &'static str {
+    if host.starts_with("blog.")
+        || host.starts_with("blogs.")
+        || host == "medium.com"
+        || host.ends_with(".medium.com")
+        || host == "towardsdatascience.com"
+        || host == "substack.com"
+        || host.ends_with(".substack.com")
+        || host == "distill.pub"
+        || host.ends_with(".notion.site")
+        || host == "notion.site"
+        || path.contains("/blog/")
+        || path.ends_with("/blog")
+        || path.contains("/blogs/")
+        || path.contains("/posts/")
+        || path.contains("/news/")
+        || ((path.contains("/research/") || path.starts_with("/index/"))
+            && (host == "openai.com"
+                || host == "www.openai.com"
+                || host == "anthropic.com"
+                || host == "www.anthropic.com"
+                || host == "deepmind.google"))
+    {
+        return "blog";
+    }
+    if host == "github.com"
+        || host == "gitlab.com"
+        || host == "bitbucket.org"
+        || host == "codeberg.org"
+        || host == "pypi.org"
+        || host == "npmjs.com"
+        || host == "crates.io"
+        || host == "sourceforge.net"
+    {
+        return "code";
+    }
+    if host == "huggingface.co"
+        || host == "kaggle.com"
+        || host == "figshare.com"
+        || host.ends_with(".huggingface.co")
+    {
+        return "dataset";
+    }
+    if host.starts_with("docs.")
+        || host.starts_with("developer.")
+        || host.starts_with("developers.")
+        || host.starts_with("platform.")
+        || host.contains("readthedocs")
+        || path.contains("/docs/")
+        || path.ends_with("/docs")
+        || path.contains("/documentation/")
+    {
+        return "docs";
+    }
+    "webpage"
+}
+
+/// Non-academic web kind derived from a citation's URL when the URL points to
+/// a non-scholarly website (used as a fallback when academic indexes find no
+/// match, even if S2/BibTeX set a company or domain name as `venue`).
+fn web_kind_from_url(citation: &super::Citation) -> Option<&'static str> {
+    let url = citation_url(citation)?;
+    let (host, path) = url_host_and_path(&url)?;
+    if is_scholarly_host(&host) {
+        return None;
+    }
+    Some(classify_url_kind(&host, &path))
+}
+
+fn is_non_scholarly_venue_label(venue: &str) -> bool {
+    let vl = venue.trim().to_ascii_lowercase();
+    vl.contains("blog")
+        || vl.contains("github")
+        || vl.contains("hugging face")
+        || vl.contains("huggingface")
+        || vl.contains("documentation")
+        || vl.contains("website")
+        || vl.contains("web page")
+        || vl.contains("online")
+        || vl.contains(".com")
+        || vl.contains(".org")
+        || vl.contains(".io")
+        || vl.contains(".ai")
+        || vl.contains(".site")
+        || vl.contains(".dev")
+        || matches!(
+            vl.as_str(),
+            "openai" | "anthropic" | "google" | "deepmind" | "nvidia" | "meta" | "mistral" | "qwen"
+        )
+}
+
+/// Classify a reference into a user-facing category so non-academic web
+/// citations (blogs, code repositories, model/dataset cards, docs, webpages)
+/// are labeled and verified honestly instead of being flagged as hallucinated
+/// academic papers.
+fn classify_reference_kind(
+    citation: &super::Citation,
+    matched: Option<&MatchedRecord>,
+) -> &'static str {
+    let m = &citation.metadata;
+    let has_doi = m.doi.as_deref().is_some_and(|d| !d.trim().is_empty())
+        || matched
+            .and_then(|r| r.doi.as_deref())
+            .is_some_and(|d| !d.trim().is_empty());
+    let has_arxiv = m.arxiv_id.as_deref().is_some_and(|a| !a.trim().is_empty())
+        || matched
+            .and_then(|r| r.arxiv_id.as_deref())
+            .is_some_and(|a| !a.trim().is_empty());
+    let title_lower = m
+        .title
+        .as_deref()
+        .or_else(|| matched.map(|r| r.title.as_str()))
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let venue_lower = m.venue.as_deref().unwrap_or("").to_ascii_lowercase();
+    let raw_lower = citation.raw.as_deref().unwrap_or("").to_ascii_lowercase();
+    let url = citation_url(citation);
+    let host_path = url.as_deref().and_then(url_host_and_path);
+
+    let has_scholarly_venue = m
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .is_some_and(|v| {
+            !is_non_scholarly_venue_label(v) && !is_non_venue(&venue_key(&decode_entities(v)))
+        });
+
+    if !has_doi && !has_arxiv && !has_scholarly_venue {
+        let is_blog_venue = venue_lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| w == "blog" || w == "blogs" || w == "substack" || w == "medium");
+        if is_blog_venue {
+            return "blog";
+        }
+        if let Some((ref host, ref path)) = host_path {
+            if !is_scholarly_host(host) {
+                return classify_url_kind(host, path);
+            }
+        }
+        if raw_lower.contains(" blog")
+            || raw_lower.contains("accessed ")
+            || raw_lower.contains("retrieved from")
+            || raw_lower.contains("[online]")
+        {
+            return if raw_lower.contains("blog") {
+                "blog"
+            } else {
+                "webpage"
+            };
+        }
+    }
+
+    if title_lower.contains("technical report")
+        || title_lower.contains("system card")
+        || title_lower.contains("model card")
+        || title_lower.contains("white paper")
+        || title_lower.contains("whitepaper")
+        || raw_lower.contains("technical report")
+        || raw_lower.contains("tech. rep.")
+    {
+        return "tech-report";
+    }
+
+    if has_arxiv {
+        let matched_has_formal_venue = matched
+            .and_then(|r| r.venue.as_deref())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .is_some_and(|v| !is_non_venue(&venue_key(&decode_entities(v))));
+        if !matched_has_formal_venue && !has_scholarly_venue {
+            return "preprint";
+        }
+    }
+
+    "paper"
+}
+
+fn ref_kind_english_label(kind: &str) -> &'static str {
+    match kind {
+        "blog" => "blog post",
+        "code" => "code repository",
+        "dataset" => "model/dataset page",
+        "docs" => "documentation page",
+        "webpage" => "web page",
+        "tech-report" => "technical report",
+        "preprint" => "preprint",
+        _ => "reference",
+    }
+}
+
+/// Extract a readable `<title>` (or `og:title`) from an HTML prefix.
+fn extract_html_title(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    if let Some(start) = lower.find("<title") {
+        let after_tag = html[start..].find('>')? + start + 1;
+        let end = lower[after_tag..].find("</title>")? + after_tag;
+        let title = decode_entities(html[after_tag..end].trim())
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !title.is_empty() {
+            return Some(title);
+        }
+    }
+    None
+}
+
+fn looks_like_not_found_page_title(title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    lower == "404"
+        || lower.starts_with("404 ")
+        || lower.contains("404 not found")
+        || lower.contains("page not found")
+        || lower.contains("not found · github")
+}
+
+/// Verify a non-academic web citation (blog, repo, model/dataset card, docs,
+/// webpage) by probing its URL directly instead of reporting a false scholarly
+/// "hallucinated paper" verdict.
+async fn verify_web_reference(
+    citation: &super::Citation,
+    kind: &'static str,
+) -> CitationCheckEntry {
+    let label = ref_kind_english_label(kind);
+    let Some(url) = citation_url(citation) else {
+        return CitationCheckEntry {
+            citation_id: citation.id.clone(),
+            status: "error".into(),
+            ref_kind: Some(kind.into()),
+            issues: vec![CitationCheckIssue {
+                field: "unconfirmed".into(),
+                message: format!(
+                    "identified as a {label} without a URL — not indexed in scholarly databases"
+                ),
+            }],
+            matched: None,
+        };
+    };
+
+    let client = match crate::http::client_with(
+        std::time::Duration::from_secs(12),
+        5,
+        "Mozilla/5.0 (compatible; Agentero/1.0; +https://agentero.app)",
+    ) {
+        Ok(c) => c,
+        Err(err) => {
+            return CitationCheckEntry {
+                citation_id: citation.id.clone(),
+                status: "error".into(),
+                ref_kind: Some(kind.into()),
+                issues: vec![CitationCheckIssue {
+                    field: "unconfirmed".into(),
+                    message: format!("identified as a {label}; could not check URL ({err})"),
+                }],
+                matched: None,
+            };
+        }
+    };
+
+    let resp = match client
+        .get(&url)
+        .header(
+            reqwest::header::ACCEPT,
+            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        )
+        .timeout(std::time::Duration::from_secs(12))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(err) => {
+            return CitationCheckEntry {
+                citation_id: citation.id.clone(),
+                status: "error".into(),
+                ref_kind: Some(kind.into()),
+                issues: vec![CitationCheckIssue {
+                    field: "unconfirmed".into(),
+                    message: format!(
+                        "identified as a {label}; link could not be reached automatically ({err}) — open the URL to confirm"
+                    ),
+                }],
+                matched: None,
+            };
+        }
+    };
+
+    let status = resp.status();
+    if status.is_success() {
+        // Read at most 32 KB so we can inspect <title> without downloading huge payloads.
+        let mut buf = Vec::new();
+        let mut stream = resp;
+        while let Ok(Some(chunk)) = stream.chunk().await {
+            buf.extend_from_slice(&chunk);
+            if buf.len() >= 32 * 1024 {
+                break;
+            }
+        }
+        let html_prefix = String::from_utf8_lossy(&buf);
+        let page_title = extract_html_title(&html_prefix);
+        if page_title
+            .as_deref()
+            .is_some_and(looks_like_not_found_page_title)
+        {
+            return CitationCheckEntry {
+                citation_id: citation.id.clone(),
+                status: "major".into(),
+                ref_kind: Some(kind.into()),
+                issues: vec![CitationCheckIssue {
+                    field: "url".into(),
+                    message: format!("linked {label} URL resolved to a “not found” page"),
+                }],
+                matched: None,
+            };
+        }
+
+        let host = url_host_and_path(&url).map(|(h, _)| h);
+        let title = page_title
+            .or_else(|| citation.metadata.title.clone())
+            .or_else(|| citation.raw.as_deref().and_then(raw_title_guess))
+            .unwrap_or_else(|| url.clone());
+        return CitationCheckEntry {
+            citation_id: citation.id.clone(),
+            status: "verified".into(),
+            ref_kind: Some(kind.into()),
+            issues: Vec::new(),
+            matched: Some(MatchedRecord {
+                title,
+                authors: citation.metadata.authors.clone(),
+                year: citation.metadata.year,
+                venue: citation.metadata.venue.clone().or(host),
+                doi: None,
+                arxiv_id: None,
+                pdf_url: None,
+                source: "web".into(),
+            }),
+        };
+    }
+
+    if matches!(status.as_u16(), 404 | 410) {
+        return CitationCheckEntry {
+            citation_id: citation.id.clone(),
+            status: "major".into(),
+            ref_kind: Some(kind.into()),
+            issues: vec![CitationCheckIssue {
+                field: "url".into(),
+                message: format!(
+                    "linked {label} URL returned HTTP {} — page does not exist",
+                    status.as_u16()
+                ),
+            }],
+            matched: None,
+        };
+    }
+
+    // 401/403/429/5xx are common on Cloudflare-protected blogs and login-walled
+    // docs: surface as unconfirmed web resource rather than a hallucinated paper.
+    CitationCheckEntry {
+        citation_id: citation.id.clone(),
+        status: "error".into(),
+        ref_kind: Some(kind.into()),
+        issues: vec![CitationCheckIssue {
+            field: "unconfirmed".into(),
+            message: format!(
+                "identified as a {label}; link returned HTTP {} (may block automated checks) — open the URL to confirm",
+                status.as_u16()
+            ),
+        }],
+        matched: None,
+    }
 }
 
 /// Common venue abbreviations ↔ full names, keyed by normalized comparison
@@ -383,11 +1520,24 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
         "advances in neural information processing systems",
     ),
     ("nips", "advances in neural information processing systems"),
+    (
+        "neurips",
+        "conference on neural information processing systems",
+    ),
+    (
+        "conference on neural information processing systems",
+        "advances in neural information processing systems",
+    ),
+    ("neurips", "neural information processing systems"),
+    ("nips", "neural information processing systems"),
     ("icml", "international conference on machine learning"),
     (
         "iclr",
         "international conference on learning representations",
     ),
+    ("aistats", "artificial intelligence and statistics"),
+    ("uai", "uncertainty in artificial intelligence"),
+    ("colt", "conference on learning theory"),
     ("acl", "association for computational linguistics"),
     ("emnlp", "empirical methods in natural language processing"),
     (
@@ -395,12 +1545,42 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
         "north american chapter of the association for computational linguistics",
     ),
     (
+        "eacl",
+        "european chapter of the association for computational linguistics",
+    ),
+    (
+        "tacl",
+        "transactions of the association for computational linguistics",
+    ),
+    (
+        "coling",
+        "international conference computational linguistics",
+    ),
+    (
         "cvpr",
         "ieee conference on computer vision and pattern recognition",
     ),
+    (
+        "cvpr",
+        "ieee computer society conference on computer vision and pattern recognition",
+    ),
+    ("iccv", "ieee international conference on computer vision"),
     ("iccv", "international conference on computer vision"),
-    ("european conference on computer vision", "eccv"),
     ("eccv", "european conference on computer vision"),
+    (
+        "wacv",
+        "winter conference on applications of computer vision",
+    ),
+    ("bmvc", "british machine vision conference"),
+    (
+        "miccai",
+        "medical image computing and computer assisted intervention",
+    ),
+    (
+        "icvgip",
+        "indian conference on computer vision graphics and image processing",
+    ),
+    ("ijcv", "international journal of computer vision"),
     ("aaai", "aaai conference on artificial intelligence"),
     (
         "ijcai",
@@ -409,6 +1589,8 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
     ("kdd", "knowledge discovery and data mining"),
     ("sigir", "special interest group information retrieval"),
     ("wsdm", "web search and data mining"),
+    ("www", "world wide web"),
+    ("www", "the web conference"),
     ("jmlr", "journal of machine learning research"),
     ("tmlr", "transactions on machine learning research"),
     (
@@ -419,20 +1601,107 @@ const VENUE_ALIASES: &[(&str, &str)] = &[
         "pami",
         "ieee transactions pattern analysis machine intelligence",
     ),
+    ("tip", "ieee transactions image processing"),
     (
-        "coling",
-        "international conference computational linguistics",
+        "tnnls",
+        "ieee transactions neural networks learning systems",
     ),
+    ("tkde", "ieee transactions knowledge data engineering"),
+    (
+        "icassp",
+        "ieee international conference acoustics speech signal processing",
+    ),
+    (
+        "interspeech",
+        "conference international speech communication association",
+    ),
+    ("siggraph", "acm transactions graphics"),
+    ("chi", "human factors computing systems"),
+    ("icra", "international conference robotics automation"),
+    ("iros", "intelligent robots systems"),
+    ("corl", "conference robot learning"),
+    ("vldb", "very large data bases"),
+    ("sigmod", "management of data"),
+    ("icse", "international conference software engineering"),
+    ("osdi", "operating systems design implementation"),
+    ("sosp", "symposium operating systems principles"),
+    ("nsdi", "networked systems design implementation"),
+    ("ccs", "computer communications security"),
+    ("pnas", "national academy of sciences"),
 ];
 
-/// Normalized venue key: similarity key minus filler words and trailing
-/// volume/issue numbers, so "Proceedings of NeurIPS 30" ≈ "NeurIPS".
+/// True when a token is a standalone publication year (`1900`–`2099`) or a
+/// conference edition ordinal (`31st`, `2nd`, `3rd`, `14th`).
+fn is_year_or_ordinal(token: &str) -> bool {
+    if token.len() == 4 && token.chars().all(|c| c.is_ascii_digit()) {
+        if let Ok(year) = token.parse::<i32>() {
+            return (1900..=2099).contains(&year);
+        }
+    }
+    for suffix in ["st", "nd", "rd", "th"] {
+        if let Some(prefix) = token.strip_suffix(suffix) {
+            if !prefix.is_empty() && prefix.len() <= 3 && prefix.chars().all(|c| c.is_ascii_digit())
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Expand common ISO-4 / IEEE / ACL BibTeX journal abbreviation tokens so
+/// `"Trans. Mach. Learn. Res."` and `"Trans. Assoc. Comput. Linguistics"`
+/// match their full titles cleanly.
+fn expand_venue_abbrev(token: &str) -> &str {
+    match token {
+        "trans" => "transactions",
+        "mach" => "machine",
+        "learn" => "learning",
+        "res" => "research",
+        "assoc" => "association",
+        "comput" => "computational",
+        "conf" => "conference",
+        "int" | "intl" => "international",
+        "symp" => "symposium",
+        "j" => "journal",
+        "artif" => "artificial",
+        "intell" => "intelligence",
+        "syst" => "systems",
+        "inf" => "information",
+        "netw" => "networks",
+        "recognit" => "recognition",
+        "vis" => "vision",
+        "lang" => "language",
+        "process" => "processing",
+        "eng" => "engineering",
+        "sci" => "science",
+        "rev" => "review",
+        "lett" => "letters",
+        other => other,
+    }
+}
+
+/// Normalized venue key: similarity key minus filler words, years, edition
+/// ordinals, and trailing volume/issue numbers, with ISO-4 abbreviations
+/// expanded, so `"2018 IEEE/CVF Proc. of the 31st CVPR 30"` ≈ `"ieee cvf cvpr"`.
 fn venue_key(venue: &str) -> String {
-    const FILLER: &[&str] = &["the", "of", "proceedings", "and", "a", "an"];
+    const FILLER: &[&str] = &[
+        "the",
+        "of",
+        "proceedings",
+        "proc",
+        "and",
+        "a",
+        "an",
+        "in",
+        "on",
+        "for",
+    ];
     let key = title_similarity_key(venue);
     let tokens: Vec<&str> = key
         .split_whitespace()
-        .filter(|token| !FILLER.contains(token))
+        .filter(|token| !FILLER.contains(token) && !is_year_or_ordinal(token))
+        .map(expand_venue_abbrev)
         .collect();
     // Drop trailing bare digits (volume / year fragments in venue strings).
     let end = tokens
@@ -443,26 +1712,102 @@ fn venue_key(venue: &str) -> String {
 }
 
 /// True when two venue strings are the same venue up to common abbreviation
-/// (alias table, direct key equality, or token containment).
+/// (alias table, key equality, or token containment).
 fn same_venue(a: &str, b: &str) -> bool {
-    let (ka, kb) = (venue_key(a), venue_key(b));
+    let (ka, kb) = (
+        venue_key(&decode_entities(a)),
+        venue_key(&decode_entities(b)),
+    );
     if ka.is_empty() || kb.is_empty() {
         return true; // Nothing to compare on one side: never a mismatch.
     }
-    if ka == kb || ka.contains(&kb) || kb.contains(&ka) {
+    // A preprint server or a proceedings series names no conference: the
+    // other side's venue says nothing about what the author cited.
+    if is_non_venue(&ka) || is_non_venue(&kb) {
+        return true;
+    }
+    if key_matches(&ka, &kb) {
         return true;
     }
     for (short, full) in VENUE_ALIASES {
         let (short_key, full_key) = (venue_key(short), venue_key(full));
-        let a_matches = |key: &str| ka == key || ka.contains(key) || key.contains(&ka);
-        let b_matches = |key: &str| kb == key || kb.contains(key) || key.contains(&kb);
-        if (a_matches(&short_key) && b_matches(&full_key))
-            || (a_matches(&full_key) && b_matches(&short_key))
+        if (key_matches(&ka, &short_key) && key_matches(&kb, &full_key))
+            || (key_matches(&ka, &full_key) && key_matches(&kb, &short_key))
         {
             return true;
         }
     }
     false
+}
+
+/// Equality, containment, or every token of one key appearing in the other:
+/// the databases spell the same conference with and without its sponsor
+/// ("IEEE/CVF Conference on …" against "IEEE Conference on …").
+fn key_matches(key: &str, candidate: &str) -> bool {
+    if key == candidate || key.contains(candidate) || candidate.contains(key) {
+        return true;
+    }
+    let (short, long) = if key.split(' ').count() <= candidate.split(' ').count() {
+        (key, candidate)
+    } else {
+        (candidate, key)
+    };
+    let long_tokens: Vec<&str> = long.split(' ').collect();
+    short.split(' ').all(|token| long_tokens.contains(&token))
+}
+
+/// Venues that name a preprint server, a repository or a proceedings series
+/// rather than a conference. Comparing one with a real venue reports drift
+/// the author cannot fix: an arXiv entry and its NeurIPS version are the same
+/// work.
+fn is_non_venue(key: &str) -> bool {
+    const NON_VENUES: &[&str] = &[
+        "arxiv",
+        "corr",
+        "ssrn",
+        "biorxiv",
+        "medrxiv",
+        "chemrxiv",
+        "techrxiv",
+        "openreview",
+        "lecture notes computer science",
+        "lecture notes in computer science",
+        "lncs",
+        "technical report",
+        "preprint",
+        "preprints",
+    ];
+    if NON_VENUES
+        .iter()
+        .any(|needle| key == *needle || key.starts_with(&format!("{needle} ")))
+    {
+        return true;
+    }
+    // Institutional repositories ("UvA-DARE (University of Amsterdam)",
+    // "Oxford University Research Archive", "arXiv (Cornell University)") host
+    // copies of published papers.
+    const REPOSITORY_TOKENS: &[&str] = &[
+        "archive",
+        "dare",
+        "hal",
+        "repository",
+        "researchgate",
+        "university",
+        "zenodo",
+        "osf",
+    ];
+    key.split(' ')
+        .any(|token| REPOSITORY_TOKENS.contains(&token))
+}
+
+/// Databases return venue names with HTML entities ("Graphics &amp; Image").
+fn decode_entities(text: &str) -> String {
+    text.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
 }
 
 fn normalize_doi(doi: &str) -> String {
@@ -498,13 +1843,17 @@ fn compare_citation(
 
     // Title: an identifier-backed match is authoritative even when the local
     // title is sloppy; a title-based match already passed the similarity gate.
+    // Subtitle truncation on either side (e.g. Crossref storing `"Singe"` for
+    // `"Singe: leveraging warp specialization…"` or a paper citing a shortened
+    // title prefix) is not a mismatch.
     if let Some(local) = m.title.as_deref().filter(|t| !t.trim().is_empty()) {
-        let sim = title_similarity(
-            &title_similarity_key(local),
-            &title_similarity_key(&paper.title),
-        );
+        let local_key = title_similarity_key(local);
+        let remote_key = title_similarity_key(&paper.title);
+        let sim = title_similarity(&local_key, &remote_key);
         let threshold = if basis == MatchBasis::Title { 80 } else { 55 };
-        if sim < threshold {
+        let prefix_match = is_subtitle_prefix(&local_key, &remote_key)
+            || (basis == MatchBasis::Doi && is_record_truncated_subtitle(local, &paper.title));
+        if sim < threshold && !prefix_match {
             issues.push(CitationCheckIssue {
                 field: "title".into(),
                 message: format!(
@@ -545,13 +1894,22 @@ fn compare_citation(
         }
     }
 
-    // First author family ("First Last" and "Last, First" both normalized).
+    // First author comparison ("First Last", "Last, First", and Western ↔
+    // East Asian order swaps like "Jin Xu" ↔ "Xu Jin"), plus a guard for
+    // `tex+s2` sidecars whose online enrichment overwrote the real author list
+    // in `citation.raw` with an institutional group name.
+    let mut first_author_ok = true;
     if let (Some(local), Some(remote)) = (
         m.authors.first().map(String::as_str),
         paper.authors.first().map(String::as_str),
     ) {
-        if let (Some(l), Some(r)) = (first_author_family(local), first_author_family(remote)) {
-            if l != r {
+        if !authors_match_person(local, remote) {
+            let raw_confirms_remote = citation
+                .raw
+                .as_deref()
+                .is_some_and(|raw| raw_leads_with_author(raw, remote));
+            if !raw_confirms_remote {
+                first_author_ok = false;
                 issues.push(CitationCheckIssue {
                     field: "authors".into(),
                     message: format!("cited first author “{local}”, record “{remote}”"),
@@ -559,9 +1917,41 @@ fn compare_citation(
             }
         }
     }
+    if first_author_ok && m.authors.len() >= 3 && paper.authors.len() >= 2 {
+        let remote_authors: Vec<&str> = paper.authors.iter().map(String::as_str).collect();
+        let cited_coauthors: Vec<&str> = m
+            .authors
+            .iter()
+            .skip(1)
+            .map(String::as_str)
+            .filter(|a| {
+                let lower = a.trim().to_ascii_lowercase();
+                !lower.contains("et al") && lower != "others"
+            })
+            .collect();
+        if cited_coauthors.len() >= 2
+            && !cited_coauthors.iter().any(|cited| {
+                remote_authors
+                    .iter()
+                    .any(|remote| authors_match_person(cited, remote))
+            })
+        {
+            issues.push(CitationCheckIssue {
+                field: "authors".into(),
+                message: "cited co-authors do not match the authoritative author list".into(),
+            });
+        }
+    }
 
     // DOI identity: both present and different is the strong hallucination
     // signal — unless one side is the work's arXiv DataCite DOI (version).
+    // When `citation.raw` never wrote a DOI at all (i.e. `m.doi` was
+    // synthesized during `tex+s2` online enrichment), do not report an arXiv vs
+    // published DOI version diff as an error in the paper.
+    let doi_explicitly_cited = citation
+        .raw
+        .as_deref()
+        .is_none_or(|raw| latex::extract_doi(raw).is_some());
     if let (Some(local), Some(remote)) = (
         m.doi
             .as_deref()
@@ -575,7 +1965,7 @@ fn compare_citation(
             .filter(|d| !d.is_empty()),
     ) {
         if local != remote {
-            if basis == MatchBasis::Title && !is_version_doi_pair(&local, &remote) {
+            if basis != MatchBasis::Doi && !is_version_doi_pair(&local, &remote) {
                 major = true;
                 issues.push(CitationCheckIssue {
                     field: "doi".into(),
@@ -583,7 +1973,7 @@ fn compare_citation(
                         "cited DOI {local}, but the matched record has {remote} — likely a different paper"
                     ),
                 });
-            } else {
+            } else if doi_explicitly_cited {
                 issues.push(CitationCheckIssue {
                     field: "doi".into(),
                     message: format!(
@@ -601,41 +1991,94 @@ fn compare_citation(
     } else {
         "minor"
     };
+    let arxiv_id = paper.identifiers.arxiv_id.clone().or_else(|| {
+        m.arxiv_id
+            .as_deref()
+            .filter(|_| basis == MatchBasis::Arxiv)
+            .map(|s| latex::strip_arxiv_version(s).to_string())
+    });
+    let pdf_url = paper.urls.pdf.clone().or_else(|| {
+        arxiv_id
+            .as_deref()
+            .map(|id| format!("https://arxiv.org/pdf/{}", latex::strip_arxiv_version(id)))
+    });
+    let matched_record = MatchedRecord {
+        title: paper.title.clone(),
+        authors: paper.authors.clone(),
+        year: paper.year,
+        venue: paper.venue.clone(),
+        doi: paper.identifiers.doi.clone(),
+        arxiv_id,
+        pdf_url,
+        source: source.to_string(),
+    };
+    let ref_kind = classify_reference_kind(citation, Some(&matched_record));
     CitationCheckEntry {
         citation_id,
         status: status.to_string(),
+        ref_kind: Some(ref_kind.to_string()),
         issues,
-        matched: Some(MatchedRecord {
-            title: paper.title.clone(),
-            authors: paper.authors.clone(),
-            year: paper.year,
-            venue: paper.venue.clone(),
-            doi: paper.identifiers.doi.clone(),
-            arxiv_id: paper.identifiers.arxiv_id.clone(),
-            pdf_url: paper.urls.pdf.clone(),
-            source: source.to_string(),
-        }),
+        matched: Some(matched_record),
     }
 }
 
+/// True when the local citation includes a full `Main: Subtitle` title while
+/// the remote database record (commonly ACM Crossref) stored only `Main`.
+/// The reverse direction (`"bert"` citing `"BERT: Pre-training..."`) stays a
+/// title drift issue so sloppy short citations are still caught.
+fn is_record_truncated_subtitle(local: &str, remote: &str) -> bool {
+    let Some((head, _)) = local.split_once(':') else {
+        return false;
+    };
+    if remote.contains(':') {
+        return false;
+    }
+    let head_key = title_similarity_key(head);
+    let remote_key = title_similarity_key(remote);
+    !head_key.is_empty() && head_key == remote_key
+}
+
 fn not_found_entry(citation: &super::Citation) -> CitationCheckEntry {
+    let ref_kind = classify_reference_kind(citation, None);
     CitationCheckEntry {
         citation_id: citation.id.clone(),
         status: "major".to_string(),
+        ref_kind: Some(ref_kind.to_string()),
         issues: vec![CitationCheckIssue {
             field: "not-found".into(),
             message:
-                "no matching record found in Semantic Scholar, Crossref or OpenAlex — possibly a hallucinated reference"
+                "no matching record found in OpenAlex, Crossref, arXiv or Semantic Scholar — possibly a hallucinated reference"
                     .into(),
         }],
         matched: None,
     }
 }
 
+fn failure_entry(citation: &super::Citation, failure: ResolveFailure) -> CitationCheckEntry {
+    let ref_kind = classify_reference_kind(citation, None);
+    match failure {
+        ResolveFailure::Unconfirmed(note) => CitationCheckEntry {
+            citation_id: citation.id.clone(),
+            status: "error".to_string(),
+            ref_kind: Some(ref_kind.to_string()),
+            issues: vec![CitationCheckIssue {
+                field: "unconfirmed".into(),
+                message: note,
+            }],
+            matched: None,
+        },
+        ResolveFailure::Transient(err) | ResolveFailure::Other(err) => {
+            error_entry(citation, err.to_string())
+        }
+    }
+}
+
 fn error_entry(citation: &super::Citation, message: String) -> CitationCheckEntry {
+    let ref_kind = classify_reference_kind(citation, None);
     CitationCheckEntry {
         citation_id: citation.id.clone(),
         status: "error".to_string(),
+        ref_kind: Some(ref_kind.to_string()),
         issues: vec![CitationCheckIssue {
             field: "error".into(),
             message,
@@ -660,14 +2103,46 @@ fn summarize(entries: &[CitationCheckEntry]) -> CitationCheckSummary {
     summary
 }
 
+/// Ids of the references this run has to look up. A full run takes every
+/// reference; a retry run only the ones an earlier run could not settle.
+fn resolve_targets(
+    citations: &[super::Citation],
+    previous: Option<&CitationCheckSidecar>,
+    retry_failed_only: bool,
+) -> std::collections::HashSet<String> {
+    let all = || -> std::collections::HashSet<String> {
+        citations.iter().map(|c| c.id.clone()).collect()
+    };
+    if !retry_failed_only {
+        return all();
+    }
+    let Some(previous) = previous else {
+        return all();
+    };
+    let settled: std::collections::HashSet<&str> = previous
+        .entries
+        .iter()
+        .filter(|entry| entry.status != "error")
+        .map(|entry| entry.citation_id.as_str())
+        .collect();
+    citations
+        .iter()
+        .filter(|citation| !settled.contains(citation.id.as_str()))
+        .map(|citation| citation.id.clone())
+        .collect()
+}
+
 /// Check every reference of one paper against the scholarly databases and
 /// persist the sidecar. Requires the cite sidecar to exist (the panel only
 /// offers the check once references are parsed). Cancellation aborts
-/// without writing a sidecar.
+/// without writing a sidecar. With `retry_failed_only`, references an
+/// earlier run already settled keep their verdicts and only the failed or
+/// missing ones are looked up again.
 pub async fn check_citations(
     vault: &Path,
     paper_path: &str,
     hooks: CheckHooks,
+    retry_failed_only: bool,
 ) -> Result<CitationCheckSidecar, AppError> {
     let target =
         crate::features::paper::publication::PaperTarget::capture(&vault.join(paper_path))?;
@@ -680,6 +2155,22 @@ pub async fn check_citations(
             "references have not been parsed for this paper yet",
         ));
     };
+    let out_path = vault
+        .join(paper_path)
+        .join("source")
+        .join(CHECK_SIDECAR_FILE);
+    let previous = read_check_sidecar(&out_path);
+    let targets = resolve_targets(&cite.citations, previous.as_ref(), retry_failed_only);
+    let previous_by_id: std::collections::HashMap<&str, &CitationCheckEntry> = previous
+        .as_ref()
+        .map(|sidecar| {
+            sidecar
+                .entries
+                .iter()
+                .map(|entry| (entry.citation_id.as_str(), entry))
+                .collect()
+        })
+        .unwrap_or_default();
     let total = cite.citations.len();
     let done = AtomicUsize::new(0);
     let done_counter = &done;
@@ -692,17 +2183,51 @@ pub async fn check_citations(
         .map(|citation| {
             let cancelled_hook = cancelled_hook.clone();
             let progress_hook = progress_hook.clone();
+            // A retry run keeps what an earlier run already settled.
+            let reused = if targets.contains(&citation.id) {
+                None
+            } else {
+                previous_by_id.get(citation.id.as_str()).copied().cloned()
+            };
             async move {
                 if cancelled_hook.as_ref().is_some_and(|cancelled| cancelled()) {
                     cancelled_flag.store(true, Ordering::Relaxed);
                     return error_entry(&citation, "cancelled".into());
                 }
-                let entry = match resolve_reference(&citation).await {
-                    Ok(Some((paper, source, basis))) => {
-                        compare_citation(&citation, &paper, source, basis)
+                let entry = match reused {
+                    Some(entry) => entry,
+                    None => {
+                        let initial_kind = classify_reference_kind(&citation, None);
+                        // Verify web citations with an explicit URL directly;
+                        // web-labeled entries *without* a URL (e.g. GPT-2 with
+                        // `journal={OpenAI Blog}`) still try scholarly DBs
+                        // first before falling back to an unconfirmed blog note.
+                        if is_web_resource_kind(initial_kind) && citation_url(&citation).is_some() {
+                            verify_web_reference(&citation, initial_kind).await
+                        } else {
+                            match with_rate_limit_retry(
+                                || resolve_reference(&citation),
+                                &cancelled_hook,
+                                &RATE_LIMIT_BACKOFF,
+                            )
+                            .await
+                            {
+                                Ok(Some((paper, source, basis))) => {
+                                    compare_citation(&citation, &paper, source, basis)
+                                }
+                                Ok(None) => {
+                                    if is_web_resource_kind(initial_kind) {
+                                        verify_web_reference(&citation, initial_kind).await
+                                    } else if let Some(url_kind) = web_kind_from_url(&citation) {
+                                        verify_web_reference(&citation, url_kind).await
+                                    } else {
+                                        not_found_entry(&citation)
+                                    }
+                                }
+                                Err(failure) => failure_entry(&citation, failure),
+                            }
+                        }
                     }
-                    Ok(None) => not_found_entry(&citation),
-                    Err(e) => error_entry(&citation, e.to_string()),
                 };
                 let done_now = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(progress) = progress_hook.as_ref() {
@@ -714,19 +2239,16 @@ pub async fn check_citations(
         .buffer_unordered(RESOLVE_CONCURRENCY)
         .collect()
         .await;
+    drop(previous_by_id);
 
     let _commit = target.begin(None)?;
     if cancelled_seen.load(Ordering::Relaxed) || cancelled_hook.as_ref().is_some_and(|f| f()) {
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
     let summary = summarize(&entries);
-    let out_path = vault
-        .join(paper_path)
-        .join("source")
-        .join(CHECK_SIDECAR_FILE);
     // Re-running tier 1 must not discard tier-2 verdicts the user already
     // reviewed: keep the ones whose reference still exists.
-    let (claims, claim_summary) = match read_check_sidecar(&out_path) {
+    let (claims, claim_summary) = match previous {
         Some(previous) => {
             let ids: std::collections::HashSet<&str> =
                 cite.citations.iter().map(|c| c.id.as_str()).collect();
@@ -822,6 +2344,7 @@ mod tests {
                 cancelled: None,
                 progress: None,
             },
+            false,
         )
         .await
         .unwrap();
@@ -1008,6 +2531,43 @@ mod tests {
     }
 
     #[test]
+    fn preprint_and_series_venues_are_not_a_mismatch() {
+        for (cited, record) in [
+            ("arXiv", "Neural Information Processing Systems"),
+            ("ICLR", "UvA-DARE (University of Amsterdam)"),
+            (
+                "NeurIPS",
+                "Oxford University Research Archive (ORA) (University of Oxford)",
+            ),
+            (
+                "arXiv preprint arXiv:2003.07853",
+                "European Conference on Computer Vision",
+            ),
+            ("ECCV", "Lecture Notes in Computer Science"),
+            ("Technical Report", "Neural Information Processing Systems"),
+        ] {
+            assert!(same_venue(cited, record), "{cited} vs {record}");
+        }
+    }
+
+    #[test]
+    fn sponsor_tokens_and_entities_do_not_split_a_venue() {
+        assert!(same_venue(
+            "CVPR",
+            "2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition"
+        ));
+        assert!(same_venue(
+            "ICVGIP",
+            "2008 Sixth Indian Conference on Computer Vision, Graphics &amp; Image Processing"
+        ));
+        // A different conference with overlapping words is still a mismatch.
+        assert!(!same_venue(
+            "ICML",
+            "International Conference on Learning Representations"
+        ));
+    }
+
+    #[test]
     fn venue_similarity_tolerates_abbreviations_but_flags_mismatches() {
         let c = citation(
             "c1",
@@ -1100,24 +2660,28 @@ mod tests {
             CitationCheckEntry {
                 citation_id: "1".into(),
                 status: "verified".into(),
+                ref_kind: None,
                 issues: vec![],
                 matched: None,
             },
             CitationCheckEntry {
                 citation_id: "2".into(),
                 status: "minor".into(),
+                ref_kind: None,
                 issues: vec![],
                 matched: None,
             },
             CitationCheckEntry {
                 citation_id: "3".into(),
                 status: "major".into(),
+                ref_kind: None,
                 issues: vec![],
                 matched: None,
             },
             CitationCheckEntry {
                 citation_id: "4".into(),
                 status: "error".into(),
+                ref_kind: None,
                 issues: vec![],
                 matched: None,
             },
@@ -1139,8 +2703,10 @@ mod tests {
             sentence: "X improves Y [doe2020].".into(),
             citation_id: "cite-doe2020".into(),
             verdict: "supported".into(),
+            rationale: Some("The cited paper directly reports the gain.".into()),
             evidence: Some("verbatim passage".into()),
             evidence_source: Some("library".into()),
+            evidence_path: None,
         };
         let summary = ClaimCheckSummary {
             total: 1,
@@ -1160,6 +2726,7 @@ mod tests {
         tier1.entries = vec![CitationCheckEntry {
             citation_id: "cite-doe2020".into(),
             status: "verified".into(),
+            ref_kind: None,
             issues: Vec::new(),
             matched: None,
         }];
@@ -1168,5 +2735,413 @@ mod tests {
             merge_claims_into_sidecar(&path, vec![claim.clone()], &summary).expect("merge");
         assert_eq!(merged.entries.len(), 1);
         assert_eq!(merged.claims, vec![claim]);
+    }
+
+    #[test]
+    fn retry_targets_only_unsettled_references() {
+        let citations = vec![
+            citation("a", "A", Some(2020), None, None),
+            citation("b", "B", Some(2021), None, None),
+            citation("c", "C", None, None, None),
+        ];
+        let previous = CitationCheckSidecar {
+            schema_version: CHECK_SCHEMA_VERSION,
+            generated_at: String::new(),
+            summary: CitationCheckSummary::default(),
+            entries: vec![
+                CitationCheckEntry {
+                    citation_id: "a".into(),
+                    status: "verified".into(),
+                    ref_kind: None,
+                    issues: Vec::new(),
+                    matched: None,
+                },
+                CitationCheckEntry {
+                    citation_id: "b".into(),
+                    status: "error".into(),
+                    ref_kind: None,
+                    issues: Vec::new(),
+                    matched: None,
+                },
+            ],
+            claims: Vec::new(),
+            claim_summary: None,
+        };
+
+        // A full run resolves everything.
+        assert_eq!(resolve_targets(&citations, Some(&previous), false).len(), 3);
+        // A retry run keeps the settled one and re-resolves the failed and
+        // the never-checked one.
+        let retry = resolve_targets(&citations, Some(&previous), true);
+        assert_eq!(retry.len(), 2);
+        assert!(retry.contains("b"));
+        assert!(retry.contains("c"));
+        assert!(!retry.contains("a"));
+        // Without an earlier run there is nothing to keep.
+        assert_eq!(resolve_targets(&citations, None, true).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn rate_limited_lookups_are_retried_before_they_fail() {
+        let calls = AtomicUsize::new(0);
+        let backoff = [
+            std::time::Duration::from_millis(1),
+            std::time::Duration::from_millis(1),
+        ];
+        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+            || {
+                let attempt = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if attempt < 2 {
+                        Err(ResolveFailure::Transient(AppError::message("429")))
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+            &None,
+            &backoff,
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_run_stops_retrying() {
+        let calls = AtomicUsize::new(0);
+        let cancelled: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>> =
+            Some(std::sync::Arc::new(|| true));
+        let backoff = [std::time::Duration::from_millis(1)];
+        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+            || {
+                calls.fetch_add(1, Ordering::Relaxed);
+                async { Err(ResolveFailure::Transient(AppError::message("429"))) }
+            },
+            &cancelled,
+            &backoff,
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn a_final_failure_is_not_retried() {
+        let calls = AtomicUsize::new(0);
+        let backoff = [std::time::Duration::from_millis(1)];
+        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+            || {
+                calls.fetch_add(1, Ordering::Relaxed);
+                async { Err(ResolveFailure::Other(AppError::message("network"))) }
+            },
+            &None,
+            &backoff,
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn raw_title_guess_handles_ieee_quoted_titles() {
+        let ieee =
+            r#"A. Vaswani et al., "Attention is all you need," in Advances in NeurIPS, 2017."#;
+        assert_eq!(
+            raw_title_guess(ieee).as_deref(),
+            Some("Attention is all you need")
+        );
+        let smart = "K. He et al., \u{201c}Deep Residual Learning for Image Recognition.\u{201d} CVPR 2016.";
+        assert_eq!(
+            raw_title_guess(smart).as_deref(),
+            Some("Deep Residual Learning for Image Recognition")
+        );
+    }
+
+    #[test]
+    fn author_family_folds_diacritics_and_strips_punctuation() {
+        assert_eq!(
+            first_author_family("Bernhard Schölkopf"),
+            first_author_family("Scholkopf, B.")
+        );
+        assert_eq!(
+            first_author_family("K. He."),
+            first_author_family("Kaiming He")
+        );
+    }
+
+    #[test]
+    fn fabricated_coauthors_flag_minor_author_issue() {
+        let mut c = citation("c1", "A Study of Things", Some(2020), None, None);
+        c.metadata.authors = vec![
+            "Jacob Devlin".into(),
+            "Fake Person One".into(),
+            "Fake Person Two".into(),
+        ];
+        let mut p = api_paper("A Study of Things", Some(2020), None, None);
+        p.authors = vec![
+            "Jacob Devlin".into(),
+            "Ming-Wei Chang".into(),
+            "Kenton Lee".into(),
+        ];
+        let entry = compare_citation(&c, &p, "openalex", MatchBasis::Title);
+        assert_eq!(entry.status, "minor");
+        assert!(entry.issues.iter().any(|i| i.field == "authors"));
+    }
+
+    #[test]
+    fn venue_key_ignores_years_and_ordinals_and_handles_extended_aliases() {
+        assert!(same_venue(
+            "IJCV",
+            "International Journal of Computer Vision"
+        ));
+        assert!(same_venue(
+            "WACV",
+            "2023 IEEE/CVF Winter Conference on Applications of Computer Vision"
+        ));
+        assert!(same_venue(
+            "CVPR",
+            "Proceedings of the 31st IEEE/CVF Conference on Computer Vision and Pattern Recognition"
+        ));
+        assert!(same_venue("arXiv (Cornell University)", "ICML"));
+    }
+
+    #[test]
+    fn pick_best_candidate_prefers_matching_author_and_venue_over_reprint() {
+        let mut c = citation(
+            "kriz",
+            "ImageNet Classification with Deep Convolutional Neural Networks",
+            Some(2012),
+            Some("NeurIPS"),
+            None,
+        );
+        c.metadata.authors = vec!["Alex Krizhevsky".into()];
+        let wrong_author = ApiPaper {
+            authors: vec!["Someone Else".into()],
+            year: Some(2022),
+            ..api_paper(
+                "ImageNet Classification with Deep Convolutional Neural Networks",
+                Some(2022),
+                Some("Some Book"),
+                None,
+            )
+        };
+        let mut right_preprint = api_paper(
+            "ImageNet Classification with Deep Convolutional Neural Networks",
+            Some(2012),
+            Some("arXiv (Cornell University)"),
+            None,
+        );
+        right_preprint.authors = vec!["Alex Krizhevsky".into()];
+        let mut right_published = api_paper(
+            "ImageNet Classification with Deep Convolutional Neural Networks",
+            Some(2012),
+            Some("Advances in Neural Information Processing Systems"),
+            Some("10.1145/3065386"),
+        );
+        right_published.authors = vec!["Alex Krizhevsky".into()];
+
+        let key = title_similarity_key(c.metadata.title.as_deref().unwrap());
+        match pick_best_candidate(
+            vec![wrong_author, right_preprint, right_published],
+            &c,
+            &key,
+        ) {
+            CandidatePick::Confirmed(paper) => {
+                assert_eq!(
+                    paper.venue.as_deref(),
+                    Some("Advances in Neural Information Processing Systems")
+                );
+            }
+            _ => panic!("expected confirmed published record"),
+        }
+    }
+
+    #[test]
+    fn arxiv_match_derives_pdf_url_when_record_lacks_one() {
+        let mut c = citation("c1", "Attention Is All You Need", Some(2017), None, None);
+        c.metadata.arxiv_id = Some("1706.03762v7".into());
+        let p = api_paper("Attention Is All You Need", Some(2017), None, None);
+        let entry = compare_citation(&c, &p, "crossref", MatchBasis::Arxiv);
+        let matched = entry.matched.expect("matched");
+        assert_eq!(matched.arxiv_id.as_deref(), Some("1706.03762"));
+        assert_eq!(
+            matched.pdf_url.as_deref(),
+            Some("https://arxiv.org/pdf/1706.03762")
+        );
+    }
+
+    #[test]
+    fn east_asian_swapped_author_order_matches_same_person() {
+        assert!(authors_match_person("Jin Xu", "Xu Jin"));
+        assert!(authors_match_person("Jin Hong Xu", "Xu Jin"));
+        assert!(!authors_match_person("Jin Xu", "Jin Li"));
+        assert!(!authors_match_person("Alice Smith", "Bob Jones"));
+
+        let mut c = citation(
+            "qwen3",
+            "Qwen3-Omni Technical Report",
+            Some(2025),
+            None,
+            None,
+        );
+        c.metadata.authors = vec!["Jin Xu".into(), "Zhifang Guo".into()];
+        let mut p = api_paper(
+            "Qwen3-Omni Technical Report",
+            Some(2025),
+            Some("arXiv"),
+            None,
+        );
+        p.authors = vec!["Xu Jin".into(), "Zhifang Guo".into()];
+        let entry = compare_citation(&c, &p, "openalex", MatchBasis::Arxiv);
+        assert_eq!(entry.status, "verified");
+        assert_eq!(entry.ref_kind.as_deref(), Some("tech-report"));
+    }
+
+    #[test]
+    fn tex_s2_overwritten_author_and_synthesized_arxiv_doi_do_not_false_flag() {
+        // S2 enrichment overwrote authors with "Alibaba Token Foundry" while raw leads with Chuanmeng Bian.
+        let mut c = citation(
+            "asr",
+            "Qwen-Audio-3.1-ASR Technical Report",
+            Some(2026),
+            None,
+            Some("10.48550/arXiv.2610.28711"),
+        );
+        c.raw = Some(
+            "Chuanmeng Bian, Daren Chen, et al. Qwen-Audio-3.1-ASR Technical Report. arXiv preprint arXiv:2610.28711, 2026."
+                .into(),
+        );
+        c.metadata.authors = vec!["Alibaba Token Foundry".into()];
+        let mut p = api_paper(
+            "Qwen-Audio-3.1-ASR Technical Report",
+            Some(2026),
+            Some("arXiv"),
+            Some("10.48550/arxiv.2610.28711"),
+        );
+        p.authors = vec!["Chuanmeng Bian".into(), "Daren Chen".into()];
+        let entry = compare_citation(&c, &p, "openalex", MatchBasis::Doi);
+        assert_eq!(entry.status, "verified");
+
+        // S2 enrichment synthesized an arXiv DOI that was never in citation.raw.
+        let mut c2 = citation(
+            "gama",
+            "GAMA: A Large Audio-Language Model",
+            Some(2024),
+            Some("EMNLP"),
+            Some("10.48550/arXiv.2406.11768"),
+        );
+        c2.raw = Some(
+            "Sreyan Ghosh et al. GAMA: A Large Audio-Language Model. In EMNLP, 2024. https://aclanthology.org/2024.emnlp-main.361/."
+                .into(),
+        );
+        let p2 = api_paper(
+            "GAMA: A Large Audio-Language Model",
+            Some(2024),
+            Some("Conference on Empirical Methods in Natural Language Processing"),
+            Some("10.18653/v1/2024.emnlp-main.361"),
+        );
+        let entry2 = compare_citation(&c2, &p2, "openalex", MatchBasis::Title);
+        assert_eq!(entry2.status, "verified");
+    }
+
+    #[test]
+    fn classifies_blog_code_dataset_docs_webpage_and_preprint_kinds() {
+        let mut blog = citation(
+            "b1",
+            "Introducing System One Models & Jev",
+            Some(2026),
+            Some("TypeSafe AI Blog"),
+            None,
+        );
+        blog.metadata.url =
+            Some("https://typesafe.ai/blog/introducing-system-one-models-and-jev".into());
+        assert_eq!(classify_reference_kind(&blog, None), "blog");
+
+        let mut gblog = citation("b2", "Gemini Decisions API", Some(2026), None, None);
+        gblog.metadata.url = Some(
+            "https://blog.google/innovation-and-ai/technology/developers-tools/gemini-decisions-api/"
+                .into(),
+        );
+        assert_eq!(classify_reference_kind(&gblog, None), "blog");
+
+        let mut repo = citation("c1", "PyTorch", Some(2024), None, None);
+        repo.metadata.url = Some("https://github.com/pytorch/pytorch".into());
+        assert_eq!(classify_reference_kind(&repo, None), "code");
+
+        let mut hf = citation("d1", "AudioSet", Some(2024), None, None);
+        hf.metadata.url = Some("https://huggingface.co/datasets/agkphysics/AudioSet".into());
+        assert_eq!(classify_reference_kind(&hf, None), "dataset");
+
+        let mut docs = citation("doc1", "CUDA Guide", Some(2024), None, None);
+        docs.metadata.url = Some("https://docs.nvidia.com/cuda/".into());
+        assert_eq!(classify_reference_kind(&docs, None), "docs");
+
+        let mut preprint = citation("p1", "Some Preprint", Some(2025), None, None);
+        preprint.metadata.arxiv_id = Some("2501.00001".into());
+        assert_eq!(classify_reference_kind(&preprint, None), "preprint");
+
+        let mut notion = citation("n1", "Oat-Zero Pilot Study", Some(2025), None, None);
+        notion.metadata.url = Some("https://oatllm.notion.site/oat-zero".into());
+        assert_eq!(classify_reference_kind(&notion, None), "blog");
+
+        let mut openai_idx = citation(
+            "o1",
+            "Introducing SimpleQA",
+            Some(2024),
+            Some("OpenAI"),
+            None,
+        );
+        openai_idx.metadata.url = Some("https://openai.com/index/introducing-simpleqa/".into());
+        assert_eq!(classify_reference_kind(&openai_idx, None), "blog");
+    }
+
+    #[test]
+    fn venue_handles_iso_abbreviations_and_hlt_naacl_and_colon_subtitles() {
+        assert!(same_venue(
+            "Trans. Mach. Learn. Res.",
+            "Transactions on machine learning research"
+        ));
+        assert!(same_venue(
+            "Trans. Assoc. Comput. Linguistics",
+            "Transactions of the Association for Computational Linguistics"
+        ));
+        assert!(same_venue(
+            "North American Chapter of the Association for Computational Linguistics",
+            "Proceedings of the main conference on Human Language Technology Conference of the North American Chapter of the Association for Computational Linguistics  -"
+        ));
+        assert!(same_venue(
+            "Thirty-seventh Conference on Neural Information Processing Systems",
+            "Advances in Neural Information Processing Systems 36"
+        ));
+        assert!(is_record_truncated_subtitle(
+            "Singe: leveraging warp specialization for high performance on GPUs",
+            "Singe"
+        ));
+        assert!(!is_record_truncated_subtitle(
+            "bert",
+            "BERT: Pre-training of Deep Bidirectional Transformers"
+        ));
+        let gsm8k = citation(
+            "gsm8k",
+            "Training verifiers to solve math word problems",
+            Some(2021),
+            None,
+            None,
+        );
+        let corrupted = api_paper(
+            "Socratic guiding questions in synthetic arithmetic data: matched LoRA runs (revision v2)",
+            Some(2025),
+            None,
+            None,
+        );
+        assert!(!arxiv_openalex_title_agrees(&gsm8k, &corrupted));
+        let real_gsm8k = api_paper(
+            "Training Verifiers to Solve Math Word Problems",
+            Some(2021),
+            None,
+            None,
+        );
+        assert!(arxiv_openalex_title_agrees(&gsm8k, &real_gsm8k));
     }
 }

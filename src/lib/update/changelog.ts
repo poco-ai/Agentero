@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
-import type { Changelog, ChangelogRequest } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import type { Changelog, ChangelogRequest } from "@/generated/bindings";
+import { isTauri } from "@/lib/platform/tauri";
 import bundledChangelog from "./changelog.json";
 
 export const changelogStore = createStore<{
@@ -21,9 +21,9 @@ let readCache: Promise<void> | undefined;
 let refresh: Promise<ChangelogRequest> | undefined;
 
 async function requestChangelog(request: ChangelogRequest) {
-	const { commands } = await import("@/lib/core/bindings");
-	const { callResult } = await import("@/lib/core/ipc");
-	return callResult(() => commands.appChangelog(request));
+	const { commands } = await import("@/generated/bindings");
+	const { callCommand } = await import("@/lib/platform/ipc");
+	return callCommand(() => commands.appChangelog(request));
 }
 
 function acceptChangelog(data: Changelog | null) {

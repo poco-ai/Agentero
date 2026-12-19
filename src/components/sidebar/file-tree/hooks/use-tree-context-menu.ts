@@ -20,7 +20,7 @@ import {
 } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import { PLAZA_SOURCES, PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
-import { getSettings, patchSettings } from "@/lib/settings/react-store";
+import { getSettings, patchSettings } from "@/lib/settings/store";
 import {
 	type FileNode,
 	joinVaultPath,

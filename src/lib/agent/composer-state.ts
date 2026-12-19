@@ -3,7 +3,7 @@ import {
 	removeStorageKey,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
 
 export type AgentComposerState = {
 	text: string;

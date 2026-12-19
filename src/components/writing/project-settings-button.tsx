@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { WritingSyncFields } from "@/components/writing/writing-sync-fields";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { openWritingFile } from "@/lib/workspace/navigation";
 import {
@@ -134,7 +134,6 @@ export function ProjectSettingsButton({
 			if (!githubSync && projectRelative)
 				clearWritingGitHub(vault, projectRelative);
 			bumpWritingTreeRevision();
-			window.dispatchEvent(new Event("storage"));
 			setOpen(false);
 		} catch (error) {
 			notifyError(errorText(error));

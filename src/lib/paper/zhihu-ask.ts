@@ -5,9 +5,9 @@
  */
 
 import i18n from "@/i18n";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { openExternalUrl } from "@/lib/core/open-external";
 import type { PaperMetadata } from "@/lib/paper";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { buildZhihuQuestionDraft, ZHIHU_HOME_URL } from "@/lib/zhihu";
 
 export type ZhihuDraft = { title: string; body: string };

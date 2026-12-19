@@ -6,7 +6,7 @@
 import { nanoid } from "nanoid";
 
 import i18n from "@/i18n";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import { writeVaultBytes } from "@/lib/vault";
 import { imageMimeFromPath } from "@/lib/workspace/viewer";
 

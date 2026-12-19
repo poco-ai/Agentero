@@ -7,9 +7,6 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { errorText } from "@/lib/core/error";
-import { MOTION_MS, prefersReducedMotion } from "@/lib/core/motion";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	applyShellPreset,
 	chromeLayoutStore,
@@ -32,7 +29,10 @@ import {
 	setRightRailOpen,
 	resetRailWidth as storeResetRailWidth,
 } from "@/lib/layout";
+import { MOTION_MS, prefersReducedMotion } from "@/lib/platform/motion";
+import { isTauri } from "@/lib/platform/tauri";
 import type { LayoutPresetMode } from "@/lib/shell/layout-presets";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	relayoutSidebarDock,
 	settleSidebarComparisons,
@@ -40,6 +40,7 @@ import {
 import {
 	registerLayoutController,
 	setRightRailSlidingOut,
+	startUiChromeSync,
 	uiStore,
 } from "@/lib/shell/ui-store";
 import {
@@ -733,6 +734,8 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			observer.disconnect();
 		};
 	}, [controller, sidebarPanelRef, rightSidebarPanelRef]);
+
+	useEffect(() => startUiChromeSync(), []);
 
 	return {
 		groupElementRef,

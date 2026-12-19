@@ -35,12 +35,13 @@ const mocks = vi.hoisted(() => {
 	};
 });
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/ipc", () => ({
-	callApi: async (fn: () => unknown) => fn(),
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/ipc", () => ({
+	callCommand: async (fn: () => unknown) => fn(),
 }));
-vi.mock("@/lib/core/bindings", async (importOriginal) => {
-	const original = await importOriginal<typeof import("@/lib/core/bindings")>();
+vi.mock("@/generated/bindings", async (importOriginal) => {
+	const original =
+		await importOriginal<typeof import("@/generated/bindings")>();
 	return {
 		...original,
 		commands: { ...original.commands, pdfSaveAnnotations: mocks.save },

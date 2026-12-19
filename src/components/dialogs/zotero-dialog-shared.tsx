@@ -6,9 +6,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { readJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
 import { pickZoteroDir } from "@/lib/paper/import/zotero-migrate";
+import { readJsonStorage } from "@/lib/platform/storage";
+import { readMigratedJsonStorage } from "@/lib/platform/storage-registry";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * Auto-detect a Zotero library while the dialog is open.
@@ -64,8 +65,15 @@ export async function chooseZoteroFolder(
 }
 
 /** Merge remembered dialog options (localStorage) over per-field defaults. */
-export function loadStoredOpts<T extends object>(key: string, defaults: T): T {
-	return { ...defaults, ...readJsonStorage<Partial<T>>(key, {}) };
+export function loadStoredOpts<T extends object>(
+	key: string,
+	defaults: T,
+	legacyKey?: string,
+): T {
+	const stored = legacyKey
+		? readMigratedJsonStorage<Partial<T>>(key, legacyKey, {})
+		: readJsonStorage<Partial<T>>(key, {});
+	return { ...defaults, ...stored };
 }
 
 /** A checkbox + label option row. */

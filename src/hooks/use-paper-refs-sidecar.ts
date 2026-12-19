@@ -1,10 +1,32 @@
 import { useEffect, useRef, useState } from "react";
-import { subscribeLiveJobs } from "@/lib/core/job-store";
 import { matchesVault } from "@/lib/core/path";
+import { subscribeLiveJobs } from "@/lib/jobs/job-store";
 import { type CiteSidecar, loadPaperRefsReadOnly } from "@/lib/paper/refs";
 
 const normPaperPath = (p: string | null | undefined) =>
 	(p ?? "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+
+type SidecarListener = (
+	vaultPath: string,
+	paperPath: string,
+	sidecar: CiteSidecar | null,
+) => void;
+
+const sidecarListeners = new Set<SidecarListener>();
+
+/**
+ * Notify all mounted `usePaperRefsSidecar` hooks (References panel + PDF hover
+ * cards) when a paper's reference sidecar is freshly re-parsed or updated.
+ */
+export function broadcastPaperRefsSidecar(
+	vaultPath: string,
+	paperPath: string,
+	sidecar: CiteSidecar | null,
+): void {
+	for (const listener of sidecarListeners) {
+		listener(vaultPath, paperPath, sidecar);
+	}
+}
 
 /**
  * Read-only reference sidecar for a paper, reloaded when its ParseRefs
@@ -40,6 +62,24 @@ export function usePaperRefsSidecar(
 				reloadRef.current?.();
 			}
 		});
+	}, [vaultPath, paperPath]);
+
+	// Sync direct re-parse updates across the References panel and PDF hover cards.
+	useEffect(() => {
+		if (!vaultPath || !paperPath) return;
+		const target = normPaperPath(paperPath);
+		const listener: SidecarListener = (v, p, next) => {
+			if (
+				matchesVault(vaultPath, undefined, v) &&
+				normPaperPath(p) === target
+			) {
+				setSidecar(next);
+			}
+		};
+		sidecarListeners.add(listener);
+		return () => {
+			sidecarListeners.delete(listener);
+		};
 	}, [vaultPath, paperPath]);
 
 	useEffect(() => {

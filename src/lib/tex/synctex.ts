@@ -1,8 +1,8 @@
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
+import { notifyError } from "@/lib/shell/notify";
 import { texBuildOptions } from "@/lib/tex/config";
 import { getTexEditorCursor } from "@/lib/tex/editor-navigation";
 import {
@@ -121,7 +121,7 @@ export async function syncTexToPdf(
 	const placeInDock =
 		options?.scope !== "writing" && options?.activate !== false;
 	try {
-		const { resolveTexRoot } = await import("@/lib/workspace/tex-compile");
+		const { resolveTexRoot } = await import("@/lib/tex/compile-store");
 		const root = await resolveTexRoot(sourcePath);
 		const tabs = workspaceStore.getState().tabs;
 		// An older output can remain open after outDir/jobname changes. The
@@ -226,7 +226,7 @@ export async function syncTexAfterBuild(
 	if (!cursor) return;
 	const request = forwardRequest;
 	try {
-		const { resolveTexRoot } = await import("@/lib/workspace/tex-compile");
+		const { resolveTexRoot } = await import("@/lib/tex/compile-store");
 		if (
 			normalizePath(await resolveTexRoot(cursor.path)) !==
 			normalizePath(rootPath)

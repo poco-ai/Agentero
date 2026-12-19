@@ -35,10 +35,10 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCcfStarredStore } from "@/hooks/use-ccf-starred";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type CcfCategory,
 	type CcfDeadlineItem,
@@ -46,7 +46,7 @@ import {
 	ccfCategoriesOf,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
-import { useCcfStarredStore } from "@/lib/plaza/ccf-starred";
+import { notifyError } from "@/lib/shell/notify";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
 

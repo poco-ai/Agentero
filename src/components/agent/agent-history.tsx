@@ -31,12 +31,13 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { useImeGuard } from "@/hooks/use-ime-guard";
 import {
-	type AgentSessionRecord,
 	useAgentSessionStore,
 	useAgentSessionStoreApi,
-} from "@/lib/agent/agent-session-store";
+} from "@/hooks/use-agent-scope";
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
+import { useImeGuard } from "@/hooks/use-ime-guard";
+import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import type { AcpDeleteSessionResult, AcpSessionInfo } from "@/lib/agent/api";
 import {
 	type ChatLine,
@@ -58,11 +59,11 @@ import {
 	invalidateHarnessHistory,
 	recentHarnessSessions,
 } from "@/lib/agent/session-history-cache";
-import { useSessionMetaStore } from "@/lib/agent/session-meta-store";
+
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 
 function isHistoryDeleteConfirm(target: EventTarget | null): boolean {
 	return (

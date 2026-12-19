@@ -3,7 +3,7 @@
 //! Thin shells over `features::agent::service`; the request/response types
 //! live in `models` so the desktop bridge can share them.
 
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 use crate::features::agent::models::{
     AskUserResponseRequest, ElicitationResponseRequest, PermissionResponded,
     PermissionResponseRequest,
@@ -17,8 +17,8 @@ use tauri::State;
 pub fn agent_respond_permission(
     gate: State<'_, PermissionGate>,
     request: PermissionResponseRequest,
-) -> ApiResult<PermissionResponded> {
-    ApiResult::ok(service::respond_permission(gate.inner(), request))
+) -> Result<PermissionResponded, CommandError> {
+    Ok(service::respond_permission(gate.inner(), request))
 }
 
 /// Answer a pending ACP form elicitation (`elicitation/create`).
@@ -26,8 +26,8 @@ pub fn agent_respond_permission(
 pub fn agent_respond_elicitation(
     gate: State<'_, ElicitationGate>,
     request: ElicitationResponseRequest,
-) -> ApiResult<PermissionResponded> {
-    ApiResult::ok(service::respond_elicitation(gate.inner(), request))
+) -> Result<PermissionResponded, CommandError> {
+    Ok(service::respond_elicitation(gate.inner(), request))
 }
 
 /// Answer a pending Grok `_x.ai/ask_user_question` extension request.
@@ -35,6 +35,6 @@ pub fn agent_respond_elicitation(
 pub fn agent_respond_ask_user(
     gate: State<'_, AskUserGate>,
     request: AskUserResponseRequest,
-) -> ApiResult<PermissionResponded> {
-    ApiResult::ok(service::respond_ask_user(gate.inner(), request))
+) -> Result<PermissionResponded, CommandError> {
+    Ok(service::respond_ask_user(gate.inner(), request))
 }

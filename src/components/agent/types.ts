@@ -1,27 +1,10 @@
 import type { ReactNode } from "react";
-import type { PromptImage } from "@/lib/agent/api";
+import type { PresentedFile } from "@/generated/bindings";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
-import type { SelectionContext } from "@/lib/agent/selection-store";
-import type { VisualDraft } from "@/lib/agent/visual-context-store";
-import type { PresentedFile } from "@/lib/core/bindings";
+import type { QueuedPrompt } from "@/lib/agent/runtime/turn-submit";
 import type { PaperMetadata, PaperTreeLabelMode } from "@/lib/paper";
 
-/** Follow-up prompts waiting until the active run finishes. */
-export type QueuedPrompt = {
-	id: string;
-	text: string;
-	workflow?: string;
-	/** Vault paths frozen when the user queued the message. */
-	contextPaths: string[];
-	/** Skill ids frozen when the user queued the message. */
-	skillIds: string[];
-	/** Selection chips frozen when the user queued the message. */
-	selections: SelectionContext[];
-	/** Visual source drafts frozen when the user queued the message. */
-	visualDrafts: VisualDraft[];
-	/** Composer image attachments frozen when the user queued the message. */
-	images?: PromptImage[];
-};
+export type { QueuedPrompt };
 
 export type AgentPanelProps = {
 	vaultPath: string | null;

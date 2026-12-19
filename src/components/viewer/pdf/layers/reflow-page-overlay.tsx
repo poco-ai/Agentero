@@ -9,6 +9,7 @@ import {
 } from "react";
 import { AgenteroRenderLayer } from "@/components/viewer/pdf/layers/agentero-render-layer";
 import { ReflowTileLayer } from "@/components/viewer/pdf/layers/reflow-tile-layer";
+import { useCoalescedTranslatedLinkHover } from "@/hooks/use-translated-link-gesture";
 import { cn } from "@/lib/core/utils";
 import { HIGHLIGHT_HEX, highlightFill } from "@/lib/pdf/highlight/palette";
 import type { TranslateSentenceTint } from "@/lib/pdf/highlight/sentence-tint";
@@ -16,7 +17,6 @@ import { groupReflowUnitsBySentence } from "@/lib/pdf/layout/layout-sentences";
 import {
 	activateTranslatedLinkClick,
 	rememberTranslatedLinkOrigin,
-	useCoalescedTranslatedLinkHover,
 } from "@/lib/pdf/layout/translated-link-gesture";
 import {
 	assignPreservedLinks,

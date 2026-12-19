@@ -16,7 +16,7 @@
  */
 
 import type { CatalogEntry, ToolLifecycleAction } from "@/lib/agent";
-import { getPlatformOS } from "@/lib/core/tauri";
+import { getPlatformOS } from "@/lib/platform/tauri";
 
 /** Catalog fields that decide whether an action runs through Node.js. */
 export type NodeDependentEntry = Pick<

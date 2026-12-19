@@ -37,7 +37,6 @@ import { useTranslation } from "react-i18next";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";
 import { disposeAgentRun, type PromptImage } from "@/lib/agent";
 import { pdfAskContextRequest } from "@/lib/agent/context-request";
-import { notifyError } from "@/lib/core/notify";
 import {
 	createEmptyThread,
 	deletePdfAskThread,
@@ -63,6 +62,7 @@ import type {
 	PdfAskThread,
 } from "@/lib/pdf/ask/types";
 import type { ActiveSelectionCard } from "@/lib/pdf/selection";
+import { notifyError } from "@/lib/shell/notify";
 
 export type UsePdfAskThreadsOptions = {
 	/** Sidecar root for `marks/<id>.json` (null for loose PDFs — nothing persists). */

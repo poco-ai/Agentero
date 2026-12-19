@@ -67,11 +67,10 @@ import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
 import { PdfVimKeyHandler } from "@/components/viewer/pdf/viewport/pdf-vim-key-handler";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
 import { useSettings } from "@/hooks/use-app-stores";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { usePdfTranslationSourceId } from "@/hooks/use-pdf-document-surface";
 import { sameRelPaperPath } from "@/lib/core/path";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
-import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import { PdfAnnotationPlugin } from "@/lib/pdf/highlight/annotation-plugin";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import { mirrorLayoutResultToTranslation } from "@/lib/pdf/layout";
@@ -89,6 +88,7 @@ import {
 } from "@/lib/pdf/layout/translated-link-source";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
@@ -337,6 +337,7 @@ export function PdfTranslationViewerInner({
 		search,
 		searchState,
 		scroll,
+		paperPath: paperRelPath,
 		getSeed: () =>
 			domSelectionSeed(hostRef.current) ??
 			selectionMenu?.copyText ??

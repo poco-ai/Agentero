@@ -14,7 +14,7 @@ import {
 	type Point2D,
 } from "./types";
 
-export const DEFAULT_GRAPH_NODE_STYLE: GraphNodeStyle = "dual-ring";
+export const DEFAULT_GRAPH_NODE_STYLE: GraphNodeStyle = "year-bubble";
 export const GRAPH_NODE_STYLE_STORAGE_KEY = "agentero-graph-node-style-v1";
 
 const VALID_NODE_STYLE_SET = new Set<string>(GRAPH_NODE_STYLES);
@@ -103,15 +103,21 @@ export function reloadGraphNodeStyle(
 	return next;
 }
 
-if (
-	typeof window !== "undefined" &&
-	typeof window.addEventListener === "function"
-) {
-	window.addEventListener("storage", (event) => {
+/** Subscribe to cross-window `storage` updates for graph node style. */
+export function startGraphNodeStyleSync(): () => void {
+	if (
+		typeof window === "undefined" ||
+		typeof window.addEventListener !== "function"
+	) {
+		return () => undefined;
+	}
+	const onStorage = (event: StorageEvent) => {
 		if (event.key === GRAPH_NODE_STYLE_STORAGE_KEY || event.key === null) {
 			reloadGraphNodeStyle();
 		}
-	});
+	};
+	window.addEventListener("storage", onStorage);
+	return () => window.removeEventListener("storage", onStorage);
 }
 
 // ============================================================================
@@ -129,7 +135,7 @@ export interface NodeLabelParts {
  */
 export function nodeLabelParts(
 	node: GraphNode,
-	nodeStyle: GraphNodeStyle,
+	_nodeStyle: GraphNodeStyle = DEFAULT_GRAPH_NODE_STYLE,
 ): NodeLabelParts {
 	const rawLabel = nodeCanvasLabel(node);
 	if (node.kind !== "paper" && node.kind !== "ghost") {
@@ -139,12 +145,10 @@ export function nodeLabelParts(
 		return { label: rawLabel, yearSuffix: null };
 	}
 
-	const shortYear = `'${String(node.year).slice(-2)}`;
-	const yearSuffix =
-		nodeStyle === "editorial-mono" ? String(node.year) : shortYear;
+	const yearSuffix = `'${String(node.year).slice(-2)}`;
 
 	// Avoid "Vaswani '17 '17" when nodeCanvasLabel already appended the short year
-	const trailingShortYear = ` ${shortYear}`;
+	const trailingShortYear = ` ${yearSuffix}`;
 	if (
 		rawLabel.endsWith(trailingShortYear) &&
 		rawLabel.length > trailingShortYear.length
@@ -210,10 +214,7 @@ export function computePillMetrics(
 	zoom: number,
 	measureText?: MeasureTextFn,
 ): PillMetrics {
-	const { label, yearSuffix } = nodeLabelParts(
-		node,
-		nodeStyle === "editorial-mono" ? "compact-pill" : nodeStyle,
-	);
+	const { label, yearSuffix } = nodeLabelParts(node, nodeStyle);
 	const isPaper = node.kind === "paper" || node.kind === "ghost";
 	const padX = 8;
 	const iconWidth = 12;
@@ -378,60 +379,10 @@ export function resolveNodeScreenShape(
 	const baseR = computeNodeRadius(node, degree, sizeBy);
 	const paperSizeFactor = Math.max(0, Math.min(1, (baseR - 13) / 9));
 
-	if (nodeStyle === "year-bubble") {
-		if (node.kind === "paper") {
-			const radius = (7.4 + paperSizeFactor * 4.8) * z * lift;
-			return {
-				kind: "circle",
-				radius,
-				coreRadius: radius,
-				outerRadius: radius,
-			};
-		}
-		if (node.kind === "ghost") {
-			const coCiteBoost = Math.min(
-				1.2,
-				Math.max(0, node.coCitedBy.length - 2) * 0.35,
-			);
-			const radius = (7.4 + coCiteBoost) * z * lift;
-			return {
-				kind: "circle",
-				radius,
-				coreRadius: radius,
-				outerRadius: radius,
-			};
-		}
-		const noteBoost = Math.min(1.8, degree * 0.25);
-		const radius =
-			(node.kind === "paper_note" ? 4.6 : 6.2 + noteBoost) * z * lift;
-		return { kind: "diamond", radius };
-	}
-
-	if (nodeStyle === "editorial-mono") {
-		if (node.kind === "paper") {
-			const radius = (9.2 + paperSizeFactor * 2.4) * z * lift;
-			return { kind: "diamond", radius };
-		}
-		if (node.kind === "ghost") {
-			const radius = 8.5 * z * lift;
-			return { kind: "diamond", radius };
-		}
-		const noteBoost = Math.min(1.8, degree * 0.25);
-		const radius =
-			(node.kind === "paper_note" ? 3.8 : 5.4 + noteBoost) * z * lift;
-		return {
-			kind: "circle",
-			radius,
-			coreRadius: radius,
-			outerRadius: radius,
-		};
-	}
-
-	// dual-ring: light, delicate dots with balanced outer visual size across
-	// Note, Paper (outer ring), and Ghost.
+	// year-bubble (blended with dual-ring concentric outer ring)
 	if (node.kind === "paper") {
-		const outerRadius = (5.8 + paperSizeFactor * 1.1) * z * lift;
-		const coreRadius = outerRadius * 0.55;
+		const coreRadius = (6.8 + paperSizeFactor * 4.4) * z * lift;
+		const outerRadius = coreRadius + 2.4 * z;
 		return {
 			kind: "circle",
 			radius: outerRadius,
@@ -441,10 +392,10 @@ export function resolveNodeScreenShape(
 	}
 	if (node.kind === "ghost") {
 		const coCiteBoost = Math.min(
-			0.8,
-			Math.max(0, node.coCitedBy.length - 2) * 0.25,
+			1.2,
+			Math.max(0, node.coCitedBy.length - 2) * 0.35,
 		);
-		const radius = (5.8 + coCiteBoost) * z * lift;
+		const radius = (7.2 + coCiteBoost) * z * lift;
 		return {
 			kind: "circle",
 			radius,
@@ -452,15 +403,10 @@ export function resolveNodeScreenShape(
 			outerRadius: radius,
 		};
 	}
-	const noteBoost = Math.min(1.4, degree * 0.22);
+	const noteBoost = Math.min(1.8, degree * 0.25);
 	const radius =
-		(node.kind === "paper_note" ? 3.6 : 5.0 + noteBoost) * z * lift;
-	return {
-		kind: "circle",
-		radius,
-		coreRadius: radius,
-		outerRadius: radius,
-	};
+		(node.kind === "paper_note" ? 4.6 : 6.2 + noteBoost) * z * lift;
+	return { kind: "diamond", radius };
 }
 
 /**

@@ -6,16 +6,16 @@
  * NOTES editor toolbar triggers this and reseeds the open editor.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
-import { enqueueTaskSettled, type TaskExecutorContext } from "@/lib/core/tasks";
+import { enqueueTaskSettled, type TaskExecutorContext } from "@/lib/jobs/tasks";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import { resolvePaperCatalogRel } from "@/lib/paper/library-actions";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { refreshTabNotes } from "@/lib/workspace/store";
@@ -72,7 +72,7 @@ export async function runCoolNotesImportJob(
 	const params = (
 		ctx.params && typeof ctx.params === "object" ? ctx.params : {}
 	) as CoolNotesJobParams;
-	const result = await callApiResult(
+	const result = await callCommand(
 		() =>
 			commands.paperCoolpapersNotes({
 				vaultPath,

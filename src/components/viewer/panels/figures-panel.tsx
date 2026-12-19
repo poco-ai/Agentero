@@ -27,9 +27,9 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { PromptImage } from "@/lib/agent";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import {
 	compareLayoutReadingOrder,
 	dedupeLayoutRegions,

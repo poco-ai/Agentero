@@ -8,7 +8,7 @@
  * width, reading position), never vault data.
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "./palette";
 import type { PdfTextMarkupKind } from "./types";
 

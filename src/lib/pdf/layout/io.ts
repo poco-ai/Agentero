@@ -1,6 +1,4 @@
-import { commands, type LayoutWriteTarget } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands, type LayoutWriteTarget } from "@/generated/bindings";
 import {
 	assessLayoutReadiness,
 	type LayoutCompleteness,
@@ -17,6 +15,8 @@ import {
 import { mergeCaptionsIntoHosts } from "@/lib/pdf/layout/merge-captions";
 import { parseLayoutSourceStyle } from "@/lib/pdf/layout/source-style";
 import type { PdfLayoutKind, PdfLayoutRegion } from "@/lib/pdf/layout/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath, readVaultFile, writeVaultFile } from "@/lib/vault";
 
 /** Bump when label mapping / stored region semantics change (invalidates cache). */
@@ -297,7 +297,7 @@ async function writeSidecar(
 ): Promise<void> {
 	const content = `${JSON.stringify(sidecar, null, 2)}\n`;
 	if (isTauri() && !paper.startsWith("remote:")) {
-		await callApi(() =>
+		await callCommand(() =>
 			commands.layoutSidecarWrite(paper, target ?? null, index, content),
 		);
 	} else {

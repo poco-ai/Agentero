@@ -1,3 +1,4 @@
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
 /**
  * Work-status rail for wide Agent sessions.
  *
@@ -37,7 +38,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useActiveChatLines } from "@/lib/agent/agent-session-store";
+import { useActiveChatLines } from "@/hooks/use-agent-scope";
 import type { AgentTurnTelemetry } from "@/lib/agent/api";
 import type { ChatLine, ToolUiState } from "@/lib/agent/chat-state";
 import {
@@ -47,7 +48,6 @@ import {
 	formatDurationMs,
 	formatTps,
 	lookupSessionMeta,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { cn } from "@/lib/core/utils";
 import { type McpStatus, mcpGetStatus } from "@/lib/mcp/status";

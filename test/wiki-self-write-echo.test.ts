@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { noteWikiPath } from "@/lib/lifecycle/refresh-wave";
+import { noteWikiPath } from "@/lib/lifecycle/refresh-port";
 import { getVaultPath } from "@/lib/vault/store";
 import { rebuildWikiIndex } from "@/lib/wiki";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 	noteWikiPath: vi.fn(),
 }));
 
-vi.mock("@/lib/lifecycle/refresh-wave", () => ({
+vi.mock("@/lib/lifecycle/refresh-port", () => ({
 	noteWikiPath: mocks.noteWikiPath,
 	registerWikiRevisionBump: vi.fn(),
 	clearRefreshWave: vi.fn(),

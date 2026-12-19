@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MermaidBlock } from "@/components/markdown/mermaid-diagram";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 const { getMermaid, render } = vi.hoisted(() => {
 	const render = vi.fn(async () => ({
@@ -19,7 +19,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("next-themes", () => ({
 	useTheme: () => ({ resolvedTheme: "dark" }),
 }));
-vi.mock("@/lib/core/clipboard", () => ({
+vi.mock("@/lib/platform/clipboard", () => ({
 	copyTextToClipboard: vi.fn(async () => true),
 }));
 

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readingColumnAnchors } from "@/components/workspace/dock-layout";
 import { ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
-import * as tauri from "@/lib/core/tauri";
 import { REMOTE_ARXIV_PREFIX } from "@/lib/paper";
 import * as paperApi from "@/lib/paper/api";
 import { LIBRARY_VIRTUAL_PATH } from "@/lib/paper/api";
 import { paperMetaChange } from "@/lib/paper/library-actions";
 import { libraryStore, setLibraryPapers } from "@/lib/paper/library-store";
 import type { PaperMetadata } from "@/lib/paper/types";
+import * as tauri from "@/lib/platform/tauri";
 import { toggleSidebar, uiStore } from "@/lib/shell/ui-store";
 import { vaultStore } from "@/lib/vault/store";
 import type { FileNode } from "@/lib/vault/types";

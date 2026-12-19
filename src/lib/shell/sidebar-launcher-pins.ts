@@ -171,13 +171,19 @@ export function reloadPinnedLauncherItems(
 	return next;
 }
 
-if (
-	typeof window !== "undefined" &&
-	typeof window.addEventListener === "function"
-) {
-	window.addEventListener("storage", (event) => {
+/** Subscribe to cross-window `storage` updates for sidebar launcher pins. */
+export function startSidebarLauncherPinsSync(): () => void {
+	if (
+		typeof window === "undefined" ||
+		typeof window.addEventListener !== "function"
+	) {
+		return () => undefined;
+	}
+	const onStorage = (event: StorageEvent) => {
 		if (event.key === SIDEBAR_LAUNCHER_PINS_STORAGE_KEY || event.key === null) {
 			reloadPinnedLauncherItems();
 		}
-	});
+	};
+	window.addEventListener("storage", onStorage);
+	return () => window.removeEventListener("storage", onStorage);
 }

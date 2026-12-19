@@ -8,8 +8,8 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
-import { isMobileApp } from "@/lib/core/tauri";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
+import { isMobileApp } from "@/lib/platform/tauri";
 import { joinVaultPath } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { NewProjectForm } from "./new-project-form";

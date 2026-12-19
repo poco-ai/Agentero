@@ -10,7 +10,10 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentPanel } from "@/components/agent/agent-panel";
-import { useAgentScope } from "@/hooks/use-agent-scope";
+import {
+	AgentSessionScopeContext,
+	useAgentScope,
+} from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
 	useSettings,
@@ -18,11 +21,10 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
-import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
 import { errorText } from "@/lib/core/error";
-import type { ApiError } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
+import type { ApiError } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { updateTab } from "@/lib/workspace/store";
 import type { DocTab } from "@/lib/workspace/tabs";

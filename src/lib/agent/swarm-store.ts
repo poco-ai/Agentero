@@ -4,7 +4,7 @@
  * subscriptions.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import {
 	deleteSwarm,
 	getSwarm,
@@ -33,11 +33,11 @@ import {
 	type SwarmStreamEvent,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
-import { errorMessage } from "@/lib/core/notify";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { errorMessage } from "@/lib/shell/notify";
 
 export type SwarmSidePaneTab = "overview" | "board" | "members" | "graph";
 export type SwarmGraphMode = "hive" | "mentions";
@@ -637,10 +637,6 @@ export const swarmStore = createStore<SwarmState>((set, get) => ({
 		});
 	},
 }));
-
-export function useSwarmStore<T>(selector: (state: SwarmState) => T): T {
-	return useStore(swarmStore, selector);
-}
 
 /** Reset store state (primarily for tests). */
 export function resetSwarmStore(options?: {

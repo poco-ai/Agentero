@@ -12,6 +12,7 @@ import {
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { publicationDateSortKey } from "@/lib/paper/publication-date";
 import type { ReadingHeatmap } from "@/lib/paper/reading-heatmap";
+import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import {
 	editablePaperTags,
 	type PaperTag,
@@ -63,7 +64,8 @@ export type PaperRow = {
 	tags: PaperTag[];
 	searchText: string;
 	tagSearch: string;
-	sort: Record<SortKey, string | number>;
+	/** Missing keys (progress) are compared by the caller that owns them. */
+	sort: Partial<Record<SortKey, string | number>>;
 };
 
 /**
@@ -159,7 +161,10 @@ export function comparePaperRows(
 	const av = a.sort[key];
 	const bv = b.sort[key];
 	let cmp = 0;
-	if (typeof av === "number" && typeof bv === "number") {
+	if (av === undefined || bv === undefined) {
+		// A key this row does not carry sorts after the ones that do.
+		cmp = av === bv ? 0 : av === undefined ? 1 : -1;
+	} else if (typeof av === "number" && typeof bv === "number") {
 		// Equal missing values (-Infinity) must still use the stable tie-break.
 		cmp = av === bv ? 0 : av - bv;
 	} else {
@@ -232,6 +237,10 @@ export type CellCtx = {
 	t: CellT;
 	onCellCopy: (text: string | null | undefined, label: string) => void;
 	heat: ReadingHeatmap | undefined;
+	/** How far this paper's PDF has been read; `undefined` when never opened. */
+	progress: PaperReadingProgress | undefined;
+	/** Mark this paper finished / unfinished (absent on read-only surfaces). */
+	onToggleFinished?: (paper: PaperLibraryRow, finished: boolean) => void;
 	tags: PaperTag[];
 	/** EasyScholar rank systems enabled in settings (display filter). */
 	easyScholarRanks: readonly EasyScholarRankId[];

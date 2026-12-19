@@ -15,7 +15,7 @@ vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/lib/core/error", () => ({
 	errorText: (error: unknown) => String(error),
 }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notifyError }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notifyError }));
 vi.mock("@/lib/plaza/mention-open", () => ({
 	openPlazaMentionPath: mocks.openPlazaMentionPath,
 }));

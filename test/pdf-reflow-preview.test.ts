@@ -16,7 +16,7 @@ import {
 } from "@/lib/pdf/reflow/preview";
 import type { ReflowDocument } from "@/lib/pdf/reflow/types";
 
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/logger", () => ({
 	logOp: (_name: string, _fields: unknown, run: () => Promise<unknown>) =>
 		run(),
 	logger: { warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() },

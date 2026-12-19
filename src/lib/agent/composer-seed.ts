@@ -3,14 +3,15 @@
  * Settings emits a Tauri event; main applies text into the open Agent composer.
  */
 
-import { isTauri } from "@/lib/core/tauri";
-import { broadcastSafe } from "@/lib/core/tauri-events";
+import {
+	type AgentOpenWithPromptPayload,
+	emitWindowEvent,
+	listenWindowEvent,
+	WINDOW_EVENTS,
+} from "@/lib/shell/window-events";
 
-export const AGENT_OPEN_WITH_PROMPT_EVENT = "agent:open-with-prompt";
-
-export type AgentOpenWithPromptPayload = {
-	text: string;
-};
+export const AGENT_OPEN_WITH_PROMPT_EVENT = WINDOW_EVENTS.agentOpenWithPrompt;
+export type { AgentOpenWithPromptPayload };
 
 type Listener = (text: string) => void;
 
@@ -47,22 +48,22 @@ export function subscribePendingAgentComposerPrompt(
 export function broadcastOpenAgentWithPrompt(text: string): void {
 	const trimmed = text.trim();
 	if (!trimmed) return;
-	broadcastSafe(AGENT_OPEN_WITH_PROMPT_EVENT, {
+	emitWindowEvent(WINDOW_EVENTS.agentOpenWithPrompt, {
 		text: trimmed,
-	} satisfies AgentOpenWithPromptPayload);
+	});
 }
 
 export async function listenOpenAgentWithPrompt(
 	handler: (payload: AgentOpenWithPromptPayload) => void,
 ): Promise<() => void> {
-	if (!isTauri()) return () => {};
-	const { listen } = await import("@tauri-apps/api/event");
-	return listen<AgentOpenWithPromptPayload>(
-		AGENT_OPEN_WITH_PROMPT_EVENT,
-		(event) => {
-			if (event.payload && typeof event.payload.text === "string") {
-				handler(event.payload);
+	const dispose = listenWindowEvent(
+		WINDOW_EVENTS.agentOpenWithPrompt,
+		(payload) => {
+			if (payload && typeof payload.text === "string") {
+				handler(payload);
 			}
 		},
 	);
+	await dispose.ready;
+	return dispose;
 }

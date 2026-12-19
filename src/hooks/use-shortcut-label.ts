@@ -1,5 +1,5 @@
 import { useStore } from "zustand";
-import { settingsStore } from "@/lib/settings/react-store";
+import { settingsStore } from "@/lib/settings/store";
 import {
 	formatShortcut,
 	getShortcut,

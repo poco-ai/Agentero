@@ -1,4 +1,4 @@
-import { isAnyModalOverlayOpen } from "@/lib/core/overlay-stack";
+import { isAnyModalOverlayOpen } from "@/lib/shell/overlay-stack";
 
 export function isKeyboardInput(target: EventTarget | null): boolean {
 	return (

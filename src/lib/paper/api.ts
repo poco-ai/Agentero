@@ -4,7 +4,6 @@
  */
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
-import i18n from "@/i18n";
 import {
 	commands,
 	type ExportSelection,
@@ -13,17 +12,19 @@ import {
 	type PaperTag as PaperTagWire,
 	type TrashEntry,
 	type TrashResult,
-} from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
 import { normalizeRelPath } from "@/lib/core/path";
-import { perfOp } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
+import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import type {
 	PaperLibraryRow,
 	PaperMetadata,
 	PaperTagInput,
 } from "@/lib/paper/types";
 import { paperFromWire } from "@/lib/paper/wire";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfOp } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
 import { DEFAULT_TRANSLATOR_BASE_URL } from "@/lib/settings";
 import type { WikiRenameResult } from "@/lib/wiki";
 
@@ -141,7 +142,7 @@ export async function listPapers(
 				has_pdf: undefined,
 			}));
 		}
-		const rows = await callApiResult(() => commands.paperList({ vaultPath }), {
+		const rows = await callCommand(() => commands.paperList({ vaultPath }), {
 			fallback: "paper_list failed",
 		});
 		return rows.map(paperFromWire);
@@ -159,7 +160,7 @@ export async function rescanPapers(vaultPath: string): Promise<number> {
 		const r = await remotePaperRescan(sessionId);
 		return r.count;
 	}
-	const r = await callApi(() => commands.paperRescan({ vaultPath }), {
+	const r = await callCommand(() => commands.paperRescan({ vaultPath }), {
 		fallback: i18n.t("sidebar:papersLibrary.rescanFailed"),
 	});
 	return r.count;
@@ -174,7 +175,7 @@ export async function ensurePaperRows(
 	paths: string[],
 ): Promise<{ count: number; rescanned: boolean }> {
 	if (!isTauri() || paths.length === 0) return { count: 0, rescanned: false };
-	return callApi(() => commands.paperEnsureRows({ vaultPath, paths }), {
+	return callCommand(() => commands.paperEnsureRows({ vaultPath, paths }), {
 		fallback: "paper_ensure_rows failed",
 	});
 }
@@ -193,7 +194,7 @@ export async function listPaperPageCounts(
 	);
 	if (isRemoteVaultHandle(vaultPath)) return new Map();
 	try {
-		const counts = await callApi(
+		const counts = await callCommand(
 			() => commands.paperPageCounts({ vaultPath }),
 			{ fallback: "paper_page_counts failed" },
 		);
@@ -214,7 +215,7 @@ export async function savePaperPageCounts(
 	);
 	if (isRemoteVaultHandle(vaultPath)) return;
 	try {
-		await callApi(
+		await callCommand(
 			() =>
 				commands.paperSetPageCounts({
 					vaultPath,
@@ -225,6 +226,77 @@ export async function savePaperPageCounts(
 	} catch {
 		// Cache write failure is invisible by design; next load retries.
 	}
+}
+
+/**
+ * Reading progress for every paper that has one (catalog side table
+ * `paper_reading_progress`). Remote vaults keep no local progress.
+ */
+export async function listReadingProgress(
+	vaultPath: string,
+): Promise<Map<string, PaperReadingProgress>> {
+	if (!isTauri()) return new Map();
+	const { isRemoteVaultHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) return new Map();
+	try {
+		const progress = await callCommand(
+			() => commands.paperReadingProgressList({ vaultPath }),
+			{ fallback: "paper_reading_progress_list failed" },
+		);
+		return new Map(Object.entries(progress ?? {}));
+	} catch {
+		return new Map();
+	}
+}
+
+/**
+ * Record the page the reader is on. Best-effort: the viewer debounces, and a
+ * failed write simply means the next page turn tries again.
+ */
+export async function saveReadingProgress(
+	vaultPath: string,
+	path: string,
+	currentPage: number,
+	pageCount: number,
+): Promise<PaperReadingProgress | null> {
+	if (!isTauri()) return null;
+	const { isRemoteVaultHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) return null;
+	try {
+		return await callCommand(
+			() =>
+				commands.paperReadingProgressSet({
+					vaultPath,
+					path,
+					currentPage,
+					pageCount,
+				}),
+			{ fallback: "paper_reading_progress_set failed" },
+		);
+	} catch {
+		return null;
+	}
+}
+
+/** Mark a paper finished, or back to unfinished. Pages read are kept. */
+export async function setPaperReadingFinished(
+	vaultPath: string,
+	path: string,
+	finished: boolean,
+): Promise<PaperReadingProgress | null> {
+	if (!isTauri()) return null;
+	const { isRemoteVaultHandle } = await import(
+		"@/lib/vault/remote/remote-vault"
+	);
+	if (isRemoteVaultHandle(vaultPath)) return null;
+	return await callCommand(
+		() => commands.paperReadingFinishedSet({ vaultPath, path, finished }),
+		{ fallback: "paper_reading_finished_set failed" },
+	);
 }
 
 export type { TrashResult };
@@ -240,7 +312,7 @@ export async function trashPaths(
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:fileTree.deleteDesktopOnly"));
 	}
-	return callApiResult(() => commands.pathTrash({ vaultPath, rels }), {
+	return callCommand(() => commands.pathTrash({ vaultPath, rels }), {
 		fallback: i18n.t("sidebar:fileTree.deleteFailed"),
 	});
 }
@@ -250,7 +322,7 @@ export type { TrashEntry };
 /** List all items currently in the recycle bin (`.agentero/.trash/`). */
 export async function listTrash(vaultPath: string): Promise<TrashEntry[]> {
 	if (!isTauri()) return [];
-	return callApiResult(() => commands.pathListTrash({ vaultPath }), {
+	return callCommand(() => commands.pathListTrash({ vaultPath }), {
 		fallback: i18n.t("sidebar:recycleBin.loadFailed"),
 	});
 }
@@ -261,7 +333,7 @@ export async function restoreTrashItem(
 	batchId: string,
 	stored: string,
 ): Promise<string> {
-	const r = await callApiResult(
+	const r = await callCommand(
 		() => commands.pathRestoreItem({ vaultPath, batchId, stored }),
 		{ fallback: i18n.t("sidebar:fileTree.undoFailed") },
 	);
@@ -274,7 +346,7 @@ export async function purgeTrashItem(
 	batchId: string,
 	stored: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.pathPurgeItem({ vaultPath, batchId, stored }),
 		{ fallback: i18n.t("sidebar:recycleBin.purgeFailed") },
 	);
@@ -282,7 +354,7 @@ export async function purgeTrashItem(
 
 /** Empty the entire recycle bin (permanent). */
 export async function purgeAllTrash(vaultPath: string): Promise<void> {
-	await callApiResult(() => commands.pathPurgeTrash({ vaultPath }), {
+	await callCommand(() => commands.pathPurgeTrash({ vaultPath }), {
 		fallback: i18n.t("sidebar:recycleBin.purgeFailed"),
 	});
 }
@@ -305,7 +377,7 @@ export async function movePaperFolder(
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:fileTree.moveDesktopOnly"));
 	}
-	return callApiResult(
+	return callCommand(
 		() => commands.paperMove({ vaultPath, fromRel, destParentRel, dirtyPaths }),
 		{ fallback: i18n.t("sidebar:fileTree.moveFailed") },
 	);
@@ -328,7 +400,7 @@ export async function copyPaperFolder(
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:fileTree.copyDesktopOnly"));
 	}
-	return callApi(
+	return callCommand(
 		() => commands.paperCopy({ vaultPath, fromRel, destParentRel }),
 		{ fallback: i18n.t("sidebar:fileTree.copyFailed") },
 	);
@@ -352,7 +424,7 @@ export async function copyPaperFolder(
 		if (!sessionId) {
 			throw new Error(i18n.t("sidebar:fileTree.readMarkFailed"));
 		}
-		const paper = await callApiResult(
+		const paper = await callCommand(
 			() => commands.remotePaperSetIsRead({ sessionId, path, isRead }),
 			{ fallback: i18n.t("sidebar:fileTree.readMarkFailed") },
 		);
@@ -361,7 +433,7 @@ export async function copyPaperFolder(
 		});
 		return paperFromWire(paper);
 	}
-	const paper = await callApi(
+	const paper = await callCommand(
 		() => commands.paperSetIsRead({ vaultPath, path, isRead }),
 		{ fallback: i18n.t("sidebar:fileTree.readMarkFailed") },
 	);
@@ -398,13 +470,13 @@ export async function setPaperTags(
 		if (!sessionId) {
 			throw new Error(i18n.t("sidebar:paperInfo.tagsSaveFailed"));
 		}
-		const paper = await callApiResult(
+		const paper = await callCommand(
 			() => commands.remotePaperSetTags({ sessionId, path, tags: wireTags }),
 			{ fallback: i18n.t("sidebar:paperInfo.tagsSaveFailed") },
 		);
 		return paperFromWire(paper);
 	}
-	const paper = await callApi(
+	const paper = await callCommand(
 		() => commands.paperSetTags({ vaultPath, path, tags: wireTags }),
 		{ fallback: i18n.t("sidebar:paperInfo.tagsSaveFailed") },
 	);
@@ -429,7 +501,7 @@ export async function syncPublication(
 	if (!isTauri() || paths.length === 0) {
 		return { updated: 0, metricsUpdated: 0, metricsFailed: 0 };
 	}
-	const report = await callApi(
+	const report = await callCommand(
 		() => commands.paperSyncPublication({ vaultPath, paths }),
 		{ fallback: i18n.t("sidebar:papersLibrary.syncPublicationFailed") },
 	);
@@ -461,7 +533,7 @@ export async function refreshPaperCitations(
 	if (!isTauri()) {
 		return { total: 0, updated: 0, unchanged: 0, empty: 0, failed: 0 };
 	}
-	const report = await callApi(
+	const report = await callCommand(
 		() =>
 			commands.paperRefreshCitations({
 				vaultPath,
@@ -540,7 +612,7 @@ export async function updatePaperMeta(
 		openreviewUrl: patch.openreviewUrl ?? null,
 		citationCount: patch.citationCount ?? null,
 	};
-	const paper = await callApi(
+	const paper = await callCommand(
 		() => commands.paperUpdateMeta({ vaultPath, path, patch: wirePatch }),
 		{ fallback: i18n.t("sidebar:paperInfo.editMeta.saveFailed") },
 	);
@@ -591,7 +663,7 @@ export async function previewPaperExport(opts: {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:papersLibrary.desktopOnly"));
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.paperExportPreview({
 				vaultPath: opts.vaultPath,
@@ -620,7 +692,7 @@ export async function exportLibrary(opts: {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:papersLibrary.desktopOnly"));
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.paperExport({
 				vaultPath: opts.vaultPath,
@@ -664,7 +736,7 @@ export async function resolveIdentifierMetadata(
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:paperInfo.editMeta.desktopOnly"));
 	}
-	const record = await callApi(
+	const record = await callCommand(
 		() =>
 			commands.paperResolveIdentifier({
 				text: text.trim(),
@@ -693,7 +765,7 @@ export async function importLibraryText(opts: {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:papersLibrary.desktopOnly"));
 	}
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.paperImport({
 				vaultPath: opts.vaultPath,

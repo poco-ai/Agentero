@@ -2,7 +2,7 @@
 
 import type { ComponentProps } from "react";
 
-import { openExternalUrl } from "@/lib/core/open-external";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 /**
  * Open-in-Chat: send a text query to an external AI chat platform

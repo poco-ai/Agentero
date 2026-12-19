@@ -35,9 +35,9 @@ import {
 	isHarnessHistoryFresh,
 	recentHarnessSessions,
 } from "@/lib/agent/session-history-cache";
-import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import { lifecycle } from "@/lib/lifecycle";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type ZenHarnessHistory = {
 	agent: AgentDescriptor;

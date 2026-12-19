@@ -7,9 +7,7 @@
 //! the `RecognizeMetadata` runner owns the deferred-recognition pipeline
 //! (probe → metadata/rename/merge → PAPER.md + refs + layout).
 
-use crate::features::jobs::{
-    emit_job_changed, JobCenter, JobKind, JobLane, RunOutcome, StartOutcome, StartedJob,
-};
+use crate::features::jobs::{JobCenter, JobKind, JobLane, RunOutcome, StartedJob};
 use crate::features::paper::catalog::CapsCache;
 use std::sync::Arc;
 use tauri::Manager;
@@ -34,12 +32,15 @@ fn parse_body_runner(
         let StartedJob {
             snapshot,
             vault_path: vault,
-            paper_path: path,
+            paper_path,
             force,
             task_id,
             cancel_token,
             ..
         } = started;
+        let Some(path) = paper_path else {
+            return RunOutcome::Failed(Some("parse body job is missing paper path".into()));
+        };
         let task_id = task_id.unwrap_or_else(|| snapshot.id.clone());
         let cache = app.state::<CapsCache>();
         let result = crate::features::paper::import::pdf_parse::parse_paper_body(
@@ -88,11 +89,14 @@ fn download_assets_runner(
         let StartedJob {
             snapshot,
             vault_path: vault,
-            paper_path: path,
+            paper_path,
             task_id,
             cancel_token,
             ..
         } = started;
+        let Some(path) = paper_path else {
+            return RunOutcome::Failed(Some("download assets job is missing paper path".into()));
+        };
         let task_id = task_id.unwrap_or_else(|| snapshot.id.clone());
         let cache = app.state::<CapsCache>();
         let args = crate::features::paper::import::PaperDownloadAssetsArgs {
@@ -135,13 +139,11 @@ fn download_assets_runner(
                 // ParseBody from the plan is already queued; don't enqueue it twice.
                 let caps = cache.caps_for(&vault, &path);
                 if caps.needs_paper_md() && !downloaded.preparation.has_parse_body() {
-                    let snap = center
-                        .enqueue_parse_body(&vault, &path, JobLane::Normal, false, None)
+                    center
+                        .submit_if_held_and_spawn(&app, &vault, || {
+                            center.enqueue_parse_body(&vault, &path, JobLane::Normal, false, None)
+                        })
                         .await;
-                    emit_job_changed(&app, snap.clone());
-                    if let StartOutcome::Started(started) = center.try_start(&snap.id).await {
-                        center.spawn_runner(&app, started);
-                    }
                 }
                 if caps.has_pdf() {
                     // Shared import entry: layout plus the optional dependent
@@ -176,14 +178,17 @@ fn recognize_metadata_runner(
         let StartedJob {
             snapshot,
             vault_path: vault,
-            paper_path: path,
+            paper_path,
             task_id,
             ..
         } = started;
+        let Some(path) = paper_path else {
+            return RunOutcome::Failed(Some("recognize metadata job is missing paper path".into()));
+        };
         let task_id = task_id.unwrap_or_else(|| snapshot.id.clone());
         let cache = app.state::<CapsCache>();
         let index = app
-            .state::<crate::features::vault::rename::WikiIndexState>()
+            .state::<crate::features::markdown::wiki::WikiIndexState>()
             .handle();
 
         // Locate the main PDF (paper_commit convention: `{folder-id}.pdf`).
@@ -312,13 +317,11 @@ fn recognize_metadata_runner(
                     agentero_core::features::paper::source::needs_preparation(&vault, &paper)
                 })
         {
-            let snap = center
-                .enqueue_parse_body(&vault, &final_path, JobLane::Normal, false, None)
+            center
+                .submit_if_held_and_spawn(&app, &vault, || {
+                    center.enqueue_parse_body(&vault, &final_path, JobLane::Normal, false, None)
+                })
                 .await;
-            emit_job_changed(&app, snap.clone());
-            if let StartOutcome::Started(started) = center.try_start(&snap.id).await {
-                center.spawn_runner(&app, started);
-            }
         }
         crate::features::paper::analyze::refs::spawn_parse_after_import(
             Some(&app),

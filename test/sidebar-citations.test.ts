@@ -20,7 +20,7 @@ vi.mock("@/lib/vault/store", () => ({
 	vaultLoadGeneration: () => mocks.generation,
 }));
 vi.mock("@/lib/agent/api", () => ({ resolvePdfCitation: mocks.resolve }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/workspace/sidebar-files", async (original) => ({
 	...(await original<typeof import("@/lib/workspace/sidebar-files")>()),
 	readSidebarFile: mocks.read,

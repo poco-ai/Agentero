@@ -1,6 +1,6 @@
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { isLikelyNetworkFailure, notifyError } from "@/lib/core/notify";
+import { isLikelyNetworkFailure, notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 // The updater plugin and CLI Host can flatten reqwest's transport errors.

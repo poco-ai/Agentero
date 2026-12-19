@@ -38,7 +38,7 @@ const tauriMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/agent/swarm-api", () => apiMocks);
-vi.mock("@/lib/core/tauri", () => tauriMocks);
+vi.mock("@/lib/platform/tauri", () => tauriMocks);
 
 function makeMember(
 	overrides: Partial<SwarmMemberSnapshot> = {},

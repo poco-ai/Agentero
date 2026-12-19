@@ -17,42 +17,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [[bin]]
 name = "agentero"
 path = "src/main.rs"
-# The desktop GUI binary needs the desktop stack; headless builds
-# (`--no-default-features`, e.g. for agentero-cli) skip it.
-required-features = ["desktop"]
 
 [features]
-bindings-export = ["desktop"]
-default = ["desktop"]
-desktop = [
-  "dep:agent-client-protocol",
-  "dep:axum",
-  "dep:tauri",
-  "dep:tauri-plugin-deep-link",
-  "dep:tauri-plugin-dialog",
-  "dep:tauri-plugin-fs",
-  "dep:tauri-plugin-log",
-  "dep:keyring",
-  "dep:fern",
-  "dep:tauri-plugin-opener",
-  "dep:tauri-plugin-updater",
-  "dep:tauri-plugin-process",
-  "dep:tauri-plugin-notification",
-  "dep:tauri-plugin-single-instance",
-  "dep:tauri-plugin-window-state",
-	"dep:tauri-plugin-better-auth",
-  "dep:tauri-specta",
-  "dep:specta-typescript",
-  "dep:portable-pty",
-  "dep:posthog",
-  "dep:agentero-mcp",
-  "dep:rtex-core",
-  "dep:gtk",
-  "dep:webkit2gtk",
-  "dep:soup",
-  "dep:cairo-rs",
-  "dep:wry",
-]
+bindings-export = []
 
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }
@@ -62,6 +29,7 @@ tauri-build = { version = "2.8.0", features = [] }
 ctor = "1.0.14"
 # `start_paused` virtual clock for stream coalescer / throttle unit tests.
 tokio = { workspace = true, features = ["test-util", "macros"] }
+walkdir = { workspace = true }
 
 [dependencies]
 # RAII temporary SQLite snapshots for remote Catalog publication.
@@ -69,59 +37,52 @@ tempfile = { workspace = true }
 # Tauri-independent foundations (errors, fs, http, paths, sqlite, usage log),
 # re-exported as `crate::core::*`. Must stay free of tauri/wry/tao.
 agentero-core = { path = "../crates/agentero-core" }
-agentero-mcp = { path = "../crates/agentero-mcp", optional = true }
-tauri = { version = "2.13.0", features = [], optional = true }
-tauri-plugin-opener = { version = "2.7.3", optional = true }
+agentero-agent = { path = "../crates/agentero-agent" }
+agentero-mcp = { path = "../crates/agentero-mcp" }
+agentero-remote = { path = "../crates/agentero-remote" }
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-opener = "2.7.3"
 serde = { workspace = true }
 serde_json = { workspace = true }
-tauri-plugin-fs = { version = "2.8.0", optional = true }
-tauri-plugin-dialog = { version = "2.9.0", optional = true }
-tauri-plugin-deep-link = { version = "2.6.3", optional = true }
-# session/load replay relies on the SDK's notification/response ordering.
-agent-client-protocol = { version = "5.9.0", features = ["process", "unstable_end_turn_token_usage", "unstable_session_fork", "unstable_session_cursors"], optional = true }
+tauri-plugin-fs = "2.8.0"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-deep-link = "2.6.3"
 tokio = { workspace = true, features = ["sync", "rt", "rt-multi-thread", "macros", "time", "process", "io-util", "net"] }
 # Per-job CancellationToken for the JobCenter cancel path (no global flag state).
-tokio-util = { version = "0.7.20", default-features = false }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"], optional = true }
-uuid = { version = "1.29.3", features = ["v4", "serde"] }
+tokio-util = { workspace = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+uuid = { workspace = true, features = ["serde"] }
 dirs = { workspace = true }
-which = "8.0.7"
+which = { workspace = true }
 # Real PTY for the embedded sidebar terminal (Unix pty + Windows ConPTY).
-portable-pty = { version = "0.9", optional = true }
+portable-pty = "0.9"
 semver = "1"
-rusqlite = { version = "0.44.0", features = ["bundled", "backup"] }
-keyring = { version = "4.2", optional = true }
-reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls", "query", "form", "socks", "multipart", "cookies"] }
-chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
-flate2 = "1.1.11"
-# Read Dsh's existing compressed transcripts when its ACP bridge cannot replay them.
-zstd = { version = "0.14.5", default-features = false }
-tar = "0.4.46"
-# 9.0.5+ fixes the zip-cloaking and symlink extraction advisories (GHSA-m665-v7pm-7grj).
-zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
-htmd = "0.7.0"
+keyring = "4.2"
+reqwest = { workspace = true, features = ["blocking", "json", "rustls", "query", "form", "socks", "multipart", "cookies"] }
+chrono = { workspace = true }
+flate2 = { workspace = true }
+tar = { workspace = true }
+zip = { workspace = true }
 notify-debouncer-full = "0.8.0"
 log = { workspace = true }
-tauri-plugin-log = { version = "2.10.2", optional = true }
-fern = { version = "0.7.1", optional = true }
-async-trait = "0.1.91"
-sha2 = "0.11.3"
-hex = "0.4.3"
-walkdir = "3.1.1"
-base64 = "0.23.1"
-encoding_rs = "0.8.44"
-urlencoding = "2"
-url = "2.5.9"
+tauri-plugin-log = "2.10.2"
+fern = "0.7.1"
+async-trait = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+urlencoding = { workspace = true }
+url = { workspace = true }
 os_info = "3"
 crypto_box = "0.9"
 ed25519-dalek = "3.0.0"
 # Used by lookup batch import (all platforms); also needed by Unix remote vault.
-futures-util = { version = "0.3.34", features = ["sink"] }
+futures-util = { workspace = true, features = ["sink"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
-tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"], optional = true }
-specta = { version = "=2.0.0-rc.29", features = ["derive", "chrono04"] }
-specta-typescript = { version = "0.0.16", optional = true }
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
+specta = { workspace = true, features = ["chrono04"] }
+specta-typescript = "0.0.16"
 fontdb = "0.24.0"
 # Local CSL formatting for the Word integration; permissively licensed engine.
 hayagriva = { version = "0.10.1", default-features = false, features = ["archive", "csl-json"] }
@@ -129,17 +90,17 @@ hayagriva = { version = "0.10.1", default-features = false, features = ["archive
 # Updates and process relaunch are desktop-only. Mobile distribution is owned by
 # its app stores, not the in-app updater.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-better-auth = { version = "=0.1.8", optional = true }
+tauri-plugin-better-auth = "=0.1.8"
 # Real-time LuaLaTeX preview. In-process (no sidecar): the desktop host owns
 # one session per project root; mobile has no local lualatex and gates it off.
-rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.11", optional = true }
-tauri-plugin-updater = { version = "2.14.1", optional = true }
-tauri-plugin-process = { version = "2.4.0", optional = true }
-tauri-plugin-notification = { version = "2.8.1", optional = true }
-tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"], optional = true }
-tauri-plugin-window-state = { version = "2.5.1", optional = true }
+rtex-core = { git = "https://github.com/HenryXiaoYang/realtime-tex", tag = "v0.0.11" }
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-notification = "2.8.1"
+tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
+tauri-plugin-window-state = "2.5.1"
 # Blocking client: telemetry flush happens in the synchronous RunEvent::Exit callback.
-posthog = { version = "1.20.2", default-features = false, features = ["tls-no-provider"], optional = true }
+posthog = { version = "1.20.2", default-features = false, features = ["tls-no-provider"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # keyring v4 enables only the legacy Apple keychain. Its iOS dependency
@@ -154,32 +115,26 @@ objc2 = "0.6.5"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSDate", "NSError", "NSString", "NSUserDefaults", "NSHTTPCookie", "NSArray", "NSObject"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKSnapshotConfiguration"] }
-wry = { version = "0.58.2", default-features = false, optional = true }
+wry = { version = "0.58.2", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Match the GTK and Wry/WebKitGTK versions selected by `tauri-runtime-wry`.
-gtk = { version = "0.19.0", features = ["v3_24"], optional = true }
-webkit2gtk = { version = "3.1.0", features = ["v2_40"], optional = true }
-soup = { package = "soup3", version = "0.9.0", optional = true }
-cairo-rs = { version = "0.22.11", features = ["png"], optional = true }
-wry = { version = "0.58.2", default-features = false, features = ["os-webview", "linux-body"], optional = true }
-
-# openssh / sendfd are Unix-only (ControlMaster fd passing). Remote vault SFTP
-# is therefore unavailable on Windows until a portable backend lands.
-[target.'cfg(unix)'.dependencies]
-openssh = { version = "0.11.6", features = ["native-mux"] }
-openssh-sftp-client = { version = "0.15.12", features = ["openssh"] }
+gtk = { version = "0.19.0", features = ["v3_24"] }
+webkit2gtk = { version = "3.1.0", features = ["v2_40"] }
+soup = { package = "soup3", version = "0.9.0" }
+cairo-rs = { version = "0.22.11", features = ["png"] }
+wry = { version = "0.58.2", default-features = false, features = ["os-webview", "linux-body"] }
 
 # Windows CLI install: add the shim dir to the user PATH (HKCU\Environment) so
 # new terminals can run `agentero-cli` without manual setup.
 [target.'cfg(windows)'.dependencies]
-winreg = "0.56.0"
-roxmltree = "0.21.3"
+winreg = { workspace = true }
+roxmltree = { workspace = true }
 # Match the WebView2 interface versions used by Tauri/Wry.
 webview2-com = "0.39"
-wry = { version = "0.58.2", default-features = false, optional = true }
+wry = { version = "0.58.2", default-features = false }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [[example]]
 name = "export_bindings"

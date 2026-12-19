@@ -35,7 +35,7 @@ import {
 	saveAnnotationItems,
 } from "@/lib/pdf/highlight/annotation-store";
 
-vi.mock("@/lib/core/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/vault/file-change-gate", () => ({
 	listenVaultFileChangedGated: () => () => {},
 }));

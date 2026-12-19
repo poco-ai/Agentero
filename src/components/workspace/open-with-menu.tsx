@@ -30,15 +30,15 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { getPlatformOS } from "@/lib/core/tauri";
 import type { PaperMetadata } from "@/lib/paper";
 import {
 	openReviewSourceHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { askPaperOnZhihu } from "@/lib/paper/zhihu-ask";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { getPlatformOS } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import {
 	type OpenWithApp,

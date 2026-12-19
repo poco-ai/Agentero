@@ -11,13 +11,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { subscribeTauriFileDrop } from "@/lib/agent/tauri-file-drop";
-import { isWindows } from "@/lib/core/tauri";
+import { isWindows } from "@/lib/platform/tauri";
 import {
 	clearVaultFileDragPaths,
 	endVaultFileDrag,
 	vaultFileDragPaths,
 	vaultFileDragPurpose,
-} from "@/lib/core/vault-file-drag";
+} from "@/lib/vault/vault-file-drag";
 import { openTab } from "@/lib/workspace/actions";
 
 type PaperPreview = {

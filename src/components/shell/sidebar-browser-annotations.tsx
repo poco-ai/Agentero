@@ -14,15 +14,15 @@ import { addSelectionToChat } from "@/components/selection/add-selection-to-chat
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
+import { commands } from "@/generated/bindings";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import type { PromptImage } from "@/lib/agent/api";
 import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
 import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { addBrowserVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	type BrowserCapture,
 	cropBrowserAnnotation,
@@ -136,7 +136,7 @@ export function SidebarBrowserAnnotations({
 				},
 			});
 			if (id !== operation.current) return;
-			if (response.status === "error") throw new Error(response.error);
+			if (response.status === "error") throw new Error(response.error.message);
 			if (!response.data) return;
 			const capture = normalizeBrowserCapture(response.data);
 			const image = await cropBrowserAnnotation(

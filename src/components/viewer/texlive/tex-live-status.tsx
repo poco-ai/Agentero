@@ -4,11 +4,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useTexLiveStatusStore } from "@/hooks/use-tex-live-status";
 import { cn } from "@/lib/core/utils";
-import {
-	type TexLiveStatus,
-	useTexLiveStatusStore,
-} from "@/lib/tex-live/status";
+import type { TexLiveStatus } from "@/lib/tex-live/status";
 
 const statusKeys = {
 	starting: "fileTree.liveStarting",

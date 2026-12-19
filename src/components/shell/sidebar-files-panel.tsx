@@ -37,7 +37,6 @@ import {
 	useVaultStore,
 } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import {
@@ -56,6 +55,7 @@ import {
 	refreshVaultReview,
 	reviewStore,
 } from "@/lib/review/store";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	clearSidebarFilesFocus,
 	type SidebarPanelParams,

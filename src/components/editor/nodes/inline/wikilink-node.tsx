@@ -9,6 +9,7 @@ import { type MouseEvent, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context";
 import { WikiEmbedElement } from "@/components/editor/embeds/wiki-embed-node";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import { isAgentCitationHref } from "@/lib/agent/citation-href";
 import { cn } from "@/lib/core/utils";
 import {
@@ -17,7 +18,6 @@ import {
 	resolveWikiReference,
 	resolveWikiTarget,
 } from "@/lib/wiki";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import type { WikiSlateNode } from "@/lib/wiki/wikilink-model";
 import { openCitation, tryOpenCitationHref } from "@/lib/workspace/actions";
 

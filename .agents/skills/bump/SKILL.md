@@ -31,6 +31,9 @@ also needs the planned release date (`YYYY-MM-DD`).
      builds its User-Agent from `CARGO_PKG_VERSION`, so it must stay in lockstep
      with the main crate).
    - package `version` in `cli/Cargo.toml`.
+   - package `version` in `crates/agentero-agent/Cargo.toml` (the installer
+     matches the CLI version against this crate's `CARGO_PKG_VERSION`).
+   - package `version` in `crates/agentero-remote/Cargo.toml`.
    - package `version` in `crates/agentero-mcp/Cargo.toml` (the MCP
      `Implementation` reports the service version from `CARGO_PKG_VERSION`, so it
      must stay in lockstep with the main crate).

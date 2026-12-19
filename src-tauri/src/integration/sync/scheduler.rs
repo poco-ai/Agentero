@@ -55,6 +55,17 @@ impl SyncService {
         }
     }
 
+    /// Stop every running auto-sync scheduler (app shutdown).
+    pub fn stop_all(&self) {
+        let stops: Vec<_> = self
+            .schedulers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .collect();
+        drop(stops);
+    }
+
     /// Start schedulers for every configured vault (app startup).
     pub fn start_all(&self, app: &AppHandle) {
         for key in config::list_all().keys() {
@@ -62,67 +73,79 @@ impl SyncService {
         }
     }
 
-    /// Best-effort push of every auto-sync vault on app exit, bounded per
-    /// vault so a slow network can hold up quit for at most a few seconds.
+    /// Best-effort push of every auto-sync vault on app exit, executed
+    /// concurrently under a single global timeout budget so quitting with
+    /// multiple offline vaults never blocks the main thread for `5 * N` seconds.
     /// Shares the same lease as manual/automatic passes. Skip a busy vault
     /// rather than race its local base/state files during shutdown.
     pub fn flush_on_exit(&self, app: &AppHandle) {
-        let token = tauri::async_runtime::block_on(super::commands::session_bearer(app));
-        for key in config::list_all().into_keys() {
-            let dir = PathBuf::from(&key);
-            if !dir.is_dir() {
-                continue;
-            }
-            let Ok(lock) = agentero_core::features::sync::lock::SyncLock::acquire(&dir) else {
-                continue;
-            };
-            let Some(mut cfg) = config::get(&key) else {
-                continue;
-            };
-            if !cfg.auto_sync() {
-                continue;
-            }
-            // Git commits/pushes can exceed the 5s exit budget; interrupting
-            // one may leave index.lock behind. The next launch or interval
-            // picks the work up instead.
-            if cfg.primary.backend == config::SyncBackendKind::Git {
-                log::info!(
-                    target: "agentero::sync",
-                    "exit flush {key}: git backend skipped (next pass will push)"
-                );
-                continue;
-            }
-            if cfg.primary.backend == config::SyncBackendKind::Agentero {
-                if cfg.primary.agentero_api.trim().is_empty() {
-                    cfg.primary.agentero_api = super::commands::account_api_origin();
+        tauri::async_runtime::block_on(async {
+            let token = super::commands::session_bearer(app).await;
+            let mut tasks = Vec::new();
+            for key in config::list_all().into_keys() {
+                let dir = PathBuf::from(&key);
+                if !dir.is_dir() {
+                    continue;
                 }
-                if let Some(token) = token.clone() {
-                    cfg.primary.agentero_token = token;
+                let Ok(lock) = agentero_core::features::sync::lock::SyncLock::acquire(&dir) else {
+                    continue;
+                };
+                let Some(mut cfg) = config::get(&key) else {
+                    continue;
+                };
+                if !cfg.auto_sync() {
+                    continue;
                 }
+                // Git commits/pushes can exceed the 5s exit budget; interrupting
+                // one may leave index.lock behind. The next launch or interval
+                // picks the work up instead.
+                if cfg.primary.backend == config::SyncBackendKind::Git {
+                    log::info!(
+                        target: "agentero::sync",
+                        "exit flush {key}: git backend skipped (next pass will push)"
+                    );
+                    continue;
+                }
+                if cfg.primary.backend == config::SyncBackendKind::Agentero {
+                    if cfg.primary.agentero_api.trim().is_empty() {
+                        cfg.primary.agentero_api = super::commands::account_api_origin();
+                    }
+                    if let Some(token) = token.clone() {
+                        cfg.primary.agentero_token = token;
+                    }
+                }
+                let Some(lease) = self.try_begin(&key) else {
+                    log::info!(target: "agentero::sync", "exit flush {key}: sync already running; skipped");
+                    continue;
+                };
+                tasks.push(async move {
+                    let _lease = lease;
+                    let res = super::engine::sync_vault_locked(&lock, &cfg.primary, &|_| {}).await;
+                    match res {
+                        Ok(outcome) => log::info!(
+                            target: "agentero::sync",
+                            "exit flush {key}: version={} up={} down={}",
+                            outcome.version,
+                            outcome.uploaded,
+                            outcome.downloaded
+                        ),
+                        Err(e) => log::warn!(target: "agentero::sync", "exit flush {key}: {e}"),
+                    }
+                });
             }
-            let Some(_lease) = self.try_begin(&key) else {
-                log::info!(target: "agentero::sync", "exit flush {key}: sync already running; skipped");
-                continue;
-            };
-            let result = tauri::async_runtime::block_on(async {
-                tokio::time::timeout(
-                    Duration::from_secs(EXIT_FLUSH_TIMEOUT_SECS),
-                    super::engine::sync_vault_locked(&lock, &cfg.primary, &|_| {}),
-                )
-                .await
-            });
-            match result {
-                Ok(Ok(outcome)) => log::info!(
-                    target: "agentero::sync",
-                    "exit flush {key}: version={} up={} down={}",
-                    outcome.version,
-                    outcome.uploaded,
-                    outcome.downloaded
-                ),
-                Ok(Err(e)) => log::warn!(target: "agentero::sync", "exit flush {key}: {e}"),
-                Err(_) => log::warn!(target: "agentero::sync", "exit flush {key}: timed out"),
+            if tasks.is_empty() {
+                return;
             }
-        }
+            if tokio::time::timeout(
+                Duration::from_secs(EXIT_FLUSH_TIMEOUT_SECS),
+                futures_util::future::join_all(tasks),
+            )
+            .await
+            .is_err()
+            {
+                log::warn!(target: "agentero::sync", "exit flush: global timeout reached");
+            }
+        });
     }
 }
 

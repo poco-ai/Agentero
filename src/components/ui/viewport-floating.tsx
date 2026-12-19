@@ -8,7 +8,7 @@ import {
 	placeViewportFloating,
 	type ViewportFloatingPlacement,
 	type ViewportPoint,
-} from "@/lib/core/viewport-placement";
+} from "@/lib/platform/viewport-placement";
 
 type ViewportFloatingProps = Omit<React.ComponentProps<"div">, "style"> & {
 	point: ViewportPoint;

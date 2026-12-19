@@ -2,7 +2,7 @@
 
 use super::{sync_zotero, SyncProgress, ZoteroSyncArgs, ZoteroSyncResult};
 use crate::core::blocking::run_blocking;
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 use tauri::ipc::Channel;
 
 /// One bidirectional sync pass: pull (metadata/notes/annotations) then push
@@ -15,7 +15,7 @@ use tauri::ipc::Channel;
 pub async fn zotero_sync(
     args: ZoteroSyncArgs,
     on_progress: Channel<SyncProgress>,
-) -> ApiResult<ZoteroSyncResult> {
+) -> Result<ZoteroSyncResult, CommandError> {
     run_blocking(move || {
         use crate::core::log_util::{trunc, OpTimer};
 

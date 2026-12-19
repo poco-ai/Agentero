@@ -9,6 +9,11 @@
  * focus from the rest of the app.
  */
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
+import { events } from "@/generated/bindings";
+import {
+	useAgentSessionScope,
+	useAgentSessionStore,
+} from "@/hooks/use-agent-scope";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import i18n from "@/i18n";
@@ -20,13 +25,8 @@ import {
 	respondElicitation,
 	respondPermission,
 } from "@/lib/agent";
-import {
-	useAgentSessionScope,
-	useAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
 import type { ToolAskUserRequest } from "@/lib/agent/chat-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
-import { events } from "@/lib/core/bindings";
 import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 
@@ -127,45 +127,57 @@ export function useAgentPermissionSurfaces({
 		{ modal: false },
 	);
 
-	useTauriEvent(events.agentPermissionRequest, (payload) => {
-		if (!ownsSession(payload.sessionId)) return;
-		if (!claimInteractiveRequest(payload.requestId)) return;
-		playCue("attention");
-		void notifySystem({
-			title: i18n.t("app:notifications.agentAttentionTitle"),
-			body: payload.title,
-			key: `agent:${payload.sessionId}:permission:${payload.requestId}`,
-		});
-		setPermissionRequest(payload);
-	});
+	useTauriEvent(
+		events.agentPermissionRequest,
+		(payload) => {
+			if (!ownsSession(payload.sessionId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			playCue("attention");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentAttentionTitle"),
+				body: payload.title,
+				key: `agent:${payload.sessionId}:permission:${payload.requestId}`,
+			});
+			setPermissionRequest(payload);
+		},
+		{ scope: "window" },
+	);
 
-	useTauriEvent(events.agentElicitationRequest, (payload) => {
-		if (!ownsSession(payload.sessionId)) return;
-		if (!claimInteractiveRequest(payload.requestId)) return;
-		// Prefer host elicitation over tool-card promote.
-		playCue("attention");
-		void notifySystem({
-			title: i18n.t("app:notifications.agentAttentionTitle"),
-			body: payload.message,
-			key: `agent:${payload.sessionId}:elicitation:${payload.requestId}`,
-		});
-		setToolAskUserRequest(null);
-		setElicitationRequest(payload);
-	});
+	useTauriEvent(
+		events.agentElicitationRequest,
+		(payload) => {
+			if (!ownsSession(payload.sessionId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			// Prefer host elicitation over tool-card promote.
+			playCue("attention");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentAttentionTitle"),
+				body: payload.message,
+				key: `agent:${payload.sessionId}:elicitation:${payload.requestId}`,
+			});
+			setToolAskUserRequest(null);
+			setElicitationRequest(payload);
+		},
+		{ scope: "window" },
+	);
 
-	useTauriEvent(events.agentAskUserRequest, (payload) => {
-		if (!ownsSession(payload.sessionId)) return;
-		if (!claimInteractiveRequest(payload.requestId)) return;
-		// Grok ext is the authoritative respond path; drop tool-promote duplicate.
-		playCue("attention");
-		void notifySystem({
-			title: i18n.t("app:notifications.agentAttentionTitle"),
-			body: payload.questions[0]?.question,
-			key: `agent:${payload.sessionId}:ask:${payload.requestId}`,
-		});
-		setToolAskUserRequest(null);
-		setAskUserRequest(payload);
-	});
+	useTauriEvent(
+		events.agentAskUserRequest,
+		(payload) => {
+			if (!ownsSession(payload.sessionId)) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			// Grok ext is the authoritative respond path; drop tool-promote duplicate.
+			playCue("attention");
+			void notifySystem({
+				title: i18n.t("app:notifications.agentAttentionTitle"),
+				body: payload.questions[0]?.question,
+				key: `agent:${payload.sessionId}:ask:${payload.requestId}`,
+			});
+			setToolAskUserRequest(null);
+			setAskUserRequest(payload);
+		},
+		{ scope: "window" },
+	);
 
 	return {
 		permissionRequest,

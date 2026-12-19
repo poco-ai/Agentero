@@ -1,89 +1,39 @@
 /**
  * PDF viewer imperative handles by tab id.
  *
- * Lib-layer registry (no JSX) so business logic — workspace actions, the
- * annotations panel, the command palette — can drive the active viewer without
- * React prop threading and without lib importing components. The
- * {@link PdfViewerHandle} contract lives here (not on the component) so this
- * module never imports `components/viewer/pdf/pdf-viewer`; the component side
- * re-exports the type from here.
+ * Delegates storage and change notifications to the unified
+ * {@link ViewHandleRegistry}.
  */
 
-import type { PromptImage } from "@/lib/agent/api";
 import {
 	paperAbsFromWorkspaceTab,
 	pdfTabIdForPaper,
 } from "@/lib/pdf/annotation-ref";
-import type { PdfAskNormalizedRect } from "@/lib/pdf/ask";
-import type { PdfHighlight } from "@/lib/pdf/highlight/types";
-import type { PdfLayoutKind } from "@/lib/pdf/layout";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
 import { getActiveTab, getTabs } from "@/lib/workspace/store";
+import {
+	getViewHandle,
+	type PdfViewerHandle,
+	setViewHandleFacet,
+	subscribeViewHandleFacet,
+} from "@/lib/workspace/view-handle-registry";
 
-/** Imperative surface consumed through the pdf viewer registry. */
-export type PdfViewerHandle = {
-	getHighlights: () => PdfHighlight[];
-	scrollToHighlight: (id: string) => void;
-	editComment: (id: string) => void;
-	deleteHighlight: (id: string) => void;
-	/** Jump to an ask pin and reopen its conversation card. */
-	scrollToAsk: (id: string) => void;
-	deleteAsk: (id: string) => void;
-	/** Jump to a visual agent-trace pin and open its preview card. */
-	scrollToVisualTrace: (id: string) => void;
-	deleteVisualTrace: (id: string) => void;
-	/** Toggle layout element selection (⌘.). */
-	toggleElementSelection: () => void;
-	/** Toggle the reading view between 原文 and 译文 (⌥A). */
-	toggleLayoutTranslate: () => void;
-	/** Run EmbedPDF layout analysis for figures / tables / formulas. */
-	analyzeLayout: () => void;
-	/** Jump to a layout region (0-based page) and focus its overlay. */
-	scrollToLayoutRegion: (region: {
-		id: string;
-		pageIndex: number;
-		bbox: PdfAskNormalizedRect;
-		/** When set, paints the focus outline without a layout-store id lookup. */
-		kind?: PdfLayoutKind;
-	}) => void;
-	/** Crop a normalized page region (for figure sidebar thumbnails). */
-	renderRegion: (args: {
-		pageIndex: number;
-		bbox: PdfAskNormalizedRect;
-		maxEdgePx?: number;
-	}) => Promise<PromptImage | null>;
-	/** Export the current PDF with embedded highlights/comments to a file. */
-	exportAnnotatedPdf: () => Promise<void>;
-};
-
-const handles = new Map<string, PdfViewerHandle>();
-const listeners = new Set<() => void>();
-
-function emitPdfHandleChange(): void {
-	for (const listener of listeners) listener();
-}
+export type { PdfViewerHandle };
 
 export function subscribePdfHandles(listener: () => void): () => void {
-	listeners.add(listener);
-	return () => {
-		listeners.delete(listener);
-	};
+	return subscribeViewHandleFacet("pdf", listener);
 }
 
 export function registerPdfHandle(
 	tabId: string,
 	handle: PdfViewerHandle | null,
 ): void {
-	const previous = handles.get(tabId) ?? null;
-	if (handle) handles.set(tabId, handle);
-	else handles.delete(tabId);
-	const next = handles.get(tabId) ?? null;
-	if (previous !== next) emitPdfHandleChange();
+	setViewHandleFacet(tabId, "pdf", handle ?? undefined);
 }
 
 export function pdfHandleFor(tabId: string | null): PdfViewerHandle | null {
 	if (!tabId) return null;
-	return handles.get(tabId) ?? null;
+	return getViewHandle(tabId)?.pdf ?? null;
 }
 
 /**
@@ -113,12 +63,12 @@ export function resolveActivePdfTabId(): string | null {
 	}
 
 	for (const id of candidates) {
-		if (handles.has(id)) return id;
+		if (getViewHandle(id)?.pdf) return id;
 	}
 	return null;
 }
 
 export function resolveActivePdfHandle(): PdfViewerHandle | null {
 	const id = resolveActivePdfTabId();
-	return id ? (handles.get(id) ?? null) : null;
+	return id ? (getViewHandle(id)?.pdf ?? null) : null;
 }

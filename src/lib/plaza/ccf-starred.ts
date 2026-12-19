@@ -1,5 +1,5 @@
-import { create } from "zustand";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { createStore } from "zustand/vanilla";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const STORAGE_KEY = "plaza:ccf-starred:v1";
 const CARD_VISIBLE_KEY = "plaza:ccf-starred-card-visible:v1";
@@ -24,7 +24,7 @@ function readCardVisible(): boolean {
 	return typeof saved === "boolean" ? saved : true;
 }
 
-type CcfStarredState = {
+export type CcfStarredState = {
 	starredKeys: string[];
 	toggleStar: (key: string) => boolean;
 	starredViewRequest: number;
@@ -33,7 +33,7 @@ type CcfStarredState = {
 	setCardVisible: (visible: boolean) => boolean;
 };
 
-export const useCcfStarredStore = create<CcfStarredState>((set) => ({
+export const ccfStarredStore = createStore<CcfStarredState>((set) => ({
 	starredKeys: readStarredKeys(),
 	starredViewRequest: 0,
 	cardVisible: readCardVisible(),
@@ -66,22 +66,26 @@ export const useCcfStarredStore = create<CcfStarredState>((set) => ({
 
 function handleStorageChange(event: StorageEvent) {
 	if (event.key === STORAGE_KEY || event.key === null) {
-		useCcfStarredStore.setState({
+		ccfStarredStore.setState({
 			starredKeys: readStarredKeys(),
 		});
 	}
 
 	if (event.key === CARD_VISIBLE_KEY || event.key === null) {
-		useCcfStarredStore.setState({
+		ccfStarredStore.setState({
 			cardVisible: readCardVisible(),
 		});
 	}
 }
 
-if (typeof window !== "undefined") {
+/** Subscribe to cross-window `storage` updates for starred CCF entries. */
+export function startCcfStarredSync(): () => void {
+	if (
+		typeof window === "undefined" ||
+		typeof window.addEventListener !== "function"
+	) {
+		return () => undefined;
+	}
 	window.addEventListener("storage", handleStorageChange);
-
-	import.meta.hot?.dispose(() => {
-		window.removeEventListener("storage", handleStorageChange);
-	});
+	return () => window.removeEventListener("storage", handleStorageChange);
 }

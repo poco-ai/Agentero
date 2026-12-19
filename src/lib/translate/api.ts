@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
-import { hostedTranslation } from "@/features/capabilities/data";
-import { commands } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { hostedTranslation } from "@/lib/account/capabilities";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Host marker for "the built-in provider has no compiled-in key". */
 export const ERR_TRANSLATE_NO_BUILTIN_KEY = "translate.no_builtin_key";
@@ -75,12 +75,12 @@ export async function invokeTranslateText(args: {
 	} else {
 		res = await commands.translateText(request);
 	}
-	if (!res.ok || !res.data) {
+	if (res.status === "error") {
 		// Only a known domain marker is surfaced verbatim for `displayTranslateError`
 		// to map. `AppError::code()` also yields generic codes (`io`, `json`,
 		// `sqlite`), so treating "not `message`" as a marker would eventually show
 		// users a bare code instead of the Host's human text.
-		const code = res.error?.code;
+		const code = res.error.code;
 		throw new Error(
 			code === ERR_TRANSLATE_NO_BUILTIN_KEY ||
 				code === ERR_TRANSLATE_TERMINOLOGY ||
@@ -90,7 +90,7 @@ export async function invokeTranslateText(args: {
 				code === ERR_TRANSLATE_INCOMPLETE ||
 				code === ERR_TRANSLATE_INDEX_PROMPT_ECHO
 				? code
-				: (res.error?.message ?? "translate failed"),
+				: res.error.message || "translate failed",
 		);
 	}
 	return res.data.text;

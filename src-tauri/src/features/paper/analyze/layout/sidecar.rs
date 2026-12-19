@@ -1,6 +1,6 @@
 //! Local layout writes share the paper commit guard with rename and trash.
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use agentero_core::features::paper::with_paper_target;
 use serde::Deserialize;
 use std::path::Path;
@@ -17,13 +17,15 @@ pub struct LayoutWriteTarget {
 pub async fn layout_paper_identity(
     app: tauri::AppHandle,
     paper_abs_path: String,
-) -> ApiResult<String> {
+) -> Result<String, CommandError> {
     run_blocking(move || {
         let paper = Path::new(&paper_abs_path);
         if !app.fs_scope().is_allowed(paper) {
-            return map_err(AppError::message("paper outside filesystem scope"));
+            return Err(CommandError::from(AppError::message(
+                "paper outside filesystem scope",
+            )));
         }
-        with_paper_target(paper, None, Ok).map_or_else(map_err, ApiResult::ok)
+        with_paper_target(paper, None, Ok).map_err(CommandError::from)
     })
     .await
 }
@@ -34,7 +36,7 @@ pub(crate) async fn write_sidecar(
     target: Option<LayoutWriteTarget>,
     name: &'static str,
     write: impl FnOnce(&Path) -> Result<(), AppError> + Send + 'static,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     run_blocking(move || {
         let paper = Path::new(&paper);
         let source = paper.join("source");
@@ -54,7 +56,7 @@ pub(crate) async fn write_sidecar(
             }
             write(&path)
         })
-        .map_or_else(map_err, ApiResult::ok)
+        .map_err(CommandError::from)
     })
     .await
 }
@@ -66,7 +68,7 @@ pub async fn layout_sidecar_write(
     target: Option<LayoutWriteTarget>,
     index: bool,
     content: String,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let name = if index {
         "layout-index.json"
     } else {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emit } from "@/lib/lifecycle/bus";
 import { onPublic, PUBLIC_LIFECYCLE_EVENTS } from "@/lib/lifecycle/public";
 
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/logger", () => ({
 	logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 

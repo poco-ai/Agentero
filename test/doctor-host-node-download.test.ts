@@ -13,7 +13,7 @@ import type { HostDoctorReport } from "@/lib/doctor/api";
 import { NODE_DOWNLOAD_URL } from "@/lib/doctor/node-guidance";
 
 const openExternalUrl = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/core/open-external", () => ({ openExternalUrl }));
+vi.mock("@/lib/platform/open-external", () => ({ openExternalUrl }));
 vi.mock("@/lib/doctor/install-node", () => ({
 	installNodeInBackground: vi.fn(),
 }));

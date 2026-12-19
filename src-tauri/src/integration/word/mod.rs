@@ -12,7 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
 pub struct WordController {
@@ -71,17 +71,20 @@ impl WordController {
             pending: self
                 .pending
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
                 .map(|p| p.view.clone()),
-            error: self.error.lock().unwrap().clone(),
+            error: self.error.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         }
     }
     fn changed(&self, app: &AppHandle) {
-        let _ = app.emit("word:changed", ());
+        let _ = crate::app::events_contract::emit_global(
+            app,
+            &crate::app::events_contract::WordChangedEvent(()),
+        );
     }
     fn fail(&self, app: &AppHandle, error: String) {
-        *self.error.lock().unwrap() = Some(error);
+        *self.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
         self.busy.store(false, Ordering::SeqCst);
         self.changed(app);
     }
@@ -135,7 +138,7 @@ pub(super) fn note_rejection(app: &AppHandle, error: String) {
         return;
     }
     let ctrl = app.state::<WordController>();
-    *ctrl.error.lock().unwrap() = Some(error);
+    *ctrl.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
     ctrl.changed(app);
 }
 
@@ -150,7 +153,7 @@ pub async fn word_set_enabled(
     ctrl: State<'_, WordController>,
     connector: State<'_, Arc<ConnectorController>>,
     enabled: bool,
-) -> Result<WordStatus, String> {
+) -> Result<WordStatus, crate::core::error::CommandError> {
     if ctrl.busy.load(Ordering::SeqCst) {
         return Err("word.busy".into());
     }
@@ -167,7 +170,7 @@ pub async fn word_set_enabled(
         windows::stop();
     }
     ctrl.enabled.store(enabled, Ordering::SeqCst);
-    *ctrl.error.lock().unwrap() = None;
+    *ctrl.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
     ctrl.changed(&app);
     Ok(ctrl.status())
 }
@@ -177,8 +180,8 @@ pub fn word_cancel(
     app: AppHandle,
     ctrl: State<'_, WordController>,
     request_id: String,
-) -> Result<(), String> {
-    let mut pending = ctrl.pending.lock().unwrap();
+) -> Result<(), crate::core::error::CommandError> {
+    let mut pending = ctrl.pending.lock().unwrap_or_else(|e| e.into_inner());
     if pending.as_ref().is_none_or(|p| p.view.id != request_id) {
         return Err("word.expired".into());
     }
@@ -208,7 +211,7 @@ pub fn accept(app: AppHandle, command: String) -> Result<(), String> {
     {
         return Err("word.busy".into());
     }
-    *ctrl.error.lock().unwrap() = None;
+    *ctrl.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
     tauri::async_runtime::spawn(async move {
         if let Err(error) = prepare(&app, command).await {
             app.state::<WordController>().fail(&app, error);
@@ -296,7 +299,7 @@ async fn prepare(app: &AppHandle, command: String) -> Result<(), String> {
     };
     let expiry_id = view.id.clone();
     let ctrl = app.state::<WordController>();
-    *ctrl.pending.lock().unwrap() = Some(Pending {
+    *ctrl.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pending {
         view,
         snapshot,
         vault,
@@ -310,7 +313,7 @@ async fn prepare(app: &AppHandle, command: String) -> Result<(), String> {
         tokio::time::sleep(std::time::Duration::from_secs(600)).await;
         let ctrl = expiry_app.state::<WordController>();
         let expired = {
-            let mut slot = ctrl.pending.lock().unwrap();
+            let mut slot = ctrl.pending.lock().unwrap_or_else(|e| e.into_inner());
             if slot.as_ref().is_some_and(|p| p.view.id == expiry_id) {
                 slot.take();
                 true
@@ -345,9 +348,9 @@ pub async fn word_submit(
     app: AppHandle,
     ctrl: State<'_, WordController>,
     args: WordSubmit,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     let pending = {
-        let mut slot = ctrl.pending.lock().unwrap();
+        let mut slot = ctrl.pending.lock().unwrap_or_else(|e| e.into_inner());
         if slot.as_ref().is_none_or(|p| p.view.id != args.request_id) {
             return Err("word.expired".into());
         }
@@ -356,10 +359,10 @@ pub async fn word_submit(
     let result = apply(&app, pending, args).await;
     ctrl.busy.store(false, Ordering::SeqCst);
     if let Err(error) = &result {
-        *ctrl.error.lock().unwrap() = Some(error.clone());
+        *ctrl.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.clone());
     }
     ctrl.changed(&app);
-    result
+    result.map_err(Into::into)
 }
 
 async fn apply(app: &AppHandle, mut pending: Pending, args: WordSubmit) -> Result<(), String> {

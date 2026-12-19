@@ -5,12 +5,9 @@ import type {
 	LayoutAnalysisScope,
 	LayoutTask,
 } from "@embedpdf/plugin-layout-analysis";
+import { events, type LayoutWriteTarget } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { events, type LayoutWriteTarget } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
 import { findCanonicalPaperPdfPath, localFileToArrayBuffer } from "@/lib/paper";
 import {
 	buildLayoutCompleteness,
@@ -55,6 +52,8 @@ import type {
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings/store";
 
 export type RunLayoutAnalysisOptions = {

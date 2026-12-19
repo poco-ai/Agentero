@@ -8,14 +8,7 @@ import i18n from "@/i18n";
 import { clearSelections } from "@/lib/agent/selection-store";
 import { clearVisualDrafts } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
-import {
-	notifyAction,
-	notifyError,
-	notifySuccess,
-	notifyWarning,
-} from "@/lib/core/notify";
 import { dirnameOf, displayPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { flushPendingLayouts, preloadWorkspaceLayout } from "@/lib/layout";
 import {
 	arePaperNotes,
@@ -44,6 +37,13 @@ import {
 } from "@/lib/paper/library-store";
 import { forgetPaperReflowCache } from "@/lib/pdf/reflow/cache-manage";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
+import { isTauri } from "@/lib/platform/tauri";
+import {
+	notifyAction,
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/shell/notify";
 import { setZoteroOpen } from "@/lib/shell/ui-store";
 import type { FileNode } from "@/lib/vault";
 import {
@@ -278,6 +278,54 @@ export function openRemoteVault(args: {
 
 export async function openRecentVault(path: string): Promise<void> {
 	await openLocalVaultPath(path, { missingAsRecentError: true });
+}
+
+/**
+ * Attach a popout window (`doc` / `feature`) to a local or remote vault
+ * without mutating `LAST_VAULT_KEY`, reordering or pruning `recentVaults`,
+ * firing `track("vault.open")`, or touching main-window workspace layout
+ * persistence. Returns `true` when the window is attached to `vaultPath`.
+ */
+export async function attachWindowToVault(vaultPath: string): Promise<boolean> {
+	const trimmed = vaultPath?.trim();
+	if (!trimmed || !isTauri()) return false;
+	const current = getVaultPath();
+	if (
+		current &&
+		current.replace(/[\\/]+$/, "") === trimmed.replace(/[\\/]+$/, "")
+	) {
+		return true;
+	}
+	const ticket = ++latestSwitch;
+	setVaultBusy(true);
+	try {
+		if (!isRemoteVaultHandle(trimmed)) {
+			await ensureLocalFsScope(trimmed);
+			const { exists } = await import("@tauri-apps/plugin-fs");
+			const found = await exists(trimmed);
+			if (ticket !== latestSwitch) return false;
+			if (!found) {
+				notifyError(i18n.t("app:vault.openPathMissing", { path: trimmed }));
+				return false;
+			}
+		}
+		if (ticket !== latestSwitch) return false;
+		setVaultPath(trimmed);
+		setTreeSelectedPath(null);
+		setLibraryQuery("");
+		setLibraryScopePath(null);
+		clearVisualDrafts();
+		clearSelections();
+		if (!isRemoteVaultHandle(trimmed)) {
+			await rebuildWikiAndNotify(trimmed);
+		}
+		return ticket === latestSwitch;
+	} catch (error) {
+		if (ticket === latestSwitch) notifyError(errorText(error));
+		return false;
+	} finally {
+		if (ticket === latestSwitch) setVaultBusy(false);
+	}
 }
 
 /** Open a local directory (recent, deep link, CLI). */
@@ -1137,8 +1185,8 @@ async function createExperimentCampaign(
 	vaultPath: string,
 	title: string,
 ): Promise<void> {
-	const { useLabStore } = await import("@/lib/experiments/lab-store");
-	const created = await useLabStore.getState().createCampaign({
+	const { labStore } = await import("@/lib/experiments/lab-store");
+	const created = await labStore.getState().createCampaign({
 		vault: vaultPath,
 		id: null,
 		title,

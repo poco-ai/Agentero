@@ -4,16 +4,12 @@
  * background-tasks panel.
  */
 
+import type { ExportSelection } from "@/generated/bindings";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
-import type { ExportSelection } from "@/lib/core/bindings";
-import { commands } from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
-import { enqueueTask, enqueueTaskSettled } from "@/lib/core/tasks";
+import { enqueueTask, enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
 	detectPaperDirectory,
 	isPublicationDateInput,
@@ -54,6 +50,10 @@ import {
 	paperAssetsReadyForReader,
 	runPaperReaderWorkflow,
 } from "@/lib/paper/reader";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { normalizePathKey } from "@/lib/vault/path";
@@ -255,7 +255,7 @@ async function runPaperAssetsDownload(vaultPath: string, rel: string) {
 	// Best-effort: a failed lookup (vault switched / paper moved mid-download)
 	// must not turn the successful download into an error toast; the reader
 	// gate simply stays closed then.
-	const status = await callApiResult(
+	const status = await callCommand(
 		() => commands.jobPaperAssetsStatus({ vaultPath, path: rel }),
 		{ fallback: "paper assets status failed" },
 	).catch((error) => {
@@ -407,7 +407,7 @@ export async function recaptureWebpageSnapshot(
 	if (!rel || recapturingWebpages.has(rel)) return;
 	recapturingWebpages.add(rel);
 	try {
-		await callApiResult(() => commands.paperRecaptureWebpage(vaultPath, rel), {
+		await callCommand(() => commands.paperRecaptureWebpage(vaultPath, rel), {
 			fallback: "webpage recapture failed",
 		});
 		const paperAbs = joinVaultPath(vaultPath, rel);
@@ -479,7 +479,7 @@ export async function downloadAllMissingAssets(): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath) return;
 	try {
-		await callApiResult(() => commands.jobDownloadMissingAssets(vaultPath), {
+		await callCommand(() => commands.jobDownloadMissingAssets(vaultPath), {
 			fallback: "enqueue missing assets failed",
 		});
 	} catch (e) {

@@ -18,12 +18,12 @@ import {
 	filesFromDataTransfer,
 	isImageMimeOrUti,
 	isPdfMimeOrUti,
-} from "@/lib/core/file-accept";
+} from "@/lib/vault/file-accept";
 import {
 	beginVaultFileDrag,
 	endVaultFileDrag,
 	VAULT_FILE_DRAG_TYPE,
-} from "@/lib/core/vault-file-drag";
+} from "@/lib/vault/vault-file-drag";
 
 function fakeFile(name: string, type: string): File {
 	return new File([new Uint8Array([1, 2, 3])], name, { type });

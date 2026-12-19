@@ -8,7 +8,7 @@
  */
 
 import { normalizePath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 const ENGINE_STORAGE_KEY = "agentero.texEngineByRoot";
 const KNOWN_ENGINES = new Set(["pdflatex", "xelatex", "lualatex"]);

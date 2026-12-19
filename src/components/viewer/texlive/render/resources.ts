@@ -6,7 +6,7 @@
 //   - `rtex_kpsewhich` resolves a name and adds the result to the session's
 //     read allow-list;
 //   - `rtex_read_tex_file` returns base64 for allow-listed/project files.
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { joinPath } from "@/lib/core/path";
 import type { DisplayList, FontDesc } from "../protocol";
 import { type FontResource, fontKey, type ImageResource } from "./font-key";
@@ -231,7 +231,7 @@ export class ResourceLoader {
 		if (!pending) {
 			pending = (async () => {
 				const result = await commands.rtexKpsewhich(this.sessionId, file);
-				return result.ok ? (result.data ?? undefined) : undefined;
+				return result.status === "ok" ? (result.data ?? undefined) : undefined;
 			})().catch(() => undefined);
 			this.kpseCache.set(file, pending);
 		}
@@ -240,8 +240,8 @@ export class ResourceLoader {
 
 	private async read(path: string): Promise<Uint8Array> {
 		const result = await commands.rtexReadTexFile(this.sessionId, path);
-		if (!result.ok || !result.data) {
-			throw new Error(result.error?.message ?? `cannot read ${path}`);
+		if (result.status === "error") {
+			throw new Error(result.error.message || `cannot read ${path}`);
 		}
 		return decodeBase64(result.data);
 	}

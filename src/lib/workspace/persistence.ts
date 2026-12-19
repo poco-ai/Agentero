@@ -4,18 +4,18 @@
 
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
+import { normalizePath } from "@/lib/core/path";
+import { localFileToArrayBuffer } from "@/lib/paper";
+import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
+import { isTauri } from "@/lib/platform/tauri";
+import { isResearchTablePath } from "@/lib/research-table/model";
+import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	notifyError,
 	notifyReminder,
 	notifyUndo,
 	notifyWarning,
-} from "@/lib/core/notify";
-import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { localFileToArrayBuffer } from "@/lib/paper";
-import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
-import { isResearchTablePath } from "@/lib/research-table/model";
-import { noteUserSaveBaseline } from "@/lib/review/api";
+} from "@/lib/shell/notify";
 import {
 	isMarkdownPath,
 	isPathMissingError,
@@ -31,6 +31,7 @@ import {
 	isSelfWrittenContent,
 	trackSelfWrittenPath,
 } from "@/lib/wiki/store";
+import { paperNotesDir } from "@/lib/workspace/paper-notes";
 import {
 	getSidebarDocuments,
 	setSidebarDocuments,
@@ -46,7 +47,7 @@ import {
 	tabIsPaperNotes,
 } from "./tabs";
 import { textEditorFor } from "./text-editor-flush";
-import { isHtmlPath, viewerModeSpec } from "./viewer";
+import { isHtmlPath, isPdfPath, viewerModeSpec } from "./viewer";
 
 /** Collect vault-relative paths with unsaved edits (rename preflight). */
 export function dirtyVaultPaths(
@@ -326,20 +327,27 @@ export async function applyDiskChange(
 		kind,
 		owners: openTabs.filter((tab) => kind.owns(tab, norm)),
 	}));
-	const pdfOwners = openTabs.filter(
-		(t) =>
-			normalizeTabPath(t.path) === norm &&
-			viewerModeSpec(t.mode).resource === "pdf",
-	);
+	// A paper and its translation can both point to the paper directory.
+	// Only a file-backed pane can reload bytes directly from the event path.
+	const hasPdfOwner =
+		isPdfPath(absPath) &&
+		openTabs.some(
+			(tab) =>
+				!tab.texCompiling &&
+				normalizeTabPath(tab.path) === norm &&
+				viewerModeSpec(tab.mode).resource === "pdf" &&
+				(!tab.notesPath ||
+					normalizeTabPath(paperNotesDir(tab.notesPath)) !== norm),
+		);
 	const hasTextOwners = kindOwners.some((entry) => entry.owners.length > 0);
-	if (!hasTextOwners && !pdfOwners.length) return;
+	if (!hasTextOwners && !hasPdfOwner) return;
 	// PDF panes reload from bytes: one read feeds every matching pane (source
 	// tab + translation split); the fresh ArrayBuffer identity is the mounted
 	// viewer's reload signal. Panes still on the compile shimmer are skipped
 	// inside refreshPdfTab — the compile flow fills them when the run lands.
 	// A bookmark write already updated the in-memory outline. Reloading the
 	// buffer here remounts EmbedPDF and flashes the page.
-	if (pdfOwners.length && !isRecentBookmarkWrite(absPath)) {
+	if (hasPdfOwner && !isRecentBookmarkWrite(absPath)) {
 		const bytes = await localFileToArrayBuffer(absPath);
 		if (bytes) sink.updateTabs((prev) => refreshPdfTab(prev, absPath, bytes));
 	}

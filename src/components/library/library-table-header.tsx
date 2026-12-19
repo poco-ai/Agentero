@@ -60,14 +60,21 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCustomProperties } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
-import {
-	type CustomProperty,
-	useCustomProperties,
-} from "@/lib/paper/custom-properties-store";
+import type { CustomProperty } from "@/lib/paper/custom-properties-store";
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
+import type { ReadingState } from "@/lib/paper/reading-progress";
 import type { PaperTag } from "@/lib/paper/tags";
 import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
+
+/** Reading-state filter options, in the order a reader works through them. */
+const READING_FILTER_OPTIONS: readonly (ReadingState | "all")[] = [
+	"all",
+	"unread",
+	"reading",
+	"read",
+];
 
 type LibraryTableHeaderProps = {
 	t: CellT;
@@ -102,6 +109,9 @@ type LibraryTableHeaderProps = {
 	tagFilterActive: boolean;
 	onToggleTagFilter: (name: string) => void;
 	onClearTagFilter: () => void;
+	/** Progress-column filter: which reading state the list shows. */
+	readingFilter: ReadingState | "all";
+	onReadingFilterChange: (next: ReadingState | "all") => void;
 	/** Column customization (drag reorder + show/hide menu). */
 	canCustomizeColumns: boolean;
 	onToggleColumn: (key: SortKey) => void;
@@ -140,6 +150,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	tagFilterActive,
 	onToggleTagFilter,
 	onClearTagFilter,
+	readingFilter,
+	onReadingFilterChange,
 	canCustomizeColumns,
 	onToggleColumn,
 	dateFormat,
@@ -157,6 +169,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	const [dragKey, setDragKey] = useState<SortKey | null>(null);
 	const [dragOverKey, setDragOverKey] = useState<SortKey | null>(null);
 	const [tagFilterOpen, setTagFilterOpen] = useState(false);
+	const [readingFilterOpen, setReadingFilterOpen] = useState(false);
 	// Custom Property Dialog states
 	const customProps = useCustomProperties();
 	const [createPropOpen, setCreatePropOpen] = useState(false);
@@ -166,7 +179,10 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 		useState<CustomProperty | null>(null);
 
 	useEffect(() => {
-		if (compact) setTagFilterOpen(false);
+		if (compact) {
+			setTagFilterOpen(false);
+			setReadingFilterOpen(false);
+		}
 	}, [compact]);
 
 	const showActions = !compact;
@@ -209,6 +225,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 							const isDragOver = dragOverKey === col.key && dragKey !== col.key;
 							const isTitle = col.key === "title";
 							const isTags = col.key === "tags";
+							const isProgress = col.key === "progress";
 							const isPublication = col.key === "publication";
 							return (
 								<th
@@ -313,11 +330,14 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 											>
 												<SortIcon active={active} dir={sortDir} />
 											</span>
-											{isTags ? (
+											{isTags || isProgress ? (
 												<span
 													className={cn(
 														"size-1.5 shrink-0 rounded-full bg-primary transition-opacity ease-out",
-														!showActions && tagFilterActive
+														!showActions &&
+															(isProgress
+																? readingFilter !== "all"
+																: tagFilterActive)
 															? "opacity-100 duration-300"
 															: "opacity-0 duration-0",
 													)}
@@ -473,6 +493,90 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 															</button>
 														</>
 													) : null}
+												</PopoverContent>
+											</Popover>
+										) : null}
+										{isProgress ? (
+											<Popover
+												open={readingFilterOpen}
+												onOpenChange={setReadingFilterOpen}
+											>
+												<Tooltip>
+													<TooltipTrigger asChild>
+														<PopoverTrigger asChild>
+															<button
+																type="button"
+																data-library-header-action
+																tabIndex={showActions ? undefined : -1}
+																className={cn(
+																	"ml-auto flex size-7 shrink-0 items-center justify-center rounded-md",
+																	"hover:bg-muted/60 hover:text-foreground",
+																	"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+																	"transition-opacity ease-out",
+																	chromeFadeClass,
+																	readingFilter !== "all" &&
+																		showActions &&
+																		"bg-muted/60 text-foreground",
+																)}
+																aria-hidden={!showActions}
+																aria-label={t("papersLibrary.filterProgress")}
+																aria-pressed={readingFilter !== "all"}
+																onClick={(e) => e.stopPropagation()}
+																onMouseDown={(e) => e.stopPropagation()}
+															>
+																<ListFilter className="size-3.5" aria-hidden />
+															</button>
+														</PopoverTrigger>
+													</TooltipTrigger>
+													<TooltipContent side="bottom">
+														{t("papersLibrary.filterProgress")}
+													</TooltipContent>
+												</Tooltip>
+												<PopoverContent
+													align="start"
+													className="w-44 p-1.5"
+													onOpenAutoFocus={(e) => e.preventDefault()}
+												>
+													<div className="flex flex-col gap-0.5">
+														{READING_FILTER_OPTIONS.map((option) => {
+															const selected = readingFilter === option;
+															return (
+																<button
+																	key={option}
+																	type="button"
+																	className={cn(
+																		"flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs",
+																		"hover:bg-muted/60",
+																		selected && "bg-muted/50",
+																	)}
+																	aria-pressed={selected}
+																	onClick={() => {
+																		onReadingFilterChange(option);
+																		setReadingFilterOpen(false);
+																	}}
+																>
+																	<span
+																		className={cn(
+																			"flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+																			selected
+																				? "border-primary bg-primary text-primary-foreground"
+																				: "border-muted-foreground/40",
+																		)}
+																		aria-hidden
+																	>
+																		{selected ? (
+																			<Check className="size-3.5" />
+																		) : null}
+																	</span>
+																	{t(
+																		option === "all"
+																			? "papersLibrary.progressFilterAll"
+																			: `papersLibrary.progressState.${option}`,
+																	)}
+																</button>
+															);
+														})}
+													</div>
 												</PopoverContent>
 											</Popover>
 										) : null}

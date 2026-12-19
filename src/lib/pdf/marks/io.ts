@@ -1,10 +1,10 @@
-import { isTauri } from "@/lib/core/tauri";
 import {
 	deleteMarkFile,
 	listMarkRaw,
 	readMarkRaw,
 	writeMarkFile,
 } from "@/lib/pdf/selection/marks-io";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type MarkStoreOptions<T extends { id: string }> = {
 	parse: (raw: unknown) => T | null;

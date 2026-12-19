@@ -52,11 +52,11 @@ import {
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
-import type { AgentSkill, PromptImage } from "@/lib/agent";
 import {
 	useAgentSessionScope,
 	useAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
+} from "@/hooks/use-agent-scope";
+import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
@@ -81,8 +81,8 @@ import {
 	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/shell/notify";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */
@@ -93,7 +93,7 @@ function PublishHandoffImages() {
 	filesRef.current = attachments.files;
 	useEffect(() => {
 		if (scopeId !== null) return;
-		registerAgentHandoffReaders({
+		return registerAgentHandoffReaders({
 			images: async () => {
 				const images: PromptImage[] = [];
 				for (const file of filesRef.current) {
@@ -484,6 +484,9 @@ export function AgentComposer(props: AgentComposerProps) {
 		onFileDragOver,
 		onFileDropHighlightEnd,
 	} = useComposerFileDrag();
+	// Dragging the rail across the compact threshold must keep the quick
+	// actions and the toolbar above them anchored to the panel bottom.
+	const compactQuickBar = compact && (wide || seamless);
 	// Workspace tabs round the input shell more and float it a little higher
 	// off the panel bottom (the rail keeps its tighter spacing).
 	const shellRadiusClass = seamless ? "rounded-2xl" : "rounded-xl";
@@ -501,7 +504,8 @@ export function AgentComposer(props: AgentComposerProps) {
 					? "border-t-0 bg-transparent pb-4.5"
 					: "border-t bg-muted/10 pb-3",
 				wide ? "px-5 lg:px-10" : "px-3",
-				compact ? "gap-1 pt-2" : "gap-2 pt-3",
+				compactQuickBar ? "gap-1" : "gap-2",
+				compact ? "pt-2" : "pt-3",
 			)}
 		>
 			{hasQueuedMessages ? (
@@ -803,7 +807,7 @@ export function AgentComposer(props: AgentComposerProps) {
 			</div>
 			<ComposerQuickBar
 				disabled={switching}
-				compact={compact}
+				compact={compactQuickBar}
 				data={addMenuData}
 				directoryPaths={props.directoryPathSet}
 				paperPaths={props.paperPathSet}

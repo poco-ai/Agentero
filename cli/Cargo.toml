@@ -31,8 +31,8 @@ keyring = "4.2"
 log = { workspace = true }
 env_logger = "0.11.13"
 
-base64 = "0.23.1"
-uuid = { version = "1.29.3", features = ["v4"] }
+base64 = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = "2"

@@ -48,7 +48,6 @@ import {
 	DropdownMenuSubContent,
 	DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
-import { notifyError } from "@/lib/core/notify";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import {
 	loadPaperExportPrefs,
@@ -66,6 +65,7 @@ import {
 	activateMenuContribution,
 	visibleMenuContributions,
 } from "@/lib/shell/commands/menu-contributions";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";
 

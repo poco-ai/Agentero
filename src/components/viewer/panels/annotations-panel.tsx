@@ -15,10 +15,10 @@ import {
 	PanelCardButton,
 	PanelEmptyState,
 } from "@/components/viewer/panels/panel-primitives";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
 import type { PdfVisualTraceThumbnail } from "@/lib/pdf/agent-trace/thumbnail";
 import { annotationWikilinkMarkdown } from "@/lib/pdf/annotation-ref";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 /** PDF selection-ask conversation for the annotations sidebar. */
 export type AskRow = {

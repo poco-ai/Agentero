@@ -7,7 +7,7 @@ import type {
 	ITabGroup,
 	ReactContextMenuItemConfig,
 } from "dockview-react";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export type TabContextMenuLabels = {
 	copyPath: string;

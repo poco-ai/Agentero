@@ -1,34 +1,36 @@
 /** Per-panel handles; two panes for the same file own separate surfaces. */
-type MarkdownEditorHandle = {
-	toggleSource: () => void;
-	revealLine?: (line: number) => boolean;
-	hasPendingSource: () => boolean;
-	flushSource: () => Promise<boolean>;
-	/** Force-save the rendered editor (not only source mode). */
-	save: () => Promise<boolean>;
-	/** True while the rendered document has unsaved changes. */
-	isDirty: () => boolean;
-	draft?: () => string;
-	discard?: () => void;
-};
 
-const handles = new Map<string, MarkdownEditorHandle>();
+import {
+	clearViewHandleFacetIfMatch,
+	getViewHandle,
+	listViewHandles,
+	type MarkdownEditorHandle,
+	setViewHandleFacet,
+} from "@/lib/workspace/view-handle-registry";
+
+export type { MarkdownEditorHandle };
 
 export function registerMarkdownEditor(
 	tabId: string,
 	handle: MarkdownEditorHandle,
-) {
-	handles.set(tabId, handle);
+): () => void {
+	setViewHandleFacet(tabId, "markdown", handle);
 	return () => {
-		if (handles.get(tabId) === handle) handles.delete(tabId);
+		clearViewHandleFacetIfMatch(tabId, "markdown", handle);
 	};
 }
 
-export function markdownEditorFor(tabId: string | null | undefined) {
-	return tabId ? handles.get(tabId) : undefined;
+export function markdownEditorFor(
+	tabId: string | null | undefined,
+): MarkdownEditorHandle | undefined {
+	return tabId ? getViewHandle(tabId)?.markdown : undefined;
 }
 
 /** Registered tab ids, in registration order (oldest first). */
 export function markdownEditorIds(): string[] {
-	return [...handles.keys()];
+	const ids: string[] = [];
+	for (const [id, entry] of listViewHandles()) {
+		if (typeof id === "string" && entry.markdown) ids.push(id);
+	}
+	return ids;
 }

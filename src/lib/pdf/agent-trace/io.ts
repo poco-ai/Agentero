@@ -1,4 +1,3 @@
-import { isTauri } from "@/lib/core/tauri";
 import {
 	preparePdfVisualTraceImageWrite,
 	visualTraceImageAssetPath,
@@ -17,6 +16,7 @@ import { createMarkStore } from "@/lib/pdf/marks/io";
 import { markSelfWrite } from "@/lib/pdf/selection/marks-io";
 import { newTraceId, newTraceMessageId } from "@/lib/pdf-visual/ids";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
+import { isTauri } from "@/lib/platform/tauri";
 import { removeVaultPath, writeVaultBytes } from "@/lib/vault";
 
 const store = createMarkStore<PdfVisualSessionTrace>({

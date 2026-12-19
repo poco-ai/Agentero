@@ -9,8 +9,8 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import type { CellT } from "@/components/library/library-row-utils";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import type { PaperMetadata } from "@/lib/paper";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 /**
  * Delay before committing a single-click open.

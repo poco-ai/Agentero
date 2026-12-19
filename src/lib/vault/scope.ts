@@ -1,5 +1,5 @@
-import { commands } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 /** In-flight / completed fs-scope grants, keyed by normalized vault root. */

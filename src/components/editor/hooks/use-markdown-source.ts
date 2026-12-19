@@ -19,8 +19,6 @@ import {
 	loadMarkdownSourceView,
 } from "@/components/editor/markdown-source-view";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
 import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
 import {
@@ -40,6 +38,8 @@ import {
 	scrollTopForViewportAnchor,
 	visibleAnchorTop,
 } from "@/lib/markdown/source-mode-alignment";
+import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/shell/notify";
 
 type SourceMode = "rendered" | "entering" | "source" | "leaving";
 

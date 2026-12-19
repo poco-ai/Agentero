@@ -6,5 +6,4 @@
 
 pub use agentero_core::features::paper::discovery::feeds::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

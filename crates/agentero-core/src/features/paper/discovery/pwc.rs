@@ -13,11 +13,13 @@
 //! - `citation_count` ← `citation_count`
 //! - `summary` ← `tldr`
 
-use std::path::Path;
-use std::sync::OnceLock;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 
 use crate::app_handle::AppHandle;
 use crate::error::AppError;
@@ -376,14 +378,58 @@ async fn enrich_from_pwc_inner(vault: &Path, path_rel: &str) -> Result<(), AppEr
     Ok(())
 }
 
+/// Upper bound on concurrent background PwC enrichments so a batch import can
+/// never spawn unbounded tasks.
+const MAX_CONCURRENT_ENRICH: usize = 4;
+
+static ENRICH_SEMAPHORE: LazyLock<Semaphore> =
+    LazyLock::new(|| Semaphore::new(MAX_CONCURRENT_ENRICH));
+
+static ENRICH_INFLIGHT: LazyLock<Mutex<HashSet<(PathBuf, String)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct EnrichInflightGuard {
+    key: (PathBuf, String),
+}
+
+impl EnrichInflightGuard {
+    fn try_acquire(vault: PathBuf, path_rel: String) -> Option<Self> {
+        let key = (vault, path_rel);
+        let mut inflight = ENRICH_INFLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        if inflight.insert(key.clone()) {
+            Some(Self { key })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for EnrichInflightGuard {
+    fn drop(&mut self) {
+        let mut inflight = ENRICH_INFLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        inflight.remove(&self.key);
+    }
+}
+
 /// Fire-and-forget wrapper so an import never waits on the network.
+///
+/// Deduplicates in-flight `(vault, path_rel)` keys and caps concurrent
+/// enrichments via [`ENRICH_SEMAPHORE`] so batch imports cannot spawn unbounded
+/// concurrent tasks or write stale updates.
 pub fn spawn_enrich(vault: &Path, path_rel: &str) {
     if path_rel.is_empty() {
         return;
     }
-    let vault = vault.to_path_buf();
+    let vault = crate::fs::canonicalize_best_effort(vault);
     let path_rel = path_rel.to_string();
+    let Some(guard) = EnrichInflightGuard::try_acquire(vault.clone(), path_rel.clone()) else {
+        return;
+    };
     tokio::spawn(async move {
+        let _guard = guard;
+        let Ok(_permit) = ENRICH_SEMAPHORE.acquire().await else {
+            return;
+        };
         enrich_from_pwc(&vault, &path_rel).await;
     });
 }
@@ -542,5 +588,19 @@ mod tests {
             record.html_url.as_deref(),
             Some("https://thinkingmachines.ai/news/inkling-2-small")
         );
+    }
+
+    #[test]
+    fn enrich_inflight_guard_dedupes_and_releases_on_drop() {
+        let vault = PathBuf::from("/tmp/agentero-pwc-dedupe-test");
+        let first = EnrichInflightGuard::try_acquire(vault.clone(), "papers/a".into());
+        assert!(first.is_some());
+        let duplicate = EnrichInflightGuard::try_acquire(vault.clone(), "papers/a".into());
+        assert!(duplicate.is_none());
+        let other = EnrichInflightGuard::try_acquire(vault.clone(), "papers/b".into());
+        assert!(other.is_some());
+        drop(first);
+        let reacquired = EnrichInflightGuard::try_acquire(vault, "papers/a".into());
+        assert!(reacquired.is_some());
     }
 }

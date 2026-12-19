@@ -115,14 +115,26 @@ export function createPathRemapper(
 	};
 }
 
+/** Whether a normalized path is a Windows drive or UNC path. */
+function isWindowsPath(normalized: string): boolean {
+	return /^[a-z]:(?:\/|$)/i.test(normalized) || normalized.startsWith("//");
+}
+
+/**
+ * Canonical comparison key for vault paths: trimmed, extended prefixes stripped,
+ * forward slashes, no trailing separator, case-folded for Windows drive/UNC paths.
+ */
+export function vaultPathKey(path: string): string {
+	const normalized = normalizePath(displayPath(path.trim()));
+	return isWindowsPath(normalized) ? normalized.toLowerCase() : normalized;
+}
+
 /** Job events carry both the original vault spelling and the Host's canonical path. */
 export function matchesVault(
 	vault: string | null,
 	...paths: (string | null | undefined)[]
 ): boolean {
 	if (!vault) return false;
-	const key = normalizePath(displayPath(vault));
-	return paths.some(
-		(path) => !!path && normalizePath(displayPath(path)) === key,
-	);
+	const key = vaultPathKey(vault);
+	return paths.some((path) => !!path && vaultPathKey(path) === key);
 }

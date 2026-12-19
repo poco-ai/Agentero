@@ -1,15 +1,16 @@
-import { events } from "@/lib/core/bindings";
-import { logger } from "@/lib/core/logger";
-import {
-	type TypedEventBinding,
-	toSafeDisposer,
-} from "@/lib/core/tauri-events";
+import { events } from "@/generated/bindings";
 import { emit } from "@/lib/lifecycle/bus";
 import type {
 	FactLifecycleEvent,
 	LifecycleEventMap,
 } from "@/lib/lifecycle/events";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
+import {
+	type TypedEventBinding,
+	toSafeDisposer,
+} from "@/lib/platform/tauri-events";
 
 function connect() {
 	const scope = createDisposableScope();
@@ -43,6 +44,7 @@ let consumers = 0;
 
 /** A failed or late listen must not prevent the other listeners from detaching. */
 export function initLifecycleBridge(): () => void {
+	if (!isTauri()) return () => undefined;
 	bridge ??= connect();
 	consumers++;
 	let disposed = false;

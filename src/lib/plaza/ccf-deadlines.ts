@@ -16,7 +16,7 @@
  * @see https://github.com/ccfddl/ccf-deadlines
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
 /** Slim public dataset: latest + upcoming editions only. */
 export const CCF_DEADLINES_DATA_URL =

@@ -1,11 +1,11 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { errorText } from "@/lib/core/error";
-import { logger, logOp } from "@/lib/core/logger";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
 import { capPdfRasterScale } from "@/lib/pdf/raster-budget";
+import { logger, logOp } from "@/lib/platform/logger";
 import type { ReflowBuildCacheStore } from "./build-cache";
 import type { ReflowBuildProvider, ReflowBuildTarget } from "./builder";
 import type { ReflowIrCacheStore } from "./cache";

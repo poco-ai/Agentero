@@ -7,7 +7,7 @@ use super::{
     PaperExportResult, ZoteroMigrateArgs, ZoteroMigrateResult, ZoteroScan, ZoteroScanArgs,
 };
 use crate::core::blocking::run_blocking;
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 use crate::core::remote::parse_remote_handle;
 use crate::features::paper::import::RemoteImportOps;
 use crate::features::paper::import::{PaperImportArgs, PaperImportResult};
@@ -17,7 +17,7 @@ use tauri::State;
 
 /// Read-only preview of a Zotero data directory (item + local-PDF counts).
 #[tauri::command]
-pub async fn zotero_scan(args: ZoteroScanArgs) -> ApiResult<ZoteroScan> {
+pub async fn zotero_scan(args: ZoteroScanArgs) -> Result<ZoteroScan, CommandError> {
     run_blocking(move || {
         use crate::core::log_util::{trunc, OpTimer};
 
@@ -37,7 +37,7 @@ pub async fn zotero_migrate(
     app: tauri::AppHandle,
     args: ZoteroMigrateArgs,
     on_progress: Channel<MigrateProgress>,
-) -> ApiResult<ZoteroMigrateResult> {
+) -> Result<ZoteroMigrateResult, CommandError> {
     use crate::core::log_util::{trunc, OpTimer};
 
     let op = OpTimer::start_with(
@@ -52,8 +52,11 @@ pub async fn zotero_migrate(
         });
     };
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
+    let on_imported = |vault: &std::path::Path, path: &str| {
+        crate::features::jobs::spawn_parse_body_after_assets(Some(&app), vault, path, false);
+    };
     op.finish_result_ok_extra(
-        migrate_zotero(args, report, Some(&app), note_mode).await,
+        migrate_zotero(args, report, Some(&on_imported), note_mode).await,
         |r| {
             format!(
                 "imported={} skipped={} ignored_unsupported={} merged_duplicates={} relocated={} notes_added={} standalone_notes={}",
@@ -73,7 +76,7 @@ pub async fn zotero_migrate(
 /// other formats go via Translator `POST /export`. Accepts a selection
 /// (folder / explicit papers / whole catalog).
 #[tauri::command]
-pub async fn paper_export(args: PaperExportArgs) -> ApiResult<PaperExportResult> {
+pub async fn paper_export(args: PaperExportArgs) -> Result<PaperExportResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let format = args.format.as_deref().unwrap_or("bibtex");
@@ -87,7 +90,7 @@ pub async fn paper_export(args: PaperExportArgs) -> ApiResult<PaperExportResult>
 #[tauri::command]
 pub async fn paper_export_preview(
     args: PaperExportPreviewArgs,
-) -> ApiResult<PaperExportPreviewResult> {
+) -> Result<PaperExportPreviewResult, CommandError> {
     use crate::core::log_util::{trunc, OpTimer};
 
     run_blocking(move || {
@@ -106,22 +109,22 @@ pub async fn paper_import(
     app: tauri::AppHandle,
     remote: State<'_, Arc<dyn RemoteImportOps>>,
     args: PaperImportArgs,
-) -> Result<ApiResult<PaperImportResult>, String> {
+) -> Result<PaperImportResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let op = OpTimer::start("paper_import");
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     if let Some(session_id) = parse_remote_handle(&args.vault_path).map(str::to_owned) {
-        return Ok(op.finish_result_ok_extra(
+        return op.finish_result_ok_extra(
             remote
                 .import_catalog_remote(&session_id, args, note_mode)
                 .await,
             |r| format!("imported={} skipped={}", r.imported, r.skipped),
-        ));
+        );
     }
     let host_app = crate::features::host_hooks::wrap(&app);
-    Ok(op.finish_result_ok_extra(
+    op.finish_result_ok_extra(
         import_catalog_with_mode(args, Some(&host_app), note_mode).await,
         |r| format!("imported={} skipped={}", r.imported, r.skipped),
-    ))
+    )
 }

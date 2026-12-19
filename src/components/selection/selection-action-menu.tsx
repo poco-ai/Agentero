@@ -27,16 +27,16 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { isEditableClipboardTarget } from "@/components/viewer/pdf/host-dom";
 import type { ScreenPoint } from "@/components/viewer/pdf/types";
+import { useSelectionOverlayGuard } from "@/hooks/use-selection-overlay";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { clamp } from "@/lib/core/math";
-import { settingsStore } from "@/lib/settings/react-store";
+import { settingsStore } from "@/lib/settings/store";
 import {
 	matchesAriaShortcut,
 	matchShortcut,
 	type ShortcutDef,
 } from "@/lib/shell/shortcuts";
 import { selectionTranslateMode } from "@/lib/translate/dictionary";
-import { useSelectionOverlayGuard } from "@/lib/workspace/selection-overlay";
 
 /**
  * Modifier shortcut owned by the menu source, such as ⌥1 → underline. Bare

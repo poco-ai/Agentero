@@ -1581,6 +1581,25 @@ html[data-linux-scrollbars]:has(
 }
 
 /*
+ * Dockview hides inactive `renderer: "always"` panels via inline
+ * `visibility: hidden` on `.dv-render-overlay`. Descendants that force
+ * `visibility: visible` (e.g. @embedpdf/web's `bindPaintedImage` tile <img>s
+ * in PlainPdfViewer / writing PDF previews) punch through CSS visibility
+ * inheritance and paint over the active tab. Suppress paint without
+ * `display: none` so scroll state is preserved.
+ */
+.agentero-dockview .dv-render-overlay[style*="visibility: hidden"],
+.agentero-dockview .dv-render-overlay[style*="visibility:hidden"] {
+	opacity: 0;
+	clip-path: inset(50%);
+}
+.agentero-dockview .dv-render-overlay[style*="visibility: hidden"] *,
+.agentero-dockview .dv-render-overlay[style*="visibility:hidden"] * {
+	/* biome-ignore lint/complexity/noImportantStyles: must beat EmbedPDF's inline visibility: visible */
+	visibility: hidden !important;
+}
+
+/*
  * Fill grid/split ancestry. Do NOT set height:100% on .dv-content-container —
  * groupview is a flex column (tabs chrome + content). Forcing content to 100% of
  * the group makes it overflow by the tab bar height, so editor toolbars stack

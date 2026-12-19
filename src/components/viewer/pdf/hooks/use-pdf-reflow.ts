@@ -3,8 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { logOp } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
@@ -15,6 +13,8 @@ import { createReflowIrCache } from "@/lib/pdf/reflow/cache";
 import { ReflowFontError } from "@/lib/pdf/reflow/fonts";
 import { NO_REGIONS, ReflowPreviewSession } from "@/lib/pdf/reflow/preview";
 import { prepareReflowItems } from "@/lib/pdf/reflow/service";
+import { logOp } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/shell/notify";
 import { writeVaultBytes } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
 export type ReflowContext = () => {

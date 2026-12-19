@@ -8,12 +8,13 @@
  */
 
 import { useEffect } from "react";
+import { events, type UiRequestPayload } from "@/generated/bindings";
 import { takePendingUiRequest } from "@/lib/cli/api";
-import { events, type UiRequestPayload } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { matchesVault } from "@/lib/core/path";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { notifyError } from "@/lib/shell/notify";
 import { openLocalVaultPath } from "@/lib/vault/actions";
 import { joinVaultPath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
@@ -35,23 +36,13 @@ function normalizeDirection(value: string | null | undefined): SplitDirection {
 		: "right";
 }
 
-function normalizeVault(path: string | null | undefined): string {
-	return (path ?? "").replace(/[\\/]+$/, "");
-}
-
 /** Switch the active Vault when the request targets a different one. */
 async function ensureVault(vaultPath: string): Promise<boolean> {
-	if (
-		normalizeVault(vaultStore.getState().vaultPath) ===
-		normalizeVault(vaultPath)
-	) {
+	if (matchesVault(vaultStore.getState().vaultPath, vaultPath)) {
 		return true;
 	}
 	await openLocalVaultPath(vaultPath);
-	return (
-		normalizeVault(vaultStore.getState().vaultPath) ===
-		normalizeVault(vaultPath)
-	);
+	return matchesVault(vaultStore.getState().vaultPath, vaultPath);
 }
 
 async function dispatch(payload: UiRequestPayload): Promise<void> {
@@ -62,8 +53,10 @@ async function dispatch(payload: UiRequestPayload): Promise<void> {
 		case "open-paper": {
 			if (!vaultPath || !rel) return;
 			if (!(await ensureVault(vaultPath))) return;
+			const activeVault = vaultStore.getState().vaultPath;
+			if (!activeVault) return;
 			const { openPaper } = await import("@/lib/workspace/actions");
-			openPaper(joinVaultPath(vaultPath, rel));
+			openPaper(joinVaultPath(activeVault, rel));
 			return;
 		}
 		case "open-path": {
@@ -76,14 +69,12 @@ async function dispatch(payload: UiRequestPayload): Promise<void> {
 		case "close-path": {
 			if (!vaultPath || !rel) return;
 			// Closing only makes sense inside the active Vault.
-			if (
-				normalizeVault(vaultStore.getState().vaultPath) !==
-				normalizeVault(vaultPath)
-			) {
+			const activeVault = vaultStore.getState().vaultPath;
+			if (!activeVault || !matchesVault(activeVault, vaultPath)) {
 				return;
 			}
 			const { closeTabsUnderPath } = await import("@/lib/workspace/actions");
-			closeTabsUnderPath(joinVaultPath(vaultPath, rel));
+			closeTabsUnderPath(joinVaultPath(activeVault, rel));
 			return;
 		}
 		case "open-window": {
@@ -106,6 +97,8 @@ async function dispatch(payload: UiRequestPayload): Promise<void> {
 		case "split": {
 			if (!vaultPath) return;
 			if (!(await ensureVault(vaultPath))) return;
+			const activeVault = vaultStore.getState().vaultPath;
+			if (!activeVault) return;
 			const { openTab, splitActivePane } = await import(
 				"@/lib/workspace/actions"
 			);
@@ -116,12 +109,12 @@ async function dispatch(payload: UiRequestPayload): Promise<void> {
 			}
 			const reference = payload.reference?.trim();
 			const referencePath = reference
-				? joinVaultPath(vaultPath, reference)
+				? joinVaultPath(activeVault, reference)
 				: "";
 			const referencePanelId = reference
 				? (findCanonicalTab(getTabs(), referencePath)?.id ?? null)
 				: getActiveTabId();
-			openTab(joinVaultPath(vaultPath, rel), {
+			openTab(joinVaultPath(activeVault, rel), {
 				placement: {
 					direction: normalizeDirection(payload.direction),
 					referencePanelId,
@@ -164,7 +157,7 @@ export function useUiRequest(): void {
 			}
 		};
 
-		const off = listenEventSafe(events.uiRequest, (payload) => {
+		const off = listenWindowEventSafe(events.uiRequest, (payload) => {
 			void handle(payload);
 		});
 

@@ -9,16 +9,14 @@
  * - Claims window-targeted Swarm permission requests whenever `SwarmSidePane` is closed
  */
 
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { useUiStore } from "@/hooks/use-app-stores";
+import { events } from "@/generated/bindings";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
+import { useSwarmStore, useUiStore } from "@/hooks/use-app-stores";
 import { agentRolesStore } from "@/lib/agent/agent-roles";
-import {
-	type AgentSessionRecord,
-	useAgentSessionScope,
-} from "@/lib/agent/agent-session-store";
+import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import {
 	isChatOnlyAgentTemplate,
 	listAgents,
@@ -27,17 +25,14 @@ import {
 } from "@/lib/agent/api";
 import type { AgentPart, ChatLine, ToolUiState } from "@/lib/agent/chat-state";
 import { hasTranscriptChips } from "@/lib/agent/composer-inline-tokens";
+import { nextLineId } from "@/lib/agent/ids";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
 	normalizeVaultKey,
 	sessionMetaKey,
 	sessionMetaStore,
 } from "@/lib/agent/session-meta-store";
-import {
-	subscribeSwarmEvents,
-	swarmStore,
-	useSwarmStore,
-} from "@/lib/agent/swarm-store";
+import { subscribeSwarmEvents, swarmStore } from "@/lib/agent/swarm-store";
 import {
 	isActiveSwarmStatus,
 	isSwarmMemberActive,
@@ -48,12 +43,10 @@ import {
 	type SwarmSnapshot,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
-import { events } from "@/lib/core/bindings";
-import { errorMessage, notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
-import { nextLineId } from "@/lib/pdf-visual/ids";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
+import { errorMessage, notifyError } from "@/lib/shell/notify";
 import {
 	openOrActivateSidebarTarget,
 	sidebarSwarmState,
@@ -401,19 +394,16 @@ export function useSwarmChatBridge({
 	);
 	useEffect(() => {
 		if (!isTauri() || !boundSwarmId) return;
-		return listenEventSafe(
-			events.agentPermissionRequest(getCurrentWebviewWindow()),
-			(payload) => {
-				const parsed = parseSwarmSessionId(payload.sessionId);
-				if (!parsed || parsed.swarmId !== boundSwarmId) return;
-				if (!claimInteractiveRequest(payload.requestId)) return;
-				const tagged: PermissionRequest = {
-					...payload,
-					title: `[${parsed.memberName}] ${payload.title}`,
-				};
-				setPermissionQueue((prev) => [...prev, tagged]);
-			},
-		);
+		return listenWindowEventSafe(events.agentPermissionRequest, (payload) => {
+			const parsed = parseSwarmSessionId(payload.sessionId);
+			if (!parsed || parsed.swarmId !== boundSwarmId) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			const tagged: PermissionRequest = {
+				...payload,
+				title: `[${parsed.memberName}] ${payload.title}`,
+			};
+			setPermissionQueue((prev) => [...prev, tagged]);
+		});
 	}, [boundSwarmId]);
 
 	const dismissPermissionRequest = useCallback(() => {

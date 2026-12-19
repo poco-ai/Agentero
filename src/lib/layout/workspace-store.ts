@@ -6,15 +6,7 @@
  * workspace state, eliminating orphaned `agentero-<uuid>` secondary-window keys.
  */
 
-import { commands, type Json } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { perfActive } from "@/lib/core/perf";
-import {
-	readJsonStorage,
-	type StorageLike,
-	writeJsonStorage,
-} from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+import { commands, type Json } from "@/generated/bindings";
 import { migrateLegacyWorkspaceLayout } from "@/lib/layout/migrate";
 import {
 	LAYOUT_SCHEMA_VERSION,
@@ -23,6 +15,14 @@ import {
 	type WorkspaceLayoutPatch,
 	type WorkspaceLayoutSnapshot,
 } from "@/lib/layout/schema";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive } from "@/lib/platform/perf";
+import {
+	readJsonStorage,
+	type StorageLike,
+	writeJsonStorage,
+} from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
 
 const WORKSPACE_WEB_PREFIX = "agentero.layout.workspace.v2::";
 
@@ -148,9 +148,12 @@ export async function preloadWorkspaceLayout(
 
 	try {
 		if (isTauri()) {
-			const res = await callApi(() => commands.layoutWorkspaceGet(vaultPath), {
-				fallback: "layout_workspace_get failed",
-			});
+			const res = await callCommand(
+				() => commands.layoutWorkspaceGet(vaultPath),
+				{
+					fallback: "layout_workspace_get failed",
+				},
+			);
 			if (opts?.isCurrent && !opts.isCurrent()) return null;
 			if (res.unreadable) {
 				unreadableVaults.add(vaultKey);
@@ -169,7 +172,7 @@ export async function preloadWorkspaceLayout(
 					);
 					if (!perfActive()) {
 						enqueueVaultWrite(vaultKey, async () => {
-							await callApi(
+							await callCommand(
 								() =>
 									commands.layoutWorkspacePatch(vaultPath, {
 										mainDock: migrated.mainDock ?? null,
@@ -290,7 +293,7 @@ export function patchWorkspaceLayout(
 
 	if (isTauri() && opts?.storage === undefined) {
 		enqueueVaultWrite(vaultKey, async () => {
-			await callApi(
+			await callCommand(
 				() =>
 					commands.layoutWorkspacePatch(vaultPath, {
 						...(patch.mainDock !== undefined

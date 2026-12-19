@@ -1,12 +1,4 @@
-import {
-	Crosshair,
-	Expand,
-	GitBranch,
-	Network,
-	Pin,
-	RefreshCw,
-	Share2,
-} from "lucide-react";
+import { Crosshair, Expand, Pin, RefreshCw, Share2 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +6,12 @@ import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipProvider,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/core/utils";
 import {
 	computeActiveGraph,
@@ -22,7 +20,6 @@ import {
 	type GraphDepth,
 	type GraphFilters,
 	type GraphGhostNode,
-	type GraphLayoutMode,
 	type GraphNode,
 	type GraphNodeStyle,
 	type GraphNoteNode,
@@ -33,6 +30,7 @@ import {
 	graphNodeStyleStore,
 	hasNonDefaultFilters,
 	nodeCanvasLabel,
+	parsePaperMonth,
 	setGraphNodeStyle,
 	type VaultGraphSnapshot,
 } from "@/lib/graph";
@@ -51,11 +49,11 @@ import {
 	type GraphMinimapHandle,
 	MINIMAP_HEIGHT,
 } from "./graph-minimap";
-import { GraphSegmentedControl } from "./graph-segmented-control";
 import { GraphZoom } from "./graph-zoom";
 
 export interface GraphViewProps {
 	compact?: boolean;
+	vaultPath?: string | null;
 	onExpand?: () => void;
 	onFocusChange?: (id: string | null) => void;
 	/** Snapshot returned by `vault_graph_snapshot` (null while loading or no vault). */
@@ -82,12 +80,13 @@ export interface GraphViewProps {
 	onOpenNote?: (node: GraphNoteNode) => void;
 	/** Import an unimported co-cited ghost paper into the library. */
 	onImportGhostPaper?: (node: GraphGhostNode) => void;
-	/** Called when the user explicitly pins/re-centers on a node. */
-	onRecenterNode?: (nodeId: string) => void;
 	/** Manual retry/refresh callback. */
 	onRefresh?: () => void;
 	initialSelection?: string | null;
 	onSelection?: (id: string | null) => void;
+	scope?: GraphScope;
+	onScopeChange?: (scope: GraphScope) => void;
+	lineageOrder?: "asc" | "desc";
 	className?: string;
 }
 
@@ -99,6 +98,7 @@ const DOT_GRID_STYLE: React.CSSProperties = {
 
 export function GraphView({
 	compact = false,
+	vaultPath = null,
 	onExpand,
 	onFocusChange,
 	snapshot,
@@ -113,16 +113,28 @@ export function GraphView({
 	onOpenPaperNote,
 	onOpenNote,
 	onImportGhostPaper,
-	onRecenterNode,
 	initialSelection = null,
 	onSelection,
 	onRefresh,
+	scope: controlledScope,
+	onScopeChange,
+	lineageOrder: controlledLineageOrder,
 	className,
 }: GraphViewProps) {
 	const { t } = useTranslation("app");
 
-	const [scope, setScope] = useState<GraphScope>("local");
-	const [layout, setLayout] = useState<GraphLayoutMode>("force");
+	const [internalScope, setInternalScope] = useState<GraphScope>(() =>
+		compact || activeNodeId ? "local" : "global",
+	);
+	const scope = controlledScope ?? internalScope;
+	const setScope = useCallback(
+		(next: GraphScope) => {
+			if (onScopeChange) onScopeChange(next);
+			else setInternalScope(next);
+		},
+		[onScopeChange],
+	);
+	const lineageOrder = controlledLineageOrder ?? "asc";
 	const [followActive, setFollowActive] = useState(true);
 	const [pinnedFocusId, setPinnedFocusId] = useState<string | null>(null);
 	const [depth, setDepth] = useState<GraphDepth>(1);
@@ -160,6 +172,36 @@ export function GraphView({
 		return map;
 	}, [snapshot]);
 
+	const fallbackFocusId = useMemo(() => {
+		if (!snapshot || snapshot.nodes.length === 0) return null;
+		const allowed = new Set<string>();
+		for (const node of snapshot.nodes) {
+			if (node.kind === "note" && !filters.showNotes) continue;
+			if (node.kind === "paper" && !filters.showPapers) continue;
+			if (node.kind === "ghost" && !filters.showGhosts) continue;
+			if (node.kind === "paper_note" && !filters.expandPaperNotes) continue;
+			allowed.add(node.id);
+		}
+		if (allowed.size === 0) return null;
+		const deg = new Map<string, number>();
+		for (const edge of snapshot.edges) {
+			if (allowed.has(edge.source) && allowed.has(edge.target)) {
+				deg.set(edge.source, (deg.get(edge.source) ?? 0) + 1);
+				deg.set(edge.target, (deg.get(edge.target) ?? 0) + 1);
+			}
+		}
+		let bestId: string | null = null;
+		let bestDeg = -1;
+		for (const id of allowed) {
+			const d = deg.get(id) ?? 0;
+			if (d > bestDeg) {
+				bestDeg = d;
+				bestId = id;
+			}
+		}
+		return bestId;
+	}, [snapshot, filters]);
+
 	const activeGraph = useMemo(() => {
 		if (!snapshot) {
 			return {
@@ -171,14 +213,57 @@ export function GraphView({
 				resolvedFocusId: null,
 			};
 		}
-		return computeActiveGraph(snapshot, {
+		const candidateFocus =
+			scope === "local"
+				? (effectiveFocusInput ?? selectedNodeId ?? fallbackFocusId)
+				: effectiveFocusInput;
+		const computed = computeActiveGraph(snapshot, {
 			filters,
 			scope,
-			focusNodeId: effectiveFocusInput,
+			focusNodeId: candidateFocus,
 			depth,
 			searchQuery,
 		});
-	}, [snapshot, filters, scope, effectiveFocusInput, depth, searchQuery]);
+		if (
+			scope === "local" &&
+			!computed.resolvedFocusId &&
+			(selectedNodeId || fallbackFocusId)
+		) {
+			return computeActiveGraph(snapshot, {
+				filters,
+				scope,
+				focusNodeId: selectedNodeId ?? fallbackFocusId,
+				depth,
+				searchQuery,
+			});
+		}
+		return computed;
+	}, [
+		snapshot,
+		filters,
+		scope,
+		effectiveFocusInput,
+		selectedNodeId,
+		fallbackFocusId,
+		depth,
+		searchQuery,
+	]);
+
+	const nodeMonths = useMemo(() => {
+		const map = new Map<string, number | null>();
+		for (const node of activeGraph.nodes) {
+			if (node.kind === "paper") {
+				const record = papersByPath?.get(node.path);
+				map.set(
+					node.id,
+					parsePaperMonth(record?.date, node.arxivId ?? record?.arxiv_id),
+				);
+			} else if (node.kind === "ghost") {
+				map.set(node.id, parsePaperMonth(null, node.arxivId));
+			}
+		}
+		return map;
+	}, [activeGraph.nodes, papersByPath]);
 
 	// Keep fit in sync when active document changes while following in Local mode
 	const prevResolvedFocusRef = useRef<string | null>(null);
@@ -222,7 +307,6 @@ export function GraphView({
 		: null;
 
 	const activeFiltersFlag = hasNonDefaultFilters(filters, searchQuery);
-	const isNarrowRail = viewportWidth < 390;
 
 	const handleToggleFilter = useCallback((key: keyof GraphFilters) => {
 		setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -235,21 +319,23 @@ export function GraphView({
 		setFitTrigger((n) => n + 1);
 	}, []);
 
-	const handleScopeChange = useCallback((next: GraphScope) => {
-		setScope(next);
-		setFitTrigger((n) => n + 1);
-	}, []);
+	const prevViewControlsRef = useRef({ scope, lineageOrder });
+	useEffect(() => {
+		const prev = prevViewControlsRef.current;
+		if (prev.scope !== scope || prev.lineageOrder !== lineageOrder) {
+			prevViewControlsRef.current = { scope, lineageOrder };
+			setFitTrigger((n) => n + 1);
+		}
+	}, [scope, lineageOrder]);
 
-	const handleLayoutChange = useCallback((next: GraphLayoutMode) => {
-		setLayout(next);
-		setFitTrigger((n) => n + 1);
-	}, []);
-
-	const handleDepthChange = useCallback((next: GraphDepth) => {
-		setDepth(next);
-		setScope("local");
-		setFitTrigger((n) => n + 1);
-	}, []);
+	const handleDepthChange = useCallback(
+		(next: GraphDepth) => {
+			setDepth(next);
+			setScope("local");
+			setFitTrigger((n) => n + 1);
+		},
+		[setScope],
+	);
 
 	const handleNodeStyleChange = useCallback((next: GraphNodeStyle) => {
 		setGraphNodeStyle(next);
@@ -266,19 +352,6 @@ export function GraphView({
 			return next;
 		});
 	}, [activeGraph.resolvedFocusId, activeNodeId]);
-
-	const handleRecenter = useCallback(
-		(nodeId: string) => {
-			setPinnedFocusId(nodeId);
-			setScope("local");
-			if (nodeId !== activeNodeId) {
-				setFollowActive(false);
-			}
-			onRecenterNode?.(nodeId);
-			setFitTrigger((n) => n + 1);
-		},
-		[activeNodeId, onRecenterNode],
-	);
 
 	const handleDoubleClickNode = useCallback(
 		(node: GraphNode) => {
@@ -333,17 +406,6 @@ export function GraphView({
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [filterOpen, selectedNodeId]);
-
-	// Counts for global summary pill
-	const { paperCount, noteCount } = useMemo(() => {
-		let papers = 0;
-		let notes = 0;
-		for (const node of activeGraph.nodes) {
-			if (node.kind === "paper") papers += 1;
-			else if (node.kind === "note") notes += 1;
-		}
-		return { paperCount: papers, noteCount: notes };
-	}, [activeGraph.nodes]);
 
 	// Suppress hover tooltip for the already-selected node whose Inspector is open
 	const activeTooltipHover =
@@ -425,16 +487,13 @@ export function GraphView({
 	const isFilteredEmpty = !isSnapshotEmpty && activeGraph.nodes.length === 0;
 	const hasVisibleNodes = !isSnapshotEmpty && !isFilteredEmpty;
 	// Top floating control bar occupies y=10..40; reserve 48px at top so bottom-right controls never overlap it
-	const zoomClusterHeight = 28;
-	const minimapStackGap = 6;
+	// Bottom-center unified toolbar occupies up to ~320px centered, so avoid overlapping minimap/legend/zoom
 	const availableRightHeight = viewportHeight - 10 - 48;
 	const showMinimap =
 		hasVisibleNodes &&
-		viewportWidth >= 220 &&
-		availableRightHeight >=
-			zoomClusterHeight + minimapStackGap + MINIMAP_HEIGHT + 4;
-	const hideLegend =
-		hasVisibleNodes && viewportWidth < (filters.showGhosts ? 276 : 224);
+		viewportWidth >= 700 &&
+		availableRightHeight >= MINIMAP_HEIGHT + 4;
+	const liftZoomForBottomDock = !showMinimap && viewportWidth < 520;
 
 	return (
 		<div
@@ -450,7 +509,9 @@ export function GraphView({
 					ref={canvasRef}
 					graph={activeGraph}
 					scope={scope}
-					layout={layout}
+					layout="lineage"
+					lineageOrder={lineageOrder}
+					nodeMonths={nodeMonths}
 					sizeBy={sizeBy}
 					nodeStyle={nodeStyle}
 					expandPaperNotes={filters.expandPaperNotes}
@@ -458,7 +519,6 @@ export function GraphView({
 					selectedNodeId={selectedNodeId}
 					inspectorHeight={0}
 					visible={visible}
-					lineageDirectionLabel={t("sidebarGraph.lineageDirection")}
 					lineageNoteTrackLabel={t("sidebarGraph.lineageNoteTrack")}
 					fitTrigger={fitTrigger}
 					onSelectNode={setSelectedNodeId}
@@ -500,139 +560,107 @@ export function GraphView({
 			)}
 
 			{/* Top Floating Glass Control Strip */}
-			<div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-1.5">
-				{/* Left: Scope + Layout Segmented Pills */}
-				<div className="pointer-events-auto flex min-w-0 items-center gap-1.5">
-					<GraphSegmentedControl<GraphScope>
-						value={scope}
-						onChange={handleScopeChange}
-						options={[
-							{ value: "local", label: t("sidebarGraph.scopeLocal") },
-							{ value: "global", label: t("sidebarGraph.scopeGlobal") },
-						]}
-					/>
+			<TooltipProvider delayDuration={300}>
+				<div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-1.5">
+					{/* Left: Context Status Sub-pill */}
+					<div className="pointer-events-none flex min-w-0 items-center gap-1.5">
+						{!isSnapshotEmpty &&
+						((scope === "local" && focusNode) || loading) ? (
+							<>
+								{scope === "local" && focusNode ? (
+									<span className="apple-glass-dock flex items-center gap-1.5 rounded-md px-2 py-0.5 font-medium text-[10.5px] text-muted-foreground transition-opacity duration-(--motion-duration-fast) ease-(--motion-ease-out)">
+										<span
+											aria-hidden
+											className={cn(
+												"size-1.5 rounded-full transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out)",
+												followActive
+													? "bg-success"
+													: "bg-[#d97706] dark:bg-[#f59e0b]",
+											)}
+										/>
+										<span className="max-w-[180px] truncate">
+											{followActive
+												? t("sidebarGraph.following")
+												: t("sidebarGraph.pinned")}{" "}
+											· {nodeCanvasLabel(focusNode)}
+										</span>
+									</span>
+								) : null}
+								{loading ? (
+									<Spinner className="size-3 text-muted-foreground/70" />
+								) : null}
+							</>
+						) : null}
+					</div>
 
-					{!compact && (
-						<GraphSegmentedControl<GraphLayoutMode>
-							value={layout}
-							onChange={handleLayoutChange}
-							itemClassName="px-2"
-							options={[
-								{
-									value: "force",
-									title: t("sidebarGraph.layoutForce"),
-									ariaLabel: t("sidebarGraph.layoutForce"),
-									icon: <Network className="size-3.5" aria-hidden />,
-									label: !isNarrowRail ? (
-										<span>{t("sidebarGraph.layoutForce")}</span>
-									) : null,
-								},
-								{
-									value: "lineage",
-									title: t("sidebarGraph.layoutLineage"),
-									ariaLabel: t("sidebarGraph.layoutLineage"),
-									icon: <GitBranch className="size-3.5" aria-hidden />,
-									label: !isNarrowRail ? (
-										<span>{t("sidebarGraph.layoutLineage")}</span>
-									) : null,
-								},
-							]}
+					{/* Right: Expand + Follow Active Pin + Filter Popover Trigger */}
+					<div className="pointer-events-auto flex shrink-0 items-center gap-1">
+						{onExpand ? (
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-xs"
+								title={t("sidebarGraph.expand")}
+								aria-label={t("sidebarGraph.expand")}
+								onClick={onExpand}
+								className="text-muted-foreground hover:text-foreground"
+							>
+								<Expand aria-hidden />
+							</Button>
+						) : null}
+						{(scope === "local" && activeNodeId) || focusNode ? (
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										aria-pressed={followActive}
+										aria-label={
+											followActive
+												? t("sidebarGraph.followActive")
+												: t("sidebarGraph.pinFocus")
+										}
+										onClick={handleToggleFollow}
+										className={cn(
+											followActive
+												? "text-brand hover:text-brand"
+												: "text-muted-foreground hover:text-foreground",
+										)}
+									>
+										{followActive ? (
+											<Crosshair aria-hidden />
+										) : (
+											<Pin aria-hidden />
+										)}
+									</Button>
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{followActive
+										? t("sidebarGraph.followActive")
+										: t("sidebarGraph.pinFocus")}
+								</TooltipContent>
+							</Tooltip>
+						) : null}
+
+						<GraphFilterPopover
+							open={filterOpen}
+							onOpenChange={setFilterOpen}
+							nodeStyle={nodeStyle}
+							onNodeStyleChange={handleNodeStyleChange}
+							filters={filters}
+							onToggleFilter={handleToggleFilter}
+							depth={depth}
+							onDepthChange={handleDepthChange}
+							sizeBy={sizeBy}
+							onSizeByChange={setSizeBy}
+							searchQuery={searchQuery}
+							onSearchQueryChange={setSearchQuery}
+							hasActiveFilters={activeFiltersFlag}
 						/>
-					)}
+					</div>
 				</div>
-
-				{/* Right: Expand + Follow Active Pin + Filter Popover Trigger */}
-				<div className="pointer-events-auto flex shrink-0 items-center gap-1">
-					{onExpand ? (
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							title={t("sidebarGraph.expand")}
-							aria-label={t("sidebarGraph.expand")}
-							onClick={onExpand}
-							className="text-muted-foreground hover:text-foreground"
-						>
-							<Expand aria-hidden />
-						</Button>
-					) : null}
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						aria-pressed={followActive}
-						aria-label={
-							followActive
-								? t("sidebarGraph.followActive")
-								: t("sidebarGraph.pinFocus")
-						}
-						title={
-							followActive
-								? t("sidebarGraph.followActive")
-								: t("sidebarGraph.pinFocus")
-						}
-						onClick={handleToggleFollow}
-						className={cn(
-							followActive
-								? "text-brand hover:text-brand"
-								: "text-muted-foreground hover:text-foreground",
-						)}
-					>
-						{followActive ? <Crosshair aria-hidden /> : <Pin aria-hidden />}
-					</Button>
-
-					<GraphFilterPopover
-						open={filterOpen}
-						onOpenChange={setFilterOpen}
-						nodeStyle={nodeStyle}
-						onNodeStyleChange={handleNodeStyleChange}
-						filters={filters}
-						onToggleFilter={handleToggleFilter}
-						depth={depth}
-						onDepthChange={handleDepthChange}
-						sizeBy={sizeBy}
-						onSizeByChange={setSizeBy}
-						searchQuery={searchQuery}
-						onSearchQueryChange={setSearchQuery}
-						hasActiveFilters={activeFiltersFlag}
-					/>
-				</div>
-			</div>
-
-			{/* Context Status Sub-pill */}
-			{!isSnapshotEmpty ? (
-				<div className="pointer-events-none absolute top-12 left-2.5 z-10 flex items-center gap-1.5">
-					{scope === "local" && focusNode ? (
-						<span className="apple-glass-dock flex items-center gap-1.5 rounded-md px-2 py-0.5 font-medium text-[10.5px] text-muted-foreground transition-opacity duration-(--motion-duration-fast) ease-(--motion-ease-out)">
-							<span
-								aria-hidden
-								className={cn(
-									"size-1.5 rounded-full transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out)",
-									followActive
-										? "bg-success"
-										: "bg-[#d97706] dark:bg-[#f59e0b]",
-								)}
-							/>
-							<span className="max-w-[180px] truncate">
-								{followActive
-									? t("sidebarGraph.following")
-									: t("sidebarGraph.pinned")}{" "}
-								· {nodeCanvasLabel(focusNode)}
-							</span>
-						</span>
-					) : (
-						<span className="apple-glass-dock rounded-md px-2 py-0.5 font-medium text-[10.5px] text-muted-foreground transition-opacity duration-(--motion-duration-fast) ease-(--motion-ease-out)">
-							{t("sidebarGraph.globalSummary", {
-								papers: paperCount,
-								notes: noteCount,
-							})}
-						</span>
-					)}
-					{loading ? (
-						<Spinner className="size-3 text-muted-foreground/70" />
-					) : null}
-				</div>
-			) : null}
+			</TooltipProvider>
 
 			{/* Hover Edge / Node Micro Tooltip (smooth fade-in & fade-out) */}
 			<GraphHoverTooltip
@@ -641,37 +669,14 @@ export function GraphView({
 				viewportWidth={viewportWidth}
 			/>
 
-			{/* Bottom-Left Minimal Legend Pill (fades smoothly aside while Inspector is open or pane is narrow) */}
-			{!isSnapshotEmpty ? (
+			{/* Bottom-Right Minimap & Vertical Zoom Cluster */}
+			{hasVisibleNodes ? (
 				<div
-					aria-hidden={hideLegend}
 					className={cn(
-						"apple-glass-dock pointer-events-none absolute bottom-2.5 left-2.5 z-10 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[11px] text-muted-foreground transition-[opacity,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
-						hideLegend
-							? "translate-y-1.5 opacity-0"
-							: "translate-y-0 opacity-100",
+						"pointer-events-none absolute right-2.5 z-10 flex items-end gap-1.5",
+						liftZoomForBottomDock ? "bottom-12" : "bottom-2.5",
 					)}
 				>
-					<span className="flex items-center gap-1.5">
-						<GraphLegendSwatch kind="note" nodeStyle={nodeStyle} />
-						{t("sidebarGraph.legendNote")}
-					</span>
-					<span className="flex items-center gap-1.5">
-						<GraphLegendSwatch kind="paper" nodeStyle={nodeStyle} />
-						{t("sidebarGraph.legendPaper")}
-					</span>
-					{filters.showGhosts ? (
-						<span className="flex items-center gap-1.5">
-							<GraphLegendSwatch kind="ghost" nodeStyle={nodeStyle} />
-							{t("sidebarGraph.legendGhost")}
-						</span>
-					) : null}
-				</div>
-			) : null}
-
-			{/* Bottom-Right Minimap & Zoom Stack */}
-			{hasVisibleNodes ? (
-				<div className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex flex-col items-end gap-1.5">
 					{showMinimap ? (
 						<GraphMinimap
 							ref={minimapRef}
@@ -682,7 +687,10 @@ export function GraphView({
 						/>
 					) : null}
 
-					<GraphZoom canvasRef={canvasRef} />
+					<GraphZoom
+						canvasRef={canvasRef}
+						orientation={showMinimap ? "vertical" : "horizontal"}
+					/>
 				</div>
 			) : null}
 
@@ -692,15 +700,14 @@ export function GraphView({
 					<GraphInspectorCard
 						key="graph-inspector"
 						node={selectedNode}
+						vaultPath={vaultPath}
 						paperRecord={selectedPaperRecord}
 						relationships={selectedRelationships}
 						edges={activeGraph.edges}
 						allNodeMap={allNodeMap}
-						isFocused={activeGraph.resolvedFocusId === selectedNode.id}
 						isImportingGhost={importingGhostId === selectedNode.id}
 						onClose={() => setSelectedNodeId(null)}
 						onSelectNode={setSelectedNodeId}
-						onRecenter={handleRecenter}
 						onOpenPaperPdf={onOpenPaperPdf}
 						onOpenPaperNote={onOpenPaperNote}
 						onOpenNote={onOpenNote}
@@ -710,114 +717,5 @@ export function GraphView({
 				) : null}
 			</AnimatePresence>
 		</div>
-	);
-}
-
-function GraphLegendSwatch({
-	kind,
-	nodeStyle,
-}: {
-	kind: "note" | "paper" | "ghost";
-	nodeStyle: GraphNodeStyle;
-}) {
-	if (nodeStyle === "compact-pill") {
-		if (kind === "note") {
-			return (
-				<span
-					aria-hidden
-					className="inline-block h-2 w-3.5 rounded-full border border-[#6d5ce7]/65 bg-[#6d5ce7]/18 dark:border-[#a78bfa]/70 dark:bg-[#a78bfa]/22"
-				/>
-			);
-		}
-		if (kind === "paper") {
-			return (
-				<span
-					aria-hidden
-					className="inline-block h-2 w-3.5 rounded-[3px] bg-[#2563eb] dark:bg-[#60a5fa]"
-				/>
-			);
-		}
-		return (
-			<span
-				aria-hidden
-				className="inline-block h-2 w-3.5 rounded-[3px] border border-muted-foreground/80 border-dashed"
-			/>
-		);
-	}
-
-	if (nodeStyle === "year-bubble") {
-		if (kind === "note") {
-			return (
-				<span
-					aria-hidden
-					className="inline-block size-2 rotate-45 rounded-[1.5px] bg-[#ea580c] dark:bg-[#f59e0b]"
-				/>
-			);
-		}
-		if (kind === "paper") {
-			return (
-				<span
-					aria-hidden
-					className="inline-block size-2.5 rounded-full bg-linear-to-br from-[var(--map-old)] to-[var(--map-new)] ring-1 ring-card"
-				/>
-			);
-		}
-		return (
-			<span
-				aria-hidden
-				className="inline-block size-2.5 rounded-full border border-muted-foreground/80 border-dashed bg-muted-foreground/15"
-			/>
-		);
-	}
-
-	if (nodeStyle === "editorial-mono") {
-		if (kind === "note") {
-			return (
-				<span
-					aria-hidden
-					className="inline-block size-2 rounded-full bg-[#525a6b] dark:bg-[#9ca3af]"
-				/>
-			);
-		}
-		if (kind === "paper") {
-			return (
-				<span
-					aria-hidden
-					className="inline-flex size-2 rotate-45 items-center justify-center rounded-[1.5px] border border-[#2e333e] bg-card dark:border-[#d4d7df]"
-				/>
-			);
-		}
-		return (
-			<span
-				aria-hidden
-				className="inline-block size-2 rotate-45 rounded-[1.5px] border border-muted-foreground/80 border-dashed"
-			/>
-		);
-	}
-
-	// dual-ring
-	if (kind === "note") {
-		return (
-			<span
-				aria-hidden
-				className="inline-block size-2 rounded-full bg-[#6d5ce7] dark:bg-[#a78bfa]"
-			/>
-		);
-	}
-	if (kind === "paper") {
-		return (
-			<span
-				aria-hidden
-				className="inline-flex size-2.5 items-center justify-center rounded-full border border-[#2563eb]/75 dark:border-[#60a5fa]/80"
-			>
-				<span className="size-1.5 rounded-full bg-[#2563eb] dark:bg-[#60a5fa]" />
-			</span>
-		);
-	}
-	return (
-		<span
-			aria-hidden
-			className="inline-block size-2.5 rounded-full border border-muted-foreground/80 border-dashed"
-		/>
 	);
 }

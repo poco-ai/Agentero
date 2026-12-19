@@ -5,7 +5,6 @@ import {
 	useImperativeHandle,
 	useRef,
 } from "react";
-import { prefersReducedMotion } from "@/lib/core/motion";
 import {
 	type ActiveGraph,
 	computeFitCamera,
@@ -37,11 +36,27 @@ import {
 	stepLineageSpring,
 	syncSimNodes,
 } from "@/lib/graph";
+import { prefersReducedMotion } from "@/lib/platform/motion";
 import { observeUiTheme } from "@/lib/ui/theme";
 import {
 	type GraphCanvasPalette,
 	resolveGraphCanvasPalette,
 } from "./canvas-theme";
+
+const MONTH_ABBR = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec",
+] as const;
 
 export type GraphHoverState =
 	| { kind: "node"; node: GraphNode; x: number; y: number }
@@ -72,6 +87,8 @@ export interface GraphCanvasProps {
 	path?: readonly string[];
 	scope: GraphScope;
 	layout: GraphLayoutMode;
+	lineageOrder?: "asc" | "desc";
+	nodeMonths?: ReadonlyMap<string, number | null>;
 	sizeBy: GraphSizeBy;
 	nodeStyle: GraphNodeStyle;
 	expandPaperNotes: boolean;
@@ -79,7 +96,6 @@ export interface GraphCanvasProps {
 	selectedNodeId: string | null;
 	inspectorHeight: number;
 	visible: boolean;
-	lineageDirectionLabel: string;
 	lineageNoteTrackLabel: string;
 	fitTrigger: number;
 	onSelectNode: (nodeId: string | null) => void;
@@ -130,6 +146,69 @@ function drawDiamondPath(
 	ctx.quadraticCurveTo(cx - r * 0.16, cy + r * 0.84, cx - r, cy);
 	ctx.quadraticCurveTo(cx - r * 0.84, cy - r * 0.16, cx, cy - r);
 	ctx.closePath();
+}
+
+interface WatermarkSprite {
+	canvas: HTMLCanvasElement;
+	cssW: number;
+	cssH: number;
+	pad: number;
+}
+
+/**
+ * Rasterize a hollow glyph outline cleanly by double-stroking and punching out
+ * the filled interior (`destination-out`), eliminating internal contour seams
+ * produced by variable fonts under direct `strokeText()`.
+ */
+function getHollowWatermarkSprite(
+	cache: Map<string, WatermarkSprite>,
+	label: string,
+	fontSize: number,
+	fontSans: string,
+	strokeColor: string,
+	outerStrokeW: number,
+	dpr: number,
+): WatermarkSprite | null {
+	if (typeof document === "undefined") return null;
+	const key = `${label}|${fontSize}|${fontSans}|${strokeColor}|${outerStrokeW}|${dpr}`;
+	const cached = cache.get(key);
+	if (cached) return cached;
+
+	const offscreen = document.createElement("canvas");
+	const octx = offscreen.getContext("2d");
+	if (!octx) return null;
+
+	const font = `700 ${fontSize}px ${fontSans}`;
+	octx.font = font;
+	const textW = octx.measureText(label).width;
+	const pad = Math.ceil(outerStrokeW * 2 + 4);
+	const cssW = Math.max(1, Math.ceil(textW) + pad * 2);
+	const cssH = Math.max(1, Math.ceil(fontSize * 1.35) + pad * 2);
+
+	offscreen.width = Math.max(1, Math.round(cssW * dpr));
+	offscreen.height = Math.max(1, Math.round(cssH * dpr));
+	octx.scale(dpr, dpr);
+
+	octx.font = font;
+	octx.textAlign = "right";
+	octx.textBaseline = "middle";
+	octx.lineJoin = "round";
+	octx.miterLimit = 2;
+
+	// Outer stroke (doubled width so half remains outside after fill knockout)
+	octx.strokeStyle = strokeColor;
+	octx.lineWidth = outerStrokeW * 2;
+	octx.strokeText(label, cssW - pad, cssH / 2);
+
+	// Knock out glyph interior so internal variable-font overlaps disappear
+	octx.globalCompositeOperation = "destination-out";
+	octx.fillStyle = "#000000";
+	octx.fillText(label, cssW - pad, cssH / 2);
+
+	if (cache.size > 48) cache.clear();
+	const sprite = { canvas: offscreen, cssW, cssH, pad };
+	cache.set(key, sprite);
+	return sprite;
 }
 
 function drawPaperMicroIcon(
@@ -190,6 +269,7 @@ function drawLabelPill(
 	bold: boolean,
 	alpha: number,
 	dimmedText: boolean,
+	measureTextWidth: (font: string, value: string) => number,
 ) {
 	if (alpha <= 0.01) return;
 	ctx.save();
@@ -197,12 +277,10 @@ function drawLabelPill(
 	const labelFont = `${bold ? 600 : 500} 10.5px ${palette.fontSans}`;
 	const subFont = `500 9.5px ${palette.fontMono}`;
 
-	ctx.font = labelFont;
-	const tw = ctx.measureText(text).width;
+	const tw = measureTextWidth(labelFont, text);
 	let fullW = tw;
 	if (subtext) {
-		ctx.font = subFont;
-		fullW += ctx.measureText(` ${subtext}`).width;
+		fullW += measureTextWidth(subFont, ` ${subtext}`);
 	}
 
 	ctx.fillStyle = palette.labelBg;
@@ -402,6 +480,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			graph,
 			scope,
 			layout,
+			lineageOrder = "asc",
+			nodeMonths,
 			sizeBy,
 			nodeStyle,
 			expandPaperNotes,
@@ -409,7 +489,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			selectedNodeId,
 			inspectorHeight,
 			visible,
-			lineageDirectionLabel,
 			lineageNoteTrackLabel,
 			fitTrigger,
 			onSelectNode,
@@ -426,6 +505,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		const simNodesRef = useRef<Map<string, SimNodeState>>(new Map());
 		const visualStateRef = useRef<GraphVisualState>(createGraphVisualState());
 		const nodeShapesRef = useRef<Map<string, NodeScreenShape>>(new Map());
+		const textWidthCacheRef = useRef<Map<string, number>>(new Map());
+		const watermarkCacheRef = useRef<Map<string, WatermarkSprite>>(new Map());
 		const lineageRef = useRef<LineageLayoutResult>({
 			targets: new Map(),
 			yearBands: [],
@@ -497,7 +578,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				expandPaperNotes: expandedNotes,
 				focusNodeId: focusId,
 				selectedNodeId: selectedId,
-				lineageDirectionLabel: dirLabel,
 				lineageNoteTrackLabel: trackLabel,
 			} = latestRef.current;
 
@@ -508,6 +588,17 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			const visualState = visualStateRef.current;
 			const lineage = lineageRef.current;
 			const nodeShapes = nodeShapesRef.current;
+			const textCache = textWidthCacheRef.current;
+			const measureTextWidth = (font: string, value: string): number => {
+				const key = `${font}\0${value}`;
+				const cached = textCache.get(key);
+				if (cached !== undefined) return cached;
+				ctx.font = font;
+				const width = ctx.measureText(value).width;
+				if (textCache.size > 4000) textCache.clear();
+				textCache.set(key, width);
+				return width;
+			};
 
 			ctx.save();
 			ctx.scale(dpr, dpr);
@@ -515,7 +606,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 			const { nodes, edges, nodeMap, degreeMap } = activeGraph;
 			const hoveredNodeId = hoveredNodeIdRef.current;
-			const isMono = activeNodeStyle === "editorial-mono";
 			const yearSpan =
 				activeNodeStyle === "year-bubble" ? computeYearSpan(nodes) : null;
 
@@ -537,13 +627,13 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					zoom: cam.zoom,
 					hoverAmount,
 					isSelected,
-					measureText: (text, role) => {
-						ctx.font =
+					measureText: (text, role) =>
+						measureTextWidth(
 							role === "year"
 								? `500 9.5px ${palette.fontMono}`
-								: `${labelWeight} 10.5px ${palette.fontSans}`;
-						return ctx.measureText(text).width;
-					},
+								: `${labelWeight} 10.5px ${palette.fontSans}`,
+							text,
+						),
 				});
 				nodeShapes.set(node.id, shape);
 			}
@@ -555,73 +645,246 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				lineage.yearBands.length > 0
 			) {
 				ctx.save();
+				const noteTrackLeft = lineage.hasNotes
+					? worldToScreen(lineage.noteTrackX - 54, 0).x
+					: canvasW;
+
 				if (lineage.hasNotes) {
-					const trackLeft = worldToScreen(lineage.noteTrackX - 54, 0).x;
 					const trackRight = Math.min(
 						canvasW - 10,
 						worldToScreen(lineage.noteTrackX + 74, 0).x,
 					);
-					if (trackRight > trackLeft + 34) {
-						ctx.fillStyle = isMono ? palette.yearLine : palette.trackBg;
+					if (trackRight > noteTrackLeft + 34) {
+						ctx.fillStyle = palette.trackBg;
 						drawRoundedRect(
 							ctx,
-							trackLeft,
+							noteTrackLeft,
 							54,
-							trackRight - trackLeft,
+							trackRight - noteTrackLeft,
 							Math.max(40, canvasH - 102),
 							12,
 						);
 						ctx.fill();
-						ctx.strokeStyle = isMono ? palette.border : palette.trackBorder;
+						ctx.strokeStyle = palette.trackBorder;
 						ctx.lineWidth = 1;
 						ctx.setLineDash([3, 3]);
 						ctx.stroke();
 						ctx.setLineDash([]);
 
-						ctx.fillStyle = isMono ? palette.mutedFg : palette.note;
+						ctx.fillStyle = palette.note;
 						ctx.globalAlpha = 0.72;
 						ctx.font = `600 10px ${palette.fontSans}`;
 						ctx.textAlign = "center";
 						ctx.textBaseline = "middle";
-						ctx.fillText(trackLabel, (trackLeft + trackRight) / 2, 68);
+						ctx.fillText(trackLabel, (noteTrackLeft + trackRight) / 2, 68);
 						ctx.globalAlpha = 1;
 					}
 				}
 
+				const sections: Array<{
+					year: number | null;
+					label: string;
+					firstSy: number;
+					lastSy: number;
+					bandCount: number;
+				}> = [];
+				const visibleBands: Array<{
+					band: (typeof lineage.yearBands)[number];
+					sy: number;
+				}> = [];
+
 				for (const band of lineage.yearBands) {
 					const sy = worldToScreen(0, band.y).y;
-					if (sy < 46 || sy > canvasH - 34) continue;
-					ctx.beginPath();
-					ctx.moveTo(46, sy);
-					const lineEnd = lineage.hasNotes
-						? worldToScreen(lineage.noteTrackX - 62, 0).x
-						: canvasW - 16;
-					ctx.lineTo(Math.max(60, lineEnd), sy);
-					ctx.strokeStyle = palette.yearLine;
-					ctx.lineWidth = 1;
-					ctx.stroke();
-
-					ctx.fillStyle = palette.yearText;
-					ctx.font = `600 10px ${palette.fontMono}`;
-					ctx.textAlign = "left";
-					ctx.textBaseline = "middle";
-					ctx.fillText(band.label, 12, sy);
+					const lastSection = sections[sections.length - 1];
+					if (band.isYearStart !== false || !lastSection) {
+						sections.push({
+							year: band.year,
+							label: band.year !== null ? String(band.year) : "—",
+							firstSy: sy,
+							lastSy: sy,
+							bandCount: 1,
+						});
+					} else {
+						lastSection.lastSy = sy;
+						lastSection.bandCount += 1;
+					}
+					if (sy >= 50 && sy <= canvasH - 44) {
+						visibleBands.push({ band, sy });
+					}
 				}
 
-				const spineScreenX = worldToScreen(lineage.spineX, 0).x;
-				ctx.fillStyle = palette.yearText;
-				ctx.font = `500 10px ${palette.fontSans}`;
-				ctx.textAlign = "center";
-				ctx.textBaseline = "middle";
-				ctx.fillText(
-					dirLabel,
-					Math.max(108, Math.min(canvasW - 108, spineScreenX)),
-					64,
-				);
+				// 1. Whisper-subtle gradient horizontal dividers in open gaps between years
+				const divLeft = 18;
+				const divRight = lineage.hasNotes
+					? Math.max(120, noteTrackLeft - 14)
+					: canvasW - 20;
+				if (divRight > divLeft + 24) {
+					ctx.lineWidth = 1;
+					ctx.setLineDash([]);
+					ctx.globalAlpha = 1;
+					for (let i = 1; i < sections.length; i++) {
+						const prev = sections[i - 1];
+						const curr = sections[i];
+						if (!prev || !curr) continue;
+						const divY = (prev.lastSy + curr.firstSy) / 2;
+						if (divY < 50 || divY > canvasH - 40) continue;
+						const grad = ctx.createLinearGradient(
+							divLeft,
+							divY,
+							divRight,
+							divY,
+						);
+						grad.addColorStop(0, "transparent");
+						grad.addColorStop(0.08, palette.yearLine);
+						grad.addColorStop(0.92, palette.yearLine);
+						grad.addColorStop(1, "transparent");
+						ctx.beginPath();
+						ctx.moveTo(divLeft, divY);
+						ctx.lineTo(divRight, divY);
+						ctx.strokeStyle = grad;
+						ctx.stroke();
+					}
+				}
+
+				// 2. Right-side editorial hollow-stroke year watermarks
+				const watermarkX =
+					lineage.hasNotes && noteTrackLeft > 160
+						? Math.min(canvasW - 24, noteTrackLeft - 18)
+						: canvasW - 24;
+				const baseWatermarkSize = Math.max(38, Math.min(76, canvasW * 0.068));
+				const bottomLimit = canvasW >= 520 ? canvasH - 108 : canvasH - 52;
+
+				for (let i = 0; i < sections.length; i++) {
+					const section = sections[i];
+					if (!section) continue;
+					const nextSection = sections[i + 1];
+					const nextSy = nextSection
+						? nextSection.firstSy
+						: section.lastSy + 120 * cam.zoom;
+					const sectionSpan = Math.max(38, nextSy - section.firstSy);
+					const fontSize = Math.round(
+						Math.max(28, Math.min(baseWatermarkSize, sectionSpan * 0.68)),
+					);
+
+					let baseline: CanvasTextBaseline;
+					let watermarkY: number;
+					if (section.bandCount > 1) {
+						baseline = "top";
+						const naturalY = section.firstSy - fontSize * 0.14;
+						const maxStickyY = section.lastSy + 18 * cam.zoom - fontSize;
+						watermarkY =
+							naturalY < 56 && maxStickyY > 56
+								? 56
+								: naturalY < 56
+									? maxStickyY
+									: naturalY;
+					} else {
+						baseline = "middle";
+						watermarkY = section.firstSy;
+					}
+
+					const topEdge =
+						baseline === "top" ? watermarkY : watermarkY - fontSize / 2;
+					const bottomEdge =
+						baseline === "top"
+							? watermarkY + fontSize
+							: watermarkY + fontSize / 2;
+					if (bottomEdge < 42 || topEdge > bottomLimit + 14) continue;
+
+					const topFade = Math.max(0, Math.min(1, (topEdge - 34) / 26));
+					const bottomFade = Math.max(
+						0,
+						Math.min(1, (bottomLimit + 12 - bottomEdge) / 36),
+					);
+					const alpha = Math.min(topFade, bottomFade);
+					if (alpha <= 0.02) continue;
+
+					const outerStrokeW = fontSize >= 54 ? 1.25 : 1.0;
+					const sprite = getHollowWatermarkSprite(
+						watermarkCacheRef.current,
+						section.label,
+						fontSize,
+						palette.fontSans,
+						palette.yearWatermarkStroke,
+						outerStrokeW,
+						dpr,
+					);
+					if (sprite) {
+						const drawX = watermarkX - (sprite.cssW - sprite.pad);
+						const drawY =
+							baseline === "top"
+								? watermarkY + fontSize / 2 - sprite.cssH / 2
+								: watermarkY - sprite.cssH / 2;
+						ctx.globalAlpha = palette.yearWatermarkAlpha * alpha;
+						ctx.drawImage(
+							sprite.canvas,
+							drawX,
+							drawY,
+							sprite.cssW,
+							sprite.cssH,
+						);
+						ctx.globalAlpha = 1;
+					}
+				}
+
+				// 3. Minimalist, unified left timeline rail with month-only ticks
+				if (visibleBands.length > 0) {
+					const railX = 18;
+					const firstVisible = visibleBands[0];
+					const lastVisible = visibleBands[visibleBands.length - 1];
+					if (visibleBands.length > 1 && firstVisible && lastVisible) {
+						ctx.beginPath();
+						ctx.moveTo(railX, firstVisible.sy);
+						ctx.lineTo(railX, lastVisible.sy);
+						ctx.strokeStyle = palette.yearLine;
+						ctx.lineWidth = 1;
+						ctx.setLineDash([]);
+						ctx.globalAlpha = 1;
+						ctx.stroke();
+					}
+
+					ctx.font = `500 10px ${palette.fontMono}`;
+					ctx.textAlign = "left";
+					ctx.textBaseline = "middle";
+
+					for (const { band, sy } of visibleBands) {
+						const isMajor = band.isYearStart !== false;
+						if (isMajor) {
+							ctx.beginPath();
+							ctx.arc(railX, sy, 2.2, 0, Math.PI * 2);
+							ctx.fillStyle = palette.yearText;
+							ctx.globalAlpha = 0.72;
+							ctx.fill();
+						} else {
+							ctx.beginPath();
+							ctx.moveTo(railX, sy);
+							ctx.lineTo(railX + 5, sy);
+							ctx.strokeStyle = palette.yearLine;
+							ctx.lineWidth = 1;
+							ctx.globalAlpha = 1;
+							ctx.stroke();
+						}
+
+						if (band.month != null) {
+							const monthText = MONTH_ABBR[band.month - 1];
+							if (monthText) {
+								ctx.fillStyle = palette.yearText;
+								ctx.globalAlpha = 0.72;
+								ctx.fillText(monthText, railX + 10, sy);
+							}
+						}
+					}
+					ctx.globalAlpha = 1;
+					ctx.setLineDash([]);
+				}
+
 				ctx.restore();
 			}
 
 			// ---- Draw Edges ----
+			const densityFactor =
+				edges.length <= 30 ? 1 : Math.max(0.28, 30 / edges.length);
+			const isDenseGraph = edges.length > 60;
 			for (let i = 0; i < edges.length; i++) {
 				const edge = edges[i];
 				if (!edge) continue;
@@ -640,7 +903,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					: (ev?.edgeAlpha ??
 						(edge.kind === "citation"
 							? EDGE_CITATION_ALPHA
-							: EDGE_DEFAULT_ALPHA));
+							: EDGE_DEFAULT_ALPHA) * densityFactor);
 				const edgeHighlight = traced ? 1 : (ev?.edgeHighlight ?? 0);
 				if (edgeAlpha <= 0.004) continue;
 
@@ -649,12 +912,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				const { cx, cy } = getEdgeCurve(a, b, edge, layoutMode);
 
 				let strokeColor: string;
-				if (isMono) {
-					strokeColor = edgeHighlight > 0.25 ? palette.brand : palette.mutedFg;
-				} else if (
-					edge.kind === "citation" ||
-					edge.kind === "paper_note_link"
-				) {
+				if (edge.kind === "citation" || edge.kind === "paper_note_link") {
 					strokeColor = palette.paper;
 				} else if (edge.kind === "bridge") {
 					strokeColor = palette.bridge;
@@ -663,7 +921,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				}
 
 				const targetNode = nodeMap.get(edge.target);
-				const baseLineWidth = edge.kind === "paper_note_link" ? 1.15 : 1.25;
+				const baseLineWidth = isDenseGraph
+					? 0.9
+					: edge.kind === "paper_note_link"
+						? 1.15
+						: 1.25;
 
 				ctx.save();
 				ctx.globalAlpha =
@@ -689,7 +951,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				ctx.setLineDash([]);
 
 				// Directed arrowhead for citations — stops cleanly outside target shape (circle / diamond / pill)
-				if (edge.kind === "citation" && targetNode) {
+				if (
+					edge.kind === "citation" &&
+					targetNode &&
+					(!isDenseGraph || cam.zoom >= 0.9 || edgeHighlight > 0.25)
+				) {
 					const targetShape = nodeShapes.get(targetNode.id);
 					if (targetShape) {
 						const arrow = solveEdgeArrowEndpoint(
@@ -723,7 +989,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					const mx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
 					const my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
 					ctx.globalAlpha = edgeAlpha * edgeHighlight;
-					ctx.fillStyle = isMono ? palette.brand : palette.bridge;
+					ctx.fillStyle = palette.bridge;
 					ctx.beginPath();
 					ctx.arc(mx, my, 1.4 + 1.2 * edgeHighlight, 0, Math.PI * 2);
 					ctx.fill();
@@ -732,26 +998,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				ctx.restore();
 			}
 
-			// ---- Draw Nodes (focused/selected/hovered & fading-out hovered on top) ----
-			const orderedNodes = [...nodes].sort((a, b) => {
-				const score = (n: GraphNode) => {
-					const nv = visualState.nodes.get(n.id);
-					return (
-						(n.id === hoveredNodeId ? 4 : 0) +
-						(nv ? nv.hoverAmount * 3.5 : 0) +
-						(n.id === selectedId ? 3 : 0) +
-						(n.id === focusId ? 2 : 0) +
-						(nv ? nv.haloAmount * 0.5 : 0)
-					);
-				};
-				return score(a) - score(b);
-			});
-
-			for (const node of orderedNodes) {
+			// ---- Draw Nodes in 2 linear passes (resting first, priority nodes on top) ----
+			const paintNode = (node: GraphNode) => {
 				const sim = simNodes.get(node.id);
-				if (!sim) continue;
+				if (!sim) return;
 				const shape = nodeShapes.get(node.id);
-				if (!shape) continue;
+				if (!shape) return;
 
 				const nv = visualState.nodes.get(node.id);
 				const onPath = path?.includes(node.id) ?? false;
@@ -764,7 +1016,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				const isFocus = node.id === focusId;
 				const isSelected = node.id === selectedId;
 				const active = isFocus || isSelected || onPath;
-				if (displayAlpha <= 0.004) continue;
+				if (displayAlpha <= 0.004) return;
 
 				const p = worldToScreen(sim.x, sim.y);
 				const activeEmphasis = Math.max(hoverAmount, isSelected ? 1 : 0);
@@ -774,9 +1026,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				ctx.save();
 				ctx.globalAlpha = displayAlpha;
 
-				// ------------------------------------------------------------------
-				// Style C (compact-pill)
-				// ------------------------------------------------------------------
 				if (shape.kind === "pill") {
 					renderCompactPillNode(
 						ctx,
@@ -796,17 +1045,15 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						palette,
 					);
 					ctx.restore();
-					continue;
+					return;
 				}
 
 				const { label, yearSuffix } = nodeLabelParts(node, activeNodeStyle);
 
-				// ------------------------------------------------------------------
-				// Style B (year-bubble): chronological year-gradient bubbles + warm note diamond
-				// ------------------------------------------------------------------
-				if (activeNodeStyle === "year-bubble" && yearSpan) {
+				if (yearSpan) {
 					if (node.kind === "paper" && shape.kind === "circle") {
-						const r = shape.radius;
+						const r = shape.coreRadius;
+						const ringR = shape.outerRadius;
 						const fillCol = computeYearBubbleColor(
 							node.year,
 							yearSpan,
@@ -814,21 +1061,36 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							palette.yearScale,
 						);
 
+						// Subtle concentric outer ring (dual-ring + year-bubble blend)
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
 						if (active || haloAmount > 0.02 || hoverAmount > 0.02) {
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, r + 4.2, 0, Math.PI * 2);
-							ctx.strokeStyle = isFocus
-								? palette.origin
-								: onPath
-									? palette.fg
-									: fillCol;
+							ctx.fillStyle = fillCol;
 							ctx.globalAlpha =
 								displayAlpha *
-								Math.max(active ? 1 : 0, haloAmount * 0.46, hoverAmount * 0.5);
-							ctx.lineWidth = 1.9;
-							ctx.stroke();
-							ctx.globalAlpha = displayAlpha;
+								Math.max(
+									active ? 0.14 : 0,
+									haloAmount * 0.12,
+									hoverAmount * 0.14,
+								);
+							ctx.fill();
 						}
+						ctx.strokeStyle = isFocus
+							? palette.origin
+							: onPath
+								? palette.fg
+								: fillCol;
+						ctx.globalAlpha =
+							displayAlpha *
+							Math.max(
+								0.36,
+								active ? 0.92 : 0,
+								haloAmount * 0.65,
+								hoverAmount * 0.72,
+							);
+						ctx.lineWidth = active || hoverAmount > 0.4 ? 1.55 : 1.05;
+						ctx.stroke();
+						ctx.globalAlpha = displayAlpha;
 
 						// Soft top-left scholarly radial highlight
 						const grad = ctx.createRadialGradient(
@@ -854,29 +1116,36 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						ctx.fillStyle = grad;
 						ctx.fill();
 						ctx.strokeStyle = palette.card;
-						ctx.lineWidth = active ? 2.1 : 1.45;
+						ctx.lineWidth = active ? 1.9 : 1.35;
 						ctx.stroke();
 
 						if (node.paperNotesCount > 0 && !expandedNotes) {
 							ctx.beginPath();
-							ctx.arc(p.x + r * 0.7, p.y - r * 0.7, 2.7, 0, Math.PI * 2);
+							ctx.arc(
+								p.x + ringR * 0.72,
+								p.y - ringR * 0.72,
+								2.5,
+								0,
+								Math.PI * 2,
+							);
 							ctx.fillStyle = palette.bridge;
 							ctx.fill();
 							ctx.strokeStyle = palette.sidebar;
-							ctx.lineWidth = 1.15;
+							ctx.lineWidth = 1.1;
 							ctx.stroke();
 						}
 
 						drawLabelPill(
 							ctx,
 							p.x,
-							p.y + r + 10.5,
+							p.y + ringR + 9.5,
 							label,
 							yearSuffix,
 							palette,
 							emphasized,
 							labelAlpha,
 							dimmedText,
+							measureTextWidth,
 						);
 					} else if (node.kind === "ghost" && shape.kind === "circle") {
 						const r = shape.radius;
@@ -913,6 +1182,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							active || hoverAmount > 0.5,
 							labelAlpha * 0.78,
 							dimmedText,
+							measureTextWidth,
 						);
 					} else {
 						// Note: warm soft diamond; Paper Sub-note: smaller paper-tinted diamond
@@ -954,265 +1224,47 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							emphasized,
 							labelAlpha,
 							dimmedText,
+							measureTextWidth,
 						);
 					}
-					ctx.restore();
-					continue;
-				}
-
-				// ------------------------------------------------------------------
-				// Style D (editorial-mono): quiet ink dot + soft rounded diamond paper
-				// ------------------------------------------------------------------
-				if (activeNodeStyle === "editorial-mono") {
-					const accent =
-						active || hoverAmount > 0.25 ? palette.brand : palette.monoInk;
-					if (node.kind === "paper" && shape.kind === "diamond") {
-						const r = shape.radius;
-						if (active || haloAmount > 0.02 || hoverAmount > 0.02) {
-							drawDiamondPath(ctx, p.x, p.y, r + 4.5);
-							ctx.strokeStyle = palette.brand;
-							ctx.globalAlpha =
-								displayAlpha *
-								Math.max(
-									active ? 0.38 : 0,
-									haloAmount * 0.36,
-									hoverAmount * 0.35,
-								);
-							ctx.lineWidth = 1.5;
-							ctx.stroke();
-							ctx.globalAlpha = displayAlpha;
-						}
-
-						drawDiamondPath(ctx, p.x, p.y, r);
-						ctx.fillStyle = active ? palette.brand : palette.monoInkSoft;
-						ctx.fill();
-						ctx.strokeStyle = accent;
-						ctx.lineWidth = active || hoverAmount > 0.4 ? 1.8 : 1.3;
-						ctx.stroke();
-
-						// Inner refined center dot
-						ctx.beginPath();
-						ctx.arc(p.x, p.y, 2.3, 0, Math.PI * 2);
-						ctx.fillStyle = active ? "#ffffff" : accent;
-						ctx.fill();
-
-						if (node.paperNotesCount > 0 && !expandedNotes) {
-							ctx.beginPath();
-							ctx.arc(p.x + r * 0.78, p.y - r * 0.45, 2.4, 0, Math.PI * 2);
-							ctx.fillStyle = palette.bridge;
-							ctx.fill();
-						}
-
-						drawLabelPill(
-							ctx,
-							p.x,
-							p.y + r + 11,
-							label,
-							yearSuffix,
-							palette,
-							emphasized,
-							labelAlpha,
-							dimmedText,
-						);
-					} else if (node.kind === "ghost" && shape.kind === "diamond") {
-						const r = shape.radius;
-						if (haloAmount > 0.02) {
-							drawDiamondPath(ctx, p.x, p.y, r + 4);
-							ctx.strokeStyle = palette.brand;
-							ctx.globalAlpha = displayAlpha * haloAmount * 0.32;
-							ctx.lineWidth = 1.4;
-							ctx.stroke();
-							ctx.globalAlpha = displayAlpha;
-						}
-						drawDiamondPath(ctx, p.x, p.y, r);
-						ctx.fillStyle = palette.sidebar;
-						ctx.fill();
-						ctx.strokeStyle =
-							active || activeEmphasis > 0.35
-								? palette.brand
-								: palette.ghostStroke;
-						ctx.lineWidth = 1.15 + activeEmphasis * 0.45;
-						ctx.setLineDash([2.5, 2.5]);
-						ctx.stroke();
-						ctx.setLineDash([]);
-
-						drawLabelPill(
-							ctx,
-							p.x,
-							p.y + r + 11,
-							label,
-							yearSuffix,
-							palette,
-							hoverAmount > 0.5 || active,
-							labelAlpha * 0.76,
-							dimmedText,
-						);
-					} else {
-						// Note or Paper Sub-note: minimal monochrome dot
-						const r = shape.radius;
-						ctx.beginPath();
-						ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-						ctx.fillStyle =
-							active || hoverAmount > 0.4 ? palette.brand : palette.monoNote;
-						ctx.fill();
-						if (active || haloAmount > 0.02) {
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
-							ctx.strokeStyle = palette.brand;
-							ctx.globalAlpha =
-								displayAlpha * (active ? 0.92 : haloAmount * 0.6);
-							ctx.lineWidth = 1.4;
-							ctx.stroke();
-							ctx.globalAlpha = displayAlpha;
-						}
-						drawLabelPill(
-							ctx,
-							p.x,
-							p.y + r + 11,
-							label,
-							null,
-							palette,
-							emphasized,
-							labelAlpha * 0.94,
-							dimmedText,
-						);
-					}
-					ctx.restore();
-					continue;
-				}
-
-				// ------------------------------------------------------------------
-				// Style A (dual-ring, Default)
-				// ------------------------------------------------------------------
-				if (node.kind === "paper" && shape.kind === "circle") {
-					const coreR = shape.coreRadius;
-					const ringR = shape.outerRadius;
-
-					// Soft aura when active / hovered / search-hit
-					if (active || haloAmount > 0.02 || hoverAmount > 0.02) {
-						ctx.beginPath();
-						ctx.arc(p.x, p.y, ringR + 3.4, 0, Math.PI * 2);
-						ctx.fillStyle = palette.paperSoft;
-						ctx.globalAlpha =
-							displayAlpha *
-							Math.max(active ? 0.85 : 0, haloAmount * 0.72, hoverAmount * 0.9);
-						ctx.fill();
-						ctx.globalAlpha = displayAlpha;
-					}
-
-					// Outer refined ring (Paper signature, balanced with Note outer radius)
-					ctx.beginPath();
-					ctx.arc(p.x, p.y, ringR, 0, Math.PI * 2);
-					ctx.fillStyle = palette.sidebar;
-					ctx.fill();
-					ctx.strokeStyle = active ? palette.paper : palette.paperRing;
-					ctx.lineWidth = active || hoverAmount > 0.4 ? 1.45 : 1.1;
-					ctx.stroke();
-
-					// Solid inner core dot (~55% of outer ring radius)
-					ctx.beginPath();
-					ctx.arc(p.x, p.y, coreR, 0, Math.PI * 2);
-					ctx.fillStyle = palette.paper;
-					ctx.fill();
-
-					// Subtle amber note dot nestled on ring when sub-notes are folded
-					if (node.paperNotesCount > 0 && !expandedNotes) {
-						const ax = p.x + ringR * 0.74;
-						const ay = p.y - ringR * 0.74;
-						ctx.beginPath();
-						ctx.arc(ax, ay, 2.1, 0, Math.PI * 2);
-						ctx.fillStyle = palette.bridge;
-						ctx.fill();
-						ctx.strokeStyle = palette.sidebar;
-						ctx.lineWidth = 1;
-						ctx.stroke();
-					}
-
-					drawLabelPill(
-						ctx,
-						p.x,
-						p.y + ringR + 9.5,
-						label,
-						yearSuffix,
-						palette,
-						active || hoverAmount > 0.5,
-						labelAlpha,
-						dimmedText,
-					);
-				} else if (node.kind === "ghost" && shape.kind === "circle") {
-					const r = shape.radius;
-					if (haloAmount > 0.02) {
-						ctx.beginPath();
-						ctx.arc(p.x, p.y, r + 3.2, 0, Math.PI * 2);
-						ctx.strokeStyle = palette.brand;
-						ctx.globalAlpha = displayAlpha * haloAmount * 0.34;
-						ctx.lineWidth = 1.25;
-						ctx.stroke();
-						ctx.globalAlpha = displayAlpha;
-					}
-
-					ctx.beginPath();
-					ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-					ctx.fillStyle = palette.sidebar;
-					ctx.fill();
-					ctx.strokeStyle =
-						active || hoverAmount > 0.4 ? palette.brand : palette.ghostStroke;
-					ctx.lineWidth = 1.15 + (active ? 0.3 : 0);
-					ctx.setLineDash([2.4, 2]);
-					ctx.stroke();
-					ctx.setLineDash([]);
-
-					drawLabelPill(
-						ctx,
-						p.x,
-						p.y + r + 9.5,
-						label,
-						yearSuffix,
-						palette,
-						active || hoverAmount > 0.5,
-						labelAlpha * 0.8,
-						dimmedText,
-					);
-				} else {
-					// Note or Paper Sub-note: pure calm solid dot
-					const r = shape.radius;
-					if (active || haloAmount > 0.02 || hoverAmount > 0.02) {
-						ctx.beginPath();
-						ctx.arc(p.x, p.y, r + 3.4, 0, Math.PI * 2);
-						ctx.fillStyle =
-							node.kind === "paper_note" ? palette.paperSoft : palette.noteSoft;
-						ctx.globalAlpha =
-							displayAlpha *
-							Math.max(active ? 0.9 : 0, haloAmount * 0.72, hoverAmount * 0.85);
-						ctx.fill();
-						ctx.globalAlpha = displayAlpha;
-					}
-
-					ctx.beginPath();
-					ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-					ctx.fillStyle =
-						node.kind === "paper_note" ? palette.paper : palette.note;
-					ctx.fill();
-					if (active) {
-						ctx.strokeStyle = palette.card;
-						ctx.lineWidth = 1.35;
-						ctx.stroke();
-					}
-
-					drawLabelPill(
-						ctx,
-						p.x,
-						p.y + r + 9.5,
-						label,
-						null,
-						palette,
-						active || hoverAmount > 0.5,
-						labelAlpha,
-						dimmedText,
-					);
 				}
 
 				ctx.restore();
+			};
+
+			const priorityNodes: GraphNode[] = [];
+			for (let i = 0; i < nodes.length; i++) {
+				const node = nodes[i];
+				if (!node) continue;
+				const nv = visualState.nodes.get(node.id);
+				const isPriority =
+					node.id === hoveredNodeId ||
+					node.id === selectedId ||
+					node.id === focusId ||
+					(path?.includes(node.id) ?? false) ||
+					(nv !== undefined && (nv.hoverAmount > 0.01 || nv.haloAmount > 0.01));
+				if (isPriority) {
+					priorityNodes.push(node);
+				} else {
+					paintNode(node);
+				}
+			}
+			if (priorityNodes.length > 1) {
+				const score = (n: GraphNode) => {
+					const nv = visualState.nodes.get(n.id);
+					return (
+						(n.id === hoveredNodeId ? 4 : 0) +
+						(nv ? nv.hoverAmount * 3.5 : 0) +
+						(n.id === selectedId ? 3 : 0) +
+						(n.id === focusId ? 2 : 0) +
+						(nv ? nv.haloAmount * 0.5 : 0)
+					);
+				};
+				priorityNodes.sort((a, b) => score(a) - score(b));
+			}
+			for (let i = 0; i < priorityNodes.length; i++) {
+				const node = priorityNodes[i];
+				if (node) paintNode(node);
 			}
 
 			ctx.restore();
@@ -1361,6 +1413,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					height: viewportRef.current.height,
 					inspectorHeight: inspH,
 					nodeStyle: activeNodeStyle,
+					layout: layoutMode,
 				});
 				const cam = cameraRef.current;
 				cam.targetX = target.x;
@@ -1418,6 +1471,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					focusNodeId,
 					viewportRef.current.width,
 					viewportRef.current.height,
+					{ direction: lineageOrder, nodeStyle, nodeMonths },
 				);
 			}
 			// Pre-settle a few steps on initial load so the first visible frame is readable
@@ -1432,7 +1486,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						true,
 					);
 				} else {
-					for (let i = 0; i < 48; i++) {
+					const initialTicks = graph.nodes.length > 100 ? 18 : 36;
+					for (let i = 0; i < initialTicks; i++) {
 						stepForceLayout(simNodesRef.current, graph, {
 							scope,
 							focusNodeId,
@@ -1454,7 +1509,17 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			} else {
 				wake(48);
 			}
-		}, [graph, layout, scope, focusNodeId, fitView, wake]);
+		}, [
+			graph,
+			layout,
+			lineageOrder,
+			nodeMonths,
+			nodeStyle,
+			scope,
+			focusNodeId,
+			fitView,
+			wake,
+		]);
 
 		// Re-fit when explicit fitTrigger increments (scope/layout/focus change)
 		const prevFitTriggerRef = useRef(fitTrigger);
@@ -1466,7 +1531,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		}, [fitTrigger, fitView]);
 
 		// Redraw when visual-only props change (selection, sizing, style, labels, visibility)
-		const visualSignature = `${props.path?.join("|") ?? ""}|${selectedNodeId ?? ""}|${sizeBy}|${nodeStyle}|${expandPaperNotes}|${inspectorHeight}|${lineageDirectionLabel}|${lineageNoteTrackLabel}`;
+		const visualSignature = `${props.path?.join("|") ?? ""}|${selectedNodeId ?? ""}|${sizeBy}|${nodeStyle}|${expandPaperNotes}|${inspectorHeight}|${lineageOrder}|${lineageNoteTrackLabel}`;
 		useEffect(() => {
 			if (visible && visualSignature.length >= 0) {
 				wake(6);
@@ -1501,6 +1566,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						latestRef.current.focusNodeId,
 						width,
 						height,
+						{
+							direction: latestRef.current.lineageOrder ?? "asc",
+							nodeStyle: latestRef.current.nodeStyle,
+							nodeMonths: latestRef.current.nodeMonths,
+						},
 					);
 				}
 				if (!measured && rect.width > 0 && rect.height > 0) {
@@ -1509,6 +1579,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				}
 				onViewportResize?.({ width, height });
 				paletteRef.current = resolveGraphCanvasPalette(container);
+				textWidthCacheRef.current.clear();
 				wake(12);
 			};
 
@@ -1522,6 +1593,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		useEffect(() => {
 			const refreshTheme = () => {
 				paletteRef.current = resolveGraphCanvasPalette(containerRef.current);
+				textWidthCacheRef.current.clear();
 				wake(4);
 			};
 			const unsubscribe = observeUiTheme(refreshTheme);
@@ -1565,17 +1637,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				const nodeShapes = nodeShapesRef.current;
 				const hoveredId = hoveredNodeIdRef.current;
 
-				const candidates = [...activeGraph.nodes].sort((a, b) => {
-					const score = (n: GraphNode) =>
-						(n.id === hoveredId ? 4 : 0) +
-						(n.id === selectedId ? 3 : 0) +
-						(n.id === focusId ? 2 : 0);
-					return score(b) - score(a);
-				});
-
-				for (const node of candidates) {
+				const checkHit = (node: GraphNode): boolean => {
 					const sim = simNodes.get(node.id);
-					if (!sim) continue;
+					if (!sim) return false;
 					const p = worldToScreen(sim.x, sim.y);
 					const nv = visualState.nodes.get(node.id);
 					const isSelected = node.id === selectedId;
@@ -1590,9 +1654,35 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							isSelected,
 						});
 					const hysteresis = node.id === hoveredId ? 2.5 : 0;
-					if (hitTestNodeShape(sx, sy, p.x, p.y, shape, hysteresis)) {
-						return node;
+					return hitTestNodeShape(sx, sy, p.x, p.y, shape, hysteresis);
+				};
+
+				const priority: GraphNode[] = [];
+				const rest: GraphNode[] = [];
+				for (const node of activeGraph.nodes) {
+					if (
+						node.id === hoveredId ||
+						node.id === selectedId ||
+						node.id === focusId
+					) {
+						priority.push(node);
+					} else {
+						rest.push(node);
 					}
+				}
+				if (priority.length > 1) {
+					const score = (n: GraphNode) =>
+						(n.id === hoveredId ? 4 : 0) +
+						(n.id === selectedId ? 3 : 0) +
+						(n.id === focusId ? 2 : 0);
+					priority.sort((a, b) => score(b) - score(a));
+				}
+				for (const node of priority) {
+					if (checkHit(node)) return node;
+				}
+				for (let i = rest.length - 1; i >= 0; i--) {
+					const node = rest[i];
+					if (node && checkHit(node)) return node;
 				}
 				return null;
 			},

@@ -13,9 +13,9 @@ import {
 import { MarkdownDocTrailingActions } from "@/components/editor/toolbar/markdown-toolbar";
 import { Toolbar } from "@/components/editor/toolbar/primitives";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { WikiNavContext } from "@/hooks/wiki-nav-context";
 import { libraryStore } from "@/lib/paper/library-store";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { WikiNavContext } from "@/lib/wiki/nav-context";
 
 vi.mock("@/lib/system/open-with", () => ({
 	probeOpenWithApps: async () => [],

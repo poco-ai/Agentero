@@ -1,7 +1,4 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import i18n from "@/i18n";
-import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import {
 	type AgentPlanEntry,
 	type AgentPlanEvent,
@@ -11,9 +8,15 @@ import {
 	type PiProjectTrustStatus,
 	type PresentedFile,
 	type UpsertAgentRequest_Deserialize,
-} from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
+import { callCommand } from "@/lib/platform/ipc";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import {
+	listenWindowEventSafe,
+	type ScopableTypedEventBinding,
+} from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
 import type { CatalogAcpStatus, CatalogEntry, ProbeResult } from "./api-types";
 import type { ContextRequest } from "./context-request";
@@ -257,7 +260,7 @@ export type AgentToolEvent = {
 	subagent?: AgentSubagentMeta | null;
 };
 
-export type { AgentPlanEntry, AgentPlanEvent } from "@/lib/core/bindings";
+export type { AgentPlanEntry, AgentPlanEvent } from "@/generated/bindings";
 
 export type AgentUsageEvent = {
 	sessionId: string;
@@ -454,7 +457,7 @@ const AGENT_CALL_OPTS = {
 export async function listAgents(): Promise<AgentListResponse> {
 	// Wire descriptors keep serde defaults optional; the Host always fills
 	// args/env/available, so fold once at the boundary.
-	return (await callApi(
+	return (await callCommand(
 		() => commands.agentListAgents(),
 		AGENT_CALL_OPTS,
 	)) as AgentListResponse;
@@ -463,14 +466,14 @@ export async function listAgents(): Promise<AgentListResponse> {
 export async function listAgentSkills(
 	vaultPath?: string,
 ): Promise<AgentSkill[]> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentListSkills(vaultPath ?? null),
 		AGENT_CALL_OPTS,
 	)) as AgentSkill[];
 }
 
 export async function scanCatalog(): Promise<CatalogScanResponse> {
-	return (await callApi(
+	return (await callCommand(
 		() => commands.agentScanCatalog(),
 		AGENT_CALL_OPTS,
 	)) as CatalogScanResponse;
@@ -478,7 +481,7 @@ export async function scanCatalog(): Promise<CatalogScanResponse> {
 
 /** PATH scan + version compare for Settings Upgrade visibility. */
 export async function checkCatalogUpdates(): Promise<CatalogScanResponse> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentCheckCatalogUpdates(),
 		AGENT_CALL_OPTS,
 	)) as CatalogScanResponse;
@@ -494,7 +497,7 @@ export async function upsertAgent(request: {
 	env?: Record<string, string>;
 	setDefault?: boolean;
 }): Promise<AgentDescriptor> {
-	const res = await callApi(
+	const res = await callCommand(
 		() => commands.agentUpsertAgent(request as UpsertAgentRequest_Deserialize),
 		AGENT_CALL_OPTS,
 	);
@@ -505,7 +508,7 @@ export async function ensureCatalogAgent(
 	templateId: string,
 	setDefault = false,
 ): Promise<AgentDescriptor> {
-	const res = await callApi(
+	const res = await callCommand(
 		() => commands.agentEnsureCatalog(templateId, setDefault),
 		AGENT_CALL_OPTS,
 	);
@@ -513,13 +516,13 @@ export async function ensureCatalogAgent(
 }
 
 export async function removeAgent(id: string): Promise<void> {
-	await callApi(() => commands.agentRemoveAgent(id), AGENT_CALL_OPTS);
+	await callCommand(() => commands.agentRemoveAgent(id), AGENT_CALL_OPTS);
 }
 
 export async function setDefaultAgent(
 	id: string | null,
 ): Promise<AgentListResponse> {
-	return (await callApi(
+	return (await callCommand(
 		() => commands.agentSetDefault(id),
 		AGENT_CALL_OPTS,
 	)) as AgentListResponse;
@@ -530,14 +533,14 @@ export async function setAgentUserAgent(
 	userAgent: string,
 	userAgentProviderIds = "",
 ): Promise<{ userAgent: string; userAgentProviderIds: string }> {
-	return callApi(
+	return callCommand(
 		() => commands.agentSetUserAgent(userAgent, userAgentProviderIds),
 		AGENT_CALL_OPTS,
 	);
 }
 
 export async function probeAgent(id: string): Promise<ProbeResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentProbe(id),
 		AGENT_CALL_OPTS,
 	)) as ProbeResult;
@@ -546,7 +549,7 @@ export async function probeAgent(id: string): Promise<ProbeResult> {
 export async function probeCatalogAgent(
 	templateId: string,
 ): Promise<ProbeResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentProbeCatalog(templateId),
 		AGENT_CALL_OPTS,
 	)) as ProbeResult;
@@ -556,7 +559,7 @@ export async function probeCatalogAgent(
 export async function openAgentLoginTerminal(
 	templateId: string,
 ): Promise<void> {
-	await callApi(
+	await callCommand(
 		() => commands.doctorOpenAgentLoginTerminal(templateId),
 		AGENT_CALL_OPTS,
 	);
@@ -564,7 +567,7 @@ export async function openAgentLoginTerminal(
 
 /** Open the installed Agent's interactive host CLI in a confirm-to-run terminal. */
 export async function openAgentCliTerminal(templateId: string): Promise<void> {
-	await callApi(
+	await callCommand(
 		() => commands.doctorOpenAgentCliTerminal(templateId),
 		AGENT_CALL_OPTS,
 	);
@@ -582,7 +585,7 @@ export async function runToolLifecycle(
 	action: ToolLifecycleAction,
 	taskId?: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.agentRunToolLifecycle(templateId, action, taskId ?? null),
 		AGENT_CALL_OPTS,
 	);
@@ -608,7 +611,7 @@ export type UninstallInfo = {
 export async function toolUninstallInfo(
 	templateId: string,
 ): Promise<UninstallInfo | null> {
-	return callApi(
+	return callCommand(
 		() => commands.agentToolUninstallInfo(templateId),
 		AGENT_CALL_OPTS,
 	);
@@ -623,7 +626,7 @@ export async function runPartialUninstall(
 	scope: UninstallScope,
 	taskId?: string,
 ): Promise<void> {
-	await callApiResult(
+	await callCommand(
 		() => commands.agentRunPartialUninstall(templateId, scope, taskId ?? null),
 		AGENT_CALL_OPTS,
 	);
@@ -736,7 +739,7 @@ export async function runOnce(request: {
 			},
 		});
 	});
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.agentRunOnce({
 				agentId: request.agentId,
@@ -772,7 +775,7 @@ export async function listSessions(request: {
 	vaultPath?: string;
 	cursor?: string;
 }): Promise<AcpListSessionsResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.agentListSessions(
 				request.agentId ?? null,
@@ -812,7 +815,7 @@ export async function forkSession(request: {
 }): Promise<AcpForkSessionResult> {
 	const { responseLanguage, personalPrompt } =
 		resolvePromptPreferences(request);
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.agentForkSession(
 				request.agentId ?? null,
@@ -838,7 +841,7 @@ export async function deleteSession(request: {
 	sessionId: string;
 	vaultPath?: string;
 }): Promise<AcpDeleteSessionResult> {
-	return (await callApiResult(
+	return (await callCommand(
 		() =>
 			commands.agentDeleteSession(
 				request.agentId ?? null,
@@ -863,7 +866,7 @@ export function loadSession(request: {
 	const running = pendingSessionLoads.get(key);
 	if (running) return running;
 	const pending = (
-		callApiResult(
+		callCommand(
 			() => commands.agentLoadSession(agentId, request.sessionId, vaultPath),
 			AGENT_CALL_OPTS,
 		) as Promise<AcpLoadSessionResult>
@@ -874,7 +877,7 @@ export function loadSession(request: {
 
 /** Request cooperative cancellation of the active ACP session. */
 export async function cancelAgentRun(sessionId: string): Promise<void> {
-	await callApi(() => commands.agentCancelRun(sessionId), AGENT_CALL_OPTS);
+	await callCommand(() => commands.agentCancelRun(sessionId), AGENT_CALL_OPTS);
 }
 
 export type AgentSteerOutcome = "injected" | "promptRequired" | "failed";
@@ -884,7 +887,7 @@ export async function steerAgentRun(
 	sessionId: string,
 	prompt: string,
 ): Promise<AgentSteerOutcome> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentSteerRun(sessionId, prompt),
 		AGENT_CALL_OPTS,
 	)) as AgentSteerOutcome;
@@ -895,7 +898,7 @@ export async function respondPermission(
 	requestId: string,
 	optionId: string | null,
 ): Promise<void> {
-	await callApi(
+	await callCommand(
 		() => commands.agentRespondPermission({ requestId, optionId }),
 		AGENT_CALL_OPTS,
 	);
@@ -907,7 +910,7 @@ export async function respondElicitation(request: {
 	action: "accept" | "decline" | "cancel";
 	content?: Record<string, string | string[]>;
 }): Promise<void> {
-	await callApi(
+	await callCommand(
 		() =>
 			commands.agentRespondElicitation({
 				requestId: request.requestId,
@@ -924,7 +927,7 @@ export async function respondAskUser(request: {
 	action: "accept" | "cancel";
 	answers?: string[];
 }): Promise<void> {
-	await callApi(
+	await callCommand(
 		() =>
 			commands.agentRespondAskUser({
 				requestId: request.requestId,
@@ -956,7 +959,7 @@ export async function piProjectTrustStatus(
 	agentId: string,
 	vaultPath: string,
 ): Promise<PiProjectTrustStatus> {
-	return callApi(
+	return callCommand(
 		() => commands.agentPiProjectTrustStatus(agentId, vaultPath),
 		AGENT_CALL_OPTS,
 	);
@@ -971,7 +974,7 @@ export async function grantPiProjectTrust(
 	agentId: string,
 	vaultPath: string,
 ): Promise<PiProjectTrustStatus> {
-	return callApi(
+	return callCommand(
 		() => commands.agentPiProjectTrustGrant(agentId, vaultPath),
 		AGENT_CALL_OPTS,
 	);
@@ -991,7 +994,7 @@ export async function warmAgent(request: {
 }): Promise<WarmResult> {
 	const { responseLanguage, personalPrompt } =
 		resolvePromptPreferences(request);
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.agentWarm({
 				agentId: request.agentId,
@@ -1012,114 +1015,267 @@ export async function resolvePdfCitation(
 	vaultPath: string,
 	source: string,
 ): Promise<CitationTarget> {
-	return (await callApiResult(
+	return (await callCommand(
 		() => commands.agentResolveCitation(vaultPath, source),
 		AGENT_CALL_OPTS,
 	)) as CitationTarget;
 }
 
+function listenAgentWindowEvent<T>(
+	event: ScopableTypedEventBinding<T>,
+	handler: (payload: T) => void,
+): Promise<UnlistenFn> {
+	const off = listenWindowEventSafe(event, handler);
+	return off.ready.then(() => off);
+}
+
 export function listenAgentStream(
 	handler: (e: AgentStreamEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentStream(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentStream, handler);
 }
 
 export function listenAgentCompleted(
 	handler: (e: AgentResultPayload) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentCompleted(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentCompleted, handler);
 }
 
 export function listenAgentFailed(
 	handler: (e: AgentFailedEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentFailed(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentFailed, handler);
 }
 
 export function listenAgentStatus(
 	handler: (e: AgentStatusEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentStatus(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload as AgentStatusEvent));
+	return listenAgentWindowEvent(events.agentStatus, (payload) =>
+		handler(payload as AgentStatusEvent),
+	);
 }
 
 export function listenAgentTool(
 	handler: (e: AgentToolEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentTool(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentTool, handler);
 }
 
 export function listenAgentPlan(
 	handler: (e: AgentPlanEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentPlan(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentPlan, handler);
 }
 
 export function listenAgentUsage(
 	handler: (e: AgentUsageEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentUsage(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentUsage, handler);
 }
 
 export function listenAgentSessionInfo(
 	handler: (e: AgentSessionInfoEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentSessionInfo(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentSessionInfo, handler);
 }
 
 export function listenAgentCommands(
 	handler: (e: AgentCommandsEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentCommands(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentCommands, handler);
 }
 
 export function listenAgentModels(
 	handler: (e: AgentModelsEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentModels(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentModels, handler);
 }
 
 export function listenAgentEffort(
 	handler: (e: AgentEffortEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentEffort(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentEffort, handler);
 }
 
 export function listenAgentFastMode(
 	handler: (e: AgentFastModeEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentFastMode(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentFastMode, handler);
 }
 
 export function listenAgentCollaboration(
 	handler: (e: AgentCollaborationEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentCollaboration(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentCollaboration, handler);
+}
+
+export type WaitForAgentTerminalOptions<
+	TAccepted extends { sessionId: string },
+> = {
+	onAccepted?: (accepted: TAccepted) => void;
+	onPlan?: (event: AgentPlanEvent) => void;
+	onTool?: (event: AgentToolEvent) => void;
+	fallbackError?: string;
+	signal?: AbortSignal;
+	abortedError?: string;
+};
+
+/**
+ * Subscribe to `agent:completed` / `agent:failed` (and optional plan/tool
+ * progress) BEFORE invoking `start()`, buffering any terminal event that races
+ * ahead of `start()` resolving. Guarantees zero missed terminal events and
+ * deterministic listener cleanup on every exit path.
+ */
+export async function waitForAgentTerminal<
+	TAccepted extends { sessionId: string },
+>(
+	start: () => Promise<TAccepted>,
+	options: WaitForAgentTerminalOptions<TAccepted> = {},
+): Promise<{ accepted: TAccepted; result: AgentResultPayload }> {
+	const {
+		onAccepted,
+		onPlan,
+		onTool,
+		fallbackError = "Agent run failed",
+		signal,
+		abortedError = "Cancelled",
+	} = options;
+	if (signal?.aborted) {
+		throw new Error(abortedError);
+	}
+
+	let sessionId: string | null = null;
+	let acceptedValue: TAccepted | null = null;
+	let settled = false;
+	const earlyCompleted: AgentResultPayload[] = [];
+	const earlyFailed: AgentFailedEvent[] = [];
+	let unsubs: Array<() => void> = [];
+	let resolvePromise!: (value: {
+		accepted: TAccepted;
+		result: AgentResultPayload;
+	}) => void;
+	let rejectPromise!: (reason: Error) => void;
+
+	const cleanup = () => {
+		if (signal) {
+			signal.removeEventListener("abort", onAbort);
+		}
+		const current = unsubs;
+		unsubs = [];
+		for (const unsub of current) {
+			try {
+				unsub();
+			} catch {
+				// ignore listener disposal errors
+			}
+		}
+	};
+
+	const finishOk = (result: AgentResultPayload) => {
+		if (settled || !acceptedValue) return;
+		settled = true;
+		cleanup();
+		resolvePromise({ accepted: acceptedValue, result });
+	};
+
+	const finishErr = (error: string | Error) => {
+		if (settled) return;
+		settled = true;
+		cleanup();
+		rejectPromise(error instanceof Error ? error : new Error(error));
+	};
+
+	const onAbort = () => {
+		finishErr(abortedError);
+	};
+
+	const terminalPromise = new Promise<{
+		accepted: TAccepted;
+		result: AgentResultPayload;
+	}>((resolve, reject) => {
+		resolvePromise = resolve;
+		rejectPromise = reject;
+	});
+
+	if (signal) {
+		signal.addEventListener("abort", onAbort, { once: true });
+	}
+
+	const subscribeTasks: Array<Promise<UnlistenFn>> = [
+		listenAgentCompleted((ev) => {
+			if (settled) return;
+			if (sessionId === null) {
+				earlyCompleted.push(ev);
+				return;
+			}
+			if (ev.sessionId !== sessionId) return;
+			finishOk(ev);
+		}),
+		listenAgentFailed((ev) => {
+			if (settled) return;
+			if (sessionId === null) {
+				earlyFailed.push(ev);
+				return;
+			}
+			if (ev.sessionId !== sessionId) return;
+			finishErr(ev.error || fallbackError);
+		}),
+	];
+	if (onPlan) {
+		subscribeTasks.push(
+			listenAgentPlan((ev) => {
+				if (settled || !sessionId || ev.sessionId !== sessionId) return;
+				onPlan(ev);
+			}),
+		);
+	}
+	if (onTool) {
+		subscribeTasks.push(
+			listenAgentTool((ev) => {
+				if (settled || !sessionId || ev.sessionId !== sessionId) return;
+				onTool(ev);
+			}),
+		);
+	}
+
+	try {
+		unsubs = await Promise.all(subscribeTasks);
+	} catch (error) {
+		cleanup();
+		throw error;
+	}
+
+	if (settled) {
+		cleanup();
+		return terminalPromise;
+	}
+
+	let accepted: TAccepted;
+	try {
+		accepted = await start();
+	} catch (error) {
+		cleanup();
+		throw error;
+	}
+
+	acceptedValue = accepted;
+	sessionId = accepted.sessionId;
+	onAccepted?.(accepted);
+
+	const earlyFail = earlyFailed.find((ev) => ev.sessionId === sessionId);
+	if (earlyFail) {
+		finishErr(earlyFail.error || fallbackError);
+		return terminalPromise;
+	}
+	const earlyOk = earlyCompleted.find((ev) => ev.sessionId === sessionId);
+	if (earlyOk) {
+		finishOk(earlyOk);
+		return terminalPromise;
+	}
+	earlyCompleted.length = 0;
+	earlyFailed.length = 0;
+
+	return terminalPromise;
 }
 
 const MODEL_PREF_KEY = "agentero-agent-model-pref";
@@ -1134,6 +1290,13 @@ export function loadModelPref(agentId: string | null): string | null {
 export function saveModelPref(agentId: string, modelId: string): void {
 	const map = readJsonStorage<Record<string, string>>(MODEL_PREF_KEY, {});
 	map[agentId] = modelId;
+	writeJsonStorage(MODEL_PREF_KEY, map);
+}
+
+export function clearModelPref(agentId: string): void {
+	const map = readJsonStorage<Record<string, string>>(MODEL_PREF_KEY, {});
+	if (!(agentId in map)) return;
+	delete map[agentId];
 	writeJsonStorage(MODEL_PREF_KEY, map);
 }
 

@@ -14,27 +14,30 @@ import type { useLayoutAnalysisCapability } from "@embedpdf/plugin-layout-analys
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
 import {
 	BackgroundTaskCancelledError,
 	isBackgroundTaskCancelledError,
-} from "@/lib/core/background-tasks";
-import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { runLocalActivity } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/jobs/background-tasks";
+import { runLocalActivity } from "@/lib/jobs/tasks";
 import {
 	enqueuePaperLayoutAnalysis,
 	getLayoutDocumentResult,
 	layoutAnalysisStore,
 	layoutDocumentKey,
+	layoutSidecarBlocksAnalysis,
 	readLayoutSidecar,
+	resolveActiveVaultPaperRelPath,
 	runDocumentLayoutAnalysis,
+	runPaperLayoutAnalysisJob,
 	setLayoutOverlayVisible,
 } from "@/lib/pdf/layout";
 import {
 	layoutSidecarNeedsViewerReload,
 	layoutSidecarPath,
 } from "@/lib/pdf/layout/io";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
@@ -178,7 +181,7 @@ export function usePdfLayoutRun({
 			const paperLabel =
 				paperRelPath || paperAbsPath?.split(/[/\\]/).pop() || docId;
 
-			const runCore = (hooks?: { signal?: AbortSignal }) =>
+			const runCore = (hooks?: { signal?: AbortSignal; force?: boolean }) =>
 				new Promise<void>((resolve, reject) => {
 					let settled = false;
 					const finish = (fn: () => void) => {
@@ -212,7 +215,7 @@ export function usePdfLayoutRun({
 					void runDocumentLayoutAnalysis(la, docId, {
 						paperAbsPath,
 						totalPages: pages > 0 ? pages : null,
-						force: opts?.force === true,
+						force: hooks?.force ?? opts?.force === true,
 						pageSizeAt,
 						isDocumentOpen: () =>
 							isCurrent() &&
@@ -260,6 +263,59 @@ export function usePdfLayoutRun({
 				});
 
 			if (opts?.asBackgroundTask) {
+				// Papers belonging to the active local vault route through JobCenter
+				// (`JobKind::LayoutAnalyze`, focus lane) so in-viewer and headless
+				// analysis share ONNX concurrency=1, dedupe, LayoutTranslate
+				// invalidation, and LayoutWriteTarget write protection. Only loose /
+				// standalone PDFs outside a paper folder use `runLocalActivity("layoutRun")`.
+				if (
+					paperAbsPath &&
+					isTauri() &&
+					resolveActiveVaultPaperRelPath(paperAbsPath, paperRelPath)
+				) {
+					void (async () => {
+						try {
+							if (!opts.force) {
+								const existing = await readLayoutSidecar(paperAbsPath);
+								if (!isCurrent()) return;
+								if (existing && layoutSidecarBlocksAnalysis(false, existing)) {
+									appliedLayoutSidecarAt.set(
+										layoutDocumentKey(docId),
+										existing.source.generatedAt,
+									);
+									await runCore({ force: false });
+									return;
+								}
+							}
+							await runPaperLayoutAnalysisJob({
+								paperAbsPath,
+								paperRelPath,
+								force: opts.force === true,
+							});
+							if (!isCurrent() || !docCapRef.current?.isDocumentOpen(docId)) {
+								return;
+							}
+							const sidecar = await readLayoutSidecar(paperAbsPath);
+							if (!isCurrent()) return;
+							if (sidecar) {
+								appliedLayoutSidecarAt.set(
+									layoutDocumentKey(docId),
+									sidecar.source.generatedAt,
+								);
+								await runCore({ force: false });
+							} else if (opts.showOverlay) {
+								setLayoutOverlayVisible(docId, true);
+							}
+						} catch (e) {
+							if (isBackgroundTaskCancelledError(e)) return;
+							if (opts.notifyOnError !== false) {
+								notifyLayoutFailure(errorText(e));
+							}
+						}
+					})();
+					return;
+				}
+
 				void runLocalActivity(
 					{
 						kind: "layoutRun",

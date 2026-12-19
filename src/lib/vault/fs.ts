@@ -1,7 +1,7 @@
 import { readFile, readTextFile } from "@tauri-apps/plugin-fs";
 import i18n from "@/i18n";
 import { normalizeLocalPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	parseRemoteJoinedPath,
 	remoteCacheFile,

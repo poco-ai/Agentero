@@ -8,10 +8,10 @@ import {
 	events,
 	type Json,
 	type WorkspaceRequest,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { openLocalVaultPath } from "@/lib/vault/actions";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
@@ -105,7 +105,7 @@ async function dispatch(
 				typeof args.section === "string" ? args.section : null,
 				vault,
 			);
-			if (res.status === "error") throw new Error(res.error);
+			if (res.status === "error") throw new Error(res.error.message);
 			return { window: "settings" };
 		}
 		if (feature !== "agent" && feature !== "annotations")
@@ -185,29 +185,26 @@ export function useWorkspaceCli(doc?: RefObject<DocTab | null>) {
 		// must execute only once even when it outlives the next delivery attempt.
 		if (!isTauri()) return;
 		const handled = new Map<string, Promise<Json>>();
-		return listenEventSafe(
-			events.cliWorkspace(getCurrentWebviewWindow()),
-			(req) => {
-				let job = handled.get(req.id);
-				if (!job) {
-					job = dispatch(req, doc);
-					handled.set(req.id, job);
-					const release = () => setTimeout(() => handled.delete(req.id), 15000);
-					void job.then(release, release);
-				}
-				void job
-					.then(
-						(value) =>
-							commands.workspaceCliReply({ id: req.id, value, error: null }),
-						(err) =>
-							commands.workspaceCliReply({
-								id: req.id,
-								value: null,
-								error: String(err),
-							}),
-					)
-					.catch(() => {});
-			},
-		);
+		return listenWindowEventSafe(events.cliWorkspace, (req) => {
+			let job = handled.get(req.id);
+			if (!job) {
+				job = dispatch(req, doc);
+				handled.set(req.id, job);
+				const release = () => setTimeout(() => handled.delete(req.id), 15000);
+				void job.then(release, release);
+			}
+			void job
+				.then(
+					(value) =>
+						commands.workspaceCliReply({ id: req.id, value, error: null }),
+					(err) =>
+						commands.workspaceCliReply({
+							id: req.id,
+							value: null,
+							error: String(err),
+						}),
+				)
+				.catch(() => {});
+		});
 	}, [doc]);
 }

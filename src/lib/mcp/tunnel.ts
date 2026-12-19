@@ -2,9 +2,9 @@
  * Built-in ChatGPT Secure MCP Tunnel control.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type McpTunnelPhase =
 	| "binaryMissing"
@@ -33,15 +33,15 @@ const idle = (): McpTunnelStatus => ({
 
 export async function mcpTunnelStatus(): Promise<McpTunnelStatus> {
 	if (!isTauri()) return idle();
-	return callApi(() => commands.mcpTunnelStatus());
+	return callCommand(() => commands.mcpTunnelStatus());
 }
 
 export async function mcpTunnelStart(mcpUrl: string): Promise<McpTunnelStatus> {
 	if (!isTauri()) return idle();
-	return callApiResult(() => commands.mcpTunnelStart({ mcpUrl }));
+	return callCommand(() => commands.mcpTunnelStart({ mcpUrl }));
 }
 
 export async function mcpTunnelStop(): Promise<McpTunnelStatus> {
 	if (!isTauri()) return idle();
-	return callApi(() => commands.mcpTunnelStop());
+	return callCommand(() => commands.mcpTunnelStop());
 }

@@ -19,10 +19,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { computeDiffChanges } from "@/lib/review/cjk-diff";
+import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { MobileSheet } from "./mobile-sheet";
 import { noteExcerpts } from "./reader-source";

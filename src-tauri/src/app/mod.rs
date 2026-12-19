@@ -1,18 +1,14 @@
 //! Application assembly: plugins, managed state, setup, and event wiring.
 
-#[cfg(any(test, feature = "bindings-export"))]
-pub(crate) mod bindings_test;
-// `pub(crate)`: the mirror-shape anti-drift tests live in the owning modules
-// of the private payload structs and reference the mirrors from here. Test
-// builds only — the module does not exist otherwise.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod account;
-pub(crate) mod command_util;
 #[cfg(any(test, feature = "bindings-export"))]
+pub(crate) mod bindings_test;
 pub(crate) mod events_contract;
 mod handlers;
 mod logging;
 pub mod menu;
+mod services;
 mod sidebar_browser;
 pub mod vault_session;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -28,7 +24,7 @@ pub mod terminal;
 #[cfg(not(target_os = "ios"))]
 pub mod window;
 
-use crate::features::agent::{AgentRegistry, AgentRunController};
+use crate::features::agent::AgentRegistry;
 use crate::features::markdown::wiki::WikiIndexState;
 use crate::features::system::settings::AppSettingsStore;
 use crate::features::vault::rename::ExternalRenameRepairStore;
@@ -44,8 +40,6 @@ use crate::integration::mcp::McpController;
 use crate::integration::remote::RemoteRegistry;
 // Used on every platform: the exit handler shuts down the agent warm pool.
 use std::sync::Arc;
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-use tauri::Emitter;
 use tauri::Manager;
 
 /// WKWebView shows the macOS press-and-hold accent popover when a key is
@@ -161,73 +155,7 @@ pub fn run() {
     }
 
     let settings_store = AppSettingsStore::load();
-    let layout_backend = settings_store.layout_backend();
-    let import_concurrency = settings_store.batch_import_concurrency();
-    let translate_concurrency = settings_store.auto_translate_import_concurrency();
-    builder = builder
-        .manage(settings_store)
-        .manage(crate::features::system::layout::LayoutStore::load())
-        .manage(AgentRegistry::load())
-        .manage(AgentRunController::new())
-        .manage(std::sync::Arc::new(
-            crate::features::agent::session::pool::AgentWarmPool::new(),
-        ))
-        .manage(std::sync::Arc::new(
-            crate::features::agent::session::query::AgentQueryPool::new(),
-        ))
-        .manage(crate::features::agent::AgentWarmGate::new())
-        .manage(crate::features::agent::PermissionGate::new())
-        .manage(crate::features::agent::ElicitationGate::new())
-        .manage(crate::features::agent::AskUserGate::new())
-        .manage(Arc::new(crate::features::agent::swarm::SwarmManager::load()))
-        .manage(crate::integration::bridge::BridgeController::new())
-        .manage(crate::integration::bridge::BridgeClientController::new())
-        .manage(
-            crate::features::jobs::JobCenter::with_layout_backend(&layout_backend)
-                .with_import_concurrency(import_concurrency)
-                .with_layout_translate_concurrency(translate_concurrency),
-        )
-        .manage(crate::features::paper::catalog::CapsCache::new())
-        .manage(crate::app::vault_session::VaultHolders::new())
-        .manage(WikiIndexState::new())
-        .manage(crate::features::vault::doctor::DoctorDirtyPathsState::default())
-        .manage(ExternalRenameRepairStore::new())
-        .manage(crate::integration::sync::SyncService::default())
-        .manage(crate::app::open_request::PendingVaultOpen::new())
-        .manage(crate::app::open_request::PendingUiRequest::new())
-        .manage(crate::features::web::html_preview::HtmlPreviewGrants::default());
-
-    #[cfg(not(target_os = "ios"))]
-    {
-        // Remote vault sessions are consumed by features (agent / import /
-        // trash) through inversion traits defined in the features themselves;
-        // register the registry both concretely (integration commands) and as
-        // each trait object (feature commands).
-        let remote_registry = Arc::new(RemoteRegistry::new());
-        builder = builder
-            .manage(FsWatchController::new())
-            .manage(crate::features::paper::ingest::IngestQueue::default())
-            .manage(Arc::new(ConnectorController::new()))
-            .manage(crate::integration::word::WordController::default())
-            .manage(Arc::new(McpController::new()))
-            .manage(Arc::new(McpTunnelController::new()))
-            .manage(remote_registry.clone())
-            .manage(remote_registry.clone() as Arc<dyn crate::features::agent::RemoteAgentHosts>)
-            .manage(
-                remote_registry.clone() as Arc<dyn crate::features::paper::import::RemoteImportOps>
-            )
-            .manage(
-                remote_registry
-                    as Arc<dyn crate::features::vault::trash::remote_ops::RemoteTrashOps>,
-            );
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        builder = builder
-            .manage(Arc::new(crate::core::telemetry::Telemetry::new()))
-            .manage(crate::features::rtex::RtexSessions::new());
-    }
+    builder = services::register_services(builder, settings_store);
 
     builder = handlers::attach_handlers(builder);
 
@@ -249,12 +177,22 @@ pub fn run() {
     }
 
     builder = builder.setup(|app| {
+        use tauri_specta::collect_events;
+        tauri_specta::Builder::<tauri::Wry>::new()
+            .events(events_contract::desktop_events!(collect_events))
+            .mount_events(app)?;
+        // Wire desktop-app CLI discovery/cache invalidation into `agentero-agent`
+        // before any catalog scan / spawn path runs.
+        crate::features::agent::host::init_desktop_app_cli_resolver(Arc::new(
+            crate::features::agent::tauri_host::TauriDesktopAppCliResolver,
+        ));
+        let resource_dir = app.path().resource_dir().ok();
         // Bundled ACP adapter tier (offline fallback): record the packaged
         // adapters root before any catalog scan / spawn path can consult it.
-        crate::features::agent::registry::bundled::init(app.handle());
+        crate::features::agent::registry::bundled::init(resource_dir.as_deref());
         // Windows ACP launches run through the CLI's process-tree wrapper so a
         // launcher's descendants cannot outlive the connection.
-        crate::features::agent::acp::launch::init_process_wrapper(app.handle());
+        crate::features::agent::acp::launch::init_process_wrapper(resource_dir.as_deref());
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
         // JobCenter itself lives in features/jobs, alongside the domains it
@@ -473,8 +411,9 @@ pub fn run() {
         }
         // Ensure registry is loaded early.
         let _ = app.state::<AgentRegistry>();
-        app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
-            .set_app_handle(app.handle().clone());
+        app.state::<Arc<crate::features::agent::swarm::SwarmManager>>().set_host(
+            crate::features::agent::tauri_host::TauriAgentHost::shared(app.handle().clone()),
+        );
         let _ = app.state::<WikiIndexState>();
         let _ = app.state::<crate::features::vault::doctor::DoctorDirtyPathsState>();
         let _ = app.state::<ExternalRenameRepairStore>();
@@ -484,6 +423,7 @@ pub fn run() {
             connector.set_app_handle(app.handle().clone());
             let remote = app.state::<Arc<RemoteRegistry>>();
             connector.set_remote_registry(Arc::clone(&remote));
+            connector.set_word_handler(Arc::new(crate::integration::word::accept));
         }
         #[cfg(not(target_os = "ios"))]
         {
@@ -614,10 +554,13 @@ pub fn run() {
             }
             if let Some(window) = focused_window {
                 let browser_focused = sidebar_browser::is_focused(window.label());
-                let _ = app.emit_to(
-                    tauri::EventTarget::window(window.label()),
-                    crate::app::menu::MENU_INVOKED_EVENT,
-                    serde_json::json!({ "action": id, "browserFocused": browser_focused }),
+                let _ = events_contract::emit_window(
+                    app,
+                    window.label(),
+                    &events_contract::MenuInvokedEvent {
+                        action: id.to_owned(),
+                        browser_focused,
+                    },
                 );
             }
         });
@@ -636,7 +579,12 @@ pub fn run() {
                         .await;
                 });
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                crate::features::terminal_session::close_window_sessions(window.label());
+                {
+                    crate::features::terminal_session::close_window_sessions(window.label());
+                    window
+                        .state::<crate::features::rtex::RtexSessions>()
+                        .stop_for_window(window.label());
+                }
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
@@ -702,41 +650,7 @@ pub fn run() {
                 event,
                 tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
             ) {
-                app.state::<Arc<crate::features::agent::session::pool::AgentWarmPool>>()
-                    .shutdown();
-                app.state::<Arc<crate::features::agent::session::query::AgentQueryPool>>()
-                    .shutdown();
-                app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
-                    .shutdown();
-                #[cfg(not(target_os = "ios"))]
-                app.state::<Arc<ConnectorController>>().stop();
-                // The MCP HTTP listener and the ChatGPT tunnel child are both
-                // desktop-only; stop them here so port 8765/8080 are released
-                // when the app quits. This matches Connector/Bridge behavior.
-                #[cfg(not(target_os = "ios"))]
-                {
-                    app.state::<Arc<McpController>>().stop_server();
-                    app.state::<Arc<McpTunnelController>>().stop();
-                }
-                // Close the mobile relay rather than letting the socket die with
-                // the process, so paired clients see a clean shutdown. `stop`
-                // takes the runtime, so the second call in this arm is a no-op.
-                let _ = app
-                    .state::<crate::integration::bridge::BridgeController>()
-                    .stop();
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                app.state::<Arc<crate::core::telemetry::Telemetry>>()
-                    .shutdown();
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                app.state::<crate::features::rtex::RtexSessions>()
-                    .stop_all();
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                crate::features::terminal_session::shutdown_all();
-            }
-            // Best-effort final push (bounded); only on Exit so it runs once.
-            if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<crate::integration::sync::SyncService>()
-                    .flush_on_exit(app);
+                app.state::<services::ShutdownRegistry>().shutdown_all(app);
             }
         });
 }

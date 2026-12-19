@@ -26,9 +26,9 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import type { PdfReadingControls } from "@/components/viewer/pdf/types";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN, stepPdfZoom } from "@/lib/pdf/zoom";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { useReaderPosition } from "./mobile-reader-position";
 import {
 	type MobileReaderSource,

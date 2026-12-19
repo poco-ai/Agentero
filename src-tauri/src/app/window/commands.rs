@@ -1,8 +1,12 @@
 //! Multi-window helpers.
 
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::app::events_contract::{
+    emit_global, emit_window, SettingsSectionRequestedEvent, SettingsVaultRequestedEvent,
+    WindowClosedEvent,
+};
 use crate::core::log_util::OpTimer;
 
 use super::singleton::create_gate;
@@ -23,8 +27,6 @@ const TRAFFIC_LIGHT_X: f64 = 14.0;
 const SETTINGS_TRAFFIC_LIGHT_Y: f64 = 16.0;
 
 pub const SETTINGS_WINDOW_LABEL: &str = "settings";
-pub const SETTINGS_SECTION_REQUESTED_EVENT: &str = "settings:section-requested";
-pub const SETTINGS_VAULT_REQUESTED_EVENT: &str = "settings:vault-requested";
 
 /// Apply the platform's window chrome to a freshly built window.
 ///
@@ -47,21 +49,15 @@ fn with_platform_chrome<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
-/// Broadcast when a singleton child window closes (or fails to build).
-/// This window signal uses the `domain:event` convention.
-pub const WINDOW_CLOSED_EVENT: &str = "window:closed";
-
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WindowClosedPayload<'a> {
-    kind: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    view: Option<&'a str>,
-}
-
 /// Emit `window:closed` with `kind: "settings" | "feature"` (+ `view` for feature).
 pub fn emit_window_closed(app: &AppHandle, kind: &str, view: Option<&str>) {
-    let _ = app.emit(WINDOW_CLOSED_EVENT, WindowClosedPayload { kind, view });
+    let _ = emit_global(
+        app,
+        &WindowClosedEvent {
+            kind: kind.to_string(),
+            view: view.map(str::to_string),
+        },
+    );
 }
 
 /// Bring an existing singleton window back to the front, restoring it if the
@@ -127,7 +123,7 @@ pub fn enable_window_tiling(window: &tauri::WebviewWindow) {
 /// off the main thread, so window creation is queued onto the event loop
 /// instead of nested inside another handler.
 #[tauri::command]
-pub async fn window_new(app: AppHandle) -> Result<(), String> {
+pub async fn window_new(app: AppHandle) -> Result<(), crate::core::error::CommandError> {
     let op = OpTimer::start("window_new");
     let label = format!("agentero-{}", uuid::Uuid::new_v4().simple());
 
@@ -173,7 +169,7 @@ pub async fn window_new(app: AppHandle) -> Result<(), String> {
         Ok(w) => w,
         Err(e) => {
             op.finish_err_msg("window", &e);
-            return Err(e.to_string());
+            return Err(e.to_string().into());
         }
     };
     #[cfg(target_os = "macos")]
@@ -201,7 +197,7 @@ pub async fn settings_window_open(
     app: AppHandle,
     section: Option<String>,
     vault_path: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     let op = OpTimer::start("settings_window_open");
     // Hold across the existence check and `build`: the label is only
     // registered once the window exists, so two overlapping calls would both
@@ -210,10 +206,10 @@ pub async fn settings_window_open(
 
     if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
         if let Some(section) = section {
-            win.emit_to(
-                EventTarget::webview_window(SETTINGS_WINDOW_LABEL),
-                SETTINGS_SECTION_REQUESTED_EVENT,
-                section,
+            emit_window(
+                &app,
+                SETTINGS_WINDOW_LABEL,
+                &SettingsSectionRequestedEvent(section),
             )
             .map_err(|error| error.to_string())?;
         }
@@ -224,10 +220,10 @@ pub async fn settings_window_open(
             .map(str::trim)
             .filter(|path| !path.is_empty())
         {
-            win.emit_to(
-                EventTarget::webview_window(SETTINGS_WINDOW_LABEL),
-                SETTINGS_VAULT_REQUESTED_EVENT,
-                path,
+            emit_window(
+                &app,
+                SETTINGS_WINDOW_LABEL,
+                &SettingsVaultRequestedEvent(path.to_string()),
             )
             .map_err(|error| error.to_string())?;
         }
@@ -273,7 +269,7 @@ pub async fn settings_window_open(
             op.finish_err_msg("settings", &e);
             // Keep the main window's `⌘,` toggle out of a stuck "open" state.
             emit_window_closed(&app, "settings", None);
-            return Err(e.to_string());
+            return Err(e.to_string().into());
         }
     };
     let _ = window.set_focus();
@@ -328,7 +324,7 @@ pub fn doc_window_label(path: &str) -> String {
 pub async fn window_set_always_on_top(
     window: tauri::WebviewWindow,
     always_on_top: bool,
-) -> Result<bool, String> {
+) -> Result<bool, crate::core::error::CommandError> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         window
@@ -357,7 +353,7 @@ pub async fn feature_window_open(
     paper_title: Option<String>,
     // Localized caption from the frontend (`t()`); English fallbacks below.
     title: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     let op = OpTimer::start("feature_window_open");
     validate_feature_view(&view)?;
     let label = feature_window_label(&view);
@@ -430,7 +426,7 @@ pub async fn feature_window_open(
         Err(e) => {
             op.finish_err_msg("feature", &e);
             emit_window_closed(&app, "feature", Some(&view));
-            return Err(e.to_string());
+            return Err(e.to_string().into());
         }
     };
     let _ = window.set_focus();
@@ -450,7 +446,7 @@ pub async fn doc_window_open(
     vault_path: Option<String>,
     // Localized caption from the frontend when available.
     title: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     let op = OpTimer::start("doc_window_open");
     if path.trim().is_empty() {
         return Err("path is required".into());
@@ -516,7 +512,7 @@ pub async fn doc_window_open(
         Ok(w) => w,
         Err(e) => {
             op.finish_err_msg("doc", &e);
-            return Err(e.to_string());
+            return Err(e.to_string().into());
         }
     };
     #[cfg(target_os = "macos")]
@@ -527,46 +523,4 @@ pub async fn doc_window_open(
 
     op.finish_ok_extra(format!("new label={label}"));
     Ok(())
-}
-
-/// Anti-drift: bind the owned `WindowClosedEvent` mirror (in
-/// `app::events_contract`, feeding the `window:closed` payload type in
-/// bindings.ts) to the private borrowed `WindowClosedPayload` actually emitted
-/// here. Borrowed fields (`&str`) cannot share compile-time type identity with
-/// the owned mirror, so the binding is the serde shape (both `view` variants,
-/// covering `rename_all` + `skip_serializing_if`).
-#[cfg(test)]
-mod events_contract_shape_tests {
-    use super::WindowClosedPayload;
-    use crate::app::events_contract::WindowClosedEvent as MirrorWindowClosed;
-
-    #[test]
-    fn window_closed_mirror_matches_emit_payload_shape() {
-        let real = WindowClosedPayload {
-            kind: "feature",
-            view: Some("chat"),
-        };
-        let mirror = MirrorWindowClosed {
-            kind: "feature".to_string(),
-            view: Some("chat".to_string()),
-        };
-        assert_eq!(
-            serde_json::to_value(&real).unwrap(),
-            serde_json::to_value(&mirror).unwrap(),
-            "WindowClosedEvent mirror drifted from WindowClosedPayload"
-        );
-        let real_none = WindowClosedPayload {
-            kind: "settings",
-            view: None,
-        };
-        let mirror_none = MirrorWindowClosed {
-            kind: "settings".to_string(),
-            view: None,
-        };
-        assert_eq!(
-            serde_json::to_value(&real_none).unwrap(),
-            serde_json::to_value(&mirror_none).unwrap(),
-            "WindowClosedEvent mirror drifted from WindowClosedPayload (None variant)"
-        );
-    }
 }

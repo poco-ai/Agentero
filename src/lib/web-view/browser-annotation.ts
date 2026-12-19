@@ -1,5 +1,5 @@
+import type { BrowserAnnotationCapture } from "@/generated/bindings";
 import type { PromptImage } from "@/lib/agent/api";
-import type { BrowserAnnotationCapture } from "@/lib/core/bindings";
 
 export type BrowserRect = {
 	x: number;

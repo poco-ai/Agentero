@@ -7,37 +7,31 @@
  * after its content is loaded.
  */
 
-import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
+import {
+	type DocMoveRefusal,
+	type DocMoveRequest,
+	type DocMoveResult,
+	emitWindowEventTo,
+	listenTargetedWindowEvent,
+	WINDOW_EVENTS,
+} from "@/lib/shell/window-events";
 import { getVaultPath } from "@/lib/vault/store";
 
 /** Same width as Rust `doc_window_label` (`doc-` + first 16 sha256 hex chars). */
 const DOC_LABEL_HEX = 16;
 
-export const DOC_MOVE_REQUEST_EVENT = "doc-window:move-request";
-export const DOC_MOVE_RESULT_EVENT = "doc-window:move-result";
+export const DOC_MOVE_REQUEST_EVENT = WINDOW_EVENTS.docMoveRequest;
+export const DOC_MOVE_RESULT_EVENT = WINDOW_EVENTS.docMoveResult;
 /** Source keeps its view when the target has not answered by this time. */
 export const DOC_MOVE_ACCEPT_TIMEOUT_MS = 8_000;
 const DOC_MOVE_RETRY_MS = 200;
 const DOC_MOVE_DECISION_POLL_MS = 50;
 
-export type DocMoveRequest = {
-	requestId: string;
-	/** Path the target must already be showing. A mismatch is ignored. */
-	path: string;
-	sourceLabel: string;
-};
-
-export type DocMoveRefusal = "unsaved" | "load";
-
-export type DocMoveResult = {
-	requestId: string;
-	outcome: "accept" | "refuse";
-	reason?: DocMoveRefusal;
-};
+export type { DocMoveRefusal, DocMoveRequest, DocMoveResult };
 
 export type DocMoveAccept =
 	| { status: "accept" }
@@ -94,7 +88,7 @@ export async function openDocWindow(
 			opts?.title?.trim() || fileName || i18n.t("app:windows.titleDocument"),
 		);
 		if (res.status === "error") {
-			notifyError(res.error);
+			notifyError(res.error.message);
 			return false;
 		}
 		return true;
@@ -144,11 +138,33 @@ export function requestDocMoveAccept(
 	request: DocMoveRequest,
 	timeoutMs = DOC_MOVE_ACCEPT_TIMEOUT_MS,
 ): Promise<DocMoveAccept> {
+	if (!isTauri()) return Promise.resolve({ status: "timeout" });
 	return new Promise((resolve) => {
 		let settled = false;
-		let unlisten: UnlistenFn | undefined;
 		let retry: ReturnType<typeof setInterval> | undefined;
 		const timeout = setTimeout(() => finish({ status: "timeout" }), timeoutMs);
+
+		const send = () => {
+			if (settled) return;
+			void emitWindowEventTo(
+				targetLabel,
+				WINDOW_EVENTS.docMoveRequest,
+				request,
+			);
+		};
+
+		const dispose = listenTargetedWindowEvent(
+			WINDOW_EVENTS.docMoveResult,
+			(payload) => {
+				if (!payload || payload.requestId !== request.requestId) return;
+				if (settled) return;
+				if (payload.outcome === "accept") {
+					finish({ status: "accept" });
+					return;
+				}
+				finish({ status: "refuse", reason: payload.reason ?? "load" });
+			},
+		);
 
 		function finish(outcome: DocMoveAccept) {
 			if (settled) return;
@@ -156,32 +172,13 @@ export function requestDocMoveAccept(
 			clearTimeout(timeout);
 			if (retry) clearInterval(retry);
 			retry = undefined;
-			unlisten?.();
-			unlisten = undefined;
+			dispose();
 			resolve(outcome);
 		}
 
-		const send = () => {
-			if (settled) return;
-			void emitTo(targetLabel, DOC_MOVE_REQUEST_EVENT, request).catch(() => {});
-		};
-
-		void listen<DocMoveResult>(DOC_MOVE_RESULT_EVENT, (event) => {
-			const payload = event.payload;
-			if (!payload || payload.requestId !== request.requestId) return;
-			if (settled) return;
-			if (payload.outcome === "accept") {
-				finish({ status: "accept" });
-				return;
-			}
-			finish({ status: "refuse", reason: payload.reason ?? "load" });
-		})
-			.then((stop) => {
-				if (settled) {
-					stop();
-					return;
-				}
-				unlisten = stop;
+		void dispose.ready
+			.then(() => {
+				if (settled) return;
 				send();
 				retry = setInterval(send, DOC_MOVE_RETRY_MS);
 			})
@@ -195,7 +192,7 @@ function emitDocMoveResult(
 	sourceLabel: string,
 	result: DocMoveResult,
 ): Promise<void> {
-	return emitTo(sourceLabel, DOC_MOVE_RESULT_EVENT, result).catch(() => {});
+	return emitWindowEventTo(sourceLabel, WINDOW_EVENTS.docMoveResult, result);
 }
 
 function waitUntilDocMoveDecision(
@@ -235,43 +232,52 @@ export function startDocMoveTarget(
 	path: string,
 	readHold: () => DocMoveHold,
 ): () => void {
+	if (!isTauri()) return () => undefined;
 	let disposed = false;
-	let unlisten: UnlistenFn | undefined;
+	const MAX_DOC_MOVE_OUTCOMES = 64;
 	const outcomes = new Map<string, DocMoveDecision>();
 	const pending = new Set<string>();
 
-	void listen<DocMoveRequest>(DOC_MOVE_REQUEST_EVENT, (event) => {
-		const request = event.payload;
-		if (disposed || !request || request.path !== path) return;
-		const cached = outcomes.get(request.requestId);
-		if (cached) {
-			void emitDocMoveResult(request.sourceLabel, {
-				requestId: request.requestId,
-				...cached,
-			});
-			return;
+	const rememberOutcome = (requestId: string, decision: DocMoveDecision) => {
+		outcomes.delete(requestId);
+		outcomes.set(requestId, decision);
+		while (outcomes.size > MAX_DOC_MOVE_OUTCOMES) {
+			const oldest = outcomes.keys().next().value;
+			if (oldest === undefined) break;
+			outcomes.delete(oldest);
 		}
-		if (pending.has(request.requestId)) return;
-		pending.add(request.requestId);
-		void waitUntilDocMoveDecision(readHold, () => disposed).then((decision) => {
-			pending.delete(request.requestId);
-			if (!decision || disposed) return;
-			outcomes.set(request.requestId, decision);
-			void emitDocMoveResult(request.sourceLabel, {
-				requestId: request.requestId,
-				...decision,
-			});
-		});
-	})
-		.then((stop) => {
-			if (disposed) stop();
-			else unlisten = stop;
-		})
-		.catch(() => {});
+	};
+
+	const dispose = listenTargetedWindowEvent(
+		WINDOW_EVENTS.docMoveRequest,
+		(request) => {
+			if (disposed || !request || request.path !== path) return;
+			const cached = outcomes.get(request.requestId);
+			if (cached) {
+				void emitDocMoveResult(request.sourceLabel, {
+					requestId: request.requestId,
+					...cached,
+				});
+				return;
+			}
+			if (pending.has(request.requestId)) return;
+			pending.add(request.requestId);
+			void waitUntilDocMoveDecision(readHold, () => disposed).then(
+				(decision) => {
+					pending.delete(request.requestId);
+					if (!decision || disposed) return;
+					rememberOutcome(request.requestId, decision);
+					void emitDocMoveResult(request.sourceLabel, {
+						requestId: request.requestId,
+						...decision,
+					});
+				},
+			);
+		},
+	);
 
 	return () => {
 		disposed = true;
-		unlisten?.();
-		unlisten = undefined;
+		dispose();
 	};
 }

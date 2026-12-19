@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	}[],
 }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/tex/host", () => ({
 	syncTexForward: mocks.forward,
 	getLatexArtifacts: mocks.artifacts,
@@ -30,7 +30,7 @@ vi.mock("@/lib/tex/config", () => ({
 vi.mock("@/lib/tex/editor-navigation", () => ({
 	getTexEditorCursor: mocks.cursor,
 }));
-vi.mock("@/lib/workspace/tex-compile", () => ({
+vi.mock("@/lib/tex/compile-store", () => ({
 	resolveTexRoot: mocks.resolve,
 }));
 vi.mock("@/lib/workspace/navigation", () => ({ openTab: mocks.open }));

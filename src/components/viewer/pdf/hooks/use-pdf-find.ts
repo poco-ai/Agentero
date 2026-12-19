@@ -25,6 +25,7 @@ import {
 	useState,
 } from "react";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { subscribePdfFind } from "@/lib/pdf/find-request";
 import { pdfSurfaceOwnsFind } from "@/lib/pdf/keyboard-ownership";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { domSelectionSeed, normalizeFindSeed } from "@/lib/shell/find-seed";
@@ -44,6 +45,10 @@ export type UsePdfFindOptions = {
 	 * lazily on each ⌘F so re-selecting updates the query.
 	 */
 	getSeed?: () => string | null;
+	/** Paper this viewer shows; scopes the find requests side panels publish. */
+	paperPath?: string | null;
+	/** The PDF file itself, when the request targets one file rather than a paper. */
+	filePath?: string | null;
 };
 
 export type PdfFind = {
@@ -66,6 +71,8 @@ export function usePdfFind({
 	searchState,
 	scroll,
 	getSeed,
+	paperPath = null,
+	filePath = null,
 }: UsePdfFindOptions): PdfFind {
 	const [findOpen, setFindOpen] = useState(false);
 	const [findQuery, setFindQuery] = useState("");
@@ -125,6 +132,18 @@ export function usePdfFind({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [hostRef, openFind]);
+
+	// Side panels can ask the viewer to locate a sentence they know about.
+	useEffect(() => {
+		return subscribePdfFind(
+			(request) => {
+				setFindQuery(request.query);
+				setFindOpen(true);
+				search?.startSearch();
+			},
+			{ paperPath, filePath },
+		);
+	}, [search, paperPath, filePath]);
 
 	const scrollToResult = useCallback(
 		(idx: number) => {

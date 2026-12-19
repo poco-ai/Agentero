@@ -18,7 +18,7 @@ import {
 	buildScholarSearchUrl,
 	parseBibEntries,
 } from "@/lib/bibtex";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 /** Pointer-driven entry range (`from`), or null when the pointer left the buffer. */
 const setBibHover = StateEffect.define<number | null>();

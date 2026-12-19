@@ -1,5 +1,5 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
-import { BookOpen, ScanLine } from "lucide-react";
+import { Loader2, ScanLine } from "lucide-react";
 import {
 	type CSSProperties,
 	memo,
@@ -13,12 +13,16 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import { useSettings } from "@/hooks/use-app-stores";
+import { sameRelPaperPath } from "@/lib/core/path";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import {
 	readerBlockSentences,
 	readerPaints,
 } from "@/lib/pdf/highlight/reader-anchors";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
+import { layoutAnalysisStore, normalizeLayoutPaperKey } from "@/lib/pdf/layout";
 import { readerPageBlocks } from "@/lib/pdf/layout/bilingual-reader";
 import { rawLayoutRegionsByPage } from "@/lib/pdf/layout/hit-test";
 import { layoutKindI18nKey } from "@/lib/pdf/layout/labels";
@@ -80,6 +84,13 @@ const ReaderPage = memo(function ReaderPage({
 	const failCrop = useCallback(() => setFailed(true), []);
 	const failPage = useCallback(() => setPageFailed(true), []);
 	useEffect(() => {
+		void document;
+		void pageIndex;
+		void raw;
+		setFailed(false);
+		setPageFailed(false);
+	}, [document, pageIndex, raw]);
+	useEffect(() => {
 		const node = ref.current;
 		if (!node) return;
 		const observer = new IntersectionObserver(
@@ -91,16 +102,9 @@ const ReaderPage = memo(function ReaderPage({
 	}, []);
 	// Reuse the viewer's worker and its per-page cache even when several
 	// short sections share a viewport. Do not queue an entire book.
-	const [checked, setChecked] = useState(false);
 	useEffect(() => {
 		if (!visible || runs || !raw?.length) return;
-		let active = true;
-		void loadPageText(pageIndex).then(() => {
-			if (active) setChecked(true);
-		});
-		return () => {
-			active = false;
-		};
+		void loadPageText(pageIndex);
 	}, [visible, runs, raw, pageIndex, loadPageText]);
 	const source = { engine, document, pageIndex, visible };
 	const size = document.pages[pageIndex].size;
@@ -114,26 +118,10 @@ const ReaderPage = memo(function ReaderPage({
 		[items],
 	);
 	const page = pageIndex + 1;
-	const fallback = failed || !blocks || (checked && !runs);
+	const fallback = failed || !blocks;
 	const label = t("pdf.reader.page", { page });
 	return (
 		<section ref={ref} data-reader-page={page} aria-label={label}>
-			<div className="reader-divider">
-				{page === 1 && (
-					<span>
-						<BookOpen size={15} aria-hidden />
-						{t("pdf.reader.title")}
-					</span>
-				)}
-				<button
-					type="button"
-					onClick={() => onOriginal({ page })}
-					title={t("pdf.reader.locate")}
-				>
-					{label}
-					<ScanLine size={14} aria-hidden />
-				</button>
-			</div>
 			{fallback ? (
 				<div className="reader-fallback">
 					<button type="button" onClick={() => onOriginal({ page })}>
@@ -236,6 +224,10 @@ type ReaderProps = Pick<
 	"engine" | "document" | "query" | "onOriginal" | "loadPageText"
 > & {
 	ref: RefObject<ReaderHandle | null>;
+	docId: string;
+	paperAbsPath?: string | null;
+	paperRelPath?: string | null;
+	layoutPending?: boolean;
 	actions: ReaderActions;
 	selection: ReaderSelectionOptions;
 	position: RefObject<PdfNavigationTarget | null>;
@@ -306,6 +298,10 @@ export function BilingualReader({
 	actions,
 	selection,
 	ref,
+	docId,
+	paperAbsPath = null,
+	paperRelPath = null,
+	layoutPending = false,
 	position,
 	initialPage,
 	onPage,
@@ -326,6 +322,61 @@ export function BilingualReader({
 	const { t } = useTranslation("viewer");
 	const custom = useSettings((s) => s.translate.pdfTranslationBackground);
 	const colors = readerColors(tone, custom);
+	const hasLayout = Boolean(raw?.length);
+	const activeLayoutTask = useStore(backgroundTasksStore, (s) =>
+		hasLayout
+			? null
+			: (s.tasks.find(
+					(task) =>
+						(task.kind === "layoutAnalyze" || task.kind === "layoutRun") &&
+						(task.status === "queued" || task.status === "running") &&
+						sameRelPaperPath(task.paperPath, paperRelPath),
+				) ?? null),
+	);
+	const runningLayoutUi = useStore(layoutAnalysisStore, (s) => {
+		if (hasLayout || s.ui.stage !== "running") return null;
+		if (s.activeDocumentId === docId) return s.ui;
+		if (
+			s.activePaperAbsPath != null &&
+			paperAbsPath != null &&
+			normalizeLayoutPaperKey(s.activePaperAbsPath) ===
+				normalizeLayoutPaperKey(paperAbsPath)
+		) {
+			return s.ui;
+		}
+		return null;
+	});
+	const parsing =
+		!hasLayout &&
+		(Boolean(layoutPending) ||
+			activeLayoutTask != null ||
+			runningLayoutUi != null);
+	const rawProgress =
+		typeof runningLayoutUi?.progress === "number"
+			? runningLayoutUi.progress
+			: typeof activeLayoutTask?.progress === "number"
+				? activeLayoutTask.progress
+				: null;
+	const clampedProgress =
+		rawProgress != null ? Math.max(0, Math.min(100, rawProgress)) : null;
+	const pageTotal =
+		typeof runningLayoutUi?.total === "number" && runningLayoutUi.total > 0
+			? runningLayoutUi.total
+			: null;
+	const pageCurrent =
+		typeof runningLayoutUi?.page === "number" && runningLayoutUi.page > 0
+			? runningLayoutUi.page
+			: typeof runningLayoutUi?.completed === "number"
+				? runningLayoutUi.completed
+				: null;
+	const progressLabel =
+		pageTotal != null && pageCurrent != null
+			? t("figures.progressPages", { page: pageCurrent, total: pageTotal })
+			: clampedProgress != null
+				? t("figures.progressPct", { pct: Math.round(clampedProgress) })
+				: activeLayoutTask?.status === "queued" && runningLayoutUi == null
+					? t("figures.queued")
+					: null;
 	const rawPages = useMemo(() => rawLayoutRegionsByPage(raw ?? []), [raw]);
 	const mergedPages = useMemo(
 		() => rawLayoutRegionsByPage(merged ?? []),
@@ -352,6 +403,7 @@ export function BilingualReader({
 	const start = useRef(initialPage);
 	const anchor = useRef<{ node: HTMLElement; top: number } | null>(null);
 	const track = useCallback(() => {
+		if (parsing) return;
 		const viewport = root.current;
 		if (!viewport?.clientHeight) return;
 		const pages = viewport.children;
@@ -364,8 +416,8 @@ export function BilingualReader({
 				low = mid;
 			else high = mid - 1;
 		}
-		const section = pages[low] as HTMLElement;
-		if (!section) return;
+		const section = pages[low] as HTMLElement | undefined;
+		if (!section?.hasAttribute("data-reader-page")) return;
 		const page = low + 1;
 		const block = Array.from(
 			section.querySelectorAll<HTMLElement>("[data-block]"),
@@ -374,13 +426,17 @@ export function BilingualReader({
 		anchor.current = { node, top: node.getBoundingClientRect().top - top };
 		position.current = blockTarget(page, block);
 		onPage(page);
-	}, [onPage, position]);
+	}, [parsing, onPage, position]);
 
 	const navigate = useCallback(
 		({ page, region }: PdfNavigationTarget) => {
+			if (parsing) {
+				start.current = page;
+				return;
+			}
 			const viewport = root.current;
 			const section = viewport?.children[page - 1];
-			if (!viewport || !section) return;
+			if (!viewport || !section?.hasAttribute("data-reader-page")) return;
 			const blocks = Array.from(
 				section.querySelectorAll<HTMLElement>("[data-block]"),
 			);
@@ -400,12 +456,13 @@ export function BilingualReader({
 				topInset;
 			track();
 		},
-		[track],
+		[parsing, track],
 	);
 
 	// WebKit lacks scroll anchoring. Restore the same paragraph offset when
 	// delayed translations, text validation or a width change move it.
 	useLayoutEffect(() => {
+		if (parsing) return;
 		const viewport = root.current;
 		if (!viewport) return;
 		navigate({ page: start.current });
@@ -422,7 +479,7 @@ export function BilingualReader({
 		});
 		for (const page of viewport.children) observer.observe(page);
 		return () => observer.disconnect();
-	}, [navigate, track, position]);
+	}, [parsing, navigate, track, position]);
 
 	const find = useCallback(
 		(step: number) => {
@@ -487,15 +544,15 @@ export function BilingualReader({
 	}, [query, items, runs, raw, find]);
 	return (
 		<>
-			{" "}
 			<article
 				ref={root}
 				data-reader=""
+				data-parsing={parsing || undefined}
 				data-tone={tone}
 				data-dark-translation={colors.dark || undefined}
 				aria-label={t("pdf.reader.title")}
 				className="bilingual-reader"
-				onScroll={track}
+				onScroll={parsing ? undefined : track}
 				onPointerDown={() => {
 					onDismissPanel();
 					setEditing(null);
@@ -519,22 +576,60 @@ export function BilingualReader({
 					} as CSSProperties
 				}
 			>
-				{document.pages.map((page) => (
-					<ReaderPage
-						key={page.index}
-						marks={marksByPage.get(page.index + 1)}
-						pageIndex={page.index}
-						engine={engine}
-						document={document}
-						raw={rawPages.get(page.index)}
-						merged={mergedPages.get(page.index)}
-						runs={runs.get(page.index)}
-						loadPageText={loadPageText}
-						items={items.get(page.index)}
-						query={query.trim().toLowerCase()}
-						onOriginal={onOriginal}
-					/>
-				))}
+				{parsing ? (
+					<div className="reader-parsing" role="status" aria-live="polite">
+						<div className="reader-parsing-title">
+							<Loader2
+								size={16}
+								className="shrink-0 animate-spin motion-reduce:animate-none"
+								aria-hidden
+							/>
+							<span>{t("pdf.reader.parsing")}</span>
+						</div>
+						<div
+							className="reader-parsing-bar"
+							role="progressbar"
+							aria-label={t("pdf.reader.parsing")}
+							aria-valuemin={0}
+							aria-valuemax={100}
+							aria-valuenow={
+								clampedProgress != null
+									? Math.round(clampedProgress)
+									: undefined
+							}
+							data-indeterminate={clampedProgress == null || undefined}
+						>
+							<div
+								className="reader-parsing-fill"
+								style={
+									clampedProgress != null
+										? { width: `${clampedProgress}%` }
+										: undefined
+								}
+							/>
+						</div>
+						{progressLabel ? (
+							<p className="reader-parsing-meta">{progressLabel}</p>
+						) : null}
+					</div>
+				) : (
+					document.pages.map((page) => (
+						<ReaderPage
+							key={page.index}
+							marks={marksByPage.get(page.index + 1)}
+							pageIndex={page.index}
+							engine={engine}
+							document={document}
+							raw={rawPages.get(page.index)}
+							merged={mergedPages.get(page.index)}
+							runs={runs.get(page.index)}
+							loadPageText={loadPageText}
+							items={items.get(page.index)}
+							query={query.trim().toLowerCase()}
+							onOriginal={onOriginal}
+						/>
+					))
+				)}
 			</article>
 			{(actions.draft || selected) && (
 				<ReaderEditor

@@ -4,11 +4,10 @@ import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
 import { SettingsRow } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callResult } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
 	CARSI_PUBLISHER_PRESETS,
@@ -16,6 +15,7 @@ import {
 	loadSettings,
 	saveSettingsAsync,
 } from "@/lib/settings";
+import { notifyError } from "@/lib/shell/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const CARSI_LABEL_KEYS = {
@@ -127,7 +127,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 				setProbes((prev) => ({
 					...prev,
 					[preset.id]:
-						result.ok && result.data
+						result.status === "ok"
 							? {
 									status: "ok",
 									message: t(
@@ -135,24 +135,24 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 										result.data,
 									),
 								}
-							: result.error?.code === "institution_proxy_not_logged_in"
+							: result.error.code === "institution_proxy_not_logged_in"
 								? {
 										status: "idle",
 										message: t("general.institutionProxy.notLoggedIn"),
 									}
 								: {
 										status: "fail",
-										message: result.error?.message ?? "failed",
+										message: result.error.message || "failed",
 									},
 				}));
-				if (notifyAuth) {
-					if (result.error?.code === "institution_proxy_not_logged_in") {
+				if (notifyAuth && result.status === "error") {
+					if (result.error.code === "institution_proxy_not_logged_in") {
 						notifyError(t("general.institutionProxy.notLoggedIn"));
-					} else if (result.error?.code === "institution_proxy_auth_required") {
+					} else if (result.error.code === "institution_proxy_auth_required") {
 						notifyError(t("general.institutionProxy.cookieExpired"));
 					}
 				}
-				return result.ok && Boolean(result.data);
+				return result.status === "ok";
 			} catch (error) {
 				if (generation !== probeGeneration.current) return false;
 				setProbes((prev) => ({
@@ -177,7 +177,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 					institutionProxyType: "carsi",
 					institutionProxyPrefix: preset.prefix,
 				});
-				const captured = await callResult(() =>
+				const captured = await callCommand(() =>
 					commands.institutionProxyLoginOpen(preset.prefix, false),
 				);
 				// Verify in the background: the login window closes as soon as the

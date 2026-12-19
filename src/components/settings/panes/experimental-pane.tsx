@@ -28,17 +28,17 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { callCommand } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { saveSettingsAsync } from "@/lib/settings";
 import {
 	DECISION_PROVIDER_PRESETS,
 	DEFAULT_DECISION_BASE_URL,
 	SMART_HIGHLIGHT_CONCURRENCY_CHOICES,
+	SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES,
 	SMART_HIGHLIGHT_TIMEOUT_MAX_SECS,
 	SMART_HIGHLIGHT_TIMEOUT_MIN_SECS,
 } from "@/lib/settings/defaults";
@@ -48,6 +48,7 @@ import {
 	type DecisionProviderId,
 	type DecisionSettings,
 } from "@/lib/settings/types";
+import { notifyError } from "@/lib/shell/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 function clampHighlightTimeout(raw: string, fallback: number): number {
@@ -147,6 +148,7 @@ export function ExperimentalPane({
 				model: (draft.model ?? decision.model).trim(),
 				smartHighlight: decision.smartHighlight,
 				smartHighlightConcurrency: decision.smartHighlightConcurrency,
+				smartHighlightQuestionLimit: decision.smartHighlightQuestionLimit,
 				smartHighlightTimeoutSecs: timeoutSecs,
 			},
 		};
@@ -165,7 +167,7 @@ export function ExperimentalPane({
 
 			setProbeStatus("probing");
 			try {
-				await callApiResult(() => commands.jevProbeHealth());
+				await callCommand(() => commands.jevProbeHealth());
 				setProbeStatus("ok");
 			} catch (err) {
 				setProbeStatus("fail");
@@ -224,6 +226,38 @@ export function ExperimentalPane({
 						</SelectTrigger>
 						<SelectContent>
 							{SMART_HIGHLIGHT_CONCURRENCY_CHOICES.map((choice) => (
+								<SelectItem key={choice} value={String(choice)}>
+									{choice}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</SettingsRow>
+				<SettingsRow
+					label={t("experimental.decision.questionLimit.label")}
+					description={t("experimental.decision.questionLimit.description")}
+					htmlFor="decision-smart-highlight-question-limit"
+				>
+					<Select
+						value={String(decision.smartHighlightQuestionLimit)}
+						onValueChange={(value) =>
+							patch({
+								decision: {
+									...decision,
+									smartHighlightQuestionLimit: Number(value),
+								},
+							})
+						}
+					>
+						<SelectTrigger
+							id="decision-smart-highlight-question-limit"
+							size="sm"
+							className="h-8 w-24"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES.map((choice) => (
 								<SelectItem key={choice} value={String(choice)}>
 									{choice}
 								</SelectItem>

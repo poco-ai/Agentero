@@ -7,11 +7,11 @@
  * the response (with a 200 DPI fallback for the point conversion).
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { commands } from "@/generated/bindings";
 import { clamp01 } from "@/lib/core/math";
 import { layoutLabelToKind } from "@/lib/pdf/layout/labels";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type LayoutRemoteBox = {
 	clsId: number;
@@ -56,7 +56,7 @@ export async function invokeLayoutRemoteAnalyzePdf(args: {
 }): Promise<LayoutRemoteAnalyzePdfResult> {
 	// Wire boxes keep serde `null` on absent score/coordinate numbers and add
 	// `renderedPages`; the converters below treat null like the old payload.
-	return (await callApi(() =>
+	return (await callCommand(() =>
 		commands.layoutRemoteAnalyzePdf({
 			provider: args.provider,
 			pdfBase64: args.pdfBase64,
@@ -72,7 +72,7 @@ export async function invokeLayoutRemoteAnalyzePdf(args: {
 export async function invokeLayoutRemoteCancel(
 	requestId: string,
 ): Promise<boolean> {
-	return callApi(() => commands.layoutRemoteCancel(requestId));
+	return callCommand(() => commands.layoutRemoteCancel(requestId));
 }
 
 /**
@@ -85,7 +85,7 @@ export async function invokeLayoutRemoteProbe(args: {
 	imageBase64: string;
 	apiKey?: string;
 }): Promise<{ jobId: string }> {
-	return callApi(() =>
+	return callCommand(() =>
 		commands.layoutRemoteProbe({
 			provider: args.provider,
 			imageBase64: args.imageBase64,

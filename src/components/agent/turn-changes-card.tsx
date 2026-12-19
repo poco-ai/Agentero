@@ -18,8 +18,8 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import type { AgentTurnFileChange } from "@/generated/bindings";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
-import type { AgentTurnFileChange } from "@/lib/core/bindings";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { openFileInSidebarDiff, reviewStore } from "@/lib/review/store";

@@ -3,13 +3,7 @@
  * Never throws; returns null when nothing legacy exists to migrate.
  */
 
-import type { Json } from "@/lib/core/bindings";
-import {
-	readJsonStorage,
-	readStorageRaw,
-	type StorageLike,
-	writeStorageRaw,
-} from "@/lib/core/storage";
+import type { Json } from "@/generated/bindings";
 import {
 	type ChromeLayoutPatch,
 	NOTES_SPLIT_DEFAULT_RATIO,
@@ -30,6 +24,12 @@ import {
 	TEX_REVIEW_MIN_PX,
 	type WorkspaceLayoutPatch,
 } from "@/lib/layout/schema";
+import {
+	readJsonStorage,
+	readStorageRaw,
+	type StorageLike,
+	writeStorageRaw,
+} from "@/lib/platform/storage";
 
 const LEGACY_SHELL_LAYOUT_KEY = "agentero.shellLayout.v1";
 const LEGACY_PAPER_INFO_HEIGHT_KEY = "agentero.paperInfoHeight";

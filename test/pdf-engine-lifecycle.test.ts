@@ -11,7 +11,7 @@ vi.mock("@embedpdf/engines/pdfium-direct-engine", () => ({
 vi.mock("@/lib/pdf/system-font-fallback", () => ({
 	loadSystemCjkFontFallback: async () => null,
 }));
-vi.mock("@/lib/core/logger", () => ({ logger: { warn: vi.fn() } }));
+vi.mock("@/lib/platform/logger", () => ({ logger: { warn: vi.fn() } }));
 
 function engine() {
 	const ready = new Task<boolean, unknown>();

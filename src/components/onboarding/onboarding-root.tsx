@@ -28,11 +28,11 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
-import { perfActive } from "@/lib/core/perf";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { listenOnboardingRequest } from "@/lib/onboarding/api";
-import { patchSettings } from "@/lib/settings/react-store";
+import { perfActive } from "@/lib/platform/perf";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
+import { patchSettings } from "@/lib/settings/store";
 import { bumpLookupOpenSignal, setZoteroOpen } from "@/lib/shell/ui-store";
 import { createNewVault, openLocalVaultPath } from "@/lib/vault/actions";
 import { vaultStore } from "@/lib/vault/store";

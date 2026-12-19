@@ -8,9 +8,9 @@ import type {
 	SerializedDockview,
 } from "dockview-react";
 import { createStore } from "zustand/vanilla";
+import type { Json } from "@/generated/bindings";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
-import type { Json } from "@/lib/core/bindings";
 import { basenameOf, normalizePath, toVaultRelative } from "@/lib/core/path";
 import {
 	chromeLayoutStore,

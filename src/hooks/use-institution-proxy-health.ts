@@ -1,9 +1,9 @@
 import { useEffect } from "react";
+import { commands } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/shell/notify";
 
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 
@@ -33,7 +33,8 @@ export function useInstitutionProxyHealth(): void {
 				const result = await commands.institutionProxyProbe(null);
 				if (
 					!cancelled &&
-					result.error?.code === "institution_proxy_auth_required"
+					result.status === "error" &&
+					result.error.code === "institution_proxy_auth_required"
 				) {
 					notifyError(
 						i18n.t("settings:general.institutionProxy.cookieExpired"),

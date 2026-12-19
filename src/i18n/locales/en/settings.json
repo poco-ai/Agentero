@@ -937,10 +937,12 @@
 				"help": "Enable only when using a self-hosted server."
 			},
 			"model": {
-				"label": "Model"
+				"label": "Model",
+				"presetsAria": "Model presets"
 			},
 			"tier": {
-				"label": "Tier"
+				"label": "Tier",
+				"presetsAria": "Tier presets"
 			},
 			"prompt": {
 				"label": "Prompt",
@@ -994,6 +996,10 @@
 			"concurrency": {
 				"label": "Concurrent requests",
 				"description": "Lower this when a self-hosted model queues requests."
+			},
+			"questionLimit": {
+				"label": "Maximum questions per request",
+				"description": "Limit the number of scoring questions per request. The default is 64."
 			},
 			"timeout": {
 				"label": "Batch timeout (seconds)",

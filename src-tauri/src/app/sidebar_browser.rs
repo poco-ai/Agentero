@@ -409,7 +409,7 @@ pub async fn sidebar_browser_command(
     window: WebviewWindow,
     view_id: String,
     command: SidebarBrowserCommand,
-) -> Result<Option<SidebarBrowserState>, String> {
+) -> Result<Option<SidebarBrowserState>, crate::core::error::CommandError> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
         let mut state = cookie_store::STATE.lock().await;
@@ -426,7 +426,9 @@ pub async fn sidebar_browser_command(
                 cookie_commands::desktop::sync_if_ready(&window, store).await?;
             }
         }
-        apply_browser_native(&window, view_id, command).await
+        apply_browser_native(&window, view_id, command)
+            .await
+            .map_err(Into::into)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -439,7 +441,7 @@ pub async fn sidebar_browser_command(
 pub async fn sidebar_browser_snapshot(
     window: WebviewWindow,
     view_id: String,
-) -> Result<Option<crate::features::agent::models::PromptImage>, String> {
+) -> Result<Option<crate::features::agent::models::PromptImage>, crate::core::error::CommandError> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
         use base64::Engine;

@@ -23,6 +23,10 @@ import { useAgentPermissionSurfaces } from "@/components/agent/hooks/use-agent-p
 import { useAgentSend } from "@/components/agent/hooks/use-agent-send";
 import { useAgentSessionRuntime } from "@/components/agent/hooks/use-agent-session-runtime";
 import type { AgentPanelProps } from "@/components/agent/types";
+import {
+	useAgentSessionScope,
+	useAgentSessionStore,
+} from "@/hooks/use-agent-scope";
 import { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import {
 	cancelAgentRun,
@@ -37,8 +41,6 @@ import {
 	applyAgentSessionHandoffOnce,
 	getActiveLines,
 	isActiveTabRunning,
-	useAgentSessionScope,
-	useAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import {
 	type AgentOption,
@@ -58,10 +60,10 @@ import {
 	seedVisualDraftSession,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { featureWindowLabel } from "@/lib/shell/feature-window";
+import { notifyError } from "@/lib/shell/notify";
 import {
 	broadcastAgentSessionHandoff,
 	listenAgentSessionHandoff,
@@ -594,7 +596,7 @@ export function useAgentPanel({
 	};
 	useEffect(() => {
 		if (!isRailScope) return;
-		registerAgentHandoffReaders({
+		return registerAgentHandoffReaders({
 			composerText: () => snapshotComposer().text,
 			mentions: () => snapshotComposer().mentionedPaths,
 			skillIds: () => snapshotComposer().selectedSkillIds,

@@ -1,3 +1,4 @@
+import { useMessageSelectionStore } from "@/hooks/use-app-stores";
 /**
  * Floating Apple-glass multi-message selection dock (replaces composer while
  * selecting messages for batch Copy Markdown or Save to Note).
@@ -10,10 +11,7 @@ import { Check, CheckCheck, Copy, FilePlus2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import {
-	messageSelectionStore,
-	useMessageSelectionStore,
-} from "@/lib/agent/message-selection-store";
+import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 
 export type MessageSelectionBarProps = {
 	scopeKey: string;

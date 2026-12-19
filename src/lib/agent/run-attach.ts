@@ -12,7 +12,6 @@
  */
 
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import type { RefObject } from "react";
 import {
 	type AgentFailedEvent,
 	type AgentResultPayload,
@@ -23,18 +22,20 @@ import {
 	listenAgentStream,
 	type RunOnceAccepted,
 } from "@/lib/agent/api";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+
+export type MutableRef<T> = { current: T };
 
 export type AgentRunRefs = {
 	/** True once the owning viewer unmounted; guards late-accepted runs. */
-	disposedRef: RefObject<boolean>;
+	disposedRef: MutableRef<boolean>;
 	/** IPC unlisteners of the in-flight run (null when idle). */
-	unsubsRef: RefObject<UnlistenFn[] | null>;
+	unsubsRef: MutableRef<UnlistenFn[] | null>;
 	/** The cluster's own token for the in-flight run. */
-	sessionRef: RefObject<string | null>;
+	sessionRef: MutableRef<string | null>;
 	/** Viewer-wide single-run slot shared by the ask + translate clusters. */
-	activeSessionRef: RefObject<string | null>;
+	activeSessionRef: MutableRef<string | null>;
 };
 
 export type AttachAgentRunOptions = AgentRunRefs & {
