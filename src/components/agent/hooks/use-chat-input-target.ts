@@ -1,8 +1,12 @@
 import { useStore } from "zustand";
 import { useAgentSessionScope } from "@/hooks/use-agent-scope";
-import { useUiStore, useWorkspaceStore } from "@/hooks/use-app-stores";
+import {
+	useUiStore,
+	useWorkspaceStore,
+	useZenStore,
+} from "@/hooks/use-app-stores";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
-import { useZenStore, zenScopeId } from "@/lib/agent/zen-store";
+import { zenScopeId } from "@/lib/agent/zen-store";
 import { sidebarChatState } from "@/lib/shell/sidebar-tabs";
 
 export function useChatInputTarget(): boolean {

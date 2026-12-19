@@ -4,7 +4,7 @@
  * subscriptions.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import {
 	deleteSwarm,
 	getSwarm,
@@ -637,10 +637,6 @@ export const swarmStore = createStore<SwarmState>((set, get) => ({
 		});
 	},
 }));
-
-export function useSwarmStore<T>(selector: (state: SwarmState) => T): T {
-	return useStore(swarmStore, selector);
-}
 
 /** Reset store state (primarily for tests). */
 export function resetSwarmStore(options?: {

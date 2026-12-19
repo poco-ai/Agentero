@@ -70,6 +70,7 @@ import {
 import {
 	useLibraryStore,
 	useSettings,
+	useSwarmStore,
 	useUiStore,
 	useVaultStore,
 	useWorkspaceStore,
@@ -80,7 +81,7 @@ import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
-import { swarmStore, useSwarmStore } from "@/lib/agent/swarm-store";
+import { swarmStore } from "@/lib/agent/swarm-store";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
 import { basenameOf, toVaultRelative } from "@/lib/core/path";

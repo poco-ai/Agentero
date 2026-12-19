@@ -63,6 +63,7 @@ import {
 } from "@/lib/writing/compile-button";
 import {
 	readLegacyWritingGitHubSyncConfig,
+	subscribeLegacyWritingSync,
 	type WritingGitHubLink,
 	writingGitHubLinkFromConfig,
 } from "@/lib/writing/github";
@@ -168,10 +169,7 @@ export function WritingPdfBar({
 		void ensureTexBuildEvents();
 	}, []);
 
-	useEffect(() => {
-		window.addEventListener("storage", refreshLegacySync);
-		return () => window.removeEventListener("storage", refreshLegacySync);
-	}, []);
+	useEffect(() => subscribeLegacyWritingSync(refreshLegacySync), []);
 
 	useEffect(() => {
 		if (

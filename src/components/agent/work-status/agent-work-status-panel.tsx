@@ -1,3 +1,4 @@
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
 /**
  * Work-status rail for wide Agent sessions.
  *
@@ -47,7 +48,6 @@ import {
 	formatDurationMs,
 	formatTps,
 	lookupSessionMeta,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { cn } from "@/lib/core/utils";
 import { type McpStatus, mcpGetStatus } from "@/lib/mcp/status";

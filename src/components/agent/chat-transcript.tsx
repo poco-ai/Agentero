@@ -105,6 +105,7 @@ import { Shimmer } from "@/components/ui/shimmer";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PresentedFile } from "@/generated/bindings";
 import { useActiveChatLines } from "@/hooks/use-agent-scope";
+import { useMessageSelectionStore } from "@/hooks/use-app-stores";
 import {
 	annotationSnapshotsForMarkers,
 	formatAnnotationSnapshotsForCopy,
@@ -135,10 +136,7 @@ import {
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { openMentionTarget } from "@/lib/agent/mention-open";
-import {
-	messageSelectionStore,
-	useMessageSelectionStore,
-} from "@/lib/agent/message-selection-store";
+import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";

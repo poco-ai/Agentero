@@ -7,7 +7,6 @@
  */
 
 import type { TFunction } from "i18next";
-import { toast } from "sonner";
 import i18n from "@/i18n";
 import {
 	type AgentEffortChoice,
@@ -78,7 +77,7 @@ import {
 } from "@/lib/agent/stream-parse";
 import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
-import { notifyError, notifyWarning } from "@/lib/shell/notify";
+import { notifyError, notifyInfo, notifyWarning } from "@/lib/platform/notify";
 import { notifySystem } from "@/lib/system/notifications";
 import { playCue } from "@/lib/ui/sound";
 
@@ -258,11 +257,16 @@ function keepOrDropUnsub(unsub: () => void, bucket: Array<() => void>): void {
 
 async function subscribeAgentRuntimeListeners(): Promise<void> {
 	const bucket: Array<() => void> = [];
-	const collect = async (pending: Promise<() => void>) => {
-		keepOrDropUnsub(await pending, bucket);
+	const pendingSubs: Array<Promise<void>> = [];
+	const collect = (pending: Promise<() => void>): void => {
+		pendingSubs.push(
+			pending.then((unsub) => {
+				keepOrDropUnsub(unsub, bucket);
+			}),
+		);
 	};
 	try {
-		await collect(
+		collect(
 			listenAgentStream((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
@@ -276,7 +280,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentTool((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
@@ -290,7 +294,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentPlan((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
@@ -304,7 +308,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentUsage((ev) => {
 				if (ev.size <= 0) return;
 				for (const listener of agentRuntimeListeners.values()) {
@@ -347,7 +351,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentCommands((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.setAcpCommandsByAgent((prev) => ({
@@ -357,7 +361,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentSessionInfo((ev) => {
 				const title = ev.title ? displayHistoryTitle(ev.title) : "";
 				if (!title) return;
@@ -386,35 +390,35 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentModels((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyModelsEvent(ev);
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentCollaboration((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyCollaborationEvent(ev);
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentEffort((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyEffortEvent(ev);
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentFastMode((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyFastModeEvent(ev);
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentCompleted((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
@@ -428,7 +432,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentFailed((ev) => {
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
@@ -442,7 +446,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
-		await collect(
+		collect(
 			listenAgentStatus((ev) => {
 				if (ev.phase === STEERING_STATUS_PHASE) {
 					for (const listener of agentRuntimeListeners.values()) {
@@ -472,7 +476,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 									? notifyError
 									: ev.phase === "notice-warning"
 										? notifyWarning
-										: toast.info;
+										: notifyInfo;
 							show(ev.detail);
 						}
 						continue;
@@ -509,6 +513,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				}
 			}),
 		);
+		await Promise.all(pendingSubs);
 		agentRuntimeUnsubs = bucket;
 		if (agentRuntimePageHidden) {
 			const pending = agentRuntimeUnsubs ?? [];

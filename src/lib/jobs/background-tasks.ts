@@ -11,6 +11,7 @@
 import { createStore } from "zustand/vanilla";
 import type { JobKind } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/error";
 
 /** Kinds of pure-frontend rows created by `runLocalActivity`. */
 export type LocalActivityKind =
@@ -149,7 +150,7 @@ export const backgroundTasksStore = createStore<Store>(() => ({
 }));
 
 /** Stable cancel message; keep in sync with {@link notifyError} filter. */
-export const BACKGROUND_TASK_CANCELLED_MESSAGE = "background task cancelled";
+export { BACKGROUND_TASK_CANCELLED_MESSAGE };
 
 export class BackgroundTaskCancelledError extends Error {
 	readonly code = "BACKGROUND_TASK_CANCELLED";

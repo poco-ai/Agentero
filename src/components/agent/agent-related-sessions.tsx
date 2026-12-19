@@ -5,6 +5,7 @@ import {
 	useAgentSessionScope,
 	useAgentSessionStore,
 } from "@/hooks/use-agent-scope";
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
 import { formatLocaleTimestamp } from "@/i18n";
 import type { AgentTemplate } from "@/lib/agent";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
@@ -22,7 +23,6 @@ import {
 	parseSessionMetaKey,
 	sessionMetaKeysForPaper,
 	sessionPaperRef,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/shell/notify";

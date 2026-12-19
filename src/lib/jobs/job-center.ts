@@ -49,12 +49,12 @@ import {
 import { joinTaskDetail, paperTaskLabel } from "@/lib/jobs/task-label";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	listenWindowEventSafe,
 	toSafeDisposer,
 } from "@/lib/platform/tauri-events";
-import { notifyError } from "@/lib/shell/notify";
 
 export type { JobKind, JobOfferPayload, JobState };
 

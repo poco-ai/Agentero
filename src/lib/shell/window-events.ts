@@ -24,7 +24,7 @@ import { isTauri } from "@/lib/platform/tauri";
 import {
 	broadcastSafe,
 	type SafeDisposer,
-	toSafeDisposer,
+	subscribeSafe,
 } from "@/lib/platform/tauri-events";
 
 export const WINDOW_EVENTS = {
@@ -141,10 +141,6 @@ export type WindowEventMap = {
 
 export type WindowEventName = keyof WindowEventMap;
 
-function noopDisposer(): SafeDisposer {
-	return Object.assign(() => undefined, { ready: Promise.resolve() });
-}
-
 /** Broadcast a typed frontend↔frontend wire event to all windows. */
 export function emitWindowEvent<K extends WindowEventName>(
 	event: K,
@@ -175,19 +171,13 @@ export function listenWindowEvent<K extends WindowEventName>(
 	event: K,
 	handler: (payload: WindowEventMap[K]) => void,
 ): SafeDisposer {
-	if (!isTauri()) return noopDisposer();
-	let active = true;
-	const pending = import("@tauri-apps/api/event").then(({ listen }) =>
-		listen<WindowEventMap[K]>(event, (ev) => {
-			if (active) handler(ev.payload);
-		}),
+	return subscribeSafe(
+		(cb) =>
+			import("@tauri-apps/api/event").then(({ listen }) =>
+				listen<WindowEventMap[K]>(event, cb),
+			),
+		handler,
 	);
-	const inner = toSafeDisposer(pending);
-	const dispose = () => {
-		active = false;
-		inner();
-	};
-	return Object.assign(dispose, { ready: inner.ready });
 }
 
 /**
@@ -198,18 +188,12 @@ export function listenTargetedWindowEvent<K extends WindowEventName>(
 	event: K,
 	handler: (payload: WindowEventMap[K]) => void,
 ): SafeDisposer {
-	if (!isTauri()) return noopDisposer();
-	let active = true;
-	const pending = import("@tauri-apps/api/webviewWindow").then(
-		({ getCurrentWebviewWindow }) =>
-			getCurrentWebviewWindow().listen<WindowEventMap[K]>(event, (ev) => {
-				if (active) handler(ev.payload);
-			}),
+	return subscribeSafe(
+		(cb) =>
+			import("@tauri-apps/api/webviewWindow").then(
+				({ getCurrentWebviewWindow }) =>
+					getCurrentWebviewWindow().listen<WindowEventMap[K]>(event, cb),
+			),
+		handler,
 	);
-	const inner = toSafeDisposer(pending);
-	const dispose = () => {
-		active = false;
-		inner();
-	};
-	return Object.assign(dispose, { ready: inner.ready });
 }

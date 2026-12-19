@@ -1,14 +1,14 @@
-import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import {
 	type CustomProperty_Serialize,
 	commands,
 	type PropertyOption_Serialize,
 } from "@/generated/bindings";
+import { errorText } from "@/lib/core/error";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { patchSettings, settingsStore } from "@/lib/settings/store";
-import { notifyError } from "@/lib/shell/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { currentVaultSession } from "@/lib/vault/store";
 import { setLibraryPapers } from "./library-store";
@@ -31,15 +31,6 @@ export const customPropertiesStore = createStore<CustomPropertiesState>(() => ({
 	properties: [],
 	loading: false,
 }));
-
-export function useCustomProperties(): CustomProperty[] {
-	return useStore(customPropertiesStore, (s) => s.properties);
-}
-
-function errorText(e: unknown): string {
-	if (e instanceof Error) return e.message;
-	return String(e ?? "Unknown error");
-}
 
 let latestRead = 0;
 let loadedScope: AbortSignal | undefined;

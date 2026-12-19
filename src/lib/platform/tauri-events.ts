@@ -11,7 +11,7 @@ import { isTauri } from "@/lib/platform/tauri";
 
 export type TauriEventHandler<T> = (payload: T) => void;
 
-/** One generated specta event binding (`events.*` in `@/lib/core/bindings`). */
+/** One generated specta event binding (`events.*` in `@/generated/bindings`). */
 export type TypedEventBinding<T> = {
 	listen: (cb: EventCallback<T>) => Promise<UnlistenFn>;
 };
@@ -67,7 +67,7 @@ export function toSafeDisposer(pending: Promise<() => void>): SafeDisposer {
 	return Object.assign(dispose, { ready });
 }
 
-function subscribeSafe<T>(
+export function subscribeSafe<T>(
 	start: (cb: EventCallback<T>) => Promise<UnlistenFn>,
 	handler: TauriEventHandler<T>,
 ): SafeDisposer {

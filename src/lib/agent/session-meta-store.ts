@@ -6,7 +6,7 @@
  * lineage, parent/subagent relations, and cumulative turn telemetry) here.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 
@@ -734,12 +734,6 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 		},
 	};
 });
-
-export function useSessionMetaStore<T>(
-	selector: (state: SessionMetaState) => T,
-): T {
-	return useStore(sessionMetaStore, selector);
-}
 
 /** A finished turn whose reply the user has not opened yet. */
 export function hasPendingCompletion(

@@ -9,13 +9,12 @@
  * - Claims window-targeted Swarm permission requests whenever `SwarmSidePane` is closed
  */
 
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { events } from "@/generated/bindings";
 import { useAgentSessionScope } from "@/hooks/use-agent-scope";
-import { useUiStore } from "@/hooks/use-app-stores";
+import { useSwarmStore, useUiStore } from "@/hooks/use-app-stores";
 import { agentRolesStore } from "@/lib/agent/agent-roles";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import {
@@ -33,11 +32,7 @@ import {
 	sessionMetaKey,
 	sessionMetaStore,
 } from "@/lib/agent/session-meta-store";
-import {
-	subscribeSwarmEvents,
-	swarmStore,
-	useSwarmStore,
-} from "@/lib/agent/swarm-store";
+import { subscribeSwarmEvents, swarmStore } from "@/lib/agent/swarm-store";
 import {
 	isActiveSwarmStatus,
 	isSwarmMemberActive,
@@ -49,7 +44,7 @@ import {
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
 import { isTauri } from "@/lib/platform/tauri";
-import { listenEventSafe } from "@/lib/platform/tauri-events";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
 import { errorMessage, notifyError } from "@/lib/shell/notify";
 import {
@@ -399,19 +394,16 @@ export function useSwarmChatBridge({
 	);
 	useEffect(() => {
 		if (!isTauri() || !boundSwarmId) return;
-		return listenEventSafe(
-			events.agentPermissionRequest(getCurrentWebviewWindow()),
-			(payload) => {
-				const parsed = parseSwarmSessionId(payload.sessionId);
-				if (!parsed || parsed.swarmId !== boundSwarmId) return;
-				if (!claimInteractiveRequest(payload.requestId)) return;
-				const tagged: PermissionRequest = {
-					...payload,
-					title: `[${parsed.memberName}] ${payload.title}`,
-				};
-				setPermissionQueue((prev) => [...prev, tagged]);
-			},
-		);
+		return listenWindowEventSafe(events.agentPermissionRequest, (payload) => {
+			const parsed = parseSwarmSessionId(payload.sessionId);
+			if (!parsed || parsed.swarmId !== boundSwarmId) return;
+			if (!claimInteractiveRequest(payload.requestId)) return;
+			const tagged: PermissionRequest = {
+				...payload,
+				title: `[${parsed.memberName}] ${payload.title}`,
+			};
+			setPermissionQueue((prev) => [...prev, tagged]);
+		});
 	}, [boundSwarmId]);
 
 	const dismissPermissionRequest = useCallback(() => {

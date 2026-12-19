@@ -1,5 +1,4 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
 	type AgentPlanEntry,
 	type AgentPlanEvent,
@@ -14,6 +13,10 @@ import i18n from "@/i18n";
 import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import { callCommand } from "@/lib/platform/ipc";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import {
+	listenWindowEventSafe,
+	type ScopableTypedEventBinding,
+} from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
 import type { CatalogAcpStatus, CatalogEntry, ProbeResult } from "./api-types";
 import type { ContextRequest } from "./context-request";
@@ -1018,108 +1021,92 @@ export async function resolvePdfCitation(
 	)) as CitationTarget;
 }
 
+function listenAgentWindowEvent<T>(
+	event: ScopableTypedEventBinding<T>,
+	handler: (payload: T) => void,
+): Promise<UnlistenFn> {
+	const off = listenWindowEventSafe(event, handler);
+	return off.ready.then(() => off);
+}
+
 export function listenAgentStream(
 	handler: (e: AgentStreamEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentStream(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentStream, handler);
 }
 
 export function listenAgentCompleted(
 	handler: (e: AgentResultPayload) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentCompleted(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentCompleted, handler);
 }
 
 export function listenAgentFailed(
 	handler: (e: AgentFailedEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentFailed(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentFailed, handler);
 }
 
 export function listenAgentStatus(
 	handler: (e: AgentStatusEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentStatus(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload as AgentStatusEvent));
+	return listenAgentWindowEvent(events.agentStatus, (payload) =>
+		handler(payload as AgentStatusEvent),
+	);
 }
 
 export function listenAgentTool(
 	handler: (e: AgentToolEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentTool(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentTool, handler);
 }
 
 export function listenAgentPlan(
 	handler: (e: AgentPlanEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentPlan(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentPlan, handler);
 }
 
 export function listenAgentUsage(
 	handler: (e: AgentUsageEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentUsage(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentUsage, handler);
 }
 
 export function listenAgentSessionInfo(
 	handler: (e: AgentSessionInfoEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentSessionInfo(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentSessionInfo, handler);
 }
 
 export function listenAgentCommands(
 	handler: (e: AgentCommandsEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentCommands(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentCommands, handler);
 }
 
 export function listenAgentModels(
 	handler: (e: AgentModelsEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentModels(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentModels, handler);
 }
 
 export function listenAgentEffort(
 	handler: (e: AgentEffortEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentEffort(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentEffort, handler);
 }
 
 export function listenAgentFastMode(
 	handler: (e: AgentFastModeEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentFastMode(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentFastMode, handler);
 }
 
 export function listenAgentCollaboration(
 	handler: (e: AgentCollaborationEvent) => void,
 ): Promise<UnlistenFn> {
-	return events
-		.agentCollaboration(getCurrentWebviewWindow())
-		.listen((message) => handler(message.payload));
+	return listenAgentWindowEvent(events.agentCollaboration, handler);
 }
 
 export type WaitForAgentTerminalOptions<

@@ -103,15 +103,21 @@ export function reloadGraphNodeStyle(
 	return next;
 }
 
-if (
-	typeof window !== "undefined" &&
-	typeof window.addEventListener === "function"
-) {
-	window.addEventListener("storage", (event) => {
+/** Subscribe to cross-window `storage` updates for graph node style. */
+export function startGraphNodeStyleSync(): () => void {
+	if (
+		typeof window === "undefined" ||
+		typeof window.addEventListener !== "function"
+	) {
+		return () => undefined;
+	}
+	const onStorage = (event: StorageEvent) => {
 		if (event.key === GRAPH_NODE_STYLE_STORAGE_KEY || event.key === null) {
 			reloadGraphNodeStyle();
 		}
-	});
+	};
+	window.addEventListener("storage", onStorage);
+	return () => window.removeEventListener("storage", onStorage);
 }
 
 // ============================================================================

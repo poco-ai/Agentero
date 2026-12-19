@@ -117,9 +117,15 @@ export function playCue(cue: SoundCue): void {
 		.catch(() => undefined);
 }
 
-// Prime on the first user gesture so Host-driven cues (agent turn ended,
-// permission requested) can play without a click of their own.
-if (typeof window !== "undefined" && "AudioContext" in window) {
+/**
+ * Prime AudioContext on the first user gesture so Host-driven cues (agent turn
+ * ended, permission requested) can play without a click of their own.
+ * Started explicitly from app bootstrap (zero import-time side effects).
+ */
+export function startSoundUnlock(): () => void {
+	if (typeof window === "undefined" || !("AudioContext" in window)) {
+		return () => undefined;
+	}
 	const unlock = () => {
 		if (
 			!getSettings().soundEnabled ||
@@ -137,4 +143,8 @@ if (typeof window !== "undefined" && "AudioContext" in window) {
 	};
 	window.addEventListener("click", unlock, true);
 	window.addEventListener("keydown", unlock, true);
+	return () => {
+		window.removeEventListener("click", unlock, true);
+		window.removeEventListener("keydown", unlock, true);
+	};
 }

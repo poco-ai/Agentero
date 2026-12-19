@@ -2,6 +2,7 @@ import { ThemeProvider } from "next-themes";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
+import { initNotifySink } from "@/app/bootstrap/notify-sink";
 import {
 	ChangelogHost,
 	openChangelog,
@@ -11,7 +12,9 @@ import { WindowChromeSync } from "@/components/shell/window-chrome-sync";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { commands } from "@/generated/bindings";
+import { startComposerQuickActionsSync } from "@/lib/agent/composer-quick-actions";
 import { errorText } from "@/lib/core/error";
+import { startGraphNodeStyleSync } from "@/lib/graph/node-style";
 import {
 	ensureChromeLayoutLoaded,
 	initChromeLayoutSync,
@@ -23,6 +26,7 @@ import { initLogger, logger } from "@/lib/platform/logger";
 import { perfActive, perfEmit } from "@/lib/platform/perf";
 import { initAutoHideScrollbars } from "@/lib/platform/scrollbars";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
+import { startCcfStarredSync } from "@/lib/plaza/ccf-starred";
 import {
 	applyDocumentChrome,
 	ensureSettingsLoaded,
@@ -32,12 +36,14 @@ import {
 import { initSettingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
 import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { startSidebarLauncherPinsSync } from "@/lib/shell/sidebar-launcher-pins";
 import { startUiChromeSync } from "@/lib/shell/ui-store";
 import {
 	resolveWindowRuntime,
 	type WindowKind,
 } from "@/lib/shell/window-runtime";
 import { notifySystem } from "@/lib/system/notifications";
+import { startSoundUnlock } from "@/lib/ui/sound";
 import { applyUiTheme } from "@/lib/ui/theme";
 import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
 import { getVaultPath, initVaultStore } from "@/lib/vault/store";
@@ -132,6 +138,8 @@ async function loadRootComponent(
 	}
 }
 
+initNotifySink();
+
 async function boot() {
 	void initLogger();
 	logger.info("op start frontend_boot");
@@ -159,6 +167,11 @@ async function boot() {
 	initSettingsStore();
 	bootStage("settings");
 	initSettingsSync();
+	startSoundUnlock();
+	startComposerQuickActionsSync();
+	startSidebarLauncherPinsSync();
+	startGraphNodeStyleSync();
+	startCcfStarredSync();
 	if (runtime.needsChromeLayout) {
 		initChromeLayoutSync();
 		startUiChromeSync();

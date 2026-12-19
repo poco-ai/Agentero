@@ -47,10 +47,11 @@ import {
 	useActiveChatLines,
 	useAgentSessionStore,
 } from "@/hooks/use-agent-scope";
+import { useMessageSelectionStore } from "@/hooks/use-app-stores";
 import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
 import { stripInlineTokens } from "@/lib/agent/composer-inline-tokens";
-import { useMessageSelectionStore } from "@/lib/agent/message-selection-store";
+
 import { cn } from "@/lib/core/utils";
 
 const COMPOSER_DEFAULT_HEIGHT_PX = 208;

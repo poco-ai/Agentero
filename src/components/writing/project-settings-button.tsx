@@ -134,7 +134,6 @@ export function ProjectSettingsButton({
 			if (!githubSync && projectRelative)
 				clearWritingGitHub(vault, projectRelative);
 			bumpWritingTreeRevision();
-			window.dispatchEvent(new Event("storage"));
 			setOpen(false);
 		} catch (error) {
 			notifyError(errorText(error));

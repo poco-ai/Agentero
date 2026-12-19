@@ -60,11 +60,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useCustomProperties } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
-import {
-	type CustomProperty,
-	useCustomProperties,
-} from "@/lib/paper/custom-properties-store";
+import type { CustomProperty } from "@/lib/paper/custom-properties-store";
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { ReadingState } from "@/lib/paper/reading-progress";
 import type { PaperTag } from "@/lib/paper/tags";

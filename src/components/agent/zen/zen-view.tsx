@@ -32,6 +32,7 @@ import {
 	useLibraryStore,
 	useSettings,
 	useVaultStore,
+	useZenStore,
 } from "@/hooks/use-app-stores";
 import type { AcpSessionInfo } from "@/lib/agent/api";
 import { focusAgentComposer } from "@/lib/agent/composer-focus";
@@ -39,12 +40,7 @@ import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
-import {
-	useZenStore,
-	type ZenSlot,
-	zenScopeId,
-	zenStore,
-} from "@/lib/agent/zen-store";
+import { type ZenSlot, zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";

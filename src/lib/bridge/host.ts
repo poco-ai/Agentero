@@ -5,6 +5,7 @@ import {
 	events,
 } from "@/generated/bindings";
 import { callCommand } from "@/lib/platform/ipc";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 
 export type BridgeStatus = {
 	enabled: boolean;
@@ -103,11 +104,13 @@ export function bridgeRevokeDevice(deviceId: string): Promise<boolean> {
 export function listenPairingRequest(
 	handler: (request: PairingRequest) => void,
 ): Promise<() => void> {
-	return events.bridgePairRequest.listen((event) => handler(event.payload));
+	const off = listenEventSafe(events.bridgePairRequest, handler);
+	return off.ready.then(() => off);
 }
 
 export function listenHostStatus(
 	handler: (online: boolean) => void,
 ): Promise<() => void> {
-	return events.bridgeHostStatus.listen((event) => handler(event.payload));
+	const off = listenEventSafe(events.bridgeHostStatus, handler);
+	return off.ready.then(() => off);
 }

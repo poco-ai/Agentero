@@ -1,9 +1,12 @@
-import { toast } from "sonner";
 import { type BackfillPreview, commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import {
+	dismissNotify,
+	notifyError,
+	notifySuccess,
+} from "@/lib/platform/notify";
 
 const deferred = new Set<string>();
 const generations = new Map<string, number>();
@@ -38,7 +41,7 @@ export function checkPaperBackfill(
 
 export function dismissPaperBackfill(vaultPath: string): void {
 	generations.set(vaultPath, (generations.get(vaultPath) ?? 0) + 1);
-	toast.dismiss(toastId(vaultPath));
+	dismissNotify(toastId(vaultPath));
 }
 
 function showPaperBackfill(vaultPath: string, preview: BackfillPreview): void {
@@ -48,11 +51,11 @@ function showPaperBackfill(vaultPath: string, preview: BackfillPreview): void {
 		toastId: toastId(vaultPath),
 		onLater: () => {
 			deferred.add(vaultPath);
-			toast.dismiss(toastId(vaultPath));
+			dismissNotify(toastId(vaultPath));
 		},
 		onStart: async (paths) => {
 			await enqueuePaperBackfill(vaultPath, paths);
-			toast.dismiss(toastId(vaultPath));
+			dismissNotify(toastId(vaultPath));
 		},
 	});
 }

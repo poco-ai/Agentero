@@ -35,6 +35,7 @@ import {
 	useAgentSessionStore,
 	useAgentSessionStoreApi,
 } from "@/hooks/use-agent-scope";
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import type { AcpDeleteSessionResult, AcpSessionInfo } from "@/lib/agent/api";
@@ -58,7 +59,7 @@ import {
 	invalidateHarnessHistory,
 	recentHarnessSessions,
 } from "@/lib/agent/session-history-cache";
-import { useSessionMetaStore } from "@/lib/agent/session-meta-store";
+
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { isTauri } from "@/lib/platform/tauri";

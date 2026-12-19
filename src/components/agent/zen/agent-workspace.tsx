@@ -1,3 +1,4 @@
+import { useZenStore } from "@/hooks/use-app-stores";
 /**
  * Agent workspace center: one Dockview tab per open conversation.
  *
@@ -44,7 +45,7 @@ import {
 import { closeAgentWindow } from "@/lib/agent/agent-window";
 import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
-import { useZenStore, zenScopeId, zenStore } from "@/lib/agent/zen-store";
+import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { plazaSourceForPath } from "@/lib/plaza";
 import { uiStore } from "@/lib/shell/ui-store";
 import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";

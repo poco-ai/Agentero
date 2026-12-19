@@ -10,9 +10,9 @@ import {
 	installRenderedMathCopy,
 	renderedMathClipboardText,
 } from "@/lib/markdown/rendered-math-copy";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 }));

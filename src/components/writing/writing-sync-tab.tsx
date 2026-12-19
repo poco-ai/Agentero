@@ -67,9 +67,6 @@ export function WritingSyncTab({
 					intervalMinutes: next.intervalMinutes,
 				});
 			}
-			// Writes in this window do not fire a real storage event, but older
-			// consumers still read the legacy key while a project is loading.
-			window.dispatchEvent(new Event("storage"));
 			await uploadWritingProject(projectRelative, link);
 		} catch (error) {
 			notifyError(errorText(error));

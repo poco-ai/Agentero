@@ -10,9 +10,10 @@ import {
 	useLibraryStore,
 	useSettings,
 	useVaultStore,
+	useZenStore,
 } from "@/hooks/use-app-stores";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
-import { useZenStore, zenScopeId, zenStore } from "@/lib/agent/zen-store";
+import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 

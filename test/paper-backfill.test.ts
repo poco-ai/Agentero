@@ -10,6 +10,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { initNotifySink } from "@/app/bootstrap/notify-sink";
 import { BackfillPrompt } from "@/components/paper/backfill-prompt";
 import { DoctorBackfillSection } from "@/components/settings/panes/doctor-backfill-section";
 import type { BackfillPreview } from "@/generated/bindings";
@@ -37,7 +38,12 @@ vi.mock("@/lib/platform/ipc", () => ({
 	callCommand: (fn: () => unknown) => fn(),
 }));
 vi.mock("sonner", () => ({
-	toast: { custom: mocks.custom, dismiss: mocks.dismiss },
+	toast: {
+		custom: mocks.custom,
+		dismiss: mocks.dismiss,
+		error: vi.fn(),
+		success: vi.fn(),
+	},
 }));
 vi.mock("@/lib/shell/notify", () => ({
 	notifyError: vi.fn(),
@@ -51,7 +57,10 @@ vi.mock("react-i18next", () => ({
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // Install the same presenter the main window mounts, so `maybeShowPaperBackfill`
 // reaches the (mocked) sonner toast like it does in the app.
-beforeAll(() => setBackfillPromptPresenter(showBackfillPromptToast));
+beforeAll(() => {
+	initNotifySink();
+	setBackfillPromptPresenter(showBackfillPromptToast);
+});
 afterAll(() => setBackfillPromptPresenter(null));
 const preview: BackfillPreview = {
 	downloadSource: 1,

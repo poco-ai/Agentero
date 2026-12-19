@@ -78,10 +78,14 @@ function handleStorageChange(event: StorageEvent) {
 	}
 }
 
-if (typeof window !== "undefined") {
+/** Subscribe to cross-window `storage` updates for starred CCF entries. */
+export function startCcfStarredSync(): () => void {
+	if (
+		typeof window === "undefined" ||
+		typeof window.addEventListener !== "function"
+	) {
+		return () => undefined;
+	}
 	window.addEventListener("storage", handleStorageChange);
-
-	import.meta.hot?.dispose(() => {
-		window.removeEventListener("storage", handleStorageChange);
-	});
+	return () => window.removeEventListener("storage", handleStorageChange);
 }

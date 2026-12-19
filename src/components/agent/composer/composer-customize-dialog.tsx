@@ -54,6 +54,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { Switch } from "@/components/ui/switch";
+import { useComposerQuickActions } from "@/hooks/use-app-stores";
 import type { AgentSkill } from "@/lib/agent/api";
 import {
 	encodeCommandToken,
@@ -79,7 +80,6 @@ import {
 	isBuiltinQuickAction,
 	isBuiltinQuickActionModified,
 	isCustomQuickAction,
-	useComposerQuickActions,
 } from "@/lib/agent/composer-quick-actions";
 import {
 	filterMentionOptions,

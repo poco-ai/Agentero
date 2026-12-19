@@ -81,7 +81,11 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useVaultStore } from "@/hooks/use-app-stores";
+import {
+	useSessionMetaStore,
+	useVaultStore,
+	useZenStore,
+} from "@/hooks/use-app-stores";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
 import {
 	type AcpSessionInfo,
@@ -105,10 +109,9 @@ import {
 	type SessionSortMode,
 	sessionMetaKey,
 	sessionMetaStore,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
-import { useZenStore, zenStore } from "@/lib/agent/zen-store";
+import { zenStore } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/shell/notify";
 import { vaultDisplayName } from "@/lib/vault";
