@@ -35,6 +35,8 @@ export const WINDOW_EVENTS = {
 	agentFeatureComposerInput: "agent:feature-composer-input",
 	onboardingRequest: "onboarding:request",
 	tourRequest: "tour:request",
+	docTrash: "doc-window:trash",
+	docTrashReady: "doc-window:trash-ready",
 	docMoveRequest: "doc-window:move-request",
 	docMoveResult: "doc-window:move-result",
 } as const;
@@ -145,6 +147,15 @@ export type WindowEventMap = {
 	"agent:feature-composer-input": FeatureComposerInput;
 	"onboarding:request": undefined;
 	"tour:request": undefined;
+	"doc-window:trash": { requestId: string; sourceLabel: string } & (
+		| { kind: "prepare"; roots: string[] }
+		| { kind: "finish"; moved: string[] }
+	);
+	"doc-window:trash-ready": {
+		requestId: string;
+		label: string;
+		accepted: boolean;
+	};
 	"doc-window:move-request": DocMoveRequest;
 	"doc-window:move-result": DocMoveResult;
 };

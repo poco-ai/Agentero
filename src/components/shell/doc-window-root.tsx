@@ -40,7 +40,6 @@ import {
 } from "@/lib/shell/doc-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
-import { attachWindowToVault } from "@/lib/workspace/vault-actions";
 import {
 	getVaultPath,
 	refreshTree,
@@ -54,6 +53,7 @@ import {
 	persistFile,
 	persistTextFile,
 } from "@/lib/workspace/actions";
+import { startDocTrashTarget } from "@/lib/workspace/resource-change";
 import {
 	applyMarkdownConflictChoice,
 	createPlaceholderTab,
@@ -64,6 +64,7 @@ import {
 	syncTabSeedsForPath,
 	tabIsPaperNotes,
 } from "@/lib/workspace/tabs";
+import { attachWindowToVault } from "@/lib/workspace/vault-actions";
 import { isCenterViewMode } from "@/lib/workspace/viewer";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
@@ -201,6 +202,36 @@ export function DocWindowRoot() {
 			vaultHold.invalidate(ticket);
 		};
 	}, [params.path, params.mode, params.vaultPath, t, vaultHold]);
+
+	useEffect(() => {
+		if (!isTauri()) return;
+		return startDocTrashTarget(
+			() => {
+				const current = tabRef.current;
+				if (!readyRef.current || !current) return null;
+				return {
+					id: current.id,
+					path: current.path,
+					notesPath: current.notesPath,
+					dirty: tabHasUnsavedDraft(current),
+				};
+			},
+			(clean) => {
+				// A removed paper no longer permits first-save creation of NOTES.
+				// A draft typed during deletion can still be recovered or saved as a copy.
+				const current = tabRef.current;
+				if (current?.notesMissing) {
+					tabRef.current = { ...current, notesMissing: false };
+					setTab((previous) =>
+						previous?.id === current.id
+							? { ...previous, notesMissing: false }
+							: previous,
+					);
+				}
+				if (clean) closeCurrentWindow();
+			},
+		);
+	}, []);
 
 	// Accept a move only after this window's own load settles. A path that is
 	// not this window's URL is ignored. An already-loaded document accepts
