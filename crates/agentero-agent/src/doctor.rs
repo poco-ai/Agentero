@@ -292,7 +292,7 @@ async fn run_installer_cancellable(
                 }));
             }
             _ = tokio::time::sleep(Duration::from_millis(150)) => {
-                if task_id.is_some_and(lifecycle_cancel_requested) {
+                if task_id.is_some_and(|id| lifecycle_cancel_requested(id) || agentero_core::cancel::is_cancelled(id)) {
                     joined.abort();
                     return Ok(CancellableOutcome::Cancelled);
                 }

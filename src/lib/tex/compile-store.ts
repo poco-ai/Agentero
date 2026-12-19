@@ -11,22 +11,15 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { normalizePath } from "@/lib/core/path";
 import {
-	completeBackgroundTask,
-	confirmBackgroundTaskCancelled,
-	failBackgroundTask,
 	getBackgroundTasksSnapshot,
 	isBackgroundTaskCancelledError,
-	registerBackgroundTaskCancelHandler,
-	releaseBackgroundTaskCancelHandler,
 	setBackgroundTasksExpanded,
-	startBackgroundTask,
-	updateBackgroundTask,
 } from "@/lib/jobs/background-tasks";
 import { enqueueTaskSettled } from "@/lib/jobs/tasks";
 import { callCommand, callCommandResult } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { startTexAutoBuild } from "@/lib/tex/auto-build";
 import {
 	beginTexBuild,
@@ -160,23 +153,6 @@ export async function installLatexRuntimeInBackground(): Promise<
 		return null;
 	}
 	const taskId = `latex-install-${Date.now().toString(36)}`;
-	startBackgroundTask({
-		id: taskId,
-		kind: "latexInstall",
-		title: i18n.t("sidebar:fileTree.installTinyTex"),
-		detail: i18n.t("sidebar:fileTree.installingTinyTex"),
-		icon: "download",
-		progress: null,
-	});
-	registerBackgroundTaskCancelHandler(taskId, () => {
-		void callCommand(() => commands.cancelLatexInstall(taskId))
-			.catch(() => false)
-			.then((cancelled) => {
-				if (!cancelled) {
-					updateBackgroundTask(taskId, { cancelPending: false });
-				}
-			});
-	});
 	try {
 		const engines = await callCommand(() =>
 			commands.installLatexRuntime(taskId),
@@ -185,22 +161,19 @@ export async function installLatexRuntimeInBackground(): Promise<
 			throw new Error(i18n.t("sidebar:fileTree.noLatexEngine"));
 		texCompileStore.setState({ engines, enginesLoading: false });
 		enginesPromise = Promise.resolve();
-		completeBackgroundTask(taskId);
+
 		notifySuccess(i18n.t("sidebar:fileTree.installTinyTexSuccess"));
 		return engines;
 	} catch (error) {
 		if (isBackgroundTaskCancelledError(error)) {
-			confirmBackgroundTaskCancelled(taskId);
 			return null;
 		}
 		const msg = errorText(error);
-		failBackgroundTask(taskId, msg);
+
 		notifyError(i18n.t("sidebar:fileTree.installTinyTexFailed"), {
 			description: msg,
 		});
 		return null;
-	} finally {
-		releaseBackgroundTaskCancelHandler(taskId);
 	}
 }
 

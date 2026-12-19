@@ -132,10 +132,7 @@ function getSemaphore(kind: LocalActivityKind, concurrency: number): Semaphore {
  */
 const NOTIFIABLE_LOCAL_KINDS: ReadonlySet<LocalActivityKind> = new Set([
 	"paperRead",
-	"zoteroMigrate",
 	"layoutRun",
-	"nodeInstall",
-	"latexInstall",
 ]);
 
 type NotifyActivity = (input: {
@@ -257,7 +254,11 @@ export async function runLocalActivity<T>(
  * Job kinds scheduled exclusively by the Host (no frontend enqueue IPC).
  * Tracked alongside `TaskSpec` so every `JobKind` is accounted for at compile time.
  */
-export type HostOnlyJobKind = "recognizeMetadata";
+export type HostOnlyJobKind =
+	| "recognizeMetadata"
+	| "nodeInstall"
+	| "latexInstall"
+	| "zoteroMigrate";
 
 export type TaskSpec =
 	| ({

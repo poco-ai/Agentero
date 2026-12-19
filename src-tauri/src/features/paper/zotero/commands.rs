@@ -2,9 +2,9 @@
 //! export/import through the Translator Runtime.
 
 use super::{
-    export_catalog, import_catalog_with_mode, migrate_zotero, preview_catalog, scan_zotero,
-    MigrateProgress, PaperExportArgs, PaperExportPreviewArgs, PaperExportPreviewResult,
-    PaperExportResult, ZoteroMigrateArgs, ZoteroMigrateResult, ZoteroScan, ZoteroScanArgs,
+    export_catalog, import_catalog_with_mode, preview_catalog, scan_zotero, MigrateProgress,
+    PaperExportArgs, PaperExportPreviewArgs, PaperExportPreviewResult, PaperExportResult,
+    ZoteroMigrateArgs, ZoteroMigrateResult, ZoteroScan, ZoteroScanArgs,
 };
 use crate::core::blocking::run_blocking;
 use crate::core::error::CommandError;
@@ -38,6 +38,32 @@ pub async fn zotero_migrate(
     args: ZoteroMigrateArgs,
     on_progress: Channel<MigrateProgress>,
 ) -> Result<ZoteroMigrateResult, CommandError> {
+    use crate::features::jobs::{JobCenter, JobKind, RunOutcome};
+    JobCenter::run_command(
+        app,
+        JobKind::ZoteroMigrate,
+        args.vault_path.clone(),
+        move |center, app, started| async move {
+            let result = migrate_with_progress(&app, &center, &started, args, on_progress).await?;
+            let outcome = if result.unprocessed > 0 {
+                RunOutcome::Cancelled
+            } else {
+                RunOutcome::Succeeded
+            };
+            Ok((result, outcome))
+        },
+    )
+    .await
+}
+
+async fn migrate_with_progress(
+    app: &tauri::AppHandle,
+    center: &crate::features::jobs::JobCenter,
+    started: &crate::features::jobs::StartedJob,
+    args: ZoteroMigrateArgs,
+    on_progress: Channel<MigrateProgress>,
+) -> Result<ZoteroMigrateResult, CommandError> {
+    let (sender, forwarder) = center.progress_reporter(app.clone(), started.snapshot.id.clone());
     use crate::core::log_util::{trunc, OpTimer};
 
     let op = OpTimer::start_with(
@@ -45,18 +71,21 @@ pub async fn zotero_migrate(
         format!("path={}", trunc(&args.zotero_dir, 160)),
     );
     let report = move |current, total, phase: &str| {
+        if total > 0 {
+            sender.report(current as f32 * 100.0 / total as f32, phase);
+        }
         let _ = on_progress.send(MigrateProgress {
             current,
             total,
             phase: phase.to_string(),
         });
     };
-    let note_mode = crate::features::paper::import::note_mode_from_app(&app);
+    let note_mode = crate::features::paper::import::note_mode_from_app(app);
     let on_imported = |vault: &std::path::Path, path: &str| {
-        crate::features::jobs::spawn_parse_body_after_assets(Some(&app), vault, path, false);
+        crate::features::jobs::spawn_parse_body_after_assets(Some(app), vault, path, false);
     };
-    op.finish_result_ok_extra(
-        migrate_zotero(args, report, Some(&on_imported), note_mode).await,
+    let result = op.finish_result_ok_extra(
+        super::db::migrate_zotero_cancellable(args, report, Some(&on_imported), note_mode, || started.cancel_token.is_cancelled()).await,
         |r| {
             format!(
                 "imported={} skipped={} ignored_unsupported={} merged_duplicates={} relocated={} notes_added={} standalone_notes={}",
@@ -69,7 +98,9 @@ pub async fn zotero_migrate(
                 r.standalone_notes
             )
         },
-    )
+    )?;
+    forwarder.finish().await;
+    Ok(result)
 }
 
 /// Export catalog papers: BibTeX / text citations are generated locally,

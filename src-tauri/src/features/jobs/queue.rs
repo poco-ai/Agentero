@@ -184,12 +184,7 @@ pub(super) fn settle_locked(
     }
     let seq = inner.bump_seq();
     let job = inner.jobs.get_mut(id)?;
-    let key = JobKey {
-        kind: job.kind,
-        vault_path: job.vault_path.clone(),
-        paper_path: job.paper_path.clone(),
-        fingerprint: job.fingerprint.clone(),
-    };
+    let key = job.key();
     let previous = job.state;
     let kind = job.kind;
     job.state = state;
@@ -237,6 +232,14 @@ pub(super) fn cancel_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<Jo
     let job = inner.jobs.get_mut(id)?;
     if is_terminal_state(job.state) {
         return None;
+    }
+    if job.state == JobState::Running && JobKind::COMMAND.contains(&job.kind) {
+        inner.cancel_tokens.get(id)?.cancel();
+        let seq = inner.bump_seq();
+        let job = inner.jobs.get_mut(id)?;
+        job.phase = Some("cancelling".into());
+        job.seq = seq;
+        return Some(job.snapshot());
     }
     job.progress = None;
     job.phase = Some("cancelled".into());

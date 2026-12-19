@@ -1,29 +1,12 @@
-/**
- * Background runner for the one-click Node.js / npm install.
- *
- * Wraps the Doctor install command in a task-panel row so a multi-minute
- * winget / brew download never blocks the invoking UI. Progress comes from the
- * `agent-lifecycle:progress` event (same Host channel as Agent installs), and
- * cancel is routed to the same cooperative-cancel registry via
- * `agent_lifecycle_cancel`.
- */
-
-import { commands, events } from "@/generated/bindings";
-import i18n from "@/i18n";
-import { errorText } from "@/lib/core/error";
+/** The Host owns the task row and cancellation. The initiating Doctor view
+ * also consumes package-manager progress for its inline indicator. */
+import { events } from "@/generated/bindings";
 import { doctorInstallNode, type NodeInstallResult } from "@/lib/doctor/api";
 import {
-	completeBackgroundTask,
-	confirmBackgroundTaskCancelled,
-	failBackgroundTask,
 	getBackgroundTasksSnapshot,
 	isBackgroundTaskCancelledError,
-	registerBackgroundTaskCancelHandler,
-	releaseBackgroundTaskCancelHandler,
-	startBackgroundTask,
 	updateBackgroundTask,
 } from "@/lib/jobs/background-tasks";
-import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 
@@ -62,53 +45,25 @@ export async function installNodeInBackground(
 	if (!isTauri()) return null;
 	if (nodeInstallActive()) return null;
 	const taskId = `node-install-${Date.now().toString(36)}`;
-	const rowId = startBackgroundTask({
-		kind: "nodeInstall",
-		title: i18n.t("settings:doctor.host.install.button"),
-		detail: i18n.t("settings:doctor.host.install.installing"),
-		icon: "download",
-		progress: null,
-	});
-	registerBackgroundTaskCancelHandler(rowId, () => {
-		void callCommand(() => commands.agentLifecycleCancel(taskId))
-			.catch(() => false)
-			.then((accepted) => {
-				if (!accepted) updateBackgroundTask(rowId, { cancelPending: false });
-			});
-	});
 	const stopProgress = listenEventSafe(
 		events.agentLifecycleProgress,
 		(payload) => {
 			if (payload.taskId !== taskId) return;
 			onProgress?.(payload.progress);
-			updateBackgroundTask(rowId, { progress: payload.progress });
+			const row = getBackgroundTasksSnapshot().tasks.find(
+				(task) => task.kind === "nodeInstall" && task.status === "running",
+			);
+			if (row) updateBackgroundTask(row.id, { progress: payload.progress });
 		},
 	);
 	try {
 		const result = await doctorInstallNode(taskId);
-		if (result.outcome === "no-package-manager") {
-			failBackgroundTask(
-				rowId,
-				i18n.t("settings:doctor.host.install.noPackageManager"),
-			);
-		} else if (result.error) {
-			failBackgroundTask(rowId, result.error);
-		} else {
-			completeBackgroundTask(rowId);
-			broadcastHostNodeInstalled();
-		}
+		if (result.outcome === "installed") broadcastHostNodeInstalled();
 		return result;
 	} catch (error) {
-		if (isBackgroundTaskCancelledError(error)) {
-			confirmBackgroundTaskCancelled(rowId);
-			return null;
-		}
-		failBackgroundTask(rowId, errorText(error));
-		// Let the caller surface the failure (inline notice / toast); the row
-		// already shows the failed state in the task panel.
+		if (isBackgroundTaskCancelledError(error)) return null;
 		throw error;
 	} finally {
 		stopProgress();
-		releaseBackgroundTaskCancelHandler(rowId);
 	}
 }

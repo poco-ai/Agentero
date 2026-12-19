@@ -14,13 +14,7 @@ import i18n from "@/i18n";
 import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/error";
 
 /** Kinds of pure-frontend rows created by `runLocalActivity`. */
-export type LocalActivityKind =
-	| "paperRead"
-	| "zoteroMigrate"
-	| "layoutRun"
-	| "nodeInstall"
-	| "latexInstall"
-	| "agentWarm";
+export type LocalActivityKind = "paperRead" | "layoutRun" | "agentWarm";
 
 /**
  * Rows mirrored from Host event streams that are not JobCenter jobs. The

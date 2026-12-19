@@ -50,16 +50,20 @@ macro_rules! define_job_kinds {
         host: [
             $(($host:ident, $host_label:literal, $host_cap:expr, $host_online:expr)),* $(,)?
         ],
+        command: [
+            $(($cmd:ident, $cmd_label:literal)),* $(,)?
+        ],
         renderer: [
             $(($web:ident, $web_label:literal, $web_cap:expr, $web_online:expr)),* $(,)?
         ]
     ) => {
         #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
         #[serde(rename_all = "camelCase")]
-        pub enum JobKind { $($host,)* $($web,)* }
+        pub enum JobKind { $($host,)* $($cmd,)* $($web,)* }
 
         impl JobKind {
             pub(super) const HOST: &[Self] = &[$(Self::$host,)*];
+            pub(super) const COMMAND: &[Self] = &[$(Self::$cmd,)*];
             pub(super) const RENDERER: &[Self] = &[$(Self::$web,)*];
 
             /// Declarative specification table for every [`JobKind`].
@@ -72,6 +76,12 @@ macro_rules! define_job_kinds {
                             exec_host: ExecHost::Host,
                             default_concurrency: $host_cap,
                             legacy_online_fingerprint: $host_online,
+                        },
+                    )*
+                    $(
+                        Self::$cmd => JobSpec {
+                            kind: self, label: $cmd_label, exec_host: ExecHost::Host,
+                            default_concurrency: 1, legacy_online_fingerprint: false,
                         },
                     )*
                     $(
@@ -100,6 +110,12 @@ define_job_kinds!(
         (JevSmartHighlights, "jevSmartHighlights", 1, false),
         (CitationCheck, "citationCheck", 1, false),
         (ClaimCheck, "claimCheck", 1, false),
+    ],
+    // Typed IPC commands own their work closure and result channel.
+    command: [
+        (ZoteroMigrate, "zoteroMigrate"),
+        (NodeInstall, "nodeInstall"),
+        (LatexInstall, "latexInstall"),
     ],
     renderer: [
         (LayoutAnalyze, "layoutAnalyze", 1, false),
@@ -419,6 +435,14 @@ pub(super) fn input_summary(
 }
 
 impl Job {
+    pub(super) fn key(&self) -> JobKey {
+        JobKey {
+            kind: self.kind,
+            vault_path: self.vault_path.clone(),
+            paper_path: self.paper_path.clone(),
+            fingerprint: self.fingerprint.clone(),
+        }
+    }
     pub(super) fn snapshot(&self) -> JobSnapshot {
         JobSnapshot {
             id: self.id.0.clone(),

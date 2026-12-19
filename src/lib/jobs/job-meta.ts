@@ -21,6 +21,21 @@ export type JobUiMeta = {
 };
 
 export const JOB_UI_META = {
+	zoteroMigrate: {
+		surface: "panel",
+		titleKey: "sidebar:zoteroMigrate.task",
+		notifyTitleKey: "sidebar:zoteroMigrate.task",
+	},
+	nodeInstall: {
+		surface: "panel",
+		titleKey: "settings:doctor.host.install.button",
+		notifyTitleKey: "settings:doctor.host.install.button",
+	},
+	latexInstall: {
+		surface: "panel",
+		titleKey: "sidebar:fileTree.installTinyTex",
+		notifyTitleKey: "sidebar:fileTree.installTinyTex",
+	},
 	layoutAnalyze: {
 		surface: "panel",
 		titleKey: "app:tasks.layoutAnalysis",

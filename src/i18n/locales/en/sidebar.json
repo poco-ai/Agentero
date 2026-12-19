@@ -648,6 +648,7 @@
 		"summaryPdfs_other": "{{count}} PDFs copied",
 		"summaryPruned_one": "{{count}} stale entry cleaned up",
 		"summaryPruned_other": "{{count}} stale entries cleaned up",
+		"summaryUnprocessed": "{{count}} not processed after cancellation",
 		"summarySkipped": "{{count}} already in your library",
 		"summaryIgnoredUnsupported_one": "{{count}} unsupported Zotero item ignored",
 		"summaryIgnoredUnsupported_other": "{{count}} unsupported Zotero items ignored",
