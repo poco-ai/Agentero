@@ -72,7 +72,14 @@ pub(super) fn renderer_offer_runner(
             Some(JobState::Succeeded | JobState::Skipped) => RunOutcome::Succeeded,
             Some(JobState::Failed) => RunOutcome::Failed(None),
             Some(JobState::Cancelled) => RunOutcome::Cancelled,
-            _ => RunOutcome::Failed(Some("renderer job report timeout".into())),
+            _ => {
+                // Expiry settles under the scheduler lock so late success
+                // reports cannot overtake the timeout.
+                if let Some(job) = center.snapshot(&job_id).await {
+                    emit_job_changed(&app, job);
+                }
+                RunOutcome::Failed(None)
+            },
         }
     })
 }

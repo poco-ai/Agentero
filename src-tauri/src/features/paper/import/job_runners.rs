@@ -7,9 +7,9 @@
 //! the `RecognizeMetadata` runner owns the deferred-recognition pipeline
 //! (probe → metadata/rename/merge → PAPER.md + refs + layout).
 
+use crate::core::vault_session::VaultHolders;
 use crate::features::jobs::{
-    canonicalize_async, emit_job_changed, start_enqueued_job, JobCenter, JobKind, JobLane,
-    RunOutcome, StartedJob,
+    emit_job_changed, start_enqueued_job, JobCenter, JobKind, JobLane, RunOutcome, StartedJob,
 };
 use crate::features::paper::catalog::CapsCache;
 use std::path::Path;
@@ -90,6 +90,7 @@ fn download_assets_runner(
     started: StartedJob,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
+        let epoch = app.state::<VaultHolders>().epoch();
         let StartedJob {
             snapshot,
             vault_path: vault,
@@ -144,7 +145,7 @@ fn download_assets_runner(
                 let caps = cache.caps_for(&vault, &path);
                 if caps.needs_paper_md() && !downloaded.preparation.has_parse_body() {
                     center
-                        .submit_if_held_and_spawn(&app, &vault, || {
+                        .submit_if_held_and_spawn(&app, &vault, epoch, || {
                             center.enqueue_parse_body(&vault, &path, JobLane::Normal, false, None)
                         })
                         .await;
@@ -179,6 +180,7 @@ fn recognize_metadata_runner(
     started: StartedJob,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
+        let epoch = app.state::<VaultHolders>().epoch();
         let StartedJob {
             snapshot,
             vault_path: vault,
@@ -322,7 +324,7 @@ fn recognize_metadata_runner(
                 })
         {
             center
-                .submit_if_held_and_spawn(&app, &vault, || {
+                .submit_if_held_and_spawn(&app, &vault, epoch, || {
                     center.enqueue_parse_body(&vault, &final_path, JobLane::Normal, false, None)
                 })
                 .await;
@@ -353,25 +355,24 @@ pub fn spawn_layout_after_import(app: Option<&tauri::AppHandle>, vault: &Path, p
     let Some(app) = app else {
         return;
     };
+    let epoch = app.state::<VaultHolders>().epoch();
     let app = app.clone();
     let vault = vault.to_path_buf();
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
-        let key = canonicalize_async(&vault)
-            .await
-            .to_string_lossy()
-            .into_owned();
+        let holders = app.state::<VaultHolders>();
+        let Some(session) = holders.session_at(&vault, epoch).await else {
+            return;
+        };
         let settings = app.state::<crate::features::system::settings::AppSettingsStore>();
         let backend = settings.layout_backend();
         let auto_translate = settings.auto_translate_import();
         center.apply_layout_backend(&backend).await;
         let pair = {
-            let holders = app.state::<crate::core::vault_session::VaultHolders>();
-            let _transition = holders.lock_transition().await;
-            if !holders.is_held(&key) {
+            let Some(_gate) = session.enter().await else {
                 return;
-            }
+            };
             center
                 .enqueue_layout_analysis_with_translate(
                     &vault,
@@ -403,13 +404,14 @@ pub fn spawn_parse_body_after_assets(
     let Some(app) = app else {
         return;
     };
+    let epoch = app.state::<VaultHolders>().epoch();
     let app = app.clone();
     let vault = vault.to_path_buf();
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
         center
-            .submit_if_held_and_spawn(&app, &vault, || {
+            .submit_if_held_and_spawn(&app, &vault, epoch, || {
                 center.enqueue_parse_body(&vault, &path_rel, JobLane::Normal, force, None)
             })
             .await;
@@ -422,13 +424,14 @@ pub fn spawn_recognize_metadata(app: Option<&tauri::AppHandle>, vault: &Path, pa
     let Some(app) = app else {
         return;
     };
+    let epoch = app.state::<VaultHolders>().epoch();
     let app = app.clone();
     let vault = vault.to_path_buf();
     let path_rel = path_rel.to_string();
     tauri::async_runtime::spawn(async move {
         let center = app.state::<JobCenter>().handle();
         center
-            .submit_if_held_and_spawn(&app, &vault, || {
+            .submit_if_held_and_spawn(&app, &vault, epoch, || {
                 center.enqueue_recognize_metadata(&vault, &path_rel, JobLane::Normal, false)
             })
             .await;

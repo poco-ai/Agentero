@@ -6,6 +6,7 @@
 
 use crate::core::command_util::try_vault;
 use crate::core::error::{AppError, CommandError};
+use crate::core::vault_session::VaultHolders;
 use crate::features::jobs::{
     emit_job_changed, parse_lane, start_enqueued_job, validate_job_paper, JobCenter, JobId,
     JobKind, JobLane, JobSnapshot, JobState,
@@ -57,6 +58,10 @@ pub async fn job_reconcile_paper(
     args: JobReconcilePaperArgs,
 ) -> Result<Vec<JobSnapshot>, CommandError> {
     let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let holders = app.state::<VaultHolders>();
+    let Some(session) = holders.session(&vault).await else {
+        return Ok(Vec::new());
+    };
     if !is_paper_scope_async(&vault, &path).await {
         return Ok(Vec::new());
     }
@@ -98,13 +103,15 @@ pub async fn job_reconcile_paper(
     let mut enqueued = Vec::new();
     let lane = parse_lane(None);
     if needs_body {
-        enqueued.push(
+        let job = {
+            let Some(_gate) = session.enter().await else {
+                return Ok(enqueued);
+            };
             center
-                .submit_and_spawn(&app, || {
-                    center.enqueue_parse_body(&vault, &path, lane, false, None)
-                })
-                .await,
-        );
+                .enqueue_parse_body(&vault, &path, lane, false, None)
+                .await
+        };
+        enqueued.push(center.announce_and_start(&app, job).await);
     }
     // Backfill references when the refs domain's registered probe flags the
     // paper (cite sidecar absent).
@@ -112,13 +119,13 @@ pub async fn job_reconcile_paper(
         .backfill_needed(JobKind::ParseRefs, &vault, &path)
         .await
     {
-        enqueued.push(
-            center
-                .submit_and_spawn(&app, || {
-                    center.enqueue_parse_refs(&vault, &path, lane, false)
-                })
-                .await,
-        );
+        let job = {
+            let Some(_gate) = session.enter().await else {
+                return Ok(enqueued);
+            };
+            center.enqueue_parse_refs(&vault, &path, lane, false).await
+        };
+        enqueued.push(center.announce_and_start(&app, job).await);
     }
     Ok(enqueued)
 }
@@ -161,6 +168,10 @@ pub async fn job_backfill_enqueue(
     args: JobBackfillEnqueueArgs,
 ) -> Result<u32, CommandError> {
     let vault = try_vault!(&args.vault_path);
+    let holders = app.state::<VaultHolders>();
+    let Some(session) = holders.session(&vault).await else {
+        return Ok(0);
+    };
     let mut paths = std::collections::BTreeSet::new();
     // Validate the whole selection before starting any work.
     for path in args.paths {
@@ -186,11 +197,15 @@ pub async fn job_backfill_enqueue(
         {
             continue;
         }
-        center
-            .submit_and_spawn(&app, || {
-                center.enqueue_parse_body(&vault, &path, JobLane::Idle, false, None)
-            })
-            .await;
+        let job = {
+            let Some(_gate) = session.enter().await else {
+                break;
+            };
+            center
+                .enqueue_parse_body(&vault, &path, JobLane::Idle, false, None)
+                .await
+        };
+        center.announce_and_start(&app, job).await;
         enqueued += 1;
     }
     Ok(enqueued)
@@ -215,6 +230,10 @@ pub(crate) async fn enqueue_missing_assets(
     lane: JobLane,
 ) -> Result<usize, AppError> {
     use crate::features::paper::catalog::{papers, CapsCache};
+    let holders = app.state::<VaultHolders>();
+    let Some(session) = holders.session(vault).await else {
+        return Ok(0);
+    };
     let center = app.state::<JobCenter>();
     let caps = app.state::<CapsCache>().inner().clone();
     let root = vault.to_owned();
@@ -258,15 +277,15 @@ pub(crate) async fn enqueue_missing_assets(
     .map_err(|error| AppError::message(error.to_string()))??;
     let mut count = 0;
     for path in pending {
-        if center
-            .submit_if_held_and_spawn(app, vault, || {
-                center.enqueue_download_assets(vault, path.clone(), lane, false)
-            })
-            .await
-            .is_none()
-        {
-            break;
-        }
+        let job = {
+            let Some(_gate) = session.enter().await else {
+                break;
+            };
+            center
+                .enqueue_download_assets(vault, path, lane, false)
+                .await
+        };
+        center.announce_and_start(app, job).await;
         count += 1;
     }
     Ok(count)
@@ -805,6 +824,12 @@ pub async fn clear_and_reparse(
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: ClearParseResultsArgs,
 ) -> Result<ClearAndReparseResult, CommandError> {
+    let holders = app.state::<VaultHolders>();
+    let root = try_vault!(&args.vault_path);
+    let session = holders
+        .session(&root)
+        .await
+        .ok_or_else(|| AppError::message("vault closed"))?;
     let (vault, papers_scanned, files_removed, affected_paths) =
         match clear_parse_results_core(&args.vault_path, args.scope, &caps, &app, &center).await {
             Ok(result) => result,
@@ -820,15 +845,20 @@ pub async fn clear_and_reparse(
 
     for path in affected_paths {
         if matches!(args.scope, ParseResultScope::Layout | ParseResultScope::All) {
-            let (layout, translate) = center
-                .enqueue_layout_analysis_with_translate(
-                    &vault,
-                    &path,
-                    JobLane::Idle,
-                    true,
-                    auto_translate,
-                )
-                .await;
+            let (layout, translate) = {
+                let Some(_gate) = session.enter().await else {
+                    break;
+                };
+                center
+                    .enqueue_layout_analysis_with_translate(
+                        &vault,
+                        &path,
+                        JobLane::Idle,
+                        true,
+                        auto_translate,
+                    )
+                    .await
+            };
             center.announce_and_start(&app, layout).await;
             if let Some(translate) = translate {
                 emit_job_changed(&app, translate.clone());
@@ -837,11 +867,15 @@ pub async fn clear_and_reparse(
             layout_enqueued += 1;
         }
         if matches!(args.scope, ParseResultScope::Paper | ParseResultScope::All) {
-            center
-                .submit_and_spawn(&app, || {
-                    center.enqueue_parse_body(&vault, &path, JobLane::Idle, true, None)
-                })
-                .await;
+            let job = {
+                let Some(_gate) = session.enter().await else {
+                    break;
+                };
+                center
+                    .enqueue_parse_body(&vault, &path, JobLane::Idle, true, None)
+                    .await
+            };
+            center.announce_and_start(&app, job).await;
             paper_enqueued += 1;
         }
     }

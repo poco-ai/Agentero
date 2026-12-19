@@ -257,43 +257,19 @@ pub(super) enum DepsReadiness {
 }
 
 pub(super) fn deps_readiness(inner: &JobCenterInner, job: &Job) -> DepsReadiness {
-    if job.depends_on.is_empty() {
-        return DepsReadiness::Ready;
-    }
-    let mut states = Vec::with_capacity(job.depends_on.len());
-    for dep_id in &job.depends_on {
-        match inner.jobs.get(dep_id) {
-            Some(dep) => states.push(dep.state),
-            None => {
-                // Dependency record no longer exists (never created, or pruned):
-                // AllSettled treats a missing dep as vacuously settled; AllSucceeded
-                // can never be satisfied by a dependency that doesn't exist.
-                return match job.dep_policy {
-                    DepPolicy::AllSettled => DepsReadiness::Ready,
-                    DepPolicy::AllSucceeded => DepsReadiness::Unreachable,
-                };
+    let mut readiness = DepsReadiness::Ready;
+    for id in &job.depends_on {
+        match inner.jobs.get(id).map(|dep| dep.state) {
+            Some(JobState::Queued | JobState::Running) => return DepsReadiness::Pending,
+            Some(JobState::Succeeded) => {}
+            // A pruned dependency counts as settled but cannot prove success.
+            _ if job.dep_policy == DepPolicy::AllSucceeded => {
+                readiness = DepsReadiness::Unreachable
             }
+            _ => {}
         }
     }
-    let all_settled = states.iter().all(|s| {
-        matches!(
-            s,
-            JobState::Succeeded | JobState::Failed | JobState::Cancelled | JobState::Skipped
-        )
-    });
-    if !all_settled {
-        return DepsReadiness::Pending;
-    }
-    match job.dep_policy {
-        DepPolicy::AllSettled => DepsReadiness::Ready,
-        DepPolicy::AllSucceeded => {
-            if states.iter().all(|s| *s == JobState::Succeeded) {
-                DepsReadiness::Ready
-            } else {
-                DepsReadiness::Unreachable
-            }
-        }
-    }
+    readiness
 }
 
 pub(super) fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<StartedJob> {

@@ -641,10 +641,25 @@ impl JobCenter {
     {
         assert!(JobKind::COMMAND.contains(&kind));
         let center = app.state::<JobCenter>().handle();
+        let holders = app.state::<crate::core::vault_session::VaultHolders>();
+        let epoch = holders.epoch();
         let job = JobRequest::new(kind, vault, JobLane::Normal)
             .prepare()
             .await;
         let started = {
+            let key = job.vault_path.to_string_lossy();
+            let _transition = if key.is_empty() {
+                None
+            } else {
+                let guard = holders.lock_transition().await;
+                if holders
+                    .generation(&key)
+                    .is_none_or(|generation| generation > epoch)
+                {
+                    return Err(AppError::message("vault closed").into());
+                }
+                Some(guard)
+            };
             let mut inner = center.inner.lock().await;
             if inner.closing {
                 return Err(AppError::message("shutting down").into());
@@ -749,6 +764,9 @@ impl JobCenter {
             }
             inner.renderer_owners.insert(id.clone(), window);
         }
+        if let Some(waiter) = inner.terminal_waiters.get(&id) {
+            waiter.notify_one();
+        }
         let job = inner.jobs.get_mut(&id)?;
         job.renderer_claimed = true;
         Some(super::commands::JobRendererClaim {
@@ -756,9 +774,9 @@ impl JobCenter {
         })
     }
 
-    /// A window can switch vaults without unloading. Its unclaimed offers
-    /// cannot run in another renderer, even when that vault still has holders.
-    pub(crate) async fn cancel_unclaimed_for_window(
+    /// Leaving a vault invalidates offers and executions owned by this
+    /// renderer. Shared Host jobs and other windows keep running.
+    pub(crate) async fn cancel_owned_for_window(
         &self,
         label: &str,
         vault: &Path,
@@ -772,7 +790,7 @@ impl JobCenter {
                     && inner
                         .jobs
                         .get(*id)
-                        .is_some_and(|job| job.vault_path == vault && !job.renderer_claimed)
+                        .is_some_and(|job| job.vault_path == vault)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -1043,6 +1061,18 @@ impl JobCenter {
         if inner.closing {
             return StartOutcome::Waiting;
         }
+        let target = if let Some(id) = requested {
+            let Some(job) = inner
+                .jobs
+                .get(id)
+                .filter(|job| job.state == JobState::Queued)
+            else {
+                return StartOutcome::Waiting;
+            };
+            Some((job.kind, deps_readiness(inner, job)))
+        } else {
+            None
+        };
         let picked = [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle]
             .into_iter()
             .flatten()
@@ -1058,12 +1088,7 @@ impl JobCenter {
                         None
                     }
                     DepsReadiness::Ready
-                        if requested.is_some_and(|target| {
-                            inner.jobs.get(target).is_none_or(|j| {
-                                j.kind != job.kind
-                                    || deps_readiness(inner, j) != DepsReadiness::Ready
-                            })
-                        }) =>
+                        if target.is_some_and(|t| t != (job.kind, DepsReadiness::Ready)) =>
                     {
                         None
                     }
@@ -1360,28 +1385,23 @@ impl JobCenter {
     }
 
     /// Unified enqueue + announce + start path for vault-scoped background
-    /// follow-ups: atomically checks `VaultHolders::is_held` under the session
+    /// follow-ups: validates the captured generation under the session
     /// transition gate so late follow-ups can never slip in after vault release.
     pub async fn submit_if_held_and_spawn<F, Fut>(
         &self,
         app: &tauri::AppHandle,
         vault: &Path,
+        epoch: u64,
         enqueue: F,
     ) -> Option<JobSnapshot>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = JobSnapshot>,
     {
-        let key = canonicalize_async(vault)
-            .await
-            .to_string_lossy()
-            .into_owned();
+        let holders = app.state::<crate::core::vault_session::VaultHolders>();
+        let session = holders.session_at(vault, epoch).await?;
         let snapshot = {
-            let holders = app.state::<crate::core::vault_session::VaultHolders>();
-            let _transition = holders.lock_transition().await;
-            if !holders.is_held(&key) {
-                return None;
-            }
+            let _transition = session.enter().await?;
             enqueue().await
         };
         Some(self.announce_and_start(app, snapshot).await)
@@ -1627,6 +1647,9 @@ impl JobCenter {
         }
         if let Some(seq) = non_terminal_seq {
             job.seq = seq;
+            if let Some(waiter) = inner.terminal_waiters.get(id) {
+                waiter.notify_one();
+            }
         }
         Some(job.snapshot())
     }
@@ -1637,23 +1660,60 @@ impl JobCenter {
         timeout: std::time::Duration,
     ) -> Option<JobState> {
         let id = JobId(job_id.to_owned());
-        let waiter = {
-            let mut inner = self.inner.lock().await;
-            let state = inner.jobs.get(&id)?.state;
-            if is_terminal_state(state) {
-                return Some(state);
-            }
-            inner
-                .terminal_waiters
-                .entry(id.clone())
-                .or_default()
-                .clone()
-        };
-        let _ = tokio::time::timeout(timeout, waiter.notified()).await;
-        let mut inner = self.inner.lock().await;
-        inner.terminal_waiters.remove(&id);
-        let state = inner.jobs.get(&id)?.state;
-        is_terminal_state(state).then_some(state)
+        use tokio::time::{Duration, Instant};
+        const CLAIM: Duration = Duration::from_secs(30);
+        const MAX_RUNTIME: Duration = Duration::from_secs(6 * 60 * 60);
+        let max_deadline = Instant::now() + MAX_RUNTIME;
+        let mut activity = None;
+        let mut deadline = Instant::now() + CLAIM.min(timeout);
+        loop {
+            let waiter = {
+                let mut inner = self.inner.lock().await;
+                let job = inner.jobs.get(&id)?;
+                let state = job.state;
+                if is_terminal_state(state) {
+                    inner.terminal_waiters.remove(&id);
+                    return Some(state);
+                }
+                let now = Instant::now();
+                // Only a first claim or a real report renews the inactivity
+                // deadline. Duplicate claim retries never extend the lease.
+                if job.renderer_claimed && activity != Some(job.seq) {
+                    activity = Some(job.seq);
+                    deadline = (now + timeout).min(max_deadline);
+                }
+                if now >= deadline {
+                    let expired = if !job.renderer_claimed {
+                        "renderer claim timeout"
+                    } else if now >= max_deadline {
+                        "renderer runtime limit"
+                    } else {
+                        "renderer progress timeout"
+                    };
+                    inner.terminal_waiters.remove(&id);
+                    let token = inner.cancel_tokens.get(&id)?;
+                    let requested = token.is_cancelled();
+                    token.cancel();
+                    let job = inner.jobs.get_mut(&id)?;
+                    job.progress = None;
+                    job.phase = Some(if requested { "cancelled" } else { "failed" }.into());
+                    job.error = (!requested).then(|| expired.to_string());
+                    let state = if requested {
+                        JobState::Cancelled
+                    } else {
+                        JobState::Failed
+                    };
+                    settle_locked(&mut inner, &id, state);
+                    return None;
+                }
+                inner
+                    .terminal_waiters
+                    .entry(id.clone())
+                    .or_default()
+                    .clone()
+            };
+            let _ = tokio::time::timeout_at(deadline, waiter.notified()).await;
+        }
     }
 
     #[cfg(test)]

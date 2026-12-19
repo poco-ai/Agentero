@@ -1,6 +1,6 @@
 //! Active Vault holder tracking shared across features and the app shell.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 
 /// Which windows currently hold each vault open (canonical vault key →
@@ -33,13 +33,30 @@ pub struct VaultHolders {
 struct Holders {
     active: HashMap<String, BTreeMap<String, Holder>>,
     pending: HashMap<String, u64>,
+    // A synchronous Destroyed callback cannot wait for async cleanup.
+    pending_cleanup: HashSet<String>,
     next_lease: u64,
+    next_generation: u64,
 }
 
 struct Holder {
+    generation: u64,
     lease: u64,
     /// Raw root spelling used by the workspace after both Lab listeners attach.
     lab_root: Option<String>,
+}
+
+pub(crate) struct VaultSession<'a> {
+    holders: &'a VaultHolders,
+    key: String,
+    generation: u64,
+}
+
+impl VaultSession<'_> {
+    pub(crate) async fn enter(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let guard = self.holders.lock_transition().await;
+        (self.holders.generation(&self.key) == Some(self.generation)).then_some(guard)
+    }
 }
 
 pub(crate) fn is_workspace_label(label: &str) -> bool {
@@ -64,6 +81,36 @@ impl VaultHolders {
             .active
             .get(key)
             .is_some_and(|windows| windows.contains_key(label))
+    }
+
+    /// The session lives until the final holder leaves, even if the
+    /// original window closes before the other holders.
+    pub(crate) fn generation(&self, key: &str) -> Option<u64> {
+        Some(self.lock().active.get(key)?.values().next()?.generation)
+    }
+
+    /// Capture synchronously before spawning or canonicalizing a path. A new
+    /// first holder has a higher generation, even if its lease was pending.
+    pub(crate) fn epoch(&self) -> u64 {
+        self.lock().next_generation
+    }
+
+    pub(crate) async fn session(&self, vault: &std::path::Path) -> Option<VaultSession<'_>> {
+        self.session_at(vault, self.epoch()).await
+    }
+
+    pub(crate) async fn session_at(
+        &self,
+        vault: &std::path::Path,
+        epoch: u64,
+    ) -> Option<VaultSession<'_>> {
+        let key = holder_key(&vault.to_string_lossy()).await;
+        let generation = self.generation(&key)?;
+        (generation <= epoch).then_some(VaultSession {
+            holders: self,
+            key,
+            generation,
+        })
     }
 
     pub fn is_held(&self, key: &str) -> bool {
@@ -179,9 +226,21 @@ impl VaultHolders {
         if key.is_empty() || label.is_empty() {
             return false;
         }
-        state.active.entry(key.to_owned()).or_default().insert(
+        let generation = if let Some(holder) = state
+            .active
+            .get(key)
+            .and_then(|windows| windows.values().next())
+        {
+            holder.generation
+        } else {
+            state.next_generation += 1;
+            state.next_generation
+        };
+        let windows = state.active.entry(key.to_owned()).or_default();
+        windows.insert(
             label.to_owned(),
             Holder {
+                generation,
                 lease,
                 lab_root: None,
             },
@@ -216,7 +275,14 @@ impl VaultHolders {
             }
             !labels.is_empty()
         });
+        state.pending_cleanup.extend(drained.iter().cloned());
         drained
+    }
+
+    /// Called under the transition gate by either destroy cleanup or the
+    /// next holder, whichever gets there first.
+    pub(crate) fn take_cleanup(&self, key: &str) -> bool {
+        self.lock().pending_cleanup.remove(key)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Holders> {
