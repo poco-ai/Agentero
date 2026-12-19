@@ -14,8 +14,8 @@ import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { shouldScheduleAgentSessionHandoff } from "@/lib/agent/session-handoff";
 import { callCommandResult } from "@/lib/platform/ipc";
-import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import type { FeatureViewType } from "@/lib/shell/ui-store";
 import { getVaultPath } from "@/lib/vault/store";
 
@@ -67,7 +67,7 @@ export async function setCurrentWindowAlwaysOnTop(
 
 // A native window may exist before it owns any Agent sessions. Keep the
 // source mounted after a failed transfer until a new window takes ownership.
-let agentOpening: Promise<void> | undefined;
+let agentOpening: Promise<boolean> | undefined;
 let agentHandoffIncomplete = false;
 
 /** Reset incomplete-handoff latch when the Agent feature window closes. */
@@ -76,7 +76,7 @@ export function clearAgentHandoffIncomplete(): void {
 }
 
 /** Open or focus the singleton feature window for `view`. */
-export function openFeatureWindow(view: FeatureViewType): Promise<void> {
+export function openFeatureWindow(view: FeatureViewType): Promise<boolean> {
 	if (view !== "agent") return openOrFocusFeatureWindow(view);
 	agentOpening ??= openOrFocusFeatureWindow(view).finally(() => {
 		agentOpening = undefined;
@@ -84,10 +84,12 @@ export function openFeatureWindow(view: FeatureViewType): Promise<void> {
 	return agentOpening;
 }
 
-async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
+async function openOrFocusFeatureWindow(
+	view: FeatureViewType,
+): Promise<boolean> {
 	if (!isTauri()) {
 		notifyError(i18n.t("app:windows.featureDesktopOnly"));
-		return;
+		return false;
 	}
 	let handoff: { delivered: Promise<boolean>; stop: () => void } | undefined;
 	try {
@@ -101,7 +103,7 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 			(await WebviewWindow.getByLabel(featureWindowLabel(view))) != null;
 		if (view === "agent" && existed && agentHandoffIncomplete) {
 			notifyError(i18n.t("app:windows.agentMoveFailed"));
-			return;
+			return false;
 		}
 		// Keep the main panel mounted and start listening
 		// before the new webview can emit ready. An existing agent window is
@@ -126,11 +128,11 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 			handoff?.stop();
 			if (handoff) agentHandoffIncomplete = false;
 			notifyError(res.error.message);
-			return;
+			return false;
 		}
 		if (handoff && !(await handoff.delivered)) {
 			notifyError(i18n.t("app:windows.agentMoveFailed"));
-			return;
+			return false;
 		}
 		if (handoff) agentHandoffIncomplete = false;
 		await clearMainHostForFeature(view);
@@ -143,10 +145,12 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 			vaultPath: getVaultPath(),
 			paperTitle: active?.paperMeta?.title ?? null,
 		});
+		return true;
 	} catch (e) {
 		handoff?.stop();
 		if (handoff) agentHandoffIncomplete = false;
 		notifyError(String(e));
+		return false;
 	}
 }
 

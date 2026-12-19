@@ -1,19 +1,23 @@
 use crate::core::error::CommandError;
 
-use super::{PendingUiRequest, PendingVaultOpen, UiRequestPayload};
+use super::{PendingDelivery, PendingUiRequest, PendingVaultOpen, UiRequestPayload};
 
-/// Take the pending open path (startup race: frontend ready after Host queued).
+/// Acknowledge the previous delivery and retrieve the pending open path (startup race: frontend ready after Host queued).
 #[tauri::command]
 pub fn vault_open_take_pending(
+    window: tauri::WebviewWindow,
+    ack: Option<String>,
     state: tauri::State<'_, PendingVaultOpen>,
-) -> Result<Option<String>, CommandError> {
-    Ok(state.take())
+) -> Result<Option<PendingDelivery<String>>, CommandError> {
+    Ok(state.next(window.label(), ack.as_deref()))
 }
 
-/// Take the pending UI action request (startup race for `ui:request`).
+/// Acknowledge the previous delivery and retrieve the pending UI action request (startup race for `ui:request`).
 #[tauri::command]
 pub fn ui_request_take_pending(
+    window: tauri::WebviewWindow,
+    ack: Option<String>,
     state: tauri::State<'_, PendingUiRequest>,
-) -> Result<Option<UiRequestPayload>, CommandError> {
-    Ok(state.take())
+) -> Result<Option<PendingDelivery<UiRequestPayload>>, CommandError> {
+    Ok(state.next(window.label(), ack.as_deref()))
 }
