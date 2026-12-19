@@ -208,6 +208,15 @@ jobs:
       - name: Stage native macOS CLI sidecar for Tauri
         if: matrix.task != 'cli-tests'
         run: node scripts/prepare-bundled-cli.mjs
+      - name: Keep desktop runtimes out of headless crates
+        if: matrix.task == 'quality'
+        shell: bash
+        run: |
+          cargo tree --locked -e normal --prefix none -p agentero-core -p agentero-agent \
+            -p agentero-remote -p agentero-mcp -p agentero-cli > "$RUNNER_TEMP/headless.txt"
+          if grep -E '^(tauri|tao|wry) ' "$RUNNER_TEMP/headless.txt"; then
+            exit 1
+          fi
       - name: Run Rust checks
         shell: bash
         run: |

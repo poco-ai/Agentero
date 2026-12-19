@@ -9,7 +9,7 @@ const { modules, summary } = JSON.parse(
 	execFileSync(
 		"depcruise",
 		["--config", ".dependency-cruiser.cjs", "--output-type", "json", "src"],
-		{ maxBuffer: 64 * 1024 * 1024 },
+		{ maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32" },
 	),
 );
 const domain = (path) => path.match(/^src\/lib\/([^/]+)\//)?.[1];
@@ -36,26 +36,26 @@ for (const { source, dependencies } of modules) {
 					node.exportKind !== "type",
 			);
 			if (runtime || dep.dynamic)
-				throw new Error(source + " imports " + dep.module);
+				throw new Error(`${source} imports ${dep.module}`);
 		}
 		if (!to || from === to) continue;
 		const kind = type ? "types" : dep.dynamic ? "dynamic" : "runtime";
 		counts[kind]++;
 		if (kind === "runtime")
-			edges.set(from + " " + to, source + " -> " + dep.resolved);
+			edges.set(`${from} ${to}`, `${source} -> ${dep.resolved}`);
 	}
 }
 const pairs = [...edges.keys()]
 	.filter((pair) => {
 		const [a, b] = pair.split(" ");
-		return a < b && edges.has(b + " " + a);
+		return a < b && edges.has(`${b} ${a}`);
 	})
 	.sort();
 console.log("Cross-domain edges", counts, "reciprocal pairs", pairs.length);
 const baseline = new Set(
 	readFileSync(new URL("./domain-pairs.txt", import.meta.url), "utf8")
 		.trim()
-		.split("\n"),
+		.split(/\r?\n/),
 );
 for (const pair of pairs) {
 	if (baseline.has(pair)) continue;
