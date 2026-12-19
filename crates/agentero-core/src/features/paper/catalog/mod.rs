@@ -7,6 +7,7 @@ pub mod copy_paper;
 pub mod move_paper;
 pub mod papers;
 pub mod properties;
+pub mod query;
 pub mod reading_progress;
 mod schema;
 pub mod sidecar;

@@ -1,8 +1,8 @@
 import type { Extension } from "mdast-util-from-markdown";
 import type { Processor } from "unified";
+import { texDelimiterMarker } from "@/lib/math/markdown";
 import { parseObsidianCallouts } from "./callout";
 import { expandHtmlBlocks, type NoteNode } from "./html";
-import { texDelimiterMarker } from "./math-normalize";
 
 interface Range {
 	start: number;

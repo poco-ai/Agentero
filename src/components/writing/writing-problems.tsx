@@ -29,7 +29,6 @@ import {
 	type EditorDiagnostic,
 	SEVERITY_META,
 } from "@/components/viewer/text-editor-lint-footer";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	createSelectionContext,
 	pinSelection,
@@ -43,7 +42,6 @@ import {
 	editorLintStore,
 	pendingEditorLineJump,
 } from "@/lib/tex/editor-lint-bridge";
-import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import {
 	compileFailureHeadline,
 	type LogProblem,
@@ -56,6 +54,8 @@ import {
 	texBufferVersion,
 } from "@/lib/tex/project-index";
 import { type TexRequirement, texRequirements } from "@/lib/tex/requirements";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
 import { manuscriptDir } from "@/lib/writing/session";
 
 type Row = {

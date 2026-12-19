@@ -9,7 +9,6 @@ import {
 	customPropertiesStore,
 	propertyType,
 } from "@/lib/paper/custom-properties-store";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { publicationDateSortKey } from "@/lib/paper/publication-date";
 import type { ReadingHeatmap } from "@/lib/paper/reading-heatmap";
 import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
@@ -24,6 +23,7 @@ import type {
 	LibraryColumnPref,
 	LibraryDateFormat,
 } from "@/lib/settings";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 export type BuiltinLibraryColumnKey =
 	import("@/lib/settings").BuiltinLibraryColumnKey;

@@ -30,7 +30,7 @@ import {
 } from "@/lib/pdf/layout/layout-translate";
 import { preservedLayoutRegions } from "@/lib/pdf/layout/translation-exclusions";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
-import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
 
 vi.mock("@/lib/vault", () => ({
 	joinVaultPath: (parent: string, name: string) => `${parent}/${name}`,

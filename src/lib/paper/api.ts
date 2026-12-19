@@ -8,7 +8,7 @@ import {
 	commands,
 	type ExportSelection,
 	type PaperMetaPatch as PaperMetaPatchWire,
-	type PaperRecord_Serialize as PaperRecordWire,
+	type PaperMoveResult,
 	type PaperTag as PaperTagWire,
 	type TrashEntry,
 	type TrashResult,
@@ -16,17 +16,11 @@ import {
 import i18n from "@/i18n";
 import { normalizeRelPath } from "@/lib/core/path";
 import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
-import type {
-	PaperLibraryRow,
-	PaperMetadata,
-	PaperTagInput,
-} from "@/lib/paper/types";
+import type { PaperMetadata, PaperTagInput } from "@/lib/paper/types";
 import { paperFromWire } from "@/lib/paper/wire";
 import { callCommand } from "@/lib/platform/ipc";
-import { perfOp } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
 import { DEFAULT_TRANSLATOR_BASE_URL } from "@/lib/settings";
-import type { WikiRenameResult } from "@/lib/wiki";
 
 /**
  * Virtual file-tree path for the papers library table.
@@ -124,30 +118,7 @@ export function filterPapersByScope<T extends PaperMetadata>(
 	return papers.filter((p) => paperInLibraryScope(p.path, s));
 }
 
-export async function listPapers(
-	vaultPath: string,
-): Promise<PaperLibraryRow[]> {
-	if (!isTauri()) return [];
-	return perfOp("paper_list", async () => {
-		const { isRemoteVaultHandle, remotePaperList, remoteSessionIdFromHandle } =
-			await import("@/lib/vault/remote/remote-vault");
-		if (isRemoteVaultHandle(vaultPath)) {
-			const sessionId = remoteSessionIdFromHandle(vaultPath);
-			if (!sessionId) return [];
-			// Remote listings are bare records: nothing probes the remote host for
-			// a local PDF, so the row says "unknown" rather than "missing".
-			const rows = (await remotePaperList(sessionId)) as PaperRecordWire[];
-			return rows.map((row) => ({
-				...paperFromWire(row),
-				has_pdf: undefined,
-			}));
-		}
-		const rows = await callCommand(() => commands.paperList({ vaultPath }), {
-			fallback: "paper_list failed",
-		});
-		return rows.map(paperFromWire);
-	});
-}
+export { listPapers } from "@/lib/paper/catalog/queries";
 
 /** Rebuild catalog rows from papers/ on disk (recover disk-only papers). */
 export async function rescanPapers(vaultPath: string): Promise<number> {
@@ -359,10 +330,7 @@ export async function purgeAllTrash(vaultPath: string): Promise<void> {
 	});
 }
 
-export type PaperMoveResult = {
-	newRel: string;
-	linkUpdate: WikiRenameResult;
-};
+export type { PaperMoveResult };
 
 /**
  * Move a paper/org folder (or file) into another papers/ folder on disk and

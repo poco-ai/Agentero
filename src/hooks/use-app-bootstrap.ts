@@ -22,10 +22,10 @@ import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { perfActive } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
-import { startPerfRun } from "@/lib/shell/perf-run";
 import { startSyncTaskProjection } from "@/lib/sync/task-projection";
 import { startCookieImportProjection } from "@/lib/web-view/cookie-import-task";
 import { activeReadingPath } from "@/lib/workspace/navigation";
+import { startPerfRun } from "@/lib/workspace/perf-run";
 // Side-effect: register catalog title lookup for JobCenter task subjects.
 import "@/lib/paper/task-label";
 import { setTree, setTreeLoading, vaultStore } from "@/lib/vault/store";

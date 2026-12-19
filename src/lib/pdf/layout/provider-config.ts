@@ -8,6 +8,10 @@ import {
 	invokeLayoutRemoteProbe,
 	tinyProbeJpegBase64,
 } from "@/lib/pdf/layout/paddle";
+import { errorMessage } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
+import type { AppSettings } from "@/lib/settings";
+import { saveSettingsAsync } from "@/lib/settings";
 import {
 	isLayoutBackend,
 	isParserBackend,
@@ -16,11 +20,7 @@ import {
 	type LayoutProviderId,
 	type LayoutSettings,
 	type ParserBackend,
-} from "@/lib/pdf/layout/settings";
-import { errorMessage } from "@/lib/platform/notify";
-import { isTauri } from "@/lib/platform/tauri";
-import type { AppSettings } from "@/lib/settings";
-import { saveSettingsAsync } from "@/lib/settings";
+} from "@/lib/settings/pdf-layout";
 
 /**
  * When clearing a provider key, fall active backends back to local if they

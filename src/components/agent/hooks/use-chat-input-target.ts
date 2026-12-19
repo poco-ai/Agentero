@@ -7,7 +7,7 @@ import {
 } from "@/hooks/use-app-stores";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { zenScopeId } from "@/lib/agent/zen-store";
-import { sidebarChatState } from "@/lib/shell/sidebar-tabs";
+import { sidebarChatState } from "@/lib/workspace/sidebar-tabs";
 
 export function useChatInputTarget(): boolean {
 	const { scopeId } = useAgentSessionScope();

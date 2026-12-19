@@ -34,10 +34,6 @@ import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import type { LayoutPresetMode } from "@/lib/shell/layout-presets";
 import {
-	relayoutSidebarDock,
-	settleSidebarComparisons,
-} from "@/lib/shell/sidebar-tabs";
-import {
 	registerLayoutController,
 	setRightRailSlidingOut,
 	startUiChromeSync,
@@ -49,6 +45,10 @@ import {
 } from "@/lib/shell/window-fullscreen";
 import { setNotesSplit, toggleNotesSplit } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import {
+	relayoutSidebarDock,
+	settleSidebarComparisons,
+} from "@/lib/workspace/sidebar-tabs";
 import { getActiveTabId, getTabs } from "@/lib/workspace/store";
 import { tabHasNotesSplit, tabNotesEligible } from "@/lib/workspace/tabs";
 import { resolveActivePdfTabId } from "@/lib/workspace/viewer/pdf-viewer-registry";

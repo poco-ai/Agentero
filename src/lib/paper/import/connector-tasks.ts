@@ -15,9 +15,9 @@ import { connectorGetStatus } from "@/lib/paper/import/connector";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { currentWindowLabel } from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
-import { currentWindowLabel } from "@/lib/workspace/store";
 
 function project(event: ConnectorProgress) {
 	if (!event.key || !matchesVault(getVaultPath(), event.vaultPath)) return;

@@ -26,11 +26,9 @@ vi.mock("@/lib/workspace/navigation", () => ({
 	remapMovedWorkspacePaths,
 }));
 
-import {
-	planPaperPathChanges,
-	reconcileExternalLibraryChange,
-} from "@/lib/paper/library-sync";
+import { planPaperPathChanges } from "@/lib/paper/library-sync";
 import type { PaperLibraryRow } from "@/lib/paper/types";
+import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile";
 
 function row(id: string, path: string): PaperLibraryRow {
 	return { id, path } as PaperLibraryRow;

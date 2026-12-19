@@ -26,7 +26,6 @@ import { callCommandResult } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
-import { tryOpenWritingSource } from "@/lib/tex/editor-navigation";
 import { joinVaultPath, vaultPathExists, vaultRelativePath } from "@/lib/vault";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
 import { normalizeVaultRel } from "@/lib/wiki";
@@ -34,6 +33,7 @@ import { resolveAgentReference } from "@/lib/workspace/agent-reference";
 import { openPaper, openPath, openTab } from "@/lib/workspace/navigation";
 import { currentWindowLabel, getTabs } from "@/lib/workspace/store";
 import { findCanonicalTab } from "@/lib/workspace/tabs";
+import { tryOpenWritingSource } from "@/lib/workspace/tex/editor-navigation";
 
 function canonicalTabId(path: string): string | null {
 	return findCanonicalTab(getTabs(), path)?.id ?? null;
@@ -271,7 +271,9 @@ export async function openEvidenceLocation(
 	if (typeof line !== "number" || !vault) return;
 	const abs = joinVaultPath(vault, path);
 	if (/\.(tex|bib|cls|sty|bst)$/i.test(path)) {
-		const { navigateTexSource } = await import("@/lib/tex/editor-navigation");
+		const { navigateTexSource } = await import(
+			"@/lib/workspace/tex/editor-navigation"
+		);
 		navigateTexSource(abs, line);
 	} else if (/\.(md|mdx|markdown)$/i.test(path)) {
 		const { markdownEditorFor } = await import(

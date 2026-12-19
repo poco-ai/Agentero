@@ -1,5 +1,5 @@
 // A domain can depend on many files in a peer without a file-level cycle.
-// Keep the remaining reciprocal runtime dependencies explicit and reviewable.
+// Include lazy imports and type references so every domain has a single direction.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ const { modules, summary } = JSON.parse(
 		{ maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32" },
 	),
 );
-const domain = (path) => path.match(/^src\/lib\/([^/]+)\//)?.[1];
+const domain = (path) => path.match(/^src\/lib\/([^/]+?)(?:\/|\.tsx?$)/)?.[1];
 const edges = new Map();
 const counts = { runtime: 0, dynamic: 0, types: 0 };
 for (const { source, dependencies } of modules) {
@@ -41,31 +41,33 @@ for (const { source, dependencies } of modules) {
 		if (!to || from === to) continue;
 		const kind = type ? "types" : dep.dynamic ? "dynamic" : "runtime";
 		counts[kind]++;
-		if (kind === "runtime")
-			edges.set(`${from} ${to}`, `${source} -> ${dep.resolved}`);
+		if (!edges.has(from)) edges.set(from, new Map());
+		edges.get(from).set(to, `${source} -> ${dep.resolved} (${kind})`);
 	}
 }
-const pairs = [...edges.keys()]
-	.filter((pair) => {
-		const [a, b] = pair.split(" ");
-		return a < b && edges.has(`${b} ${a}`);
-	})
-	.sort();
-console.log("Cross-domain edges", counts, "reciprocal pairs", pairs.length);
-const baseline = new Set(
-	readFileSync(new URL("./domain-pairs.txt", import.meta.url), "utf8")
-		.trim()
-		.split(/\r?\n/),
-);
-for (const pair of pairs) {
-	if (baseline.has(pair)) continue;
-	console.error(
-		pair,
-		edges.get(pair),
-		edges.get(pair.split(" ").reverse().join(" ")),
-	);
-	process.exitCode = 1;
+
+// Walk domains, retaining one concrete import for each step of a cycle.
+const visited = new Set();
+const stack = [];
+function visit(name) {
+	const start = stack.indexOf(name);
+	if (start >= 0) {
+		const cycle = [...stack.slice(start), name];
+		console.error("Domain cycle:", cycle.join(" -> "));
+		for (let i = 1; i < cycle.length; i++) {
+			console.error(edges.get(cycle[i - 1]).get(cycle[i]));
+		}
+		process.exitCode = 1;
+		return;
+	}
+	if (visited.has(name)) return;
+	visited.add(name);
+	stack.push(name);
+	for (const next of edges.get(name)?.keys() ?? []) visit(next);
+	stack.pop();
 }
+for (const name of edges.keys()) visit(name);
+console.log("Cross-domain edges", counts, "domains", visited.size);
 for (const violation of summary.violations) {
 	console.error(violation.rule.name, violation.from, violation.to);
 	if (violation.rule.severity === "error") process.exitCode = 1;

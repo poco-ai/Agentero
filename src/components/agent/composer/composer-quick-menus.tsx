@@ -4,9 +4,9 @@ import { cleanSkillDisplayName } from "@/components/agent/composer/composer-inli
 import { COMPOSER_MENU_SURFACE } from "@/components/agent/composer/composer-menu-surface";
 import { PopoverContent } from "@/components/ui/popover";
 import type { AgentSkill } from "@/lib/agent";
-import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/agent/composer-focus";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { cn } from "@/lib/core/utils";
+import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/workspace/agent/composer-focus";
 
 const menuContentProps: Pick<
 	ComponentProps<typeof PopoverContent>,

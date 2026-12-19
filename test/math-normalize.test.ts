@@ -1,6 +1,6 @@
 import katex from "katex";
 import { describe, expect, it } from "vitest";
-import { normalizeMarkdownMath } from "@/lib/markdown/math-normalize";
+import { normalizeMarkdownMath } from "@/lib/math/markdown";
 
 function mathRegions(md: string): string[] {
 	return [...md.matchAll(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g)].map((m) => m[0]);

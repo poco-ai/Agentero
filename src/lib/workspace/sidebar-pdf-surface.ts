@@ -1,10 +1,10 @@
-import { registerPdfDocumentSurface } from "@/lib/pdf/document-surface";
 import {
 	closeSidebarTranslation,
 	openSidebarTranslation,
 	sidebarPanelTarget,
 	sidebarTranslationOpen,
-} from "@/lib/shell/sidebar-tabs";
+} from "@/lib/workspace/sidebar-tabs";
+import { registerPdfDocumentSurface } from "@/lib/workspace/viewer/pdf-document-surface";
 import { getSidebarDocuments, sidebarDocuments } from "./sidebar-documents";
 
 export function startSidebarPdfSurface() {

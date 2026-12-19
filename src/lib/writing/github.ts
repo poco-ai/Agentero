@@ -14,14 +14,14 @@ import {
 	normalizeBranch,
 	parseGitHubRemote,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 import { readWritingSyncPrefs } from "@/lib/writing/sync-prefs";
 
 export {
 	normalizeBranch,
 	parseGitHubRemote,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 
 export const WRITING_GITHUB_KEY = STORAGE_KEYS.writingGithub;
 

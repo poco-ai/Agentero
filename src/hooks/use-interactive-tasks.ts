@@ -4,7 +4,6 @@ import {
 	verifyJobExecutors,
 } from "@/lib/jobs/job-center";
 import { startTaskRuntime } from "@/lib/jobs/tasks";
-import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
 import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layout";
 import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
@@ -15,6 +14,7 @@ import {
 } from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath } from "@/lib/vault/store";
+import { registerImportTaskExecutor } from "@/lib/workspace/papers/import-tasks";
 
 /**
  * Gate JobCenter executor registration and HUD projection by window role:

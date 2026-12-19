@@ -17,13 +17,13 @@ import { normalizePath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { trackTexProject } from "@/lib/tex/auto-build";
 import { ensureTexBuildEvents } from "@/lib/tex/build-state";
-import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import { activeOutlineSectionId, type TexOutlineItem } from "@/lib/tex/outline";
 import {
 	type TexOutlineSnapshot,
 	texOutlineStore,
 } from "@/lib/tex/outline-bridge";
 import { normalizeTabPath } from "@/lib/workspace/tabs";
+import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
 
 const INDENT_STEP_REM = 0.75;
 

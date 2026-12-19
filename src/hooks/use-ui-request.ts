@@ -91,7 +91,7 @@ async function dispatch(payload: UiRequestPayload): Promise<boolean> {
 			}
 			if (view === "agent" || view === "annotations") {
 				const { openFeatureWindow } = await import(
-					"@/lib/shell/feature-window"
+					"@/lib/workspace/feature-window"
 				);
 				return openFeatureWindow(view);
 			}

@@ -53,33 +53,14 @@ pub(crate) async fn paper_move_service(
     .map_err(|error| AppError::message(format!("blocking task failed: {error}")))?
 }
 
-/// One-paper lookup behind `paper_get` / `remote_paper_get`: a trimmed `path`
-/// wins over `id`; both empty is an error. Wire shapes differ per transport
-/// (local `vaultPath`, remote `sessionId`) but validation, lookup and error
-/// text are shared, including the `papers::get_by_path` separator
-/// normalization.
+/// Local and remote desktop commands trim keys. The bridge preserves them.
 pub(crate) fn get_paper(
     root: &Path,
     path: Option<&str>,
     id: Option<&str>,
 ) -> Result<PaperRecord, CommandError> {
-    let result = if let Some(path) = path.map(str::trim).filter(|s| !s.is_empty()) {
-        let path = path.trim_matches('/').replace('\\', "/");
-        papers::get_by_path(root, &path)
-    } else if let Some(id) = id.map(str::trim).filter(|s| !s.is_empty()) {
-        papers::get_by_id(root, id)
-    } else {
-        return Err(CommandError::from(AppError::message(
-            "path or id is required",
-        )));
-    };
-    match result {
-        Ok(Some(row)) => Ok(row),
-        Ok(None) => Err(CommandError::from(AppError::message(
-            "paper not found in catalog",
-        ))),
-        Err(e) => Err(CommandError::from(e)),
-    }
+    super::query::get_by_path_or_id(root, path.map(str::trim), id.map(str::trim))
+        .map_err(CommandError::from)
 }
 
 /// Normalize + validate a command-supplied vault-relative paper path:

@@ -41,7 +41,6 @@ import {
 import { toVaultRelative } from "@/lib/core/path";
 import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
-import { paperDirFromPath } from "@/lib/paper/detect";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { readPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
 import { tracePreview } from "@/lib/pdf/agent-trace/schema";
@@ -54,34 +53,35 @@ import {
 	annotationWikilinkAlias,
 	listPaperAnnotationSummaries,
 	type PaperAnnotationSummary,
-	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import { listPdfAskThreads } from "@/lib/pdf/ask/io";
 import { notifyError } from "@/lib/platform/notify";
 import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
-import {
-	type FeatureViewType,
-	readFeatureWindowView,
-	setCurrentWindowAlwaysOnTop,
-} from "@/lib/shell/feature-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
-import {
-	listenWorkspaceActive,
-	type WorkspaceActiveChangedPayload,
-} from "@/lib/shell/workspace-broadcast";
 import { joinVaultPath } from "@/lib/vault";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, refreshTree, setVaultPath } from "@/lib/vault/store";
+import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
 import {
 	rebuildWikiAndNotify,
 	shouldIgnoreInternalRenameEvent,
 } from "@/lib/wiki/store";
 import { openCitation } from "@/lib/workspace/actions";
+import {
+	type FeatureViewType,
+	readFeatureWindowView,
+	setCurrentWindowAlwaysOnTop,
+} from "@/lib/workspace/feature-window";
 import { attachWindowToVault } from "@/lib/workspace/vault-actions";
+import {
+	listenWorkspaceActive,
+	type WorkspaceActiveChangedPayload,
+} from "@/lib/workspace/workspace-broadcast";
 
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({

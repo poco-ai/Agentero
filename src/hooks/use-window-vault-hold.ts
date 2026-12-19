@@ -10,9 +10,9 @@ import { registerExternalLibraryReconciler } from "@/app/bootstrap/refresh-wave"
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { matchesVault } from "@/lib/core/path";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
-import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { holdWindowVault } from "@/lib/vault/window-hold";
+import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile";
 
 function canonicalVaultPath(path: string | null | undefined): string {
 	return (path ?? "").trim().replace(/[\\/]+$/, "");

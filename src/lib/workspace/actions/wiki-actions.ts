@@ -6,10 +6,7 @@ import i18n from "@/i18n";
 import { citationHrefFromWikiParts } from "@/lib/agent/citation-href";
 import { errorText } from "@/lib/core/error";
 import { paperDirFromPath } from "@/lib/paper";
-import {
-	lookupAnnotationRef,
-	paperAbsFromWikiTarget,
-} from "@/lib/pdf/annotation-ref";
+import { lookupAnnotationRef } from "@/lib/pdf/annotation-ref";
 import { notifyError } from "@/lib/platform/notify";
 import { createVaultFile, joinVaultPath, vaultPathExists } from "@/lib/vault";
 import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
@@ -20,6 +17,7 @@ import {
 	type WikiNavTarget,
 	wikiNavigationDestination,
 } from "@/lib/wiki";
+import { paperAbsFromWikiTarget } from "@/lib/wiki/annotation-link";
 import { rebuildWikiAndNotify, trackSelfWrittenPath } from "@/lib/wiki/store";
 import { tryOpenCitationHref } from "@/lib/workspace/actions/citation-actions";
 import { openPaper, openPath, openTab } from "@/lib/workspace/navigation";

@@ -64,7 +64,7 @@ import {
 import {
 	subscribeFeedDetail,
 	takePendingFeedDetailId,
-} from "@/lib/plaza/mention-open";
+} from "@/lib/workspace/actions/plaza-mention";
 
 const STALE_REFRESH_MS = 15 * 60 * 1000;
 

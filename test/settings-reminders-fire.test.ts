@@ -17,7 +17,7 @@ vi.mock("@/i18n", () => ({
 	default: { t: (key: string) => key },
 }));
 
-type ReminderModule = typeof import("@/lib/settings/reminders");
+type ReminderModule = typeof import("@/lib/shell/settings-reminders");
 
 async function load(): Promise<{
 	settingsStore: typeof import("@/lib/settings/store").settingsStore;
@@ -25,7 +25,7 @@ async function load(): Promise<{
 }> {
 	vi.resetModules();
 	const { settingsStore } = await import("@/lib/settings/store");
-	const reminders = await import("@/lib/settings/reminders");
+	const reminders = await import("@/lib/shell/settings-reminders");
 	return { settingsStore, reminders };
 }
 

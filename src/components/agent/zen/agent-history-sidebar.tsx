@@ -92,12 +92,10 @@ import {
 	type AgentTemplate,
 	deleteSession,
 } from "@/lib/agent/api";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	rememberDismissedAcpSession,
 	setUserHistoryTitle,
 } from "@/lib/agent/history-title-cache";
-import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import {
@@ -115,6 +113,8 @@ import { zenStore } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
 import { vaultDisplayName } from "@/lib/vault";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 
 type SidebarSessionRow = {
 	key: string;

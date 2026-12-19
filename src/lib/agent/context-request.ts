@@ -6,8 +6,6 @@
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { isVaultSelection } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import { pairedAskTranslation } from "@/lib/pdf/ask/prompt";
-import type { PdfAskThread } from "@/lib/pdf/ask/types";
 
 export type ContextSurface = "quick_chat" | "sidebar";
 
@@ -56,28 +54,9 @@ function selectionAnchor(
 	};
 }
 
-/** PDF Quick Chat: the open paper, page, and quote. The host adds the title. */
-export function pdfAskContextRequest(thread: PdfAskThread): ContextRequest {
-	const translation = pairedAskTranslation(thread.id);
-	return {
-		surface: "quick_chat",
-		question: "",
-		mode: "read_only",
-		anchors: [
-			{
-				kind: "selection",
-				paperPath: thread.paperPath || undefined,
-				page: thread.anchor.page,
-				quote: thread.anchor.quote,
-				translation,
-			},
-		],
-	};
-}
-
 /** Vault text Quick Chat. Web and plaza items are not vault sources. */
 export function textAskContextRequest(
-	thread: PdfAskThread,
+	thread: { anchor: { quote?: string } },
 	filePath: string,
 ): ContextRequest {
 	return {

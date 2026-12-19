@@ -55,6 +55,10 @@ import {
 } from "@/lib/tex/compile-store";
 import { rememberTexEngine } from "@/lib/tex/engine";
 import { getVaultPath } from "@/lib/vault/store";
+import {
+	isWritingCompiler,
+	setWritingProjectCompiler,
+} from "@/lib/vault/writing-manifest";
 import { compileTexProject } from "@/lib/workspace/actions";
 import {
 	COMPILE_SUCCESS_FLASH_MS,
@@ -68,10 +72,6 @@ import {
 	type WritingGitHubLink,
 	writingGitHubLinkFromConfig,
 } from "@/lib/writing/github";
-import {
-	isWritingCompiler,
-	setWritingProjectCompiler,
-} from "@/lib/writing/project-manifest";
 import {
 	closeWritingHistory,
 	openWritingHistory,

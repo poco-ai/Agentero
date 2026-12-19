@@ -47,12 +47,12 @@ import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
+import { uiStore } from "@/lib/shell/ui-store";
 import {
 	openOrActivateSidebarTarget,
 	sidebarSwarmState,
 	toggleSidebarTabs,
-} from "@/lib/shell/sidebar-tabs";
-import { uiStore } from "@/lib/shell/ui-store";
+} from "@/lib/workspace/sidebar-tabs";
 
 type PermissionMode = "auto" | "ask" | "restricted";
 

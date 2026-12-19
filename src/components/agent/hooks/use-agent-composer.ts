@@ -28,7 +28,6 @@ import {
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
 import type { ChatLine } from "@/lib/agent/chat-state";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	appendMissingInlineTokens,
 	encodeCommandToken,
@@ -47,12 +46,7 @@ import {
 	replaceSelectionToken,
 	replaceTrailingTriggerWithToken,
 } from "@/lib/agent/composer-inline-tokens";
-import {
-	subscribePendingAgentComposerPrompt,
-	takePendingAgentComposerPrompt,
-} from "@/lib/agent/composer-seed";
 import { composerScopeKey } from "@/lib/agent/composer-state";
-import { subscribeComposerAttachments } from "@/lib/agent/context-attach";
 import {
 	contextPathDisplayName,
 	normalizeContextPath,
@@ -98,7 +92,6 @@ import {
 	type VisualMarkerBaseline,
 } from "@/lib/agent/visual-marker-sync";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
-
 import { draggedFeedMentionPath, isFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	collectUserPromptTexts,
@@ -114,6 +107,12 @@ import {
 	dataTransferTypes,
 } from "@/lib/vault/file-accept";
 import { toVaultRelative } from "@/lib/wiki";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import {
+	subscribePendingAgentComposerPrompt,
+	takePendingAgentComposerPrompt,
+} from "@/lib/workspace/agent/composer-seed";
+import { subscribeComposerAttachments } from "@/lib/workspace/agent/context-attach";
 
 export type UseAgentComposerOptions = {
 	refs: Pick<

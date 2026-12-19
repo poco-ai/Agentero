@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/hover-card";
 import { useWikiStore } from "@/hooks/use-app-stores";
 import { useDebouncedValue } from "@/hooks/use-debounce";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {
 	countChars,
 	countWords,
@@ -19,7 +20,6 @@ import {
 } from "@/lib/markdown/stats";
 import { isMarkdownPath } from "@/lib/vault/fs";
 import { getBacklinks, type ResolvedLink } from "@/lib/wiki";
-import { navigateWiki } from "@/lib/workspace/actions";
 
 /**
  * Word/char counts walk every leaf of the document, so they must not run per
@@ -44,7 +44,6 @@ function fragmentLabel(link: ResolvedLink): string | null {
 
 type EditorStatusInfoProps = {
 	filePath?: string | null;
-	vaultPath?: string | null;
 };
 
 /**
@@ -52,10 +51,9 @@ type EditorStatusInfoProps = {
  * inside the bar, so the `@container/statusbar` container queries below read
  * the bar's width.
  */
-export function EditorStatusInfo({
-	filePath,
-	vaultPath,
-}: EditorStatusInfoProps) {
+export function EditorStatusInfo({ filePath }: EditorStatusInfoProps) {
+	const wikiNav = useWikiNav();
+	const vaultPath = wikiNav?.vaultPath;
 	const { t } = useTranslation("editor");
 	const wikiIndexRevision = useWikiStore((s) => s.wikiIndexRevision);
 	const [backlinks, setBacklinks] = useState<ResolvedLink[]>([]);
@@ -118,7 +116,7 @@ export function EditorStatusInfo({
 
 	const handleNavigate = (link: ResolvedLink) => {
 		const source = link.occurrence.source;
-		void navigateWiki({
+		wikiNav?.onWikiNavigate({
 			targetRaw: source,
 			path: source,
 			status: "resolved",

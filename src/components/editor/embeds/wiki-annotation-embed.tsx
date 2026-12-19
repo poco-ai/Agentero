@@ -21,7 +21,6 @@ import {
 	type AnnotationRef,
 	annotationAnchorY,
 	lookupAnnotationRef,
-	paperAbsFromWikiTarget,
 } from "@/lib/pdf/annotation-ref";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 import {
@@ -36,6 +35,7 @@ import {
 import { ANNOTATIONS_JSON, MARKS_FOLDER } from "@/lib/pdf/selection/marks-io";
 import { joinVaultPath } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
+import { paperAbsFromWikiTarget } from "@/lib/wiki/annotation-link";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 
 const ANNOTATION_REF_CACHE_LIMIT = 64;

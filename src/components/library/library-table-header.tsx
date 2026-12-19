@@ -63,10 +63,10 @@ import {
 import { useCustomProperties } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
 import type { CustomProperty } from "@/lib/paper/custom-properties-store";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { ReadingState } from "@/lib/paper/reading-progress";
 import type { PaperTag } from "@/lib/paper/tags";
 import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 /** Reading-state filter options, in the order a reader works through them. */
 const READING_FILTER_OPTIONS: readonly (ReadingState | "all")[] = [

@@ -47,12 +47,9 @@ import {
 import {
 	discoverCitingPapers,
 	downloadAllMissingAssets,
-	downloadPaperAssetsAction,
 	editPaperMetaFromTree,
 	libraryExport,
 	libraryImport,
-	paperTagsChange,
-	readPaper,
 	rescanLibraryPapers,
 } from "@/lib/paper/library-actions";
 import { notifyError } from "@/lib/platform/notify";
@@ -79,6 +76,11 @@ import {
 	selectLibrary,
 	selectTrash,
 } from "@/lib/workspace/actions";
+import { paperTagsChange } from "@/lib/workspace/papers/actions";
+import {
+	downloadPaperAssetsAction,
+	readPaper,
+} from "@/lib/workspace/papers/assets";
 import {
 	cancelCreate,
 	cancelRenamePath,

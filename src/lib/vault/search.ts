@@ -4,7 +4,6 @@
  */
 
 import { commands } from "@/generated/bindings";
-import { track } from "@/lib/activity";
 import { callCommand } from "@/lib/platform/ipc";
 import { perfOp } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
@@ -47,20 +46,12 @@ export async function searchVault(opts: {
 				}),
 			{ fallback: "vault_search failed" },
 		);
-		const result: VaultSearchResult = {
+		return {
 			truncated: wire.truncated,
 			hits: wire.hits.map((hit) => ({
 				...hit,
 				paperPath: hit.paperPath ?? undefined,
 			})),
 		};
-		track("search.query", {
-			extra: {
-				q: query,
-				hits: result.hits.length,
-				truncated: result.truncated,
-			},
-		});
-		return result;
 	});
 }

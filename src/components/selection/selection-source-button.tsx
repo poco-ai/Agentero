@@ -1,9 +1,9 @@
 import { LocateFixed } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { selectionLineLabel } from "@/lib/agent/selection-line-label";
-import { navigateToSelection } from "@/lib/agent/selection-navigation";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import { cn } from "@/lib/core/utils";
+import { navigateToSelection } from "@/lib/workspace/agent/selection-navigation";
 export function SelectionSourceButton({
 	selection,
 	className,

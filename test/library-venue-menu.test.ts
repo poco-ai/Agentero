@@ -6,8 +6,8 @@ import i18n from "@/app/bootstrap/i18n";
 import type { CellT } from "@/components/library/library-row-utils";
 import { LibraryTableHeader } from "@/components/library/library-table-header";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 const columns: LibraryColumnPref[] = [
 	{ key: "title", visible: true },

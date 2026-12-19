@@ -5,6 +5,8 @@ import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { bridgeRpc } from "@/lib/bridge/client";
+import { getBridgePaper } from "@/lib/paper/catalog/bridge";
+import { matchesCatalogPaper } from "@/lib/paper/paths";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { notifyError } from "@/lib/platform/notify";
 import {
@@ -248,8 +250,7 @@ export function MobileInbox({
 			void libraryState.refresh();
 			return;
 		}
-		const matches = (paper: PaperMetadata) =>
-			item.id ? paper.id === item.id : paper.path === item.path;
+		const matches = (paper: PaperMetadata) => matchesCatalogPaper(paper, item);
 		const cached =
 			libraryState.papers.find(matches) ??
 			libraryState.pins.find((pin) => matches(pin.paper))?.paper;
@@ -261,9 +262,7 @@ export function MobileInbox({
 		setOpening(item.text);
 		try {
 			if (!connected || !item.path) throw new Error();
-			const paper = await bridgeRpc<PaperMetadata>("paper_get", {
-				path: item.path,
-			});
+			const paper = await getBridgePaper(item.path);
 			if (!matches(paper)) throw new Error();
 			if (pending.current === item) openPaper(paper);
 		} catch {
@@ -588,7 +587,7 @@ function LegacyMatches({
 			)}
 			{rows.map((paper) => (
 				<button
-					key={paper.id}
+					key={paper.path || paper.id}
 					type="button"
 					className="block min-h-11 w-full break-words py-3 text-left"
 					onClick={() => onOpen(paper)}

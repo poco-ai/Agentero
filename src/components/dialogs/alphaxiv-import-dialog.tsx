@@ -34,7 +34,6 @@ import {
 	alphaXivRowKey,
 	arxivMatchKey,
 	formatAlphaXivAddedAt,
-	importAlphaXivPlan,
 	libraryArxivIds,
 	planAlphaXivImport,
 } from "@/lib/paper/alphaxiv-import";
@@ -51,6 +50,7 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { openPaper } from "@/lib/workspace/actions";
+import { importAlphaXivPlan } from "@/lib/workspace/papers/alphaxiv-import";
 
 type FolderNode = { folder: AlphaXivFolder; depth: number };
 

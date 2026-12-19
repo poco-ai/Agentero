@@ -16,7 +16,7 @@ import {
 	registerPlazaMentionEntries,
 	splitContextPaths,
 } from "@/lib/agent/plaza-mention";
-import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
+import { assembleTurnPrompt } from "@/lib/workspace/agent/turn-prompt";
 
 const t = ((key: string) => key) as unknown as TFunction<"agent", undefined>;
 

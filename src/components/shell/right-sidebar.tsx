@@ -96,20 +96,6 @@ import {
 	setLauncherItemPinned,
 	sidebarLauncherPinsStore,
 } from "@/lib/shell/sidebar-launcher-pins";
-import {
-	newSidebarTab,
-	sidebarLauncherNotesPath,
-} from "@/lib/shell/sidebar-tab-actions";
-import {
-	closeSidebarTab,
-	connectSidebarDock,
-	openOrActivateSidebarTarget,
-	type SidebarAgentTarget,
-	type SidebarPanelParams,
-	sidebarExtraNotePath,
-	switchSidebarPaperNote,
-	updateSidebarAgentTarget,
-} from "@/lib/shell/sidebar-tabs";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -146,6 +132,20 @@ import {
 	sidebarLauncherFileTarget,
 	sidebarPaperTitle,
 } from "@/lib/workspace/sidebar-files";
+import {
+	newSidebarTab,
+	sidebarLauncherNotesPath,
+} from "@/lib/workspace/sidebar-tab-actions";
+import {
+	closeSidebarTab,
+	connectSidebarDock,
+	openOrActivateSidebarTarget,
+	type SidebarAgentTarget,
+	type SidebarPanelParams,
+	sidebarExtraNotePath,
+	switchSidebarPaperNote,
+	updateSidebarAgentTarget,
+} from "@/lib/workspace/sidebar-tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
 
 // The panel stays out of the first paint. Once the vault is open and the main

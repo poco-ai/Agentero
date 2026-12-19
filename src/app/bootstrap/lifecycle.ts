@@ -19,11 +19,9 @@ import {
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
-import { rebaseAgentWindowForVaultSwitch } from "@/lib/agent/agent-window";
 import { sessionMetaStore } from "@/lib/agent/session-meta-store";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { matchesVault } from "@/lib/core/path";
-import { startLabListeners } from "@/lib/experiments/lab-store";
 import {
 	reconcileProjectedJobsForVault,
 	registerActiveVaultLookup,
@@ -42,7 +40,6 @@ import {
 	clearLibraryVaultState,
 	refreshLibrary,
 } from "@/lib/paper/library-store";
-import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
@@ -51,10 +48,6 @@ import { perfActive, perfFollow } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
 import { recommendArxiv } from "@/lib/recommend";
 import { clearReviewVaultState, initVaultReview } from "@/lib/review/store";
-import {
-	clearAgentHandoffIncomplete,
-	isFeatureViewType,
-} from "@/lib/shell/feature-window";
 import {
 	clearUiVaultState,
 	setFeaturePoppedOut,
@@ -83,6 +76,13 @@ import {
 	remapMovedWorkspacePaths,
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
+import { rebaseAgentWindowForVaultSwitch } from "@/lib/workspace/agent/agent-window";
+import { startLabListeners } from "@/lib/workspace/experiment-listeners";
+import {
+	clearAgentHandoffIncomplete,
+	isFeatureViewType,
+} from "@/lib/workspace/feature-window";
+import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile";
 import { seedVaultSkills } from "@/lib/workspace/vault-actions";
 import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
 

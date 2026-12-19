@@ -41,11 +41,11 @@ import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
-import { runTranslate } from "@/lib/translate";
 import {
 	DEFAULT_TRANSLATE_CONCURRENCY,
 	normalizeTranslateConcurrency,
-} from "@/lib/translate/defaults";
+} from "@/lib/settings/translate-defaults";
+import { runTranslate } from "@/lib/translate";
 import { isTranslateTransportError } from "@/lib/translate/errors";
 import { langsFromSettings } from "@/lib/translate/lang";
 import {

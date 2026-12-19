@@ -1,5 +1,5 @@
-import { removeSidebarViewForTransfer } from "@/lib/shell/sidebar-tabs";
 import { trashOpenResources } from "@/lib/workspace/resource-change";
+import { removeSidebarViewForTransfer } from "@/lib/workspace/sidebar-tabs";
 /**
  * Vault actions: vault switching, tree CRUD (create/trash/move/rename),
  * Finder/terminal reveal, and recycle-bin maintenance. Cross-domain effects
@@ -100,8 +100,8 @@ import {
 	setVaultPath,
 	vaultStore,
 } from "@/lib/vault/store";
+import { isWritingProjectMetadataPath } from "@/lib/vault/writing-manifest";
 import { moveVaultPath, normalizeVaultRel } from "@/lib/wiki";
-import { syncMovedPaths } from "@/lib/wiki/actions";
 import {
 	rebuildWikiAndNotify,
 	trackInternalRenamePaths,
@@ -111,6 +111,7 @@ import {
 	dirtyVaultPaths,
 	openPath,
 } from "@/lib/workspace/actions";
+import { syncMovedPaths } from "@/lib/workspace/actions/wiki-rename";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import {
 	openWritingSourceAt,
@@ -126,7 +127,6 @@ import {
 	setActiveTabId,
 } from "@/lib/workspace/store";
 import { basenameOf, saveWorkspaceLayout } from "@/lib/workspace/tabs";
-import { isWritingProjectMetadataPath } from "@/lib/writing/project-manifest";
 
 /** Drop the open workspace when a restored vault is gone. */
 function resetOpenTabs(): void {
@@ -400,7 +400,9 @@ export function seedVaultSkills(path: string): void {
 			}
 			const result = await ensureVault(path, i18n.language);
 			if (getVaultPath() === path) {
-				const { checkInstructions } = await import("@/lib/vault/instructions");
+				const { checkInstructions } = await import(
+					"@/lib/shell/instruction-reminder"
+				);
 				void checkInstructions(path).catch(() => {
 					/* optional check on open */
 				});

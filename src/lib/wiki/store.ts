@@ -14,12 +14,12 @@ import {
 import { perfOp, perfWait } from "@/lib/platform/perf";
 import { isResearchTablePath } from "@/lib/research-table/model";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
+import { normalizePathKey } from "@/lib/vault/path";
+import { isWikiTargetPath } from "@/lib/vault/path-kinds";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 import { getVaultPath } from "@/lib/vault/store";
 import { rebuildWikiIndex, type WikiExternalRenamePreview } from "@/lib/wiki";
 import { notifyWikiEmbedTargets } from "@/lib/wiki/embed-refresh";
-import { isWikiTargetPath } from "@/lib/wiki/target-path";
-import { normalizeTabPath } from "@/lib/workspace/tabs";
 
 export type ExternalRenameFailure = {
 	from: string;
@@ -157,7 +157,7 @@ const SELF_WRITE_ECHO_TTL_MS = 4000;
  * lets editor reload ignore that same body even if the tab seed is still stale.
  */
 export function trackSelfWrittenPath(path: string, content?: string): void {
-	selfWrittenPaths.set(normalizeTabPath(path), {
+	selfWrittenPaths.set(normalizePathKey(path), {
 		expiresAt: Date.now() + SELF_WRITE_ECHO_TTL_MS,
 		...(content !== undefined ? { content } : {}),
 	});
@@ -167,7 +167,7 @@ function selfWriteEcho(
 	absPath: string,
 ): { expiresAt: number; content?: string } | null {
 	const now = Date.now();
-	const normalized = normalizeTabPath(absPath);
+	const normalized = normalizePathKey(absPath);
 	let matched: { expiresAt: number; content?: string } | null = null;
 	for (const [path, entry] of selfWrittenPaths) {
 		if (entry.expiresAt <= now) {
@@ -196,7 +196,7 @@ export function trackInternalRenamePaths(
 	expiresAt: number,
 ): void {
 	for (const path of paths) {
-		internalRenamePaths.set(normalizeTabPath(path), expiresAt);
+		internalRenamePaths.set(normalizePathKey(path), expiresAt);
 	}
 }
 
@@ -211,7 +211,7 @@ export function shouldIgnoreInternalRenameEvent(
 		return false;
 	}
 	return payload.paths.every((path) => {
-		const normalized = normalizeTabPath(path);
+		const normalized = normalizePathKey(path);
 		for (const tracked of internalRenamePaths.keys()) {
 			if (
 				normalized === tracked ||

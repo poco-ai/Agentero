@@ -21,10 +21,7 @@ import {
 } from "@/hooks/use-app-stores";
 import { matchesVault } from "@/lib/core/path";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
-import {
-	openLibraryPaper,
-	rescanLibraryPapers,
-} from "@/lib/paper/library-actions";
+import { rescanLibraryPapers } from "@/lib/paper/library-actions";
 import { setLibraryQuery } from "@/lib/paper/library-store";
 import {
 	setTabAsks,
@@ -42,7 +39,6 @@ import {
 	refreshTree,
 	setTreeSelectedPath,
 } from "@/lib/vault/store";
-import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import {
 	closePlazaTabs,
 	closeTab,
@@ -58,7 +54,9 @@ import {
 	rehydrateMisclassifiedPaperTabs,
 	selectLibrary,
 } from "@/lib/workspace/actions";
+import { renameWikiHeadingAction } from "@/lib/workspace/actions/wiki-rename";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
+import { openLibraryPaper } from "@/lib/workspace/papers/actions";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
 import {
 	currentWindowLabel,

@@ -1,35 +1,21 @@
-/**
- * Library actions: rescan, bibliography import/export, asset downloads, the
- * paper-reader workflow, and tag persistence. Long operations surface in the
- * background-tasks panel.
- */
-
+/** Library operations shared by import, batch jobs and desktop actions. */
 import type { ExportSelection } from "@/generated/bindings";
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
 import { errorText } from "@/lib/core/error";
+import { toVaultRelative } from "@/lib/core/path";
 import { enqueueTask, enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
-	detectPaperDirectory,
 	isPublicationDateInput,
-	notesPathForPaper,
 	type PaperMetadata,
-	type PaperTag,
-	paperCatalogPath,
-	paperDirFromPath,
 	publicationDateText,
 	resolvePapersParentDir,
 } from "@/lib/paper";
 import {
-	copyPaperFolder,
 	type PaperMetaPatch,
 	previewPaperExport,
 	rescanPapers,
-	resolveIdentifierMetadata,
-	setPaperTags,
-	syncPublication,
-	updatePaperMeta,
 } from "@/lib/paper/api";
 import type {
 	PaperCitationStyle,
@@ -38,39 +24,17 @@ import type {
 import {
 	libraryStore,
 	refreshLibrary,
-	scheduleLibraryRefresh,
 	setEditMetaDraft,
 	setLibraryIoBusy,
-	setLibraryPapers,
 	setLibraryRescanning,
 } from "@/lib/paper/library-store";
 import { isOpenReviewDownloadFailure } from "@/lib/paper/openreview-download";
-import {
-	maybeAutoRunPaperReader,
-	paperAssetsReadyForReader,
-	runPaperReaderWorkflow,
-} from "@/lib/paper/reader";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
-import {
-	notifyError,
-	notifySuccess,
-	notifyWarning,
-} from "@/lib/platform/notify";
-import type { FileNode } from "@/lib/vault";
-import { joinVaultPath, readVaultFile } from "@/lib/vault";
-import { normalizePathKey } from "@/lib/vault/path";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
-import { toVaultRelative } from "@/lib/wiki";
-import { rebuildWikiAndNotify } from "@/lib/wiki/store";
-import { openPaper, syncUpdatedPaperTabs } from "@/lib/workspace/actions";
-import {
-	refreshTabNotes,
-	setTabs,
-	workspaceStore,
-} from "@/lib/workspace/store";
 
 /** Import target directory derived from the current tree selection. */
 export function currentLookupParentDir(): string {
@@ -252,7 +216,7 @@ export async function libraryImport(parentDir?: string): Promise<void> {
  * layout pass; byte progress projects into the tasks panel. Returns the
  * post-download asset flags for follow-up workflows (reader).
  */
-async function runPaperAssetsDownload(vaultPath: string, rel: string) {
+export async function runPaperAssetsDownload(vaultPath: string, rel: string) {
 	await enqueueTaskSettled({ kind: "downloadAssets", vaultPath, path: rel });
 	await refreshTree(vaultPath);
 	await refreshLibrary();
@@ -282,105 +246,9 @@ async function runPaperAssetsDownload(vaultPath: string, rel: string) {
 }
 
 /**
- * On-demand assets: missing local PDF, and/or arXiv TeX when fetchable but
- * absent. Auto-runs the paper reader afterwards when everything is ready.
- */
-export async function downloadPaperAssetsAction(node: FileNode): Promise<void> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return;
-	const rel = toVaultRelative(vaultPath, node.path)
-		.replace(/\\/g, "/")
-		.replace(/^\/+|\/+$/g, "");
-	try {
-		const assets = await runPaperAssetsDownload(vaultPath, rel);
-		// After PDF/TeX/PAPER.md ready → auto paper-reader with task progress.
-		if (
-			paperAssetsReadyForReader({
-				pdf: assets.pdf,
-				tex: assets.tex,
-				paperMd: assets.paperMd,
-			})
-		) {
-			// Fire-and-forget: reader progress shows in the task bar. Do NOT
-			// await — awaiting keeps every paper row busy during reading.
-			void maybeAutoRunPaperReader({
-				vaultRoot: vaultPath,
-				paperPath: rel,
-				assetsReady: true,
-			})
-				.then(async (started) => {
-					if (!started) return;
-					await refreshLibrary();
-					const notesAbs = notesPathForPaper(node.path);
-					try {
-						const content = await readVaultFile(notesAbs);
-						refreshTabNotes(node.path, content);
-					} catch {
-						// ignore
-					}
-				})
-				.catch((e) => {
-					notifyError(errorText(e));
-				});
-		}
-	} catch (e) {
-		if (!isOpenReviewDownloadFailure(e)) notifyError(errorText(e));
-	}
-}
-
-/**
  * Library-table row action: re-download assets (PDF / TeX) from the paper's
  * upstream source — the row for papers synced without bulky attachments.
  */
-/**
- * Duplicate library papers into one `papers/` folder ("copy to folder").
- *
- * Batch-safe: a paper whose target already exists only fails that paper, and
- * the summary toast reports the counts. The library is refreshed so the copies
- * appear as their own rows (same logical id, different path).
- */
-export async function copyLibraryPapersTo(
-	papers: PaperMetadata[],
-	destParentRel: string,
-): Promise<void> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return;
-	if (isRemoteVaultHandle(vaultPath)) {
-		notifyError(i18n.t("sidebar:fileTree.copyDesktopOnly"));
-		return;
-	}
-	const rels = papers
-		.map((paper) => paper.path?.replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""))
-		.filter((rel): rel is string => Boolean(rel));
-	if (rels.length === 0) return;
-	let copied = 0;
-	let failed = 0;
-	for (const rel of rels) {
-		try {
-			await copyPaperFolder(vaultPath, rel, destParentRel);
-			copied++;
-		} catch {
-			failed++;
-		}
-	}
-	await refreshTree(vaultPath);
-	await refreshLibrary();
-	if (copied > 0) await rebuildWikiAndNotify(vaultPath);
-	if (copied > 0) {
-		notifySuccess(
-			i18n.t("sidebar:papersLibrary.copy.copied", {
-				count: copied,
-				folder: destParentRel || "papers",
-			}),
-		);
-	}
-	if (failed > 0) {
-		notifyWarning(
-			i18n.t("sidebar:papersLibrary.copy.failed", { count: failed }),
-		);
-	}
-}
-
 export async function downloadLibraryPaper(
 	paper: PaperMetadata,
 ): Promise<void> {
@@ -392,84 +260,6 @@ export async function downloadLibraryPaper(
 	} catch (e) {
 		if (!isOpenReviewDownloadFailure(e)) notifyError(errorText(e));
 	}
-}
-
-/** Papers whose `webpage.html` snapshot is being re-fetched; dedupes submits. */
-const recapturingWebpages = new Set<string>();
-
-/**
- * Re-fetch the offline snapshot of an HTML-imported paper
- * (`<paperDir>/webpage.html`). Success refreshes the tree/library and points
- * open paper tabs at the new snapshot; the Host owns the fetch and sanitizing.
- */
-export async function recaptureWebpageSnapshot(
-	vaultPath: string | null,
-	paper: PaperMetadata,
-): Promise<void> {
-	if (!vaultPath || isRemoteVaultHandle(vaultPath)) return;
-	const rel = (paper.path ?? "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-	if (!rel || recapturingWebpages.has(rel)) return;
-	recapturingWebpages.add(rel);
-	try {
-		await callCommand(() => commands.paperRecaptureWebpage(vaultPath, rel), {
-			fallback: "webpage recapture failed",
-		});
-		const paperAbs = joinVaultPath(vaultPath, rel);
-		const archivePath = joinVaultPath(paperAbs, "webpage.html");
-		setTabs((prev) =>
-			prev.map((tab) => {
-				const samePaper =
-					normalizePathKey(tab.path) === normalizePathKey(paperAbs) ||
-					Boolean(
-						tab.paperMeta?.path &&
-							tab.paperMeta.path
-								.replace(/\\/g, "/")
-								.replace(/^\/+|\/+$/g, "") === rel,
-					);
-				if (!samePaper) return tab;
-				return {
-					...tab,
-					htmlArchivePath: archivePath,
-					htmlKey: tab.htmlKey + 1,
-				};
-			}),
-		);
-		await refreshTree(vaultPath);
-		await refreshLibrary();
-		notifySuccess(i18n.t("sidebar:papersLibrary.recaptureWebpageDone"));
-	} catch (e) {
-		notifyError(errorText(e));
-	} finally {
-		recapturingWebpages.delete(rel);
-	}
-}
-
-/**
- * paper-reader workflow: manual read on complete + unread papers.
- * Progress surfaces in the bottom-left background tasks panel.
- */
-export async function readPaper(node: FileNode): Promise<void> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return;
-	const rel = toVaultRelative(vaultPath, node.path)
-		.replace(/\\/g, "/")
-		.replace(/^\/+|\/+$/g, "");
-	// Fire-and-forget: reader progress shows in the bottom-left task bar.
-	void runPaperReaderWorkflow({ vaultRoot: vaultPath, paperPath: rel })
-		.then(async () => {
-			await refreshLibrary();
-			// Refresh NOTES pane if this paper is open in a tab.
-			const notesAbs = notesPathForPaper(node.path);
-			try {
-				const content = await readVaultFile(notesAbs);
-				refreshTabNotes(node.path, content);
-			} catch {
-				// ignore
-			}
-		})
-		.catch((e) => {
-			notifyError(errorText(e));
-		});
 }
 
 /**
@@ -488,123 +278,6 @@ export async function downloadAllMissingAssets(): Promise<void> {
 		});
 	} catch (e) {
 		notifyError(errorText(e));
-	}
-}
-
-export function openLibraryPaper(paper: PaperMetadata): void {
-	const vaultPath = getVaultPath();
-	if (!vaultPath || !paper.path) return;
-	openPaper(joinVaultPath(vaultPath, paper.path));
-}
-
-/**
- * Vault-relative catalog path for a paper, or `""` when it cannot be resolved.
- * Prefers `meta.path`; projections may omit it, so fall back to the folder of
- * the tab that has this paper open.
- */
-export async function resolvePaperCatalogRel(
-	paperMeta: PaperMetadata,
-): Promise<string> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return "";
-	const path = (paperMeta.path ?? "")
-		.replace(/\\/g, "/")
-		.replace(/^\/+|\/+$/g, "");
-	if (path) return path;
-	const matchingTab = workspaceStore
-		.getState()
-		.tabs.find((tab) => tab.paperMeta?.id === paperMeta.id);
-	const selectedPath = matchingTab?.path ?? null;
-	if (!selectedPath) return "";
-	let paperDir = paperDirFromPath(
-		selectedPath,
-		vaultStore.getState().paperFolders,
-	);
-	if (!paperDir && (await detectPaperDirectory(selectedPath))) {
-		paperDir = selectedPath.replace(/[\\/]+$/, "");
-	}
-	return paperCatalogPath(paperDir ?? "", vaultPath) ?? "";
-}
-
-/** Persist Paper Info tags for the displayed paper and sync library + open tabs. */
-export async function paperTagsChange(
-	paperMeta: PaperMetadata,
-	tags: PaperTag[],
-): Promise<PaperMetadata | null> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return null;
-	const path = await resolvePaperCatalogRel(paperMeta);
-	if (!path) {
-		notifyError(i18n.t("sidebar:paperInfo.tagsSaveFailed"));
-		return null;
-	}
-	try {
-		const updated = await setPaperTags(vaultPath, path, tags);
-		track("paper.tag", {
-			path,
-			extra: { op: "set", tagCount: tags.length },
-		});
-		setLibraryPapers((prev) =>
-			prev.map((p) => {
-				const key = p.path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-				return key === path ? { ...p, ...updated } : p;
-			}),
-		);
-		setTabs((prev) =>
-			prev.map((tab) => {
-				if (!tab.paperMeta) return tab;
-				const key = tab.paperMeta.path
-					.replace(/\\/g, "/")
-					.replace(/^\/+|\/+$/g, "");
-				const samePath = key === path;
-				const sameOpenPaper = !key && tab.paperMeta.id === paperMeta.id;
-				if (!samePath && !sameOpenPaper) return tab;
-				return {
-					...tab,
-					paperMeta: {
-						...tab.paperMeta,
-						...updated,
-					},
-				};
-			}),
-		);
-		return { ...paperMeta, ...updated };
-	} catch (e) {
-		notifyError(errorText(e));
-		return null;
-	}
-}
-
-/** Apply a manual metadata patch and sync library + open tabs. */
-export async function paperMetaChange(
-	paperMeta: PaperMetadata,
-	patch: PaperMetaPatch,
-): Promise<PaperMetadata | null> {
-	const vaultPath = getVaultPath();
-	if (!vaultPath) return null;
-	const path = await resolvePaperCatalogRel(paperMeta);
-	if (!path) {
-		notifyError(i18n.t("sidebar:paperInfo.editMeta.saveFailed"));
-		return null;
-	}
-	try {
-		const updated = await updatePaperMeta(vaultPath, path, patch);
-		track("paper.edit-meta", {
-			path,
-			extra: { fields: Object.keys(patch) },
-		});
-		// Host returns the full record; omitted optional fields were cleared.
-		setLibraryPapers((prev) =>
-			prev.map((p) => {
-				const key = p.path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-				return key === path ? { ...updated, has_pdf: p.has_pdf } : p;
-			}),
-		);
-		syncUpdatedPaperTabs(vaultPath, path, updated, paperMeta.id);
-		return updated;
-	} catch (e) {
-		notifyError(errorText(e));
-		return null;
 	}
 }
 
@@ -700,49 +373,4 @@ export function resolvedMetaPatch(meta: PaperMetadata): PaperMetaPatch {
 		patch.citationCount = meta.citation_count;
 	}
 	return patch;
-}
-
-/**
- * Re-resolve external metadata for a single paper. Used by the row context menu.
- */
-export async function refreshPaperMetadata(
-	vaultPath: string | null | undefined,
-	paper: PaperMetadata,
-): Promise<void> {
-	if (!vaultPath || isRemoteVaultHandle(vaultPath)) return;
-	if (!paper.path) return;
-	const text =
-		paper.doi?.trim() || paper.arxiv_id?.trim() || paper.title?.trim();
-	if (!text) {
-		notifyError(i18n.t("sidebar:papersLibrary.refreshMetadataNoTargets"));
-		return;
-	}
-	try {
-		const meta = await resolveIdentifierMetadata(text);
-		const patch = resolvedMetaPatch(meta);
-
-		if (Object.keys(patch).length > 0) {
-			const updated = await updatePaperMeta(vaultPath, paper.path, patch);
-			syncUpdatedPaperTabs(vaultPath, paper.path, updated, paper.id);
-			scheduleLibraryRefresh();
-			notifySuccess(i18n.t("sidebar:papersLibrary.refreshMetadataDone"));
-		} else {
-			notifyWarning(i18n.t("sidebar:papersLibrary.refreshMetadataEmpty"));
-		}
-		try {
-			await syncPublication(vaultPath, [paper.path]);
-			scheduleLibraryRefresh();
-		} catch (e) {
-			logger.warn("publication sync after single refresh failed", {
-				path: paper.path,
-				error: errorText(e),
-			});
-		}
-	} catch (e) {
-		logger.error("refresh paper metadata failed", {
-			path: paper.path,
-			error: String(e),
-		});
-		notifyError(i18n.t("sidebar:papersLibrary.refreshMetadataFailed"));
-	}
 }

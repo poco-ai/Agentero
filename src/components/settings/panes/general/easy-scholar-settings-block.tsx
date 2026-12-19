@@ -21,8 +21,8 @@ import {
 	type EasyScholarProbeStatus,
 	probeEasyScholarKey,
 } from "@/lib/easyscholar";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { openExternalUrl } from "@/lib/platform/open-external";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 export function EasyScholarSettingsBlock({
 	savedKey,

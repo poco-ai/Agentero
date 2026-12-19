@@ -2,7 +2,6 @@ import { createStore } from "zustand/vanilla";
 import {
 	type CampaignRecord_Serialize,
 	commands,
-	events,
 	type LabCreateCampaignArgs,
 	type LabMetricLogArgs,
 	type LabProposeRunArgs,
@@ -17,22 +16,12 @@ import {
 	type RunRecord_Serialize,
 } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { agentSessionStore } from "@/lib/agent/agent-session-store";
-import { matchesVault } from "@/lib/core/path";
-import { campaignIdFromVirtualPath } from "@/lib/experiments/path";
 import {
-	campaignTitleFor,
 	removeCampaignTitle,
 	setCampaignTitle,
 	setCampaignTitles,
 } from "@/lib/experiments/titles";
-import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
-import { isTauri } from "@/lib/platform/tauri";
-import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { openRightTab } from "@/lib/shell/ui-window-actions";
-import { getTabs, updateTab } from "@/lib/workspace/store";
 
 export type LabMachine = MachineConfig_Serialize;
 export type LabProbe = MachineProbe_Serialize;
@@ -77,7 +66,7 @@ export type LabState = {
 	logMetric: (args: LabMetricLogArgs) => Promise<LabRun>;
 };
 
-function mergeRunIntoMap(
+export function mergeRunIntoMap(
 	prev: Record<string, LabRun[]>,
 	run: LabRun,
 ): Record<string, LabRun[]> {
@@ -88,18 +77,6 @@ function mergeRunIntoMap(
 			? existing.map((r, i) => (i === idx ? run : r))
 			: [...existing, run];
 	return { ...prev, [run.campaignId]: nextList };
-}
-
-/** Keep campaign tabs named after the experiment instead of its slug id. */
-function syncCampaignTabs(
-	campaigns: ReadonlyArray<{ id: string; title: string }>,
-) {
-	setCampaignTitles(campaigns);
-	for (const tab of getTabs()) {
-		const campaignId = campaignIdFromVirtualPath(tab.path);
-		const title = campaignTitleFor(campaignId);
-		if (title && tab.title !== title) updateTab(tab.id, { title });
-	}
 }
 
 export const labStore = createStore<LabState>((set, get) => ({
@@ -185,7 +162,7 @@ export const labStore = createStore<LabState>((set, get) => ({
 				runsByCampaign[r.campaignId].push(r);
 			}
 			set({ campaigns: list, runsByCampaign });
-			syncCampaignTabs(list);
+			setCampaignTitles(list);
 			return list;
 		} finally {
 			set({ loading: false });
@@ -209,7 +186,7 @@ export const labStore = createStore<LabState>((set, get) => ({
 				runsByCampaign: { ...s.runsByCampaign, [campaign.id]: runs },
 			};
 		});
-		syncCampaignTabs([campaign, ...get().campaigns]);
+		setCampaignTitle(campaign.id, campaign.title);
 		return {
 			campaign,
 			runs,
@@ -238,7 +215,7 @@ export const labStore = createStore<LabState>((set, get) => ({
 		set((s) => ({
 			campaigns: s.campaigns.map((c) => (c.id === updated.id ? updated : c)),
 		}));
-		syncCampaignTabs(get().campaigns);
+		setCampaignTitle(updated.id, updated.title);
 		return updated;
 	},
 
@@ -316,87 +293,3 @@ export const labStore = createStore<LabState>((set, get) => ({
 		return run;
 	},
 }));
-
-/** Subscribe to live run updates and wakeup briefings for one local vault. */
-export function startLabListeners(vaultPath: string): () => void {
-	if (!isTauri()) return () => undefined;
-	const scope = createDisposableScope();
-
-	const stopUpdates = listenWindowEventSafe(events.labRunUpdated, (payload) => {
-		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
-		const run = payload.run;
-		labStore.setState((s) => ({
-			runsByCampaign: mergeRunIntoMap(s.runsByCampaign, run),
-		}));
-		if (payload.newMetricsCount > 0) {
-			void labStore.getState().loadRunMetrics({
-				vault: vaultPath,
-				campaignId: run.campaignId,
-				runId: run.id,
-			});
-		}
-	});
-
-	const stopWakeups = listenWindowEventSafe(events.labWakeup, (payload) => {
-		if (!scope.isActive() || !matchesVault(vaultPath, payload.vault)) return;
-		labStore.setState((s) => ({
-			wakeupHistory: [payload, ...s.wakeupHistory].slice(0, 50),
-		}));
-		if (payload.autonomy === "eln") {
-			if (payload.status === "failed") {
-				notifyError(
-					i18n.t("experiments:notify.failed", {
-						campaign: payload.campaignTitle,
-						run: payload.runId,
-					}),
-				);
-			} else {
-				notifySuccess(
-					i18n.t("experiments:notify.finished", {
-						campaign: payload.campaignTitle,
-						run: payload.runId,
-					}),
-				);
-			}
-			return;
-		}
-		// Copilot / AutoResearch: bring up the Agent rail and enqueue the Delta Briefing.
-		void openRightTab("agent").then(() => {
-			if (!scope.isActive()) return;
-			agentSessionStore.getState().requestTurn({
-				text: payload.briefing,
-				providerSessionId: payload.agentSessionId ?? undefined,
-				title: payload.campaignTitle,
-				queueIfBusy: true,
-			});
-		});
-	});
-
-	let pollingStarted = false;
-	scope.onDispose(stopUpdates);
-	scope.onDispose(stopWakeups);
-	scope.onDispose(() => {
-		if (!pollingStarted) return;
-		pollingStarted = false;
-		void callCommand(() => commands.labStopPolling(vaultPath)).catch(
-			() => undefined,
-		);
-	});
-	void Promise.all([stopUpdates.ready, stopWakeups.ready])
-		.then(async () => {
-			if (!scope.isActive()) return;
-			await callCommand(() => commands.labStartPolling(vaultPath));
-			if (scope.isActive()) {
-				pollingStarted = true;
-			} else {
-				void callCommand(() => commands.labStopPolling(vaultPath)).catch(
-					() => undefined,
-				);
-			}
-		})
-		.catch((error) => {
-			scope.dispose();
-			console.warn("[lab] couldn't start polling", error);
-		});
-	return scope.dispose;
-}

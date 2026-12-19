@@ -19,7 +19,7 @@ vi.mock("@/lib/vault/store", () => ({
 	getVaultPath: () => "/vault",
 }));
 
-import { importAlphaXivPlan } from "@/lib/paper/alphaxiv-import";
+import { importAlphaXivPlan } from "@/lib/workspace/papers/alphaxiv-import";
 
 const item = {
 	arxivId: "2401.00001",

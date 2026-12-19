@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { pdfsFromPaths } from "@/lib/shell/external-file-drop";
 import { handleExternalPdfDrop } from "@/lib/shell/external-pdf-drop";
+import { pdfsFromPaths } from "@/lib/vault/external-file-drop";
 import { dataTransferLooksLikeOsFiles } from "@/lib/vault/file-accept";
 import { VAULT_FILE_DRAG_TYPE } from "@/lib/vault/vault-file-drag";
 

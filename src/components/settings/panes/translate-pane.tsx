@@ -65,6 +65,11 @@ import { saveSettingsAsync } from "@/lib/settings";
 import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import {
+	DEFAULT_TRANSLATE_SETTINGS,
+	EMPTY_TRANSLATE_PROVIDER_CONFIG,
+	TRANSLATE_CONCURRENCY_CHOICES,
+} from "@/lib/settings/translate-defaults";
+import {
 	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
 	COMMERCIAL_MT_PROVIDER_IDS,
@@ -79,11 +84,6 @@ import {
 	probeFreeMtProviders,
 	resolveCommercialMtDocsUrl,
 } from "@/lib/translate";
-import {
-	DEFAULT_TRANSLATE_SETTINGS,
-	EMPTY_TRANSLATE_PROVIDER_CONFIG,
-	TRANSLATE_CONCURRENCY_CHOICES,
-} from "@/lib/translate/defaults";
 import { clearDictionaryCache } from "@/lib/translate/dictionary-cache";
 import {
 	API_SERVICE_PROVIDER_IDS,

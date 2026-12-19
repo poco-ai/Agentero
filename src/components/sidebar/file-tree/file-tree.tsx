@@ -22,7 +22,6 @@ import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,
 } from "@/lib/paper";
-import { isPaperDirectory } from "@/lib/paper/detect";
 import {
 	PLAZA_VIRTUAL_PATH,
 	type PlazaSource,
@@ -31,6 +30,7 @@ import {
 import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
 import { createContextFor } from "@/lib/vault/create-menu";
+import { isPaperDirectory } from "@/lib/vault/paper-folders";
 import { useMovePicker } from "./hooks/use-move-picker";
 import { usePaperRowActions } from "./hooks/use-paper-row-actions";
 import { useSkillLabels } from "./hooks/use-skill-labels";

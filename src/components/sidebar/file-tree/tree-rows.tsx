@@ -68,7 +68,7 @@ import {
 } from "@/lib/vault/agent-tree";
 import { normalizePathKey } from "@/lib/vault/path";
 import { setTreeSelectedPath } from "@/lib/vault/store";
-import { sameWritingDirectory } from "@/lib/writing/project-manifest";
+import { sameWritingDirectory } from "@/lib/vault/writing-manifest";
 import type { TexCompileActions as TexCompileHookActions } from "./hooks/use-tex-compile";
 import {
 	DOWNLOAD_REASON_KEYS,

@@ -58,7 +58,6 @@ import {
 	titleFromLoadedHistory,
 } from "@/lib/agent/history-title-cache";
 import { nextLineId } from "@/lib/agent/ids";
-import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import {
 	displayHistoryTitle,
 	hasAgenteroTurnTag,
@@ -80,6 +79,7 @@ import {
 } from "@/lib/agent/turn-markup-persistence";
 import { mapLimit } from "@/lib/core/utils";
 import { isTauri } from "@/lib/platform/tauri";
+import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 
 /** Strip Host/Codex machine envelopes so Chat never shows system preamble. */
 export const sanitizeChatLines = (

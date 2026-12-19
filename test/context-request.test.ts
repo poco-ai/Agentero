@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
+import { sidebarContextRequest } from "@/lib/agent/context-request";
+import { createEmptyThread } from "@/lib/pdf/ask";
 import {
 	pdfAskContextRequest,
-	sidebarContextRequest,
-} from "@/lib/agent/context-request";
-import { createEmptyThread } from "@/lib/pdf/ask";
-import { rememberPairedAskTranslation } from "@/lib/pdf/ask/prompt";
+	rememberPairedAskTranslation,
+} from "@/lib/pdf/ask/prompt";
 
 it("sends the PDF quote, page, and translation to the shared resolver", () => {
 	const thread = createEmptyThread({

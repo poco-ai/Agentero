@@ -8,7 +8,7 @@ import { nanoid } from "nanoid";
 import i18n from "@/i18n";
 import { isTauri } from "@/lib/platform/tauri";
 import { writeVaultBytes } from "@/lib/vault";
-import { imageMimeFromPath } from "@/lib/workspace/viewer";
+import { imageMimeFromPath } from "@/lib/vault/path-kinds";
 
 /** Relative link prefix written into Markdown (Obsidian-friendly). */
 const MARKDOWN_ASSETS_DIR = "assets";

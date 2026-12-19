@@ -1,6 +1,6 @@
 /**
  * Thin React lifecycle binding over the headless Agent turn submission
- * pipeline (`src/lib/agent/runtime/turn-submit.ts`).
+ * pipeline (`src/lib/workspace/agent/turn-submit.ts`).
  *
  * Owns the React waitlist state + reactive drain effect, `NEED_FULLTEXT`
  * continuation effect, external turn-bridge registration, and composer
@@ -43,16 +43,6 @@ import {
 	errorText,
 } from "@/lib/agent/chat-state";
 import { stripInlineTokens } from "@/lib/agent/composer-inline-tokens";
-import {
-	type AgentTurnConfig,
-	buildQueuedPromptItem,
-	executeExternalTurnRequest,
-	executeSendTurn,
-	executeSteerText,
-	extractNeedFulltextPaths,
-	type QueuedPrompt,
-	type SendOptions,
-} from "@/lib/agent/runtime/turn-submit";
 import { matchAcpCommandText } from "@/lib/agent/slash-commands";
 import {
 	canSteerComposerText,
@@ -65,6 +55,16 @@ import {
 } from "@/lib/agent/visual-context-store";
 import type { PaperMetadata } from "@/lib/paper";
 import { isTauri } from "@/lib/platform/tauri";
+import {
+	type AgentTurnConfig,
+	buildQueuedPromptItem,
+	executeExternalTurnRequest,
+	executeSendTurn,
+	executeSteerText,
+	extractNeedFulltextPaths,
+	type QueuedPrompt,
+	type SendOptions,
+} from "@/lib/workspace/agent/turn-submit";
 
 export type { AgentTurnConfig, SendOptions };
 

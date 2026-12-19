@@ -104,7 +104,6 @@ import type {
 import { splitFrontmatter, wrapFrontmatter } from "@/lib/markdown/frontmatter";
 import { saveImageToMarkdownAssets } from "@/lib/markdown/image";
 import { convertInlineMathAtCaret } from "@/lib/markdown/inline-math-auto-close";
-import { registerMarkdownSelectionLinesProvider } from "@/lib/markdown/markdown-selection-lines-registry";
 import {
 	flushMarkdownScrollMemory,
 	getMarkdownScrollAnchor,
@@ -130,6 +129,7 @@ import {
 	findWikiHeadingIndex,
 	hasWikiBlockAnchor,
 } from "@/lib/wiki/navigation";
+import { registerMarkdownSelectionLinesProvider } from "@/lib/workspace/markdown-selection-lines-registry";
 import { registerMarkdownEditor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 const MarkdownPlateContent = memo(Editor);
@@ -1078,10 +1078,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 		) : null;
 	const barTrailing = (
 		<>
-			<EditorStatusInfo
-				filePath={filePath}
-				vaultPath={wikiNav?.vaultPath ?? null}
-			/>
+			<EditorStatusInfo filePath={filePath} />
 			{/* Properties edit the YAML frontmatter; the source view shows the
 			    same frontmatter as raw text, so the popover is rendered mode only. */}
 			{toolbarVisible && !source ? (

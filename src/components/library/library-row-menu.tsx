@@ -55,10 +55,7 @@ import {
 	quickCopyOrder,
 	savePaperExportPrefs,
 } from "@/lib/paper/export-prefs";
-import {
-	downloadLibraryPaper,
-	recaptureWebpageSnapshot,
-} from "@/lib/paper/library-actions";
+import { downloadLibraryPaper } from "@/lib/paper/library-actions";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import { notifyError } from "@/lib/platform/notify";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
@@ -68,6 +65,7 @@ import {
 } from "@/lib/shell/commands/menu-contributions";
 import { joinVaultPath } from "@/lib/vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";
+import { recaptureWebpageSnapshot } from "@/lib/workspace/papers/assets";
 
 /**
  * Reads the contribution list when the menu content mounts, not when the

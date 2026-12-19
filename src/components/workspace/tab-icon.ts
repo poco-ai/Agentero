@@ -25,7 +25,7 @@ import { contextPathIcon } from "@/components/agent/path-icon";
 import { SwarmHiveIcon } from "@/components/agent/swarm/swarm-primitives";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
 import { plazaSourceForPath } from "@/lib/plaza";
-import type { SidebarPanelTarget } from "@/lib/shell/sidebar-tabs";
+import type { SidebarPanelTarget } from "@/lib/workspace/sidebar-tabs";
 import type { DocTab } from "@/lib/workspace/tabs/types";
 
 export type TabIcon = LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;

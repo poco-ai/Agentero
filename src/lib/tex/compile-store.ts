@@ -48,7 +48,7 @@ import { vaultStore } from "@/lib/vault/store";
 import {
 	explicitWritingProjectForPath,
 	hasWritingMainFile,
-} from "@/lib/writing/project-manifest";
+} from "@/lib/vault/writing-manifest";
 
 export type LatexEngine = {
 	id: string;

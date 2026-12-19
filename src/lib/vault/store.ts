@@ -9,7 +9,6 @@ import { createStore } from "zustand/vanilla";
 import { errorText } from "@/lib/core/error";
 import { toVaultRelative } from "@/lib/core/path";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
-import { collectPaperFoldersFromTree } from "@/lib/paper/detect";
 import { notifyError } from "@/lib/platform/notify";
 import { perfActive, perfWait } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
@@ -32,6 +31,7 @@ import {
 	replaceTreeNodeChildren,
 	upsertTreeChild,
 } from "@/lib/vault";
+import { collectPaperFoldersFromTree } from "@/lib/vault/paper-folders";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 
 export type TreeCreateKind =

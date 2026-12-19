@@ -15,7 +15,7 @@ import {
 	validateWritingProjectForSharing,
 	type WritingManifest,
 	writeWritingManifest,
-} from "../project-manifest";
+} from "@/lib/vault/writing-manifest";
 import {
 	type CloudProject,
 	contentRequest,

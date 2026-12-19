@@ -12,7 +12,7 @@ import {
 	explicitWritingProjectForPath,
 	validateWritingProjectForSharing,
 	writeWritingManifest,
-} from "../project-manifest";
+} from "@/lib/vault/writing-manifest";
 import { issueCloudTicket, uploadWritingAsset, WritingApiError } from "./api";
 import {
 	fetchAsset,

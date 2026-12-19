@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { initNotifySink } from "@/app/bootstrap/notify-sink";
-import { notifyReleaseDownloadError } from "@/lib/settings/download-error";
+import { notifyReleaseDownloadError } from "@/lib/shell/download-error";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));

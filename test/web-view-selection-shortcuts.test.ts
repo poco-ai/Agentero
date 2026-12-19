@@ -34,7 +34,9 @@ vi.mock("@/lib/pdf/translate", () => ({
 	createTranslateRecord: vi.fn(),
 	runSelectionTranslate: vi.fn(),
 }));
-vi.mock("@/lib/shell/ui-window-actions", () => ({ toggleChat: mocks.toggle }));
+vi.mock("@/lib/workspace/ui-window-actions", () => ({
+	toggleChat: mocks.toggle,
+}));
 vi.mock("@/lib/shell/shortcuts", () => ({
 	getShortcut: mocks.getShortcut,
 	resolveShortcutId: mocks.resolve,

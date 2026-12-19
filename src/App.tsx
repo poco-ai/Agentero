@@ -60,17 +60,6 @@ import {
 } from "@/hooks/use-shell-layout";
 import { useVaultFileEvents } from "@/hooks/use-vault-file-events";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
-import {
-	closeAgentTabOrWindow,
-	splitAgentModePane,
-	toggleAgentWindow,
-} from "@/lib/agent/agent-window";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
-import {
-	listenOpenAgentWithPrompt,
-	setPendingAgentComposerPrompt,
-} from "@/lib/agent/composer-seed";
-import { runChatShortcut } from "@/lib/agent/selection-chat-shortcut";
 import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
 import { cn } from "@/lib/core/utils";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
@@ -84,22 +73,14 @@ import {
 	toggleSettingsWindow,
 } from "@/lib/shell/settings-window";
 import {
-	closeFocusedSidebarTab,
-	cycleFocusedSidebarTab,
-	newSidebarTab,
-	trackSidebarTabInteraction,
-} from "@/lib/shell/sidebar-tab-actions";
-import {
 	type LayoutMode,
 	layout,
 	openPalette,
 	toggleSidebar,
 	uiStore,
 } from "@/lib/shell/ui-store";
-import { openRightTab, toggleChat } from "@/lib/shell/ui-window-actions";
 import { toggleBorderlessFullscreen } from "@/lib/shell/window-fullscreen";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
-import { handleExternalRename } from "@/lib/wiki/actions";
 import {
 	scheduleWikiRebuild,
 	shouldIgnoreInternalRenameEvent,
@@ -113,7 +94,26 @@ import {
 	splitActivePane,
 	splitActivePaneDown,
 } from "@/lib/workspace/actions";
+import { handleExternalRename } from "@/lib/workspace/actions/wiki-rename";
+import {
+	closeAgentTabOrWindow,
+	splitAgentModePane,
+	toggleAgentWindow,
+} from "@/lib/workspace/agent/agent-window";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import {
+	listenOpenAgentWithPrompt,
+	setPendingAgentComposerPrompt,
+} from "@/lib/workspace/agent/composer-seed";
+import { runChatShortcut } from "@/lib/workspace/agent/selection-chat-shortcut";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
+import {
+	closeFocusedSidebarTab,
+	cycleFocusedSidebarTab,
+	newSidebarTab,
+	trackSidebarTabInteraction,
+} from "@/lib/workspace/sidebar-tab-actions";
+import { openRightTab, toggleChat } from "@/lib/workspace/ui-window-actions";
 import {
 	createNewVault,
 	deleteSelectedPath,

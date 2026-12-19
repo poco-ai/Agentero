@@ -12,11 +12,11 @@ import { basenameOf, dirnameOf, normalizePath } from "@/lib/core/path";
 import { texBuildOptions } from "@/lib/tex/config";
 import { getLatexArtifacts } from "@/lib/tex/host";
 import { joinVaultPath } from "@/lib/vault/path";
-import { isWritingSourceName } from "../files";
 import {
 	type ExplicitWritingProject,
 	WRITING_MANIFEST,
-} from "../project-manifest";
+} from "@/lib/vault/writing-manifest";
+import { isWritingSourceName } from "../files";
 import { maxProjectFiles, writingPath } from "./protocol/contracts";
 
 export type DiskFile = { path: string } & (

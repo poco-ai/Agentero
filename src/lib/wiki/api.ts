@@ -3,16 +3,19 @@ import {
 	commands,
 	type ResolvedLink_Serialize,
 	type WikiEmbedResponse_Serialize,
+	type WikiRenameResult,
+	type WikiRenameRollback,
+	type WikiRenameSkipped,
 	type WikiSearchCandidate_Serialize,
 } from "@/generated/bindings";
 import { normalizeRelPath, toVaultRelative } from "@/lib/core/path";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
+import { prepareWritingPathMove } from "@/lib/vault/writing-manifest";
 import {
 	escapeWikiLinkAlias,
 	unescapeWikiLinkText,
 } from "@/lib/wiki/wikilink-model";
-import { prepareWritingPathMove } from "@/lib/writing/project-manifest";
 
 export { normalizeRelPath as normalizeVaultRel, toVaultRelative };
 
@@ -173,22 +176,7 @@ export type RebuildResult = {
 	nodes: number;
 };
 
-export type WikiRenameRollback =
-	| "not-needed"
-	| "completed"
-	| "manual-recovery-required";
-
-export type WikiRenameSkipped = {
-	path: string;
-	reason: string;
-};
-
-export type WikiRenameResult = {
-	movedPath: string;
-	updatedSources: string[];
-	skipped: WikiRenameSkipped[];
-	rollback: WikiRenameRollback;
-};
+export type { WikiRenameResult, WikiRenameRollback, WikiRenameSkipped };
 
 export type WikiRenameHeadingRequest = {
 	path: string;

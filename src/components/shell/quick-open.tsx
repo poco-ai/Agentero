@@ -16,7 +16,6 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-
 import { buildPaperSearchText } from "@/components/library/library-row-utils";
 import {
 	Command,
@@ -31,9 +30,8 @@ import {
 } from "@/hooks/use-app-stores";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
-import { closeAgentWindow } from "@/lib/agent/agent-window";
+import { track } from "@/lib/activity";
 import type { PaperMetadata } from "@/lib/paper";
-import { paperDirFromPath } from "@/lib/paper/detect";
 import { editablePaperTags } from "@/lib/paper/tags";
 import { isResearchTablePath } from "@/lib/research-table/model";
 import { filterByFuzzy } from "@/lib/shell/commands/match";
@@ -49,9 +47,11 @@ import {
 } from "@/lib/shell/commands/types";
 import { openPalette, setCommandOpen } from "@/lib/shell/ui-store";
 import { joinVaultPath } from "@/lib/vault";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { type SearchHit, searchVault } from "@/lib/vault/search";
 import { searchWikiLinks, type WikiSearchCandidate } from "@/lib/wiki/api";
 import { openPaper, openVaultRel } from "@/lib/workspace/actions";
+import { closeAgentWindow } from "@/lib/workspace/agent/agent-window";
 
 const PAPER_LIMIT = 8;
 const ALIAS_LIMIT = 8;
@@ -200,7 +200,11 @@ export function QuickOpen() {
 		const timer = setTimeout(() => {
 			searchVault({ vaultPath, query: q, limit: 60 })
 				.then((r) => {
-					if (gen === genRef.current) setHits(r.hits);
+					if (gen !== genRef.current) return;
+					setHits(r.hits);
+					track("search.query", {
+						extra: { q, hits: r.hits.length, truncated: r.truncated },
+					});
 				})
 				.catch(() => {
 					if (gen === genRef.current) setHits([]);

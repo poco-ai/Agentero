@@ -17,10 +17,8 @@ import { type AgentRolePreset, agentRolesStore } from "@/lib/agent/agent-roles";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import { forkSession } from "@/lib/agent/api";
 import type { AgentOption, ChatLine } from "@/lib/agent/chat-state";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import { setUserHistoryTitle } from "@/lib/agent/history-title-cache";
 import { messageSelectionStore } from "@/lib/agent/message-selection-store";
-import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import {
 	lookupSessionMeta,
@@ -34,6 +32,8 @@ import { zenStore } from "@/lib/agent/zen-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError } from "@/lib/platform/notify";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 
 /** A fork or sub-agent continues its parent's papers, so both papers keep listing it. */
 function inheritSessionPapers(

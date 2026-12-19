@@ -1,3 +1,4 @@
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 /**
  * System tag namespaces. These tags are written by the Host, not by the
  * renderer: the UI may display them but must not create, edit, or delete them.
@@ -30,4 +31,34 @@ export function isLegacyVenueTagName(name: string): boolean {
 /** Tags owned by the Host and unavailable to manual tag editing. */
 export function isSystemManagedTagName(name: string): boolean {
 	return isSubmittedTagName(name) || isEasyScholarTagName(name);
+}
+
+/** Host `rank=` labels → registry ids (labels are Host-owned, not i18n). */
+const RANK_TAG_LABELS: Record<string, EasyScholarRankId> = {
+	SCI: "sci",
+	SSCI: "ssci",
+	EI检索: "eii",
+	CSSCI: "cssci",
+	北大中文核心: "pku",
+	CCF: "ccf",
+	FMS: "fms",
+	UTD24: "utd24",
+};
+
+/**
+ * Registry id a stored metric tag belongs to, or null for legacy/unknown tags.
+ * The Host writes `if=`, `if5=`, `jci=` and `rank=<label>[=<value>]`.
+ */
+export function easyScholarRankIdFromTagName(
+	name: string,
+): EasyScholarRankId | null {
+	if (!isEasyScholarTagName(name)) return null;
+	const rest = name.trim().slice(EASY_SCHOLAR_TAG_PREFIX.length);
+	const eq = rest.indexOf("=");
+	const key = (eq === -1 ? rest : rest.slice(0, eq)).trim().toLowerCase();
+	const value = eq === -1 ? "" : rest.slice(eq + 1).trim();
+	if (key === "if" || key === "if5" || key === "jci") return key;
+	if (key !== "rank") return null;
+	const label = value.split("=")[0]?.trim() ?? "";
+	return RANK_TAG_LABELS[label.toLocaleUpperCase()] ?? null;
 }

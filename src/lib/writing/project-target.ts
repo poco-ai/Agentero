@@ -2,11 +2,11 @@ import i18n from "@/i18n";
 import { normalizePath } from "@/lib/core/path";
 import { resolveTexPdfPath, resolveTexRoot } from "@/lib/tex/compile-store";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
-import { findTexRoot } from "./discover";
 import {
 	explicitWritingProjectForPath,
 	hasWritingMainFile,
-} from "./project-manifest";
+} from "@/lib/vault/writing-manifest";
+import { findTexRoot } from "./discover";
 
 export function isWritingPath(vault: string, path: string): boolean {
 	const rel = vaultRelativePath(vault, path);

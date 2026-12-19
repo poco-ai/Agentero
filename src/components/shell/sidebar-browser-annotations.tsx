@@ -17,8 +17,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { commands } from "@/generated/bindings";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import type { PromptImage } from "@/lib/agent/api";
-import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { addBrowserVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
@@ -29,6 +27,8 @@ import {
 	cropBrowserAnnotation,
 	normalizeBrowserCapture,
 } from "@/lib/web-view/browser-annotation";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 
 const elementTypes = [
 	"heading",

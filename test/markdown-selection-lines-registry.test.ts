@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	registerMarkdownSelectionLinesProvider,
 	resolveMarkdownSelectionLinesForPath,
-} from "@/lib/markdown/markdown-selection-lines-registry";
+} from "@/lib/workspace/markdown-selection-lines-registry";
 import { workspaceStore } from "@/lib/workspace/store";
 import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
 

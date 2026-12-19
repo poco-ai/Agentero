@@ -20,13 +20,13 @@ import {
 	externalRenameRepairHadZeroWrites,
 	wikiRenameFailure,
 } from "@/lib/wiki";
-import { applyPendingExternalRenameRepair } from "@/lib/wiki/actions";
 import {
 	setExternalRenameFailure,
 	setExternalRenamePreview,
 	setExternalRenameVaultPath,
 	wikiStore,
 } from "@/lib/wiki/store";
+import { applyPendingExternalRenameRepair } from "@/lib/workspace/actions/wiki-rename";
 
 function dismiss() {
 	setExternalRenamePreview(null);

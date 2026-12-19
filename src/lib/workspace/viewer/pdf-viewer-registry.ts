@@ -5,12 +5,12 @@
  * {@link ViewHandleRegistry}.
  */
 
+import { getVaultPath, vaultStore } from "@/lib/vault/store";
+import { getActiveTab, getTabs } from "@/lib/workspace/store";
 import {
 	paperAbsFromWorkspaceTab,
 	pdfTabIdForPaper,
-} from "@/lib/pdf/annotation-ref";
-import { getVaultPath, vaultStore } from "@/lib/vault/store";
-import { getActiveTab, getTabs } from "@/lib/workspace/store";
+} from "@/lib/workspace/tabs/paper";
 import {
 	getViewHandle,
 	type PdfViewerHandle,

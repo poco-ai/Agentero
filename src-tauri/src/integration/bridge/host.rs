@@ -18,7 +18,7 @@ use crate::features::agent::{
     RemoteAgentHosts,
 };
 use crate::features::markdown::search::{self, VaultSearchArgs};
-use crate::features::paper::catalog::papers;
+use crate::features::paper::catalog::{papers, query};
 use crate::features::vault::tree;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -975,15 +975,7 @@ async fn dispatch_rpc(
         "paper_get" => {
             let path = params.get("path").and_then(Value::as_str);
             let id = params.get("id").and_then(Value::as_str);
-            let record = match (path, id) {
-                (Some(path), _) if !path.trim().is_empty() => {
-                    papers::get_by_path(vault_root, path)?
-                }
-                (_, Some(id)) if !id.trim().is_empty() => papers::get_by_id(vault_root, id)?,
-                _ => return Err(AppError::message("path or id is required")),
-            }
-            .ok_or_else(|| AppError::message("paper not found in catalog"))?;
-            to_value(record)
+            to_value(query::get_by_path_or_id(vault_root, path, id)?)
         }
         "paper_set_is_read" => {
             #[derive(Deserialize)]

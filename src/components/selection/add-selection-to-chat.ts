@@ -5,14 +5,14 @@
  * dismissal / selection-clearing choreography before calling this.
  */
 
-import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	type PublishSelectionInput,
 	pinActiveSelection,
 	publishSelection,
 	type SelectionRecipient,
 } from "@/lib/agent/selection-store";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 
 /**
  * `recipient` pins the click's chat surface. A crop that finishes after the

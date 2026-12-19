@@ -17,8 +17,8 @@ import {
 } from "@/components/viewer/panels/panel-primitives";
 import { cn } from "@/lib/core/utils";
 import type { PdfVisualTraceThumbnail } from "@/lib/pdf/agent-trace/thumbnail";
-import { annotationWikilinkMarkdown } from "@/lib/pdf/annotation-ref";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { annotationWikilinkMarkdown } from "@/lib/wiki/annotation-link";
 
 /** PDF selection-ask conversation for the annotations sidebar. */
 export type AskRow = {

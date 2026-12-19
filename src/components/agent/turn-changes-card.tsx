@@ -22,8 +22,9 @@ import {
 import type { AgentTurnFileChange } from "@/generated/bindings";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
-import { openFileInSidebarDiff, reviewStore } from "@/lib/review/store";
+import { reviewStore } from "@/lib/review/store";
 import { DIFF_TONES } from "@/lib/ui/diff-tokens";
+import { openFileInSidebarDiff } from "@/lib/workspace/sidebar-tab-actions";
 
 function statusLetter(status: string): "M" | "A" | "D" {
 	if (status === "added") return "A";

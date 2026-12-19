@@ -17,11 +17,11 @@ import type {
 	ScreenPoint,
 	SelectionCommentDraft,
 } from "@/components/viewer/pdf/types";
-import { pdfAskContextRequest } from "@/lib/agent/context-request";
 import { createSelectionContext } from "@/lib/agent/selection-store";
 import { createEmptyThread } from "@/lib/pdf/ask/io";
 import {
 	buildPdfAskPrompt,
+	pdfAskContextRequest,
 	rememberPairedAskTranslation,
 } from "@/lib/pdf/ask/prompt";
 import type { PdfAskAnchor } from "@/lib/pdf/ask/types";

@@ -63,15 +63,15 @@ import {
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
-import { featureWindowLabel } from "@/lib/shell/feature-window";
+import { featureWindowLabel } from "@/lib/workspace/feature-window";
+import { currentWindowLabel } from "@/lib/workspace/store";
 import {
 	listenAgentSessionHandoff,
 	matchesHandoffVault,
 	newDeliveryId,
 	registerAgentHandoffReaders,
 	sendAgentSessionHandoff,
-} from "@/lib/shell/workspace-broadcast";
-import { currentWindowLabel } from "@/lib/workspace/store";
+} from "@/lib/workspace/workspace-broadcast";
 
 export type UseAgentPanelArgs = Pick<
 	AgentPanelProps,
