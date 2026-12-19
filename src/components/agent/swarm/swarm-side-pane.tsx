@@ -40,9 +40,9 @@ import {
 	parseSwarmSessionId,
 } from "@/lib/agent/swarm-types";
 import { cn } from "@/lib/core/utils";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { errorMessage, notifyError } from "@/lib/platform/notify";
 
 const TAB_ORDER: readonly SwarmSidePaneTab[] = [
 	"overview",

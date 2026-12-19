@@ -37,8 +37,8 @@ import { useLabStore } from "@/hooks/use-lab-store";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import type { LabMachine } from "@/lib/experiments/lab-store";
-import { isTauri } from "@/lib/platform/tauri";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	remoteSshConfigHosts,
 	type SshConfigHost,

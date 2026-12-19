@@ -13,8 +13,8 @@ import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { callCommand } from "@/lib/platform/ipc";
-import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 export function OpenReviewAuthRow({

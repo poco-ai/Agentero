@@ -137,6 +137,7 @@ import {
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
 } from "@/lib/pdf/layout";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
@@ -145,20 +146,12 @@ import {
 } from "@/lib/settings";
 import { patchSettings } from "@/lib/settings/store";
 import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
 	setZoteroSyncOpen,
 } from "@/lib/shell/ui-store";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
-import {
-	dropMovePaths,
-	handleTrashChanged,
-	type MovedPathPair,
-	movePathsTo,
-	trashPathsAndNotify,
-} from "@/lib/workspace/vault-actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { setTreeSelectedPath } from "@/lib/vault/store";
 import {
@@ -166,6 +159,13 @@ import {
 	offerVaultUndo,
 	vaultUndoStore,
 } from "@/lib/vault/undo-store";
+import {
+	dropMovePaths,
+	handleTrashChanged,
+	type MovedPathPair,
+	movePathsTo,
+	trashPathsAndNotify,
+} from "@/lib/workspace/vault-actions";
 
 export type PapersLibraryProps = {
 	/** Full catalog list (or pre-scoped); further filtered by `scopePath`. */

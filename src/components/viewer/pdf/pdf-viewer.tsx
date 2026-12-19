@@ -203,11 +203,11 @@ import {
 	translateHighlightsFingerprint,
 } from "@/lib/pdf/translate/highlights";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { markOnce } from "@/lib/platform/perf";
 import { loadSettings } from "@/lib/settings";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
-import { notifyError } from "@/lib/platform/notify";
 
 export type {
 	PdfViewerHandle,

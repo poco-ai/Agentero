@@ -37,6 +37,7 @@ import {
 	type PaperTreeSortMode,
 } from "@/lib/paper";
 import { callCommand, callCommandResult } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
@@ -49,7 +50,6 @@ import {
 } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import { applyExternalSettings } from "@/lib/settings/store";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { requestSystemNotificationPermission } from "@/lib/system/notifications";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";

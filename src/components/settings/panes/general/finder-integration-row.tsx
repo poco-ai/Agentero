@@ -11,8 +11,8 @@ import {
 	uninstallFinderService,
 } from "@/lib/cli/api";
 import { errorText } from "@/lib/core/error";
-import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
 
 /**
  * Finder "Open with Agentero" Quick Action (macOS only).

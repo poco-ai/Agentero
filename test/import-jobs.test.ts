@@ -182,12 +182,10 @@ import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function offer(jobId: string, kind: string, params: unknown) {
-	mocks
-		.commandSpy("jobRendererClaim")
-		.mockResolvedValueOnce({
-			status: "ok",
-			data: { ok: true, data: { params } },
-		});
+	mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
+		status: "ok",
+		data: { ok: true, data: { params } },
+	});
 	mocks.emit("jobOffer", {
 		jobId,
 		kind,

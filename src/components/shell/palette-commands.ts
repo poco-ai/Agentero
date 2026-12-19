@@ -22,13 +22,6 @@ import {
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { layout, toggleSidebar, uiStore } from "@/lib/shell/ui-store";
 import { toggleChat } from "@/lib/shell/ui-window-actions";
-import {
-	createNewVault,
-	openSelectedInTerminal,
-	openVault,
-	refreshAll,
-	revealSelectedInFinder,
-} from "@/lib/workspace/vault-actions";
 import { getVaultPath } from "@/lib/vault/store";
 import {
 	closeTabOrWindow,
@@ -44,6 +37,13 @@ import {
 	toggleActiveMarkdownSource,
 } from "@/lib/workspace/markdown-source-toggle";
 import { getActiveTab } from "@/lib/workspace/store";
+import {
+	createNewVault,
+	openSelectedInTerminal,
+	openVault,
+	refreshAll,
+	revealSelectedInFinder,
+} from "@/lib/workspace/vault-actions";
 import { resolveActivePdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
 const hasVault = () => Boolean(getVaultPath());

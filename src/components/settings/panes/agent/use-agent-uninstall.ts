@@ -12,8 +12,8 @@ import {
 	type UninstallScope,
 } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
-import { isTauri } from "@/lib/platform/tauri";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type UninstallTarget =
 	| { kind: "catalog"; entry: CatalogEntry; info: UninstallInfo | null }

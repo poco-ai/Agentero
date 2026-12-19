@@ -41,8 +41,8 @@ import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import type { LabCampaign, LabRun } from "@/lib/experiments/lab-store";
 import { campaignVirtualPath } from "@/lib/experiments/path";
-import { parseResearchTable } from "@/lib/research-table/model";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { parseResearchTable } from "@/lib/research-table/model";
 import { readVaultFile } from "@/lib/vault/fs";
 import { joinVaultPath } from "@/lib/vault/path";
 import {

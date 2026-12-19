@@ -46,6 +46,7 @@ import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifySuccess } from "@/lib/platform/notify";
 import { perfActive, perfFollow } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
 import { recommendArxiv } from "@/lib/recommend";
@@ -54,7 +55,6 @@ import {
 	clearAgentHandoffIncomplete,
 	isFeatureViewType,
 } from "@/lib/shell/feature-window";
-import { notifySuccess } from "@/lib/platform/notify";
 import {
 	clearUiVaultState,
 	setFeaturePoppedOut,
@@ -65,7 +65,6 @@ import {
 	startTexProjectIndex,
 } from "@/lib/tex/project-index";
 import { playCue } from "@/lib/ui/sound";
-import { seedVaultSkills } from "@/lib/workspace/vault-actions";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import {
@@ -84,6 +83,7 @@ import {
 	remapMovedWorkspacePaths,
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
+import { seedVaultSkills } from "@/lib/workspace/vault-actions";
 import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
 
 /**

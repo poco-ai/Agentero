@@ -39,9 +39,9 @@ import { cn } from "@/lib/core/utils";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { cancelTask } from "@/lib/jobs/tasks";
 import { callCommandResult } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/platform/notify";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
 import {
 	canInstallLatexRuntime,

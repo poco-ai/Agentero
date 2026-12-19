@@ -23,8 +23,8 @@ import {
 } from "@/hooks/use-account";
 import { accountWebOrigin } from "@/lib/account/client";
 import { cn } from "@/lib/core/utils";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 export function CloudCapabilities({
 	user,

@@ -13,7 +13,6 @@ import { normalizePath } from "@/lib/core/path";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { openLocalVaultPath } from "@/lib/workspace/vault-actions";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
 import { dockHandle } from "@/lib/workspace/dock-registry";
@@ -23,6 +22,7 @@ import {
 	findCanonicalTab,
 	type SplitDirection,
 } from "@/lib/workspace/tabs";
+import { openLocalVaultPath } from "@/lib/workspace/vault-actions";
 
 function object(value: Json): Record<string, Json> {
 	return value && typeof value === "object" && !Array.isArray(value)
@@ -135,7 +135,7 @@ async function dispatch(
 			tabs.find(
 				(t) =>
 					t.kind === "paper" &&
-					normalizePath(abs).startsWith(normalizePath(t.path) + "/"),
+					normalizePath(abs).startsWith(`${normalizePath(t.path)}/`),
 			)
 		);
 	};

@@ -9,10 +9,10 @@ import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { doctorCheckNetwork, type NetworkDoctorReport } from "@/lib/doctor/api";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
-import { notifyError } from "@/lib/platform/notify";
 
 export function ProxyStep({
 	settings,

@@ -39,9 +39,9 @@ import {
 	upsertAgent,
 } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/platform/notify";
 import { remoteAgentOpenInstallTerminal } from "@/lib/vault/remote/remote-vault";
 import { InstructionsBlock } from "./agent/instructions-block";
 

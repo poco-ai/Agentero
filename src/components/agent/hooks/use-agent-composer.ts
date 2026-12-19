@@ -826,7 +826,7 @@ export function useAgentComposer({
 			if (paths.length) attachContextPaths(paths);
 			focusAgentComposer({ scopeId, preserveCaret: true });
 		});
-	}, [attachContextPaths, inputTarget, scopeId, sessionId, vaultPath]);
+	}, [attachContextPaths, inputTarget, scopeId, sessionId]);
 
 	/**
 	 * Drag from file tree sets `text/plain` vault paths (newline-separated).

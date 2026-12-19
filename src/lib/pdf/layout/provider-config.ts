@@ -17,10 +17,10 @@ import {
 	type LayoutSettings,
 	type ParserBackend,
 } from "@/lib/pdf/layout/settings";
+import { errorMessage } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
-import { errorMessage } from "@/lib/platform/notify";
 
 /**
  * When clearing a provider key, fall active backends back to local if they

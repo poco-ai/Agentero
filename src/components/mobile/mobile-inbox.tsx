@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { bridgeRpc } from "@/lib/bridge/client";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	readJsonStorage,
 	removeStorageKey,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
-import { notifyError } from "@/lib/platform/notify";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { emptyLibraryFilters, filterLibraryPapers } from "./library-filters";
 import { MobileSheet } from "./mobile-sheet";

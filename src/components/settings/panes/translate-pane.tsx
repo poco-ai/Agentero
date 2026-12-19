@@ -51,6 +51,7 @@ import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { cn } from "@/lib/core/utils";
 import { readerColors } from "@/lib/pdf/reader-colors";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import type {
@@ -63,7 +64,6 @@ import type {
 import { saveSettingsAsync } from "@/lib/settings";
 import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
-import { notifyError } from "@/lib/platform/notify";
 import {
 	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,

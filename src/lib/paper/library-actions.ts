@@ -53,7 +53,11 @@ import {
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/platform/notify";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { normalizePathKey } from "@/lib/vault/path";

@@ -68,6 +68,17 @@ import {
 	vaultDisplayName,
 	vaultRelativePath,
 } from "@/lib/vault";
+import { createContextFor } from "@/lib/vault/create-menu";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";
+import {
+	openPaper,
+	openPaperNotes,
+	openPlazaSource,
+	selectFileNode,
+	selectLibrary,
+	selectTrash,
+} from "@/lib/workspace/actions";
 import {
 	cancelCreate,
 	cancelRenamePath,
@@ -87,17 +98,6 @@ import {
 	startRenamePath,
 	trashPathsAndNotify,
 } from "@/lib/workspace/vault-actions";
-import { createContextFor } from "@/lib/vault/create-menu";
-import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";
-import {
-	openPaper,
-	openPaperNotes,
-	openPlazaSource,
-	selectFileNode,
-	selectLibrary,
-	selectTrash,
-} from "@/lib/workspace/actions";
 import { bindWritingVault } from "@/lib/writing/store";
 
 // Stable callbacks so the memoized header / tree bail out on unrelated renders.

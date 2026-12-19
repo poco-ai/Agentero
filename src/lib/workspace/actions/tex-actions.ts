@@ -9,8 +9,8 @@ import { normalizePath } from "@/lib/core/path";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
 import { callCommandResult } from "@/lib/platform/ipc";
-import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import {
 	cancelScheduledTexAutoBuild,

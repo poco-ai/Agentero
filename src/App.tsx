@@ -98,20 +98,6 @@ import {
 } from "@/lib/shell/ui-store";
 import { openRightTab, toggleChat } from "@/lib/shell/ui-window-actions";
 import { toggleBorderlessFullscreen } from "@/lib/shell/window-fullscreen";
-import {
-	createNewVault,
-	deleteSelectedPath,
-	migrateZoteroFromWelcome,
-	newWindow,
-	openLocalVaultPath,
-	openRecentVault,
-	openRemoteVault,
-	openSelectedInTerminal,
-	openVault,
-	refreshAll,
-	removeRecent,
-	revealSelectedInFinder,
-} from "@/lib/workspace/vault-actions";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
 import { handleExternalRename } from "@/lib/wiki/actions";
 import {
@@ -128,6 +114,20 @@ import {
 	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
+import {
+	createNewVault,
+	deleteSelectedPath,
+	migrateZoteroFromWelcome,
+	newWindow,
+	openLocalVaultPath,
+	openRecentVault,
+	openRemoteVault,
+	openSelectedInTerminal,
+	openVault,
+	refreshAll,
+	removeRecent,
+	revealSelectedInFinder,
+} from "@/lib/workspace/vault-actions";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu

@@ -15,7 +15,11 @@ import { resolvePaperCatalogRel } from "@/lib/paper/library-actions";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/platform/notify";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { refreshTabNotes } from "@/lib/workspace/store";

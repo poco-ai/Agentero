@@ -92,9 +92,9 @@ import {
 	visualTraceHistoryId,
 } from "@/lib/pdf/agent-trace";
 import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/platform/notify";
 
 /** Follow-up prompts waiting until the active run finishes. */
 export type QueuedPrompt = {

@@ -43,10 +43,10 @@ import {
 	type SwarmSnapshot,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings";
-import { errorMessage, notifyError } from "@/lib/platform/notify";
 import {
 	openOrActivateSidebarTarget,
 	sidebarSwarmState,

@@ -11,9 +11,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/platform/notify";
-import { confirmRenamePath, createVaultFolder } from "@/lib/workspace/vault-actions";
 import { isValidVaultEntryName } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
+import {
+	confirmRenamePath,
+	createVaultFolder,
+} from "@/lib/workspace/vault-actions";
 
 export type LibraryFolderDraft = { vaultPath: string } & (
 	| { kind: "create"; parentPath: string }

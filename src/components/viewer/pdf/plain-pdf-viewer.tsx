@@ -66,9 +66,9 @@ import {
 } from "@/lib/pdf/pending-pdf-page";
 import { loadSystemCjkFontFallback } from "@/lib/pdf/system-font-fallback";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
+import { notifyError } from "@/lib/platform/notify";
 import { markOnce } from "@/lib/platform/perf";
 import { normalizeFindSeed } from "@/lib/shell/find-seed";
-import { notifyError } from "@/lib/platform/notify";
 import { isFindShortcut } from "@/lib/shell/shortcuts";
 import { PageBookmarkButton } from "./chrome/page-bookmark-button";
 import { PdfBottomBar } from "./chrome/pdf-bottom-bar";

@@ -32,6 +32,7 @@ import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { saveSettingsAsync } from "@/lib/settings";
 import {
@@ -48,7 +49,6 @@ import {
 	type DecisionProviderId,
 	type DecisionSettings,
 } from "@/lib/settings/types";
-import { notifyError } from "@/lib/platform/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 function clampHighlightTimeout(raw: string, fallback: number): number {

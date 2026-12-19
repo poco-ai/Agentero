@@ -38,6 +38,7 @@ import {
 import { useCcfStarredStore } from "@/hooks/use-ccf-starred";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type CcfCategory,
@@ -46,7 +47,6 @@ import {
 	ccfCategoriesOf,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
-import { notifyError } from "@/lib/platform/notify";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
 

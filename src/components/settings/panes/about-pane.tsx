@@ -39,9 +39,9 @@ import {
 	reflowCacheUsage,
 } from "@/lib/pdf/reflow/cache-manage";
 import { clearLogs } from "@/lib/platform/logger";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	checkForUpdate,
 	getUpdateSnapshot,

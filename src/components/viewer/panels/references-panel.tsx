@@ -62,7 +62,11 @@ import {
 import { claimFindQuery, evidenceFindQuery } from "@/lib/pdf/find-query";
 import { requestPdfFind } from "@/lib/pdf/find-request";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyAction, notifyError, notifySuccess } from "@/lib/platform/notify";
+import {
+	notifyAction,
+	notifyError,
+	notifySuccess,
+} from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper, openPath } from "@/lib/workspace/actions";

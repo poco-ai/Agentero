@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { callCommand, callCommandResult } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
@@ -15,7 +16,6 @@ import {
 	loadSettings,
 	saveSettingsAsync,
 } from "@/lib/settings";
-import { notifyError } from "@/lib/platform/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const CARSI_LABEL_KEYS = {

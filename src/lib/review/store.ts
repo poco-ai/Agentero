@@ -10,12 +10,12 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { basenameOf, matchesVault, normalizePath } from "@/lib/core/path";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifyError, notifyUndo } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	listenEventSafe,
 	listenWindowEventSafe,
 } from "@/lib/platform/tauri-events";
-import { notifyError, notifyUndo } from "@/lib/platform/notify";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";

@@ -60,12 +60,12 @@ import {
 	recaptureWebpageSnapshot,
 } from "@/lib/paper/library-actions";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
+import { notifyError } from "@/lib/platform/notify";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import {
 	activateMenuContribution,
 	visibleMenuContributions,
 } from "@/lib/shell/commands/menu-contributions";
-import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";
 

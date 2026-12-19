@@ -15,10 +15,10 @@
  */
 
 import i18n from "@/i18n";
+import { notifyReminder } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { getSettings, patchSettings } from "@/lib/settings/store";
 import type { ConfigReminderId } from "@/lib/settings/types";
-import { notifyReminder } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 /** Reminders already shown in this app session (module scope = one session). */

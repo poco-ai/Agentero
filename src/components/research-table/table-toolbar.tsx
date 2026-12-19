@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import { formatLocaleTimestamp } from "@/i18n";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type ResearchTableBacklink,
 	researchTableBacklinks,
@@ -68,7 +69,6 @@ import {
 	type ResearchTable,
 } from "@/lib/research-table/model";
 import { researchTableCsv } from "@/lib/research-table/view";
-import { notifyError } from "@/lib/platform/notify";
 import {
 	joinVaultPath,
 	readVaultFile,

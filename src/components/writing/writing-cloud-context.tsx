@@ -10,8 +10,8 @@ import { useTranslation } from "react-i18next";
 import { useWritingProject } from "@/hooks/use-writing-project";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { isMobileApp } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/platform/notify";
+import { isMobileApp } from "@/lib/platform/tauri";
 import { vaultRelativePath } from "@/lib/vault/path";
 import { onCheckoutChange } from "@/lib/writing/cloud/checkout";
 import {

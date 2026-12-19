@@ -21,9 +21,9 @@ import {
 	type HostNodeGap,
 	NODE_DOWNLOAD_URL,
 } from "@/lib/doctor/node-guidance";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
 
 export type HostNodeStatus = {
 	nodeMissing: boolean;

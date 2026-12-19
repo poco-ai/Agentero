@@ -36,9 +36,9 @@ import {
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { askPaperOnZhihu } from "@/lib/paper/zhihu-ask";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/platform/notify";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import {
 	type OpenWithApp,

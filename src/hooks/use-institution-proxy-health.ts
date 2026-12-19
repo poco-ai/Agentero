@@ -3,8 +3,8 @@ import { commands } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import i18n from "@/i18n";
 import { callCommandResult } from "@/lib/platform/ipc";
-import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 

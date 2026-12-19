@@ -19,12 +19,12 @@ import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 import { applyExternalSettings } from "@/lib/settings/store";
 import type { AlphaXivSettings } from "@/lib/settings/types";
-import { notifyError } from "@/lib/platform/notify";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const ALPHA_XIV_KEY_PAGE = "https://www.alphaxiv.org/settings/api-keys";

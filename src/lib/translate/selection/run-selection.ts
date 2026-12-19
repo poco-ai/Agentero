@@ -17,8 +17,8 @@ import i18n from "@/i18n";
 import { type AgentResultPayload, attachAgentRun, runOnce } from "@/lib/agent";
 import type { AgentRunRefs } from "@/lib/agent/run-attach";
 import { errorText } from "@/lib/core/error";
-import { loadSettings } from "@/lib/settings";
 import { notifyError } from "@/lib/platform/notify";
+import { loadSettings } from "@/lib/settings";
 import {
 	buildTranslatePrompt,
 	displayTranslateError,

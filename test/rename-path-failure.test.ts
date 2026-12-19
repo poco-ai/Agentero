@@ -6,9 +6,9 @@ import {
 	removeVaultPath,
 	vaultPathExists,
 } from "@/lib/vault";
-import { confirmRenamePath } from "@/lib/workspace/vault-actions";
 import { refreshTree, vaultStore } from "@/lib/vault/store";
 import { moveVaultPath } from "@/lib/wiki";
+import { confirmRenamePath } from "@/lib/workspace/vault-actions";
 
 vi.mock("@/lib/platform/notify", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/platform/notify")>();

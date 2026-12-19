@@ -44,6 +44,7 @@ import {
 	setSidebarFilesTreeLayout,
 } from "@/lib/layout";
 import { isPaperDirectory, type PaperMetadata } from "@/lib/paper";
+import { notifyError } from "@/lib/platform/notify";
 import type {
 	ConfirmedReviewChange,
 	ReviewChangeStatus,
@@ -55,7 +56,6 @@ import {
 	refreshVaultReview,
 	reviewStore,
 } from "@/lib/review/store";
-import { notifyError } from "@/lib/platform/notify";
 import {
 	clearSidebarFilesFocus,
 	type SidebarPanelParams,

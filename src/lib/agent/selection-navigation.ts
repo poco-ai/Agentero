@@ -1,7 +1,7 @@
 import i18n from "@/i18n";
 import { toVaultRelative } from "@/lib/core/path";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
 import { agentSessionStore, getActiveLines } from "./agent-session-store";

@@ -46,8 +46,8 @@ import {
 	matchedRecordUrl,
 } from "@/lib/paper/refs";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 type KnownIssueField =
 	| "title"

@@ -68,16 +68,13 @@ export async function invokeTranslateText(args: {
 		timeoutMs: args.timeoutMs ?? null,
 	};
 	const onDelta = args.onDelta;
-	let res;
-	if (onDelta) {
-		const channel = new Channel<string>();
-		channel.onmessage = onDelta;
-		res = await callCommandResult(() =>
-			commands.translateTextStream(request, channel),
-		);
-	} else {
-		res = await callCommandResult(() => commands.translateText(request));
-	}
+	const channel = onDelta ? new Channel<string>() : null;
+	if (channel && onDelta) channel.onmessage = onDelta;
+	const res = await callCommandResult(() =>
+		channel
+			? commands.translateTextStream(request, channel)
+			: commands.translateText(request),
+	);
 	if (res.status === "error") {
 		// Only a known domain marker is surfaced verbatim for `displayTranslateError`
 		// to map. `AppError::code()` also yields generic codes (`io`, `json`,
