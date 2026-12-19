@@ -152,51 +152,13 @@ impl From<rusqlite::Error> for ErrorBody {
     }
 }
 
-#[derive(Debug, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ApiResult<T> {
-    pub ok: bool,
-    pub data: Option<T>,
-    pub error: Option<ErrorBody>,
-}
-
-impl<T: Serialize> ApiResult<T> {
-    pub fn ok(data: T) -> Self {
-        Self {
-            ok: true,
-            data: Some(data),
-            error: None,
-        }
-    }
-
-    pub fn err(err: AppError) -> ApiResult<T> {
-        ApiResult {
-            ok: false,
-            data: None,
-            error: Some(ErrorBody::from(err)),
-        }
-    }
-
-    pub fn err_with_details(err: AppError, details: serde_json::Value) -> Self {
-        Self {
-            ok: false,
-            data: None,
-            error: Some(ErrorBody::from_err_with_details(err, details)),
-        }
-    }
-}
-
-pub fn map_err<T: Serialize>(err: AppError) -> ApiResult<T> {
-    ApiResult::err(err)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn preserves_structured_recovery_details_in_api_errors() {
-        let result: ApiResult<()> = ApiResult::err_with_details(
+    fn preserves_structured_recovery_details_in_error_bodies() {
+        let body = ErrorBody::from_err_with_details(
             AppError::message("external repair failed"),
             serde_json::json!({
                 "code": "writeFailed",
@@ -204,12 +166,9 @@ mod tests {
             }),
         );
 
-        let value = serde_json::to_value(result).expect("error response serializes");
-        assert_eq!(value["error"]["details"]["code"], "writeFailed");
-        assert_eq!(
-            value["error"]["details"]["rollback"],
-            "manual-recovery-required"
-        );
+        let value = serde_json::to_value(body).expect("error body serializes");
+        assert_eq!(value["details"]["code"], "writeFailed");
+        assert_eq!(value["details"]["rollback"], "manual-recovery-required");
     }
 
     #[test]

@@ -18,3 +18,9 @@ pub mod source;
 pub(crate) mod util;
 pub mod venue;
 pub mod zotero;
+
+/// Normalize a vault-relative paper path (trim whitespace/slashes, forward slashes).
+pub(crate) fn normalize_paper_path(raw: &str) -> Option<String> {
+    let path = raw.trim().trim_matches('/').replace('\\', "/");
+    (!path.is_empty()).then_some(path)
+}

@@ -188,7 +188,7 @@ fn recognize_metadata_runner(
         let task_id = task_id.unwrap_or_else(|| snapshot.id.clone());
         let cache = app.state::<CapsCache>();
         let index = app
-            .state::<crate::features::vault::rename::WikiIndexState>()
+            .state::<crate::features::markdown::wiki::WikiIndexState>()
             .handle();
 
         // Locate the main PDF (paper_commit convention: `{folder-id}.pdf`).

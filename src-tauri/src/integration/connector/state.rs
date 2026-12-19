@@ -961,7 +961,7 @@ impl ConnectorController {
             .app_handle()
             .ok_or_else(|| AppError::message("Connector app handle unavailable"))?;
         let index = app
-            .state::<crate::features::vault::rename::WikiIndexState>()
+            .state::<crate::features::markdown::wiki::WikiIndexState>()
             .handle();
         let result = crate::features::paper::catalog::service::paper_move_service(
             crate::features::paper::catalog::service::PaperMoveArgs {

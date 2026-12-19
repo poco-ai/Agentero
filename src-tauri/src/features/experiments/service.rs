@@ -57,6 +57,30 @@ pub(crate) fn shutdown_all() {
         .clear();
 }
 
+/// Emit `lab:run-updated` consistently as a window-scoped event to every
+/// workspace window currently holding `vault_str`.
+pub(super) async fn emit_lab_run_updated(
+    app: &tauri::AppHandle,
+    vault_str: &str,
+    run: &RunRecord,
+    new_metrics_count: usize,
+) -> Vec<(String, String)> {
+    let key = crate::core::vault_session::holder_key(vault_str).await;
+    let windows = app.state::<VaultHolders>().workspaces_for(&key);
+    for (label, vault) in &windows {
+        let _ = emit_window(
+            app,
+            label,
+            &LabRunUpdatedEvent(LabRunUpdatedPayload {
+                vault: vault.clone(),
+                run: run.clone(),
+                new_metrics_count,
+            }),
+        );
+    }
+    windows
+}
+
 /// Start one background poller per local vault root (idempotent).
 pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) {
     if SHUTTING_DOWN.load(Ordering::SeqCst) {
@@ -148,18 +172,13 @@ async fn poll_vault_once(app: &tauri::AppHandle, vault_str: &str, vault_path: &P
             match poll_run(vault_path, &machine, &campaign, run).await {
                 Ok(delta) => {
                     if delta.new_metrics_count > 0 || delta.became_terminal {
-                        let windows = app.state::<VaultHolders>().workspaces_for(vault_str);
-                        for (label, vault) in &windows {
-                            let _ = emit_window(
-                                app,
-                                label,
-                                &LabRunUpdatedEvent(LabRunUpdatedPayload {
-                                    vault: vault.clone(),
-                                    run: delta.run.clone(),
-                                    new_metrics_count: delta.new_metrics_count,
-                                }),
-                            );
-                        }
+                        let windows = emit_lab_run_updated(
+                            app,
+                            vault_str,
+                            &delta.run,
+                            delta.new_metrics_count,
+                        )
+                        .await;
                         // All workspaces observe the run, but only one may
                         // continue it with a new Agent request.
                         let Some((label, vault)) = windows.last() else {

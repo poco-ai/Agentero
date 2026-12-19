@@ -1,7 +1,6 @@
 //! Tauri IPC commands for unified Lab (machines, campaigns, runs, metrics).
 
-use super::service::{load_campaign_and_run, start_poller, LabRunUpdatedPayload};
-use crate::app::events_contract::{emit_global, LabRunUpdatedEvent};
+use super::service::{emit_lab_run_updated, load_campaign_and_run, start_poller};
 use crate::core::error::{AppError, CommandError};
 use agentero_core::features::lab::machines::{
     load_machines, remove_machine, resolve_machine, save_machine, update_machine_hardware,
@@ -374,14 +373,7 @@ pub async fn lab_run_start(
     };
     match start_run(&vault_pb, &machine, &campaign, run).await {
         Ok(started) => {
-            let _ = emit_global(
-                &app,
-                &LabRunUpdatedEvent(LabRunUpdatedPayload {
-                    vault: args.vault,
-                    run: started.clone(),
-                    new_metrics_count: 0,
-                }),
-            );
+            emit_lab_run_updated(&app, &args.vault, &started, 0).await;
             Ok(started)
         }
         Err(e) => Err(CommandError::from(e)),
@@ -452,14 +444,7 @@ pub async fn lab_run_cancel(
     };
     match cancel_run(&vault_pb, &machine, &campaign, run).await {
         Ok(cancelled) => {
-            let _ = emit_global(
-                &app,
-                &LabRunUpdatedEvent(LabRunUpdatedPayload {
-                    vault: args.vault,
-                    run: cancelled.clone(),
-                    new_metrics_count: 0,
-                }),
-            );
+            emit_lab_run_updated(&app, &args.vault, &cancelled, 0).await;
             Ok(cancelled)
         }
         Err(e) => Err(CommandError::from(e)),
@@ -489,14 +474,7 @@ pub async fn lab_run_decide(
     .await
     {
         Ok(updated) => {
-            let _ = emit_global(
-                &app,
-                &LabRunUpdatedEvent(LabRunUpdatedPayload {
-                    vault: args.vault,
-                    run: updated.clone(),
-                    new_metrics_count: 0,
-                }),
-            );
+            emit_lab_run_updated(&app, &args.vault, &updated, 0).await;
             Ok(updated)
         }
         Err(e) => Err(CommandError::from(e)),
@@ -538,14 +516,7 @@ pub async fn lab_metric_log(
     {
         return Err(CommandError::from(e));
     }
-    let _ = emit_global(
-        &app,
-        &LabRunUpdatedEvent(LabRunUpdatedPayload {
-            vault: args.vault,
-            run: run.clone(),
-            new_metrics_count: 1,
-        }),
-    );
+    emit_lab_run_updated(&app, &args.vault, &run, 1).await;
     Ok(run)
 }
 

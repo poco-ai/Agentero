@@ -820,7 +820,7 @@ pub async fn paper_copy(args: PaperCopyArgs) -> Result<PaperCopyResult, CommandE
 #[tauri::command]
 pub async fn paper_move(
     args: PaperMoveArgs,
-    index: State<'_, crate::features::vault::rename::WikiIndexState>,
+    index: State<'_, crate::features::markdown::wiki::WikiIndexState>,
 ) -> Result<PaperMoveResult, CommandError> {
     super::service::paper_move_service(args, index.handle())
         .await

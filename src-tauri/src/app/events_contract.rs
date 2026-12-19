@@ -1,6 +1,6 @@
 //! Typed event contract (`tauri_specta::Event`): single source of truth for
 //! both runtime event emission and TypeScript bindings generation
-//! (`src/lib/core/bindings.ts` `events.*`).
+//! (`src/generated/bindings.ts` `events.*`).
 //!
 //! Every desktop emit site in `src-tauri/src/` routes through [`emit_global`],
 //! [`emit_window`], or [`emit_windows`], so event names and payload shapes are
@@ -25,7 +25,15 @@ pub fn emit_global<R: tauri::Runtime, E: tauri_specta::Event + serde::Serialize 
     app: &tauri::AppHandle<R>,
     event: &E,
 ) -> tauri::Result<()> {
-    event.emit(app)
+    let res = event.emit(app);
+    if let Err(ref err) = res {
+        log::debug!(
+            target: "agentero::events",
+            "emit_global `{}` failed: {err}",
+            E::NAME
+        );
+    }
+    res
 }
 
 /// Emit a typed event to a single webview window by label.
@@ -34,18 +42,39 @@ pub fn emit_window<R: tauri::Runtime, E: tauri_specta::Event + serde::Serialize 
     label: &str,
     event: &E,
 ) -> tauri::Result<()> {
-    event.emit_to(app, tauri::EventTarget::webview_window(label))
+    let res = event.emit_to(app, tauri::EventTarget::webview_window(label));
+    if let Err(ref err) = res {
+        log::debug!(
+            target: "agentero::events",
+            "emit_window `{}` -> `{label}` failed: {err}",
+            E::NAME
+        );
+    }
+    res
 }
 
-/// Emit a typed event to a list of webview windows by label (best-effort).
-#[allow(dead_code)]
+/// Emit a typed event to a list of webview windows by label.
+/// Returns `Ok(())` when at least one window received the event (or the list is
+/// empty); otherwise returns the last delivery error.
 pub fn emit_windows<R: tauri::Runtime, E: tauri_specta::Event + serde::Serialize + Clone>(
     app: &tauri::AppHandle<R>,
     labels: impl IntoIterator<Item = String>,
     event: &E,
-) {
+) -> Result<(), String> {
+    let mut had_any = false;
+    let mut delivered = false;
+    let mut last_error = None;
     for label in labels {
-        let _ = emit_window(app, &label, event);
+        had_any = true;
+        match emit_window(app, &label, event) {
+            Ok(()) => delivered = true,
+            Err(error) => last_error = Some(error.to_string()),
+        }
+    }
+    if !had_any || delivered {
+        Ok(())
+    } else {
+        Err(last_error.unwrap_or_else(|| format!("failed to emit `{}`", E::NAME)))
     }
 }
 
@@ -455,7 +484,7 @@ pub struct RtexEventPayload {
 #[tauri_specta(event_name = "rtex:event")]
 pub struct RtexEventEvt(pub RtexEventPayload);
 
-/// All desktop events exported into `src/lib/core/bindings.ts`.
+/// All desktop events exported into `src/generated/bindings.ts`.
 macro_rules! desktop_events {
     ($collect:ident) => {
         $collect![
@@ -624,13 +653,11 @@ mod tests {
             scanned += 1;
             let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
             let stripped = strip_comments(&src);
+            if has_tauri_emitter_import(&stripped) {
+                violations.push(format!("{rel}: imports tauri::Emitter"));
+            }
             for (line_idx, line) in stripped.lines().enumerate() {
                 let line_no = line_idx + 1;
-                if line.contains("tauri::Emitter")
-                    || (line.contains("use tauri::{") && line.contains("Emitter"))
-                {
-                    violations.push(format!("{rel}:{line_no}: imports tauri::Emitter"));
-                }
                 for method in forbidden_methods {
                     if line.contains(method) {
                         violations.push(format!("{rel}:{line_no}: raw `{method}`"));
@@ -643,6 +670,68 @@ mod tests {
         assert!(
             violations.is_empty(),
             "raw Tauri emit calls found outside events_contract.rs — use events_contract::emit_global/emit_window instead:\n  {}",
+            violations.join("\n  ")
+        );
+    }
+
+    fn has_tauri_emitter_import(stripped: &str) -> bool {
+        if stripped.contains("tauri::Emitter") {
+            return true;
+        }
+        // Catch both single-line and multiline `use tauri::{ ... Emitter ... };`.
+        let mut cursor = stripped;
+        while let Some(pos) = cursor.find("use tauri::{") {
+            let rest = &cursor[pos..];
+            let end = rest.find(';').unwrap_or(rest.len());
+            if rest[..end].contains("Emitter") {
+                return true;
+            }
+            cursor = &rest[end..];
+        }
+        false
+    }
+
+    /// Guard Rust internal layering rules codified in AGENTS.md:
+    /// - `src-tauri/src/core/**` must never import `crate::features`, `crate::app`, or `crate::integration`.
+    /// - `src-tauri/src/features/**` must never import `crate::integration`.
+    #[test]
+    fn rust_layering_boundaries_enforced() {
+        let host_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut violations = Vec::new();
+
+        for entry in walkdir::WalkDir::new(&host_root)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            let path = entry.path();
+            if !path.is_file() || path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(&host_root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            let forbidden: &[&str] = if rel.starts_with("core/") {
+                &["crate::features", "crate::app", "crate::integration"]
+            } else if rel.starts_with("features/") {
+                &["crate::integration"]
+            } else {
+                continue;
+            };
+            let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+            let stripped = strip_comments(&src);
+            for (line_idx, line) in stripped.lines().enumerate() {
+                for pat in forbidden {
+                    if line.contains(pat) {
+                        violations.push(format!("{rel}:{}: forbidden `{pat}`", line_idx + 1));
+                    }
+                }
+            }
+        }
+
+        assert!(
+            violations.is_empty(),
+            "Rust internal layering violations found:\n  {}",
             violations.join("\n  ")
         );
     }

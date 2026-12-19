@@ -58,19 +58,7 @@ pub(super) fn renderer_offer_runner(
                     );
                     return RunOutcome::Cancelled;
                 }
-                let mut delivered = false;
-                let mut last_error = None;
-                for label in labels {
-                    match crate::app::events_contract::emit_window(&app, &label, &event) {
-                        Ok(()) => delivered = true,
-                        Err(error) => last_error = Some(error.to_string()),
-                    }
-                }
-                if delivered {
-                    Ok(())
-                } else {
-                    Err(last_error.unwrap_or_else(|| "failed to emit job offer".into()))
-                }
+                crate::app::events_contract::emit_windows(&app, labels, &event)
             }
         };
         if let Err(error) = offered {

@@ -377,10 +377,7 @@ pub struct VenueSyncReport {
     pub metrics_failed: usize,
 }
 
-fn normalize_paper_path(raw: &str) -> Option<String> {
-    let path = raw.trim().trim_matches('/').replace('\\', "/");
-    (!path.is_empty()).then_some(path)
-}
+use super::normalize_paper_path;
 
 /// Single Host-side entry point for publication-derived state.
 ///

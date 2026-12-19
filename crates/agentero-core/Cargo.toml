@@ -36,7 +36,7 @@ regex = "1.13.2"
 roxmltree = { workspace = true }
 chrono = { workspace = true }
 async-trait = { workspace = true }
-# `error::ApiResult` and `features::translate` models derive `specta::Type`
+# `error::ErrorBody` and `features::translate` models derive `specta::Type`
 # for the IPC contract; specta is lightweight and pulls in no wry/tao/tauri.
 specta = { workspace = true, features = ["chrono04"] }
 # Search hit DTOs are returned both over Tauri IPC (specta) and MCP (schemars).
