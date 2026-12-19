@@ -147,6 +147,7 @@ fn claim_check_runner(
 
     center.run_job(app.clone(), started, |center, app, started| async move {
         let job_id = started.snapshot.id.clone();
+        let force = started.force;
         let vault_path = started.vault_path;
         let Some(paper_path) = started.paper_path else {
             return RunOutcome::Failed(Some("claim check job is missing paper path".into()));
@@ -163,6 +164,7 @@ fn claim_check_runner(
             provider,
             &vault_path,
             &paper_path,
+            force,
             &cancel_token,
             move |current, total| {
                 let progress = if total == 0 {
@@ -180,11 +182,12 @@ fn claim_check_runner(
             Ok(summary) => {
                 log::info!(
                     target: "agentero::paper",
-                    "op=claim_check status=ok path={paper_path} supported={} contradicted={} inconclusive={} noText={} failed={}",
+                    "op=claim_check status=ok path={paper_path} supported={} contradicted={} inconclusive={} noText={} paywalled={} failed={}",
                     summary.supported,
                     summary.contradicted,
                     summary.inconclusive,
                     summary.no_text,
+                    summary.paywalled,
                     summary.failed
                 );
                 RunOutcome::Succeeded

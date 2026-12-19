@@ -10,13 +10,26 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde::{Deserialize, Serialize};
+use walkdir::WalkDir;
 
 use crate::error::AppError;
 use crate::features::paper::analyze::refs::latex;
 use crate::features::paper::analyze::refs::{Citation, CiteSidecar};
 use crate::features::paper::analyze::refs::{CitationCheckSidecar, MatchedRecord};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::features::paper::capabilities::find_local_pdf;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::features::paper::scholar_api::sources::openalex::OpenAlexApi;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::features::paper::scholar_api::sources::unpaywall::UnpaywallApi;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::features::paper::scholar_api::traits::{AcademicApi, PdfUrlSource};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::features::paper::scholar_api::ApiQuery;
 
 /// One in-text claim attributed to one reference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -51,9 +64,30 @@ impl EvidenceSource {
     }
 }
 
-/// Cite commands whose `{…}` holds bibliography keys. Order matters only
-/// for the longest-match rule in [`find_cite_commands`].
-const CITE_COMMANDS: &[&str] = &["citep", "citet", "citealt", "citealp", "cite"];
+/// Cite commands whose `{…}` holds bibliography keys. Checked longest-first
+/// and verified against a non-alphabetic boundary so `\citeauthor` is never
+/// partially eaten by `\cite`.
+const CITE_COMMANDS: &[&str] = &[
+    "citeyearpar",
+    "citeauthor",
+    "parencite",
+    "textcite",
+    "autocite",
+    "fullcite",
+    "footcite",
+    "citeyear",
+    "citealt",
+    "citealp",
+    "Citealt",
+    "Citealp",
+    "citep",
+    "citet",
+    "cites",
+    "Citep",
+    "Citet",
+    "cite",
+    "Cite",
+];
 
 /// Words too generic to drive passage selection.
 const STOPWORDS: &[&str] = &[
@@ -127,16 +161,21 @@ const STOPWORDS: &[&str] = &[
 /// Maximum claims verified per run: the LLM tier is expensive, and long
 /// bibliographies rarely need every sentence checked at once.
 pub const MAX_CLAIMS: usize = 60;
-/// Hard cap on evidence text handed to the model.
-const MAX_EVIDENCE_CHARS: usize = 24_000;
+/// Hard cap on evidence full text retained for passage retrieval (kept high so
+/// experiments, ablations and conclusions on later pages are not chopped off
+/// before `top_passages` scores them).
+const MAX_EVIDENCE_CHARS: usize = 150_000;
 /// PDFs above this size are skipped (open-access links occasionally point
 /// at scanned monographs).
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 const MAX_PDF_BYTES: u64 = 20 * 1024 * 1024;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+const UNPAYWALL_EMAIL: &str = "agentero@users.noreply.github.com";
 
-/// Extract claim/reference pairs from the paper's TeX sources (preferred)
-/// or `PAPER.md` (`[N]` markers). Deduplicates repeated sentences; the
-/// order follows the document.
+/// Extract claim/reference pairs from the paper's TeX sources (preferred),
+/// `PAPER.md`, or the paper's local PDF text (fallback when neither TeX nor
+/// `PAPER.md` exists). Deduplicates repeated sentences; the order follows the
+/// document.
 pub fn extract_claims(
     vault: &Path,
     paper_path: &str,
@@ -144,18 +183,25 @@ pub fn extract_claims(
 ) -> Vec<ClaimCandidate> {
     let paper_dir = vault.join(paper_path);
     let tex = collect_tex_sources(&paper_dir);
-    let claims = if !tex.is_empty() {
+    let mut claims = if !tex.is_empty() {
         extract_claims_from_tex(&tex, sidecar)
     } else {
-        extract_claims_from_paper_md(&paper_dir, sidecar)
+        Vec::new()
     };
+    if claims.is_empty() {
+        claims = extract_claims_from_paper_md(&paper_dir, sidecar);
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if claims.is_empty() {
+        claims = extract_claims_from_local_pdf(&paper_dir, sidecar);
+    }
     // Keep the first occurrence of an identical (sentence, citation) pair:
     // templates and conditionals can repeat a sentence verbatim.
     let mut seen = HashSet::new();
     claims
         .into_iter()
+        .filter(|claim| seen.insert((claim.sentence.clone(), claim.citation_id.clone())))
         .enumerate()
-        .filter(|(_, claim)| seen.insert((claim.sentence.clone(), claim.citation_id.clone())))
         .map(|(index, mut claim)| {
             claim.claim_id = format!("claim-{}", index + 1);
             claim
@@ -164,34 +210,185 @@ pub fn extract_claims(
         .collect()
 }
 
-/// `.tex` / `.ltx` sources of the paper, main file first by name heuristic.
+/// `.tex` / `.ltx` sources of the paper (recursively across subdirectories
+/// like `source/sections/`), main file first by `\documentclass` heuristic.
 fn collect_tex_sources(paper_dir: &Path) -> Vec<String> {
-    let mut files = Vec::new();
     let source = paper_dir.join("source");
     let root = if source.is_dir() {
         source
     } else {
         paper_dir.to_path_buf()
     };
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return Vec::new();
-    };
-    for entry in entries.flatten() {
+    let mut paths = Vec::new();
+    for entry in WalkDir::new(&root)
+        .max_depth(12)
+        .into_iter()
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            !name.starts_with('.') && !name.starts_with("agentero-")
+        })
+        .flatten()
+    {
+        if !entry.file_type().is_file() {
+            continue;
+        }
         let path = entry.path();
         let is_tex = path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("tex") || e.eq_ignore_ascii_case("ltx"));
-        if !is_tex {
-            continue;
-        }
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            files.push(text);
+        if is_tex {
+            paths.push(path.to_path_buf());
         }
     }
+    paths.sort();
+    let mut files: Vec<String> = paths
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .collect();
     // Main file first so claims follow document order.
     files.sort_by_key(|text| !text.contains("\\documentclass"));
     files
+}
+
+/// Strip `% …` line comments (preserving `\%`), float/table environments
+/// (`table`, `figure`, `algorithm`), `\label{…}` commands, and any inline
+/// `\begin{thebibliography}…\end{thebibliography}` block so commented drafts,
+/// LaTeX table specs, and reference lists never generate phantom claims.
+/// Section/paragraph headings are replaced with a sentence break so headings do
+/// not glue onto the opening sentence of a paragraph.
+fn preprocess_tex_for_claims(text: &str) -> String {
+    let body = match text.find("\\begin{thebibliography}") {
+        Some(pos) => &text[..pos],
+        None => text,
+    };
+    let mut uncommented = String::with_capacity(body.len());
+    for line in body.lines() {
+        let mut escaped = false;
+        let mut cut = line.len();
+        for (idx, ch) in line.char_indices() {
+            if ch == '%' && !escaped {
+                cut = idx;
+                break;
+            }
+            escaped = ch == '\\' && !escaped;
+        }
+        uncommented.push_str(&line[..cut]);
+        uncommented.push('\n');
+    }
+    let without_floats = strip_tex_environments(
+        &uncommented,
+        &[
+            "table",
+            "table*",
+            "figure",
+            "figure*",
+            "algorithm",
+            "algorithm*",
+            "tabular",
+            "tabular*",
+            "tabularx",
+        ],
+    );
+    strip_tex_structural_commands(&without_floats)
+}
+
+fn strip_tex_environments(text: &str, envs: &[&str]) -> String {
+    let mut out = text.to_string();
+    for env in envs {
+        let begin_pat = format!("\\begin{{{env}}}");
+        let end_pat = format!("\\end{{{env}}}");
+        while let Some(start) = out.find(&begin_pat) {
+            let end = out[start..]
+                .find(&end_pat)
+                .map(|rel| start + rel + end_pat.len())
+                .unwrap_or(out.len());
+            out.replace_range(start..end, ".\n");
+        }
+    }
+    out
+}
+
+/// Remove sectioning/label commands (`\section{…}`, `\paragraph{…}`,
+/// `\label{…}`) and leave a sentence boundary so titles do not bleed into the
+/// first claim of a section.
+fn strip_tex_structural_commands(text: &str) -> String {
+    const STRUCTURAL: &[&str] = &[
+        "subsubsection",
+        "subsection",
+        "subparagraph",
+        "section",
+        "paragraph",
+        "chapter",
+        "label",
+    ];
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            let rest = &text[i + 1..];
+            if let Some(cmd) = STRUCTURAL.iter().find(|cmd| {
+                rest.starts_with(**cmd)
+                    && !rest
+                        .as_bytes()
+                        .get(cmd.len())
+                        .is_some_and(u8::is_ascii_alphabetic)
+            }) {
+                let mut j = i + 1 + cmd.len();
+                if j < bytes.len() && bytes[j] == b'*' {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'[' {
+                    if let Some(close) = text[j..].find(']') {
+                        j += close + 1;
+                    }
+                }
+                if j < bytes.len() && bytes[j] == b'{' {
+                    let mut depth = 1usize;
+                    let mut k = j + 1;
+                    while k < bytes.len() && depth > 0 {
+                        if bytes[k] == b'\\' {
+                            k = (k + 2).min(bytes.len());
+                            continue;
+                        }
+                        if bytes[k] == b'{' {
+                            depth += 1;
+                        } else if bytes[k] == b'}' {
+                            depth -= 1;
+                        }
+                        k += 1;
+                    }
+                    if *cmd != "label" {
+                        out.push_str(".\n");
+                    }
+                    i = k;
+                    continue;
+                }
+            }
+        }
+        let ch = text[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn match_cite_command(rest: &str) -> Option<&'static str> {
+    CITE_COMMANDS
+        .iter()
+        .filter(|cmd| {
+            rest.starts_with(**cmd)
+                && !rest
+                    .as_bytes()
+                    .get(cmd.len())
+                    .is_some_and(u8::is_ascii_alphabetic)
+        })
+        .max_by_key(|cmd| cmd.len())
+        .copied()
 }
 
 /// All `\cite*{keys}` occurrences with their `{}` key lists.
@@ -210,15 +407,8 @@ fn find_cite_commands(text: &str) -> Vec<CiteOccurrence> {
             i += 1;
             continue;
         }
-        // Skip \cite-style commands; other commands advance cheaply. Match
-        // the longest command so `citep`/`citet` are not eaten by `cite`.
         let rest = &text[i + 1..];
-        let command = CITE_COMMANDS
-            .iter()
-            .filter(|cmd| rest.starts_with(**cmd))
-            .max_by_key(|cmd| cmd.len())
-            .copied();
-        let Some(command) = command else {
+        let Some(command) = match_cite_command(rest) else {
             i += 1;
             continue;
         };
@@ -311,11 +501,7 @@ fn strip_cite_commands(text: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'\\' {
             let rest = &text[i + 1..];
-            if let Some(command) = CITE_COMMANDS
-                .iter()
-                .find(|cmd| rest.starts_with(**cmd))
-                .copied()
-            {
+            if let Some(command) = match_cite_command(rest) {
                 let mut j = i + 1 + command.len();
                 if j < bytes.len() && bytes[j] == b'*' {
                     j += 1;
@@ -362,9 +548,10 @@ fn extract_claims_from_tex(sources: &[String], sidecar: &CiteSidecar) -> Vec<Cla
     let mut claims = Vec::new();
     // One file at a time: a sentence never spans two files, and the tail of
     // one file must not leak into a claim that opens the next.
-    for text in sources {
-        for occurrence in find_cite_commands(text) {
-            let sentence = sentence_around(text, occurrence.at);
+    for raw_text in sources {
+        let text = preprocess_tex_for_claims(raw_text);
+        for occurrence in find_cite_commands(&text) {
+            let sentence = sentence_around(&text, occurrence.at);
             if sentence.chars().count() < 20 {
                 continue; // Fragments and section titles are not claims.
             }
@@ -383,12 +570,69 @@ fn extract_claims_from_tex(sources: &[String], sidecar: &CiteSidecar) -> Vec<Cla
     claims
 }
 
-/// PAPER.md path: `[12]`, `[12, 15]` and `[12-15]` markers map to numbered
-/// citations (`display == "[12]"`).
+/// Cut off the References / Bibliography section near the tail of a document
+/// so bibliography entries (`[1] A. Vaswani…`) are never extracted as claims.
+fn truncate_at_references_section(text: &str) -> &str {
+    let min_offset = text.len() / 3;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        if offset >= min_offset {
+            let trimmed = line
+                .trim()
+                .trim_start_matches('#')
+                .trim()
+                .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
+                .trim();
+            if matches!(
+                trimmed.to_ascii_lowercase().as_str(),
+                "references" | "bibliography" | "works cited" | "参考文献"
+            ) {
+                return &text[..offset];
+            }
+        }
+        offset += line.len();
+    }
+    text
+}
+
+/// Extract claims from plain/Markdown body text: tries numbered markers
+/// (`[12]`, `[12, 15]`, `[12–15]`) first, then author-year markers
+/// (`(Vaswani et al., 2017)` / `Vaswani et al. (2017)`) for unnumbered papers.
+fn extract_claims_from_body_text(text: &str, sidecar: &CiteSidecar) -> Vec<ClaimCandidate> {
+    let body = truncate_at_references_section(text);
+    let mut claims = extract_numbered_claims(body, sidecar);
+    if claims.is_empty() {
+        claims = extract_author_year_claims(body, sidecar);
+    }
+    claims
+}
+
+/// PAPER.md path: numbered `[N]` or author-year markers in `PAPER.md`.
 fn extract_claims_from_paper_md(paper_dir: &Path, sidecar: &CiteSidecar) -> Vec<ClaimCandidate> {
     let Ok(text) = std::fs::read_to_string(paper_dir.join("PAPER.md")) else {
         return Vec::new();
     };
+    extract_claims_from_body_text(&text, sidecar)
+}
+
+/// Fallback when neither TeX nor `PAPER.md` exists: extract text directly from
+/// the paper's local PDF and scan it for in-text citations.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn extract_claims_from_local_pdf(paper_dir: &Path, sidecar: &CiteSidecar) -> Vec<ClaimCandidate> {
+    let Some(pdf_path) = find_local_pdf(paper_dir) else {
+        return Vec::new();
+    };
+    let Ok(bytes) = std::fs::read(&pdf_path) else {
+        return Vec::new();
+    };
+    let Some(raw) = extract_pdf_text(&bytes) else {
+        return Vec::new();
+    };
+    let reflowed = reflow_pdf_text(&raw);
+    extract_claims_from_body_text(&reflowed, sidecar)
+}
+
+fn extract_numbered_claims(text: &str, sidecar: &CiteSidecar) -> Vec<ClaimCandidate> {
     let by_number: HashMap<usize, &Citation> = sidecar
         .citations
         .iter()
@@ -399,13 +643,15 @@ fn extract_claims_from_paper_md(paper_dir: &Path, sidecar: &CiteSidecar) -> Vec<
                 .map(|n| (n, c))
         })
         .collect();
+    if by_number.is_empty() {
+        return Vec::new();
+    }
     let mut claims = Vec::new();
-    let mut rest = text.as_str();
+    let mut rest = text;
     let mut offset = 0usize;
     while let Some(rel) = find_bracket_marker(rest) {
         let at = offset + rel;
-        let sentence = sentence_around(&text, at);
-        // All numbers inside the marker become claim/reference pairs.
+        let sentence = sentence_around(text, at);
         let marker_end = text[at..].find(']').map(|p| at + p).unwrap_or(at);
         let numbers = parse_marker_numbers(&text[at..=marker_end.min(text.len() - 1)]);
         if sentence.chars().count() >= 20 {
@@ -424,6 +670,99 @@ fn extract_claims_from_paper_md(paper_dir: &Path, sidecar: &CiteSidecar) -> Vec<
         offset = next;
     }
     claims
+}
+
+/// Author-year in-text citations: `(Vaswani et al., 2017)`, `(He & Zhang, 2016)`,
+/// `Devlin et al. (2019)` — used by NeurIPS/ICML/ICLR/ACL/Nature papers when
+/// bibliography entries carry no `[12]` numbers.
+fn extract_author_year_claims(text: &str, sidecar: &CiteSidecar) -> Vec<ClaimCandidate> {
+    static AUTHOR_YEAR_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"\b([A-Z][A-Za-z\u{00C0}-\u{024F}'-]{1,24})(?:\s+et\s+al\.?|\s+(?:and|&)\s+[A-Z][A-Za-z\u{00C0}-\u{024F}'-]{1,24})?,?\s*\(?((?:19|20)\d{2})[a-z]?\)?",
+        )
+        .expect("author-year regex")
+    });
+
+    // Map (normalized_first_author_family, year) -> Vec<&Citation>. Only match
+    // unambiguous citations (single candidate for that author+year pair).
+    let mut by_author_year: HashMap<(String, i32), Vec<&Citation>> = HashMap::new();
+    for citation in &sidecar.citations {
+        let Some(year) = citation.metadata.year else {
+            continue;
+        };
+        let Some(first) = citation.metadata.authors.first() else {
+            continue;
+        };
+        let Some(family) = author_family_key(first) else {
+            continue;
+        };
+        by_author_year
+            .entry((family, year))
+            .or_default()
+            .push(citation);
+    }
+    if by_author_year.is_empty() {
+        return Vec::new();
+    }
+
+    let mut claims = Vec::new();
+    for cap in AUTHOR_YEAR_RE.captures_iter(text) {
+        let Some(full) = cap.get(0) else {
+            continue;
+        };
+        let Some(author_m) = cap.get(1) else {
+            continue;
+        };
+        let Some(year_m) = cap.get(2) else {
+            continue;
+        };
+        let Ok(year) = year_m.as_str().parse::<i32>() else {
+            continue;
+        };
+        let Some(family) = author_family_key(author_m.as_str()) else {
+            continue;
+        };
+        // Require either a parenthesized year (`Vaswani et al. (2017)`) or a
+        // comma/paren context (`(Vaswani et al., 2017)`) so prose phrases
+        // like "In 2020" are never confused with citations.
+        let matched_str = full.as_str();
+        let in_parens = text[..full.start()]
+            .rfind(['(', ')'])
+            .is_some_and(|pos| text.as_bytes()[pos] == b'(');
+        if !matched_str.contains('(') && !matched_str.contains(',') && !in_parens {
+            continue;
+        }
+        let Some(cands) = by_author_year.get(&(family, year)) else {
+            continue;
+        };
+        if cands.len() != 1 {
+            continue;
+        }
+        let sentence = sentence_around(text, full.start());
+        if sentence.chars().count() < 20 {
+            continue;
+        }
+        claims.push(ClaimCandidate {
+            claim_id: String::new(),
+            sentence,
+            citation_id: cands[0].id.clone(),
+        });
+    }
+    claims
+}
+
+fn author_family_key(author: &str) -> Option<String> {
+    let head = author
+        .trim()
+        .split_once(',')
+        .map_or(author.trim(), |(f, _)| f);
+    let last = head.split_whitespace().last()?;
+    let norm: String = last
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    (norm.len() >= 2).then_some(norm)
 }
 
 /// Byte offset of the first `[N…]`-shaped marker in `text`. A marker must
@@ -448,9 +787,9 @@ fn find_bracket_marker(text: &str) -> Option<usize> {
         let close = rest.find(']')?;
         let inner = &rest[1..close];
         let looks_like_marker = !inner.is_empty()
-            && inner
-                .chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, ',' | ' ' | '-'))
+            && inner.chars().all(|c| {
+                c.is_ascii_digit() || matches!(c, ',' | ';' | ' ' | '-' | '\u{2013}' | '\u{2014}')
+            })
             && inner.chars().any(|c| c.is_ascii_digit());
         if looks_like_marker {
             return Some(i);
@@ -463,9 +802,13 @@ fn find_bracket_marker(text: &str) -> Option<usize> {
 fn parse_marker_numbers(marker: &str) -> Vec<usize> {
     let inner = marker.trim_matches(['[', ']']);
     let mut numbers = Vec::new();
-    for part in inner.split(',') {
+    for part in inner.split([',', ';']) {
         let part = part.trim();
-        if let Some((from, to)) = part.split_once('-') {
+        let range = part
+            .split_once('-')
+            .or_else(|| part.split_once('\u{2013}'))
+            .or_else(|| part.split_once('\u{2014}'));
+        if let Some((from, to)) = range {
             if let (Ok(from), Ok(to)) = (from.trim().parse::<usize>(), to.trim().parse::<usize>()) {
                 // Expanding a huge range would be nonsense: cap at 10.
                 for n in from..=to.min(from + 9) {
@@ -480,6 +823,7 @@ fn parse_marker_numbers(marker: &str) -> Vec<usize> {
 }
 
 /// What a claim's evidence lookup produced.
+#[derive(Debug, Clone)]
 pub enum EvidenceOutcome {
     /// Full text was found: `(text, source)`.
     Text(String, EvidenceSource),
@@ -487,8 +831,9 @@ pub enum EvidenceOutcome {
     NoText,
     /// The full text exists but sits behind a paywall or a login wall.
     Paywalled,
-    /// The lookup itself failed (network, oversized body, ...).
-    Failed,
+    /// The lookup itself failed (network, oversized body, ...) with a
+    /// concise reason surfaced to the user.
+    Failed(String),
 }
 
 /// Directory under a paper's `source/` holding full texts the user attached
@@ -612,8 +957,9 @@ fn attached_evidence_text(vault: &Path, paper_path: &str, citation_id: &str) -> 
 }
 
 /// The cited paper's full text for one claim: a full text the user attached
-/// for this reference, else a matched library paper's `PAPER.md`, else the
-/// open-access PDF recorded by the tier-1 match.
+/// for this reference, else a matched library paper's `PAPER.md` (or local
+/// PDF), else an open-access PDF (tier-1 `pdf_url`, arXiv PDF, or OpenAlex /
+/// Unpaywall OA lookup by DOI).
 pub async fn claim_evidence(
     vault: &Path,
     paper_path: &str,
@@ -625,9 +971,11 @@ pub async fn claim_evidence(
     if let Some(text) = attached_evidence_text(vault, paper_path, &citation.id) {
         return EvidenceOutcome::Text(text, EvidenceSource::Attached);
     }
-    // Library paper: PAPER.md is the derived body text.
+    // Library paper: PAPER.md is the derived body text; fall back to extracting
+    // the library paper's local PDF when PAPER.md has not been parsed yet.
     if let Some(local) = citation.local_match.as_ref() {
-        let paper_md = vault.join(&local.paper_path).join("PAPER.md");
+        let local_dir = vault.join(&local.paper_path);
+        let paper_md = local_dir.join("PAPER.md");
         if let Ok(text) = std::fs::read_to_string(&paper_md) {
             let trimmed = text.trim();
             if trimmed.chars().count() > 500 {
@@ -637,37 +985,178 @@ pub async fn claim_evidence(
                 );
             }
         }
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if let Some(local_pdf) = find_local_pdf(&local_dir) {
+            if let Ok(bytes) = std::fs::read(&local_pdf) {
+                if let Some(text) = extract_pdf_text(&bytes) {
+                    let trimmed = text.trim();
+                    if trimmed.chars().count() > 500 {
+                        return EvidenceOutcome::Text(
+                            cap_chars(trimmed, MAX_EVIDENCE_CHARS),
+                            EvidenceSource::Library,
+                        );
+                    }
+                }
+            }
+        }
     }
     // Mobile builds lack PDFium. Keep local PAPER.md evidence there and
     // avoid fetching a PDF that we cannot read.
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let _ = matched;
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        let mut saw_paywall = false;
+        let mut last_error: Option<String> = None;
+        let mut tried: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        for url in direct_open_access_pdf_urls(citation, matched) {
+            if !tried.insert(url.clone()) {
+                continue;
+            }
+            match download_and_extract_pdf(&url).await {
+                PdfAttempt::Text(text) => {
+                    return EvidenceOutcome::Text(text, EvidenceSource::OpenAccessPdf);
+                }
+                PdfAttempt::Paywalled => saw_paywall = true,
+                PdfAttempt::Failed(msg) => {
+                    log::warn!(target: "agentero::paper", "claim evidence download failed ({url}): {msg}");
+                    last_error = Some(msg);
+                }
+                PdfAttempt::Empty => {}
+            }
+        }
+
+        // Only hit OpenAlex / Unpaywall DOI discovery when direct URLs (arXiv
+        // PDF, tier-1 matched pdf_url) were absent or failed.
+        for url in lookup_doi_open_access_pdf_urls(citation, matched).await {
+            if !tried.insert(url.clone()) {
+                continue;
+            }
+            match download_and_extract_pdf(&url).await {
+                PdfAttempt::Text(text) => {
+                    return EvidenceOutcome::Text(text, EvidenceSource::OpenAccessPdf);
+                }
+                PdfAttempt::Paywalled => saw_paywall = true,
+                PdfAttempt::Failed(msg) => {
+                    log::warn!(target: "agentero::paper", "claim evidence download failed ({url}): {msg}");
+                    last_error = Some(msg);
+                }
+                PdfAttempt::Empty => {}
+            }
+        }
+
+        if saw_paywall {
+            return EvidenceOutcome::Paywalled;
+        }
+        if let Some(reason) = last_error {
+            return EvidenceOutcome::Failed(reason);
+        }
+    }
+    EvidenceOutcome::NoText
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+enum PdfAttempt {
+    Text(String),
+    Paywalled,
+    Failed(String),
+    Empty,
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+async fn download_and_extract_pdf(url: &str) -> PdfAttempt {
+    match download_pdf(url).await {
+        Ok(bytes) => {
+            if let Some(text) = extract_pdf_text(&bytes) {
+                let trimmed = text.trim();
+                if trimmed.chars().count() > 500 {
+                    return PdfAttempt::Text(cap_chars(trimmed, MAX_EVIDENCE_CHARS));
+                }
+            }
+            PdfAttempt::Empty
+        }
+        Err(DownloadError::Paywalled) => PdfAttempt::Paywalled,
+        Err(DownloadError::Other(message)) => PdfAttempt::Failed(message),
+    }
+}
+
+/// Ordered candidate OA PDF URLs known without extra API calls. Prefer the
+/// direct arXiv PDF first whenever an arXiv ID is available because conference
+/// mirrors (ICLR/NeurIPS/EURASIP) frequently throttle, serve HTML wrappers, or
+/// drop streams mid-download.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn direct_open_access_pdf_urls(
+    citation: &Citation,
+    matched: Option<&MatchedRecord>,
+) -> Vec<String> {
+    let mut urls = Vec::new();
+    let arxiv = matched
+        .and_then(|m| m.arxiv_id.as_deref())
+        .or(citation.metadata.arxiv_id.as_deref())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(latex::strip_arxiv_version)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            matched
+                .and_then(|m| m.doi.as_deref())
+                .or(citation.metadata.doi.as_deref())
+                .and_then(|d| {
+                    d.trim()
+                        .to_ascii_lowercase()
+                        .strip_prefix("10.48550/arxiv.")
+                        .map(|bare| latex::strip_arxiv_version(bare).to_string())
+                })
+                .filter(|id| !id.is_empty())
+        });
+    if let Some(bare) = arxiv {
+        urls.push(format!("https://arxiv.org/pdf/{bare}"));
+    }
     if let Some(url) = matched
         .and_then(|m| m.pdf_url.as_deref())
         .map(str::trim)
         .filter(|u| !u.is_empty())
     {
-        match download_pdf(url).await {
-            Ok(bytes) => {
-                if let Some(text) = extract_pdf_text(&bytes) {
-                    let trimmed = text.trim();
-                    if trimmed.chars().count() > 500 {
-                        return EvidenceOutcome::Text(
-                            cap_chars(trimmed, MAX_EVIDENCE_CHARS),
-                            EvidenceSource::OpenAccessPdf,
-                        );
-                    }
-                }
-            }
-            Err(DownloadError::Paywalled) => return EvidenceOutcome::Paywalled,
-            Err(DownloadError::Other(message)) => {
-                log::warn!(target: "agentero::paper", "claim evidence download failed: {message}");
-                return EvidenceOutcome::Failed;
-            }
+        if !urls.iter().any(|existing| existing == url) {
+            urls.push(url.to_string());
         }
     }
-    EvidenceOutcome::NoText
+    urls
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+async fn lookup_doi_open_access_pdf_urls(
+    citation: &Citation,
+    matched: Option<&MatchedRecord>,
+) -> Vec<String> {
+    let mut urls = Vec::new();
+    let Some(doi) = matched
+        .and_then(|m| m.doi.as_deref())
+        .or(citation.metadata.doi.as_deref())
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+    else {
+        return urls;
+    };
+    if doi.to_ascii_lowercase().starts_with("10.48550/arxiv.") {
+        return urls;
+    }
+    if let Ok(rows) = OpenAlexApi.fetch(&ApiQuery::Doi(doi.to_string())).await {
+        if let Some(pdf) = rows.into_iter().next().and_then(|p| p.urls.pdf) {
+            urls.push(pdf);
+        }
+    }
+    if let Ok(Some(pdf)) = UnpaywallApi::new(UNPAYWALL_EMAIL)
+        .pdf_url(&ApiQuery::Doi(doi.to_string()))
+        .await
+    {
+        if !urls.iter().any(|existing| existing == &pdf) {
+            urls.push(pdf);
+        }
+    }
+    urls
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -679,9 +1168,34 @@ enum DownloadError {
 
 /// Plain GET with a size cap. Network failures, non-2xx responses and
 /// oversized bodies return `Err` so callers can tell "could not fetch" from
-/// "the cited paper has no full text"; an auth wall is reported separately.
+/// "the cited paper has no full text"; an auth wall (401/402/403/451 or an
+/// HTML landing/login page returned with HTTP 200) is reported separately.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 async fn download_pdf(url: &str) -> Result<Vec<u8>, DownloadError> {
+    let mut last_err: Option<DownloadError> = None;
+    for attempt in 0..2 {
+        match download_pdf_once(url).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(DownloadError::Paywalled) => return Err(DownloadError::Paywalled),
+            Err(DownloadError::Other(msg)) => {
+                let retryable = attempt == 0
+                    && !msg.contains("too large")
+                    && !msg.contains("HTTP 404")
+                    && !msg.contains("HTTP 410");
+                last_err = Some(DownloadError::Other(msg));
+                if retryable {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| DownloadError::Other("evidence download failed".into())))
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+async fn download_pdf_once(url: &str) -> Result<Vec<u8>, DownloadError> {
     let client = crate::http::client_with(
         std::time::Duration::from_secs(60),
         4,
@@ -690,6 +1204,9 @@ async fn download_pdf(url: &str) -> Result<Vec<u8>, DownloadError> {
     .map_err(|e| DownloadError::Other(e.to_string()))?;
     let mut response = client
         .get(url)
+        // PDFs are already FlateDecode-compressed; requesting identity avoids
+        // `error decoding response body` on servers that mis-frame gzip streams.
+        .header(reqwest::header::ACCEPT_ENCODING, "identity")
         .timeout(std::time::Duration::from_secs(60))
         .send()
         .await
@@ -703,6 +1220,15 @@ async fn download_pdf(url: &str) -> Result<Vec<u8>, DownloadError> {
         } else {
             DownloadError::Other(format!("evidence download HTTP {status}"))
         });
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if content_type.contains("text/html") {
+        return Err(DownloadError::Paywalled);
     }
     if let Some(len) = response.content_length() {
         if len > MAX_PDF_BYTES {
@@ -720,7 +1246,19 @@ async fn download_pdf(url: &str) -> Result<Vec<u8>, DownloadError> {
         }
         bytes.extend_from_slice(&chunk);
     }
+    if looks_like_html(&bytes) {
+        return Err(DownloadError::Paywalled);
+    }
     Ok(bytes)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn looks_like_html(bytes: &[u8]) -> bool {
+    let prefix = std::str::from_utf8(&bytes[..bytes.len().min(256)])
+        .unwrap_or("")
+        .trim_start()
+        .to_ascii_lowercase();
+    prefix.starts_with("<!doctype html") || prefix.starts_with("<html")
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -733,7 +1271,7 @@ fn extract_pdf_text(bytes: &[u8]) -> Option<String> {
                 .into_iter()
                 .map(|p| p.text)
                 .collect::<Vec<_>>()
-                .join("\n")
+                .join("\n\n")
         })
 }
 
@@ -744,31 +1282,135 @@ fn cap_chars(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-/// The passages of `text` most relevant to `claim`, by content-token
-/// overlap (cheap, deterministic, no index needed). Empty when nothing
-/// overlaps — the model then answers "inconclusive" honestly.
+/// Reflow PDF-extracted line wraps into clean paragraphs (joining single-line
+/// wraps and de-hyphenating `word-\nword`) while preserving blank-line
+/// paragraph boundaries.
+fn reflow_pdf_text(text: &str) -> String {
+    let normalized = text.replace("\r\n", "\n");
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for line in normalized.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if !current.is_empty() {
+                paragraphs.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if current.is_empty() {
+            current.push_str(trimmed);
+        } else if current.ends_with('-')
+            && current
+                .chars()
+                .rev()
+                .nth(1)
+                .is_some_and(char::is_alphabetic)
+            && trimmed.chars().next().is_some_and(char::is_lowercase)
+        {
+            current.pop();
+            current.push_str(trimmed);
+        } else {
+            current.push(' ');
+            current.push_str(trimmed);
+        }
+    }
+    if !current.is_empty() {
+        paragraphs.push(current);
+    }
+    paragraphs.join("\n\n")
+}
+
+/// Split full text into coherent, overlapping passage chunks (~700 chars max)
+/// so both Markdown (`PAPER.md`) and hard-wrapped PDF text score reliably
+/// without losing sentences split across lines.
+fn build_passage_chunks(text: &str) -> Vec<String> {
+    const TARGET_CHARS: usize = 700;
+    const OVERLAP_CHARS: usize = 160;
+    let reflowed = reflow_pdf_text(text);
+    let mut chunks = Vec::new();
+    for para in reflowed.split("\n\n") {
+        let para = para.trim();
+        let char_len = para.chars().count();
+        if char_len <= 60 {
+            continue;
+        }
+        if char_len <= TARGET_CHARS + 150 {
+            chunks.push(para.to_string());
+            continue;
+        }
+        let chars: Vec<char> = para.chars().collect();
+        let mut start = 0usize;
+        while start < chars.len() {
+            let hard_end = (start + TARGET_CHARS).min(chars.len());
+            // Prefer cutting at a sentence/word boundary near the target window.
+            let mut end = hard_end;
+            if hard_end < chars.len() {
+                if let Some(pos) = (start + TARGET_CHARS / 2..hard_end)
+                    .rev()
+                    .find(|&i| chars[i] == '.' && chars.get(i + 1) == Some(&' '))
+                {
+                    end = pos + 1;
+                } else if let Some(pos) = (start + TARGET_CHARS / 2..hard_end)
+                    .rev()
+                    .find(|&i| chars[i].is_whitespace())
+                {
+                    end = pos;
+                }
+            }
+            let slice: String = chars[start..end].iter().collect();
+            let trimmed = slice.trim();
+            if trimmed.chars().count() > 60 {
+                chunks.push(trimmed.to_string());
+            }
+            if end >= chars.len() {
+                break;
+            }
+            let next_start = end.saturating_sub(OVERLAP_CHARS);
+            // Snap overlap start forward to a word boundary.
+            start = (next_start..end)
+                .find(|&i| chars[i].is_whitespace())
+                .map(|i| i + 1)
+                .unwrap_or(end);
+        }
+    }
+    chunks
+}
+
+/// The passages of `text` most relevant to `claim`, by weighted distinct
+/// content-token overlap (preserving short acronyms like `ViT`/`MAE` and
+/// numbers like `75%`/`3.2`, and reflowing PDF line wraps). Empty when
+/// nothing overlaps — the model then answers "inconclusive" honestly.
 pub fn top_passages(claim: &str, text: &str, max_passages: usize) -> Vec<String> {
     let claim_tokens: HashSet<String> = tokenize(claim).into_iter().collect();
     if claim_tokens.is_empty() {
         return Vec::new();
     }
-    let mut scored: Vec<(usize, &str)> = text
-        .split('\n')
-        .map(|p| p.trim())
-        .filter(|p| p.chars().count() > 60)
-        .map(|p| {
-            let score = tokenize(p)
-                .into_iter()
-                .filter(|t| claim_tokens.contains(t))
-                .count();
-            (score, p)
+    let min_distinct = if claim_tokens.len() <= 2 { 1 } else { 2 };
+    let chunks = build_passage_chunks(text);
+    let mut scored: Vec<(usize, usize, String)> = chunks
+        .into_iter()
+        .filter_map(|chunk| {
+            let chunk_tokens: HashSet<String> = tokenize(&chunk).into_iter().collect();
+            let mut distinct_hits = 0usize;
+            let mut weighted_score = 0usize;
+            for tok in &claim_tokens {
+                if chunk_tokens.contains(tok) {
+                    distinct_hits += 1;
+                    let has_digit = tok.chars().any(|c| c.is_ascii_digit());
+                    weighted_score += if has_digit || tok.chars().count() >= 7 {
+                        2
+                    } else {
+                        1
+                    };
+                }
+            }
+            (distinct_hits >= min_distinct).then_some((weighted_score, distinct_hits, chunk))
         })
-        .filter(|(score, _)| *score >= 3)
         .collect();
-    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
     let mut out: Vec<String> = Vec::new();
     let mut total = 0usize;
-    for (_, passage) in scored {
+    for (_, _, passage) in scored {
         if out.len() >= max_passages || total > 6000 {
             break;
         }
@@ -777,7 +1419,7 @@ pub fn top_passages(claim: &str, text: &str, max_passages: usize) -> Vec<String>
             break;
         }
         total += len;
-        out.push(passage.to_string());
+        out.push(passage);
     }
     out
 }
@@ -785,13 +1427,19 @@ pub fn top_passages(claim: &str, text: &str, max_passages: usize) -> Vec<String>
 fn tokenize(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .map(|t| t.trim().to_lowercase())
-        .filter(|t| t.chars().count() > 3 && !STOPWORDS.contains(&t.as_str()))
+        .filter(|t| {
+            let len = t.chars().count();
+            let has_digit = t.chars().any(|c| c.is_ascii_digit());
+            ((len >= 2 && !STOPWORDS.contains(&t.as_str())) || has_digit)
+                && !(len == 1 && !has_digit)
+        })
         .collect()
 }
 
 /// Whether a model-quoted evidence passage really occurs in the passages we
-/// handed the model. Re-wrapping, case and soft-hyphen drift is tolerated so a
-/// re-flowed quote still counts; anything else counts as not grounded.
+/// handed the model. Re-wrapping, case, PDF ligatures (`ﬁ`/`ﬂ`), hyphenated
+/// line breaks, curly quotes and dashes are tolerated so a cleaned quote still
+/// counts; anything else counts as not grounded.
 pub fn quote_is_grounded(quote: &str, passages: &[String]) -> bool {
     let needle = normalize_for_match(quote);
     if needle.is_empty() {
@@ -803,11 +1451,21 @@ pub fn quote_is_grounded(quote: &str, passages: &[String]) -> bool {
 }
 
 fn normalize_for_match(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+    // Expand common PDF ligatures and de-hyphenate hard line breaks before
+    // whitespace folding.
+    let dehyphenated = text
+        .replace("-\r\n", "")
+        .replace("-\n", "")
+        .replace('\u{fb00}', "ff")
+        .replace('\u{fb01}', "fi")
+        .replace('\u{fb02}', "fl")
+        .replace('\u{fb03}', "ffi")
+        .replace('\u{fb04}', "ffl");
+    let mut out = String::with_capacity(dehyphenated.len());
     let mut pending_space = false;
-    for ch in text.chars() {
-        // Soft hyphens and zero-width spaces appear in PDF text extraction.
-        if ch == '\u{00ad}' || ch == '\u{200b}' {
+    for ch in dehyphenated.chars() {
+        // Soft hyphens, zero-width spaces and BOM appear in PDF text extraction.
+        if matches!(ch, '\u{00ad}' | '\u{200b}' | '\u{feff}') {
             continue;
         }
         if ch.is_whitespace() {
@@ -818,6 +1476,12 @@ fn normalize_for_match(text: &str) -> String {
             out.push(' ');
             pending_space = false;
         }
+        let ch = match ch {
+            '\u{2018}' | '\u{2019}' => '\'',
+            '\u{201c}' | '\u{201d}' => '"',
+            '\u{2013}' | '\u{2014}' | '\u{2212}' => '-',
+            other => other,
+        };
         for lower in ch.to_lowercase() {
             out.push(lower);
         }
@@ -1028,5 +1692,124 @@ We build on \citet[AlexNet]{early} and on the transformer of \cite{vit}.
             )
         );
         assert!(attached_evidence_text(vault, "papers/demo", id).is_some());
+    }
+
+    #[test]
+    fn skips_commented_tex_and_reads_nested_section_files() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = dir.path().join("papers/demo/source");
+        std::fs::create_dir_all(source.join("sections")).expect("create sections");
+        std::fs::write(
+            source.join("main.tex"),
+            "\\documentclass{article}\n% \\cite{ignored}\n\\input{sections/intro}\n",
+        )
+        .expect("write main");
+        std::fs::write(
+            source.join("sections/intro.tex"),
+            "Masked autoencoders mask 75\\% of patches during pretraining \\parencite{mae}.\n",
+        )
+        .expect("write intro");
+        let sidecar = sidecar_with(&[("cite-ignored", "ignored"), ("cite-mae", "mae")]);
+        let claims = extract_claims(dir.path(), "papers/demo", &sidecar);
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].citation_id, "cite-mae");
+    }
+
+    #[test]
+    fn bracket_markers_handle_unicode_dashes_and_stop_before_references() {
+        assert_eq!(parse_marker_numbers("[12\u{2013}14]"), vec![12, 13, 14]);
+        assert_eq!(parse_marker_numbers("[3; 7]"), vec![3, 7]);
+        let mut sidecar = sidecar_with(&[("c1", "k1")]);
+        sidecar.citations[0].display = Some("[1]".into());
+        let body = format!(
+            "{}\n\n## References\n\n[1] A. Vaswani et al. Attention Is All You Need. NeurIPS 2017.\n",
+            "Introductory prose explaining why self-attention replaces recurrence cleanly [1]. ".repeat(3)
+        );
+        let claims = extract_claims_from_body_text(&body, &sidecar);
+        assert!(claims.iter().all(|c| !c.sentence.contains("NeurIPS 2017")));
+        assert!(!claims.is_empty());
+    }
+
+    #[test]
+    fn extracts_author_year_claims_when_citations_are_unnumbered() {
+        let mut sidecar = sidecar_with(&[("c-vaswani", "vaswani2017"), ("c-devlin", "devlin2019")]);
+        sidecar.citations[0].metadata.authors = vec!["Ashish Vaswani".into()];
+        sidecar.citations[0].metadata.year = Some(2017);
+        sidecar.citations[1].metadata.authors = vec!["Jacob Devlin".into()];
+        sidecar.citations[1].metadata.year = Some(2019);
+        let text = "Transformers rely purely on attention mechanisms (Vaswani et al., 2017). Later, Devlin et al. (2019) showed bidirectional pre-training improves language tasks.";
+        let claims = extract_claims_from_body_text(text, &sidecar);
+        let ids: Vec<&str> = claims.iter().map(|c| c.citation_id.as_str()).collect();
+        assert_eq!(ids, vec!["c-vaswani", "c-devlin"]);
+    }
+
+    #[test]
+    fn top_passages_reflows_pdf_lines_and_keeps_acronyms_and_numbers() {
+        let pdf_like = "Masked Autoencoders (MAE) mask\n75% of the input image patches\nand feed only the visible 49 tokens\ninto the ViT encoder during pre-\ntraining for high efficiency.\n\nUnrelated appendix discussing compiler flags and memory allocators in embedded systems.";
+        let passages = top_passages("MAE masks 75% of patches for the ViT encoder.", pdf_like, 2);
+        assert_eq!(passages.len(), 1);
+        assert!(passages[0].contains("pretraining"));
+        assert!(passages[0].contains("75%"));
+    }
+
+    #[test]
+    fn quote_is_grounded_handles_pdf_ligatures_hyphens_and_smart_quotes() {
+        let passages = vec![
+            "Our \u{201c}ef\u{fb01}cient\u{201d} segmen-\ntation pipeline achieves a 3.2% gain\u{2014}outperforming prior work.".to_string(),
+        ];
+        assert!(quote_is_grounded(
+            "\"efficient\" segmentation pipeline achieves a 3.2% gain-outperforming prior work",
+            &passages
+        ));
+    }
+
+    #[test]
+    fn tex_preprocessing_strips_tables_figures_and_section_headings() {
+        let tex = r#"
+\section{Training Formulation and Supervision}
+\label{sec:train}
+Multi-task audio pretraining improves general audio understanding~\citep{gama}.
+\begin{table}[!htbp]
+\caption{Core Evaluation Datasets}
+\label{tab:eval}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+Choice & CochlScene~\citep{cochl}, NSynth~\citep{nsynth}.
+\end{tabularx}
+\end{table}
+"#;
+        let sidecar = sidecar_with(&[
+            ("cite-gama", "gama"),
+            ("cite-cochl", "cochl"),
+            ("cite-nsynth", "nsynth"),
+        ]);
+        let claims = extract_claims_from_tex(&[tex.to_string()], &sidecar);
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].citation_id, "cite-gama");
+        assert!(!claims[0].sentence.contains("Training Formulation"));
+        assert!(!claims[0].sentence.contains("tabularx"));
+    }
+
+    #[test]
+    fn direct_oa_urls_prefer_arxiv_pdf_before_mirror_url() {
+        let mut sidecar = sidecar_with(&[("cite-1", "k1")]);
+        sidecar.citations[0].metadata.arxiv_id = Some("2204.09634".into());
+        let matched = MatchedRecord {
+            title: "Clotho-AQA".into(),
+            authors: vec![],
+            year: Some(2022),
+            venue: Some("EUSIPCO".into()),
+            doi: Some("10.23919/eusipco.2022".into()),
+            arxiv_id: None,
+            pdf_url: Some("https://eurasip.org/Proceedings/0001140.pdf".into()),
+            source: "openalex".into(),
+        };
+        let urls = direct_open_access_pdf_urls(&sidecar.citations[0], Some(&matched));
+        assert_eq!(
+            urls,
+            vec![
+                "https://arxiv.org/pdf/2204.09634".to_string(),
+                "https://eurasip.org/Proceedings/0001140.pdf".to_string(),
+            ]
+        );
     }
 }

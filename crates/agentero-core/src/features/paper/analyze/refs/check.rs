@@ -116,7 +116,7 @@ pub struct CitationCheckSummary {
 }
 
 /// Verdict for one in-text claim's attribution to a reference (tier 2):
-/// `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+/// `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimCheckEntry {
@@ -126,6 +126,10 @@ pub struct ClaimCheckEntry {
     /// Sidecar citation id the claim is attributed to.
     pub citation_id: String,
     pub verdict: String,
+    /// One concise sentence explaining why the evidence settles or cannot
+    /// settle the claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rationale: Option<String>,
     /// Verbatim passage from the cited paper that settles the verdict.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
@@ -149,6 +153,9 @@ pub struct ClaimCheckSummary {
     pub inconclusive: usize,
     /// No full text was available for the cited reference.
     pub no_text: usize,
+    /// The cited full text sits behind a paywall or login wall.
+    #[serde(default)]
+    pub paywalled: usize,
     /// Verification requests that failed (network / provider).
     pub failed: usize,
 }
@@ -2696,6 +2703,7 @@ mod tests {
             sentence: "X improves Y [doe2020].".into(),
             citation_id: "cite-doe2020".into(),
             verdict: "supported".into(),
+            rationale: Some("The cited paper directly reports the gain.".into()),
             evidence: Some("verbatim passage".into()),
             evidence_source: Some("library".into()),
             evidence_path: None,
