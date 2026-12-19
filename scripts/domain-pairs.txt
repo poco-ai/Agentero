@@ -8,12 +8,10 @@ experiments workspace
 markdown paper
 markdown wiki
 paper pdf
-paper plaza
 paper settings
 paper shell
 paper vault
 paper wiki
-paper workspace
 pdf settings
 pdf wiki
 pdf workspace

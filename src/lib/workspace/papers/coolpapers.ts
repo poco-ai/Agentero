@@ -11,7 +11,6 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { enqueueTaskSettled, type TaskExecutorContext } from "@/lib/jobs/tasks";
 import { arxivUrls } from "@/lib/paper/arxiv";
-import { resolvePaperCatalogRel } from "@/lib/paper/library-actions";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
@@ -22,6 +21,7 @@ import {
 } from "@/lib/platform/notify";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
+import { resolvePaperCatalogRel } from "@/lib/workspace/papers/actions";
 import { refreshTabNotes } from "@/lib/workspace/store";
 
 /**

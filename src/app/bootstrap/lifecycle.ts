@@ -42,7 +42,6 @@ import {
 	clearLibraryVaultState,
 	refreshLibrary,
 } from "@/lib/paper/library-store";
-import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
@@ -83,6 +82,7 @@ import {
 	remapMovedWorkspacePaths,
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
+import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile";
 import { seedVaultSkills } from "@/lib/workspace/vault-actions";
 import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
 

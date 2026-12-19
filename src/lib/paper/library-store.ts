@@ -5,6 +5,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import { setPaperTags } from "@/lib/paper/api";
 import {
 	invalidateCatalogRefresh,
@@ -17,7 +18,7 @@ import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
 import { perfWait } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
-import { getVaultPath } from "@/lib/vault/store";
+import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
 
 export type LibraryIoBusy =
 	| "import"
@@ -149,6 +150,20 @@ export function setLibraryPapers(
 	libraryStore.setState({ papers, paperMetaByRelPath: indexByRelPath(papers) });
 }
 
+/** A full catalog record clears omitted fields. Only the list probes local PDFs. */
+export function replaceLibraryPaper(
+	path: string,
+	updated: PaperMetadata,
+): void {
+	setLibraryPapers((prev) =>
+		prev.map((row) =>
+			sameRelPaperPath(row.path, path)
+				? { ...updated, has_pdf: row.has_pdf }
+				: row,
+		),
+	);
+}
+
 export function setLibraryQuery(query: string): void {
 	libraryStore.setState({ query });
 }
@@ -224,13 +239,18 @@ export async function setLibraryPaperTags(
 	vaultPath: string,
 	path: string,
 	tags: PaperTagInput[],
-): Promise<void> {
+): Promise<PaperMetadata> {
+	const { isActive } = currentVaultSession();
 	const updated = await setPaperTags(vaultPath, path, tags);
+	if (!isActive() || !matchesVault(getVaultPath(), vaultPath)) return updated;
 	// Merge over the row: `paper_set_tags` returns a bare record without the
 	// `paper_list` local-PDF probe.
 	setLibraryPapers((prev) =>
-		prev.map((p) => (p.path === path ? { ...p, ...updated } : p)),
+		prev.map((p) =>
+			sameRelPaperPath(p.path, path) ? { ...p, ...updated } : p,
+		),
 	);
+	return updated;
 }
 
 /** Quiet catalog reload coalesced across external-change bursts (CLI, sync). */

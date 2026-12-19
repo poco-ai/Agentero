@@ -1,0 +1,74 @@
+import { matchesVault } from "@/lib/core/path";
+import { planPaperPathChanges } from "@/lib/paper/library-sync";
+import type { PaperLibraryRow } from "@/lib/paper/types";
+import { isTauri } from "@/lib/platform/tauri";
+import { vaultPathExists } from "@/lib/vault/fs";
+import { joinVaultPath, normalizePathKey } from "@/lib/vault/path";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import {
+	getVaultPath,
+	scheduleTreeRefresh,
+	setTreeSelectedPath,
+} from "@/lib/vault/store";
+import {
+	closeTabsUnderPath,
+	remapMovedWorkspacePaths,
+} from "@/lib/workspace/navigation";
+
+function isAtOrUnder(path: string, root: string): boolean {
+	const current = normalizePathKey(path);
+	const target = normalizePathKey(root);
+	return current === target || current.startsWith(`${target}/`);
+}
+
+/**
+ * Move open tabs to the new paper paths and close tabs whose paper left the
+ * vault. Runs after an external Library refresh, before the new rows are
+ * published, so `previous` is still the pre-move snapshot.
+ */
+export async function reconcileExternalLibraryChange(
+	vaultPath: string,
+	previous: readonly PaperLibraryRow[],
+	next: readonly PaperLibraryRow[],
+	isCurrent = () => matchesVault(getVaultPath(), vaultPath),
+): Promise<void> {
+	if (
+		previous.length === 0 ||
+		!isTauri() ||
+		isRemoteVaultHandle(vaultPath) ||
+		!isCurrent()
+	) {
+		return;
+	}
+	const { moves, removals } = planPaperPathChanges(previous, next);
+	// Do all asynchronous probes before mutating the workspace. A newer
+	// snapshot must never observe half of this one's moves.
+	const missing: string[] = [];
+	const removedPaths = removals.map(({ rel }) => joinVaultPath(vaultPath, rel));
+	for (const path of removedPaths) {
+		// Only a confirmed absence can close an open tab.
+		if (!(await vaultPathExists(path).catch(() => true))) missing.push(path);
+		if (!isCurrent()) return;
+	}
+	const treePaths: string[] = [];
+
+	for (const move of moves) {
+		const fromAbs = joinVaultPath(vaultPath, move.fromRel);
+		const toAbs = joinVaultPath(vaultPath, move.toRel);
+		// Also carries tree selection and the Library scope; both can point
+		// into the moved folder with no tab open.
+		remapMovedWorkspacePaths(fromAbs, toAbs, move.fromRel, move.toRel);
+		treePaths.push(fromAbs, toAbs);
+	}
+
+	// A move out of the watch root may report only the old parent.
+	for (const path of removedPaths) treePaths.push(path);
+	for (const fromAbs of missing) {
+		closeTabsUnderPath(fromAbs);
+		setTreeSelectedPath((current) =>
+			current && isAtOrUnder(current, fromAbs) ? null : current,
+		);
+	}
+
+	if (treePaths.length > 0) scheduleTreeRefresh(treePaths);
+}

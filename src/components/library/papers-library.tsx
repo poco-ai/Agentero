@@ -117,7 +117,6 @@ import {
 	libraryExportSelection,
 	libraryImport,
 	refreshLibraryCitations,
-	refreshPaperMetadata,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
 import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
@@ -159,6 +158,7 @@ import {
 	offerVaultUndo,
 	vaultUndoStore,
 } from "@/lib/vault/undo-store";
+import { refreshPaperMetadata } from "@/lib/workspace/papers/actions";
 import {
 	dropMovePaths,
 	handleTrashChanged,

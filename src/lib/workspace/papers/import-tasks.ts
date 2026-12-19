@@ -11,7 +11,6 @@ import {
 	registerTaskHandler,
 	type TaskExecutorContext,
 } from "@/lib/jobs/tasks";
-import { runCoolNotesImportJob } from "@/lib/paper/coolpapers";
 import {
 	runLocalPdfImportJob,
 	runLookupBatchImportJob,
@@ -19,6 +18,7 @@ import {
 	runSkillImportJob,
 } from "@/lib/paper/import-actions";
 import { runPlazaImportJob } from "@/lib/plaza/import";
+import { runCoolNotesImportJob } from "@/lib/workspace/papers/coolpapers";
 
 export type ImportMode =
 	| "lookup"

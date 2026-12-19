@@ -4,7 +4,6 @@ import { ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
 import { REMOTE_ARXIV_PREFIX } from "@/lib/paper";
 import * as paperApi from "@/lib/paper/api";
 import { LIBRARY_VIRTUAL_PATH } from "@/lib/paper/api";
-import { paperMetaChange } from "@/lib/paper/library-actions";
 import { libraryStore, setLibraryPapers } from "@/lib/paper/library-store";
 import type { PaperMetadata } from "@/lib/paper/types";
 import * as tauri from "@/lib/platform/tauri";
@@ -28,6 +27,7 @@ import {
 	registerDockHandle,
 } from "@/lib/workspace/dock-registry";
 import { paperNotePaths } from "@/lib/workspace/paper-notes";
+import { paperMetaChange } from "@/lib/workspace/papers/actions";
 import { getTabs, setActiveTabId, setTabs } from "@/lib/workspace/store";
 import {
 	createNotesSplitPane,

@@ -9,9 +9,9 @@
 module.exports = {
 	forbidden: [
 		{
-			name: "vault-does-not-orchestrate-workspace",
+			name: "vault-and-paper-do-not-orchestrate-workspace",
 			severity: "error",
-			from: { path: "^src/lib/vault/" },
+			from: { path: "^src/lib/(vault|paper)/" },
 			to: { path: "^src/lib/workspace/" },
 		},
 		{

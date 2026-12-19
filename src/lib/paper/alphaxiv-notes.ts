@@ -1,19 +1,8 @@
 import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation";
 import { marked } from "marked";
-import { commands, type ImportedReadingRecord } from "@/generated/bindings";
-import i18n from "@/i18n";
+import type { ImportedReadingRecord_Serialize } from "@/generated/bindings";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
-import { notesPathForPaper } from "@/lib/paper/paths";
 import { reviveAnnotationDates } from "@/lib/pdf/highlight/annotation-items";
-import {
-	mergeAnnotationItems,
-	readAnnotationSnapshot,
-} from "@/lib/pdf/highlight/annotation-store";
-import { enqueueAnnotationSave } from "@/lib/pdf/highlight/annotation-sync";
-import { callCommand } from "@/lib/platform/ipc";
-import { joinVaultPath } from "@/lib/vault";
-import { getVaultPath } from "@/lib/vault/store";
-import { updateMarkdownOnDisk } from "@/lib/workspace/persistence";
 
 export type AlphaXivNotesSummary = {
 	added: number;
@@ -62,87 +51,16 @@ function diskOffsetForMarkdown(body: string, offset: number): number {
 }
 
 function annotationsFor(
-	record: ImportedReadingRecord,
+	record: ImportedReadingRecord_Serialize,
 ): AnnotationTransferItem[] {
 	return record.annotations.map((item) =>
 		reviveAnnotationDates(item as unknown as AnnotationTransferItem),
 	);
 }
 
-export async function importAlphaXivNotes(input: {
-	vaultPath: string;
-	path: string;
-	paperGroupId: string;
-	arxivId: string;
-}): Promise<AlphaXivNotesSummary> {
-	const { vaultPath, path, paperGroupId, arxivId } = input;
-	const records = await callCommand(() =>
-		commands.alphaxivPrepareNotes(vaultPath, path, paperGroupId, arxivId),
-	);
-	if (getVaultPath() !== vaultPath)
-		throw new Error(i18n.t("sidebar:alphaxivImport.noVault"));
-	const summary = { added: 0, existing: 0, excerpts: 0 };
-	if (!records.length) return summary;
-	const paperDir = joinVaultPath(vaultPath, path);
-	await enqueueAnnotationSave(paperDir, async () => {
-		const sourceIds = annotationSourceIds(
-			(await readAnnotationSnapshot(paperDir)).items,
-		);
-		const incoming = new Map<string, AnnotationTransferItem[]>();
-		const sourceUrl = `https://www.alphaxiv.org/abs/${arxivId}`;
-		await updateMarkdownOnDisk(
-			notesPathForPaper(paperDir),
-			(current) => {
-				const blockIds = new Set(
-					Array.from(
-						current.matchAll(/\^(alphaxiv-[\da-z-]+)[ \t]*\r?$/gim),
-						(match) => match[1],
-					),
-				);
-				const blocks: string[] = [];
-				for (const record of records) {
-					if (blockIds.has(record.sourceId) || sourceIds.has(record.sourceId)) {
-						summary.existing += 1;
-						continue;
-					}
-					if (record.markdown !== null) {
-						blockIds.add(record.sourceId);
-						blocks.push(
-							`${record.markdown.trim()}\n\n[AlphaXiv](${sourceUrl}) ^${record.sourceId}`,
-						);
-						if (record.excerpt) summary.excerpts += 1;
-						else summary.added += 1;
-					} else {
-						const items = annotationsFor(record);
-						incoming.set(record.sourceId, items);
-					}
-				}
-				return appendAlphaXivNotes(current, blocks);
-			},
-			i18n.t("sidebar:alphaxivImport.notesDirty"),
-		);
-		if (incoming.size) {
-			const saved = await mergeAnnotationItems(
-				paperDir,
-				(disk) => {
-					const current = annotationSourceIds(disk);
-					const fresh = [...incoming].filter(([id]) => !current.has(id));
-					const items = fresh.flatMap(([, items]) => items);
-					return {
-						items: items.length ? disk.concat(items) : disk,
-						result: fresh.length,
-					};
-				},
-				vaultPath,
-			);
-			summary.added += saved;
-			summary.existing += incoming.size - saved;
-		}
-	});
-	return summary;
-}
-
-function annotationSourceIds(items: AnnotationTransferItem[]): Set<string> {
+export function annotationSourceIds(
+	items: AnnotationTransferItem[],
+): Set<string> {
 	return new Set(
 		items.flatMap(({ annotation }) =>
 			annotation.id?.startsWith("alphaxiv-")
@@ -150,4 +68,42 @@ function annotationSourceIds(items: AnnotationTransferItem[]): Set<string> {
 				: [],
 		),
 	);
+}
+
+/** Resolve duplicates against both the latest notes text and saved PDF annotations. */
+export function planAlphaXivNotes(
+	current: string,
+	records: readonly ImportedReadingRecord_Serialize[],
+	arxivId: string,
+	sourceIds: ReadonlySet<string>,
+) {
+	const summary: AlphaXivNotesSummary = { added: 0, existing: 0, excerpts: 0 };
+	const incoming = new Map<string, AnnotationTransferItem[]>();
+	const sourceUrl = `https://www.alphaxiv.org/abs/${arxivId}`;
+	const blockIds = new Set(
+		Array.from(
+			current.matchAll(/\^(alphaxiv-[\da-z-]+)[ \t]*\r?$/gim),
+			(match) => match[1],
+		),
+	);
+	const blocks: string[] = [];
+	for (const record of records) {
+		if (blockIds.has(record.sourceId) || sourceIds.has(record.sourceId)) {
+			summary.existing += 1;
+			continue;
+		}
+		if (record.markdown !== null) {
+			blockIds.add(record.sourceId);
+			blocks.push(
+				`${record.markdown.trim()}\n\n[AlphaXiv](${sourceUrl}) ^${record.sourceId}`,
+			);
+			if (record.excerpt) summary.excerpts += 1;
+			else summary.added += 1;
+		} else {
+			const items = annotationsFor(record);
+			incoming.set(record.sourceId, items);
+		}
+	}
+
+	return { markdown: appendAlphaXivNotes(current, blocks), incoming, summary };
 }

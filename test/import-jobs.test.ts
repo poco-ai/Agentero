@@ -146,7 +146,9 @@ vi.mock("@/lib/paper/import/connector", () => ({
 	connectorGetStatus: mocks.restore,
 }));
 vi.mock("@/lib/system/notifications", () => ({ notifySystem: vi.fn() }));
-vi.mock("@/lib/workspace/store", () => ({ currentWindowLabel: () => "main" }));
+vi.mock("@/lib/platform/window-label", () => ({
+	currentWindowLabel: () => "main",
+}));
 
 const handlers = vi.hoisted(() => ({
 	lookup: vi.fn(async () => undefined),
@@ -168,7 +170,7 @@ vi.mock("@/lib/plaza/import", () => ({
 	runPlazaImportJob: handlers.plaza,
 }));
 
-vi.mock("@/lib/paper/coolpapers", () => ({
+vi.mock("@/lib/workspace/papers/coolpapers", () => ({
 	runCoolNotesImportJob: handlers.coolNotes,
 }));
 
@@ -177,7 +179,7 @@ import {
 	stopJobCenterExecutorListener,
 } from "@/lib/jobs/job-center";
 import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
-import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
+import { registerImportTaskExecutor } from "@/lib/workspace/papers/import-tasks";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 

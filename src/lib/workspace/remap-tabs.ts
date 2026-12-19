@@ -215,7 +215,7 @@ export function syncUpdatedPaperTabs(
 				tabRel === normRel || metaRel === normRel || tab.path === paperAbs;
 
 			const isSamePaperId = Boolean(
-				fallbackId && tab.paperMeta?.id && tab.paperMeta.id === fallbackId,
+				!metaRel && fallbackId && tab.paperMeta?.id === fallbackId,
 			);
 
 			const isNotesTab =

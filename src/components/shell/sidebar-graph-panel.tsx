@@ -7,9 +7,9 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
-import { openLibraryPaper } from "@/lib/paper/library-actions";
 import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { openLibraryPaper } from "@/lib/workspace/papers/actions";
 import { sidebarVaultRelative } from "@/lib/workspace/sidebar-files";
 export function SidebarGraphPanel({
 	api,
