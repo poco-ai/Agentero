@@ -5,7 +5,8 @@
  * intents focus that window and the main right-rail must not host
  * a second instance of the same view.
  *
- * Note: do not statically import `@/lib/shell/ui-store` — that store module is
+ * Note: do not statically import { callCommandResult } from "@/lib/platform/ipc";
+import `@/lib/shell/ui-store` — that store module is
  * read here; the opening actions that import this file live in
  * `ui-window-actions` (ui-window-actions → feature-window → ui-store).
  */
@@ -54,7 +55,9 @@ export async function setCurrentWindowAlwaysOnTop(
 	alwaysOnTop: boolean,
 ): Promise<boolean> {
 	if (!isTauri()) return false;
-	const res = await commands.windowSetAlwaysOnTop(alwaysOnTop);
+	const res = await callCommandResult(() =>
+		commands.windowSetAlwaysOnTop(alwaysOnTop),
+	);
 	if (res.status === "error") {
 		notifyError(res.error.message);
 		return false;
@@ -110,12 +113,14 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 			handoff = await beginAgentSessionHandoff(featureWindowLabel(view));
 			agentHandoffIncomplete = true;
 		}
-		const res = await commands.featureWindowOpen(
-			view,
-			getVaultPath(),
-			active?.path ?? null,
-			active?.paperMeta?.title ?? null,
-			featureWindowTitle(view),
+		const res = await callCommandResult(() =>
+			commands.featureWindowOpen(
+				view,
+				getVaultPath(),
+				active?.path ?? null,
+				active?.paperMeta?.title ?? null,
+				featureWindowTitle(view),
+			),
 		);
 		if (res.status === "error") {
 			handoff?.stop();

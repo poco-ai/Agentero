@@ -10,6 +10,7 @@ import {
 	type WorkspaceRequest,
 } from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { openLocalVaultPath } from "@/lib/vault/actions";
@@ -101,9 +102,11 @@ async function dispatch(
 	if (req.route === "app window") {
 		const feature = args.feature;
 		if (feature === "settings") {
-			const res = await commands.settingsWindowOpen(
-				typeof args.section === "string" ? args.section : null,
-				vault,
+			const res = await callCommandResult(() =>
+				commands.settingsWindowOpen(
+					typeof args.section === "string" ? args.section : null,
+					vault,
+				),
 			);
 			if (res.status === "error") throw new Error(res.error.message);
 			return { window: "settings" };

@@ -22,6 +22,7 @@ import {
 import { useUiStore } from "@/hooks/use-app-stores";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type SidebarPanelParams,
@@ -35,7 +36,9 @@ import {
 import { DOCKVIEW_DRAGGING_CLASS } from "@/lib/workspace/dockview-drag-selection";
 
 async function browserCommand(viewId: string, command: SidebarBrowserCommand) {
-	const result = await commands.sidebarBrowserCommand(viewId, command);
+	const result = await callCommandResult(() =>
+		commands.sidebarBrowserCommand(viewId, command),
+	);
 	if (result.status === "error") throw new Error(result.error.message);
 	return result.data;
 }
@@ -170,7 +173,9 @@ export function SidebarBrowserPanel({
 					obscured() &&
 					!annotationPreview.current
 				) {
-					const result = await commands.sidebarBrowserSnapshot(api.id);
+					const result = await callCommandResult(() =>
+						commands.sidebarBrowserSnapshot(api.id),
+					);
 					if (result.status === "error") throw new Error(result.error.message);
 					if (result.data) {
 						const image = new Image();

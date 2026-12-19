@@ -6,7 +6,7 @@ import { SettingsRow } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/platform/ipc";
+import { callCommand, callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
@@ -122,7 +122,9 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 				[preset.id]: { status: "probing" },
 			}));
 			try {
-				const result = await commands.institutionProxyProbe(preset.prefix);
+				const result = await callCommandResult(() =>
+					commands.institutionProxyProbe(preset.prefix),
+				);
 				if (generation !== probeGeneration.current) return false;
 				setProbes((prev) => ({
 					...prev,

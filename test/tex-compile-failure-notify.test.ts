@@ -2,7 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const enqueueTaskSettledMock = vi.hoisted(() => vi.fn());
 
+vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/tauri")>()),
+	isTauri: () => true,
+}));
+
 vi.mock("@/generated/bindings", () => ({
+	events: {
+		compileLog: { listen: async () => () => {} },
+		compileFinished: { listen: async () => () => {} },
+	},
 	commands: {
 		detectLatexEngines: vi.fn(async () => ({
 			status: "ok",

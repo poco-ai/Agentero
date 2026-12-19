@@ -3,6 +3,7 @@
  */
 
 import { commands } from "@/generated/bindings";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/shell/notify";
 import { getVaultPath } from "@/lib/vault/store";
@@ -12,9 +13,8 @@ export function openSettingsWindow(section?: string): void {
 	if (!isTauri()) return;
 	void (async () => {
 		try {
-			const res = await commands.settingsWindowOpen(
-				section ?? null,
-				getVaultPath(),
+			const res = await callCommandResult(() =>
+				commands.settingsWindowOpen(section ?? null, getVaultPath()),
 			);
 			if (res.status === "error") {
 				notifyError(res.error.message);

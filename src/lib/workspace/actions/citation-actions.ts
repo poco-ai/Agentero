@@ -22,6 +22,7 @@ import {
 	completePdfNavigation,
 	type PdfNavigationIntent,
 } from "@/lib/pdf/pending-pdf-page";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/shell/notify";
@@ -317,16 +318,14 @@ export function openCitation(source: string): void {
 			return;
 		}
 		if (isTauri() && currentWindowLabel().startsWith("feature-")) {
-			void commands
-				.workspaceOpenSource(vault, href)
+			void callCommandResult(() => commands.workspaceOpenSource(vault, href))
 				.then((result) => {
 					if (result.status === "error") notifyError(errorText(result.error));
 				})
 				.catch((err) => notifyError(errorText(err)));
 			return;
 		}
-		void commands
-			.agentResolveEvidence(vault, href)
+		void callCommandResult(() => commands.agentResolveEvidence(vault, href))
 			.then((res) => {
 				if (res.status === "error") throw new Error(res.error.message);
 				if (vault === getVaultPath())

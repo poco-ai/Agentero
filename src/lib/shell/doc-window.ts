@@ -9,6 +9,7 @@
 
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/shell/notify";
 import {
@@ -81,16 +82,14 @@ export async function openDocWindow(
 	}
 	try {
 		const fileName = path.split(/[/\\]/).pop() || undefined;
-		const res = await commands.docWindowOpen(
-			path,
-			mode ?? null,
-			getVaultPath(),
-			opts?.title?.trim() || fileName || i18n.t("app:windows.titleDocument"),
+		await callCommand(() =>
+			commands.docWindowOpen(
+				path,
+				mode ?? null,
+				getVaultPath(),
+				opts?.title?.trim() || fileName || i18n.t("app:windows.titleDocument"),
+			),
 		);
-		if (res.status === "error") {
-			notifyError(res.error.message);
-			return false;
-		}
 		return true;
 	} catch (error) {
 		notifyError(String(error));

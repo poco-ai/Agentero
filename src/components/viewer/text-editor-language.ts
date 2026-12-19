@@ -14,6 +14,7 @@ import { latex, latexLanguage } from "codemirror-lang-latex";
 import { bibtexScholarExtension } from "@/components/viewer/bibtex-scholar-extension";
 import { commands } from "@/generated/bindings";
 import { basenameOf, dirnameOf, joinPath } from "@/lib/core/path";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { texCommentEnter } from "@/lib/tex/comment-continuation";
 import {
 	texIntelligenceExtensions,
@@ -368,7 +369,9 @@ export function texChktexLintSource(
 ): (view: EditorView) => Promise<Diagnostic[]> {
 	return async (view) => {
 		try {
-			const res = await commands.chktexLint(path, view.state.doc.toString());
+			const res = await callCommandResult(() =>
+				commands.chktexLint(path, view.state.doc.toString()),
+			);
 			if (res.status !== "ok") return [];
 			return chktexDiagnostics(res.data ?? [], view.state.doc);
 		} catch {

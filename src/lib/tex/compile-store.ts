@@ -23,7 +23,7 @@ import {
 	updateBackgroundTask,
 } from "@/lib/jobs/background-tasks";
 import { enqueueTaskSettled } from "@/lib/jobs/tasks";
-import { callCommand } from "@/lib/platform/ipc";
+import { callCommand, callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { notifyError, notifySuccess } from "@/lib/shell/notify";
@@ -92,7 +92,9 @@ export function ensureTexEngines(): Promise<void> {
 		enginesPromise = (async () => {
 			texCompileStore.setState({ enginesLoading: true });
 			try {
-				const res = await commands.detectLatexEngines();
+				const res = await callCommandResult(() =>
+					commands.detectLatexEngines(),
+				);
 				if (res.status === "ok" && res.data.length > 0) {
 					texCompileStore.setState({ engines: res.data });
 				} else {
@@ -297,9 +299,8 @@ export async function resolveTexRootInfo(
 	const override = explicitTexRoot(texPath);
 	if (override) return { rootPath: override, fallbackSelf: false };
 	try {
-		const res = await commands.resolveLatexRoot(
-			texPath,
-			vaultStore.getState().vaultPath ?? "",
+		const res = await callCommandResult(() =>
+			commands.resolveLatexRoot(texPath, vaultStore.getState().vaultPath ?? ""),
 		);
 		if (res.status === "ok" && res.data.rootPath) {
 			return {
@@ -339,7 +340,9 @@ export async function cleanTexAuxFiles(texPath: string): Promise<boolean> {
 			notifySuccess(i18n.t("sidebar:fileTree.cleanAuxSuccess"));
 			return true;
 		}
-		const res = await commands.cleanLatexAuxFiles(root);
+		const res = await callCommandResult(() =>
+			commands.cleanLatexAuxFiles(root),
+		);
 		if (res.status === "error") {
 			notifyError(
 				res.error.message || i18n.t("sidebar:fileTree.cleanAuxFailed"),

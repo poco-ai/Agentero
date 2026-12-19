@@ -1,6 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { commands } from "@/generated/bindings";
 import { hostedTranslation } from "@/lib/account/capabilities";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 
 /** Host marker for "the built-in provider has no compiled-in key". */
@@ -71,9 +72,11 @@ export async function invokeTranslateText(args: {
 	if (onDelta) {
 		const channel = new Channel<string>();
 		channel.onmessage = onDelta;
-		res = await commands.translateTextStream(request, channel);
+		res = await callCommandResult(() =>
+			commands.translateTextStream(request, channel),
+		);
 	} else {
-		res = await commands.translateText(request);
+		res = await callCommandResult(() => commands.translateText(request));
 	}
 	if (res.status === "error") {
 		// Only a known domain marker is surfaced verbatim for `displayTranslateError`

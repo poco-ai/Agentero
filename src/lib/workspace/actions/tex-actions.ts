@@ -8,6 +8,7 @@ import { errorText } from "@/lib/core/error";
 import { normalizePath } from "@/lib/core/path";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/shell/notify";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
@@ -327,7 +328,7 @@ export async function closeTexLive(texPath: string): Promise<void> {
  */
 export async function openTexLive(texPath: string): Promise<void> {
 	if (!isTexPath(texPath) || !isTauri()) return;
-	const status = await commands.rtexStatus();
+	const status = await callCommandResult(() => commands.rtexStatus());
 	if (status.status === "error" || !status.data.available) {
 		notifyError(
 			(status.status === "error" ? status.error.message : status.data.error) ??

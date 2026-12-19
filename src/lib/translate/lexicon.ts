@@ -1,5 +1,6 @@
 import { commands, type DictionaryEntry } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { normalizeTermKey } from "./glossary";
 import { excludesAiSense, hasAiContext } from "./terminology";
@@ -23,7 +24,9 @@ export async function lookupDictionary(
 		return hit;
 	}
 	try {
-		const result = await commands.dictionaryLookup(text, targetLang);
+		const result = await callCommandResult(() =>
+			commands.dictionaryLookup(text, targetLang),
+		);
 		if (result.status !== "ok") return [];
 		cache.set(key, result.data);
 		while (cache.size > MAX_ENTRIES)
