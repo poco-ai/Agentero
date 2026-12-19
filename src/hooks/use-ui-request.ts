@@ -44,37 +44,42 @@ async function ensureVault(vaultPath: string): Promise<boolean> {
 	return matchesVault(vaultStore.getState().vaultPath, vaultPath);
 }
 
-async function dispatch(payload: UiRequestPayload): Promise<void | boolean> {
+async function dispatch(payload: UiRequestPayload): Promise<boolean> {
 	const vaultPath = payload.vaultPath?.trim();
 	const rel = payload.path?.trim();
 
 	switch (payload.action) {
 		case "open-paper": {
-			if (!vaultPath || !rel) return;
+			const { openPaper } = await import("@/lib/workspace/actions");
+			if (!vaultPath || !rel) return true;
 			if (!(await ensureVault(vaultPath))) return false;
 			const activeVault = vaultStore.getState().vaultPath;
-			if (!activeVault) return;
-			const { openPaper } = await import("@/lib/workspace/actions");
+			if (!activeVault || !matchesVault(activeVault, vaultPath)) return false;
 			openPaper(joinVaultPath(activeVault, rel));
-			return;
+			return true;
 		}
 		case "open-path": {
-			if (!vaultPath || !rel) return;
+			if (!vaultPath || !rel) return true;
 			if (!(await ensureVault(vaultPath))) return false;
 			const { openVaultRel } = await import("@/lib/workspace/actions");
+			if (!matchesVault(vaultStore.getState().vaultPath, vaultPath))
+				return false;
 			openVaultRel(rel);
-			return;
+			return true;
 		}
 		case "close-path": {
-			if (!vaultPath || !rel) return;
+			if (!vaultPath || !rel) return true;
 			// Closing only makes sense inside the active Vault.
 			const activeVault = vaultStore.getState().vaultPath;
 			if (!activeVault || !matchesVault(activeVault, vaultPath)) {
-				return;
+				return true;
 			}
-			const { closeTabsUnderPath } = await import("@/lib/workspace/actions");
-			closeTabsUnderPath(joinVaultPath(activeVault, rel));
-			return;
+			const { requestCloseTabsUnderPath } = await import(
+				"@/lib/workspace/close-tabs"
+			);
+			if (!matchesVault(vaultStore.getState().vaultPath, activeVault))
+				return false;
+			return requestCloseTabsUnderPath(joinVaultPath(activeVault, rel));
 		}
 		case "open-window": {
 			const view = payload.window?.trim();
@@ -90,20 +95,21 @@ async function dispatch(payload: UiRequestPayload): Promise<void | boolean> {
 				);
 				return openFeatureWindow(view);
 			}
-			return;
+			return true;
 		}
 		case "split": {
-			if (!vaultPath) return;
-			if (!(await ensureVault(vaultPath))) return false;
-			const activeVault = vaultStore.getState().vaultPath;
-			if (!activeVault) return;
 			const { openTab, splitActivePane } = await import(
 				"@/lib/workspace/actions"
 			);
+			if (!vaultPath) return true;
+			if (!(await ensureVault(vaultPath))) return false;
+			const activeVault = vaultStore.getState().vaultPath;
+			if (!activeVault || !matchesVault(activeVault, vaultPath)) return false;
+
 			// No path → split the active pane (⌘\ semantics).
 			if (!rel) {
 				splitActivePane();
-				return;
+				return true;
 			}
 			const reference = payload.reference?.trim();
 			const referencePath = reference
@@ -118,9 +124,10 @@ async function dispatch(payload: UiRequestPayload): Promise<void | boolean> {
 					referencePanelId,
 				},
 			});
-			return;
+			return true;
 		}
 	}
+	return true;
 }
 
 export function useUiRequest(): void {

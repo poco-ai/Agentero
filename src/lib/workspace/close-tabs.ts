@@ -204,18 +204,30 @@ export function closePlazaTabs(): void {
 	if (removedIds.length) removeTabAnnotations(removedIds);
 }
 
-/** Close every panel whose path is at or under the given path. */
-export function closeTabsUnderPath(path: string): void {
-	const before = getTabs();
-	let removedIds: string[] = [];
-	setTabs((prev) => {
-		const { tabs, removed } = removeTabsUnderPath(prev, path);
-		if (!removed.length) return prev;
-		for (const t of removed) revokeTabMediaSources(t);
-		removedIds = removed.map((t) => t.id);
-		return withLibraryPresent(tabs);
+/** Explicit close requests can flush drafts. A watcher observing a deleted
+ * file must never save it back or discard its editor. */
+export function requestCloseTabsUnderPath(path: string): Promise<boolean> {
+	const session = currentVaultSession();
+	const ids = removeTabsUnderPath(getTabs(), path).removed.map((tab) => tab.id);
+	if (!ids.length) return Promise.resolve(true);
+	return prepareLeave({ reason: "close-view", viewIds: ids }, async () => {
+		if (!session.isActive()) return false;
+		const current = removeTabsUnderPath(getTabs(), path).removed;
+		if (current.some((tab) => !ids.includes(tab.id))) return false;
+		return closeTabsUnderPath(path);
 	});
+}
+
+export function closeTabsUnderPath(path: string): boolean {
+	const before = getTabs();
+	const { tabs, removed } = removeTabsUnderPath(before, path);
+	if (!removed.length) return true;
+	const removedIds = removed.map((tab) => tab.id);
+	if (hasUnsavedChanges(removedIds)) return false;
+	for (const tab of removed) revokeTabMediaSources(tab);
+	setTabs(withLibraryPresent(tabs));
 	detachClosedPanels(before, removedIds);
 	for (const removedId of removedIds) cancelPdfNavigationForTab(removedId);
-	if (removedIds.length) removeTabAnnotations(removedIds);
+	removeTabAnnotations(removedIds);
+	return true;
 }

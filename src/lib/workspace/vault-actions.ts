@@ -39,13 +39,13 @@ import {
 } from "@/lib/paper/library-store";
 import { forgetPaperReflowCache } from "@/lib/pdf/reflow/cache-manage";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
-import { isTauri } from "@/lib/platform/tauri";
 import {
 	notifyAction,
 	notifyError,
 	notifySuccess,
 	notifyWarning,
 } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import { setZoteroOpen } from "@/lib/shell/ui-store";
 import type { FileNode } from "@/lib/vault";
 import {
@@ -71,7 +71,6 @@ import {
 	treeFindNode,
 	vaultPathExists,
 	vaultRelativePath,
-	writeVaultFile,
 } from "@/lib/vault";
 import { normalizePathKey as pathKey } from "@/lib/vault/path";
 import {
@@ -1357,16 +1356,18 @@ export async function createNoteInFolder(
 	try {
 		setVaultBusy(true);
 		const base = i18n.t("sidebar:fileTree.untitledNote");
-		let name = `${base}.md`;
-		for (let index = 2; index < 100; index += 1) {
-			if (!(await vaultPathExists(joinVaultPath(parentPath, name)))) break;
-			name = `${base} ${index}.md`;
+		const session = currentVaultSession();
+		for (let index = 1; session.isActive(); index++) {
+			const name = index === 1 ? base : `${base} ${index}`;
+			const full = joinVaultPath(parentPath, `${name}.md`);
+			if (!(await createVaultFile(full, ""))) continue;
+			if (!session.isActive()) return null;
+			await refreshTree(vaultPath);
+			if (!session.isActive()) return null;
+			openPath(full);
+			return full;
 		}
-		const full = joinVaultPath(parentPath, name);
-		await writeVaultFile(full, "");
-		await refreshTree(vaultPath);
-		openPath(full);
-		return full;
+		return null;
 	} catch (e) {
 		notifyError(errorText(e));
 		return null;

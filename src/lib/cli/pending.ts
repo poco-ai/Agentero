@@ -9,7 +9,7 @@ import type { SafeDisposer } from "@/lib/platform/tauri-events";
 export function listenPending<T>(
 	subscribe: (wake: () => void) => SafeDisposer,
 	next: (ack: string | null) => Promise<{ id: string; payload: T } | null>,
-	handle: (value: T) => Promise<void | boolean>,
+	handle: (value: T) => Promise<boolean>,
 ): () => void {
 	let stopped = false;
 	let ready = false;

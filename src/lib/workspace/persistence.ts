@@ -9,22 +9,21 @@ import { errorText } from "@/lib/core/error";
 import { normalizePath } from "@/lib/core/path";
 import { localFileToArrayBuffer } from "@/lib/paper";
 import { isRecentBookmarkWrite } from "@/lib/pdf/bookmark-echo";
-import { isTauri } from "@/lib/platform/tauri";
-import { isResearchTablePath } from "@/lib/research-table/model";
-import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	notifyError,
 	notifyReminder,
 	notifyUndo,
 	notifyWarning,
 } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
+import { isResearchTablePath } from "@/lib/research-table/model";
+import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	commitVaultText,
 	isMarkdownPath,
 	isPathMissingError,
 	readVaultFile,
 	vaultRelativePath,
-	writeVaultFile,
 } from "@/lib/vault";
 import { primeSeedCache } from "@/lib/vault/seed-cache";
 import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
@@ -88,25 +87,30 @@ export async function updateMarkdownOnDisk(
 	dirtyError: string,
 ): Promise<void> {
 	const key = normalizeTabPath(path);
+	const session = currentVaultSession();
 	const attempt = (persistQueues.get(key) ?? Promise.resolve(false))
 		.catch(() => false)
 		.then(async () => {
 			const current = await readVaultFile(path).catch((error: unknown) => {
-				if (isPathMissingError(error)) return "";
+				if (isPathMissingError(error)) return null;
 				throw error;
 			});
-			const next = transform(current);
-			if (next === current) return false;
+			if (!session.isActive() || resourceChanging(path))
+				throw new Error(dirtyError);
+			const next = transform(current ?? "");
+			if (next === (current ?? "")) return false;
 			if (
 				openDocuments().some(
 					(tab) =>
 						(tab.notesDirty && normalizeTabPath(tab.notesPath ?? "") === key) ||
-						(tab.markdownDirty && normalizeTabPath(tab.path) === key),
+						((tab.markdownDirty || tab.markdownConflict || tab.textDirty) &&
+							normalizeTabPath(tab.path) === key),
 				)
 			) {
 				throw new Error(dirtyError);
 			}
-			await writeVaultFile(path, next);
+			if (!(await commitVaultText(path, current, next)) || !session.isActive())
+				throw new Error(dirtyError);
 			await applyDiskChange(path);
 			return true;
 		});
@@ -384,13 +388,13 @@ export async function applyDiskChange(
 	// typed during that gap and toasts a false external edit.
 	if (
 		isSelfWrittenContent(absPath, content) ||
-		lastOwnWriteByPath.get(norm)?.content === content
+		ownWrites(session.signal).get(norm)?.content === content
 	) {
 		return;
 	}
 	// Disk diverged from the body this window last wrote. Forget that baseline
 	// so a later save cannot treat the external bytes as our own.
-	lastOwnWriteByPath.delete(norm);
+	ownWrites(session.signal).delete(norm);
 	// The pre-read snapshot misses a seed advanced while this read was in flight.
 	const ownersNow = diskChangeKinds.map((kind) => ({
 		kind,
@@ -453,10 +457,16 @@ export async function applyDiskChange(
  * resolution keeps the wiki lock (and the editor's saved snapshot) busy long
  * after the write, and opening `[[` searches that same index.
  */
-const lastOwnWriteByPath = new Map<
-	string,
-	{ content: string; writerId: string }
->();
+type OwnWrites = Map<string, { content: string; writerId: string }>;
+const writesBySession = new WeakMap<AbortSignal, OwnWrites>();
+function ownWrites(signal: AbortSignal): OwnWrites {
+	let writes = writesBySession.get(signal);
+	if (!writes) {
+		writes = new Map();
+		writesBySession.set(signal, writes);
+	}
+	return writes;
+}
 
 /**
  * True when `disk` is neither the editor's last saved snapshot nor a body
@@ -541,16 +551,20 @@ function persistTextLike(
 					return false;
 				let conflict = false;
 				if (disk !== null && disk !== content) {
-					const ownWrite = lastOwnWriteByPath.get(normalizedPath);
-					conflict = isResearchTablePath(path)
-						? disk !== lastSaved
-						: markdownDiskConflicts(
-								disk,
-								lastSaved,
-								writerId && ownWrite?.writerId === writerId
-									? ownWrite?.content
-									: undefined,
-							);
+					const ownWrite = ownWrites(session.signal).get(normalizedPath);
+					conflict =
+						(writer?.notesMissing &&
+							writer.notesPath === path &&
+							ownWrite?.writerId !== writerId) ||
+						(isResearchTablePath(path)
+							? disk !== lastSaved
+							: markdownDiskConflicts(
+									disk,
+									lastSaved,
+									writerId && ownWrite?.writerId === writerId
+										? ownWrite?.content
+										: undefined,
+								));
 				}
 				if (conflict || !(await commitVaultText(path, disk, content))) {
 					if (!session.isActive()) return false;
@@ -602,7 +616,7 @@ function persistTextLike(
 				}
 				if (!session.isActive()) return false;
 				noteUserSaveBaseline(getVaultPath(), path, content, lastSaved);
-				lastOwnWriteByPath.set(normalizedPath, { content, writerId });
+				ownWrites(session.signal).set(normalizedPath, { content, writerId });
 				// Advance the seed and remember the body before any await. Wiki
 				// indexing yields long enough for the watcher echo to land; if the
 				// seed is still the previous text, that echo looks like an external
