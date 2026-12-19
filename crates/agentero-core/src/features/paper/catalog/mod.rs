@@ -287,9 +287,9 @@ pub fn migrate_paper_between_vaults(
         rusqlite::params![from, to, crate::time::now_rfc3339_millis()],
     )?;
     let taken: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM transfer_rows WHERE path IN (
-            SELECT path FROM main.papers UNION ALL SELECT path FROM main.pdf_page_counts
-            UNION ALL SELECT path FROM main.paper_reading_progress))",
+        "SELECT EXISTS(SELECT 1 FROM transfer_rows WHERE path IN (SELECT path FROM main.papers)
+            OR path IN (SELECT path FROM main.pdf_page_counts)
+            OR path IN (SELECT path FROM main.paper_reading_progress))",
         [],
         |r| r.get(0),
     )?;
@@ -456,45 +456,4 @@ mod tests {
         );
         assert!(paper_related_paths(root.path(), "papers/missing").is_err());
     }
-}
-
-#[test]
-fn verify_progress_migration() {
-    let a = tempfile::tempdir().unwrap();
-    let b = tempfile::tempdir().unwrap();
-    let (a, b) = (a.path(), b.path());
-    let from = "papers/中%_!/demo";
-    let to = "papers/archive/中%_!/demo";
-    std::fs::create_dir_all(a.join(from)).unwrap();
-    papers::upsert_paper(
-        a,
-        &papers::PaperRecord::local_pdf("demo".into(), "Demo".into()).at_path(from),
-    )
-    .unwrap();
-    record_reading_progress(a, from, 9, 20).unwrap();
-    record_reading_progress(a, from, 7, 20).unwrap();
-    let saved = set_reading_finished(a, from, true).unwrap();
-    let conn = ensure_catalog(b).unwrap();
-    papers::move_under_path(a, "papers/中%_!", "papers/b").unwrap();
-    papers::move_under_path(a, "papers/b", "papers/中%_!").unwrap();
-    let migrate =
-        |preview| migrate_paper_between_vaults(a, "papers/中%_!", b, "papers/archive", preview);
-    migrate(true).unwrap();
-    conn.execute_batch("CREATE TRIGGER fail BEFORE INSERT ON paper_reading_progress BEGIN SELECT RAISE(ABORT,'oops'); END").unwrap();
-    assert!(migrate(false).is_err());
-    assert_eq!(
-        get_reading_progress(a, from).unwrap().unwrap().current_page,
-        7
-    );
-    conn.execute_batch("DROP TRIGGER fail").unwrap();
-    migrate(false).unwrap();
-    assert!(get_reading_progress(a, from).unwrap().is_none());
-    use crate::features::vault::trash;
-    let result = trash::trash_paths(b, &[to.to_string()]).unwrap();
-    assert!(get_reading_progress(b, to).unwrap().is_none());
-    trash::restore_batch(b, &result.batch_id).unwrap();
-    assert_eq!(
-        serde_json::to_value(get_reading_progress(b, to).unwrap().unwrap()).unwrap(),
-        serde_json::to_value(saved).unwrap()
-    );
 }

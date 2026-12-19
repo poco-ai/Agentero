@@ -426,7 +426,9 @@ pub(crate) fn restore_paper(
         match get_conn(&tx, &path)? {
             Some(existing) if existing.id != record.id => return Ok(()),
             Some(_) => {}
-            None => { upsert_conn(&tx, record)?; }
+            None => {
+                upsert_conn(&tx, record)?;
+            }
         }
         if let Some(p) = progress {
             tx.execute(
@@ -1896,6 +1898,19 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
     with_catalog(vault_root, |conn| {
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        let conflict: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM papers WHERE (path = ?3 OR path LIKE ?4 ESCAPE '!')
+             AND path <> (?1 || substr(path, ?2))
+             AND (?1 || substr(path, ?2)) IN (SELECT path FROM paper_reading_progress))",
+            params![to, offset, from, like],
+            |row| row.get(0),
+        )?;
+        if conflict {
+            return Err(AppError::domain(
+                "already_exists",
+                "Destination already contains reading progress",
+            ));
+        }
         tx.execute(
             "UPDATE paper_reading_progress SET path = ?1 || substr(path, ?2)
              WHERE path IN (SELECT path FROM papers WHERE path = ?3 OR path LIKE ?4 ESCAPE '!')",
