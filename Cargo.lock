@@ -257,6 +257,7 @@ dependencies = [
  "reqwest",
  "roxmltree 0.21.3",
  "rusqlite",
+ "rustix",
  "schemars 1.2.3",
  "serde",
  "serde_json",

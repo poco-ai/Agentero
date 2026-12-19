@@ -99,3 +99,7 @@ duckdb = { version = "1.20001.0", features = ["parquet"], optional = true }
 [target.'cfg(windows)'.dependencies]
 winreg = { workspace = true }
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+# Publish a staged paper directory without replacing a racing empty directory.
+[target.'cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
