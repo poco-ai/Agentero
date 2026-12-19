@@ -537,7 +537,11 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
         let item = &manifest.items[index];
         let source = vault_root.join(&item.rel);
         let _moving = crate::features::paper::publication::moving(&source);
+        let _guard = crate::fs::EDIT_COMMIT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         fs::rename(source, batch_dir.join(&item.stored))?;
+        drop(_guard);
         manifest.items[index].phase = TrashPhase::Trashed;
         write_manifest(&batch_dir, &manifest)?;
     }
