@@ -7,7 +7,24 @@ use super::types::{
     JobSnapshot, JobState, LayoutBackendSource, RendererId, StartedJob,
 };
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+
+/// Reserved before leaving the scheduler lock. The runner supervisor keeps
+/// this guard until the worker exits, including unwinds and early returns.
+#[derive(Debug)]
+pub(super) struct HostPermit {
+    slots: Arc<AtomicUsize>,
+    changed: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for HostPermit {
+    fn drop(&mut self) {
+        self.slots.fetch_sub(1, Ordering::SeqCst);
+        self.changed.notify_waiters();
+    }
+}
+
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Default)]
@@ -57,17 +74,18 @@ impl LaneQueues {
 #[derive(Default)]
 pub(super) struct JobCenterInner {
     pub(super) next_seq: u64,
+    pub(super) closing: bool,
     pub(super) jobs: HashMap<JobId, Job>,
     pub(super) active_keys: HashMap<JobKey, JobId>,
     pub(super) lanes: LaneQueues,
     /// Number of currently `Running` jobs per kind, used to enforce the
     /// per-kind concurrency caps from paper-pipeline-orchestration.md §7.3.
     pub(super) running_by_kind: HashMap<JobKind, usize>,
-    /// Number of live Rust `Host` runner tasks currently executing per kind.
+    /// Number of reserved and executing Host runners per kind.
     /// Kept independently from `running_by_kind` so immediate cancellation
     /// (`cancel_locked`) cannot launch an overlapping host runner (e.g. a
     /// second `latexmk` or `liteparse`) before the cancelled runner exits.
-    pub(super) live_host_slots: HashMap<JobKind, usize>,
+    pub(super) live_host_slots: HashMap<JobKind, Arc<AtomicUsize>>,
     /// Signaled whenever `live_host_slots` drops to zero so shutdown can
     /// perform a bounded drain.
     pub(super) live_runners_notify: Arc<tokio::sync::Notify>,
@@ -91,6 +109,12 @@ pub(super) struct JobCenterInner {
 }
 
 impl JobCenterInner {
+    pub(super) fn has_host_work(&self) -> bool {
+        self.live_host_slots
+            .values()
+            .any(|slots| slots.load(Ordering::SeqCst) != 0)
+    }
+
     pub(super) fn bump_seq(&mut self) -> u64 {
         self.next_seq = self.next_seq.saturating_add(1);
         self.next_seq
@@ -137,7 +161,10 @@ pub(super) fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
 /// physically executing `Host` runner tasks.
 pub(super) fn kind_effective_running(inner: &JobCenterInner, kind: JobKind) -> usize {
     let logical = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
-    let physical = inner.live_host_slots.get(&kind).copied().unwrap_or(0);
+    let physical = inner
+        .live_host_slots
+        .get(&kind)
+        .map_or(0, |slots| slots.load(Ordering::SeqCst));
     logical.max(physical)
 }
 
@@ -326,7 +353,16 @@ pub(super) fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Opt
     *inner.running_by_kind.entry(kind).or_insert(0) += 1;
     let cancel_token = CancellationToken::new();
     inner.cancel_tokens.insert(id.clone(), cancel_token.clone());
+    let permit = (job.host == super::ExecHost::Host).then(|| {
+        let slots = inner.live_host_slots.entry(kind).or_default().clone();
+        slots.fetch_add(1, Ordering::SeqCst);
+        HostPermit {
+            slots,
+            changed: inner.live_runners_notify.clone(),
+        }
+    });
     Some(StartedJob {
+        permit,
         registration: TaskCancelRegistration::new(
             task_id.as_deref().unwrap_or(&snapshot.id),
             &cancel_token,

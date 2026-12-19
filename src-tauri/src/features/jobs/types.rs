@@ -276,6 +276,7 @@ pub struct JobChangedPayload {
 /// transitioned to `Running`. Runners must not re-mark the job themselves.
 #[derive(Debug)]
 pub struct StartedJob {
+    pub(super) permit: Option<super::queue::HostPermit>,
     pub snapshot: JobSnapshot,
     pub vault_path: PathBuf,
     pub paper_path: Option<String>,

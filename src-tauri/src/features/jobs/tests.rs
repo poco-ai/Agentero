@@ -1191,7 +1191,7 @@ async fn reused_task_id_is_not_poisoned_by_cancelled_or_crashed_job() {
             Some(task_id.to_string()),
         )
         .await;
-    let started_first = match center.try_start(&first.id).await {
+    let mut started_first = match center.try_start(&first.id).await {
         StartOutcome::Started(started) => started,
         other => panic!("expected Started, got {other:?}"),
     };
@@ -1210,6 +1210,8 @@ async fn reused_task_id_is_not_poisoned_by_cancelled_or_crashed_job() {
         )
         .await;
     assert_ne!(second.id, first.id);
+    // The previous worker exits before a new ParseBody permit is available.
+    drop(started_first.permit.take());
     let started_second = match center.try_start(&second.id).await {
         StartOutcome::Started(started) => started,
         other => panic!("expected Started, got {other:?}"),
