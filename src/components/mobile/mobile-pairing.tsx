@@ -22,6 +22,8 @@ export function MobilePairing({
 	const [waiting, setWaiting] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const invalid = !!offer.trim() && !isPairOfferUrl(offer.trim());
+	const feedback = invalid ? t("connect.invalid") : error;
 	const verifying = !!pairPending || (waiting && !status.lastError);
 
 	useEffect(() => {
@@ -53,7 +55,11 @@ export function MobilePairing({
 		setError("");
 		setBusy(true);
 		try {
-			const device = navigator.userAgent.match(/Android|iPad/)?.[0] ?? "iPhone";
+			const device =
+				navigator.userAgent.match(/Android|iPad/)?.[0] ??
+				(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
+					? "iPad"
+					: "iPhone");
 			await bridge.connect(url, device);
 			setWaiting(true);
 			setSheet(null);
@@ -155,7 +161,7 @@ export function MobilePairing({
 						disabled={busy}
 						onClick={cancel}
 					>
-						{pairing && status.lastError !== "device_revoked"
+						{pairing?.canRestore && status.lastError !== "device_revoked"
 							? t("mobileShell.restore")
 							: t("connect.cancel")}
 					</Button>
@@ -176,24 +182,30 @@ export function MobilePairing({
 							value={offer}
 							placeholder={t("connect.placeholder")}
 							aria-label={t("connect.paste")}
-							aria-invalid={!!error}
+							aria-invalid={!!feedback}
+							aria-describedby={feedback ? "mobile-pair-error" : undefined}
 							onChange={(event) => {
 								setOffer(event.target.value);
 								setError("");
 							}}
-							className="min-h-24 resize-none"
+							className="min-h-24 resize-none rounded-xl p-3"
 							autoCapitalize="off"
 							autoCorrect="off"
 							spellCheck={false}
 							disabled={busy}
 						/>
-						{error && (
-							<p className="text-destructive" role="alert">
-								{error}
+						{feedback && (
+							<p
+								id="mobile-pair-error"
+								className="text-destructive"
+								role="alert"
+							>
+								{feedback}
 							</p>
 						)}
 						<Button
-							disabled={busy || !offer.trim()}
+							className="min-h-12 rounded-xl text-base"
+							disabled={busy || !offer.trim() || invalid}
 							onClick={() => submit(offer)}
 						>
 							{busy ? t("connect.connecting") : t("connect.action")}

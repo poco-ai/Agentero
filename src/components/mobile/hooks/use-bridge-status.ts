@@ -22,13 +22,19 @@ export function useBridgeStatus() {
 	const [phase, setPhase] = useState<BridgeProgressPhase>();
 	const [resuming, setResuming] = useState(false);
 	const [paused, setPaused] = useState(false);
-	const [pairing, setPairing] = useState<{ offer: string | null } | null>(null);
+	const [pairing, setPairing] = useState<{
+		offer: string | null;
+		canRestore: boolean;
+	} | null>(null);
 	const previous = useRef<BridgeClientStatus | null>(null);
 	const revision = useRef(0);
 
-	const requestPairing = useCallback((offer: string | null) => {
-		if (!previous.current) setPairing({ offer });
-	}, []);
+	const requestPairing = useCallback(
+		(offer: string | null) => {
+			if (!previous.current) setPairing({ offer, canRestore: status.paired });
+		},
+		[status.paired],
+	);
 
 	// A command returns a snapshot. The server may already have delivered
 	// a newer status (or a verification code) before that promise resolves.
