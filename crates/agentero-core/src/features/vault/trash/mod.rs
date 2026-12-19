@@ -298,7 +298,12 @@ pub fn delete_trashed_catalog(
         if !is_under_papers(&item.rel) {
             continue;
         }
-        if let Err(err) = papers::delete_under_path(vault_root, &item.rel) {
+        if let Err(err) = papers::delete_snapshotted(
+            vault_root,
+            &item.rel,
+            &item.catalog_rows,
+            &item.reading_progress,
+        ) {
             if first_error.is_none() {
                 first_error = Some(AppError::domain(
                     "trash_catalog",

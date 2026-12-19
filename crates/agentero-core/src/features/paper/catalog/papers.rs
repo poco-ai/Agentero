@@ -412,6 +412,43 @@ pub fn upsert_paper(vault_root: &Path, record: &PaperRecord) -> Result<PaperReco
     Ok(persisted)
 }
 
+/// Only page count follows a duplicate. A previous owner's progress must
+/// never become the new paper's reading history.
+pub(super) fn publish_copy(
+    vault: &Path,
+    from: &str,
+    to: &str,
+    publish: impl FnOnce() -> Result<(), AppError>,
+) -> Result<bool, AppError> {
+    with_catalog(vault, |conn| {
+        let tx =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        let taken: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM papers WHERE path=?1)
+            OR EXISTS(SELECT 1 FROM paper_reading_progress WHERE path=?1)
+            OR EXISTS(SELECT 1 FROM pdf_page_counts WHERE path=?1)",
+            [to],
+            |row| row.get(0),
+        )?;
+        if taken {
+            return Err(AppError::domain(
+                "already_exists",
+                "Destination contains an existing catalog path",
+            ));
+        }
+        let record = get_conn(&tx, from)?;
+        let cataloged = record.is_some();
+        if let Some(record) = record {
+            upsert_conn(&tx, &record.at_path(to))?;
+            tx.execute("INSERT INTO pdf_page_counts(path,page_count) SELECT ?1,page_count FROM pdf_page_counts WHERE path=?2",[to,from])?;
+        }
+        publish()?;
+        tx.commit()?;
+        super::sidecar::retry_pending(vault, conn, Some(to));
+        Ok(cataloged)
+    })
+}
+
 /// Restore missing rows without overwriting a concurrent watcher/user update.
 pub(crate) fn restore_paper(
     vault_root: &Path,
@@ -1858,12 +1895,52 @@ fn delete_one(tx: &rusqlite::Transaction<'_>, path: &str) -> Result<usize, AppEr
 /// Delete a paper row and any papers nested under `path/` (org folder delete).
 /// Returns the number of catalog rows removed.
 pub fn delete_under_path(vault_root: &Path, path: &str) -> Result<usize, AppError> {
+    delete_checked(vault_root, path, |_| Ok(()))
+}
+
+/// Check the durable trash manifest again under the delete transaction.
+/// A concurrent edit leaves both the current catalog and the batch recoverable.
+pub(crate) fn delete_snapshotted(
+    vault: &Path,
+    path: &str,
+    rows: &[PaperRecord],
+    progress: &std::collections::BTreeMap<String, super::ReadingProgress>,
+) -> Result<usize, AppError> {
+    let expected: std::collections::HashMap<_, _> =
+        rows.iter().map(|r| (r.path.as_str(), r)).collect();
+    delete_checked(vault, path, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT path,id,updated_at FROM papers WHERE path=?1 OR instr(path, ?1 || '/') = 1",
+        )?;
+        let mut current = stmt.query([path])?;
+        while let Some(row) = current.next()? {
+            let key: String = row.get(0)?;
+            let id: String = row.get(1)?;
+            let updated: String = row.get(2)?;
+            if !expected
+                .get(key.as_str())
+                .is_some_and(|old| old.id == id && old.updated_at == updated)
+                || super::reading_progress::get_conn(conn, &key)?.as_ref() != progress.get(&key)
+            {
+                return Err(AppError::message("Paper changed while moving to trash"));
+            }
+        }
+        Ok(())
+    })
+}
+
+fn delete_checked(
+    vault_root: &Path,
+    path: &str,
+    check: impl FnOnce(&Connection) -> Result<(), AppError>,
+) -> Result<usize, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
     if path.is_empty() {
         return Err(AppError::message("path is required"));
     }
     with_catalog(vault_root, |conn| {
         let tx = conn.unchecked_transaction()?;
+        check(&tx)?;
         tx.execute(
             "DELETE FROM paper_reading_progress WHERE path IN
              (SELECT path FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1)",
@@ -1937,6 +2014,13 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
 /// by deleting folders outside the app). Returns the number of rows removed.
 pub fn prune_missing(vault_root: &Path) -> Result<usize, AppError> {
     with_catalog(vault_root, |conn| {
+        let orphan_count:i64=conn.query_row(
+            "SELECT COUNT(*) FROM paper_reading_progress WHERE path NOT IN (SELECT path FROM papers)",
+            [], |row|row.get(0),
+        )?;
+        if orphan_count > 0 {
+            log::warn!(target:"agentero::catalog","Retained {orphan_count} reading progress rows without a paper in {}",vault_root.display());
+        }
         let mut stmt = conn
             .prepare("SELECT path FROM papers")
             .map_err(AppError::from)?;

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// What the catalog knows about one paper's reading.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadingProgress {
     /// 1-based page the reader is on; 0 when the PDF was never opened.
@@ -67,15 +67,17 @@ pub fn get_reading_progress(
     path: &str,
 ) -> Result<Option<ReadingProgress>, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    with_catalog(vault_root, |conn| {
-        conn.query_row(
-            &format!("SELECT {SELECT_COLUMNS} FROM paper_reading_progress WHERE path = ?1"),
-            params![path],
-            |row| progress_from(row, 0),
-        )
-        .optional()
-        .map_err(AppError::from)
-    })
+    with_catalog(vault_root, |conn| get_conn(conn, &path))
+}
+
+pub(super) fn get_conn(conn: &Connection, path: &str) -> Result<Option<ReadingProgress>, AppError> {
+    conn.query_row(
+        &format!("SELECT {SELECT_COLUMNS} FROM paper_reading_progress WHERE path = ?1"),
+        [path],
+        |row| progress_from(row, 0),
+    )
+    .optional()
+    .map_err(AppError::from)
 }
 
 /// Record where the reader is now. The furthest page only ever grows, the
@@ -143,14 +145,7 @@ pub fn set_reading_finished(
 }
 
 fn read_back(conn: &Connection, path: &str) -> Result<ReadingProgress, AppError> {
-    conn.query_row(
-        &format!("SELECT {SELECT_COLUMNS} FROM paper_reading_progress WHERE path = ?1"),
-        params![path],
-        |row| progress_from(row, 0),
-    )
-    .optional()
-    .map_err(AppError::from)?
-    .ok_or_else(|| AppError::message("reading progress row vanished"))
+    get_conn(conn, path)?.ok_or_else(|| AppError::message("reading progress row vanished"))
 }
 
 #[cfg(test)]

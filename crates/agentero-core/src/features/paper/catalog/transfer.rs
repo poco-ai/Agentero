@@ -57,7 +57,7 @@ fn sync_directory(path: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
-fn publish(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn publish(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
     {
         use rustix::fs::{renameat_with, RenameFlags, CWD};
