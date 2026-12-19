@@ -18,7 +18,6 @@ import {
 	pinSelection,
 } from "@/lib/agent/selection-store";
 import { errorText } from "@/lib/core/error";
-import { annotationWikilinkMarkdown } from "@/lib/pdf/annotation-ref";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
@@ -26,6 +25,7 @@ import { selectionAnchorFromVisible } from "@/lib/pdf/layout/visible-selection-r
 import { type NormalizedRect, pinFromRects } from "@/lib/pdf/selection";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError } from "@/lib/platform/notify";
+import { annotationWikilinkMarkdown } from "@/lib/wiki/annotation-link";
 
 /**
  * How long the rail stays revealed after a note is confirmed in place, so the

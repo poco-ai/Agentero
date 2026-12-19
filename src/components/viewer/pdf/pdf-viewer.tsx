@@ -166,7 +166,6 @@ import { cn } from "@/lib/core/utils";
 import { isPdfViewerSource } from "@/lib/paper";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import { lookupSubmit } from "@/lib/paper/import-actions";
-import { wikiTargetForPaper } from "@/lib/pdf/annotation-ref";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
 import { resolvePdfDragEndpoint } from "@/lib/pdf/drag-endpoint";
@@ -208,6 +207,7 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import { markOnce } from "@/lib/platform/perf";
 import { loadSettings } from "@/lib/settings";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
+import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
 
 export type {
 	PdfViewerHandle,

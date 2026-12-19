@@ -112,7 +112,6 @@ import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
 import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
-	copyLibraryPapersTo,
 	copyPaperCitation,
 	libraryExportSelection,
 	libraryImport,
@@ -158,7 +157,10 @@ import {
 	offerVaultUndo,
 	vaultUndoStore,
 } from "@/lib/vault/undo-store";
-import { refreshPaperMetadata } from "@/lib/workspace/papers/actions";
+import {
+	copyLibraryPapersTo,
+	refreshPaperMetadata,
+} from "@/lib/workspace/papers/actions";
 import {
 	dropMovePaths,
 	handleTrashChanged,

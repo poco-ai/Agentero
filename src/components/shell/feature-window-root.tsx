@@ -54,7 +54,6 @@ import {
 	annotationWikilinkAlias,
 	listPaperAnnotationSummaries,
 	type PaperAnnotationSummary,
-	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import { listPdfAskThreads } from "@/lib/pdf/ask/io";
 import { notifyError } from "@/lib/platform/notify";
@@ -76,6 +75,7 @@ import {
 import { joinVaultPath } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath, refreshTree, setVaultPath } from "@/lib/vault/store";
+import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
 import {
 	rebuildWikiAndNotify,
 	shouldIgnoreInternalRenameEvent,

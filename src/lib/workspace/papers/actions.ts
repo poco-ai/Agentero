@@ -10,6 +10,7 @@ import {
 	paperDirFromPath,
 } from "@/lib/paper";
 import {
+	copyPaperFolder,
 	type PaperMetaPatch,
 	resolveIdentifierMetadata,
 	syncPublication,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/paper/api";
 import { resolvedMetaPatch } from "@/lib/paper/library-actions";
 import {
+	refreshLibrary,
 	replaceLibraryPaper,
 	scheduleLibraryRefresh,
 	setLibraryPaperTags,
@@ -32,8 +34,10 @@ import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import {
 	currentVaultSession,
 	getVaultPath,
+	refreshTree,
 	vaultStore,
 } from "@/lib/vault/store";
+import { rebuildWikiAndNotify } from "@/lib/wiki/store";
 import { openPaper, syncUpdatedPaperTabs } from "@/lib/workspace/navigation";
 import { getTabs, setTabs } from "@/lib/workspace/store";
 
@@ -41,6 +45,60 @@ export function openLibraryPaper(paper: PaperMetadata): void {
 	const vaultPath = getVaultPath();
 	if (!vaultPath || !paper.path) return;
 	openPaper(joinVaultPath(vaultPath, paper.path));
+}
+
+/**
+ * Duplicate library papers into one `papers/` folder ("copy to folder").
+ *
+ * Batch-safe: a paper whose target already exists only fails that paper, and
+ * the summary toast reports the counts. The library is refreshed so the copies
+ * appear as their own rows (same logical id, different path).
+ */
+export async function copyLibraryPapersTo(
+	papers: PaperMetadata[],
+	destParentRel: string,
+): Promise<void> {
+	const session = currentVaultSession();
+	const { vaultPath } = session;
+	if (!vaultPath) return;
+	if (isRemoteVaultHandle(vaultPath)) {
+		notifyError(i18n.t("sidebar:fileTree.copyDesktopOnly"));
+		return;
+	}
+	const rels = papers
+		.map((paper) => normalizeRelPaperPath(paper.path ?? ""))
+		.filter(Boolean);
+	if (rels.length === 0) return;
+	let copied = 0;
+	let failed = 0;
+	for (const rel of rels) {
+		try {
+			await copyPaperFolder(vaultPath, rel, destParentRel);
+			copied++;
+		} catch {
+			failed++;
+		}
+	}
+	if (!session.isActive()) return;
+	await refreshTree(vaultPath);
+	if (!session.isActive()) return;
+	await refreshLibrary();
+	if (!session.isActive()) return;
+	if (copied > 0) {
+		await rebuildWikiAndNotify(vaultPath);
+		if (!session.isActive()) return;
+		notifySuccess(
+			i18n.t("sidebar:papersLibrary.copy.copied", {
+				count: copied,
+				folder: destParentRel || "papers",
+			}),
+		);
+	}
+	if (failed > 0) {
+		notifyWarning(
+			i18n.t("sidebar:papersLibrary.copy.failed", { count: failed }),
+		);
+	}
 }
 
 /**

@@ -5,7 +5,7 @@ import {
 	pdfTranslationPaneOpen,
 	pdfTranslationSourceId,
 	subscribePdfDocumentSurfaces,
-} from "@/lib/pdf/document-surface";
+} from "@/lib/workspace/viewer/pdf-document-surface";
 
 export function usePdfTranslationSourceId(docId: string): string | null {
 	return useSyncExternalStore(

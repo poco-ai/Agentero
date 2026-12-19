@@ -1,4 +1,3 @@
-import { paperAbsFromWikiTarget } from "@/lib/pdf/annotation-ref";
 import {
 	type DocumentAnchor,
 	documentAnchors,
@@ -7,6 +6,7 @@ import {
 	readLayoutSidecar,
 	subscribeLayoutSidecarWrite,
 } from "@/lib/pdf/layout/io";
+import { paperAbsFromWikiTarget } from "@/lib/wiki/annotation-link";
 import type { WikiSearchCandidate } from "@/lib/wiki/api";
 
 function stripHash(anchor: string): string {

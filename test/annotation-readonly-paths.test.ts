@@ -71,12 +71,12 @@ import {
 import {
 	listPaperAnnotationSummaries,
 	lookupAnnotationRef,
-	paperAbsFromWikiTarget,
 } from "@/lib/pdf/annotation-ref";
 import {
 	loadAnnotationItems,
 	readAnnotationItems,
 } from "@/lib/pdf/highlight/annotation-store";
+import { paperAbsFromWikiTarget } from "@/lib/wiki/annotation-link";
 
 const paper = "/vault/papers/p";
 const marks = `${paper}/marks`;
