@@ -19,7 +19,7 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree } from "@/lib/vault/store";
-import { renameWikiHeadingAction } from "@/lib/wiki/actions";
+import { renameWikiHeadingAction } from "@/lib/workspace/actions/wiki-rename";
 import { persistFile, persistTextFile } from "@/lib/workspace/persistence";
 import {
 	getSidebarDocuments,

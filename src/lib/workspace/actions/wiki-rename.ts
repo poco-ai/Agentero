@@ -6,8 +6,9 @@
 
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { isUnderPapers } from "@/lib/paper";
+import { matchesVault } from "@/lib/core/path";
 import { refreshLibrary } from "@/lib/paper/library-store";
+import { isUnderPapers } from "@/lib/paper/paths";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { getSettings } from "@/lib/settings/store";
@@ -43,8 +44,8 @@ import {
 	setExternalRenameVaultPath,
 	trackInternalRenamePaths,
 } from "@/lib/wiki/store";
-import { applyDiskChange, dirtyVaultPaths } from "@/lib/workspace/actions";
 import { remapMovedWorkspacePaths } from "@/lib/workspace/navigation";
+import { applyDiskChange, dirtyVaultPaths } from "@/lib/workspace/persistence";
 
 export async function renameWikiHeadingAction(
 	absPath: string,
@@ -137,7 +138,7 @@ export async function applyPendingExternalRenameRepair(
 	preview: WikiExternalRenamePreview,
 	root: string,
 ): Promise<void> {
-	if (getVaultPath() !== root || isRemoteVaultHandle(root)) {
+	if (!matchesVault(getVaultPath(), root) || isRemoteVaultHandle(root)) {
 		throw new Error(i18n.t("app:vault.externalRename.vaultChanged"));
 	}
 	const session = currentVaultSession();

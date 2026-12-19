@@ -101,7 +101,6 @@ import {
 	vaultStore,
 } from "@/lib/vault/store";
 import { moveVaultPath, normalizeVaultRel } from "@/lib/wiki";
-import { syncMovedPaths } from "@/lib/wiki/actions";
 import {
 	rebuildWikiAndNotify,
 	trackInternalRenamePaths,
@@ -111,6 +110,7 @@ import {
 	dirtyVaultPaths,
 	openPath,
 } from "@/lib/workspace/actions";
+import { syncMovedPaths } from "@/lib/workspace/actions/wiki-rename";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import {
 	openWritingSourceAt,

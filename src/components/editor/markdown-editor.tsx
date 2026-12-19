@@ -104,7 +104,6 @@ import type {
 import { splitFrontmatter, wrapFrontmatter } from "@/lib/markdown/frontmatter";
 import { saveImageToMarkdownAssets } from "@/lib/markdown/image";
 import { convertInlineMathAtCaret } from "@/lib/markdown/inline-math-auto-close";
-import { registerMarkdownSelectionLinesProvider } from "@/lib/markdown/markdown-selection-lines-registry";
 import {
 	flushMarkdownScrollMemory,
 	getMarkdownScrollAnchor,
@@ -130,6 +129,7 @@ import {
 	findWikiHeadingIndex,
 	hasWikiBlockAnchor,
 } from "@/lib/wiki/navigation";
+import { registerMarkdownSelectionLinesProvider } from "@/lib/workspace/markdown-selection-lines-registry";
 import { registerMarkdownEditor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 const MarkdownPlateContent = memo(Editor);

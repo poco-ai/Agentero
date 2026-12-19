@@ -99,7 +99,6 @@ import {
 import { openRightTab, toggleChat } from "@/lib/shell/ui-window-actions";
 import { toggleBorderlessFullscreen } from "@/lib/shell/window-fullscreen";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
-import { handleExternalRename } from "@/lib/wiki/actions";
 import {
 	scheduleWikiRebuild,
 	shouldIgnoreInternalRenameEvent,
@@ -113,6 +112,7 @@ import {
 	splitActivePane,
 	splitActivePaneDown,
 } from "@/lib/workspace/actions";
+import { handleExternalRename } from "@/lib/workspace/actions/wiki-rename";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
 import {
 	createNewVault,

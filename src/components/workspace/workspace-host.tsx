@@ -39,7 +39,6 @@ import {
 	refreshTree,
 	setTreeSelectedPath,
 } from "@/lib/vault/store";
-import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import {
 	closePlazaTabs,
 	closeTab,
@@ -55,6 +54,7 @@ import {
 	rehydrateMisclassifiedPaperTabs,
 	selectLibrary,
 } from "@/lib/workspace/actions";
+import { renameWikiHeadingAction } from "@/lib/workspace/actions/wiki-rename";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
 import { openLibraryPaper } from "@/lib/workspace/papers/actions";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
