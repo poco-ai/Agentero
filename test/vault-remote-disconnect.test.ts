@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
-import { activateVault } from "@/lib/vault/actions";
 import {
 	getRemoteSessionMeta,
 	remoteDisconnect,
@@ -8,6 +7,7 @@ import {
 } from "@/lib/vault/remote/remote-vault";
 import { vaultStore } from "@/lib/vault/store";
 import { workspaceStore } from "@/lib/workspace/store";
+import { activateVault } from "@/lib/workspace/vault-actions";
 
 vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,

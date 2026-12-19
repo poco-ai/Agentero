@@ -13,6 +13,7 @@ import i18n from "@/i18n";
 import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
 import { callCommand } from "@/lib/platform/ipc";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	listenWindowEventSafe,
 	type ScopableTypedEventBinding,
@@ -1278,7 +1279,7 @@ export async function waitForAgentTerminal<
 	return terminalPromise;
 }
 
-const MODEL_PREF_KEY = "agentero-agent-model-pref";
+const MODEL_PREF_KEY = STORAGE_KEYS.agentModelPreference;
 
 /** Persist last chosen model id per agent. */
 export function loadModelPref(agentId: string | null): string | null {
@@ -1300,8 +1301,8 @@ export function clearModelPref(agentId: string): void {
 	writeJsonStorage(MODEL_PREF_KEY, map);
 }
 
-const COLLABORATION_PREF_KEY = "agentero-agent-collaboration-pref";
-const COLLABORATION_CATALOG_KEY = "agentero-agent-collaboration-catalog";
+const COLLABORATION_PREF_KEY = STORAGE_KEYS.agentCollaborationPreference;
+const COLLABORATION_CATALOG_KEY = STORAGE_KEYS.agentCollaborationCatalog;
 
 export type CachedCollaborationCatalog = {
 	configId: string;
@@ -1355,7 +1356,7 @@ export function saveCollaborationPref(
 	writeJsonStorage(COLLABORATION_PREF_KEY, map);
 }
 
-const MODEL_FAVORITES_KEY = "agentero-agent-model-favorites";
+const MODEL_FAVORITES_KEY = STORAGE_KEYS.agentModelFavorites;
 
 /** Per-agent ordered list of favorited model ids. */
 export function loadModelFavorites(agentId: string | null): string[] {
@@ -1377,7 +1378,7 @@ export function saveModelFavorites(agentId: string, ids: string[]): void {
 	writeJsonStorage(MODEL_FAVORITES_KEY, map);
 }
 
-const MODEL_CATALOG_KEY = "agentero-agent-model-catalog";
+const MODEL_CATALOG_KEY = STORAGE_KEYS.agentModelCatalog;
 
 export type CachedModelCatalog = {
 	configId: string;

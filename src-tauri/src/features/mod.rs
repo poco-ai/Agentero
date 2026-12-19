@@ -9,14 +9,15 @@
 pub mod agent;
 pub mod compile;
 pub mod decision;
+pub mod events_contract;
 pub mod experiments;
 pub mod host_hooks;
 pub mod jobs;
 
 pub mod lifecycle;
 
-#[path = "../app/open_request/mod.rs"]
-pub mod open_request;
+#[cfg(not(target_os = "ios"))]
+pub mod terminal;
 
 // jEV smart highlights extract text through the PDFium-backed `pdf::locate`,
 // which is itself target-gated out on mobile; keep the whole feature off there.

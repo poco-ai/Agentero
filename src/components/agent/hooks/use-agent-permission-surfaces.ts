@@ -38,6 +38,7 @@ export type UseAgentPermissionSurfacesOptions = {
 };
 
 export type AgentPermissionSurfaces = {
+	interactionsReady: boolean;
 	permissionRequest: PermissionRequest | null;
 	setPermissionRequest: Dispatch<SetStateAction<PermissionRequest | null>>;
 	elicitationRequest: ElicitationRequest | null;
@@ -127,6 +128,7 @@ export function useAgentPermissionSurfaces({
 		{ modal: false },
 	);
 
+	const [permissionReady, setPermissionReady] = useState(false);
 	useTauriEvent(
 		events.agentPermissionRequest,
 		(payload) => {
@@ -140,9 +142,10 @@ export function useAgentPermissionSurfaces({
 			});
 			setPermissionRequest(payload);
 		},
-		{ scope: "window" },
+		{ scope: "window", onReady: setPermissionReady },
 	);
 
+	const [elicitationReady, setElicitationReady] = useState(false);
 	useTauriEvent(
 		events.agentElicitationRequest,
 		(payload) => {
@@ -158,9 +161,10 @@ export function useAgentPermissionSurfaces({
 			setToolAskUserRequest(null);
 			setElicitationRequest(payload);
 		},
-		{ scope: "window" },
+		{ scope: "window", onReady: setElicitationReady },
 	);
 
+	const [askuserReady, setAskUserReady] = useState(false);
 	useTauriEvent(
 		events.agentAskUserRequest,
 		(payload) => {
@@ -176,10 +180,11 @@ export function useAgentPermissionSurfaces({
 			setToolAskUserRequest(null);
 			setAskUserRequest(payload);
 		},
-		{ scope: "window" },
+		{ scope: "window", onReady: setAskUserReady },
 	);
 
 	return {
+		interactionsReady: permissionReady && elicitationReady && askuserReady,
 		permissionRequest,
 		setPermissionRequest,
 		elicitationRequest,

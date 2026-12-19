@@ -22,7 +22,7 @@ vi.mock("@/lib/agent", () => ({
 	cancelAgentRun: (...args: unknown[]) => cancelAgentRun(...args),
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: () => undefined,
 }));
 

@@ -42,7 +42,7 @@ import { ResourceLoader } from "@/components/viewer/texlive/render/resources";
 import { commands, events } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
-import { fireCommand } from "@/lib/platform/ipc";
+import { callCommandResult, fireCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import {
@@ -398,7 +398,9 @@ export function TexLiveViewer({
 				pendingPdfPathRef.current = path;
 				return;
 			}
-			const result = await commands.rtexReadTexFile(session.id, path);
+			const result = await callCommandResult(() =>
+				commands.rtexReadTexFile(session.id, path),
+			);
 			if (result.status !== "ok" || !result.data) return;
 			const binary = atob(result.data);
 			const bytes = new Uint8Array(binary.length);

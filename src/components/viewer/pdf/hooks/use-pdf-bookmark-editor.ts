@@ -15,8 +15,8 @@ import {
 } from "@/lib/pdf/bookmark-edit";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/platform/notify";
 import { isMobileApp } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
 
 type Draft = {
 	nodes: EditableBookmark[];

@@ -291,7 +291,7 @@ pub async fn institution_proxy_login_open(
         #[cfg(not(windows))]
         window.show().map_err(|e| e.to_string())?;
         #[cfg(desktop)]
-        crate::app::window::commands::raise_existing_window(&window);
+        crate::core::window::raise_existing_window(&window);
         #[cfg(not(desktop))]
         window.set_focus().map_err(|e| e.to_string())?;
         return Ok(false);
@@ -402,7 +402,7 @@ pub async fn institution_proxy_login_open(
         // A CARSI window is parented to the settings window on desktop, but
         // ordering it in front is still what macOS needs after a rebuild.
         let _ = window.show();
-        crate::app::window::commands::raise_existing_window(&window);
+        crate::core::window::raise_existing_window(&window);
     }
     Ok(monitor_institution_login(
         app,
@@ -564,9 +564,9 @@ async fn monitor_institution_login(
         else {
             continue;
         };
-        let _ = crate::app::events_contract::emit_global(
+        let _ = crate::features::events_contract::emit_global(
             &app,
-            &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+            &crate::features::events_contract::SettingsChangedEvent(settings.clone()),
         );
         if !keep_portal_open {
             let _ = window.close();
@@ -670,9 +670,9 @@ async fn monitor_carsi_login(
             if let Ok(Some(settings)) =
                 store.update_institution_proxy_cookie(kind, &prefix, merged.clone())
             {
-                let _ = crate::app::events_contract::emit_global(
+                let _ = crate::features::events_contract::emit_global(
                     &app,
-                    &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+                    &crate::features::events_contract::SettingsChangedEvent(settings.clone()),
                 );
                 persisted_any = true;
             }
@@ -1031,9 +1031,9 @@ async fn monitor_verification(
             let Ok(Some(settings)) = store.update_openreview_auth(cookie, expires_at) else {
                 continue;
             };
-            let _ = crate::app::events_contract::emit_global(
+            let _ = crate::features::events_contract::emit_global(
                 &app,
-                &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+                &crate::features::events_contract::SettingsChangedEvent(settings.clone()),
             );
         }
         if let Some(window) = app.get_webview_window(VERIFICATION_WINDOW) {
@@ -1120,7 +1120,7 @@ pub async fn list_system_fonts() -> Result<Vec<String>, CommandError> {
     }
 }
 
-/// Persist the full settings snapshot and broadcast `settings:changed`.
+/// Persist changed settings fields and broadcast `settings:changed`.
 ///
 /// Domain side effects are not wired here: they run as
 /// [`AppSettingsStore::subscribe`] listeners registered by the app assembly
@@ -1135,20 +1135,24 @@ pub async fn list_system_fonts() -> Result<Vec<String>, CommandError> {
 pub async fn settings_set(
     app: AppHandle,
     settings: AppSettings,
+    changed_fields: Vec<String>,
 ) -> Result<AppSettings, CommandError> {
     let store = app.state::<AppSettingsStore>();
-    if let Err(e) = crate::core::http::configure_proxy(
-        settings.network_proxy_enabled,
-        &settings.network_proxy_url,
-    ) {
-        return Err(CommandError::from(e));
-    }
-    match store.set(settings) {
+    // Serialize commit and runtime application across webviews. Invalid proxy
+    // values are rejected in patch(), before the settings file is replaced.
+    static SAVE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _save = SAVE.lock().await;
+    match store.patch(settings, &changed_fields) {
         Ok(s) => {
+            if let Err(e) =
+                crate::core::http::configure_proxy(s.network_proxy_enabled, &s.network_proxy_url)
+            {
+                log::warn!("Could not apply persisted proxy, retrying on next save: {e}");
+            }
             // Keep every window's settings cache fresh (settings window, main windows).
-            let _ = crate::app::events_contract::emit_global(
+            let _ = crate::features::events_contract::emit_global(
                 &app,
-                &crate::app::events_contract::SettingsChangedEvent(s.clone()),
+                &crate::features::events_contract::SettingsChangedEvent(s.clone()),
             );
             Ok(s)
         }
@@ -1233,9 +1237,9 @@ pub async fn institution_proxy_login_clear(
         Ok(s) => s,
         Err(e) => return Err(CommandError::from(e)),
     };
-    let _ = crate::app::events_contract::emit_global(
+    let _ = crate::features::events_contract::emit_global(
         &app,
-        &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+        &crate::features::events_contract::SettingsChangedEvent(settings.clone()),
     );
     for (label, window) in app.webview_windows() {
         if label.starts_with(INSTITUTION_PROXY_LOGIN_WINDOW_PREFIX) {

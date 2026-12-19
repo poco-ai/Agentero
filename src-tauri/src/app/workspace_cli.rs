@@ -8,7 +8,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 use crate::app::events_contract::{emit_window, WorkspaceCliRequestEvent};
-use crate::app::vault_session::VaultHolders;
+use crate::core::vault_session::VaultHolders;
 
 type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
 static PENDING: std::sync::LazyLock<

@@ -1,8 +1,7 @@
 //! Deep-link / second-instance vault open requests (desktop Host side).
 //!
 //! The tauri-free parsing / validation / CLI request-file helpers live in
-//! `agentero_core::features::open_request` and are re-exported here so the
-//! historical `crate::features::open_request::X` paths stay stable. This file
+//! `agentero_core::features::open_request` and are re-exported here. This file
 //! keeps the Tauri-coupled handlers: fs-scope extension, pending-path cache,
 //! event emit, window focus, and the CLI request-file watcher.
 
@@ -31,14 +30,13 @@ pub fn handle_open_path<R: Runtime>(app: &AppHandle<R>, path: &Path) -> Result<S
         );
     }
 
-    if let Some(state) = app.try_state::<PendingVaultOpen>() {
-        state.set(path_str.clone());
-    }
+    let target_label = focus_main_window(app);
+    app.state::<PendingVaultOpen>()
+        .push(&target_label, path_str.clone(), true)?;
 
     let payload = VaultOpenPayload {
         path: path_str.clone(),
     };
-    let target_label = focus_main_window(app);
     let _ = emit_window(app, &target_label, &VaultOpenRequestEvent(payload));
     log::info!(
         target: "agentero::op",
@@ -78,11 +76,10 @@ pub fn handle_ui_request<R: Runtime>(
         }
     }
 
-    if let Some(state) = app.try_state::<PendingUiRequest>() {
-        state.set(payload.clone());
-    }
-
     let target_label = focus_main_window(app);
+    app.state::<PendingUiRequest>()
+        .push(&target_label, payload.clone(), false)?;
+
     let _ = emit_window(app, &target_label, &UiRequestEvent(payload.clone()));
     log::info!(
         target: "agentero::op",
@@ -95,21 +92,6 @@ pub fn handle_ui_request<R: Runtime>(
     Ok(payload)
 }
 
-/// Stable dedupe key for a UI request (watcher double-write guard).
-fn ui_request_key(req: &UiRequestPayload) -> String {
-    format!(
-        "{}|{}|{}|{}|{}|{}|{}",
-        req.action,
-        req.vault_path.as_deref().unwrap_or(""),
-        req.path.as_deref().unwrap_or(""),
-        req.window.as_deref().unwrap_or(""),
-        req.section.as_deref().unwrap_or(""),
-        req.direction.as_deref().unwrap_or(""),
-        req.reference.as_deref().unwrap_or("")
-    )
-}
-
-/// Emit the shared `vault:open-error` toast payload to the target workspace window.
 fn emit_open_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
     let target_label = target_workspace_label(app);
     let _ = emit_window(
@@ -251,51 +233,25 @@ fn trunc(s: &str) -> String {
     if s.len() <= MAX {
         s.to_string()
     } else {
-        format!("{}…", &s[..MAX])
+        format!("{}…", s.chars().take(MAX).collect::<String>())
     }
 }
 
 /// Poll the CLI open-request files and forward into the normal open pipeline.
 pub fn spawn_cli_open_request_watcher<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
-        let mut last_handled: Option<String> = None;
-        let mut last_ui: Option<String> = None;
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
             if let Some(path) = take_cli_open_request_file() {
-                let key = path.to_string_lossy().into_owned();
-                if last_handled.as_deref() != Some(key.as_str()) {
-                    match handle_open_path(&app, &path) {
-                        Ok(p) => {
-                            last_handled = Some(p);
-                        }
-                        Err(e) => {
-                            log::warn!(
-                                target: "agentero::op",
-                                "cli open request file failed path={} error={e}",
-                                trunc(&key)
-                            );
-                            emit_open_error(&app, &e.to_string());
-                        }
-                    }
+                if let Err(e) = handle_open_path(&app, &path) {
+                    log::warn!(target: "agentero::op", "cli open request failed: {e}");
+                    emit_open_error(&app, &e.to_string());
                 }
             }
             if let Some(req) = take_cli_ui_request_file() {
-                let key = ui_request_key(&req);
-                if last_ui.as_deref() != Some(key.as_str()) {
-                    match handle_ui_request(&app, req) {
-                        Ok(p) => {
-                            last_ui = Some(ui_request_key(&p));
-                        }
-                        Err(e) => {
-                            log::warn!(
-                                target: "agentero::op",
-                                "cli ui request file failed key={} error={e}",
-                                trunc(&key)
-                            );
-                            emit_open_error(&app, &e.to_string());
-                        }
-                    }
+                if let Err(e) = handle_ui_request(&app, req) {
+                    log::warn!(target: "agentero::op", "cli UI request failed: {e}");
+                    emit_open_error(&app, &e.to_string());
                 }
             }
         }

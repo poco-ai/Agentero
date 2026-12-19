@@ -28,6 +28,7 @@ import {
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
 import type { ChatLine } from "@/lib/agent/chat-state";
+import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	appendMissingInlineTokens,
 	encodeCommandToken,
@@ -51,11 +52,7 @@ import {
 	takePendingAgentComposerPrompt,
 } from "@/lib/agent/composer-seed";
 import { composerScopeKey } from "@/lib/agent/composer-state";
-import {
-	listenAgentAttachContext,
-	subscribePendingAgentContextPaths,
-	takePendingAgentContextPaths,
-} from "@/lib/agent/context-attach";
+import { subscribeComposerAttachments } from "@/lib/agent/context-attach";
 import {
 	contextPathDisplayName,
 	normalizeContextPath,
@@ -101,7 +98,7 @@ import {
 	type VisualMarkerBaseline,
 } from "@/lib/agent/visual-marker-sync";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
-import { toSafeDisposer } from "@/lib/platform/tauri-events";
+
 import { draggedFeedMentionPath, isFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	collectUserPromptTexts,
@@ -823,26 +820,13 @@ export function useAgentComposer({
 		setSelectedSkillIds,
 	]);
 
-	// File tree "Add to chat" → drop paths as context chips (same as @-mention).
-	// Handles same-window (module pub/sub) and the singleton feature window
-	// (Tauri event). Consumes one pending batch on mount.
 	useEffect(() => {
 		if (!inputTarget) return;
-		const consume = (paths: string[]) => {
-			// Clear the stash so another surface switching target later cannot
-			// re-attach a batch this composer already took.
-			takePendingAgentContextPaths();
-			attachContextPaths(paths);
-		};
-		const pending = takePendingAgentContextPaths();
-		if (pending) attachContextPaths(pending);
-		const unsubscribe = subscribePendingAgentContextPaths(consume);
-		const unlisten = toSafeDisposer(listenAgentAttachContext(consume));
-		return () => {
-			unsubscribe();
-			unlisten();
-		};
-	}, [attachContextPaths, inputTarget]);
+		return subscribeComposerAttachments({ scopeId, sessionId }, (paths) => {
+			if (paths.length) attachContextPaths(paths);
+			focusAgentComposer({ scopeId, preserveCaret: true });
+		});
+	}, [attachContextPaths, inputTarget, scopeId, sessionId]);
 
 	/**
 	 * Drag from file tree sets `text/plain` vault paths (newline-separated).

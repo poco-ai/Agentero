@@ -18,7 +18,14 @@ vi.mock("@/lib/vault", async (importOriginal) => {
 	return {
 		...actual,
 		readVaultFile: readVaultFileMock,
-		writeVaultFile: writeVaultFileMock,
+		commitVaultText: async (
+			path: string,
+			_expected: string,
+			content: string,
+		) => {
+			await writeVaultFileMock(path, content);
+			return true;
+		},
 	};
 });
 
@@ -34,7 +41,7 @@ vi.mock("@/lib/tex/host", async (importOriginal) => ({
 	})),
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
@@ -51,7 +58,7 @@ vi.mock("@/lib/tex/compile-store", async (importOriginal) => {
 	};
 });
 
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
 import { texCompileStore } from "@/lib/tex/compile-store";
 import {

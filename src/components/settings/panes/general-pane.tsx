@@ -36,7 +36,8 @@ import {
 	type PaperTreeLabelMode,
 	type PaperTreeSortMode,
 } from "@/lib/paper";
-import { callCommand } from "@/lib/platform/ipc";
+import { callCommand, callCommandResult } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
@@ -49,7 +50,6 @@ import {
 } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
 import { applyExternalSettings } from "@/lib/settings/store";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { requestSystemNotificationPermission } from "@/lib/system/notifications";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 import { notesTemplateSeed } from "@/lib/vault/note-template";
@@ -147,7 +147,9 @@ export function GeneralPane({
 		setInstitutionProxyTesting(true);
 		setInstitutionProxyResult(undefined);
 		try {
-			const result = await commands.institutionProxyProbe(null);
+			const result = await callCommandResult(() =>
+				commands.institutionProxyProbe(null),
+			);
 			if (generation !== proxyProbeGeneration.current) return;
 			setInstitutionProxyResult(
 				result.status === "ok"
@@ -242,20 +244,22 @@ export function GeneralPane({
 	useEffect(() => {
 		if (!isTauri()) return;
 		let cancelled = false;
-		void commands.institutionProxyPresets().then((result) => {
-			if (cancelled || result.status !== "ok") return;
-			setInstitutionProxyPresets(
-				result.data.map((preset) => ({
-					id: preset.id,
-					kind: preset.kind,
-					prefix: preset.prefix,
-					autoLogin: preset.autoLogin,
-					label: t(`general.institutionProxy.presets.${preset.id}`, {
-						defaultValue: preset.id,
-					}),
-				})),
-			);
-		});
+		void callCommandResult(() => commands.institutionProxyPresets()).then(
+			(result) => {
+				if (cancelled || result.status !== "ok") return;
+				setInstitutionProxyPresets(
+					result.data.map((preset) => ({
+						id: preset.id,
+						kind: preset.kind,
+						prefix: preset.prefix,
+						autoLogin: preset.autoLogin,
+						label: t(`general.institutionProxy.presets.${preset.id}`, {
+							defaultValue: preset.id,
+						}),
+					})),
+				);
+			},
+		);
 		return () => {
 			cancelled = true;
 		};

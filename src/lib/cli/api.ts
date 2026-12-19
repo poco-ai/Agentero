@@ -3,7 +3,7 @@
  * Install may use a local/dev binary or download the same app version from GitHub Releases.
  */
 
-import { commands, type UiRequestPayload } from "@/generated/bindings";
+import { commands } from "@/generated/bindings";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
@@ -122,18 +122,13 @@ export function uninstallFinderService(): Promise<FinderServiceStatus> {
 }
 
 /** Consume Host-queued vault path from a cold-start deep link (null if none). */
-export async function takePendingVaultOpen(): Promise<string | null> {
+export async function takePendingVaultOpen(ack: string | null) {
 	if (!isTauri()) return null;
-	const res = await commands.vaultOpenTakePending();
-	if (res.status !== "ok") return null;
-	// `data: null` means no pending path (not a failure).
-	return res.data ?? null;
+	return callCommand(() => commands.vaultOpenTakePending(ack));
 }
 
 /** Consume a Host-queued workspace UI request from a cold start (null if none). */
-export async function takePendingUiRequest(): Promise<UiRequestPayload | null> {
+export async function takePendingUiRequest(ack: string | null) {
 	if (!isTauri()) return null;
-	const res = await commands.uiRequestTakePending();
-	if (res.status !== "ok") return null;
-	return res.data ?? null;
+	return callCommand(() => commands.uiRequestTakePending(ack));
 }

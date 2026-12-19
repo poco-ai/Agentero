@@ -30,11 +30,13 @@ import {
 export const WINDOW_EVENTS = {
 	workspaceActiveChanged: "workspace:active-changed",
 	agentSessionHandoff: "agent:session-handoff",
-	agentAttachContext: "agent:attach-context",
+	agentComposerReceipt: "agent:composer-receipt",
 	agentOpenWithPrompt: "agent:open-with-prompt",
 	agentFeatureComposerInput: "agent:feature-composer-input",
 	onboardingRequest: "onboarding:request",
 	tourRequest: "tour:request",
+	docTrash: "doc-window:trash",
+	docTrashReady: "doc-window:trash-ready",
 	docMoveRequest: "doc-window:move-request",
 	docMoveResult: "doc-window:move-result",
 } as const;
@@ -87,6 +89,7 @@ export type AgentSessionHandoffAck = {
 };
 
 export type AgentSessionHandoffReady = {
+	sourceLabel: string;
 	kind: "ready";
 	targetInstance: string;
 	vaultPath: string | null;
@@ -98,19 +101,29 @@ export type AgentSessionHandoffMessage =
 	| AgentSessionHandoffAck
 	| AgentSessionHandoffReady;
 
-export type AgentAttachContextPayload = {
-	/** Absolute (or vault-relative) paths; Agent converts to vault-relative. */
-	paths: string[];
-};
-
 export type AgentOpenWithPromptPayload = {
 	text: string;
 };
 
-export type FeatureComposerInput = {
+export type ComposerAttachment = {
+	paths?: string[];
 	selections: SelectionContext[];
 	visualDrafts?: VisualDraft[];
 };
+
+type ComposerTarget = { instance: string; sessionId: string };
+export type FeatureComposerInput = {
+	requestId: string;
+	sourceLabel: string;
+	vaultPath: string;
+} & (
+	| { kind: "probe" }
+	| ({ kind: "deliver"; input: ComposerAttachment } & ComposerTarget)
+);
+export type ComposerReceipt = { requestId: string } & (
+	| { kind: "accepted" | "rejected" }
+	| ({ kind: "ready" } & ComposerTarget)
+);
 
 export type DocMoveRequest = {
 	requestId: string;
@@ -130,11 +143,20 @@ export type DocMoveResult = {
 export type WindowEventMap = {
 	"workspace:active-changed": WorkspaceActiveChangedPayload;
 	"agent:session-handoff": AgentSessionHandoffMessage;
-	"agent:attach-context": AgentAttachContextPayload;
+	"agent:composer-receipt": ComposerReceipt;
 	"agent:open-with-prompt": AgentOpenWithPromptPayload;
 	"agent:feature-composer-input": FeatureComposerInput;
 	"onboarding:request": undefined;
 	"tour:request": undefined;
+	"doc-window:trash": { requestId: string; sourceLabel: string } & (
+		| { kind: "prepare"; roots: string[] }
+		| { kind: "finish"; moved: string[] }
+	);
+	"doc-window:trash-ready": {
+		requestId: string;
+		label: string;
+		accepted: boolean;
+	};
 	"doc-window:move-request": DocMoveRequest;
 	"doc-window:move-result": DocMoveResult;
 };

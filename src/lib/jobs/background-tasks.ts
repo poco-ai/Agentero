@@ -14,13 +14,7 @@ import i18n from "@/i18n";
 import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/core/error";
 
 /** Kinds of pure-frontend rows created by `runLocalActivity`. */
-export type LocalActivityKind =
-	| "paperRead"
-	| "zoteroMigrate"
-	| "layoutRun"
-	| "nodeInstall"
-	| "latexInstall"
-	| "agentWarm";
+export type LocalActivityKind = "paperRead" | "layoutRun" | "agentWarm";
 
 /**
  * Rows mirrored from Host event streams that are not JobCenter jobs. The
@@ -63,6 +57,7 @@ export type BackgroundTaskStatus =
 	| "cancelled";
 
 export type BackgroundTask = {
+	jobScope?: { vaultId: string; vaultPath: string };
 	id: string;
 	kind: BackgroundTaskKind;
 	/** Short label shown in the panel */
@@ -270,6 +265,7 @@ export function startBackgroundTask(input: {
  * writes and duplicate `reindexQueue` notifications.
  */
 export function upsertActiveBackgroundTask(input: {
+	jobScope?: BackgroundTask["jobScope"];
 	id: string;
 	kind: BackgroundTaskKind;
 	title: string;
@@ -293,6 +289,7 @@ export function upsertActiveBackgroundTask(input: {
 			return {
 				...t,
 				title: input.title,
+				jobScope: input.jobScope,
 				status: input.status,
 				paperPath: input.paperPath,
 				icon: input.icon ?? t.icon,
@@ -314,6 +311,7 @@ export function upsertActiveBackgroundTask(input: {
 		id: input.id,
 		kind: input.kind,
 		title: input.title,
+		jobScope: input.jobScope,
 		detail: input.detail,
 		paperPath: input.paperPath,
 		icon: input.icon,

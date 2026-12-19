@@ -18,6 +18,7 @@ import {
 	type DocTab,
 	loadWindowVaultLayout,
 	patchTab,
+	revokeTabMediaSources,
 	seedTabs,
 } from "@/lib/workspace/tabs";
 import type { PersistedTabs } from "@/lib/workspace/tabs/types";
@@ -125,23 +126,20 @@ function tabsFromPersisted(persisted: PersistedTabs): DocTab[] {
 }
 
 function applyPersistedWorkspace(persisted: PersistedTabs | null): void {
-	if (!persisted?.tabs.length) {
-		workspaceStore.setState({
-			tabs: [],
-			activeTabId: null,
-			dockLayout: null,
-		});
-		return;
-	}
-	const tabs = tabsFromPersisted(persisted);
+	const tabs = persisted?.tabs.length ? tabsFromPersisted(persisted) : [];
+	const previous = getTabs();
 	workspaceStore.setState({
 		tabs,
+		pdfLru: [],
+		editorLru: [],
+		closedTabs: [],
 		activeTabId:
-			persisted.activeId && tabs.some((tab) => tab.id === persisted.activeId)
+			persisted?.activeId && tabs.some((tab) => tab.id === persisted.activeId)
 				? persisted.activeId
 				: (tabs[0]?.id ?? null),
-		dockLayout: persisted.layout ?? null,
+		dockLayout: tabs.length ? (persisted?.layout ?? null) : null,
 	});
+	for (const tab of previous) revokeTabMediaSources(tab);
 }
 
 /** Drop open panels and the saved snapshot without reading storage. */

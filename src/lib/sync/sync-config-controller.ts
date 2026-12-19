@@ -6,7 +6,8 @@
 
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import type { ApiError } from "@/lib/platform/ipc";
-import { errorMessage } from "@/lib/shell/notify";
+import { errorMessage } from "@/lib/platform/notify";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	emptySyncConfig,
 	type SyncBackendConfig,
@@ -29,7 +30,7 @@ export const BACKEND_OPTIONS = ALL_BACKEND_OPTIONS.filter(
 
 /** Dismissing the conditional-writes notice is a permanent, device-local choice. */
 export const DEGRADED_NOTICE_DISMISSED_KEY =
-	"agentero.sync.degradedNoticeDismissed.v1";
+	STORAGE_KEYS.syncDegradedNoticeDismissed;
 
 export function defaultSyncConfig(): SyncBackendConfig {
 	return emptySyncConfig(accountSurfaceEnabled ? "agentero" : "s3");

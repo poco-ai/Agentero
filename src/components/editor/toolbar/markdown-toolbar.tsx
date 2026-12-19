@@ -58,7 +58,7 @@ import { copyFileToMarkdownAssets, pickImageFiles } from "@/lib/markdown/image";
 import { hasTextSelection } from "@/lib/markdown/input-context";
 import { fetchCoolPapersNotes } from "@/lib/paper/coolpapers";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
 import { paperRelFromNotes } from "@/lib/vault";
 import { MarkdownOpenWithButton } from "./markdown-open-with";

@@ -231,6 +231,9 @@ pub fn ensure_catalog(vault_root: &Path) -> Result<Connection, AppError> {
     let conn = crate::sqlite::open_standard(&db_path, crate::sqlite::DbMsgs::CATALOG)?;
 
     migrate(&conn)?;
+    if let Err(error) = super::transfer::recover(vault_root, &conn) {
+        log::warn!(target:"agentero::catalog","Paper transfer recovery requires attention: {error}");
+    }
     super::sidecar::retry_pending(vault_root, &conn, None);
     Ok(conn)
 }

@@ -6,7 +6,8 @@ import {
 } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyAction, notifySuccess } from "@/lib/shell/notify";
+import { notifyAction, notifySuccess } from "@/lib/platform/notify";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { getVaultPath } from "@/lib/vault/store";
 
@@ -66,7 +67,7 @@ export async function checkInstructions(path: string) {
 		(group) => group.status === "update" || group.status === "new",
 	);
 	if (!available.length) return;
-	const key = `agentero-instructions::${path}`;
+	const key = `${STORAGE_KEYS.instructionsPrefix}${path}`;
 	const targets = available
 		.flatMap(({ items }) => items.map((p) => p.target))
 		.join(",");

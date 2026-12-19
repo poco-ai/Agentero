@@ -5,6 +5,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export const SIDEBAR_LAUNCHER_ITEM_IDS = [
 	"agent",
@@ -26,7 +27,7 @@ export const DEFAULT_PINNED_LAUNCHER_ITEMS: readonly SidebarLauncherItemId[] = [
 ];
 
 export const SIDEBAR_LAUNCHER_PINS_STORAGE_KEY =
-	"agentero-sidebar-launcher-pins-v1";
+	STORAGE_KEYS.sidebarLauncherPins;
 
 const VALID_ITEM_ID_SET = new Set<string>(SIDEBAR_LAUNCHER_ITEM_IDS);
 

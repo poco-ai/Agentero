@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import type { BackfillPreview } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { checkPaperBackfill, enqueuePaperBackfill } from "@/lib/paper/backfill";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { DoctorSection } from "./doctor-sections";
 
 export function DoctorBackfillSection({ vaultPath }: { vaultPath: string }) {

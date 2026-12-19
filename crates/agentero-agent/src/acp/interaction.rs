@@ -432,16 +432,18 @@ pub(crate) async fn await_grok_ask_user(
         Some("plan") => "plan".to_string(),
         _ => "default".to_string(),
     };
-    let rx = gate.register(&request_id);
-    app.emit(crate::host::AgentWindowEvent::AskUserRequest(
-        AskUserRequestEvent {
+    let rx = gate.register(
+        app,
+        &request_id,
+        runtime_session_id,
+        crate::host::AgentWindowEvent::AskUserRequest(AskUserRequestEvent {
             request_id: request_id.clone(),
             session_id: runtime_session_id.to_string(),
             tool_call_id: Some(params.tool_call_id.clone()).filter(|s| !s.is_empty()),
             mode,
             questions,
-        },
-    ));
+        }),
+    );
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     match answer {
@@ -473,17 +475,19 @@ pub(crate) async fn await_user_elicitation(
     let provider_session = session_id_from_elicitation(request);
     let tool_call_id = tool_call_id_from_elicitation(request);
 
-    let rx = gate.register(&request_id);
-    app.emit(crate::host::AgentWindowEvent::ElicitationRequest(
-        ElicitationRequestEvent {
+    let rx = gate.register(
+        app,
+        &request_id,
+        runtime_session_id,
+        crate::host::AgentWindowEvent::ElicitationRequest(ElicitationRequestEvent {
             request_id: request_id.clone(),
             // Prefer Agentero runtime id so the chat panel can match the open run.
             session_id: runtime_session_id.to_string(),
             message: request.message.clone(),
             tool_call_id: tool_call_id.or(provider_session),
             fields,
-        },
-    ));
+        }),
+    );
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     match answer {
@@ -532,17 +536,19 @@ pub(crate) async fn await_user_permission(
         })
         .collect();
 
-    let rx = gate.register(&request_id);
-    app.emit(crate::host::AgentWindowEvent::PermissionRequest(
-        PermissionRequestEvent {
+    let rx = gate.register(
+        app,
+        &request_id,
+        session_id,
+        crate::host::AgentWindowEvent::PermissionRequest(PermissionRequestEvent {
             request_id: request_id.clone(),
             session_id: session_id.to_string(),
             title,
             kind,
             paths,
             options,
-        },
-    ));
+        }),
+    );
 
     let answer = tokio::time::timeout(std::time::Duration::from_secs(300), rx).await;
     let outcome = match answer {

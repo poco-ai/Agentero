@@ -8,8 +8,10 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { registerExternalLibraryReconciler } from "@/app/bootstrap/refresh-wave";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
+import { matchesVault } from "@/lib/core/path";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
 import { reconcileExternalLibraryChange } from "@/lib/paper/library-sync";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { holdWindowVault } from "@/lib/vault/window-hold";
 
 function canonicalVaultPath(path: string | null | undefined): string {
@@ -21,15 +23,14 @@ export function vaultPathsMatch(
 	a: string | null | undefined,
 	b: string | null | undefined,
 ): boolean {
-	const left = canonicalVaultPath(a);
-	const right = canonicalVaultPath(b);
-	return left.length > 0 && left === right;
+	return matchesVault(a ?? null, b);
 }
 
 export type WindowVaultHold = {
 	/** Start a vault operation. Invalidates any older ticket. */
 	claim(): number;
 	current(): number;
+	holds(path: string): boolean;
 	/** Drop `ticket` only while it is still the current one. */
 	invalidate(ticket: number): void;
 	/**
@@ -77,6 +78,13 @@ export function useWindowVaultHold(): WindowVaultHold {
 	}, []);
 
 	const current = useCallback(() => epochRef.current, []);
+	const holds = useCallback(
+		(path: string) =>
+			isRemoteVaultHandle(path)
+				? !heldRef.current
+				: matchesVault(heldRef.current?.path ?? null, path),
+		[],
+	);
 
 	const invalidate = useCallback((ticket: number) => {
 		if (epochRef.current === ticket) epochRef.current += 1;
@@ -126,7 +134,7 @@ export function useWindowVaultHold(): WindowVaultHold {
 	);
 
 	return useMemo(
-		() => ({ claim, current, invalidate, enqueue, adopt }),
-		[claim, current, invalidate, enqueue, adopt],
+		() => ({ claim, current, invalidate, enqueue, adopt, holds }),
+		[claim, current, invalidate, enqueue, adopt, holds],
 	);
 }

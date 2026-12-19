@@ -17,17 +17,20 @@ vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
 vi.mock("@/lib/vault", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/vault")>()),
 	readVaultFile: read,
-	writeVaultFile: write,
+	commitVaultText: async (path: string, _expected: string, content: string) => {
+		await write(path, content);
+		return true;
+	},
 }));
 vi.mock("@/lib/wiki/api", () => ({ applyWikiPaths: index }));
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifyReminder: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError, notifyReminder } from "@/lib/shell/notify";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { vaultStore } from "@/lib/vault/store";
 import { clearWikiVaultState } from "@/lib/wiki/store";
 import { applyDiskChange, persistFile } from "@/lib/workspace/persistence";

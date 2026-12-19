@@ -82,7 +82,7 @@ import {
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */

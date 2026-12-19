@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/core/error";
 import { listPapers } from "@/lib/paper/api";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { addCatalogCitation } from "@/lib/tex/catalog-citation";
 import { vaultStore } from "@/lib/vault/store";
 

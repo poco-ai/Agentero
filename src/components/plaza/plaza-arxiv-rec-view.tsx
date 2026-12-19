@@ -48,6 +48,7 @@ import { formatLocaleTimestamp } from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { lookupSubmit } from "@/lib/paper/import-actions";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { ARXIV_ALL_CATEGORIES, ARXIV_FEED_CHIPS } from "@/lib/plaza/feeds";
@@ -63,7 +64,6 @@ import {
 } from "@/lib/recommend";
 import type { EmbeddingSettings } from "@/lib/settings";
 import { loadSettings, subscribeSettings } from "@/lib/settings/store";
-import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { runTranslate } from "@/lib/translate";
 import { getVaultPath } from "@/lib/vault/store";

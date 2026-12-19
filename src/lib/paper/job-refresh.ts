@@ -26,7 +26,7 @@ import {
 	type NotifyOptions,
 	notifyError,
 	notifyWarning,
-} from "@/lib/shell/notify";
+} from "@/lib/platform/notify";
 import { getVaultPath } from "@/lib/vault/store";
 
 const REFRESH_ON_KINDS: ReadonlySet<JobKind> = new Set([

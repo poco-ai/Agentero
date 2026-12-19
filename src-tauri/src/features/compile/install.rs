@@ -393,6 +393,31 @@ pub async fn install_latex_runtime(
     app: AppHandle,
     task_id: Option<String>,
 ) -> Result<Vec<LatexEngine>, CommandError> {
+    use crate::features::jobs::{JobCenter, JobKind, RunOutcome};
+    JobCenter::run_command(
+        app,
+        JobKind::LatexInstall,
+        "",
+        move |_, app, started| async move {
+            let cancel = started.cancel_token;
+            let _legacy = task_id.as_deref().map(|id| {
+                cancel::TaskCancelRegistration::new(
+                    &format!("latex-install:{}", id.trim()),
+                    &cancel,
+                )
+            });
+            let engines = install_managed_runtime(app, Some(started.snapshot.id), cancel).await?;
+            Ok((engines, RunOutcome::Succeeded))
+        },
+    )
+    .await
+}
+
+async fn install_managed_runtime(
+    app: AppHandle,
+    task_id: Option<String>,
+    cancel: CancellationToken,
+) -> Result<Vec<LatexEngine>, CommandError> {
     let Some(url) = tinytex_download_url() else {
         return Err(AppError::message(
             "automatic LaTeX install is only supported on macOS and Linux",
@@ -406,10 +431,6 @@ pub async fn install_latex_runtime(
         .into());
     };
 
-    let cancel = CancellationToken::new();
-    let _guard = task_id.as_deref().map(|id| {
-        cancel::TaskCancelRegistration::new(&format!("latex-install:{}", id.trim()), &cancel)
-    });
     if let Err(err) = check_cancelled(&cancel) {
         return Err(err.into());
     }
@@ -457,6 +478,8 @@ pub async fn install_latex_runtime(
     };
 
     let dest = managed_tinytex_dir();
+    // Commit the staged runtime atomically, without interrupting rollback.
+    check_cancelled(&cancel)?;
     let backup = staging.path().join("previous");
     let had_previous = dest.exists();
     if had_previous {

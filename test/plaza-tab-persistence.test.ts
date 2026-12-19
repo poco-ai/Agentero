@@ -22,7 +22,7 @@ vi.mock("@/components/writing/tex-project-view", () => ({
 	TexProjectView: () => null,
 }));
 vi.mock("@/hooks/use-app-stores", () => ({ useSettings: () => true }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/workspace/navigation", () => ({
 	openWritingFile: vi.fn(),
 	rememberWritingSource: vi.fn(),

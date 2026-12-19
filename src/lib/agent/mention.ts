@@ -9,8 +9,9 @@ import { normalizeContextPath } from "@/lib/agent/context-path-icon";
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { basenameOf, dirnameOf } from "@/lib/core/path";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const RECENT_PREFIX = "agentero-agent-mention-recent-v1";
+const RECENT_PREFIX = STORAGE_KEYS.agentRecentMentionsPrefix;
 const RECENT_LIMIT = 12;
 const DEFAULT_MENU_LIMIT = 8;
 

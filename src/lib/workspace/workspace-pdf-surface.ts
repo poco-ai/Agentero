@@ -5,10 +5,12 @@ import {
 	openTranslationTab,
 } from "@/lib/workspace/viewer-actions";
 
-registerPdfDocumentSurface({
-	id: "workspace",
-	tabs: getTabs,
-	subscribe: workspaceStore.subscribe,
-	openTranslation: openTranslationTab,
-	closeTranslation: closeTranslationTab,
-});
+export function startWorkspacePdfSurface() {
+	return registerPdfDocumentSurface({
+		id: "workspace",
+		tabs: getTabs,
+		subscribe: workspaceStore.subscribe,
+		openTranslation: openTranslationTab,
+		closeTranslation: closeTranslationTab,
+	});
+}

@@ -1,6 +1,8 @@
 import { readFile, readTextFile } from "@tauri-apps/plugin-fs";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { normalizeLocalPath } from "@/lib/core/path";
+import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	parseRemoteJoinedPath,
@@ -247,4 +249,24 @@ export async function removeVaultPath(
 	}
 	const { remove } = await import("@tauri-apps/plugin-fs");
 	await remove(normalizeLocalPath(trimmed), { recursive });
+}
+
+// A null baseline is reserved for an explicit create, never a failed update.
+export async function commitVaultText(
+	path: string,
+	expected: string | null,
+	content: string,
+): Promise<boolean> {
+	if (parseRemoteJoinedPath(path)) {
+		if (expected === null) return createVaultFile(path, content);
+		// SFTP has no atomic compare-and-swap. Recheck immediately before writing.
+		const current = await readVaultFile(path);
+		if (current === content) return true;
+		if (current !== expected) return false;
+		await writeVaultFile(path, content);
+		return true;
+	}
+	return callCommand(() =>
+		commands.vaultCommitText(normalizeLocalPath(path), expected, content),
+	);
 }

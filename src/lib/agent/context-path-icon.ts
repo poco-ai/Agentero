@@ -1,19 +1,4 @@
-import {
-	BookMarked,
-	FileCode2,
-	FileImage,
-	FileJson,
-	FileText,
-	FileType2,
-	Folder,
-	type IconNode,
-	type LucideIcon,
-	Rss,
-	ScrollText,
-	Sigma,
-	Table,
-	Telescope,
-} from "lucide-react";
+import type { IconNode } from "lucide-react";
 import { plazaMentionSource } from "@/lib/agent/plaza-mention";
 import {
 	formatPaperTreeLabel,
@@ -23,21 +8,6 @@ import {
 	CONTEXT_PATH_ICON_NODES,
 	type ContextPathIconName,
 } from "./context-path-icon-nodes";
-
-const CONTEXT_PATH_ICONS: Record<ContextPathIconName, LucideIcon> = {
-	"book-marked": BookMarked,
-	"file-code-2": FileCode2,
-	"file-image": FileImage,
-	"file-json": FileJson,
-	"file-text": FileText,
-	"file-type-2": FileType2,
-	folder: Folder,
-	rss: Rss,
-	"scroll-text": ScrollText,
-	sigma: Sigma,
-	table: Table,
-	telescope: Telescope,
-};
 
 /**
  * Normalize a vault-relative (or absolute-looking) path for kind / icon lookup.
@@ -234,18 +204,6 @@ export function contextPathIconName(
 	}
 	// Markdown and everything else
 	return "file-text";
-}
-
-/**
- * Lucide icon for a Vault context chip / mention row.
- * Paper folders → ScrollText (same as file tree); other folders → Folder;
- * files → type-specific (PDF, image, code, …).
- */
-export function contextPathIcon(
-	path: string,
-	options?: ContextPathIconOptions | null,
-): LucideIcon {
-	return CONTEXT_PATH_ICONS[contextPathIconName(path, options)];
 }
 
 /**

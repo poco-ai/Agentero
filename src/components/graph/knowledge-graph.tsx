@@ -21,7 +21,7 @@ import { importGraphPaper } from "@/lib/graph/import-paper";
 import { lifecycle } from "@/lib/lifecycle";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import { openPaper, openPaperNotes, openPath } from "@/lib/workspace/actions";

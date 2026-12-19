@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLabStore } from "@/hooks/use-lab-store";
 import { errorText } from "@/lib/core/error";
 import type { LabCampaign, LabRun } from "@/lib/experiments/lab-store";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function NewRunDialog({
 	open,

@@ -113,7 +113,7 @@ import {
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
 import { zenStore } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { vaultDisplayName } from "@/lib/vault";
 
 type SidebarSessionRow = {

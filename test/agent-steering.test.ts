@@ -49,7 +49,7 @@ vi.mock("@/lib/agent", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: (...args: unknown[]) => notifyErrorMock(...args),
 	notifyWarning: (...args: unknown[]) => notifyWarningMock(...args),
 }));

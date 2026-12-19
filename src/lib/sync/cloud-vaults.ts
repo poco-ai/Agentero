@@ -1,8 +1,8 @@
 import { events } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { matchesVault } from "@/lib/core/path";
+import { notifySuccess } from "@/lib/platform/notify";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
-import { notifySuccess } from "@/lib/shell/notify";
 import {
 	isSyncProgressPhase,
 	type SyncCloudVault,

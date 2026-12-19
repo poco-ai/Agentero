@@ -412,14 +412,71 @@ pub fn upsert_paper(vault_root: &Path, record: &PaperRecord) -> Result<PaperReco
     Ok(persisted)
 }
 
+/// Only page count follows a duplicate. A previous owner's progress must
+/// never become the new paper's reading history.
+pub(super) fn publish_copy(
+    vault: &Path,
+    from: &str,
+    to: &str,
+    publish: impl FnOnce() -> Result<(), AppError>,
+) -> Result<bool, AppError> {
+    with_catalog(vault, |conn| {
+        let tx =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        let taken: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM papers WHERE path=?1)
+            OR EXISTS(SELECT 1 FROM paper_reading_progress WHERE path=?1)
+            OR EXISTS(SELECT 1 FROM pdf_page_counts WHERE path=?1)",
+            [to],
+            |row| row.get(0),
+        )?;
+        if taken {
+            return Err(AppError::domain(
+                "already_exists",
+                "Destination contains an existing catalog path",
+            ));
+        }
+        let record = get_conn(&tx, from)?;
+        let cataloged = record.is_some();
+        if let Some(record) = record {
+            upsert_conn(&tx, &record.at_path(to))?;
+            tx.execute("INSERT INTO pdf_page_counts(path,page_count) SELECT ?1,page_count FROM pdf_page_counts WHERE path=?2",[to,from])?;
+        }
+        publish()?;
+        tx.commit()?;
+        super::sidecar::retry_pending(vault, conn, Some(to));
+        Ok(cataloged)
+    })
+}
+
 /// Restore missing rows without overwriting a concurrent watcher/user update.
-pub fn insert_paper_if_missing(vault_root: &Path, record: &PaperRecord) -> Result<(), AppError> {
+pub(crate) fn restore_paper(
+    vault_root: &Path,
+    record: &PaperRecord,
+    progress: Option<&super::ReadingProgress>,
+    pages: Option<i64>,
+) -> Result<(), AppError> {
     let path = crate::fs::normalize_rel_separators(&record.path);
     with_catalog(vault_root, |conn| {
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-        if get_conn(&tx, &path)?.is_none() {
-            upsert_conn(&tx, record)?;
+        match get_conn(&tx, &path)? {
+            Some(existing) if existing.id != record.id => return Ok(()),
+            Some(_) => {}
+            None => {
+                upsert_conn(&tx, record)?;
+            }
+        }
+        if let Some(p) = progress {
+            tx.execute(
+                "INSERT INTO paper_reading_progress(path,current_page,furthest_page,page_count,finished,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(path) DO NOTHING",
+                params![path,p.current_page,p.furthest_page,p.page_count,p.finished,p.updated_at],
+            )?;
+        }
+        if let Some(count) = pages {
+            tx.execute("INSERT INTO pdf_page_counts(path,page_count) VALUES (?1,?2) ON CONFLICT(path) DO NOTHING",
+                params![path,count])?;
         }
         tx.commit()?;
         super::sidecar::retry_pending(vault_root, conn, Some(&path));
@@ -992,8 +1049,7 @@ pub fn repair_duplicates(vault_root: &Path) -> Result<DuplicateRepairResult, App
                 if row.path == canonical.path {
                     continue;
                 }
-                tx.execute("DELETE FROM papers WHERE path = ?1", params![row.path])
-                    .map_err(AppError::from)?;
+                delete_one(&tx, &row.path)?;
                 removed_paths.push(row.path);
             }
         }
@@ -1005,8 +1061,7 @@ pub fn repair_duplicates(vault_root: &Path) -> Result<DuplicateRepairResult, App
                 if row.path == canonical.path {
                     continue;
                 }
-                tx.execute("DELETE FROM papers WHERE path = ?1", params![row.path])
-                    .map_err(AppError::from)?;
+                delete_one(&tx, &row.path)?;
                 removed_paths.push(row.path);
             }
         }
@@ -1797,6 +1852,8 @@ pub fn normalize_tags(tags: &[PaperTag]) -> Vec<PaperTag> {
     out
 }
 
+// All prefix mutations below use instr(path, root || '/') = 1. SQLite LIKE
+// folds ASCII case even with escaped wildcards and can modify a sibling tree.
 /// Snapshot the paper row at `path` and any papers nested under `path/`.
 /// Used by the recycle bin so a delete can be undone (see `services::trash`).
 pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>, AppError> {
@@ -1804,20 +1861,19 @@ pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>
     if path.is_empty() {
         return Ok(Vec::new());
     }
-    let like = crate::sqlite::descendant_path_pattern(&path);
     with_catalog(vault_root, |conn| {
         let mut stmt = conn
             .prepare(&format!(
                 r#"
             SELECT {PAPER_COLUMNS}
             FROM papers
-            WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'
+            WHERE path = ?1 OR instr(path, ?1 || '/') = 1
             ORDER BY path ASC
             "#,
             ))
             .map_err(AppError::from)?;
         let rows = stmt
-            .query_map(params![path, like], map_row)
+            .query_map([&path], map_row)
             .map_err(AppError::from)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(AppError::from)?;
@@ -1825,26 +1881,80 @@ pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>
     })
 }
 
+// Reading progress belongs to a paper. Retain pre-existing orphan records
+// until the user can identify them instead of guessing a new owner.
+fn delete_one(tx: &rusqlite::Transaction<'_>, path: &str) -> Result<usize, AppError> {
+    let n = tx.execute("DELETE FROM papers WHERE path = ?1", [path])?;
+    if n > 0 {
+        tx.execute("DELETE FROM pdf_page_counts WHERE path = ?1", [path])?;
+        tx.execute("DELETE FROM paper_reading_progress WHERE path = ?1", [path])?;
+    }
+    Ok(n)
+}
+
 /// Delete a paper row and any papers nested under `path/` (org folder delete).
 /// Returns the number of catalog rows removed.
 pub fn delete_under_path(vault_root: &Path, path: &str) -> Result<usize, AppError> {
+    delete_checked(vault_root, path, |_| Ok(()))
+}
+
+/// Check the durable trash manifest again under the delete transaction.
+/// A concurrent edit leaves both the current catalog and the batch recoverable.
+pub(crate) fn delete_snapshotted(
+    vault: &Path,
+    path: &str,
+    rows: &[PaperRecord],
+    progress: &std::collections::BTreeMap<String, super::ReadingProgress>,
+) -> Result<usize, AppError> {
+    let expected: std::collections::HashMap<_, _> =
+        rows.iter().map(|r| (r.path.as_str(), r)).collect();
+    delete_checked(vault, path, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT path,id,updated_at FROM papers WHERE path=?1 OR instr(path, ?1 || '/') = 1",
+        )?;
+        let mut current = stmt.query([path])?;
+        while let Some(row) = current.next()? {
+            let key: String = row.get(0)?;
+            let id: String = row.get(1)?;
+            let updated: String = row.get(2)?;
+            if !expected
+                .get(key.as_str())
+                .is_some_and(|old| old.id == id && old.updated_at == updated)
+                || super::reading_progress::get_conn(conn, &key)?.as_ref() != progress.get(&key)
+            {
+                return Err(AppError::message("Paper changed while moving to trash"));
+            }
+        }
+        Ok(())
+    })
+}
+
+fn delete_checked(
+    vault_root: &Path,
+    path: &str,
+    check: impl FnOnce(&Connection) -> Result<(), AppError>,
+) -> Result<usize, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
     if path.is_empty() {
         return Err(AppError::message("path is required"));
     }
-    let like = crate::sqlite::descendant_path_pattern(&path);
     with_catalog(vault_root, |conn| {
-        let n = conn
-            .execute(
-                "DELETE FROM papers WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
-                params![path, like],
-            )
-            .map_err(AppError::from)?;
-        conn.execute(
-            "DELETE FROM pdf_page_counts WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
-            params![path, like],
-        )
-        .map_err(AppError::from)?;
+        let tx = conn.unchecked_transaction()?;
+        check(&tx)?;
+        tx.execute(
+            "DELETE FROM paper_reading_progress WHERE path IN
+             (SELECT path FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1)",
+            [&path],
+        )?;
+        tx.execute(
+            "DELETE FROM pdf_page_counts WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+            [&path],
+        )?;
+        let n = tx.execute(
+            "DELETE FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+            [&path],
+        )?;
+        tx.commit()?;
         Ok(n)
     })
 }
@@ -1857,7 +1967,6 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
     if from.is_empty() || to.is_empty() {
         return Err(AppError::message("from and to are required"));
     }
-    let like = crate::sqlite::descendant_path_pattern(&from);
     let now = crate::time::now_rfc3339_millis();
     // Exact row -> `to`; nested rows -> `to` + the suffix after `from`.
     // substr uses a 1-based CHARACTER index so non-ASCII folder names are safe.
@@ -1865,17 +1974,35 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
     with_catalog(vault_root, |conn| {
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+        let conflict: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM papers WHERE (path = ?3 OR instr(path, ?3 || '/') = 1)
+             AND path <> (?1 || substr(path, ?2))
+             AND (?1 || substr(path, ?2)) IN (SELECT path FROM paper_reading_progress))",
+            params![to, offset, from],
+            |row| row.get(0),
+        )?;
+        if conflict {
+            return Err(AppError::domain(
+                "already_exists",
+                "Destination already contains reading progress",
+            ));
+        }
+        tx.execute(
+            "UPDATE paper_reading_progress SET path = ?1 || substr(path, ?2)
+             WHERE path IN (SELECT path FROM papers WHERE path = ?3 OR instr(path, ?3 || '/') = 1)",
+            params![to, offset, from],
+        )?;
         let n = tx
             .execute(
                 "UPDATE papers SET path = ?1 || substr(path, ?2), updated_at = ?3 \
-                 WHERE path = ?4 OR path LIKE ?5 ESCAPE '!'",
-                params![to, offset, now, from, like],
+                 WHERE path = ?4 OR instr(path, ?4 || '/') = 1",
+                params![to, offset, now, from],
             )
             .map_err(AppError::from)?;
         tx.execute(
             "UPDATE pdf_page_counts SET path = ?1 || substr(path, ?2) \
-             WHERE path = ?3 OR path LIKE ?4 ESCAPE '!'",
-            params![to, offset, from, like],
+             WHERE path = ?3 OR instr(path, ?3 || '/') = 1",
+            params![to, offset, from],
         )
         .map_err(AppError::from)?;
         tx.commit()?;
@@ -1887,6 +2014,13 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
 /// by deleting folders outside the app). Returns the number of rows removed.
 pub fn prune_missing(vault_root: &Path) -> Result<usize, AppError> {
     with_catalog(vault_root, |conn| {
+        let orphan_count:i64=conn.query_row(
+            "SELECT COUNT(*) FROM paper_reading_progress WHERE path NOT IN (SELECT path FROM papers)",
+            [], |row|row.get(0),
+        )?;
+        if orphan_count > 0 {
+            log::warn!(target:"agentero::catalog","Retained {orphan_count} reading progress rows without a paper in {}",vault_root.display());
+        }
         let mut stmt = conn
             .prepare("SELECT path FROM papers")
             .map_err(AppError::from)?;
@@ -1896,14 +2030,14 @@ pub fn prune_missing(vault_root: &Path) -> Result<usize, AppError> {
             .collect::<Result<Vec<String>, _>>()
             .map_err(AppError::from)?;
         drop(stmt);
+        let tx = conn.unchecked_transaction()?;
         let mut removed = 0usize;
         for path in paths {
-            if !vault_root.join(&path).is_dir() {
-                removed += conn
-                    .execute("DELETE FROM papers WHERE path = ?1", params![path])
-                    .map_err(AppError::from)?;
+            if !vault_root.join(&path).try_exists()? {
+                removed += delete_one(&tx, &path)?;
             }
         }
+        tx.commit()?;
         Ok(removed)
     })
 }

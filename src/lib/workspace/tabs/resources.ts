@@ -3,7 +3,7 @@ import i18n from "@/i18n";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
-import { normalizePath, toVaultRelative } from "@/lib/core/path";
+import { matchesVault, normalizePath, toVaultRelative } from "@/lib/core/path";
 import {
 	campaignIdFromVirtualPath,
 	isAnyLabVirtualPath,
@@ -57,6 +57,7 @@ import {
 } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { readSeedCached } from "@/lib/vault/seed-cache";
+import { currentVaultSession } from "@/lib/vault/store";
 import { tabTitleForPath } from "@/lib/workspace/tabs/model";
 import { paperNotePaneTitle } from "@/lib/workspace/tabs/notes-split";
 import {
@@ -84,7 +85,7 @@ function samePdfPath(
 	return normalizePathKey(a) === normalizePathKey(b);
 }
 
-const pdfAutoDownloadTried = new Set<string>();
+const pdfAutoDownloadTried = new WeakMap<AbortSignal, Set<string>>();
 
 /**
  * Open-paper reconcile (§7.4 入口②): ask the Host to backfill `PAPER.md`
@@ -93,6 +94,7 @@ const pdfAutoDownloadTried = new Set<string>();
  * replacing the old client-side precheck + session-set.
  */
 function reconcilePaperOnOpen(
+	session: ReturnType<typeof currentVaultSession>,
 	paperDir: string,
 	vaultPath: string | null,
 ): void {
@@ -103,6 +105,8 @@ function reconcilePaperOnOpen(
 	if (!rel) return;
 	// Host ParseBody/ParseRefs jobs; keep them off the PDF-open critical path.
 	scheduleIdle(() => {
+		if (!session.isActive() || !matchesVault(session.vaultPath, vaultPath))
+			return;
 		void callCommand(
 			() => commands.jobReconcilePaper({ vaultPath, path: rel }),
 			{ fallback: "paper reconcile failed" },
@@ -119,6 +123,7 @@ function reconcilePaperOnOpen(
  * the caller already listed the paper directory and found no PDF.
  */
 async function resolvePaperPdfSource(
+	session: ReturnType<typeof currentVaultSession>,
 	paperDir: string,
 	vaultPath: string | null,
 	meta: PaperMetadata | null,
@@ -153,10 +158,17 @@ async function resolvePaperPdfSource(
 	const rel = toVaultRelative(vaultPath, paperDir)
 		.replace(/\\/g, "/")
 		.replace(/^\/+|\/+$/g, "");
-	if (!rel || pdfAutoDownloadTried.has(rel)) {
+	const tried = pdfAutoDownloadTried.get(session.signal) ?? new Set<string>();
+	if (
+		!rel ||
+		!session.isActive() ||
+		!matchesVault(session.vaultPath, vaultPath) ||
+		tried.has(rel)
+	) {
 		return { pdfUrl: remotePdf, pdfBytes: null, didDownload: false };
 	}
-	pdfAutoDownloadTried.add(rel);
+	tried.add(rel);
+	pdfAutoDownloadTried.set(session.signal, tried);
 
 	let didDownload = false;
 	try {
@@ -195,6 +207,7 @@ export async function loadTabResources(
 	tree: FileNode[],
 	paperFolders: string[],
 ): Promise<TabResources> {
+	const session = currentVaultSession();
 	if (isTrashVirtualPath(path)) {
 		return {
 			kind: "trash",
@@ -398,6 +411,7 @@ export async function loadTabResources(
 			// bundle path may have vanished and still need a download. A probe
 			// that already listed an empty directory skips that second listing.
 			return resolvePaperPdfSource(
+				session,
 				paperDir,
 				vaultPath,
 				pdfMeta,
@@ -478,7 +492,7 @@ export async function loadTabResources(
 		// Open-paper reconcile (§7.4 入口②): backfill PAPER.md (ParseBody) and
 		// references (ParseRefs) as needed. Idempotent — the JobCenter dedupes
 		// jobs, so this is safe even right after a download.
-		reconcilePaperOnOpen(paperDir, vaultPath);
+		reconcilePaperOnOpen(session, paperDir, vaultPath);
 		if (openingPaperRoot) {
 			// Path or file existence picks PDF vs HTML before any byte read. An
 			// archived snapshot also renders as HTML when the remote URL is gone.
@@ -552,6 +566,7 @@ export async function loadTabResources(
 		let imageUrl: string | null = null;
 		let markdownSeed = "";
 		let notesSeed = "";
+		let notesMissing = false;
 		let error: string | undefined;
 
 		switch (viewerModeSpec(mode).resource) {
@@ -628,6 +643,7 @@ export async function loadTabResources(
 						if (await vaultPathExists(path).catch(() => true)) {
 							error = errorText(e);
 						} else {
+							notesMissing = true;
 							notesSeed = NOTES_PLACEHOLDER;
 						}
 					}
@@ -669,6 +685,7 @@ export async function loadTabResources(
 			imageUrl,
 			notesPath,
 			notesSeed,
+			notesMissing,
 			markdownSeed,
 			loaded: true,
 			didDownloadAssets: didDownload,

@@ -44,7 +44,7 @@ import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";

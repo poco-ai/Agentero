@@ -8,7 +8,7 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import type { PaperTag } from "@/lib/paper/tags";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import type { TagColorId } from "@/lib/ui/tag-colors";
 
 export function EditablePaperTag({

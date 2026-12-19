@@ -23,7 +23,7 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import type { LabCampaign } from "@/lib/experiments/lab-store";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function NewCampaignDialog({
 	open,

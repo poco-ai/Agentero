@@ -85,7 +85,9 @@ async function runPerf(): Promise<void> {
 	try {
 		const vault = cfg?.vault?.trim();
 		if (vault) {
-			const { openLocalVaultPath } = await import("@/lib/vault/actions");
+			const { openLocalVaultPath } = await import(
+				"@/lib/workspace/vault-actions"
+			);
 			await openLocalVaultPath(vault);
 			await nextFrame();
 			await perfSettled();

@@ -22,7 +22,7 @@ import {
 	readPdfViewMode,
 	writePdfViewMode,
 } from "@/lib/pdf/view-mode";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export type PdfReadingViewState = ReturnType<typeof usePdfReadingViewState>;
 

@@ -25,6 +25,9 @@ pub async fn vault_hold(window: tauri::WebviewWindow, path: String) -> Result<u6
     let lease = holders.reserve(window.label());
     let key = holder_key(&path).await;
     let _transition = holders.lock_transition().await;
+    if holders.take_cleanup(&key) {
+        cleanup_locked(window.app_handle(), std::path::Path::new(&key)).await;
+    }
     if !holders.hold(&key, window.label(), lease) {
         return op.finish_result(Err(AppError::message("vault hold superseded")));
     }
@@ -56,25 +59,20 @@ pub async fn vault_release(
     let holders = window.state::<VaultHolders>();
     let transition = holders.lock_transition().await;
     if let Some(last) = holders.release(&key, window.label(), lease) {
-        let jobs = app.state::<JobCenter>().handle();
-        let cancelled = jobs
-            .cancel_unclaimed_for_window(window.label(), std::path::Path::new(&key))
-            .await;
-        drop(transition);
-        if !cancelled.is_empty() {
-            for snapshot in cancelled {
-                emit_job_changed(&app, snapshot);
-            }
-            if !last {
+        let vault = std::path::Path::new(&key);
+        crate::features::agent::hosted_turn::revoke_window(window.label(), Some(vault));
+        if last {
+            cleanup_locked(&app, vault).await;
+        } else {
+            let jobs = app.state::<JobCenter>().handle();
+            let cancelled = jobs.cancel_owned_for_window(window.label(), vault).await;
+            drop(transition);
+            if !cancelled.is_empty() {
+                for snapshot in cancelled {
+                    emit_job_changed(&app, snapshot);
+                }
                 jobs.drain_and_spawn(&app).await;
             }
-        }
-        crate::features::agent::hosted_turn::revoke_window(
-            window.label(),
-            Some(std::path::Path::new(&key)),
-        );
-        if last {
-            release_vault_resources(&app, std::path::Path::new(&key)).await;
         }
     }
     op.finish_result(Ok(()))
@@ -87,10 +85,14 @@ pub async fn vault_release(
 pub(crate) async fn release_vault_resources(app: &tauri::AppHandle, vault: &std::path::Path) {
     let holders = app.state::<VaultHolders>();
     let _transition = holders.lock_transition().await;
-    // A new window can re-open the vault after the synchronous destroy drain.
-    if holders.is_held(&vault.to_string_lossy()) {
-        return;
+    if holders.take_cleanup(&vault.to_string_lossy()) {
+        cleanup_locked(app, vault).await;
     }
+}
+
+// Lock order: vault transition → JobCenter. A new session cannot be
+// published until every cleanup operation on the previous session returns.
+async fn cleanup_locked(app: &tauri::AppHandle, vault: &std::path::Path) {
     app.state::<crate::features::paper::ingest::IngestQueue>()
         .cancel_vault(vault);
     let jobs = app.state::<JobCenter>().handle();

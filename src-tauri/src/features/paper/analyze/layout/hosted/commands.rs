@@ -4,6 +4,7 @@
 //!
 //! [`AppHandle`]: crate::core::app_handle::AppHandle
 
+use super::MAX_PDF_BYTES;
 use crate::core::error::{AppError, CommandError};
 use crate::features::jobs::cancel::{cancel_task, TaskCancelRegistration};
 use crate::features::paper::analyze::layout::hosted::engine::{
@@ -14,8 +15,12 @@ use crate::features::paper::analyze::layout::hosted::{
     LayoutRemoteProbeResult,
 };
 use crate::features::system::settings::{is_translate_api_key_mask, AppSettingsStore};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_fs::FsExt;
+use tokio::io::AsyncReadExt;
+use tokio::sync::Semaphore;
 
 const DEFAULT_REMOTE_PROVIDER: &str = "paddle";
 const REMOTE_LAYOUT_CANCELLED: &str = "layout analysis cancelled";
@@ -73,10 +78,91 @@ fn unknown_provider(provider: &str) -> AppError {
     AppError::message(format!("layout_remote: unknown provider: {provider}"))
 }
 
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutPdfSource {
+    pub path: String,
+    pub identity: String,
+}
+
+// One full-size PDF, or two smaller concurrent analyses. Permits cover the
+// upload and provider lifecycle across all WebViews, including direct runs.
+const MIB: usize = 1024 * 1024;
+static UPLOAD_BUDGET: Semaphore = Semaphore::const_new(96);
+fn provider_slots(id: &str) -> &'static Semaphore {
+    static PADDLE: Semaphore = Semaphore::const_new(2);
+    static MINERU: Semaphore = Semaphore::const_new(2);
+    static LLAMA: Semaphore = Semaphore::const_new(2);
+    static OTHER: Semaphore = Semaphore::const_new(2);
+    match id {
+        "paddle" => &PADDLE,
+        "mineru" => &MINERU,
+        "llamaparse" => &LLAMA,
+        _ => &OTHER,
+    }
+}
+
+fn budget_units(bytes: usize) -> Result<u32, AppError> {
+    if bytes == 0 || bytes > MAX_PDF_BYTES {
+        return Err(AppError::message("layout_remote: invalid PDF size"));
+    }
+    Ok(bytes.div_ceil(MIB) as u32)
+}
+
+fn open_paper_pdf(
+    app: &AppHandle,
+    label: &str,
+    source: LayoutPdfSource,
+) -> Result<(std::fs::File, String, usize, String), AppError> {
+    let denied = || AppError::message("layout_remote: invalid paper PDF");
+    let path = PathBuf::from(source.path).canonicalize()?;
+    let dir = path.parent().ok_or_else(denied)?;
+    if !app.fs_scope().is_allowed(&path)
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+    {
+        return Err(denied());
+    }
+    let holders = app.state::<crate::core::vault_session::VaultHolders>();
+    let vault = holders
+        .vault_keys()
+        .into_iter()
+        .find(|key| {
+            holders.holds(key, label)
+                && dir.strip_prefix(key).is_ok_and(|rel| {
+                    agentero_core::features::paper::analyze::refs::is_paper_scope(
+                        Path::new(key),
+                        &rel.to_string_lossy(),
+                    )
+                })
+        })
+        .ok_or_else(denied)?;
+    agentero_core::features::paper::with_paper_target(dir, Some(&source.identity), |_| {
+        let file = std::fs::File::open(&path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(denied());
+        }
+        let size = usize::try_from(meta.len()).map_err(|_| denied())?;
+        Ok((
+            file,
+            path.file_name()
+                .ok_or_else(denied)?
+                .to_string_lossy()
+                .into_owned(),
+            size,
+            vault,
+        ))
+    })
+}
+
 #[tauri::command]
 pub async fn layout_remote_analyze_pdf(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     mut args: LayoutRemoteAnalyzePdfArgs,
+    source: Option<LayoutPdfSource>,
 ) -> Result<LayoutRemoteAnalyzePdfResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
@@ -99,15 +185,62 @@ pub async fn layout_remote_analyze_pdf(
     // Host keeps the real access token; the WebView sends a `*`-mask or nothing.
     let credentials = inject_provider_credentials(&app, engine.id(), &mut args.api_key);
 
+    let cancel = run.registration.token();
+    let _provider = tokio::select! {
+        _ = cancel.cancelled() => return Err(AppError::message(REMOTE_LAYOUT_CANCELLED).into()),
+        slot = provider_slots(engine.id()).acquire() => slot.expect("permanent semaphore"),
+    };
+    let label = window.label().to_owned();
+    let local = if let Some(source) = source {
+        let app = app.clone();
+        let owner = label.clone();
+        Some(
+            tokio::task::spawn_blocking(move || open_paper_pdf(&app, &owner, source))
+                .await
+                .map_err(|e| AppError::message(e.to_string()))??,
+        )
+    } else {
+        None
+    };
+    let bytes = local.as_ref().map_or_else(
+        || args.pdf_base64.len().div_ceil(4) * 3,
+        |(_, _, bytes, _)| *bytes,
+    );
+    let units = budget_units(bytes)?;
+    let _budget = tokio::select! {
+        _ = cancel.cancelled() => return Err(AppError::message(REMOTE_LAYOUT_CANCELLED).into()),
+        slot = UPLOAD_BUDGET.acquire_many(units) => slot.expect("permanent semaphore"),
+    };
+    let pdf_bytes = if let Some((file, name, size, vault)) = local {
+        let mut file = tokio::fs::File::from_std(file).take(size as u64 + 1);
+        let mut data = Vec::with_capacity(size + 1);
+        tokio::select! {
+            _ = cancel.cancelled() => return Err(AppError::message(REMOTE_LAYOUT_CANCELLED).into()),
+            read = file.read_to_end(&mut data) => {read.map_err(AppError::from)?;}
+        };
+        if data.len() != size
+            || !data.starts_with(b"%PDF-")
+            || !app
+                .state::<crate::core::vault_session::VaultHolders>()
+                .holds(&vault, &label)
+        {
+            return Err(AppError::message("layout_remote: PDF changed or vault closed").into());
+        }
+        args.file_name = Some(name);
+        Some(data)
+    } else {
+        None
+    };
+
     let op = OpTimer::start_with(
         "layout_remote_analyze_pdf",
         format!(
-            "provider={provider} request_id={} pdf_chars={}",
-            run.request_id,
-            args.pdf_base64.len()
+            "provider={provider} request_id={} pdf_bytes={}",
+            run.request_id, bytes
         ),
     );
     let ctx = LayoutAnalyzeContext {
+        pdf_bytes,
         // Progress events reach the WebView through the desktop HostHooks.
         app: crate::features::host_hooks::wrap(&app),
         credentials,

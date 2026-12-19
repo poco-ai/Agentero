@@ -29,7 +29,7 @@ import {
 } from "@/lib/paper/tag-catalog";
 import type { PaperTag, PaperTagInput } from "@/lib/paper/tags";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 
 function normalizeRelPath(path: string | null | undefined): string {

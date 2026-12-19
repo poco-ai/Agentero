@@ -4,6 +4,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { computeNodeRadius } from "./layout";
 import { nodeCanvasLabel } from "./model";
 import {
@@ -15,7 +16,7 @@ import {
 } from "./types";
 
 export const DEFAULT_GRAPH_NODE_STYLE: GraphNodeStyle = "year-bubble";
-export const GRAPH_NODE_STYLE_STORAGE_KEY = "agentero-graph-node-style-v1";
+export const GRAPH_NODE_STYLE_STORAGE_KEY = STORAGE_KEYS.graphNodeStyle;
 
 const VALID_NODE_STYLE_SET = new Set<string>(GRAPH_NODE_STYLES);
 

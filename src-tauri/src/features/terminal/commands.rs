@@ -1,8 +1,8 @@
-use crate::app::terminal;
-use crate::app::terminal::presets::TerminalAppStatus;
 use crate::core::blocking::run_blocking;
 use crate::core::error::{AppError, CommandError};
 use crate::features::system::settings::AppSettingsStore;
+use crate::features::terminal;
+use crate::features::terminal::presets::TerminalAppStatus;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::State;

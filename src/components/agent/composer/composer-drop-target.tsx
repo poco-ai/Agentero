@@ -21,7 +21,7 @@ import {
 	isPhysicalPointInRect,
 	subscribeTauriFileDrop,
 } from "@/lib/agent/tauri-file-drop";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	dataTransferLooksLikeImages,
 	dataTransferLooksLikeVaultMove,

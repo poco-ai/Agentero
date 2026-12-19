@@ -12,8 +12,9 @@
  */
 
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const KEY = "agentero-pdf-card-widths";
+const KEY = STORAGE_KEYS.pdfCardWidths;
 
 /** Anything smaller/larger is a layout accident, not a width the user picked. */
 const MIN_WIDTH = 120;

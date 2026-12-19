@@ -15,13 +15,13 @@ import { useFileDragOverlay } from "@/hooks/use-file-drag-overlay";
 import { libraryDropParentDir } from "@/lib/paper/api";
 import { dropLocalPdfs } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	pdfsFromPaths,
 	type ResolvedDropPdf,
 	resolveDroppedPdfPaths,
 	snapshotDataTransfer,
 } from "@/lib/shell/external-file-drop";
-import { notifyError } from "@/lib/shell/notify";
 import {
 	dataTransferLooksLikeOsFiles,
 	dataTransferLooksLikePdfs,

@@ -6,6 +6,7 @@ import {
 	PanelRightOpen,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -18,13 +19,12 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { commands, type PresentedFile } from "@/generated/bindings";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { errorText } from "@/lib/core/error";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
 import {

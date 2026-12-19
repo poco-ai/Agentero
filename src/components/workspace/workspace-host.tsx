@@ -19,6 +19,7 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { matchesVault } from "@/lib/core/path";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
 import {
 	openLibraryPaper,
@@ -35,9 +36,12 @@ import { resolveFontFamilyCss } from "@/lib/settings";
 import { patchSettings } from "@/lib/settings/store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault";
-import { handleTrashChanged } from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { refreshTree, setTreeSelectedPath } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	refreshTree,
+	setTreeSelectedPath,
+} from "@/lib/vault/store";
 import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import {
 	closePlazaTabs,
@@ -56,7 +60,6 @@ import {
 } from "@/lib/workspace/actions";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
-import "@/lib/workspace/workspace-pdf-surface";
 import {
 	currentWindowLabel,
 	setDockLayout,
@@ -70,9 +73,10 @@ import {
 import {
 	applyMarkdownConflictChoice,
 	saveWorkspaceLayout,
-	shouldWritePersistedLayout,
 } from "@/lib/workspace/tabs";
+import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { viewerModeSpec } from "@/lib/workspace/viewer";
+import { startWorkspacePdfSurface } from "@/lib/workspace/workspace-pdf-surface";
 
 /**
  * Number of PDF *viewers* kept mounted (most recent first). Dockview already
@@ -110,6 +114,7 @@ function handleLibraryColumnsChange(cols: LibraryColumnPref[]): void {
 }
 
 export function WorkspaceHost() {
+	useEffect(startWorkspacePdfSurface, []);
 	const { t } = useTranslation(["app"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
@@ -283,7 +288,8 @@ export function WorkspaceHost() {
 	useEffect(() => {
 		if (!vaultPath) return;
 		const persist = (layout: unknown) => {
-			if (!shouldWritePersistedLayout(layout)) return;
+			// A vault switch publishes the next layout before React cleans up this subscription.
+			if (!matchesVault(vaultPath, getVaultPath())) return;
 			saveWorkspaceLayout(currentWindowLabel(), vaultPath, layout);
 		};
 		persist(workspaceStore.getState().dockLayout);

@@ -65,7 +65,31 @@ export type JobExecutor = (offer: JobOfferPayload) => Promise<void>;
 export const rendererInstance =
 	globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
-const executors = new Map<JobKind, JobExecutor>();
+type RendererKind = JobOfferPayload["kind"];
+const executors = new Map<
+	RendererKind,
+	{ run: JobExecutor; identity: object }
+>();
+const roles = {
+	import: "all",
+	libraryIo: "workspace",
+	metadataRefresh: "workspace",
+	citingScan: "workspace",
+	layoutAnalyze: "workspace",
+	layoutTranslate: "workspace",
+} as const satisfies Record<RendererKind, "workspace" | "all">;
+
+export function verifyJobExecutors(workspace: boolean): void {
+	for (const kind of Object.keys(roles) as RendererKind[]) {
+		if ((workspace || roles[kind] === "all") !== executors.has(kind)) {
+			throw new Error(`Incorrect job executor registration for ${kind}`);
+		}
+	}
+}
+
+function hasExecutor(kind: JobKind): kind is RendererKind {
+	return Object.hasOwn(roles, kind) && executors.has(kind as RendererKind);
+}
 const inFlightOffers = new Set<string>();
 let offerSubscription: (() => void) | null = null;
 let activeVaultLookup: (() => string | null) | null = null;
@@ -105,10 +129,14 @@ function matchesActiveVault(
 }
 
 export function registerJobExecutor(
-	kind: JobKind,
+	kind: RendererKind,
 	executor: JobExecutor,
+	identity: object = executor,
 ): void {
-	executors.set(kind, executor);
+	const existing = executors.get(kind);
+	if (existing?.identity === identity) return;
+	if (existing) throw new Error(`Duplicate job executor for ${kind}`);
+	executors.set(kind, { run: executor, identity });
 }
 
 /**
@@ -133,8 +161,13 @@ async function dispatchJobOffer(offer: JobOfferPayload): Promise<void> {
 	if (inFlightOffers.has(offer.jobId)) return;
 	inFlightOffers.add(offer.jobId);
 	try {
-		if (!(await claimJobOffer(offer.jobId))) return;
-		await executor(offer);
+		const claim = await claimJobOffer(offer.jobId);
+		if (!claim) return;
+		if (!matchesActiveVault(offer.vaultPath, undefined)) {
+			await jobReport({ jobId: offer.jobId, state: "cancelled" });
+			return;
+		}
+		await executor.run({ ...offer, params: claim.params });
 	} catch (error) {
 		const message = errorText(error);
 		logger.error("job executor failed", {
@@ -155,19 +188,12 @@ async function dispatchJobOffer(offer: JobOfferPayload): Promise<void> {
 // A lost reply can be retried by this exact owner. An unanswered claim
 // never grants permission to execute. A failure is accepted only by the Host
 // for a claim it actually granted to this exact instance.
-async function claimJobOffer(jobId: string): Promise<boolean> {
-	for (let attempt = 0; attempt < 2; attempt++) {
-		try {
-			return (
-				(await callCommand(() =>
-					commands.jobRendererClaim({ jobId, instance: rendererInstance }),
-				)) === true
-			);
-		} catch (error) {
-			if (attempt) throw error;
-		}
-	}
-	return false;
+async function claimJobOffer(jobId: string) {
+	const claim = () =>
+		callCommand(() =>
+			commands.jobRendererClaim({ jobId, instance: rendererInstance }),
+		);
+	return claim().catch(claim);
 }
 
 /**
@@ -183,7 +209,7 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 		for (const job of jobs) {
 			if (
 				job.state !== "running" ||
-				!executors.has(job.kind) ||
+				!hasExecutor(job.kind) ||
 				!matchesActiveVault(job.vaultId, job.vaultPath)
 			) {
 				continue;
@@ -194,7 +220,7 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 				vaultPath: job.vaultId || job.vaultPath,
 				paperPath: job.paperPath ?? null,
 				force: job.force ?? false,
-				params: job.params ?? null,
+				params: null,
 			});
 		}
 	} catch (error) {
@@ -229,6 +255,7 @@ export function startJobCenterExecutorListener(options?: {
 }
 
 export function stopJobCenterExecutorListener(): void {
+	executors.clear();
 	offerSubscription?.();
 	offerSubscription = null;
 }
@@ -357,16 +384,17 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
  * flow (`mode`) plus source identifiers, library jobs their operation.
  */
 type JobParams = {
+	textsCount?: number;
+	entriesCount?: number;
+	firstFile?: string;
+	papersCount?: number;
+	syncPathsCount?: number;
 	mode?: string;
 	text?: string;
-	texts?: string[];
 	title?: string;
 	id?: string;
 	detail?: string;
-	entries?: Array<{ filePath?: string }>;
 	op?: string;
-	papers?: unknown[];
-	syncPaths?: string[];
 };
 
 function jobParams(params: unknown): JobParams {
@@ -401,10 +429,10 @@ function importPanelDetail(job: JobChangedSnapshot): string | undefined {
 			return p.title?.trim().slice(0, 80) || undefined;
 		case "lookupBatch":
 			// Executor reports the imported count as the phase; the checklist
-			// size stays in params.texts for the panel.
+			// size is retained in the summary for the panel.
 			return (
 				p.title?.trim().slice(0, 80) ||
-				(p.texts ? `${p.texts.length}` : undefined)
+				(p.textsCount != null ? String(p.textsCount) : undefined)
 			);
 		case "plaza":
 			return (p.title?.trim() || "").slice(0, 80) || undefined;
@@ -414,8 +442,8 @@ function importPanelDetail(job: JobChangedSnapshot): string | undefined {
 				undefined
 			);
 		case "localPdf": {
-			const first = p.entries?.[0]?.filePath?.split(/[\\/]/).pop();
-			const extra = (p.entries?.length ?? 0) - 1;
+			const first = p.firstFile;
+			const extra = (p.entriesCount ?? 0) - 1;
 			if (!first) return undefined;
 			return extra > 0 ? `${first} +${extra}` : first;
 		}
@@ -432,12 +460,6 @@ function importPanelDetail(job: JobChangedSnapshot): string | undefined {
  */
 const taskSubjects = new Map<string, string>();
 const taskPaperPaths = new Map<string, string>();
-/** Vault scope of every JobCenter row mirrored into `backgroundTasksStore`. */
-const projectedJobVaults = new Map<
-	string,
-	{ vaultId: string; vaultPath: string }
->();
-
 function rememberTaskSubject(
 	jobId: string,
 	subject: string | undefined,
@@ -477,7 +499,7 @@ function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 		if (params.mode === "citations") {
 			return i18n.t("sidebar:papersLibrary.refreshCitationsTaskDetail", {
 				current: 0,
-				total: params.syncPaths?.length ?? 0,
+				total: params.syncPathsCount ?? 0,
 				updated: 0,
 				failed: 0,
 				empty: 0,
@@ -485,7 +507,7 @@ function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 		}
 		return i18n.t("sidebar:papersLibrary.refreshMetadataTaskDetail", {
 			current: 0,
-			total: params.papers?.length ?? 0,
+			total: params.papersCount ?? 0,
 			updated: 0,
 			failed: 0,
 			empty: 0,
@@ -538,7 +560,6 @@ export function stopJobTaskProjection(): void {
 	projectionSubscription = null;
 	taskSubjects.clear();
 	taskPaperPaths.clear();
-	projectedJobVaults.clear();
 }
 
 /**
@@ -549,21 +570,17 @@ export function stopJobTaskProjection(): void {
 export function reconcileProjectedJobsForVault(
 	activeVaultOverride?: string | null,
 ): void {
-	const presentIds = new Set(
-		getBackgroundTasksSnapshot().tasks.map((task) => task.id),
-	);
-	for (const [jobId, scope] of [...projectedJobVaults.entries()]) {
-		if (!presentIds.has(jobId)) {
-			projectedJobVaults.delete(jobId);
-			clearTaskSubject(jobId);
-			continue;
-		}
+	for (const { id, jobScope } of getBackgroundTasksSnapshot().tasks) {
 		if (
-			!matchesActiveVault(scope.vaultId, scope.vaultPath, activeVaultOverride)
+			jobScope &&
+			!matchesActiveVault(
+				jobScope.vaultId,
+				jobScope.vaultPath,
+				activeVaultOverride,
+			)
 		) {
-			removeBackgroundTask(jobId);
-			clearTaskSubject(jobId);
-			projectedJobVaults.delete(jobId);
+			removeBackgroundTask(id);
+			clearTaskSubject(id);
 		}
 	}
 	for (const job of activeJobs()) {
@@ -590,10 +607,6 @@ export function projectJobToBackgroundTask(
 	switch (job.state) {
 		case "queued":
 		case "running": {
-			projectedJobVaults.set(job.id, {
-				vaultId: job.vaultId ?? "",
-				vaultPath: job.vaultPath ?? "",
-			});
 			const existing = getBackgroundTasksSnapshot().tasks.find(
 				(task) => task.id === job.id,
 			);
@@ -611,6 +624,10 @@ export function projectJobToBackgroundTask(
 			const rowDetail = joinTaskDetail(remembered, status ?? detail);
 			const paperPath = job.kind === "import" ? null : (job.paperPath ?? null);
 			upsertActiveBackgroundTask({
+				jobScope: {
+					vaultId: job.vaultId ?? "",
+					vaultPath: job.vaultPath ?? "",
+				},
 				id: job.id,
 				kind: job.kind,
 				title,
@@ -637,17 +654,14 @@ export function projectJobToBackgroundTask(
 				joinTaskDetail(resolveTaskSubject(job.id), status ?? detail),
 			);
 			clearTaskSubject(job.id);
-			projectedJobVaults.delete(job.id);
 			return;
 		case "failed":
 			failBackgroundTask(job.id, jobFailureMessage(job) || title);
 			clearTaskSubject(job.id);
-			projectedJobVaults.delete(job.id);
 			return;
 		case "cancelled":
 			confirmBackgroundTaskCancelled(job.id);
 			clearTaskSubject(job.id);
-			projectedJobVaults.delete(job.id);
 			return;
 	}
 }

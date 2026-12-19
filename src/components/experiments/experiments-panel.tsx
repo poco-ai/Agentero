@@ -32,12 +32,12 @@ import { useLabStore } from "@/hooks/use-lab-store";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	listResearchTables,
 	type ResearchTableSummary,
 } from "@/lib/research-table/catalog";
 import { createResearchTable, TABLE_SUFFIX } from "@/lib/research-table/model";
-import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath, vaultPathExists } from "@/lib/vault";
 import { writeVaultFile } from "@/lib/vault/fs";
 import { refreshTree } from "@/lib/vault/store";

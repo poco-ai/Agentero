@@ -23,7 +23,7 @@ import {
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
 } from "@/lib/pdf/layout";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 type PdfForceLayoutButtonProps = {
 	paperAbsPath?: string | null;

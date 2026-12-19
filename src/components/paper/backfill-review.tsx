@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/collapsible";
 import type { BackfillPreview } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 export function BackfillSummary({ preview }: { preview: BackfillPreview }) {
 	const { t } = useTranslation("settings");

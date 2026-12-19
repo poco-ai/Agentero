@@ -142,7 +142,7 @@ describe("runLocalActivity facade", () => {
 	it("survives panel cancellation like the legacy runner", async () => {
 		let taskId = "";
 		const run = runLocalActivity(
-			{ kind: "zoteroMigrate", title: "migrate" },
+			{ kind: "paperRead", title: "read" },
 			({ signal }) =>
 				new Promise<string>((_resolve, reject) => {
 					signal.addEventListener("abort", () =>

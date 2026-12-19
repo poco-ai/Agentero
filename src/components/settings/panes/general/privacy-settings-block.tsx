@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { clearUsage } from "@/lib/activity";
 import { errorText } from "@/lib/core/error";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
 
 export function PrivacySettingsBlock({
 	settings,

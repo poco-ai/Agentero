@@ -10,7 +10,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import { lookupSubmit } from "@/lib/paper/import-actions";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /** Wire shapes from the generated bindings (feeds.sqlite rows). */
 export type { FeedItem, FeedSub };

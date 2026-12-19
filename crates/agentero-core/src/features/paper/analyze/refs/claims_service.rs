@@ -16,7 +16,7 @@ use crate::features::paper::analyze::refs::{
     attached_evidence_rel_path, claim_evidence, extract_claims, quote_is_grounded, top_passages,
     ClaimCandidate, ClaimCheckEntry, ClaimCheckSummary, EvidenceOutcome, EvidenceSource,
 };
-use crate::features::paper::with_paper_target;
+use crate::features::paper::publication::PaperTarget;
 use futures_util::stream::{self, StreamExt};
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
@@ -47,7 +47,7 @@ pub async fn check_claims(
     on_progress: impl Fn(usize, usize) + Send + Sync + 'static,
 ) -> Result<ClaimCheckSummary, AppError> {
     let paper = vault.join(paper_path);
-    let identity = with_paper_target(&paper, None, Ok)?;
+    let target = PaperTarget::capture(&paper)?;
     // Fail fast before downloading dozens of PDFs when the user has not yet
     // configured a System One decision provider API key.
     provider.ensure_configured().map_err(|_| {
@@ -60,11 +60,7 @@ pub async fn check_claims(
         .join(paper_path)
         .join("source")
         .join(refs::SIDECAR_FILE);
-    let Some(cite) = refs::read_sidecar(&cite_sidecar_path) else {
-        return Err(AppError::message(
-            "references have not been parsed for this paper yet",
-        ));
-    };
+    let (cite, revision) = refs::check_input(&cite_sidecar_path)?;
     let check = refs::read_check_sidecar(
         &vault
             .join(paper_path)
@@ -176,12 +172,12 @@ pub async fn check_claims(
     }
 
     let summary = summarize_claims(&entries);
-    with_paper_target(&paper, Some(&identity), |_| {
-        if cancel_token.is_cancelled() {
-            return Err(AppError::domain("cancelled", "claim check cancelled"));
-        }
-        merge_into_sidecar(vault.as_path(), paper_path, entries, &summary)
-    })?;
+    let _commit = target.begin(None)?;
+    let _lock = refs::lock_for_check(&vault, &cite_sidecar_path, revision)?;
+    if cancel_token.is_cancelled() {
+        return Err(AppError::domain("cancelled", "claim check cancelled"));
+    }
+    merge_into_sidecar(vault.as_path(), paper_path, entries, &summary)?;
     Ok(summary)
 }
 

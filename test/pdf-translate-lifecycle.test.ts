@@ -30,7 +30,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react-i18next")>()),
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/agent", () => ({
 	cancelAgentRun: mocks.cancel,
 	disposeAgentRun: ({ disposedRef }: { disposedRef: { current: boolean } }) => {

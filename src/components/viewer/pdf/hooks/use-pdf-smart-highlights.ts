@@ -10,7 +10,7 @@ import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import { waitForTerminal } from "@/lib/jobs/job-store";
 import { normalizeHighlightColor } from "@/lib/pdf/highlight/palette";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /** Smart-highlight job submission, result application, and subscription lifetime. */
 export function usePdfSmartHighlights({
@@ -93,11 +93,15 @@ export function usePdfSmartHighlights({
 		}
 		const controller = new AbortController();
 		void waitForTerminal(pending, controller.signal)
-			.then((job) => {
+			.then(async (job) => {
 				if (controller.signal.aborted) return;
 				if (job.state === "succeeded") {
+					const { params } = await callCommand(() =>
+						commands.jobReadResult(job.id),
+					);
+					if (controller.signal.aborted) return;
 					const result = (
-						job.params as {
+						params as {
 							result?: { highlights?: SuggestedHighlight[] };
 						} | null
 					)?.result;

@@ -60,31 +60,7 @@ pub fn emit_window_closed(app: &AppHandle, kind: &str, view: Option<&str>) {
     );
 }
 
-/// Bring an existing singleton window back to the front, restoring it if the
-/// user minimized it.
-///
-/// `set_focus` alone is not enough on Windows: tao only calls
-/// `SetForegroundWindow` for a window that is visible and not minimized, so a
-/// minimized Settings / feature / document window silently ignores the click.
-/// `unminimize` and `show` are queued onto the event loop when called from an
-/// async command, so a `set_focus` right after them would still read the stale
-/// minimized state. Run the sequence on the main thread, where each call is
-/// applied to the window state before the next one reads it. macOS and Linux
-/// keep plain `set_focus` — their implementations already deminiaturize and
-/// raise the window.
-pub(crate) fn raise_existing_window(window: &tauri::WebviewWindow) {
-    #[cfg(windows)]
-    {
-        let win = window.clone();
-        let _ = window.run_on_main_thread(move || {
-            let _ = win.unminimize();
-            let _ = win.show();
-            let _ = win.set_focus();
-        });
-    }
-    #[cfg(not(windows))]
-    let _ = window.set_focus();
-}
+pub(crate) use crate::core::window::raise_existing_window;
 
 /// Enables macOS native fullscreen space and window tiling (Move & Resize).
 ///
@@ -347,6 +323,7 @@ pub async fn window_set_always_on_top(
 #[tauri::command]
 pub async fn feature_window_open(
     app: AppHandle,
+    source: tauri::WebviewWindow,
     view: String,
     vault_path: Option<String>,
     active_path: Option<String>,
@@ -371,6 +348,12 @@ pub async fn feature_window_open(
         "index.html?window=feature&view={}",
         urlencoding::encode(&view)
     );
+    // Only the creator may provide a handoff. Focusing an existing window
+    // above must not redirect its ready signal to a second workspace.
+    if view == "agent" {
+        url.push_str("&source_label=");
+        url.push_str(&urlencoding::encode(source.label()));
+    }
     if let Some(path) = vault_path {
         url.push_str(&format!("&vault_path={}", urlencoding::encode(&path)));
     }

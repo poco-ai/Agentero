@@ -49,7 +49,7 @@ export function registerLayoutTaskExecutor(): void {
 
 async function runLayoutAnalyzeExecutor(
 	ctx: TaskExecutorContext,
-): Promise<void> {
+): Promise<undefined | { skipped: string }> {
 	const { jobId, vaultPath, paperPath, signal } = ctx;
 	const paperAbsPath = paperPath
 		? joinVaultPath(vaultPath, paperPath)
@@ -77,7 +77,7 @@ async function runLayoutAnalyzeExecutor(
 	});
 
 	try {
-		await analyzePaperLayoutHeadless({
+		const result = await analyzePaperLayoutHeadless({
 			jobId,
 			paperAbsPath,
 			paperLabel,
@@ -85,6 +85,7 @@ async function runLayoutAnalyzeExecutor(
 			signal,
 			force: ctx.force,
 		});
+		if (result.skipped) return { skipped: result.skipped };
 	} finally {
 		unsub();
 	}

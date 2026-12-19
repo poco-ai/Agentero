@@ -45,7 +45,6 @@ import {
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { runLocalActivity } from "@/lib/jobs/tasks";
 import { scheduleSilentCitationBackfillAllMissing } from "@/lib/paper/citation-backfill";
 import {
 	discoverZoteroDirs,
@@ -332,51 +331,35 @@ export function ZoteroMigrateDialog({
 		setError(null);
 		setProgress({ current: 0, total: selectedItems.size });
 		try {
-			const res = await runLocalActivity(
-				{
-					kind: "zoteroMigrate",
-					title: t("sidebar:zoteroMigrate.task"),
-					detail: dir,
+			// Ensure onboarding tutorial notes exist before migration
+			// (new vaults already have them; existing vaults may be missing them).
+			try {
+				await ensureVault(vaultPath, i18n.language);
+			} catch {
+				// Best-effort: do not block Zotero migration if ensure fails.
+			}
+			const res = await migrateZotero({
+				vaultPath,
+				zoteroDir: dir,
+				parentDir: parentDir.trim() || "papers",
+				copyPdfs,
+				preserveCollections,
+				migrateNotes,
+				migrateAnnotations,
+				includeItems:
+					selectedItems.size === scan.items.length
+						? undefined
+						: Array.from(selectedItems),
+				// Multi-folder items land inside the folder being imported,
+				// not in some deeper unrelated branch.
+				preferCollection:
+					typeof collFilter === "number" && collFilter !== 0
+						? collFilter
+						: undefined,
+				onProgress: (current, total) => {
+					setProgress({ current, total });
 				},
-				async ({ setDetail, setProgress: setBg }) => {
-					// Ensure onboarding tutorial notes exist before migration
-					// (new vaults already have them; existing vaults may be missing them).
-					try {
-						await ensureVault(vaultPath, i18n.language);
-					} catch {
-						// Best-effort: do not block Zotero migration if ensure fails.
-					}
-					return migrateZotero({
-						vaultPath,
-						zoteroDir: dir,
-						parentDir: parentDir.trim() || "papers",
-						copyPdfs,
-						preserveCollections,
-						migrateNotes,
-						migrateAnnotations,
-						includeItems:
-							selectedItems.size === scan.items.length
-								? undefined
-								: Array.from(selectedItems),
-						// Multi-folder items land inside the folder being imported,
-						// not in some deeper unrelated branch.
-						preferCollection:
-							typeof collFilter === "number" && collFilter !== 0
-								? collFilter
-								: undefined,
-						onProgress: (current, total) => {
-							setProgress({ current, total });
-							setBg(total ? Math.round((current / total) * 100) : null);
-							setDetail(
-								t("sidebar:zoteroMigrate.progressLabel", {
-									current,
-									total,
-								}),
-							);
-						},
-					});
-				},
-			);
+			});
 			onDone();
 			if (res.imported > 0) {
 				scheduleSilentCitationBackfillAllMissing(vaultPath);
@@ -447,6 +430,13 @@ export function ZoteroMigrateDialog({
 									<li>
 										{t("sidebar:zoteroMigrate.summaryPruned", {
 											count: result.pruned,
+										})}
+									</li>
+								) : null}
+								{result.unprocessed > 0 ? (
+									<li>
+										{t("sidebar:zoteroMigrate.summaryUnprocessed", {
+											count: result.unprocessed,
 										})}
 									</li>
 								) : null}

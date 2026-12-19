@@ -109,14 +109,50 @@ impl AppSettingsStore {
         })
     }
 
-    pub fn set(&self, mut settings: AppSettings) -> Result<AppSettings, AppError> {
+    pub fn set(&self, settings: AppSettings) -> Result<AppSettings, AppError> {
+        self.commit(settings, None)
+    }
+
+    // A field mask is relative to the sending window's base revision. Stale
+    // clients replace only the fields they edited. Arrays and settings groups
+    // are whole values, with last committed edit winning for the same key.
+    pub fn patch(&self, settings: AppSettings, fields: &[String]) -> Result<AppSettings, AppError> {
+        self.commit(settings, Some(fields))
+    }
+
+    fn commit(
+        &self,
+        mut settings: AppSettings,
+        fields: Option<&[String]>,
+    ) -> Result<AppSettings, AppError> {
         let redacted = {
             let mut guard = self
                 .inner
                 .lock()
                 .map_err(|_| AppError::message("settings lock poisoned"))?;
+            if let Some(fields) = fields {
+                if settings.revision > guard.revision {
+                    return Err(AppError::message("Invalid settings base revision"));
+                }
+                let mut latest = serde_json::to_value(&*guard)?;
+                let incoming = serde_json::to_value(settings)?;
+                for field in fields {
+                    if field == "revision" || latest.get(field).is_none() {
+                        return Err(AppError::message(format!(
+                            "Unknown settings field: {field}"
+                        )));
+                    }
+                    latest[field] = incoming[field].clone();
+                }
+                settings = serde_json::from_value(latest)?;
+                crate::http::validate_proxy(
+                    settings.network_proxy_enabled,
+                    &settings.network_proxy_url,
+                )?;
+            }
             merge_secrets(&mut settings, &guard);
             normalize(&mut settings);
+            settings.revision = guard.revision.saturating_add(1);
             persist(&self.path, &settings)?;
             // Never echo raw credentials back to the WebView / settings:changed.
             *guard = settings.clone();
@@ -503,6 +539,7 @@ impl AppSettingsStore {
                     next.institution_proxy_cookies.insert(bucket, cookie);
                 }
             }
+            next.revision = guard.revision.saturating_add(1);
             persist(&self.path, &next)?;
             *guard = next.clone();
             redact_secrets(next)
@@ -550,6 +587,7 @@ impl AppSettingsStore {
             if cleared_active {
                 next.institution_proxy_cookie.clear();
             }
+            next.revision = guard.revision.saturating_add(1);
             persist(&self.path, &next)?;
             *guard = next.clone();
             (
@@ -600,6 +638,7 @@ impl AppSettingsStore {
             let mut next = guard.clone();
             next.openreview_cookie = cookie.clone();
             next.openreview_cookie_expires_at = expires_at.max(0);
+            next.revision = guard.revision.saturating_add(1);
             persist(&self.path, &next)?;
             *guard = next.clone();
             redact_secrets(next)
@@ -648,6 +687,7 @@ impl AppSettingsStore {
             next.alphaxiv.username = username.trim().to_string();
             next.alphaxiv.email = email.trim().to_string();
             next.alphaxiv.real_name = real_name.trim().to_string();
+            next.revision = guard.revision.saturating_add(1);
             persist(&self.path, &next)?;
             *guard = next.clone();
             redact_secrets(next)
@@ -665,6 +705,7 @@ impl AppSettingsStore {
                 .map_err(|_| AppError::message("settings lock poisoned"))?;
             let mut next = guard.clone();
             next.alphaxiv = AlphaXivSettings::default();
+            next.revision = guard.revision.saturating_add(1);
             persist(&self.path, &next)?;
             *guard = next.clone();
             redact_secrets(next)

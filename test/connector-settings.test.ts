@@ -23,7 +23,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/paper/import/connector", () => api);
 vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: api.notifyError }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: api.notifyError }));
 vi.mock("@/components/settings/word-settings", () => ({
 	WordSettings: () => null,
 }));

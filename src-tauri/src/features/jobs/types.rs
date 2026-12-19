@@ -19,7 +19,7 @@ pub(super) const RENDERER_JOB_TIMEOUT: std::time::Duration =
 #[serde(rename_all = "camelCase")]
 pub struct JobOfferPayload {
     pub job_id: String,
-    pub kind: JobKind,
+    pub kind: RendererJobKind,
     pub vault_path: String,
     pub paper_path: Option<String>,
     pub force: bool,
@@ -50,16 +50,34 @@ macro_rules! define_job_kinds {
         host: [
             $(($host:ident, $host_label:literal, $host_cap:expr, $host_online:expr)),* $(,)?
         ],
+        command: [
+            $(($cmd:ident, $cmd_label:literal)),* $(,)?
+        ],
         renderer: [
             $(($web:ident, $web_label:literal, $web_cap:expr, $web_online:expr)),* $(,)?
         ]
     ) => {
         #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
         #[serde(rename_all = "camelCase")]
-        pub enum JobKind { $($host,)* $($web,)* }
+        pub enum JobKind { $($host,)* $($cmd,)* $($web,)* }
+
+        #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, specta::Type)]
+        #[serde(rename_all = "camelCase")]
+        pub enum RendererJobKind { $($web,)* }
+
+        impl TryFrom<JobKind> for RendererJobKind {
+            type Error = ();
+            fn try_from(kind: JobKind) -> Result<Self, Self::Error> {
+                match kind {
+                    $(JobKind::$web => Ok(Self::$web),)*
+                    _ => Err(()),
+                }
+            }
+        }
 
         impl JobKind {
             pub(super) const HOST: &[Self] = &[$(Self::$host,)*];
+            pub(super) const COMMAND: &[Self] = &[$(Self::$cmd,)*];
             pub(super) const RENDERER: &[Self] = &[$(Self::$web,)*];
 
             /// Declarative specification table for every [`JobKind`].
@@ -72,6 +90,12 @@ macro_rules! define_job_kinds {
                             exec_host: ExecHost::Host,
                             default_concurrency: $host_cap,
                             legacy_online_fingerprint: $host_online,
+                        },
+                    )*
+                    $(
+                        Self::$cmd => JobSpec {
+                            kind: self, label: $cmd_label, exec_host: ExecHost::Host,
+                            default_concurrency: 1, legacy_online_fingerprint: false,
                         },
                     )*
                     $(
@@ -100,6 +124,12 @@ define_job_kinds!(
         (JevSmartHighlights, "jevSmartHighlights", 1, false),
         (CitationCheck, "citationCheck", 1, false),
         (ClaimCheck, "claimCheck", 1, false),
+    ],
+    // Typed IPC commands own their work closure and result channel.
+    command: [
+        (ZoteroMigrate, "zoteroMigrate"),
+        (NodeInstall, "nodeInstall"),
+        (LatexInstall, "latexInstall"),
     ],
     renderer: [
         (LayoutAnalyze, "layoutAnalyze", 1, false),
@@ -276,6 +306,8 @@ pub struct JobChangedPayload {
 /// transitioned to `Running`. Runners must not re-mark the job themselves.
 #[derive(Debug)]
 pub struct StartedJob {
+    pub(crate) input: Option<serde_json::Value>,
+    pub(super) permit: Option<super::queue::HostPermit>,
     pub snapshot: JobSnapshot,
     pub vault_path: PathBuf,
     pub paper_path: Option<String>,
@@ -366,11 +398,65 @@ pub(super) struct Job {
     pub(super) error: Option<String>,
     pub(super) force: bool,
     pub(super) host: ExecHost,
+    pub(super) input: Option<serde_json::Value>,
     pub(super) params: Option<serde_json::Value>,
     pub(super) task_id: Option<String>,
 }
 
+/// Only whitelisted presentation metadata is copied to progress snapshots.
+/// The full input stays private until the winning executor claims it.
+pub(super) fn input_summary(
+    kind: JobKind,
+    input: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let input = input?.as_object()?;
+    let mut summary = serde_json::Map::new();
+    let keys: &[&str] = match kind {
+        JobKind::Import => &["mode", "title"],
+        JobKind::LibraryIo => &["op"],
+        JobKind::MetadataRefresh => &["mode"],
+        JobKind::LayoutTranslate => &["purpose"],
+        _ => &[],
+    };
+    for &key in keys {
+        if let Some(value) = input.get(key).and_then(|v| v.as_str()) {
+            summary.insert(
+                key.into(),
+                value.chars().take(100).collect::<String>().into(),
+            );
+        }
+    }
+    if matches!(kind, JobKind::Import | JobKind::MetadataRefresh) {
+        for key in ["papers", "syncPaths", "entries", "texts"] {
+            if let Some(values) = input.get(key).and_then(|v| v.as_array()) {
+                summary.insert(format!("{key}Count"), values.len().into());
+            }
+        }
+        if let Some(file) = input
+            .get("entries")
+            .and_then(|v| v.get(0))
+            .and_then(|v| v.get("filePath"))
+            .and_then(|v| v.as_str())
+            .and_then(|s| s.rsplit(['/', '\\']).next())
+        {
+            summary.insert(
+                "firstFile".into(),
+                file.chars().take(100).collect::<String>().into(),
+            );
+        }
+    }
+    (!summary.is_empty()).then_some(summary.into())
+}
+
 impl Job {
+    pub(super) fn key(&self) -> JobKey {
+        JobKey {
+            kind: self.kind,
+            vault_path: self.vault_path.clone(),
+            paper_path: self.paper_path.clone(),
+            fingerprint: self.fingerprint.clone(),
+        }
+    }
     pub(super) fn snapshot(&self) -> JobSnapshot {
         JobSnapshot {
             id: self.id.0.clone(),
@@ -388,7 +474,11 @@ impl Job {
             phase: self.phase.clone(),
             error: self.error.clone(),
             force: self.force,
-            params: self.params.clone(),
+            params: if self.kind == JobKind::JevSmartHighlights {
+                None
+            } else {
+                self.params.clone()
+            },
             host: self.host,
         }
     }
@@ -409,7 +499,7 @@ pub struct RendererId {
     pub instance: String,
 }
 
-/// Remote layout jobs are just HTTP; they must not share the ONNX cap of 1.
+/// Remote jobs also hold PDF buffers and engine state. Limit simultaneous uploads.
 /// Any non-`local` backend is treated as remote so new providers need no
 /// change here.
 pub fn layout_analyze_concurrency(backend: &str) -> usize {
@@ -417,7 +507,7 @@ pub fn layout_analyze_concurrency(backend: &str) -> usize {
     if backend.is_empty() || backend.eq_ignore_ascii_case("local") {
         1
     } else {
-        usize::MAX
+        2
     }
 }
 

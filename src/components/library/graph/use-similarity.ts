@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { commands, type SimilarityGraph } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 import { connectedCandidates } from "./model";
 

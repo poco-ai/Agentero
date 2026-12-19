@@ -18,9 +18,9 @@ struct TauriCompileObserver {
 #[async_trait]
 impl CompileObserver for TauriCompileObserver {
     fn on_log(&self, job_id: &str, root_path: &str, line: String) {
-        let _ = crate::app::events_contract::emit_global(
+        let _ = crate::features::events_contract::emit_global(
             &self.app,
-            &crate::app::events_contract::CompileLogEvent {
+            &crate::features::events_contract::CompileLogEvent {
                 job_id: job_id.to_string(),
                 root_path: root_path.to_string(),
                 line,
@@ -35,9 +35,9 @@ impl CompileObserver for TauriCompileObserver {
     }
 
     fn on_finished(&self, result: types::LatexCompileResult) {
-        let _ = crate::app::events_contract::emit_global(
+        let _ = crate::features::events_contract::emit_global(
             &self.app,
-            &crate::app::events_contract::CompileFinishedEvent(result),
+            &crate::features::events_contract::CompileFinishedEvent(result),
         );
     }
 }
@@ -54,9 +54,7 @@ fn latex_compile_runner(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
         let params = started
-            .snapshot
-            .params
-            .clone()
+            .input
             .and_then(|value| serde_json::from_value::<LatexCompileParams>(value).ok());
         let Some(params) = params else {
             return RunOutcome::Failed(Some("latex compile job is missing its params".into()));

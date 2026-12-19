@@ -28,7 +28,7 @@ vi.mock("@/lib/platform/ipc", () => ({ callCommand: vi.fn() }));
 vi.mock("@/lib/platform/logger", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: mocks.notifyError,
 	notifySuccess: vi.fn(),
 	notifyWarning: vi.fn(),

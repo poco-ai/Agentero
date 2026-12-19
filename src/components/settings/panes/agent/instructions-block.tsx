@@ -29,8 +29,8 @@ import type {
 import { errorText } from "@/lib/core/error";
 import { basenameOf, displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
 import { instructionGroups, vaultInstructions } from "@/lib/vault/instructions";
 import { InstructionPreview } from "./instruction-preview";
 

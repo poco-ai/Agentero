@@ -132,10 +132,7 @@ function getSemaphore(kind: LocalActivityKind, concurrency: number): Semaphore {
  */
 const NOTIFIABLE_LOCAL_KINDS: ReadonlySet<LocalActivityKind> = new Set([
 	"paperRead",
-	"zoteroMigrate",
 	"layoutRun",
-	"nodeInstall",
-	"latexInstall",
 ]);
 
 type NotifyActivity = (input: {
@@ -257,7 +254,11 @@ export async function runLocalActivity<T>(
  * Job kinds scheduled exclusively by the Host (no frontend enqueue IPC).
  * Tracked alongside `TaskSpec` so every `JobKind` is accounted for at compile time.
  */
-export type HostOnlyJobKind = "recognizeMetadata";
+export type HostOnlyJobKind =
+	| "recognizeMetadata"
+	| "nodeInstall"
+	| "latexInstall"
+	| "zoteroMigrate";
 
 export type TaskSpec =
 	| ({
@@ -418,33 +419,50 @@ export function throwIfTaskCancelled(ctx: TaskExecutorContext): void {
  * {@link startTaskRuntime} so the initial running-job re-claim sees it.
  */
 export function registerTaskExecutor(
-	kind: JobKind,
+	kind: JobOfferPayload["kind"],
 	executor: TaskExecutor,
+	identity: object = executor,
 ): void {
-	registerJobExecutor(kind, (offer) => runTaskExecutor(offer, executor));
+	registerJobExecutor(
+		kind,
+		(offer) => runTaskExecutor(offer, executor),
+		identity,
+	);
 }
 
 /** Domain handlers return on success and throw on error. Only this adapter settles the job. */
 export function registerTaskHandler(
-	kind: JobKind,
-	handler: TaskExecutor,
+	kind: JobOfferPayload["kind"],
+	handler:
+		| TaskExecutor
+		| ((ctx: TaskExecutorContext) => Promise<undefined | { skipped: string }>),
 ): void {
-	registerTaskExecutor(kind, async (ctx) => {
-		try {
-			throwIfTaskCancelled(ctx);
-			await handler(ctx);
-			throwIfTaskCancelled(ctx);
-		} catch (error) {
-			const cancelled =
-				ctx.signal.aborted || isBackgroundTaskCancelledError(error);
-			await ctx.report({
-				state: cancelled ? "cancelled" : "failed",
-				error: cancelled ? undefined : errorText(error),
-			});
-			return;
-		}
-		await ctx.report({ progress: 100, state: "succeeded" });
-	});
+	registerTaskExecutor(
+		kind,
+		async (ctx) => {
+			let skipped: string | undefined;
+			try {
+				throwIfTaskCancelled(ctx);
+				const result = await handler(ctx);
+				if (result) skipped = result.skipped;
+				throwIfTaskCancelled(ctx);
+			} catch (error) {
+				const cancelled =
+					ctx.signal.aborted || isBackgroundTaskCancelledError(error);
+				await ctx.report({
+					state: cancelled ? "cancelled" : "failed",
+					error: cancelled ? undefined : errorText(error),
+				});
+				return;
+			}
+			await ctx.report(
+				skipped
+					? { state: "skipped", phase: skipped }
+					: { progress: 100, state: "succeeded" },
+			);
+		},
+		handler,
+	);
 }
 
 const activeExecutors = new Set<AbortController>();

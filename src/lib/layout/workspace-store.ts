@@ -7,7 +7,10 @@
  */
 
 import { commands, type Json } from "@/generated/bindings";
-import { migrateLegacyWorkspaceLayout } from "@/lib/layout/migrate";
+import {
+	confirmLegacyWorkspaceMigration,
+	migrateLegacyWorkspaceLayout,
+} from "@/lib/layout/migrate";
 import {
 	LAYOUT_SCHEMA_VERSION,
 	normalizeTreeExpanded,
@@ -22,9 +25,10 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 
-const WORKSPACE_WEB_PREFIX = "agentero.layout.workspace.v2::";
+const WORKSPACE_WEB_PREFIX = STORAGE_KEYS.workspaceLayoutPrefix;
 
 const cache = new Map<string, WorkspaceLayoutSnapshot>();
 const unreadableVaults = new Set<string>();
@@ -114,19 +118,17 @@ function applyWorkspacePatchToSnapshot(
 	};
 }
 
-function enqueueVaultWrite(vaultKey: string, work: () => Promise<void>): void {
-	const prev = vaultWriteQueues.get(vaultKey) ?? Promise.resolve();
-	const next = prev
-		.then(work)
-		.catch(() => {
-			// Best-effort persistence; never crash UI flows.
-		})
-		.finally(() => {
-			if (vaultWriteQueues.get(vaultKey) === next) {
-				vaultWriteQueues.delete(vaultKey);
-			}
-		});
-	vaultWriteQueues.set(vaultKey, next);
+function inVaultOrder<T>(vaultKey: string, work: () => Promise<T>): Promise<T> {
+	const result = (vaultWriteQueues.get(vaultKey) ?? Promise.resolve()).then(
+		work,
+	);
+	const release = () => {
+		if (vaultWriteQueues.get(vaultKey) === tail)
+			vaultWriteQueues.delete(vaultKey);
+	};
+	const tail = result.then(release, release);
+	vaultWriteQueues.set(vaultKey, tail);
+	return result;
 }
 
 /**
@@ -148,30 +150,38 @@ export async function preloadWorkspaceLayout(
 
 	try {
 		if (isTauri()) {
-			const res = await callCommand(
-				() => commands.layoutWorkspaceGet(vaultPath),
-				{
-					fallback: "layout_workspace_get failed",
-				},
-			);
-			if (opts?.isCurrent && !opts.isCurrent()) return null;
-			if (res.unreadable) {
-				unreadableVaults.add(vaultKey);
-				cache.delete(vaultKey);
-				return null;
-			}
-			unreadableVaults.delete(vaultKey);
-			let snapshot = normalizeSnapshot(vaultKey, res.snapshot);
-			if (!res.existed) {
-				const migrated = migrateLegacyWorkspaceLayout(vaultPath, opts?.storage);
-				if (migrated) {
-					snapshot = applyWorkspacePatchToSnapshot(
-						vaultKey,
-						snapshot,
-						migrated,
+			const initial = cache.get(vaultKey);
+			return await inVaultOrder(vaultKey, async () => {
+				const current = () =>
+					(!opts?.isCurrent || opts.isCurrent()) &&
+					initial === cache.get(vaultKey);
+				if (!current()) return cache.get(vaultKey) ?? null;
+				const res = await callCommand(
+					() => commands.layoutWorkspaceGet(vaultPath),
+					{
+						fallback: "layout_workspace_get failed",
+					},
+				);
+				if (!current()) return cache.get(vaultKey) ?? null;
+				if (res.unreadable) {
+					unreadableVaults.add(vaultKey);
+					cache.delete(vaultKey);
+					return null;
+				}
+				unreadableVaults.delete(vaultKey);
+				let snapshot = normalizeSnapshot(vaultKey, res.snapshot);
+				if (!res.existed) {
+					const migrated = migrateLegacyWorkspaceLayout(
+						vaultPath,
+						opts?.storage,
 					);
-					if (!perfActive()) {
-						enqueueVaultWrite(vaultKey, async () => {
+					if (migrated) {
+						snapshot = applyWorkspacePatchToSnapshot(
+							vaultKey,
+							snapshot,
+							migrated,
+						);
+						if (!perfActive()) {
 							await callCommand(
 								() =>
 									commands.layoutWorkspacePatch(vaultPath, {
@@ -183,13 +193,16 @@ export async function preloadWorkspaceLayout(
 									}),
 								{ fallback: "layout_workspace_patch failed" },
 							);
-						});
+							if (migrated.mainDock)
+								confirmLegacyWorkspaceMigration(opts?.storage);
+							if (!current()) return cache.get(vaultKey) ?? null;
+						}
 					}
 				}
-			}
-			if (snapshot) cache.set(vaultKey, snapshot);
-			else cache.delete(vaultKey);
-			return snapshot;
+				if (snapshot) cache.set(vaultKey, snapshot);
+				else cache.delete(vaultKey);
+				return snapshot;
+			});
 		}
 
 		// Non-Tauri Web / test path.
@@ -202,7 +215,12 @@ export async function preloadWorkspaceLayout(
 			const migrated = migrateLegacyWorkspaceLayout(vaultPath, targetStorage);
 			if (migrated) {
 				snapshot = applyWorkspacePatchToSnapshot(vaultKey, null, migrated);
-				if (!perfActive()) writeJsonStorage(key, snapshot, targetStorage);
+				if (
+					!perfActive() &&
+					writeJsonStorage(key, snapshot, targetStorage) &&
+					migrated.mainDock
+				)
+					confirmLegacyWorkspaceMigration(targetStorage);
 			}
 		}
 		if (snapshot) cache.set(vaultKey, snapshot);
@@ -277,7 +295,12 @@ export function markWorkspaceLayoutUnreadable(
 export function patchWorkspaceLayout(
 	vaultPath: string,
 	patch: WorkspaceLayoutPatch,
-	opts?: { label?: string; fresh?: boolean; storage?: StorageLike | null },
+	opts?: {
+		label?: string;
+		fresh?: boolean;
+		storage?: StorageLike | null;
+		onSaved?: () => void;
+	},
 ): void {
 	if (perfActive() || !canPersistWindow(opts)) return;
 	const vaultKey = normalizeVaultKey(vaultPath);
@@ -287,12 +310,14 @@ export function patchWorkspaceLayout(
 		cache.get(vaultKey) ?? getCachedWorkspaceLayout(vaultPath, opts);
 	const next = applyWorkspacePatchToSnapshot(vaultKey, current, patch);
 	cache.set(vaultKey, next);
-	if (patch.mainDock && !patch.clearMainDock) {
-		unreadableVaults.delete(vaultKey);
-	}
+	const saved = () => {
+		if (patch.mainDock && !patch.clearMainDock)
+			unreadableVaults.delete(vaultKey);
+		opts?.onSaved?.();
+	};
 
 	if (isTauri() && opts?.storage === undefined) {
-		enqueueVaultWrite(vaultKey, async () => {
+		void inVaultOrder(vaultKey, async () => {
 			await callCommand(
 				() =>
 					commands.layoutWorkspacePatch(vaultPath, {
@@ -310,13 +335,14 @@ export function patchWorkspaceLayout(
 					}),
 				{ fallback: "layout_workspace_patch failed" },
 			);
-		});
+			saved();
+		}).catch((error) => console.warn("Workspace layout save failed", error));
 		return;
 	}
 
 	const targetStorage =
 		opts?.storage === undefined ? webStorage() : opts.storage;
-	writeJsonStorage(webWorkspaceKey(vaultKey), next, targetStorage);
+	if (writeJsonStorage(webWorkspaceKey(vaultKey), next, targetStorage)) saved();
 }
 
 export function resetWorkspaceLayoutCacheForTests(): void {

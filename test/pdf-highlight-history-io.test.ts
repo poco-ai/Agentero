@@ -36,7 +36,7 @@ const caps = vi.hoisted(() => ({
 vi.mock("@embedpdf/core/react", () => ({
 	useCapability: () => ({ provides: caps.history }),
 }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/vault/file-change-gate", () => ({
 	listenVaultFileChangedGated: () => () => {},
 }));

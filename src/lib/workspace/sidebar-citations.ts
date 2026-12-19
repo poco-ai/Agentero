@@ -8,7 +8,8 @@ import {
 	completePdfNavigation,
 	type PdfNavigationTarget,
 } from "@/lib/pdf/pending-pdf-page";
-import { notifyError } from "@/lib/shell/notify";
+import { callCommandResult } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { normalizePathKey } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
@@ -67,9 +68,8 @@ export async function openSidebarCitation(
 		let targetReference: ResolvedAgentReference = reference;
 		let line: unknown;
 		if (reference.kind === "evidence") {
-			const evidence = await commands.agentResolveEvidence(
-				vault,
-				reference.href,
+			const evidence = await callCommandResult(() =>
+				commands.agentResolveEvidence(vault, reference.href),
 			);
 			if (evidence.status === "error") throw new Error(evidence.error.message);
 			const { fragment, line: evidenceLine } = evidenceLinkFragment(

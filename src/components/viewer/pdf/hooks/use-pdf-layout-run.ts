@@ -36,8 +36,8 @@ import {
 	layoutSidecarNeedsViewerReload,
 	layoutSidecarPath,
 } from "@/lib/pdf/layout/io";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";

@@ -2,8 +2,9 @@ import { useEffect } from "react";
 import { commands } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import i18n from "@/i18n";
+import { callCommandResult } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
-import { notifyError } from "@/lib/shell/notify";
 
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 
@@ -30,7 +31,9 @@ export function useInstitutionProxyHealth(): void {
 			checking = true;
 			localStorage.setItem(key, String(Date.now()));
 			try {
-				const result = await commands.institutionProxyProbe(null);
+				const result = await callCommandResult(() =>
+					commands.institutionProxyProbe(null),
+				);
 				if (
 					!cancelled &&
 					result.status === "error" &&

@@ -1,5 +1,5 @@
+import { createAuthClient } from "better-auth/client";
 import { organizationClient } from "better-auth/client/plugins";
-import { createAuthClient } from "better-auth/react";
 import { withTauri } from "tauri-plugin-better-auth/client";
 
 type AuthClientOptions = NonNullable<Parameters<typeof createAuthClient>[0]>;

@@ -967,7 +967,11 @@ pub fn spawn_layout_after_connector_pdf(
     if !has_local_pdf(&vault.join(&paper_rel)) {
         return;
     }
-    crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &paper_rel);
+    crate::features::paper::import::job_runners::spawn_layout_after_import(
+        Some(&app),
+        &vault,
+        &paper_rel,
+    );
 }
 
 /// Queue the layout follow-up for every paper in a finished Connector session,
@@ -990,7 +994,11 @@ pub fn spawn_layout_after_session_papers(ctrl: &ConnectorController, session_id:
         if !has_local_pdf(&vault.join(&paper)) {
             continue;
         }
-        crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &paper);
+        crate::features::paper::import::job_runners::spawn_layout_after_import(
+            Some(&app),
+            &vault,
+            &paper,
+        );
     }
 }
 

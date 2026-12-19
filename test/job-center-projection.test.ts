@@ -92,7 +92,7 @@ const mocks = vi.hoisted(() => {
 // Renderer jobs are offered to every window; these tests run as the winner.
 mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	status: "ok",
-	data: { ok: true, data: true },
+	data: { ok: true, data: { params: null } },
 });
 
 vi.mock("@/lib/platform/tauri", () => ({
@@ -369,7 +369,7 @@ describe("job task projection", () => {
 		// `job:changed` still projects the owned job in this window's panel.
 		mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
 			status: "ok",
-			data: { ok: true, data: false },
+			data: { ok: true, data: null },
 		});
 		mocks.emit("jobOffer", offer("job-claim-lose", "papers/b"));
 		await flush();
@@ -447,7 +447,7 @@ describe("job task projection", () => {
 				"A Paper",
 			],
 			[
-				{ mode: "localPdf", entries: [{ filePath: "/tmp/a.pdf" }] },
+				{ mode: "localPdf", firstFile: "a.pdf", entriesCount: 1 },
 				"fileUp",
 				"Import PDF",
 				"a.pdf",
@@ -495,7 +495,8 @@ describe("job task projection", () => {
 				id: "job-import-many",
 				params: {
 					mode: "localPdf",
-					entries: [{ filePath: "/tmp/a.pdf" }, { filePath: "/tmp/b.pdf" }],
+					firstFile: "a.pdf",
+					entriesCount: 2,
 				},
 			}),
 		);
@@ -556,7 +557,7 @@ describe("job task projection", () => {
 			paperPath: "",
 			progress: null,
 			phase: "queued",
-			params: { papers: [{ path: "papers/a" }, { path: "papers/b" }] },
+			params: { papersCount: 2 },
 		} as JobChangedSnapshot);
 		expect(task("job-refresh-1")?.kind).toBe("metadataRefresh");
 		expect(task("job-refresh-1")?.title).toBe("Sync publication info");
@@ -570,7 +571,7 @@ describe("job task projection", () => {
 			paperPath: "",
 			progress: 50,
 			phase: "1 / 2 · 1 updated · 0 failed · 0 not found",
-			params: { papers: [{ path: "papers/a" }, { path: "papers/b" }] },
+			params: { papersCount: 2 },
 		} as JobChangedSnapshot);
 		expect(task("job-refresh-1")?.progress).toBe(50);
 		expect(task("job-refresh-1")?.detail).toBe(
@@ -578,20 +579,20 @@ describe("job task projection", () => {
 		);
 	});
 
-	it("recovers initialActiveJobs after a transient jobList failure", async () => {
+	it("recovers initialActiveJobs after a transient jobActiveSnapshot failure", async () => {
 		mocks.tauri = true;
 		const activeJob = layoutJob({ id: "job-recover-1", state: "running" });
 		mocks
-			.commandSpy("jobList")
+			.commandSpy("jobActiveSnapshot")
 			.mockRejectedValueOnce(new Error("host busy"))
 			.mockResolvedValueOnce({
 				status: "ok",
-				data: { ok: true, data: [activeJob] },
+				data: { ok: true, data: { watermark: 0, jobs: [activeJob] } },
 			});
 		const unsub = subscribeJobs(() => undefined);
 		try {
 			await flush();
-			// Second call retries jobList instead of staying permanently rejected.
+			// Second call retries jobActiveSnapshot instead of staying permanently rejected.
 			const jobs = await initialActiveJobs();
 			expect(jobs.map((j) => j.id)).toEqual(["job-recover-1"]);
 		} finally {
@@ -601,9 +602,9 @@ describe("job task projection", () => {
 
 	it("ref-counts startTaskRuntime across overlapping mounts and unmounts", async () => {
 		mocks.tauri = true;
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
-			data: { ok: true, data: [] },
+			data: { ok: true, data: { watermark: 0, jobs: [] } },
 		});
 		const disposeA = startTaskRuntime();
 		const disposeB = startTaskRuntime();
@@ -627,9 +628,9 @@ describe("job task projection", () => {
 
 	it("drops out-of-order and duplicate job snapshots using monotonic seq", async () => {
 		mocks.tauri = true;
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
-			data: { ok: true, data: [] },
+			data: { ok: true, data: { watermark: 0, jobs: [] } },
 		});
 		const seen: Array<{ seq: number; progress: number | null | undefined }> =
 			[];
@@ -672,19 +673,22 @@ describe("job task projection", () => {
 		registerTaskExecutor("layoutAnalyze", async (ctx) => {
 			executed.push(ctx.jobId);
 		});
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
 			data: {
 				ok: true,
-				data: [
-					layoutJob({
-						id: "job-vault-b-running",
-						vaultId: "/vault-b",
-						vaultPath: "/vault-b",
-						state: "running",
-						seq: 2,
-					}),
-				],
+				data: {
+					watermark: 2,
+					jobs: [
+						layoutJob({
+							id: "job-vault-b-running",
+							vaultId: "/vault-b",
+							vaultPath: "/vault-b",
+							state: "running",
+							seq: 2,
+						}),
+					],
+				},
 			},
 		});
 
@@ -753,11 +757,14 @@ describe("job task projection", () => {
 
 	it("skips HUD projection, progress listener, and running-offer recovery in popout mode", async () => {
 		mocks.tauri = true;
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
 			data: {
 				ok: true,
-				data: [layoutJob({ id: "job-popout-skip", state: "running" })],
+				data: {
+					watermark: 0,
+					jobs: [layoutJob({ id: "job-popout-skip", state: "running" })],
+				},
 			},
 		});
 		const dispose = startTaskRuntime({

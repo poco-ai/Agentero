@@ -122,7 +122,7 @@ describe("task executor abort", () => {
 	it("aborts when the host marks the job failed and drops a late success", async () => {
 		mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
 			status: "ok",
-			data: { ok: true, data: true },
+			data: { ok: true, data: { params: null } },
 		});
 		let finished = false;
 		registerTaskExecutor("layoutAnalyze", async (ctx) => {

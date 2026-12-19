@@ -10,6 +10,7 @@ pub mod properties;
 pub mod reading_progress;
 mod schema;
 pub mod sidecar;
+mod transfer;
 
 pub use crate::features::paper::capabilities::{
     find_local_pdf, has_local_pdf, has_local_tex, has_paper_md, probe_paper_caps, CapsCache,
@@ -193,15 +194,15 @@ pub fn migrate_paper_between_vaults(
             to_vault.display()
         )));
     }
-    if from_vault == to_vault {
+    if from_vault.canonicalize()? == to_vault.canonicalize()? {
         return Err(AppError::message(
             "source and destination vault are the same; use move_paper_under instead",
         ));
     }
 
     let from = sanitize_vault_rel(from_rel).map_err(AppError::message)?;
-    if from == "papers" {
-        return Err(AppError::message("cannot move papers/ root"));
+    if !from.starts_with("papers/") {
+        return Err(AppError::message("source must be under papers/"));
     }
 
     let to_parent = {
@@ -239,7 +240,7 @@ pub fn migrate_paper_between_vaults(
     // Stage both catalog changes on one connection. A failed constraint or preview
     // leaves both catalogs and the filesystem intact. Copy every catalog column,
     // including internal flags that are deliberately absent from PaperRecord.
-    let mut conn = if preview {
+    let conn = if preview {
         rusqlite::Connection::open_with_flags(
             catalog_db_path(to_vault),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -252,16 +253,20 @@ pub fn migrate_paper_between_vaults(
         "ATTACH DATABASE ?1 AS origin",
         [catalog_db_path(from_vault).to_string_lossy().as_ref()],
     )?;
+    // Only this short-lived transfer connection needs durable, independent
+    // commits. In WAL mode a single ATTACH commit cannot make both files atomic.
+    if !preview {
+        conn.execute_batch("PRAGMA main.synchronous=FULL; PRAGMA origin.synchronous=FULL;")?;
+    }
     let behavior = if preview {
         rusqlite::TransactionBehavior::Deferred
     } else {
         rusqlite::TransactionBehavior::Immediate
     };
-    let tx = conn.transaction_with_behavior(behavior)?;
-    let pattern = crate::sqlite::descendant_path_pattern(&from);
+    let tx = rusqlite::Transaction::new_unchecked(&conn, behavior)?;
     let exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!')",
-        rusqlite::params![from, pattern],
+        "SELECT EXISTS(SELECT 1 FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
+        rusqlite::params![from],
         |r| r.get(0),
     )?;
     if !exists {
@@ -270,7 +275,7 @@ pub fn migrate_paper_between_vaults(
             format!("Paper not found: {from}"),
         ));
     }
-    tx.execute("CREATE TEMP TABLE transfer_rows AS SELECT * FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!'",rusqlite::params![from,pattern])?;
+    tx.execute("CREATE TEMP TABLE transfer_rows AS SELECT * FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1",rusqlite::params![from])?;
     let duplicate: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM transfer_rows INNER JOIN main.papers USING(id))",
         [],
@@ -286,122 +291,40 @@ pub fn migrate_paper_between_vaults(
         "UPDATE transfer_rows SET path=?2 || substr(path,length(?1)+1), updated_at=?3",
         rusqlite::params![from, to, crate::time::now_rfc3339_millis()],
     )?;
+    let taken: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM transfer_rows WHERE path IN (SELECT path FROM main.papers)
+            OR path IN (SELECT path FROM main.pdf_page_counts)
+            OR path IN (SELECT path FROM main.paper_reading_progress))",
+        [],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(AppError::domain(
+            "already_exists",
+            "Destination contains an existing catalog path",
+        ));
+    }
     if preview {
-        let taken: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM transfer_rows INNER JOIN main.papers USING(path))",
-            [],
-            |r| r.get(0),
-        )?;
-        if taken {
-            return Err(AppError::domain(
-                "already_exists",
-                "Destination contains an existing catalog path",
-            ));
-        }
         return Ok(to);
     }
     // Source and destination are migrated to the same schema by ensure_catalog.
     tx.execute("INSERT INTO main.papers SELECT * FROM transfer_rows", [])?;
-    tx.execute("INSERT INTO main.pdf_page_counts(path,page_count) SELECT ?3 || substr(path,length(?1)+1),page_count FROM origin.pdf_page_counts WHERE path=?1 OR path LIKE ?2 ESCAPE '!'",rusqlite::params![from,pattern,to])?;
     tx.execute(
-        "DELETE FROM origin.pdf_page_counts WHERE path=?1 OR path LIKE ?2 ESCAPE '!'",
-        rusqlite::params![from, pattern],
+        "INSERT INTO main.pdf_page_counts(path,page_count)
+         SELECT ?2 || substr(path,length(?1)+1),page_count FROM origin.pdf_page_counts
+         WHERE path IN (SELECT path FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
+        rusqlite::params![from,to],
     )?;
     tx.execute(
-        "DELETE FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!'",
-        rusqlite::params![from, pattern],
+        "INSERT INTO main.paper_reading_progress(path,current_page,furthest_page,page_count,finished,updated_at)
+         SELECT ?2 || substr(path,length(?1)+1),current_page,furthest_page,page_count,finished,updated_at
+         FROM origin.paper_reading_progress WHERE path IN
+         (SELECT path FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
+        rusqlite::params![from,to],
     )?;
-    move_dir_all(&from_abs, &to_abs)?;
-    if let Err(error) = tx.commit() {
-        move_dir_all(&to_abs, &from_abs).map_err(|rollback| {
-            AppError::domain(
-                "recovery_required",
-                format!("Catalog commit failed ({error}); restore {to} to {from}: {rollback}"),
-            )
-        })?;
-        return Err(error.into());
-    }
+    transfer::finish(tx, &conn, from_vault, &from, to_vault, &to)?;
     sidecar::retry_pending(to_vault, &conn, None);
     Ok(to)
-}
-
-/// Move a directory tree, trying a fast rename first and falling back to
-/// copy-and-delete when the source and destination are on different devices.
-fn move_dir_all(src: &Path, dst: &Path) -> Result<(), AppError> {
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    match std::fs::rename(src, dst) {
-        Ok(()) => return Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {}
-        Err(e) => return Err(e.into()),
-    }
-    let staging = tempfile::Builder::new()
-        .prefix(".agentero-move-")
-        .tempdir_in(
-            src.parent()
-                .ok_or_else(|| AppError::message("Missing source parent"))?,
-        )?;
-    let original = staging.path().join("paper");
-    std::fs::rename(src, &original)?;
-    let created_target = !dst.exists();
-    if let Err(error) = copy_dir_all(&original, dst) {
-        // Never leave a half-copied target behind: it would block the retry
-        // with "target already exists" while the source is still intact.
-        if created_target {
-            let _ = std::fs::remove_dir_all(dst);
-        }
-        if let Err(restore) = std::fs::rename(&original, src) {
-            let backup = staging.keep();
-            return Err(AppError::domain(
-                "recovery_required",
-                format!(
-                    "Copy failed ({error}); restore backup {}: {restore}",
-                    backup.display()
-                ),
-            ));
-        }
-        return Err(error);
-    }
-    Ok(())
-}
-
-fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), AppError> {
-    if !src.is_dir() {
-        return Err(AppError::message(format!(
-            "source is not a directory: {}",
-            src.display()
-        )));
-    }
-    std::fs::create_dir_all(dst)?;
-    for entry in walkdir::WalkDir::new(src) {
-        let entry = entry.map_err(|e| AppError::message(e.to_string()))?;
-        let rel = entry
-            .path()
-            .strip_prefix(src)
-            .map_err(|_| AppError::message("walkdir entry outside source"))?;
-        let target = dst.join(rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&target)?;
-        } else if entry.file_type().is_file() {
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::copy(entry.path(), &target)?;
-        } else if entry.file_type().is_symlink() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::symlink;
-                let link_target = std::fs::read_link(entry.path())?;
-                symlink(link_target, &target)?;
-            }
-            #[cfg(not(unix))]
-            {
-                return Err(AppError::domain("unsupported_link","Cannot migrate a paper containing symbolic links across volumes on this platform"));
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

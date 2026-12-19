@@ -48,6 +48,7 @@ export const PADDLE_ASSUMED_RENDER_DPI = 144;
 export async function invokeLayoutRemoteAnalyzePdf(args: {
 	provider: string;
 	pdfBase64: string;
+	source?: { path: string; identity: string } | null;
 	fileName?: string;
 	apiKey?: string;
 	requestId?: string;
@@ -57,14 +58,17 @@ export async function invokeLayoutRemoteAnalyzePdf(args: {
 	// Wire boxes keep serde `null` on absent score/coordinate numbers and add
 	// `renderedPages`; the converters below treat null like the old payload.
 	return (await callCommand(() =>
-		commands.layoutRemoteAnalyzePdf({
-			provider: args.provider,
-			pdfBase64: args.pdfBase64,
-			fileName: args.fileName ?? null,
-			apiKey: args.apiKey ?? null,
-			requestId: args.requestId ?? null,
-			pageCount: args.pageCount ?? null,
-		}),
+		commands.layoutRemoteAnalyzePdf(
+			{
+				provider: args.provider,
+				pdfBase64: args.pdfBase64,
+				fileName: args.fileName ?? null,
+				apiKey: args.apiKey ?? null,
+				requestId: args.requestId ?? null,
+				pageCount: args.pageCount ?? null,
+			},
+			args.source ?? null,
+		),
 	)) as LayoutRemoteAnalyzePdfResult;
 }
 

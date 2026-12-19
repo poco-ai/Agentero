@@ -57,7 +57,7 @@ import {
 	setBackgroundTasksExpanded,
 } from "@/lib/jobs/background-tasks";
 import { MOTION_MS, prefersReducedMotion } from "@/lib/platform/motion";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
 /** Dwell before expanding detail from the ring (avoids flicker on pass-over). */

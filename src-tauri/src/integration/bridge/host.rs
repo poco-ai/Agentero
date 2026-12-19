@@ -1139,6 +1139,7 @@ async fn dispatch_agent_rpc(
         "agent_respond_permission" => {
             let request: PermissionResponseRequest = serde_json::from_value(params)?;
             api_result_data(Ok(agent_service::respond_permission(
+                None,
                 app.state::<PermissionGate>().inner(),
                 request,
             )))
@@ -1146,6 +1147,7 @@ async fn dispatch_agent_rpc(
         "agent_respond_elicitation" => {
             let request: ElicitationResponseRequest = serde_json::from_value(params)?;
             api_result_data(Ok(agent_service::respond_elicitation(
+                None,
                 app.state::<crate::features::agent::ElicitationGate>()
                     .inner(),
                 request,
@@ -1154,6 +1156,7 @@ async fn dispatch_agent_rpc(
         "agent_respond_ask_user" => {
             let request: AskUserResponseRequest = serde_json::from_value(params)?;
             api_result_data(Ok(agent_service::respond_ask_user(
+                None,
                 app.state::<crate::features::agent::AskUserGate>().inner(),
                 request,
             )))

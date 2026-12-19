@@ -18,45 +18,6 @@ use tokio::sync::oneshot;
 /// `Some(option_id)` selects that option; `None` cancels the request.
 pub type PermissionAnswer = Option<String>;
 
-/// Process-wide table of permission requests awaiting a user decision.
-/// Cheap to clone — all clones share the same underlying table.
-#[derive(Clone, Default)]
-pub struct PermissionGate {
-    pending: Arc<Mutex<HashMap<String, oneshot::Sender<PermissionAnswer>>>>,
-}
-
-impl PermissionGate {
-    pub fn new() -> Self {
-        Self {
-            pending: Arc::new(Mutex::new(HashMap::new())),
-        }
-    }
-
-    /// Register a pending request; returns a receiver that resolves when the
-    /// frontend answers (or the sender is dropped on cleanup).
-    pub fn register(&self, request_id: &str) -> oneshot::Receiver<PermissionAnswer> {
-        let (tx, rx) = oneshot::channel();
-        if let Ok(mut g) = self.pending.lock() {
-            g.insert(request_id.to_string(), tx);
-        }
-        rx
-    }
-
-    /// Resolve a pending request with the user's choice. Returns false when the
-    /// request is unknown (already answered / timed out).
-    pub fn resolve(&self, request_id: &str, answer: PermissionAnswer) -> bool {
-        let tx = self
-            .pending
-            .lock()
-            .ok()
-            .and_then(|mut g| g.remove(request_id));
-        match tx {
-            Some(tx) => tx.send(answer).is_ok(),
-            None => false,
-        }
-    }
-}
-
 /// User decision for a pending elicitation.
 #[derive(Debug, Clone)]
 pub enum ElicitationAnswer {
@@ -64,40 +25,6 @@ pub enum ElicitationAnswer {
     Accept(BTreeMap<String, ElicitationFieldValue>),
     Decline,
     Cancel,
-}
-
-/// Process-wide table of elicitation requests awaiting a user decision.
-#[derive(Clone, Default)]
-pub struct ElicitationGate {
-    pending: Arc<Mutex<HashMap<String, oneshot::Sender<ElicitationAnswer>>>>,
-}
-
-impl ElicitationGate {
-    pub fn new() -> Self {
-        Self {
-            pending: Arc::new(Mutex::new(HashMap::new())),
-        }
-    }
-
-    pub fn register(&self, request_id: &str) -> oneshot::Receiver<ElicitationAnswer> {
-        let (tx, rx) = oneshot::channel();
-        if let Ok(mut g) = self.pending.lock() {
-            g.insert(request_id.to_string(), tx);
-        }
-        rx
-    }
-
-    pub fn resolve(&self, request_id: &str, answer: ElicitationAnswer) -> bool {
-        let tx = self
-            .pending
-            .lock()
-            .ok()
-            .and_then(|mut g| g.remove(request_id));
-        match tx {
-            Some(tx) => tx.send(answer).is_ok(),
-            None => false,
-        }
-    }
 }
 
 /// User decision for a pending Grok ask-user request.
@@ -110,36 +37,118 @@ pub enum AskUserAnswer {
     Cancelled,
 }
 
-/// Process-wide table of ask-user requests awaiting a UI decision.
-#[derive(Clone, Default)]
-pub struct AskUserGate {
-    pending: Arc<Mutex<HashMap<String, oneshot::Sender<AskUserAnswer>>>>,
+use crate::host::AgentWindowEvent;
+use crate::runtime::events::AgentEventEmitter;
+use std::sync::RwLock;
+
+pub type PermissionGate = InteractionGate<PermissionAnswer>;
+pub type ElicitationGate = InteractionGate<ElicitationAnswer>;
+pub type AskUserGate = InteractionGate<AskUserAnswer>;
+
+struct Pending<A> {
+    tx: oneshot::Sender<A>,
+    owner: Arc<RwLock<String>>,
+    session: String,
+    event: AgentWindowEvent,
+    identity: Arc<()>,
 }
 
-impl AskUserGate {
-    pub fn new() -> Self {
+#[derive(Clone)]
+pub struct InteractionGate<A> {
+    pending: Arc<Mutex<HashMap<String, Pending<A>>>>,
+}
+
+impl<A> Default for InteractionGate<A> {
+    fn default() -> Self {
         Self {
-            pending: Arc::new(Mutex::new(HashMap::new())),
+            pending: Arc::default(),
         }
     }
+}
 
-    pub fn register(&self, request_id: &str) -> oneshot::Receiver<AskUserAnswer> {
+// This guard is captured before the first poll. Dropping an unpolled future
+// (or timing out during a turn) must also release its sender.
+struct Registration<'a, A> {
+    gate: &'a InteractionGate<A>,
+    id: String,
+    identity: Arc<()>,
+}
+
+impl<A> Drop for Registration<'_, A> {
+    fn drop(&mut self) {
+        let mut table = self.gate.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if table
+            .get(&self.id)
+            .is_some_and(|entry| Arc::ptr_eq(&entry.identity, &self.identity))
+        {
+            table.remove(&self.id);
+        }
+    }
+}
+
+impl<A> InteractionGate<A> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn register(
+        &self,
+        app: &AgentEventEmitter,
+        id: &str,
+        session: &str,
+        event: AgentWindowEvent,
+    ) -> impl std::future::Future<Output = Result<A, oneshot::error::RecvError>> + '_ {
         let (tx, rx) = oneshot::channel();
-        if let Ok(mut g) = self.pending.lock() {
-            g.insert(request_id.to_string(), tx);
+        let guard = Registration {
+            gate: self,
+            id: id.to_owned(),
+            identity: Arc::new(()),
+        };
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                id.to_owned(),
+                Pending {
+                    tx,
+                    owner: app.window_binding(),
+                    session: session.to_owned(),
+                    event: event.clone(),
+                    identity: guard.identity.clone(),
+                },
+            );
+        app.emit(event);
+        async move {
+            let _guard = guard;
+            rx.await
         }
-        rx
     }
 
-    pub fn resolve(&self, request_id: &str, answer: AskUserAnswer) -> bool {
-        let tx = self
-            .pending
-            .lock()
-            .ok()
-            .and_then(|mut g| g.remove(request_id));
-        match tx {
-            Some(tx) => tx.send(answer).is_ok(),
-            None => false,
+    pub fn resolve(&self, id: &str, answer: A, caller: Option<&str>) -> bool {
+        let mut table = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = table.get(id) else {
+            return false;
+        };
+        let binding = entry.owner.clone();
+        let owner = binding.read().unwrap_or_else(|e| e.into_inner());
+        if caller.is_some_and(|label| label != owner.as_str()) {
+            return false;
         }
+        table
+            .remove(id)
+            .is_some_and(|entry| entry.tx.send(answer).is_ok())
+    }
+
+    pub fn pending_for(&self, label: &str, sessions: &[String]) -> Vec<AgentWindowEvent> {
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|request| {
+                sessions.contains(&request.session)
+                    && *request.owner.read().unwrap_or_else(|e| e.into_inner()) == label
+            })
+            .map(|request| request.event.clone())
+            .collect()
     }
 }

@@ -9,6 +9,12 @@
 module.exports = {
 	forbidden: [
 		{
+			name: "vault-does-not-orchestrate-workspace",
+			severity: "error",
+			from: { path: "^src/lib/vault/" },
+			to: { path: "^src/lib/workspace/" },
+		},
+		{
 			name: "ai-primitives-stay-generic",
 			comment: "Upstream AI primitives must remain independently upgradeable.",
 			severity: "error",

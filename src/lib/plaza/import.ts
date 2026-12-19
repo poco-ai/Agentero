@@ -22,7 +22,11 @@ import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { notifyOpenReviewDownloadIssue } from "@/lib/paper/openreview-download";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 export type PlazaImportRequest = {

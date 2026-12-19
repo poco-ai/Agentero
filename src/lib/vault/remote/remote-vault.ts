@@ -11,6 +11,7 @@ import {
 import type { CatalogEntry, ProbeResult } from "@/lib/agent/api-types";
 import { callCommand } from "@/lib/platform/ipc";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 
 export type { RemoteSessionInfo };
@@ -37,7 +38,7 @@ export type RecentRemoteVault = {
 	label: string;
 };
 
-const RECENT_REMOTE_KEY = "agentero-recent-remote-vaults";
+const RECENT_REMOTE_KEY = STORAGE_KEYS.recentRemoteVaults;
 const MAX_RECENT = 8;
 
 export function getRecentRemoteVaults(): RecentRemoteVault[] {
@@ -315,7 +316,7 @@ export async function remoteCacheClear(
 }
 
 /** Session-scoped display metadata (not the handle itself). */
-const SESSION_META_KEY = "agentero-remote-session-meta";
+const SESSION_META_KEY = STORAGE_KEYS.remoteSessionMeta;
 
 export function saveRemoteSessionMeta(info: RemoteSessionInfo): void {
 	try {

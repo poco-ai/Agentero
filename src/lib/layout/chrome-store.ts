@@ -42,9 +42,10 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 
-export const CHROME_LAYOUT_WEB_KEY = "agentero.layout.chrome.v2";
+export const CHROME_LAYOUT_WEB_KEY = STORAGE_KEYS.chromeLayout;
 
 type ChromeLayoutStoreState = {
 	chrome: ChromeLayoutState;

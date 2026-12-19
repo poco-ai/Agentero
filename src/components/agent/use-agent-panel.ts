@@ -60,15 +60,16 @@ import {
 	seedVisualDraftSession,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { featureWindowLabel } from "@/lib/shell/feature-window";
-import { notifyError } from "@/lib/shell/notify";
 import {
-	broadcastAgentSessionHandoff,
 	listenAgentSessionHandoff,
+	matchesHandoffVault,
 	newDeliveryId,
 	registerAgentHandoffReaders,
+	sendAgentSessionHandoff,
 } from "@/lib/shell/workspace-broadcast";
 import { currentWindowLabel } from "@/lib/workspace/store";
 
@@ -270,7 +271,7 @@ export function useAgentPanel({
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		warming,
-		agentListenersReady,
+		agentListenersReady: runtimeReady,
 		setAgentListenersReady,
 		usage,
 		setUsage,
@@ -393,6 +394,7 @@ export function useAgentPanel({
 	} = runtime;
 
 	const {
+		interactionsReady,
 		permissionRequest,
 		setPermissionRequest,
 		elicitationRequest,
@@ -404,6 +406,8 @@ export function useAgentPanel({
 		setToolAskUserRequest,
 		ownsSession: isChatOwnedSession,
 	});
+
+	const agentListenersReady = runtimeReady && interactionsReady;
 
 	/** Request-shaping context for the send pipeline (agent/model selection). */
 	const turnConfig = {
@@ -613,6 +617,10 @@ export function useAgentPanel({
 		if (!isRailScope || !agentListenersReady || !isTauri()) return;
 		const targetLabel = currentWindowLabel();
 		if (targetLabel !== featureWindowLabel("agent")) return;
+		const sourceLabel = new URLSearchParams(window.location.search).get(
+			"source_label",
+		);
+		if (!sourceLabel || sourceLabel === targetLabel) return;
 		const targetInstance = newDeliveryId();
 		let active = true;
 		const pending = listenAgentSessionHandoff((payload) => {
@@ -621,7 +629,8 @@ export function useAgentPanel({
 				payload.kind !== "snapshot" ||
 				payload.targetLabel !== targetLabel ||
 				payload.targetInstance !== targetInstance ||
-				payload.vaultPath !== vaultPath
+				payload.sourceLabel !== sourceLabel ||
+				!matchesHandoffVault(vaultPath, payload.vaultPath)
 			)
 				return;
 			applyAgentSessionHandoffOnce(payload);
@@ -630,8 +639,9 @@ export function useAgentPanel({
 		void pending.then(
 			() => {
 				if (active)
-					broadcastAgentSessionHandoff({
+					sendAgentSessionHandoff({
 						kind: "ready",
+						sourceLabel,
 						targetLabel,
 						targetInstance,
 						vaultPath,
@@ -652,7 +662,7 @@ export function useAgentPanel({
 			!isRailScope ||
 			!handoff ||
 			!agentListenersReady ||
-			handoff.vaultPath !== vaultPath
+			!matchesHandoffVault(vaultPath, handoff.vaultPath)
 		)
 			return;
 		if (handoff.targetLabel !== currentWindowLabel()) return;
@@ -710,7 +720,7 @@ export function useAgentPanel({
 			setAskUserRequest(handoff.askUserRequest);
 		}
 		// Rebinding before these refs are populated drops fast terminal events.
-		broadcastAgentSessionHandoff({
+		sendAgentSessionHandoff({
 			kind: "ack",
 			deliveryId: handoff.deliveryId,
 			sourceLabel: handoff.sourceLabel,

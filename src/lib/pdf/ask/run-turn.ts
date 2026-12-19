@@ -23,8 +23,8 @@ import type { AgentRunRefs, MutableRef } from "@/lib/agent/run-attach";
 import { errorText } from "@/lib/core/error";
 import { newMessageId } from "@/lib/pdf/ask/io";
 import type { PdfAskMessage, PdfAskThread } from "@/lib/pdf/ask/types";
+import { notifyError } from "@/lib/platform/notify";
 import { loadSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
 import { resolveTranslateAgent } from "@/lib/translate";
 
 export type ResolvedAskAgent = Awaited<

@@ -10,16 +10,15 @@
 import { useEffect } from "react";
 import { events, type UiRequestPayload } from "@/generated/bindings";
 import { takePendingUiRequest } from "@/lib/cli/api";
-import { errorText } from "@/lib/core/error";
+import { listenPending } from "@/lib/cli/pending";
 import { matchesVault } from "@/lib/core/path";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
-import { notifyError } from "@/lib/shell/notify";
-import { openLocalVaultPath } from "@/lib/vault/actions";
 import { joinVaultPath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
 import { getActiveTabId, getTabs } from "@/lib/workspace/store";
 import { findCanonicalTab, type SplitDirection } from "@/lib/workspace/tabs";
+import { openLocalVaultPath } from "@/lib/workspace/vault-actions";
 
 const SPLIT_DIRECTIONS: readonly SplitDirection[] = [
 	"left",
@@ -45,67 +44,72 @@ async function ensureVault(vaultPath: string): Promise<boolean> {
 	return matchesVault(vaultStore.getState().vaultPath, vaultPath);
 }
 
-async function dispatch(payload: UiRequestPayload): Promise<void> {
+async function dispatch(payload: UiRequestPayload): Promise<boolean> {
 	const vaultPath = payload.vaultPath?.trim();
 	const rel = payload.path?.trim();
 
 	switch (payload.action) {
 		case "open-paper": {
-			if (!vaultPath || !rel) return;
-			if (!(await ensureVault(vaultPath))) return;
-			const activeVault = vaultStore.getState().vaultPath;
-			if (!activeVault) return;
 			const { openPaper } = await import("@/lib/workspace/actions");
+			if (!vaultPath || !rel) return true;
+			if (!(await ensureVault(vaultPath))) return false;
+			const activeVault = vaultStore.getState().vaultPath;
+			if (!activeVault || !matchesVault(activeVault, vaultPath)) return false;
 			openPaper(joinVaultPath(activeVault, rel));
-			return;
+			return true;
 		}
 		case "open-path": {
-			if (!vaultPath || !rel) return;
-			if (!(await ensureVault(vaultPath))) return;
+			if (!vaultPath || !rel) return true;
+			if (!(await ensureVault(vaultPath))) return false;
 			const { openVaultRel } = await import("@/lib/workspace/actions");
+			if (!matchesVault(vaultStore.getState().vaultPath, vaultPath))
+				return false;
 			openVaultRel(rel);
-			return;
+			return true;
 		}
 		case "close-path": {
-			if (!vaultPath || !rel) return;
+			if (!vaultPath || !rel) return true;
 			// Closing only makes sense inside the active Vault.
 			const activeVault = vaultStore.getState().vaultPath;
 			if (!activeVault || !matchesVault(activeVault, vaultPath)) {
-				return;
+				return true;
 			}
-			const { closeTabsUnderPath } = await import("@/lib/workspace/actions");
-			closeTabsUnderPath(joinVaultPath(activeVault, rel));
-			return;
+			const { requestCloseTabsUnderPath } = await import(
+				"@/lib/workspace/close-tabs"
+			);
+			if (!matchesVault(vaultStore.getState().vaultPath, activeVault))
+				return false;
+			return requestCloseTabsUnderPath(joinVaultPath(activeVault, rel));
 		}
 		case "open-window": {
 			const view = payload.window?.trim();
 			if (view === "settings") {
-				const { openSettingsWindow } = await import(
+				const { tryOpenSettingsWindow } = await import(
 					"@/lib/shell/settings-window"
 				);
-				openSettingsWindow(payload.section?.trim() || "general");
-				return;
+				return tryOpenSettingsWindow(payload.section?.trim() || "general");
 			}
 			if (view === "agent" || view === "annotations") {
 				const { openFeatureWindow } = await import(
 					"@/lib/shell/feature-window"
 				);
-				await openFeatureWindow(view);
+				return openFeatureWindow(view);
 			}
-			return;
+			return true;
 		}
 		case "split": {
-			if (!vaultPath) return;
-			if (!(await ensureVault(vaultPath))) return;
-			const activeVault = vaultStore.getState().vaultPath;
-			if (!activeVault) return;
 			const { openTab, splitActivePane } = await import(
 				"@/lib/workspace/actions"
 			);
+			if (!vaultPath) return true;
+			if (!(await ensureVault(vaultPath))) return false;
+			const activeVault = vaultStore.getState().vaultPath;
+			if (!activeVault || !matchesVault(activeVault, vaultPath)) return false;
+
 			// No path → split the active pane (⌘\ semantics).
 			if (!rel) {
 				splitActivePane();
-				return;
+				return true;
 			}
 			const reference = payload.reference?.trim();
 			const referencePath = reference
@@ -120,62 +124,19 @@ async function dispatch(payload: UiRequestPayload): Promise<void> {
 					referencePanelId,
 				},
 			});
-			return;
+			return true;
 		}
 	}
+	return true;
 }
 
 export function useUiRequest(): void {
 	useEffect(() => {
 		if (!isTauri()) return;
-		let cancelled = false;
-		/** In-flight key so event + pending take do not double-open. */
-		let inflight: string | null = null;
-		let generation = 0;
-
-		const handle = async (payload: UiRequestPayload | null | undefined) => {
-			if (!payload?.action || cancelled) return;
-			const key = JSON.stringify(payload);
-			if (inflight === key) return;
-			const gen = ++generation;
-			inflight = key;
-			try {
-				// Host emits and also queues pending; drain the concurrent pair.
-				try {
-					await takePendingUiRequest();
-				} catch {
-					// Older Host or no pending — fine.
-				}
-				if (cancelled || gen !== generation) return;
-				await dispatch(payload);
-			} catch (error) {
-				notifyError(errorText(error));
-			} finally {
-				if (gen === generation) {
-					inflight = null;
-				}
-			}
-		};
-
-		const off = listenWindowEventSafe(events.uiRequest, (payload) => {
-			void handle(payload);
-		});
-
-		// Startup race: Host may have queued a request before we listened.
-		void (async () => {
-			try {
-				const pending = await takePendingUiRequest();
-				if (!cancelled && pending) {
-					await handle(pending);
-				}
-			} catch {
-				// Non-fatal when the command is unavailable (older Host).
-			}
-		})();
-
-		return () => {
-			cancelled = true;
-			off();
-		};
+		return listenPending(
+			(wake) => listenWindowEventSafe(events.uiRequest, wake),
+			takePendingUiRequest,
+			dispatch,
+		);
 	}, []);
 }

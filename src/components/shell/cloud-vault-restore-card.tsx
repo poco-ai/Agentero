@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatLocaleTimestamp } from "@/i18n";
 import { cn } from "@/lib/core/utils";
-import { errorMessage, notifyError } from "@/lib/shell/notify";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import type { SyncProgressEvent } from "@/lib/sync/api";
 import {
 	type CloudVaultItem,

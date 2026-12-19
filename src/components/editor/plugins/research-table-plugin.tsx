@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useWikiNav } from "@/hooks/wiki-nav-context";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	listResearchTables,
 	type ResearchTableSummary,
@@ -38,7 +39,6 @@ import {
 	previewRows,
 	type ResearchTable,
 } from "@/lib/research-table/model";
-import { notifyError } from "@/lib/shell/notify";
 import { joinVaultPath, readVaultFile } from "@/lib/vault";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 

@@ -366,6 +366,7 @@ export function patchFromTabResources(
 		imageUrl: res.imageUrl,
 		notesPath: res.notesPath,
 		notesSeed: res.notesSeed,
+		notesMissing: res.notesMissing,
 		markdownSeed: res.markdownSeed,
 		textSeed: res.textSeed ?? "",
 		seedKey: 1,

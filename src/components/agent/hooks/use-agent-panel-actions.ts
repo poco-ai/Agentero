@@ -33,7 +33,7 @@ import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /** A fork or sub-agent continues its parent's papers, so both papers keep listing it. */
 function inheritSessionPapers(

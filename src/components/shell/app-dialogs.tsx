@@ -34,7 +34,7 @@ import {
 	setZoteroOpen,
 	setZoteroSyncOpen,
 } from "@/lib/shell/ui-store";
-import { refreshAll } from "@/lib/vault/actions";
+import { refreshAll } from "@/lib/workspace/vault-actions";
 
 export function AppDialogs() {
 	const vaultPath = useVaultStore((s) => s.vaultPath);

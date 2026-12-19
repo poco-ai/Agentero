@@ -15,7 +15,7 @@ use agentero_agent::models::{AgentRegistryState, AgentTemplate};
 use agentero_agent::AgentRegistry;
 use tauri::{AppHandle, Manager};
 
-use crate::app::events_contract;
+use crate::features::events_contract;
 
 /// Tauri-backed [`AgentHost`] implementation.
 #[derive(Clone)]

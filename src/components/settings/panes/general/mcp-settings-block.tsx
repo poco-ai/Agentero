@@ -31,10 +31,10 @@ import {
 	mcpTunnelStop,
 } from "@/lib/mcp/tunnel";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { notifyError } from "@/lib/shell/notify";
 
 export function McpSettingsBlock({
 	settings,

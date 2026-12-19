@@ -3,10 +3,10 @@ import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useStore } from "zustand";
+import i18n from "@/app/bootstrap/i18n";
 import { RightSidebar } from "@/components/shell/right-sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DocumentContent } from "@/components/workspace/doc-view";
-import i18n from "@/i18n";
 import { resetWorkspaceLayoutCacheForTests } from "@/lib/layout";
 import * as tauri from "@/lib/platform/tauri";
 import {
@@ -67,6 +67,10 @@ vi.mock("@/lib/vault/fs", async (original) => ({
 	...(await original<typeof import("@/lib/vault/fs")>()),
 	readVaultFile: vi.fn(),
 	writeVaultFile: vi.fn(),
+	commitVaultText: async (path: string, _expected: string, content: string) => {
+		await writeVaultFile(path, content);
+		return true;
+	},
 }));
 // The rail reads a note it swaps to through the same file guard as the app.
 vi.mock("@tauri-apps/plugin-fs", async (original) => ({

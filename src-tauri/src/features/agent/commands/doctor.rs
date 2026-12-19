@@ -1,5 +1,3 @@
-#[cfg(not(target_os = "ios"))]
-use crate::app::terminal::{open_terminal_agent_cli, open_terminal_confirm_login};
 use crate::core::error::CommandError;
 use crate::features::agent::doctor::{
     diagnose_host, install_node, HostDoctorReport, NodeInstallResult,
@@ -9,11 +7,14 @@ use crate::features::agent::doctor_agents::{diagnose_agents, AgentAcpDiagnostic}
 use crate::features::agent::env::{
     effective_local_agent_env, local_login_shell_env, resolve_command_in_agent_env,
 };
+#[cfg(not(target_os = "ios"))]
 use crate::features::agent::registry::{interactive_cli, template_info};
 use crate::features::agent::tauri_host::TauriAgentHost;
 use crate::features::agent::{AgentRegistry, AgentWarmGate};
 #[cfg(not(target_os = "ios"))]
 use crate::features::system::settings::AppSettingsStore;
+#[cfg(not(target_os = "ios"))]
+use crate::features::terminal::{open_terminal_agent_cli, open_terminal_confirm_login};
 #[cfg(not(target_os = "ios"))]
 use std::collections::HashMap;
 #[cfg(not(target_os = "ios"))]
@@ -37,15 +38,35 @@ pub async fn doctor_check_host(
 #[tauri::command]
 pub async fn doctor_install_node(
     app: AppHandle,
-    registry: State<'_, AgentRegistry>,
     task_id: Option<String>,
 ) -> Result<NodeInstallResult, CommandError> {
-    let host = TauriAgentHost::new(app);
-    let result = install_node(registry.inner(), Some(&host), task_id.as_deref()).await;
-    if let Some(task_id) = task_id.as_deref() {
-        crate::features::agent::registry::lifecycle::clear_lifecycle_cancel(task_id);
-    }
-    result.map_err(CommandError::from)
+    use crate::features::jobs::{JobCenter, JobKind, RunOutcome};
+    use tauri::Manager;
+    JobCenter::run_command(
+        app,
+        JobKind::NodeInstall,
+        "",
+        move |_, app, started| async move {
+            let registry = app.state::<AgentRegistry>();
+            let host = TauriAgentHost::new(app.clone());
+            let id = task_id.as_deref().unwrap_or(&started.snapshot.id);
+            let _legacy = task_id.as_ref().map(|_| {
+                crate::features::jobs::cancel::TaskCancelRegistration::new(
+                    id,
+                    &started.cancel_token,
+                )
+            });
+            let result = install_node(registry.inner(), Some(&host), Some(id)).await;
+            crate::features::agent::registry::lifecycle::clear_lifecycle_cancel(id);
+            let result = result?;
+            let outcome = match result.outcome {
+                agentero_agent::doctor::NodeInstallOutcome::Installed => RunOutcome::Succeeded,
+                _ => RunOutcome::Failed(result.error.clone()),
+            };
+            Ok((result, outcome))
+        },
+    )
+    .await
 }
 
 /// Re-probe every registered Agent over ACP and return classified failures.

@@ -9,6 +9,7 @@ import {
 
 export type UseTauriEventOptions = {
 	scope?: "window" | "global";
+	onReady?: (ready: boolean) => void;
 };
 
 /**
@@ -25,7 +26,7 @@ export type UseTauriEventOptions = {
 export function useTauriEvent<T>(
 	event: ScopableTypedEventBinding<T>,
 	handler: TauriEventHandler<T>,
-	options: { scope: "window" },
+	options: UseTauriEventOptions & { scope: "window" },
 ): void;
 export function useTauriEvent<T>(
 	event: TypedEventBinding<T>,
@@ -38,16 +39,32 @@ export function useTauriEvent<T>(
 	options?: UseTauriEventOptions,
 ): void {
 	const scope = options?.scope ?? "global";
+	const onReady = options?.onReady;
 	const handlerRef = useRef(handler);
 	handlerRef.current = handler;
 	useEffect(() => {
 		const forward = (payload: T) => handlerRef.current(payload);
 		if (scope === "window") {
-			return listenWindowEventSafe(
+			const dispose = listenWindowEventSafe(
 				event as ScopableTypedEventBinding<T>,
 				forward,
 			);
+			if (!onReady) return dispose;
+			let active = true;
+			void dispose.ready.then(
+				() => {
+					if (active) onReady(true);
+				},
+				() => {
+					if (active) onReady(false);
+				},
+			);
+			return () => {
+				active = false;
+				dispose();
+				onReady(false);
+			};
 		}
 		return listenEventSafe(event, forward);
-	}, [event, scope]);
+	}, [event, scope, onReady]);
 }

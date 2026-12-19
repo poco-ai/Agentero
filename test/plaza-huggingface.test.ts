@@ -3,7 +3,8 @@ import { act, createElement, type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import "@/i18n";
+import "@/app/bootstrap/i18n";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	currentUtcIsoWeek,
 	currentUtcMonth,
@@ -18,7 +19,6 @@ import {
 	todayUtcDate,
 	writeHuggingFacePrefs,
 } from "@/lib/plaza/huggingface";
-import { notifyError } from "@/lib/shell/notify";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 import { deferred } from "./helpers/deferred";
@@ -41,7 +41,7 @@ vi.mock("@/components/selection/selection-surface", () => ({
 vi.mock("@/components/sidebar/file-tree/move-destination-picker", () => ({
 	MoveDestinationPicker: () => null,
 }));
-vi.mock("@/lib/shell/notify", () => ({ notifyError: vi.fn() }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: vi.fn() }));
 vi.mock("@/lib/paper/library-actions", () => ({
 	currentLookupParentDir: vi.fn(),
 }));

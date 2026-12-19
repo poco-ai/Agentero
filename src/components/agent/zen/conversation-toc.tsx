@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useConversationViewport } from "@/components/agent/conversation";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import {
 	HoverCard,
 	HoverCardContent,
@@ -10,7 +11,6 @@ import {
 } from "@/components/ui/hover-card";
 import type { PresentedFile } from "@/generated/bindings";
 import { agentTextFromParts, type ChatLine } from "@/lib/agent/chat-state";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 

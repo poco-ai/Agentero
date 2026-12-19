@@ -45,29 +45,69 @@ const CLI_UI_REQUEST_FILE: &str = "cli-ui-request.json";
 /// Ignore stale requests older than this (seconds).
 const CLI_OPEN_REQUEST_MAX_AGE_SECS: u64 = 120;
 
-/// Last validated open path waiting for the frontend to consume.
-#[derive(Default)]
-pub struct PendingVaultOpen {
-    path: Mutex<Option<String>>,
+pub type PendingVaultOpen = PendingRequests<String>;
+pub type PendingUiRequest = PendingRequests<UiRequestPayload>;
+
+#[derive(specta::Type, Debug, Clone, Serialize)]
+pub struct PendingDelivery<T> {
+    pub id: String,
+    pub payload: T,
 }
 
-impl PendingVaultOpen {
+struct Queued<T> {
+    target: String,
+    created: std::time::Instant,
+    delivery: PendingDelivery<T>,
+}
+
+pub struct PendingRequests<T>(Mutex<std::collections::VecDeque<Queued<T>>>);
+
+impl<T> Default for PendingRequests<T> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<T: Clone> PendingRequests<T> {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn set(&self, path: String) {
-        if let Ok(mut guard) = self.path.lock() {
-            *guard = Some(path);
+    fn active(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<Queued<T>>> {
+        let mut queue = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        queue.retain(|entry| entry.created.elapsed().as_secs() < CLI_OPEN_REQUEST_MAX_AGE_SECS);
+        queue
+    }
+
+    pub fn push(&self, target: &str, payload: T, latest_only: bool) -> Result<(), AppError> {
+        let mut queue = self.active();
+        if latest_only {
+            queue.retain(|entry| entry.target != target);
         }
+        if queue.len() >= 64 {
+            return Err(AppError::message("Too many pending workspace requests"));
+        }
+        queue.push_back(Queued {
+            target: target.to_owned(),
+            created: std::time::Instant::now(),
+            delivery: PendingDelivery {
+                id: uuid::Uuid::new_v4().to_string(),
+                payload,
+            },
+        });
+        Ok(())
     }
 
-    pub fn take(&self) -> Option<String> {
-        self.path.lock().ok().and_then(|mut g| g.take())
-    }
-
-    pub fn peek(&self) -> Option<String> {
-        self.path.lock().ok().and_then(|g| g.clone())
+    // Unacknowledged requests survive a reload of the same window until expiry.
+    pub fn next(&self, target: &str, ack: Option<&str>) -> Option<PendingDelivery<T>> {
+        let mut queue = self.active();
+        if let Some(id) = ack {
+            queue.retain(|entry| entry.target != target || entry.delivery.id != id);
+        }
+        queue
+            .iter()
+            .find(|entry| entry.target == target)
+            .map(|entry| entry.delivery.clone())
     }
 }
 
@@ -75,28 +115,6 @@ impl PendingVaultOpen {
 #[serde(rename_all = "camelCase")]
 pub struct VaultOpenPayload {
     pub path: String,
-}
-
-/// Last validated UI request waiting for the frontend to consume.
-#[derive(Default)]
-pub struct PendingUiRequest {
-    pending: Mutex<Option<UiRequestPayload>>,
-}
-
-impl PendingUiRequest {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn set(&self, payload: UiRequestPayload) {
-        if let Ok(mut guard) = self.pending.lock() {
-            *guard = Some(payload);
-        }
-    }
-
-    pub fn take(&self) -> Option<UiRequestPayload> {
-        self.pending.lock().ok().and_then(|mut g| g.take())
-    }
 }
 
 /// One workspace UI action for the desktop App, dispatched by `action`.
@@ -469,11 +487,20 @@ pub fn write_cli_open_request(absolute_path: &Path) -> Result<PathBuf, AppError>
     Ok(file)
 }
 
+// An atomic rename lets exactly one watcher consume a file, even if deletion
+// fails or a second writer replaces the original path during the read.
+fn claim_file(file: &Path) -> Option<String> {
+    let claimed = file.with_extension(format!("{}.claimed", uuid::Uuid::new_v4()));
+    std::fs::rename(file, &claimed).ok()?;
+    let raw = std::fs::read_to_string(&claimed).ok();
+    let _ = std::fs::remove_file(claimed);
+    raw
+}
+
 /// Read + delete a fresh CLI open request, if any.
 pub fn take_cli_open_request_file() -> Option<PathBuf> {
     let file = cli_open_request_path();
-    let raw = std::fs::read_to_string(&file).ok()?;
-    let _ = std::fs::remove_file(&file);
+    let raw = claim_file(&file)?;
     let req: CliOpenRequestFile = serde_json::from_str(&raw).ok()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -527,11 +554,18 @@ pub fn write_cli_ui_request(req: &UiRequestPayload) -> Result<PathBuf, AppError>
     let validated = validate_ui_request(req.clone())?;
     let dir = agentero_config_dir();
     std::fs::create_dir_all(&dir)?;
-    let file = cli_ui_request_path();
-    let ts = SystemTime::now()
+    // Explicit actions must not overwrite each other between watcher ticks.
+    let spool = dir.join("cli-ui-requests");
+    std::fs::create_dir_all(&spool)?;
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .unwrap_or_default();
+    let file = spool.join(format!(
+        "{:032}-{}.json",
+        now.as_nanos(),
+        uuid::Uuid::new_v4()
+    ));
+    let ts = now.as_secs();
     let body = CliUiRequestFile {
         action: validated.action,
         vault_path: validated.vault_path,
@@ -548,11 +582,20 @@ pub fn write_cli_ui_request(req: &UiRequestPayload) -> Result<PathBuf, AppError>
     Ok(file)
 }
 
+fn claim_next_ui_request(spool: &Path) -> Option<String> {
+    let next = std::fs::read_dir(spool)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .min()?;
+    claim_file(&next)
+}
+
 /// Read + delete a fresh CLI UI action request, if any.
 pub fn take_cli_ui_request_file() -> Option<UiRequestPayload> {
-    let file = cli_ui_request_path();
-    let raw = std::fs::read_to_string(&file).ok()?;
-    let _ = std::fs::remove_file(&file);
+    let raw = claim_file(&cli_ui_request_path())
+        .or_else(|| claim_next_ui_request(&agentero_config_dir().join("cli-ui-requests")))?;
     let req: CliUiRequestFile = serde_json::from_str(&raw).ok()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

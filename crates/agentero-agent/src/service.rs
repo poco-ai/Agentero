@@ -112,15 +112,17 @@ pub async fn steer_run(
 
 /// Service for `agent_respond_permission`.
 pub fn respond_permission(
+    caller: Option<&str>,
     gate: &PermissionGate,
     request: PermissionResponseRequest,
 ) -> PermissionResponded {
-    let resolved = gate.resolve(&request.request_id, request.option_id);
+    let resolved = gate.resolve(&request.request_id, request.option_id, caller);
     PermissionResponded { resolved }
 }
 
 /// Service for `agent_respond_elicitation`.
 pub fn respond_elicitation(
+    caller: Option<&str>,
     gate: &ElicitationGate,
     request: ElicitationResponseRequest,
 ) -> PermissionResponded {
@@ -129,12 +131,13 @@ pub fn respond_elicitation(
         "decline" => ElicitationAnswer::Decline,
         _ => ElicitationAnswer::Cancel,
     };
-    let resolved = gate.resolve(&request.request_id, answer);
+    let resolved = gate.resolve(&request.request_id, answer, caller);
     PermissionResponded { resolved }
 }
 
 /// Service for `agent_respond_ask_user`.
 pub fn respond_ask_user(
+    caller: Option<&str>,
     gate: &AskUserGate,
     request: AskUserResponseRequest,
 ) -> PermissionResponded {
@@ -144,7 +147,7 @@ pub fn respond_ask_user(
         },
         _ => AskUserAnswer::Cancelled,
     };
-    let resolved = gate.resolve(&request.request_id, answer);
+    let resolved = gate.resolve(&request.request_id, answer, caller);
     PermissionResponded { resolved }
 }
 

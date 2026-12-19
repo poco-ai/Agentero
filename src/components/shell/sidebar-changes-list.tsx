@@ -8,6 +8,7 @@
 import { Check, CheckCheck, ChevronRight, FileDiff, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { DiffStatCounts } from "@/components/shell/diff-stat-counts";
 import {
 	FILE_TREE_ROW_SELECTED_STATE,
@@ -21,7 +22,6 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type {

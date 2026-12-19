@@ -7,7 +7,7 @@ import type {
 } from "@/generated/bindings";
 import { bridgeRpc } from "@/lib/bridge/client";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { MobileSheet } from "./mobile-sheet";
 
 export function MobileVaultResults({

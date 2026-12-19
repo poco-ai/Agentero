@@ -39,7 +39,7 @@ import {
 	openRemoteVault,
 	openVault,
 	removeRecent,
-} from "@/lib/vault/actions";
+} from "@/lib/workspace/vault-actions";
 
 export type ZenWelcomeProps = {
 	vaultPath: string | null;

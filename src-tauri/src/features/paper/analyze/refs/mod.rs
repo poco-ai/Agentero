@@ -215,13 +215,16 @@ pub fn spawn_parse_after_import(app: Option<&tauri::AppHandle>, vault: &Path, pa
         return;
     }
     if let Some(app) = app {
+        let epoch = app
+            .state::<crate::core::vault_session::VaultHolders>()
+            .epoch();
         let vault = vault.to_path_buf();
         let path_rel = path_rel.to_string();
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let center = app.state::<crate::features::jobs::JobCenter>().handle();
             center
-                .submit_if_held_and_spawn(&app, &vault, || {
+                .submit_if_held_and_spawn(&app, &vault, epoch, || {
                     center.enqueue_parse_refs(
                         &vault,
                         &path_rel,

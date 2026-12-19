@@ -132,6 +132,7 @@ pub struct ZoteroMigrateFailure {
 pub struct ZoteroMigrateResult {
     pub imported: usize,
     pub skipped: usize,
+    pub unprocessed: usize,
     /// Zotero item types intentionally outside Agentero's paper model (currently
     /// `computerProgram`). Kept separate from duplicate skips for an auditable
     /// source-item total.
@@ -236,6 +237,16 @@ pub async fn migrate_zotero(
     progress: impl Fn(usize, usize, &str),
     on_imported: Option<OnImportedHook<'_>>,
     note_mode: NoteShellMode,
+) -> Result<ZoteroMigrateResult, AppError> {
+    migrate_zotero_cancellable(args, progress, on_imported, note_mode, || false).await
+}
+
+pub async fn migrate_zotero_cancellable(
+    args: ZoteroMigrateArgs,
+    progress: impl Fn(usize, usize, &str),
+    on_imported: Option<OnImportedHook<'_>>,
+    note_mode: NoteShellMode,
+    cancelled: impl Fn() -> bool,
 ) -> Result<ZoteroMigrateResult, AppError> {
     let vault = crate::fs::resolve_vault(&args.vault_path)?;
     let zotero_dir = PathBuf::from(args.zotero_dir.trim());
@@ -371,6 +382,10 @@ pub async fn migrate_zotero(
     let paper_total = selected_items.len();
     let total = paper_total + selected_notes.len();
     for (idx, item) in selected_items.into_iter().enumerate() {
+        if cancelled() {
+            out.unprocessed = total - idx;
+            return Ok(out);
+        }
         progress(idx, total, "migrate");
         // Placement path honors the selected-collection preference.
         let coll_path = if flags.prefer_collection.is_some() {
@@ -429,6 +444,10 @@ pub async fn migrate_zotero(
     if !selected_notes.is_empty() {
         let mut known = index_zotero_notes(&vault.join("notes"));
         for (idx, note) in selected_notes.into_iter().enumerate() {
+            if cancelled() {
+                out.unprocessed = total - (paper_total + idx);
+                return Ok(out);
+            }
             progress(paper_total + idx, total, "migrate");
             let coll_path = if flags.prefer_collection.is_some() {
                 collection_path_prefer(&id_to_path, &note.collection_ids, flags.prefer_collection)
@@ -467,6 +486,9 @@ pub async fn migrate_zotero(
 
     progress(total, total, "migrate");
     for path in &out.paths {
+        if cancelled() {
+            break;
+        }
         if let Some(cb) = on_imported {
             cb(&vault, path);
         }

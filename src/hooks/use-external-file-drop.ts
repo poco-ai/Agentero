@@ -6,12 +6,12 @@ import {
 import { errorText } from "@/lib/core/error";
 import { dropLocalPdfs } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	dataTransferHasFiles,
 	pdfsFromPaths,
 } from "@/lib/shell/external-file-drop";
 import { handleExternalPdfDrop } from "@/lib/shell/external-pdf-drop";
-import { notifyError } from "@/lib/shell/notify";
 import { isVaultFileDragRecent } from "@/lib/vault/vault-file-drag";
 
 function nativeDropIsOverLibrary(position: { x: number; y: number }): boolean {

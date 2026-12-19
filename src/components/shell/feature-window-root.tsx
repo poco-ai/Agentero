@@ -38,10 +38,6 @@ import {
 	vaultPathsMatch,
 	type WindowVaultHold,
 } from "@/hooks/use-window-vault-hold";
-import { getAgentSessionState } from "@/lib/agent/agent-session-store";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
-import { pinSelection } from "@/lib/agent/selection-store";
-import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
@@ -61,6 +57,7 @@ import {
 	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import { listPdfAskThreads } from "@/lib/pdf/ask/io";
+import { notifyError } from "@/lib/platform/notify";
 import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
@@ -72,20 +69,19 @@ import {
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
-import { listenWindowEvent, WINDOW_EVENTS } from "@/lib/shell/window-events";
 import {
 	listenWorkspaceActive,
 	type WorkspaceActiveChangedPayload,
 } from "@/lib/shell/workspace-broadcast";
 import { joinVaultPath } from "@/lib/vault";
-import { attachWindowToVault } from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getVaultPath, refreshTree } from "@/lib/vault/store";
+import { getVaultPath, refreshTree, setVaultPath } from "@/lib/vault/store";
 import {
 	rebuildWikiAndNotify,
 	shouldIgnoreInternalRenameEvent,
 } from "@/lib/wiki/store";
 import { openCitation } from "@/lib/workspace/actions";
+import { attachWindowToVault } from "@/lib/workspace/vault-actions";
 
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({
@@ -149,10 +145,11 @@ async function openFeatureVault(
 	if (!opened && !refreshIfUnopened) return;
 	await refreshTree(vault);
 	// A real attach already rebuilt the Wiki in attachWindowToVault.
+	if (ticket !== hold.current()) return;
 	if ((alreadyOpen || !opened) && !isRemoteVaultHandle(vault)) {
 		await rebuildWikiAndNotify(vault);
 	}
-	await refreshLibrary();
+	if (ticket === hold.current()) await refreshLibrary();
 }
 
 function FeatureAnnotations({
@@ -365,7 +362,7 @@ export function FeatureWindowRoot() {
 					openFeatureVault(vault, vaultHold, ticket, true),
 				)
 			: Promise.resolve();
-		void opening.finally(() => {
+		void opening.catch(notifyError).finally(() => {
 			if (!cancelled) setReady(true);
 		});
 		return () => {
@@ -378,33 +375,34 @@ export function FeatureWindowRoot() {
 		() =>
 			toSafeDisposer(
 				listenWorkspaceActive((payload) => {
-					setFollowed(payload);
-					const next = payload.vaultPath?.trim() ?? "";
-					if (!next || vaultPathsMatch(getVaultPath(), next)) return;
+					// Every intent supersedes earlier attaches, even A → B → A or
+					// clearing the selection while the previous hold is pending.
 					const ticket = vaultHold.claim();
-					void vaultHold.enqueue(ticket, () =>
-						openFeatureVault(next, vaultHold, ticket, false),
-					);
+					const next = payload.vaultPath?.trim() ?? "";
+					void vaultHold
+						.enqueue(ticket, async () => {
+							if (!next) {
+								clearPopoutVaultStores();
+								setVaultPath(null);
+								await vaultHold.adopt("", ticket);
+							} else if (
+								!vaultPathsMatch(getVaultPath(), next) ||
+								!vaultHold.holds(next)
+							) {
+								await openFeatureVault(next, vaultHold, ticket, false);
+							}
+							if (ticket !== vaultHold.current()) return;
+							if (
+								!next ||
+								(vaultPathsMatch(getVaultPath(), next) && vaultHold.holds(next))
+							)
+								setFollowed(payload);
+						})
+						.catch(notifyError);
 				}),
 			),
 		[vaultHold],
 	);
-
-	useEffect(() => {
-		if (view !== "agent") return;
-		return listenWindowEvent(
-			WINDOW_EVENTS.agentFeatureComposerInput,
-			(payload) => {
-				const sessionId = getAgentSessionState().activeTabId;
-				const recipient = { scopeId: null, sessionId };
-				for (const selection of payload.selections)
-					pinSelection(selection, recipient);
-				for (const draft of payload.visualDrafts ?? [])
-					queueVisualDraftForRecipient(draft, recipient);
-				focusAgentComposer({ scopeId: null, preserveCaret: true });
-			},
-		);
-	}, [view]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -423,8 +421,9 @@ export function FeatureWindowRoot() {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, []);
 
-	const selectedPath = followed.path;
-	const selectedPaperTitle = followed.paperTitle ?? null;
+	const attached = vaultPathsMatch(vaultPath, followed.vaultPath);
+	const selectedPath = attached ? followed.path : null;
+	const selectedPaperTitle = attached ? (followed.paperTitle ?? null) : null;
 	const title = t(viewTitleKey(view));
 	const [pinnedOnTop, setPinnedOnTop] = useState(false);
 

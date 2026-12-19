@@ -42,13 +42,17 @@ import {
 import { notifyOpenReviewDownloadIssue } from "@/lib/paper/openreview-download";
 import { enqueuePaperLayoutAnalysis } from "@/lib/pdf/layout";
 import { logger } from "@/lib/platform/logger";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
 import { getSettings } from "@/lib/settings/store";
 import {
 	cleanupImportTempPaths,
 	isImportTempPath,
 	normalizeDroppedPath,
 } from "@/lib/shell/external-file-drop";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/shell/notify";
 import {
 	addPaperSearchDraft,
 	bumpLookupOpenSignal,

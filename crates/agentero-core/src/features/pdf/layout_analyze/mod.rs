@@ -28,7 +28,6 @@ use crate::features::paper::analyze::layout::hosted::LayoutRemoteAnalyzePdfArgs;
 use crate::features::pdf::layout_region::{
     self, LayoutRegion, LAYOUT_INDEX_FILE, LAYOUT_SIDECAR_FILE, LAYOUT_SIDECAR_SCHEMA_VERSION,
 };
-use base64::Engine;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -233,7 +232,6 @@ pub async fn analyze_paper_layout(
         None => (0..page_count).collect(),
     };
 
-    let pdf_base64 = base64::engine::general_purpose::STANDARD.encode(&pdf_bytes);
     let file_name = pdf_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -256,8 +254,9 @@ pub async fn analyze_paper_layout(
             is_ocr: provider_settings.is_ocr,
             self_hosted: provider_settings.self_hosted,
         },
+        pdf_bytes: Some(pdf_bytes),
         args: LayoutRemoteAnalyzePdfArgs {
-            pdf_base64,
+            pdf_base64: String::new(),
             file_name,
             // The secret travels in credentials, never in Debug-derivable args.
             api_key: None,

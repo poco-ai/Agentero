@@ -24,7 +24,7 @@ import {
 	restoreTrashItem,
 	type TrashEntry,
 } from "@/lib/paper/api";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /**
  * Recycle Bin center view (Zotero-style): lists items previously deleted into

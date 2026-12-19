@@ -19,9 +19,9 @@ import {
 } from "@/lib/jobs/background-tasks";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
-import { notifyError } from "@/lib/shell/notify";
 
 function command(action: BrowserCookieCommand, viewId = "") {
 	return callCommand(() =>

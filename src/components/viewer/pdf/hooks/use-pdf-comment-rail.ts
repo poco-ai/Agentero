@@ -25,7 +25,7 @@ import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import { selectionAnchorFromVisible } from "@/lib/pdf/layout/visible-selection-rects";
 import { type NormalizedRect, pinFromRects } from "@/lib/pdf/selection";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 
 /**
  * How long the rail stays revealed after a note is confirmed in place, so the

@@ -2,7 +2,7 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { normalizePath } from "@/lib/core/path";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { texBuildOptions } from "@/lib/tex/config";
 import { getTexEditorCursor } from "@/lib/tex/editor-navigation";
 import {

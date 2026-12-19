@@ -7,7 +7,24 @@ use super::types::{
     JobSnapshot, JobState, LayoutBackendSource, RendererId, StartedJob,
 };
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+
+/// Reserved before leaving the scheduler lock. The runner supervisor keeps
+/// this guard until the worker exits, including unwinds and early returns.
+#[derive(Debug)]
+pub(super) struct HostPermit {
+    slots: Arc<AtomicUsize>,
+    changed: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for HostPermit {
+    fn drop(&mut self) {
+        self.slots.fetch_sub(1, Ordering::SeqCst);
+        self.changed.notify_waiters();
+    }
+}
+
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Default)]
@@ -57,17 +74,18 @@ impl LaneQueues {
 #[derive(Default)]
 pub(super) struct JobCenterInner {
     pub(super) next_seq: u64,
+    pub(super) closing: bool,
     pub(super) jobs: HashMap<JobId, Job>,
     pub(super) active_keys: HashMap<JobKey, JobId>,
     pub(super) lanes: LaneQueues,
     /// Number of currently `Running` jobs per kind, used to enforce the
     /// per-kind concurrency caps from paper-pipeline-orchestration.md §7.3.
     pub(super) running_by_kind: HashMap<JobKind, usize>,
-    /// Number of live Rust `Host` runner tasks currently executing per kind.
+    /// Number of reserved and executing Host runners per kind.
     /// Kept independently from `running_by_kind` so immediate cancellation
     /// (`cancel_locked`) cannot launch an overlapping host runner (e.g. a
     /// second `latexmk` or `liteparse`) before the cancelled runner exits.
-    pub(super) live_host_slots: HashMap<JobKind, usize>,
+    pub(super) live_host_slots: HashMap<JobKind, Arc<AtomicUsize>>,
     /// Signaled whenever `live_host_slots` drops to zero so shutdown can
     /// perform a bounded drain.
     pub(super) live_runners_notify: Arc<tokio::sync::Notify>,
@@ -91,6 +109,12 @@ pub(super) struct JobCenterInner {
 }
 
 impl JobCenterInner {
+    pub(super) fn has_host_work(&self) -> bool {
+        self.live_host_slots
+            .values()
+            .any(|slots| slots.load(Ordering::SeqCst) != 0)
+    }
+
     pub(super) fn bump_seq(&mut self) -> u64 {
         self.next_seq = self.next_seq.saturating_add(1);
         self.next_seq
@@ -137,43 +161,11 @@ pub(super) fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
 /// physically executing `Host` runner tasks.
 pub(super) fn kind_effective_running(inner: &JobCenterInner, kind: JobKind) -> usize {
     let logical = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
-    let physical = inner.live_host_slots.get(&kind).copied().unwrap_or(0);
+    let physical = inner
+        .live_host_slots
+        .get(&kind)
+        .map_or(0, |slots| slots.load(Ordering::SeqCst));
     logical.max(physical)
-}
-
-/// Strip heavy ephemeral blobs from `params` when a job transitions to a
-/// terminal state, so neither the terminal broadcast nor the retained `finished`
-/// ring keeps large payloads in memory. Small metadata fields needed by UI/
-/// consumers (`purpose`, `mode`, `op`, `label`, `layoutTranslate` progress
-/// metadata, `RecognizeMetadata` warnings, `JevSmartHighlights` `result.highlights`)
-/// are preserved.
-pub(super) fn compact_terminal_params(kind: JobKind, params: &mut Option<serde_json::Value>) {
-    let Some(root) = params.as_mut().and_then(serde_json::Value::as_object_mut) else {
-        return;
-    };
-    match kind {
-        JobKind::LayoutTranslate => {
-            if let Some(lt) = root
-                .get_mut("layoutTranslate")
-                .and_then(serde_json::Value::as_object_mut)
-            {
-                lt.remove("items");
-            }
-        }
-        JobKind::Import => {
-            root.remove("texts");
-            root.remove("entries");
-            root.remove("selections");
-        }
-        JobKind::MetadataRefresh => {
-            root.remove("papers");
-            root.remove("syncPaths");
-        }
-        JobKind::LatexCompile => {
-            root.remove("options");
-        }
-        _ => {}
-    }
 }
 
 // All terminal transitions release ownership under the scheduler lock.
@@ -192,17 +184,12 @@ pub(super) fn settle_locked(
     }
     let seq = inner.bump_seq();
     let job = inner.jobs.get_mut(id)?;
-    let key = JobKey {
-        kind: job.kind,
-        vault_path: job.vault_path.clone(),
-        paper_path: job.paper_path.clone(),
-        fingerprint: job.fingerprint.clone(),
-    };
+    let key = job.key();
     let previous = job.state;
     let kind = job.kind;
     job.state = state;
     job.seq = seq;
-    compact_terminal_params(kind, &mut job.params);
+    job.input = None;
     let snapshot = job.snapshot();
     inner.active_keys.remove(&key);
     if previous == JobState::Running {
@@ -246,6 +233,14 @@ pub(super) fn cancel_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<Jo
     if is_terminal_state(job.state) {
         return None;
     }
+    if job.state == JobState::Running && JobKind::COMMAND.contains(&job.kind) {
+        inner.cancel_tokens.get(id)?.cancel();
+        let seq = inner.bump_seq();
+        let job = inner.jobs.get_mut(id)?;
+        job.phase = Some("cancelling".into());
+        job.seq = seq;
+        return Some(job.snapshot());
+    }
     job.progress = None;
     job.phase = Some("cancelled".into());
     if let Some(token) = inner.cancel_tokens.get(id) {
@@ -262,43 +257,19 @@ pub(super) enum DepsReadiness {
 }
 
 pub(super) fn deps_readiness(inner: &JobCenterInner, job: &Job) -> DepsReadiness {
-    if job.depends_on.is_empty() {
-        return DepsReadiness::Ready;
-    }
-    let mut states = Vec::with_capacity(job.depends_on.len());
-    for dep_id in &job.depends_on {
-        match inner.jobs.get(dep_id) {
-            Some(dep) => states.push(dep.state),
-            None => {
-                // Dependency record no longer exists (never created, or pruned):
-                // AllSettled treats a missing dep as vacuously settled; AllSucceeded
-                // can never be satisfied by a dependency that doesn't exist.
-                return match job.dep_policy {
-                    DepPolicy::AllSettled => DepsReadiness::Ready,
-                    DepPolicy::AllSucceeded => DepsReadiness::Unreachable,
-                };
+    let mut readiness = DepsReadiness::Ready;
+    for id in &job.depends_on {
+        match inner.jobs.get(id).map(|dep| dep.state) {
+            Some(JobState::Queued | JobState::Running) => return DepsReadiness::Pending,
+            Some(JobState::Succeeded) => {}
+            // A pruned dependency counts as settled but cannot prove success.
+            _ if job.dep_policy == DepPolicy::AllSucceeded => {
+                readiness = DepsReadiness::Unreachable
             }
+            _ => {}
         }
     }
-    let all_settled = states.iter().all(|s| {
-        matches!(
-            s,
-            JobState::Succeeded | JobState::Failed | JobState::Cancelled | JobState::Skipped
-        )
-    });
-    if !all_settled {
-        return DepsReadiness::Pending;
-    }
-    match job.dep_policy {
-        DepPolicy::AllSettled => DepsReadiness::Ready,
-        DepPolicy::AllSucceeded => {
-            if states.iter().all(|s| *s == JobState::Succeeded) {
-                DepsReadiness::Ready
-            } else {
-                DepsReadiness::Unreachable
-            }
-        }
-    }
+    readiness
 }
 
 pub(super) fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Option<StartedJob> {
@@ -326,7 +297,21 @@ pub(super) fn mark_running_locked(inner: &mut JobCenterInner, id: &JobId) -> Opt
     *inner.running_by_kind.entry(kind).or_insert(0) += 1;
     let cancel_token = CancellationToken::new();
     inner.cancel_tokens.insert(id.clone(), cancel_token.clone());
+    let permit = (job.host == super::ExecHost::Host).then(|| {
+        let slots = inner.live_host_slots.entry(kind).or_default().clone();
+        slots.fetch_add(1, Ordering::SeqCst);
+        HostPermit {
+            slots,
+            changed: inner.live_runners_notify.clone(),
+        }
+    });
     Some(StartedJob {
+        input: if job.host == super::ExecHost::Host {
+            job.input.take()
+        } else {
+            None
+        },
+        permit,
         registration: TaskCancelRegistration::new(
             task_id.as_deref().unwrap_or(&snapshot.id),
             &cancel_token,

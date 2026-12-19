@@ -2,7 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const enqueueTaskSettledMock = vi.hoisted(() => vi.fn());
 
+vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/tauri")>()),
+	isTauri: () => true,
+}));
+
 vi.mock("@/generated/bindings", () => ({
+	events: {
+		compileLog: { listen: async () => () => {} },
+		compileFinished: { listen: async () => () => {} },
+	},
 	commands: {
 		detectLatexEngines: vi.fn(async () => ({
 			status: "ok",
@@ -26,14 +35,14 @@ vi.mock("@/lib/vault/fs", async (importOriginal) => ({
 	readVaultFile: vi.fn(async () => "documentclass{article}"),
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
 // Import after the mocks: compileTexFile runs through mocked barrels.
 import { compileTexFile, texCompileStore } from "@/lib/tex/compile-store";

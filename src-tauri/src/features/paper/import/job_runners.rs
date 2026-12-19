@@ -7,8 +7,12 @@
 //! the `RecognizeMetadata` runner owns the deferred-recognition pipeline
 //! (probe → metadata/rename/merge → PAPER.md + refs + layout).
 
-use crate::features::jobs::{JobCenter, JobKind, JobLane, RunOutcome, StartedJob};
+use crate::core::vault_session::VaultHolders;
+use crate::features::jobs::{
+    emit_job_changed, start_enqueued_job, JobCenter, JobKind, JobLane, RunOutcome, StartedJob,
+};
 use crate::features::paper::catalog::CapsCache;
+use std::path::Path;
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -86,6 +90,7 @@ fn download_assets_runner(
     started: StartedJob,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
+        let epoch = app.state::<VaultHolders>().epoch();
         let StartedJob {
             snapshot,
             vault_path: vault,
@@ -140,7 +145,7 @@ fn download_assets_runner(
                 let caps = cache.caps_for(&vault, &path);
                 if caps.needs_paper_md() && !downloaded.preparation.has_parse_body() {
                     center
-                        .submit_if_held_and_spawn(&app, &vault, || {
+                        .submit_if_held_and_spawn(&app, &vault, epoch, || {
                             center.enqueue_parse_body(&vault, &path, JobLane::Normal, false, None)
                         })
                         .await;
@@ -148,7 +153,7 @@ fn download_assets_runner(
                 if caps.has_pdf() {
                     // Shared import entry: layout plus the optional dependent
                     // background translation (settings gate inside).
-                    crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &path);
+                    spawn_layout_after_import(Some(&app), &vault, &path);
                 }
                 if let Some(issue) = downloaded.openreview_pdf_issue {
                     return RunOutcome::FailedWithPhase {
@@ -175,6 +180,7 @@ fn recognize_metadata_runner(
     started: StartedJob,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     center.run_job(app, started, |center, app, started| async move {
+        let epoch = app.state::<VaultHolders>().epoch();
         let StartedJob {
             snapshot,
             vault_path: vault,
@@ -318,7 +324,7 @@ fn recognize_metadata_runner(
                 })
         {
             center
-                .submit_if_held_and_spawn(&app, &vault, || {
+                .submit_if_held_and_spawn(&app, &vault, epoch, || {
                     center.enqueue_parse_body(&vault, &final_path, JobLane::Normal, false, None)
                 })
                 .await;
@@ -329,7 +335,7 @@ fn recognize_metadata_runner(
             &final_path,
         );
         if final_caps.has_pdf() {
-            crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &final_path);
+            spawn_layout_after_import(Some(&app), &vault, &final_path);
         }
 
         match outcome {
@@ -338,4 +344,96 @@ fn recognize_metadata_runner(
             Err(e) => RunOutcome::Failed(Some(e.to_string())),
         }
     })
+}
+
+/// Import follow-up for entry points that write the PDF outside the
+/// `DownloadAssets` runner (plaza, Connector attachments): enqueue and start
+/// layout analysis and, when Settings → Translate → auto-translate-after-import
+/// is on, its dependent background translation. No-op without an app handle
+/// (headless / CLI) or when the vault is no longer held.
+pub fn spawn_layout_after_import(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
+    let Some(app) = app else {
+        return;
+    };
+    let epoch = app.state::<VaultHolders>().epoch();
+    let app = app.clone();
+    let vault = vault.to_path_buf();
+    let path_rel = path_rel.to_string();
+    tauri::async_runtime::spawn(async move {
+        let center = app.state::<JobCenter>().handle();
+        let holders = app.state::<VaultHolders>();
+        let Some(session) = holders.session_at(&vault, epoch).await else {
+            return;
+        };
+        let settings = app.state::<crate::features::system::settings::AppSettingsStore>();
+        let backend = settings.layout_backend();
+        let auto_translate = settings.auto_translate_import();
+        center.apply_layout_backend(&backend).await;
+        let pair = {
+            let Some(_gate) = session.enter().await else {
+                return;
+            };
+            center
+                .enqueue_layout_analysis_with_translate(
+                    &vault,
+                    &path_rel,
+                    JobLane::Normal,
+                    false,
+                    auto_translate,
+                )
+                .await
+        };
+        let (layout, translate) = pair;
+        emit_job_changed(&app, layout.clone());
+        if let Some(translate) = translate {
+            emit_job_changed(&app, translate.clone());
+            // The layout job may already have settled (dedupe hit); wake the
+            // dependent here instead of relying on a finish event.
+            start_enqueued_job(&app, &center, &translate).await;
+        }
+        start_enqueued_job(&app, &center, &layout).await;
+    });
+}
+
+pub fn spawn_parse_body_after_assets(
+    app: Option<&tauri::AppHandle>,
+    vault: &Path,
+    path_rel: &str,
+    force: bool,
+) {
+    let Some(app) = app else {
+        return;
+    };
+    let epoch = app.state::<VaultHolders>().epoch();
+    let app = app.clone();
+    let vault = vault.to_path_buf();
+    let path_rel = path_rel.to_string();
+    tauri::async_runtime::spawn(async move {
+        let center = app.state::<JobCenter>().handle();
+        center
+            .submit_if_held_and_spawn(&app, &vault, epoch, || {
+                center.enqueue_parse_body(&vault, &path_rel, JobLane::Normal, force, None)
+            })
+            .await;
+    });
+}
+
+/// Enqueue + try-start one deferred-recognition job for a freshly committed
+/// local PDF import (see `import_one_local_pdf`).
+pub fn spawn_recognize_metadata(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
+    let Some(app) = app else {
+        return;
+    };
+    let epoch = app.state::<VaultHolders>().epoch();
+    let app = app.clone();
+    let vault = vault.to_path_buf();
+    let path_rel = path_rel.to_string();
+    tauri::async_runtime::spawn(async move {
+        let center = app.state::<JobCenter>().handle();
+        center
+            .submit_if_held_and_spawn(&app, &vault, epoch, || {
+                center.enqueue_recognize_metadata(&vault, &path_rel, JobLane::Normal, false)
+            })
+            .await;
+    });
 }

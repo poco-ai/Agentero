@@ -1,4 +1,5 @@
 export {
+	commitVaultText,
 	createVaultDirectory,
 	createVaultFile,
 	isMarkdownPath,

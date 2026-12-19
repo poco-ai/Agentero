@@ -286,7 +286,7 @@ impl<'a> AssetProgressAggregator<'a> {
         let (Some(app), Some(payload)) = (self.app, payload) else {
             return;
         };
-        app.emit(JOB_PROGRESS_EVENT, &payload);
+        app.emit(crate::app_handle::HostEvent::JobProgress(payload));
     }
 }
 

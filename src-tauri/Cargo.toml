@@ -25,6 +25,7 @@ bindings-export = []
 tauri-build = { version = "2.8.0", features = [] }
 
 [dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
 # Redirects the XDG dirs to a temp dir before unit tests start (lib.rs).
 ctor = "1.0.14"
 # `start_paused` virtual clock for stream coalescer / throttle unit tests.

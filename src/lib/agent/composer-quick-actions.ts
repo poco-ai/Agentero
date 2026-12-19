@@ -33,6 +33,7 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export type { ComposerAddBuiltinId, ComposerAddSection };
 export { isComposerAddBuiltinId, isComposerAddSection };
@@ -41,7 +42,7 @@ export const DEFAULT_ADD_MENU_BUILTIN_IDS: readonly ComposerAddBuiltinId[] =
 	COMPOSER_ADD_BUILTIN_IDS;
 
 export const COMPOSER_QUICK_ACTIONS_STORAGE_KEY =
-	"agentero.composer-quick-actions.v1";
+	STORAGE_KEYS.composerQuickActions;
 
 export type ComposerQuickActionPrompt = {
 	id: string;

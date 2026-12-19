@@ -152,9 +152,8 @@ pub(crate) fn emit_cloud_progress_segment(
     request_id: Option<String>,
     segment: Option<(u32, u32)>,
 ) {
-    app.emit(
-        CLOUD_PROGRESS_EVENT,
-        &CloudProgressPayload {
+    app.emit(crate::app_handle::HostEvent::LayoutProgress(
+        CloudProgressPayload {
             phase: phase.to_string(),
             extracted_pages,
             total_pages,
@@ -162,7 +161,7 @@ pub(crate) fn emit_cloud_progress_segment(
             segment_index: segment.map(|(index, _)| index),
             segment_total: segment.map(|(_, total)| total),
         },
-    );
+    ));
 }
 
 #[derive(Debug, Clone, Deserialize, specta::Type)]
@@ -184,7 +183,8 @@ pub struct LayoutRemoteProbeResult {
 }
 
 /// Per-request payload cap for whole-PDF uploads, measured in base64 chars.
-const MAX_PDF_BASE64_CHARS: usize = 96 * 1024 * 1024;
+pub const MAX_PDF_BYTES: usize = 72 * 1024 * 1024;
+const MAX_PDF_BASE64_CHARS: usize = MAX_PDF_BYTES / 3 * 4;
 
 fn prepare_pdf_upload(
     pdf_base64: &str,

@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cleanLatexAuxFilesMock = vi.hoisted(() => vi.fn());
 
+vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/tauri")>()),
+	isTauri: () => true,
+}));
+
 vi.mock("@/generated/bindings", () => ({
 	commands: {
 		cleanLatexAuxFiles: cleanLatexAuxFilesMock,
@@ -9,14 +14,14 @@ vi.mock("@/generated/bindings", () => ({
 	},
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifySuccess: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
 
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 // Import after the mocks: cleanTexAuxFiles saves through mocked barrels.
 import { cleanTexAuxFiles, texCompileStore } from "@/lib/tex/compile-store";
 

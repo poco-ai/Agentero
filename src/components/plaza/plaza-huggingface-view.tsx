@@ -52,6 +52,7 @@ import { useLibraryStore, useVaultStore } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	currentUtcIsoWeek,
@@ -74,7 +75,6 @@ import {
 } from "@/lib/plaza/huggingface";
 import { importPlazaPaper } from "@/lib/plaza/import";
 import { matchingImportedIds } from "@/lib/plaza/imported";
-import { notifyError } from "@/lib/shell/notify";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 

@@ -888,9 +888,9 @@ pub(crate) fn emit_catalog_changed(
     kind: CatalogChangeKind,
     source_window: Option<&str>,
 ) {
-    let _ = crate::app::events_contract::emit_global(
+    let _ = crate::features::events_contract::emit_global(
         app,
-        &crate::app::events_contract::CatalogChangedEvent(CatalogChangedPayload {
+        &crate::features::events_contract::CatalogChangedEvent(CatalogChangedPayload {
             vault_id: vault_id.to_owned(),
             kind,
             source_window: source_window.map(str::to_owned),

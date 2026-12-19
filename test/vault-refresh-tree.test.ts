@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { loadVaultTree } from "@/lib/vault";
 import { refreshTree, vaultStore } from "@/lib/vault/store";
 
@@ -10,7 +10,7 @@ vi.mock("@/lib/platform/tauri", () => ({
 	getPlatformOS: () => "other",
 }));
 
-vi.mock("@/lib/shell/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 }));
 

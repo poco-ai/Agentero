@@ -88,6 +88,83 @@ pub struct JobCenter {
     pub(super) inner: Arc<Mutex<JobCenterInner>>,
 }
 
+use crate::core::error::{AppError, CommandError};
+
+/// Only the target and scheduling lane are mandatory. Inputs stay private.
+struct JobRequest {
+    kind: JobKind,
+    vault: PathBuf,
+    path: Option<String>,
+    lane: JobLane,
+    force: bool,
+    task_id: Option<String>,
+    params: Option<serde_json::Value>,
+    depends_on: Vec<JobId>,
+    owner: Option<RendererId>,
+}
+
+impl JobRequest {
+    fn new(kind: JobKind, vault: impl Into<PathBuf>, lane: JobLane) -> Self {
+        Self {
+            kind,
+            vault: vault.into(),
+            path: None,
+            lane,
+            force: false,
+            task_id: None,
+            params: None,
+            depends_on: Vec::new(),
+            owner: None,
+        }
+    }
+
+    async fn prepare(self) -> Job {
+        let Self {
+            kind,
+            vault,
+            path,
+            lane,
+            force,
+            task_id,
+            params,
+            depends_on,
+            ..
+        } = self;
+        let vault_id = vault.to_string_lossy().into_owned();
+        let vault_path = if vault_id.is_empty() {
+            vault
+        } else {
+            canonicalize_async(&vault).await
+        };
+        let paper_path = path.filter(|s| !s.is_empty());
+        let fingerprint = kind.fingerprint(force, params.as_ref());
+        let summary = super::types::input_summary(kind, params.as_ref());
+        Job {
+            id: JobId(uuid::Uuid::new_v4().to_string()),
+            seq: 0,
+            kind,
+            lane,
+            vault_path,
+            vault_id,
+            paper_path,
+            fingerprint,
+            depends_on,
+            dep_policy: DepPolicy::AllSucceeded,
+            attempts: 0,
+            renderer_claimed: false,
+            state: JobState::Queued,
+            progress: Some(0.0),
+            phase: Some("queued".into()),
+            error: None,
+            force,
+            host: kind.exec_host(),
+            input: params,
+            params: summary,
+            task_id,
+        }
+    }
+}
+
 impl JobCenter {
     pub fn new() -> Self {
         let center = Self {
@@ -314,18 +391,13 @@ impl JobCenter {
         dependency: JobId,
         params: Option<serde_json::Value>,
     ) -> JobSnapshot {
-        self.enqueue_core_with_deps(
-            JobKind::LayoutTranslate,
-            vault,
-            Some(path.into()),
-            lane,
+        self.enqueue_request(JobRequest {
+            path: Some(path.into()),
             force,
-            None,
             params,
-            vec![dependency],
-            DepPolicy::AllSucceeded,
-            None,
-        )
+            depends_on: vec![dependency],
+            ..JobRequest::new(JobKind::LayoutTranslate, vault, lane)
+        })
         .await
     }
 
@@ -417,18 +489,13 @@ impl JobCenter {
         force: bool,
         params: Option<serde_json::Value>,
     ) -> JobSnapshot {
-        self.enqueue_core_with_deps(
-            kind,
-            vault,
+        self.enqueue_request(JobRequest {
             path,
-            lane,
             force,
-            None,
             params,
-            Vec::new(),
-            DepPolicy::AllSucceeded,
-            Some(owner),
-        )
+            owner: Some(owner),
+            ..JobRequest::new(kind, vault, lane)
+        })
         .await
     }
 
@@ -436,18 +503,10 @@ impl JobCenter {
     /// cache (no vault / paper target), so every trigger shares the empty
     /// scope and concurrent re-triggers dedupe into one active job.
     pub async fn enqueue_model_download(&self, lane: JobLane, force: bool) -> JobSnapshot {
-        self.enqueue_core_with_deps(
-            JobKind::ModelDownload,
-            "",
-            None,
-            lane,
+        self.enqueue_request(JobRequest {
             force,
-            None,
-            None,
-            Vec::new(),
-            DepPolicy::AllSucceeded,
-            None,
-        )
+            ..JobRequest::new(JobKind::ModelDownload, "", lane)
+        })
         .await
     }
 
@@ -510,107 +569,133 @@ impl JobCenter {
         params: Option<serde_json::Value>,
     ) -> JobSnapshot {
         let path = path.into();
-        self.enqueue_core_with_deps(
-            kind,
-            vault,
-            (!path.is_empty()).then_some(path),
-            lane,
+        self.enqueue_request(JobRequest {
+            path: Some(path),
             force,
             task_id,
             params,
-            Vec::new(),
-            DepPolicy::AllSucceeded,
-            None,
-        )
+            ..JobRequest::new(kind, vault, lane)
+        })
         .await
     }
 
-    /// [`JobCenter::enqueue_core`] with scheduler dependencies. A dedupe hit
-    /// returns the existing active job unchanged, including its dependencies.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn enqueue_core_with_deps(
-        &self,
-        kind: JobKind,
-        vault: impl Into<PathBuf>,
-        path: Option<String>,
-        lane: JobLane,
-        force: bool,
-        task_id: Option<String>,
-        params: Option<serde_json::Value>,
-        depends_on: Vec<JobId>,
-        dep_policy: DepPolicy,
-        owner: Option<RendererId>,
-    ) -> JobSnapshot {
-        let raw_vault = vault.into();
-        // `vault_id` keeps the caller's string verbatim: the frontend's own
-        // `getVaultPath()` string for frontend-initiated jobs, the Host's form
-        // for internal enqueues. Only `vault_path` below is canonicalized
-        // (filesystem operations + the `JobKey` dedupe identity).
-        let vault_id = raw_vault.to_string_lossy().to_string();
-        let vault_path = if vault_id.is_empty() {
-            raw_vault
-        } else {
-            canonicalize_async(&raw_vault).await
-        };
-        let paper_path = path.filter(|s| !s.is_empty());
-        let fingerprint = kind.fingerprint(force, params.as_ref());
-        let key = JobKey {
-            kind,
-            vault_path: vault_path.clone(),
-            paper_path: paper_path.clone(),
-            fingerprint: fingerprint.clone(),
-        };
-
+    async fn enqueue_request(&self, mut request: JobRequest) -> JobSnapshot {
+        assert!(!JobKind::COMMAND.contains(&request.kind));
+        let owner = request.owner.take();
+        let job = request.prepare().await;
         let mut inner = self.inner.lock().await;
-        // A paper has one active document translation across all entrypoints.
-        if kind == JobKind::LayoutTranslate {
-            if let Some(existing) = inner.jobs.values().find(|job| {
-                job.kind == kind
-                    && job.vault_path == vault_path
-                    && job.paper_path == paper_path
-                    && matches!(job.state, JobState::Queued | JobState::Running)
+        if inner.closing {
+            return JobSnapshot::skipped(
+                job.kind,
+                job.vault_id,
+                job.paper_path,
+                job.lane,
+                "shutting down",
+            );
+        }
+        if job.kind == JobKind::LayoutTranslate {
+            if let Some(existing) = inner.jobs.values().find(|other| {
+                other.kind == job.kind
+                    && other.vault_path == job.vault_path
+                    && other.paper_path == job.paper_path
+                    && !is_terminal_state(other.state)
             }) {
                 return existing.snapshot();
             }
         }
-        if let Some(existing_id) = inner.active_keys.get(&key) {
-            if let Some(existing) = inner.jobs.get(existing_id) {
-                return existing.snapshot();
-            }
+        let key = job.key();
+        if let Some(existing) = inner
+            .active_keys
+            .get(&key)
+            .and_then(|id| inner.jobs.get(id))
+        {
+            return existing.snapshot();
         }
-
-        let seq = inner.bump_seq();
-        let id = JobId(uuid::Uuid::new_v4().to_string());
-        let job = Job {
-            id: id.clone(),
-            seq,
-            kind,
-            lane,
-            vault_path,
-            vault_id,
-            paper_path,
-            fingerprint,
-            depends_on,
-            dep_policy,
-            attempts: 0,
-            renderer_claimed: false,
-            state: JobState::Queued,
-            progress: Some(0.0),
-            phase: Some("queued".into()),
-            error: None,
-            force,
-            host: kind.exec_host(),
-            params,
-            task_id,
-        };
-        let snapshot = job.snapshot();
         if let Some(owner) = owner {
-            inner.renderer_owners.insert(id.clone(), owner);
+            inner.renderer_owners.insert(job.id.clone(), owner);
         }
-        inner.active_keys.insert(key, id.clone());
-        inner.lanes.push(lane, id.clone());
-        inner.jobs.insert(id, job);
+        Self::insert_locked(&mut inner, key, job)
+    }
+
+    fn insert_locked(inner: &mut JobCenterInner, key: JobKey, mut job: Job) -> JobSnapshot {
+        job.seq = inner.bump_seq();
+        let snapshot = job.snapshot();
+        inner.active_keys.insert(key, job.id.clone());
+        inner.lanes.push(job.lane, job.id.clone());
+        inner.jobs.insert(job.id.clone(), job);
         snapshot
+    }
+
+    /// Reserve and start in a single critical section. A second IPC caller
+    /// cannot join a typed result channel, so it receives an explicit busy error.
+    pub(crate) async fn run_command<T, F, Fut>(
+        app: tauri::AppHandle,
+        kind: JobKind,
+        vault: impl Into<PathBuf>,
+        work: F,
+    ) -> Result<T, CommandError>
+    where
+        T: Send + 'static,
+        F: FnOnce(JobCenter, tauri::AppHandle, StartedJob) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = Result<(T, RunOutcome), CommandError>> + Send + 'static,
+    {
+        assert!(JobKind::COMMAND.contains(&kind));
+        let center = app.state::<JobCenter>().handle();
+        let holders = app.state::<crate::core::vault_session::VaultHolders>();
+        let epoch = holders.epoch();
+        let job = JobRequest::new(kind, vault, JobLane::Normal)
+            .prepare()
+            .await;
+        let started = {
+            let key = job.vault_path.to_string_lossy();
+            let _transition = if key.is_empty() {
+                None
+            } else {
+                let guard = holders.lock_transition().await;
+                if holders
+                    .generation(&key)
+                    .is_none_or(|generation| generation > epoch)
+                {
+                    return Err(AppError::message("vault closed").into());
+                }
+                Some(guard)
+            };
+            let mut inner = center.inner.lock().await;
+            if inner.closing {
+                return Err(AppError::message("shutting down").into());
+            }
+            if kind_effective_running(&inner, kind) >= kind_concurrency(&inner, kind) {
+                return Err(
+                    AppError::message(format!("{} already running", kind.spec().label)).into(),
+                );
+            }
+            let id = job.id.clone();
+            Self::insert_locked(&mut inner, job.key(), job);
+            mark_running_locked(&mut inner, &id).expect("reserved command")
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tauri::async_runtime::spawn(async move {
+            center
+                .supervise(&app, started, move |center, app, started| {
+                    center.run_job(app, started, move |center, app, started| async move {
+                        let (result, outcome) = match work(center, app, started).await {
+                            Ok((value, outcome)) => (Ok(value), outcome),
+                            Err(error) => {
+                                let outcome = RunOutcome::Failed(Some(error.message.clone()));
+                                (Err(error), outcome)
+                            }
+                        };
+                        let _ = tx.send(result);
+                        outcome
+                    })
+                })
+                .await;
+        })
+        .await
+        .map_err(|e| AppError::message(e.to_string()))?;
+        rx.await.map_err(|_| {
+            CommandError::from(AppError::message("command cancelled or interrupted"))
+        })?
     }
 
     /// Promote a translation and its queued prerequisites without interrupting
@@ -649,33 +734,49 @@ impl JobCenter {
     /// `job:offer`, the first claim wins and the losers follow `job:changed`.
     /// A reload gets a new instance and cannot replay the previous instance's writes.
     /// Ownership is released when the job reaches a terminal state.
-    pub async fn claim_renderer(&self, job_id: &str, window: RendererId) -> bool {
+    pub(super) async fn claim_renderer(
+        &self,
+        job_id: &str,
+        window: RendererId,
+        holders: &crate::core::vault_session::VaultHolders,
+    ) -> Option<super::commands::JobRendererClaim> {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
-        if !inner.jobs.get(&id).is_some_and(|job| {
-            job.kind.exec_host() == ExecHost::Renderer && job.state == JobState::Running
-        }) {
-            return false;
-        }
-        if inner
-            .renderer_owners
-            .entry(id.clone())
-            .or_insert_with(|| window.clone())
-            != &window
+        let job = inner.jobs.get(&id)?;
+        if inner.closing
+            || job.host != ExecHost::Renderer
+            || job.state != JobState::Running
+            || window.instance.trim().is_empty()
         {
-            return false;
+            return None;
         }
-        inner
-            .jobs
-            .get_mut(&id)
-            .expect("running job")
-            .renderer_claimed = true;
-        true
+        let key = job.vault_path.to_string_lossy();
+        if !key.is_empty() && !holders.holds(&key, &window.label) {
+            return None;
+        }
+        if let Some(owner) = inner.renderer_owners.get(&id) {
+            if owner != &window {
+                return None;
+            }
+        } else {
+            if !crate::core::vault_session::is_workspace_label(&window.label) {
+                return None;
+            }
+            inner.renderer_owners.insert(id.clone(), window);
+        }
+        if let Some(waiter) = inner.terminal_waiters.get(&id) {
+            waiter.notify_one();
+        }
+        let job = inner.jobs.get_mut(&id)?;
+        job.renderer_claimed = true;
+        Some(super::commands::JobRendererClaim {
+            params: job.input.clone(),
+        })
     }
 
-    /// A window can switch vaults without unloading. Its unclaimed offers
-    /// cannot run in another renderer, even when that vault still has holders.
-    pub(crate) async fn cancel_unclaimed_for_window(
+    /// Leaving a vault invalidates offers and executions owned by this
+    /// renderer. Shared Host jobs and other windows keep running.
+    pub(crate) async fn cancel_owned_for_window(
         &self,
         label: &str,
         vault: &Path,
@@ -689,7 +790,7 @@ impl JobCenter {
                     && inner
                         .jobs
                         .get(*id)
-                        .is_some_and(|job| job.vault_path == vault && !job.renderer_claimed)
+                        .is_some_and(|job| job.vault_path == vault)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -830,36 +931,28 @@ impl JobCenter {
             .collect()
     }
 
-    /// Cancel every active job and wait up to `timeout` for in-flight `Host`
-    /// runners (e.g. `latexmk`, `liteparse`, HTTP downloads) to exit cleanly.
+    pub async fn close_admission(&self) {
+        self.inner.lock().await.closing = true;
+    }
+
+    /// Shutdown only. Ordinary cancellations leave admission open.
     pub async fn cancel_all_and_drain(&self, timeout: std::time::Duration) -> Vec<JobSnapshot> {
+        self.close_admission().await;
         let cancelled = self.cancel_all().await;
-        let deadline = tokio::time::Instant::now() + timeout;
-        loop {
-            let (live_total, notify) = {
-                let inner = self.inner.lock().await;
-                let total: usize = inner.live_host_slots.values().copied().sum();
-                (total, inner.live_runners_notify.clone())
-            };
-            if live_total == 0 {
-                break;
-            }
-            let notified = notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            {
-                let inner = self.inner.lock().await;
-                if inner.live_host_slots.values().copied().sum::<usize>() == 0 {
-                    break;
+        let notify = self.inner.lock().await.live_runners_notify.clone();
+        let drain = async {
+            loop {
+                let changed = notify.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
+                if !self.inner.lock().await.has_host_work() {
+                    return;
                 }
+                changed.await;
             }
-            if tokio::time::timeout_at(deadline, notified).await.is_err() {
-                log::warn!(
-                    target: "agentero::jobs",
-                    "shutdown drain timed out with {live_total} host job(s) still exiting"
-                );
-                break;
-            }
+        };
+        if tokio::time::timeout(timeout, drain).await.is_err() {
+            log::warn!(target: "agentero::jobs", "shutdown drain timed out: {:?}", self.inner.lock().await.live_host_slots);
         }
         cancelled
     }
@@ -889,11 +982,14 @@ impl JobCenter {
     /// Returns the snapshots of the cancelled jobs so callers can emit
     /// `job:changed` and drain freed slots.
     pub async fn cancel_for_paper(&self, vault: &Path, rel: &str) -> Vec<JobSnapshot> {
+        let rel = rel.replace('\\', "/");
+        let rel = rel.trim_end_matches('/');
         let prefix = format!("{rel}/");
         self.cancel_matching(vault, |job| {
-            job.paper_path
-                .as_deref()
-                .is_some_and(|p| p == rel || p.starts_with(&prefix))
+            job.paper_path.as_deref().is_some_and(|p| {
+                let path = p.replace('\\', "/");
+                !rel.is_empty() && (path == rel || path.starts_with(&prefix))
+            })
         })
         .await
     }
@@ -957,56 +1053,67 @@ impl JobCenter {
 
     pub async fn try_start(&self, job_id: &str) -> StartOutcome {
         let mut inner = self.inner.lock().await;
-        let id = JobId(job_id.to_string());
-        let readiness = {
-            let Some(job) = inner.jobs.get(&id) else {
+        Self::start_locked(&mut inner, Some(&JobId(job_id.to_owned())))
+    }
+
+    /// Direct starts respect the same per-kind lane order as a full drain.
+    fn start_locked(inner: &mut JobCenterInner, requested: Option<&JobId>) -> StartOutcome {
+        if inner.closing {
+            return StartOutcome::Waiting;
+        }
+        let target = if let Some(id) = requested {
+            let Some(job) = inner
+                .jobs
+                .get(id)
+                .filter(|job| job.state == JobState::Queued)
+            else {
                 return StartOutcome::Waiting;
             };
-            if job.state != JobState::Queued {
-                return StartOutcome::Waiting;
-            }
-            deps_readiness(&inner, job)
+            Some((job.kind, deps_readiness(inner, job)))
+        } else {
+            None
         };
-        match readiness {
-            DepsReadiness::Pending => StartOutcome::Waiting,
-            DepsReadiness::Unreachable => {
-                let job = inner.jobs.get_mut(&id).expect("job exists");
-                job.phase = Some("dependency failed".into());
-                let snapshot =
-                    settle_locked(&mut inner, &id, JobState::Skipped).expect("queued job");
-                StartOutcome::Skipped(snapshot)
-            }
-            DepsReadiness::Ready => {
-                let Some(kind) = inner.jobs.get(&id).map(|job| job.kind) else {
-                    return StartOutcome::Waiting;
-                };
-                // Honor Focus > Normal > Idle queue-head ordering for every
-                // job kind, including dependency wakeups and direct enqueue tails.
-                let first = [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle]
-                    .into_iter()
-                    .flat_map(|queue| queue.iter())
-                    .find(|candidate| {
-                        inner.jobs.get(*candidate).is_some_and(|job| {
-                            job.kind == kind
-                                && job.state == JobState::Queued
-                                && deps_readiness(&inner, job) == DepsReadiness::Ready
-                        })
-                    });
-                if first.is_some_and(|first| first != &id) {
-                    return StartOutcome::Waiting;
+        let picked = [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle]
+            .into_iter()
+            .flatten()
+            .find_map(|id| {
+                let job = inner.jobs.get(id)?;
+                if job.state != JobState::Queued {
+                    return None;
                 }
-                let running = kind_effective_running(&inner, kind);
-                if running >= kind_concurrency(&inner, kind) {
-                    // Kind is at its concurrency cap; stay queued until a slot
-                    // frees and the post-finish drain re-tries this job.
-                    return StartOutcome::Waiting;
+                let readiness = deps_readiness(inner, job);
+                match readiness {
+                    DepsReadiness::Pending => None,
+                    DepsReadiness::Unreachable if requested.is_some_and(|target| target != id) => {
+                        None
+                    }
+                    DepsReadiness::Ready
+                        if target.is_some_and(|t| t != (job.kind, DepsReadiness::Ready)) =>
+                    {
+                        None
+                    }
+                    DepsReadiness::Ready
+                        if kind_effective_running(inner, job.kind)
+                            >= kind_concurrency(inner, job.kind) =>
+                    {
+                        None
+                    }
+                    _ => Some((id.clone(), readiness)),
                 }
-                match mark_running_locked(&mut inner, &id) {
-                    Some(started) => StartOutcome::Started(started),
-                    None => StartOutcome::Waiting,
-                }
-            }
+            });
+        let Some((id, readiness)) = picked else {
+            return StartOutcome::Waiting;
+        };
+        if requested.is_some_and(|target| target != &id) {
+            return StartOutcome::Waiting;
         }
+        if readiness == DepsReadiness::Unreachable {
+            inner.jobs.get_mut(&id).expect("queued job").phase = Some("dependency failed".into());
+            return StartOutcome::Skipped(
+                settle_locked(inner, &id, JobState::Skipped).expect("queued job"),
+            );
+        }
+        StartOutcome::Started(mark_running_locked(inner, &id).expect("queued job"))
     }
 
     /// Re-evaluate every `Queued` job whose `depends_on` includes `finished_id`,
@@ -1117,6 +1224,7 @@ impl JobCenter {
         };
         let Some(runner) = runner else {
             let id = &started.snapshot.id;
+            drop(started.permit);
             if let Some(snapshot) = self
                 .finish(
                     id,
@@ -1135,13 +1243,21 @@ impl JobCenter {
             self.wake_and_spawn_dependents(app, id).await;
             return;
         };
+        self.supervise(app, started, move |center, app, job| {
+            runner(center, app, job)
+        })
+        .await;
+    }
+
+    async fn supervise<F, Fut>(&self, app: &tauri::AppHandle, started: StartedJob, runner: F)
+    where
+        F: FnOnce(JobCenter, tauri::AppHandle, StartedJob) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
         let job_id = started.snapshot.id.clone();
-        let kind = started.snapshot.kind;
-        let tracks_host_slot = kind.spec().exec_host == ExecHost::Host;
-        if tracks_host_slot {
-            let mut inner = self.inner.lock().await;
-            *inner.live_host_slots.entry(kind).or_insert(0) += 1;
-        }
+        let mut started = started;
+        let permit = started.permit.take();
+        let tracks_host_slot = permit.is_some();
         let registration = started.registration.clone();
         let center = self.handle();
         let runner_app = app.clone();
@@ -1151,15 +1267,7 @@ impl JobCenter {
         .await;
         // A successor may already own this task id. Drop only our registration.
         drop(registration);
-        if tracks_host_slot {
-            let mut inner = self.inner.lock().await;
-            if let Some(count) = inner.live_host_slots.get_mut(&kind) {
-                *count = count.saturating_sub(1);
-            }
-            if inner.live_host_slots.values().copied().sum::<usize>() == 0 {
-                inner.live_runners_notify.notify_waiters();
-            }
-        }
+        drop(permit);
         if let Err(err) = join {
             if let Some(snapshot) = self.settle_crashed_runner(&job_id, &err).await {
                 emit_job_changed(app, snapshot);
@@ -1237,53 +1345,7 @@ impl JobCenter {
         loop {
             let outcome = {
                 let mut inner = self.inner.lock().await;
-                let mut next_outcome = StartOutcome::Waiting;
-                let mut picked: Option<(JobId, DepsReadiness)> = None;
-                'outer: for queue in [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle] {
-                    for id in queue {
-                        let Some(job) = inner.jobs.get(id) else {
-                            continue;
-                        };
-                        if job.state != JobState::Queued {
-                            continue;
-                        }
-                        let readiness = deps_readiness(&inner, job);
-                        if readiness == DepsReadiness::Unreachable {
-                            picked = Some((id.clone(), readiness));
-                            break 'outer;
-                        }
-                        if readiness != DepsReadiness::Ready {
-                            continue;
-                        }
-                        let kind = job.kind;
-                        if kind_effective_running(&inner, kind) >= kind_concurrency(&inner, kind) {
-                            continue;
-                        }
-                        picked = Some((id.clone(), readiness));
-                        break 'outer;
-                    }
-                }
-                if let Some((id, readiness)) = picked {
-                    match readiness {
-                        DepsReadiness::Unreachable => {
-                            if let Some(job) = inner.jobs.get_mut(&id) {
-                                job.phase = Some("dependency failed".into());
-                            }
-                            if let Some(snapshot) =
-                                settle_locked(&mut inner, &id, JobState::Skipped)
-                            {
-                                next_outcome = StartOutcome::Skipped(snapshot);
-                            }
-                        }
-                        DepsReadiness::Ready => {
-                            if let Some(started) = mark_running_locked(&mut inner, &id) {
-                                next_outcome = StartOutcome::Started(started);
-                            }
-                        }
-                        DepsReadiness::Pending => {}
-                    }
-                }
-                next_outcome
+                Self::start_locked(&mut inner, None)
             };
             match outcome {
                 StartOutcome::Started(started) => self.spawn_runner(app, started),
@@ -1323,28 +1385,23 @@ impl JobCenter {
     }
 
     /// Unified enqueue + announce + start path for vault-scoped background
-    /// follow-ups: atomically checks `VaultHolders::is_held` under the session
+    /// follow-ups: validates the captured generation under the session
     /// transition gate so late follow-ups can never slip in after vault release.
     pub async fn submit_if_held_and_spawn<F, Fut>(
         &self,
         app: &tauri::AppHandle,
         vault: &Path,
+        epoch: u64,
         enqueue: F,
     ) -> Option<JobSnapshot>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = JobSnapshot>,
     {
-        let key = canonicalize_async(vault)
-            .await
-            .to_string_lossy()
-            .into_owned();
+        let holders = app.state::<crate::core::vault_session::VaultHolders>();
+        let session = holders.session_at(vault, epoch).await?;
         let snapshot = {
-            let holders = app.state::<crate::core::vault_session::VaultHolders>();
-            let _transition = holders.lock_transition().await;
-            if !holders.is_held(&key) {
-                return None;
-            }
+            let _transition = session.enter().await?;
             enqueue().await
         };
         Some(self.announce_and_start(app, snapshot).await)
@@ -1509,6 +1566,27 @@ impl JobCenter {
                 return None;
             }
         }
+        let mut patch = args.params;
+        if let Some(meta) = patch
+            .as_mut()
+            .and_then(|p| p.get_mut("layoutTranslate"))
+            .and_then(|v| v.as_object_mut())
+        {
+            meta.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    "cacheKey"
+                        | "revision"
+                        | "completedCount"
+                        | "totalCount"
+                        | "targetLang"
+                        | "fromCache"
+                        | "cacheOnly"
+                        | "layoutWarnings"
+                        | "layoutPageCount"
+                )
+            });
+        }
         Self::apply_report(
             &mut inner,
             &id,
@@ -1516,7 +1594,7 @@ impl JobCenter {
             args.phase,
             args.error,
             args.state,
-            args.params,
+            patch,
         )
     }
 
@@ -1569,6 +1647,9 @@ impl JobCenter {
         }
         if let Some(seq) = non_terminal_seq {
             job.seq = seq;
+            if let Some(waiter) = inner.terminal_waiters.get(id) {
+                waiter.notify_one();
+            }
         }
         Some(job.snapshot())
     }
@@ -1579,23 +1660,60 @@ impl JobCenter {
         timeout: std::time::Duration,
     ) -> Option<JobState> {
         let id = JobId(job_id.to_owned());
-        let waiter = {
-            let mut inner = self.inner.lock().await;
-            let state = inner.jobs.get(&id)?.state;
-            if is_terminal_state(state) {
-                return Some(state);
-            }
-            inner
-                .terminal_waiters
-                .entry(id.clone())
-                .or_default()
-                .clone()
-        };
-        let _ = tokio::time::timeout(timeout, waiter.notified()).await;
-        let mut inner = self.inner.lock().await;
-        inner.terminal_waiters.remove(&id);
-        let state = inner.jobs.get(&id)?.state;
-        is_terminal_state(state).then_some(state)
+        use tokio::time::{Duration, Instant};
+        const CLAIM: Duration = Duration::from_secs(30);
+        const MAX_RUNTIME: Duration = Duration::from_secs(6 * 60 * 60);
+        let max_deadline = Instant::now() + MAX_RUNTIME;
+        let mut activity = None;
+        let mut deadline = Instant::now() + CLAIM.min(timeout);
+        loop {
+            let waiter = {
+                let mut inner = self.inner.lock().await;
+                let job = inner.jobs.get(&id)?;
+                let state = job.state;
+                if is_terminal_state(state) {
+                    inner.terminal_waiters.remove(&id);
+                    return Some(state);
+                }
+                let now = Instant::now();
+                // Only a first claim or a real report renews the inactivity
+                // deadline. Duplicate claim retries never extend the lease.
+                if job.renderer_claimed && activity != Some(job.seq) {
+                    activity = Some(job.seq);
+                    deadline = (now + timeout).min(max_deadline);
+                }
+                if now >= deadline {
+                    let expired = if !job.renderer_claimed {
+                        "renderer claim timeout"
+                    } else if now >= max_deadline {
+                        "renderer runtime limit"
+                    } else {
+                        "renderer progress timeout"
+                    };
+                    inner.terminal_waiters.remove(&id);
+                    let token = inner.cancel_tokens.get(&id)?;
+                    let requested = token.is_cancelled();
+                    token.cancel();
+                    let job = inner.jobs.get_mut(&id)?;
+                    job.progress = None;
+                    job.phase = Some(if requested { "cancelled" } else { "failed" }.into());
+                    job.error = (!requested).then(|| expired.to_string());
+                    let state = if requested {
+                        JobState::Cancelled
+                    } else {
+                        JobState::Failed
+                    };
+                    settle_locked(&mut inner, &id, state);
+                    return None;
+                }
+                inner
+                    .terminal_waiters
+                    .entry(id.clone())
+                    .or_default()
+                    .clone()
+            };
+            let _ = tokio::time::timeout_at(deadline, waiter.notified()).await;
+        }
     }
 
     #[cfg(test)]
@@ -1646,6 +1764,7 @@ impl JobCenter {
             error: None,
             force: false,
             host: kind.exec_host(),
+            input: None,
             params: None,
             task_id: None,
         };

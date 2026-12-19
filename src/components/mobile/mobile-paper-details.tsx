@@ -15,7 +15,7 @@ import {
 	visiblePaperTags,
 } from "@/lib/paper/tags";
 import type { PaperMetadata, PaperTagInput } from "@/lib/paper/types";
-import { notifyError, notifySuccess } from "@/lib/shell/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { tagChipStyle } from "@/lib/ui/tag-colors";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { MobileSheet } from "./mobile-sheet";

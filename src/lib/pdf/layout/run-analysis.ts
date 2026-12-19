@@ -57,6 +57,8 @@ import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings/store";
 
 export type RunLayoutAnalysisOptions = {
+	/** Already opened headless source. */
+	openedPdf?: { path: string; buffer: ArrayBuffer };
 	/**
 	 * When true, ignore `source/layout.json` and re-run PP-DocLayoutV3 (PDF→JSON).
 	 * When false (default), load the sidecar if present and only re-run
@@ -983,10 +985,25 @@ function startRemoteLayoutAnalysis(
 		let unlisten: (() => void) | null = null;
 		try {
 			assertDocumentOpen(options.isDocumentOpen);
-			const pdfPath = await findCanonicalPaperPdfPath(paperAbsPath);
+			const pdfPath =
+				options.openedPdf?.path ??
+				(await findCanonicalPaperPdfPath(paperAbsPath));
 			if (!pdfPath) throw new Error("No local PDF for layout analysis");
-			const buffer = await localFileToArrayBuffer(pdfPath);
-			if (!buffer) throw new Error("Failed to read paper PDF");
+			const source =
+				options.target && !pdfPath.startsWith("remote:")
+					? { path: pdfPath, identity: options.target.identity }
+					: null;
+			let pdfBase64 = "";
+			if (!source) {
+				// EmbedPDF can transfer the original ArrayBuffer to its worker.
+				const buffer = options.openedPdf?.buffer.byteLength
+					? options.openedPdf.buffer
+					: await localFileToArrayBuffer(pdfPath);
+				if (!buffer) throw new Error("Failed to read paper PDF");
+				if (buffer.byteLength > 72 * 1024 * 1024)
+					throw new Error("layout_remote: PDF too large");
+				pdfBase64 = arrayBufferToBase64(buffer);
+			}
 			assertDocumentOpen(options.isDocumentOpen);
 
 			// Host emits job progress (upload → pending/running → download).
@@ -1049,7 +1066,8 @@ function startRemoteLayoutAnalysis(
 			if (task.isAborted) return;
 			const res = await invokeLayoutRemoteAnalyzePdf({
 				provider: provider.id,
-				pdfBase64: arrayBufferToBase64(buffer),
+				pdfBase64,
+				source,
 				fileName: pdfPath.split(/[/\\]/).pop() || "paper.pdf",
 				requestId,
 				pageCount: totalPages,

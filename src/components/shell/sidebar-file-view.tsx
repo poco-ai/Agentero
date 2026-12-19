@@ -13,15 +13,9 @@ import {
 	setTabHighlights,
 	setTabVisualTraces,
 } from "@/lib/pdf/annotations-store";
-import { registerPdfDocumentSurface } from "@/lib/pdf/document-surface";
+
 import { resolveFontFamilyCss } from "@/lib/settings";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import {
-	closeSidebarTranslation,
-	openSidebarTranslation,
-	sidebarPanelTarget,
-	sidebarTranslationOpen,
-} from "@/lib/shell/sidebar-tabs";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree } from "@/lib/vault/store";
@@ -61,26 +55,6 @@ export const sidebarTextActions = {
 	onManualSave: () => {},
 	onTabPatch: patchSidebarDocument,
 };
-
-registerPdfDocumentSurface({
-	id: "sidebar",
-	tabs: getSidebarDocuments,
-	subscribe: sidebarDocuments.subscribe,
-	translationSourceId: (viewId) => {
-		const target = sidebarPanelTarget(viewId);
-		return target?.kind === "pdf" && target.pane === "translation"
-			? target.sourceViewId
-			: null;
-	},
-	translationPaneOpen: sidebarTranslationOpen,
-	openTranslation: (viewId) => {
-		const bytes = getSidebarDocuments().find(
-			(tab) => tab.id === viewId,
-		)?.pdfBytes;
-		if (bytes) openSidebarTranslation(viewId, bytes);
-	},
-	closeTranslation: closeSidebarTranslation,
-});
 
 export function useSidebarEditor(vault: string) {
 	const { t } = useTranslation("app");

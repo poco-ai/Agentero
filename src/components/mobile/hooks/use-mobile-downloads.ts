@@ -4,7 +4,7 @@ import { bridgeRpc } from "@/lib/bridge/client";
 import { prepareBridgePaperPdf } from "@/lib/bridge/pdf";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
-import { notifyError } from "@/lib/shell/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { type PinnedPaper, savePin } from "../offline-library";
 
 async function downloadPaper(
