@@ -6,6 +6,7 @@
 import type { StorageLike } from "./storage";
 
 export const STORAGE_KEYS = {
+	sessionMetaPrefix: "agentero.agent-session-meta.v2:",
 	/** Per-window vault binding (sessionStorage — isolated across ⌘N windows). */
 	sessionVault: "agentero-session-vault-path",
 	/** Last opened local vault for "restore last vault" on the primary window (localStorage). */
@@ -19,6 +20,7 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {
+	sessionMeta: "agentero.agent-session-meta.v1",
 	/** Pre-separation sessionStorage key that collided with `lastVault`. */
 	sessionVault: "agentero-vault-path",
 	/** Pre-rename Zotero migration options key. */
