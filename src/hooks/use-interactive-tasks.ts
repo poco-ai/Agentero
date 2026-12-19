@@ -1,5 +1,8 @@
 import { useEffect } from "react";
-import { registerActiveVaultLookup } from "@/lib/jobs/job-center";
+import {
+	registerActiveVaultLookup,
+	verifyJobExecutors,
+} from "@/lib/jobs/job-center";
 import { startTaskRuntime } from "@/lib/jobs/tasks";
 import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
@@ -37,6 +40,7 @@ export function useInteractiveTasks(workspace = false) {
 			registerLayoutTaskExecutor();
 			registerLayoutTranslateTaskExecutor();
 		}
+		verifyJobExecutors(isWorkspace);
 		return startTaskRuntime({
 			notify: isWorkspace ? notifySystem : undefined,
 			projectHud: isWorkspace,

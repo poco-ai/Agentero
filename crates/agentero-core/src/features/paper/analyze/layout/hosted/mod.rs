@@ -183,7 +183,8 @@ pub struct LayoutRemoteProbeResult {
 }
 
 /// Per-request payload cap for whole-PDF uploads, measured in base64 chars.
-const MAX_PDF_BASE64_CHARS: usize = 96 * 1024 * 1024;
+pub const MAX_PDF_BYTES: usize = 72 * 1024 * 1024;
+const MAX_PDF_BASE64_CHARS: usize = MAX_PDF_BYTES / 3 * 4;
 
 fn prepare_pdf_upload(
     pdf_base64: &str,

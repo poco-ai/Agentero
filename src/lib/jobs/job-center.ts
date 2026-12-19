@@ -65,7 +65,31 @@ export type JobExecutor = (offer: JobOfferPayload) => Promise<void>;
 export const rendererInstance =
 	globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 
-const executors = new Map<JobKind, JobExecutor>();
+type RendererKind = JobOfferPayload["kind"];
+const executors = new Map<
+	RendererKind,
+	{ run: JobExecutor; identity: object }
+>();
+const roles = {
+	import: "all",
+	libraryIo: "workspace",
+	metadataRefresh: "workspace",
+	citingScan: "workspace",
+	layoutAnalyze: "workspace",
+	layoutTranslate: "workspace",
+} as const satisfies Record<RendererKind, "workspace" | "all">;
+
+export function verifyJobExecutors(workspace: boolean): void {
+	for (const kind of Object.keys(roles) as RendererKind[]) {
+		if ((workspace || roles[kind] === "all") !== executors.has(kind)) {
+			throw new Error(`Incorrect job executor registration for ${kind}`);
+		}
+	}
+}
+
+function hasExecutor(kind: JobKind): kind is RendererKind {
+	return Object.hasOwn(roles, kind) && executors.has(kind as RendererKind);
+}
 const inFlightOffers = new Set<string>();
 let offerSubscription: (() => void) | null = null;
 let activeVaultLookup: (() => string | null) | null = null;
@@ -105,10 +129,14 @@ function matchesActiveVault(
 }
 
 export function registerJobExecutor(
-	kind: JobKind,
+	kind: RendererKind,
 	executor: JobExecutor,
+	identity: object = executor,
 ): void {
-	executors.set(kind, executor);
+	const existing = executors.get(kind);
+	if (existing?.identity === identity) return;
+	if (existing) throw new Error(`Duplicate job executor for ${kind}`);
+	executors.set(kind, { run: executor, identity });
 }
 
 /**
@@ -139,7 +167,7 @@ async function dispatchJobOffer(offer: JobOfferPayload): Promise<void> {
 			await jobReport({ jobId: offer.jobId, state: "cancelled" });
 			return;
 		}
-		await executor({ ...offer, params: claim.params });
+		await executor.run({ ...offer, params: claim.params });
 	} catch (error) {
 		const message = errorText(error);
 		logger.error("job executor failed", {
@@ -181,7 +209,7 @@ async function claimRunningJobOffers(current: () => boolean): Promise<void> {
 		for (const job of jobs) {
 			if (
 				job.state !== "running" ||
-				!executors.has(job.kind) ||
+				!hasExecutor(job.kind) ||
 				!matchesActiveVault(job.vaultId, job.vaultPath)
 			) {
 				continue;
@@ -227,6 +255,7 @@ export function startJobCenterExecutorListener(options?: {
 }
 
 export function stopJobCenterExecutorListener(): void {
+	executors.clear();
 	offerSubscription?.();
 	offerSubscription = null;
 }

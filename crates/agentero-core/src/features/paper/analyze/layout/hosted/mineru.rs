@@ -1052,13 +1052,14 @@ fn batch_file_entry(file_name: &str, is_ocr: bool, page_range: Option<&str>) -> 
 }
 
 async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdfResult, AppError> {
+    let mut ctx = ctx;
+    let (pdf_bytes, file_name) = ctx.take_upload()?;
     let LayoutAnalyzeContext {
         app,
         credentials,
         args,
+        ..
     } = ctx;
-    let (pdf_bytes, file_name) =
-        super::prepare_pdf_upload(&args.pdf_base64, args.file_name.as_deref())?;
     let page_count = args.page_count.unwrap_or(0);
     let request_id = args.request_id.clone();
 

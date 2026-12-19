@@ -483,13 +483,14 @@ async fn run_llamaparse_extract_unshared(
 }
 
 async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdfResult, AppError> {
+    let mut ctx = ctx;
+    let (pdf_bytes, file_name) = ctx.take_upload()?;
     let LayoutAnalyzeContext {
         app,
         credentials,
         args,
+        ..
     } = ctx;
-    let (pdf_bytes, file_name) =
-        super::prepare_pdf_upload(&args.pdf_base64, args.file_name.as_deref())?;
     let request_id = args.request_id.clone();
     let emit_progress = move |phase: &str, extracted: Option<u64>, total: Option<u64>| {
         emit_cloud_progress(&app, phase, extracted, total, request_id.clone());

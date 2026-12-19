@@ -39,6 +39,7 @@ import { clearLayoutDocumentResult } from "@/lib/pdf/layout/store";
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 
 export type HeadlessLayoutResult = {
+	skipped?: string;
 	fromCache: boolean;
 	summary: string;
 	regionCount: number;
@@ -97,6 +98,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 		return {
 			fromCache: false,
 			summary: "skipped: no local PDF",
+			skipped: "missing-pdf",
 			regionCount: 0,
 		};
 	}
@@ -236,6 +238,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 			}
 			opts.signal?.addEventListener("abort", onAbort);
 			void runDocumentLayoutAnalysis(scope, documentId, {
+				openedPdf: { path: pdfPath, buffer },
 				paperAbsPath,
 				target,
 				paperLabel: opts.paperLabel,
