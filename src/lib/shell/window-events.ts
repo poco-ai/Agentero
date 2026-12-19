@@ -89,6 +89,7 @@ export type AgentSessionHandoffAck = {
 };
 
 export type AgentSessionHandoffReady = {
+	sourceLabel: string;
 	kind: "ready";
 	targetInstance: string;
 	vaultPath: string | null;

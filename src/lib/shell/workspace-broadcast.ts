@@ -28,21 +28,24 @@ import {
 	stepHandoffDelivery,
 } from "@/lib/agent/session-handoff";
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
+import { matchesVault } from "@/lib/core/path";
 import { lifecycle } from "@/lib/lifecycle";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
 import { callCommand } from "@/lib/platform/ipc";
+import { currentWindowLabel } from "@/lib/platform/window-label";
 import {
 	type AgentSessionHandoffAck,
 	type AgentSessionHandoffMessage,
 	type AgentSessionHandoffReady,
 	type AgentSessionHandoffSnapshot,
 	emitWindowEvent,
+	emitWindowEventTo,
+	listenTargetedWindowEvent,
 	listenWindowEvent,
 	WINDOW_EVENTS,
 	type WorkspaceActiveChangedPayload,
 } from "@/lib/shell/window-events";
 import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
-import { currentWindowLabel } from "@/lib/workspace/store";
 
 export const WORKSPACE_ACTIVE_CHANGED_EVENT =
 	WINDOW_EVENTS.workspaceActiveChanged;
@@ -107,11 +110,21 @@ export async function listenWorkspaceActive(
 	return dispose;
 }
 
+// Agent drafts can also be handed off when neither window has a Vault.
+export function matchesHandoffVault(
+	local: string | null,
+	remote: string | null,
+) {
+	return (!local && !remote) || matchesVault(local, remote);
+}
+
 /** Emit one handoff message (snapshot, ready, or ack). */
-export function broadcastAgentSessionHandoff(
+export function sendAgentSessionHandoff(
 	payload: AgentSessionHandoffMessage,
 ): void {
-	emitWindowEvent(WINDOW_EVENTS.agentSessionHandoff, payload);
+	const recipient =
+		payload.kind === "snapshot" ? payload.targetLabel : payload.sourceLabel;
+	void emitWindowEventTo(recipient, WINDOW_EVENTS.agentSessionHandoff, payload);
 }
 
 export function newDeliveryId(): string {
@@ -255,7 +268,11 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 	);
 	const receive = async (message: AgentSessionHandoffMessage) => {
 		if (!scope.isActive()) return;
-		if (message.kind === "ready" && message.vaultPath !== vault.vaultPath)
+		if (
+			message.kind === "ready" &&
+			(message.sourceLabel !== currentWindowLabel() ||
+				!matchesHandoffVault(vault.vaultPath, message.vaultPath))
+		)
 			return;
 		if (
 			message.kind === "ack" &&
@@ -275,7 +292,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 				message.targetInstance,
 				deliveryId,
 			);
-			if (scope.isActive()) broadcastAgentSessionHandoff(snapshot);
+			if (scope.isActive()) sendAgentSessionHandoff(snapshot);
 			return;
 		}
 		if (step.effect !== "rebind" || !snapshot) return;
@@ -315,7 +332,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 export async function listenAgentSessionHandoff(
 	handler: (payload: AgentSessionHandoffMessage) => void,
 ): Promise<() => void> {
-	const dispose = listenWindowEvent(
+	const dispose = listenTargetedWindowEvent(
 		WINDOW_EVENTS.agentSessionHandoff,
 		(payload) => {
 			if (payload && typeof payload === "object") {

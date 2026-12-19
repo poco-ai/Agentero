@@ -323,6 +323,7 @@ pub async fn window_set_always_on_top(
 #[tauri::command]
 pub async fn feature_window_open(
     app: AppHandle,
+    source: tauri::WebviewWindow,
     view: String,
     vault_path: Option<String>,
     active_path: Option<String>,
@@ -347,6 +348,12 @@ pub async fn feature_window_open(
         "index.html?window=feature&view={}",
         urlencoding::encode(&view)
     );
+    // Only the creator may provide a handoff. Focusing an existing window
+    // above must not redirect its ready signal to a second workspace.
+    if view == "agent" {
+        url.push_str("&source_label=");
+        url.push_str(&urlencoding::encode(source.label()));
+    }
     if let Some(path) = vault_path {
         url.push_str(&format!("&vault_path={}", urlencoding::encode(&path)));
     }
