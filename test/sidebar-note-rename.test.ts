@@ -67,6 +67,10 @@ vi.mock("@/lib/vault/fs", async (original) => ({
 	...(await original<typeof import("@/lib/vault/fs")>()),
 	readVaultFile: vi.fn(),
 	writeVaultFile: vi.fn(),
+	commitVaultText: async (path: string, _expected: string, content: string) => {
+		await writeVaultFile(path, content);
+		return true;
+	},
 }));
 // The rail reads a note it swaps to through the same file guard as the app.
 vi.mock("@tauri-apps/plugin-fs", async (original) => ({

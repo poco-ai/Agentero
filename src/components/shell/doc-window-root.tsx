@@ -300,16 +300,23 @@ export function DocWindowRoot() {
 
 	const onPersistFile = useCallback(
 		async (path: string, md: string, lastSaved: string, tabId: string) => {
-			const ok = await persistFile(path, md, lastSaved, tabId, () => {
-				// The popout owns its tab outside the main workspace store.
-				setTab((prev) => {
-					if (!prev || prev.id !== tabId) return prev;
-					const file = (tabIsPaperNotes(prev) && prev.notesPath) || prev.path;
-					return normalizeTabPath(file) === normalizeTabPath(path)
-						? { ...prev, markdownConflict: true }
-						: prev;
-				});
-			});
+			const ok = await persistFile(
+				path,
+				md,
+				lastSaved,
+				tabId,
+				() => {
+					// The popout owns its tab outside the main workspace store.
+					setTab((prev) => {
+						if (!prev || prev.id !== tabId) return prev;
+						const file = (tabIsPaperNotes(prev) && prev.notesPath) || prev.path;
+						return normalizeTabPath(file) === normalizeTabPath(path)
+							? { ...prev, markdownConflict: true }
+							: prev;
+					});
+				},
+				tabRef.current ?? undefined,
+			);
 			if (ok) {
 				// Popout tabs live in local state. Refresh this pane the same way
 				// the main window refreshes its siblings.

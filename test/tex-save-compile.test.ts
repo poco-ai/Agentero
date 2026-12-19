@@ -18,7 +18,14 @@ vi.mock("@/lib/vault", async (importOriginal) => {
 	return {
 		...actual,
 		readVaultFile: readVaultFileMock,
-		writeVaultFile: writeVaultFileMock,
+		commitVaultText: async (
+			path: string,
+			_expected: string,
+			content: string,
+		) => {
+			await writeVaultFileMock(path, content);
+			return true;
+		},
 	};
 });
 

@@ -122,6 +122,7 @@ macro_rules! command_list {
             crate::features::vault::doctor::commands::doctor_apply_visual_marks,
             crate::features::vault::doctor::commands::doctor_fix_catalog_duplicates,
             crate::features::vault::commands::vault_create,
+            crate::features::vault::commands::vault_commit_text $($runtime)*,
             crate::features::vault::commands::vault_ensure,
             crate::app::vault_session::fs_scope::vault_allow_fs_scope $($runtime)*,
             crate::app::vault_session::lifecycle::vault_hold,

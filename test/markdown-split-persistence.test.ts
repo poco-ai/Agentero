@@ -17,7 +17,10 @@ vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
 vi.mock("@/lib/vault", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/vault")>()),
 	readVaultFile: read,
-	writeVaultFile: write,
+	commitVaultText: async (path: string, _expected: string, content: string) => {
+		await write(path, content);
+		return true;
+	},
 }));
 vi.mock("@/lib/wiki/api", () => ({ applyWikiPaths: index }));
 vi.mock("@/lib/shell/notify", () => ({

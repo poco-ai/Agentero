@@ -95,3 +95,31 @@ pub async fn vault_tree_children(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn vault_commit_text<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    path: String,
+    expected: Option<String>,
+    content: String,
+) -> Result<bool, CommandError> {
+    use tauri_plugin_fs::FsExt;
+    run_blocking(move || {
+        let path = std::path::Path::new(&path);
+        let target = if expected.is_some() {
+            path.canonicalize()?
+        } else {
+            let parent = path.parent().ok_or("missing parent")?.canonicalize()?;
+            parent.join(path.file_name().ok_or("missing file name")?)
+        };
+        if !path.is_absolute() || !app.fs_scope().is_allowed(&target) {
+            return Err(CommandError::message("File outside allowed scope"));
+        }
+        Ok(agentero_core::fs::commit_text(
+            &target,
+            expected.as_deref(),
+            &content,
+        )?)
+    })
+    .await
+}

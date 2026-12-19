@@ -283,6 +283,7 @@ export const commands = {
 	doctorFixCatalogDuplicates: (args: DoctorFixCatalogDuplicatesArgs, options?: InvokeOptions) => typedError<DuplicateRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_fix_catalog_duplicates", { args }, options)),
 	/** Create / scaffold a Agentero vault at the given absolute path. */
 	vaultCreate: (path: string, locale: string | null, options?: InvokeOptions) => typedError<CreateVaultResult, ErrorBody_Serialize>(__TAURI_INVOKE("vault_create", { path, locale }, options)),
+	vaultCommitText: (path: string, expected: string | null, content: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("vault_commit_text", { path, expected, content }, options)),
 	/** Ensure directories, localized onboarding and fresh-vault instructions. */
 	vaultEnsure: (path: string, locale: string | null, options?: InvokeOptions) => typedError<CreateVaultResult, ErrorBody_Serialize>(__TAURI_INVOKE("vault_ensure", { path, locale }, options)),
 	/**
