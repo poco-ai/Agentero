@@ -23,7 +23,7 @@ import {
 import { notifyError } from "@/lib/shell/notify";
 import { currentVaultSession } from "@/lib/vault/store";
 import { commitMainPanelRemoval } from "@/lib/workspace/dock-transfer";
-import { prepareLeave } from "@/lib/workspace/prepare-leave";
+import { hasUnsavedChanges, prepareLeave } from "@/lib/workspace/prepare-leave";
 import { currentWindowLabel, getTabs } from "@/lib/workspace/store";
 
 /** Move (or open) a feature view in its singleton native window. */
@@ -100,9 +100,11 @@ export async function moveDocToWindow(viewId: string): Promise<void> {
 
 async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
 	const session = currentVaultSession();
+	const current = () => getTabs().find((tab) => tab.id === prepared.viewId);
 	const stillCurrent = () =>
 		session.isActive() &&
-		prepareDocMove(prepared.viewId)?.path === prepared.path;
+		current()?.path === prepared.path &&
+		current()?.mode === prepared.mode;
 
 	// Flush unsaved edits before opening the destination window so the new
 	// webview reads the latest disk state and a cancelled leave never strands
@@ -116,6 +118,8 @@ async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
 	)
 		return;
 
+	const saved = current();
+	if (!saved || hasUnsavedChanges([prepared.viewId])) return;
 	const opened = await openDocWindow(prepared.path, prepared.mode, {
 		title: prepared.title,
 	});
@@ -140,6 +144,17 @@ async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
 		return;
 	}
 
+	const latest = current();
+	if (
+		!latest ||
+		latest.markdownSeed !== saved.markdownSeed ||
+		latest.notesSeed !== saved.notesSeed ||
+		latest.textSeed !== saved.textSeed ||
+		hasUnsavedChanges([prepared.viewId])
+	) {
+		notifyMoveKept("unsaved");
+		return;
+	}
 	commitMainPanelRemoval(prepared.viewId);
 }
 

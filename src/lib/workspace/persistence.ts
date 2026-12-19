@@ -1,3 +1,4 @@
+import { resourceChanging } from "./resource-change";
 import { markdownEditorFor } from "./viewer/markdown-editor-registry";
 /**
  * Save open editors and reload them when the file changes on disk.
@@ -503,7 +504,11 @@ function persistTextLike(
 			try {
 				// Skip while this path is being reloaded from disk (external/Agent
 				// write): the unmount-flush must not clobber the fresh disk content.
-				if (!session.isActive() || reseedGuard.has(normalizedPath))
+				if (
+					!session.isActive() ||
+					resourceChanging(path) ||
+					reseedGuard.has(normalizedPath)
+				)
 					return false;
 				const writer =
 					kind === "markdown"
@@ -528,7 +533,11 @@ function persistTextLike(
 						throw error;
 					return null;
 				});
-				if (!session.isActive() || reseedGuard.has(normalizedPath))
+				if (
+					!session.isActive() ||
+					resourceChanging(path) ||
+					reseedGuard.has(normalizedPath)
+				)
 					return false;
 				let conflict = false;
 				if (disk !== null && disk !== content) {

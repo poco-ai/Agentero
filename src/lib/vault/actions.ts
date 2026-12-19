@@ -1,3 +1,5 @@
+import { removeSidebarViewForTransfer } from "@/lib/shell/sidebar-tabs";
+import { trashOpenResources } from "@/lib/workspace/resource-change";
 /**
  * Vault actions: vault switching, tree CRUD (create/trash/move/rename),
  * Finder/terminal reveal, and recycle-bin maintenance. Cross-domain effects
@@ -561,7 +563,8 @@ async function reflowCacheForgetPlan(
 
 /** Delete vault paths into the recycle bin (`.agentero/.trash/`). */
 export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
-	const vaultPath = getVaultPath();
+	const session = currentVaultSession();
+	const vaultPath = session.vaultPath;
 	if (!vaultPath || !isTauri()) {
 		notifyError(i18n.t("sidebar:fileTree.deleteDesktopOnly"));
 		return;
@@ -578,7 +581,11 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 				p.startsWith(`${rootNorm}/`),
 		);
 	if (valid.length === 0) return;
-	if (!(await confirmEmbeddedTableDelete(vaultPath, valid))) return;
+	if (
+		!(await confirmEmbeddedTableDelete(vaultPath, valid)) ||
+		!session.isActive()
+	)
+		return;
 	setVaultBusy(true);
 	trackInternalRenamePaths(valid, Number.POSITIVE_INFINITY);
 	let forgetPlan: { paperKeys: string[]; pdfSha256s: string[] } = {
@@ -596,19 +603,34 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 		const rels = valid
 			.map((p) => vaultRelativePath(vaultPath, p))
 			.filter((r): r is string => Boolean(r));
-		const trashed = await trashPaths(vaultPath, rels);
-		setLastTrashBatch({ vaultPath, batchId: trashed.batchId });
+		if (!session.isActive()) return;
+		let moved: string[] = [];
+		await trashOpenResources(
+			valid,
+			async () => {
+				const trashed = await trashPaths(vaultPath, rels);
+				if (!session.isActive()) return [];
+				setLastTrashBatch({ vaultPath, batchId: trashed.batchId });
+				moved = trashed.rels.map((rel) => joinVaultPath(vaultPath, rel));
+				return moved;
+			},
+			(path, ids) => {
+				closeTabsUnderPath(path);
+				for (const id of ids) removeSidebarViewForTransfer(id);
+			},
+		);
+		if (!session.isActive() || !moved.length) return;
 		if (forgetPlan.paperKeys.length > 0 || forgetPlan.pdfSha256s.length > 0) {
 			await forgetPaperReflowCache(
 				forgetPlan.paperKeys,
 				forgetPlan.pdfSha256s,
 			).catch(() => {});
 		}
-		for (const p of valid) closeTabsUnderPath(p);
+		if (!session.isActive()) return;
 		// Optimistic prune so a concurrent remote list of the deleted path
 		// cannot leave a ghost folder while refresh rebuilds.
 		let pruned = vaultStore.getState().tree;
-		for (const p of valid) {
+		for (const p of moved) {
 			pruned = removeTreeNode(pruned, p);
 		}
 		setTree(pruned);
@@ -618,7 +640,7 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 			.replace(/\/+$/, "");
 		if (
 			treeNorm &&
-			valid.some((p) => treeNorm === p || treeNorm.startsWith(`${p}/`))
+			moved.some((p) => treeNorm === p || treeNorm.startsWith(`${p}/`))
 		) {
 			setTreeSelectedPath(null);
 		}
@@ -629,7 +651,7 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 		);
 	} finally {
 		trackInternalRenamePaths(valid, Date.now() + 2000);
-		setVaultBusy(false);
+		if (session.isActive()) setVaultBusy(false);
 	}
 }
 
