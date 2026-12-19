@@ -6,7 +6,6 @@ import {
 } from "@/lib/bibtex/parse";
 import { dirnameOf, joinPath } from "@/lib/core/path";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { getTexEditor } from "@/lib/tex/editor-navigation";
 import {
 	invalidateTexProjectIndex,
 	loadTexProjectIndex,
@@ -19,6 +18,7 @@ import {
 } from "@/lib/tex/source";
 import { readVaultFile } from "@/lib/vault/fs";
 import { persistTextFile } from "@/lib/workspace/persistence";
+import { getTexEditor } from "@/lib/workspace/tex/editor-navigation";
 import {
 	flushAllTextEditors,
 	flushTextEditorFor,

@@ -1,11 +1,11 @@
 import { normalizePath } from "@/lib/core/path";
+import { vaultPathExists } from "@/lib/vault/fs";
 import {
 	isPaperInternalDirName,
 	isPapersRoot,
 	isUnderPapers,
 	notesPathForPaper,
-} from "@/lib/paper/paths";
-import { vaultPathExists } from "@/lib/vault/fs";
+} from "@/lib/vault/paper-paths";
 import { treeFindNode } from "@/lib/vault/path";
 import type { FileNode } from "@/lib/vault/types";
 

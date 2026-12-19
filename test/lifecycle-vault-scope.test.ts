@@ -71,7 +71,7 @@ vi.mock("@/lib/platform/logger", () => ({
 vi.mock("@/lib/agent/agent-session-store", () => ({
 	clearAgentVaultState: mocks.clearAgentVaultState,
 }));
-vi.mock("@/lib/agent/agent-window", () => ({
+vi.mock("@/lib/workspace/agent/agent-window", () => ({
 	rebaseAgentWindowForVaultSwitch: mocks.rebaseAgentWindowForVaultSwitch,
 }));
 vi.mock("@/lib/agent/zen-store", () => ({
@@ -101,7 +101,7 @@ vi.mock("@/lib/pdf/annotations-store", () => ({
 vi.mock("@/lib/pdf/layout/store", () => ({
 	clearLayoutVaultState: mocks.clearLayoutVaultState,
 }));
-vi.mock("@/lib/shell/feature-window", () => ({
+vi.mock("@/lib/workspace/feature-window", () => ({
 	isFeatureViewType: (v: unknown) => v === "agent",
 }));
 vi.mock("@/lib/shell/ui-store", () => ({

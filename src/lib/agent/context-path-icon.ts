@@ -1,9 +1,7 @@
 import type { IconNode } from "lucide-react";
 import { plazaMentionSource } from "@/lib/agent/plaza-mention";
-import {
-	formatPaperTreeLabel,
-	type PaperTreeLabelMode,
-} from "@/lib/paper/tree-label";
+import type { PaperTreeLabelMode } from "@/lib/settings/paper-tree-modes";
+import { formatPaperTreeLabel } from "@/lib/vault/paper-label";
 import {
 	CONTEXT_PATH_ICON_NODES,
 	type ContextPathIconName,

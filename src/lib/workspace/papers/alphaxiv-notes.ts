@@ -1,11 +1,6 @@
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { matchesVault } from "@/lib/core/path";
-import {
-	type AlphaXivNotesSummary,
-	annotationSourceIds,
-	planAlphaXivNotes,
-} from "@/lib/paper/alphaxiv-notes";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import {
 	mergeAnnotationItems,
@@ -15,6 +10,11 @@ import { enqueueAnnotationSave } from "@/lib/pdf/highlight/annotation-sync";
 import { callCommand } from "@/lib/platform/ipc";
 import { joinVaultPath } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
+import {
+	type AlphaXivNotesSummary,
+	annotationSourceIds,
+	planAlphaXivNotes,
+} from "@/lib/workspace/papers/alphaxiv-notes-plan";
 import { updateMarkdownOnDisk } from "@/lib/workspace/persistence";
 
 export async function importAlphaXivNotes(input: {

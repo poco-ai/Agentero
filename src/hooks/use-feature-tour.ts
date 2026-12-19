@@ -18,9 +18,9 @@ import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { patchSettings } from "@/lib/settings/store";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { layout, uiStore } from "@/lib/shell/ui-store";
-import { openRightTab } from "@/lib/shell/ui-window-actions";
 import { setNotesSplit } from "@/lib/workspace/actions";
 import { getActiveTab } from "@/lib/workspace/store";
+import { openRightTab } from "@/lib/workspace/ui-window-actions";
 
 type TourTarget = {
 	selector?: string;

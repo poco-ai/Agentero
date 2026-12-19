@@ -7,11 +7,10 @@ import { DocumentContent } from "@/components/workspace/doc-view";
 import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
 import { usePdfTranslationPaneOpen } from "@/hooks/use-pdf-document-surface";
 import { errorText } from "@/lib/core/error";
-import { paperDirFromPath } from "@/lib/paper/detect";
 import { revokePdfViewerSource } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
-import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
 import {
 	getSidebarDocuments,
@@ -25,6 +24,7 @@ import {
 	type SidebarFileTarget,
 	sidebarPaperForPdf,
 } from "@/lib/workspace/sidebar-files";
+import type { SidebarPanelParams } from "@/lib/workspace/sidebar-tabs";
 import { createPlaceholderTab } from "@/lib/workspace/tabs/model";
 import { revokeTabMediaSources } from "@/lib/workspace/tabs/resources";
 import { imageMimeFromPath } from "@/lib/workspace/viewer";

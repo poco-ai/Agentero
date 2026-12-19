@@ -2,7 +2,7 @@ import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import type {
 	TranslateProviderConfig,
 	TranslateSettings,
-} from "@/lib/translate/types";
+} from "@/lib/settings/translate-providers";
 
 export const DEFAULT_TRANSLATE_SETTINGS: TranslateSettings =
 	HOST_SETTINGS.translate;

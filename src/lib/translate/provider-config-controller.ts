@@ -12,6 +12,7 @@ import type {
 } from "@/lib/settings";
 import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
 import {
 	COMMERCIAL_MT_PROVIDER_IDS,
 	FREE_MT_PROVIDER_IDS,
@@ -23,7 +24,6 @@ import {
 	translateSystemTemplateIssue,
 	translateUserTemplateIssue,
 } from "@/lib/translate";
-import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
 import { extraRequestBodyIssue } from "@/lib/translate/request-options";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 

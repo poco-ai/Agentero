@@ -9,10 +9,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { DocumentContent } from "@/components/workspace/doc-view";
 import { resetWorkspaceLayoutCacheForTests } from "@/lib/layout";
 import * as tauri from "@/lib/platform/tauri";
-import {
-	openOrActivateSidebarTarget,
-	switchSidebarPaperNote,
-} from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
 import { readVaultFile, writeVaultFile } from "@/lib/vault/fs";
 import {
@@ -25,6 +21,10 @@ import { moveVaultPath } from "@/lib/wiki";
 import { persistFile } from "@/lib/workspace/persistence";
 import { getSidebarDocuments } from "@/lib/workspace/sidebar-documents";
 import { sidebarFileTarget } from "@/lib/workspace/sidebar-files";
+import {
+	openOrActivateSidebarTarget,
+	switchSidebarPaperNote,
+} from "@/lib/workspace/sidebar-tabs";
 import { getTabs, setTabs, workspaceStore } from "@/lib/workspace/store";
 import { createPlaceholderTab } from "@/lib/workspace/tabs/model";
 import { loadTabResources } from "@/lib/workspace/tabs/resources";

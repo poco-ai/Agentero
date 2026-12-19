@@ -2,8 +2,8 @@ import { agentSessionStore } from "@/lib/agent/agent-session-store";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
-import { sidebarChatState } from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
+import { sidebarChatState } from "@/lib/workspace/sidebar-tabs";
 import { getActiveTab } from "@/lib/workspace/store";
 
 /** Whether an open Agent workspace should receive app-wide chat inputs. */

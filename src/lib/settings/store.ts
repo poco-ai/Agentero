@@ -5,24 +5,6 @@ import {
 	commands,
 	events,
 } from "@/generated/bindings";
-import {
-	DEFAULT_EASY_SCHOLAR_RANKS,
-	normalizeEasyScholarRanks,
-} from "@/lib/paper/easy-scholar-ranks";
-import {
-	isPaperTreeLabelMode,
-	isPaperTreeSortMode,
-} from "@/lib/paper/tree-modes";
-import {
-	DEFAULT_LAYOUT_SETTINGS,
-	DEFAULT_MINERU_LANGUAGE,
-	isLayoutBackend,
-	isLayoutProviderId,
-	isMineruLanguage,
-	isParserBackend,
-	type LayoutSettings,
-} from "@/lib/pdf/layout/settings";
-import { migrateBilingualViews } from "@/lib/pdf/view-mode-storage";
 import { callCommand, fireCommand } from "@/lib/platform/ipc";
 import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
@@ -44,9 +26,41 @@ import {
 	SMART_HIGHLIGHT_TIMEOUT_MIN_SECS,
 	snapUiScale,
 } from "@/lib/settings/defaults";
+import {
+	DEFAULT_EASY_SCHOLAR_RANKS,
+	normalizeEasyScholarRanks,
+} from "@/lib/settings/easy-scholar-ranks";
 import { normalizeFontFamilyValue } from "@/lib/settings/fonts";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
+import {
+	isPaperTreeLabelMode,
+	isPaperTreeSortMode,
+} from "@/lib/settings/paper-tree-modes";
+import {
+	DEFAULT_LAYOUT_SETTINGS,
+	DEFAULT_MINERU_LANGUAGE,
+	isLayoutBackend,
+	isLayoutProviderId,
+	isMineruLanguage,
+	isParserBackend,
+	type LayoutSettings,
+} from "@/lib/settings/pdf-layout";
+import { migrateBilingualViews } from "@/lib/settings/pdf-view-mode-storage";
 import { normalizeShortcutOverrides } from "@/lib/settings/shortcut-bindings";
+import { isKnownUiTheme } from "@/lib/settings/theme";
+import {
+	DEFAULT_TRANSLATE_SETTINGS,
+	normalizeTranslateConcurrency,
+} from "@/lib/settings/translate-defaults";
+import type {
+	TranslateSettings,
+	TranslateTargetLang,
+} from "@/lib/settings/translate-providers";
+import {
+	isCommercialTranslateProvider,
+	isTranslateProviderId,
+} from "@/lib/settings/translate-providers";
+import { stripUnknownTranslatePlaceholders } from "@/lib/settings/translate-template";
 import {
 	type AlphaXivSettings,
 	type AppSettings,
@@ -67,20 +81,6 @@ import {
 	type PaperReaderSettings,
 	type PdfAskSettings,
 } from "@/lib/settings/types";
-import {
-	DEFAULT_TRANSLATE_SETTINGS,
-	normalizeTranslateConcurrency,
-} from "@/lib/translate/defaults";
-import { stripUnknownTranslatePlaceholders } from "@/lib/translate/prompt";
-import {
-	isCommercialTranslateProvider,
-	isTranslateProviderId,
-} from "@/lib/translate/services";
-import type {
-	TranslateSettings,
-	TranslateTargetLang,
-} from "@/lib/translate/types";
-import { isKnownUiTheme } from "@/lib/ui/theme";
 
 /** Legacy browser key — only used once to migrate into Host `settings.json`. */
 const LEGACY_SETTINGS_KEY = LEGACY_STORAGE_KEYS.settings;

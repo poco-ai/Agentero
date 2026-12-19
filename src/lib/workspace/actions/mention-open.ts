@@ -17,10 +17,6 @@ import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { errorText } from "@/lib/core/error";
 import { matchesVault } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
-import {
-	focusSidebarFilesPath,
-	openOrActivateSidebarTarget,
-} from "@/lib/shell/sidebar-tabs";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
 import { openPlazaMentionPath } from "@/lib/workspace/actions/plaza-mention";
 import {
@@ -29,6 +25,10 @@ import {
 	sidebarPaperPdf,
 	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
+import {
+	focusSidebarFilesPath,
+	openOrActivateSidebarTarget,
+} from "@/lib/workspace/sidebar-tabs";
 
 export function openMentionTarget(path: string | null | undefined): void {
 	void openMentionTargetAsync(path);

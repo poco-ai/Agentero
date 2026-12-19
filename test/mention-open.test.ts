@@ -19,7 +19,7 @@ vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notifyError }));
 vi.mock("@/lib/workspace/actions/plaza-mention", () => ({
 	openPlazaMentionPath: mocks.openPlazaMentionPath,
 }));
-vi.mock("@/lib/shell/sidebar-tabs", () => ({
+vi.mock("@/lib/workspace/sidebar-tabs", () => ({
 	openOrActivateSidebarTarget: mocks.openOrActivateSidebarTarget,
 	focusSidebarFilesPath: mocks.focusSidebarFilesPath,
 }));

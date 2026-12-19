@@ -19,13 +19,13 @@ import { errorText } from "@/lib/core/error";
 import { dirnameOf } from "@/lib/core/path";
 import { arePaperNotes, isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
 import { notifyError } from "@/lib/platform/notify";
+import type { FileNode } from "@/lib/vault";
 import {
 	dataTransferHasFiles,
 	pdfsFromPaths,
 	resolveDroppedPdfPaths,
 	snapshotDataTransfer,
-} from "@/lib/shell/external-file-drop";
-import type { FileNode } from "@/lib/vault";
+} from "@/lib/vault/external-file-drop";
 import { dataTransferTypes } from "@/lib/vault/file-accept";
 import {
 	beginVaultFileDrag,

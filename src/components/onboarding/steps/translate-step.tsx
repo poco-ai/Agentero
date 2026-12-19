@@ -36,6 +36,10 @@ import type {
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
 import {
+	DEFAULT_TRANSLATE_SETTINGS,
+	EMPTY_TRANSLATE_PROVIDER_CONFIG,
+} from "@/lib/settings/translate-defaults";
+import {
 	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
 	COMMERCIAL_MT_PROVIDER_IDS,
@@ -44,10 +48,6 @@ import {
 	probeCommercialMtProvider,
 	resolveCommercialMtDocsUrl,
 } from "@/lib/translate";
-import {
-	DEFAULT_TRANSLATE_SETTINGS,
-	EMPTY_TRANSLATE_PROVIDER_CONFIG,
-} from "@/lib/translate/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const FIRST_COMMERCIAL_PROVIDER: CommercialTranslateProviderId = "deepl";

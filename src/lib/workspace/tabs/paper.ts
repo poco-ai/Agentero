@@ -1,4 +1,4 @@
-import { paperDirFromPath } from "@/lib/paper/detect";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
 import { findCanonicalTab } from "./model";
 import type { DocTab } from "./types";

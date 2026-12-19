@@ -1,4 +1,3 @@
-import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import {
 	removeSelection,
@@ -9,14 +8,15 @@ import {
 	pendingVisualDrafts,
 } from "@/lib/agent/visual-context-store";
 import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
+import { uiStore } from "@/lib/shell/ui-store";
+import { currentVaultSession } from "@/lib/vault/store";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { deliverToPopout } from "@/lib/workspace/agent/context-attach";
 import {
 	DEFAULT_SIDEBAR_AGENT,
 	openOrActivateSidebarTarget,
 	sidebarAgentTargets,
-} from "@/lib/shell/sidebar-tabs";
-import { uiStore } from "@/lib/shell/ui-store";
-import { currentVaultSession } from "@/lib/vault/store";
-import { deliverToPopout } from "./context-attach";
+} from "@/lib/workspace/sidebar-tabs";
 /**
  * Focus the Agent composer input (⇧⌘L / palette). React `autoFocus` only fires
  * on mount, and the rail composer stays mounted while hidden, so callers that
@@ -97,7 +97,9 @@ export function presentAgentComposer(options?: ComposerFocusOptions): void {
 	void (async () => {
 		if (scopeId === null && uiStore.getState().featurePoppedOut.agent) {
 			const session = currentVaultSession();
-			const { focusFeatureWindow } = await import("@/lib/shell/feature-window");
+			const { focusFeatureWindow } = await import(
+				"@/lib/workspace/feature-window"
+			);
 			if (await focusFeatureWindow("agent")) {
 				if (!session.isActive()) return;
 				const selections = options?.recipient

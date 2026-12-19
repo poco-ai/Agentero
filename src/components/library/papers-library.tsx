@@ -95,8 +95,6 @@ import {
 } from "@/hooks/use-app-stores";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { useUiScale } from "@/hooks/use-ui-scale";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
-import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
 import { errorText } from "@/lib/core/error";
 import { dirnameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
@@ -109,7 +107,6 @@ import {
 	restoreTrashItem,
 } from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
 import {
 	copyPaperCitation,
@@ -135,6 +132,7 @@ import {
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
 } from "@/lib/pdf/layout";
+import { allowsNativeSelectAll } from "@/lib/platform/native-select-all";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
@@ -142,8 +140,8 @@ import {
 	type LibraryColumnPref,
 	type LibraryDateFormat,
 } from "@/lib/settings";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 import { patchSettings } from "@/lib/settings/store";
-import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
@@ -157,6 +155,8 @@ import {
 	offerVaultUndo,
 	vaultUndoStore,
 } from "@/lib/vault/undo-store";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { broadcastAgentAttachContext } from "@/lib/workspace/agent/context-attach";
 import {
 	copyLibraryPapersTo,
 	refreshPaperMetadata,

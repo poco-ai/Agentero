@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { DocumentContent } from "@/components/workspace/doc-view";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { paperDirFromPath } from "@/lib/paper/detect";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import {
 	removeTabAnnotations,
@@ -13,9 +12,9 @@ import {
 	setTabHighlights,
 	setTabVisualTraces,
 } from "@/lib/pdf/annotations-store";
-
 import { resolveFontFamilyCss } from "@/lib/settings";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree } from "@/lib/vault/store";

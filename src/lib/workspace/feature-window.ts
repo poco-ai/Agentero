@@ -110,7 +110,7 @@ async function openOrFocusFeatureWindow(
 		// not handed a snapshot.
 		if (shouldScheduleAgentSessionHandoff(view, existed)) {
 			const { beginAgentSessionHandoff } = await import(
-				"@/lib/shell/workspace-broadcast"
+				"@/lib/workspace/workspace-broadcast"
 			);
 			handoff = await beginAgentSessionHandoff(featureWindowLabel(view));
 			agentHandoffIncomplete = true;
@@ -138,7 +138,7 @@ async function openOrFocusFeatureWindow(
 		await clearMainHostForFeature(view);
 		// Existing feature windows only get focused — re-broadcast so they follow.
 		const { broadcastWorkspaceActive } = await import(
-			"@/lib/shell/workspace-broadcast"
+			"@/lib/workspace/workspace-broadcast"
 		);
 		broadcastWorkspaceActive({
 			path: active?.path ?? null,

@@ -12,7 +12,8 @@ module.exports = {
 			name: "domains-do-not-orchestrate-workspace",
 			severity: "error",
 			from: {
-				path: "^src/lib/(vault|paper|wiki|review|plaza|pdf|markdown|web-view)/",
+				path: "^src/lib/",
+				pathNot: "^src/lib/workspace/",
 			},
 			to: { path: "^src/lib/workspace/" },
 		},

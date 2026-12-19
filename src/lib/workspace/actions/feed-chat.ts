@@ -7,11 +7,11 @@
  * opens the original URL when the excerpt is not enough.
  */
 
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
-import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
 import { registerPlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import { feedMentionEntry } from "@/lib/plaza/feed-mention";
 import type { FeedItem } from "@/lib/plaza/feeds";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { broadcastAgentAttachContext } from "@/lib/workspace/agent/context-attach";
 
 export function addFeedItemToChat(item: FeedItem): void {
 	const entry = feedMentionEntry(item);

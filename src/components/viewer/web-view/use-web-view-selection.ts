@@ -15,8 +15,8 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS } from "@/lib/platform/tauri";
 import { settingsStore } from "@/lib/settings/store";
 import { getShortcut, resolveShortcutId } from "@/lib/shell/shortcuts";
-import { toggleChat } from "@/lib/shell/ui-window-actions";
 import { webViewProxyOrigins } from "@/lib/web-view/proxy-url";
+import { toggleChat } from "@/lib/workspace/ui-window-actions";
 import { bridgeSelectionScreen, parseWebBridgeMessage } from "./bridge-message";
 
 /** Frame adapter only: shared window host owns menus, requests and result cards. */

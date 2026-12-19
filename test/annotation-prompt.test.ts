@@ -17,11 +17,11 @@ import {
 } from "@/lib/agent/composer-inline-tokens";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import type {
 	BrowserVisualDraft,
 	PdfVisualDraft,
 } from "@/lib/agent/visual-context-store";
+import { assembleTurnPrompt } from "@/lib/workspace/agent/turn-prompt";
 
 const t = ((key: string) => key) as unknown as TFunction<"agent", undefined>;
 

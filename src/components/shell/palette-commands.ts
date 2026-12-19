@@ -5,11 +5,6 @@
  */
 
 import { fileTreeHandle } from "@/components/shell/file-tree-registry";
-import {
-	closeAgentTabOrWindow,
-	splitAgentModePane,
-} from "@/lib/agent/agent-window";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import { pinActiveSelection } from "@/lib/agent/selection-store";
 import { openMagicWand } from "@/lib/paper/import-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
@@ -19,9 +14,7 @@ import {
 	closeSettingsWindow,
 	openSettingsWindow,
 } from "@/lib/shell/settings-window";
-import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { layout, toggleSidebar, uiStore } from "@/lib/shell/ui-store";
-import { toggleChat } from "@/lib/shell/ui-window-actions";
 import { getVaultPath } from "@/lib/vault/store";
 import {
 	closeTabOrWindow,
@@ -33,10 +26,17 @@ import {
 	splitActivePaneDown,
 } from "@/lib/workspace/actions";
 import {
+	closeAgentTabOrWindow,
+	splitAgentModePane,
+} from "@/lib/workspace/agent/agent-window";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import {
 	activeMarkdownEditorId,
 	toggleActiveMarkdownSource,
 } from "@/lib/workspace/markdown-source-toggle";
+import { openOrActivateSidebarTarget } from "@/lib/workspace/sidebar-tabs";
 import { getActiveTab } from "@/lib/workspace/store";
+import { toggleChat } from "@/lib/workspace/ui-window-actions";
 import {
 	createNewVault,
 	openSelectedInTerminal,

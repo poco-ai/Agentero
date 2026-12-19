@@ -85,15 +85,10 @@ import {
 	type TexComment,
 } from "@/lib/tex/comments";
 import { texSettingsStore } from "@/lib/tex/config";
-import { insertTexCitation } from "@/lib/tex/editor-intelligence";
 import {
 	editorLintStore,
 	pendingEditorLineJump,
 } from "@/lib/tex/editor-lint-bridge";
-import {
-	markTexEditorActive,
-	registerTexEditor,
-} from "@/lib/tex/editor-navigation";
 import { latexFromClipboard } from "@/lib/tex/html-to-latex";
 import { type TexOutlineItem, texOutlineFromTree } from "@/lib/tex/outline";
 import { bindTexOutline } from "@/lib/tex/outline-bridge";
@@ -105,7 +100,6 @@ import {
 	registerTexProjectBuffer,
 	subscribeTexProjectChanges,
 } from "@/lib/tex/project-index";
-import { syncTexToPdf } from "@/lib/tex/synctex";
 import {
 	registerTexLiveEditor,
 	texLiveApplyUpdate,
@@ -115,6 +109,12 @@ import { createAutosave, type SaveTarget } from "@/lib/workspace/autosave";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { getTabs } from "@/lib/workspace/store";
 import { isCanonicalView, legacyPaneKindFromId } from "@/lib/workspace/tabs";
+import { insertTexCitation } from "@/lib/workspace/tex/editor-intelligence";
+import {
+	markTexEditorActive,
+	registerTexEditor,
+} from "@/lib/workspace/tex/editor-navigation";
+import { syncTexToPdf } from "@/lib/workspace/tex/synctex";
 import { registerTextEditorFlusher } from "@/lib/workspace/text-editor-flush";
 import { isTexPath, textLanguageIdForPath } from "@/lib/workspace/viewer";
 import { writingStore } from "@/lib/writing/store";

@@ -82,8 +82,8 @@ import {
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
-import { registerAgentHandoffReaders } from "@/lib/shell/workspace-broadcast";
 import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
+import { registerAgentHandoffReaders } from "@/lib/workspace/workspace-broadcast";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */
 function PublishHandoffImages() {

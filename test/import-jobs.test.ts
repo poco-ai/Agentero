@@ -163,6 +163,8 @@ vi.mock("@/lib/paper/import-actions", () => ({
 	runLookupImportJob: handlers.lookup,
 	runLookupBatchImportJob: handlers.lookupBatch,
 	runSkillImportJob: handlers.skill,
+}));
+vi.mock("@/lib/workspace/papers/local-pdf-import", () => ({
 	runLocalPdfImportJob: handlers.localPdf,
 }));
 

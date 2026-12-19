@@ -7,8 +7,8 @@ import { errorText } from "@/lib/core/error";
 import { listPapers } from "@/lib/paper/api";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
 import { notifyError } from "@/lib/platform/notify";
-import { addCatalogCitation } from "@/lib/tex/catalog-citation";
 import { vaultStore } from "@/lib/vault/store";
+import { addCatalogCitation } from "@/lib/workspace/tex/catalog-citation";
 
 export function TexCitationPicker({
 	path,

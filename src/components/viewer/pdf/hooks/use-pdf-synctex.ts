@@ -4,13 +4,13 @@ import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import { notifyError } from "@/lib/platform/notify";
-import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import { syncTexBackward } from "@/lib/tex/host";
-import { registerTexPdfViewer } from "@/lib/tex/synctex";
 import {
 	syncTexClickPoint,
 	syncTexHighlightBox,
 } from "@/lib/tex/synctex-geometry";
+import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
+import { registerTexPdfViewer } from "@/lib/workspace/tex/synctex";
 
 export function usePdfSyncTex(options: {
 	docId: string;

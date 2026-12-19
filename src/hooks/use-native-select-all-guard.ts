@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import {
 	allowsNativeSelectAll,
 	isNativeSelectAllEvent,
-} from "@/lib/shell/native-select-all";
+} from "@/lib/platform/native-select-all";
 
 /**
  * Swallow document-wide ⌘A / Ctrl+A outside text surfaces so chrome labels

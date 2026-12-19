@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chartsSchema } from "@/lib/research-chart/model";
+import { chartsSchema } from "@/lib/research-table/chart-schema";
 import { fieldSchema, type TableField } from "@/lib/research-table/field";
 import { safeTableReference } from "@/lib/research-table/markdown";
 

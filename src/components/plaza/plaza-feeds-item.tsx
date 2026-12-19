@@ -33,7 +33,6 @@ import {
 import { formatRelativeTime } from "@/lib/core/relative-time";
 import { cn } from "@/lib/core/utils";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { addFeedItemToChat } from "@/lib/plaza/feed-chat";
 import { beginFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	cleanFeedSummary,
@@ -41,6 +40,7 @@ import {
 	feedDetailMarkdown,
 	feedsResolveBody,
 } from "@/lib/plaza/feeds";
+import { addFeedItemToChat } from "@/lib/workspace/actions/feed-chat";
 
 export function PlazaFeedItemRow({
 	item,

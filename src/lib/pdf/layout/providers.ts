@@ -9,7 +9,7 @@ import type {
 	LayoutProviderConfig,
 	LayoutProviderId,
 	ParserBackend,
-} from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/pdf-layout";
 
 export type LayoutProviderDescriptor = {
 	id: LayoutProviderId | "local";

@@ -1,3 +1,5 @@
+export { isTexPath } from "@/lib/tex/project";
+
 import { isUnderPapers } from "@/lib/paper/paths";
 import { isRemoteArxivPath } from "@/lib/paper/remote-paper";
 import { isResearchTablePath } from "@/lib/research-table/model";
@@ -208,12 +210,6 @@ export function preferredModeForPath(path: string | null): CenterViewMode {
 export function isPlainPdfPath(path: string | null): boolean {
 	if (!path) return false;
 	return !isUnderPapers(path) && !isRemoteArxivPath(path);
-}
-
-/** .tex source file outside papers/ (compilable in the file tree). */
-export function isTexPath(path: string | null): boolean {
-	if (!path || !/\.tex$/i.test(path)) return false;
-	return !isUnderPapers(path);
 }
 
 /** Compiled output path for a .tex source: same dir, same stem, .pdf. */

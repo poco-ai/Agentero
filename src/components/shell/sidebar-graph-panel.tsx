@@ -7,10 +7,10 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
-import type { SidebarPanelParams } from "@/lib/shell/sidebar-tabs";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openLibraryPaper } from "@/lib/workspace/papers/actions";
 import { sidebarVaultRelative } from "@/lib/workspace/sidebar-files";
+import type { SidebarPanelParams } from "@/lib/workspace/sidebar-tabs";
 export function SidebarGraphPanel({
 	api,
 }: IDockviewPanelProps<SidebarPanelParams>) {

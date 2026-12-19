@@ -23,11 +23,6 @@ import { WritingSyncFields } from "@/components/writing/writing-sync-fields";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
-import { openWritingFile } from "@/lib/workspace/navigation";
-import {
-	clearWritingGitHub,
-	readLegacyWritingGitHubSyncConfig,
-} from "@/lib/writing/github";
 import {
 	type ExplicitWritingProject,
 	explicitWritingProjectForPath,
@@ -36,13 +31,18 @@ import {
 	parseWritingManifest,
 	WRITING_COMPILERS,
 	writeWritingManifest,
-} from "@/lib/writing/project-manifest";
-import { copyWritingProject } from "@/lib/writing/projects";
+} from "@/lib/vault/writing-manifest";
 import {
 	normalizeBranch,
 	parseGitHubRemote,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
+import { openWritingFile } from "@/lib/workspace/navigation";
+import {
+	clearWritingGitHub,
+	readLegacyWritingGitHubSyncConfig,
+} from "@/lib/writing/github";
+import { copyWritingProject } from "@/lib/writing/projects";
 import type { WritingSyncMode } from "@/lib/writing/sync-prefs";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 

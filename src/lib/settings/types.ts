@@ -1,9 +1,9 @@
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,
-} from "@/lib/paper/tree-modes";
-import type { LayoutSettings } from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/paper-tree-modes";
+import type { LayoutSettings } from "@/lib/settings/pdf-layout";
 import type { ShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import type {
 	CommercialTranslateProviderId,
@@ -11,14 +11,14 @@ import type {
 	TranslateProviderId,
 	TranslateSettings,
 	TranslateTargetLang,
-} from "@/lib/translate/types";
+} from "@/lib/settings/translate-providers";
 
 export type {
 	LayoutBackend,
 	LayoutProviderConfig,
 	LayoutProviderId,
 	LayoutSettings,
-} from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/pdf-layout";
 export type {
 	CommercialTranslateProviderId,
 	PaperTreeLabelMode,

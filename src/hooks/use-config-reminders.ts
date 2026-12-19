@@ -19,7 +19,7 @@ import { setNetworkFailureReporter } from "@/lib/platform/notify";
 import {
 	maybeShowLayoutLocalModelReminder,
 	reportNetworkFailure,
-} from "@/lib/settings/reminders";
+} from "@/lib/shell/settings-reminders";
 
 /** Let boot settle before the toast appears. */
 const STARTUP_DELAY_MS = 5000;

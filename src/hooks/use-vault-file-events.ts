@@ -11,7 +11,7 @@ import {
 } from "@/lib/vault/fs-watch";
 import { invalidateSeedCache } from "@/lib/vault/seed-cache";
 import { currentVaultSession, vaultLoadGeneration } from "@/lib/vault/store";
-import { isWritingManifestPath } from "@/lib/writing/project-manifest";
+import { isWritingManifestPath } from "@/lib/vault/writing-manifest";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 
 type VaultFileEventsParams = {

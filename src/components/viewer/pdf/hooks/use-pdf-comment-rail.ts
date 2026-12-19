@@ -12,7 +12,6 @@ import type {
 	SelectionMenuState,
 } from "@/components/viewer/pdf/types";
 import type { PromptImage } from "@/lib/agent/api";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	createSelectionContext,
 	pinSelection,
@@ -26,6 +25,7 @@ import { type NormalizedRect, pinFromRects } from "@/lib/pdf/selection";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError } from "@/lib/platform/notify";
 import { annotationWikilinkMarkdown } from "@/lib/wiki/annotation-link";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 
 /**
  * How long the rail stays revealed after a note is confirmed in place, so the

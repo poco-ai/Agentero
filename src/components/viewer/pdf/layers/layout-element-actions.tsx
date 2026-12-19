@@ -23,8 +23,6 @@ import {
 import { layoutSentenceLineRects } from "@/components/viewer/pdf/layout-sentence-hover";
 import type { SelectionCommentDraft } from "@/components/viewer/pdf/types";
 import type { PromptImage } from "@/lib/agent";
-import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	normalizeQuoteContext,
 	quoteContextFromText,
@@ -49,6 +47,8 @@ import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-re
 import { unionNormalizedRegions } from "@/lib/pdf/region";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError } from "@/lib/platform/notify";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 
 type DocumentManagerCapability = ReturnType<
 	typeof useDocumentManagerCapability

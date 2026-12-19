@@ -13,7 +13,6 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { broadcastOpenAgentWithPrompt } from "@/lib/agent/composer-seed";
 import { errorText } from "@/lib/core/error";
 import {
 	type DoctorReport,
@@ -26,6 +25,7 @@ import { buildDoctorWikilinkAgentPrompt } from "@/lib/doctor/wikilink-prompt";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { closeSettingsWindow } from "@/lib/shell/settings-window";
+import { broadcastOpenAgentWithPrompt } from "@/lib/workspace/agent/composer-seed";
 import { DoctorSection, WikiIssueRows, WikiLinkDiff } from "./doctor-sections";
 
 type WikilinkDraft = WikilinkRepairSuggestion & { selected: boolean };

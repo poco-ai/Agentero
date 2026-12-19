@@ -17,12 +17,12 @@ import {
 	openDocWindow,
 	requestDocMoveAccept,
 } from "@/lib/shell/doc-window";
+import { currentVaultSession } from "@/lib/vault/store";
+import { commitMainPanelRemoval } from "@/lib/workspace/dock-transfer";
 import {
 	type FeatureViewType,
 	openFeatureWindow,
-} from "@/lib/shell/feature-window";
-import { currentVaultSession } from "@/lib/vault/store";
-import { commitMainPanelRemoval } from "@/lib/workspace/dock-transfer";
+} from "@/lib/workspace/feature-window";
 import { hasUnsavedChanges, prepareLeave } from "@/lib/workspace/prepare-leave";
 import { currentWindowLabel, getTabs } from "@/lib/workspace/store";
 

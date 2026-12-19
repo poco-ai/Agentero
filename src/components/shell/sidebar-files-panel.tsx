@@ -56,11 +56,6 @@ import {
 	refreshVaultReview,
 	reviewStore,
 } from "@/lib/review/store";
-import {
-	clearSidebarFilesFocus,
-	type SidebarPanelParams,
-	sidebarFilesFocusState,
-} from "@/lib/shell/sidebar-tabs";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
 import {
@@ -77,6 +72,11 @@ import {
 	sidebarPickerFileTarget,
 	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
+import {
+	clearSidebarFilesFocus,
+	type SidebarPanelParams,
+	sidebarFilesFocusState,
+} from "@/lib/workspace/sidebar-tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
 import { SidebarFilePreview } from "./sidebar-file-view";
 

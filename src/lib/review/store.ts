@@ -14,7 +14,6 @@ import {
 	listenEventSafe,
 	listenWindowEventSafe,
 } from "@/lib/platform/tauri-events";
-import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
@@ -59,7 +58,6 @@ const initialState: ReviewStoreState = {
 
 export const reviewStore = createStore<ReviewStoreState>(() => initialState);
 
-let diffRequestNonce = 0;
 let stopReviewListeners: (() => void) | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -205,33 +203,6 @@ export async function acceptReviewHunk(
 		notifyError(errorText(error));
 		return false;
 	}
-}
-
-/**
- * Open or expand the right sidebar, activate the `files` panel, and request
- * that `relPath` open directly in Diff view (highlighted in Changes).
- */
-export function openFileInSidebarDiff(
-	relPath: string,
-	opts?: {
-		status?: ReviewChangeStatus | null;
-		beforeSnapshotId?: string | null;
-		afterSnapshotId?: string | null;
-		focusChangesTab?: boolean;
-	},
-): void {
-	const nonce = ++diffRequestNonce;
-	reviewStore.setState({
-		pendingDiffRequest: {
-			relPath,
-			status: opts?.status ?? null,
-			beforeSnapshotId: opts?.beforeSnapshotId ?? null,
-			afterSnapshotId: opts?.afterSnapshotId ?? null,
-			focusChangesTab: opts?.focusChangesTab ?? true,
-			nonce,
-		},
-	});
-	void openOrActivateSidebarTarget({ kind: "files" });
 }
 
 export function clearPendingDiffRequest(nonce: number): void {

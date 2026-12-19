@@ -21,11 +21,11 @@ import {
 	registerLayoutFlush,
 } from "@/lib/layout";
 import { isPaperNoteDocPath } from "@/lib/paper/children";
-import { paperDirFromPath } from "@/lib/paper/detect";
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
 import { layout, setLayoutMode, uiStore } from "@/lib/shell/ui-store";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isFreshWindow } from "@/lib/vault/session";
 import {

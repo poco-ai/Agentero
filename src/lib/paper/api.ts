@@ -8,6 +8,7 @@ import {
 	commands,
 	type ExportSelection,
 	type PaperMetaPatch as PaperMetaPatchWire,
+	type PaperMoveResult,
 	type PaperTag as PaperTagWire,
 	type TrashEntry,
 	type TrashResult,
@@ -20,7 +21,6 @@ import { paperFromWire } from "@/lib/paper/wire";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { DEFAULT_TRANSLATOR_BASE_URL } from "@/lib/settings";
-import type { WikiRenameResult } from "@/lib/wiki";
 
 /**
  * Virtual file-tree path for the papers library table.
@@ -330,10 +330,7 @@ export async function purgeAllTrash(vaultPath: string): Promise<void> {
 	});
 }
 
-export type PaperMoveResult = {
-	newRel: string;
-	linkUpdate: WikiRenameResult;
-};
+export type { PaperMoveResult };
 
 /**
  * Move a paper/org folder (or file) into another papers/ folder on disk and

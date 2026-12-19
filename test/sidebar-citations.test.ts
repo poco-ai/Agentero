@@ -34,7 +34,7 @@ vi.mock("@/lib/workspace/viewer-actions", () => ({
 		page: target.pageIndex + 1,
 	}),
 }));
-vi.mock("@/lib/shell/sidebar-tabs", () => ({
+vi.mock("@/lib/workspace/sidebar-tabs", () => ({
 	openOrActivateSidebarTarget: mocks.open,
 }));
 vi.mock("@/lib/pdf/pending-pdf-page", () => ({

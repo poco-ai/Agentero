@@ -1,9 +1,9 @@
+import { type FeatureViewType, uiStore } from "@/lib/shell/ui-store";
 import {
 	DEFAULT_SIDEBAR_AGENT,
 	openOrActivateSidebarTarget,
 	toggleSidebarTabs,
-} from "@/lib/shell/sidebar-tabs";
-import { type FeatureViewType, uiStore } from "@/lib/shell/ui-store";
+} from "@/lib/workspace/sidebar-tabs";
 
 export const toggleChat = toggleSidebarTabs;
 
@@ -14,7 +14,9 @@ export const toggleChat = toggleSidebarTabs;
  */
 export async function openRightTab(tab: FeatureViewType): Promise<void> {
 	if (uiStore.getState().featurePoppedOut[tab] || tab !== "agent") {
-		const { focusFeatureWindow } = await import("@/lib/shell/feature-window");
+		const { focusFeatureWindow } = await import(
+			"@/lib/workspace/feature-window"
+		);
 		if (
 			(await focusFeatureWindow(tab)) ||
 			uiStore.getState().featurePoppedOut[tab]

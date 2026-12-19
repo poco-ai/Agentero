@@ -27,7 +27,7 @@ vi.mock("@/lib/tex/host", () => ({
 vi.mock("@/lib/tex/config", () => ({
 	texBuildOptions: () => ({ outDir: "build", jobname: "paper" }),
 }));
-vi.mock("@/lib/tex/editor-navigation", () => ({
+vi.mock("@/lib/workspace/tex/editor-navigation", () => ({
 	getTexEditorCursor: mocks.cursor,
 }));
 vi.mock("@/lib/tex/compile-store", () => ({
@@ -46,7 +46,7 @@ import {
 	registerTexPdfViewer,
 	syncTexAfterBuild,
 	syncTexToPdf,
-} from "@/lib/tex/synctex";
+} from "@/lib/workspace/tex/synctex";
 
 const location = { page: 3, x: 80, y: 200, width: 340, height: 12 };
 beforeEach(() => {

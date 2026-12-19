@@ -4,15 +4,15 @@ import {
 	agentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import { sessionMatchesRef, sessionReference } from "@/lib/agent/session-ref";
+import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
+import { uiStore } from "@/lib/shell/ui-store";
 import {
 	focusAgentComposer,
 	focusZenComposer,
 	presentAgentComposer,
-} from "@/lib/agent/composer-focus";
-import { sessionMatchesRef, sessionReference } from "@/lib/agent/session-ref";
-import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
-import { sidebarAgentTargets } from "@/lib/shell/sidebar-tabs";
-import { uiStore } from "@/lib/shell/ui-store";
+} from "@/lib/workspace/agent/composer-focus";
+import { sidebarAgentTargets } from "@/lib/workspace/sidebar-tabs";
 
 export function focusOwnedAgentSession(
 	item: ChatSessionHistoryItem,
@@ -42,10 +42,12 @@ export function focusOwnedAgentSession(
 		// forward even when the slot was already the active one.
 		agentDock()?.focusSlot(slot.id);
 		if (!uiStore.getState().agentWindowOpen) {
-			void import("@/lib/agent/agent-window").then(({ openAgentWindow }) => {
-				openAgentWindow();
-				focusZenComposer();
-			});
+			void import("@/lib/workspace/agent/agent-window").then(
+				({ openAgentWindow }) => {
+					openAgentWindow();
+					focusZenComposer();
+				},
+			);
 		} else focusAgentComposer({ scopeId: zenScopeId(slot.id) });
 		return true;
 	}

@@ -5,7 +5,7 @@ import {
 	normalizeEasyScholarRanks,
 	reorderEasyScholarRanks,
 	toggleEasyScholarRank,
-} from "@/lib/paper/easy-scholar-ranks";
+} from "@/lib/settings/easy-scholar-ranks";
 
 describe("easy-scholar-ranks", () => {
 	it("preserves user order while deduping and dropping unknown ids", () => {

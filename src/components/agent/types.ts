@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { PresentedFile } from "@/generated/bindings";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
-import type { QueuedPrompt } from "@/lib/agent/runtime/turn-submit";
 import type { PaperMetadata, PaperTreeLabelMode } from "@/lib/paper";
+import type { QueuedPrompt } from "@/lib/workspace/agent/turn-submit";
 
 export type { QueuedPrompt };
 

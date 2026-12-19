@@ -28,14 +28,14 @@ import {
 	isRemoteLayoutProvider,
 	LAYOUT_PROVIDERS,
 } from "@/lib/pdf/layout/providers";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import type { AppSettings } from "@/lib/settings";
 import {
 	DEFAULT_MINERU_LANGUAGE,
 	LAYOUT_PROVIDER_DEFAULT_BASE_URLS,
 	LAYOUT_PROVIDER_DOCS_URLS,
 	type LayoutProviderId,
-} from "@/lib/pdf/layout/settings";
-import { openExternalUrl } from "@/lib/platform/open-external";
-import type { AppSettings } from "@/lib/settings";
+} from "@/lib/settings/pdf-layout";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const REMOTE_PROVIDERS = Object.values(LAYOUT_PROVIDERS).filter(

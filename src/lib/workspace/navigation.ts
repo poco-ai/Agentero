@@ -211,7 +211,7 @@ export function handleActivePanelChange(panelId: string | null): void {
 		? (getTabs().find((t) => t.id === panelId) ?? null)
 		: null;
 	// Feature popout windows follow the main dock's active document.
-	void import("@/lib/shell/workspace-broadcast").then(
+	void import("@/lib/workspace/workspace-broadcast").then(
 		({ broadcastWorkspaceActive }) => {
 			broadcastWorkspaceActive({
 				path: activeTab?.path ?? null,

@@ -1,3 +1,7 @@
+import { manuscriptDir } from "@/lib/vault/writing-paths";
+
+export { manuscriptDir };
+
 /**
  * One writing project the surface can open.
  * The root file is the TeX main file. A title the author wrote wins; an
@@ -111,13 +115,6 @@ export function writingProjectTitle(
 	const stem = basenameOf(rootFile).replace(/\.tex$/i, "");
 	if (!/^(main|thesis)$/i.test(stem)) return stem;
 	return "";
-}
-
-/** Parent directory of the root file, keeping the path's own separators. */
-export function manuscriptDir(rootFile: string): string {
-	const trimmed = rootFile.replace(/[\\/]+$/, "");
-	const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-	return index <= 0 ? "" : trimmed.slice(0, index);
 }
 
 /**

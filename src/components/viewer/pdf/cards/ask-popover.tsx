@@ -47,9 +47,9 @@ import { SelectionCard } from "@/components/viewer/pdf/cards/selection-card";
 import { isEditableClipboardTarget } from "@/components/viewer/pdf/host-dom";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";
 import { useImeGuard } from "@/hooks/use-ime-guard";
-import { formatAskThreadAsMarkdown } from "@/lib/agent/transcript-markdown";
 import { cn } from "@/lib/core/utils";
 import { threadHasUserQuestion, threadTitle } from "@/lib/pdf/ask/schema";
+import { formatAskThreadAsMarkdown } from "@/lib/pdf/ask/transcript";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import {

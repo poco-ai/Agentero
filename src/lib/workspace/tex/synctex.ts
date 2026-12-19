@@ -4,7 +4,6 @@ import { normalizePath } from "@/lib/core/path";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
 import { notifyError } from "@/lib/platform/notify";
 import { texBuildOptions } from "@/lib/tex/config";
-import { getTexEditorCursor } from "@/lib/tex/editor-navigation";
 import {
 	getLatexArtifacts,
 	type SyncTexLocation,
@@ -14,6 +13,7 @@ import { validSyncTexLocation } from "@/lib/tex/synctex-geometry";
 import { openTab } from "@/lib/workspace/navigation";
 import { updateTab, workspaceStore } from "@/lib/workspace/store";
 import { findCanonicalTab, isCanonicalView } from "@/lib/workspace/tabs";
+import { getTexEditorCursor } from "@/lib/workspace/tex/editor-navigation";
 
 type SyncTexTarget = SyncTexLocation;
 

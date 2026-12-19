@@ -161,13 +161,15 @@ describe("addFeedItemToChat", () => {
 	it("registers the entry and hands the virtual path to the composer", async () => {
 		const broadcast = vi.fn();
 		const present = vi.fn();
-		vi.doMock("@/lib/agent/context-attach", () => ({
+		vi.doMock("@/lib/workspace/agent/context-attach", () => ({
 			broadcastAgentAttachContext: broadcast,
 		}));
-		vi.doMock("@/lib/agent/composer-focus", () => ({
+		vi.doMock("@/lib/workspace/agent/composer-focus", () => ({
 			presentAgentComposer: present,
 		}));
-		const { addFeedItemToChat } = await import("@/lib/plaza/feed-chat");
+		const { addFeedItemToChat } = await import(
+			"@/lib/workspace/actions/feed-chat"
+		);
 
 		addFeedItemToChat(item());
 
@@ -176,8 +178,8 @@ describe("addFeedItemToChat", () => {
 		expect(lookupPlazaMention("agentero:plaza/feeds/feed-1")?.title).toBe(
 			"让文艺成为人文经济的催化剂",
 		);
-		vi.doUnmock("@/lib/agent/context-attach");
-		vi.doUnmock("@/lib/agent/composer-focus");
+		vi.doUnmock("@/lib/workspace/agent/context-attach");
+		vi.doUnmock("@/lib/workspace/agent/composer-focus");
 	});
 });
 

@@ -45,8 +45,8 @@ export function AppDialogs() {
 	const zoteroSyncOpen = useUiStore((s) => s.zoteroSyncOpen);
 	const editMetaDraft = useLibraryStore((s) => s.editMetaDraft);
 	const citingScanDraft = useLibraryStore((s) => s.citingScanDraft);
-	const skillImportDraft = useUiStore((s) => s.skillImportDraft);
-	const paperSearchDraft = useUiStore((s) => s.paperSearchDraft);
+	const skillImportDraft = useLibraryStore((s) => s.skillImportDraft);
+	const paperSearchDraft = useLibraryStore((s) => s.paperSearchDraft);
 
 	return (
 		<>

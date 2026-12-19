@@ -13,13 +13,6 @@ import { errorText } from "@/lib/core/error";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
 import { notifyError } from "@/lib/platform/notify";
-import {
-	openOrActivateSidebarTarget,
-	removeSidebarViewForTransfer,
-	type SidebarAgentTarget,
-	type SidebarPanelTarget,
-	sidebarPanelTarget,
-} from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
@@ -32,6 +25,13 @@ import {
 	type SidebarFileTarget,
 	sidebarFileTarget,
 } from "@/lib/workspace/sidebar-files";
+import {
+	openOrActivateSidebarTarget,
+	removeSidebarViewForTransfer,
+	type SidebarAgentTarget,
+	type SidebarPanelTarget,
+	sidebarPanelTarget,
+} from "@/lib/workspace/sidebar-tabs";
 import { currentWindowLabel, getTabs, setTabs } from "@/lib/workspace/store";
 import {
 	createAgentDockTab,

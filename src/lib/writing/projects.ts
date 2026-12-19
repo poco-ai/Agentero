@@ -19,7 +19,6 @@ import {
 	writeVaultFile,
 } from "@/lib/vault";
 import { refreshTree } from "@/lib/vault/store";
-import { isWritingSourceName } from "@/lib/writing/files";
 import {
 	createWritingDirectory,
 	type ExplicitWritingProject,
@@ -31,7 +30,8 @@ import {
 	type WritingManifest,
 	writeWritingManifest,
 	writingLibraryRelative,
-} from "@/lib/writing/project-manifest";
+} from "@/lib/vault/writing-manifest";
+import { isWritingSourceName } from "@/lib/writing/files";
 import { writingProjectOwner } from "@/lib/writing/project-target";
 import {
 	type WritingTemplateId,

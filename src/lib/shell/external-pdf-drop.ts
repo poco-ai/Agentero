@@ -1,8 +1,8 @@
-import type { ResolvedDropPdf } from "@/lib/shell/external-file-drop";
+import type { ResolvedDropPdf } from "@/lib/vault/external-file-drop";
 import {
 	resolveDroppedPdfPaths,
 	snapshotDataTransfer,
-} from "@/lib/shell/external-file-drop";
+} from "@/lib/vault/external-file-drop";
 import {
 	dataTransferLooksLikeOsFiles,
 	dataTransferLooksLikePdfs,

@@ -6,7 +6,6 @@ import {
 } from "@/lib/paper";
 import { setLibraryScopePath } from "@/lib/paper/library-store";
 import { remapTabAnnotations } from "@/lib/pdf/annotations-store";
-import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
 import { joinVaultPath } from "@/lib/vault";
 import {
 	setTreeSelectedPath,
@@ -18,6 +17,7 @@ import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
+import { remapSidebarPaths } from "@/lib/workspace/sidebar-tabs";
 import {
 	getActiveTabId,
 	getTabs,

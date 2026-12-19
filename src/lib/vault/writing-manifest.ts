@@ -23,7 +23,7 @@ import { ensureLocalFsScope } from "@/lib/vault/scope";
 import {
 	parseWritingGitHubSyncConfig,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 
 export const WRITING_MANIFEST = "agentero.project.json";
 const MANIFEST_TEMPORARY = /^agentero\.project\.[0-9a-f-]{36}\.tmp$/i;

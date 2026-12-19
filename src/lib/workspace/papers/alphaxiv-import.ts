@@ -18,7 +18,6 @@ import {
 	outcomeFromPaper,
 	sameTags,
 } from "@/lib/paper/alphaxiv-import";
-import type { AlphaXivNotesSummary } from "@/lib/paper/alphaxiv-notes";
 import { enqueueLookup, enqueueLookupBatch } from "@/lib/paper/import-actions";
 import { libraryStore } from "@/lib/paper/library-store";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
@@ -27,6 +26,7 @@ import { joinVaultPath } from "@/lib/vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { paperTagsChange } from "@/lib/workspace/papers/actions";
 import { importAlphaXivNotes } from "@/lib/workspace/papers/alphaxiv-notes";
+import type { AlphaXivNotesSummary } from "@/lib/workspace/papers/alphaxiv-notes-plan";
 
 export type AlphaXivImportSummary = {
 	imported: number;

@@ -10,12 +10,12 @@ import { errorText } from "@/lib/core/error";
 import { basenameOf } from "@/lib/core/path";
 import { renderKatexToElement } from "@/lib/math/katex-cache";
 import { notifyError } from "@/lib/platform/notify";
-import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import {
 	loadTexProjectIndex,
 	type TexProjectIndex,
 } from "@/lib/tex/project-index";
 import { texSourceCode } from "@/lib/tex/source";
+import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
 
 export type TexReferenceContext = {
 	kind: "citation" | "label";

@@ -115,7 +115,7 @@ async function dispatch(
 			throw new Error("Unknown feature window");
 		if (args.section) throw new Error("--section is only valid for settings");
 		const { openFeatureWindow, featureWindowLabel } = await import(
-			"@/lib/shell/feature-window"
+			"@/lib/workspace/feature-window"
 		);
 		await openFeatureWindow(feature);
 		const label = featureWindowLabel(feature);

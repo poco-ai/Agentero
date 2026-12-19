@@ -25,15 +25,15 @@ import { errorText } from "@/lib/core/error";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
-	type SidebarPanelParams,
-	updateSidebarBrowser,
-} from "@/lib/shell/sidebar-tabs";
-import {
 	NATIVE_WEBVIEW_OVERLAY_SELECTOR,
 	sidebarBrowserUrl,
 	supportsSidebarBrowser,
 } from "@/lib/web-view/sidebar-browser-url";
 import { DOCKVIEW_DRAGGING_CLASS } from "@/lib/workspace/dockview-drag-selection";
+import {
+	type SidebarPanelParams,
+	updateSidebarBrowser,
+} from "@/lib/workspace/sidebar-tabs";
 
 async function browserCommand(viewId: string, command: SidebarBrowserCommand) {
 	const result = await callCommandResult(() =>

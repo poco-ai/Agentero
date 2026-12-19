@@ -1,13 +1,19 @@
 import i18n from "@/i18n";
+import {
+	agentSessionStore,
+	getActiveLines,
+} from "@/lib/agent/agent-session-store";
+import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
+import {
+	matchesChatSource,
+	resolveSelectionRange,
+} from "@/lib/agent/selection-source";
+import type { SelectionContext } from "@/lib/agent/selection-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
-import { agentSessionStore, getActiveLines } from "./agent-session-store";
-import { selectionNavigationStore } from "./selection-navigation-state";
-import { matchesChatSource, resolveSelectionRange } from "./selection-source";
-import type { SelectionContext } from "./selection-store";
 
 let navigation = 0;
 let clearFlash: (() => void) | undefined;

@@ -12,13 +12,13 @@ import {
 	type TaskExecutorContext,
 } from "@/lib/jobs/tasks";
 import {
-	runLocalPdfImportJob,
 	runLookupBatchImportJob,
 	runLookupImportJob,
 	runSkillImportJob,
 } from "@/lib/paper/import-actions";
 import { runPlazaImportJob } from "@/lib/plaza/import";
 import { runCoolNotesImportJob } from "@/lib/workspace/papers/coolpapers";
+import { runLocalPdfImportJob } from "@/lib/workspace/papers/local-pdf-import";
 
 export type ImportMode =
 	| "lookup"

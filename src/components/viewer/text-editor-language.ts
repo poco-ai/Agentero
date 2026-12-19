@@ -16,13 +16,13 @@ import { commands } from "@/generated/bindings";
 import { basenameOf, dirnameOf, joinPath } from "@/lib/core/path";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { texCommentEnter } from "@/lib/tex/comment-continuation";
-import {
-	texIntelligenceExtensions,
-	texProjectCompletionSource,
-} from "@/lib/tex/editor-intelligence";
 import { type TexItemTiming, texItemEnter } from "@/lib/tex/item-continuation";
 import { type FileNode, listVaultDirChildren } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
+import {
+	texIntelligenceExtensions,
+	texProjectCompletionSource,
+} from "@/lib/workspace/tex/editor-intelligence";
 import { textLanguageIdForPath } from "@/lib/workspace/viewer";
 
 /**

@@ -1,5 +1,7 @@
-import { DEFAULT_EASY_SCHOLAR_RANKS } from "@/lib/paper/easy-scholar-ranks";
-import { DEFAULT_LAYOUT_SETTINGS } from "@/lib/pdf/layout/settings";
+import { DEFAULT_EASY_SCHOLAR_RANKS } from "@/lib/settings/easy-scholar-ranks";
+import { DEFAULT_LAYOUT_SETTINGS } from "@/lib/settings/pdf-layout";
+import { DEFAULT_UI_THEME } from "@/lib/settings/theme";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
 import type {
 	AppSettings,
 	DecisionProviderId,
@@ -9,8 +11,6 @@ import type {
 	PdfAskSettings,
 } from "@/lib/settings/types";
 import { DEFAULT_LIBRARY_COLUMNS } from "@/lib/settings/types";
-import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
-import { DEFAULT_UI_THEME } from "@/lib/ui/theme";
 
 export const DEFAULT_PDF_ASK_SETTINGS: PdfAskSettings = {
 	agentId: "",

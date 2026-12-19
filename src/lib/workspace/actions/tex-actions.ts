@@ -27,7 +27,6 @@ import {
 	texCompileStore,
 } from "@/lib/tex/compile-store";
 import { getTexProjectSettings } from "@/lib/tex/config";
-import { syncTexAfterBuild } from "@/lib/tex/synctex";
 import { isTexLiveRootActive } from "@/lib/tex-live/session";
 import { ensureLocalFsScope } from "@/lib/vault";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
@@ -61,6 +60,7 @@ import {
 	tabIsPaperNoteDocument,
 	tabNotesEligible,
 } from "@/lib/workspace/tabs";
+import { syncTexAfterBuild } from "@/lib/workspace/tex/synctex";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";
 import { isTexPath } from "@/lib/workspace/viewer";
 import {

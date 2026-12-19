@@ -1,8 +1,12 @@
 import i18n from "@/i18n";
+import {
+	pinSelection,
+	type SelectionRecipient,
+} from "@/lib/agent/selection-store";
+import { queueVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
 import { matchesVault } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
 import { currentWindowLabel } from "@/lib/platform/window-label";
-import { featureWindowLabel } from "@/lib/shell/feature-window";
 import { uiStore } from "@/lib/shell/ui-store";
 import {
 	type ComposerAttachment,
@@ -11,9 +15,8 @@ import {
 	WINDOW_EVENTS,
 } from "@/lib/shell/window-events";
 import { currentVaultSession } from "@/lib/vault/store";
-import { chatInputRecipient } from "./chat-input-surface";
-import { pinSelection, type SelectionRecipient } from "./selection-store";
-import { queueVisualDraftForRecipient } from "./visual-context-store";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { featureWindowLabel } from "@/lib/workspace/feature-window";
 
 const popout = featureWindowLabel("agent");
 const accepted = new Set<string>();

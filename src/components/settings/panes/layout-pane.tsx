@@ -79,6 +79,15 @@ import {
 	type ProviderCardDescriptor,
 } from "@/lib/pdf/layout/providers";
 import {
+	errorMessage,
+	notifyError,
+	notifySuccess,
+} from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
+import type { AppSettings } from "@/lib/settings";
+import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
+import {
 	DEFAULT_MINERU_LANGUAGE,
 	isLayoutBackend,
 	isParserBackend,
@@ -89,16 +98,7 @@ import {
 	MINERU_LANGUAGES,
 	PARSER_BACKENDS,
 	PROVIDER_MODEL_PRESETS,
-} from "@/lib/pdf/layout/settings";
-import {
-	errorMessage,
-	notifyError,
-	notifySuccess,
-} from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
-import { isTauri } from "@/lib/platform/tauri";
-import type { AppSettings } from "@/lib/settings";
-import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
+} from "@/lib/settings/pdf-layout";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const EMPTY_PROVIDER_CONFIG: LayoutProviderConfig = {

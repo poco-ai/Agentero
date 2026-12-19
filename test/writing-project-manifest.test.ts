@@ -18,7 +18,7 @@ import {
 	parseWritingManifest,
 	setWritingProjectCompiler,
 	type WritingManifest,
-} from "@/lib/writing/project-manifest";
+} from "@/lib/vault/writing-manifest";
 
 const vault = "/vault";
 const shelf = "/vault/thesis";

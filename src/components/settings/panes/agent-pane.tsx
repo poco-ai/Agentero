@@ -38,11 +38,11 @@ import {
 	openAgentCliTerminal,
 	upsertAgent,
 } from "@/lib/agent";
+import { remoteAgentOpenInstallTerminal } from "@/lib/agent/remote-catalog";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { remoteAgentOpenInstallTerminal } from "@/lib/vault/remote/remote-vault";
 import { InstructionsBlock } from "./agent/instructions-block";
 
 export function AgentPane({

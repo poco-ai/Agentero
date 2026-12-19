@@ -6,12 +6,12 @@
  */
 
 import { writeJsonStorage } from "@/lib/platform/storage";
+import { KEY, readMap } from "@/lib/settings/pdf-view-mode-storage";
 import { normalizePathKey } from "@/lib/vault/path";
-import { KEY, readMap } from "./view-mode-storage";
 
-export type { PdfViewMode } from "./view-mode-storage";
+export type { PdfViewMode } from "@/lib/settings/pdf-view-mode-storage";
 
-import type { StoredMode } from "./view-mode-storage";
+import type { StoredMode } from "@/lib/settings/pdf-view-mode-storage";
 /**
  * Last single-pane view for this paper. Loose PDFs without a paper path are
  * not tracked and always open on the original.

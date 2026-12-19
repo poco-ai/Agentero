@@ -78,7 +78,6 @@ import {
 } from "@/lib/agent/slash-commands";
 import { appendInjectedSteer } from "@/lib/agent/steering";
 import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
-import { assembleTurnPrompt } from "@/lib/agent/turn-prompt";
 import {
 	takeVisualDrafts,
 	type VisualDraft,
@@ -95,6 +94,7 @@ import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
+import { assembleTurnPrompt } from "@/lib/workspace/agent/turn-prompt";
 
 /** Follow-up prompts waiting until the active run finishes. */
 export type QueuedPrompt = {

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { usePapersOrgFolders } from "@/hooks/use-papers-org-folders";
 import { errorText } from "@/lib/core/error";
-import { resolvePapersParentDir } from "@/lib/paper/detect";
 import { lookupSubmit } from "@/lib/paper/import-actions";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import {
@@ -13,6 +12,7 @@ import {
 	paperRefsParse,
 } from "@/lib/paper/refs";
 import { notifyError } from "@/lib/platform/notify";
+import { resolvePapersParentDir } from "@/lib/vault/paper-folders";
 
 /**
  * Magic-wand import of one citation into the library, shared by the References

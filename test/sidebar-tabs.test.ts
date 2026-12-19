@@ -16,12 +16,14 @@ import {
 	resetChromeLayoutStoreForTests,
 	resetWorkspaceLayoutCacheForTests,
 } from "@/lib/layout";
+import { registerLayoutController, uiStore } from "@/lib/shell/ui-store";
+import { lastPaperNote } from "@/lib/workspace/paper-notes";
 import {
 	closeFocusedSidebarTab,
 	cycleFocusedSidebarTab,
 	newSidebarTab,
 	trackSidebarTabInteraction,
-} from "@/lib/shell/sidebar-tab-actions";
+} from "@/lib/workspace/sidebar-tab-actions";
 import {
 	closeSidebarTab,
 	closeSidebarTranslation,
@@ -37,9 +39,7 @@ import {
 	sidebarTranslationOpen,
 	switchSidebarPaperNote,
 	updateSidebarBrowser,
-} from "@/lib/shell/sidebar-tabs";
-import { registerLayoutController, uiStore } from "@/lib/shell/ui-store";
-import { lastPaperNote } from "@/lib/workspace/paper-notes";
+} from "@/lib/workspace/sidebar-tabs";
 import {
 	type PdfViewerHandle,
 	registerPdfHandle,
