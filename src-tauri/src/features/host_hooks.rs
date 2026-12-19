@@ -17,6 +17,7 @@ use crate::features::events_contract::{
     PaperFactPayload, PaperImportedEvent, PaperRenamedEventPayload,
 };
 use agentero_core::app_handle::HostEvent;
+use agentero_core::features::paper::analyze::layout::hosted::CloudProgressPayload;
 use agentero_core::features::paper::import::{PreparationPlan, PreparationStep};
 use std::path::Path;
 use std::sync::Arc;
@@ -32,6 +33,19 @@ impl From<agentero_core::features::lifecycle::PaperEventPayload> for PaperFactPa
             paper_id: p.paper_id,
             path: p.path,
             timestamp: p.timestamp,
+        }
+    }
+}
+
+impl From<CloudProgressPayload> for LayoutRemoteProgressEvent {
+    fn from(p: CloudProgressPayload) -> Self {
+        Self {
+            phase: p.phase,
+            extracted_pages: p.extracted_pages,
+            total_pages: p.total_pages,
+            request_id: p.request_id,
+            segment_index: p.segment_index,
+            segment_total: p.segment_total,
         }
     }
 }
@@ -60,17 +74,9 @@ impl HostHooks for TauriHostHooks {
                     updated_sources: event.updated_sources,
                 },
             ),
-            HostEvent::LayoutProgress(p) => emit_global(
-                &self.0,
-                &LayoutRemoteProgressEvent {
-                    phase: p.phase,
-                    extracted_pages: p.extracted_pages,
-                    total_pages: p.total_pages,
-                    request_id: p.request_id,
-                    segment_index: p.segment_index,
-                    segment_total: p.segment_total,
-                },
-            ),
+            HostEvent::LayoutProgress(p) => {
+                emit_global(&self.0, &LayoutRemoteProgressEvent::from(p))
+            }
             HostEvent::JobProgress(p) => emit_global(&self.0, &JobProgressEvent(p)),
         }
         .unwrap_or_else(|e| log::warn!(target:"agentero::lifecycle","event failed: {e}"));

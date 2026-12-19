@@ -2,5 +2,3 @@
 
 pub mod fs_scope;
 pub mod lifecycle;
-
-pub use crate::core::vault_session::VaultHolders;

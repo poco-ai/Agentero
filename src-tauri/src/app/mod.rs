@@ -603,7 +603,7 @@ pub fn run() {
                 // callback never blocks the event loop.
                 crate::features::agent::hosted_turn::revoke_window(window.label(), None);
                 let drained = window
-                    .state::<vault_session::VaultHolders>()
+                    .state::<crate::core::vault_session::VaultHolders>()
                     .drain_window(window.label());
                 if !drained.is_empty() {
                     let app = window.app_handle().clone();

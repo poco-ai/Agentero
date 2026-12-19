@@ -266,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn core_emitted_payloads_deserialize_into_contract_types() {
+    fn core_events_preserve_contract_payloads() {
         use agentero_core::features::lifecycle::{
             emit_paper_assets_ready, emit_paper_imported, emit_paper_renamed, PaperRenamedEvent,
         };
@@ -299,24 +299,45 @@ mod tests {
             },
         );
 
-        let captured = hooks.captured.lock().expect("hooks lock");
-        assert_eq!(captured.len(), 3);
         use agentero_core::app_handle::HostEvent;
-        assert!(matches!(&captured[0],HostEvent::PaperImported(p) if p.path=="papers/paper-1"));
-        assert!(matches!(&captured[1],HostEvent::PaperAssetsReady(p) if p.paper_id=="paper-1"));
-        assert!(
-            matches!(&captured[2],HostEvent::PaperRenamed{event,..} if event.new_paper_id=="new")
-        );
-
-        let cloud = serde_json::to_value(CloudProgressPayload {
+        use agentero_core::features::paper::import::download::AssetDownloadProgress;
+        app.emit(HostEvent::JobProgress(AssetDownloadProgress {
+            task_id: "task-1".into(),
+            phase: "import".into(),
+            downloaded_bytes: 8,
+            total_bytes: Some(32),
+            progress: Some(25),
+            current_count: Some(1),
+            total_count: Some(4),
+        }));
+        app.emit(HostEvent::LayoutProgress(CloudProgressPayload {
             phase: "extracting".into(),
             extracted_pages: Some(3),
             total_pages: Some(10),
             request_id: Some("req-1".into()),
             segment_index: Some(1),
             segment_total: Some(2),
-        })
-        .unwrap();
-        let _: LayoutRemoteProgressEvent = serde_json::from_value(cloud).unwrap();
+        }));
+
+        let captured = hooks.captured.lock().expect("hooks lock");
+        let [HostEvent::PaperImported(imported), HostEvent::PaperAssetsReady(assets), HostEvent::PaperRenamed { event, .. }, HostEvent::JobProgress(job), HostEvent::LayoutProgress(cloud)] =
+            captured.as_slice()
+        else {
+            panic!("unexpected Core event sequence");
+        };
+        assert_eq!(
+            PaperFactPayload::from(imported.clone()).path,
+            "papers/paper-1"
+        );
+        assert_eq!(PaperFactPayload::from(assets.clone()).paper_id, "paper-1");
+        assert_eq!(event.new_paper_id, "new");
+        let progress = serde_json::to_value(JobProgressEvent(job.clone())).unwrap();
+        assert_eq!(progress["taskId"], "task-1");
+        assert_eq!(progress["currentCount"], 1);
+        let layout = LayoutRemoteProgressEvent::from(cloud.clone());
+        assert_eq!(
+            serde_json::to_value(layout).unwrap(),
+            serde_json::to_value(cloud).unwrap()
+        );
     }
 }
