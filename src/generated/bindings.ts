@@ -3532,6 +3532,11 @@ export type CitationCheckEntry_Deserialize = {
 	/**  Matches `Citation.id` in the cite sidecar. */
 	citationId: string,
 	status: string,
+	/**
+	 *  Detected reference type: `paper` | `preprint` | `tech-report` | `blog` |
+	 *  `code` | `dataset` | `docs` | `webpage`.
+	 */
+	refKind?: string | null,
 	issues?: CitationCheckIssue[],
 	matched?: MatchedRecord_Deserialize | null,
 };
@@ -3545,13 +3550,19 @@ export type CitationCheckEntry_Serialize = {
 	/**  Matches `Citation.id` in the cite sidecar. */
 	citationId: string,
 	status: string,
+	/**
+	 *  Detected reference type: `paper` | `preprint` | `tech-report` | `blog` |
+	 *  `code` | `dataset` | `docs` | `webpage`.
+	 */
+	refKind?: string,
 	issues?: CitationCheckIssue[],
 	matched?: MatchedRecord_Serialize,
 };
 
 /**
  *  One finding on a reference: a machine field code (`title`, `year`,
- *  `venue`, `authors`, `doi`, `not-found`, `error`) plus a human sentence.
+ *  `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`) plus
+ *  a human sentence.
  */
 export type CitationCheckIssue = {
 	field: string,
@@ -3567,7 +3578,7 @@ export type CitationCheckSidecar_Deserialize = {
 	entries?: CitationCheckEntry_Deserialize[],
 	/**  Tier-2 claim verdicts, filled by the claim-check job. */
 	claims?: ClaimCheckEntry_Deserialize[],
-	claimSummary?: ClaimCheckSummary | null,
+	claimSummary?: ClaimCheckSummary_Deserialize | null,
 };
 
 export type CitationCheckSidecar_Serialize = {
@@ -3577,7 +3588,7 @@ export type CitationCheckSidecar_Serialize = {
 	entries?: CitationCheckEntry_Serialize[],
 	/**  Tier-2 claim verdicts, filled by the claim-check job. */
 	claims?: ClaimCheckEntry_Serialize[],
-	claimSummary?: ClaimCheckSummary,
+	claimSummary?: ClaimCheckSummary_Serialize,
 };
 
 export type CitationCheckSummary = {
@@ -3827,13 +3838,13 @@ export type CitingScanResult_Serialize = {
 
 /**
  *  Verdict for one in-text claim's attribution to a reference (tier 2):
- *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
  */
 export type ClaimCheckEntry = ClaimCheckEntry_Serialize | ClaimCheckEntry_Deserialize;
 
 /**
  *  Verdict for one in-text claim's attribution to a reference (tier 2):
- *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
  */
 export type ClaimCheckEntry_Deserialize = {
 	claimId: string,
@@ -3842,6 +3853,11 @@ export type ClaimCheckEntry_Deserialize = {
 	/**  Sidecar citation id the claim is attributed to. */
 	citationId: string,
 	verdict: string,
+	/**
+	 *  One concise sentence explaining why the evidence settles or cannot
+	 *  settle the claim.
+	 */
+	rationale?: string | null,
 	/**  Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string | null,
 	/**
@@ -3858,7 +3874,7 @@ export type ClaimCheckEntry_Deserialize = {
 
 /**
  *  Verdict for one in-text claim's attribution to a reference (tier 2):
- *  `supported` | `contradicted` | `inconclusive` | `no-text` | `error`.
+ *  `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
  */
 export type ClaimCheckEntry_Serialize = {
 	claimId: string,
@@ -3867,6 +3883,11 @@ export type ClaimCheckEntry_Serialize = {
 	/**  Sidecar citation id the claim is attributed to. */
 	citationId: string,
 	verdict: string,
+	/**
+	 *  One concise sentence explaining why the evidence settles or cannot
+	 *  settle the claim.
+	 */
+	rationale?: string,
 	/**  Verbatim passage from the cited paper that settles the verdict. */
 	evidence?: string,
 	/**
@@ -3881,7 +3902,9 @@ export type ClaimCheckEntry_Serialize = {
 	evidencePath?: string,
 };
 
-export type ClaimCheckSummary = {
+export type ClaimCheckSummary = ClaimCheckSummary_Serialize | ClaimCheckSummary_Deserialize;
+
+export type ClaimCheckSummary_Deserialize = {
 	total: number,
 	supported: number,
 	contradicted: number,
@@ -3889,6 +3912,22 @@ export type ClaimCheckSummary = {
 	inconclusive: number,
 	/**  No full text was available for the cited reference. */
 	noText: number,
+	/**  The cited full text sits behind a paywall or login wall. */
+	paywalled?: number,
+	/**  Verification requests that failed (network / provider). */
+	failed: number,
+};
+
+export type ClaimCheckSummary_Serialize = {
+	total: number,
+	supported: number,
+	contradicted: number,
+	/**  The model could not tell from the available text. */
+	inconclusive: number,
+	/**  No full text was available for the cited reference. */
+	noText: number,
+	/**  The cited full text sits behind a paywall or login wall. */
+	paywalled: number,
 	/**  Verification requests that failed (network / provider). */
 	failed: number,
 };
@@ -7018,7 +7057,7 @@ export type MatchedRecord_Deserialize = {
 	 *  download it as evidence.
 	 */
 	pdfUrl?: string | null,
-	/**  `s2` | `crossref` | `openalex`. */
+	/**  `s2` | `crossref` | `openalex` | `arxiv` | `web`. */
 	source: string,
 };
 
@@ -7038,7 +7077,7 @@ export type MatchedRecord_Serialize = {
 	 *  download it as evidence.
 	 */
 	pdfUrl?: string,
-	/**  `s2` | `crossref` | `openalex`. */
+	/**  `s2` | `crossref` | `openalex` | `arxiv` | `web`. */
 	source: string,
 };
 
