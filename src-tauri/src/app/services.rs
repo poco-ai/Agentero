@@ -25,22 +25,22 @@ use crate::integration::mcp::McpController;
 #[cfg(not(target_os = "ios"))]
 use crate::integration::remote::RemoteRegistry;
 
-type ShutdownHook = (&'static str, Box<dyn FnOnce(&AppHandle) + Send>);
+type ShutdownHook<T> = (&'static str, Box<dyn FnOnce(&T) + Send>);
 
 /// Ordered, idempotent shutdown hook registry executed once on
 /// `RunEvent::Exit | RunEvent::ExitRequested`.
-pub struct ShutdownRegistry {
-    hooks: Mutex<Vec<ShutdownHook>>,
+pub struct ShutdownRegistry<T = AppHandle> {
+    hooks: Mutex<Vec<ShutdownHook<T>>>,
     ran: AtomicBool,
 }
 
-impl Default for ShutdownRegistry {
+impl<T> Default for ShutdownRegistry<T> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ShutdownRegistry {
+impl<T> ShutdownRegistry<T> {
     pub fn new() -> Self {
         Self {
             hooks: Mutex::new(Vec::new()),
@@ -50,7 +50,7 @@ impl ShutdownRegistry {
 
     pub fn register<F>(&self, name: &'static str, hook: F)
     where
-        F: FnOnce(&AppHandle) + Send + 'static,
+        F: FnOnce(&T) + Send + 'static,
     {
         self.hooks
             .lock()
@@ -60,29 +60,30 @@ impl ShutdownRegistry {
 
     /// Execute all registered shutdown hooks in FIFO order. Subsequent calls
     /// (e.g. `Exit` firing after `ExitRequested`) are a no-op.
-    pub fn shutdown_all(&self, app: &AppHandle) {
+    pub fn shutdown_all(&self, app: &T) {
         if self.ran.swap(true, Ordering::SeqCst) {
             return;
         }
         let hooks = std::mem::take(&mut *self.hooks.lock().unwrap_or_else(|e| e.into_inner()));
         for (name, hook) in hooks {
             log::debug!(target: "agentero::lifecycle", "shutdown hook: {name}");
-            hook(app);
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(app))).is_err() {
+                log::error!(target: "agentero::lifecycle", "shutdown hook panicked: {name}");
+            }
         }
     }
 }
 
 /// Build the default ordered shutdown sequence for the desktop/mobile app.
 ///
-/// Order:
-/// 1. Stop triggers & watchers (`fs_watcher`, `sync_schedulers`, `ingest_queue`)
-///    so no new work is enqueued during teardown.
-/// 2. Cancel & bounded-drain in-flight work (`job_center`, `agent_runs`,
-///    `agent_warm_pool`, `agent_query_pool`, `swarm_manager`, `experiments_pollers`).
-/// 3. Best-effort bounded final sync flush (`sync_flush_on_exit`).
-/// 4. Close servers, relays, remote mounts, IPC, telemetry, and child engines.
+/// Close admission, stop producers, drain workers, flush sync, then release
+/// connections and engines that those operations may still need.
 fn build_shutdown_registry() -> ShutdownRegistry {
-    let registry = ShutdownRegistry::new();
+    let registry: ShutdownRegistry = ShutdownRegistry::new();
+    registry.register("job_admission", |app| {
+        let jobs = app.state::<crate::features::jobs::JobCenter>();
+        tauri::async_runtime::block_on(jobs.close_admission());
+    });
 
     #[cfg(not(target_os = "ios"))]
     registry.register("fs_watcher", |app| {
@@ -92,18 +93,11 @@ fn build_shutdown_registry() -> ShutdownRegistry {
         app.state::<crate::integration::sync::SyncService>()
             .stop_all();
     });
-    #[cfg(not(target_os = "ios"))]
     registry.register("ingest_queue", |app| {
         app.state::<crate::features::paper::ingest::IngestQueue>()
             .cancel_all();
     });
 
-    registry.register("job_center", |app| {
-        let job_center = app.state::<crate::features::jobs::JobCenter>().handle();
-        tauri::async_runtime::block_on(
-            job_center.cancel_all_and_drain(std::time::Duration::from_secs(2)),
-        );
-    });
     registry.register("agent_runs", |app| {
         app.state::<AgentRunController>().cancel_all();
     });
@@ -121,13 +115,6 @@ fn build_shutdown_registry() -> ShutdownRegistry {
     });
     registry.register("experiments_pollers", |_app| {
         crate::features::experiments::service::shutdown_all();
-    });
-
-    // Best-effort bounded concurrent push across auto-sync vaults after
-    // schedulers/watchers and jobs have stopped mutating vault files.
-    registry.register("sync_flush_on_exit", |app| {
-        app.state::<crate::integration::sync::SyncService>()
-            .flush_on_exit(app);
     });
 
     #[cfg(not(target_os = "ios"))]
@@ -159,6 +146,24 @@ fn build_shutdown_registry() -> ShutdownRegistry {
             .disconnect();
     });
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    registry.register("workspace_cli", |_app| {
+        crate::app::workspace_cli::shutdown_all();
+    });
+    registry.register("job_center", |app| {
+        let job_center = app.state::<crate::features::jobs::JobCenter>().handle();
+        tauri::async_runtime::block_on(
+            job_center.cancel_all_and_drain(std::time::Duration::from_secs(2)),
+        );
+    });
+
+    // Best-effort bounded concurrent push across auto-sync vaults after
+    // schedulers/watchers and jobs have stopped mutating vault files.
+    registry.register("sync_flush_on_exit", |app| {
+        app.state::<crate::integration::sync::SyncService>()
+            .flush_on_exit(app);
+    });
+
     #[cfg(not(target_os = "ios"))]
     registry.register("remote_registry", |app| {
         let remote = app.state::<Arc<RemoteRegistry>>().inner().clone();
@@ -169,10 +174,6 @@ fn build_shutdown_registry() -> ShutdownRegistry {
         });
     });
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    registry.register("workspace_cli", |_app| {
-        crate::app::workspace_cli::shutdown_all();
-    });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     registry.register("telemetry", |app| {
         app.state::<Arc<crate::core::telemetry::Telemetry>>()
@@ -230,6 +231,7 @@ pub fn register_services(
                 .with_layout_translate_concurrency(translate_concurrency),
         )
         .manage(crate::features::paper::catalog::CapsCache::new())
+        .manage(crate::features::paper::ingest::IngestQueue::default())
         .manage(VaultHolders::new())
         .manage(WikiIndexState::new())
         .manage(crate::features::vault::doctor::DoctorDirtyPathsState::default())
@@ -254,7 +256,6 @@ pub fn register_services(
         let remote_registry = Arc::new(RemoteRegistry::new());
         builder = builder
             .manage(FsWatchController::new())
-            .manage(crate::features::paper::ingest::IngestQueue::default())
             .manage(Arc::new(ConnectorController::new()))
             .manage(crate::integration::word::WordController::default())
             .manage(Arc::new(McpController::new()))
@@ -280,19 +281,24 @@ pub fn register_services(
     builder
 }
 
+pub(crate) fn register_runtime_services(app: &tauri::App) {
+    app.manage(crate::features::decision::build_provider(
+        app.handle().clone(),
+    ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn shutdown_registry_tracks_hooks_and_runs_once_flag() {
-        let registry = ShutdownRegistry::new();
-        assert!(!registry.ran.load(Ordering::SeqCst));
-        registry.register("first", |_app| {});
-        registry.register("second", |_app| {});
-        assert_eq!(registry.hooks.lock().unwrap().len(), 2);
-        // Simulate idempotent guard
-        assert!(!registry.ran.swap(true, Ordering::SeqCst));
-        assert!(registry.ran.swap(true, Ordering::SeqCst));
+        let registry = ShutdownRegistry::<Mutex<Vec<&str>>>::new();
+        registry.register("first", |log| log.lock().unwrap().push("first"));
+        registry.register("second", |log| log.lock().unwrap().push("second"));
+        let log = Mutex::new(Vec::new());
+        registry.shutdown_all(&log);
+        registry.shutdown_all(&log);
+        assert_eq!(*log.lock().unwrap(), ["first", "second"]);
     }
 }
