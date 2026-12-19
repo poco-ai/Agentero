@@ -1078,10 +1078,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 		) : null;
 	const barTrailing = (
 		<>
-			<EditorStatusInfo
-				filePath={filePath}
-				vaultPath={wikiNav?.vaultPath ?? null}
-			/>
+			<EditorStatusInfo filePath={filePath} />
 			{/* Properties edit the YAML frontmatter; the source view shows the
 			    same frontmatter as raw text, so the popover is rendered mode only. */}
 			{toolbarVisible && !source ? (

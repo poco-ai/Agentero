@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
+import { WikiNavProvider } from "@/components/shell/wiki-nav-provider";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
 import { registerPdfHandle } from "@/components/viewer";
@@ -35,17 +36,20 @@ import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { resolveFontFamilyCss } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
+	openDocWindow,
 	readDocWindowParams,
 	startDocMoveTarget,
 } from "@/lib/shell/doc-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
+import { joinVaultPath } from "@/lib/vault/path";
 import {
 	getVaultPath,
 	refreshTree,
 	vaultLoadGeneration,
 	vaultStore,
 } from "@/lib/vault/store";
+import { normalizeVaultRel, type WikiNavTarget } from "@/lib/wiki";
 import { shouldIgnoreInternalRenameEvent } from "@/lib/wiki/store";
 import {
 	applyDiskChange,
@@ -65,8 +69,18 @@ import {
 	tabIsPaperNotes,
 } from "@/lib/workspace/tabs";
 import { attachWindowToVault } from "@/lib/workspace/vault-actions";
-import { isCenterViewMode } from "@/lib/workspace/viewer";
+import { isCenterViewMode, preferredModeForPath } from "@/lib/workspace/viewer";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
+
+// A document popout has no dock. Keep the source open when following a link.
+function navigateInPopout(nav: WikiNavTarget) {
+	const vault = getVaultPath();
+	if (!vault || nav.status !== "resolved" || !nav.path) return;
+	const relative = normalizeVaultRel(nav.path);
+	if (!relative || relative.split("/").includes("..")) return;
+	const path = joinVaultPath(vault, relative);
+	void openDocWindow(path, preferredModeForPath(path));
+}
 
 // DocView's memo compares domain objects by identity; the popout never shows
 // Library / PDF-chrome surfaces, so constant no-op stubs keep it that way.
@@ -426,17 +440,19 @@ export function DocWindowRoot() {
 						{error ?? t("windows.loading")}
 					</div>
 				) : (
-					<DocView
-						tab={tab}
-						active
-						keepMounted
-						vaultPath={vaultPath}
-						library={LIBRARY_STUB}
-						editor={editorProps}
-						pdf={PDF_STUB}
-						text={textProps}
-						onTrashChanged={NOOP_TRASH_CHANGED}
-					/>
+					<WikiNavProvider onWikiNavigate={navigateInPopout}>
+						<DocView
+							tab={tab}
+							active
+							keepMounted
+							vaultPath={vaultPath}
+							library={LIBRARY_STUB}
+							editor={editorProps}
+							pdf={PDF_STUB}
+							text={textProps}
+							onTrashChanged={NOOP_TRASH_CHANGED}
+						/>
+					</WikiNavProvider>
 				)}
 			</div>
 		</div>

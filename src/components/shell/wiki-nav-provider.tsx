@@ -10,16 +10,22 @@ import { WikiNavContext } from "@/hooks/wiki-nav-context";
 import type { WikiNavTarget } from "@/lib/wiki";
 import { navigateWiki } from "@/lib/workspace/actions";
 
-function onWikiNavigate(nav: WikiNavTarget): void {
+function navigateInWorkspace(nav: WikiNavTarget): void {
 	void navigateWiki(nav);
 }
 
-export function WikiNavProvider({ children }: { children: ReactNode }) {
+export function WikiNavProvider({
+	children,
+	onWikiNavigate = navigateInWorkspace,
+}: {
+	children: ReactNode;
+	onWikiNavigate?: (nav: WikiNavTarget) => void;
+}) {
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const mdFiles = useVaultStore((s) => s.vaultWikiTargetFiles);
 	const value = useMemo(
 		() => ({ onWikiNavigate, mdFiles, vaultPath }),
-		[mdFiles, vaultPath],
+		[mdFiles, vaultPath, onWikiNavigate],
 	);
 	return (
 		<WikiNavContext.Provider value={value}>{children}</WikiNavContext.Provider>
