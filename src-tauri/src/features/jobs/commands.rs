@@ -270,6 +270,28 @@ pub async fn job_report(
     }
 }
 
+#[derive(serde::Serialize, specta::Type)]
+pub struct ActiveJobSnapshot {
+    pub watermark: u64,
+    pub jobs: Vec<JobSnapshot>,
+}
+
+#[tauri::command]
+pub async fn job_active_snapshot(
+    center: State<'_, JobCenter>,
+) -> Result<ActiveJobSnapshot, CommandError> {
+    let inner = center.inner.lock().await;
+    Ok(ActiveJobSnapshot {
+        watermark: inner.next_seq,
+        jobs: inner
+            .jobs
+            .values()
+            .filter(|job| !super::types::is_terminal_state(job.state))
+            .map(super::types::Job::snapshot)
+            .collect(),
+    })
+}
+
 #[tauri::command]
 pub async fn job_list(
     center: State<'_, JobCenter>,

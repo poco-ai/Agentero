@@ -17,20 +17,10 @@ const active = new Map<string, JobSnapshot>();
 const finished = new Map<string, JobSnapshot>();
 const MAX_FINISHED = 256;
 const RECHECK_MS = 30_000;
-// A pending query must not outlive evidence that its result is stale.
-const pendingReads = new Set<Set<string>>();
-async function readJobs(jobId?: string) {
-	const changed = new Set<string>();
-	const owner = observation;
-	pendingReads.add(changed);
-	try {
-		const jobs = await listJobs(jobId);
-		if (owner !== observation) return [];
-		return (jobs ?? []).filter((job) => !changed.has(job.id));
-	} finally {
-		pendingReads.delete(changed);
-	}
-}
+// A complete active snapshot alone can advance this frontier. Individual
+// events from other jobs can arrive out of order, even with higher revisions.
+let watermark = 0;
+const settledSinceSnapshot = new Map<string, number>();
 
 export function isTerminalJobState(state: JobState): boolean {
 	return (
@@ -55,7 +45,8 @@ function deliver(listener: Listener, ...args: Parameters<Listener>): void {
 
 function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 	const previous = active.get(job.id);
-	if (finished.has(job.id)) return;
+	if (finished.has(job.id) || settledSinceSnapshot.has(job.id)) return;
+	if (source === "live" && job.seq > 0 && job.seq <= watermark) return;
 	const prevSeq = typeof previous?.seq === "number" ? previous.seq : 0;
 	const nextSeq = typeof job.seq === "number" ? job.seq : 0;
 	// Monotonic wire revision: drop stale or duplicate snapshots once both carry
@@ -68,7 +59,7 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 		// Deliver that transition once even if its live event was missed.
 		// Pure history must neither trigger notifications nor evict live jobs.
 		if (active.delete(job.id)) source = "live";
-		for (const changed of pendingReads) changed.add(job.id);
+		if (job.seq > watermark) settledSinceSnapshot.set(job.id, job.seq);
 		if (source === "live") finished.set(job.id, job);
 		if (finished.size > MAX_FINISHED) {
 			const oldest = finished.keys().next().value;
@@ -94,19 +85,41 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 	}
 }
 
-function listJobs(jobId?: string) {
-	return callCommand(
-		() => commands.jobList(jobId ? { jobId } : { activeOnly: true }),
-		{
-			fallback: "job list failed",
-		},
-	);
+async function boundedRead<T>(read: Promise<T>): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			read,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() => reject(new Error("Job snapshot timed out")),
+					RECHECK_MS,
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 export async function refreshJob(id: string) {
-	const jobs = await readJobs(id);
-	const job = jobs.find((item) => item.id === id);
-	if (job) accept(job, "snapshot");
+	const owner = observation;
+	const jobs = await boundedRead(
+		callCommand(() => commands.jobList({ jobId: id }), {
+			fallback: "job list failed",
+		}),
+	);
+	const job = jobs?.find((item) => item.id === id);
+	if (owner && owner === observation && job) {
+		// An old single-job reply cannot resurrect work absent from a newer baseline.
+		if (
+			isTerminalJobState(job.state) ||
+			job.seq > watermark ||
+			active.has(id)
+		) {
+			accept(job, "snapshot");
+		}
+	}
 	return job;
 }
 
@@ -116,7 +129,9 @@ function observe() {
 	let unlisten: (() => void) | undefined;
 	const ready = (async () => {
 		const off = await events.jobChanged.listen(({ payload }) => {
-			if (!stopped) accept(payload.job, "live");
+			if (stopped) return;
+			accept(payload.job, "live");
+			if (settledSinceSnapshot.size >= MAX_FINISHED) void reconcile();
 		});
 		if (stopped) off();
 		else unlisten = off;
@@ -130,21 +145,32 @@ function observe() {
 		const run = ready
 			.then(async () => {
 				if (stopped) return;
+				const snapshot = await boundedRead(
+					callCommand(() => commands.jobActiveSnapshot()),
+				);
+				if (stopped || !snapshot || snapshot.watermark < watermark) return;
 				const before = new Set(active.keys());
-				const jobs = await readJobs();
-				for (const job of jobs ?? []) {
+				watermark = snapshot.watermark;
+				for (const job of snapshot.jobs) {
 					if (stopped) return;
 					before.delete(job.id);
 					accept(job, "snapshot");
 				}
-				// The initial active-only query can race a missed terminal update.
+				for (const [id, seq] of settledSinceSnapshot) {
+					if (seq <= watermark) settledSinceSnapshot.delete(id);
+				}
 				for (const id of before) {
 					if (stopped) return;
-					if (active.has(id)) await refreshJob(id);
+					const existing = active.get(id);
+					if (existing && existing.seq <= watermark) {
+						const current = await refreshJob(id);
+						if (!current && !stopped && active.get(id) === existing)
+							active.delete(id);
+					}
 				}
 			})
 			.catch((error) => {
-				// Clear so a transient `jobList` failure does not leave
+				// Clear so a transient snapshot failure does not leave
 				// `observation.initial` permanently rejected once Host recovers.
 				if (initialPromise === run) initialPromise = null;
 				throw error;
@@ -153,7 +179,7 @@ function observe() {
 		return run;
 	};
 	let refreshing = false;
-	const onFocus = async () => {
+	async function reconcile() {
 		if (stopped || refreshing) return;
 		refreshing = true;
 		try {
@@ -166,8 +192,8 @@ function observe() {
 		} finally {
 			refreshing = false;
 		}
-	};
-	globalThis.window?.addEventListener?.("focus", onFocus);
+	}
+	globalThis.window?.addEventListener?.("focus", reconcile);
 	void ensureInitial().catch((error) => {
 		if (!stopped)
 			logger.warn("job observation failed", { error: errorText(error) });
@@ -182,7 +208,7 @@ function observe() {
 		},
 		stop() {
 			stopped = true;
-			globalThis.window?.removeEventListener?.("focus", onFocus);
+			globalThis.window?.removeEventListener?.("focus", reconcile);
 			unlisten?.();
 		},
 	};
@@ -193,7 +219,10 @@ let observation: ReturnType<typeof observe> | undefined;
 /** Late subscribers see active work, never a replay of old completion toasts. */
 export function subscribeJobs(listener: Listener): () => void {
 	if (!isTauri()) return () => {};
-	if (!observation || observation.failed) observation = observe();
+	if (!observation || observation.failed) {
+		observation?.stop();
+		observation = observe();
+	}
 	const subscription: Listener = (job, source) => listener(job, source);
 	listeners.add(subscription);
 	for (const job of active.values()) deliver(subscription, job, "snapshot");
@@ -203,6 +232,8 @@ export function subscribeJobs(listener: Listener): () => void {
 		observation = undefined;
 		active.clear();
 		finished.clear();
+		watermark = 0;
+		settledSinceSnapshot.clear();
 	};
 }
 
@@ -250,6 +281,7 @@ export function waitForTerminal(
 				const next = await refreshJob(job.id);
 				if (done) return;
 				if (!next) return settle(null, new Error("Job no longer available"));
+				if (isTerminalJobState(next.state)) return settle(next);
 				failures = 0;
 			} catch (error) {
 				if (++failures >= 3) return settle(null, error);
@@ -285,11 +317,10 @@ export function waitForTerminal(
 			if (done || active.has(job.id)) return;
 			// An observer may already have been running when this caller
 			// enqueued the job, or have evicted its terminal snapshot.
-			const jobs = await readJobs(job.id);
+			const next = await refreshJob(job.id);
 			if (done) return;
-			const next = jobs.find((item) => item.id === job.id);
 			if (!next) throw new Error("Job no longer available");
-			accept(next, "snapshot");
+			if (isTerminalJobState(next.state)) settle(next);
 		})().catch((error) => settle(null, error));
 	});
 }

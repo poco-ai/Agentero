@@ -579,20 +579,20 @@ describe("job task projection", () => {
 		);
 	});
 
-	it("recovers initialActiveJobs after a transient jobList failure", async () => {
+	it("recovers initialActiveJobs after a transient jobActiveSnapshot failure", async () => {
 		mocks.tauri = true;
 		const activeJob = layoutJob({ id: "job-recover-1", state: "running" });
 		mocks
-			.commandSpy("jobList")
+			.commandSpy("jobActiveSnapshot")
 			.mockRejectedValueOnce(new Error("host busy"))
 			.mockResolvedValueOnce({
 				status: "ok",
-				data: { ok: true, data: [activeJob] },
+				data: { ok: true, data: { watermark: 0, jobs: [activeJob] } },
 			});
 		const unsub = subscribeJobs(() => undefined);
 		try {
 			await flush();
-			// Second call retries jobList instead of staying permanently rejected.
+			// Second call retries jobActiveSnapshot instead of staying permanently rejected.
 			const jobs = await initialActiveJobs();
 			expect(jobs.map((j) => j.id)).toEqual(["job-recover-1"]);
 		} finally {
@@ -602,9 +602,9 @@ describe("job task projection", () => {
 
 	it("ref-counts startTaskRuntime across overlapping mounts and unmounts", async () => {
 		mocks.tauri = true;
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
-			data: { ok: true, data: [] },
+			data: { ok: true, data: { watermark: 0, jobs: [] } },
 		});
 		const disposeA = startTaskRuntime();
 		const disposeB = startTaskRuntime();
@@ -628,9 +628,9 @@ describe("job task projection", () => {
 
 	it("drops out-of-order and duplicate job snapshots using monotonic seq", async () => {
 		mocks.tauri = true;
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
-			data: { ok: true, data: [] },
+			data: { ok: true, data: { watermark: 0, jobs: [] } },
 		});
 		const seen: Array<{ seq: number; progress: number | null | undefined }> =
 			[];
@@ -673,19 +673,22 @@ describe("job task projection", () => {
 		registerTaskExecutor("layoutAnalyze", async (ctx) => {
 			executed.push(ctx.jobId);
 		});
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
 			data: {
 				ok: true,
-				data: [
-					layoutJob({
-						id: "job-vault-b-running",
-						vaultId: "/vault-b",
-						vaultPath: "/vault-b",
-						state: "running",
-						seq: 2,
-					}),
-				],
+				data: {
+					watermark: 2,
+					jobs: [
+						layoutJob({
+							id: "job-vault-b-running",
+							vaultId: "/vault-b",
+							vaultPath: "/vault-b",
+							state: "running",
+							seq: 2,
+						}),
+					],
+				},
 			},
 		});
 
@@ -754,11 +757,14 @@ describe("job task projection", () => {
 
 	it("skips HUD projection, progress listener, and running-offer recovery in popout mode", async () => {
 		mocks.tauri = true;
-		mocks.commandSpy("jobList").mockResolvedValue({
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
 			status: "ok",
 			data: {
 				ok: true,
-				data: [layoutJob({ id: "job-popout-skip", state: "running" })],
+				data: {
+					watermark: 0,
+					jobs: [layoutJob({ id: "job-popout-skip", state: "running" })],
+				},
 			},
 		});
 		const dispose = startTaskRuntime({
