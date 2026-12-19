@@ -176,6 +176,7 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 
 .mobile-tab[aria-current="page"] {
 	color: var(--foreground);
+	background: var(--muted);
 	font-weight: 600;
 }
 
@@ -184,9 +185,6 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 		flex: none;
 		width: 100%;
 		min-height: 3.5rem;
-	}
-	.mobile-tab[aria-current="page"] {
-		background: var(--muted);
 	}
 }
 
@@ -207,6 +205,28 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 
 .mobile-header {
 	container-type: inline-size;
+}
+
+@container (width < 16rem) {
+	h1:has(+ .mobile-search input:not(:placeholder-shown)) {
+		flex: 0;
+		padding: 0;
+	}
+	.mobile-search:has(input:not(:placeholder-shown)) {
+		flex: 1;
+	}
+	.mobile-search:not(:focus-within):has(input:placeholder-shown) {
+		position: relative;
+		width: 2.75rem;
+		justify-content: center;
+		padding: 0;
+	}
+	.mobile-search:not(:focus-within) input:placeholder-shown {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		opacity: 0;
+	}
 }
 
 @container (width < 21rem) {

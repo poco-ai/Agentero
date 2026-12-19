@@ -233,24 +233,49 @@ export function MobileLibraryPage({
 	);
 	return (
 		<section className="flex h-full min-h-0 min-w-0 select-none flex-col">
-			<div className="flex shrink-0 items-center px-2 md:px-5">
-				<div data-no-swipe className="flex min-w-0 flex-1 overflow-x-auto">
+			<div className="@container shrink-0 px-3 md:px-6">
+				<div className="flex @max-[18rem]:grid @max-[18rem]:grid-cols-2 max-w-xl items-stretch gap-0.5 rounded-2xl bg-muted p-1">
 					{(["all", "recent", "later", "saved"] as const).map((key) => (
 						<button
 							key={key}
 							type="button"
 							aria-pressed={shelf === key}
-							className="min-h-11 min-w-11 shrink-0 border-transparent border-b-2 px-2 text-muted-foreground text-sm aria-pressed:border-foreground aria-pressed:font-semibold aria-pressed:text-foreground"
+							className="min-h-[44px] min-w-[44px] flex-auto rounded-xl px-1 font-medium text-muted-foreground text-sm leading-tight [overflow-wrap:anywhere] aria-pressed:bg-background aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:shadow-sm"
 							onClick={() => setShelf(key)}
 						>
 							{t(`shelf.${key}`)}
 						</button>
 					))}
 				</div>
+			</div>
+			<div className="flex shrink-0 items-center pr-2 pl-4 md:px-6">
+				<div className="min-w-0 flex-1 text-muted-foreground text-sm tabular-nums">
+					{!noCatalog && !initialLoading && (
+						<output aria-live="polite">
+							{t("library.resultCount", { count: filtered.length })}
+							{shelf === "saved" &&
+								!searching &&
+								!active.length &&
+								` · ${formatSize(pins.reduce((total, pin) => total + pin.size, 0))}`}
+						</output>
+					)}
+				</div>
+				{active.length > 0 && (
+					<Button
+						variant="ghost"
+						className="min-h-11 px-2"
+						onClick={() => onFiltersChange(emptyLibraryFilters)}
+					>
+						{t("library.clearFilters")}
+					</Button>
+				)}
 				<Button
 					variant="ghost"
 					size="icon"
-					className="size-11"
+					className={cn(
+						"size-11 rounded-full",
+						active.length > 0 && "bg-muted",
+					)}
 					aria-label={t("shelf.filters")}
 					aria-expanded={showFilters}
 					onClick={() => setShowFilters(true)}
@@ -315,26 +340,6 @@ export function MobileLibraryPage({
 					</ul>
 				) : (
 					<>
-						{!noCatalog && (rows.length > 0 || searching) && (
-							<div className="flex min-h-8 items-center justify-between px-4 text-muted-foreground text-sm md:px-6">
-								<output aria-live="polite">
-									{t("library.resultCount", { count: filtered.length })}
-									{shelf === "saved" &&
-										!searching &&
-										!active.length &&
-										` · ${formatSize(pins.reduce((total, pin) => total + pin.size, 0))}`}
-								</output>
-								{active.length > 0 && (
-									<Button
-										variant="ghost"
-										className="min-h-11"
-										onClick={() => onFiltersChange(emptyLibraryFilters)}
-									>
-										{t("library.clearFilters")}
-									</Button>
-								)}
-							</div>
-						)}
 						<ul className="px-4 md:px-6">
 							{filtered.slice(0, limit).map((paper, index) => {
 								const page =
@@ -500,11 +505,11 @@ export function MobileLibraryPage({
 					onOpenChange={setShowFilters}
 					title={t("shelf.filters")}
 				>
-					<div className="min-w-0 divide-y">
+					<div className="min-w-0 divide-y divide-border/60 rounded-2xl bg-muted/60 px-4">
 						{fields.map(({ key, label, choices }) => (
 							<label
 								key={key}
-								className="flex min-h-14 items-center justify-between gap-3"
+								className="flex min-h-14 items-center justify-between gap-3 font-medium text-base"
 							>
 								{label}
 								<select
@@ -538,7 +543,10 @@ export function MobileLibraryPage({
 						>
 							{t("library.clearFilters")}
 						</Button>
-						<Button className="min-h-11" onClick={() => setShowFilters(false)}>
+						<Button
+							className="min-h-12 flex-1 rounded-xl"
+							onClick={() => setShowFilters(false)}
+						>
 							{t("library.resultCount", { count: filtered.length })}
 						</Button>
 					</div>

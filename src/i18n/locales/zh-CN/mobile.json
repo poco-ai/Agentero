@@ -221,6 +221,7 @@
 		"copied": "已复制",
 		"copyFailed": "复制失败，请手动选择文字复制。",
 		"editFailed": "无法确认更改，请刷新后重试。",
+		"updatedElsewhere": "电脑上的论文已更改，已显示最新信息。请核对后再编辑。",
 		"conflict": "电脑上的论文已更改，请重新打开详情后再编辑。",
 		"desktopCopy": "桌面副本",
 		"externalCopy": "来源网站副本",

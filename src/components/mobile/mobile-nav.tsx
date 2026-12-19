@@ -1,4 +1,4 @@
-import { Library, MessagesSquare } from "lucide-react";
+import { Library, Menu, MessagesSquare } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
@@ -8,7 +8,6 @@ export type MobileTab = "library" | "agent";
 
 export function MobileBrand({ onClick }: { onClick?: () => void }) {
 	const { t } = useTranslation("mobile");
-	const logo = <img src={agenteroLogo} alt="Agentero" className="size-8" />;
 	return onClick ? (
 		<button
 			type="button"
@@ -16,10 +15,10 @@ export function MobileBrand({ onClick }: { onClick?: () => void }) {
 			aria-label={t("settings.menu")}
 			onClick={onClick}
 		>
-			{logo}
+			<Menu className="size-6" aria-hidden />
 		</button>
 	) : (
-		logo
+		<img src={agenteroLogo} alt="Agentero" className="size-8" />
 	);
 }
 
