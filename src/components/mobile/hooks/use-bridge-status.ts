@@ -24,17 +24,14 @@ export function useBridgeStatus() {
 	const [paused, setPaused] = useState(false);
 	const [pairing, setPairing] = useState<{
 		offer: string | null;
-		canRestore: boolean;
+		canRestore?: boolean;
 	} | null>(null);
 	const previous = useRef<BridgeClientStatus | null>(null);
 	const revision = useRef(0);
 
-	const requestPairing = useCallback(
-		(offer: string | null) => {
-			if (!previous.current) setPairing({ offer, canRestore: status.paired });
-		},
-		[status.paired],
-	);
+	const requestPairing = useCallback((offer: string | null) => {
+		if (!previous.current) setPairing({ offer });
+	}, []);
 
 	// A command returns a snapshot. The server may already have delivered
 	// a newer status (or a verification code) before that promise resolves.
@@ -116,7 +113,11 @@ export function useBridgeStatus() {
 
 	const connect = async (offerUrl: string, deviceName: string) => {
 		const id = ++revision.current;
+		// A launch URL may arrive before resume. Snapshot the old pairing only
+		// when the user actually starts a connection.
 		previous.current ??= status;
+		const canRestore = previous.current.paired;
+		setPairing((current) => current && { ...current, canRestore });
 		setPairPending(null);
 		setPhase(undefined);
 		try {

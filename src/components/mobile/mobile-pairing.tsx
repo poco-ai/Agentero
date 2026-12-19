@@ -24,6 +24,10 @@ export function MobilePairing({
 	const [error, setError] = useState("");
 	const invalid = !!offer.trim() && !isPairOfferUrl(offer.trim());
 	const feedback = invalid ? t("connect.invalid") : error;
+	const canRestore =
+		pairing &&
+		(pairing.canRestore ?? status.paired) &&
+		status.lastError !== "device_revoked";
 	const verifying = !!pairPending || (waiting && !status.lastError);
 
 	useEffect(() => {
@@ -32,7 +36,7 @@ export function MobilePairing({
 			setSheet("paste");
 			setError("");
 		}
-	}, [pairing]);
+	}, [pairing?.offer]);
 
 	function explain(message: string) {
 		if (message === "device_revoked") return t("mobileShell.revoked");
@@ -161,9 +165,7 @@ export function MobilePairing({
 						disabled={busy}
 						onClick={cancel}
 					>
-						{pairing?.canRestore && status.lastError !== "device_revoked"
-							? t("mobileShell.restore")
-							: t("connect.cancel")}
+						{canRestore ? t("mobileShell.restore") : t("connect.cancel")}
 					</Button>
 				)}
 			</div>
