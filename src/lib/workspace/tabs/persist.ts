@@ -13,6 +13,7 @@ import {
 	removeStorageKey,
 	writeStorageRaw,
 } from "@/lib/platform/storage";
+import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	legacyPaneKindFromId,
 	legacyPathFromPanelId,
@@ -27,10 +28,10 @@ import type {
 } from "@/lib/workspace/tabs/types";
 import { isCenterViewMode } from "@/lib/workspace/viewer";
 
-const TABS_STORAGE_KEY = "agentero-open-tabs";
-const TABS_ROLLBACK_KEY = "agentero-open-tabs.rollback";
+const TABS_STORAGE_KEY = LEGACY_STORAGE_KEYS.openTabs;
+const TABS_ROLLBACK_KEY = LEGACY_STORAGE_KEYS.openTabsRollback;
 /** Set once the main window has its own layout, so the legacy key is not adopted again. */
-const TABS_MIGRATED_KEY = "agentero-open-tabs.migrated";
+const TABS_MIGRATED_KEY = LEGACY_STORAGE_KEYS.openTabsMigrated;
 
 /** Tracks last unreadable state across legacy `persistedLayoutIsUnreadable()` checks. */
 let lastReadUnreadable = false;
@@ -317,7 +318,7 @@ export function workspaceLayoutStorageKey(
 	vaultPath: string,
 ): string {
 	const vault = vaultPath.replace(/[\\/]+$/, "");
-	return `agentero-open-tabs::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
+	return `${LEGACY_STORAGE_KEYS.openTabs}::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
 }
 
 function markLegacyLayoutMigrated(): void {

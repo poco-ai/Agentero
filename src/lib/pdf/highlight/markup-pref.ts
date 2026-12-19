@@ -9,10 +9,11 @@
  */
 
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { HIGHLIGHT_COLORS, type HighlightColor } from "./palette";
 import type { PdfTextMarkupKind } from "./types";
 
-const KEY = "agentero-pdf-markup-shapes";
+const KEY = STORAGE_KEYS.pdfMarkupShapes;
 
 export type MarkupShapes = Record<HighlightColor, PdfTextMarkupKind>;
 

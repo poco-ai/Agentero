@@ -25,9 +25,10 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 
-const WORKSPACE_WEB_PREFIX = "agentero.layout.workspace.v2::";
+const WORKSPACE_WEB_PREFIX = STORAGE_KEYS.workspaceLayoutPrefix;
 
 const cache = new Map<string, WorkspaceLayoutSnapshot>();
 const unreadableVaults = new Set<string>();

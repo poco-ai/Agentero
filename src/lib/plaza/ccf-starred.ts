@@ -1,8 +1,9 @@
 import { createStore } from "zustand/vanilla";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const STORAGE_KEY = "plaza:ccf-starred:v1";
-const CARD_VISIBLE_KEY = "plaza:ccf-starred-card-visible:v1";
+const STORAGE_KEY = STORAGE_KEYS.plazaStarred;
+const CARD_VISIBLE_KEY = STORAGE_KEYS.plazaStarredCardVisible;
 
 function readStarredKeys(): string[] {
 	const saved = readJsonStorage<unknown>(STORAGE_KEY, []);

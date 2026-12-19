@@ -10,9 +10,10 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { vaultRelativePath } from "@/lib/vault/path";
 
-export const WRITING_STORAGE_KEY = "agentero.writing.v1";
+export const WRITING_STORAGE_KEY = STORAGE_KEYS.writing;
 export const WRITING_RECENT_LIMIT = 8;
 
 export type WorkspaceSurface = "reading" | "writing";

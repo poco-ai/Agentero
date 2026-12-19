@@ -4,6 +4,7 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export type AgentComposerState = {
 	text: string;
@@ -15,7 +16,7 @@ export type AgentComposerState = {
 /** Storage surface for composer draft + mention recents (tests inject mocks). */
 export type ComposerStateStorage = StorageLike;
 
-const COMPOSER_STATE_PREFIX = "agentero-agent-composer-state-v1";
+const COMPOSER_STATE_PREFIX = STORAGE_KEYS.composerStatePrefix;
 
 function uniqueStrings(value: unknown): string[] {
 	if (!Array.isArray(value)) return [];

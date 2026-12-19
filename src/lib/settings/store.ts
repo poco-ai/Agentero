@@ -24,6 +24,7 @@ import {
 } from "@/lib/pdf/layout/settings";
 import { migrateBilingualViews } from "@/lib/pdf/view-mode-storage";
 import { callCommand, fireCommand } from "@/lib/platform/ipc";
+import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 import {
@@ -82,7 +83,7 @@ import type {
 import { isKnownUiTheme } from "@/lib/ui/theme";
 
 /** Legacy browser key — only used once to migrate into Host `settings.json`. */
-const LEGACY_SETTINGS_KEY = "agentero-settings";
+const LEGACY_SETTINGS_KEY = LEGACY_STORAGE_KEYS.settings;
 
 /**
  * Host wire snapshot → frontend domain type.

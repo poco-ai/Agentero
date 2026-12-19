@@ -9,6 +9,7 @@ import {
 	type StorageLike,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	normalizeBranch,
 	parseGitHubRemote,
@@ -22,7 +23,7 @@ export {
 	type WritingGitHubSyncConfig,
 } from "@/lib/writing/sync-config";
 
-export const WRITING_GITHUB_KEY = "agentero.writing.github.v1";
+export const WRITING_GITHUB_KEY = STORAGE_KEYS.writingGithub;
 
 export type WritingGitHubLink = {
 	remote: string;

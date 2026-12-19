@@ -1,6 +1,7 @@
 import { tauriFetch } from "tauri-plugin-better-auth/client";
 import { accountApiOrigin, authClient } from "@/lib/account/client";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export type Capability = "translation" | "ocr" | "embedding";
 export type Spending = { allowCreditOverage: boolean; revision: number };
@@ -87,7 +88,7 @@ export async function hostedTranslation(
 		"SHA-256",
 		new TextEncoder().encode(JSON.stringify(body)),
 	);
-	const identity = `agentero:translation:${session.data.user.id}:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+	const identity = `${STORAGE_KEYS.translationPrefix}${session.data.user.id}:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 	const key = localStorage.getItem(identity) ?? crypto.randomUUID();
 	localStorage.setItem(identity, key);
 	let operation = await capabilityRequest<Operation>(

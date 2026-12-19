@@ -34,16 +34,16 @@ import {
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { errorMessage } from "@/lib/platform/notify";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
-import { errorMessage } from "@/lib/platform/notify";
 
 export type SwarmSidePaneTab = "overview" | "board" | "members" | "graph";
 export type SwarmGraphMode = "hive" | "mentions";
 
-export const SWARM_SESSION_LINKS_STORAGE_KEY =
-	"agentero.swarm-session-links.v1";
+export const SWARM_SESSION_LINKS_STORAGE_KEY = STORAGE_KEYS.swarmSessionLinks;
 
 export type SwarmState = {
 	swarms: Record<string, SwarmSnapshot>;

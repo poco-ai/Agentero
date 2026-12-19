@@ -7,11 +7,12 @@
 import { normalizePath } from "@/lib/core/path";
 import { PAPER_MAIN_NOTE_NAME, paperNoteDocs } from "@/lib/paper/children";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { normalizePathKey, treeFindNode } from "@/lib/vault/path";
 import type { FileNode } from "@/lib/vault/types";
 
 /** Remembered-note storage. One path per paper folder, newest first. */
-const STORAGE_KEY = "agentero.paperNote.v1";
+const STORAGE_KEY = STORAGE_KEYS.paperNote;
 /** Old papers fall out instead of growing the map forever. */
 const MAX_ENTRIES = 200;
 

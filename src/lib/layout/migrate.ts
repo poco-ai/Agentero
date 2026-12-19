@@ -30,13 +30,14 @@ import {
 	type StorageLike,
 	writeStorageRaw,
 } from "@/lib/platform/storage";
+import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const LEGACY_SHELL_LAYOUT_KEY = "agentero.shellLayout.v1";
-const LEGACY_PAPER_INFO_HEIGHT_KEY = "agentero.paperInfoHeight";
-const LEGACY_NOTES_SPLIT_KEY = "agentero.notesSplitRatio.v1";
-const LEGACY_TEX_REVIEW_WIDTH_KEY = "agentero-tex-review-width";
-const LEGACY_OPEN_TABS_KEY = "agentero-open-tabs";
-const LEGACY_OPEN_TABS_MIGRATED_KEY = "agentero-open-tabs.migrated";
+const LEGACY_SHELL_LAYOUT_KEY = LEGACY_STORAGE_KEYS.shellLayout;
+const LEGACY_PAPER_INFO_HEIGHT_KEY = LEGACY_STORAGE_KEYS.paperInfoHeight;
+const LEGACY_NOTES_SPLIT_KEY = LEGACY_STORAGE_KEYS.notesSplitRatio;
+const LEGACY_TEX_REVIEW_WIDTH_KEY = LEGACY_STORAGE_KEYS.texReviewWidth;
+const LEGACY_OPEN_TABS_KEY = LEGACY_STORAGE_KEYS.openTabs;
+const LEGACY_OPEN_TABS_MIGRATED_KEY = LEGACY_STORAGE_KEYS.openTabsMigrated;
 
 function defaultStorage(): StorageLike | null {
 	try {
@@ -281,10 +282,10 @@ function legacySidebarTabsKeys(vaultPath: string): string[] {
 	const normalized = normalizeVaultKey(vaultPath);
 	const raw = vaultPath.trim();
 	return normalized === raw
-		? [`agentero-sidebar-tabs::main::${raw}`]
+		? [`${LEGACY_STORAGE_KEYS.sidebarTabs}::main::${raw}`]
 		: [
-				`agentero-sidebar-tabs::main::${raw}`,
-				`agentero-sidebar-tabs::main::${normalized}`,
+				`${LEGACY_STORAGE_KEYS.sidebarTabs}::main::${raw}`,
+				`${LEGACY_STORAGE_KEYS.sidebarTabs}::main::${normalized}`,
 			];
 }
 
@@ -417,8 +418,8 @@ export function sweepLegacySecondaryWindowKeys(
 		const key = target.key(i);
 		if (!key) continue;
 		if (
-			key.startsWith("agentero-open-tabs::agentero-") ||
-			key.startsWith("agentero-sidebar-tabs::agentero-")
+			key.startsWith(`${LEGACY_STORAGE_KEYS.openTabs}::agentero-`) ||
+			key.startsWith(`${LEGACY_STORAGE_KEYS.sidebarTabs}::agentero-`)
 		) {
 			toDelete.push(key);
 		}
