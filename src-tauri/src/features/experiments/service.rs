@@ -1,6 +1,6 @@
 //! Lab service: poller loop, Delta Briefing builder, and vault helpers.
 
-use crate::app::events_contract::{emit_window, LabRunUpdatedEvent, LabWakeupEvent};
+use crate::features::events_contract::{emit_window, LabRunUpdatedEvent, LabWakeupEvent};
 use crate::core::vault_session::VaultHolders;
 use agentero_core::error::AppError;
 use agentero_core::features::lab::machines::resolve_machine;

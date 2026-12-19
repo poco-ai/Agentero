@@ -1,6 +1,6 @@
 //! Tauri commands for device-local chrome & workspace layout persistence.
 
-use crate::app::events_contract::{emit_global, LayoutChromeChangedEvent};
+use crate::features::events_contract::{emit_global, LayoutChromeChangedEvent};
 use crate::core::error::CommandError;
 use crate::features::system::layout::{
     ChromeLayout, ChromeLayoutGetResult, ChromeLayoutPatch, LayoutStore, WorkspaceLayoutGetResult,

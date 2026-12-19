@@ -16,11 +16,11 @@ pub(crate) mod workspace_cli;
 
 #[cfg(not(target_os = "ios"))]
 pub mod finder_service;
-pub use crate::features::open_request;
+pub mod open_request;
 #[cfg(not(target_os = "ios"))]
 pub mod open_with;
 #[cfg(not(target_os = "ios"))]
-pub mod terminal;
+pub use crate::features::terminal;
 #[cfg(not(target_os = "ios"))]
 pub mod window;
 
@@ -355,12 +355,12 @@ pub fn run() {
                     while rx.changed().await.is_ok() {
                         let latest = rx.borrow_and_update().clone();
                         if let Some((_, backend, import_cap, translate_cap)) = latest {
-                        center.apply_layout_backend(&backend).await;
-                        center.apply_import_concurrency(import_cap).await;
-                        center
-                            .apply_layout_translate_concurrency(translate_cap)
-                            .await;
-                        center.drain_and_spawn(&handle).await;
+                            center.apply_layout_backend(&backend).await;
+                            center.apply_import_concurrency(import_cap).await;
+                            center
+                                .apply_layout_translate_concurrency(translate_cap)
+                                .await;
+                            center.drain_and_spawn(&handle).await;
                         }
                     }
                 });

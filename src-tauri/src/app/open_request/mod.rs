@@ -1,8 +1,7 @@
 //! Deep-link / second-instance vault open requests (desktop Host side).
 //!
 //! The tauri-free parsing / validation / CLI request-file helpers live in
-//! `agentero_core::features::open_request` and are re-exported here so the
-//! historical `crate::features::open_request::X` paths stay stable. This file
+//! `agentero_core::features::open_request` and are re-exported here. This file
 //! keeps the Tauri-coupled handlers: fs-scope extension, pending-path cache,
 //! event emit, window focus, and the CLI request-file watcher.
 

@@ -7,7 +7,7 @@
 
 pub use agentero_core::features::lifecycle::*;
 
-use crate::app::events_contract::{
+use crate::features::events_contract::{
     emit_global, JobCompletedEvent, JobFailedEvent, JobTerminalPayload,
 };
 use tauri::{AppHandle, Manager};

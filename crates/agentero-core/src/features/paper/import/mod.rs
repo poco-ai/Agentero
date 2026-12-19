@@ -63,7 +63,7 @@ use crate::features::catalog::{
     papers::{self, PaperKind, PaperRecord},
     CapsCache,
 };
-use crate::features::import::download::{AssetDownloadProgress, JOB_PROGRESS_EVENT};
+use crate::features::import::download::AssetDownloadProgress;
 use crate::features::paper::publication::PaperTarget;
 use crate::features::scholar_api::sources::translator::TranslatorApi;
 use crate::features::scholar_api::traits::BibliographySource;
@@ -576,9 +576,8 @@ fn emit_batch_progress(
         return;
     };
     let progress = ((current as f64 / total.max(1) as f64) * 100.0).round() as u8;
-    app.emit(
-        JOB_PROGRESS_EVENT,
-        &AssetDownloadProgress {
+    app.emit(crate::app_handle::HostEvent::JobProgress(
+        AssetDownloadProgress {
             task_id: task_id.to_string(),
             phase: "import".to_string(),
             downloaded_bytes: 0,
@@ -587,7 +586,7 @@ fn emit_batch_progress(
             current_count: Some(current),
             total_count: Some(total),
         },
-    );
+    ));
 }
 
 /// Host scratch directory for path-less OS drops: `<home>/.agentero/import-tmp`.

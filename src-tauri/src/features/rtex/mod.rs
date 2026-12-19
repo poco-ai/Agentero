@@ -115,7 +115,7 @@ pub struct RtexStatus {
     pub error: Option<String>,
 }
 
-pub use crate::app::events_contract::RtexEventPayload;
+pub use crate::features::events_contract::RtexEventPayload;
 
 fn short_key(path: &Path) -> String {
     use sha2::{Digest, Sha256};
@@ -302,10 +302,10 @@ pub async fn rtex_start(
                 let Ok(value) = serde_json::to_value(&event) else {
                     continue;
                 };
-                let _ = crate::app::events_contract::emit_window(
+                let _ = crate::features::events_contract::emit_window(
                     &app_handle,
                     window_label.as_str(),
-                    &crate::app::events_contract::RtexEventEvt(RtexEventPayload {
+                    &crate::features::events_contract::RtexEventEvt(RtexEventPayload {
                         session_id: forwarded_id.clone(),
                         event: value,
                     }),

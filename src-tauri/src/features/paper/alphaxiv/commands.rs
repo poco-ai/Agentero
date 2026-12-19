@@ -28,9 +28,9 @@ fn resolve_probe_key(store: &AppSettingsStore, api_key: &str) -> Result<String, 
 }
 
 fn emit_settings(app: &AppHandle, settings: &AppSettings) {
-    let _ = crate::app::events_contract::emit_global(
+    let _ = crate::features::events_contract::emit_global(
         app,
-        &crate::app::events_contract::SettingsChangedEvent(settings.clone()),
+        &crate::features::events_contract::SettingsChangedEvent(settings.clone()),
     );
 }
 

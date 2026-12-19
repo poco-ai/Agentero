@@ -137,6 +137,7 @@ dependencies = [
  "soup3",
  "specta",
  "specta-typescript",
+ "syn 2.0.119",
  "tar",
  "tauri",
  "tauri-build",

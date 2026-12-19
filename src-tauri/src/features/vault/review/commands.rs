@@ -16,9 +16,9 @@ pub(crate) fn emit_review_changed(
     pending_count: u32,
     touched_paths: Vec<String>,
 ) {
-    let _ = crate::app::events_contract::emit_global(
+    let _ = crate::features::events_contract::emit_global(
         app,
-        &crate::app::events_contract::VaultReviewChangedEvent(VaultReviewChangedPayload {
+        &crate::features::events_contract::VaultReviewChangedEvent(VaultReviewChangedPayload {
             vault_path: vault_path.to_string(),
             pending_count,
             touched_paths,

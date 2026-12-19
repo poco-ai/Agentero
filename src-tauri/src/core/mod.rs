@@ -15,10 +15,12 @@
 
 pub mod app_handle;
 pub(crate) mod command_util;
+pub mod events_contract;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod telemetry;
 pub mod usage;
 pub mod vault_session;
+pub mod window;
 
 pub use agentero_core::blocking;
 pub use agentero_core::cancel;

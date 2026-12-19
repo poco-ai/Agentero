@@ -152,9 +152,8 @@ pub(crate) fn emit_cloud_progress_segment(
     request_id: Option<String>,
     segment: Option<(u32, u32)>,
 ) {
-    app.emit(
-        CLOUD_PROGRESS_EVENT,
-        &CloudProgressPayload {
+    app.emit(crate::app_handle::HostEvent::LayoutProgress(
+        CloudProgressPayload {
             phase: phase.to_string(),
             extracted_pages,
             total_pages,
@@ -162,7 +161,7 @@ pub(crate) fn emit_cloud_progress_segment(
             segment_index: segment.map(|(index, _)| index),
             segment_total: segment.map(|(_, total)| total),
         },
-    );
+    ));
 }
 
 #[derive(Debug, Clone, Deserialize, specta::Type)]

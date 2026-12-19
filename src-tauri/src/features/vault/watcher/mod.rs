@@ -171,10 +171,10 @@ impl FsWatchController {
                                         &payload.kind,
                                         &payload.paths,
                                     );
-                                    let _ = crate::app::events_contract::emit_window(
+                                    let _ = crate::features::events_contract::emit_window(
                                         &app,
                                         &label,
-                                        &crate::app::events_contract::VaultFileChangedEvent(
+                                        &crate::features::events_contract::VaultFileChangedEvent(
                                             payload,
                                         ),
                                     );

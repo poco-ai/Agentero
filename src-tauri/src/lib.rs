@@ -8,6 +8,8 @@
 //! Assembly lives in [`app`]; domain logic in [`features`].
 
 mod app;
+#[cfg(test)]
+mod architecture;
 /// Cross-cutting foundations (error, fs, paths, logging helpers).
 pub mod core;
 /// Domain features (Vault / Catalog / Import / Wiki / …).

@@ -111,7 +111,7 @@ pub async fn remote_agent_open_install_terminal(
     store: State<'_, AppSettingsStore>,
     args: RemoteAgentInstallArgs,
 ) -> Result<crate::core::json::JsonValue, CommandError> {
-    use crate::app::terminal;
+    use crate::features::terminal;
     use crate::features::agent::registry::templates::template_info;
 
     // Same terminal choice as "Open in Terminal"; empty means system default.
