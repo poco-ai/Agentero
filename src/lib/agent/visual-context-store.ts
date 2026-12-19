@@ -300,6 +300,29 @@ export function addVisualDraftForRecipient(
 	return draft;
 }
 
+export function pendingVisualDrafts(
+	recipient: SelectionRecipient,
+): VisualDraft[] {
+	return (
+		visualContextStore.getState().pendingDrafts.get(recipientKey(recipient)) ??
+		[]
+	);
+}
+
+export function acknowledgeVisualDrafts(
+	recipient: SelectionRecipient,
+	sent: VisualDraft[],
+) {
+	const key = recipientKey(recipient);
+	const pendingDrafts = new Map(visualContextStore.getState().pendingDrafts);
+	const remaining = pendingVisualDrafts(recipient).filter(
+		(item) => !sent.includes(item),
+	);
+	if (remaining.length) pendingDrafts.set(key, remaining);
+	else pendingDrafts.delete(key);
+	visualContextStore.setState({ pendingDrafts });
+}
+
 /** Transfer only this recipient's pending captures to the composer. */
 export function takePendingVisualDrafts(
 	recipient: SelectionRecipient,

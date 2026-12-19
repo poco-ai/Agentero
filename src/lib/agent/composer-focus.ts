@@ -4,7 +4,10 @@ import {
 	removeSelection,
 	selectionsForRecipient,
 } from "@/lib/agent/selection-store";
-import { takePendingVisualDrafts } from "@/lib/agent/visual-context-store";
+import {
+	acknowledgeVisualDrafts,
+	pendingVisualDrafts,
+} from "@/lib/agent/visual-context-store";
 import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import {
 	DEFAULT_SIDEBAR_AGENT,
@@ -12,12 +15,8 @@ import {
 	sidebarAgentTargets,
 } from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
-import {
-	emitWindowEvent,
-	type FeatureComposerInput,
-	WINDOW_EVENTS,
-} from "@/lib/shell/window-events";
-
+import { currentVaultSession } from "@/lib/vault/store";
+import { deliverToPopout } from "./context-attach";
 /**
  * Focus the Agent composer input (⇧⌘L / palette). React `autoFocus` only fires
  * on mount, and the rail composer stays mounted while hidden, so callers that
@@ -30,11 +29,6 @@ import {
 export const AGENT_COMPOSER_INPUT_ATTR = "data-agent-composer-input";
 
 const FOCUS_TIMEOUT_MS = 3000;
-
-export const FEATURE_COMPOSER_INPUT_EVENT =
-	WINDOW_EVENTS.agentFeatureComposerInput;
-
-export type { FeatureComposerInput };
 
 function visibleComposerInput(scopeId: string | null): HTMLElement | null {
 	const nodes = document.querySelectorAll<HTMLElement>(
@@ -102,18 +96,24 @@ export function presentAgentComposer(options?: ComposerFocusOptions): void {
 	}
 	void (async () => {
 		if (scopeId === null && uiStore.getState().featurePoppedOut.agent) {
+			const session = currentVaultSession();
 			const { focusFeatureWindow } = await import("@/lib/shell/feature-window");
 			if (await focusFeatureWindow("agent")) {
+				if (!session.isActive()) return;
 				const selections = options?.recipient
 					? selectionsForRecipient(options.recipient)
 					: [];
 				const visualDrafts = options?.recipient
-					? takePendingVisualDrafts(options.recipient)
+					? pendingVisualDrafts(options.recipient)
 					: [];
-				emitWindowEvent(WINDOW_EVENTS.agentFeatureComposerInput, {
-					selections,
-					visualDrafts,
-				});
+				if (!options?.recipient || (!selections.length && !visualDrafts.length))
+					return;
+				if (
+					!(await deliverToPopout({ selections, visualDrafts })) ||
+					!session.isActive()
+				)
+					return;
+				acknowledgeVisualDrafts(options.recipient, visualDrafts);
 				for (const selection of selections) removeSelection(selection.id);
 				return;
 			}
