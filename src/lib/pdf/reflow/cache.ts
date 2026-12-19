@@ -29,8 +29,6 @@ import {
 	writeFile,
 } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
 import type {
 	LayoutTranslateItem,
