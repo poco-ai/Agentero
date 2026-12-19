@@ -7,9 +7,9 @@ use super::queue::{
 };
 use super::runner::{emit_job_changed, renderer_offer_runner};
 use super::types::{
-    is_terminal_state, layout_analyze_concurrency, DepPolicy, ExecHost, ImportCap, Job, JobId,
-    JobKey, JobKind, JobLane, JobRunner, JobSnapshot, JobState, LayoutAnalyzeCap,
-    LayoutTranslateCap, RendererId, RunOutcome, StartOutcome, StartedJob,
+    is_terminal_state, layout_analyze_concurrency, DepPolicy, ExecHost, Job, JobId, JobKey,
+    JobKind, JobLane, JobRunner, JobSnapshot, JobState, RendererId, RunOutcome, StartOutcome,
+    StartedJob,
 };
 use crate::core::fs::canonicalize_best_effort;
 use std::path::{Path, PathBuf};
@@ -110,7 +110,9 @@ impl JobCenter {
     pub fn with_layout_backend(backend: &str) -> Self {
         let center = Self::new();
         if let Ok(mut inner) = center.inner.try_lock() {
-            inner.layout_analyze_cap = LayoutAnalyzeCap(layout_analyze_concurrency(backend));
+            inner
+                .concurrency_overrides
+                .insert(JobKind::LayoutAnalyze, layout_analyze_concurrency(backend));
         }
         center
     }
@@ -119,7 +121,9 @@ impl JobCenter {
     /// [`JobCenter::with_layout_backend`]).
     pub fn with_import_concurrency(self, cap: usize) -> Self {
         if let Ok(mut inner) = self.inner.try_lock() {
-            inner.import_cap = ImportCap(cap.max(1));
+            inner
+                .concurrency_overrides
+                .insert(JobKind::Import, cap.max(1));
         }
         self
     }
@@ -127,23 +131,37 @@ impl JobCenter {
     /// Seed the `LayoutTranslate` background-translation cap (chainable).
     pub fn with_layout_translate_concurrency(self, cap: usize) -> Self {
         if let Ok(mut inner) = self.inner.try_lock() {
-            inner.layout_translate_cap = LayoutTranslateCap(cap.max(1));
+            inner
+                .concurrency_overrides
+                .insert(JobKind::LayoutTranslate, cap.max(1));
         }
         self
     }
 
     pub async fn set_layout_analyze_cap(&self, cap: usize) {
-        self.inner.lock().await.layout_analyze_cap = LayoutAnalyzeCap(cap.max(1));
+        self.inner
+            .lock()
+            .await
+            .concurrency_overrides
+            .insert(JobKind::LayoutAnalyze, cap.max(1));
     }
 
     pub async fn apply_import_concurrency(&self, cap: usize) {
-        self.inner.lock().await.import_cap = ImportCap(cap.max(1));
+        self.inner
+            .lock()
+            .await
+            .concurrency_overrides
+            .insert(JobKind::Import, cap.max(1));
     }
 
     /// Update the `LayoutTranslate` cap after the setting changes. Callers
     /// follow with `drain_and_spawn` so a raised cap starts queued papers.
     pub async fn apply_layout_translate_concurrency(&self, cap: usize) {
-        self.inner.lock().await.layout_translate_cap = LayoutTranslateCap(cap.max(1));
+        self.inner
+            .lock()
+            .await
+            .concurrency_overrides
+            .insert(JobKind::LayoutTranslate, cap.max(1));
     }
 
     pub async fn apply_layout_backend(&self, backend: &str) {
@@ -680,6 +698,35 @@ impl JobCenter {
             .collect()
     }
 
+    /// Cancel any jobs still owned by an earlier WebView instance of the same
+    /// window label (e.g. after an abrupt reload where `pagehide` did not
+    /// deliver `job_renderer_release`), preventing 15-minute zombie locks.
+    pub async fn reap_stale_renderer_instances(
+        &self,
+        app: &tauri::AppHandle,
+        label: &str,
+        active_instance: &str,
+    ) {
+        let snapshots: Vec<_> = {
+            let mut inner = self.inner.lock().await;
+            let ids: Vec<_> = inner
+                .renderer_owners
+                .iter()
+                .filter(|(_, owner)| owner.label == label && owner.instance != active_instance)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter()
+                .filter_map(|id| cancel_locked(&mut inner, id))
+                .collect()
+        };
+        if !snapshots.is_empty() {
+            for snapshot in snapshots {
+                emit_job_changed(app, snapshot);
+            }
+            self.drain_and_spawn(app).await;
+        }
+    }
+
     pub async fn release_renderer(
         &self,
         app: &tauri::AppHandle,
@@ -1188,9 +1235,10 @@ impl JobCenter {
     /// is cancelled.
     pub async fn drain_and_spawn(&self, app: &tauri::AppHandle) {
         loop {
-            let candidate = {
-                let inner = self.inner.lock().await;
-                let mut found = None;
+            let outcome = {
+                let mut inner = self.inner.lock().await;
+                let mut next_outcome = StartOutcome::Waiting;
+                let mut picked: Option<(JobId, DepsReadiness)> = None;
                 'outer: for queue in [&inner.lanes.focus, &inner.lanes.normal, &inner.lanes.idle] {
                     for id in queue {
                         let Some(job) = inner.jobs.get(id) else {
@@ -1201,33 +1249,45 @@ impl JobCenter {
                         }
                         let readiness = deps_readiness(&inner, job);
                         if readiness == DepsReadiness::Unreachable {
-                            // `try_start` turns this into `Skipped` + emit; it
-                            // needs no slot, so do not wait on the kind's cap.
-                            found = Some(id.clone());
+                            picked = Some((id.clone(), readiness));
                             break 'outer;
                         }
                         if readiness != DepsReadiness::Ready {
                             continue;
                         }
                         let kind = job.kind;
-                        let running = kind_effective_running(&inner, kind);
-                        if running >= kind_concurrency(&inner, kind) {
+                        if kind_effective_running(&inner, kind) >= kind_concurrency(&inner, kind) {
                             continue;
                         }
-                        found = Some(id.clone());
+                        picked = Some((id.clone(), readiness));
                         break 'outer;
                     }
                 }
-                found
+                if let Some((id, readiness)) = picked {
+                    match readiness {
+                        DepsReadiness::Unreachable => {
+                            if let Some(job) = inner.jobs.get_mut(&id) {
+                                job.phase = Some("dependency failed".into());
+                            }
+                            if let Some(snapshot) =
+                                settle_locked(&mut inner, &id, JobState::Skipped)
+                            {
+                                next_outcome = StartOutcome::Skipped(snapshot);
+                            }
+                        }
+                        DepsReadiness::Ready => {
+                            if let Some(started) = mark_running_locked(&mut inner, &id) {
+                                next_outcome = StartOutcome::Started(started);
+                            }
+                        }
+                        DepsReadiness::Pending => {}
+                    }
+                }
+                next_outcome
             };
-            let Some(id) = candidate else {
-                return;
-            };
-            match self.try_start(&id.0).await {
+            match outcome {
                 StartOutcome::Started(started) => self.spawn_runner(app, started),
                 StartOutcome::Skipped(snapshot) => emit_job_changed(app, snapshot),
-                // Slot filled between the scan and try_start, or not startable;
-                // stop draining and let the next finish re-try.
                 StartOutcome::Waiting => return,
             }
         }

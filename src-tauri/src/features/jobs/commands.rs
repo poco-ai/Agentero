@@ -7,20 +7,9 @@ use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 
 use super::{
-    emit_job_changed, parse_lane, start_enqueued_job, JobCenter, JobKind, JobLane, JobSnapshot,
-    JobState,
+    emit_job_changed, parse_lane, start_enqueued_job, validate_job_paper, JobCenter, JobKind,
+    JobLane, JobSnapshot, JobState,
 };
-
-/// Validate the command's (vault, paper) pair or early-return the IPC error
-/// object. Module-local: only job commands validate against the catalog.
-macro_rules! try_job_paper {
-    ($args:expr) => {
-        match $crate::features::jobs::validate_job_paper(&$args.vault_path, &$args.path) {
-            Ok(valid) => valid,
-            Err(err) => return Err($crate::core::error::CommandError::from(err)),
-        }
-    };
-}
 
 /// Shared enqueue args for kinds that take no extra parameters
 /// (ParseRefs / LayoutAnalyze / DownloadAssets).
@@ -152,7 +141,7 @@ pub async fn job_parse_refs_enqueue(
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let lane = parse_lane(args.lane);
     if !is_paper_scope_async(&vault, &path).await {
         return Ok(JobSnapshot::skipped(
@@ -184,7 +173,7 @@ pub async fn job_claim_check_enqueue(
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let lane = parse_lane(args.lane);
     if !is_paper_scope_async(&vault, &path).await {
         return Ok(JobSnapshot::skipped(
@@ -211,7 +200,7 @@ pub async fn job_citation_check_enqueue(
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let lane = parse_lane(args.lane);
     if !is_paper_scope_async(&vault, &path).await {
         return Ok(JobSnapshot::skipped(
@@ -235,7 +224,7 @@ pub async fn job_parse_body_enqueue(
     center: State<'_, JobCenter>,
     args: JobParseBodyEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let lane = parse_lane(args.lane);
     if let Some(snapshot) =
         deferred_if_recognizing(&center, &vault, &path, JobKind::ParseBody, lane, args.force).await
@@ -265,6 +254,9 @@ pub async fn job_renderer_claim(
     center: State<'_, JobCenter>,
     args: JobRendererClaimArgs,
 ) -> Result<bool, CommandError> {
+    center
+        .reap_stale_renderer_instances(window.app_handle(), window.label(), &args.instance)
+        .await;
     Ok(center
         .claim_renderer(
             &args.job_id,
@@ -294,7 +286,7 @@ pub async fn job_layout_analyze_enqueue(
     center: State<'_, JobCenter>,
     args: JobLayoutAnalyzeEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     if let Some(snapshot) = deferred_if_recognizing(
         &center,
         &vault,
@@ -406,7 +398,7 @@ pub async fn job_download_assets_enqueue(
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let lane = parse_lane(args.lane);
     Ok(center
         .submit_and_spawn(&app, || {
@@ -421,7 +413,7 @@ pub async fn job_jev_smart_highlights_enqueue(
     center: State<'_, JobCenter>,
     args: JobEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let lane = parse_lane(args.lane);
     Ok(center
         .submit_and_spawn(&app, || {
@@ -476,6 +468,9 @@ pub async fn job_window_enqueue(
     } else {
         try_vault!(&args.vault_path)
     };
+    center
+        .reap_stale_renderer_instances(window.app_handle(), window.label(), &args.instance)
+        .await;
     let owner = super::RendererId {
         label: window.label().into(),
         instance: args.instance,
@@ -534,7 +529,7 @@ pub async fn job_focus_paper(
     center: State<'_, JobCenter>,
     args: JobFocusPaperArgs,
 ) -> Result<Vec<JobSnapshot>, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let promoted = center.promote_paper(&vault, &path).await;
     for snapshot in &promoted {
         emit_job_changed(&app, snapshot.clone());

@@ -3,9 +3,8 @@
 
 use super::cancel::TaskCancelRegistration;
 use super::types::{
-    is_terminal_state, BackfillProbe, DepPolicy, ImportCap, Job, JobId, JobKey, JobKind, JobLane,
-    JobRunner, JobSnapshot, JobState, LayoutAnalyzeCap, LayoutBackendSource, LayoutTranslateCap,
-    RendererId, StartedJob,
+    is_terminal_state, BackfillProbe, DepPolicy, Job, JobId, JobKey, JobKind, JobLane, JobRunner,
+    JobSnapshot, JobState, LayoutBackendSource, RendererId, StartedJob,
 };
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -80,13 +79,9 @@ pub(super) struct JobCenterInner {
     pub(super) renderer_owners: HashMap<JobId, RendererId>,
     pub(super) terminal_waiters: HashMap<JobId, Arc<tokio::sync::Notify>>,
     pub(super) finished: VecDeque<JobId>,
-    /// `LayoutAnalyze` cap: 1 for local ONNX, unlimited for the remote API.
-    pub(super) layout_analyze_cap: LayoutAnalyzeCap,
-    /// `Import` cap: seeded from the `batch_import_concurrency` setting.
-    pub(super) import_cap: ImportCap,
-    /// `LayoutTranslate` cap: seeded from the
-    /// `translate.autoTranslateImportConcurrency` setting (default 1).
-    pub(super) layout_translate_cap: LayoutTranslateCap,
+    /// Runtime concurrency overrides keyed by [`JobKind`]. Unlisted kinds fall
+    /// back to `kind.spec().default_concurrency`.
+    pub(super) concurrency_overrides: HashMap<JobKind, usize>,
     /// Per-kind runners registered by business domains at app startup.
     pub(super) runners: HashMap<JobKind, JobRunner>,
     /// Registered by the app assembly; re-read by `refresh_layout_backend`.
@@ -113,9 +108,7 @@ impl std::fmt::Debug for JobCenterInner {
                 "cancel_tokens",
                 &self.cancel_tokens.keys().collect::<Vec<_>>(),
             )
-            .field("layout_analyze_cap", &self.layout_analyze_cap)
-            .field("import_cap", &self.import_cap)
-            .field("layout_translate_cap", &self.layout_translate_cap)
+            .field("concurrency_overrides", &self.concurrency_overrides)
             .field("runners", &self.runners.keys().collect::<Vec<_>>())
             .field(
                 "layout_backend_source",
@@ -130,15 +123,14 @@ impl std::fmt::Debug for JobCenterInner {
 }
 
 /// Per-kind concurrency cap (§7.3). Runtime-configurable kinds read their
-/// live cap from `JobCenterInner`; all other kinds come directly from
+/// live cap from `concurrency_overrides`; all other kinds come directly from
 /// [`JobKind::spec`].
 pub(super) fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
-    match kind {
-        JobKind::LayoutAnalyze => inner.layout_analyze_cap.0,
-        JobKind::LayoutTranslate => inner.layout_translate_cap.0,
-        JobKind::Import => inner.import_cap.0,
-        other => other.spec().default_concurrency,
-    }
+    inner
+        .concurrency_overrides
+        .get(&kind)
+        .copied()
+        .unwrap_or_else(|| kind.spec().default_concurrency)
 }
 
 /// Effective occupied slots for `kind`: max of logical `Running` jobs and
@@ -151,14 +143,16 @@ pub(super) fn kind_effective_running(inner: &JobCenterInner, kind: JobKind) -> u
 
 /// Strip heavy ephemeral blobs from `params` when a job transitions to a
 /// terminal state, so neither the terminal broadcast nor the retained `finished`
-/// ring keeps large payloads (e.g. `layoutTranslate.items`) in memory. Small
-/// metadata fields needed by UI/consumers (`purpose`, `layoutTranslate`
-/// progress metadata, `RecognizeMetadata` warnings, `JevSmartHighlights`
-/// `result.highlights`, `Import` / `LibraryIo` / `MetadataRefresh` titles)
+/// ring keeps large payloads in memory. Small metadata fields needed by UI/
+/// consumers (`purpose`, `mode`, `op`, `label`, `layoutTranslate` progress
+/// metadata, `RecognizeMetadata` warnings, `JevSmartHighlights` `result.highlights`)
 /// are preserved.
 pub(super) fn compact_terminal_params(kind: JobKind, params: &mut Option<serde_json::Value>) {
-    if kind == JobKind::LayoutTranslate {
-        if let Some(root) = params.as_mut().and_then(serde_json::Value::as_object_mut) {
+    let Some(root) = params.as_mut().and_then(serde_json::Value::as_object_mut) else {
+        return;
+    };
+    match kind {
+        JobKind::LayoutTranslate => {
             if let Some(lt) = root
                 .get_mut("layoutTranslate")
                 .and_then(serde_json::Value::as_object_mut)
@@ -166,6 +160,19 @@ pub(super) fn compact_terminal_params(kind: JobKind, params: &mut Option<serde_j
                 lt.remove("items");
             }
         }
+        JobKind::Import => {
+            root.remove("texts");
+            root.remove("entries");
+            root.remove("selections");
+        }
+        JobKind::MetadataRefresh => {
+            root.remove("papers");
+            root.remove("syncPaths");
+        }
+        JobKind::LatexCompile => {
+            root.remove("options");
+        }
+        _ => {}
     }
 }
 

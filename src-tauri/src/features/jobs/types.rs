@@ -31,22 +31,84 @@ pub struct JobOfferPayload {
 #[serde(transparent)]
 pub struct JobId(pub String);
 
-// Derive the registration check and execution site from the same list.
-macro_rules! job_kinds {
-    (host: [$($host:ident),*], renderer: [$($web:ident),*]) => {
+/// Declarative descriptor for each [`JobKind`], consolidating execution host,
+/// fingerprint label, and default concurrency cap in a single macro table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JobSpec {
+    pub kind: JobKind,
+    pub label: &'static str,
+    pub exec_host: ExecHost,
+    pub default_concurrency: usize,
+    /// Legacy `:online:true` suffix preserved for `ParseRefs` fingerprint compatibility.
+    pub legacy_online_fingerprint: bool,
+}
+
+// Single declarative source of truth for `JobKind`, `HOST`/`RENDERER` slices,
+// and `JobKind::spec()`. Adding a new job kind is a one-line table entry.
+macro_rules! define_job_kinds {
+    (
+        host: [
+            $(($host:ident, $host_label:literal, $host_cap:expr, $host_online:expr)),* $(,)?
+        ],
+        renderer: [
+            $(($web:ident, $web_label:literal, $web_cap:expr, $web_online:expr)),* $(,)?
+        ]
+    ) => {
         #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
         #[serde(rename_all = "camelCase")]
         pub enum JobKind { $($host,)* $($web,)* }
+
         impl JobKind {
             pub(super) const HOST: &[Self] = &[$(Self::$host,)*];
             pub(super) const RENDERER: &[Self] = &[$(Self::$web,)*];
+
+            /// Declarative specification table for every [`JobKind`].
+            pub const fn spec(self) -> JobSpec {
+                match self {
+                    $(
+                        Self::$host => JobSpec {
+                            kind: self,
+                            label: $host_label,
+                            exec_host: ExecHost::Host,
+                            default_concurrency: $host_cap,
+                            legacy_online_fingerprint: $host_online,
+                        },
+                    )*
+                    $(
+                        Self::$web => JobSpec {
+                            kind: self,
+                            label: $web_label,
+                            exec_host: ExecHost::Renderer,
+                            default_concurrency: $web_cap,
+                            legacy_online_fingerprint: $web_online,
+                        },
+                    )*
+                }
+            }
         }
-    }
+    };
 }
 
-job_kinds!(
-    host: [ParseRefs, ParseBody, DownloadAssets, RecognizeMetadata, ModelDownload, LatexCompile, JevSmartHighlights, CitationCheck, ClaimCheck],
-    renderer: [LayoutAnalyze, LayoutTranslate, Import, CitingScan, LibraryIo, MetadataRefresh]
+define_job_kinds!(
+    host: [
+        (ParseRefs, "parseRefs", 2, true),
+        (ParseBody, "parseBody", 1, false),
+        (DownloadAssets, "downloadAssets", 3, false),
+        (RecognizeMetadata, "recognizeMetadata", 2, false),
+        (ModelDownload, "modelDownload", 1, false),
+        (LatexCompile, "latexCompile", 1, false),
+        (JevSmartHighlights, "jevSmartHighlights", 1, false),
+        (CitationCheck, "citationCheck", 1, false),
+        (ClaimCheck, "claimCheck", 1, false),
+    ],
+    renderer: [
+        (LayoutAnalyze, "layoutAnalyze", 1, false),
+        (LayoutTranslate, "layoutTranslate", 1, false),
+        (Import, "import", 3, false),
+        (CitingScan, "citingScan", 1, false),
+        (LibraryIo, "libraryIo", 1, false),
+        (MetadataRefresh, "metadataRefresh", 1, false),
+    ]
 );
 
 /// Recursively canonicalize JSON object keys in sorted order so identical
@@ -70,146 +132,7 @@ fn canonicalize_json(value: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// Declarative descriptor for each [`JobKind`], consolidating execution host,
-/// fingerprint label, default concurrency cap, and vault scoping in one table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JobSpec {
-    pub kind: JobKind,
-    pub label: &'static str,
-    pub exec_host: ExecHost,
-    pub default_concurrency: usize,
-    pub vault_scoped: bool,
-    /// Legacy `:online:true` suffix preserved for `ParseRefs` fingerprint compatibility.
-    pub legacy_online_fingerprint: bool,
-}
-
 impl JobKind {
-    /// Declarative specification table for every [`JobKind`].
-    pub const fn spec(self) -> JobSpec {
-        match self {
-            JobKind::ParseRefs => JobSpec {
-                kind: self,
-                label: "parseRefs",
-                exec_host: ExecHost::Host,
-                default_concurrency: 2,
-                vault_scoped: true,
-                legacy_online_fingerprint: true,
-            },
-            JobKind::ParseBody => JobSpec {
-                kind: self,
-                label: "parseBody",
-                exec_host: ExecHost::Host,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::LayoutAnalyze => JobSpec {
-                kind: self,
-                label: "layoutAnalyze",
-                exec_host: ExecHost::Renderer,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::LayoutTranslate => JobSpec {
-                kind: self,
-                label: "layoutTranslate",
-                exec_host: ExecHost::Renderer,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::DownloadAssets => JobSpec {
-                kind: self,
-                label: "downloadAssets",
-                exec_host: ExecHost::Host,
-                default_concurrency: 3,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::RecognizeMetadata => JobSpec {
-                kind: self,
-                label: "recognizeMetadata",
-                exec_host: ExecHost::Host,
-                default_concurrency: 2,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::Import => JobSpec {
-                kind: self,
-                label: "import",
-                exec_host: ExecHost::Renderer,
-                default_concurrency: 3,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::ModelDownload => JobSpec {
-                kind: self,
-                label: "modelDownload",
-                exec_host: ExecHost::Host,
-                default_concurrency: 1,
-                vault_scoped: false,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::CitingScan => JobSpec {
-                kind: self,
-                label: "citingScan",
-                exec_host: ExecHost::Renderer,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::LibraryIo => JobSpec {
-                kind: self,
-                label: "libraryIo",
-                exec_host: ExecHost::Renderer,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::MetadataRefresh => JobSpec {
-                kind: self,
-                label: "metadataRefresh",
-                exec_host: ExecHost::Renderer,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::LatexCompile => JobSpec {
-                kind: self,
-                label: "latexCompile",
-                exec_host: ExecHost::Host,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::JevSmartHighlights => JobSpec {
-                kind: self,
-                label: "jevSmartHighlights",
-                exec_host: ExecHost::Host,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::CitationCheck => JobSpec {
-                kind: self,
-                label: "citationCheck",
-                exec_host: ExecHost::Host,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-            JobKind::ClaimCheck => JobSpec {
-                kind: self,
-                label: "claimCheck",
-                exec_host: ExecHost::Host,
-                default_concurrency: 1,
-                vault_scoped: true,
-                legacy_online_fingerprint: false,
-            },
-        }
-    }
-
     /// Dedupe fingerprint for enqueued jobs. The strings are part of the
     /// active-key contract and must stay stable (tests assert them). When
     /// `params` are present they are folded in so otherwise-identical jobs
@@ -484,40 +407,6 @@ pub(super) struct JobKey {
 pub struct RendererId {
     pub label: String,
     pub instance: String,
-}
-
-/// Default local-ONNX cap. `Default` on `usize` would be 0 and stall the queue.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct LayoutAnalyzeCap(pub(super) usize);
-
-impl Default for LayoutAnalyzeCap {
-    fn default() -> Self {
-        Self(1)
-    }
-}
-
-/// Default `Import` cap when unseeded (headless / tests); the app seeds it from
-/// the `batch_import_concurrency` setting. `Default` on `usize` would stall the
-/// queue at 0.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct ImportCap(pub(super) usize);
-
-impl Default for ImportCap {
-    fn default() -> Self {
-        Self(3)
-    }
-}
-
-/// Default background import-translation cap when unseeded (headless / tests);
-/// the app seeds it from the `translate.autoTranslateImportConcurrency`
-/// setting. `Default` on `usize` would stall the queue at 0.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct LayoutTranslateCap(pub(super) usize);
-
-impl Default for LayoutTranslateCap {
-    fn default() -> Self {
-        Self(1)
-    }
 }
 
 /// Remote layout jobs are just HTTP; they must not share the ONNX cap of 1.

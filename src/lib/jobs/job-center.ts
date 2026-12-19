@@ -36,9 +36,10 @@ import {
 	mapDownloadProgress,
 	phaseLabel,
 	removeBackgroundTask,
-	startBackgroundTask,
 	updateBackgroundTask,
+	upsertActiveBackgroundTask,
 } from "@/lib/jobs/background-tasks";
+import { JOB_UI_META } from "@/lib/jobs/job-meta";
 import {
 	activeJobs,
 	initialActiveJobs,
@@ -52,8 +53,8 @@ import { logger } from "@/lib/platform/logger";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import {
+	listenEventSafe,
 	listenWindowEventSafe,
-	toSafeDisposer,
 } from "@/lib/platform/tauri-events";
 
 export type { JobKind, JobOfferPayload, JobState };
@@ -259,25 +260,6 @@ export async function jobReport(args: {
  */
 export type JobChangedSnapshot = JobSnapshot;
 
-// Every new kind must choose a presentation. TeX owns its writing toolbar.
-const JOB_SURFACE = {
-	layoutAnalyze: "panel",
-	layoutTranslate: "panel",
-	parseRefs: "panel",
-	parseBody: "panel",
-	downloadAssets: "panel",
-	recognizeMetadata: "panel",
-	import: "panel",
-	modelDownload: "panel",
-	citingScan: "panel",
-	libraryIo: "panel",
-	metadataRefresh: "panel",
-	jevSmartHighlights: "panel",
-	citationCheck: "panel",
-	claimCheck: "panel",
-	latexCompile: "editor",
-} satisfies Record<JobKind, "panel" | "editor">;
-
 /**
  * Import rows keep the icon their legacy row had (`search` for the magic wand
  * and 广场, `layout` for Cool Papers notes).
@@ -353,38 +335,20 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 	switch (job.kind) {
 		case "import":
 			return importPanelTitle(job.params);
-		case "parseRefs":
-			return i18n.t("app:tasks.parseRefs");
-		case "parseBody":
-			return i18n.t("app:tasks.pdfParse");
-		case "downloadAssets":
-			return i18n.t("app:tasks.downloadPaper");
-		case "recognizeMetadata":
-			return i18n.t("app:tasks.recognizeMeta");
-		case "modelDownload":
-			return i18n.t("app:tasks.layoutModelDownload");
 		case "layoutTranslate":
 			return layoutTranslatePurpose(job.params) === "complete"
 				? i18n.t("app:tasks.layoutTranslateComplete")
-				: i18n.t("app:tasks.layoutTranslate");
-		case "citingScan":
-			return i18n.t("app:tasks.citingScan");
+				: i18n.t(JOB_UI_META.layoutTranslate.titleKey);
 		case "metadataRefresh":
 			return jobParams(job.params).mode === "citations"
 				? i18n.t("sidebar:papersLibrary.refreshCitationsTaskTitle")
-				: i18n.t("sidebar:papersLibrary.refreshMetadataTaskTitle");
+				: i18n.t(JOB_UI_META.metadataRefresh.titleKey);
 		case "libraryIo":
 			return jobParams(job.params).op === "export"
 				? i18n.t("app:tasks.libraryExport")
-				: i18n.t("app:tasks.libraryImport");
-		case "jevSmartHighlights":
-			return i18n.t("app:tasks.jevSmartHighlights");
-		case "citationCheck":
-			return i18n.t("app:tasks.citationCheck");
-		case "claimCheck":
-			return i18n.t("app:tasks.claimCheck");
+				: i18n.t(JOB_UI_META.libraryIo.titleKey);
 		default:
-			return i18n.t("app:tasks.layoutAnalysis");
+			return i18n.t(JOB_UI_META[job.kind].titleKey);
 	}
 }
 
@@ -613,14 +577,10 @@ export function projectJobToBackgroundTask(
 	job: JobChangedSnapshot,
 	activeVaultOverride?: string | null,
 ): void {
-	if (JOB_SURFACE[job.kind] !== "panel") return;
+	if (JOB_UI_META[job.kind].surface !== "panel") return;
 	if (!matchesActiveVault(job.vaultId, job.vaultPath, activeVaultOverride)) {
 		return;
 	}
-	projectedJobVaults.set(job.id, {
-		vaultId: job.vaultId ?? "",
-		vaultPath: job.vaultPath ?? "",
-	});
 	const title = jobPanelTitle(job);
 	const subject = jobPanelSubject(job);
 	const detail = jobPanelDetail(job);
@@ -630,6 +590,10 @@ export function projectJobToBackgroundTask(
 	switch (job.state) {
 		case "queued":
 		case "running": {
+			projectedJobVaults.set(job.id, {
+				vaultId: job.vaultId ?? "",
+				vaultPath: job.vaultPath ?? "",
+			});
 			const existing = getBackgroundTasksSnapshot().tasks.find(
 				(task) => task.id === job.id,
 			);
@@ -646,36 +610,24 @@ export function projectJobToBackgroundTask(
 			const remembered = resolveTaskSubject(job.id);
 			const rowDetail = joinTaskDetail(remembered, status ?? detail);
 			const paperPath = job.kind === "import" ? null : (job.paperPath ?? null);
-			startBackgroundTask({
+			upsertActiveBackgroundTask({
 				id: job.id,
 				kind: job.kind,
 				title,
+				status: job.state === "running" ? "running" : "queued",
 				detail: rowDetail,
 				paperPath,
 				icon,
-				running: job.state === "running",
-				progress,
+				// Byte progress (`job:progress`) owns the bar for download/import
+				// rows, so an absent job progress must not reset it to indeterminate.
+				progress: progress === null ? undefined : progress,
+				// A running native file picker cannot be stopped by the scheduler.
+				onCancel:
+					job.kind === "libraryIo" && job.state === "running"
+						? undefined
+						: () => requestJobCancel(job.id),
+				...(job.phase === "cancelling" ? { cancelPending: true } : {}),
 			});
-			updateBackgroundTask(
-				job.id,
-				{
-					title,
-					status: job.state === "running" ? "running" : "queued",
-					paperPath,
-					// A running native file picker cannot be stopped by the scheduler.
-					onCancel:
-						job.kind === "libraryIo" && job.state === "running"
-							? undefined
-							: () => requestJobCancel(job.id),
-					...(job.phase === "cancelling" ? { cancelPending: true } : {}),
-					// Byte progress (`job:progress`) owns the bar for
-					// download/import rows, so an absent job progress must not
-					// reset it to indeterminate.
-					...(progress === null ? {} : { progress }),
-					...(rowDetail ? { detail: rowDetail } : {}),
-				},
-				{ absoluteProgress: true },
-			);
 			return;
 		}
 		case "succeeded":
@@ -685,14 +637,17 @@ export function projectJobToBackgroundTask(
 				joinTaskDetail(resolveTaskSubject(job.id), status ?? detail),
 			);
 			clearTaskSubject(job.id);
+			projectedJobVaults.delete(job.id);
 			return;
 		case "failed":
 			failBackgroundTask(job.id, jobFailureMessage(job) || title);
 			clearTaskSubject(job.id);
+			projectedJobVaults.delete(job.id);
 			return;
 		case "cancelled":
 			confirmBackgroundTaskCancelled(job.id);
 			clearTaskSubject(job.id);
+			projectedJobVaults.delete(job.id);
 			return;
 	}
 }
@@ -702,13 +657,9 @@ export function requestJobCancel(jobId: string): void {
 		fallback: "job cancellation failed",
 	})
 		.then(async (accepted) => {
-			// Recover a dropped acknowledgement or a terminal racing the click.
-			if (
-				!accepted ||
-				getBackgroundTasksSnapshot().tasks.some(
-					(t) => t.id === jobId && t.cancelPending,
-				)
-			) {
+			// Only re-fetch when the Host rejected the cancel (e.g. a terminal
+			// raced the click); an accepted cancel will deliver `job:changed`.
+			if (!accepted) {
 				const job = await refreshJob(jobId);
 				if (job?.phase !== "cancelling")
 					updateBackgroundTask(jobId, { cancelPending: false });
@@ -732,13 +683,7 @@ let progressSubscription: (() => void) | null = null;
  */
 export function startJobProgressListener(): void {
 	if (progressSubscription) return;
-	if (isTauri()) {
-		progressSubscription = toSafeDisposer(
-			events.jobProgress.listen((event) => handleJobProgress(event.payload)),
-		);
-	} else {
-		progressSubscription = () => undefined;
-	}
+	progressSubscription = listenEventSafe(events.jobProgress, handleJobProgress);
 }
 
 export function stopJobProgressListener(): void {

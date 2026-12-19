@@ -19,15 +19,6 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 
-macro_rules! try_job_paper {
-    ($args:expr) => {
-        match $crate::features::jobs::validate_job_paper(&$args.vault_path, &$args.path) {
-            Ok(valid) => valid,
-            Err(err) => return Err($crate::core::error::CommandError::from(err)),
-        }
-    };
-}
-
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct JobLayoutTranslateEnqueueArgs {
@@ -66,7 +57,7 @@ pub async fn job_reconcile_paper(
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: JobReconcilePaperArgs,
 ) -> Result<Vec<JobSnapshot>, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     if !is_paper_scope_async(&vault, &path).await {
         return Ok(Vec::new());
     }
@@ -289,7 +280,7 @@ pub async fn job_layout_translate_enqueue(
     center: State<'_, JobCenter>,
     args: JobLayoutTranslateEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     center.refresh_layout_backend().await;
     let purpose = match args.purpose.as_deref() {
         Some("complete") => Some(serde_json::json!({ "purpose": "complete" })),
@@ -616,7 +607,7 @@ pub async fn job_paper_assets_status(
     caps: State<'_, crate::features::paper::catalog::CapsCache>,
     args: JobPaperAssetsStatusArgs,
 ) -> Result<PaperAssetsStatus, CommandError> {
-    let (vault, path) = try_job_paper!(args);
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
     let caps_handle = (*caps).clone();
     let status = match tauri::async_runtime::spawn_blocking(move || {
         let paper_caps = caps_handle.caps_for(&vault, &path);

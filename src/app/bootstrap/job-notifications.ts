@@ -16,6 +16,7 @@ import type {
 } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { matchesVault } from "@/lib/core/path";
+import { JOB_UI_META } from "@/lib/jobs/job-meta";
 import { paperTaskLabel } from "@/lib/paper/task-label";
 import {
 	currentWindowLabel,
@@ -47,38 +48,8 @@ export function ownsJobTerminalNotification(
 
 /** Localized action name; `undefined` for kinds that never notify. */
 export function jobNotificationTitle(kind: JobKind): string | undefined {
-	switch (kind) {
-		case "downloadAssets":
-			return i18n.t("app:tasks.downloadPaper");
-		case "layoutAnalyze":
-			return i18n.t("app:tasks.layoutAnalysis");
-		case "layoutTranslate":
-			return i18n.t("app:tasks.layoutTranslate");
-		case "parseRefs":
-			return i18n.t("app:tasks.parseRefs");
-		case "parseBody":
-			return i18n.t("app:tasks.pdfParse");
-		case "recognizeMetadata":
-			return i18n.t("app:tasks.recognizeMeta");
-		case "import":
-			return i18n.t("app:tasks.lookupImport");
-		case "modelDownload":
-			return i18n.t("app:tasks.layoutModelDownload");
-		case "citingScan":
-			return i18n.t("app:tasks.citingScan");
-		case "libraryIo":
-			return i18n.t("app:notifications.libraryIoTitle");
-		case "metadataRefresh":
-			return i18n.t("sidebar:papersLibrary.refreshMetadataTaskTitle");
-		case "jevSmartHighlights":
-			return i18n.t("app:tasks.jevSmartHighlights");
-		case "citationCheck":
-			return i18n.t("app:tasks.citationCheck");
-		case "claimCheck":
-			return i18n.t("app:tasks.claimCheck");
-		default:
-			return undefined;
-	}
+	const meta = JOB_UI_META[kind];
+	return "notifyTitleKey" in meta ? i18n.t(meta.notifyTitleKey) : undefined;
 }
 
 export function notifyJobTerminal(

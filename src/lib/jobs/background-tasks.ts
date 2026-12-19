@@ -264,6 +264,70 @@ export function startBackgroundTask(input: {
 	return id;
 }
 
+/**
+ * Single-transaction create-or-update for active projected rows (`JobCenter`),
+ * avoiding back-to-back `startBackgroundTask` + `updateBackgroundTask` store
+ * writes and duplicate `reindexQueue` notifications.
+ */
+export function upsertActiveBackgroundTask(input: {
+	id: string;
+	kind: BackgroundTaskKind;
+	title: string;
+	status: "queued" | "running";
+	detail?: string;
+	paperPath?: string | null;
+	icon?: BackgroundTaskIcon;
+	progress?: number | null;
+	onCancel?: () => void;
+	cancelPending?: boolean;
+}): void {
+	const current = store();
+	const now = Date.now();
+	const existing = current.tasks.find((t) => t.id === input.id);
+	if (existing && isFinishedBackgroundTask(existing)) {
+		return;
+	}
+	if (existing) {
+		const tasks = current.tasks.map((t) => {
+			if (t.id !== input.id) return t;
+			return {
+				...t,
+				title: input.title,
+				status: input.status,
+				paperPath: input.paperPath,
+				icon: input.icon ?? t.icon,
+				onCancel: input.onCancel,
+				...(input.cancelPending !== undefined
+					? { cancelPending: input.cancelPending }
+					: {}),
+				...(input.progress !== undefined && input.progress !== null
+					? { progress: input.progress }
+					: {}),
+				...(input.detail ? { detail: input.detail } : {}),
+				updatedAt: now,
+			};
+		});
+		setStore({ ...current, tasks });
+		return;
+	}
+	const task: BackgroundTask = {
+		id: input.id,
+		kind: input.kind,
+		title: input.title,
+		detail: input.detail,
+		paperPath: input.paperPath,
+		icon: input.icon,
+		status: input.status,
+		progress: input.progress === undefined ? null : input.progress,
+		onCancel: input.onCancel,
+		cancelPending: input.cancelPending,
+		queueIndex: 0,
+		createdAt: now,
+		updatedAt: now,
+	};
+	setStore({ ...current, tasks: [...current.tasks, task] });
+}
+
 export function updateBackgroundTask(
 	id: string,
 	patch: Partial<
