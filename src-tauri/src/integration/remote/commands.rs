@@ -725,19 +725,14 @@ pub async fn remote_paper_list(
     args: RemoteSessionArgs,
 ) -> Result<Vec<PaperRecord>, CommandError> {
     let session = try_session!(registry, &args.session_id);
-    // Refresh from the remote authority first, holding the mirror lock
-    // through the read (unchanged lock scope). The projection intentionally
-    // differs from local `paper_list` (raw rows, no has_pdf probe, no id
-    // dedupe) — known drift kept for wire stability.
+    // Hold the mirror lock through the read. Preserve every remote path:
+    // local files cannot establish whether a remote PDF exists.
     let mut catalog = session.catalog.lock().await;
-    if let Err(e) = catalog.refresh(session.fs.clone()).await {
-        return Err(CommandError::from(e));
-    }
-    let work = session.work_root.clone();
-    match papers::list_all(&work) {
-        Ok(rows) => Ok(rows),
-        Err(e) => Err(CommandError::from(e)),
-    }
+    catalog
+        .refresh(session.fs.clone())
+        .await
+        .map_err(CommandError::from)?;
+    papers::list_all(&session.work_root).map_err(CommandError::from)
 }
 
 /// Commit a shared paper write use case: the result ran against the session

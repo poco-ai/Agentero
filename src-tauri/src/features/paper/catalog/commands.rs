@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 
-use super::{properties, service};
+pub use super::query::PaperListRow;
+use super::{properties, query, service};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -87,8 +88,7 @@ fn paper_open_bundle_inner(
     // Existing papers are not scanned at import time. Fill once on open so
     // Paper Info can show the repository from this bundle.
     agentero_core::features::paper::import::code_repo::fill_code_repo_on_open(vault, &path_rel);
-    let paper = papers::get_by_path(vault, &path_rel)?
-        .ok_or_else(|| AppError::message("paper not found in catalog"))?;
+    let paper = query::get_by_path_or_id(vault, Some(&path_rel), None)?;
     let caps = cache
         .map(|c| c.caps_for(vault, &path_rel))
         .unwrap_or_else(|| probe_paper_caps(&paper_dir));
@@ -107,15 +107,6 @@ pub struct PaperListArgs {
     pub vault_path: String,
 }
 
-/// One library row: the catalog record plus a local-PDF probe.
-#[derive(Debug, Serialize, specta::Type)]
-pub struct PaperListRow {
-    #[serde(flatten)]
-    pub paper: PaperRecord,
-    /// List projection only: whether `papers/<id>/` currently holds a PDF.
-    pub has_pdf: bool,
-}
-
 /// List all papers for the library table (catalog.sqlite).
 ///
 /// Returns one row per logical paper `id` so the Library never shows duplicate
@@ -129,22 +120,10 @@ pub async fn paper_list(
     run_blocking(move || {
         let op = OpTimer::start("paper_list");
         let vault = try_vault!(&args.vault_path, op);
-        // Projection intentionally differs from `remote_paper_list` (raw
-        // `PaperRecord`, no has_pdf probe, no id dedupe) — known drift kept
-        // for wire stability.
-        match papers::list_all_unique_by_id(&vault) {
+        match query::list_library(&vault, &cache) {
             Ok(rows) => {
-                let out: Vec<_> = rows
-                    .into_iter()
-                    .map(|paper| {
-                        let has_pdf =
-                            !paper.path.is_empty() && cache.caps_for(&vault, &paper.path).has_pdf();
-                        PaperListRow { paper, has_pdf }
-                    })
-                    .collect();
-                let count = out.len();
-                op.finish_ok_extra(format!("count={count}"));
-                Ok(out)
+                op.finish_ok_extra(format!("count={}", rows.len()));
+                Ok(rows)
             }
             Err(e) => {
                 op.finish_err(&e);

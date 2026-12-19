@@ -202,7 +202,7 @@ export async function remoteWriteBytes(
 export async function remotePaperGet(
 	sessionId: string,
 	args: { path?: string; id?: string },
-): Promise<unknown> {
+) {
 	return callCommand(
 		() =>
 			commands.remotePaperGet({
@@ -231,7 +231,7 @@ export function parseRemoteJoinedPath(
 	return { sessionId, rel: path.slice(slash + 1) };
 }
 
-export async function remotePaperList(sessionId: string): Promise<unknown[]> {
+export async function remotePaperList(sessionId: string) {
 	return callCommand(() => commands.remotePaperList({ sessionId }), {
 		fallback: "Failed to list papers",
 	});

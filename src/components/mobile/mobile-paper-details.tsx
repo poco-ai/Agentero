@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { bridgeRpc } from "@/lib/bridge/client";
+import { editPaper, type PaperChange } from "@/lib/paper/catalog/bridge";
 import {
 	paperRemoteAssetsFromMetadata,
 	resolveRemoteUrl,
@@ -14,7 +14,7 @@ import {
 	tagName,
 	visiblePaperTags,
 } from "@/lib/paper/tags";
-import type { PaperMetadata, PaperTagInput } from "@/lib/paper/types";
+import type { PaperMetadata } from "@/lib/paper/types";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { tagChipStyle } from "@/lib/ui/tag-colors";
 import type { LibraryState } from "./hooks/use-mobile-papers";
@@ -25,38 +25,6 @@ import {
 	removePin,
 	savePin,
 } from "./offline-library";
-
-type Change = { isRead: boolean } | { tags: PaperTagInput[] };
-
-export async function editPaper(
-	paper: PaperMetadata,
-	change: Change,
-	signal: AbortSignal,
-) {
-	const path = paper.path;
-	const current = await bridgeRpc<PaperMetadata>("paper_get", { path });
-	signal.throwIfAborted();
-	const tags = "tags" in change;
-	// Also check before sending for hosts without conditional updates.
-	if (
-		current.id !== paper.id ||
-		(tags
-			? JSON.stringify(current.tags) !== JSON.stringify(paper.tags)
-			: current.is_read !== paper.is_read)
-	)
-		throw new Error("paper_conflict");
-	return bridgeRpc<PaperMetadata>(
-		tags ? "paper_set_tags" : "paper_set_is_read",
-		{
-			path,
-			expectedId: paper.id,
-			...change,
-			...(tags
-				? { expectedTags: current.tags }
-				: { expectedIsRead: current.is_read }),
-		},
-	);
-}
 
 export function MobilePaperDetails({
 	initial,
@@ -79,7 +47,7 @@ export function MobilePaperDetails({
 }) {
 	const { t } = useTranslation("mobile");
 	const [paper, setPaper] = useState(initial);
-	const [undo, setUndo] = useState<Change | null>(null);
+	const [undo, setUndo] = useState<PaperChange | null>(null);
 	const [tag, setTag] = useState("");
 	const [busy, setBusy] = useState(false);
 	const { downloads, details } = libraryState;
@@ -138,7 +106,7 @@ export function MobilePaperDetails({
 			task.current = null;
 		}
 	};
-	const edit = (change: Change, reverse = false) =>
+	const edit = (change: PaperChange, reverse = false) =>
 		run(async (signal) => {
 			const updated = await editPaper(paper, change, signal);
 			signal.throwIfAborted();

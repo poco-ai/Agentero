@@ -15,6 +15,7 @@ import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/core/utils";
+import { matchesCatalogPaper } from "@/lib/paper/paths";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { notifyError } from "@/lib/platform/notify";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
@@ -92,10 +93,18 @@ export function MobileLibraryPage({
 		() => new Map(pins.map((pin) => [pin.paper.id, pin])),
 		[pins],
 	);
-	const catalog = useMemo(
-		() => new Map(papers.map((p) => [p.id, p])),
-		[papers],
-	);
+	// Offline pins, history and reading progress are keyed by logical ID.
+	// Prefer the pinned folder when several copies share that ID.
+	const catalog = useMemo(() => {
+		const byId = new Map<string, PaperMetadata>();
+		for (const paper of papers) {
+			const pin = pinMap.get(paper.id);
+			if (pin && byId.has(paper.id) && !matchesCatalogPaper(paper, pin.paper))
+				continue;
+			byId.set(paper.id, paper);
+		}
+		return byId;
+	}, [papers, pinMap]);
 	const downloaded = useMemo(
 		() =>
 			[...pins]
@@ -336,10 +345,12 @@ export function MobileLibraryPage({
 								const resume = shelf === "recent" && index === 0;
 								return (
 									<li
-										key={paper.id}
+										key={paper.path || paper.id}
 										className={cn(
 											"relative border-border/50 border-b last:border-0",
-											selected?.id === paper.id && "bg-muted/60",
+											selected &&
+												matchesCatalogPaper(paper, selected) &&
+												"bg-muted/60",
 										)}
 									>
 										<button
@@ -536,10 +547,13 @@ export function MobileLibraryPage({
 			{details && (
 				<MobilePaperDetails
 					canWrite={canWrite}
-					key={details.paper.id}
+					key={JSON.stringify([details.paper.id, details.paper.path])}
 					scope={scope}
 					connected={connected}
-					initial={catalog.get(details.paper.id) ?? details.paper}
+					initial={
+						papers.find((row) => matchesCatalogPaper(row, details.paper)) ??
+						details.paper
+					}
 					libraryState={libraryState}
 					pin={pinMap.get(details.paper.id)}
 					onOpen={details.source ? undefined : open}
