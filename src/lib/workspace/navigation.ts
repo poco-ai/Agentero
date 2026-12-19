@@ -58,7 +58,11 @@ import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
-import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
+import {
+	hasUnsavedChanges,
+	needsSave,
+	prepareLeave,
+} from "@/lib/workspace/prepare-leave";
 import {
 	getActiveTabId,
 	getTabs,
@@ -343,7 +347,13 @@ export function openTab(path: string, opts?: OpenTabOptions): void {
 					if (
 						saved &&
 						session.isActive() &&
-						getTabs().some((tab) => tab.id === id && tab.path === from.path)
+						!hasUnsavedChanges([id]) &&
+						getTabs().some(
+							(tab) =>
+								tab.id === id &&
+								tab.path === from.path &&
+								tab.mode === from.mode,
+						)
 					) {
 						openPreparedTab(path, opts);
 					}

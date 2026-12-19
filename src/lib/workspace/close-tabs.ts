@@ -12,7 +12,11 @@ import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
-import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
+import {
+	hasUnsavedChanges,
+	needsSave,
+	prepareLeave,
+} from "@/lib/workspace/prepare-leave";
 import {
 	getActiveTabId,
 	getTabs,
@@ -92,7 +96,8 @@ export function closeTab(id: string, opts: { remember?: boolean } = {}): void {
 	void prepareLeave({ reason: "close-view", viewIds: idsToClose }).then(
 		(saved) => {
 			closingTabs.delete(id);
-			if (!saved || !session.isActive()) return;
+			if (!saved || !session.isActive() || hasUnsavedChanges(idsToClose))
+				return;
 			const tabs = getTabs();
 			const pair = readingPairCloseIds(tabs, id);
 			if (
@@ -101,7 +106,10 @@ export function closeTab(id: string, opts: { remember?: boolean } = {}): void {
 					(source) =>
 						pair.includes(source.id) &&
 						tabs.some(
-							(tab) => tab.id === source.id && tab.path === source.path,
+							(tab) =>
+								tab.id === source.id &&
+								tab.path === source.path &&
+								tab.mode === source.mode,
 						),
 				)
 			)

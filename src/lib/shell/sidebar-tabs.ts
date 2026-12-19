@@ -49,7 +49,11 @@ import {
 	pdfComparisonDirection,
 	settlePdfComparisons,
 } from "@/lib/workspace/pdf-comparison-layout";
-import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
+import {
+	hasUnsavedChanges,
+	needsSave,
+	prepareLeave,
+} from "@/lib/workspace/prepare-leave";
 import { patchSidebarDocument } from "@/lib/workspace/sidebar-documents";
 import {
 	type SidebarFileData,
@@ -873,10 +877,10 @@ function createSidebarDock(
 					!(await prepareLeave({ reason: "replace-view", viewIds: [viewId] }))
 				)
 					return;
-				if (!current()) return;
+				if (!current() || hasUnsavedChanges([viewId])) return;
 			}
 			const after = api.getPanel(viewId);
-			if (!after) return;
+			if (!after || targetOf(after) !== target) return;
 			after.api.updateParameters({ target: next, file: undefined, paperNotes });
 			if (after.api.title !== title) after.api.setTitle(title);
 			patchSidebarDocument(after.id, {
@@ -1195,6 +1199,7 @@ export async function closeSidebarTab(viewId: string) {
 			!(await prepareLeave({ reason: "close-view", viewIds: [viewId] })) ||
 			dock !== current ||
 			generation !== vaultLoadGeneration() ||
+			hasUnsavedChanges([viewId]) ||
 			current.panelTarget(viewId) !== target
 		)
 			return;

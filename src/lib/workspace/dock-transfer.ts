@@ -255,6 +255,8 @@ async function moveSidebarFileToMain(
 		}
 		return;
 	}
+	if (sidebarPanelTarget(viewId) !== target || hasUnsavedChanges([viewId]))
+		return;
 	persistMainLayoutNow();
 	removeSidebarViewForTransfer(viewId);
 }

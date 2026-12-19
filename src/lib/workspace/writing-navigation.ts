@@ -9,7 +9,7 @@ import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
-import { prepareLeave } from "@/lib/workspace/prepare-leave";
+import { hasUnsavedChanges, prepareLeave } from "@/lib/workspace/prepare-leave";
 import { getActiveTabId, getTabs, updateTab } from "@/lib/workspace/store";
 import {
 	basenameOf,
@@ -186,7 +186,7 @@ function swapWritingSource(panel: DocTab, target: string, root: string): void {
 			reason: "replace-view",
 			viewIds: [panel.id],
 		});
-		const latest = saved && stillCurrent();
+		const latest = saved && !hasUnsavedChanges([panel.id]) && stillCurrent();
 		if (!latest) {
 			revokeTabMediaSources(res);
 			return;
