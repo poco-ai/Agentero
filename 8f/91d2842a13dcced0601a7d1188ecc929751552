@@ -1,0 +1,23 @@
+src-tauri/src/integration/connector/state.rs
+  s_370ca7c6dcf65d::t_895b20f1e26214 3-5,1275-1276
+src-tauri/src/integration/connector/state/attachments.rs
+  s_370ca7c6dcf65d::t_c4820804f7887f 1-197
+src-tauri/src/integration/connector/state/sessions.rs
+  s_370ca7c6dcf65d::t_7efe5c8ec8abf2 1-539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8f91d2842a13dcced0601a7d1188ecc929751552",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

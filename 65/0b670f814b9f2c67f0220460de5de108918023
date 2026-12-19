@@ -1,0 +1,46 @@
+crates/agentero-core/src/features/paper/analyze/layout/hosted/paddle.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 428-429,434
+src-tauri/src/features/paper/analyze/layout/hosted/commands.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 7,18,21-23,81-159,163,165,188-233,238-239,243
+  s_370ca7c6dcf65d::t_4c3b798033f5d6 234
+src/hooks/use-interactive-tasks.ts
+  s_370ca7c6dcf65d::t_691f1a20cefe72 2-5,43
+src/lib/pdf/layout/enqueue-paper-layout.ts
+  s_370ca7c6dcf65d::t_4c3b798033f5d6 52,80,88
+crates/agentero-core/src/features/paper/analyze/layout/hosted/mod.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 186-187
+src/lib/pdf/layout/headless-analyze.ts
+  s_370ca7c6dcf65d::t_691f1a20cefe72 42,101,241
+src/lib/pdf/layout/paddle.ts
+  s_370ca7c6dcf65d::t_691f1a20cefe72 51,61-71
+src/lib/pdf/layout/run-analysis.ts
+  s_370ca7c6dcf65d::t_691f1a20cefe72 60-61,988-990,992-1006,1069-1070
+src/lib/jobs/job-center.ts
+  s_370ca7c6dcf65d::t_691f1a20cefe72 68-92,132,134,136-139,170,212,258
+crates/agentero-core/src/features/pdf/layout_analyze/mod.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 257,259
+src/lib/jobs/tasks.ts
+  s_370ca7c6dcf65d::t_4c3b798033f5d6 422,424,426-430,435-438,440-465
+crates/agentero-core/src/features/paper/analyze/layout/hosted/engine.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 46-68
+crates/agentero-core/src/features/paper/analyze/layout/hosted/mineru.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 1055-1056,1061
+crates/agentero-core/src/features/paper/analyze/layout/hosted/llamaparse.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 486-487,492
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "650b670f814b9f2c67f0220460de5de108918023",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,68 @@
+.dependency-cruiser.cjs
+  s_370ca7c6dcf65d::t_261a1e860630ee 11-16
+package.json
+  s_370ca7c6dcf65d::t_bce20f811f2941 37,114
+pnpm-lock.yaml
+  s_370ca7c6dcf65d::t_42fc338b039f16 429-431,9570
+scripts/check-domains.mjs
+  s_370ca7c6dcf65d::t_4f96041989b114 1-72
+scripts/domain-pairs.txt
+  s_370ca7c6dcf65d::t_94f8c23f004b63 1-30
+src/components/agent/artifact-card.tsx
+  s_370ca7c6dcf65d::t_d4f8dd3224044a 9
+src/components/agent/context-path-icon.tsx
+  s_370ca7c6dcf65d::t_a2fa7adedaf315 4
+src/components/agent/path-icon.ts
+  s_370ca7c6dcf65d::t_0c7c47a1056ec1 1-47
+src/components/agent/turn-changes-card.tsx
+  s_370ca7c6dcf65d::t_be05e189baf275 15
+src/components/agent/zen/conversation-toc.tsx
+  s_370ca7c6dcf65d::t_b2abf548be79af 6
+src/components/shell/right-sidebar.tsx
+  s_370ca7c6dcf65d::t_6ebc5e345e4027 42,91
+src/components/shell/sidebar-changes-list.tsx
+  s_370ca7c6dcf65d::t_7a16c904ca234f 11
+src/components/sidebar/file-tree/tree-rows-viewport.tsx
+  s_370ca7c6dcf65d::t_1ade3553cec83a 9
+src/components/sidebar/file-tree/tree-rows.tsx
+  s_370ca7c6dcf65d::t_8787533cd9f7fd 22
+src/components/workspace/paper-note-switcher.tsx
+  s_370ca7c6dcf65d::t_8aca8dae249454 18,45
+src/components/workspace/paper-path-bar.tsx
+  s_370ca7c6dcf65d::t_e20180f48e770f 3
+src/components/workspace/tab-icon.ts
+  s_370ca7c6dcf65d::t_6192e366419a94 24
+src/i18n/index.ts
+  s_370ca7c6dcf65d::t_6acf87ca751417 106
+src/lib/account/client.ts
+  s_370ca7c6dcf65d::t_e26763f3b95a46 1
+src/lib/agent/context-path-icon.ts
+  s_370ca7c6dcf65d::t_f4d018d29da573 1
+src/lib/markdown/block-selection.ts
+  s_370ca7c6dcf65d::t_49a9819d8ac330 3-6,21-25,69,102-104,109-111,115-117,164-165,254-256
+src/lib/pdf/library-thumbnail.ts
+  s_370ca7c6dcf65d::t_4a71119e35fe9a 1
+src/main.tsx
+  s_370ca7c6dcf65d::t_682a88afeb001e 4,26,52-54
+test/context-path-icon.test.ts
+  s_370ca7c6dcf65d::t_d98734b714b8b3 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f748805b3bf6db0f0d6252d1e5f3c65ec9c6f041",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4ad2a9b2cbcbeb": 1
+  }
+}

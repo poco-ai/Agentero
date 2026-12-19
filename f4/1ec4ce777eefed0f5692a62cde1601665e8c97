@@ -1,0 +1,79 @@
+crates/agentero-core/src/features/paper/analyze/layout/hosted/mod.rs
+  s_370ca7c6dcf65d::t_2d92ff2147ed3c 155-156,164
+Cargo.lock
+  s_370ca7c6dcf65d::t_8860c2a6c0719b 140
+crates/agentero-core/src/app_handle.rs
+  s_370ca7c6dcf65d::t_f2f91f43dfe51b 13-16,20-31,36,81,83
+crates/agentero-core/src/features/lifecycle.rs
+  s_370ca7c6dcf65d::t_5f4e3c462ba101 8,22-24,26-27,31,35,61-65,70,76-81
+crates/agentero-core/src/features/paper/import/download.rs
+  s_370ca7c6dcf65d::t_00440ec022881e 289
+crates/agentero-core/src/features/paper/import/mod.rs
+  s_370ca7c6dcf65d::t_34a183b47253e4 66,579-580,589
+src-tauri/Cargo.toml
+  s_370ca7c6dcf65d::t_3437d19e679ec6 28
+src-tauri/src/app/events_contract.rs
+  s_370ca7c6dcf65d::t_b40ac1a845345a 23,259,263-264,304-309
+src-tauri/src/app/mod.rs
+  s_370ca7c6dcf65d::t_189841c312f296 19,23,358-363
+src-tauri/src/app/open_request/mod.rs
+  s_370ca7c6dcf65d::t_e9fc092f2daea0 4
+src-tauri/src/app/window/commands.rs
+  s_370ca7c6dcf65d::t_c80bc5003f1af8 63
+src-tauri/src/architecture.rs
+  s_370ca7c6dcf65d::t_e43b270ba8abdd 1-106
+src-tauri/src/core/events_contract.rs
+  s_370ca7c6dcf65d::t_5ffc2eb64b9265 1-57
+src-tauri/src/core/mod.rs
+  s_370ca7c6dcf65d::t_90f14a9e2852b0 18,23
+src-tauri/src/core/window.rs
+  s_370ca7c6dcf65d::t_b66ba9799c3899 1-25
+src-tauri/src/features/agent/commands/remote.rs
+  s_370ca7c6dcf65d::t_9de9973a3a6fe5 114
+src-tauri/src/features/agent/tauri_host.rs
+  s_370ca7c6dcf65d::t_98f0bacfbc524b 18
+src-tauri/src/features/compile/mod.rs
+  s_370ca7c6dcf65d::t_ca1a48951065fe 21,23,38,40
+src-tauri/src/features/events_contract.rs
+  s_370ca7c6dcf65d::t_9073049b75845d 1-303
+src-tauri/src/features/experiments/service.rs
+  s_370ca7c6dcf65d::t_7d22867bfafd27 3
+src-tauri/src/features/lifecycle.rs
+  s_370ca7c6dcf65d::t_a7060d0f90c86b 10
+src-tauri/src/features/mod.rs
+  s_370ca7c6dcf65d::t_5aaf70d6a660a5 12,19-20
+src-tauri/src/features/paper/alphaxiv/commands.rs
+  s_370ca7c6dcf65d::t_a00132b25a55ba 31,33
+src-tauri/src/features/paper/catalog/commands.rs
+  s_370ca7c6dcf65d::t_1ba686865cfe83 891,893
+src-tauri/src/features/rtex/mod.rs
+  s_370ca7c6dcf65d::t_0b56a222d9e07c 118,305,308
+src-tauri/src/features/system/layout/commands.rs
+  s_370ca7c6dcf65d::t_17a109b6db6b1c 3
+src-tauri/src/features/system/settings/commands.rs
+  s_370ca7c6dcf65d::t_12ea253e80e7b2 294,405,567,569,673,675,1034,1036,1153,1155,1240,1242
+src-tauri/src/features/terminal/commands.rs
+  s_370ca7c6dcf65d::t_6a884d270cce83 1-2
+src-tauri/src/features/vault/review/commands.rs
+  s_370ca7c6dcf65d::t_f75e36f69dab52 19,21
+src-tauri/src/features/vault/watcher/mod.rs
+  s_370ca7c6dcf65d::t_0c6c2142150784 174,177
+src-tauri/src/lib.rs
+  s_370ca7c6dcf65d::t_e58cec442d0134 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f41ec4ce777eefed0f5692a62cde1601665e8c97",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+src-tauri/src/app/mod.rs
+  s_c1460c1b16520f::t_43d7f8486f730e 180-183
+src/hooks/use-native-menu-events.ts
+  s_c1460c1b16520f::t_e326dfa1e06ca8 23-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9388139f5eb986d8d8112825ff639aa7aed4c012",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

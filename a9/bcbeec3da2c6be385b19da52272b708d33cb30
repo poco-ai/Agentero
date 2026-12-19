@@ -1,0 +1,61 @@
+crates/agentero-core/src/features/paper/catalog/mod.rs
+  s_370ca7c6dcf65d::t_6745dd5c50b343 10
+crates/agentero-core/src/features/paper/catalog/query.rs
+  s_370ca7c6dcf65d::t_c22dce4057acd3 1-46
+src-tauri/src/features/paper/catalog/commands.rs
+  s_370ca7c6dcf65d::t_e242eca753165c 20-21,91,123,125-126
+src-tauri/src/features/paper/catalog/service.rs
+  s_370ca7c6dcf65d::t_214e354388174a 56,62-63
+src-tauri/src/integration/bridge/host.rs
+  s_370ca7c6dcf65d::t_e3dbb0ada58530 21,978
+src-tauri/src/integration/remote/commands.rs
+  s_61f665e455fad0::t_7dfa65d1321afc 728-729,731-735
+src/components/mobile/hooks/use-mobile-downloads.ts
+  s_370ca7c6dcf65d::t_f2ac740324d143 4,25
+src/components/mobile/hooks/use-mobile-papers.ts
+  s_370ca7c6dcf65d::t_b40fbeb0f1d9fc 2-3,78,139-141
+src/components/mobile/mobile-inbox.tsx
+  s_370ca7c6dcf65d::t_1d7bbfabf992fa 8-9,253,265,590
+src/components/mobile/mobile-library-page.tsx
+  s_370ca7c6dcf65d::t_49c0a4c561de26 18,96-107,348,351-353,550,553-556
+src/components/mobile/mobile-paper-details.tsx
+  s_370ca7c6dcf65d::t_5b44f7f06f3dcf 7,17,50,109
+src/lib/paper/api.ts
+  s_370ca7c6dcf65d::t_36803aaddfe8db 18,121
+src/lib/paper/catalog/bridge.ts
+  s_370ca7c6dcf65d::t_abd8f3495fd123 1-70
+src/lib/paper/catalog/queries.ts
+  s_370ca7c6dcf65d::t_002b70b6a81c45 1-42
+src/lib/paper/load-meta.ts
+  s_370ca7c6dcf65d::t_2b2183fc64990e 1,4,93,95-96,98-99
+src/lib/paper/paths.ts
+  s_370ca7c6dcf65d::t_ff1789d26b09ca 1-11
+src/lib/paper/wire.ts
+  s_370ca7c6dcf65d::t_b8d1503274f04d 5-15
+src/lib/vault/remote/remote-vault.ts
+  s_370ca7c6dcf65d::t_ffdc16a45eba90 205,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a9bcbeec3da2c6be385b19da52272b708d33cb30",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_61f665e455fad0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e2a-3825-7fd0-9366-8af14ccea4c7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

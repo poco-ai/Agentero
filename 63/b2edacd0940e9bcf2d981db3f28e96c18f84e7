@@ -1,0 +1,35 @@
+src/components/agent/agent-composer.tsx
+  s_370ca7c6dcf65d::t_2a6b8dd4258c52 86
+src/components/agent/chat-transcript.tsx
+  s_370ca7c6dcf65d::t_63f5ee73acd839 146
+src/components/agent/zen/agent-workspace.tsx
+  s_370ca7c6dcf65d::t_3f4d1175152181 46-50
+src/components/plaza/plaza-feeds-view.tsx
+  s_370ca7c6dcf65d::t_69822394011848 67
+src/lib/workspace/actions/mention-open.ts
+  s_370ca7c6dcf65d::t_c0ca34e0da90e3 18,25,61,73
+src/lib/workspace/agent-rail-surfaces.ts
+  s_370ca7c6dcf65d::t_cb38103767b51f 17,19,69-124
+test/agent-surface.test.ts
+  s_370ca7c6dcf65d::t_e65714d5ce5ec9 9
+test/mention-open.test.ts
+  s_370ca7c6dcf65d::t_d3845990a821f0 19,41
+test/plaza-feed.test.ts
+  s_370ca7c6dcf65d::t_f4139c3315b121 24,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "63b2edacd0940e9bcf2d981db3f28e96c18f84e7",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

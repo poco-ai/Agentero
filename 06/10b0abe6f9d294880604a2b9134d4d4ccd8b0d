@@ -1,0 +1,33 @@
+src/app/bootstrap/i18n.ts
+  s_370ca7c6dcf65d::t_20c70626750970 1-7
+src/main.tsx
+  s_370ca7c6dcf65d::t_7e1444f42af7ff 4-5
+test/library-venue-menu.test.ts
+  s_370ca7c6dcf65d::t_ef53fc30c076cb 5
+test/math-click-copy.test.ts
+  s_370ca7c6dcf65d::t_813a9c782e91ee 6
+test/plaza-huggingface.test.ts
+  s_370ca7c6dcf65d::t_37ce27fc764f09 6-7
+test/sidebar-note-rename.test.ts
+  s_370ca7c6dcf65d::t_c098fced2feea9 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0610b0abe6f9d294880604a2b9134d4d4ccd8b0d",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_600f65e63c74aa": 1,
+    "t_e3f39daf7fe05a": 1
+  }
+}

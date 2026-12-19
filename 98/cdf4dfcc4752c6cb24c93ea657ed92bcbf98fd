@@ -1,0 +1,39 @@
+src-tauri/src/app/vault_session/lifecycle.rs
+  s_370ca7c6dcf65d::t_4d4e38913bfb16 28-30,62-73,88-89,91-95
+src-tauri/src/features/jobs/scheduler.rs
+  s_370ca7c6dcf65d::t_75e639b18151bd 644-645,650-662,1065-1075,1091,1388,1394,1401-1402,1404
+  s_370ca7c6dcf65d::t_4d4e38913bfb16 777-779,793
+  s_370ca7c6dcf65d::t_9f13b3955d0bb9 767-769,1650-1652,1663-1716
+  s_370ca7c6dcf65d::t_4b3972748d7e74 1064
+src-tauri/src/core/vault_session.rs
+  s_370ca7c6dcf65d::t_75e639b18151bd 39,86,92-96,99-106,109,114,229-238,286
+  s_370ca7c6dcf65d::t_9f13b3955d0bb9 43,49-61,87-91,98,107-108,110-113,239-240,243
+  s_370ca7c6dcf65d::t_4d4e38913bfb16 3,36-37,278,282-285
+  s_370ca7c6dcf65d::t_23da5b0c35ffbc 97,115,287
+src-tauri/src/features/jobs/runner.rs
+  s_370ca7c6dcf65d::t_9f13b3955d0bb9 75-82
+src-tauri/src/features/paper/import/job_commands.rs
+  s_370ca7c6dcf65d::t_9f13b3955d0bb9 9,61-64,106-109,111-114,122-128,171-174,200-208,233-236,280-288,827-832,848-861,870-878
+src-tauri/src/features/paper/import/job_runners.rs
+  s_370ca7c6dcf65d::t_75e639b18151bd 10,12,93,148,183,327,358,364-367,373,375,407,414,427,434
+src-tauri/src/features/paper/analyze/refs/mod.rs
+  s_370ca7c6dcf65d::t_75e639b18151bd 218-220,227
+src-tauri/src/features/jobs/queue.rs
+  s_370ca7c6dcf65d::t_3022c1d9f06ca1 260-267,269,272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "98cdf4dfcc4752c6cb24c93ea657ed92bcbf98fd",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,267 @@
+src/App.tsx
+  s_370ca7c6dcf65d::t_bd768cb8eb80c9 117-130
+src/app/bootstrap/lifecycle.ts
+  s_370ca7c6dcf65d::t_6c67dede465039 49,86
+src/components/agent/agent-history.tsx
+  s_370ca7c6dcf65d::t_33e35bbb32d966 66
+src/components/agent/hooks/use-agent-composer.ts
+  s_370ca7c6dcf65d::t_1c85fce1a5b30a 829
+src/components/agent/hooks/use-swarm-chat-bridge.ts
+  s_370ca7c6dcf65d::t_dcfe7c36884cf4 46
+src/components/agent/swarm/swarm-side-pane.tsx
+  s_370ca7c6dcf65d::t_a17f0b8731fa3c 43
+src/components/dialogs/alphaxiv-import-dialog.tsx
+  s_370ca7c6dcf65d::t_af33503ee46c70 43-47
+src/components/dialogs/word-citation-dialog.tsx
+  s_370ca7c6dcf65d::t_ab24fcf7a039da 23
+src/components/editor/markdown-editor.tsx
+  s_370ca7c6dcf65d::t_722ebfb5c65701 120-124
+src/components/editor/plugins/research-table-plugin.tsx
+  s_370ca7c6dcf65d::t_4b8ffb4fbaebdf 28
+src/components/experiments/campaign-view.tsx
+  s_370ca7c6dcf65d::t_b2aab60dad1b40 45
+src/components/experiments/experiments-panel.tsx
+  s_370ca7c6dcf65d::t_bf2fc47f1100dd 35
+src/components/experiments/servers-pane.tsx
+  s_370ca7c6dcf65d::t_1c37089b14a7ed 41
+src/components/library/hooks/use-library-pdf-drop.ts
+  s_370ca7c6dcf65d::t_47fac316f33f67 18
+src/components/library/library-folder-name-dialog.tsx
+  s_370ca7c6dcf65d::t_e220fb4a686a5a 16-19
+src/components/library/library-row-menu.tsx
+  s_370ca7c6dcf65d::t_b131020ca45826 63
+src/components/library/papers-library.tsx
+  s_370ca7c6dcf65d::t_e41081d34cce51 140,162-168
+src/components/mobile/hooks/use-mobile-agent-chat.ts
+  s_370ca7c6dcf65d::t_32983fa18fcaaf 38
+src/components/mobile/mobile-app.tsx
+  s_370ca7c6dcf65d::t_89cebd5e5f71c9 32
+src/components/mobile/mobile-inbox.tsx
+  s_370ca7c6dcf65d::t_363e55f2a39d07 9
+src/components/mobile/mobile-library-page.tsx
+  s_370ca7c6dcf65d::t_aeb8b78f7dce59 20
+src/components/mobile/mobile-reader-notes.tsx
+  s_370ca7c6dcf65d::t_c318b7096a4362 25
+src/components/onboarding/onboarding-root.tsx
+  s_370ca7c6dcf65d::t_76b5fcf756e0c1 38-41
+src/components/onboarding/steps/proxy-step.tsx
+  s_370ca7c6dcf65d::t_5df886cff3ac0c 12
+src/components/plaza/plaza-arxiv-rec-view.tsx
+  s_370ca7c6dcf65d::t_c34db048f9e45b 51
+src/components/plaza/plaza-ccf-deadlines-view.tsx
+  s_370ca7c6dcf65d::t_e4621498b00abb 41
+src/components/plaza/plaza-feeds-view.tsx
+  s_370ca7c6dcf65d::t_83813b71099296 44
+src/components/plaza/plaza-huggingface-view.tsx
+  s_370ca7c6dcf65d::t_a1ea1c53bcd97c 55
+src/components/research-chart/chart-panel.tsx
+  s_370ca7c6dcf65d::t_7f000299f7bc67 22
+src/components/research-table/table-grid.tsx
+  s_370ca7c6dcf65d::t_be4ef69d979f46 19
+src/components/research-table/table-toolbar.tsx
+  s_370ca7c6dcf65d::t_7e9156ee0f9ad9 57
+src/components/research-table/table-viewer.tsx
+  s_370ca7c6dcf65d::t_1efe3ac69c4b0e 41
+src/components/settings/capabilities.tsx
+  s_370ca7c6dcf65d::t_ba95f9d864be6c 27
+src/components/settings/desktop-apps-rows.tsx
+  s_370ca7c6dcf65d::t_797f7687c3f777 13
+src/components/settings/panes/about-pane.tsx
+  s_370ca7c6dcf65d::t_58062c2bb2fbeb 42
+src/components/settings/panes/account-pane.tsx
+  s_370ca7c6dcf65d::t_2026c9860491ca 46
+src/components/settings/panes/activity-pane.tsx
+  s_370ca7c6dcf65d::t_db23bd3a0d1ebc 28
+src/components/settings/panes/agent-pane.tsx
+  s_370ca7c6dcf65d::t_b90a65d803391c 42
+src/components/settings/panes/agent/agent-default-block.tsx
+  s_370ca7c6dcf65d::t_8986c8e13f6a7a 29
+src/components/settings/panes/agent/agent-user-agent-block.tsx
+  s_370ca7c6dcf65d::t_27ba356debda23 20
+src/components/settings/panes/agent/instructions-block.tsx
+  s_370ca7c6dcf65d::t_7bafd61b8a2aba 33
+src/components/settings/panes/agent/use-agent-catalog.ts
+  s_370ca7c6dcf65d::t_d2224f22279c70 21
+src/components/settings/panes/agent/use-agent-uninstall.ts
+  s_370ca7c6dcf65d::t_df238355449e22 16
+src/components/settings/panes/experimental-pane.tsx
+  s_370ca7c6dcf65d::t_c0407c53577cf3 35
+src/components/settings/panes/general-pane.tsx
+  s_370ca7c6dcf65d::t_d5cef3ac104642 40
+src/components/settings/panes/general/alphaxiv-auth-card.tsx
+  s_370ca7c6dcf65d::t_780863318998cb 22
+src/components/settings/panes/general/carsi-access-block.tsx
+  s_370ca7c6dcf65d::t_0211e28a00db3f 10
+src/components/settings/panes/general/connector-settings-block.tsx
+  s_370ca7c6dcf65d::t_b0a91dc55f682d 23
+src/components/settings/panes/general/finder-integration-row.tsx
+  s_370ca7c6dcf65d::t_f37c47e5fad300 15
+src/components/settings/panes/general/mcp-settings-block.tsx
+  s_370ca7c6dcf65d::t_cf4239b5c1c936 34
+src/components/settings/panes/general/openreview-auth-row.tsx
+  s_370ca7c6dcf65d::t_7fb54312bcfd8a 17
+src/components/settings/panes/general/privacy-settings-block.tsx
+  s_370ca7c6dcf65d::t_8fe3258b5cb400 12
+src/components/settings/panes/layout-pane.tsx
+  s_370ca7c6dcf65d::t_9507828e46c303 93-97
+src/components/settings/panes/remote-access-pane.tsx
+  s_370ca7c6dcf65d::t_6be02b31ef7e58 35
+src/components/settings/panes/sync-pane.tsx
+  s_370ca7c6dcf65d::t_b6bcf4af0a1328 69-73
+src/components/settings/panes/translate-pane.tsx
+  s_370ca7c6dcf65d::t_98437a9e03619c 54
+src/components/settings/settings-native-root.tsx
+  s_370ca7c6dcf65d::t_971ade976053d9 7
+src/components/settings/shortcut-recorder.tsx
+  s_370ca7c6dcf65d::t_8136a7058afc08 8
+src/components/settings/word-settings.tsx
+  s_370ca7c6dcf65d::t_3cdbb3f90ff468 9
+src/components/shell/palette-commands.ts
+  s_370ca7c6dcf65d::t_48a8b7950c0092 40-46
+src/components/shell/sidebar-diff-view.tsx
+  s_370ca7c6dcf65d::t_d67f467fcaadf3 51
+src/components/shell/sidebar-files-panel.tsx
+  s_370ca7c6dcf65d::t_297dea74e377cf 47
+src/components/shell/sidebar-terminal-panel.tsx
+  s_370ca7c6dcf65d::t_71e9676c762ac8 18
+src/components/shell/vault-sidebar.tsx
+  s_370ca7c6dcf65d::t_b7c575744c4432 71-81
+src/components/sidebar/file-tree/hooks/use-tree-drag-drop.ts
+  s_370ca7c6dcf65d::t_28195dec427f14 21
+src/components/sidebar/paper-info-panel.tsx
+  s_370ca7c6dcf65d::t_8ab2297636ea0b 90
+src/components/viewer/panels/references-panel.tsx
+  s_370ca7c6dcf65d::t_15e29559f3e8a9 65-69
+src/components/viewer/panels/references/citation-card.tsx
+  s_370ca7c6dcf65d::t_b5f878b036c81a 50
+src/components/viewer/panels/references/claim-card.tsx
+  s_370ca7c6dcf65d::t_0a506435befe19 39
+src/components/viewer/pdf/hooks/use-pdf-bookmark-editor.ts
+  s_370ca7c6dcf65d::t_486598ce0b306a 19
+src/components/viewer/pdf/hooks/use-pdf-citations.ts
+  s_370ca7c6dcf65d::t_77c980bb90ba27 83
+src/components/viewer/pdf/hooks/use-pdf-layout-run.ts
+  s_370ca7c6dcf65d::t_27b9cb9e370883 40
+src/components/viewer/pdf/hooks/use-pdf-viewer-handle.ts
+  s_370ca7c6dcf65d::t_e225c2bbf85837 45
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_370ca7c6dcf65d::t_ddcb9686e0ebeb 206
+src/components/viewer/pdf/plain-pdf-viewer.tsx
+  s_370ca7c6dcf65d::t_9b862f33c40b7f 69
+src/components/workspace/doc-view.tsx
+  s_370ca7c6dcf65d::t_bf026d1328850d 27
+src/components/workspace/dock-workspace.tsx
+  s_370ca7c6dcf65d::t_f0028ecbe6a47a 71
+src/components/workspace/open-with-menu.tsx
+  s_370ca7c6dcf65d::t_7a859fa65c2e24 39
+src/components/writing/writing-cloud-context.tsx
+  s_370ca7c6dcf65d::t_156d0060453851 14
+src/components/writing/writing-cloud-controls.tsx
+  s_370ca7c6dcf65d::t_f665b2b967ad0b 29
+src/components/writing/writing-pdf-bar.tsx
+  s_370ca7c6dcf65d::t_7d7059cbadcbf3 42
+src/hooks/use-agent-tool-lifecycle.ts
+  s_370ca7c6dcf65d::t_c86fcc42d1cad0 23
+src/hooks/use-app-bootstrap.ts
+  s_370ca7c6dcf65d::t_e0d8617b4323d5 32
+src/hooks/use-cloud-vaults.ts
+  s_370ca7c6dcf65d::t_692ae523b19c1d 5
+src/hooks/use-config-reminders.ts
+  s_370ca7c6dcf65d::t_569e1d935ba308 18
+src/hooks/use-connector-sync.ts
+  s_370ca7c6dcf65d::t_c93d3f9c07c506 20
+src/hooks/use-external-file-drop.ts
+  s_370ca7c6dcf65d::t_f84eec5dc31d89 9
+src/hooks/use-host-node-status.ts
+  s_370ca7c6dcf65d::t_8cf5e6712ff08c 24
+src/hooks/use-institution-proxy-health.ts
+  s_370ca7c6dcf65d::t_4c6014dd0d5388 7
+src/hooks/use-mcp-sync.ts
+  s_370ca7c6dcf65d::t_3b7223288eb8d1 20
+src/hooks/use-shell-layout.ts
+  s_370ca7c6dcf65d::t_3bfdc55e5346dc 33
+src/hooks/use-workspace-cli.ts
+  s_370ca7c6dcf65d::t_9f7b3bca489ba6 25,138
+src/lib/agent/mention-open.ts
+  s_370ca7c6dcf65d::t_c4f55412794309 19
+src/lib/agent/runtime/turn-submit.ts
+  s_370ca7c6dcf65d::t_959174524b628c 95
+src/lib/agent/selection-navigation.ts
+  s_370ca7c6dcf65d::t_7e7542527c207f 4
+src/lib/experiments/lab-store.ts
+  s_370ca7c6dcf65d::t_1ef1bb09c6c3ac 31
+src/lib/paper/coolpapers.ts
+  s_370ca7c6dcf65d::t_87ed3c75047475 18-22
+src/lib/paper/import-actions.ts
+  s_370ca7c6dcf65d::t_19849c39620c49 45-49
+src/lib/paper/library-actions.ts
+  s_370ca7c6dcf65d::t_e27020183598fc 56-60
+src/lib/paper/openreview-download.ts
+  s_370ca7c6dcf65d::t_b9e704f473cb43 9
+src/lib/pdf/ask/run-turn.ts
+  s_370ca7c6dcf65d::t_05a7fa373c72c1 27
+src/lib/pdf/layout/provider-config.ts
+  s_370ca7c6dcf65d::t_c071b22b654e19 20
+src/lib/plaza/import.ts
+  s_370ca7c6dcf65d::t_b2fca857cdb447 25-29
+src/lib/review/store.ts
+  s_370ca7c6dcf65d::t_6d9e3720a57370 13
+src/lib/settings/reminders.ts
+  s_370ca7c6dcf65d::t_30aac945f6ca56 18
+src/lib/shell/commands/menu-contributions.ts
+  s_370ca7c6dcf65d::t_21467e466576fb 12
+src/lib/shell/doc-window.ts
+  s_370ca7c6dcf65d::t_f439b03a05a9a4 14
+src/lib/shell/leaf.ts
+  s_370ca7c6dcf65d::t_619d053390f22e 14
+src/lib/shell/perf-run.ts
+  s_370ca7c6dcf65d::t_d79f6313ac57b4 88-90
+src/lib/shell/window-fullscreen.ts
+  s_370ca7c6dcf65d::t_fa5ceeab7adce2 8
+src/lib/sync/cloud-vaults.ts
+  s_370ca7c6dcf65d::t_90dd4e6a44f495 5
+src/lib/translate/api.ts
+  s_370ca7c6dcf65d::t_54f9b37624ba59 71-77
+src/lib/translate/selection/run-selection.ts
+  s_370ca7c6dcf65d::t_fff4d8caa9c5e9 21
+src/lib/update/service.ts
+  s_370ca7c6dcf65d::t_81b86f3181eb04 6
+src/lib/vault/store.ts
+  s_370ca7c6dcf65d::t_5ceb257d3d48e9 13
+src/lib/web-view/cookie-import-task.ts
+  s_370ca7c6dcf65d::t_4780f299afcaa6 22
+src/lib/wiki/actions.ts
+  s_370ca7c6dcf65d::t_27f0ff9dc332e3 13
+src/lib/workspace/actions/citation-actions.ts
+  s_370ca7c6dcf65d::t_1e0b53b360e6bd 26
+src/lib/workspace/actions/tex-actions.ts
+  s_370ca7c6dcf65d::t_b99f559e9e02c6 13
+src/lib/workspace/paper-note-rename.ts
+  s_370ca7c6dcf65d::t_6ba794ed7dbbc1 15
+test/import-jobs.test.ts
+  s_370ca7c6dcf65d::t_9cfe72b55b51b9 185-188
+test/library-tasks.test.ts
+  s_370ca7c6dcf65d::t_6fc6901616c11b 202-205
+test/menu-contributions.test.ts
+  s_370ca7c6dcf65d::t_bd14423ddc5a26 7
+test/rename-path-failure.test.ts
+  s_370ca7c6dcf65d::t_7495afd9fc377d 11
+test/vault-remote-disconnect.test.ts
+  s_370ca7c6dcf65d::t_cb3d9a44d94a3f 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5fadcdf67488afaf756d549f64f74137f22b0112",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

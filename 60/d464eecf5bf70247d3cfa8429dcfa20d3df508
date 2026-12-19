@@ -1,0 +1,30 @@
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  s_370ca7c6dcf65d::t_194ad66ed49130 415-451,1898-1936,1943,2017-2023
+crates/agentero-core/src/features/paper/catalog/reading_progress.rs
+  s_370ca7c6dcf65d::t_194ad66ed49130 17,70-80,148
+crates/agentero-core/src/features/vault/trash/mod.rs
+  s_370ca7c6dcf65d::t_194ad66ed49130 301-306
+crates/agentero-core/src/features/paper/catalog/copy_paper.rs
+  s_370ca7c6dcf65d::t_194ad66ed49130 7,24-25,32-42,44-51
+crates/agentero-core/src/features/paper/catalog/transfer.rs
+  s_370ca7c6dcf65d::t_194ad66ed49130 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "60d464eecf5bf70247d3cfa8429dcfa20d3df508",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_194ad66ed49130": 1
+  }
+}

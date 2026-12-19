@@ -1,0 +1,25 @@
+src-tauri/src/app/vault_session/lifecycle.rs
+  s_c1460c1b16520f::t_90c536acfea0de 57,59-71
+src-tauri/src/core/vault_session.rs
+  s_c1460c1b16520f::t_1eac413a12c55d 29,66-84,167,199
+src-tauri/src/features/jobs/runner.rs
+  s_c1460c1b16520f::t_f1564f08626719 52
+src-tauri/src/features/jobs/scheduler.rs
+  s_c1460c1b16520f::t_6da6342dc30b93 658-682
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ec17f6907320b21ab04787e6b1ba8f456567105d",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

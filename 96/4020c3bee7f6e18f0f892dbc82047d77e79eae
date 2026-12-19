@@ -1,0 +1,20 @@
+crates/agentero-core/src/features/paper/catalog/mod.rs
+  h_9c6f47a8199ae5 289-301,307-324,460-500
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  h_9c6f47a8199ae5 416-421,426-440,1013,1025,1844-1854,1864-1870,1873-1878,1899-1903,1935,1938-1939,1942
+crates/agentero-core/src/features/vault/trash/mod.rs
+  h_9c6f47a8199ae5 17,20,42-45,101-106,143-144,391-392,397-406,556
+crates/agentero-remote/src/trash_bridge.rs
+  h_9c6f47a8199ae5 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "964020c3bee7f6e18f0f892dbc82047d77e79eae",
+  "prompts": {},
+  "humans": {
+    "h_9c6f47a8199ae5": {
+      "author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

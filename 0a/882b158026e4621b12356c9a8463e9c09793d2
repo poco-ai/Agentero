@@ -1,0 +1,25 @@
+src/lib/shell/leaf.ts
+  s_370ca7c6dcf65d::t_9187d4f0a2c512 26,103,106-107,121-122,147-157
+src/lib/vault/actions.ts
+  s_370ca7c6dcf65d::t_1dd59d69843af3 1-2,566-567,584-588,606-622,629,633,643,654
+src/lib/workspace/persistence.ts
+  s_370ca7c6dcf65d::t_1ece9151677b68 1,507-511,536-540
+src/lib/workspace/resource-change.ts
+  s_370ca7c6dcf65d::t_f3e3d8c372035c 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0a882b158026e4621b12356c9a8463e9c09793d2",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+test/scripts/create-demo-vault.mjs
+  s_370ca7c6dcf65d::t_24e4553c6d620c 8,31-33,526,720-721,724-725,727-732,939
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a772b82bb2d103437a7516b75bc17fda7f6f1556",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

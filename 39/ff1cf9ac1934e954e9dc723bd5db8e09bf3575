@@ -1,0 +1,19 @@
+src/generated/bindings.ts
+  s_370ca7c6dcf65d::t_02af3b9ff1a4f8 5659,5799,5808,6488-6492,8969-8970,12156,12189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "39ff1cf9ac1934e954e9dc723bd5db8e09bf3575",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

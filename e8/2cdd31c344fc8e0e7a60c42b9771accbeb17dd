@@ -1,0 +1,124 @@
+src/components/library/library-selection-bar.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 16-17
+src/components/sidebar/file-tree/tree-context-menu.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 17
+  s_370ca7c6dcf65d::t_3343c5553c64d9 16
+src/components/viewer/panels/references-panel.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 19
+src/components/shared/floating-menu.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-82
+src/components/agent/rendering/formula-context-menu.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 4-7
+src/components/agent/pi-project-trust-notice.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 4
+src/components/editor/overlays/slash-command-menu.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 28
+src/components/shared/pill.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-86
+src/components/shared/quiet-icon-button.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-34
+src/components/viewer/html-viewer.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 4
+src/components/shared/selection-pill.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 4
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-3,5-115
+src/hooks/use-highlighted-code.ts
+  s_370ca7c6dcf65d::t_5820879f3b40bc 3
+src/components/viewer/pdf/chrome/pdf-force-layout-button.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 4
+src/components/editor/overlays/wiki-link-suggestion.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 22
+src/components/sidebar/paper-info-panel.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 47
+src/components/agent/rendering/openui/components/paper-card.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 5
+src/components/shared/shimmer.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-36
+src/components/graph/graph-view.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 6
+src/components/experiments/experiments-panel.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 20
+src/components/shell/sidebar-browser-panel.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 12
+components.json
+  s_370ca7c6dcf65d::t_5820879f3b40bc 19
+src/components/viewer/panels/annotations-panel.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 9
+src/components/paper/paper-title.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 4
+src/components/workspace/dock-workspace.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 40
+src/components/shared/viewport-floating.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-125
+src/components/shared/highlighter.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-100
+src/components/plaza/plaza-feeds-view.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 22-26
+src/components/viewer/panels/references/citation-card.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 24
+src/components/viewer/local-html-viewer.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 4
+src/components/viewer/pdf/layers/comment-cards-layer.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 52
+src/components/viewer/panels/figures-panel.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 18
+src/components/agent/composer/composer-customize-dialog.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 43
+src/components/sidebar/file-tree/tree-selection-bar.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 9-10
+src/components/agent/chat-transcript.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 92
+src/components/plaza/plaza-view.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 12
+src/components/viewer/image-viewer.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 2
+src/components/graph/graph-inspector-card.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 5
+src/components/viewer/pdf/cards/ask-popover.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 44
+src/components/plaza/plaza-huggingface-view.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 33
+src/components/viewer/pdf/chrome/pdf-element-selection-hint.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 23
+src/components/graph/graph-paper-cover-card.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 11
+src/components/viewer/panels/references/audit-summary.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 21
+src/components/shared/empty-state.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-18
+src/components/shared/math-text.tsx
+  s_370ca7c6dcf65d::t_5820879f3b40bc 1-81
+src/components/shell/right-sidebar.tsx
+  s_8abad4e883f125::t_90be5c5548de2b 44
+AGENTS.md
+  s_370ca7c6dcf65d::t_5820879f3b40bc 18
+test/agent-code-highlight.test.ts
+  s_370ca7c6dcf65d::t_bc5c0ebf0becdf 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e82cdd31c344fc8e0e7a60c42b9771accbeb17dd",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_8abad4e883f125": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e3b-060f-7da1-9e56-f4cf61607fee",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5820879f3b40bc": 10
+  }
+}

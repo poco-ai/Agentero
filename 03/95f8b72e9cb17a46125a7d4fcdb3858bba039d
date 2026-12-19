@@ -1,0 +1,50 @@
+src/lib/agent/runtime/session-controller.ts
+  s_370ca7c6dcf65d::t_9f1f00a78b880d 1-2,219,245,250-257,262,277,292,307,351,362,392,400,408,416,424,439,454,522-523
+crates/agentero-agent/src/runtime/gates.rs
+  s_39a645464cea79::t_5b744dfa3a70e8 153
+  s_370ca7c6dcf65d::t_418c7219805207 40-53,56-62,64,67,69-84,87,89-107,109-123,126-152
+src/components/agent/hooks/use-agent-permission-surfaces.ts
+  s_370ca7c6dcf65d::t_9f1f00a78b880d 41,131,145,148,164,167,183,187
+src-tauri/src/features/agent/commands/session.rs
+  s_370ca7c6dcf65d::t_418c7219805207 183,188-190,196-217
+src-tauri/src/integration/bridge/host.rs
+  s_370ca7c6dcf65d::t_418c7219805207 1142,1150,1159
+crates/agentero-agent/src/service.rs
+  s_370ca7c6dcf65d::t_418c7219805207 115,119,125,134,140,150
+crates/agentero-agent/src/acp/interaction.rs
+  s_370ca7c6dcf65d::t_418c7219805207 435-439,445-446,478-482,489-490,539-543,550-551
+src/hooks/use-tauri-event.ts
+  s_370ca7c6dcf65d::t_9f1f00a78b880d 12,29,42,48,52-66,69
+src/components/agent/use-agent-panel.ts
+  s_370ca7c6dcf65d::t_9f1f00a78b880d 273,396,409
+  s_370ca7c6dcf65d::t_55fc56cf1febc8 410
+src-tauri/src/features/agent/commands/interaction.rs
+  s_370ca7c6dcf65d::t_418c7219805207 18,22-26,32,36-40,46,50-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0395f8b72e9cb17a46125a7d4fcdb3858bba039d",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_39a645464cea79": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28dc7-9bbf-71d2-9e8d-e8d40804ea3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5b744dfa3a70e8": 2
+  }
+}

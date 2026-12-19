@@ -1,0 +1,25 @@
+src/components/agent/use-agent-panel.ts
+  s_370ca7c6dcf65d::t_4c3b798033f5d6 63,69,72,620-623,632-633,642,644,665,723
+src/lib/shell/window-events.ts
+  s_370ca7c6dcf65d::t_4c3b798033f5d6 92
+src/lib/shell/workspace-broadcast.ts
+  s_370ca7c6dcf65d::t_4c3b798033f5d6 31,35,42-43,113-120,122,125-127,271-275,295,335
+src-tauri/src/app/window/commands.rs
+  s_370ca7c6dcf65d::t_baa8940fb52fb9 326,351-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f968d845f2f0215b30c4aeeabdc7bf13c2dd86d9",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+crates/agentero-core/src/features/settings/schema.rs
+  s_370ca7c6dcf65d::t_cb5e167ac495f8 122-123,658
+crates/agentero-core/src/features/settings/store.rs
+  s_370ca7c6dcf65d::t_cb5e167ac495f8 112-127,133-152,155,542,590,641,690,708
+crates/agentero-core/src/http.rs
+  s_370ca7c6dcf65d::t_cb5e167ac495f8 61,74-79,83-85
+src-tauri/src/features/system/settings/commands.rs
+  s_370ca7c6dcf65d::t_cb5e167ac495f8 1123,1138,1141-1145,1147-1151
+src/lib/settings/store.ts
+  s_370ca7c6dcf65d::t_961b90f47b6fe6 210-213,218,259,261,263-264,274-275,277-278,280-287,289-310,329-331,372,375,377,379-385
+src/lib/settings/types.ts
+  s_370ca7c6dcf65d::t_4d08a8c5fdc926 207
+test/institution-proxy-settings.test.ts
+  s_370ca7c6dcf65d::t_224ef8261245e4 474,594
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "11d4883f2466c9e2862854a11fc92df47027c8f3",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

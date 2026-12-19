@@ -1,0 +1,45 @@
+src/App.tsx
+  s_370ca7c6dcf65d::t_73391b8d286422 115
+src/components/dialogs/external-rename-dialog.tsx
+  s_370ca7c6dcf65d::t_22c48b8f007f3a 29
+src/components/editor/hooks/use-wikilink-editing.ts
+  s_370ca7c6dcf65d::t_0a9a24a6e93be7 13
+src/components/editor/markdown-editor.tsx
+  s_370ca7c6dcf65d::t_e3eca5d8ebea50 132
+src/components/editor/nodes/block/block-handle-menu.tsx
+  s_370ca7c6dcf65d::t_8bedfe5c153be2 41
+src/components/editor/plugins/wikilink-plugin.tsx
+  s_370ca7c6dcf65d::t_b5f74aeb63830d 6
+src/components/selection/selection-chat-popover.tsx
+  s_370ca7c6dcf65d::t_3ea2502eeaf114 22
+src/components/shell/sidebar-file-view.tsx
+  s_370ca7c6dcf65d::t_bea0cdebd619cc 22
+src/components/workspace/workspace-host.tsx
+  s_370ca7c6dcf65d::t_077dd07967cce6 57
+src/lib/wiki/store.ts
+  s_370ca7c6dcf65d::t_e0b510372da5f7 17-18,160,170,199,214
+src/lib/workspace/actions/wiki-rename.ts
+  s_370ca7c6dcf65d::t_baee8670633cc6 9,11,48,141
+src/lib/workspace/vault-actions.ts
+  s_370ca7c6dcf65d::t_f4b94dbb0998e6 113
+test/editor-wikilink-projection.test.ts
+  s_370ca7c6dcf65d::t_30815b1e09e175 11
+test/markdown-selection-lines-registry.test.ts
+  s_370ca7c6dcf65d::t_26661ee46682aa 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8f42372e031f9a597291dd5fe5c6599ebe630981",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+src/lib/jobs/job-store.ts
+  s_370ca7c6dcf65d::t_5d3779f5c81ecb 19-33,71,107,134,155-170,185,245-259,271,288
+src/lib/jobs/job-center.ts
+  s_370ca7c6dcf65d::t_5d3779f5c81ecb 545,547-552,554-555,599-602
+src/lib/jobs/background-tasks.ts
+  s_370ca7c6dcf65d::t_5d3779f5c81ecb 66,274,298,320
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "247ec20823b423dae7bced010275dfbc377c6220",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

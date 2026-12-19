@@ -1,0 +1,24 @@
+crates/agentero-agent/Cargo.toml
+  s_c1460c1b16520f::t_ad5c4be2656f1b 43
+Cargo.lock
+  s_c1460c1b16520f::t_5b4ff3dcf75878 185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ffdb35a38c3eb07a60ad1fbccd4e41d5aa35c1fb",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ad5c4be2656f1b": 6
+  }
+}

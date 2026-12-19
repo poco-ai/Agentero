@@ -1,0 +1,23 @@
+.github/workflows/ci.yml
+  s_370ca7c6dcf65d::t_b3f02328d6d614 211-219
+AGENTS.md
+  s_370ca7c6dcf65d::t_09e94ff937b29c 20,28,34
+scripts/check-domains.mjs
+  s_370ca7c6dcf65d::t_7aab310af23f08 12,39,45,51,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4f8712bb7ee15b7abd769f47c18524dc128de460",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+test/sidebar-note-rename.test.ts
+  s_370ca7c6dcf65d::t_30759e0d5f7653 70-73
+src/lib/vault/fs.ts
+  s_370ca7c6dcf65d::t_da0897df5053f6 2,5,253-271
+  s_370ca7c6dcf65d::t_eb084f48e8f863 272
+test/tex-save-compile.test.ts
+  s_370ca7c6dcf65d::t_da0897df5053f6 21-28
+src/generated/bindings.ts
+  s_370ca7c6dcf65d::t_da0897df5053f6 286
+src/components/shell/doc-window-root.tsx
+  s_370ca7c6dcf65d::t_30759e0d5f7653 303-319
+src/lib/vault/index.ts
+  s_370ca7c6dcf65d::t_da0897df5053f6 2
+src-tauri/src/app/handlers.rs
+  s_370ca7c6dcf65d::t_da0897df5053f6 125
+src-tauri/src/features/vault/commands.rs
+  s_370ca7c6dcf65d::t_b7d436f37339c1 118-124
+  s_370ca7c6dcf65d::t_da0897df5053f6 98-117,125
+crates/agentero-core/src/fs/store.rs
+  s_370ca7c6dcf65d::t_30759e0d5f7653 150-183
+src/lib/workspace/tabs/notes-split.ts
+  s_370ca7c6dcf65d::t_da0897df5053f6 385,477
+src/lib/workspace/persistence.ts
+  s_370ca7c6dcf65d::t_30759e0d5f7653 1,21,204-212,222-224,229,320,367-368,377,412,421-442,445,490,510-511,523-527,533,536-543,545-556,558,561-592,603-604,624,648,650-658
+test/markdown-split-persistence.test.ts
+  s_370ca7c6dcf65d::t_da0897df5053f6 20-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "15c7824c8683513dcd93e6f86031b06f2e550e9c",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b6103ed1567096": 1
+  }
+}

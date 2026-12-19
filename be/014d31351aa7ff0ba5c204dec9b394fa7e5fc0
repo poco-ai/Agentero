@@ -1,0 +1,85 @@
+.dependency-cruiser.cjs
+  s_370ca7c6dcf65d::t_e65e6fd76414bc 12,14
+src/app/bootstrap/lifecycle.ts
+  s_370ca7c6dcf65d::t_3d39383fba4282 85
+src/components/dialogs/alphaxiv-import-dialog.tsx
+  s_370ca7c6dcf65d::t_52b8e4fe5a5cf0 53
+src/components/editor/toolbar/markdown-toolbar.tsx
+  s_370ca7c6dcf65d::t_defa572253478b 63
+src/components/library/library-row-menu.tsx
+  s_370ca7c6dcf65d::t_365aa6b99f0fd0 58,68
+src/components/library/papers-library.tsx
+  s_370ca7c6dcf65d::t_268e9c520752e2 161
+src/components/shell/app-dialogs.tsx
+  s_370ca7c6dcf65d::t_8f99dfeed8114f 36
+src/components/shell/sidebar-graph-panel.tsx
+  s_370ca7c6dcf65d::t_f539010b978447 12
+src/components/shell/vault-sidebar.tsx
+  s_370ca7c6dcf65d::t_4bd0d9d74fbf83 79-83
+src/components/workspace/workspace-host.tsx
+  s_370ca7c6dcf65d::t_b51add5938f6c3 24,59
+src/hooks/use-interactive-tasks.ts
+  s_370ca7c6dcf65d::t_345580b3fd9a4e 17
+src/hooks/use-window-vault-hold.ts
+  s_370ca7c6dcf65d::t_98cc6b29c8eaba 15
+src/lib/paper/alphaxiv-import.ts
+  s_370ca7c6dcf65d::t_00cbaf0f7390ef 143-145,241
+src/lib/paper/alphaxiv-notes.ts
+  s_370ca7c6dcf65d::t_b9b7da5cd873bc 3,54,61-63,72-109
+src/lib/paper/import/connector-tasks.ts
+  s_370ca7c6dcf65d::t_ae736ce2e282e0 18
+src/lib/paper/library-actions.ts
+  s_452a9bf1ba0987::t_29271caadfb93a 1,225,303-306
+src/lib/paper/library-store.ts
+  s_370ca7c6dcf65d::t_5376c8829b8560 8,21,153-166,242-243,245,249-251,253
+src/lib/paper/library-sync.ts
+  s_370ca7c6dcf65d::t_83cfbbd2e595d1 1,34,41
+src/lib/workspace/papers/actions.ts
+  s_370ca7c6dcf65d::t_31af28d0c310ed 1-190
+src/lib/workspace/papers/alphaxiv-import.ts
+  s_370ca7c6dcf65d::t_0142e6693d8c6b 1-259
+src/lib/workspace/papers/alphaxiv-notes.ts
+  s_370ca7c6dcf65d::t_e39afeab8440ca 1-70
+src/lib/workspace/papers/assets.ts
+  s_370ca7c6dcf65d::t_cc62d1c245f3be 1-136
+src/lib/workspace/papers/coolpapers.ts
+  s_370ca7c6dcf65d::t_a6f2da2dc9d767 24
+src/lib/workspace/papers/import-tasks.ts
+  s_370ca7c6dcf65d::t_3a7d5ee18dae1f 21
+src/lib/workspace/papers/reconcile.ts
+  s_370ca7c6dcf65d::t_be98cd9df9fef1 1-74
+src/lib/workspace/remap-tabs.ts
+  s_370ca7c6dcf65d::t_b3fc54d89a42f7 218
+test/alphaxiv-import-target.test.ts
+  s_370ca7c6dcf65d::t_834be86ef0483d 22
+test/import-jobs.test.ts
+  s_370ca7c6dcf65d::t_f283ad45ff1348 149-151,173,182
+test/paper-library-sync.test.ts
+  s_370ca7c6dcf65d::t_b7a186cb527686 29,31
+test/tabs.test.ts
+  s_370ca7c6dcf65d::t_0446826c89bb4e 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "be014d31351aa7ff0ba5c204dec9b394fa7e5fc0",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_452a9bf1ba0987": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e32-9aef-7d93-af4b-02799a48fabc",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

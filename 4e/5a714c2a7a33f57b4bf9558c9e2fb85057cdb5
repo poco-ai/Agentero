@@ -1,0 +1,27 @@
+src/components/agent/hooks/use-agent-composer.ts
+  s_39a645464cea79::t_18f3a8e31fc43b 31,55,101,825-829
+src/lib/agent/composer-focus.ts
+  s_39a645464cea79::t_24fbe9637ecdbb 7-10,18-19,99,102,107,109-116
+src/lib/agent/context-attach.ts
+  s_39a645464cea79::t_fc6815bc899908 1-6,8-10,13-16,18-26,28-43,45,48-102,105-174,176-177
+src/lib/agent/visual-context-store.ts
+  s_39a645464cea79::t_b65a01960c0803 303-325
+src/lib/shell/window-events.ts
+  s_39a645464cea79::t_13215e04bcc587 33,105-106,111-124,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4e5a714c2a7a33f57b4bf9558c9e2fb85057cdb5",
+  "prompts": {},
+  "sessions": {
+    "s_39a645464cea79": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28dc7-9bbf-71d2-9e8d-e8d40804ea3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

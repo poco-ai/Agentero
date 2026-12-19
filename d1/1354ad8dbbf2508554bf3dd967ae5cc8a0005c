@@ -1,0 +1,19 @@
+src-tauri/src/app/services.rs
+  s_370ca7c6dcf65d::t_418c7219805207 28,32-33,37,43,53,63,70-72,79-80,82-86,149-166,234,284-289,296-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d11354ad8dbbf2508554bf3dd967ae5cc8a0005c",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

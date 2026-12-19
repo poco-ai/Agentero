@@ -1,0 +1,28 @@
+src/lib/paper/reading-progress-store.ts
+  s_370ca7c6dcf65d::t_2236ba85594f30 8,15,32-45,48-60,72-93,104-105,115-117
+src/hooks/use-window-vault-hold.ts
+  s_370ca7c6dcf65d::t_2236ba85594f30 11,14,26,33,81-87,137-138
+src/lib/workspace/tabs/resources.ts
+  s_370ca7c6dcf65d::t_2236ba85594f30 6,60,88,97,108-109,126,161-167,170-171,210,414,495
+src/components/shell/feature-window-root.tsx
+  s_370ca7c6dcf65d::t_2236ba85594f30 60,78,84,148,152,365,378-379,381-401,424-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ef035a7c879e72b964ea94376ed8d9101f0a9515",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7c630b56d03d3a": 2
+  }
+}

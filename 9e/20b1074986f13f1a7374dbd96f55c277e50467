@@ -1,0 +1,35 @@
+src-tauri/src/app/events_contract.rs
+  s_370ca7c6dcf65d::t_d1c4dce3018e2d 269,303-313,320-341
+src-tauri/src/app/mod.rs
+  s_370ca7c6dcf65d::t_37779bfb1f7a60 606
+src-tauri/src/app/workspace_cli.rs
+  s_370ca7c6dcf65d::t_36b6d69207128f 11
+src-tauri/src/features/agent/commands/doctor.rs
+  s_370ca7c6dcf65d::t_f4d9766b0c046d 10,17-18
+src-tauri/src/features/agent/commands/remote.rs
+  s_370ca7c6dcf65d::t_8bedc7e9ad81f2 115
+src-tauri/src/features/experiments/service.rs
+  s_370ca7c6dcf65d::t_3197540ee639b9 4
+src-tauri/src/features/host_hooks.rs
+  s_370ca7c6dcf65d::t_2f1f6bb1f4a26b 20,40-52,77-79
+src-tauri/src/features/system/layout/commands.rs
+  s_370ca7c6dcf65d::t_c04b71d5920409 4
+src-tauri/src/features/terminal/commands.rs
+  s_370ca7c6dcf65d::t_d6e6a0a405894e 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9e20b1074986f13f1a7374dbd96f55c277e50467",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+src/hooks/use-ui-request.ts
+  s_370ca7c6dcf65d::t_c7051bd3d5801a 47,53-54,57,59,62,65-66,68,71,75,77-82,98,104-108,112,127,130
+src/lib/cli/pending.ts
+  s_370ca7c6dcf65d::t_cee90b51bbbef6 12
+src/lib/workspace/close-tabs.ts
+  s_370ca7c6dcf65d::t_858d7053bc7c1f 207-217,219-228,231-232
+src/lib/workspace/persistence.ts
+  s_370ca7c6dcf65d::t_fc9f685697c78a 18-20,90,95,98-101,106-107,112-113,391,397,460-469,554-567,619
+src/lib/workspace/vault-actions.ts
+  s_370ca7c6dcf65d::t_369bc3d3ffe4e5 48,1359-1368,1370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d60e27b60e82a188cca18221b3fa728258f404b0",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

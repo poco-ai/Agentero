@@ -1,0 +1,53 @@
+src/components/dialogs/zotero-migrate-dialog.tsx
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 334-360,362,436-439
+  s_370ca7c6dcf65d::t_93227d64d43071 440-442
+src-tauri/src/features/jobs/scheduler.rs
+  s_370ca7c6dcf65d::t_b9de016c0f73b4 91-167,394-395,398-400,492,496-498,506,508-509,572-573,577-578,582-585,588-594,596-601,606-612,615,617-625,629-685,1218-1228
+src/i18n/locales/en/sidebar.json
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 651
+src-tauri/src/features/jobs/queue.rs
+  s_370ca7c6dcf65d::t_b9de016c0f73b4 187,236-242
+  s_370ca7c6dcf65d::t_dbc1c9b8586552 243
+test/local-activity.test.ts
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 145
+src/lib/jobs/background-tasks.ts
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 17
+src/lib/jobs/job-meta.ts
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 24-38
+src/lib/tex/compile-store.ts
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 20,164,172
+src/i18n/locales/zh-CN/sidebar.json
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 624
+src-tauri/src/features/jobs/types.rs
+  s_370ca7c6dcf65d::t_b9de016c0f73b4 53-55,62,66,81-86,114-119,438-445
+crates/agentero-core/src/features/paper/zotero/db.rs
+  s_370ca7c6dcf65d::t_b9de016c0f73b4 135,240-249,385-388,447-450,489-491
+src/lib/jobs/tasks.ts
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 257-261
+src/lib/doctor/install-node.ts
+  s_370ca7c6dcf65d::t_70536e13fbf7d5 1-3,53-56,61,64
+crates/agentero-agent/src/doctor.rs
+  s_370ca7c6dcf65d::t_a79c948795f119 295
+src-tauri/src/features/agent/commands/doctor.rs
+  s_370ca7c6dcf65d::t_ba66c60d40586b 2,42-68
+src-tauri/src/features/compile/install.rs
+  s_370ca7c6dcf65d::t_861b1c1d6b2a3d 395-419,481-482
+src-tauri/src/features/paper/zotero/commands.rs
+  s_370ca7c6dcf65d::t_36f405f3683e57 5-7,41-66,74-76,83,85,87-88,101-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "91993151b7bffbec7dec0d9feb60bb4414bf31a4",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

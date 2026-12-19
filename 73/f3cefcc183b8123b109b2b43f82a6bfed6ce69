@@ -1,0 +1,23 @@
+src/lib/workspace/resource-change.ts
+  s_370ca7c6dcf65d::t_20a781d0e4569b 1-11,20,30-184,201-202,204-211,231
+src/components/shell/doc-window-root.tsx
+  s_370ca7c6dcf65d::t_fd3bf898093e49 56,67,206-235
+src/lib/shell/window-events.ts
+  s_370ca7c6dcf65d::t_aa627e41995af7 38-39,150-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "73f3cefcc183b8123b109b2b43f82a6bfed6ce69",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

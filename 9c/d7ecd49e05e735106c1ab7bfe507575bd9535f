@@ -1,0 +1,29 @@
+src-tauri/src/features/jobs/tests.rs
+  s_370ca7c6dcf65d::t_8bd1dbefedc21f 1194,1213-1214
+src-tauri/src/features/jobs/types.rs
+  s_370ca7c6dcf65d::t_8bd1dbefedc21f 279
+src-tauri/src/features/jobs/queue.rs
+  s_370ca7c6dcf65d::t_8bd1dbefedc21f 10,12-27,77,84,88,112-117,164-167,356-363,365
+src-tauri/src/features/jobs/scheduler.rs
+  s_370ca7c6dcf65d::t_da0897df5053f6 970,974-977,979-995
+  s_370ca7c6dcf65d::t_8bd1dbefedc21f 565-567,658-662,838-842,844,846-853,855,857-859,957-969,971,973,978,997-1008,1010,1121,1141-1143,1153,1231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9cd7ecd49e05e735106c1ab7bfe507575bd9535f",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9f1f00a78b880d": 1
+  }
+}

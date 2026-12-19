@@ -1,0 +1,32 @@
+src/lib/shell/sidebar-tabs.ts
+  s_370ca7c6dcf65d::t_904586ef154a7e 52-56,880,883,1202
+src/lib/workspace/close-tabs.ts
+  s_370ca7c6dcf65d::t_91a73f2a670fbb 15-19,99-100,109-112
+src/lib/workspace/dock-transfer.ts
+  s_370ca7c6dcf65d::t_4ff2a97dffa3d6 258-259
+src/lib/workspace/navigation.ts
+  s_370ca7c6dcf65d::t_162063f7cbfa91 61-65,350-356
+src/lib/workspace/prepare-leave.ts
+  s_370ca7c6dcf65d::t_1cb201e0369a34 160-164,188-192,222
+src/lib/workspace/writing-navigation.ts
+  s_370ca7c6dcf65d::t_80533100233ed5 12,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cba1b99ece0ebdb75e6d2279c97909d7db4c339e",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_75e639b18151bd": 1
+  }
+}

@@ -1,0 +1,21 @@
+crates/agentero-core/src/features/paper/catalog/mod.rs
+  s_370ca7c6dcf65d::t_8b64731b7f8394 290-292
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  s_370ca7c6dcf65d::t_d3569afde4b7ef 429-431,1901-1913
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "757a2755c3e6db215d5f7faf250aa63ea4ea0c7a",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

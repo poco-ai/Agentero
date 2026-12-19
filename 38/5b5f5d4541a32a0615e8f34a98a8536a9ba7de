@@ -1,0 +1,147 @@
+crates/agentero-agent/src/acp/updates.rs
+  s_c1460c1b16520f::t_754541eecb7de0 13-14,342-470,475,486-490,495,514-550,778,782,785-789,794-797,2395-2663
+src/lib/paper/reading-progress.ts
+  s_c1460c1b16520f::t_754541eecb7de0 1-5,7-40
+  s_c1460c1b16520f::t_a97ead2ef465ae 6
+crates/agentero-core/src/features/paper/catalog/schema.rs
+  s_c1460c1b16520f::t_754541eecb7de0 20-22,33,142-155,331,347
+src-tauri/src/features/compile/install.rs
+  s_c1460c1b16520f::t_754541eecb7de0 1-583
+  s_c1460c1b16520f::t_56043400405735 584
+src/components/library/library-paper-row.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 20,28,31-34,55,73-74
+src/i18n/locales/en/app.json
+  s_c1460c1b16520f::t_754541eecb7de0 494-495
+crates/agentero-agent/src/session/config.rs
+  s_c1460c1b16520f::t_754541eecb7de0 7,197,205,208-213,222,311,325
+src/i18n/locales/zh-CN/settings.json
+  s_c1460c1b16520f::t_754541eecb7de0 937-938,941-942
+src/i18n/locales/en/settings.json
+  s_c1460c1b16520f::t_754541eecb7de0 940-941,944-945
+src/lib/settings/types.ts
+  s_c1460c1b16520f::t_754541eecb7de0 45-46,73
+README.en.md
+  s_c1460c1b16520f::t_754541eecb7de0 38-39
+src/i18n/locales/en/sidebar.json
+  s_c1460c1b16520f::t_754541eecb7de0 99-106,242-252
+test/settings-library-columns.test.ts
+  s_c1460c1b16520f::t_754541eecb7de0 53,56-60
+src/components/agent/hooks/use-agent-config.ts
+  s_c1460c1b16520f::t_754541eecb7de0 28,55-56,58-59,210,213-226,244-251,253,414-423
+src-tauri/src/features/paper/catalog/commands.rs
+  s_c1460c1b16520f::t_754541eecb7de0 13,705-714,724,726-727,729,736,740,759,761-762,764,768,771,785
+  s_c1460c1b16520f::t_2a1b603c4cb202 715-723,725,728,730-735,737-739,741-758,760,763,765-767,769-770,772-784,786
+src/components/settings/agent-model-picker.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 17-20,96-100,138-139
+README.md
+  s_c1460c1b16520f::t_754541eecb7de0 32-33
+src/components/library/library-table-header.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 69,73-80,114-116,155-156,174,184-187,230,335,339-342,501-581
+  s_c1460c1b16520f::t_a72421fa7b9566 582-584
+src/components/library/papers-library.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 125-134,311-314,351-371,389-392,570-575,582-593,607-608,780-787,789-796,1436-1437,1496
+src/i18n/locales/zh-CN/sidebar.json
+  s_c1460c1b16520f::t_754541eecb7de0 95-102,234-244
+src/components/library/library-columns.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 6-14,43,187-256,410-414
+  s_c1460c1b16520f::t_b858300e49c6af 415
+src/components/sidebar/file-tree/tree-rows-viewport.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 7-8,20-23,104-110,116
+src/lib/jobs/tasks.ts
+  s_c1460c1b16520f::t_754541eecb7de0 138
+src/lib/tex/compile-store.ts
+  s_c1460c1b16520f::t_754541eecb7de0 13-23,127-169,171,174-178,184-187,189-223,409
+  s_c1460c1b16520f::t_88512f4f23e814 24,26-28,170,172-173,179-183,188
+src/components/viewer/pdf/hooks/use-paper-reading-progress.ts
+  s_c1460c1b16520f::t_754541eecb7de0 1-84
+crates/agentero-core/src/http.rs
+  s_c1460c1b16520f::t_754541eecb7de0 92-96,101,121-136,142-259,301,629-700
+  s_c1460c1b16520f::t_8b7b1f6548428f 701
+src/components/library/library-row-utils.ts
+  s_c1460c1b16520f::t_754541eecb7de0 15,67-68,164-167,240-243
+crates/agentero-core/src/features/paper/analyze/body_engines/paddle.rs
+  s_c1460c1b16520f::t_754541eecb7de0 17
+crates/agentero-agent/src/registry/templates.rs
+  s_c1460c1b16520f::t_754541eecb7de0 711-714,739
+src/lib/agent/chat-state.ts
+  s_c1460c1b16520f::t_754541eecb7de0 1286-1358,1370-1372,1374
+crates/agentero-core/src/features/paper/catalog/reading_progress.rs
+  s_c1460c1b16520f::t_754541eecb7de0 1-232
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 68,803-812
+src/lib/agent/api.ts
+  s_c1460c1b16520f::t_754541eecb7de0 1140-1146
+crates/agentero-core/src/features/paper/catalog/mod.rs
+  s_c1460c1b16520f::t_754541eecb7de0 10,18-20
+  s_c1460c1b16520f::t_a032dfbbcd4a6f 21
+crates/agentero-agent/src/session/run.rs
+  s_c1460c1b16520f::t_754541eecb7de0 1279
+src/components/agent/agent-composer.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 487-489,507-508,810
+src/lib/pdf/layout/settings.ts
+  s_c1460c1b16520f::t_754541eecb7de0 100,104
+crates/agentero-agent/src/session/warm.rs
+  s_c1460c1b16520f::t_754541eecb7de0 483
+test/agent-chat-state.test.ts
+  s_c1460c1b16520f::t_754541eecb7de0 21,28,1169-1312
+  s_c1460c1b16520f::t_a257746fa2452f 1313
+src/components/sidebar/file-tree/tree-rows.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 4-5,55,94-95,111,169-179
+src/components/writing/writing-pdf-bar.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 8-9,39,41,46,50-51,136-142,345,352,360,368,387-412
+src/lib/jobs/background-tasks.ts
+  s_c1460c1b16520f::t_754541eecb7de0 21,122-125,141
+src/components/shell/background-tasks-panel.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 85
+test/reading-progress.test.ts
+  s_c1460c1b16520f::t_754541eecb7de0 1-79
+src/i18n/locales/zh-CN/app.json
+  s_c1460c1b16520f::t_754541eecb7de0 488-489
+src/components/settings/panes/layout-pane.tsx
+  s_c1460c1b16520f::t_754541eecb7de0 1-8,38-43,735-809
+src/lib/paper/reading-progress-store.ts
+  s_c1460c1b16520f::t_754541eecb7de0 1-96
+src/lib/paper/api.ts
+  s_c1460c1b16520f::t_754541eecb7de0 18,231-243,245-269,271-295,297-300
+  s_c1460c1b16520f::t_9307ca898bccc8 244,270,296,301
+src/lib/jobs/job-center.ts
+  s_c1460c1b16520f::t_754541eecb7de0 755
+src-tauri/src/app/handlers.rs
+  s_c1460c1b16520f::t_754541eecb7de0 198-200,370-372
+crates/agentero-agent/src/models.rs
+  s_c1460c1b16520f::t_3755b70168fc92 242
+crates/agentero-core/src/features/compile/mod.rs
+  s_c1460c1b16520f::t_e64faa0145a5ee 30-48,51-52,57,60,63-73,117,121,124,132-133,135-141
+src-tauri/src/features/compile/mod.rs
+  s_c1460c1b16520f::t_6d8a1e13fdb663 7
+src/components/writing/project-pdf.tsx
+  s_c1460c1b16520f::t_2544ed8de61ce1 5,9-10,14-18,20-21,23-29,71-82,196-199,209-340
+src/generated/bindings.ts
+  s_c1460c1b16520f::t_849b34369d0493 544-552,961-963,6311-6330,7807-7827,8531-8543
+src/lib/workspace/actions/tex-actions.ts
+  s_c1460c1b16520f::t_f287b9b0c287cd 23,449,535
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "385b5f5d4541a32a0615e8f34a98a8536a9ba7de",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_47389efbf24556": 1,
+    "t_5c12103e54deac": 1,
+    "t_754541eecb7de0": 2,
+    "t_a234595b61dc00": 1,
+    "t_a97ead2ef465ae": 2,
+    "t_fbeb957e57d9e1": 2
+  }
+}

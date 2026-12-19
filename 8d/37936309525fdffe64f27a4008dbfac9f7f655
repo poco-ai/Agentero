@@ -1,0 +1,33 @@
+src/components/shell/sidebar-changes-list.tsx
+  s_370ca7c6dcf65d::t_3574c59e4d1425 32,34
+src/components/shell/sidebar-diff-view.tsx
+  s_370ca7c6dcf65d::t_306067067f7674 83-86
+src/lib/review/store.ts
+  s_370ca7c6dcf65d::t_14047f32b57412 3,8,10-11,20
+src/lib/workspace/actions/review-revert.ts
+  s_61f665e455fad0::t_185fda766fcb02 1-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8d37936309525fdffe64f27a4008dbfac9f7f655",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_61f665e455fad0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e2a-3825-7fd0-9366-8af14ccea4c7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+src/generated/bindings.ts
+  s_39a645464cea79::t_5e0a4e6c931132 11,23,170,205,902-905,2299,2498,5836-5837,5843-5848
+  s_39a645464cea79::t_447a3a1fbadff5 5849-5850
+src-tauri/src/app/handlers.rs
+  s_370ca7c6dcf65d::t_587805a2d3d41f 77
+src-tauri/src/app/mod.rs
+  s_370ca7c6dcf65d::t_3f571c891833ca 247,335-336,346-357,363-365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2802ae1a34a2101bf2e56bd0aab7a68c5cc51b9d",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_39a645464cea79": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28dc7-9bbf-71d2-9e8d-e8d40804ea3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+src/lib/workspace/resource-loading.ts
+  s_370ca7c6dcf65d::t_600f65e63c74aa 1-10,13-43,45-142
+  s_370ca7c6dcf65d::t_26e7a9a6d60c00 11-12,44
+src/lib/workspace/writing-navigation.ts
+  s_370ca7c6dcf65d::t_26e7a9a6d60c00 27-35,159
+  s_370ca7c6dcf65d::t_600f65e63c74aa 1-26,36-158,160-215
+src/lib/workspace/navigation.ts
+  s_370ca7c6dcf65d::t_600f65e63c74aa 32,75,427,439,866,876,917,1004-1005,1008-1015,1018
+  s_370ca7c6dcf65d::t_26e7a9a6d60c00 82-88,115,117-123
+  s_370ca7c6dcf65d::t_af3839b22cba86 1019
+src/components/shell/right-sidebar.tsx
+  s_370ca7c6dcf65d::t_01021a7466af5a 1,1038
+src/components/shell/sidebar-file-view.tsx
+  s_370ca7c6dcf65d::t_40b6037dd3cf92 16
+src/components/workspace/workspace-host.tsx
+  s_370ca7c6dcf65d::t_b68dc70559e06c 73,75,113
+src/lib/workspace/close-tabs.ts
+  s_370ca7c6dcf65d::t_fd672c8d7dee77 1-213
+src/lib/workspace/remap-tabs.ts
+  s_370ca7c6dcf65d::t_b290b969a1198c 1-246
+src/lib/workspace/sidebar-pdf-surface.ts
+  s_370ca7c6dcf65d::t_65f3f22221a390 1-30
+src/lib/workspace/store.ts
+  s_370ca7c6dcf65d::t_3cfe936b849b90 21,129-130,133-135,137,140,142
+src/lib/workspace/workspace-pdf-surface.ts
+  s_370ca7c6dcf65d::t_347afd899c0b31 8-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "250f01fddd77ef07bf37cd11c4b8f979a360b064",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+src/lib/agent/session-meta-store.ts
+  s_370ca7c6dcf65d::t_c319ece6632faf 11-12,15-17,19,21,233-239,241-244,246-254,256-262,264-273,275-276,278-303,305-308,310,312-315,317-326,331,378-381
+  s_370ca7c6dcf65d::t_3405e9d25465ff 13-14,18,240,245,255,263,277,304,309,311,316
+src/lib/platform/storage-registry.ts
+  s_370ca7c6dcf65d::t_c319ece6632faf 9,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e53b9b93f564dd8d9da2c7fb709120ba28ea2fbf",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

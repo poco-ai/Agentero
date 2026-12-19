@@ -1,0 +1,21 @@
+.agents/skills/bump/SKILL.md
+  s_c1460c1b16520f::t_500d454bf1d1d3 34-36
+.github/workflows/ci.yml
+  s_c1460c1b16520f::t_afa3938295ade4 228,340
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "911ec79138d05b5b3b0800ec70ffe6638d94f5ed",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

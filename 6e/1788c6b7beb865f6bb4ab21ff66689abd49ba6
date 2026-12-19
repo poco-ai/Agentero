@@ -1,0 +1,59 @@
+src/components/editor/embeds/wiki-annotation-embed.tsx
+  s_370ca7c6dcf65d::t_973fbda7757ca8 38
+src/components/editor/overlays/wiki-link-suggestion.tsx
+  s_370ca7c6dcf65d::t_9439ae4b2afc4d 37-40,67-70
+src/components/library/papers-library.tsx
+  s_370ca7c6dcf65d::t_59f3a125bc8153 160-163
+src/components/shell/feature-window-root.tsx
+  s_370ca7c6dcf65d::t_76c7d108871525 78
+src/components/viewer/panels/annotations-panel.tsx
+  s_370ca7c6dcf65d::t_20770c10a8baa3 21
+src/components/viewer/pdf/hooks/use-pdf-comment-rail.ts
+  s_370ca7c6dcf65d::t_c9ebad91c48385 28
+src/components/viewer/pdf/layout-sentence-hover.ts
+  s_370ca7c6dcf65d::t_ee69a71ea3a636 39
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_370ca7c6dcf65d::t_91288be0cb7409 210
+src/hooks/use-pdf-document-surface.ts
+  s_370ca7c6dcf65d::t_af7ba94022b179 8
+src/lib/paper/library-actions.ts
+  s_370ca7c6dcf65d::t_15f05c7177a26b 7,35
+src/lib/wiki/annotation-link.ts
+  s_370ca7c6dcf65d::t_d16a80f1242df8 1-103
+src/lib/wiki/pdf-anchor-completion.ts
+  s_370ca7c6dcf65d::t_9d529727c89b7e 9
+src/lib/workspace/actions/wiki-actions.ts
+  s_370ca7c6dcf65d::t_09c5069dc8e53d 9,20
+src/lib/workspace/papers/actions.ts
+  s_370ca7c6dcf65d::t_67ec1ffd1cde11 13,21,37,40,50-103
+src/lib/workspace/sidebar-pdf-surface.ts
+  s_370ca7c6dcf65d::t_98dda13ac5df3a 7
+src/lib/workspace/tabs/paper.ts
+  s_370ca7c6dcf65d::t_1961eed4166172 1-40
+src/lib/workspace/viewer/pdf-viewer-registry.ts
+  s_370ca7c6dcf65d::t_4413c42641394e 8-9,13
+src/lib/workspace/workspace-pdf-surface.ts
+  s_370ca7c6dcf65d::t_e5356ec2b9736c 2
+test/annotation-readonly-paths.test.ts
+  s_370ca7c6dcf65d::t_8ad1bc06e0a359 79
+test/annotation-wikilink.test.ts
+  s_370ca7c6dcf65d::t_0830165082d6a1 21-25
+test/pdf-document-surface.test.ts
+  s_370ca7c6dcf65d::t_c14b5015f50814 2,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6e1788c6b7beb865f6bb4ab21ff66689abd49ba6",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

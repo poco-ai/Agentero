@@ -1,0 +1,36 @@
+crates/agentero-core/src/features/open_request.rs
+  s_370ca7c6dcf65d::t_0a2a807cc79bf4 48-54,57-67,69,71-73,76-79,82-110,490-499,503,593
+  s_370ca7c6dcf65d::t_45fc4ee68ecfea 557-560,562-568,585-592,594,597-598
+src-tauri/src/app/open_request/commands.rs
+  s_370ca7c6dcf65d::t_0a2a807cc79bf4 3,5,8-9,11-12,15,18-19,21-22
+src-tauri/src/app/open_request/mod.rs
+  s_370ca7c6dcf65d::t_0a2a807cc79bf4 34-36,81-83,237,247-249,253-255
+src/hooks/use-ui-request.ts
+  s_370ca7c6dcf65d::t_0312b4b04fa6cd 13,21,47,54,63,82,85,91,97,129-133
+src/hooks/use-vault-open-request.ts
+  s_370ca7c6dcf65d::t_aea3306cfa1d26 8-10,13,22-29
+src/lib/cli/api.ts
+  s_370ca7c6dcf65d::t_f5310d78bc16c5 6,125,127,131,133
+src/lib/cli/pending.ts
+  s_370ca7c6dcf65d::t_0dcff596f43ede 1-73
+src/lib/shell/feature-window.ts
+  s_370ca7c6dcf65d::t_d79dace93d7005 18,70,79,87-89,92,106,131,135,148,153
+src/lib/shell/settings-window.ts
+  s_370ca7c6dcf65d::t_0b2b43e6022281 8,13-26,28-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c5e6d6566a8f5634b4cd2379b0a1bc4a98a8110c",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

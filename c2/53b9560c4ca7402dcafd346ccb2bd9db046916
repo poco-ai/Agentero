@@ -1,0 +1,22 @@
+src-tauri/src/features/compile/install.rs
+  s_c1460c1b16520f::t_160a2a317f9758 553,556-564,570,584,589-593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c253b9560c4ca7402dcafd346ccb2bd9db046916",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_160a2a317f9758": 7
+  }
+}

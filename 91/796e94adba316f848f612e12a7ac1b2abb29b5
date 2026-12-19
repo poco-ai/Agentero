@@ -1,0 +1,33 @@
+crates/agentero-core/src/features/paper/analyze/refs/mod.rs
+  s_39a645464cea79::t_7c630b56d03d3a 442
+  s_370ca7c6dcf65d::t_418c7219805207 383,427-441,443-468
+  s_370ca7c6dcf65d::t_5b9783eb286d0a 469
+crates/agentero-core/src/features/paper/analyze/refs/claims_service.rs
+  s_370ca7c6dcf65d::t_418c7219805207 19,50,63,175-180
+crates/agentero-core/src/features/paper/analyze/refs/check.rs
+  s_370ca7c6dcf65d::t_418c7219805207 188-197,201-212,222,2169,2263-2264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "91796e94adba316f848f612e12a7ac1b2abb29b5",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_39a645464cea79": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28dc7-9bbf-71d2-9e8d-e8d40804ea3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

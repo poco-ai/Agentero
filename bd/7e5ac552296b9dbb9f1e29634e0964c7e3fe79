@@ -1,0 +1,92 @@
+src/lib/plaza/ccf-deadlines.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 20,26
+src/lib/plaza/ccf-starred.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 3,5-6
+src/lib/agent/reasoning-effort.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 3,5
+src/lib/agent/history-title-cache.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 4,17-20
+src/lib/platform/storage-registry.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 11-51,66-74
+  s_370ca7c6dcf65d::t_07a82bc6ecf90b 9-10
+src/lib/agent/composer-state.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 7,19
+src/lib/writing/session.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 13,16
+src/lib/pdf/view-mode-storage.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 2,8,19
+src/lib/graph/node-style.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 7,19
+src/lib/vault/remote/remote-vault.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 14,41,319
+src/lib/agent/composer-quick-actions.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 36,45
+src/lib/settings/store.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 27,86
+src/lib/markdown/scroll-memory.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 17,19
+src/lib/writing/github.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 12,26
+src/lib/agent/session-history-cache.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 2,5,15
+src/lib/shell/sidebar-launcher-pins.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 8,30
+src/lib/pdf/card-size.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 15,17
+src/lib/pdf/reading-position.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 8,10
+src/lib/agent/swarm-store.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 37,39,46
+src/lib/vault/instructions.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 10,70
+src/lib/agent/api.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 16,1282,1304-1305,1359,1381
+src/lib/tex/config.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 4,30
+src/lib/onboarding/tour-progress.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 1,9
+src/lib/workspace/paper-notes.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 10,15
+src/lib/agent/mention.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 12,14
+src/lib/plaza/huggingface.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 3,27
+src/lib/agent/agent-roles.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 14,16
+src/lib/tex/engine.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 12,14
+src/lib/pdf/highlight/markup-pref.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 12,16
+src/lib/paper/export-prefs.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 7,13,15
+src/lib/account/capabilities.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 4,91
+src/lib/writing/sync-prefs.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 11,23
+src/lib/sync/sync-config-controller.ts
+  s_370ca7c6dcf65d::t_e3f39daf7fe05a 10,33
+src/lib/layout/chrome-store.ts
+  s_370ca7c6dcf65d::t_621240b0ec28aa 45,48
+src/lib/layout/migrate.ts
+  s_370ca7c6dcf65d::t_1ae93ba53e3f3e 33,35-40,285,287-288,421-422
+src/lib/layout/workspace-store.ts
+  s_370ca7c6dcf65d::t_7487693eebf5d8 28,31
+src/lib/workspace/tabs/persist.ts
+  s_370ca7c6dcf65d::t_d9034a1687baed 16,31-32,34,321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bd7e5ac552296b9dbb9f1e29634e0964c7e3fe79",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

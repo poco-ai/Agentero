@@ -1,0 +1,68 @@
+src/components/settings/panes/general-pane.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 39,150-152,247-262
+src/components/shell/sidebar-browser-cookies.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 21,76-78
+src/lib/shell/settings-window.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 6,16-17
+src/lib/workspace/actions/tex-actions.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 11,331
+src/lib/tex/compile-store.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 26,95-97,302-303,343-345
+src/lib/cli/api.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 127,133
+src/components/shell/sidebar-browser-annotations.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 25,81-85,111-115,128-144
+src/lib/shell/feature-window.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 8-9,58-60,116-123
+src/hooks/use-institution-proxy-health.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 5,34-36
+src/components/writing/writing-pdf-bar.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 41,278
+src/components/viewer/texlive/tex-live-viewer.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 45,401-403
+src/lib/shell/doc-window.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 12,85-91
+src/lib/vault/scope.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 2,26
+src/components/viewer/text-editor-language.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 17,372-374
+src/lib/translate/lexicon.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 3,27-29
+src/lib/workspace/actions/citation-actions.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 25,321,328
+src/lib/workspace/sidebar-citations.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 11,71-72
+src/components/shell/sidebar-browser-panel.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 25,39-41,176-178
+scripts/check-ipc.mjs
+  s_370ca7c6dcf65d::t_ed8327663d82a7 5,9-10,39
+  s_370ca7c6dcf65d::t_c27a068a770548 4,6-8,11-38
+  s_370ca7c6dcf65d::t_4ccb7eef2f0e6c 1-3
+src/components/viewer/texlive/render/resources.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 9,12,235-237,246-248
+src/components/settings/panes/general/carsi-access-block.tsx
+  s_370ca7c6dcf65d::t_c27a068a770548 9,125-127
+src/hooks/use-workspace-cli.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 13,105-109
+src/lib/translate/api.ts
+  s_370ca7c6dcf65d::t_c27a068a770548 4,75-77,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e6f4a8e4f785f02b33806a80cc46526bc9a0d167",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8bd1dbefedc21f": 1
+  }
+}

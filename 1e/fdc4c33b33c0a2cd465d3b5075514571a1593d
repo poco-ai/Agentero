@@ -1,0 +1,30 @@
+src/app/bootstrap/lifecycle.ts
+  s_c1460c1b16520f::t_1e8026146d8abb 12,92
+src/app/bootstrap/pdf-turn-finalizers.ts
+  s_c1460c1b16520f::t_ba530dabc1e921 1-91
+src/components/shell/feature-window-root.tsx
+  s_c1460c1b16520f::t_dccd5f647de355 11,286
+src/components/viewer/pdf/hooks/use-pdf-layout-translate.ts
+  s_c1460c1b16520f::t_0800634a8b73b3 367,369,643,699
+src/lib/pdf/layout/translation-coordinator.ts
+  s_c1460c1b16520f::t_fd2330feabc3df 9-14,235-237,239-261,266,269-270,500,569-573
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1efdc4c33b33c0a2cd465d3b5075514571a1593d",
+  "prompts": {},
+  "sessions": {
+    "s_c1460c1b16520f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28919-01fc-7780-997b-b21e0d55a014",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5d8cc1d4e6471d": 2
+  }
+}

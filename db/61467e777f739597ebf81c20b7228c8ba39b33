@@ -1,0 +1,25 @@
+src/components/editor/markdown-editor.tsx
+  s_370ca7c6dcf65d::t_b19ef7cfe89eea 1081
+src/components/editor/overlays/editor-status-info.tsx
+  s_370ca7c6dcf65d::t_81643969ad7741 15,54-56,119
+src/components/shell/doc-window-root.tsx
+  s_370ca7c6dcf65d::t_f96e487b69ceb5 8,39,45,52,72,75-84,443-455
+src/components/shell/wiki-nav-provider.tsx
+  s_370ca7c6dcf65d::t_16efc6404e99dc 13,17-23,28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "db61467e777f739597ebf81c20b7228c8ba39b33",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

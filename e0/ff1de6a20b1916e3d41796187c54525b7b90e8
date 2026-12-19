@@ -1,0 +1,47 @@
+src-tauri/src/features/jobs/commands.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 248-253,258,260,271,276-296
+  s_370ca7c6dcf65d::t_8567ddf2821132 297
+src-tauri/src/features/compile/mod.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 57
+test/job-center-projection.test.ts
+  s_370ca7c6dcf65d::t_1bb3a0ceec3ba4 95,372
+  s_370ca7c6dcf65d::t_87af23ab7b2b5f 450,498-499,560,574
+src/components/viewer/pdf/hooks/use-pdf-smart-highlights.ts
+  s_370ca7c6dcf65d::t_1bb3a0ceec3ba4 96,99-102,104
+src-tauri/src/core/vault_session.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 62-68
+src-tauri/src/features/jobs/runner.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 34
+src-tauri/src/features/jobs/types.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 279,371,376-420,439-443,464,472
+test/task-executor-abort.test.ts
+  s_370ca7c6dcf65d::t_1bb3a0ceec3ba4 125
+src-tauri/src/features/jobs/tests.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 669,1493-1500,1505-1516,1534,1538,1542,1547,1551,1561-1564,1586-1590,1777-1780
+test/library-tasks.test.ts
+  s_370ca7c6dcf65d::t_1bb3a0ceec3ba4 62,202-207,214
+src/lib/jobs/job-center.ts
+  s_370ca7c6dcf65d::t_1bb3a0ceec3ba4 136-142,163-168,195,358-362,403,406,416-417,473,481
+test/import-jobs.test.ts
+  s_370ca7c6dcf65d::t_1bb3a0ceec3ba4 68,185-190,197
+src-tauri/src/features/jobs/scheduler.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 557,607-608,657-662,665,667-669,671,673-675,677-691,1470-1490,1498,1628
+src-tauri/src/features/jobs/queue.rs
+  s_370ca7c6dcf65d::t_5b11ce8770b30c 197,330-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e0ff1de6a20b1916e3d41796187c54525b7b90e8",
+  "prompts": {},
+  "sessions": {
+    "s_370ca7c6dcf65d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28da9-a417-78a0-a422-2899fb8dc055",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
