@@ -15,13 +15,14 @@ import {
 } from "@/lib/agent/context-path-icon";
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { errorText } from "@/lib/core/error";
+import { matchesVault } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
-import { openPlazaMentionPath } from "@/lib/plaza/mention-open";
 import {
 	focusSidebarFilesPath,
 	openOrActivateSidebarTarget,
 } from "@/lib/shell/sidebar-tabs";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
+import { openPlazaMentionPath } from "@/lib/workspace/actions/plaza-mention";
 import {
 	readSidebarFile,
 	sidebarFileTarget,
@@ -57,7 +58,7 @@ async function openMentionTargetAsync(
 		}
 		if (target) {
 			const file = await readSidebarFile(vaultPath, target);
-			if (getVaultPath() !== vaultPath) return;
+			if (!matchesVault(getVaultPath(), vaultPath)) return;
 			await openOrActivateSidebarTarget(target, { file });
 			return;
 		}
@@ -69,6 +70,6 @@ async function openMentionTargetAsync(
 		}
 		notifyError(i18n.t("app:sidebarTabs.unsupportedFile"));
 	} catch (error) {
-		if (getVaultPath() === vaultPath) notifyError(errorText(error));
+		if (matchesVault(getVaultPath(), vaultPath)) notifyError(errorText(error));
 	}
 }

@@ -135,7 +135,6 @@ import {
 	inlineMarkupToPlain,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
-import { openMentionTarget } from "@/lib/agent/mention-open";
 import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
@@ -144,6 +143,7 @@ import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
+import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 import { workspaceStore } from "@/lib/workspace/store";
 import { isTexPath } from "@/lib/workspace/viewer";
 

@@ -21,12 +21,12 @@ import {
 	MAX_FEED_EXCERPT_CHARS,
 } from "@/lib/plaza/feed-mention";
 import { matchingImportedIds } from "@/lib/plaza/imported";
+import { PLAZA_SOURCES } from "@/lib/plaza/sources";
 import {
 	openPlazaMentionPath,
 	subscribeFeedDetail,
 	takePendingFeedDetailId,
-} from "@/lib/plaza/mention-open";
-import { PLAZA_SOURCES } from "@/lib/plaza/sources";
+} from "@/lib/workspace/actions/plaza-mention";
 
 const FEEDS_SOURCE = PLAZA_SOURCES.find((source) => source.id === "feeds");
 const ARXIV_SOURCE = PLAZA_SOURCES.find((source) => source.id === "arxiv-rec");
