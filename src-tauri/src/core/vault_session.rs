@@ -68,7 +68,11 @@ impl VaultHolders {
     pub async fn ready_workspace_holders(&self, key: &str) -> Vec<String> {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
+            // Enable the Notify waiter *before* checking state so a concurrent
+            // `notify_waiters()` between `self.lock()` and `.await` is never lost.
             let changed = self.hold_changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
             let pending = self
                 .lock()
                 .pending

@@ -44,6 +44,25 @@ impl RtexSessions {
             .map(|(id, handle)| (id.clone(), handle.clone()))
     }
 
+    /// Stop every rtex session owned by a destroyed window so its 32ms poll
+    /// thread exits promptly instead of spinning until app shutdown.
+    pub fn stop_for_window(&self, window_label: &str) {
+        let handles: Vec<Arc<SessionHandle>> = {
+            let mut sessions = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let ids: Vec<String> = sessions
+                .iter()
+                .filter(|(_, handle)| handle.window_label == window_label)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| sessions.remove(&id))
+                .collect()
+        };
+        for handle in handles {
+            handle.stop.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// Best-effort shutdown for app exit. Session drops kill the live engine
     /// and standby compiler instead of leaving orphaned `lualatex` children.
     pub fn stop_all(&self) {
@@ -66,6 +85,7 @@ impl RtexSessions {
 struct SessionHandle {
     session: Arc<Session>,
     stop: AtomicBool,
+    window_label: String,
     /// Canonical root .tex path ("one session per root" lookup).
     root_path: PathBuf,
     project_root: PathBuf,
@@ -255,9 +275,11 @@ pub async fn rtex_start(
     let texlive_root = crate::features::compile::resolve_engine("lualatex")
         .and_then(|path| path.parent().and_then(Path::parent).map(Path::to_path_buf))
         .and_then(|path| canonical(&path).ok());
+    let window_label = window.label().to_string();
     let handle = Arc::new(SessionHandle {
         session,
         stop: AtomicBool::new(false),
+        window_label: window_label.clone(),
         root_path: canonical_tex,
         project_root: canonical_root.clone(),
         build_dir,
@@ -273,7 +295,6 @@ pub async fn rtex_start(
     }
 
     let app_handle = app.clone();
-    let window_label = window.label().to_string();
     let forwarded_id = session_id.clone();
     std::thread::spawn(move || {
         while !handle.stop.load(Ordering::SeqCst) {

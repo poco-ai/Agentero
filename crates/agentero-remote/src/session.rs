@@ -124,6 +124,19 @@ impl RemoteRegistry {
         Ok(())
     }
 
+    /// Best-effort disconnect of every active remote vault session (app shutdown).
+    pub async fn disconnect_all(&self) {
+        let ids: Vec<String> = self.inner.lock().await.keys().cloned().collect();
+        for id in ids {
+            if let Err(e) = self.disconnect(&id).await {
+                log::warn!(
+                    target: "agentero::op",
+                    "remote shutdown disconnect failed for {id}: {e}"
+                );
+            }
+        }
+    }
+
     pub async fn connect(
         &self,
         host: &str,

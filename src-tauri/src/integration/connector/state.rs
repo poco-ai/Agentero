@@ -1397,13 +1397,12 @@ impl ConnectorController {
                 }
             }
         }
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let _ = crate::app::events_contract::emit_global(
-                    app,
-                    &crate::app::events_contract::ConnectorItemSavedEvent(payload),
-                );
-            }
+        let app = self.inner.lock().ok().and_then(|g| g.app.clone());
+        if let Some(app) = app {
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::ConnectorItemSavedEvent(payload),
+            );
         }
     }
 
@@ -1427,25 +1426,26 @@ impl ConnectorController {
     }
 
     pub fn emit_error(&self, message: &str, session_id: Option<&str>) {
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let vault = session_id
-                    .and_then(|id| g.sessions.get(id))
-                    .map(|s| s.target.vault_path.as_str());
-                emit_connector_error(app, message, session_id, vault);
-            }
+        let target = self.inner.lock().ok().and_then(|g| {
+            let app = g.app.clone()?;
+            let vault = session_id
+                .and_then(|id| g.sessions.get(id))
+                .map(|s| s.target.vault_path.clone());
+            Some((app, vault))
+        });
+        if let Some((app, vault)) = target {
+            emit_connector_error(&app, message, session_id, vault.as_deref());
         }
     }
 
     fn emit_status(&self) {
         let status = self.status();
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let _ = crate::app::events_contract::emit_global(
-                    app,
-                    &crate::app::events_contract::ConnectorStatusEvent(status),
-                );
-            }
+        let app = self.inner.lock().ok().and_then(|g| g.app.clone());
+        if let Some(app) = app {
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::ConnectorStatusEvent(status),
+            );
         }
     }
 

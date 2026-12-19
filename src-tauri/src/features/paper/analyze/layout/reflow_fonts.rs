@@ -242,7 +242,7 @@ pub async fn ensure_reflow_fonts(app: tauri::AppHandle) -> Result<ReflowFontFile
         }
     };
     let task = {
-        let mut pending = PENDING.lock().expect("font preparation lock");
+        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
         pending.upgrade().unwrap_or_else(|| {
             let task = Arc::new(OnceCell::new());
             *pending = Arc::downgrade(&task);

@@ -64,6 +64,14 @@ pub(super) struct JobCenterInner {
     /// Number of currently `Running` jobs per kind, used to enforce the
     /// per-kind concurrency caps from paper-pipeline-orchestration.md §7.3.
     pub(super) running_by_kind: HashMap<JobKind, usize>,
+    /// Number of live Rust `Host` runner tasks currently executing per kind.
+    /// Kept independently from `running_by_kind` so immediate cancellation
+    /// (`cancel_locked`) cannot launch an overlapping host runner (e.g. a
+    /// second `latexmk` or `liteparse`) before the cancelled runner exits.
+    pub(super) live_host_slots: HashMap<JobKind, usize>,
+    /// Signaled whenever `live_host_slots` drops to zero so shutdown can
+    /// perform a bounded drain.
+    pub(super) live_runners_notify: Arc<tokio::sync::Notify>,
     /// Live cancellation tokens of `Running` jobs, keyed by the unique job id.
     /// Created by `mark_running_locked`, fired and removed by `cancel`, and
     /// removed on every other terminal transition — cancel state therefore
@@ -131,6 +139,14 @@ pub(super) fn kind_concurrency(inner: &JobCenterInner, kind: JobKind) -> usize {
         JobKind::Import => inner.import_cap.0,
         other => other.spec().default_concurrency,
     }
+}
+
+/// Effective occupied slots for `kind`: max of logical `Running` jobs and
+/// physically executing `Host` runner tasks.
+pub(super) fn kind_effective_running(inner: &JobCenterInner, kind: JobKind) -> usize {
+    let logical = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
+    let physical = inner.live_host_slots.get(&kind).copied().unwrap_or(0);
+    logical.max(physical)
 }
 
 /// Strip heavy ephemeral blobs from `params` when a job transitions to a

@@ -211,6 +211,17 @@ impl FsWatchController {
             .remove(window_label);
         drop(watcher);
     }
+
+    /// Stop every active window filesystem watcher (app shutdown).
+    pub fn stop_all(&self) {
+        let watchers: Vec<_> = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .collect();
+        drop(watchers);
+    }
 }
 
 /// Ignore churn from internal state, VCS metadata, and dependencies.

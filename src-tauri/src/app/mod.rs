@@ -579,7 +579,12 @@ pub fn run() {
                         .await;
                 });
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-                crate::features::terminal_session::close_window_sessions(window.label());
+                {
+                    crate::features::terminal_session::close_window_sessions(window.label());
+                    window
+                        .state::<crate::features::rtex::RtexSessions>()
+                        .stop_for_window(window.label());
+                }
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
@@ -646,11 +651,6 @@ pub fn run() {
                 tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }
             ) {
                 app.state::<services::ShutdownRegistry>().shutdown_all(app);
-            }
-            // Best-effort final push (bounded); only on Exit so it runs once.
-            if matches!(event, tauri::RunEvent::Exit) {
-                app.state::<crate::integration::sync::SyncService>()
-                    .flush_on_exit(app);
             }
         });
 }

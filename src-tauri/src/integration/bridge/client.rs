@@ -475,17 +475,20 @@ fn handle_message(
             can_agent,
             ..
         } => {
-            let mut current = status
-                .lock()
-                .map_err(|_| AppError::message("Bridge client status lock poisoned"))?;
-            current.paired = true;
-            current.connected = true;
-            current.last_error = None;
-            current.vault_id = vault_id;
-            current.can_agent = can_agent;
-            current.can_write = can_write;
-            current.vault_name = vault_name;
-            let _ = app.emit("bridge:status", current.clone());
+            let snapshot = {
+                let mut current = status
+                    .lock()
+                    .map_err(|_| AppError::message("Bridge client status lock poisoned"))?;
+                current.paired = true;
+                current.connected = true;
+                current.last_error = None;
+                current.vault_id = vault_id;
+                current.can_agent = can_agent;
+                current.can_write = can_write;
+                current.vault_name = vault_name;
+                current.clone()
+            };
+            let _ = app.emit("bridge:status", snapshot);
             emit_progress(app, "connected");
         }
         BridgeMessage::RpcResult {
@@ -543,12 +546,15 @@ fn status_snapshot(
 }
 
 fn set_connected(app: &AppHandle, status: &Arc<Mutex<BridgeClientStatus>>, connected: bool) {
-    if let Ok(mut current) = status.lock() {
+    let snapshot = status.lock().ok().map(|mut current| {
         current.connected = connected;
         if connected {
             current.last_error = None;
         }
-        let _ = app.emit("bridge:status", current.clone());
+        current.clone()
+    });
+    if let Some(snapshot) = snapshot {
+        let _ = app.emit("bridge:status", snapshot);
     }
 }
 
@@ -557,10 +563,13 @@ fn emit_progress(app: &AppHandle, phase: &str) {
 }
 
 fn set_error(app: &AppHandle, status: &Arc<Mutex<BridgeClientStatus>>, error: String) {
-    if let Ok(mut current) = status.lock() {
+    let snapshot = status.lock().ok().map(|mut current| {
         current.connected = false;
         current.last_error = Some(error);
-        let _ = app.emit("bridge:status", current.clone());
+        current.clone()
+    });
+    if let Some(snapshot) = snapshot {
+        let _ = app.emit("bridge:status", snapshot);
     }
 }
 

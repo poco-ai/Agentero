@@ -65,6 +65,20 @@ impl AgentRunController {
         Ok(())
     }
 
+    /// Signal cancellation to every in-flight one-shot agent run (app shutdown).
+    pub fn cancel_all(&self) {
+        let senders: Vec<_> = self
+            .runs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(|run| run.cancel.clone())
+            .collect();
+        for sender in senders {
+            sender.send_replace(true);
+        }
+    }
+
     /// Attach a steer request channel once the live ACP prompt phase starts.
     pub fn bind_steering(
         &self,

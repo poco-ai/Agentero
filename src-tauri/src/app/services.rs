@@ -73,12 +73,39 @@ impl ShutdownRegistry {
 }
 
 /// Build the default ordered shutdown sequence for the desktop/mobile app.
+///
+/// Order:
+/// 1. Stop triggers & watchers (`fs_watcher`, `sync_schedulers`, `ingest_queue`)
+///    so no new work is enqueued during teardown.
+/// 2. Cancel & bounded-drain in-flight work (`job_center`, `agent_runs`,
+///    `agent_warm_pool`, `agent_query_pool`, `swarm_manager`, `experiments_pollers`).
+/// 3. Best-effort bounded final sync flush (`sync_flush_on_exit`).
+/// 4. Close servers, relays, remote mounts, IPC, telemetry, and child engines.
 fn build_shutdown_registry() -> ShutdownRegistry {
     let registry = ShutdownRegistry::new();
 
+    #[cfg(not(target_os = "ios"))]
+    registry.register("fs_watcher", |app| {
+        app.state::<FsWatchController>().stop_all();
+    });
+    registry.register("sync_schedulers", |app| {
+        app.state::<crate::integration::sync::SyncService>()
+            .stop_all();
+    });
+    #[cfg(not(target_os = "ios"))]
+    registry.register("ingest_queue", |app| {
+        app.state::<crate::features::paper::ingest::IngestQueue>()
+            .cancel_all();
+    });
+
     registry.register("job_center", |app| {
         let job_center = app.state::<crate::features::jobs::JobCenter>().handle();
-        tauri::async_runtime::block_on(job_center.cancel_all());
+        tauri::async_runtime::block_on(
+            job_center.cancel_all_and_drain(std::time::Duration::from_secs(2)),
+        );
+    });
+    registry.register("agent_runs", |app| {
+        app.state::<AgentRunController>().cancel_all();
     });
     registry.register("agent_warm_pool", |app| {
         app.state::<Arc<crate::features::agent::session::pool::AgentWarmPool>>()
@@ -94,6 +121,13 @@ fn build_shutdown_registry() -> ShutdownRegistry {
     });
     registry.register("experiments_pollers", |_app| {
         crate::features::experiments::service::shutdown_all();
+    });
+
+    // Best-effort bounded concurrent push across auto-sync vaults after
+    // schedulers/watchers and jobs have stopped mutating vault files.
+    registry.register("sync_flush_on_exit", |app| {
+        app.state::<crate::integration::sync::SyncService>()
+            .flush_on_exit(app);
     });
 
     #[cfg(not(target_os = "ios"))]
@@ -112,12 +146,27 @@ fn build_shutdown_registry() -> ShutdownRegistry {
         app.state::<Arc<McpTunnelController>>().stop();
     });
 
-    // Close the mobile relay rather than letting the socket die with the
-    // process, so paired clients see a clean shutdown.
+    // Close the mobile relay and client rather than letting sockets die with
+    // the process, so paired peers see a clean shutdown.
     registry.register("bridge", |app| {
         let _ = app
             .state::<crate::integration::bridge::BridgeController>()
             .stop();
+    });
+    registry.register("bridge_client", |app| {
+        let _ = app
+            .state::<crate::integration::bridge::BridgeClientController>()
+            .disconnect();
+    });
+
+    #[cfg(not(target_os = "ios"))]
+    registry.register("remote_registry", |app| {
+        let remote = app.state::<Arc<RemoteRegistry>>().inner().clone();
+        tauri::async_runtime::block_on(async {
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_secs(3), remote.disconnect_all())
+                    .await;
+        });
     });
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

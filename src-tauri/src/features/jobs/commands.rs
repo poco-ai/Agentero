@@ -316,10 +316,8 @@ pub async fn job_layout_analyze_enqueue(
                 if !matches!(job.state, JobState::Queued | JobState::Running) {
                     continue;
                 }
-                if center.cancel(&job.id).await {
-                    if let Some(snapshot) = center.snapshot(&job.id).await {
-                        emit_job_changed(&app, snapshot);
-                    }
+                if let Some(snapshot) = center.cancel(&job.id).await {
+                    emit_job_changed(&app, snapshot);
                 }
             }
         }

@@ -70,13 +70,13 @@ impl CapsCache {
             paper: paper.clone(),
         };
         {
-            let inner = self.inner.lock().expect("caps cache lock poisoned");
+            let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(caps) = inner.get(&key) {
                 return caps.clone();
             }
         }
         let caps = probe_paper_caps(&vault.join(&paper));
-        let mut inner = self.inner.lock().expect("caps cache lock poisoned");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.insert(key, caps.clone());
         caps
     }
@@ -88,20 +88,20 @@ impl CapsCache {
             return;
         };
         let key = CapsKey { vault, paper };
-        let mut inner = self.inner.lock().expect("caps cache lock poisoned");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.remove(&key);
     }
 
     /// Drop cached entries belonging to `vault` without affecting other open vaults.
     pub fn clear_vault(&self, vault: &Path) {
         let vault = crate::fs::canonicalize_best_effort(vault);
-        let mut inner = self.inner.lock().expect("caps cache lock poisoned");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.retain(|key, _| key.vault != vault);
     }
 
     /// Drop all cached entries across every vault.
     pub fn clear(&self) {
-        let mut inner = self.inner.lock().expect("caps cache lock poisoned");
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.clear();
     }
 }

@@ -148,7 +148,7 @@ async fn cancel_marks_queued_job_cancelled() {
         .enqueue_parse_refs(vault("cancel"), "papers/a", JobLane::Normal, false)
         .await;
 
-    assert!(center.cancel(&job.id).await);
+    assert!(center.cancel(&job.id).await.is_some());
     let jobs = center.list(None, Some("papers/a")).await;
     assert_eq!(jobs[0].state, JobState::Cancelled);
 }
@@ -782,7 +782,7 @@ async fn cancel_running_job_frees_slot_and_keeps_terminal_state() {
     }
 
     // Cancel the running job: it becomes Cancelled and frees its slot.
-    assert!(center.cancel(&a.id).await);
+    assert!(center.cancel(&a.id).await.is_some());
     assert_eq!(
         center.state_for_test(&a.id).await,
         Some(JobState::Cancelled)
@@ -1195,7 +1195,7 @@ async fn reused_task_id_is_not_poisoned_by_cancelled_or_crashed_job() {
         StartOutcome::Started(started) => started,
         other => panic!("expected Started, got {other:?}"),
     };
-    assert!(center.cancel(&first.id).await);
+    assert!(center.cancel(&first.id).await.is_some());
     assert!(is_task_cancelled(task_id));
 
     // Second run reuses the task id and the dedupe key of the cancelled
@@ -1361,7 +1361,7 @@ async fn cancelled_analysis_skips_dependent_translate() {
         )
         .await;
     let translate = translate.expect("dependent translate job");
-    assert!(center.cancel(&layout.id).await);
+    assert!(center.cancel(&layout.id).await.is_some());
     match center.try_start(&translate.id).await {
         StartOutcome::Skipped(snapshot) => {
             assert_eq!(snapshot.state, JobState::Skipped);

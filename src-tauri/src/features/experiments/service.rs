@@ -77,7 +77,7 @@ pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) 
         return;
     }
     {
-        let mut guard = active_pollers().lock().expect("poller set poisoned");
+        let mut guard = active_pollers().lock().unwrap_or_else(|e| e.into_inner());
         if !guard.insert(key.clone()) {
             return;
         }
@@ -93,7 +93,7 @@ pub async fn start_poller(app: tauri::AppHandle, vault: String, window: String) 
             if !had_running {
                 // Check while holding the registration lock so a simultaneous
                 // restart either keeps this poller alive or creates the next.
-                let mut guard = active_pollers().lock().expect("poller set poisoned");
+                let mut guard = active_pollers().lock().unwrap_or_else(|e| e.into_inner());
                 let holders = app.state::<VaultHolders>();
                 if !holders.is_held(&key) || holders.workspaces_for(&key).is_empty() {
                     guard.remove(&key);

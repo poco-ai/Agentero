@@ -2,8 +2,8 @@
 //! wakeups, concurrency-capped draining, and cancellation orchestration.
 
 use super::queue::{
-    cancel_locked, deps_readiness, kind_concurrency, mark_running_locked, settle_locked,
-    DepsReadiness, JobCenterInner,
+    cancel_locked, deps_readiness, kind_concurrency, kind_effective_running, mark_running_locked,
+    settle_locked, DepsReadiness, JobCenterInner,
 };
 use super::runner::{emit_job_changed, renderer_offer_runner};
 use super::types::{
@@ -760,9 +760,11 @@ impl JobCenter {
     }
 
     /// Invalidate work immediately when its target or owning window goes away.
-    pub async fn cancel(&self, job_id: &str) -> bool {
+    /// Returns the terminal cancelled snapshot directly under the same lock so
+    /// callers do not need a racy follow-up `snapshot()` read.
+    pub async fn cancel(&self, job_id: &str) -> Option<JobSnapshot> {
         let mut inner = self.inner.lock().await;
-        cancel_locked(&mut inner, &JobId(job_id.to_owned())).is_some()
+        cancel_locked(&mut inner, &JobId(job_id.to_owned()))
     }
 
     /// Cancel every active (queued or running) job across all vaults, e.g. on
@@ -779,6 +781,40 @@ impl JobCenter {
         ids.iter()
             .filter_map(|id| cancel_locked(&mut inner, id))
             .collect()
+    }
+
+    /// Cancel every active job and wait up to `timeout` for in-flight `Host`
+    /// runners (e.g. `latexmk`, `liteparse`, HTTP downloads) to exit cleanly.
+    pub async fn cancel_all_and_drain(&self, timeout: std::time::Duration) -> Vec<JobSnapshot> {
+        let cancelled = self.cancel_all().await;
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let (live_total, notify) = {
+                let inner = self.inner.lock().await;
+                let total: usize = inner.live_host_slots.values().copied().sum();
+                (total, inner.live_runners_notify.clone())
+            };
+            if live_total == 0 {
+                break;
+            }
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let inner = self.inner.lock().await;
+                if inner.live_host_slots.values().copied().sum::<usize>() == 0 {
+                    break;
+                }
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                log::warn!(
+                    target: "agentero::jobs",
+                    "shutdown drain timed out with {live_total} host job(s) still exiting"
+                );
+                break;
+            }
+        }
+        cancelled
     }
 
     pub(super) async fn cancel_matching(
@@ -912,7 +948,7 @@ impl JobCenter {
                 if first.is_some_and(|first| first != &id) {
                     return StartOutcome::Waiting;
                 }
-                let running = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
+                let running = kind_effective_running(&inner, kind);
                 if running >= kind_concurrency(&inner, kind) {
                     // Kind is at its concurrency cap; stay queued until a slot
                     // frees and the post-finish drain re-tries this job.
@@ -1053,6 +1089,12 @@ impl JobCenter {
             return;
         };
         let job_id = started.snapshot.id.clone();
+        let kind = started.snapshot.kind;
+        let tracks_host_slot = kind.spec().exec_host == ExecHost::Host;
+        if tracks_host_slot {
+            let mut inner = self.inner.lock().await;
+            *inner.live_host_slots.entry(kind).or_insert(0) += 1;
+        }
         let registration = started.registration.clone();
         let center = self.handle();
         let runner_app = app.clone();
@@ -1062,12 +1104,26 @@ impl JobCenter {
         .await;
         // A successor may already own this task id. Drop only our registration.
         drop(registration);
+        if tracks_host_slot {
+            let mut inner = self.inner.lock().await;
+            if let Some(count) = inner.live_host_slots.get_mut(&kind) {
+                *count = count.saturating_sub(1);
+            }
+            if inner.live_host_slots.values().copied().sum::<usize>() == 0 {
+                inner.live_runners_notify.notify_waiters();
+            }
+        }
         if let Err(err) = join {
             if let Some(snapshot) = self.settle_crashed_runner(&job_id, &err).await {
                 emit_job_changed(app, snapshot);
             }
             // The crashed runner never reached its own wake/drain tail.
             self.wake_and_spawn_dependents(app, &job_id).await;
+        } else if tracks_host_slot {
+            // If `cancel_locked` settled this job early while the host runner
+            // was still exiting, freeing the physical slot now lets queued
+            // same-kind work start immediately.
+            self.drain_and_spawn(app).await;
         }
     }
 
@@ -1154,7 +1210,7 @@ impl JobCenter {
                             continue;
                         }
                         let kind = job.kind;
-                        let running = inner.running_by_kind.get(&kind).copied().unwrap_or(0);
+                        let running = kind_effective_running(&inner, kind);
                         if running >= kind_concurrency(&inner, kind) {
                             continue;
                         }

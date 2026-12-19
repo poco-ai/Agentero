@@ -328,10 +328,8 @@ async fn enqueue_layout_translation(
         // translation first so it cannot consume a superseded layout result.
         for kind in [JobKind::LayoutTranslate, JobKind::LayoutAnalyze] {
             for job in active.iter().filter(|job| job.kind == kind) {
-                if center.cancel(&job.id).await {
-                    if let Some(snapshot) = center.snapshot(&job.id).await {
-                        changed.push(snapshot);
-                    }
+                if let Some(snapshot) = center.cancel(&job.id).await {
+                    changed.push(snapshot);
                 }
             }
         }
@@ -703,6 +701,7 @@ async fn cancel_related_parse_jobs(
         ],
     };
     let jobs = center.list(Some(vault), None).await;
+    let mut cancelled_any = false;
     for job in jobs {
         if !matches!(job.state, JobState::Queued | JobState::Running) {
             continue;
@@ -710,11 +709,13 @@ async fn cancel_related_parse_jobs(
         if !relevant_kinds.contains(&job.kind) {
             continue;
         }
-        if center.cancel(&job.id).await {
-            if let Some(snapshot) = center.snapshot(&job.id).await {
-                emit_job_changed(app, snapshot);
-            }
+        if let Some(snapshot) = center.cancel(&job.id).await {
+            emit_job_changed(app, snapshot);
+            cancelled_any = true;
         }
+    }
+    if cancelled_any {
+        center.drain_and_spawn(app).await;
     }
 }
 
