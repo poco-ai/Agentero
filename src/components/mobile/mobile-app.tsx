@@ -61,7 +61,7 @@ function MobileConnection() {
 	const clearDevice = useCallback(
 		(preserveDrafts = false) => {
 			clearMobileAgentStorage(scope, preserveDrafts);
-			void clearOfflineLibrary(scope).catch(() =>
+			void clearOfflineLibrary(scope, preserveDrafts).catch(() =>
 				notifyError(t("settings.cleanupFailed")),
 			);
 		},
