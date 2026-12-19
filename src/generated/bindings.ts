@@ -8,7 +8,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	settingsGet: (options?: InvokeOptions) => typedError<SettingsGetResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("settings_get", undefined, options)),
 	/**
-	 * Persist the full settings snapshot and broadcast `settings:changed`.
+	 * Persist changed settings fields and broadcast `settings:changed`.
 	 *
 	 * Domain side effects are not wired here: they run as
 	 * [`AppSettingsStore::subscribe`] listeners registered by the app assembly
@@ -20,7 +20,7 @@ export const commands = {
 	 * `AppHandle` argument rather than `State<'_, _>`: an async command cannot
 	 * borrow the invoke context.
 	 */
-	settingsSet: (settings: AppSettings_Deserialize, options?: InvokeOptions) => typedError<AppSettings_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("settings_set", { settings }, options)),
+	settingsSet: (settings: AppSettings_Deserialize, changedFields: string[], options?: InvokeOptions) => typedError<AppSettings_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("settings_set", { settings, changedFields }, options)),
 	/** Read the device-local chrome layout preferences (`chrome.json`). */
 	layoutChromeGet: (options?: InvokeOptions) => typedError<ChromeLayoutGetResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_chrome_get", undefined, options)),
 	/**
@@ -167,12 +167,7 @@ export const commands = {
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
 	jobLayoutTranslateEnqueue: (args: JobLayoutTranslateEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_translate_enqueue", { args }, options)),
-	/**
-	 * Claim a running renderer-executed job for the calling window. Rust
-	 * broadcasts every `job:offer` to all windows; only the first claimer runs
-	 * the frontend executor, so uploads / cloud calls happen once per job.
-	 */
-	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
+	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
 	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
 	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
 	/** Dialogs, drafts and completion callbacks belong to the originating WebView. */
@@ -207,6 +202,7 @@ export const commands = {
 	jobCancel: (jobId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("job_cancel", { jobId }, options)),
 	jobReport: (args: JobReportArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_report", { args }, options)),
 	jobList: (args: JobListArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_list", { args }, options)),
+	jobReadResult: (jobId: string, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_read_result", { jobId }, options)),
 	labMachinesList: (vault: string | null, options?: InvokeOptions) => typedError<MachineConfig_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_machines_list", { vault }, options)),
 	labMachineSave: (machine: MachineConfig_Deserialize, options?: InvokeOptions) => typedError<MachineConfig_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_save", { machine }, options)),
 	labMachineRemove: (id: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_remove", { id }, options)),
@@ -903,10 +899,10 @@ export const commands = {
 	mcpTunnelStatus: (options?: InvokeOptions) => typedError<McpTunnelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_tunnel_status", undefined, options)),
 	mcpTunnelStart: (args: McpTunnelStartArgs, options?: InvokeOptions) => typedError<McpTunnelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_tunnel_start", { args }, options)),
 	mcpTunnelStop: (options?: InvokeOptions) => typedError<McpTunnelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("mcp_tunnel_stop", undefined, options)),
-	/** Take the pending open path (startup race: frontend ready after Host queued). */
-	vaultOpenTakePending: (options?: InvokeOptions) => typedError<string | null, ErrorBody_Serialize>(__TAURI_INVOKE("vault_open_take_pending", undefined, options)),
-	/** Take the pending UI action request (startup race for `ui:request`). */
-	uiRequestTakePending: (options?: InvokeOptions) => typedError<UiRequestPayload_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("ui_request_take_pending", undefined, options)),
+	/** Acknowledge the previous delivery and retrieve the pending open path (startup race: frontend ready after Host queued). */
+	vaultOpenTakePending: (ack: string | null, options?: InvokeOptions) => typedError<PendingDelivery<string> | null, ErrorBody_Serialize>(__TAURI_INVOKE("vault_open_take_pending", { ack }, options)),
+	/** Acknowledge the previous delivery and retrieve the pending UI action request (startup race for `ui:request`). */
+	uiRequestTakePending: (ack: string | null, options?: InvokeOptions) => typedError<PendingDelivery<UiRequestPayload_Serialize> | null, ErrorBody_Serialize>(__TAURI_INVOKE("ui_request_take_pending", { ack }, options)),
 	appUpdateCheck: (proxy: string | null, retryOnTimeout: boolean, options?: InvokeOptions) => typedError<AppUpdate_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("app_update_check", { proxy, retryOnTimeout }, options)),
 	appChangelog: (request: ChangelogRequest, options?: InvokeOptions) => typedError<Changelog_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("app_changelog", { request }, options)),
 	cliInstallStatus: (options?: InvokeOptions) => typedError<CliInstallStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("cli_install_status", undefined, options)),
@@ -2300,6 +2296,7 @@ export type AnalyticsTableInfo = {
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
 
 export type AppSettings_Deserialize = {
+	revision?: number,
 	/**  Null disables a command; absent ids use their default shortcut. */
 	shortcutOverrides?: { [key in string]: ShortcutBinding_Deserialize | null },
 	/**  EasyScholar key for journal ranking and impact-factor lookups. */
@@ -2498,6 +2495,7 @@ export type AppSettings_Deserialize = {
 });
 
 export type AppSettings_Serialize = {
+	revision: number,
 	/**  Null disables a command; absent ids use their default shortcut. */
 	shortcutOverrides: { [key in string]: ShortcutBinding_Serialize | null },
 	/**  EasyScholar key for journal ranking and impact-factor lookups. */
@@ -5835,9 +5833,19 @@ export type JobReconcilePaperArgs = {
 	path: string,
 };
 
+export type JobRendererClaim = JobRendererClaim_Serialize | JobRendererClaim_Deserialize;
+
 export type JobRendererClaimArgs = {
 	instance: string,
 	jobId: string,
+};
+
+export type JobRendererClaim_Deserialize = {
+	params?: Json | null,
+};
+
+export type JobRendererClaim_Serialize = {
+	params: Json | null,
 };
 
 export type JobReportArgs = JobReportArgs_Serialize | JobReportArgs_Deserialize;
@@ -8253,6 +8261,11 @@ export type PdfAskSettings_Deserialize = {
 export type PdfAskSettings_Serialize = {
 	agentId: string,
 	modelId: string,
+};
+
+export type PendingDelivery<T> = {
+	id: string,
+	payload: T,
 };
 
 export type PermissionOptionView = {

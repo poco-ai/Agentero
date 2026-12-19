@@ -74,6 +74,7 @@ macro_rules! command_list {
             crate::features::jobs::commands::job_cancel,
             crate::features::jobs::commands::job_report,
             crate::features::jobs::commands::job_list,
+            crate::features::jobs::commands::job_read_result,
             crate::features::experiments::commands::lab_machines_list,
             crate::features::experiments::commands::lab_machine_save,
             crate::features::experiments::commands::lab_machine_remove,

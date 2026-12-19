@@ -244,10 +244,7 @@ pub fn run() {
                 );
             }
         }
-        // Shared System One provider for the smart-highlight stream.
-        app.manage(crate::features::decision::build_provider(
-            app.handle().clone(),
-        ));
+        services::register_runtime_services(app);
         let settings_store = app.state::<AppSettingsStore>();
         let agents = app.state::<AgentRegistry>();
         let mut settings = settings_store
@@ -335,11 +332,9 @@ pub fn run() {
             }
             {
                 let handle = app.handle().clone();
+                let center = handle.state::<crate::features::jobs::JobCenter>().inner().clone();
+                let (tx, mut rx) = tokio::sync::watch::channel(None::<(u32, String, usize, usize)>);
                 settings_store.subscribe(move |s| {
-                    let center = handle
-                        .state::<crate::features::jobs::JobCenter>()
-                        .inner()
-                        .clone();
                     let backend = s.layout.backend.clone();
                     let import_cap = s.batch_import_concurrency.max(1) as usize;
                     // Out-of-range background-translation caps fall back to 1
@@ -348,15 +343,26 @@ pub fn run() {
                         1,
                         crate::features::system::settings::MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY,
                     ) as usize;
-                    let app = handle.clone();
-                    tauri::async_runtime::spawn(async move {
+                    tx.send_if_modified(|pending| {
+                        if matches!(pending, Some((revision, ..)) if *revision >= s.revision) {
+                            return false;
+                        }
+                        *pending = Some((s.revision, backend, import_cap, translate_cap));
+                        true
+                    });
+                });
+                tauri::async_runtime::spawn(async move {
+                    while rx.changed().await.is_ok() {
+                        let latest = rx.borrow_and_update().clone();
+                        if let Some((_, backend, import_cap, translate_cap)) = latest {
                         center.apply_layout_backend(&backend).await;
                         center.apply_import_concurrency(import_cap).await;
                         center
                             .apply_layout_translate_concurrency(translate_cap)
                             .await;
-                        center.drain_and_spawn(&app).await;
-                    });
+                        center.drain_and_spawn(&handle).await;
+                        }
+                    }
                 });
             }
         }
