@@ -432,12 +432,6 @@ function importPanelDetail(job: JobChangedSnapshot): string | undefined {
  */
 const taskSubjects = new Map<string, string>();
 const taskPaperPaths = new Map<string, string>();
-/** Vault scope of every JobCenter row mirrored into `backgroundTasksStore`. */
-const projectedJobVaults = new Map<
-	string,
-	{ vaultId: string; vaultPath: string }
->();
-
 function rememberTaskSubject(
 	jobId: string,
 	subject: string | undefined,
@@ -538,7 +532,6 @@ export function stopJobTaskProjection(): void {
 	projectionSubscription = null;
 	taskSubjects.clear();
 	taskPaperPaths.clear();
-	projectedJobVaults.clear();
 }
 
 /**
@@ -549,21 +542,17 @@ export function stopJobTaskProjection(): void {
 export function reconcileProjectedJobsForVault(
 	activeVaultOverride?: string | null,
 ): void {
-	const presentIds = new Set(
-		getBackgroundTasksSnapshot().tasks.map((task) => task.id),
-	);
-	for (const [jobId, scope] of [...projectedJobVaults.entries()]) {
-		if (!presentIds.has(jobId)) {
-			projectedJobVaults.delete(jobId);
-			clearTaskSubject(jobId);
-			continue;
-		}
+	for (const { id, jobScope } of getBackgroundTasksSnapshot().tasks) {
 		if (
-			!matchesActiveVault(scope.vaultId, scope.vaultPath, activeVaultOverride)
+			jobScope &&
+			!matchesActiveVault(
+				jobScope.vaultId,
+				jobScope.vaultPath,
+				activeVaultOverride,
+			)
 		) {
-			removeBackgroundTask(jobId);
-			clearTaskSubject(jobId);
-			projectedJobVaults.delete(jobId);
+			removeBackgroundTask(id);
+			clearTaskSubject(id);
 		}
 	}
 	for (const job of activeJobs()) {
@@ -590,10 +579,6 @@ export function projectJobToBackgroundTask(
 	switch (job.state) {
 		case "queued":
 		case "running": {
-			projectedJobVaults.set(job.id, {
-				vaultId: job.vaultId ?? "",
-				vaultPath: job.vaultPath ?? "",
-			});
 			const existing = getBackgroundTasksSnapshot().tasks.find(
 				(task) => task.id === job.id,
 			);
@@ -611,6 +596,10 @@ export function projectJobToBackgroundTask(
 			const rowDetail = joinTaskDetail(remembered, status ?? detail);
 			const paperPath = job.kind === "import" ? null : (job.paperPath ?? null);
 			upsertActiveBackgroundTask({
+				jobScope: {
+					vaultId: job.vaultId ?? "",
+					vaultPath: job.vaultPath ?? "",
+				},
 				id: job.id,
 				kind: job.kind,
 				title,
@@ -637,17 +626,14 @@ export function projectJobToBackgroundTask(
 				joinTaskDetail(resolveTaskSubject(job.id), status ?? detail),
 			);
 			clearTaskSubject(job.id);
-			projectedJobVaults.delete(job.id);
 			return;
 		case "failed":
 			failBackgroundTask(job.id, jobFailureMessage(job) || title);
 			clearTaskSubject(job.id);
-			projectedJobVaults.delete(job.id);
 			return;
 		case "cancelled":
 			confirmBackgroundTaskCancelled(job.id);
 			clearTaskSubject(job.id);
-			projectedJobVaults.delete(job.id);
 			return;
 	}
 }

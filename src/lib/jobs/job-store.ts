@@ -16,6 +16,21 @@ const listeners = new Set<Listener>();
 const active = new Map<string, JobSnapshot>();
 const finished = new Map<string, JobSnapshot>();
 const MAX_FINISHED = 256;
+const RECHECK_MS = 30_000;
+// A pending query must not outlive evidence that its result is stale.
+const pendingReads = new Set<Set<string>>();
+async function readJobs(jobId?: string) {
+	const changed = new Set<string>();
+	const owner = observation;
+	pendingReads.add(changed);
+	try {
+		const jobs = await listJobs(jobId);
+		if (owner !== observation) return [];
+		return (jobs ?? []).filter((job) => !changed.has(job.id));
+	} finally {
+		pendingReads.delete(changed);
+	}
+}
 
 export function isTerminalJobState(state: JobState): boolean {
 	return (
@@ -53,6 +68,7 @@ function accept(job: JobSnapshot, source: "live" | "snapshot"): void {
 		// Deliver that transition once even if its live event was missed.
 		// Pure history must neither trigger notifications nor evict live jobs.
 		if (active.delete(job.id)) source = "live";
+		for (const changed of pendingReads) changed.add(job.id);
 		if (source === "live") finished.set(job.id, job);
 		if (finished.size > MAX_FINISHED) {
 			const oldest = finished.keys().next().value;
@@ -88,7 +104,7 @@ function listJobs(jobId?: string) {
 }
 
 export async function refreshJob(id: string) {
-	const jobs = await listJobs(id);
+	const jobs = await readJobs(id);
 	const job = jobs.find((item) => item.id === id);
 	if (job) accept(job, "snapshot");
 	return job;
@@ -115,7 +131,7 @@ function observe() {
 			.then(async () => {
 				if (stopped) return;
 				const before = new Set(active.keys());
-				const jobs = await listJobs();
+				const jobs = await readJobs();
 				for (const job of jobs ?? []) {
 					if (stopped) return;
 					before.delete(job.id);
@@ -136,6 +152,22 @@ function observe() {
 		initialPromise = run;
 		return run;
 	};
+	let refreshing = false;
+	const onFocus = async () => {
+		if (stopped || refreshing) return;
+		refreshing = true;
+		try {
+			await initialPromise;
+			if (stopped) return;
+			initialPromise = null;
+			await ensureInitial();
+		} catch (error) {
+			logger.warn("job reconciliation failed", { error: errorText(error) });
+		} finally {
+			refreshing = false;
+		}
+	};
+	globalThis.window?.addEventListener?.("focus", onFocus);
 	void ensureInitial().catch((error) => {
 		if (!stopped)
 			logger.warn("job observation failed", { error: errorText(error) });
@@ -150,6 +182,7 @@ function observe() {
 		},
 		stop() {
 			stopped = true;
+			globalThis.window?.removeEventListener?.("focus", onFocus);
 			unlisten?.();
 		},
 	};
@@ -209,6 +242,21 @@ export function waitForTerminal(
 	if (cached) return Promise.resolve(cached);
 	return new Promise<JobSnapshot>((resolve, reject) => {
 		let done = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let failures = 0;
+		const check = async () => {
+			if (done) return;
+			try {
+				const next = await refreshJob(job.id);
+				if (done) return;
+				if (!next) return settle(null, new Error("Job no longer available"));
+				failures = 0;
+			} catch (error) {
+				if (++failures >= 3) return settle(null, error);
+			}
+			if (!done) timer = setTimeout(check, RECHECK_MS);
+		};
+		timer = setTimeout(check, RECHECK_MS);
 		let stop: (() => void) | undefined;
 		stop = subscribeJobs((next) => {
 			if (next.id === job.id && isTerminalJobState(next.state)) settle(next);
@@ -220,6 +268,7 @@ export function waitForTerminal(
 		function settle(next: JobSnapshot | null, error?: unknown) {
 			if (done) return;
 			done = true;
+			clearTimeout(timer);
 			signal?.removeEventListener("abort", abort);
 			stop?.();
 			if (next) resolve(next);
@@ -236,7 +285,7 @@ export function waitForTerminal(
 			if (done || active.has(job.id)) return;
 			// An observer may already have been running when this caller
 			// enqueued the job, or have evicted its terminal snapshot.
-			const jobs = await listJobs(job.id);
+			const jobs = await readJobs(job.id);
 			if (done) return;
 			const next = jobs.find((item) => item.id === job.id);
 			if (!next) throw new Error("Job no longer available");
