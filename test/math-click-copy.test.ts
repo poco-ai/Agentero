@@ -3,9 +3,9 @@ import katex from "katex";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "@/app/bootstrap/i18n";
 import { MarkdownSurface } from "@/components/agent/rendering/markdown-surface";
 import { MathCopy } from "@/components/markdown/math-copy";
-import i18n from "@/i18n";
 import {
 	installRenderedMathCopy,
 	renderedMathClipboardText,

@@ -1,7 +1,8 @@
 import { ThemeProvider } from "next-themes";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { I18nextProvider, initReactI18next } from "react-i18next";
+import { I18nextProvider } from "react-i18next";
+import i18n, { applyLocale } from "@/app/bootstrap/i18n";
 import { initNotifySink } from "@/app/bootstrap/notify-sink";
 import {
 	ChangelogHost,
@@ -48,9 +49,6 @@ import { applyUiTheme } from "@/lib/ui/theme";
 import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
 import { getVaultPath, initVaultStore } from "@/lib/vault/store";
 import { currentWindowLabel, initWorkspaceStore } from "@/lib/workspace/store";
-import i18n, { applyLocale } from "./i18n";
-
-initReactI18next.init(i18n);
 
 import "./index.css";
 import "@/lib/math/katex-setup";

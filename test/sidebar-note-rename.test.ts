@@ -3,10 +3,10 @@ import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useStore } from "zustand";
+import i18n from "@/app/bootstrap/i18n";
 import { RightSidebar } from "@/components/shell/right-sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DocumentContent } from "@/components/workspace/doc-view";
-import i18n from "@/i18n";
 import { resetWorkspaceLayoutCacheForTests } from "@/lib/layout";
 import * as tauri from "@/lib/platform/tauri";
 import {
