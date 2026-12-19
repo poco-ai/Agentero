@@ -1,0 +1,25 @@
+src/components/mobile/mobile-pairing.tsx
+  s_da57db6a956e58::t_f0a048560debe9 39,168
+  s_da57db6a956e58::t_33ab7031a3d7dd 27-30
+src/components/mobile/hooks/use-bridge-status.ts
+  s_da57db6a956e58::t_f0a048560debe9 27,32-34,116-117,119-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9dde74d36853363f405ae79bbc931e0886f35049",
+  "prompts": {},
+  "sessions": {
+    "s_da57db6a956e58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eff-416c-7921-b503-bd9aaa0c85f9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f0a048560debe9": 2
+  }
+}
