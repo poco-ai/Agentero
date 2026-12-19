@@ -1,0 +1,19 @@
+src/components/mobile/mobile-gestures.tsx
+  s_da57db6a956e58::t_f0a048560debe9 103-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "af873a57dfd5005db636a50b08b878bc2a69c2a6",
+  "prompts": {},
+  "sessions": {
+    "s_da57db6a956e58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eff-416c-7921-b503-bd9aaa0c85f9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
