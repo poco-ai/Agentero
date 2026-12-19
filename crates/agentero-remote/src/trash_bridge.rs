@@ -66,7 +66,7 @@ pub async fn trash_paths(
     }
 
     let batch_rel = trash_batch_rel(&plan.batch_id);
-    let mut manifest = plan.into_manifest()?;
+    let mut manifest = plan.into_manifest(&work_root)?;
     fs.mkdir(&batch_rel).await?;
     write_manifest(fs.as_ref(), &batch_rel, &manifest).await?;
     for index in 0..manifest.items.len() {

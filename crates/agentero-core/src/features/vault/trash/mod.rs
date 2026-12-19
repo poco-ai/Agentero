@@ -14,8 +14,10 @@ pub mod remote_ops;
 
 use crate::error::AppError;
 use crate::features::catalog::papers::{self, PaperRecord};
+use crate::features::catalog::{get_reading_progress, ReadingProgress};
 use crate::fs::normalize_rel_separators;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -37,6 +39,10 @@ pub struct TrashItem {
     pub catalog_rows: Vec<PaperRecord>,
     #[serde(default)]
     pub phase: TrashPhase,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reading_progress: BTreeMap<String, ReadingProgress>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub page_counts: BTreeMap<String, i64>,
 }
 
 /// Durable move intent; old manifests already describe trashed files.
@@ -92,7 +98,12 @@ pub fn restore_sidecar_path(
 /// A retry must not overwrite metadata edited after an earlier item completed.
 pub fn restore_catalog(vault: &Path, item: &TrashItem) -> Result<(), AppError> {
     for row in &item.catalog_rows {
-        papers::insert_paper_if_missing(vault, row)?;
+        papers::restore_paper(
+            vault,
+            row,
+            item.reading_progress.get(&row.path),
+            item.page_counts.get(&row.path).copied(),
+        )?;
     }
     Ok(())
 }
@@ -129,6 +140,8 @@ impl From<TrashPlanItem> for TrashItem {
             stored: item.stored,
             catalog_rows: item.catalog_rows,
             phase: TrashPhase::Prepared,
+            reading_progress: BTreeMap::new(),
+            page_counts: BTreeMap::new(),
         }
     }
 }
@@ -375,12 +388,22 @@ fn read_manifest(batch_dir: &Path) -> Result<TrashManifest, AppError> {
 }
 
 impl TrashPlan {
-    pub fn into_manifest(self) -> Result<TrashManifest, AppError> {
-        let manifest = TrashManifest {
+    pub fn into_manifest(self, vault: &Path) -> Result<TrashManifest, AppError> {
+        let mut manifest = TrashManifest {
             batch_id: self.batch_id,
             created_at: crate::time::now_rfc3339_millis(),
             items: self.items.into_iter().map(Into::into).collect(),
         };
+        for item in &mut manifest.items {
+            for row in &item.catalog_rows {
+                if let Some(progress) = get_reading_progress(vault, &row.path)? {
+                    item.reading_progress.insert(row.path.clone(), progress);
+                }
+                if let Some(count) = papers::get_page_count(vault, &row.path)? {
+                    item.page_counts.insert(row.path.clone(), count);
+                }
+            }
+        }
         // Never move a file into a batch we could not read back.
         manifest.validate()?;
         Ok(manifest)
@@ -530,7 +553,7 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
     // Join the trash root and the batch id as path components. The id has
     // already rejected `/` and `\`, so it cannot add another segment.
     let batch_dir = vault_root.join(TRASH_REL).join(&plan.batch_id);
-    let mut manifest = plan.into_manifest()?;
+    let mut manifest = plan.into_manifest(vault_root)?;
     fs::create_dir_all(&batch_dir)?;
     write_manifest(&batch_dir, &manifest)?;
     for index in 0..manifest.items.len() {
