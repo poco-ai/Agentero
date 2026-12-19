@@ -270,7 +270,7 @@ export function useAgentPanel({
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		warming,
-		agentListenersReady,
+		agentListenersReady: runtimeReady,
 		setAgentListenersReady,
 		usage,
 		setUsage,
@@ -393,6 +393,7 @@ export function useAgentPanel({
 	} = runtime;
 
 	const {
+		interactionsReady,
 		permissionRequest,
 		setPermissionRequest,
 		elicitationRequest,
@@ -404,6 +405,8 @@ export function useAgentPanel({
 		setToolAskUserRequest,
 		ownsSession: isChatOwnedSession,
 	});
+
+	const agentListenersReady = runtimeReady && interactionsReady;
 
 	/** Request-shaping context for the send pipeline (agent/model selection). */
 	const turnConfig = {

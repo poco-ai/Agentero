@@ -1,3 +1,5 @@
+import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
 /**
  * Headless Agent session runtime controller (pure TS, zero React imports).
  *
@@ -214,7 +216,7 @@ export type AgentRuntimeListener = {
 const agentRuntimeListeners = new Map<string, AgentRuntimeListener>();
 
 let agentRuntimeListenPromise: Promise<void> | null = null;
-let agentRuntimeUnsubs: Array<() => void> | null = null;
+let runtimeScope: ReturnType<typeof createDisposableScope> | null = null;
 let agentRuntimePageHidden = false;
 let agentRuntimePagehideBound = false;
 
@@ -240,34 +242,24 @@ export function bindAgentRuntimePagehide(): void {
 	agentRuntimePagehideBound = true;
 	window.addEventListener("pagehide", () => {
 		agentRuntimePageHidden = true;
-		const unsubs = agentRuntimeUnsubs;
-		agentRuntimeUnsubs = [];
-		if (!unsubs) return;
-		for (const unsub of unsubs) unsub();
+		runtimeScope?.dispose();
 	});
 }
 
-function keepOrDropUnsub(unsub: () => void, bucket: Array<() => void>): void {
-	if (agentRuntimePageHidden) {
-		unsub();
-		return;
-	}
-	bucket.push(unsub);
-}
-
 async function subscribeAgentRuntimeListeners(): Promise<void> {
-	const bucket: Array<() => void> = [];
-	const pendingSubs: Array<Promise<void>> = [];
-	const collect = (pending: Promise<() => void>): void => {
-		pendingSubs.push(
-			pending.then((unsub) => {
-				keepOrDropUnsub(unsub, bucket);
-			}),
-		);
+	if (agentRuntimePageHidden) return;
+	const scope = createDisposableScope();
+	runtimeScope = scope;
+	const pendingSubs: Promise<void>[] = [];
+	const collect = (pending: Promise<() => void>) => {
+		const dispose = toSafeDisposer(pending);
+		scope.onDispose(dispose);
+		pendingSubs.push(dispose.ready);
 	};
 	try {
 		collect(
 			listenAgentStream((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
 						listener.deferSessionEvent(ev.sessionId, {
@@ -282,6 +274,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentTool((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
 						listener.deferSessionEvent(ev.sessionId, {
@@ -296,6 +289,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentPlan((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
 						listener.deferSessionEvent(ev.sessionId, {
@@ -310,6 +304,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentUsage((ev) => {
+				if (!scope.isActive()) return;
 				if (ev.size <= 0) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (ev.sessionId === "warm") {
@@ -353,6 +348,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentCommands((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.setAcpCommandsByAgent((prev) => ({
 						...prev,
@@ -363,6 +359,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentSessionInfo((ev) => {
+				if (!scope.isActive()) return;
 				const title = ev.title ? displayHistoryTitle(ev.title) : "";
 				if (!title) return;
 				const providerId = ev.providerSessionId?.trim() ?? "";
@@ -392,6 +389,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentModels((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyModelsEvent(ev);
 				}
@@ -399,6 +397,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentCollaboration((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyCollaborationEvent(ev);
 				}
@@ -406,6 +405,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentEffort((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyEffortEvent(ev);
 				}
@@ -413,6 +413,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentFastMode((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyFastModeEvent(ev);
 				}
@@ -420,6 +421,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentCompleted((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
 						listener.pendingTerminalEventsRef.current.set(ev.sessionId, {
@@ -434,6 +436,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentFailed((ev) => {
+				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					if (listener.shouldDeferTerminalEvent(ev.sessionId)) {
 						listener.pendingTerminalEventsRef.current.set(ev.sessionId, {
@@ -448,6 +451,7 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		);
 		collect(
 			listenAgentStatus((ev) => {
+				if (!scope.isActive()) return;
 				if (ev.phase === STEERING_STATUS_PHASE) {
 					for (const listener of agentRuntimeListeners.values()) {
 						listener.setSteeringReady((prev) => {
@@ -514,15 +518,9 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 			}),
 		);
 		await Promise.all(pendingSubs);
-		agentRuntimeUnsubs = bucket;
-		if (agentRuntimePageHidden) {
-			const pending = agentRuntimeUnsubs ?? [];
-			agentRuntimeUnsubs = [];
-			for (const unsub of pending) unsub();
-		}
 	} catch (error) {
-		for (const unsub of bucket) unsub();
-		if (agentRuntimeUnsubs === bucket) agentRuntimeUnsubs = [];
+		scope.dispose();
+		if (runtimeScope === scope) runtimeScope = null;
 		throw error;
 	}
 }

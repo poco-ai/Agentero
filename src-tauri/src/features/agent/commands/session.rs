@@ -180,15 +180,41 @@ pub async fn agent_load_session(
 /// acknowledges the session snapshot; until then emitters keep the source label.
 #[tauri::command]
 pub fn agent_rebind_event_window(
+    window: tauri::WebviewWindow,
     source_label: String,
     target_label: String,
     session_ids: Vec<String>,
 ) -> Result<bool, CommandError> {
+    if window.label() != source_label || window.get_webview_window(&target_label).is_none() {
+        return Ok(false);
+    }
     let rebound = crate::features::agent::runtime::events::rebind_agent_event_window(
         &source_label,
         &target_label,
         &session_ids,
     );
+    if rebound {
+        let host = TauriAgentHost::shared(window.app_handle().clone());
+        // Requests registered before the handoff can only have reached the source.
+        // New registrations already use the target. Its request-id guard dedupes both.
+        for event in window
+            .state::<PermissionGate>()
+            .pending_for(&target_label, &session_ids)
+            .into_iter()
+            .chain(
+                window
+                    .state::<ElicitationGate>()
+                    .pending_for(&target_label, &session_ids),
+            )
+            .chain(
+                window
+                    .state::<AskUserGate>()
+                    .pending_for(&target_label, &session_ids),
+            )
+        {
+            host.emit_window_event(&target_label, event);
+        }
+    }
     Ok(rebound)
 }
 
