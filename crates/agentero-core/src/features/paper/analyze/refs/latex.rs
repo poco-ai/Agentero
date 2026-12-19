@@ -73,9 +73,11 @@ pub fn extract_year(text: &str) -> Option<i32> {
 fn mask_identifiers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0usize;
+    let bytes = text.as_bytes();
     while i < text.len() {
         let rest = &text[i..];
-        let skip = identifier_len(rest);
+        let prev_is_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+        let skip = identifier_len(rest, prev_is_digit);
         if skip > 0 {
             out.extend(std::iter::repeat_n(' ', skip));
             i += skip;
@@ -88,8 +90,8 @@ fn mask_identifiers(text: &str) -> String {
     out
 }
 
-/// Byte length of the identifier starting here, 0 when none does.
-fn identifier_len(rest: &str) -> usize {
+/// Byte length of the identifier or page range starting here, 0 when none does.
+fn identifier_len(rest: &str, prev_is_digit: bool) -> usize {
     let bytes = rest.as_bytes();
     if starts_with_ignore_case(rest, "arxiv:")
         || starts_with_ignore_case(rest, "arxiv.org/abs/")
@@ -100,13 +102,53 @@ fn identifier_len(rest: &str) -> usize {
         return rest.find(char::is_whitespace).unwrap_or(rest.len());
     }
     // A bare arXiv id: four digits, a dot, then four or five digits.
-    if bytes.len() >= 9 && bytes[..4].iter().all(u8::is_ascii_digit) && bytes[4] == b'.' {
+    if !prev_is_digit
+        && bytes.len() >= 9
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'.'
+    {
         let tail = bytes[5..]
             .iter()
             .take_while(|byte| byte.is_ascii_digit())
             .count();
         if tail == 4 || tail == 5 {
             return 5 + tail;
+        }
+    }
+    // Page ranges like `1929--1958`, `1929-1958`, `1929–1958` must never be
+    // mistaken for a publication year, while ISO dates like `2024-05-12` stay
+    // intact.
+    if !prev_is_digit && bytes.first().is_some_and(u8::is_ascii_digit) {
+        let first_digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+        let after_first = &rest[first_digits..];
+        let dash_len = if after_first.starts_with("--") {
+            2
+        } else if after_first.starts_with('-') {
+            1
+        } else if after_first.starts_with('\u{2013}') || after_first.starts_with('\u{2014}') {
+            3
+        } else {
+            0
+        };
+        if dash_len > 0 {
+            let after_dash = &after_first[dash_len..];
+            let second_digits = after_dash
+                .as_bytes()
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
+            if second_digits > 0 {
+                let first_val = rest[..first_digits].parse::<u64>().ok();
+                let second_val = after_dash[..second_digits].parse::<u64>().ok();
+                let is_page_range = dash_len >= 2
+                    || matches!(
+                        (first_val, second_val),
+                        (Some(a), Some(b)) if first_digits >= 3 && second_digits >= 3 && b >= a
+                    );
+                if is_page_range {
+                    return first_digits + dash_len + second_digits;
+                }
+            }
         }
     }
     0
@@ -297,6 +339,13 @@ mod tests {
     fn ignores_page_ranges_for_year() {
         assert_eq!(extract_year("pages 11731–11783, 2020."), Some(2020));
         assert_eq!(extract_year("pp. 123-145"), None);
+        assert_eq!(
+            extract_year("Journal of Machine Learning Research, 15(1):1929--1958, 2014."),
+            Some(2014)
+        );
+        assert_eq!(extract_year("Proc. CVPR, pp. 1995-2003, 2018."), Some(2018));
+        assert_eq!(extract_year("2024-05-12"), Some(2024));
+        assert_eq!(extract_year("Published 2024-11."), Some(2024));
     }
 
     #[test]

@@ -616,6 +616,23 @@ pub fn draft_from_api_paper(paper: crate::features::scholar_api::ApiPaper) -> Re
 fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
     let f = &e.fields;
     let nonempty = |s: &String| !s.trim().is_empty();
+    let url = f
+        .get("url")
+        .filter(|s| nonempty(s))
+        .and_then(|u| latex::extract_url(u).or_else(|| Some(u.trim().to_string())))
+        .or_else(|| f.get("howpublished").and_then(|v| latex::extract_url(v)))
+        .or_else(|| f.get("note").and_then(|v| latex::extract_url(v)));
+    let venue = f
+        .get("journal")
+        .or_else(|| f.get("booktitle"))
+        .or_else(|| f.get("journaltitle"))
+        .filter(|s| nonempty(s))
+        .cloned()
+        .or_else(|| {
+            f.get("note")
+                .filter(|s| s.to_ascii_lowercase().contains("blog"))
+                .cloned()
+        });
     RefDraft {
         key: Some(e.key.clone()),
         raw: None,
@@ -625,15 +642,10 @@ fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
             .map(|a| bib::split_authors(a))
             .unwrap_or_default(),
         year: f.get("year").and_then(|y| latex::extract_year(y)),
-        venue: f
-            .get("journal")
-            .or_else(|| f.get("booktitle"))
-            .or_else(|| f.get("journaltitle"))
-            .filter(|s| nonempty(s))
-            .cloned(),
+        venue,
         doi: f.get("doi").filter(|s| nonempty(s)).cloned(),
         arxiv_id: arxiv_from_bib(f),
-        url: f.get("url").filter(|s| nonempty(s)).cloned(),
+        url,
         source: "bib",
     }
 }
@@ -780,20 +792,51 @@ fn fuzzy_match(base: &[RefDraft], used: &[bool], o: &RefDraft) -> Option<usize> 
 }
 
 fn apply_online(d: &mut RefDraft, o: &RefDraft) {
-    if o.title.is_some() {
+    // Only fill fields that local parsing (`.bib` / `.bbl` / inline
+    // `thebibliography`) did not already extract: overwriting a locally parsed
+    // year, author list, or venue with S2's record would mask real errors in
+    // the paper or inject preprint years (e.g. overwriting ICLR 2024 with 2023).
+    if d.title.is_none() && o.title.is_some() {
         d.title = o.title.clone();
     }
-    if !o.authors.is_empty() {
-        d.authors = o.authors.clone();
+    if d.authors.is_empty() && !o.authors.is_empty() {
+        // Guard against S2 substituting an institutional group name (e.g.
+        // "Alibaba Token Foundry") when `d.raw` explicitly lists individual
+        // authors.
+        let single_group_conflicts_raw = o.authors.len() == 1
+            && d.raw.as_deref().is_some_and(|raw| {
+                let lead = raw.split('.').next().unwrap_or("");
+                let author_lower = o.authors[0].to_lowercase();
+                let lead_lower = lead.to_lowercase();
+                lead.contains(',')
+                    && !author_lower
+                        .split_whitespace()
+                        .last()
+                        .is_some_and(|tok| tok.len() >= 2 && lead_lower.contains(tok))
+            });
+        if !single_group_conflicts_raw {
+            d.authors = o.authors.clone();
+        }
     }
-    if o.year.is_some() {
+    if d.year.is_none() && o.year.is_some() {
         d.year = o.year;
     }
-    if o.venue.is_some() {
+    if d.venue.is_none() && o.venue.is_some() {
         d.venue = o.venue.clone();
     }
     if d.doi.is_none() {
-        d.doi = o.doi.clone();
+        // Avoid copying S2's synthetic arXiv DataCite DOI (`10.48550/arXiv.*`)
+        // onto entries that never cited a DOI: `d.arxiv_id` already carries
+        // the arXiv identifier, and injecting an arXiv DOI produces false
+        // version-mismatch warnings against published conference DOIs.
+        let is_arxiv_doi = o.doi.as_deref().is_some_and(|doi| {
+            doi.trim()
+                .to_ascii_lowercase()
+                .starts_with("10.48550/arxiv.")
+        });
+        if !is_arxiv_doi {
+            d.doi = o.doi.clone();
+        }
     }
     if d.arxiv_id.is_none() {
         d.arxiv_id = o.arxiv_id.clone();
