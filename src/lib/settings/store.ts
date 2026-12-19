@@ -207,12 +207,15 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 					const legacy = readLegacyLocalStorage();
 					if (legacy) {
 						next = normalizeSettings(legacy);
-						await queueSave(next);
+						next = await queueSave(
+							next,
+							normalizeSettings(fromSettingsWire(res.settings)),
+						);
 					}
 				}
 				// Drop dual-source: file is authoritative after first load.
 				clearLegacyLocalStorage();
-				commitSettings(next);
+				applyExternalSettings(next);
 			} else {
 				// Browser-only dev: no XDG file; keep in-memory defaults
 				// (optional one-shot hydrate from legacy key for web preview).
@@ -253,12 +256,12 @@ function syncHostLocaleIfChanged(
  * Fire-and-forget on the write path so UI stays snappy; errors are logged.
  */
 export function saveSettings(settings: AppSettings): void {
-	const previousLocale = settingsStore.getState().locale;
+	const previous = settingsStore.getState();
 	const next = normalizeSettings(settings);
-	applyExternalSettings(next);
+	commitSettings(next);
 	if (!isTauri()) return;
-	syncHostLocaleIfChanged(previousLocale, next.locale);
-	void queueSave(next).catch((e) => {
+	syncHostLocaleIfChanged(previous.locale, next.locale);
+	void queueSave(next, previous).catch((e) => {
 		console.warn("[settings] save failed", e);
 	});
 }
@@ -268,25 +271,43 @@ export function patchSettings(patch: Partial<AppSettings>): void {
 	saveSettings({ ...settingsStore.getState(), ...patch });
 }
 
-/**
- * Host writes run one at a time.
- *
- * `settings_set` is `async` so the WebView2 UI thread never blocks on the
- * `settings.json` write and the subscriber fan-out. Async means two saves can
- * overlap, and each one persists a whole snapshot: without a queue an older
- * snapshot can win the race and drop the user's newest edit. Chaining keeps the
- * old synchronous ordering without blocking the UI thread.
- */
+// Each edit owns only its top-level fields. Incoming Host revisions replace
+// the baseline and pending changes are projected back over it in local order.
 let saveQueue: Promise<unknown> = Promise.resolve();
-let enqueuedSaves = 0;
+const pending = new Set<Partial<AppSettings>>();
+let committed = settingsStore.getState();
 
-function queueSave(settings: AppSettings): Promise<AppSettings> {
-	const token = ++enqueuedSaves;
-	const run = saveQueue.then(() => persistToHost(settings, token));
-	saveQueue = run.then(
-		() => undefined,
-		() => undefined,
+function queueSave(
+	settings: AppSettings,
+	previous: AppSettings,
+): Promise<AppSettings> {
+	const fields = (Object.keys(settings) as (keyof AppSettings)[]).filter(
+		(key) =>
+			key !== "revision" &&
+			JSON.stringify(settings[key]) !== JSON.stringify(previous[key]),
 	);
+	const patch = Object.fromEntries(fields.map((key) => [key, settings[key]]));
+	pending.add(patch);
+	const run = saveQueue.then(async () => {
+		try {
+			const result = await callCommand(
+				() =>
+					commands.settingsSet(
+						{ ...settings, revision: previous.revision ?? 0 },
+						fields,
+					),
+				{ fallback: "settings_set failed" },
+			);
+			pending.delete(patch);
+			applyExternalSettings(fromSettingsWire(result));
+			return loadSettings();
+		} catch (error) {
+			pending.delete(patch);
+			applyExternalSettings(committed);
+			throw error;
+		}
+	});
+	saveQueue = run.catch(() => undefined);
 	return run;
 }
 
@@ -305,8 +326,9 @@ export function subscribeSettings(listener: SettingsListener): () => void {
 
 /** Apply a settings snapshot broadcast by the Host (`settings:changed`). */
 export function applyExternalSettings(raw: AppSettings): void {
-	const next = normalizeSettings(raw);
-	commitSettings(next);
+	if ((raw.revision ?? 0) >= (committed.revision ?? 0))
+		committed = normalizeSettings(raw);
+	commitSettings(Object.assign({}, committed, ...pending));
 }
 
 let syncDisposer: (() => void) | null = null;
@@ -347,39 +369,23 @@ export async function saveSettingsAsync(
 ): Promise<AppSettings> {
 	const previous = settingsStore.getState();
 	const next = normalizeSettings(settings);
-	applyExternalSettings(next);
+	commitSettings(next);
 	if (!isTauri()) return loadSettings();
 	syncHostLocaleIfChanged(previous.locale, next.locale);
-	const optimistic = settingsStore.getState();
+
 	try {
-		return await queueSave(next);
+		return await queueSave(next, previous);
 	} catch (error) {
-		// A subsequent save or Host notification owns the newer snapshot.
-		if (rollbackOnError && settingsStore.getState() === optimistic) {
-			const persisted = await callCommand(() => commands.settingsGet())
-				.then((result) => fromSettingsWire(result.settings))
-				.catch(() => previous);
-			if (settingsStore.getState() === optimistic) {
-				applyExternalSettings(persisted);
-				syncHostLocaleIfChanged(next.locale, persisted.locale);
-			}
+		if (rollbackOnError && !pending.size) {
+			await callCommand(() => commands.settingsGet())
+				.then((result) =>
+					applyExternalSettings(fromSettingsWire(result.settings)),
+				)
+				.catch(() => undefined);
+			syncHostLocaleIfChanged(next.locale, settingsStore.getState().locale);
 		}
 		throw error;
 	}
-}
-
-async function persistToHost(
-	settings: AppSettings,
-	token: number,
-): Promise<AppSettings> {
-	const res = await callCommand(() => commands.settingsSet(settings), {
-		fallback: "settings_set failed",
-	});
-	const next = normalizeSettings(fromSettingsWire(res));
-	// A newer save is already queued: its optimistic snapshot is the current
-	// truth, so this response must not roll the cache back to an older value.
-	if (token === enqueuedSaves) applyExternalSettings(next);
-	return token === enqueuedSaves ? loadSettings() : next;
 }
 
 function readLegacyLocalStorage(): AppSettings | null {

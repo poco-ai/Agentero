@@ -471,6 +471,7 @@ describe("Institution proxy settings (#1383)", () => {
 				institutionProxyPrefix: ustcPrefix,
 				institutionProxyCookie: "",
 			}),
+			expect.arrayContaining(["institutionProxyPrefix"]),
 		);
 		expect(cookieInput()?.value).toBe("");
 
@@ -590,6 +591,7 @@ describe("Institution proxy settings (#1383)", () => {
 				institutionProxyType: "wengine",
 				institutionProxyCookie: "",
 			}),
+			expect.arrayContaining(["institutionProxyPrefix"]),
 		);
 		expect(mocks.institutionProxyLoginOpen).toHaveBeenCalledWith(
 			pkuPrefix,

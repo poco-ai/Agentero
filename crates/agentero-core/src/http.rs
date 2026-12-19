@@ -58,8 +58,7 @@ fn proxy_slot() -> &'static RwLock<Option<String>> {
     PROXY_URL.get_or_init(|| RwLock::new(None))
 }
 
-/// Configure the proxy used by every Host-created reqwest client.
-pub fn configure_proxy(enabled: bool, url: &str) -> Result<(), AppError> {
+pub fn validate_proxy(enabled: bool, url: &str) -> Result<Option<String>, AppError> {
     let normalized = url.trim().to_string();
     let next = if enabled {
         if normalized.is_empty() {
@@ -72,9 +71,18 @@ pub fn configure_proxy(enabled: bool, url: &str) -> Result<(), AppError> {
         None
     };
 
+    Ok(next)
+}
+
+/// Configure the proxy used by every Host-created reqwest client.
+pub fn configure_proxy(enabled: bool, url: &str) -> Result<(), AppError> {
+    let next = validate_proxy(enabled, url)?;
     let mut guard = proxy_slot()
         .write()
         .map_err(|_| AppError::message("network proxy lock poisoned"))?;
+    if *guard == next {
+        return Ok(());
+    }
     *guard = next;
     drop(guard);
     if let Some(slot) = SHARED_CLIENT.get() {

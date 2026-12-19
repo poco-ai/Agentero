@@ -119,6 +119,8 @@ pub struct AlphaXivSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default)]
+    pub revision: u32,
     /// Null disables a command; absent ids use their default shortcut.
     #[serde(default)]
     pub shortcut_overrides: HashMap<String, Option<ShortcutBinding>>,
@@ -653,6 +655,7 @@ pub struct LayoutProviderConfig {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            revision: 0,
             shortcut_overrides: HashMap::new(),
             easy_scholar_key: String::new(),
             easy_scholar_ranks: default_easy_scholar_ranks(),

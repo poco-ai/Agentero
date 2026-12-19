@@ -204,6 +204,7 @@ export type AlphaXivSettings = {
 };
 
 export type AppSettings = {
+	revision?: number;
 	/** Null disables a command; absent ids use their default shortcut. */
 	shortcutOverrides: ShortcutOverrides;
 	// General
