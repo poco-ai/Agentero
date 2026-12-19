@@ -10,6 +10,10 @@ import {
 	type MobileAgentHandle,
 	MobileAgentPage,
 } from "@/components/mobile/mobile-agent-page";
+import {
+	MobileFeedPage,
+	useMobileFeed,
+} from "@/components/mobile/mobile-feed-page";
 import { EdgeSwipeBack, MobileTabs } from "@/components/mobile/mobile-gestures";
 import { MobileHeader, MobileSearch } from "@/components/mobile/mobile-header";
 import {
@@ -134,6 +138,12 @@ function MobileAppContent({
 		scope,
 		libraryVisible: tab === "library" && !selectedPaper,
 	});
+	const {
+		items: feedItems,
+		loading: feedLoading,
+		error: feedError,
+		refresh: refreshFeed,
+	} = useMobileFeed({ paired, connected, visible: tab === "feed" });
 	const {
 		agents,
 		loading: agentsLoading,
@@ -279,7 +289,7 @@ function MobileAppContent({
 					trailing={
 						tab === "library" ? (
 							<MobileSearch value={libraryQuery} onChange={setLibraryQuery} />
-						) : (
+						) : tab === "agent" ? (
 							canAgent && (
 								<MobileAgentToolbar
 									agents={agents}
@@ -297,7 +307,7 @@ function MobileAppContent({
 									onNewChat={() => agentRef.current?.newChat()}
 								/>
 							)
-						)
+						) : null
 					}
 				/>
 				{!inReader && connectionNotice}
@@ -319,6 +329,14 @@ function MobileAppContent({
 					onTab={changeTab}
 					covered={inReader}
 					library={library}
+					feed={
+						<MobileFeedPage
+							items={feedItems}
+							loading={feedLoading}
+							error={feedError}
+							onRefresh={refreshFeed}
+						/>
+					}
 					agent={agent}
 				/>
 				{selectedPaper && (

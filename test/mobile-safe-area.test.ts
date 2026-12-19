@@ -27,6 +27,15 @@ vi.mock("@/components/mobile/hooks/use-pair-offer-links", () => ({
 vi.mock("@/components/mobile/mobile-agent-page", () => ({
 	MobileAgentPage: () => null,
 }));
+vi.mock("@/components/mobile/mobile-feed-page", () => ({
+	MobileFeedPage: () => null,
+	useMobileFeed: () => ({
+		items: [],
+		loading: false,
+		error: null,
+		refresh: vi.fn(),
+	}),
+}));
 vi.mock("@/components/mobile/mobile-library-page", () => ({
 	MobileLibraryPage: () => "Library content",
 }));
