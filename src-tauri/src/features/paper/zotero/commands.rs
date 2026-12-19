@@ -82,7 +82,12 @@ async fn migrate_with_progress(
     };
     let note_mode = crate::features::paper::import::note_mode_from_app(app);
     let on_imported = |vault: &std::path::Path, path: &str| {
-        crate::features::jobs::spawn_parse_body_after_assets(Some(app), vault, path, false);
+        crate::features::paper::import::job_runners::spawn_parse_body_after_assets(
+            Some(app),
+            vault,
+            path,
+            false,
+        );
     };
     let result = op.finish_result_ok_extra(
         super::db::migrate_zotero_cancellable(args, report, Some(&on_imported), note_mode, || started.cancel_token.is_cancelled()).await,

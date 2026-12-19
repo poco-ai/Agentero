@@ -1,12 +1,10 @@
-//! Task supervision helpers, renderer-offer runner, event emission, and
-//! post-import follow-up job spawners.
+//! Task supervision helpers, renderer-offer runner, event emission.
 
-use super::scheduler::{canonicalize_async, JobCenter};
+use super::scheduler::JobCenter;
 use super::types::{
-    JobChangedPayload, JobId, JobLane, JobOfferPayload, JobSnapshot, JobState, RunOutcome,
-    StartOutcome, StartedJob, RENDERER_JOB_TIMEOUT,
+    JobChangedPayload, JobId, JobOfferPayload, JobSnapshot, JobState, RunOutcome, StartOutcome,
+    StartedJob, RENDERER_JOB_TIMEOUT,
 };
-use std::path::Path;
 use tauri::Manager;
 
 /// Built-in runner for renderer-executed kinds ([`ExecHost::Renderer`], e.g.
@@ -26,7 +24,7 @@ pub(super) fn renderer_offer_runner(
         let canonical_vault = snapshot.vault_path;
         let offer = JobOfferPayload {
             job_id: job_id.clone(),
-            kind: snapshot.kind,
+            kind: snapshot.kind.try_into().expect("renderer runner kind"),
             // UI drafts use the caller's spelling. Dedupe still uses the canonical root.
             vault_path: snapshot.vault_id,
             paper_path: snapshot.paper_path,
@@ -40,12 +38,12 @@ pub(super) fn renderer_offer_runner(
             .renderer_owners
             .get(&JobId(job_id.clone()))
             .cloned();
-        let event = crate::app::events_contract::JobOfferEvent(offer);
+        let event = crate::features::events_contract::JobOfferEvent(offer);
         let offered: Result<(), String> = match target {
-            Some(owner) => crate::app::events_contract::emit_window(&app, &owner.label, &event)
+            Some(owner) => crate::features::events_contract::emit_window(&app, &owner.label, &event)
                 .map_err(|e| e.to_string()),
             None if canonical_vault.is_empty() => {
-                crate::app::events_contract::emit_global(&app, &event).map_err(|e| e.to_string())
+                crate::features::events_contract::emit_global(&app, &event).map_err(|e| e.to_string())
             }
             None => {
                 let holders = app.state::<crate::core::vault_session::VaultHolders>();
@@ -58,7 +56,7 @@ pub(super) fn renderer_offer_runner(
                     );
                     return RunOutcome::Cancelled;
                 }
-                crate::app::events_contract::emit_windows(&app, labels, &event)
+                crate::features::events_contract::emit_windows(&app, labels, &event)
             }
         };
         if let Err(error) = offered {
@@ -81,9 +79,9 @@ pub(super) fn renderer_offer_runner(
 
 pub fn emit_job_changed(app: &tauri::AppHandle, job: JobSnapshot) {
     let payload = JobChangedPayload { job };
-    let _ = crate::app::events_contract::emit_global(
+    let _ = crate::features::events_contract::emit_global(
         app,
-        &crate::app::events_contract::JobChangedEvent(payload.clone()),
+        &crate::features::events_contract::JobChangedEvent(payload.clone()),
     );
     crate::features::lifecycle::emit_job_terminal(app, &payload.job);
 }
@@ -96,9 +94,9 @@ pub fn emit_job_progress(
     app: &tauri::AppHandle,
     payload: &agentero_core::features::paper::import::download::AssetDownloadProgress,
 ) {
-    let _ = crate::app::events_contract::emit_global(
+    let _ = crate::features::events_contract::emit_global(
         app,
-        &crate::app::events_contract::JobProgressEvent(payload.clone()),
+        &crate::features::events_contract::JobProgressEvent(payload.clone()),
     );
 }
 
@@ -116,95 +114,4 @@ pub async fn start_enqueued_job(
         StartOutcome::Skipped(skipped) => emit_job_changed(app, skipped),
         StartOutcome::Waiting => {}
     }
-}
-
-/// Import follow-up for entry points that write the PDF outside the
-/// `DownloadAssets` runner (plaza, Connector attachments): enqueue and start
-/// layout analysis and, when Settings → Translate → auto-translate-after-import
-/// is on, its dependent background translation. No-op without an app handle
-/// (headless / CLI) or when the vault is no longer held.
-pub fn spawn_layout_after_import(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
-    let Some(app) = app else {
-        return;
-    };
-    let app = app.clone();
-    let vault = vault.to_path_buf();
-    let path_rel = path_rel.to_string();
-    tauri::async_runtime::spawn(async move {
-        let center = app.state::<JobCenter>().handle();
-        let key = canonicalize_async(&vault)
-            .await
-            .to_string_lossy()
-            .into_owned();
-        let settings = app.state::<crate::features::system::settings::AppSettingsStore>();
-        let backend = settings.layout_backend();
-        let auto_translate = settings.auto_translate_import();
-        center.apply_layout_backend(&backend).await;
-        let pair = {
-            let holders = app.state::<crate::core::vault_session::VaultHolders>();
-            let _transition = holders.lock_transition().await;
-            if !holders.is_held(&key) {
-                return;
-            }
-            center
-                .enqueue_layout_analysis_with_translate(
-                    &vault,
-                    &path_rel,
-                    JobLane::Normal,
-                    false,
-                    auto_translate,
-                )
-                .await
-        };
-        let (layout, translate) = pair;
-        emit_job_changed(&app, layout.clone());
-        if let Some(translate) = translate {
-            emit_job_changed(&app, translate.clone());
-            // The layout job may already have settled (dedupe hit); wake the
-            // dependent here instead of relying on a finish event.
-            start_enqueued_job(&app, &center, &translate).await;
-        }
-        start_enqueued_job(&app, &center, &layout).await;
-    });
-}
-
-pub fn spawn_parse_body_after_assets(
-    app: Option<&tauri::AppHandle>,
-    vault: &Path,
-    path_rel: &str,
-    force: bool,
-) {
-    let Some(app) = app else {
-        return;
-    };
-    let app = app.clone();
-    let vault = vault.to_path_buf();
-    let path_rel = path_rel.to_string();
-    tauri::async_runtime::spawn(async move {
-        let center = app.state::<JobCenter>().handle();
-        center
-            .submit_if_held_and_spawn(&app, &vault, || {
-                center.enqueue_parse_body(&vault, &path_rel, JobLane::Normal, force, None)
-            })
-            .await;
-    });
-}
-
-/// Enqueue + try-start one deferred-recognition job for a freshly committed
-/// local PDF import (see `import_one_local_pdf`).
-pub fn spawn_recognize_metadata(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
-    let Some(app) = app else {
-        return;
-    };
-    let app = app.clone();
-    let vault = vault.to_path_buf();
-    let path_rel = path_rel.to_string();
-    tauri::async_runtime::spawn(async move {
-        let center = app.state::<JobCenter>().handle();
-        center
-            .submit_if_held_and_spawn(&app, &vault, || {
-                center.enqueue_recognize_metadata(&vault, &path_rel, JobLane::Normal, false)
-            })
-            .await;
-    });
 }

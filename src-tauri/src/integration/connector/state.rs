@@ -686,7 +686,7 @@ impl ConnectorController {
                 }
             } else {
                 if let Some(app) = self.app_handle() {
-                    crate::features::jobs::spawn_parse_body_after_assets(
+                    crate::features::paper::import::job_runners::spawn_parse_body_after_assets(
                         Some(&app),
                         std::path::Path::new(&vault),
                         &payload.path,

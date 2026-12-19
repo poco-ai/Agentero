@@ -56,7 +56,11 @@ pub async fn paper_pwc_import(
             // DownloadAssets runner, so queue the layout follow-up (+ optional
             // import translation) here for new papers with a local PDF.
             if crate::features::paper::import::commit_needs_layout_follow_up(&commit) {
-                crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &commit.path);
+                crate::features::paper::import::job_runners::spawn_layout_after_import(
+                    Some(&app),
+                    &vault,
+                    &commit.path,
+                );
             }
             Ok(commit)
         }

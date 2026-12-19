@@ -19,7 +19,7 @@ pub(super) const RENDERER_JOB_TIMEOUT: std::time::Duration =
 #[serde(rename_all = "camelCase")]
 pub struct JobOfferPayload {
     pub job_id: String,
-    pub kind: JobKind,
+    pub kind: RendererJobKind,
     pub vault_path: String,
     pub paper_path: Option<String>,
     pub force: bool,
@@ -60,6 +60,20 @@ macro_rules! define_job_kinds {
         #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, specta::Type)]
         #[serde(rename_all = "camelCase")]
         pub enum JobKind { $($host,)* $($cmd,)* $($web,)* }
+
+        #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, specta::Type)]
+        #[serde(rename_all = "camelCase")]
+        pub enum RendererJobKind { $($web,)* }
+
+        impl TryFrom<JobKind> for RendererJobKind {
+            type Error = ();
+            fn try_from(kind: JobKind) -> Result<Self, Self::Error> {
+                match kind {
+                    $(JobKind::$web => Ok(Self::$web),)*
+                    _ => Err(()),
+                }
+            }
+        }
 
         impl JobKind {
             pub(super) const HOST: &[Self] = &[$(Self::$host,)*];

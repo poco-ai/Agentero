@@ -6,7 +6,6 @@
 
 use crate::core::command_util::try_vault;
 use crate::core::error::{AppError, CommandError};
-use crate::features::jobs::commands::{deferred_if_recognizing, is_paper_scope_async};
 use crate::features::jobs::{
     emit_job_changed, parse_lane, start_enqueued_job, validate_job_paper, JobCenter, JobId,
     JobKind, JobLane, JobSnapshot, JobState,
@@ -853,4 +852,283 @@ pub async fn clear_and_reparse(
         layout_enqueued,
         paper_enqueued,
     })
+}
+
+/// Shared enqueue args for kinds that take no extra parameters
+/// (ParseRefs / LayoutAnalyze / DownloadAssets).
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JobEnqueueArgs {
+    pub vault_path: String,
+    pub path: String,
+    #[serde(default)]
+    pub lane: Option<JobLane>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// `layoutAnalyze` enqueue args. `auto_translate` asks the Host to queue a
+/// dependent `layoutTranslate` when Settings → Translate → auto-translate after
+/// layout analysis is on. Import, download, and manual reparse set it. Opening
+/// a paper leaves it false.
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JobLayoutAnalyzeEnqueueArgs {
+    pub vault_path: String,
+    pub path: String,
+    #[serde(default)]
+    pub lane: Option<JobLane>,
+    #[serde(default)]
+    pub force: bool,
+    #[serde(default)]
+    pub auto_translate: bool,
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct JobParseBodyEnqueueArgs {
+    pub vault_path: String,
+    pub path: String,
+    #[serde(default)]
+    pub lane: Option<JobLane>,
+    #[serde(default)]
+    pub force: bool,
+    #[serde(default)]
+    pub task_id: Option<String>,
+}
+
+pub(crate) async fn is_paper_scope_async(vault: &Path, path: &str) -> bool {
+    let vault = vault.to_path_buf();
+    let path = path.to_string();
+    tokio::task::spawn_blocking(move || {
+        agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// While metadata recognition is queued or running for a paper, non-forced
+/// parse / layout enqueues are deferred: recognition may rename the paper
+/// folder, and the recognize runner re-orchestrates those jobs against the
+/// final path once it lands. Returns the skipped snapshot to surface, or None
+/// when the enqueue may proceed.
+pub(crate) async fn deferred_if_recognizing(
+    center: &JobCenter,
+    vault: &Path,
+    path: &str,
+    kind: JobKind,
+    lane: JobLane,
+    force: bool,
+) -> Option<JobSnapshot> {
+    if force
+        || !center
+            .has_active_job_of_kind(vault, path, JobKind::RecognizeMetadata)
+            .await
+    {
+        return None;
+    }
+    log::info!(
+        target: "agentero::jobs",
+        "{kind:?} enqueue deferred on paper {path}: RecognizeMetadata is active"
+    );
+    Some(JobSnapshot::skipped(
+        kind,
+        vault.to_string_lossy().to_string(),
+        Some(path.to_string()),
+        lane,
+        "deferred: recognition active",
+    ))
+}
+
+#[tauri::command]
+pub async fn job_parse_refs_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    if !is_paper_scope_async(&vault, &path).await {
+        return Ok(JobSnapshot::skipped(
+            JobKind::ParseRefs,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        ));
+    }
+    if let Some(snapshot) =
+        deferred_if_recognizing(&center, &vault, &path, JobKind::ParseRefs, lane, args.force).await
+    {
+        return Ok(snapshot);
+    }
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_parse_refs(&vault, &path, lane, args.force)
+        })
+        .await)
+}
+
+/// Enqueue a tier-2 claim entailment check: every in-text claim is verified
+/// against the cited paper's full text through the configured decision
+/// provider; verdicts merge into the citation-check sidecar.
+#[tauri::command]
+pub async fn job_claim_check_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    if !is_paper_scope_async(&vault, &path).await {
+        return Ok(JobSnapshot::skipped(
+            JobKind::ClaimCheck,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        ));
+    }
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_claim_check(&vault, &path, lane, args.force)
+        })
+        .await)
+}
+
+/// Enqueue a citation existence check: every parsed reference is resolved
+/// against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
+/// to `source/agentero-citation-check.json`.
+#[tauri::command]
+pub async fn job_citation_check_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    if !is_paper_scope_async(&vault, &path).await {
+        return Ok(JobSnapshot::skipped(
+            JobKind::CitationCheck,
+            vault.to_string_lossy().to_string(),
+            Some(path),
+            lane,
+            "not a paper folder",
+        ));
+    }
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_citation_check(&vault, &path, lane, args.force)
+        })
+        .await)
+}
+
+#[tauri::command]
+pub async fn job_parse_body_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobParseBodyEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    if let Some(snapshot) =
+        deferred_if_recognizing(&center, &vault, &path, JobKind::ParseBody, lane, args.force).await
+    {
+        return Ok(snapshot);
+    }
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_parse_body(&vault, &path, lane, args.force, args.task_id)
+        })
+        .await)
+}
+
+#[tauri::command]
+pub async fn job_layout_analyze_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobLayoutAnalyzeEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    if let Some(snapshot) = deferred_if_recognizing(
+        &center,
+        &vault,
+        &path,
+        JobKind::LayoutAnalyze,
+        parse_lane(args.lane),
+        args.force,
+    )
+    .await
+    {
+        return Ok(snapshot);
+    }
+    // A forced reparse replaces this paper's layout. Cancel translation first
+    // so it cannot write a sidecar for the layout that is about to be replaced.
+    if args.force {
+        let active = center.list(Some(&vault), Some(&path)).await;
+        for kind in [JobKind::LayoutTranslate, JobKind::LayoutAnalyze] {
+            for job in active.iter().filter(|job| job.kind == kind) {
+                if !matches!(job.state, JobState::Queued | JobState::Running) {
+                    continue;
+                }
+                if let Some(snapshot) = center.cancel(&job.id).await {
+                    emit_job_changed(&app, snapshot);
+                }
+            }
+        }
+    }
+    // Callers that should follow the setting pass `auto_translate`. The Host
+    // still reads the setting, so the renderer does not mirror it.
+    let auto_translate = args.auto_translate
+        && app
+            .state::<crate::features::system::settings::AppSettingsStore>()
+            .auto_translate_import();
+    center.refresh_layout_backend().await;
+    let (layout, translate) = center
+        .enqueue_layout_analysis_with_translate(
+            &vault,
+            &path,
+            parse_lane(args.lane),
+            args.force,
+            auto_translate,
+        )
+        .await;
+    if let Some(translate) = translate {
+        // Queued behind the layout job; its own `job:changed` carries the row.
+        emit_job_changed(&app, translate.clone());
+        // Layout may have settled between the two enqueues (dedupe hit on a
+        // running job); the finish event would then never wake the dependent.
+        start_enqueued_job(&app, &center, &translate).await;
+    }
+    Ok(center.announce_and_start(&app, layout).await)
+}
+
+#[tauri::command]
+pub async fn job_download_assets_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_download_assets(&vault, &path, lane, args.force)
+        })
+        .await)
+}
+
+#[tauri::command]
+pub async fn job_jev_smart_highlights_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_jev_smart_highlights(&vault, &path, lane, args.force)
+        })
+        .await)
 }

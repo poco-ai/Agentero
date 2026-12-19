@@ -121,7 +121,7 @@ pub async fn lookup_import_batch(
                     continue;
                 }
                 if paper.pdf {
-                    crate::features::jobs::spawn_layout_after_import(
+                    crate::features::paper::import::job_runners::spawn_layout_after_import(
                         Some(&app),
                         &vault,
                         &paper.path,
@@ -153,7 +153,7 @@ pub async fn lookup_import_batch(
                     &skipped.value,
                 ) {
                     if agentero_core::features::paper::source::needs_preparation(&vault, &paper) {
-                        crate::features::jobs::spawn_parse_body_after_assets(
+                        crate::features::paper::import::job_runners::spawn_parse_body_after_assets(
                             Some(&app),
                             &vault,
                             &paper.path,

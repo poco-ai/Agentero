@@ -964,11 +964,14 @@ impl JobCenter {
     /// Returns the snapshots of the cancelled jobs so callers can emit
     /// `job:changed` and drain freed slots.
     pub async fn cancel_for_paper(&self, vault: &Path, rel: &str) -> Vec<JobSnapshot> {
+        let rel = rel.replace('\\', "/");
+        let rel = rel.trim_end_matches('/');
         let prefix = format!("{rel}/");
         self.cancel_matching(vault, |job| {
-            job.paper_path
-                .as_deref()
-                .is_some_and(|p| p == rel || p.starts_with(&prefix))
+            job.paper_path.as_deref().is_some_and(|p| {
+                let path = p.replace('\\', "/");
+                !rel.is_empty() && (path == rel || path.starts_with(&prefix))
+            })
         })
         .await
     }
