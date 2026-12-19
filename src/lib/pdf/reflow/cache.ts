@@ -19,6 +19,7 @@
 
 import { appCacheDir, join } from "@tauri-apps/api/path";
 import {
+	type DirEntry,
 	mkdir,
 	readDir,
 	readFile,
@@ -28,6 +29,7 @@ import {
 	writeFile,
 } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
+import { mapLimit } from "@/lib/core/utils";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
@@ -69,6 +71,9 @@ export const REFLOW_IR_ALGORITHM_VERSION = 6;
 const CACHE_DIR = "reflow-ir";
 /** Bound stale-key accumulation; the app cache directory may also be cleared by the OS. */
 const MAX_FILES_PER_PAPER = 96;
+// Reads hash and decode pages. The write limit also covers cleanup and pruning.
+const READ_CONCURRENCY = 4;
+const WRITE_CONCURRENCY = 4;
 
 export type ReflowIrCacheSource = {
 	/** Stable paper identifier, usually the vault-relative paper folder. */
@@ -115,8 +120,7 @@ type CacheBase = {
 	pdfSha256: string;
 };
 type PageIdentity = {
-	pageIndex: number;
-	dir: string;
+	fileName: string;
 	filePath: string;
 	header: ReflowIrPageHeader;
 };
@@ -280,10 +284,10 @@ export function createReflowIrCache(
 				regionsSha256,
 			);
 			const keyHash = (await sha256Text(key)).slice(0, 20);
+			const fileName = `${pageIndex}-${keyHash}.json.gz`;
 			return {
-				pageIndex,
-				dir: cacheBase.dir,
-				filePath: await join(cacheBase.dir, `${pageIndex}-${keyHash}.json.gz`),
+				fileName,
+				filePath: await join(cacheBase.dir, fileName),
 				header: {
 					format: REFLOW_IR_CACHE_FORMAT,
 					formatVersion: REFLOW_IR_CACHE_FORMAT_VERSION,
@@ -312,8 +316,10 @@ export function createReflowIrCache(
 		writesEnabled: canWrite,
 		async read(pageIndexes) {
 			const found = new Map<number, ReflowPage>();
-			await Promise.all(
-				[...new Set(pageIndexes)].map(async (pageIndex) => {
+			await mapLimit(
+				[...new Set(pageIndexes)],
+				READ_CONCURRENCY,
+				async (pageIndex) => {
 					const identity = await pageIdentity(pageIndex);
 					if (!identity) return;
 					let bytes: Uint8Array;
@@ -330,75 +336,80 @@ export function createReflowIrCache(
 							page: pageIndex,
 							paper: identity.header.paperKey,
 						});
-				}),
+				},
 			);
 			return found;
 		},
 		async write(cachedPages) {
-			if (!canWrite()) return;
-			const targets = await Promise.all(
-				cachedPages.map(async (page) => {
-					const identity = await pageIdentity(page.index);
-					if (!identity) return null;
-					return { identity, page };
-				}),
-			);
-			if (!targets.some(Boolean)) return;
-			await Promise.all(
-				targets.filter(Boolean).map(async (target) => {
-					if (!target) return;
-					try {
-						await mkdir(target.identity.dir, { recursive: true });
-						const payload = await encodeReflowIrCachePage({
-							...target.identity.header,
-							page: target.page,
-						});
-						const temp = `${target.identity.filePath}.${crypto.randomUUID()}.tmp`;
-						await writeFile(temp, payload);
-						try {
-							await rename(temp, target.identity.filePath);
-						} catch (error) {
-							await remove(temp).catch(() => {});
-							throw error;
-						}
-						// The previous file is still the readable cache until rename
-						// returns. Only then drop other keys for this page.
-						await removeStalePageFiles(target.identity);
-					} catch (error) {
-						logger.warn("pdf.reflow.cache write failed", {
-							page: target.page.index,
-							error: errorText(error),
-						});
-					}
-				}),
-			);
+			if (!canWrite() || !cachedPages.some((p) => itemsByPage.has(p.index)))
+				return;
 			const cacheBase = await baseIdentity();
-			if (cacheBase) await pruneCacheDir(cacheBase.dir);
+			if (!cacheBase) return;
+			const { dir } = cacheBase;
+			try {
+				await mkdir(dir, { recursive: true });
+			} catch (error) {
+				logger.warn("pdf.reflow.cache write failed", {
+					error: errorText(error),
+				});
+				return;
+			}
+
+			// Only replace keys present before this batch. A concurrent translation
+			// may publish another key for the same page while we compress it.
+			const started = Date.now();
+			const previous = await readDir(dir).catch(() => []);
+			const written = new Map<number, string>();
+			await mapLimit(cachedPages, WRITE_CONCURRENCY, async (page) => {
+				const identity = await pageIdentity(page.index);
+				if (!identity) return;
+				let temp: string | undefined;
+				try {
+					const payload = await encodeReflowIrCachePage({
+						...identity.header,
+						page,
+					});
+					temp = `${identity.filePath}.${crypto.randomUUID()}.tmp`;
+					await writeFile(temp, payload);
+					await rename(temp, identity.filePath);
+					written.set(page.index, identity.fileName);
+				} catch (error) {
+					if (temp) await remove(temp).catch(() => {});
+					logger.warn("pdf.reflow.cache write failed", {
+						page: page.index,
+						error: errorText(error),
+					});
+				}
+			});
+			if (!written.size) return;
+
+			await removeStalePageFiles(dir, previous, written, started);
+			await pruneCacheDir(dir);
 		},
 	};
 }
 
-async function removeStalePageFiles(identity: PageIdentity): Promise<void> {
-	const current = identity.filePath.slice(
-		Math.max(
-			identity.filePath.lastIndexOf("/"),
-			identity.filePath.lastIndexOf("\\"),
-		) + 1,
-	);
-	// `1-` must not match `10-`.
-	const prefix = `${identity.pageIndex}-`;
-	try {
-		const entries = await readDir(identity.dir);
-		await Promise.all(
-			entries.map(async (entry) => {
-				if (!entry.isFile || !entry.name.endsWith(".json.gz")) return;
-				if (!entry.name.startsWith(prefix) || entry.name === current) return;
-				await remove(await join(identity.dir, entry.name)).catch(() => {});
-			}),
-		);
-	} catch {
-		// Same-page cleanup must not fail a translation.
-	}
+async function removeStalePageFiles(
+	dir: string,
+	previous: readonly DirEntry[],
+	written: ReadonlyMap<number, string>,
+	started: number,
+): Promise<void> {
+	await mapLimit(previous, WRITE_CONCURRENCY, async ({ name, isFile }) => {
+		if (!isFile || !name.endsWith(".json.gz")) return;
+		const prefix = /^(\d+)-/.exec(name);
+		if (!prefix) return;
+		const current = written.get(Number(prefix[1]));
+		if (!current || current === name) return;
+		try {
+			const path = await join(dir, name);
+			// Skip keys another writer may have refreshed since the snapshot.
+			const { mtime } = await stat(path);
+			if (mtime && mtime.getTime() < started) await remove(path);
+		} catch {
+			// Same-page cleanup must not fail a translation.
+		}
+	});
 }
 
 async function pruneCacheDir(directory: string): Promise<void> {
@@ -408,21 +419,17 @@ async function pruneCacheDir(directory: string): Promise<void> {
 			(entry) => entry.isFile && entry.name.endsWith(".json.gz"),
 		);
 		if (files.length <= MAX_FILES_PER_PAPER) return;
-		const dated = await Promise.all(
-			files.map(async (entry) => {
-				try {
-					const info = await stat(await join(directory, entry.name));
-					return { name: entry.name, at: info.mtime?.getTime() ?? 0 };
-				} catch {
-					return { name: entry.name, at: 0 };
-				}
-			}),
-		);
+		const dated = await mapLimit(files, WRITE_CONCURRENCY, async (entry) => {
+			try {
+				const info = await stat(await join(directory, entry.name));
+				return { name: entry.name, at: info.mtime?.getTime() ?? 0 };
+			} catch {
+				return { name: entry.name, at: 0 };
+			}
+		});
 		const stale = dated.sort((a, b) => b.at - a.at).slice(MAX_FILES_PER_PAPER);
-		await Promise.all(
-			stale.map(async (entry) =>
-				remove(await join(directory, entry.name)).catch(() => {}),
-			),
+		await mapLimit(stale, WRITE_CONCURRENCY, async (entry) =>
+			remove(await join(directory, entry.name)).catch(() => {}),
 		);
 	} catch {
 		// Pruning must never fail a translation.
