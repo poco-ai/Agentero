@@ -8,15 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useStore } from "zustand";
-import type { JobSnapshot } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { sameRelPaperPath } from "@/lib/core/path";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
-import { cancelTask } from "@/lib/jobs/tasks";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
 import {
-	applyLayoutTranslateSidecar,
-	buildLayoutDocumentResult,
 	countPendingLayoutTranslateItems,
 	currentLayoutTranslateCacheKey,
 	enqueuePaperLayoutAnalysis,
@@ -28,17 +23,12 @@ import {
 	type LayoutTranslateItem,
 	type LayoutTranslateJobStatus,
 	layoutAnalysisStore,
-	layoutSentenceScope,
-	layoutSidecarBlocksAnalysis,
 	listTranslatableLayoutRegions,
-	mergeCaptionsIntoHosts,
 	normalizeLayoutPaperKey,
 	type PdfLayoutRegion,
 	persistLayoutTranslateSidecarBestEffort,
-	readLayoutSidecar,
 	readLayoutTranslateSidecar,
 	runLayoutRegionTranslate,
-	setLayoutDocumentResult,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout";
 import {
@@ -49,10 +39,6 @@ import {
 	type LayoutTranslateJobState,
 	publishComparisonTranslation,
 } from "@/lib/pdf/layout/comparison-translations-store";
-import {
-	layoutSidecarNeedsTextLayer,
-	subscribeLayoutSidecarWrite,
-} from "@/lib/pdf/layout/io";
 import type { LayoutTranslateWriteOptions } from "@/lib/pdf/layout/layout-translate";
 import type { LayoutTranslatePageState } from "@/lib/pdf/layout/layout-translate-progress";
 import {
@@ -69,7 +55,6 @@ import {
 	layoutTranslateScopeIds,
 	mergeTranslatePageItems,
 	type RetryRun,
-	readCompactTranslationWireMeta,
 	resetRunningTranslateItems,
 	restoreTranslatedItems,
 	reuseCompletedTranslateItems,
@@ -80,14 +65,12 @@ import {
 	withPageItems,
 } from "@/lib/pdf/layout/translation-coordinator";
 import {
-	isInsidePreservedRegion,
-	preservedLayoutRegions,
-} from "@/lib/pdf/layout/translation-exclusions";
-import {
-	observePaperTranslation,
-	type TranslationSnapshot,
-	type TranslationWireMeta,
-} from "@/lib/pdf/layout/translation-job";
+	matchesLayoutTask,
+	observeDocumentTranslation,
+	restoreTranslationPane,
+	watchLayoutFailure,
+	watchLayoutSidecar,
+} from "@/lib/pdf/layout/translation-observer";
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { notifyError, notifyWarning } from "@/lib/platform/notify";
 import { displayTranslateError } from "@/lib/translate";
@@ -226,10 +209,9 @@ export function usePdfLayoutTranslate({
 	const [sourcePreparing, setSourcePreparing] = useState(false);
 	const [cacheOnly, setCacheOnly] = useState(false);
 	const [layoutTranslateQueued, setLayoutTranslateQueued] = useState(false);
-	const sharedTranslateRef = useRef<{
-		jobId: string | null;
-		cancelRequested: boolean;
-	} | null>(null);
+	const sharedTranslateRef = useRef<ReturnType<
+		typeof observeDocumentTranslation
+	> | null>(null);
 	const [layoutTranslateJob, setLayoutTranslateJob] =
 		useState<LayoutTranslateJobState>(EMPTY_LAYOUT_TRANSLATE_JOB);
 	const comparisonSource = useStore(comparisonTranslationsStore, (sources) =>
@@ -296,9 +278,8 @@ export function usePdfLayoutTranslate({
 	const layoutJobPending = useStore(backgroundTasksStore, (s) =>
 		s.tasks.some(
 			(task) =>
-				(task.kind === "layoutAnalyze" || task.kind === "layoutRun") &&
 				(task.status === "queued" || task.status === "running") &&
-				sameRelPaperPath(task.paperPath, paperRelPath),
+				matchesLayoutTask(task, vaultPath, paperRelPath),
 		),
 	);
 	const layoutUiRunning = useStore(layoutAnalysisStore, (s) => {
@@ -317,9 +298,7 @@ export function usePdfLayoutTranslate({
 	const stopLayoutTranslate = useCallback((stopTypeset = false) => {
 		layoutTranslateRunEpochRef.current += 1;
 		completePendingAfterLayoutRef.current = false;
-		const shared = sharedTranslateRef.current;
-		if (shared) shared.cancelRequested = true;
-		if (shared?.jobId) cancelTask(shared.jobId);
+		sharedTranslateRef.current?.cancel();
 		sharedTranslateRef.current = null;
 		setLayoutTranslateQueued(false);
 		layoutTranslateQueuedRef.current = false;
@@ -413,178 +392,58 @@ export function usePdfLayoutTranslate({
 				vaultPath.startsWith("remote:")
 			)
 				return false;
-			const shared = {
-				jobId: null as string | null,
-				cancelRequested: false,
-			};
-			sharedTranslateRef.current = shared;
-			let prepared: LayoutTranslateItem[] = [];
-			let latest: { job: JobSnapshot; snapshot: TranslationSnapshot } | null =
-				null;
-			let preparing = false;
-			let sidecarReloading = false;
-			let lastSidecarCompleted = -1;
-			let pendingSidecarReload: {
-				job: JobSnapshot;
-				meta: TranslationWireMeta;
-			} | null = null;
-			const paint = (job: JobSnapshot, snapshot: TranslationSnapshot) => {
-				if (ac.signal.aborted) return;
-				setSourcePreparing(false);
-				setLayoutTranslateQueued(job.state === "queued");
-				setCacheOnly(snapshot.cacheOnly ?? false);
-				setLayoutTranslateJob((prev) =>
-					buildSharedSnapshotJobState(
-						prev,
-						job,
-						snapshot,
-						prepared,
-						mode,
-						runScopeIds,
-					),
-				);
-			};
+			const observer = observeDocumentTranslation({
+				vaultPath,
+				paperRelPath,
+				paperAbsPath,
+				start,
+				force,
+				forceLayout: reanalyzeLayout,
+				complete: runScopeIds.length > 0,
+				signal: ac.signal,
+				layoutRawRegions,
+				prepareReflow,
+				onStatus(job) {
+					setLayoutTranslateQueued(job.state === "queued");
+					setLayoutTranslateFailure(
+						job.state === "failed" ? job.error?.trim() || null : null,
+					);
+				},
+				onMetadata(job) {
+					setSourcePreparing(job.state === "running" || job.state === "queued");
+					setLayoutTranslateJob((prev) =>
+						buildCompactMetadataJobState(prev, job, mode),
+					);
+				},
+				onSnapshot(job, snapshot, prepared) {
+					setSourcePreparing(false);
+					setLayoutTranslateQueued(job.state === "queued");
+					setCacheOnly(snapshot.cacheOnly ?? false);
+					setLayoutTranslateJob((prev) =>
+						buildSharedSnapshotJobState(
+							prev,
+							job,
+							snapshot,
+							prepared,
+							mode,
+							runScopeIds,
+						),
+					);
+				},
+				onError(error) {
+					notifyError(t("pdf.layoutTranslate.reflowFailed"), {
+						description: errorText(error),
+					});
+				},
+			});
+			sharedTranslateRef.current = observer;
+			let attached = false;
 			try {
-				const subscription = await observePaperTranslation({
-					vaultPath,
-					paperPath: paperRelPath,
-					start,
-					force,
-					forceLayout: reanalyzeLayout,
-					purpose: runScopeIds.length > 0 ? "complete" : undefined,
-					signal: ac.signal,
-					onJob(jobId) {
-						shared.jobId = jobId;
-						if (shared.cancelRequested) cancelTask(jobId);
-					},
-					onUpdate(job, snapshot) {
-						if (ac.signal.aborted) return;
-						shared.jobId = job.id;
-						setLayoutTranslateQueued(job.state === "queued");
-						setLayoutTranslateFailure((prev) => {
-							const next =
-								job.state === "failed" ? job.error?.trim() || null : null;
-							return prev === next ? prev : next;
-						});
-						if (!snapshot) {
-							const wireMeta = readCompactTranslationWireMeta(job);
-							const terminal =
-								job.state === "succeeded" ||
-								job.state === "failed" ||
-								job.state === "cancelled" ||
-								job.state === "skipped";
-							if (wireMeta) {
-								const shouldReload =
-									terminal ||
-									lastSidecarCompleted < 0 ||
-									wireMeta.completedCount > lastSidecarCompleted;
-								if (shouldReload) {
-									pendingSidecarReload = { job, meta: wireMeta };
-									if (!sidecarReloading) {
-										sidecarReloading = true;
-										void (async () => {
-											try {
-												while (pendingSidecarReload && !ac.signal.aborted) {
-													const next = pendingSidecarReload;
-													pendingSidecarReload = null;
-													let seedBase = prepared;
-													if (seedBase.length === 0) {
-														const raw =
-															layoutRawRegions ??
-															(await readLayoutSidecar(paperAbsPath))
-																?.regions ??
-															[];
-														if (ac.signal.aborted) return;
-														const seed = toLayoutTranslateItems(
-															listTranslatableLayoutRegions(raw),
-														);
-														if (seed.length > 0) {
-															seedBase = await prepareReflow(
-																seed,
-																ac.signal,
-															).catch(() => seed);
-															if (ac.signal.aborted) return;
-															prepared = seedBase;
-														}
-													}
-													const sidecar = await readLayoutTranslateSidecar(
-														paperAbsPath,
-														next.meta.cacheKey,
-													);
-													if (ac.signal.aborted) return;
-													const hydrated = hydrateLayoutTranslateItems(
-														seedBase,
-														sidecar,
-														{ requireReflowSentencePairs: true },
-													);
-													lastSidecarCompleted = Math.max(
-														lastSidecarCompleted,
-														next.meta.completedCount,
-													);
-													paint(next.job, {
-														cacheKey: next.meta.cacheKey,
-														items: hydrated.items,
-														revision: next.meta.revision,
-														fromCache: next.meta.fromCache,
-														cacheOnly: next.meta.cacheOnly,
-														layoutWarnings: next.meta.layoutWarnings,
-														layoutPageCount: next.meta.layoutPageCount,
-													});
-												}
-											} finally {
-												sidecarReloading = false;
-											}
-										})();
-									}
-									return;
-								}
-							}
-							setSourcePreparing(
-								job.state === "running" || job.state === "queued",
-							);
-							setLayoutTranslateJob((prev) =>
-								buildCompactMetadataJobState(prev, job, mode),
-							);
-							if (job.state === "failed" || job.state === "skipped") {
-								setSourcePreparing(false);
-							}
-							return;
-						}
-						latest = { job, snapshot };
-						if (snapshot.items.some((item) => item.reflow)) {
-							prepared = snapshot.items;
-							paint(job, snapshot);
-						} else if (prepared.length > 0) {
-							paint(job, snapshot);
-						} else if (!preparing) {
-							preparing = true;
-							void prepareReflow(snapshot.items, ac.signal)
-								.then((items) => {
-									prepared = items;
-									if (latest) paint(latest.job, latest.snapshot);
-								})
-								.catch((error) => {
-									if (ac.signal.aborted) return;
-									prepared = snapshot.items;
-									if (latest) paint(latest.job, latest.snapshot);
-									notifyError(t("pdf.layoutTranslate.reflowFailed"), {
-										description: errorText(error),
-									});
-								});
-						}
-					},
-				});
-				if (!subscription) {
-					if (sharedTranslateRef.current === shared)
-						sharedTranslateRef.current = null;
-					return false;
-				}
-				shared.jobId = subscription.jobId;
-				return true;
-			} catch (error) {
-				if (sharedTranslateRef.current === shared)
+				attached = await observer.attached;
+				return attached;
+			} finally {
+				if (!attached && sharedTranslateRef.current === observer)
 					sharedTranslateRef.current = null;
-				throw error;
 			}
 		},
 		[paperAbsPath, paperRelPath, vaultPath, prepareReflow, layoutRawRegions, t],
@@ -1210,43 +1069,11 @@ export function usePdfLayoutTranslate({
 
 	useEffect(() => {
 		if (layoutTranslateJob.status !== "waitingLayout" || !paperAbsPath) return;
-		let cancelled = false;
-		let ticket = 0;
-		const load = async () => {
-			const currentTicket = ++ticket;
-			const cached = await readLayoutSidecar(paperAbsPath);
-			if (cancelled || currentTicket !== ticket || !cached) return;
-			if (layoutSidecarNeedsTextLayer(cached)) return;
-			if (cached.regions.length === 0) {
-				if (
-					layoutTranslateWaitTargetRef.current &&
-					!parsePendingForPaper &&
-					layoutSidecarBlocksAnalysis(false, cached)
-				) {
-					cancelWaitingLayout();
-					notifyError(t("pdf.layoutTranslate.noText"));
-				}
-				return;
-			}
-			setLayoutDocumentResult(
-				buildLayoutDocumentResult(
-					docId,
-					mergeCaptionsIntoHosts(cached.regions),
-					cached.regions,
-				),
-			);
-		};
-		const unsubscribe = subscribeLayoutSidecarWrite((path) => {
-			if (
-				normalizeLayoutPaperKey(path) === normalizeLayoutPaperKey(paperAbsPath)
-			)
-				void load();
+		return watchLayoutSidecar(docId, paperAbsPath, () => {
+			if (!layoutTranslateWaitTargetRef.current || parsePendingForPaper) return;
+			cancelWaitingLayout();
+			notifyError(t("pdf.layoutTranslate.noText"));
 		});
-		void load();
-		return () => {
-			cancelled = true;
-			unsubscribe();
-		};
 	}, [
 		layoutTranslateJob.status,
 		docId,
@@ -1282,51 +1109,19 @@ export function usePdfLayoutTranslate({
 			});
 			cancelWaitingLayout();
 		};
-		const tracked = new Set<string>();
-		const scanTasks = () => {
-			for (const task of backgroundTasksStore.getState().tasks) {
-				if (task.kind !== "layoutAnalyze" && task.kind !== "layoutRun")
-					continue;
-				if (!sameRelPaperPath(task.paperPath, paperRelPath)) continue;
-				if (task.status === "queued" || task.status === "running") {
-					tracked.add(task.id);
-					continue;
-				}
-				if (
-					tracked.has(task.id) &&
-					(task.status === "failed" || task.status === "cancelled")
-				) {
-					fail();
-					return;
-				}
-			}
-		};
-		const unsubTasks = backgroundTasksStore.subscribe(scanTasks);
-		const unsubUi = layoutAnalysisStore.subscribe((s) => {
-			if (s.ui.stage !== "error" && s.ui.stage !== "cancelled") return;
-			const activeId = s.activeDocumentId;
-			const sameView =
-				activeId != null &&
-				layoutSentenceScope(activeId) === layoutSentenceScope(docId);
-			const activePaper = s.activePaperAbsPath;
-			const samePaper =
-				activePaper != null &&
-				paperAbsPath != null &&
-				normalizeLayoutPaperKey(activePaper) ===
-					normalizeLayoutPaperKey(paperAbsPath);
-			if (!sameView && !samePaper) return;
-			fail();
-		});
-		scanTasks();
-		return () => {
-			unsubTasks();
-			unsubUi();
-		};
+		return watchLayoutFailure(
+			docId,
+			paperAbsPath,
+			paperRelPath,
+			vaultPath,
+			fail,
+		);
 	}, [
 		layoutTranslateJob.status,
 		docId,
 		paperAbsPath,
 		paperRelPath,
+		vaultPath,
 		cancelWaitingLayout,
 		t,
 	]);
@@ -1343,91 +1138,31 @@ export function usePdfLayoutTranslate({
 			adoptedTranslation.current?.job === layoutTranslateJobRef.current
 		)
 			return;
-		let cancelled = false;
 		const epoch = layoutTranslateRunEpochRef.current;
-		const isStale = () =>
-			cancelled || epoch !== layoutTranslateRunEpochRef.current;
-		const cacheKey = currentLayoutTranslateCacheKey();
-		void (async () => {
-			const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey);
-			if (isStale() || !sidecar?.items.length) return;
-			const savedLayout = await readLayoutSidecar(paperAbsPath);
-			if (isStale()) return;
-			let raw = layoutRawRegions;
-			if (!raw?.length) {
-				if (!savedLayout?.regions.length) return;
-				raw = savedLayout.regions;
-			}
-			const preserved = preservedLayoutRegions(raw);
-			const seededItems = sidecar.items
-				.filter((item) => !isInsidePreservedRegion(item, raw, preserved))
-				.map((item) => ({
-					...item,
-					status: "done" as const,
-				}));
-			if (layoutTranslateJobRef.current.items.length === 0) {
-				setLayoutTranslateJob((prev) => ({
-					...prev,
-					status: "done",
-					scope: "document",
-					reflowPageOnly: false,
-					fromCache: true,
-					runScope: "initial",
-					runScopeIds: seededItems.map((item) => item.id),
-					items: seededItems,
-					cacheKey,
-					partialCompletionFailed: false,
-					layoutWarnings: savedLayout?.source.completeness?.warnings ?? [],
-					layoutPageCount: savedLayout?.source.completeness?.pageCount ?? null,
-				}));
-			}
-			const seed = toLayoutTranslateItems(listTranslatableLayoutRegions(raw));
-			const prepared = await prepareReflow(seed, undefined, raw);
-			if (isStale()) return;
-			const cachedItems = applyLayoutTranslateSidecar(prepared, sidecar, {
-				requireReflowSentencePairs: true,
-			});
-			const current = layoutTranslateJobRef.current;
-			const hydration = hydrateLayoutTranslateItems(
-				sameLayoutTranslateCacheIdentity(current.cacheKey, cacheKey)
-					? reuseCompletedTranslateItems(cachedItems, current.items)
-					: cachedItems,
-				null,
-			);
-			if (!hydration.fromCache) {
-				startLayoutTranslateRef.current();
-				return;
-			}
-			if (isStale() || layoutTranslateJobRef.current.status === "running")
-				return;
-			setCacheOnly(true);
-			setSourcePreparing(false);
-			setLayoutTranslateJob((prev) => ({
-				...prev,
-				status: hydration.pendingRequired > 0 ? "partial" : "done",
-				items: hydration.items,
-				scope: "document",
-				reflowPageOnly: false,
-				fromCache: true,
-				runScope: "initial",
-				runScopeIds: layoutTranslateScopeIds(
-					hydration.items,
-					hydration.pendingRequired > 0,
-				),
-				cacheKey,
-				partialCompletionFailed: false,
-				layoutWarnings: savedLayout?.source.completeness?.warnings ?? [],
-				layoutPageCount: savedLayout?.source.completeness?.pageCount ?? null,
-			}));
-		})().catch((error) => {
-			if (!cancelled)
+		const ac = new AbortController();
+		void restoreTranslationPane({
+			paperAbsPath,
+			layoutRawRegions,
+			prepareReflow,
+			signal: ac.signal,
+			current: () => layoutTranslateJobRef.current,
+			isStale: () =>
+				ac.signal.aborted || epoch !== layoutTranslateRunEpochRef.current,
+			onMiss: () => startLayoutTranslateRef.current(),
+			onResult: (patch, ready) => {
+				if (ready) {
+					setCacheOnly(true);
+					setSourcePreparing(false);
+				}
+				setLayoutTranslateJob((prev) => ({ ...prev, ...patch }));
+			},
+		}).catch((error) => {
+			if (!ac.signal.aborted && epoch === layoutTranslateRunEpochRef.current)
 				notifyError(t("pdf.layoutTranslate.reflowFailed"), {
 					description: errorText(error),
 				});
 		});
-		return () => {
-			cancelled = true;
-		};
+		return () => ac.abort();
 	}, [
 		translationPane,
 		paperAbsPath,
