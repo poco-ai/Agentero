@@ -1,8 +1,7 @@
 import { events } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { displayPath, normalizePath } from "@/lib/core/path";
-import { isWindows } from "@/lib/platform/tauri";
-import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { matchesVault } from "@/lib/core/path";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { notifySuccess } from "@/lib/shell/notify";
 import {
 	isSyncProgressPhase,
@@ -20,11 +19,6 @@ export type CloudVaultItem = SyncCloudVault & {
 	subject: "user" | "organization";
 	orgId?: string;
 };
-
-function vaultMatchKey(path: string): string {
-	const normalized = normalizePath(displayPath(path.trim()));
-	return isWindows() ? normalized.toLowerCase() : normalized;
-}
 
 /**
  * List personal (and active team, if any) cloud vaults without requiring a
@@ -83,19 +77,15 @@ export async function restoreCloudVault(args: {
 	rememberRecentVault(dir);
 	args.onBound?.(dir);
 
-	const targetKey = vaultMatchKey(dir);
 	const offProgress = args.onProgress
-		? toSafeDisposer(
-				events.syncProgress.listen((event) => {
-					const { vaultPath, phase } = event.payload;
-					if (
-						vaultMatchKey(vaultPath) === targetKey &&
-						isSyncProgressPhase(phase)
-					) {
-						args.onProgress?.(event.payload);
-					}
-				}),
-			)
+		? listenEventSafe(events.syncProgress, (payload) => {
+				if (
+					matchesVault(dir, payload.vaultPath) &&
+					isSyncProgressPhase(payload.phase)
+				) {
+					args.onProgress?.(payload);
+				}
+			})
 		: null;
 
 	let outcome: SyncOutcome;

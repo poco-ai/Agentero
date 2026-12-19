@@ -596,7 +596,7 @@ export function useAgentPanel({
 	};
 	useEffect(() => {
 		if (!isRailScope) return;
-		registerAgentHandoffReaders({
+		return registerAgentHandoffReaders({
 			composerText: () => snapshotComposer().text,
 			mentions: () => snapshotComposer().mentionedPaths,
 			skillIds: () => snapshotComposer().selectedSkillIds,

@@ -18,6 +18,7 @@ import {
 	installLayoutFlushListeners,
 	preloadWorkspaceLayout,
 } from "@/lib/layout";
+import { fireCommand } from "@/lib/platform/ipc";
 import { initLogger, logger } from "@/lib/platform/logger";
 import { perfActive, perfEmit } from "@/lib/platform/perf";
 import { initAutoHideScrollbars } from "@/lib/platform/scrollbars";
@@ -179,9 +180,7 @@ async function boot() {
 	initAutoHideScrollbars();
 	const resolvedLocale = applyLocale(initialSettings.locale);
 	if (isTauri() && currentWindowLabel() === "main") {
-		void commands.setLocale(resolvedLocale).catch(() => {
-			// Native menu keeps its previous locale; non-fatal.
-		});
+		void fireCommand(() => commands.setLocale(resolvedLocale), "setLocale");
 	}
 	bootStage("i18n");
 

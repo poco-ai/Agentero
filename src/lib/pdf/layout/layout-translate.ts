@@ -9,7 +9,7 @@ import {
 	type LayoutWriteTarget,
 } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { listenAgentCompleted, listenAgentFailed, runOnce } from "@/lib/agent";
+import { runOnce, waitForAgentTerminal } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
 import {
 	ERR_TRANSLATE_INDEX_PROMPT_ECHO,
@@ -939,42 +939,34 @@ async function resolveLayoutTranslateAgentOpts(options: {
 					agentId,
 					modelId,
 				);
-				const accepted = await runOnce({
-					prompt,
-					agentId,
-					modelId,
-					sessionId: cachedSessionId ?? undefined,
-					vaultPath: vaultPath ?? undefined,
-					workflow: "translate",
-					permissionMode: "auto",
-					hideFromChatHistory: true,
-				});
-				const sessionId = accepted.sessionId;
-				return await new Promise<string>((resolve, reject) => {
-					const unsubs: Array<() => void> = [];
-					const cleanup = () => {
-						for (const u of unsubs) u();
-					};
-					void listenAgentCompleted((ev) => {
-						if (ev.sessionId !== sessionId) return;
-						cleanup();
-						if (ev.providerSessionId && ev.stopReason !== "cancelled") {
-							setAgentTranslateSessionId(
-								paperKey,
+				try {
+					const { result } = await waitForAgentTerminal(
+						() =>
+							runOnce({
+								prompt,
 								agentId,
 								modelId,
-								ev.providerSessionId,
-							);
-						}
-						resolve((ev.content ?? "").trim());
-					}).then((u) => unsubs.push(u));
-					void listenAgentFailed((ev) => {
-						if (ev.sessionId !== sessionId) return;
-						cleanup();
-						evictAgentTranslateSessionId(paperKey, agentId, modelId);
-						reject(new Error(ev.error || "Agent translation failed"));
-					}).then((u) => unsubs.push(u));
-				});
+								sessionId: cachedSessionId ?? undefined,
+								vaultPath: vaultPath ?? undefined,
+								workflow: "translate",
+								permissionMode: "auto",
+								hideFromChatHistory: true,
+							}),
+						{ fallbackError: "Agent translation failed" },
+					);
+					if (result.providerSessionId && result.stopReason !== "cancelled") {
+						setAgentTranslateSessionId(
+							paperKey,
+							agentId,
+							modelId,
+							result.providerSessionId,
+						);
+					}
+					return (result.content ?? "").trim();
+				} catch (error) {
+					evictAgentTranslateSessionId(paperKey, agentId, modelId);
+					throw error;
+				}
 			},
 		},
 	};

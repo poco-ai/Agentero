@@ -104,6 +104,18 @@ async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
 		session.isActive() &&
 		prepareDocMove(prepared.viewId)?.path === prepared.path;
 
+	// Flush unsaved edits before opening the destination window so the new
+	// webview reads the latest disk state and a cancelled leave never strands
+	// an already-opened popout window.
+	if (
+		!(await prepareLeave({
+			reason: "move-view",
+			viewIds: [prepared.viewId],
+		})) ||
+		!stillCurrent()
+	)
+		return;
+
 	const opened = await openDocWindow(prepared.path, prepared.mode, {
 		title: prepared.title,
 	});
@@ -128,14 +140,6 @@ async function movePreparedDoc(prepared: PreparedDocMove): Promise<void> {
 		return;
 	}
 
-	if (
-		!(await prepareLeave({
-			reason: "move-view",
-			viewIds: [prepared.viewId],
-		})) ||
-		!stillCurrent()
-	)
-		return;
 	commitMainPanelRemoval(prepared.viewId);
 }
 

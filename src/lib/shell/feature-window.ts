@@ -119,6 +119,7 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 		);
 		if (res.status === "error") {
 			handoff?.stop();
+			if (handoff) agentHandoffIncomplete = false;
 			notifyError(res.error.message);
 			return;
 		}
@@ -139,6 +140,7 @@ async function openOrFocusFeatureWindow(view: FeatureViewType): Promise<void> {
 		});
 	} catch (e) {
 		handoff?.stop();
+		if (handoff) agentHandoffIncomplete = false;
 		notifyError(String(e));
 	}
 }

@@ -63,13 +63,13 @@ import { events } from "@/generated/bindings";
 import { formatLocaleTimestamp } from "@/i18n";
 import { authClient } from "@/lib/account/client";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
-import { displayPath } from "@/lib/core/path";
+import { displayPath, matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { formatBytes } from "@/lib/jobs/background-tasks";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { isTauri } from "@/lib/platform/tauri";
-import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { errorMessage, notifyError, notifySuccess } from "@/lib/shell/notify";
 import {
 	isSyncMirrorPhase,
@@ -321,63 +321,57 @@ function VaultSyncForm({
 	useEffect(() => {
 		if (!localVault) return;
 		const offs = [
-			toSafeDisposer(
-				events.syncState.listen((event) => {
-					const payload: SyncStateEvent = event.payload;
-					if (payload.vaultPath !== localVault) return;
-					setSyncing(payload.status === "syncing");
-					setSyncError(
-						payload.status === "error"
-							? (payload.error ?? t("sync.statusError"))
-							: null,
-					);
-					if (payload.status !== "syncing") {
-						setProgress(null);
-						setMirrorLive({});
-						void refresh().catch(() => undefined);
-					}
-					if (payload.status === "error") {
-						const detail = payload.error ?? t("sync.statusError");
-						notifyError(
-							payload.errorCode === "sync_no_conditional_writes"
-								? t("sync.noConditionalWrites")
-								: detail,
-							{
-								id: `sync:${localVault}`,
-								description:
-									payload.errorCode === "sync_no_conditional_writes"
-										? detail
-										: undefined,
-							},
-						);
-					}
-				}),
-			),
-			toSafeDisposer(
-				events.syncProgress.listen((event) => {
-					const { vaultPath, phase } = event.payload;
-					if (vaultPath === localVault && isSyncProgressPhase(phase)) {
-						setProgress(event.payload);
-					}
-				}),
-			),
-			toSafeDisposer(
-				events.syncMirror.listen((event) => {
-					const payload = event.payload;
-					if (payload.vaultPath !== localVault) return;
-					if (!isSyncMirrorPhase(payload.status)) return;
-					setMirrorLive((prev) => ({
-						...prev,
-						[payload.index]: {
-							status: payload.status as "started" | "published" | "error",
-							error: payload.error ?? undefined,
+			listenEventSafe(events.syncState, (payload: SyncStateEvent) => {
+				if (!matchesVault(localVault, payload.vaultPath)) return;
+				setSyncing(payload.status === "syncing");
+				setSyncError(
+					payload.status === "error"
+						? (payload.error ?? t("sync.statusError"))
+						: null,
+				);
+				if (payload.status !== "syncing") {
+					setProgress(null);
+					setMirrorLive({});
+					void refresh().catch(() => undefined);
+				}
+				if (payload.status === "error") {
+					const detail = payload.error ?? t("sync.statusError");
+					notifyError(
+						payload.errorCode === "sync_no_conditional_writes"
+							? t("sync.noConditionalWrites")
+							: detail,
+						{
+							id: `sync:${localVault}`,
+							description:
+								payload.errorCode === "sync_no_conditional_writes"
+									? detail
+									: undefined,
 						},
-					}));
-					if (payload.status !== "started") {
-						void refresh().catch(() => undefined);
-					}
-				}),
-			),
+					);
+				}
+			}),
+			listenEventSafe(events.syncProgress, (payload) => {
+				if (
+					matchesVault(localVault, payload.vaultPath) &&
+					isSyncProgressPhase(payload.phase)
+				) {
+					setProgress(payload);
+				}
+			}),
+			listenEventSafe(events.syncMirror, (payload) => {
+				if (!matchesVault(localVault, payload.vaultPath)) return;
+				if (!isSyncMirrorPhase(payload.status)) return;
+				setMirrorLive((prev) => ({
+					...prev,
+					[payload.index]: {
+						status: payload.status as "started" | "published" | "error",
+						error: payload.error ?? undefined,
+					},
+				}));
+				if (payload.status !== "started") {
+					void refresh().catch(() => undefined);
+				}
+			}),
 		];
 		return () => {
 			for (const off of offs) off();

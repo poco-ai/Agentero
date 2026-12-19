@@ -234,8 +234,19 @@ export function startDocMoveTarget(
 ): () => void {
 	if (!isTauri()) return () => undefined;
 	let disposed = false;
+	const MAX_DOC_MOVE_OUTCOMES = 64;
 	const outcomes = new Map<string, DocMoveDecision>();
 	const pending = new Set<string>();
+
+	const rememberOutcome = (requestId: string, decision: DocMoveDecision) => {
+		outcomes.delete(requestId);
+		outcomes.set(requestId, decision);
+		while (outcomes.size > MAX_DOC_MOVE_OUTCOMES) {
+			const oldest = outcomes.keys().next().value;
+			if (oldest === undefined) break;
+			outcomes.delete(oldest);
+		}
+	};
 
 	const dispose = listenTargetedWindowEvent(
 		WINDOW_EVENTS.docMoveRequest,
@@ -255,7 +266,7 @@ export function startDocMoveTarget(
 				(decision) => {
 					pending.delete(request.requestId);
 					if (!decision || disposed) return;
-					outcomes.set(request.requestId, decision);
+					rememberOutcome(request.requestId, decision);
 					void emitDocMoveResult(request.sourceLabel, {
 						requestId: request.requestId,
 						...decision,

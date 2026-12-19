@@ -11,25 +11,17 @@
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import {
-	type AgentFailedEvent,
 	type AgentPlanEntry,
-	type AgentPlanEvent,
-	type AgentResultPayload,
-	type AgentToolEvent,
 	listAgents,
-	listenAgentCompleted,
-	listenAgentFailed,
-	listenAgentPlan,
-	listenAgentTool,
-	type RunOnceAccepted,
 	runOnce,
+	waitForAgentTerminal,
 } from "@/lib/agent";
-import { errorText } from "@/lib/core/error";
 import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
 import { runLocalActivity } from "@/lib/jobs/tasks";
 import { setPaperIsRead } from "@/lib/paper/api";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import { paperTaskLabel } from "@/lib/paper/task-label";
+import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 import { resolveTranslateAgent } from "@/lib/translate";
@@ -139,82 +131,6 @@ function planDetail(entries: AgentPlanEntry[]): string {
 }
 
 /**
- * Wait for agent:completed / agent:failed for a sessionId.
- * Also forwards plan/tool progress into the background task.
- */
-async function waitForAgentSession(
-	sessionId: string,
-	taskId: string,
-): Promise<AgentResultPayload> {
-	return new Promise((resolve, reject) => {
-		let settled = false;
-		const unsubs: Array<() => void> = [];
-
-		const cleanup = () => {
-			for (const u of unsubs) {
-				try {
-					u();
-				} catch {
-					// ignore
-				}
-			}
-		};
-
-		const finishOk = (payload: AgentResultPayload) => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			resolve(payload);
-		};
-
-		const finishErr = (error: string) => {
-			if (settled) return;
-			settled = true;
-			cleanup();
-			reject(new Error(error));
-		};
-
-		void (async () => {
-			try {
-				unsubs.push(
-					await listenAgentCompleted((ev: AgentResultPayload) => {
-						if (ev.sessionId !== sessionId) return;
-						finishOk(ev);
-					}),
-				);
-				unsubs.push(
-					await listenAgentFailed((ev: AgentFailedEvent) => {
-						if (ev.sessionId !== sessionId) return;
-						finishErr(ev.error || i18n.t("app:tasks.paperReadFailed"));
-					}),
-				);
-				unsubs.push(
-					await listenAgentPlan((ev: AgentPlanEvent) => {
-						if (ev.sessionId !== sessionId) return;
-						updateBackgroundTask(taskId, {
-							detail: planDetail(ev.entries ?? []),
-						});
-					}),
-				);
-				unsubs.push(
-					await listenAgentTool((ev: AgentToolEvent) => {
-						if (ev.sessionId !== sessionId) return;
-						const title = ev.title?.trim();
-						if (title) {
-							updateBackgroundTask(taskId, {
-								detail: title,
-							});
-						}
-					}),
-				);
-			} catch (e) {
-				finishErr(errorText(e));
-			}
-		})();
-	});
-}
-
-/**
  * Start paper-reader for a Vault-relative paper path.
  * Reports progress in the bottom-left background task floater.
  */
@@ -257,29 +173,59 @@ export async function runPaperReaderWorkflow(opts: {
 				const userPrompt = buildPaperReaderUserPrompt(paperRel);
 				const seat = await resolvePaperReaderSeat();
 
-				const accepted: RunOnceAccepted = await runOnce({
-					agentId: seat.agentId,
-					modelId: seat.modelId,
-					vaultPath: opts.vaultRoot,
-					workflow: "paper_reader",
-					target: paperRel,
-					prompt: userPrompt,
-					skillIds: [PAPER_READER_SKILL_ID],
-					permissionMode: "auto",
-					// Background workflow — never surface in Agent chat history.
-					hideFromChatHistory: true,
-				});
+				let activeSessionId: string | null = null;
 				const cancelAgent = () => {
-					void commands.agentCancelRun(accepted.sessionId);
+					if (activeSessionId) {
+						void fireCommand(
+							() => commands.agentCancelRun(activeSessionId as string),
+							"agentCancelRun",
+						);
+					}
 				};
-				if (signal.aborted) {
-					cancelAgent();
-					throw new Error(i18n.t("app:tasks.cancelled"));
-				}
 				signal.addEventListener("abort", cancelAgent, { once: true });
-
-				setDetail(i18n.t("app:tasks.paperReadRunning"));
-				await waitForAgentSession(accepted.sessionId, id);
+				try {
+					await waitForAgentTerminal(
+						() =>
+							runOnce({
+								agentId: seat.agentId,
+								modelId: seat.modelId,
+								vaultPath: opts.vaultRoot,
+								workflow: "paper_reader",
+								target: paperRel,
+								prompt: userPrompt,
+								skillIds: [PAPER_READER_SKILL_ID],
+								permissionMode: "auto",
+								// Background workflow — never surface in Agent chat history.
+								hideFromChatHistory: true,
+							}),
+						{
+							signal,
+							abortedError: i18n.t("app:tasks.cancelled"),
+							fallbackError: i18n.t("app:tasks.paperReadFailed"),
+							onAccepted: (accepted) => {
+								activeSessionId = accepted.sessionId;
+								if (signal.aborted) {
+									cancelAgent();
+									return;
+								}
+								setDetail(i18n.t("app:tasks.paperReadRunning"));
+							},
+							onPlan: (ev) => {
+								updateBackgroundTask(id, {
+									detail: planDetail(ev.entries ?? []),
+								});
+							},
+							onTool: (ev) => {
+								const title = ev.title?.trim();
+								if (title) {
+									updateBackgroundTask(id, { detail: title });
+								}
+							},
+						},
+					);
+				} finally {
+					signal.removeEventListener("abort", cancelAgent);
+				}
 
 				// Completed ≠ useful: verify NOTES.md actually changed and is not
 				// mojibake before flipping the catalog read state (#958).

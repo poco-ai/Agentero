@@ -42,6 +42,7 @@ import { ResourceLoader } from "@/components/viewer/texlive/render/resources";
 import { commands, events } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
+import { fireCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import {
@@ -723,7 +724,10 @@ export function TexLiveViewer({
 				}
 				const cached = cachedLayout(session.id);
 				if (cached) handle(cached);
-				void commands.rtexRequestLayout(session.id);
+				void fireCommand(
+					() => commands.rtexRequestLayout(session.id),
+					"rtexRequestLayout",
+				);
 				logger.info("[rtex] session ready", {
 					id: session.id,
 					root: session.mainFile,

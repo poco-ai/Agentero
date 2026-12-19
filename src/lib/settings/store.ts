@@ -23,7 +23,7 @@ import {
 	type LayoutSettings,
 } from "@/lib/pdf/layout/settings";
 import { migrateBilingualViews } from "@/lib/pdf/view-mode-storage";
-import { callCommand } from "@/lib/platform/ipc";
+import { callCommand, fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 import {
@@ -245,9 +245,7 @@ function syncHostLocaleIfChanged(
 ): void {
 	if (!isTauri() || nextLocale === previousLocale) return;
 	const resolved = resolveLocalePreference(nextLocale);
-	void commands.setLocale(resolved).catch(() => {
-		// Native menu keeps its previous locale; non-fatal.
-	});
+	void fireCommand(() => commands.setLocale(resolved), "setLocale");
 }
 
 /**

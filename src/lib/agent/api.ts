@@ -1122,6 +1122,175 @@ export function listenAgentCollaboration(
 		.listen((message) => handler(message.payload));
 }
 
+export type WaitForAgentTerminalOptions<
+	TAccepted extends { sessionId: string },
+> = {
+	onAccepted?: (accepted: TAccepted) => void;
+	onPlan?: (event: AgentPlanEvent) => void;
+	onTool?: (event: AgentToolEvent) => void;
+	fallbackError?: string;
+	signal?: AbortSignal;
+	abortedError?: string;
+};
+
+/**
+ * Subscribe to `agent:completed` / `agent:failed` (and optional plan/tool
+ * progress) BEFORE invoking `start()`, buffering any terminal event that races
+ * ahead of `start()` resolving. Guarantees zero missed terminal events and
+ * deterministic listener cleanup on every exit path.
+ */
+export async function waitForAgentTerminal<
+	TAccepted extends { sessionId: string },
+>(
+	start: () => Promise<TAccepted>,
+	options: WaitForAgentTerminalOptions<TAccepted> = {},
+): Promise<{ accepted: TAccepted; result: AgentResultPayload }> {
+	const {
+		onAccepted,
+		onPlan,
+		onTool,
+		fallbackError = "Agent run failed",
+		signal,
+		abortedError = "Cancelled",
+	} = options;
+	if (signal?.aborted) {
+		throw new Error(abortedError);
+	}
+
+	let sessionId: string | null = null;
+	let acceptedValue: TAccepted | null = null;
+	let settled = false;
+	const earlyCompleted: AgentResultPayload[] = [];
+	const earlyFailed: AgentFailedEvent[] = [];
+	let unsubs: Array<() => void> = [];
+	let resolvePromise!: (value: {
+		accepted: TAccepted;
+		result: AgentResultPayload;
+	}) => void;
+	let rejectPromise!: (reason: Error) => void;
+
+	const cleanup = () => {
+		if (signal) {
+			signal.removeEventListener("abort", onAbort);
+		}
+		const current = unsubs;
+		unsubs = [];
+		for (const unsub of current) {
+			try {
+				unsub();
+			} catch {
+				// ignore listener disposal errors
+			}
+		}
+	};
+
+	const finishOk = (result: AgentResultPayload) => {
+		if (settled || !acceptedValue) return;
+		settled = true;
+		cleanup();
+		resolvePromise({ accepted: acceptedValue, result });
+	};
+
+	const finishErr = (error: string | Error) => {
+		if (settled) return;
+		settled = true;
+		cleanup();
+		rejectPromise(error instanceof Error ? error : new Error(error));
+	};
+
+	const onAbort = () => {
+		finishErr(abortedError);
+	};
+
+	const terminalPromise = new Promise<{
+		accepted: TAccepted;
+		result: AgentResultPayload;
+	}>((resolve, reject) => {
+		resolvePromise = resolve;
+		rejectPromise = reject;
+	});
+
+	if (signal) {
+		signal.addEventListener("abort", onAbort, { once: true });
+	}
+
+	const subscribeTasks: Array<Promise<UnlistenFn>> = [
+		listenAgentCompleted((ev) => {
+			if (settled) return;
+			if (sessionId === null) {
+				earlyCompleted.push(ev);
+				return;
+			}
+			if (ev.sessionId !== sessionId) return;
+			finishOk(ev);
+		}),
+		listenAgentFailed((ev) => {
+			if (settled) return;
+			if (sessionId === null) {
+				earlyFailed.push(ev);
+				return;
+			}
+			if (ev.sessionId !== sessionId) return;
+			finishErr(ev.error || fallbackError);
+		}),
+	];
+	if (onPlan) {
+		subscribeTasks.push(
+			listenAgentPlan((ev) => {
+				if (settled || !sessionId || ev.sessionId !== sessionId) return;
+				onPlan(ev);
+			}),
+		);
+	}
+	if (onTool) {
+		subscribeTasks.push(
+			listenAgentTool((ev) => {
+				if (settled || !sessionId || ev.sessionId !== sessionId) return;
+				onTool(ev);
+			}),
+		);
+	}
+
+	try {
+		unsubs = await Promise.all(subscribeTasks);
+	} catch (error) {
+		cleanup();
+		throw error;
+	}
+
+	if (settled) {
+		cleanup();
+		return terminalPromise;
+	}
+
+	let accepted: TAccepted;
+	try {
+		accepted = await start();
+	} catch (error) {
+		cleanup();
+		throw error;
+	}
+
+	acceptedValue = accepted;
+	sessionId = accepted.sessionId;
+	onAccepted?.(accepted);
+
+	const earlyFail = earlyFailed.find((ev) => ev.sessionId === sessionId);
+	if (earlyFail) {
+		finishErr(earlyFail.error || fallbackError);
+		return terminalPromise;
+	}
+	const earlyOk = earlyCompleted.find((ev) => ev.sessionId === sessionId);
+	if (earlyOk) {
+		finishOk(earlyOk);
+		return terminalPromise;
+	}
+	earlyCompleted.length = 0;
+	earlyFailed.length = 0;
+
+	return terminalPromise;
+}
+
 const MODEL_PREF_KEY = "agentero-agent-model-pref";
 
 /** Persist last chosen model id per agent. */

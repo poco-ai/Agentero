@@ -55,7 +55,7 @@ import {
 	subscribeJobs,
 	waitForTerminal,
 } from "@/lib/jobs/job-store";
-import { callCommand } from "@/lib/platform/ipc";
+import { callCommand, fireCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 
 export { isTerminalJobState } from "@/lib/jobs/job-store";
@@ -546,7 +546,10 @@ export function startTaskRuntime(
 		// disposer. `pagehide` is the existing window-lifetime signal.
 		pageHideListener = () => {
 			abortTaskExecutors();
-			void commands.jobRendererRelease(rendererInstance).catch(() => undefined);
+			void fireCommand(
+				() => commands.jobRendererRelease(rendererInstance),
+				"jobRendererRelease",
+			);
 		};
 		if (typeof window !== "undefined") {
 			window.addEventListener("pagehide", pageHideListener);

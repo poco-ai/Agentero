@@ -93,7 +93,7 @@ function PublishHandoffImages() {
 	filesRef.current = attachments.files;
 	useEffect(() => {
 		if (scopeId !== null) return;
-		registerAgentHandoffReaders({
+		return registerAgentHandoffReaders({
 			images: async () => {
 				const images: PromptImage[] = [];
 				for (const file of filesRef.current) {

@@ -22,7 +22,7 @@ import {
 } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { displayPath, normalizePath } from "@/lib/core/path";
+import { vaultPathKey } from "@/lib/core/path";
 import {
 	completeBackgroundTask,
 	failBackgroundTask,
@@ -32,7 +32,6 @@ import {
 	updateBackgroundTask,
 } from "@/lib/jobs/background-tasks";
 import { logger } from "@/lib/platform/logger";
-import { isWindows } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { syncGetStatus } from "@/lib/sync/api";
 import { syncPhaseDetail, syncPhaseProgress } from "@/lib/sync/progress";
@@ -41,25 +40,13 @@ import { getVaultPath, vaultStore } from "@/lib/vault/store";
 
 /** Stable HUD row id for one vault's sync passes. */
 function syncTaskId(vaultPath: string): string {
-	return `vault-sync:${vaultKey(vaultPath)}`;
-}
-
-/**
- * Path key for vault matching: forward slashes, no trailing separator,
- * Windows extended prefixes stripped, case-folded only on Windows. Sync
- * events carry the vault string of whoever started the pass (frontend
- * string or a Host config key), which need not equal the open vault
- * verbatim.
- */
-function vaultKey(path: string): string {
-	const normalized = normalizePath(displayPath(path));
-	return isWindows() ? normalized.toLowerCase() : normalized;
+	return `vault-sync:${vaultPathKey(vaultPath)}`;
 }
 
 function matchesActiveVault(vaultPath: string): boolean {
 	const active = getVaultPath();
 	if (!active || isRemoteVaultHandle(active)) return false;
-	return vaultKey(vaultPath) === vaultKey(active);
+	return vaultPathKey(vaultPath) === vaultPathKey(active);
 }
 
 function syncRowTitle(): string {

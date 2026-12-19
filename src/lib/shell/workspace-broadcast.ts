@@ -71,11 +71,21 @@ type AgentHandoffReaders = {
 
 const handoffReaders: Partial<AgentHandoffReaders> = {};
 
-/** Rail panel / composer publish live unsent state for the next snapshot. */
+/**
+ * Rail panel / composer publish live unsent state for the next snapshot.
+ * Returns a disposer that removes only entries still matching this registration.
+ */
 export function registerAgentHandoffReaders(
 	patch: Partial<AgentHandoffReaders>,
-): void {
+): () => void {
 	Object.assign(handoffReaders, patch);
+	return () => {
+		for (const key of Object.keys(patch) as Array<keyof AgentHandoffReaders>) {
+			if (handoffReaders[key] === patch[key]) {
+				delete handoffReaders[key];
+			}
+		}
+	};
 }
 
 /** Emit from full App windows when the active dock document changes. */

@@ -19,6 +19,7 @@ import {
 	lifecycleNeedsNode,
 } from "@/lib/doctor/node-guidance";
 import { BACKGROUND_TASK_CANCELLED_MESSAGE } from "@/lib/jobs/background-tasks";
+import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { notifyError, notifySuccess } from "@/lib/shell/notify";
@@ -243,7 +244,10 @@ export function useAgentToolLifecycle(opts: {
 		// Host polls the lifecycle cancel registry and kills the install child
 		// process. Not cancelBackgroundTask: this task is never registered in
 		// that store.
-		void commands.agentLifecycleCancel(taskId).catch(() => {});
+		void fireCommand(
+			() => commands.agentLifecycleCancel(taskId),
+			"agentLifecycleCancel",
+		);
 	}, []);
 
 	return {
