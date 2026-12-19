@@ -86,7 +86,7 @@ export const commands = {
 	layoutPaperIdentity: (paperAbsPath: string, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("layout_paper_identity", { paperAbsPath }, options)),
 	layoutSidecarWrite: (paperAbsPath: string, target: LayoutWriteTarget_Deserialize | null, index: boolean, content: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_sidecar_write", { paperAbsPath, target, index, content }, options)),
 	layoutModelStatus: (options?: InvokeOptions) => typedError<LayoutModelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_model_status", undefined, options)),
-	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteAnalyzePdfResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_analyze_pdf", { args }, options)),
+	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs_Deserialize, source: LayoutPdfSource | null, options?: InvokeOptions) => typedError<LayoutRemoteAnalyzePdfResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_analyze_pdf", { args, source }, options)),
 	/**
 	 * Cancel one in-flight remote layout analyze command. Unknown or already
 	 * settled request ids are a no-op so unmount cleanup can fire unconditionally.
@@ -201,6 +201,7 @@ export const commands = {
 	jobFocusPaper: (args: JobFocusPaperArgs, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_focus_paper", { args }, options)),
 	jobCancel: (jobId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("job_cancel", { jobId }, options)),
 	jobReport: (args: JobReportArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_report", { args }, options)),
+	jobActiveSnapshot: (options?: InvokeOptions) => typedError<ActiveJobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_active_snapshot", undefined, options)),
 	jobList: (args: JobListArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_list", { args }, options)),
 	jobReadResult: (jobId: string, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_read_result", { jobId }, options)),
 	labMachinesList: (vault: string | null, options?: InvokeOptions) => typedError<MachineConfig_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_machines_list", { vault }, options)),
@@ -1301,6 +1302,18 @@ export type AcpSessionInfo_Serialize = {
 	title?: string,
 	updatedAt?: string,
 	parentSessionId?: string,
+};
+
+export type ActiveJobSnapshot = ActiveJobSnapshot_Serialize | ActiveJobSnapshot_Deserialize;
+
+export type ActiveJobSnapshot_Deserialize = {
+	watermark: number,
+	jobs: JobSnapshot_Deserialize[],
+};
+
+export type ActiveJobSnapshot_Serialize = {
+	watermark: number,
+	jobs: JobSnapshot_Serialize[],
 };
 
 export type ActivityRecordArgs = ActivityRecordArgs_Serialize | ActivityRecordArgs_Deserialize;
@@ -5643,7 +5656,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5783,7 +5796,7 @@ export type JobOfferPayload = JobOfferPayload_Serialize | JobOfferPayload_Deseri
 
 export type JobOfferPayload_Deserialize = {
 	jobId: string,
-	kind: JobKind,
+	kind: RendererJobKind,
 	vaultPath: string,
 	paperPath?: string | null,
 	force: boolean,
@@ -5792,7 +5805,7 @@ export type JobOfferPayload_Deserialize = {
 
 export type JobOfferPayload_Serialize = {
 	jobId: string,
-	kind: JobKind,
+	kind: RendererJobKind,
 	vaultPath: string,
 	paperPath: string | null,
 	force: boolean,
@@ -6470,6 +6483,11 @@ export type LayoutModelStatus_Serialize = {
 	source: string | null,
 	/**  Relative path segment for the `agentero-model` URI scheme. */
 	fileName: string,
+};
+
+export type LayoutPdfSource = {
+	path: string,
+	identity: string,
 };
 
 export type LayoutPresetSlot = "none" | "agent" | "notes";
@@ -8947,6 +8965,8 @@ export type RemoteWriteTextArgs = {
 	path: string,
 	content: string,
 };
+
+export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type ResearchTableBacklink = {
 	path: string,
@@ -12133,6 +12153,7 @@ export type ZoteroMigrateResult = ZoteroMigrateResult_Serialize | ZoteroMigrateR
 export type ZoteroMigrateResult_Deserialize = {
 	imported: number,
 	skipped: number,
+	unprocessed: number,
 	/**
 	 *  Zotero item types intentionally outside Agentero's paper model (currently
 	 *  `computerProgram`). Kept separate from duplicate skips for an auditable
@@ -12165,6 +12186,7 @@ export type ZoteroMigrateResult_Deserialize = {
 export type ZoteroMigrateResult_Serialize = {
 	imported: number,
 	skipped: number,
+	unprocessed: number,
 	/**
 	 *  Zotero item types intentionally outside Agentero's paper model (currently
 	 *  `computerProgram`). Kept separate from duplicate skips for an auditable
