@@ -58,6 +58,7 @@ export type DocTab = {
 	notesPath: string | null;
 	/** Seed content for the NOTES editor (live content lives inside the editor). */
 	notesSeed: string;
+	notesMissing?: boolean;
 	/** Seed content for a plain-file Markdown editor. */
 	markdownSeed: string;
 	/** Seed content for the plain-text (CodeMirror) editor. */
@@ -139,6 +140,7 @@ export type TabResources = {
 	imageUrl: string | null;
 	notesPath: string | null;
 	notesSeed: string;
+	notesMissing?: boolean;
 	markdownSeed: string;
 	textSeed?: string;
 	loaded: true;

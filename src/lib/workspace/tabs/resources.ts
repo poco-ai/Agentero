@@ -552,6 +552,7 @@ export async function loadTabResources(
 		let imageUrl: string | null = null;
 		let markdownSeed = "";
 		let notesSeed = "";
+		let notesMissing = false;
 		let error: string | undefined;
 
 		switch (viewerModeSpec(mode).resource) {
@@ -628,6 +629,7 @@ export async function loadTabResources(
 						if (await vaultPathExists(path).catch(() => true)) {
 							error = errorText(e);
 						} else {
+							notesMissing = true;
 							notesSeed = NOTES_PLACEHOLDER;
 						}
 					}
@@ -669,6 +671,7 @@ export async function loadTabResources(
 			imageUrl,
 			notesPath,
 			notesSeed,
+			notesMissing,
 			markdownSeed,
 			loaded: true,
 			didDownloadAssets: didDownload,
