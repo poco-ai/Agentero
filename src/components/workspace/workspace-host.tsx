@@ -19,6 +19,7 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { matchesVault } from "@/lib/core/path";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
 import {
 	openLibraryPaper,
@@ -36,7 +37,11 @@ import { patchSettings } from "@/lib/settings/store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { refreshTree, setTreeSelectedPath } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	refreshTree,
+	setTreeSelectedPath,
+} from "@/lib/vault/store";
 import { renameWikiHeadingAction } from "@/lib/wiki/actions";
 import {
 	closePlazaTabs,
@@ -68,7 +73,6 @@ import {
 import {
 	applyMarkdownConflictChoice,
 	saveWorkspaceLayout,
-	shouldWritePersistedLayout,
 } from "@/lib/workspace/tabs";
 import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { viewerModeSpec } from "@/lib/workspace/viewer";
@@ -284,7 +288,8 @@ export function WorkspaceHost() {
 	useEffect(() => {
 		if (!vaultPath) return;
 		const persist = (layout: unknown) => {
-			if (!shouldWritePersistedLayout(layout)) return;
+			// A vault switch publishes the next layout before React cleans up this subscription.
+			if (!matchesVault(vaultPath, getVaultPath())) return;
 			saveWorkspaceLayout(currentWindowLabel(), vaultPath, layout);
 		};
 		persist(workspaceStore.getState().dockLayout);
