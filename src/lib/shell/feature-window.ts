@@ -5,8 +5,7 @@
  * intents focus that window and the main right-rail must not host
  * a second instance of the same view.
  *
- * Note: do not statically import { callCommandResult } from "@/lib/platform/ipc";
-import `@/lib/shell/ui-store` — that store module is
+ * Note: do not statically import `@/lib/shell/ui-store` — that store module is
  * read here; the opening actions that import this file live in
  * `ui-window-actions` (ui-window-actions → feature-window → ui-store).
  */
@@ -14,6 +13,7 @@ import `@/lib/shell/ui-store` — that store module is
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { shouldScheduleAgentSessionHandoff } from "@/lib/agent/session-handoff";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { notifyError } from "@/lib/shell/notify";
 import type { FeatureViewType } from "@/lib/shell/ui-store";

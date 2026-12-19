@@ -68,7 +68,7 @@ export async function invokeTranslateText(args: {
 		timeoutMs: args.timeoutMs ?? null,
 	};
 	const onDelta = args.onDelta;
-	let res: Awaited<ReturnType<typeof commands.translateText>>;
+	let res;
 	if (onDelta) {
 		const channel = new Channel<string>();
 		channel.onmessage = onDelta;
