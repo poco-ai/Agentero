@@ -1,3 +1,4 @@
+import { proseMathMatches } from "@/lib/paper/title-math";
 import type { ReaderBlock } from "@/lib/pdf/layout/bilingual-reader";
 import {
 	draftReflowSentences,
@@ -277,6 +278,20 @@ export function readerSentenceSpans(
 			cursor = hit.end;
 		}
 		if (allMatched && spans.length > 0 && !hasUnmatchedText(text, spans)) {
+			// Older translations can have cached sentence breaks inside a formula.
+			if (spans.length > 1) {
+				for (const { index, consumed } of proseMathMatches(text)) {
+					if (
+						spans.some(
+							({ start, end }) =>
+								(index < start && start < index + consumed) ||
+								(index < end && end < index + consumed),
+						)
+					) {
+						return splitTextSentenceSpans(text, paragraph);
+					}
+				}
+			}
 			return spans;
 		}
 	}
