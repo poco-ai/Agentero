@@ -1,3 +1,4 @@
+import { startSidebarPdfSurface } from "@/lib/workspace/sidebar-pdf-surface";
 /**
  * Right rail: Agent chat.
  * Subscribes to stores directly.
@@ -1034,6 +1035,7 @@ const components = {
 };
 
 function SidebarDock({ vaultPath }: { vaultPath: string }) {
+	useEffect(startSidebarPdfSurface, []);
 	const { t } = useTranslation(["app", "viewer", "agent"]);
 	const root = useRef<HTMLElement>(null);
 	const disconnect = useRef<(() => void) | null>(null);

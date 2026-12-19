@@ -35,7 +35,6 @@ import { resolveFontFamilyCss } from "@/lib/settings";
 import { patchSettings } from "@/lib/settings/store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault";
-import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { refreshTree, setTreeSelectedPath } from "@/lib/vault/store";
 import { renameWikiHeadingAction } from "@/lib/wiki/actions";
@@ -56,7 +55,6 @@ import {
 } from "@/lib/workspace/actions";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
-import "@/lib/workspace/workspace-pdf-surface";
 import {
 	currentWindowLabel,
 	setDockLayout,
@@ -72,7 +70,9 @@ import {
 	saveWorkspaceLayout,
 	shouldWritePersistedLayout,
 } from "@/lib/workspace/tabs";
+import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { viewerModeSpec } from "@/lib/workspace/viewer";
+import { startWorkspacePdfSurface } from "@/lib/workspace/workspace-pdf-surface";
 
 /**
  * Number of PDF *viewers* kept mounted (most recent first). Dockview already
@@ -110,6 +110,7 @@ function handleLibraryColumnsChange(cols: LibraryColumnPref[]): void {
 }
 
 export function WorkspaceHost() {
+	useEffect(startWorkspacePdfSurface, []);
 	const { t } = useTranslation(["app"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
