@@ -69,6 +69,7 @@ import {
 	getVaultPath,
 	refreshTree,
 	setTreeSelectedPath,
+	vaultLoadGeneration,
 	vaultStore,
 } from "@/lib/vault/store";
 import { toVaultRelative } from "@/lib/wiki";
@@ -76,7 +77,6 @@ import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
-import { vaultLoadGeneration } from "@/lib/workspace/identity";
 import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	getActiveTabId,

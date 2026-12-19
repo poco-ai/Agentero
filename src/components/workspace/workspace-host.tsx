@@ -6,7 +6,7 @@
  * whole App.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { registerPdfHandle } from "@/components/viewer";
 import {
@@ -65,6 +65,7 @@ import {
 	setTabs,
 	toggleTabHtmlMode,
 	updateTab,
+	workspaceStore,
 } from "@/lib/workspace/store";
 import {
 	applyMarkdownConflictChoice,
@@ -114,7 +115,7 @@ export function WorkspaceHost() {
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const tabs = useWorkspaceStore((s) => s.tabs);
 	const activeTabId = useWorkspaceStore((s) => s.activeTabId);
-	const dockLayout = useWorkspaceStore((s) => s.dockLayout);
+	const initialDockLayoutRef = useRef(workspaceStore.getState().dockLayout);
 	const pdfLru = useWorkspaceStore((s) => s.pdfLru);
 	const editorLru = useWorkspaceStore((s) => s.editorLru);
 	const libraryPapers = useLibraryStore((s) => s.papers);
@@ -277,13 +278,21 @@ export function WorkspaceHost() {
 	}, [vaultPath, hasLibraryTab]);
 
 	// Layout alone is persisted (panels + order + active + path/mode in params).
-	// The key is this window's label plus the open vault, so two main windows
-	// do not overwrite each other.
+	// Persist directly from a vanilla store subscription so layout debounces
+	// never trigger a full WorkspaceHost React re-render.
 	useEffect(() => {
 		if (!vaultPath) return;
-		if (!shouldWritePersistedLayout(dockLayout)) return;
-		saveWorkspaceLayout(currentWindowLabel(), vaultPath, dockLayout);
-	}, [dockLayout, vaultPath]);
+		const persist = (layout: unknown) => {
+			if (!shouldWritePersistedLayout(layout)) return;
+			saveWorkspaceLayout(currentWindowLabel(), vaultPath, layout);
+		};
+		persist(workspaceStore.getState().dockLayout);
+		return workspaceStore.subscribe((state, prev) => {
+			if (state.dockLayout !== prev.dockLayout) {
+				persist(state.dockLayout);
+			}
+		});
+	}, [vaultPath]);
 
 	// Domain callbacks pinned with useCallback so the per-domain prop objects
 	// below keep their identity across host re-renders.
@@ -426,7 +435,7 @@ export function WorkspaceHost() {
 			ref={registerDockHandle}
 			tabs={tabs}
 			activePanelId={activeTabId}
-			layout={dockLayout}
+			layout={initialDockLayoutRef.current}
 			keepMountedIds={keepMountedIds}
 			centerProps={centerProps}
 			onActivePanelChange={handleActivePanelChange}

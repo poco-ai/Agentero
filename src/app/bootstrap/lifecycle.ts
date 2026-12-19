@@ -84,6 +84,21 @@ import {
 	remapMovedWorkspacePaths,
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
+import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
+
+/**
+ * Clear per-vault domain stores when a popout window switches to another vault
+ * (keeps agent handoff state managed separately by `FeatureWindowRoot`).
+ */
+export function clearPopoutVaultStores(): void {
+	clearLibraryVaultState();
+	clearWikiVaultState();
+	clearAnnotationsVaultState();
+	clearReviewVaultState();
+	clearLayoutVaultState();
+	clearTexProjectIndexVaultState();
+	resetViewHandleRegistry();
+}
 
 export function registerLifecycleHandlers(): () => void {
 	registerActiveVaultLookup(getVaultPath);
@@ -133,6 +148,7 @@ export function registerLifecycleHandlers(): () => void {
 				clearReviewVaultState();
 				clearLayoutVaultState();
 				clearTexProjectIndexVaultState();
+				resetViewHandleRegistry();
 				clearUiVaultState({ keepAgentWindow });
 				reconcileProjectedJobsForVault(null);
 			};

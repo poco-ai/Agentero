@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { clearPopoutVaultStores } from "@/app/bootstrap/lifecycle";
 import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
 import {
 	noteExternalLibraryPaths,
@@ -137,6 +138,9 @@ async function openFeatureVault(
 	refreshIfUnopened: boolean,
 ): Promise<void> {
 	const alreadyOpen = vaultPathsMatch(getVaultPath(), vault);
+	if (!alreadyOpen && getVaultPath()) {
+		clearPopoutVaultStores();
+	}
 	await attachWindowToVault(vault);
 	if (ticket !== hold.current()) return;
 	const opened = vaultPathsMatch(getVaultPath(), vault);

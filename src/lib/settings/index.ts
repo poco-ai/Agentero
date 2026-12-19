@@ -37,6 +37,7 @@ export {
 	ensureSettingsLoaded,
 	getSettings,
 	initSettingsStore,
+	initSettingsSync,
 	loadSettings,
 	patchSettings,
 	saveSettings,
@@ -44,7 +45,6 @@ export {
 	settingsStore,
 	subscribeSettings,
 } from "@/lib/settings/store";
-export { initSettingsSync } from "@/lib/settings/sync";
 export type {
 	AgentPermissionMode,
 	AiResponseLanguage,

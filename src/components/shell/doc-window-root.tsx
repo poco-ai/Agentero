@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
+import { registerPdfHandle } from "@/components/viewer";
 import {
 	DocView,
 	type DocViewEditorProps,
@@ -40,7 +41,12 @@ import {
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { attachWindowToVault } from "@/lib/vault/actions";
-import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	refreshTree,
+	vaultLoadGeneration,
+	vaultStore,
+} from "@/lib/vault/store";
 import { shouldIgnoreInternalRenameEvent } from "@/lib/wiki/store";
 import {
 	applyDiskChange,
@@ -48,7 +54,6 @@ import {
 	persistFile,
 	persistTextFile,
 } from "@/lib/workspace/actions";
-import { vaultLoadGeneration } from "@/lib/workspace/identity";
 import {
 	applyMarkdownConflictChoice,
 	createPlaceholderTab,
@@ -78,7 +83,7 @@ const LIBRARY_STUB: DocViewLibraryProps = {
 };
 const PDF_STUB: DocViewPdfProps = {
 	onOpenSettings: () => openSettingsWindow("general"),
-	registerHandle: () => {},
+	registerHandle: registerPdfHandle,
 	onHighlightsChange: () => {},
 	onAsksChange: () => {},
 	onVisualTracesChange: () => {},

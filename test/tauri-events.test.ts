@@ -31,7 +31,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 
 /**
- * Fake of one generated specta binding (`events.*` in `@/lib/core/bindings`):
+ * Fake of one generated specta binding (`events.*` in `@/generated/bindings`):
  * `listen` is invoked synchronously but stays pending until the test resolves
  * it, mirroring the real IPC round-trip. Callable form binds to a window.
  */

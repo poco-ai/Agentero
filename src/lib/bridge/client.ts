@@ -7,7 +7,7 @@ import { isTauri } from "@/lib/platform/tauri";
  * iOS bridge **client** commands (`client_commands.rs`) are mobile-gated and
  * not part of the desktop specta bindings, so this file keeps the string
  * invoke path with the same `Result<T, CommandError>` semantics as
- * {@link callCommand} in `@/lib/core/ipc`.
+ * {@link callCommand} in `@/lib/platform/ipc`.
  */
 async function invokeBridgeApi<T>(
 	cmd: string,
