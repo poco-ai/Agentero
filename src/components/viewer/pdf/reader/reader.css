@@ -300,6 +300,16 @@
 .reader-fallback button:hover {
 	color: var(--reader-accent);
 }
+.bilingual-reader .katex-display {
+	max-width: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding-block: 0.25em;
+}
+/* Keep a display equation inside the box that paints the find/annotation fill. */
+.bilingual-reader :is(mark, [data-reader-mark]):has(.katex-display) {
+	display: block;
+}
 .bilingual-reader mark {
 	background: #ffed9a;
 	color: #332700;

@@ -8,6 +8,7 @@
  * Normalization stays a separate step.
  */
 
+import { proseMathMatches } from "@/lib/paper/title-math";
 import {
 	normalizeLayoutSourceText,
 	splitChainTranslation,
@@ -94,7 +95,14 @@ export function splitLayoutSentences(raw: string): string[] {
 	const text = raw.replace(/\s+/g, " ").trim();
 	if (!text) return [];
 	const cuts: number[] = [];
+	const formulas = proseMathMatches(text);
+	let math = formulas.next().value;
 	for (let i = 0; i < text.length; i++) {
+		if (math && i === math.index) {
+			i += math.consumed - 1;
+			math = formulas.next().value;
+			continue;
+		}
 		const ch = text[i];
 		if (!ch) continue;
 		const cjk = CJK_SENTENCE_PUNCT.has(ch);
