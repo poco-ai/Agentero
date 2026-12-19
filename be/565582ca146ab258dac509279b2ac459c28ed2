@@ -1,0 +1,27 @@
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_da57db6a956e58::t_be06b728072093 252,255
+src/components/mobile/mobile-reader-controls.tsx
+  s_da57db6a956e58::t_be06b728072093 40-41,242
+src/components/mobile/mobile-reader-notes.tsx
+  s_da57db6a956e58::t_be06b728072093 288,293,469,512,575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "be565582ca146ab258dac509279b2ac459c28ed2",
+  "prompts": {},
+  "sessions": {
+    "s_da57db6a956e58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28eff-416c-7921-b503-bd9aaa0c85f9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_98a38f8d1b82fd": 1,
+    "t_be06b728072093": 2
+  }
+}
