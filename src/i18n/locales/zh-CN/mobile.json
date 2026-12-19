@@ -193,7 +193,8 @@
 		"pending": "Agent 有 {{count}} 项待确认",
 		"forget": "忘记设备",
 		"confirm": "清除此设备配对和下载的论文？未提交的本地草稿将保留。",
-		"agentDenied": "电脑未授权使用 Agent。请重新配对并在电脑上允许此操作。",
+		"agentDenied": "重新配对时，请在电脑上允许这台设备使用 Agent。",
+		"pairAgain": "重新配对",
 		"readOnly": "只读权限 · 修改请在电脑上重新授权"
 	},
 	"inbox": {

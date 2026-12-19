@@ -193,7 +193,8 @@
 		"pending": "{{count}} Agent requests pending",
 		"forget": "Forget device",
 		"confirm": "Remove pairing and downloaded papers? Unsent local drafts will be kept.",
-		"agentDenied": "Agent access denied. Pair again and allow Agent on the computer.",
+		"agentDenied": "Pair again and allow Agent access for this device on your computer.",
+		"pairAgain": "Pair again",
 		"readOnly": "Read only · Pair again to enable editing"
 	},
 	"inbox": {

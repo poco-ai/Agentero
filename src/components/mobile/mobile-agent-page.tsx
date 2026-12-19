@@ -1,4 +1,4 @@
-import { Check, Copy, LoaderCircle } from "lucide-react";
+import { Check, Copy, LoaderCircle, MessagesSquare } from "lucide-react";
 import {
 	type Ref,
 	useCallback,
@@ -230,7 +230,14 @@ export function MobileAgentPage({
 						)}
 						{!lines.length && !restoring && !info && !draft.sources.length && (
 							<MessageScrollerItem messageId="empty">
-								<ConversationEmptyState className="p-4">
+								<ConversationEmptyState className="min-h-[max(0px,80cqh-4rem)] p-4">
+									<MessagesSquare
+										aria-hidden
+										className="size-10 text-muted-foreground"
+									/>
+									<h2 className="font-semibold text-xl tracking-tight">
+										{t("agent.empty")}
+									</h2>
 									<p className="max-w-sm text-balance text-muted-foreground text-base">
 										{t("agentDesign.empty")}
 									</p>

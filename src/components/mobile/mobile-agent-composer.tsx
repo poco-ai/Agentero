@@ -72,11 +72,6 @@ export function AgentSources({
 								{t("readerExtra.pageLabel", { page: preview.page })} ·{" "}
 								{preview.path}
 							</p>
-							{preview.sha256 && (
-								<p className="text-muted-foreground text-sm">
-									SHA-256 · {preview.sha256}
-								</p>
-							)}
 						</div>
 						<blockquote className="whitespace-pre-wrap border-l-2 pl-3 leading-relaxed">
 							{preview.text}
@@ -85,6 +80,14 @@ export function AgentSources({
 							<p className="text-muted-foreground text-sm">
 								{t("agentDesign.truncated")}
 							</p>
+						)}
+						{preview.sha256 && (
+							<details className="border-t text-muted-foreground text-sm">
+								<summary className="min-h-11 cursor-pointer py-3 font-medium">
+									{t("readerExtra.version")}
+								</summary>
+								<p>SHA-256 · {preview.sha256}</p>
+							</details>
 						)}
 					</>
 				)}
@@ -219,7 +222,7 @@ export function AgentComposer({
 						}
 					}}
 					rows={1}
-					className="mobile-question my-2.5 min-h-6 min-w-0 flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-3 py-0 text-base leading-6 dark:bg-transparent"
+					className="mobile-question min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-none border-0 bg-transparent px-3 py-2.5 text-base leading-6 dark:bg-transparent"
 				/>
 				{sending ? (
 					<Button

@@ -245,8 +245,8 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 /* Keep the last visible line whole when the keyboard shortens the viewport. */
 .mobile-question {
 	--limit: min(9rem, 32dvh - 1.25rem, 40cqh - 1.25rem);
-	max-height: var(--limit);
+	max-height: calc(var(--limit) + 1.25rem);
 	@supports (height: round(down, 1rem, 1px)) {
-		max-height: round(down, var(--limit), 1.5rem);
+		max-height: calc(round(down, var(--limit), 1.5rem) + 1.25rem);
 	}
 }
