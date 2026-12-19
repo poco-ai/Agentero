@@ -1,8 +1,8 @@
 import { FileJson, FileText, FileType2, Folder, Table } from "lucide-react";
 import { describe, expect, it } from "vitest";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import {
 	contextPathDisplayName,
-	contextPathIcon,
 	contextPathLabel,
 	isDirectoryContextPath,
 	normalizeContextPath,

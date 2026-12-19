@@ -1,5 +1,4 @@
 import i18n from "i18next";
-import { initReactI18next } from "react-i18next";
 import type { LocalePreference } from "@/lib/settings";
 import enAccount from "./locales/en/account.json";
 import enAgent from "./locales/en/agent.json";
@@ -104,7 +103,7 @@ export function applyLocale(pref: LocalePreference): Locale {
 
 // Locale is applied in `main.tsx` after `ensureSettingsLoaded()` (XDG file).
 // Boot with English until then to avoid a flash of the wrong language on first paint.
-i18n.use(initReactI18next).init({
+i18n.init({
 	resources,
 	lng: "en",
 	fallbackLng: "en",

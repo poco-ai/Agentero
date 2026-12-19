@@ -12,6 +12,7 @@ import { Check, ChevronDownIcon, FileDiff } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { DiffStatCounts } from "@/components/shell/diff-stat-counts";
 import {
 	Collapsible,
@@ -19,7 +20,6 @@ import {
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import type { AgentTurnFileChange } from "@/generated/bindings";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { openFileInSidebarDiff, reviewStore } from "@/lib/review/store";

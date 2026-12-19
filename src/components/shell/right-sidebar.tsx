@@ -39,6 +39,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu";
 import { Button } from "@/components/ui/button";
@@ -78,7 +79,6 @@ import {
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { listAgents } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
 import { swarmStore } from "@/lib/agent/swarm-store";
@@ -87,8 +87,8 @@ import { scheduleIdle } from "@/lib/core/idle";
 import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { ApiError } from "@/lib/platform/ipc";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	type SidebarLauncherItemId,

@@ -1,7 +1,7 @@
 import { ThemeProvider } from "next-themes";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { I18nextProvider } from "react-i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
 import { initNotifySink } from "@/app/bootstrap/notify-sink";
 import {
 	ChangelogHost,
@@ -23,6 +23,7 @@ import {
 } from "@/lib/layout";
 import { fireCommand } from "@/lib/platform/ipc";
 import { initLogger, logger } from "@/lib/platform/logger";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { perfActive, perfEmit } from "@/lib/platform/perf";
 import { initAutoHideScrollbars } from "@/lib/platform/scrollbars";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
@@ -35,7 +36,6 @@ import {
 } from "@/lib/settings";
 import { initSettingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
-import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { startSidebarLauncherPinsSync } from "@/lib/shell/sidebar-launcher-pins";
 import { startUiChromeSync } from "@/lib/shell/ui-store";
 import {
@@ -49,6 +49,9 @@ import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
 import { getVaultPath, initVaultStore } from "@/lib/vault/store";
 import { currentWindowLabel, initWorkspaceStore } from "@/lib/workspace/store";
 import i18n, { applyLocale } from "./i18n";
+
+initReactI18next.init(i18n);
+
 import "./index.css";
 import "@/lib/math/katex-setup";
 
