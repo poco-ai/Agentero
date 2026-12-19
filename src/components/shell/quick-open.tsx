@@ -16,7 +16,6 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-
 import { buildPaperSearchText } from "@/components/library/library-row-utils";
 import {
 	Command,
@@ -31,6 +30,7 @@ import {
 } from "@/hooks/use-app-stores";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
+import { track } from "@/lib/activity";
 import { closeAgentWindow } from "@/lib/agent/agent-window";
 import type { PaperMetadata } from "@/lib/paper";
 import { paperDirFromPath } from "@/lib/paper/detect";
@@ -200,7 +200,11 @@ export function QuickOpen() {
 		const timer = setTimeout(() => {
 			searchVault({ vaultPath, query: q, limit: 60 })
 				.then((r) => {
-					if (gen === genRef.current) setHits(r.hits);
+					if (gen !== genRef.current) return;
+					setHits(r.hits);
+					track("search.query", {
+						extra: { q, hits: r.hits.length, truncated: r.truncated },
+					});
 				})
 				.catch(() => {
 					if (gen === genRef.current) setHits([]);

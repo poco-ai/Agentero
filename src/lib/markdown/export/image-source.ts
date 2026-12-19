@@ -1,7 +1,7 @@
 import { createKeyedCache } from "@/lib/core/keyed-cache";
 import { isRemoteOrInlineImageUrl } from "@/lib/markdown/image";
 import { readVaultBytes } from "@/lib/vault/fs";
-import { imageMimeFromPath } from "@/lib/workspace/viewer";
+import { imageMimeFromPath } from "@/lib/vault/path-kinds";
 
 // Cache bytes as self-contained image sources for the lifetime of one export.
 // A new export reads the vault again, including after a missing or corrupt file

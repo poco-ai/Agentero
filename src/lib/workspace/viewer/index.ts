@@ -1,47 +1,19 @@
 import { isUnderPapers } from "@/lib/paper/paths";
 import { isRemoteArxivPath } from "@/lib/paper/remote-paper";
 import { isResearchTablePath } from "@/lib/research-table/model";
-import { isMarkdownPath } from "@/lib/vault/fs";
+import {
+	isHtmlPath,
+	isImagePath,
+	isMarkdownPath,
+	isPdfPath,
+} from "@/lib/vault/path-kinds";
 
-export function isPdfPath(path: string): boolean {
-	return /\.pdf$/i.test(path);
-}
-
-export function isHtmlPath(path: string): boolean {
-	return /\.html?$/i.test(path);
-}
-
-/** Common image extensions previewable in the center pane. */
-export function isImagePath(path: string): boolean {
-	return /\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(path);
-}
-
-/** MIME type for local image → blob: preview. */
-export function imageMimeFromPath(path: string): string {
-	const m = path.match(/\.([a-z0-9]+)$/i);
-	const ext = (m?.[1] ?? "").toLowerCase();
-	switch (ext) {
-		case "png":
-			return "image/png";
-		case "jpg":
-		case "jpeg":
-			return "image/jpeg";
-		case "gif":
-			return "image/gif";
-		case "webp":
-			return "image/webp";
-		case "bmp":
-			return "image/bmp";
-		case "svg":
-			return "image/svg+xml";
-		case "avif":
-			return "image/avif";
-		case "ico":
-			return "image/x-icon";
-		default:
-			return "application/octet-stream";
-	}
-}
+export {
+	imageMimeFromPath,
+	isHtmlPath,
+	isImagePath,
+	isPdfPath,
+} from "@/lib/vault/path-kinds";
 
 /** True when a string can be used as an <img> src (blob: or remote). */
 export function isImageViewerSource(

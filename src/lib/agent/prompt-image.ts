@@ -13,7 +13,7 @@ import { basenameOf } from "@/lib/core/path";
 import { isTauri } from "@/lib/platform/tauri";
 import { pathsFromDataTransfer } from "@/lib/shell/external-file-drop";
 import { fileMatchesAccept, hasImageExtension } from "@/lib/vault/file-accept";
-import { imageMimeFromPath } from "@/lib/workspace/viewer";
+import { imageMimeFromPath } from "@/lib/vault/path-kinds";
 
 /** Extensions for Tauri `dialog.open` filters (no leading dots). */
 export const COMPOSER_IMAGE_EXTENSIONS = [

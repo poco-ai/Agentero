@@ -5,6 +5,7 @@ import { compareNaturalName } from "@/lib/core/sort";
 import { callCommand } from "@/lib/platform/ipc";
 import { perfOp } from "@/lib/platform/perf";
 import { normalizePathKey } from "@/lib/vault/path";
+import { isWikiTargetPath } from "@/lib/vault/path-kinds";
 import {
 	isRemoteVaultHandle,
 	remoteList,
@@ -13,7 +14,6 @@ import {
 import { joinRemotePath, remoteRelFromJoined } from "@/lib/vault/remote-path";
 import { ensureLocalFsScope } from "@/lib/vault/scope";
 import type { FileNode } from "@/lib/vault/types";
-import { isWikiTargetPath } from "@/lib/wiki/target-path";
 
 /**
  * Names never listed in the file tree (local or remote).
