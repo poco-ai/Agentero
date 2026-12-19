@@ -253,16 +253,20 @@ pub fn migrate_paper_between_vaults(
         "ATTACH DATABASE ?1 AS origin",
         [catalog_db_path(from_vault).to_string_lossy().as_ref()],
     )?;
+    // Only this short-lived transfer connection needs durable, independent
+    // commits. In WAL mode a single ATTACH commit cannot make both files atomic.
+    if !preview {
+        conn.execute_batch("PRAGMA main.synchronous=FULL; PRAGMA origin.synchronous=FULL;")?;
+    }
     let behavior = if preview {
         rusqlite::TransactionBehavior::Deferred
     } else {
         rusqlite::TransactionBehavior::Immediate
     };
     let tx = rusqlite::Transaction::new_unchecked(&conn, behavior)?;
-    let pattern = crate::sqlite::descendant_path_pattern(&from);
     let exists: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!')",
-        rusqlite::params![from, pattern],
+        "SELECT EXISTS(SELECT 1 FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
+        rusqlite::params![from],
         |r| r.get(0),
     )?;
     if !exists {
@@ -271,7 +275,7 @@ pub fn migrate_paper_between_vaults(
             format!("Paper not found: {from}"),
         ));
     }
-    tx.execute("CREATE TEMP TABLE transfer_rows AS SELECT * FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!'",rusqlite::params![from,pattern])?;
+    tx.execute("CREATE TEMP TABLE transfer_rows AS SELECT * FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1",rusqlite::params![from])?;
     let duplicate: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM transfer_rows INNER JOIN main.papers USING(id))",
         [],
@@ -307,16 +311,16 @@ pub fn migrate_paper_between_vaults(
     tx.execute("INSERT INTO main.papers SELECT * FROM transfer_rows", [])?;
     tx.execute(
         "INSERT INTO main.pdf_page_counts(path,page_count)
-         SELECT ?3 || substr(path,length(?1)+1),page_count FROM origin.pdf_page_counts
-         WHERE path IN (SELECT path FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!')",
-        rusqlite::params![from, pattern, to],
+         SELECT ?2 || substr(path,length(?1)+1),page_count FROM origin.pdf_page_counts
+         WHERE path IN (SELECT path FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
+        rusqlite::params![from,to],
     )?;
     tx.execute(
         "INSERT INTO main.paper_reading_progress(path,current_page,furthest_page,page_count,finished,updated_at)
-         SELECT ?3 || substr(path,length(?1)+1),current_page,furthest_page,page_count,finished,updated_at
+         SELECT ?2 || substr(path,length(?1)+1),current_page,furthest_page,page_count,finished,updated_at
          FROM origin.paper_reading_progress WHERE path IN
-         (SELECT path FROM origin.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!')",
-        rusqlite::params![from,pattern,to],
+         (SELECT path FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
+        rusqlite::params![from,to],
     )?;
     transfer::finish(tx, &conn, from_vault, &from, to_vault, &to)?;
     sidecar::retry_pending(to_vault, &conn, None);

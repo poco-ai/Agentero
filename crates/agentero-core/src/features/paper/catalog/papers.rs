@@ -1815,6 +1815,8 @@ pub fn normalize_tags(tags: &[PaperTag]) -> Vec<PaperTag> {
     out
 }
 
+// All prefix mutations below use instr(path, root || '/') = 1. SQLite LIKE
+// folds ASCII case even with escaped wildcards and can modify a sibling tree.
 /// Snapshot the paper row at `path` and any papers nested under `path/`.
 /// Used by the recycle bin so a delete can be undone (see `services::trash`).
 pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>, AppError> {
@@ -1822,20 +1824,19 @@ pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>
     if path.is_empty() {
         return Ok(Vec::new());
     }
-    let like = crate::sqlite::descendant_path_pattern(&path);
     with_catalog(vault_root, |conn| {
         let mut stmt = conn
             .prepare(&format!(
                 r#"
             SELECT {PAPER_COLUMNS}
             FROM papers
-            WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'
+            WHERE path = ?1 OR instr(path, ?1 || '/') = 1
             ORDER BY path ASC
             "#,
             ))
             .map_err(AppError::from)?;
         let rows = stmt
-            .query_map(params![path, like], map_row)
+            .query_map([&path], map_row)
             .map_err(AppError::from)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(AppError::from)?;
@@ -1861,21 +1862,20 @@ pub fn delete_under_path(vault_root: &Path, path: &str) -> Result<usize, AppErro
     if path.is_empty() {
         return Err(AppError::message("path is required"));
     }
-    let like = crate::sqlite::descendant_path_pattern(&path);
     with_catalog(vault_root, |conn| {
         let tx = conn.unchecked_transaction()?;
         tx.execute(
             "DELETE FROM paper_reading_progress WHERE path IN
-             (SELECT path FROM papers WHERE path = ?1 OR path LIKE ?2 ESCAPE '!')",
-            params![path, like],
+             (SELECT path FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1)",
+            [&path],
         )?;
         tx.execute(
-            "DELETE FROM pdf_page_counts WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
-            params![path, like],
+            "DELETE FROM pdf_page_counts WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+            [&path],
         )?;
         let n = tx.execute(
-            "DELETE FROM papers WHERE path = ?1 OR path LIKE ?2 ESCAPE '!'",
-            params![path, like],
+            "DELETE FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+            [&path],
         )?;
         tx.commit()?;
         Ok(n)
@@ -1890,7 +1890,6 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
     if from.is_empty() || to.is_empty() {
         return Err(AppError::message("from and to are required"));
     }
-    let like = crate::sqlite::descendant_path_pattern(&from);
     let now = crate::time::now_rfc3339_millis();
     // Exact row -> `to`; nested rows -> `to` + the suffix after `from`.
     // substr uses a 1-based CHARACTER index so non-ASCII folder names are safe.
@@ -1899,10 +1898,10 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
         let tx =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
         let conflict: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM papers WHERE (path = ?3 OR path LIKE ?4 ESCAPE '!')
+            "SELECT EXISTS(SELECT 1 FROM papers WHERE (path = ?3 OR instr(path, ?3 || '/') = 1)
              AND path <> (?1 || substr(path, ?2))
              AND (?1 || substr(path, ?2)) IN (SELECT path FROM paper_reading_progress))",
-            params![to, offset, from, like],
+            params![to, offset, from],
             |row| row.get(0),
         )?;
         if conflict {
@@ -1913,20 +1912,20 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
         }
         tx.execute(
             "UPDATE paper_reading_progress SET path = ?1 || substr(path, ?2)
-             WHERE path IN (SELECT path FROM papers WHERE path = ?3 OR path LIKE ?4 ESCAPE '!')",
-            params![to, offset, from, like],
+             WHERE path IN (SELECT path FROM papers WHERE path = ?3 OR instr(path, ?3 || '/') = 1)",
+            params![to, offset, from],
         )?;
         let n = tx
             .execute(
                 "UPDATE papers SET path = ?1 || substr(path, ?2), updated_at = ?3 \
-                 WHERE path = ?4 OR path LIKE ?5 ESCAPE '!'",
-                params![to, offset, now, from, like],
+                 WHERE path = ?4 OR instr(path, ?4 || '/') = 1",
+                params![to, offset, now, from],
             )
             .map_err(AppError::from)?;
         tx.execute(
             "UPDATE pdf_page_counts SET path = ?1 || substr(path, ?2) \
-             WHERE path = ?3 OR path LIKE ?4 ESCAPE '!'",
-            params![to, offset, from, like],
+             WHERE path = ?3 OR instr(path, ?3 || '/') = 1",
+            params![to, offset, from],
         )
         .map_err(AppError::from)?;
         tx.commit()?;

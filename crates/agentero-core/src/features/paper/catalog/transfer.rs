@@ -44,8 +44,17 @@ impl Intent {
                 sync_file: true,
                 ..AtomicOpts::OWNER_ONLY
             },
-        )
+        )?;
+        sync_directory(dir)
     }
+}
+
+fn sync_directory(path: &Path) -> Result<(), AppError> {
+    #[cfg(unix)]
+    fs::File::open(path)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 fn publish(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -108,12 +117,9 @@ fn paper_ids(
     path: &str,
 ) -> Result<BTreeMap<String, String>, AppError> {
     let mut query = conn.prepare(&format!(
-        "SELECT path,id FROM {schema}.papers WHERE path=?1 OR path LIKE ?2 ESCAPE '!'"
+        "SELECT path,id FROM {schema}.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1"
     ))?;
-    let rows = query.query_map(
-        params![path, crate::sqlite::descendant_path_pattern(path)],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    let rows = query.query_map([path], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -153,9 +159,8 @@ pub(super) fn finish(
     let dir = source.join(MOVES).join(&id);
     let stage = parent.join(format!(".agentero-move-{id}"));
     let backup = dir.join("paper");
-    let pattern = crate::sqlite::descendant_path_pattern(from);
     for table in ["papers", "paper_reading_progress", "pdf_page_counts"] {
-        tx.execute(&format!("CREATE TEMP TABLE prior_{table} AS SELECT * FROM origin.{table} WHERE path=?1 OR path LIKE ?2 ESCAPE '!'"),params![from,pattern])?;
+        tx.execute(&format!("CREATE TEMP TABLE prior_{table} AS SELECT * FROM origin.{table} WHERE path=?1 OR instr(path, ?1 || '/') = 1"),params![from])?;
     }
 
     let mut intent = Intent {
@@ -172,6 +177,8 @@ pub(super) fn finish(
         return Err(AppError::message("Invalid paper move store"));
     }
     fs::create_dir(&dir)?;
+    sync_directory(&source.join(MOVES))?;
+    sync_directory(&source.join(".agentero"))?;
     let lock = fs::File::create_new(dir.join("lock"))?;
     lock.lock()?;
     intent.save(&dir)?;
@@ -183,6 +190,12 @@ pub(super) fn finish(
             return Err(AppError::message("Paper changed during copy"));
         }
         publish(&stage, &target)?;
+        for ancestor in parent
+            .ancestors()
+            .take_while(|p| p.starts_with(&intent.destination_vault))
+        {
+            sync_directory(ancestor)?;
+        }
         intent.digest = Some(digest);
         intent.phase = Phase::Published;
         intent.save(&dir)?;
@@ -195,11 +208,11 @@ pub(super) fn finish(
             let changed: bool = tx.query_row(
                 &format!(
                     "WITH current AS (
-                SELECT * FROM origin.{table} WHERE path=?1 OR path LIKE ?2 ESCAPE '!')
+                SELECT * FROM origin.{table} WHERE path=?1 OR instr(path, ?1 || '/') = 1)
                 SELECT EXISTS(SELECT * FROM prior_{table} EXCEPT SELECT * FROM current)
                     OR EXISTS(SELECT * FROM current EXCEPT SELECT * FROM prior_{table})"
                 ),
-                params![from, pattern],
+                params![from],
                 |row| row.get(0),
             )?;
             if changed {
@@ -222,6 +235,8 @@ pub(super) fn finish(
                 .unwrap_or_else(|e| e.into_inner());
             publish(&path, &backup)?;
         }
+        sync_directory(&dir)?;
+        sync_directory(path.parent().expect("paper path under Vault"))?;
         if fingerprint(&backup)? != digest {
             return Err(AppError::message("Source changed after copy"));
         }
@@ -236,6 +251,11 @@ pub(super) fn finish(
         tx.commit()?;
         intent.phase = Phase::SourceRetired;
         intent.save(&dir)?;
+        // A non-cooperating editor can still modify an already-open file.
+        // Leave a changed backup intact even if the catalog commit succeeded.
+        if fingerprint(&target)? != digest || fingerprint(&backup)? != digest {
+            return Err(AppError::message("Files changed before backup cleanup"));
+        }
         fs::remove_dir_all(&backup)?;
         Ok(())
     })();
@@ -316,7 +336,7 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), AppError> {
         )));
     }
     std::fs::create_dir_all(dst)?;
-    for entry in walkdir::WalkDir::new(src) {
+    for entry in walkdir::WalkDir::new(src).contents_first(true) {
         let entry = entry.map_err(|e| AppError::message(e.to_string()))?;
         let rel = entry
             .path()
@@ -325,6 +345,7 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), AppError> {
         let target = dst.join(rel);
         if entry.file_type().is_dir() {
             std::fs::create_dir_all(&target)?;
+            sync_directory(&target)?;
         } else if entry.file_type().is_file() {
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -338,6 +359,9 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), AppError> {
             {
                 use std::os::unix::fs::symlink;
                 let link_target = std::fs::read_link(entry.path())?;
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
                 symlink(link_target, &target)?;
             }
             #[cfg(not(unix))]
