@@ -185,15 +185,31 @@ pub struct CheckHooks {
 
 /// Read the persisted check sidecar; `None` when the check has not run yet.
 pub fn read_check_sidecar(path: &Path) -> Option<CitationCheckSidecar> {
-    let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+    load_check_sidecar(path).ok().flatten()
+}
+
+// A failed read must never turn into permission to overwrite the other tier.
+fn load_check_sidecar(path: &Path) -> Result<Option<CitationCheckSidecar>, AppError> {
+    match std::fs::read(path) {
+        Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn write_check_sidecar(path: &Path, sidecar: &CitationCheckSidecar) -> Result<(), AppError> {
-    // Plain write, matching the cite sidecar: rebuildable state, and a
-    // tmp+rename would surface as an unverified-rename watcher toast.
-    std::fs::write(path, serde_json::to_string_pretty(sidecar)?)?;
-    Ok(())
+    // Use the watcher's content-replacement marker, like Wiki edits.
+    crate::fs::json_store_with(
+        path,
+        sidecar,
+        &crate::fs::AtomicOpts {
+            temp_name: Some(format!(
+                ".{CHECK_SIDECAR_FILE}.agentero-rename-{}.tmp",
+                uuid::Uuid::new_v4()
+            )),
+            ..Default::default()
+        },
+    )
 }
 
 /// Merge tier-2 claim verdicts into the check sidecar, creating an empty
@@ -203,7 +219,7 @@ pub fn merge_claims_into_sidecar(
     claims: Vec<ClaimCheckEntry>,
     summary: &ClaimCheckSummary,
 ) -> Result<CitationCheckSidecar, AppError> {
-    let mut sidecar = read_check_sidecar(path).unwrap_or_else(|| CitationCheckSidecar {
+    let mut sidecar = load_check_sidecar(path)?.unwrap_or_else(|| CitationCheckSidecar {
         schema_version: CHECK_SCHEMA_VERSION,
         generated_at: crate::time::now_rfc3339_millis(),
         summary: CitationCheckSummary::default(),
@@ -2150,11 +2166,7 @@ pub async fn check_citations(
         .join(paper_path)
         .join("source")
         .join(super::SIDECAR_FILE);
-    let Some(cite) = super::read_sidecar(&sidecar_path) else {
-        return Err(AppError::message(
-            "references have not been parsed for this paper yet",
-        ));
-    };
+    let (cite, revision) = super::check_input(&sidecar_path)?;
     let out_path = vault
         .join(paper_path)
         .join("source")
@@ -2248,7 +2260,8 @@ pub async fn check_citations(
     let summary = summarize(&entries);
     // Re-running tier 1 must not discard tier-2 verdicts the user already
     // reviewed: keep the ones whose reference still exists.
-    let (claims, claim_summary) = match previous {
+    let _lock = super::lock_for_check(vault, &sidecar_path, revision)?;
+    let (claims, claim_summary) = match load_check_sidecar(&out_path)? {
         Some(previous) => {
             let ids: std::collections::HashSet<&str> =
                 cite.citations.iter().map(|c| c.id.as_str()).collect();

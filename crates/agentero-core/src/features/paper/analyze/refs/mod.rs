@@ -380,6 +380,7 @@ async fn parse_paper_refs_prepared(
     if papers::get_by_path(&vault, &path_rel)?.map(|r| (r.id, r.added_at)) != paper_id {
         return Err(AppError::message("paper replaced during reference parsing"));
     }
+    let _lock = lock_publication(&vault)?;
     write_sidecar(&sidecar_path, &sidecar)?;
     Ok(sidecar)
 }
@@ -421,6 +422,49 @@ pub fn spawn_parse_after_import(
 pub fn read_sidecar(path: &Path) -> Option<CiteSidecar> {
     let text = fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+// PaperTarget serializes same-process publishers. The file lease also
+// coordinates CLI and desktop writes without covering network lookups.
+fn lock_publication(vault: &Path) -> Result<fs::File, AppError> {
+    let root = vault.join(".agentero");
+    fs::create_dir_all(&root)?;
+    let path = root.join("reference-publication.lock");
+    if path.is_symlink() {
+        return Err(AppError::message("Invalid reference publication lock"));
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn check_input(path: &Path) -> Result<(CiteSidecar, [u8; 32]), AppError> {
+    let bytes = fs::read(path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => {
+            AppError::message("references have not been parsed for this paper yet")
+        }
+        _ => err.into(),
+    })?;
+    Ok((
+        serde_json::from_slice(&bytes)?,
+        Sha256::digest(&bytes).into(),
+    ))
+}
+
+fn lock_for_check(vault: &Path, path: &Path, revision: [u8; 32]) -> Result<fs::File, AppError> {
+    let lock = lock_publication(vault)?;
+    if <[u8; 32]>::from(Sha256::digest(fs::read(path)?)) != revision {
+        return Err(AppError::domain(
+            "references_changed",
+            "References changed during verification. Run the check again.",
+        ));
+    }
+    Ok(lock)
 }
 
 fn write_sidecar(path: &Path, sidecar: &CiteSidecar) -> Result<(), AppError> {
