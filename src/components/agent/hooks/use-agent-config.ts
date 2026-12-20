@@ -13,11 +13,14 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { onAuthenticated, onSignedOut } from "tauri-plugin-better-auth/client";
 import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import {
 	type AgentEffortChoice,
 	type AgentListResponse,
@@ -29,6 +32,7 @@ import {
 	invalidateCatalogScan,
 	listAgentSkills,
 	listAgents,
+	loadCachedAcpCommands,
 	loadCollaborationCatalog,
 	loadCollaborationPref,
 	loadModelCatalog,
@@ -37,6 +41,7 @@ import {
 	loadReasoningEffortPref,
 	markModelPicked,
 	resolveReasoningEffort,
+	saveCachedAcpCommands,
 	saveCollaborationCatalog,
 	saveCollaborationPref,
 	saveModelCatalog,
@@ -58,13 +63,14 @@ import {
 	parseDshModelRoute,
 	sanitizeDshCachedCatalog,
 } from "@/lib/agent/chat-state";
-import type { AcpCommand } from "@/lib/agent/slash-commands";
+import { type AcpCommand, mapAcpCommands } from "@/lib/agent/slash-commands";
 import {
 	completeBackgroundTask,
 	failBackgroundTask,
 	startBackgroundTask,
 } from "@/lib/jobs/background-tasks";
 import { lifecycle } from "@/lib/lifecycle";
+import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 
 /**
@@ -215,15 +221,24 @@ export function useAgentConfig({
 				incoming.every((m) => parseDshModelRoute(m.id) !== null) &&
 				!incoming.some((m) => isDshOfficialModelId(m.id));
 			let pref = rawPref;
-			if (isStaleDshOfficialPref(rawPref, incoming)) {
+			const isStaleBuiltinPref =
+				ev.agentId === "builtin-agentero" &&
+				Boolean(pref) &&
+				incoming.length > 0 &&
+				!incoming.some((m) => m.id === pref) &&
+				Boolean(current) &&
+				incoming.some((m) => m.id === current);
+			if (isStaleDshOfficialPref(rawPref, incoming) || isStaleBuiltinPref) {
 				clearModelPref(ev.agentId);
 				pref = null;
 			}
 			const rawSeen = modelsSeenRef.current.get(ev.agentId);
 			const seen =
-				rawSeen && isDshAccountOnly
-					? rawSeen.filter((m) => !isDshOfficialModelId(m.id))
-					: rawSeen;
+				ev.agentId === "builtin-agentero" && incoming.length > 0
+					? undefined
+					: rawSeen && isDshAccountOnly
+						? rawSeen.filter((m) => !isDshOfficialModelId(m.id))
+						: rawSeen;
 			const base =
 				seen && seen.length > incoming.length
 					? mergeModelChoices(seen, incoming)
@@ -386,6 +401,14 @@ export function useAgentConfig({
 			setUsageBySession({});
 			return;
 		}
+		const cachedCommands = loadCachedAcpCommands(selectedAgentId);
+		if (cachedCommands.length > 0) {
+			setAcpCommandsByAgent((prev) =>
+				prev[selectedAgentId]?.length
+					? prev
+					: { ...prev, [selectedAgentId]: cachedCommands },
+			);
+		}
 		const collabCatalog = loadCollaborationCatalog(selectedAgentId);
 		const collabPref = loadCollaborationPref(selectedAgentId);
 		if (collabCatalog?.modes?.length) {
@@ -477,6 +500,16 @@ export function useAgentConfig({
 				}
 				if (result.models) applyModelsEvent(result.models);
 				if (result.collaboration) applyCollaborationEvent(result.collaboration);
+				if (result.commands?.length) {
+					const mapped = mapAcpCommands(result.commands);
+					if (mapped.length > 0) {
+						saveCachedAcpCommands(args.agentId, mapped);
+						setAcpCommandsByAgent((prev) => ({
+							...prev,
+							[args.agentId]: mapped,
+						}));
+					}
+				}
 				if (
 					result.usageUsed != null &&
 					result.usageSize != null &&
@@ -543,6 +576,42 @@ export function useAgentConfig({
 		selectedAgentIdRef,
 		vaultPathRef,
 	]);
+
+	// Re-sync Credits key and re-warm the built-in Agentero harness immediately
+	// when the user signs in or out, so Chat gets the account key and model list
+	// without requiring a restart or agent switch.
+	useEffect(() => {
+		if (!accountSurfaceEnabled || !isTauri() || !agentListenersReady) return;
+		const refreshBuiltinHarness = () => {
+			void callCommand(() => commands.agentHarnessSettingsGet())
+				.catch(() => {})
+				.finally(() => {
+					const agentId = selectedAgentIdRef.current;
+					if (agentId !== "builtin-agentero") return;
+					const requestVaultPath = vaultPathRef.current;
+					const gen = ++warmGenRef.current;
+					void runWarmAgent({
+						agentId,
+						vaultPath: requestVaultPath,
+						modelId: loadModelPref(agentId) ?? undefined,
+						collaborationModeId: loadCollaborationPref(agentId) ?? undefined,
+						generation: gen,
+						stillValid: () =>
+							selectedAgentIdRef.current === agentId &&
+							vaultPathRef.current === requestVaultPath,
+					});
+				});
+		};
+		const stops = [
+			onAuthenticated(refreshBuiltinHarness),
+			onSignedOut(refreshBuiltinHarness),
+		];
+		return () => {
+			for (const stop of stops) {
+				void stop.then((unlisten) => unlisten()).catch(() => {});
+			}
+		};
+	}, [agentListenersReady, runWarmAgent, selectedAgentIdRef, vaultPathRef]);
 
 	const selectedModelName = useMemo(() => {
 		if (!modelId) return null;

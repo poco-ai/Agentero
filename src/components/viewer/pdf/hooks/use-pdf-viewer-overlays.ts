@@ -148,6 +148,7 @@ export function usePdfViewerOverlays({
 	activeThread,
 	streaming,
 	askError,
+	askStatus,
 	sendAskQuestion,
 	resendAskQuestion,
 	hideAskThread,
@@ -200,6 +201,7 @@ export function usePdfViewerOverlays({
 	activeThread: PdfAskThread | null;
 	streaming: boolean;
 	askError: string | null;
+	askStatus?: string | null;
 	sendAskQuestion: (question: string) => void;
 	resendAskQuestion: (messageId: string, question: string) => void;
 	hideAskThread: () => void;
@@ -376,6 +378,7 @@ export function usePdfViewerOverlays({
 			paperLink,
 			streaming,
 			error: askError,
+			statusText: askStatus,
 			onSend: sendAskQuestion,
 			onResend: resendAskQuestion,
 			onHide: hideAskThread,
@@ -388,6 +391,7 @@ export function usePdfViewerOverlays({
 			paperLink,
 			streaming,
 			askError,
+			askStatus,
 			sendAskQuestion,
 			resendAskQuestion,
 			hideAskThread,

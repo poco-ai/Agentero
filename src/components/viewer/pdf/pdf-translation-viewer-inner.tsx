@@ -712,6 +712,7 @@ export function PdfTranslationViewerInner({
 									screen={ask.ask.screen}
 									streaming={ask.streaming}
 									error={ask.askError}
+									statusText={ask.askStatus}
 									onSend={ask.sendAskQuestion}
 									onResend={ask.resendAskQuestion}
 									onHide={ask.hideAsk}
