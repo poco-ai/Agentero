@@ -577,7 +577,7 @@ pub async fn load_acp_session(
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
 ) -> Result<AcpLoadSessionResult, AppError> {
     let dsh_home = if remote.is_none() && agent_policy(&desc.template).local_durable_history {
-        Some(dsh_history::home(
+        Some(crate::registry::templates::dsh_home(
             &crate::env::effective_local_agent_env(desc),
             &cwd,
         ))

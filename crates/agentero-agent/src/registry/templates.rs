@@ -351,6 +351,43 @@ pub fn zcode_runtime_env() -> Vec<(String, String)> {
     env
 }
 
+/// The config root (`DSH_HOME`) a Dsh process launched with `env` in `cwd`
+/// uses, resolved the way the CLI itself resolves it: an explicit root wins
+/// (`~` expanded, a relative root resolved against the process cwd), otherwise
+/// the released default `~/.dsh`.
+///
+/// One owner for both sides of a Dsh session: the launch pins the result into
+/// the child environment (`acp/client.rs`), so neither a GUI-launched app's
+/// environment nor a second CLI installation can pick another root, and
+/// session loading resolves the same root here (`session/history.rs`) before
+/// handing it to the local history reader (`session/dsh_history.rs`), which
+/// reads under exactly the root the agent wrote to (#1429).
+pub(crate) fn dsh_home(
+    env: &std::collections::HashMap<String, String>,
+    cwd: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let user_home = env
+        .get(home_key)
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(dirs::home_dir)
+        .ok_or("Dsh: cannot locate the user home")?;
+    let root = match env.get("DSH_HOME").filter(|s| !s.trim().is_empty()) {
+        Some(value) if value == "~" => user_home,
+        Some(value) if value.starts_with("~/") || value.starts_with("~\\") => {
+            user_home.join(&value[2..])
+        }
+        Some(value) => std::path::PathBuf::from(value),
+        None => user_home.join(".dsh"),
+    };
+    Ok(if root.is_absolute() {
+        root
+    } else {
+        cwd.join(root)
+    })
+}
+
 pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
     vec![
         AgentTemplateInfo {
@@ -690,6 +727,10 @@ pub struct AgentPolicy {
     /// Inject the Zcode runtime provider table into the launch env (skipping
     /// keys the user set explicitly).
     pub zcode_runtime_env: bool,
+    /// Pin the resolved config root (`DSH_HOME`) into the launch env so the
+    /// agent, the desktop app and the local history reader share one root
+    /// instead of each `dsh` installation deriving its own default.
+    pub dsh_home_env: bool,
     /// Send `session/new` as an untyped message: Hermes, Opencode and MimoCode
     /// still put the model catalog in legacy top-level `models` fields that
     /// the strict v1 schema drops; Custom keeps the path for unregistered
@@ -735,6 +776,7 @@ pub fn agent_policy(template: &AgentTemplate) -> AgentPolicy {
         },
         Dsh => AgentPolicy {
             windows_npm_shim: true,
+            dsh_home_env: true,
             local_durable_history: true,
             dsh_account_model_fallback: true,
             ..AgentPolicy::default()
@@ -780,8 +822,26 @@ pub fn interactive_cli(info: &AgentTemplateInfo) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{zcode_host_path, zcode_system_drive_cli_candidates};
+    use super::{dsh_home, zcode_host_path, zcode_system_drive_cli_candidates};
     use std::collections::HashMap;
+
+    #[test]
+    fn dsh_home_respects_agent_override_and_node_tilde_and_relative_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let mut env = HashMap::from([(key.to_string(), dir.path().display().to_string())]);
+        assert_eq!(dsh_home(&env, dir.path()).unwrap(), dir.path().join(".dsh"));
+        env.insert("DSH_HOME".into(), "~/other".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("other")
+        );
+        env.insert("DSH_HOME".into(), "relative".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("relative")
+        );
+    }
 
     #[test]
     fn zcode_host_uses_explicit_zcode_bin() {
