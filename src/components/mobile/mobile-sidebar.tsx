@@ -100,7 +100,7 @@ export function MobileSidebar({
 									disabled={busy}
 									onClick={back}
 								>
-									<ChevronLeft className="size-5" />
+									<ChevronLeft className="size-5 shrink-0" />
 								</Button>
 							)}
 							<Drawer.Title className="min-w-0 flex-1 truncate pl-2 font-semibold text-lg">
@@ -114,7 +114,7 @@ export function MobileSidebar({
 								aria-label={t("settings.closeMenu")}
 								className="grid size-11 place-items-center rounded-full text-muted-foreground"
 							>
-								<X className="size-5" />
+								<X className="size-5 shrink-0" />
 							</Drawer.Close>
 						</header>
 						{view === "jobs" || view === "files" ? (
@@ -151,10 +151,12 @@ export function MobileSidebar({
 							</div>
 						) : (
 							<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pb-4">
-								<div className="flex items-start gap-3 py-2">
+								<div className="flex items-start gap-3 rounded-2xl bg-muted/70 p-4">
 									<Laptop className="mt-1 size-6 shrink-0" />
 									<div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-										<p className="font-semibold">{status.hostName}</p>
+										<p className="font-semibold text-lg tracking-tight">
+											{status.hostName}
+										</p>
 										<p className="text-sm">
 											{[
 												status.vaultName,
@@ -170,7 +172,7 @@ export function MobileSidebar({
 												.join(" · ")}
 										</p>
 										{status.connected && (
-											<p className="text-muted-foreground text-sm">
+											<p className="mt-3 border-t pt-3 text-muted-foreground text-sm">
 												{[
 													t(
 														status.canWrite === false
@@ -187,27 +189,27 @@ export function MobileSidebar({
 										)}
 									</div>
 								</div>
-								<div className="divide-y divide-border/60">
+								<div className="divide-y divide-border/60 border-b pb-3">
 									{(["files", "jobs"] as const).map((item) => {
 										const Icon = item === "files" ? Folder : ListChecks;
 										return (
 											<button
 												key={item}
 												type="button"
-												className="flex min-h-13 w-full items-center gap-3 text-left disabled:opacity-50"
+												className="flex min-h-13 w-full items-center gap-3 text-left font-medium disabled:opacity-50"
 												disabled={!status.connected}
 												onClick={() => setView(item)}
 											>
-												<Icon className="size-5" />
+												<Icon className="size-5 shrink-0" />
 												{t(`workspace.${item}`)}
-												<ChevronRight className="ml-auto size-4 text-muted-foreground" />
+												<ChevronRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
 											</button>
 										);
 									})}
 								</div>
 								<div>
 									<button
-										className="flex min-h-12 w-full items-center gap-3 disabled:opacity-50"
+										className="flex min-h-12 w-full items-center gap-3 text-left disabled:opacity-50"
 										type="button"
 										disabled={busy || resuming}
 										onClick={() => {
@@ -218,7 +220,7 @@ export function MobileSidebar({
 											}
 										}}
 									>
-										<Unplug className="size-5" />
+										<Unplug className="size-5 shrink-0" />
 										{t(
 											status.connected
 												? "settings.disconnect"
@@ -227,10 +229,10 @@ export function MobileSidebar({
 									</button>
 									<button
 										type="button"
-										className="flex min-h-12 w-full items-center gap-3"
+										className="flex min-h-12 w-full items-center gap-3 text-left"
 										onClick={() => bridge.requestPairing(null)}
 									>
-										<QrCode className="size-5" />
+										<QrCode className="size-5 shrink-0" />
 										{t("settings.addDevice")}
 									</button>
 								</div>

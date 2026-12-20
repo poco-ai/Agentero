@@ -249,9 +249,10 @@ const PlainPdfViewer = lazy(async () => {
 export const PdfViewer = memo(function PdfViewer(props: PdfViewerProps) {
 	const { t } = useTranslation("viewer");
 	const legacy = <PaperPdfViewer {...props} />;
-	// Paper sidecars and citation overlays still require the v2 plugin registry.
+	// Paper overlays and custom reading controls need the v2 plugin registry.
 	if (
 		!props.plainViewer ||
+		props.renderReadingControls ||
 		props.translationOnly ||
 		props.translationPane ||
 		props.isRemotePaper ||

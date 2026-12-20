@@ -1,4 +1,4 @@
-import { ChevronLeft, RotateCw } from "lucide-react";
+import { ChevronLeft, QrCode, RotateCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
@@ -61,7 +61,7 @@ function MobileConnection() {
 	const clearDevice = useCallback(
 		(preserveDrafts = false) => {
 			clearMobileAgentStorage(scope, preserveDrafts);
-			void clearOfflineLibrary(scope).catch(() =>
+			void clearOfflineLibrary(scope, preserveDrafts).catch(() =>
 				notifyError(t("settings.cleanupFailed")),
 			);
 		},
@@ -257,9 +257,24 @@ function MobileAppContent({
 			onBusyChange={setBusy}
 		/>
 	) : (
-		<p className="p-6 text-muted-foreground text-sm">
-			{t("mobileShell.agentDenied")}
-		</p>
+		<div className="flex h-full overflow-y-auto p-6">
+			<div className="m-auto flex max-w-sm flex-col items-center gap-3 text-center">
+				<ShieldAlert aria-hidden className="size-9 text-muted-foreground" />
+				<h2 className="font-semibold text-xl tracking-tight">
+					{t("settings.noAgent")}
+				</h2>
+				<p className="text-pretty text-muted-foreground">
+					{t("mobileShell.agentDenied")}
+				</p>
+				<Button
+					className="mt-2 min-h-11 rounded-xl px-5 text-base"
+					onClick={() => bridge.requestPairing(null)}
+				>
+					<QrCode />
+					{t("mobileShell.pairAgain")}
+				</Button>
+			</div>
+		</div>
 	);
 
 	return (

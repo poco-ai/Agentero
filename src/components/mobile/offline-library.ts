@@ -158,11 +158,14 @@ export function removePin(scope: string, id: string) {
 		return () => undefined;
 	});
 }
-export async function clearOfflineLibrary(scope: string) {
+export async function clearOfflineLibrary(
+	scope: string,
+	preserveDrafts = false,
+) {
 	if (!scope) return;
 	removeStorageKey(recentKey(scope));
 	removeStorageKey(`mobile-shelf:${scope}`);
-	removeStorageKey(`mobile-inbox-drafts:${scope}`);
+	if (!preserveDrafts) removeStorageKey(`mobile-inbox-drafts:${scope}`);
 	if (typeof indexedDB === "undefined") return;
 	await Promise.all([
 		deleteScopedFiles(scope),

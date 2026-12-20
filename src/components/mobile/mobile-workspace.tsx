@@ -13,7 +13,7 @@ type Job = {
 	state: string;
 	kind: string;
 	paper?: string;
-	progress?: number;
+	progress?: number | null;
 };
 export type WorkspaceLocation = {
 	path: string;
@@ -80,8 +80,8 @@ export function MobileWorkspace({
 
 	return (
 		<>
-			<div className="flex items-center gap-2 px-5 pb-2">
-				<span className="min-w-0 flex-1 text-muted-foreground text-sm [overflow-wrap:anywhere]">
+			<div className="flex shrink-0 items-center gap-2 border-b px-5 pb-3">
+				<span className="max-h-[20dvh] min-w-0 flex-1 overflow-y-auto text-muted-foreground text-sm [overflow-wrap:anywhere]">
 					{path ||
 						t(view === "jobs" ? "workspace.jobHint" : "workspace.fileHint")}
 				</span>
@@ -97,7 +97,7 @@ export function MobileWorkspace({
 			</div>
 			<div
 				ref={list}
-				className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5"
+				className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-3 pb-5"
 			>
 				{(!connected || failed || !result) && (
 					<p role="status" className="py-4 text-muted-foreground text-sm">
@@ -133,7 +133,7 @@ export function MobileWorkspace({
 									<button
 										key={item.name}
 										type="button"
-										className="flex min-h-12 w-full items-center gap-3 border-border/60 border-b py-2 text-left"
+										className="flex min-h-14 w-full items-center gap-3 border-border/60 border-b py-2 text-left"
 										disabled={!connected}
 										onClick={() =>
 											onNavigate(
@@ -146,15 +146,17 @@ export function MobileWorkspace({
 											)
 										}
 									>
-										<Icon className="size-5 shrink-0 text-muted-foreground" />
+										<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted">
+											<Icon className="size-5" />
+										</span>
 										<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
 											{item.name}
 										</span>
-										<ChevronRight className="size-4 text-muted-foreground" />
+										<ChevronRight className="size-4 shrink-0 text-muted-foreground" />
 									</button>
 								);
 							})}
-							<div className="mt-3 flex justify-between">
+							<div className="mt-3 flex flex-wrap justify-between">
 								{offset > 0 && (
 									<Button
 										disabled={!connected}
@@ -209,7 +211,7 @@ function JobList({ jobs }: { jobs: Job[] }) {
 		(group) =>
 			groups[group].length > 0 && (
 				<section className="mb-5" key={group}>
-					<h3 className="font-semibold">
+					<h3 className="font-semibold text-lg tracking-tight">
 						{t(`workspace.${group}`)} · {groups[group].length}
 					</h3>
 					{group === "attention" && (
@@ -224,10 +226,10 @@ function JobList({ jobs }: { jobs: Job[] }) {
 						return (
 							<div
 								key={job.id}
-								className="space-y-1 border-border/60 border-b py-3 text-sm"
+								className="space-y-2 border-border/60 border-b py-3 text-sm [overflow-wrap:anywhere]"
 							>
 								<div className="flex flex-wrap justify-between gap-1">
-									<span className="font-medium">{label}</span>
+									<span className="font-medium text-base">{label}</span>
 									<span
 										className={
 											job.state === "failed"
@@ -238,6 +240,11 @@ function JobList({ jobs }: { jobs: Job[] }) {
 										{t(`workspace.states.${job.state}`, {
 											defaultValue: job.state,
 										})}
+										{job.state === "running" && job.progress != null && (
+											<span className="ml-1 tabular-nums">
+												{Math.floor(job.progress)}%
+											</span>
+										)}
 									</span>
 								</div>
 								{job.paper && (
@@ -248,8 +255,8 @@ function JobList({ jobs }: { jobs: Job[] }) {
 								{job.state === "running" && (
 									<progress
 										aria-label={label}
-										className="block h-1 w-full overflow-hidden rounded-full accent-primary"
-										max={1}
+										className="block h-1.5 w-full overflow-hidden rounded-full accent-primary"
+										max={100}
 										value={job.progress ?? undefined}
 									/>
 								)}

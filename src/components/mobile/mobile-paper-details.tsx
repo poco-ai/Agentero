@@ -4,7 +4,11 @@ import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { editPaper, type PaperChange } from "@/lib/paper/catalog/bridge";
+import {
+	editPaper,
+	getBridgePaper,
+	type PaperChange,
+} from "@/lib/paper/catalog/bridge";
 import {
 	paperRemoteAssetsFromMetadata,
 	resolveRemoteUrl,
@@ -55,6 +59,7 @@ export function MobilePaperDetails({
 	const [confirmRemove, setConfirmRemove] = useState(false);
 	const [removed, setRemoved] =
 		useState<Awaited<ReturnType<typeof readPin>>>(null);
+	const [conflict, setConflict] = useState(false);
 	const [invalidTag, setInvalidTag] = useState(false);
 	const task = useRef<AbortController | null>(null);
 	useEffect(() => () => task.current?.abort(), []);
@@ -96,10 +101,22 @@ export function MobilePaperDetails({
 			await action(controller.signal);
 		} catch (e) {
 			if (!controller.signal.aborted) {
-				const conflict =
-					e instanceof Error && e.message.includes("paper_conflict");
-				if (conflict) void libraryState.refresh();
-				notifyError(conflict ? t("shelf.conflict") : fallback);
+				if (!(e instanceof Error && e.message.includes("paper_conflict"))) {
+					notifyError(fallback);
+					return;
+				}
+				// Rebase the controls, never replay the user's change over a concurrent edit.
+				setUndo(null);
+				const current = await getBridgePaper(paper.path).catch(() => null);
+				if (controller.signal.aborted) return;
+				if (current?.id === paper.id) {
+					setPaper(current);
+					libraryState.onChange(current);
+					setConflict(true);
+				} else {
+					void libraryState.refresh();
+					notifyError(t("shelf.conflict"));
+				}
 			}
 		} finally {
 			setBusy(false);
@@ -117,6 +134,7 @@ export function MobilePaperDetails({
 						? { tags: paper.tags }
 						: { isRead: paper.is_read },
 			);
+			setConflict(false);
 			setPaper(updated);
 			setTag("");
 			libraryState.onChange(updated);
@@ -167,7 +185,7 @@ export function MobilePaperDetails({
 				<Button
 					disabled={busy}
 					onClick={() => onOpen(paper)}
-					className="min-h-11"
+					className="min-h-12 rounded-xl text-base"
 				>
 					<BookOpen />
 					{t("shelf.open")}
@@ -228,7 +246,7 @@ export function MobilePaperDetails({
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant="secondary"
-							className="h-auto min-h-11 max-w-full whitespace-normal"
+							className="h-auto min-h-11 max-w-full flex-auto whitespace-normal rounded-xl"
 							disabled={downloadDisabled || !paper.path}
 							onClick={() => {
 								setRemoved(null);
@@ -241,7 +259,7 @@ export function MobilePaperDetails({
 						{assets.pdfUrl && (
 							<Button
 								variant="secondary"
-								className="h-auto min-h-11 max-w-full whitespace-normal"
+								className="h-auto min-h-11 max-w-full flex-auto whitespace-normal rounded-xl"
 								disabled={downloadDisabled}
 								onClick={() => {
 									setRemoved(null);
@@ -275,15 +293,15 @@ export function MobilePaperDetails({
 					</div>
 				)}
 			</div>
-			{paper.abstract && (
-				<p className="select-text whitespace-pre-wrap text-base leading-relaxed">
-					{paper.abstract}
+			{conflict && (
+				<p role="alert" className="rounded-xl bg-amber-500/10 px-3 py-2">
+					{t("shelf.updatedElsewhere")}
 				</p>
 			)}
 			<div className="flex flex-wrap gap-2">
 				<Button
-					variant="secondary"
-					className="min-h-11"
+					variant="outline"
+					className="min-h-11 flex-auto rounded-xl"
 					disabled={!editable}
 					onClick={() => edit({ isRead: !paper.is_read })}
 				>
@@ -300,7 +318,7 @@ export function MobilePaperDetails({
 					</Button>
 				)}
 			</div>
-			<details className="space-y-2">
+			<details className="space-y-2 border-border/60 border-t">
 				<summary className="min-h-11 cursor-pointer py-3 font-medium">
 					{t("library.tag")} ·{" "}
 					{tags.map((tag) => tag.name).join(" · ") || t("shelf.newTag")}
@@ -405,6 +423,11 @@ export function MobilePaperDetails({
 							),
 					)}
 				</details>
+			)}
+			{paper.abstract && (
+				<p className="select-text whitespace-pre-wrap text-base leading-relaxed">
+					{paper.abstract}
+				</p>
 			)}
 		</MobileSheet>
 	);
