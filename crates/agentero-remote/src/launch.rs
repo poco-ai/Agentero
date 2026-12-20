@@ -54,8 +54,22 @@ impl RemoteAgentLaunch for RemoteSession {
         if destination.is_empty() {
             return Err(AppError::message("remote SSH destination is empty"));
         }
-        let proxy_pairs = proxy_env_from_map(env);
-        let env_refs: Vec<(&str, &str)> = proxy_pairs
+        let mut forwarded_pairs = proxy_env_from_map(env);
+        for key in [
+            "AGENTERO_MODEL_PROVIDER",
+            "AGENTERO_MODEL",
+            "AGENTERO_MODEL_API_KEY",
+            "AGENTERO_MODEL_BASE_URL",
+            "AGENTERO_MODEL_PROTOCOL",
+            "AGENTERO_MODEL_STRICT",
+            "AGENTERO_FAST_MODEL",
+            "AGENTERO_VISION_MODEL",
+        ] {
+            if let Some(val) = env.get(key).filter(|v| !v.trim().is_empty()) {
+                forwarded_pairs.push((key.to_string(), val.clone()));
+            }
+        }
+        let env_refs: Vec<(&str, &str)> = forwarded_pairs
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();

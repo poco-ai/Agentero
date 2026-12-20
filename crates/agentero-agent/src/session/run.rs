@@ -24,7 +24,8 @@ use crate::models::{
 };
 use crate::prompt::envelope::{
     acp_system_prompt, build_prompt, build_slim_user_prompt, build_static_system_prompt,
-    format_turn_footer, system_prompt_fingerprint, StaticCliContext,
+    format_turn_footer, system_prompt_fingerprint, StaticCliContext, TURN_RECEIPT_KEY,
+    TURN_TAG_CLOSE, TURN_TAG_OPEN,
 };
 use crate::prompt::skills::{
     load_skill_instructions, plan_skill_dispatch, skill_activation_prefix, skill_mention_style,
@@ -161,12 +162,19 @@ pub(crate) fn resolve_session_static_prompt(
     let canonical_vault = vault_path
         .map(Path::new)
         .map(agentero_core::fs::canonicalize_best_effort);
-    let cli_ctx = match (cli, canonical_vault.as_deref()) {
-        (Some(cli_exe), Some(vault_path)) => Some(StaticCliContext {
-            cli_exe,
-            vault_path,
-        }),
-        _ => None,
+    // Built-in Agentero Harness bridges research ops & desktop tools directly
+    // in-process; omit the external-CLI shell invocation boilerplate so the
+    // model uses native tools instead of shelling out to `agentero-cli`.
+    let cli_ctx = if desc.template == crate::models::AgentTemplate::Agentero {
+        None
+    } else {
+        match (cli, canonical_vault.as_deref()) {
+            (Some(cli_exe), Some(vault_path)) => Some(StaticCliContext {
+                cli_exe,
+                vault_path,
+            }),
+            _ => None,
+        }
     };
     build_static_system_prompt(
         workflow,
@@ -237,6 +245,7 @@ struct RunTurnPrep {
     context_fingerprint: Option<String>,
     prefetched_sources: Vec<String>,
     context_vault: Option<PathBuf>,
+    active_context: Option<serde_json::Value>,
     skip_warm_pool: bool,
     turn: Option<Arc<TurnLease>>,
     turn_cli_dir: Option<PathBuf>,
@@ -424,6 +433,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         && matches!(params.workflow.as_deref(), None | Some("free" | "qa"));
     let mut fallback_instruction: Option<String> = None;
     let mut turn_footer: Option<String> = None;
+    let is_agentero_native = params.desc.template == AgentTemplate::Agentero;
     let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
         let lease = HostedTurn::begin(
             Path::new(vault),
@@ -446,41 +456,52 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("agentero-cli");
-        let first_command = lease
-            .0
-            .grant
-            .as_ref()
-            .filter(|_| prepared.whole_paper)
-            .map(|grant| {
-                super::super::context_turn::first_read(
-                    exe,
-                    &vault_path,
-                    &lease.0.token,
-                    &grant.allowed[0].path,
-                )
-            });
-        let instructions = if let Some(cmd) = first_command {
-            prepared.block.push_str(&format!(
-                "\nFor paper questions start here (keep turn handles private):\n{cmd}"
-            ));
-            "After writing a requested deliverable, call app present FILE.".to_owned()
+        let instructions = if is_agentero_native {
+            if lease.0.grant.is_some() && prepared.whole_paper {
+                prepared.block.push_str(
+                    "\nFor paper questions, use your native `evidence_read` / `paper_get` \
+                     (and `pdf_render_page` for figures, charts or tables) directly.",
+                );
+            }
+            "Use your native research and desktop tools directly; call `app_present` after writing a requested deliverable.".to_owned()
         } else {
-            format!(
-                "Use `{short_cmd}` (full path `{}`; env is pre-loaded; in isolated shells set {binding}={} and {vault_env}={vault_path}). Keep the handle private. After writing a requested deliverable, call app present FILE.",
-                exe.display(),
-                lease.0.token
-            )
+            let first_command =
+                lease
+                    .0
+                    .grant
+                    .as_ref()
+                    .filter(|_| prepared.whole_paper)
+                    .map(|grant| {
+                        super::super::context_turn::first_read(
+                            exe,
+                            &vault_path,
+                            &lease.0.token,
+                            &grant.allowed[0].path,
+                        )
+                    });
+            if let Some(cmd) = first_command {
+                prepared.block.push_str(&format!(
+                    "\nFor paper questions start here (keep turn handles private):\n{cmd}"
+                ));
+                "After writing a requested deliverable, call app present FILE.".to_owned()
+            } else {
+                format!(
+                    "Use `{short_cmd}` (full path `{}`; env is pre-loaded; in isolated shells set {binding}={} and {vault_env}={vault_path}). Keep the handle private. After writing a requested deliverable, call app present FILE.",
+                    exe.display(),
+                    lease.0.token
+                )
+            }
         };
         fallback_instruction = Some(format!(
             "{instructions}\n{}{}",
             super::receipts::MARKER,
             params.message_id
         ));
-        turn_footer = Some(format_turn_footer(
-            binding,
-            &lease.0.token,
-            &params.message_id,
-        ));
+        turn_footer = Some(if is_agentero_native {
+            format_receipt_only_turn_footer(&params.message_id)
+        } else {
+            format_turn_footer(binding, &lease.0.token, &params.message_id)
+        });
         Some(lease)
     } else {
         None
@@ -554,6 +575,11 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         slim_user_prompt,
         fallback_user_prompt,
     };
+    let active_context = if is_agentero_native {
+        summarize_active_context(params.context.as_ref(), Some(&prepared.block))
+    } else {
+        None
+    };
     let prompt_images = params.images.clone();
     let mcp_servers = Vec::new();
     Ok(RunTurnPrep {
@@ -567,7 +593,10 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         turn,
         turn_cli_dir,
         context_vault: prepared.vault,
-        skip_warm_pool: prepared.skip_warm_pool,
+        active_context,
+        // Built-in Agentero Harness receives `turnToken` per-prompt via `_meta.agentero`
+        // and runs research tools in-process, so it can safely reuse warm connections.
+        skip_warm_pool: prepared.skip_warm_pool && !is_agentero_native,
     })
 }
 
@@ -579,6 +608,7 @@ pub(crate) struct RunOnceContext {
     pub(crate) session_id: String,
     message_id: String,
     agent_id: String,
+    is_agentero_native: bool,
     /// Per-template stream policy: startup-banner and instruction-warning
     /// chunks that must not reach the transcript (`registry::templates`).
     policy: AgentPolicy,
@@ -599,6 +629,7 @@ pub(crate) struct RunOnceContext {
     context_fingerprint: Option<String>,
     prefetched_sources: Vec<String>,
     context_vault: Option<PathBuf>,
+    active_context: Option<serde_json::Value>,
     turn: Option<Arc<HostedTurn>>,
     workflow: String,
     vault_path: Option<String>,
@@ -840,6 +871,111 @@ fn merge_intervals_ms(intervals: &[(u64, u64)]) -> u64 {
     total + cur_end.saturating_sub(cur_start)
 }
 
+fn format_receipt_only_turn_footer(receipt_id: &str) -> String {
+    format!("{TURN_TAG_OPEN}{TURN_RECEIPT_KEY}{receipt_id}{TURN_TAG_CLOSE}")
+}
+
+fn quote_embedded_in_block(block: &str, quote: &str) -> bool {
+    if block.trim().is_empty() {
+        return false;
+    }
+    let snippet: String = quote.chars().take(400).collect();
+    if snippet.is_empty() {
+        return false;
+    }
+    if block.contains(&snippet) {
+        return true;
+    }
+    let markdown_quoted = snippet
+        .lines()
+        .map(|line| format!("> {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    !markdown_quoted.is_empty() && block.contains(&markdown_quoted)
+}
+
+fn build_agentero_prompt_meta(
+    is_agentero_native: bool,
+    turn: Option<&HostedTurn>,
+    active_context: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    if !is_agentero_native || (turn.is_none() && active_context.is_none()) {
+        return None;
+    }
+    let mut agentero_meta = serde_json::Map::new();
+    if let Some(turn) = turn {
+        agentero_meta.insert("turnToken".into(), serde_json::json!(turn.token));
+        agentero_meta.insert(
+            "vault".into(),
+            serde_json::json!(turn.vault().display().to_string()),
+        );
+    }
+    if let Some(active_ctx) = active_context {
+        agentero_meta.insert("activeContext".into(), active_ctx.clone());
+    }
+    Some(serde_json::json!({
+        "agentero": agentero_meta,
+    }))
+}
+
+/// Build a compact JSON payload of the desktop's active viewport anchors
+/// (`surface`, open paper/file paths, page, section, line range, truncated quote)
+/// passed via `PromptRequest._meta.agentero.activeContext` for KV-cache-safe
+/// `<system-reminder>` injection in Agentero Harness.
+///
+/// Omits `quote` when `embedded_block` already includes the selection text so we
+/// preserve Tier-0 path rules and viewport co-presence without paying double input tokens.
+fn summarize_active_context(
+    req: Option<&agentero_core::features::context::ContextRequest>,
+    embedded_block: Option<&str>,
+) -> Option<serde_json::Value> {
+    let req = req.filter(|r| !r.anchors.is_empty())?;
+    let anchors: Vec<serde_json::Value> = req
+        .anchors
+        .iter()
+        .take(6)
+        .map(|a| {
+            let mut obj = serde_json::Map::new();
+            if let Ok(kind) = serde_json::to_value(a.kind) {
+                obj.insert("kind".into(), kind);
+            }
+            if let Some(p) = &a.paper_path {
+                obj.insert("paperPath".into(), serde_json::json!(p));
+            }
+            if let Some(f) = &a.file_path {
+                obj.insert("filePath".into(), serde_json::json!(f));
+            }
+            if let Some(pg) = a.page {
+                obj.insert("page".into(), serde_json::json!(pg));
+            }
+            if let Some(s) = &a.section {
+                obj.insert("section".into(), serde_json::json!(s));
+            }
+            if let Some(lf) = a.line_from {
+                obj.insert("lineFrom".into(), serde_json::json!(lf));
+            }
+            if let Some(lt) = a.line_to {
+                obj.insert("lineTo".into(), serde_json::json!(lt));
+            }
+            if let Some(q) = a.quote.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if !embedded_block.is_some_and(|block| quote_embedded_in_block(block, q)) {
+                    let snippet: String = q.chars().take(400).collect();
+                    obj.insert("quote".into(), serde_json::json!(snippet));
+                }
+            }
+            serde_json::Value::Object(obj)
+        })
+        .collect();
+    if anchors.is_empty() {
+        return None;
+    }
+    let surface = serde_json::to_value(req.surface).ok();
+    Some(serde_json::json!({
+        "surface": surface,
+        "anchors": anchors,
+    }))
+}
+
 impl RunOnceContext {
     fn new(params: &RunOnceParams, cwd: std::path::PathBuf) -> Self {
         // Merge token-storm chunks into ~25 emits/s (Windows webview jank source).
@@ -861,6 +997,7 @@ impl RunOnceContext {
             session_id: params.session_id.clone(),
             message_id: params.message_id.clone(),
             agent_id: params.desc.id.clone(),
+            is_agentero_native: params.desc.template == AgentTemplate::Agentero,
             policy: agent_policy(&params.desc.template),
             content_buf: Arc::new(Mutex::new(String::new())),
             thought_buf: Arc::new(Mutex::new(String::new())),
@@ -873,6 +1010,7 @@ impl RunOnceContext {
             context_fingerprint: None,
             prefetched_sources: Vec::new(),
             context_vault: None,
+            active_context: None,
             turn: None,
             workflow: params
                 .workflow
@@ -900,6 +1038,7 @@ impl RunOnceContext {
         self.prefetched_sources = prep.prefetched_sources.clone();
         self.turn = prep.turn.as_ref().map(|lease| lease.0.clone());
         self.context_vault = prep.context_vault.clone();
+        self.active_context = prep.active_context.clone();
         if prep.resume_session_id.is_none() {
             self.live_stream.store(true, Ordering::SeqCst);
         }
@@ -926,6 +1065,10 @@ impl RunOnceContext {
                 pool.record_available_commands(
                     self.command_scope.clone(),
                     normalized_available_command_names(upd),
+                );
+                pool.record_available_command_specs(
+                    self.command_scope.clone(),
+                    crate::acp::updates::agent_commands_from_acp(upd),
                 );
             }
         }
@@ -1348,12 +1491,16 @@ impl RunOnceContext {
         } else {
             (None, None)
         };
-        let prompt_fut = connection
-            .send_request(PromptRequest::new(
-                session_id.clone(),
-                content_blocks.clone(),
-            ))
-            .block_task();
+        let mut prompt_req = PromptRequest::new(session_id.clone(), content_blocks.clone());
+        if let Some(meta_val) = build_agentero_prompt_meta(
+            self.is_agentero_native,
+            self.turn.as_deref(),
+            self.active_context.as_ref(),
+        ) {
+            let meta = serde_json::from_value(meta_val).ok();
+            prompt_req = prompt_req.meta(meta);
+        }
+        let prompt_fut = connection.send_request(prompt_req).block_task();
         tokio::pin!(prompt_fut);
         let mut in_flight_steer: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
 
@@ -1490,32 +1637,62 @@ impl RunOnceContext {
             };
             (session.acp_session_id, session.config_options)
         } else {
-            let request = build_new_session_request(
-                cwd.to_path_buf(),
-                mcp_servers,
-                supports_system_prompt,
-                static_system_prompt,
-            );
-            let new_session = tokio::select! {
-                result = timed_acp_new_session(
-                    connection
-                        .send_request(request)
-                        .block_task(),
-                ) => result?,
-                () = wait_for_cancellation(&mut *cancellation) => {
-                    return Ok(TurnPhase::Cancelled(self.cancel_completed(None)));
-                }
-            };
-            (
-                new_session.session_id,
-                new_session.config_options.unwrap_or_default(),
-            )
+            return self
+                .open_new_on(
+                    connection,
+                    cancellation,
+                    cwd,
+                    supports_steering,
+                    supports_system_prompt,
+                    static_system_prompt,
+                    mcp_servers,
+                )
+                .await;
         };
 
         Ok(TurnPhase::Ready(ConnectedSession {
             acp_session_id,
             config_options,
             resume_id,
+            supports_steering,
+            supports_system_prompt,
+        }))
+    }
+
+    /// Open a fresh session on an established connection via `session/new`.
+    /// Shared by the cold connect phase and the pooled run path when a reused
+    /// warm slot already served an earlier conversation.
+    #[allow(clippy::too_many_arguments)]
+    async fn open_new_on(
+        &self,
+        connection: &ConnectionTo<Agent>,
+        cancellation: &mut watch::Receiver<bool>,
+        cwd: &Path,
+        supports_steering: bool,
+        supports_system_prompt: bool,
+        static_system_prompt: Option<&str>,
+        mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
+    ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
+        let request = build_new_session_request(
+            cwd.to_path_buf(),
+            mcp_servers,
+            supports_system_prompt,
+            static_system_prompt,
+        );
+        let new_session = tokio::select! {
+            result = timed_acp_new_session(
+                connection
+                    .send_request(request)
+                    .block_task(),
+            ) => result?,
+            () = wait_for_cancellation(&mut *cancellation) => {
+                return Ok(TurnPhase::Cancelled(self.cancel_completed(None)));
+            }
+        };
+        Ok(TurnPhase::Ready(ConnectedSession {
+            acp_session_id: new_session.session_id,
+            config_options: new_session.config_options.unwrap_or_default(),
+            resume_id: None,
             supports_steering,
             supports_system_prompt,
         }))
@@ -1760,6 +1937,26 @@ fn steering_outcome(response: &serde_json::Value) -> AgentSteerOutcome {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PooledSessionAction<'a> {
+    ReuseWarm,
+    OpenNew,
+    Resume(&'a str),
+}
+
+fn choose_pooled_session_action<'a>(
+    resume_session_id: Option<&'a str>,
+    warm_id: &str,
+    warm_unused: bool,
+) -> PooledSessionAction<'a> {
+    match resume_session_id {
+        Some(rid) if rid != warm_id => PooledSessionAction::Resume(rid),
+        Some(_) => PooledSessionAction::ReuseWarm,
+        None if warm_unused => PooledSessionAction::ReuseWarm,
+        None => PooledSessionAction::OpenNew,
+    }
+}
+
 /// Terminal outcome of a pooled run: `Done` finishes the run (result or
 /// post-prompt error → `agent:failed` upstream); `Handoff` marks a pre-prompt
 /// failure that should fall back to the cold path.
@@ -1816,13 +2013,24 @@ async fn run_on_pooled(
     slot.bump();
 
     let warm_id = slot.acp_session_id.clone();
+    let warm_id_str = warm_id.to_string();
     let warm_unused = !slot.used.load(Ordering::SeqCst);
 
-    // Resolve the session: no resume id (or one matching the warm session)
-    // prompts directly on the pooled session; a different id continues it via
-    // session/resume|load on the same connection.
-    let session = match prep.resume_session_id.as_deref() {
-        Some(rid) if rid != slot.acp_session_id.to_string() => {
+    // Resolve the session:
+    // - Reuse the pooled session directly only for a fresh unused warm slot
+    //   (`None && warm_unused`) or when continuing the exact session already
+    //   bound to this slot (`Some(rid) if rid == warm_id_str`).
+    // - When `resume_session_id` is `None` and the slot was already used by an
+    //   earlier conversation, close the previous session and open a fresh one
+    //   via `session/new` so conversations never cross-contaminate.
+    // - A different resume id continues via `session/resume|load` on the same
+    //   connection.
+    let session = match choose_pooled_session_action(
+        prep.resume_session_id.as_deref(),
+        &warm_id_str,
+        warm_unused,
+    ) {
+        PooledSessionAction::Resume(rid) => {
             if !slot.can_resume && !slot.can_load {
                 // Neither continue capability: hand off so the cold path raises
                 // the user-facing "agent does not support continuing" error.
@@ -1871,6 +2079,7 @@ async fn run_on_pooled(
                     }
                     slot.mark_used();
                     slot.acp_session_id = session.acp_session_id.clone();
+                    slot.config_options = session.config_options.clone();
                     session
                 }
                 Ok(TurnPhase::Cancelled(payload)) => {
@@ -1893,7 +2102,50 @@ async fn run_on_pooled(
                 }
             }
         }
-        _ => ConnectedSession {
+        PooledSessionAction::OpenNew => {
+            close_acp_session_best_effort(
+                &slot.connection,
+                &params.desc.id,
+                &warm_id,
+                slot.supports_close,
+            )
+            .await;
+            match state
+                .open_new_on(
+                    &slot.connection,
+                    &mut cancellation,
+                    &prep.cwd,
+                    slot.supports_steering,
+                    slot.supports_system_prompt,
+                    prep.prompts.static_system_prompt.as_deref(),
+                    prep.mcp_servers.clone(),
+                )
+                .await
+            {
+                Ok(TurnPhase::Ready(session)) => {
+                    slot.acp_session_id = session.acp_session_id.clone();
+                    slot.config_options = session.config_options.clone();
+                    slot.mark_used();
+                    session
+                }
+                Ok(TurnPhase::Cancelled(payload)) => {
+                    clear_turn(&registry);
+                    pool.release(slot);
+                    return PooledOutcome::Done(Ok(payload));
+                }
+                Err(error) => {
+                    log::debug!(
+                        target: "agentero::agent",
+                        "agent={} pooled session/new failed: {error}",
+                        params.desc.id
+                    );
+                    clear_turn(&registry);
+                    pool.evict(&slot);
+                    return PooledOutcome::Handoff;
+                }
+            }
+        }
+        PooledSessionAction::ReuseWarm => ConnectedSession {
             acp_session_id: slot.acp_session_id.clone(),
             config_options: slot.config_options.clone(),
             resume_id: None,
@@ -2294,5 +2546,115 @@ mod cancelled_payload_tests {
         )
         .system_prompt
         .is_none());
+    }
+
+    #[test]
+    fn pooled_session_action_opens_new_session_after_slot_was_used() {
+        use super::{choose_pooled_session_action, PooledSessionAction};
+
+        assert_eq!(
+            choose_pooled_session_action(None, "warm-1", true),
+            PooledSessionAction::ReuseWarm
+        );
+        assert_eq!(
+            choose_pooled_session_action(None, "warm-1", false),
+            PooledSessionAction::OpenNew
+        );
+        assert_eq!(
+            choose_pooled_session_action(Some("warm-1"), "warm-1", false),
+            PooledSessionAction::ReuseWarm
+        );
+        assert_eq!(
+            choose_pooled_session_action(Some("warm-1"), "warm-1", true),
+            PooledSessionAction::ReuseWarm
+        );
+        assert_eq!(
+            choose_pooled_session_action(Some("other-2"), "warm-1", false),
+            PooledSessionAction::Resume("other-2")
+        );
+        assert_eq!(
+            choose_pooled_session_action(Some("other-2"), "warm-1", true),
+            PooledSessionAction::Resume("other-2")
+        );
+    }
+
+    #[test]
+    fn agentero_prompt_meta_is_gated_to_native_agent_only() {
+        let active = serde_json::json!({ "surface": "pdf", "anchors": [] });
+        assert!(super::build_agentero_prompt_meta(false, None, Some(&active)).is_none());
+        assert!(super::build_agentero_prompt_meta(true, None, None).is_none());
+        let native = super::build_agentero_prompt_meta(true, None, Some(&active))
+            .expect("native harness should receive _meta.agentero");
+        assert_eq!(native["agentero"]["activeContext"], active);
+    }
+
+    #[test]
+    fn receipt_only_turn_footer_omits_token_and_preserves_receipt_extraction() {
+        use crate::prompt::envelope::{extract_turn_receipt_id, strip_prompt_envelope_for_display};
+        use uuid::Uuid;
+
+        let msg_id = Uuid::new_v4();
+        let footer = super::format_receipt_only_turn_footer(&msg_id.to_string());
+        assert_eq!(
+            footer,
+            format!("<agentero_turn>receipt={msg_id}</agentero_turn>")
+        );
+        assert!(!footer.contains("AGENTERO_TURN"));
+        assert!(!footer.contains("AGENTERO_GRANT"));
+        assert_eq!(extract_turn_receipt_id(&footer), Some(msg_id));
+        assert_eq!(
+            strip_prompt_envelope_for_display(&format!("Explain section 2\n\n{footer}")),
+            "Explain section 2"
+        );
+    }
+
+    #[test]
+    fn summarize_active_context_omits_quote_already_embedded_in_prompt_block() {
+        use agentero_core::features::context::{
+            ContextAnchor, ContextAnchorKind, ContextMode, ContextRequest, ContextSurface,
+        };
+
+        let quote = "First selected line\nSecond selected line";
+        let req = ContextRequest {
+            surface: ContextSurface::QuickChat,
+            mode: ContextMode::ReadOnly,
+            question: "Explain".into(),
+            anchors: vec![ContextAnchor {
+                kind: ContextAnchorKind::Selection,
+                paper_path: Some("papers/p1".into()),
+                file_path: Some("papers/p1/p1.pdf".into()),
+                page: Some(3),
+                section: Some("Methods".into()),
+                line_from: Some(10),
+                line_to: Some(14),
+                quote: Some(quote.into()),
+                ..Default::default()
+            }],
+        };
+
+        // Without an embedded prompt block, the quote snippet is kept.
+        let unembedded = super::summarize_active_context(Some(&req), Some(""))
+            .expect("active context without block");
+        assert_eq!(unembedded["anchors"][0]["quote"], quote);
+        assert_eq!(unembedded["anchors"][0]["paperPath"], "papers/p1");
+        assert_eq!(unembedded["anchors"][0]["filePath"], "papers/p1/p1.pdf");
+        assert_eq!(unembedded["anchors"][0]["page"], 3);
+        assert_eq!(unembedded["anchors"][0]["section"], "Methods");
+        assert_eq!(unembedded["anchors"][0]["lineFrom"], 10);
+        assert_eq!(unembedded["anchors"][0]["lineTo"], 14);
+
+        // When `prepared.block` embeds the quote as markdown blockquote lines, omit `quote`
+        // while keeping all location metadata intact.
+        let embedded_block = "Quoted text:\n> First selected line\n> Second selected line\n";
+        let deduped = super::summarize_active_context(Some(&req), Some(embedded_block))
+            .expect("active context with embedded block");
+        assert!(deduped["anchors"][0].get("quote").is_none());
+        assert_eq!(deduped["surface"], "quick_chat");
+        assert_eq!(deduped["anchors"][0]["paperPath"], "papers/p1");
+        assert_eq!(deduped["anchors"][0]["filePath"], "papers/p1/p1.pdf");
+        assert_eq!(deduped["anchors"][0]["page"], 3);
+        assert_eq!(deduped["anchors"][0]["section"], "Methods");
+        assert_eq!(deduped["anchors"][0]["lineFrom"], 10);
+        assert_eq!(deduped["anchors"][0]["lineTo"], 14);
     }
 }

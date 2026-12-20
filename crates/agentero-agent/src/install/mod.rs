@@ -239,6 +239,52 @@ pub fn shipped_cli(resource_dir: Option<&Path>) -> Option<PathBuf> {
     is_plausible_cli_file(&path).then_some(path)
 }
 
+/// The CLI that hosts the built-in Agentero Harness (`agentero-cli agent
+/// --acp`), resolved once at startup by [`init_harness_cli`].
+static HARNESS_CLI: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+/// Resolve the harness CLI: the app-bundled sidecar first, then a
+/// version-matched managed / dev copy. Every candidate must implement `agent`
+/// (a stale staged sidecar can predate it).
+pub fn init_harness_cli(resource_dir: Option<&Path>) {
+    let resolved = shipped_cli(resource_dir)
+        .filter(|path| probe_harness(path))
+        .or_else(|| {
+            cli_candidates(resource_dir, true)
+                .into_iter()
+                .map(|(path, _)| path)
+                .find(|path| {
+                    is_plausible_cli_file(path)
+                        && version_matched(path).is_some()
+                        && probe_harness(path)
+                })
+        });
+    match &resolved {
+        Some(path) => {
+            log::info!(target: "agentero::agent", "Agentero harness CLI: {}", path.display())
+        }
+        None => log::warn!(target: "agentero::agent", "Agentero harness CLI unavailable"),
+    }
+    let _ = HARNESS_CLI.set(resolved);
+}
+
+/// Harness CLI path, when resolved.
+pub fn harness_cli() -> Option<PathBuf> {
+    HARNESS_CLI.get().cloned().flatten()
+}
+
+/// True when `cli` has the `agent` subcommand (older same-version builds do not).
+fn probe_harness(cli: &Path) -> bool {
+    let mut command = Command::new(cli);
+    command
+        .args(["agent", "--help"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    agentero_core::process::hide_console_window(&mut command);
+    command.status().is_ok_and(|s| s.success())
+}
+
 pub fn turn_cli(host: &dyn AgentHost) -> Option<PathBuf> {
     agentero_core::features::open_request::desktop::active_endpoint()?;
     let resource_dir = host.resource_dir();

@@ -177,6 +177,7 @@ version = "0.20.5"
 dependencies = [
  "agent-client-protocol",
  "agentero-core",
+ "agentero-harness",
  "async-trait",
  "base64 0.23.1",
  "chrono",
