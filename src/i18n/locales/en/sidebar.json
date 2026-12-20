@@ -248,6 +248,7 @@
 		"progressPages": "{{read}}/{{total}} pages",
 		"progressMarkRead": "Mark as read",
 		"progressMarkUnread": "Remove read mark",
+		"progressShowText": "Show text",
 		"filterProgress": "Filter by reading state",
 		"progressFilterAll": "All",
 		"heatmapTooltip": "{{total}} events · {{highlights}} highlights · {{asks}} questions · {{translates}} translations",

@@ -117,6 +117,9 @@ type LibraryTableHeaderProps = {
 	onToggleColumn: (key: SortKey) => void;
 	dateFormat: LibraryDateFormat;
 	onDateFormatChange: (format: LibraryDateFormat) => void;
+	/** Progress column: show the reading-state label beside the icon. */
+	progressShowText: boolean;
+	onProgressShowTextChange: (showText: boolean) => void;
 	onResetColumns: () => void;
 	onColumnReorder: (fromKey: SortKey, toKey: SortKey) => void;
 	onColumnResize: (key: SortKey, width: number | null, commit: boolean) => void;
@@ -156,6 +159,8 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 	onToggleColumn,
 	dateFormat,
 	onDateFormatChange,
+	progressShowText,
+	onProgressShowTextChange,
 	onResetColumns,
 	onColumnReorder,
 	onColumnResize,
@@ -243,7 +248,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												: "descending"
 											: "none"
 									}
-									draggable={canCustomizeColumns}
+									draggable={canCustomizeColumns && col.key !== "progress"}
 									onDragStart={(e) => {
 										const target = e.target as HTMLElement;
 										if (
@@ -278,11 +283,22 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 									}}
 								>
 									{/* Fixed h-10 so compact fade never changes header height. */}
-									<div className="flex h-10 min-w-0 items-center gap-1.5 px-3.5">
+									<div
+										className={cn(
+											"flex h-10 min-w-0 items-center gap-1.5",
+											isProgress && !progressShowText
+												? "justify-center px-0"
+												: "px-3.5",
+										)}
+									>
 										<button
 											type="button"
 											className={cn(
-												"flex min-w-0 shrink items-center gap-1 py-1 text-left cursor-grab active:cursor-grabbing",
+												"flex min-w-0 shrink items-center gap-1 py-1 text-left",
+												isProgress && !progressShowText && "hidden",
+												col.key === "progress"
+													? "cursor-default"
+													: "cursor-grab active:cursor-grabbing",
 												"hover:text-foreground",
 												"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 												active && "text-foreground",
@@ -314,23 +330,29 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 													: t(meta.labelKey),
 											})}
 										>
-											<span className="truncate">
-												{col.key.startsWith("prop:")
-													? meta.labelKey
-													: t(meta.labelKey)}
-											</span>
-											<span
-												className={cn(
-													"inline-flex transition-opacity ease-out",
-													showActions || active
-														? "opacity-100 duration-300"
-														: "opacity-0 duration-0",
-												)}
-												aria-hidden={!showActions && !active}
-											>
-												<SortIcon active={active} dir={sortDir} />
-											</span>
-											{isTags || isProgress ? (
+											{isProgress && !progressShowText ? (
+												<span className="sr-only">{t(meta.labelKey)}</span>
+											) : (
+												<span className="truncate">
+													{col.key.startsWith("prop:")
+														? meta.labelKey
+														: t(meta.labelKey)}
+												</span>
+											)}
+											{isProgress && !progressShowText ? null : (
+												<span
+													className={cn(
+														"inline-flex transition-opacity ease-out",
+														showActions || active
+															? "opacity-100 duration-300"
+															: "opacity-0 duration-0",
+													)}
+													aria-hidden={!showActions && !active}
+												>
+													<SortIcon active={active} dir={sortDir} />
+												</span>
+											)}
+											{isTags || (isProgress && progressShowText) ? (
 												<span
 													className={cn(
 														"size-1.5 shrink-0 rounded-full bg-primary transition-opacity ease-out",
@@ -496,7 +518,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												</PopoverContent>
 											</Popover>
 										) : null}
-										{isProgress ? (
+										{isProgress && progressShowText ? (
 											<Popover
 												open={readingFilterOpen}
 												onOpenChange={setReadingFilterOpen}
@@ -637,7 +659,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 												})()
 											: null}
 									</div>
-									{canCustomizeColumns ? (
+									{canCustomizeColumns && !(isProgress && !progressShowText) ? (
 										<LibraryColumnResizeHandle
 											label={t("papersLibrary.resizeColumn", {
 												column: col.key.startsWith("prop:")
@@ -689,16 +711,19 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 					if (
 						col.key === "date" ||
 						col.key === "publication" ||
-						col.key === "citations"
+						col.key === "citations" ||
+						col.key === "progress"
 					) {
 						const isDate = col.key === "date";
 						const isPublication = col.key === "publication";
 						const isCitations = col.key === "citations";
+						const isProgressCol = col.key === "progress";
 						return (
 							<ContextMenuSub key={col.key}>
 								<ContextMenuSubTrigger
 									disabled={
 										(isDate && !canCustomizeColumns) ||
+										(isProgressCol && !canCustomizeColumns) ||
 										(isCitations &&
 											!canCustomizeColumns &&
 											!canRefreshCitations)
@@ -713,7 +738,9 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 									) : null}
 								</ContextMenuSubTrigger>
 								<ContextMenuSubContent
-									className={isPublication ? "w-60" : "w-44"}
+									className={
+										isPublication ? "w-60" : isProgressCol ? "w-48" : "w-44"
+									}
 								>
 									<ContextMenuCheckboxItem
 										checked={col.visible}
@@ -723,7 +750,53 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 									>
 										{t("papersLibrary.showColumn")}
 									</ContextMenuCheckboxItem>
-									<ContextMenuSeparator />
+									{isProgressCol ? (
+										<>
+											<ContextMenuCheckboxItem
+												checked={progressShowText}
+												disabled={!canCustomizeColumns}
+												onSelect={(e) => e.preventDefault()}
+												onCheckedChange={(next) =>
+													onProgressShowTextChange(next === true)
+												}
+											>
+												{t("papersLibrary.progressShowText")}
+											</ContextMenuCheckboxItem>
+											<ContextMenuSeparator />
+											<ContextMenuLabel>
+												{t("papersLibrary.filterProgress")}
+											</ContextMenuLabel>
+											<ContextMenuRadioGroup
+												value={readingFilter}
+												onValueChange={(value) => {
+													if (
+														value === "all" ||
+														value === "unread" ||
+														value === "reading" ||
+														value === "read"
+													) {
+														onReadingFilterChange(value);
+													}
+												}}
+											>
+												{READING_FILTER_OPTIONS.map((option) => (
+													<ContextMenuRadioItem
+														key={option}
+														value={option}
+														onSelect={(e) => e.preventDefault()}
+													>
+														{t(
+															option === "all"
+																? "papersLibrary.progressFilterAll"
+																: `papersLibrary.progressState.${option}`,
+														)}
+													</ContextMenuRadioItem>
+												))}
+											</ContextMenuRadioGroup>
+										</>
+									) : (
+										<ContextMenuSeparator />
+									)}
 									{isCitations ? (
 										<ContextMenuItem
 											disabled={!canRefreshCitations}
