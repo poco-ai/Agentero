@@ -1292,6 +1292,38 @@ fn embedding_is_builtin_tracks_the_resolved_endpoint() {
 }
 
 #[test]
+fn embedding_custom_fields_preserve_partial_stored_values_and_filter_masks() {
+    let partial = AppSettingsStore::for_tests(AppSettings {
+        embedding: EmbeddingSettings {
+            source: "custom".into(),
+            base_url: String::new(),
+            api_key: "sk-stored-only".into(),
+            model: String::new(),
+        },
+        ..AppSettings::default()
+    });
+    assert!(partial.embedding_config().is_none());
+    assert_eq!(
+        partial.embedding_custom_fields(),
+        (String::new(), Some("sk-stored-only".into()), String::new())
+    );
+
+    let masked = AppSettingsStore::for_tests(AppSettings {
+        embedding: EmbeddingSettings {
+            source: "custom".into(),
+            base_url: " https://embed.test/v1 ".into(),
+            api_key: "********".into(),
+            model: String::new(),
+        },
+        ..AppSettings::default()
+    });
+    assert_eq!(
+        masked.embedding_custom_fields(),
+        ("https://embed.test/v1".into(), None, String::new())
+    );
+}
+
+#[test]
 fn smart_highlight_limits_keep_supported_values() {
     let mut settings = AppSettings::default();
     assert_eq!(settings.decision.smart_highlight_concurrency, 16);

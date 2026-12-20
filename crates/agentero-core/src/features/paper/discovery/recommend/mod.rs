@@ -382,6 +382,61 @@ fn write_cached_vectors(
     Ok(())
 }
 
+/// Resolve the `(base_url, api_key, model)` triple for `probe_embedding`.
+///
+/// - When `uses_builtin` is true, caller overrides are ignored so a webview
+///   cannot redirect the shared built-in key to an arbitrary host.
+/// - When `uses_builtin` is false, non-empty caller overrides (and non-mask
+///   API keys) are merged over `stored_custom` before checking completeness, so
+///   probing an unsaved custom draft works even when nothing is stored yet.
+pub fn resolve_probe_config(
+    uses_builtin: bool,
+    builtin_config: Option<(String, Option<String>, String)>,
+    stored_custom: (String, Option<String>, String),
+    override_base: Option<&str>,
+    override_key: Option<&str>,
+    override_model: Option<&str>,
+) -> Result<(String, Option<String>, String), AppError> {
+    let (resolved_base, resolved_key, resolved_model) = if uses_builtin {
+        match builtin_config {
+            Some(triple) => triple,
+            None => return Err(AppError::message(ERR_NO_EMBEDDING)),
+        }
+    } else {
+        let (stored_base, stored_key, stored_model) = stored_custom;
+        let base = override_base
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(stored_base.trim())
+            .to_string();
+        let key = override_key
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.chars().all(|c| c == '*'))
+            .map(str::to_string)
+            .or(stored_key);
+        let model = override_model
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(stored_model.trim())
+            .to_string();
+        (base, key, model)
+    };
+    if resolved_base.trim().is_empty() || resolved_model.trim().is_empty() {
+        return Err(AppError::message(ERR_NO_EMBEDDING));
+    }
+    Ok((resolved_base, resolved_key, resolved_model))
+}
+
+/// Scrub any echoed API key out of a probe failure message before it crosses
+/// IPC, since the frontend only holds a `*` mask for stored secrets and cannot
+/// redact them itself.
+fn sanitize_probe_error(message: &str, api_key: Option<&str>) -> String {
+    let Some(secret) = api_key.map(str::trim).filter(|s| !s.is_empty()) else {
+        return message.to_string();
+    };
+    message.replace(secret, "***")
+}
+
 /// Liveness probe: POST one tiny input, confirm the endpoint actually serves
 /// `/embeddings`, and report the returned dimensionality + latency.
 ///
@@ -401,12 +456,22 @@ pub async fn probe_embedding_endpoint(
     let client = http::client_builder()
         .timeout(PROBE_TIMEOUT)
         .build()
-        .map_err(|e| AppError::message(format!("{ERR_PROBE_FAILED}: {e}")))?;
+        .map_err(|e| {
+            AppError::message(format!(
+                "{ERR_PROBE_FAILED}: {}",
+                sanitize_probe_error(&e.to_string(), api_key)
+            ))
+        })?;
     let inputs = [PROBE_INPUT.to_string()];
     let started = std::time::Instant::now();
     let vectors = embeddings::embed_batch(&client, &endpoint, api_key, model, &inputs)
         .await
-        .map_err(|e| AppError::message(format!("{ERR_PROBE_FAILED}: {e}")))?;
+        .map_err(|e| {
+            AppError::message(format!(
+                "{ERR_PROBE_FAILED}: {}",
+                sanitize_probe_error(&e.to_string(), api_key)
+            ))
+        })?;
     let dim = vectors.first().map(Vec::len).unwrap_or(0);
     if dim == 0 {
         return Err(AppError::message(format!(
@@ -806,5 +871,235 @@ mod tests {
         assert!(latest_run_result(&conn).unwrap().is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_probe_config_allows_unsaved_custom_draft_when_stored_empty() {
+        let resolved = resolve_probe_config(
+            false,
+            None,
+            (String::new(), None, String::new()),
+            Some(" https://api.siliconflow.cn/v1 "),
+            Some(" sk-draft-key "),
+            Some(" Qwen/Qwen3-Embedding-8B "),
+        )
+        .expect("complete custom draft should resolve even with empty stored config");
+
+        assert_eq!(
+            resolved,
+            (
+                "https://api.siliconflow.cn/v1".to_string(),
+                Some("sk-draft-key".to_string()),
+                "Qwen/Qwen3-Embedding-8B".to_string(),
+            )
+        );
+    }
+
+    #[test]
+    fn resolve_probe_config_rejects_incomplete_custom_draft() {
+        let missing_model = resolve_probe_config(
+            false,
+            None,
+            (String::new(), None, String::new()),
+            Some("https://api.siliconflow.cn/v1"),
+            Some("sk-draft-key"),
+            Some("   "),
+        )
+        .unwrap_err();
+        assert_eq!(missing_model.to_string(), ERR_NO_EMBEDDING);
+
+        let missing_base = resolve_probe_config(
+            false,
+            None,
+            (String::new(), None, String::new()),
+            None,
+            None,
+            Some("Qwen/Qwen3-Embedding-8B"),
+        )
+        .unwrap_err();
+        assert_eq!(missing_base.to_string(), ERR_NO_EMBEDDING);
+    }
+
+    #[test]
+    fn resolve_probe_config_merges_overrides_over_stored_custom_and_keeps_masked_key() {
+        let resolved = resolve_probe_config(
+            false,
+            None,
+            (
+                "https://old.example/v1".to_string(),
+                Some("sk-stored-secret".to_string()),
+                "old-model".to_string(),
+            ),
+            Some("https://new.example/v1"),
+            Some("********"),
+            None,
+        )
+        .expect("draft overrides should merge over stored custom fields");
+
+        assert_eq!(
+            resolved,
+            (
+                "https://new.example/v1".to_string(),
+                Some("sk-stored-secret".to_string()),
+                "old-model".to_string(),
+            )
+        );
+    }
+
+    #[test]
+    fn resolve_probe_config_ignores_overrides_for_builtin() {
+        let builtin = (
+            "https://builtin.agentero.test/v1".to_string(),
+            Some("sk-shared-builtin".to_string()),
+            "builtin-embed".to_string(),
+        );
+        let resolved = resolve_probe_config(
+            true,
+            Some(builtin.clone()),
+            (String::new(), None, String::new()),
+            Some("https://attacker.example/v1"),
+            Some("sk-override"),
+            Some("other-model"),
+        )
+        .expect("builtin config should resolve without applying overrides");
+        assert_eq!(resolved, builtin);
+
+        let missing = resolve_probe_config(
+            true,
+            None,
+            (String::new(), None, String::new()),
+            Some("https://attacker.example/v1"),
+            Some("sk-override"),
+            Some("other-model"),
+        )
+        .unwrap_err();
+        assert_eq!(missing.to_string(), ERR_NO_EMBEDDING);
+    }
+
+    #[tokio::test]
+    async fn probe_embedding_endpoint_hits_resolved_unsaved_custom_draft() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept probe connection");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut raw = Vec::new();
+            let mut buf = [0_u8; 4096];
+            let mut expected_total: Option<usize> = None;
+            loop {
+                match stream.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        raw.extend_from_slice(&buf[..n]);
+                        if expected_total.is_none() {
+                            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                let header_end = pos + 4;
+                                let headers = String::from_utf8_lossy(&raw[..header_end]);
+                                let content_len = headers
+                                    .lines()
+                                    .find_map(|line| {
+                                        let (k, v) = line.split_once(':')?;
+                                        k.eq_ignore_ascii_case("content-length")
+                                            .then(|| v.trim().parse::<usize>().ok())
+                                            .flatten()
+                                    })
+                                    .unwrap_or(0);
+                                expected_total = Some(header_end + content_len);
+                            }
+                        }
+                        if expected_total.is_some_and(|total| raw.len() >= total) {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let req = String::from_utf8_lossy(&raw).into_owned();
+            let body = r#"{"data":[{"embedding":[0.1,0.2,0.3]}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).expect("write response");
+            req
+        });
+
+        let base_url = format!("http://{addr}/v1");
+        let (resolved_base, resolved_key, resolved_model) = resolve_probe_config(
+            false,
+            None,
+            (String::new(), None, String::new()),
+            Some(&base_url),
+            Some("sk-test-unsaved"),
+            Some("Qwen/Qwen3-Embedding-8B"),
+        )
+        .expect("resolve unsaved draft");
+
+        let result =
+            probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model)
+                .await
+                .expect("probe should succeed against loopback mock");
+        assert_eq!(result.dim, 3);
+
+        let captured = server.join().expect("server thread");
+        assert!(captured.starts_with("POST /v1/embeddings HTTP/1.1"));
+        let captured_lower = captured.to_ascii_lowercase();
+        assert!(captured_lower.contains("authorization: bearer sk-test-unsaved"));
+        assert!(captured.contains("Qwen/Qwen3-Embedding-8B"));
+    }
+
+    #[tokio::test]
+    async fn probe_embedding_endpoint_redacts_stored_api_key_in_error_response() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let secret = "{{SECRET_7o18k1q4}}";
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept probe connection");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buf = [0_u8; 4096];
+            let _ = stream.read(&mut buf);
+            let body = format!(r#"{{"error":{{"message":"invalid api key: {secret}"}}}}"#);
+            let resp = format!(
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).expect("write response");
+        });
+
+        let base_url = format!("http://{addr}/v1");
+        let (resolved_base, resolved_key, resolved_model) = resolve_probe_config(
+            false,
+            None,
+            (
+                base_url,
+                Some(secret.to_string()),
+                "text-embedding-v4".to_string(),
+            ),
+            None,
+            Some("********"),
+            None,
+        )
+        .expect("masked override should keep stored secret");
+
+        let err = probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model)
+            .await
+            .expect_err("401 response must fail probe")
+            .to_string();
+        server.join().expect("server thread");
+
+        assert!(err.starts_with(&format!("{ERR_PROBE_FAILED}:")));
+        assert!(err.contains("401"));
+        assert!(!err.contains(secret), "probe error leaked stored key: {err}");
+        assert!(err.contains("***"));
     }
 }
