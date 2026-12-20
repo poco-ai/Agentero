@@ -141,6 +141,7 @@ import {
 import { buildMarksIndex } from "@/components/viewer/pdf/marks-index";
 import { PdfTranslationViewerInner } from "@/components/viewer/pdf/pdf-translation-viewer-inner";
 import { BilingualReader } from "@/components/viewer/pdf/reader/bilingual-reader";
+import { readerFindText } from "@/components/viewer/pdf/reader/reader-selection";
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PdfDocumentLoadResult,
@@ -1432,6 +1433,7 @@ function PdfViewerInner({
 		// Reflowed reader text is real DOM; canvas selections never reach
 		// `window.getSelection()`, so fall back to the settled quote.
 		getSeed: () =>
+			(readerEnabled ? readerFindText(hostRef.current) : null) ??
 			domSelectionSeed(hostRef.current) ??
 			selectionMenu?.copyText ??
 			selectionMenu?.anchor.quote ??

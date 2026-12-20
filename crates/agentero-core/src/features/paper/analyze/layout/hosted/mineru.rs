@@ -925,6 +925,20 @@ fn docvortex_text(value: Option<&Value>) -> Option<String> {
             Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
             Value::Object(map) => {
                 if let Some(content) = map.get("content") {
+                    // Docvortex stores inline TeX without the Markdown delimiters
+                    // that distinguish it from prose in the layout sidecar.
+                    if let (Some("equation_inline"), Some(tex)) = (
+                        map.get("type").and_then(Value::as_str).map(str::trim),
+                        content.as_str().map(str::trim),
+                    ) {
+                        let wrapped = (tex.starts_with('$') && tex.ends_with('$'))
+                            || (tex.starts_with("\\(") && tex.ends_with("\\)"))
+                            || (tex.starts_with("\\[") && tex.ends_with("\\]"));
+                        if !tex.is_empty() && !wrapped {
+                            out.push(format!("${tex}$"));
+                            return;
+                        }
+                    }
                     collect(content, out);
                 }
             }
