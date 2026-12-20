@@ -6,6 +6,7 @@
 //! id/citekey and field mapping match the magic-wand / file import exactly.
 //! Everything is local: no Translator is contacted.
 
+pub(crate) mod pdf_attachments;
 use super::ZOTERO_INTERNAL_TAG_PREFIX;
 use crate::error::AppError;
 use crate::features::paper::catalog::papers;
@@ -13,6 +14,7 @@ use crate::features::paper::import::{
     create_paper_folder, map_zotero_item_to_record, normalize_parent_dir, write_paper_shell,
     NoteShellMode,
 };
+use pdf_attachments::{apply_pdfs, read_pdf_attachments, PdfAttachment, PdfOptions};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -157,12 +159,12 @@ pub struct ZoteroMigrateResult {
 }
 
 /// One regular Zotero item, reconstructed as a Zotero API JSON object plus the
-/// resolved local PDF attachment paths (real files that exist on disk).
+/// ranked PDF attachments, with local paths when available.
 struct ReadItem {
     /// Zotero itemID (per-paper include filter + scan preview).
     item_id: i64,
     json: Value,
-    pdfs: Vec<PathBuf>,
+    pdfs: Vec<PdfAttachment>,
     /// Sanitized folder segments of the item's chosen Zotero collection (empty = unfiled).
     collection_path: Vec<String>,
     /// Raw Zotero collectionIDs this item belongs to (for the include filter).
@@ -184,7 +186,10 @@ pub fn scan_zotero(args: ZoteroScanArgs) -> Result<ZoteroScan, AppError> {
         standalone_notes,
         collections,
     } = read_all_items(&dir)?;
-    let with_pdf = read_items.iter().filter(|i| !i.pdfs.is_empty()).count();
+    let with_pdf = read_items
+        .iter()
+        .filter(|i| i.pdfs.iter().any(|p| p.source.is_some()))
+        .count();
     let child_notes: usize = read_items.iter().map(|i| i.note_html.len()).sum();
     let mut items: Vec<ZoteroItemInfo> = read_items.iter().map(item_info).collect();
     for note in &standalone_notes {
@@ -207,7 +212,7 @@ fn item_info(it: &ReadItem) -> ZoteroItemInfo {
         title: it.json["title"].as_str().unwrap_or_default().to_string(),
         item_type: it.json["itemType"].as_str().unwrap_or_default().to_string(),
         year: parse_year(it.json.get("date").and_then(|v| v.as_str())),
-        has_pdf: !it.pdfs.is_empty(),
+        has_pdf: it.pdfs.iter().any(|p| p.source.is_some()),
         notes: it.note_html.len(),
         collections: it.collection_ids.clone(),
     }
@@ -393,7 +398,7 @@ pub async fn migrate_zotero_cancellable(
         } else {
             item.collection_path.clone()
         };
-        match migrate_one(
+        let (outcome, duplicate, copied) = match migrate_one(
             &vault,
             &parent_rel,
             &item,
@@ -404,40 +409,29 @@ pub async fn migrate_zotero_cancellable(
         )
         .await
         {
-            Ok((MigrateOutcome::Imported { path, copied_pdf }, dup)) => {
+            Ok(result) => result,
+            Err(e) => {
+                out.failures.push(failure_for_item(&item, e.to_string()));
+                continue;
+            }
+        };
+        out.merged_duplicates += usize::from(duplicate);
+        out.copied_pdfs += copied;
+        match outcome {
+            MigrateOutcome::Imported { path } => {
                 out.imported += 1;
-                if dup {
-                    out.merged_duplicates += 1;
-                }
                 out.paths.push(path);
-                if copied_pdf {
-                    out.copied_pdfs += 1;
-                }
             }
-            Ok((MigrateOutcome::NotesBackfilled { path }, dup)) => {
+            MigrateOutcome::NotesBackfilled { path } => {
                 out.notes_added += 1;
-                if dup {
-                    out.merged_duplicates += 1;
-                }
                 out.paths.push(path);
             }
-            Ok((MigrateOutcome::Relocated { path, backfilled }, dup)) => {
+            MigrateOutcome::Relocated { path, backfilled } => {
                 out.relocated += 1;
-                if backfilled {
-                    out.notes_added += 1;
-                }
-                if dup {
-                    out.merged_duplicates += 1;
-                }
+                out.notes_added += usize::from(backfilled);
                 out.paths.push(path);
             }
-            Ok((MigrateOutcome::Skipped, dup)) => {
-                out.skipped += 1;
-                if dup {
-                    out.merged_duplicates += 1;
-                }
-            }
-            Err(e) => out.failures.push(failure_for_item(&item, e.to_string())),
+            MigrateOutcome::Skipped => out.skipped += 1,
         }
     }
 
@@ -497,7 +491,7 @@ pub async fn migrate_zotero_cancellable(
 }
 
 enum MigrateOutcome {
-    Imported { path: String, copied_pdf: bool },
+    Imported { path: String },
     NotesBackfilled { path: String },
     Relocated { path: String, backfilled: bool },
     Skipped,
@@ -522,7 +516,7 @@ async fn migrate_one(
     flags: MigrateFlags,
     dedup: &mut Dedup,
     note_mode: NoteShellMode,
-) -> Result<(MigrateOutcome, bool), AppError> {
+) -> Result<(MigrateOutcome, bool, usize), AppError> {
     let mut meta = map_zotero_item_to_record(&item.json)?; // errors when the item has no title
     if meta.id.is_empty() {
         return Err(AppError::message("mapped item has empty id"));
@@ -552,95 +546,81 @@ async fn migrate_one(
         }
     }
 
-    if dedup.contains(&meta) {
+    let pdf_options = PdfOptions {
+        copy: flags.copy_pdfs,
+        preference: flags.copy_pdfs,
+        annotations: flags.migrate_annotations,
+    };
+    if let Some(old_path) = dedup.existing_path(&meta) {
         // Paper already in the vault. When it sits outside its collection
         // folder (e.g. a legacy flat import), move it into place so a
         // re-migration converges onto the Zotero tree; then backfill missing
         // notes/annotations into NOTES.md (idempotent by content). Never
-        // re-import or touch other content.
-        let mut path = dedup.existing_path(&meta);
+        // replace existing files. Only a known source can backfill PDFs.
+        let mut path = old_path;
         let mut relocated = false;
         if flags.preserve_collections && !coll_path.is_empty() {
-            if let Some(existing) = path.clone() {
-                if let Some(new_rel) = plan_relocation(&existing, &base_parent) {
-                    relocate_paper(vault, &existing, &new_rel)?;
-                    dedup.insert(&meta, &new_rel);
-                    path = Some(new_rel);
-                    relocated = true;
-                }
+            if let Some(new_rel) = plan_relocation(&path, &base_parent) {
+                relocate_paper(vault, &path, &new_rel)?;
+                dedup.insert(&meta, &new_rel);
+                path = new_rel;
+                relocated = true;
             }
         }
-        let mut backfilled = false;
-        if !blocks.is_empty() {
-            if let Some(p) = &path {
-                let notes_md = vault.join(p).join("NOTES.md");
-                if notes_md.is_file() && append_markdown_blocks(&notes_md, &blocks) {
-                    backfilled = true;
-                }
-            }
-        }
-        if flags.migrate_annotations {
-            if let Some(p) = &path {
-                let dir = vault.join(p);
-                let pdf = paper_pdf_file(&dir).or_else(|| item.pdfs.first().cloned());
-                if let Some(pdf) = pdf {
-                    persist_zotero_highlights(&dir, &pdf, &item.annotations);
-                }
-            }
-        }
+        let (dir, _) = crate::fs::resolve_paper_dir(vault, &path)?;
+        let notes_md = dir.join("NOTES.md");
+        let backfilled =
+            !blocks.is_empty() && notes_md.is_file() && append_markdown_blocks(&notes_md, &blocks);
+        let mut copied = 0;
         // Backfill the Zotero linkage on legacy rows (imported before the
         // sync columns existed) so later syncs match exactly. A row already
         // linked to a DIFFERENT Zotero item means this item is a duplicate
         // that got merged into the existing paper.
         let mut duplicate = false;
-        if let Some(p) = &path {
-            if let Ok(Some(mut rec)) = papers::get_by_path(vault, p) {
-                let mut changed = false;
-                // Existing papers may have been imported before full Zotero
-                // collection metadata existed. Merge this item's tags instead
-                // of replacing user-created tags, so a re-migration rebuilds
-                // the in-place virtual collection references.
-                for tag in &meta.tags {
-                    if !rec
-                        .tags
-                        .iter()
-                        .any(|existing| existing.name.eq_ignore_ascii_case(&tag.name))
-                    {
-                        rec.tags.push(tag.clone());
-                        changed = true;
-                    }
+        if let Some(mut rec) = papers::get_by_path(vault, &path)? {
+            let mut changed = false;
+            // Existing papers may have been imported before full Zotero
+            // collection metadata existed. Merge this item's tags instead
+            // of replacing user-created tags, so a re-migration rebuilds
+            // the in-place virtual collection references.
+            for tag in &meta.tags {
+                if !rec
+                    .tags
+                    .iter()
+                    .any(|existing| existing.name.eq_ignore_ascii_case(&tag.name))
+                {
+                    rec.tags.push(tag.clone());
+                    changed = true;
                 }
-                match rec.zotero_item_id {
-                    None => {
-                        rec.zotero_item_id = Some(item.item_id);
-                        changed = true;
-                    }
-                    Some(zid) if zid != item.item_id => duplicate = true,
-                    _ => {}
+            }
+            match rec.zotero_item_id {
+                None => {
+                    rec.zotero_item_id = Some(item.item_id);
+                    changed = true;
                 }
-                if changed {
-                    let _ = papers::upsert_paper(vault, &rec);
-                }
+                Some(zid) if zid != item.item_id => duplicate = true,
+                _ => {}
+            }
+            if !duplicate {
+                let pdfs = apply_pdfs(&dir, &mut rec, &item.pdfs, &item.annotations, pdf_options)?;
+                copied = pdfs.copied;
+                changed |= pdfs.bindings_changed || pdfs.preference_changed;
+            }
+            if changed {
+                papers::upsert_paper(vault, &rec)?;
             }
         }
         if relocated {
             return Ok((
-                MigrateOutcome::Relocated {
-                    path: path.unwrap_or_default(),
-                    backfilled,
-                },
+                MigrateOutcome::Relocated { path, backfilled },
                 duplicate,
+                copied,
             ));
         }
         if backfilled {
-            return Ok((
-                MigrateOutcome::NotesBackfilled {
-                    path: path.unwrap_or_default(),
-                },
-                duplicate,
-            ));
+            return Ok((MigrateOutcome::NotesBackfilled { path }, duplicate, copied));
         }
-        return Ok((MigrateOutcome::Skipped, duplicate));
+        return Ok((MigrateOutcome::Skipped, duplicate, copied));
     }
 
     let (path_rel, paper_dir) = create_paper_folder(vault, &base_parent, &mut meta)?;
@@ -653,37 +633,22 @@ async fn migrate_one(
     // bidirectional syncs match exactly (fallback stays DOI/arXiv/title).
     record.zotero_item_id = Some(item.item_id);
     record.zotero_last_synced = Some(crate::time::now_rfc3339_millis());
+    let pdfs = apply_pdfs(
+        &paper_dir,
+        &mut record,
+        &item.pdfs,
+        &item.annotations,
+        pdf_options,
+    )?;
     papers::upsert_paper(vault, &record)?;
     dedup.insert(&meta, &path_rel);
-
-    let mut copied = false;
-    if flags.copy_pdfs {
-        if let Some(src) = item.pdfs.first() {
-            let dest = paper_dir.join(pdf_dest_name(&meta.id));
-            if fs::copy(src, &dest).is_ok() {
-                copied = true;
-                crate::features::paper::import::code_repo::fill_code_repo_from_pdf(
-                    vault, &path_rel,
-                )
-                .await;
-            }
-        }
+    if pdfs.copied > 0 {
+        crate::features::paper::import::code_repo::fill_code_repo_from_pdf(vault, &path_rel).await;
     }
-    if flags.migrate_annotations {
-        // Measure the file the viewer opens. Without a copied PDF, the Zotero
-        // attachment still has the page geometry the highlight rects belong to.
-        let pdf = paper_pdf_file(&paper_dir).or_else(|| item.pdfs.first().cloned());
-        if let Some(pdf) = pdf {
-            persist_zotero_highlights(&paper_dir, &pdf, &item.annotations);
-        }
-    }
-
     Ok((
-        MigrateOutcome::Imported {
-            path: path_rel,
-            copied_pdf: copied,
-        },
+        MigrateOutcome::Imported { path: path_rel },
         false,
+        pdfs.copied,
     ))
 }
 
@@ -822,10 +787,6 @@ impl Dedup {
             }
         }
         d
-    }
-
-    fn contains(&self, meta: &papers::PaperRecord) -> bool {
-        self.existing_path(meta).is_some()
     }
 
     /// Vault-relative path of the already-present paper matching `meta`, if any.
@@ -974,6 +935,7 @@ pub(crate) struct SyncNote {
 /// One regular Zotero item shaped for bidirectional sync (pull direction).
 #[derive(Debug)]
 pub(crate) struct SyncItem {
+    pub pdfs: Vec<PdfAttachment>,
     pub item_id: i64,
     /// Assembled Zotero-API-JSON (feeds `map_zotero_item_to_record`, same as migration).
     pub json: Value,
@@ -984,7 +946,10 @@ pub(crate) struct SyncItem {
 
 /// Read regular items with the subset bidirectional sync needs. Reuses the
 /// migration field/creator/tag assembly so mapping stays identical.
-pub(crate) fn read_sync_items(conn: &Connection) -> Result<Vec<SyncItem>, AppError> {
+pub(crate) fn read_sync_items(
+    conn: &Connection,
+    zotero_dir: &Path,
+) -> Result<Vec<SyncItem>, AppError> {
     let mut stmt = conn.prepare(
         "SELECT i.itemID, it.typeName
          FROM items i
@@ -1006,6 +971,15 @@ pub(crate) fn read_sync_items(conn: &Connection) -> Result<Vec<SyncItem>, AppErr
         let creators = read_creators(conn, item_id)?;
         let tags = read_tags(conn, item_id)?;
         out.push(SyncItem {
+            pdfs: read_pdf_attachments(
+                conn,
+                zotero_dir,
+                item_id,
+                fields
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            )?,
             item_id,
             json: assemble_json(&type_name, fields, creators, &tags),
             notes: read_sync_notes(conn, item_id)?,
@@ -1096,7 +1070,16 @@ fn read_items_conn(conn: &Connection, zotero_dir: &Path) -> Result<ZoteroRead, A
             }
         }
         let collection_path = chosen_collection_path(&collections, &coll_ids);
-        let pdfs = read_pdf_attachments(conn, zotero_dir, item_id)?;
+        tags.retain(|tag| !pdf_attachments::is_pdf_tag(tag));
+        let pdfs = read_pdf_attachments(
+            conn,
+            zotero_dir,
+            item_id,
+            fields
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        )?;
         let note_html = read_notes(conn, item_id)?;
         let annotations = read_annotations(conn, item_id)?;
         out.push(ReadItem {
@@ -1721,6 +1704,7 @@ fn sanitize_segment(name: &str) -> Option<String> {
 /// `[left, bottom, right, top]` when `position` was present.
 #[derive(Debug, Clone)]
 pub(crate) struct ZoteroPdfMark {
+    attachment_id: i64,
     pub id: String,
     pub kind: Option<i64>,
     pub text: String,
@@ -1741,7 +1725,7 @@ fn read_annotations(
     parent_item_id: i64,
 ) -> Result<Vec<ZoteroPdfMark>, AppError> {
     const WITH_POSITION: &str =
-        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, a.position, ai.key
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, a.position, ai.key, att.itemID
          FROM itemAnnotations a
          JOIN itemAttachments att ON a.parentItemID = att.itemID
          LEFT JOIN items ai ON a.itemID = ai.itemID
@@ -1749,7 +1733,7 @@ fn read_annotations(
            AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
          ORDER BY att.itemID, a.sortIndex";
     const WITH_TYPE: &str =
-        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, NULL, ai.key
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, a.type, a.color, NULL, ai.key, att.itemID
          FROM itemAnnotations a
          JOIN itemAttachments att ON a.parentItemID = att.itemID
          LEFT JOIN items ai ON a.itemID = ai.itemID
@@ -1757,7 +1741,7 @@ fn read_annotations(
            AND a.itemID NOT IN (SELECT itemID FROM deletedItems)
          ORDER BY att.itemID, a.sortIndex";
     const TEXT_ONLY: &str =
-        "SELECT a.itemID, a.text, a.comment, a.pageLabel, NULL, NULL, NULL, NULL
+        "SELECT a.itemID, a.text, a.comment, a.pageLabel, NULL, NULL, NULL, NULL, att.itemID
          FROM itemAnnotations a
          JOIN itemAttachments att ON a.parentItemID = att.itemID
          WHERE att.parentItemID = ?1
@@ -1792,11 +1776,12 @@ fn query_annotation_rows(
             r.get::<_, Option<String>>(5)?,
             r.get::<_, Option<String>>(6)?,
             r.get::<_, Option<String>>(7)?,
+            r.get::<_, i64>(8)?,
         ))
     })?;
     let mut out = Vec::new();
     for row in mapped {
-        let (item_id, text, comment, page_label, kind, color, position, key) = row?;
+        let (item_id, text, comment, page_label, kind, color, position, key, attachment_id) = row?;
         let text = text.unwrap_or_default();
         let comment = comment.unwrap_or_default();
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1815,6 +1800,7 @@ fn query_annotation_rows(
             .map(|key| format!("zotero-{key}"))
             .unwrap_or_else(|| format!("zotero-{item_id}"));
         out.push(ZoteroPdfMark {
+            attachment_id,
             id,
             kind,
             text,
@@ -1910,9 +1896,9 @@ fn path_bbox(paths: Option<&Value>) -> Option<[f32; 4]> {
 }
 
 pub(crate) fn paper_pdf_file(paper_dir: &Path) -> Option<PathBuf> {
-    let name = paper_dir.file_name()?.to_owned();
-    let mut named = paper_dir.join(name);
-    named.set_extension("pdf");
+    let mut name = paper_dir.file_name()?.to_owned();
+    name.push(".pdf");
+    let named = paper_dir.join(name);
     if named.is_file() {
         return Some(named);
     }
@@ -1920,7 +1906,11 @@ pub(crate) fn paper_pdf_file(paper_dir: &Path) -> Option<PathBuf> {
     let mut found = None;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("pdf") || !path.is_file() {
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+            || !path.is_file()
+        {
             continue;
         }
         if found.is_some() {
@@ -1938,6 +1928,7 @@ pub(crate) fn persist_zotero_highlights(
     paper_dir: &Path,
     pdf_path: &Path,
     marks: &[ZoteroPdfMark],
+    source_pdf_key: &str,
 ) -> usize {
     if marks.is_empty() {
         return 0;
@@ -1953,8 +1944,12 @@ pub(crate) fn persist_zotero_highlights(
         }
     };
     match zotero_highlight_items(&pdf, marks) {
-        Ok(items) => match crate::features::pdf_locate::annotations::append(paper_dir, items) {
-            Ok(added) => added,
+        Ok(items) => match crate::features::pdf_locate::annotations::append_with_source(
+            paper_dir,
+            items,
+            Some(source_pdf_key),
+        ) {
+            Ok(changed) => changed,
             Err(err) => {
                 log::warn!("zotero highlights: write annotations.json: {err}");
                 0
@@ -1974,6 +1969,7 @@ pub(crate) fn persist_zotero_highlights(
     _paper_dir: &Path,
     _pdf_path: &Path,
     marks: &[ZoteroPdfMark],
+    _source_pdf_key: &str,
 ) -> usize {
     if !marks.is_empty() {
         log::warn!("zotero highlights: PDF annotation import requires the desktop app");
@@ -2122,37 +2118,6 @@ fn read_notes(conn: &Connection, parent_item_id: i64) -> Result<Vec<String>, App
     Ok(out)
 }
 
-fn read_pdf_attachments(
-    conn: &Connection,
-    zotero_dir: &Path,
-    parent_item_id: i64,
-) -> Result<Vec<PathBuf>, AppError> {
-    let mut stmt = conn.prepare(
-        "SELECT ia.linkMode, ia.path, ai.key
-         FROM itemAttachments ia
-         JOIN items ai ON ia.itemID = ai.itemID
-         WHERE ia.parentItemID = ?1
-           AND ia.contentType = 'application/pdf'
-           AND ia.itemID NOT IN (SELECT itemID FROM deletedItems)",
-    )?;
-    let rows = stmt.query_map(params![parent_item_id], |r| {
-        Ok((
-            r.get::<_, Option<i64>>(0)?,
-            r.get::<_, Option<String>>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (link_mode, path, att_key) = row?;
-        let Some(path) = path else { continue };
-        if let Some(p) = resolve_attachment(zotero_dir, &att_key, link_mode.unwrap_or(0), &path) {
-            out.push(p);
-        }
-    }
-    Ok(out)
-}
-
 /// Resolve a Zotero attachment `path` to a real PDF file on disk.
 /// - `storage:foo.pdf` → `<zotero_dir>/storage/<attachmentKey>/foo.pdf`
 /// - absolute linked file → used as-is when it exists
@@ -2165,6 +2130,13 @@ fn resolve_attachment(
 ) -> Option<PathBuf> {
     let path = path.trim();
     if let Some(name) = path.strip_prefix("storage:") {
+        if !att_key.chars().all(|c| c.is_ascii_alphanumeric())
+            || att_key.is_empty()
+            || name.contains(['/', '\\', ':'])
+            || name.is_empty()
+        {
+            return None;
+        }
         let p = zotero_dir.join("storage").join(att_key).join(name);
         return p.is_file().then_some(p);
     }
@@ -2204,7 +2176,7 @@ mod tests {
 
     /// Minimal Zotero schema + rows for read tests.
     const SEED_SQL: &str = "CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
-             CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INTEGER, key TEXT);
+             CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INTEGER, key TEXT, dateAdded TEXT);
              CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
              CREATE TABLE itemData (itemID INTEGER, fieldID INTEGER, valueID INTEGER);
              CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value);
@@ -2225,7 +2197,7 @@ mod tests {
              INSERT INTO fields VALUES (1,'title'),(2,'date'),(3,'DOI');
 
              -- regular item 10
-             INSERT INTO items VALUES (10,1,'AAAA1111');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (10,1,'AAAA1111');
              INSERT INTO itemDataValues VALUES (100,'Attention Is All You Need'),(101,'2017-06-12'),(102,'10.5555/abc');
              INSERT INTO itemData VALUES (10,1,100),(10,2,101),(10,3,102);
              INSERT INTO creators VALUES (1,'Ashish','Vaswani',0);
@@ -2236,15 +2208,15 @@ mod tests {
              INSERT INTO collectionItems VALUES (2,10,0);
              INSERT INTO itemNotes VALUES (12,10,'<p>Great <strong>paper</strong>.</p>','Great');
              INSERT INTO itemAnnotations VALUES (13,11,1,'Key finding here','my comment','#ffd400','3','00001','{\"pageIndex\":2,\"rects\":[[20,50,80,70]]}');
-             INSERT INTO items VALUES (13,4,'HLKEY001');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (13,4,'HLKEY001');
              -- pdf attachment (child item 11) in storage/BBBB2222
-             INSERT INTO items VALUES (11,2,'BBBB2222');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (11,2,'BBBB2222');
              INSERT INTO itemAttachments VALUES (11,10,0,'application/pdf','storage:paper.pdf');
 
              -- standalone note shell without a body (not a paper; nothing to write)
-             INSERT INTO items VALUES (20,3,'CCCC3333');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (20,3,'CCCC3333');
              -- trashed regular item (excluded)
-             INSERT INTO items VALUES (30,1,'DDDD4444');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (30,1,'DDDD4444');
              INSERT INTO itemDataValues VALUES (300,'Trashed Paper');
              INSERT INTO itemData VALUES (30,1,300);
              INSERT INTO deletedItems VALUES (30);";
@@ -2270,7 +2242,7 @@ mod tests {
         assert_eq!(it.json["creators"][0]["lastName"], "Vaswani");
         assert_eq!(it.json["tags"][0]["tag"], "nlp");
         // storage dir does not exist → attachment resolves to nothing
-        assert!(it.pdfs.is_empty());
+        assert!(it.pdfs.iter().all(|pdf| pdf.source.is_none()));
     }
 
     #[test]
@@ -2365,7 +2337,7 @@ mod tests {
         // Item 50 belongs to both the parent (NLP) and the child (Transformers):
         // the child folder must keep the item instead of the parent absorbing it.
         conn.execute_batch(
-            "INSERT INTO items VALUES (50,1,'EEEE5555');
+            "INSERT INTO items(itemID, itemTypeID, key) VALUES (50,1,'EEEE5555');
              INSERT INTO itemDataValues VALUES (500,'Multi Collection Paper');
              INSERT INTO itemData VALUES (50,1,500);
              INSERT INTO collectionItems VALUES (1,50,0),(2,50,1);",
@@ -2390,7 +2362,7 @@ mod tests {
         let conn = seed_db();
         conn.execute_batch(
             "INSERT INTO collections VALUES (3,'Review',NULL),(4,'Topic',NULL);
-             INSERT INTO items VALUES (51,1,'FFFF5555');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (51,1,'FFFF5555');
              INSERT INTO itemDataValues VALUES (510,'Two Branches');
              INSERT INTO itemData VALUES (51,1,510);
              INSERT INTO collectionItems VALUES (3,51,0),(4,51,0);",
@@ -2410,7 +2382,7 @@ mod tests {
         // titled "Addon Item") — junk that must never become a paper.
         conn.execute_batch(
             "INSERT INTO itemTypes VALUES (9,'computerProgram');
-             INSERT INTO items VALUES (40,9,'FFFF6666');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (40,9,'FFFF6666');
              INSERT INTO itemDataValues VALUES (400,'Addon Item');
              INSERT INTO itemData VALUES (40,1,400);",
         )
@@ -2430,8 +2402,8 @@ mod tests {
         let conn = seed_db();
         conn.execute_batch(
             "INSERT INTO itemTypes VALUES (9,'computerProgram');
-             INSERT INTO items VALUES (40,9,'FFFF6666');
-             INSERT INTO items VALUES (41,9,'GGGG7777');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (40,9,'FFFF6666');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (41,9,'GGGG7777');
              INSERT INTO deletedItems VALUES (41);",
         )
         .unwrap();
@@ -2659,6 +2631,7 @@ mod tests {
         let pdf = dir.join("paper.pdf");
         fs::write(&pdf, one_page_pdf()).unwrap();
         let marks = vec![ZoteroPdfMark {
+            attachment_id: 11,
             id: "zotero-HLKEY001".into(),
             kind: Some(1),
             text: "Key finding here".into(),
@@ -2668,8 +2641,8 @@ mod tests {
             page_index: Some(0),
             rects: vec![[20.0, 50.0, 80.0, 70.0]],
         }];
-        assert_eq!(persist_zotero_highlights(&dir, &pdf, &marks), 1);
-        assert_eq!(persist_zotero_highlights(&dir, &pdf, &marks), 0);
+        assert_eq!(persist_zotero_highlights(&dir, &pdf, &marks, "main"), 1);
+        assert_eq!(persist_zotero_highlights(&dir, &pdf, &marks, "main"), 0);
         let raw = fs::read_to_string(dir.join("marks").join("annotations.json")).unwrap();
         assert!(raw.contains("\"type\": 9"), "{raw}");
         assert!(raw.contains("zotero-HLKEY001"), "{raw}");
@@ -2893,15 +2866,15 @@ mod tests {
     }
 
     const STANDALONE_NOTE_SQL: &str = "INSERT INTO itemNotes VALUES (20, NULL, '<p>A root <strong>idea</strong>.</p>', 'Root idea');
-             INSERT INTO items VALUES (21,3,'DDDDNOTE');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (21,3,'DDDDNOTE');
              INSERT INTO itemNotes VALUES (21, NULL, '<p>Margin thoughts</p>', NULL);
              INSERT INTO collectionItems VALUES (2, 21, 0);
-             INSERT INTO items VALUES (24,3,'GGGG2222');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (24,3,'GGGG2222');
              INSERT INTO itemNotes VALUES (24, 20, '<p>child of root</p>', NULL);
-             INSERT INTO items VALUES (23,3,'FFFF1111');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (23,3,'FFFF1111');
              INSERT INTO itemNotes VALUES (23, NULL, '<p>gone</p>', 'Gone');
              INSERT INTO deletedItems VALUES (23);
-             INSERT INTO items VALUES (22,3,'EEEE0000');
+             INSERT INTO items(itemID, itemTypeID, key) VALUES (22,3,'EEEE0000');
              INSERT INTO itemNotes VALUES (22, NULL, '   ', 'Empty');";
 
     fn zotero_migrate_args(

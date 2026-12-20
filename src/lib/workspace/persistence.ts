@@ -42,6 +42,7 @@ import { getTabs, setTabs } from "@/lib/workspace/store";
 import {
 	applyMarkdownConflictChoice,
 	type DocTab,
+	displayedPdfPath,
 	normalizeTabPath,
 	refreshPdfTab,
 	seedTabs,
@@ -354,7 +355,7 @@ export async function applyDiskChange(
 		openTabs.some(
 			(tab) =>
 				!tab.texCompiling &&
-				normalizeTabPath(tab.path) === norm &&
+				normalizeTabPath(displayedPdfPath(tab)) === norm &&
 				viewerModeSpec(tab.mode).resource === "pdf" &&
 				(!tab.notesPath ||
 					normalizeTabPath(paperNotesDir(tab.notesPath)) !== norm),

@@ -12,7 +12,9 @@ use crate::features::paper::catalog::papers;
 use crate::features::paper::import::map_zotero_item_to_record;
 use crate::features::paper::zotero::codec;
 use crate::features::paper::zotero::db::{
-    append_markdown_blocks, paper_pdf_file, persist_zotero_highlights, SyncItem,
+    append_markdown_blocks,
+    pdf_attachments::{apply_pdfs, PdfOptions},
+    SyncItem,
 };
 use serde::Serialize;
 use std::fs;
@@ -83,9 +85,7 @@ pub(crate) fn pull(
             report.linkage_backfilled += 1;
         }
 
-        if opts.metadata && fill_metadata(&mut record, &meta) {
-            report.metadata_filled += 1;
-        }
+        let mut metadata_changed = opts.metadata && fill_metadata(&mut record, &meta);
 
         let notes_path = vault.join(&record.path).join("NOTES.md");
         let watermark = record.zotero_last_synced.clone();
@@ -131,14 +131,27 @@ pub(crate) fn pull(
             }
         }
 
-        if opts.annotations && !item.annotations.is_empty() {
-            let paper_dir = vault.join(&record.path);
-            if let Some(pdf) = paper_pdf_file(&paper_dir) {
-                if persist_zotero_highlights(&paper_dir, &pdf, &item.annotations) > 0 {
-                    report.annotations_added += 1;
-                }
-            }
+        if record.zotero_item_id == Some(item.item_id)
+            && !item.pdfs.is_empty()
+            && (opts.annotations || opts.metadata)
+            && vault.join(&record.path).is_dir()
+        {
+            let (dir, _) = crate::fs::resolve_paper_dir(vault, &record.path)?;
+            let pdfs = apply_pdfs(
+                &dir,
+                &mut record,
+                &item.pdfs,
+                &item.annotations,
+                PdfOptions {
+                    copy: false,
+                    preference: opts.metadata,
+                    annotations: opts.annotations,
+                },
+            )?;
+            metadata_changed |= pdfs.preference_changed;
+            report.annotations_added += usize::from(pdfs.annotations > 0);
         }
+        report.metadata_filled += usize::from(metadata_changed);
 
         // Advance the watermark so the next pull starts from here.
         record.zotero_last_synced = Some(now_iso());
