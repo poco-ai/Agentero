@@ -94,7 +94,10 @@ pub async fn probe_embedding(
     let settings = app.state::<AppSettingsStore>();
     let uses_builtin = settings.embedding_is_builtin();
     let (builtin_config, stored_custom) = if uses_builtin {
-        (settings.embedding_config(), (String::new(), None, String::new()))
+        (
+            settings.embedding_config(),
+            (String::new(), None, String::new()),
+        )
     } else {
         (None, settings.embedding_custom_fields())
     };

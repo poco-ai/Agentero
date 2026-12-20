@@ -404,10 +404,12 @@ pub fn resolve_probe_config(
         }
     } else {
         let (stored_base, stored_key, stored_model) = stored_custom;
+        let stored_base = stored_base.trim();
+        let stored_model = stored_model.trim();
         let base = override_base
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or(stored_base.trim())
+            .unwrap_or(stored_base)
             .to_string();
         let key = override_key
             .map(str::trim)
@@ -417,7 +419,7 @@ pub fn resolve_probe_config(
         let model = override_model
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or(stored_model.trim())
+            .unwrap_or(stored_model)
             .to_string();
         (base, key, model)
     };
@@ -1091,15 +1093,19 @@ mod tests {
         )
         .expect("masked override should keep stored secret");
 
-        let err = probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model)
-            .await
-            .expect_err("401 response must fail probe")
-            .to_string();
+        let err =
+            probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model)
+                .await
+                .expect_err("401 response must fail probe")
+                .to_string();
         server.join().expect("server thread");
 
         assert!(err.starts_with(&format!("{ERR_PROBE_FAILED}:")));
         assert!(err.contains("401"));
-        assert!(!err.contains(secret), "probe error leaked stored key: {err}");
+        assert!(
+            !err.contains(secret),
+            "probe error leaked stored key: {err}"
+        );
         assert!(err.contains("***"));
     }
 }
