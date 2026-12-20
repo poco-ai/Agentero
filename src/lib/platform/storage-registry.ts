@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
 	agentCollaborationCatalog: "agentero-agent-collaboration-catalog",
 	agentModelFavorites: "agentero-agent-model-favorites",
 	agentModelCatalog: "agentero-agent-model-catalog",
+	agentAcpCommands: "agentero-agent-acp-commands",
 	composerQuickActions: "agentero.composer-quick-actions.v1",
 	composerStatePrefix: "agentero-agent-composer-state-v1",
 	agentHistoryTitles: "agentero.agent-history-titles.v1",

@@ -11,6 +11,7 @@ import {
 } from "@/generated/bindings";
 import i18n from "@/i18n";
 import type { ChatVisualAnnotation, PromptImage } from "@/lib/agent/api-types";
+import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { callCommand } from "@/lib/platform/ipc";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
@@ -49,6 +50,7 @@ export type AgentTemplate =
 	| "codebuddy"
 	| "qoder-cn"
 	| "zhihu"
+	| "agentero"
 	| "custom";
 
 /**
@@ -944,6 +946,7 @@ export type WarmResult = {
 	ok: boolean;
 	models?: AgentModelsEvent | null;
 	collaboration?: AgentCollaborationEvent | null;
+	commands?: AgentCommand[] | null;
 	usageUsed?: number | null;
 	usageSize?: number | null;
 	error?: string | null;
@@ -1407,6 +1410,52 @@ export function saveModelCatalog(
 	);
 	map[agentId] = catalog;
 	writeJsonStorage(MODEL_CATALOG_KEY, map);
+}
+
+export function clearModelCatalog(agentId: string): void {
+	const map = readJsonStorage<Record<string, CachedModelCatalog>>(
+		MODEL_CATALOG_KEY,
+		{},
+	);
+	if (!(agentId in map)) return;
+	delete map[agentId];
+	writeJsonStorage(MODEL_CATALOG_KEY, map);
+}
+
+const ACP_COMMANDS_KEY = STORAGE_KEYS.agentAcpCommands;
+
+/** Cached ACP slash commands per agent so `/` populates before warm finishes. */
+export function loadCachedAcpCommands(agentId: string | null): AcpCommand[] {
+	if (!agentId) return [];
+	const map = readJsonStorage<Record<string, AcpCommand[]>>(
+		ACP_COMMANDS_KEY,
+		{},
+	);
+	const list = map[agentId];
+	if (!Array.isArray(list)) return [];
+	return list.filter(
+		(item): item is AcpCommand =>
+			Boolean(item) &&
+			typeof item === "object" &&
+			typeof item.id === "string" &&
+			typeof item.name === "string" &&
+			(item.prefix === "/" || item.prefix === "$") &&
+			typeof item.title === "string" &&
+			typeof item.description === "string",
+	);
+}
+
+export function saveCachedAcpCommands(
+	agentId: string,
+	commands: AcpCommand[],
+): void {
+	if (!agentId) return;
+	const map = readJsonStorage<Record<string, AcpCommand[]>>(
+		ACP_COMMANDS_KEY,
+		{},
+	);
+	map[agentId] = commands;
+	writeJsonStorage(ACP_COMMANDS_KEY, map);
 }
 
 export function isAgentAuthFailure(error?: string | null): boolean {
