@@ -204,6 +204,20 @@ impl AppSettingsStore {
             .unwrap_or_else(default_layout_backend)
     }
 
+    /// Remote layout-analysis parallelism (1–3; out-of-range values clamp).
+    pub fn layout_remote_concurrency(&self) -> usize {
+        self.inner
+            .lock()
+            .ok()
+            .map(|guard| {
+                guard
+                    .layout
+                    .remote_concurrency
+                    .clamp(1, MAX_REMOTE_LAYOUT_CONCURRENCY) as usize
+            })
+            .unwrap_or_else(|| default_remote_layout_concurrency() as usize)
+    }
+
     /// Magic-wand / import parallelism, seeded into the JobCenter `Import` cap.
     pub fn batch_import_concurrency(&self) -> usize {
         self.inner

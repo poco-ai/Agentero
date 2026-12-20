@@ -604,6 +604,11 @@ pub(super) fn normalize(s: &mut AppSettings) {
     if !PARSER_BACKENDS.contains(&s.layout.parser_backend.as_str()) {
         s.layout.parser_backend = default_parser_backend();
     }
+    if s.layout.remote_concurrency < 1
+        || s.layout.remote_concurrency > MAX_REMOTE_LAYOUT_CONCURRENCY
+    {
+        s.layout.remote_concurrency = default_remote_layout_concurrency();
+    }
     normalize_layout_provider_configs(&mut s.layout.provider_configs);
     s.dismissed_reminders =
         normalize_dismissed_reminders(std::mem::take(&mut s.dismissed_reminders));

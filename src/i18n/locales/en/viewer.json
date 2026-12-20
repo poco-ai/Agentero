@@ -413,6 +413,7 @@
 		"forceReanalyzeFailed": "Could not re-run layout analysis",
 		"analyzing": "Analyzing layout…",
 		"analyzingSegment": "Analyzing layout, segment {{index}}/{{total}}…",
+		"switchingProvider": "{{from}} unavailable, switching to {{to}}…",
 		"queued": "Waiting to analyze layout…",
 		"progressPages": "{{page}} / {{total}} pages",
 		"progressPct": "{{pct}}%",

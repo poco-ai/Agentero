@@ -18,6 +18,124 @@ pub mod mineru;
 pub mod openai_compatible;
 pub mod paddle;
 
+/// Domain error code emitted when a remote layout provider fails due to
+/// availability, throttling, timeout, or a clearly transient upstream failure.
+pub const LAYOUT_PROVIDER_UNAVAILABLE_CODE: &str = "layout_provider_unavailable";
+
+pub(crate) fn provider_unavailable(message: impl Into<String>) -> AppError {
+    AppError::domain(LAYOUT_PROVIDER_UNAVAILABLE_CODE, message)
+}
+
+pub(crate) fn is_failover_http_status(status: reqwest::StatusCode) -> bool {
+    status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+}
+
+pub(crate) fn reqwest_error(context: &str, err: reqwest::Error) -> AppError {
+    let failover = !err.is_builder()
+        && (err.is_timeout()
+            || err.is_connect()
+            || err.is_request()
+            || err.is_body()
+            || err.is_decode());
+    let msg = format!("{context}: {}", err.without_url());
+    if failover {
+        provider_unavailable(msg)
+    } else {
+        AppError::message(msg)
+    }
+}
+
+fn has_status_code(text: &str, codes: &[&str]) -> bool {
+    const PREFIXES: &[&str] = &[
+        "http ",
+        "status ",
+        "status code ",
+        "code ",
+        "状态码 ",
+        "状态码",
+    ];
+    codes.iter().any(|code| {
+        PREFIXES.iter().any(|prefix| {
+            let needle = format!("{prefix}{code}");
+            let mut rest = text;
+            while let Some(idx) = rest.find(&needle) {
+                let after = &rest[idx + needle.len()..];
+                if !after.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                    return true;
+                }
+                rest = after;
+            }
+            false
+        })
+    })
+}
+
+pub(crate) fn is_transient_job_error_msg(msg: &str) -> bool {
+    let trimmed = msg.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if has_status_code(&lower, &["400", "401", "403", "404", "413", "422"])
+        || has_status_code(trimmed, &["400", "401", "403", "404", "413", "422"])
+        || ["bad request", "invalid parameter", "invalid timeout"]
+            .iter()
+            .any(|m| lower.contains(m))
+    {
+        return false;
+    }
+    has_status_code(&lower, &["429", "500", "502", "503", "504"])
+        || has_status_code(trimmed, &["429", "500", "502", "503", "504"])
+        || [
+            "too many requests",
+            "rate limit",
+            "service unavailable",
+            "temporarily unavailable",
+            "internal server error",
+            "bad gateway",
+            "gateway timeout",
+            "request timeout",
+            "read timeout",
+            "connect timeout",
+            "upstream timeout",
+            "server busy",
+            "overloaded",
+            "timed out",
+        ]
+        .iter()
+        .any(|m| lower.contains(m))
+        || [
+            "服务不可用",
+            "服务繁忙",
+            "请求过于频繁",
+            "限流",
+            "请求超时",
+            "连接超时",
+            "响应超时",
+            "任务超时",
+            "系统繁忙",
+        ]
+        .iter()
+        .any(|m| trimmed.contains(m))
+}
+
+pub(crate) fn classify_job_failure(prefix: &str, msg: &str) -> AppError {
+    let full = format!("{prefix}: {msg}");
+    if is_transient_job_error_msg(msg) {
+        provider_unavailable(full)
+    } else {
+        AppError::message(full)
+    }
+}
+
+pub(crate) fn wrap_preserving_code(error: &AppError, message: String) -> AppError {
+    if error.code() == LAYOUT_PROVIDER_UNAVAILABLE_CODE {
+        AppError::domain(LAYOUT_PROVIDER_UNAVAILABLE_CODE, message)
+    } else {
+        AppError::message(message)
+    }
+}
+
 /// Cloud-job progress callback: `(phase, extracted_pages, total_pages)`.
 pub(crate) type ProgressFn<'a> = &'a (dyn Fn(&str, Option<u64>, Option<u64>) + Send + Sync);
 /// Cooperative-cancel check polled between cloud-job phases.
@@ -180,6 +298,10 @@ pub struct LayoutRemoteProbeArgs {
 #[serde(rename_all = "camelCase")]
 pub struct LayoutRemoteProbeResult {
     pub job_id: String,
+    /// Available model ids from `GET {base}/models` (OpenAI-compatible only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub models: Option<Vec<String>>,
 }
 
 /// Per-request payload cap for whole-PDF uploads, measured in base64 chars.
@@ -209,7 +331,33 @@ fn prepare_pdf_upload(
 
 #[cfg(test)]
 mod tests {
-    use super::prepare_pdf_upload;
+    use super::{is_transient_job_error_msg, prepare_pdf_upload};
+
+    #[test]
+    fn transient_job_error_classification_is_positive_only() {
+        for msg in [
+            "OCR服务请求失败，状态码 500",
+            "HTTP 503 Service Unavailable",
+            "status 429 too many requests",
+            "gateway timeout",
+        ] {
+            assert!(is_transient_job_error_msg(msg), "expected transient: {msg}");
+        }
+        for msg in [
+            "",
+            "unknown error",
+            "code 50001",
+            "HTTP 401: token timeout",
+            "status code 403: rate limit",
+            "quota exceeded",
+            "cancelled",
+        ] {
+            assert!(
+                !is_transient_job_error_msg(msg),
+                "expected non-failover: {msg}"
+            );
+        }
+    }
 
     #[test]
     fn pdf_upload_preserves_validation_and_filename_defaults() {

@@ -905,6 +905,15 @@
 			"llamaparse": "LlamaParse",
 			"openaiCompatible": "OpenAI-compatible"
 		},
+		"remoteConcurrency": {
+			"label": "Remote layout concurrency",
+			"help": "Max remote layout-analysis jobs running at once (1–3). On-device analysis stays serial at 1.",
+			"value": "{{value}} at a time"
+		},
+		"autoFailover": {
+			"label": "Auto-switch backup provider",
+			"help": "When the selected remote layout provider is unavailable, try each remaining configured cloud provider with an API key once without repeated retries. Documents will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded as both primary and backup."
+		},
 		"menusHint": "Only configured providers are listed here. If Paddle, MinerU, or LlamaParse is missing, configure it below and save — it becomes selectable once the check passes.",
 		"providerConfig": {
 			"section": "Provider settings",
@@ -938,7 +947,9 @@
 			},
 			"model": {
 				"label": "Model",
-				"presetsAria": "Model presets"
+				"presetsAria": "Model presets",
+				"refreshAria": "Fetch available cloud models",
+				"refreshEmpty": "Endpoint responded, but no model list was returned."
 			},
 			"tier": {
 				"label": "Tier",

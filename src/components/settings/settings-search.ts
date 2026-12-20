@@ -190,7 +190,12 @@ const CATALOG = {
 	],
 	layout: [
 		{
-			labels: ["layout.backend.label", "layout.parserBackend.label"],
+			labels: [
+				"layout.backend.label",
+				"layout.parserBackend.label",
+				"layout.remoteConcurrency.label",
+				"layout.autoFailover.label",
+			],
 		},
 		{
 			group: "layout.providerConfig.section",

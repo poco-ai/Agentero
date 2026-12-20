@@ -78,9 +78,11 @@ import {
 	PARSER_PROVIDERS,
 	type ProviderCardDescriptor,
 } from "@/lib/pdf/layout/providers";
+import { hasAutoFailoverBackup } from "@/lib/pdf/layout/remote-failover";
 import {
 	errorMessage,
 	notifyError,
+	notifyInfo,
 	notifySuccess,
 } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
@@ -95,6 +97,7 @@ import {
 	LAYOUT_PROVIDER_DOCS_URLS,
 	type LayoutProviderConfig,
 	type LayoutProviderId,
+	MAX_REMOTE_LAYOUT_CONCURRENCY,
 	MINERU_LANGUAGES,
 	PARSER_BACKENDS,
 	PROVIDER_MODEL_PRESETS,
@@ -156,6 +159,7 @@ export function LayoutPane({
 	// app cannot do MinerU". Explain the ordering where the user looks first,
 	// and drop the hint once any provider is usable.
 	const noProviderReady = !hasReadyProvider(cards, layout.providerConfigs);
+	const canEnableAutoFailover = hasAutoFailoverBackup(layout);
 	const backendOptions = Object.values(LAYOUT_PROVIDERS).filter(
 		(descriptor) => {
 			if (!isRemoteLayoutProvider(descriptor)) return true;
@@ -291,6 +295,67 @@ export function LayoutPane({
 							))}
 						</SelectContent>
 					</Select>
+				</SettingsRow>
+				<SettingsRow
+					label={
+						<HelpLabel
+							label={t("layout.remoteConcurrency.label")}
+							help={t("layout.remoteConcurrency.help")}
+						/>
+					}
+					htmlFor="layout-remote-concurrency"
+				>
+					<Select
+						value={String(layout.remoteConcurrency)}
+						disabled={layout.backend === "local"}
+						onValueChange={(value) => {
+							const parsed = Number(value);
+							if (
+								Number.isInteger(parsed) &&
+								parsed >= 1 &&
+								parsed <= MAX_REMOTE_LAYOUT_CONCURRENCY
+							) {
+								patch({ layout: { ...layout, remoteConcurrency: parsed } });
+							}
+						}}
+					>
+						<SelectTrigger
+							id="layout-remote-concurrency"
+							size="sm"
+							className="min-w-[200px] max-w-[280px]"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent className="max-h-72">
+							{Array.from(
+								{ length: MAX_REMOTE_LAYOUT_CONCURRENCY },
+								(_, index) => index + 1,
+							).map((value) => (
+								<SelectItem key={value} value={String(value)}>
+									{t("layout.remoteConcurrency.value", { value })}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</SettingsRow>
+				<SettingsRow
+					label={
+						<HelpLabel
+							label={t("layout.autoFailover.label")}
+							help={t("layout.autoFailover.help")}
+						/>
+					}
+					htmlFor="layout-auto-failover"
+				>
+					<Switch
+						id="layout-auto-failover"
+						size="sm"
+						checked={layout.autoFailover}
+						disabled={!layout.autoFailover && !canEnableAutoFailover}
+						onCheckedChange={(checked) =>
+							patch({ layout: { ...layout, autoFailover: checked === true } })
+						}
+					/>
 				</SettingsRow>
 			</SettingsGroup>
 
@@ -471,10 +536,15 @@ function ProviderConfigCard({
 	const stored = layout.providerConfigs[provider.id] ?? EMPTY_PROVIDER_CONFIG;
 	const [draft, setDraft] = useState<Partial<LayoutProviderConfig>>({});
 	const [status, setStatus] = useState<ProbeStatus>("idle");
+	const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 	const probeAbortRef = useRef<AbortController | null>(null);
 
+	const canFetchModels = provider.id === "openaiCompatible";
 	const modelPresets = PROVIDER_MODEL_PRESETS[provider.id] ?? [];
+	const availableModels = canFetchModels
+		? [...new Set([...discoveredModels, ...modelPresets])]
+		: modelPresets;
 	// Empty stored value means "use the engine default": show that default as
 	// the actual input value so the card looks ready to use.
 	const defaultModel = modelPresets[0] ?? "";
@@ -503,23 +573,36 @@ function ProviderConfigCard({
 		selfHosted: displaySelfHosted,
 	});
 
+	const hasUnsavedEndpoint =
+		draft.apiKey !== undefined || draft.baseUrl !== undefined;
+	const canRefreshModels =
+		canFetchModels && configured && !hasUnsavedEndpoint && status !== "probing";
+
 	const runProbe = useCallback(
-		(apiKey: string) => {
+		(apiKey?: string, mode: "save" | "refresh" = "save") => {
 			if (!isTauri()) return;
 			probeAbortRef.current?.abort();
 			const ac = new AbortController();
 			probeAbortRef.current = ac;
 			setStatus("probing");
-			// Mask → Host resolves the stored token; plaintext draft → test pre-save.
 			void probeLayoutProvider(provider.id, apiKey).then((result) => {
 				if (ac.signal.aborted) return;
 				setStatus(result.ok ? "ok" : "fail");
+				if (result.ok) {
+					const models = result.models ?? [];
+					setDiscoveredModels(models);
+					if (mode === "refresh" && models.length === 0) {
+						notifyInfo(t("layout.providerConfig.model.refreshEmpty"));
+					}
+				} else {
+					setDiscoveredModels([]);
+				}
 				// The dot alone cannot say why; surface the Host's reason so a
 				// failed probe is actionable instead of a silent grey dot.
 				if (!result.ok && result.error) notifyError(result.error);
 			});
 		},
-		[provider.id],
+		[provider.id, t],
 	);
 
 	/**
@@ -579,10 +662,11 @@ function ProviderConfigCard({
 			patch({ layout: displayLayout });
 			setDraft({});
 			if (!ready) {
+				setDiscoveredModels([]);
 				setStatus("idle");
 				return;
 			}
-			runProbe(apiKey);
+			runProbe(undefined, "save");
 		},
 		[
 			displayBaseUrl,
@@ -677,6 +761,9 @@ function ProviderConfigCard({
 							autoComplete="off"
 							onChange={(e) => {
 								const next = e.target.value;
+								probeAbortRef.current?.abort();
+								setDiscoveredModels([]);
+								setStatus("idle");
 								if (!next.trim()) {
 									setDraft((prev) => ({ ...prev, apiKey: "" }));
 									// Clear immediately — do not wait for Confirm.
@@ -721,9 +808,12 @@ function ProviderConfigCard({
 							className={PROVIDER_INPUT_CLASS}
 							spellCheck={false}
 							autoComplete="off"
-							onChange={(e) =>
-								setDraft((prev) => ({ ...prev, baseUrl: e.target.value }))
-							}
+							onChange={(e) => {
+								probeAbortRef.current?.abort();
+								setDiscoveredModels([]);
+								setStatus("idle");
+								setDraft((prev) => ({ ...prev, baseUrl: e.target.value }));
+							}}
 						/>
 					</ProviderFieldRow>
 				) : null}
@@ -736,67 +826,89 @@ function ProviderConfigCard({
 						}
 						htmlFor={`layout-provider-${provider.id}-model`}
 					>
-						{modelPresets.length > 0 ? (
-							<div className="relative min-w-0 flex-1">
-								<Input
-									id={`layout-provider-${provider.id}-model`}
-									type="text"
-									value={displayModel}
-									placeholder={modelPresets[0]}
-									className={cn(PROVIDER_INPUT_CLASS, "w-full pr-7")}
-									spellCheck={false}
-									autoComplete="off"
-									onChange={(e) =>
-										setDraft((prev) => ({ ...prev, model: e.target.value }))
-									}
-								/>
-								<DropdownMenu>
-									<DropdownMenuTrigger asChild>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-xs"
-											className="absolute top-1/2 right-1 size-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-											aria-label={t(
-												provider.id === "llamaparse"
-													? "layout.providerConfig.tier.presetsAria"
-													: "layout.providerConfig.model.presetsAria",
-											)}
-											title={t(
-												provider.id === "llamaparse"
-													? "layout.providerConfig.tier.presetsAria"
-													: "layout.providerConfig.model.presetsAria",
-											)}
+						{availableModels.length > 0 ? (
+							<div className="flex min-w-0 flex-1 items-center gap-1">
+								<div className="relative min-w-0 flex-1">
+									<Input
+										id={`layout-provider-${provider.id}-model`}
+										type="text"
+										value={displayModel}
+										placeholder={availableModels[0]}
+										className={cn(PROVIDER_INPUT_CLASS, "w-full pr-7")}
+										spellCheck={false}
+										autoComplete="off"
+										onChange={(e) =>
+											setDraft((prev) => ({ ...prev, model: e.target.value }))
+										}
+									/>
+									<DropdownMenu>
+										<DropdownMenuTrigger asChild>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												className="absolute top-1/2 right-1 size-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+												aria-label={t(
+													provider.id === "llamaparse"
+														? "layout.providerConfig.tier.presetsAria"
+														: "layout.providerConfig.model.presetsAria",
+												)}
+												title={t(
+													provider.id === "llamaparse"
+														? "layout.providerConfig.tier.presetsAria"
+														: "layout.providerConfig.model.presetsAria",
+												)}
+											>
+												<ChevronDown className="size-3.5" aria-hidden />
+											</Button>
+										</DropdownMenuTrigger>
+										<DropdownMenuContent
+											align="end"
+											className="w-auto min-w-52 max-w-72"
 										>
-											<ChevronDown className="size-3.5" aria-hidden />
-										</Button>
-									</DropdownMenuTrigger>
-									<DropdownMenuContent
-										align="end"
-										className="w-auto min-w-52 max-w-72"
+											{availableModels.map((preset) => {
+												const selected = displayModel.trim() === preset;
+												return (
+													<DropdownMenuItem
+														key={preset}
+														className="flex items-center justify-between gap-2 font-mono text-xs"
+														onSelect={() =>
+															setDraft((prev) => ({ ...prev, model: preset }))
+														}
+													>
+														<span className="truncate">{preset}</span>
+														{selected ? (
+															<Check
+																className="size-3.5 shrink-0 text-primary"
+																aria-hidden
+															/>
+														) : null}
+													</DropdownMenuItem>
+												);
+											})}
+										</DropdownMenuContent>
+									</DropdownMenu>
+								</div>
+								{canFetchModels ? (
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+										disabled={!canRefreshModels}
+										aria-label={t("layout.providerConfig.model.refreshAria")}
+										title={t("layout.providerConfig.model.refreshAria")}
+										onClick={() => runProbe(undefined, "refresh")}
 									>
-										{modelPresets.map((preset) => {
-											const selected = displayModel.trim() === preset;
-											return (
-												<DropdownMenuItem
-													key={preset}
-													className="flex items-center justify-between gap-2 font-mono text-xs"
-													onSelect={() =>
-														setDraft((prev) => ({ ...prev, model: preset }))
-													}
-												>
-													<span className="truncate">{preset}</span>
-													{selected ? (
-														<Check
-															className="size-3.5 shrink-0 text-primary"
-															aria-hidden
-														/>
-													) : null}
-												</DropdownMenuItem>
-											);
-										})}
-									</DropdownMenuContent>
-								</DropdownMenu>
+										<RefreshCw
+											className={cn(
+												"size-3.5",
+												status === "probing" && "animate-spin",
+											)}
+											aria-hidden
+										/>
+									</Button>
+								) : null}
 							</div>
 						) : (
 							<Input

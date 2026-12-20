@@ -92,7 +92,7 @@ export const commands = {
 	 * settled request ids are a no-op so unmount cleanup can fire unconditionally.
 	 */
 	layoutRemoteCancel: (requestId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_cancel", { requestId }, options)),
-	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
+	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
 	agentListAgents: (options?: InvokeOptions) => typedError<AgentListResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_agents", undefined, options)),
 	agentListSkills: (vaultPath: string | null, options?: InvokeOptions) => typedError<AgentSkill_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_skills", { vaultPath }, options)),
 	agentScanCatalog: (options?: InvokeOptions) => typedError<CatalogScanResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_scan_catalog", undefined, options)),
@@ -6658,8 +6658,18 @@ export type LayoutRemoteProbeArgs_Serialize = {
 	provider: string | null,
 };
 
-export type LayoutRemoteProbeResult = {
+export type LayoutRemoteProbeResult = LayoutRemoteProbeResult_Serialize | LayoutRemoteProbeResult_Deserialize;
+
+export type LayoutRemoteProbeResult_Deserialize = {
 	jobId: string,
+	/**  Available model ids from `GET {base}/models` (OpenAI-compatible only). */
+	models?: string[] | null,
+};
+
+export type LayoutRemoteProbeResult_Serialize = {
+	jobId: string,
+	/**  Available model ids from `GET {base}/models` (OpenAI-compatible only). */
+	models?: string[],
 };
 
 /**
@@ -6713,6 +6723,17 @@ export type LayoutSettings_Deserialize = {
 	 *  `openaiCompatible` | `agentero` (built-in).
 	 */
 	parserBackend?: string,
+	/**
+	 *  Concurrent remote layout-analysis jobs (1–3, default 1). Local ONNX
+	 *  stays serial at 1.
+	 */
+	remoteConcurrency?: number,
+	/**
+	 *  Try each remaining ready cloud provider once when the selected remote
+	 *  layout provider is unavailable (default off: cross-provider upload &
+	 *  billing; excludes self-hosted MinerU).
+	 */
+	autoFailover?: boolean,
 	providerConfigs?: { [key in string]: LayoutProviderConfig_Deserialize },
 };
 
@@ -6728,6 +6749,17 @@ export type LayoutSettings_Serialize = {
 	 *  `openaiCompatible` | `agentero` (built-in).
 	 */
 	parserBackend: string,
+	/**
+	 *  Concurrent remote layout-analysis jobs (1–3, default 1). Local ONNX
+	 *  stays serial at 1.
+	 */
+	remoteConcurrency: number,
+	/**
+	 *  Try each remaining ready cloud provider once when the selected remote
+	 *  layout provider is unavailable (default off: cross-provider upload &
+	 *  billing; excludes self-hosted MinerU).
+	 */
+	autoFailover: boolean,
 	providerConfigs: { [key in string]: LayoutProviderConfig_Serialize },
 };
 

@@ -258,17 +258,20 @@ async fn submit_job(
         .multipart(form)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Paddle job submit failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("Paddle job submit failed", e))?;
     let status = response.status();
     let text = response
         .text()
         .await
-        .map_err(|e| AppError::message(format!("Paddle response read failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("Paddle response read failed", e))?;
     if !status.is_success() {
         let snippet = http::http_err_snippet(&text);
-        return Err(AppError::message(format!(
-            "Paddle job submit failed (HTTP {status}): {snippet}"
-        )));
+        let msg = format!("Paddle job submit failed (HTTP {status}): {snippet}");
+        return Err(if super::is_failover_http_status(status) {
+            super::provider_unavailable(msg)
+        } else {
+            AppError::message(msg)
+        });
     }
     let created: Value = serde_json::from_str(&text)
         .map_err(|e| AppError::message(format!("Unexpected Paddle response: {e}")))?;
@@ -326,7 +329,7 @@ pub async fn run_paddle_ocr_job(
             return Err(AppError::message(CANCELLED_MESSAGE));
         }
         if started.elapsed() > CLOUD_JOB_DEADLINE {
-            return Err(AppError::message("Paddle job timed out"));
+            return Err(super::provider_unavailable("Paddle job timed out"));
         }
         tokio::time::sleep(CLOUD_POLL_INTERVAL).await;
         let poll = client
@@ -334,17 +337,20 @@ pub async fn run_paddle_ocr_job(
             .header("Authorization", &auth)
             .send()
             .await
-            .map_err(|e| AppError::message(format!("Paddle job poll failed: {e}")))?;
+            .map_err(|e| super::reqwest_error("Paddle job poll failed", e))?;
         let poll_status = poll.status();
         let poll_text = poll
             .text()
             .await
-            .map_err(|e| AppError::message(format!("Paddle poll read failed: {e}")))?;
+            .map_err(|e| super::reqwest_error("Paddle poll read failed", e))?;
         if !poll_status.is_success() {
             let snippet = http::http_err_snippet(&poll_text);
-            return Err(AppError::message(format!(
-                "Paddle job poll failed (HTTP {poll_status}): {snippet}"
-            )));
+            let msg = format!("Paddle job poll failed (HTTP {poll_status}): {snippet}");
+            return Err(if super::is_failover_http_status(poll_status) {
+                super::provider_unavailable(msg)
+            } else {
+                AppError::message(msg)
+            });
         }
         let poll_value: Value = serde_json::from_str(&poll_text)
             .map_err(|e| AppError::message(format!("Unexpected Paddle poll response: {e}")))?;
@@ -372,12 +378,15 @@ pub async fn run_paddle_ocr_job(
                 progress("done", extracted, total);
                 break (url, data.get("dataInfo").cloned());
             }
+            "cancelled" | "canceled" => {
+                return Err(AppError::message("Paddle job cancelled"));
+            }
             "failed" => {
                 let msg = data
                     .get("errorMsg")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown error");
-                return Err(AppError::message(format!("Paddle job failed: {msg}")));
+                return Err(super::classify_job_failure("Paddle job failed", msg));
             }
             _ => progress(&state, extracted, total),
         }
@@ -389,16 +398,19 @@ pub async fn run_paddle_ocr_job(
         .get(&json_url)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("Paddle result download failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("Paddle result download failed", e))?;
     let result_status = result_response.status();
     let result_text = result_response
         .text()
         .await
-        .map_err(|e| AppError::message(format!("Paddle result read failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("Paddle result read failed", e))?;
     if !result_status.is_success() {
-        return Err(AppError::message(format!(
-            "Paddle result download failed (HTTP {result_status})"
-        )));
+        let msg = format!("Paddle result download failed (HTTP {result_status})");
+        return Err(if super::is_failover_http_status(result_status) {
+            super::provider_unavailable(msg)
+        } else {
+            AppError::message(msg)
+        });
     }
 
     // Keep the raw JSONL for diagnosis (scale/field issues), but only on demand:
@@ -553,7 +565,10 @@ async fn probe(
         PaddleJobPurpose::Layout,
     )
     .await?;
-    Ok(LayoutRemoteProbeResult { job_id })
+    Ok(LayoutRemoteProbeResult {
+        job_id,
+        models: None,
+    })
 }
 
 #[cfg(test)]

@@ -73,8 +73,17 @@ export function isMineruLanguage(value: string): boolean {
 export type LayoutSettings = {
 	backend: LayoutBackend;
 	parserBackend: ParserBackend;
+	/** Concurrent remote layout-analysis jobs (1–3, default 1). Local stays 1. */
+	remoteConcurrency: number;
+	/**
+	 * When the selected remote layout provider is unavailable, try each
+	 * remaining ready cloud provider once (excludes self-hosted MinerU).
+	 */
+	autoFailover: boolean;
 	providerConfigs: Partial<Record<LayoutProviderId, LayoutProviderConfig>>;
 };
+
+export const MAX_REMOTE_LAYOUT_CONCURRENCY = HOST_SETTINGS.maxRemoteConcurrency;
 
 export const DEFAULT_LAYOUT_SETTINGS: LayoutSettings = HOST_SETTINGS.layout;
 

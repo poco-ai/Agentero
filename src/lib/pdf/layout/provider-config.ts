@@ -110,7 +110,11 @@ export async function persistLayoutProviderConfig(opts: {
 }
 
 /** Outcome of one connectivity probe. `error` is the Host's message, if any. */
-export type LayoutProbeOutcome = { ok: boolean; error?: string };
+export type LayoutProbeOutcome = {
+	ok: boolean;
+	error?: string;
+	models?: string[];
+};
 
 /**
  * One-shot connectivity probe through the Host. A masked key is resolved
@@ -119,18 +123,21 @@ export type LayoutProbeOutcome = { ok: boolean; error?: string };
  */
 export async function probeLayoutProvider(
 	provider: LayoutProviderId,
-	apiKey: string,
+	apiKey?: string,
 ): Promise<LayoutProbeOutcome> {
 	if (!isTauri()) return { ok: false };
-	const base64 = tinyProbeJpegBase64();
-	if (!base64) return { ok: false, error: "probe image unavailable" };
+	const base64 =
+		provider === "openaiCompatible" ? "" : (tinyProbeJpegBase64() ?? "");
+	if (provider !== "openaiCompatible" && !base64) {
+		return { ok: false, error: "probe image unavailable" };
+	}
 	try {
-		await invokeLayoutRemoteProbe({
+		const res = await invokeLayoutRemoteProbe({
 			provider,
 			imageBase64: base64,
-			apiKey: apiKey.trim() || undefined,
+			apiKey: apiKey?.trim() || undefined,
 		});
-		return { ok: true };
+		return { ok: true, models: res.models };
 	} catch (err) {
 		return { ok: false, error: errorMessage(err) };
 	}

@@ -44,6 +44,7 @@ import {
 	isMineruLanguage,
 	isParserBackend,
 	type LayoutSettings,
+	MAX_REMOTE_LAYOUT_CONCURRENCY,
 } from "@/lib/settings/pdf-layout";
 import { migrateBilingualViews } from "@/lib/settings/pdf-view-mode-storage";
 import { normalizeShortcutOverrides } from "@/lib/settings/shortcut-bindings";
@@ -1052,6 +1053,17 @@ function normalizeLayoutSettings(
 	}
 	if (isParserBackend(raw.parserBackend)) {
 		base.parserBackend = raw.parserBackend;
+	}
+	if (
+		typeof raw.remoteConcurrency === "number" &&
+		Number.isInteger(raw.remoteConcurrency) &&
+		raw.remoteConcurrency >= 1 &&
+		raw.remoteConcurrency <= MAX_REMOTE_LAYOUT_CONCURRENCY
+	) {
+		base.remoteConcurrency = raw.remoteConcurrency;
+	}
+	if (typeof raw.autoFailover === "boolean") {
+		base.autoFailover = raw.autoFailover;
 	}
 	base.providerConfigs = normalizeLayoutProviderConfigs(
 		(raw as { providerConfigs?: unknown }).providerConfigs,

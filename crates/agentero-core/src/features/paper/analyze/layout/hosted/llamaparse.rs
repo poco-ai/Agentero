@@ -160,12 +160,15 @@ fn http_api_error(context: &str, status: StatusCode, body: &str) -> AppError {
         ));
     }
     let detail = extract_error_detail(body);
-    if detail.is_empty() {
-        AppError::message(format!("LlamaParse {context} failed (HTTP {status})"))
+    let msg = if detail.is_empty() {
+        format!("LlamaParse {context} failed (HTTP {status})")
     } else {
-        AppError::message(format!(
-            "LlamaParse {context} failed (HTTP {status}): {detail}"
-        ))
+        format!("LlamaParse {context} failed (HTTP {status}): {detail}")
+    };
+    if super::is_failover_http_status(status) {
+        super::provider_unavailable(msg)
+    } else {
+        AppError::message(msg)
     }
 }
 
@@ -174,12 +177,14 @@ enum JobStatus {
     InProgress,
     Done,
     Failed,
+    Cancelled,
 }
 
 fn classify_job_status(status: &str) -> JobStatus {
     match status.trim().to_ascii_lowercase().as_str() {
         "completed" | "success" | "partial_success" => JobStatus::Done,
-        "failed" | "error" | "cancelled" | "canceled" => JobStatus::Failed,
+        "cancelled" | "canceled" => JobStatus::Cancelled,
+        "failed" | "error" => JobStatus::Failed,
         // PENDING / RUNNING / PROCESSING / QUEUED (or transient empty)
         _ => JobStatus::InProgress,
     }
@@ -199,7 +204,7 @@ async fn read_capped_bytes(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| AppError::message(format!("LlamaParse {what} read failed: {e}")))?
+        .map_err(|e| super::reqwest_error(&format!("LlamaParse {what} read failed"), e))?
     {
         if out.len().saturating_add(chunk.len()) > max_bytes {
             return Err(AppError::message(format!("LlamaParse {what} is too large")));
@@ -232,12 +237,12 @@ async fn upload_file(
         .multipart(form)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("LlamaParse file upload failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("LlamaParse file upload failed", e))?;
     let status = response.status();
     let text = response
         .text()
         .await
-        .map_err(|e| AppError::message(format!("LlamaParse file upload read failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("LlamaParse file upload read failed", e))?;
     if !status.is_success() {
         return Err(http_api_error("file upload", status, &text));
     }
@@ -277,12 +282,12 @@ async fn create_parse_job(
         .json(&payload)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("LlamaParse job submit failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("LlamaParse job submit failed", e))?;
     let status = response.status();
     let text = response
         .text()
         .await
-        .map_err(|e| AppError::message(format!("LlamaParse job submit read failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("LlamaParse job submit read failed", e))?;
     if !status.is_success() {
         return Err(http_api_error("job submit", status, &text));
     }
@@ -383,7 +388,7 @@ async fn run_llamaparse_extract_unshared(
                 "llamaparse job {job_id} timed out after {:?}",
                 started.elapsed()
             );
-            return Err(AppError::message(format!(
+            return Err(super::provider_unavailable(format!(
                 "LlamaParse job timed out (job {job_id}, status {last_status})"
             )));
         }
@@ -397,12 +402,12 @@ async fn run_llamaparse_extract_unshared(
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| AppError::message(format!("LlamaParse job poll failed: {e}")))?;
+            .map_err(|e| super::reqwest_error("LlamaParse job poll failed", e))?;
         let poll_status = poll.status();
         let poll_text = poll
             .text()
             .await
-            .map_err(|e| AppError::message(format!("LlamaParse poll read failed: {e}")))?;
+            .map_err(|e| super::reqwest_error("LlamaParse poll read failed", e))?;
         if !poll_status.is_success() {
             return Err(http_api_error("job poll", poll_status, &poll_text));
         }
@@ -424,6 +429,11 @@ async fn run_llamaparse_extract_unshared(
         }
         match classify_job_status(&status) {
             JobStatus::Done => break,
+            JobStatus::Cancelled => {
+                return Err(AppError::message(format!(
+                    "LlamaParse job cancelled: {status}"
+                )));
+            }
             JobStatus::Failed => {
                 let reason = job_error_from_poll(&poll_body).unwrap_or_else(|| {
                     if status.trim().is_empty() {
@@ -432,9 +442,10 @@ async fn run_llamaparse_extract_unshared(
                         status
                     }
                 });
-                return Err(AppError::message(format!(
-                    "LlamaParse job failed: {reason}"
-                )));
+                return Err(super::classify_job_failure(
+                    "LlamaParse job failed",
+                    &reason,
+                ));
             }
             JobStatus::InProgress => {
                 let phase = if status.trim().is_empty() {
@@ -464,7 +475,7 @@ async fn run_llamaparse_extract_unshared(
         ])
         .send()
         .await
-        .map_err(|e| AppError::message(format!("LlamaParse result fetch failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("LlamaParse result fetch failed", e))?;
     let status = response.status();
     let bytes = read_capped_bytes(response, MAX_RESULT_JSON_BYTES, "result").await?;
     let text = String::from_utf8(bytes)
@@ -1352,6 +1363,7 @@ fn classify_probe_response(
         }
         return Ok(LayoutRemoteProbeResult {
             job_id: "llamaparse-probe-ok".to_string(),
+            models: None,
         });
     }
     Err(http_api_error("probe", status, body))
@@ -1665,8 +1677,15 @@ mod tests {
         for done in ["COMPLETED", "completed", "Success", "PARTIAL_SUCCESS"] {
             assert_eq!(classify_job_status(done), JobStatus::Done, "{done}");
         }
-        for failed in ["FAILED", "error", "CANCELLED", "canceled"] {
+        for failed in ["FAILED", "error"] {
             assert_eq!(classify_job_status(failed), JobStatus::Failed, "{failed}");
+        }
+        for cancelled in ["CANCELLED", "canceled"] {
+            assert_eq!(
+                classify_job_status(cancelled),
+                JobStatus::Cancelled,
+                "{cancelled}"
+            );
         }
         for active in ["PENDING", "running", "PROCESSING", "queued", ""] {
             assert_eq!(
