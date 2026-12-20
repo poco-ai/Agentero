@@ -210,6 +210,7 @@ name = "agentero-cli"
 version = "0.20.5"
 dependencies = [
  "agentero-core",
+ "agentero-harness",
  "agentero-mcp",
  "assert_cmd",
  "base64 0.23.1",

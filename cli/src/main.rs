@@ -137,6 +137,11 @@ fn main() -> ExitCode {
     if let Some(code) = commands::acp_wrap::try_run(&argv) {
         return ExitCode::from(code as u8);
     }
+    // Built-in agent harness (`agentero agent …`). Owns its own argument
+    // parsing and, in `--acp` mode, stdout as the protocol channel.
+    if let Some(code) = commands::agent::try_run(&argv) {
+        return ExitCode::from(code);
+    }
     let aliased_paper_read = rewrite_paper_read_alias(&mut argv);
     let explicit_json = argv
         .iter()
