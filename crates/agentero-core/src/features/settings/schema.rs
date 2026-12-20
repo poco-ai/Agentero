@@ -469,6 +469,9 @@ pub struct LibraryColumnPref {
     pub width_rem: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_format: Option<String>,
+    /// Progress column only: show the reading-state label beside the icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_text: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -796,6 +799,7 @@ pub(super) fn default_pdf_comment_display() -> String {
 }
 /// Canonical papers-Library column keys, in default order.
 pub(super) const LIBRARY_COLUMN_KEYS: &[&str] = &[
+    "progress",
     "title",
     "authors",
     "date",
@@ -813,6 +817,7 @@ pub(super) fn default_library_columns() -> Vec<LibraryColumnPref> {
             visible: key != "addedAt",
             width_rem: None,
             date_format: None,
+            show_text: None,
         })
         .collect()
 }

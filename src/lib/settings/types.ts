@@ -59,10 +59,13 @@ export type LibraryColumnPref = {
 	widthRem?: number;
 	/** Date column display format (`date` only; omitted = `"full"`). */
 	dateFormat?: LibraryDateFormat;
+	/** Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */
 export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
+	"progress",
 	"title",
 	"authors",
 	"date",
@@ -70,7 +73,6 @@ export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
 	"tags",
 	"id",
 	"citations",
-	"progress",
 	"addedAt",
 ];
 
