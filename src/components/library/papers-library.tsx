@@ -809,6 +809,30 @@ export function PapersLibrary({
 		[],
 	);
 
+	const updateSelectedFinished = useCallback(
+		(finished: boolean) => {
+			const paths = collectSelectedPapers()
+				.map((paper) => paper.path)
+				.filter((path): path is string => Boolean(path));
+			if (!paths.length || !vaultPath) return;
+			void Promise.allSettled(
+				paths.map((path) => setReadingFinished(vaultPath, path, finished)),
+			).then((results) => {
+				const failed = results.filter((result) => result.status === "rejected");
+				if (failed.length > 0) {
+					notifyError(
+						t("papersLibrary.selection.progressFailed", {
+							count: failed.length,
+						}),
+					);
+					return;
+				}
+				clearSelection();
+			});
+		},
+		[clearSelection, collectSelectedPapers, t, vaultPath],
+	);
+
 	const absPathsForPapers = useCallback(
 		(papers: PaperLibraryRow[]) =>
 			papers
@@ -1576,6 +1600,16 @@ export function PapersLibrary({
 							broadcastAgentAttachContext(paths);
 							presentAgentComposer();
 						}}
+						onMarkRead={
+							vaultPath && isTauri() && canEditMeta
+								? () => updateSelectedFinished(true)
+								: undefined
+						}
+						onMarkUnread={
+							vaultPath && isTauri() && canEditMeta
+								? () => updateSelectedFinished(false)
+								: undefined
+						}
 						onExportCitations={
 							vaultPath && isTauri() && canEditMeta
 								? () => openExportPanel("selection")
