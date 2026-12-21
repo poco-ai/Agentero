@@ -25,6 +25,24 @@ pub(crate) fn normalized_available_command_names(upd: &AvailableCommandsUpdate) 
         .collect()
 }
 
+/// Convert ACP `AvailableCommandsUpdate` entries into desktop [`AgentCommand`] items.
+pub(crate) fn agent_commands_from_acp(upd: &AvailableCommandsUpdate) -> Vec<AgentCommand> {
+    upd.available_commands
+        .iter()
+        .map(|command| AgentCommand {
+            name: command.name.clone(),
+            description: command.description.clone(),
+            input: match &command.input {
+                Some(AvailableCommandInput::Unstructured(input)) => Some(AgentCommandInput {
+                    hint: input.hint.clone(),
+                }),
+                _ => None,
+            },
+        })
+        .filter(|command| !command.name.trim().is_empty())
+        .collect()
+}
+
 pub(crate) fn agent_cost_from_acp(
     cost: Option<&agent_client_protocol::v1::schema::Cost>,
 ) -> Option<AgentCost> {
@@ -1593,23 +1611,7 @@ pub(crate) fn emit_rich_session_update(
             }));
         }
         SessionUpdate::AvailableCommandsUpdate(upd) => {
-            let commands = upd
-                .available_commands
-                .iter()
-                .map(|command| AgentCommand {
-                    name: command.name.clone(),
-                    description: command.description.clone(),
-                    input: match &command.input {
-                        Some(AvailableCommandInput::Unstructured(input)) => {
-                            Some(AgentCommandInput {
-                                hint: input.hint.clone(),
-                            })
-                        }
-                        _ => None,
-                    },
-                })
-                .filter(|command| !command.name.trim().is_empty())
-                .collect();
+            let commands = agent_commands_from_acp(upd);
             app.emit(crate::host::AgentWindowEvent::Commands(
                 AgentCommandsEvent {
                     session_id: session_id.to_string(),

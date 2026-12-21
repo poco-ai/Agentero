@@ -218,16 +218,86 @@ describe("agent-slash-commands", () => {
 		expect(result).toHaveLength(1);
 	});
 
-	it("limits results to 8", () => {
-		const commands = mapAcpCommands(
-			Array.from({ length: 12 }, (_, i) => ({
+	it("keeps >15 commands unclipped and limits default results to 30", () => {
+		const commands18 = mapAcpCommands(
+			Array.from({ length: 18 }, (_, i) => ({
 				name: `cmd-${i}`,
 				description: `Command ${i}`,
 				input: null,
 			})),
 		);
-		const result = filterSlashCommands(commands, "");
-		expect(result).toHaveLength(8);
+		expect(filterSlashCommands(commands18, "")).toHaveLength(18);
+
+		const commands35 = mapAcpCommands(
+			Array.from({ length: 35 }, (_, i) => ({
+				name: `cmd-${i}`,
+				description: `Command ${i}`,
+				input: null,
+			})),
+		);
+		expect(filterSlashCommands(commands35, "")).toHaveLength(30);
+		expect(filterSlashCommands(commands35, "", 5)).toHaveLength(5);
+	});
+
+	it("ranks exact, prefix, substring/title, and description matches in order", () => {
+		const commands = mapAcpCommands([
+			{
+				name: "review",
+				description: "Review git diff carefully",
+				input: null,
+			},
+			{
+				name: "audit",
+				description: "Inspect another diff report",
+				input: null,
+			},
+			{
+				name: "git-diff",
+				description: "Show git changes",
+				input: null,
+			},
+			{
+				name: "diff-summary",
+				description: "Summarize changes",
+				input: null,
+			},
+			{
+				name: "diff",
+				description: "Show working tree changes",
+				input: null,
+			},
+		]);
+		expect(filterSlashCommands(commands, "diff").map((c) => c.name)).toEqual([
+			"diff",
+			"diff-summary",
+			"git-diff",
+			"review",
+			"audit",
+		]);
+	});
+
+	it("preserves >15 built-in and ACP commands in buildSlashOptions", () => {
+		const swarmCmd = createSwarmSlashCommand({
+			description: "Coordinate multiple agents",
+			inputHint: "goal",
+		});
+		const acpCommands = mapAcpCommands(
+			Array.from({ length: 17 }, (_, i) => ({
+				name: `/cmd-${i}`,
+				description: `Command ${i}`,
+				input: null,
+			})),
+		);
+		const skills = [
+			{ id: "paper-reader", name: "Paper Reader", description: "Read papers" },
+		];
+		const options = buildSlashOptions(acpCommands, skills, "", {
+			builtInCommands: [swarmCmd],
+		});
+		expect(options).toHaveLength(19);
+		expect(options[0]?.id).toBe(BUILTIN_SWARM_COMMAND_ID);
+		expect(options[17]?.name).toBe("cmd-16");
+		expect(options[18]?.id).toBe("skill:paper-reader");
 	});
 
 	it("injects built-in /swarm and deduplicates if the ACP agent advertises swarm", () => {

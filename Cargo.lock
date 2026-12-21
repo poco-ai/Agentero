@@ -177,6 +177,7 @@ version = "0.20.5"
 dependencies = [
  "agent-client-protocol",
  "agentero-core",
+ "agentero-harness",
  "async-trait",
  "base64 0.23.1",
  "chrono",
@@ -210,6 +211,7 @@ name = "agentero-cli"
 version = "0.20.5"
 dependencies = [
  "agentero-core",
+ "agentero-harness",
  "agentero-mcp",
  "assert_cmd",
  "base64 0.23.1",
@@ -277,6 +279,33 @@ dependencies = [
  "windows-sys 0.101.0",
  "winreg 0.56.0",
  "zip",
+]
+
+[[package]]
+name = "agentero-harness"
+version = "0.20.5"
+dependencies = [
+ "agent-client-protocol",
+ "agentero-core",
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "glob",
+ "libc",
+ "log",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -8754,6 +8783,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-util",
  "libc",

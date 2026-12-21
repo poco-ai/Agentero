@@ -202,6 +202,7 @@ pub struct AgentWarmPool {
     slots: Mutex<SlotMap<PooledSlot>>,
     tasks: Mutex<HashMap<Uuid, WarmState>>,
     available_commands: Mutex<HashMap<CommandScopeKey, HashSet<String>>>,
+    available_command_specs: Mutex<HashMap<CommandScopeKey, Vec<crate::models::AgentCommand>>>,
     closed: AtomicBool,
     changed: Notify,
     visibility: SessionVisibility,
@@ -248,6 +249,7 @@ impl AgentWarmPool {
             slots: Mutex::new(SlotMap::default()),
             tasks: Mutex::new(HashMap::new()),
             available_commands: Mutex::new(HashMap::new()),
+            available_command_specs: Mutex::new(HashMap::new()),
             closed: AtomicBool::new(false),
             changed: Notify::new(),
             visibility: SessionVisibility::open_default(),
@@ -263,6 +265,20 @@ impl AgentWarmPool {
         cache.insert(scope, names);
     }
 
+    /// Record the latest full ACP slash-command metadata for `(agent, cwd, remote)`
+    /// so warm-slot reuse can immediately replay the complete `/` menu to the UI.
+    pub(crate) fn record_available_command_specs(
+        &self,
+        scope: CommandScopeKey,
+        commands: Vec<crate::models::AgentCommand>,
+    ) {
+        let mut cache = self
+            .available_command_specs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.insert(scope, commands);
+    }
+
     /// Look up the latest normalized ACP `available_commands` set for `(agent, cwd, remote)`.
     pub(crate) fn available_commands(&self, scope: &CommandScopeKey) -> HashSet<String> {
         let cache = self
@@ -270,6 +286,18 @@ impl AgentWarmPool {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         cache.get(scope).cloned().unwrap_or_default()
+    }
+
+    /// Look up cached full ACP slash-command specs for `(agent, cwd, remote)`.
+    pub(crate) fn available_command_specs(
+        &self,
+        scope: &CommandScopeKey,
+    ) -> Option<Vec<crate::models::AgentCommand>> {
+        let cache = self
+            .available_command_specs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.get(scope).cloned()
     }
 
     /// Hide a warm session until a user prompt is delivered on it.
@@ -444,6 +472,10 @@ impl AgentWarmPool {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .retain(|scope, _| scope.agent_id != agent_id);
+        self.available_command_specs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|scope, _| scope.agent_id != agent_id);
         if dropped > 0 || cancelled > 0 {
             log::debug!(
                 target: "agentero::agent",
@@ -464,6 +496,10 @@ impl AgentWarmPool {
             slot.stop();
         }
         self.available_commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.available_command_specs
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();

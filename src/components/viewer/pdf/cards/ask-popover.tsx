@@ -6,6 +6,8 @@ import {
 	Minimize2Icon,
 	MinusIcon,
 	Pencil,
+	RotateCcw,
+	Settings,
 	Trash2Icon,
 } from "lucide-react";
 import {
@@ -52,6 +54,7 @@ import { threadHasUserQuestion, threadTitle } from "@/lib/pdf/ask/schema";
 import { formatAskThreadAsMarkdown } from "@/lib/pdf/ask/transcript";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	findLastUserMessageIndex,
 	shouldRecallPreviousPrompt,
@@ -79,6 +82,8 @@ type AskPopoverProps = {
 	preferRight?: boolean;
 	streaming: boolean;
 	error: string | null;
+	/** Optional live status label (e.g. retrying) shown inside the thinking shimmer. */
+	statusText?: string | null;
 	/** Prefill single-line prompt (e.g. page number on double-click) */
 	initialPrompt?: string;
 	onSend: (question: string) => void;
@@ -110,6 +115,7 @@ export function AskPopover({
 	preferRight = true,
 	streaming,
 	error,
+	statusText,
 	initialPrompt,
 	onSend,
 	onResend,
@@ -123,6 +129,10 @@ export function AskPopover({
 	const [saveNoteOpen, setSaveNoteOpen] = useState(false);
 	const title = threadTitle(thread, t("pdfAsk.newTitle"));
 	const hasQuestion = threadHasUserQuestion(thread);
+	const lastUserMessage = useMemo(() => {
+		const idx = findLastUserMessageIndex(thread.messages);
+		return idx >= 0 ? thread.messages[idx] : null;
+	}, [thread.messages]);
 	// An error needs the normal body height to be readable, so it also ends the
 	// compact draft state.
 	const isDraft = !hasQuestion && !error;
@@ -578,7 +588,7 @@ export function AskPopover({
 									>
 										{isEmptyAssistant ? (
 											<Shimmer className="text-sm" as="p">
-												{t("pdfAsk.thinking")}
+												{statusText || t("pdfAsk.thinking")}
 											</Shimmer>
 										) : m.content.trim() ? (
 											// Avoid live markdown reflow thrash while streaming;
@@ -619,9 +629,42 @@ export function AskPopover({
 							);
 						})}
 						{error ? (
-							<p className="text-destructive text-xs" role="alert">
-								{error}
-							</p>
+							<div
+								className="flex flex-col gap-1.5 rounded-md border border-destructive/25 bg-destructive/5 px-2.5 py-2"
+								role="alert"
+							>
+								<p className="text-destructive text-xs leading-relaxed">
+									{error}
+								</p>
+								{!streaming ? (
+									<div className="flex items-center gap-1.5">
+										{onResend && lastUserMessage ? (
+											<Button
+												type="button"
+												variant="outline"
+												size="xs"
+												className="h-6 gap-1 px-2 text-[11px]"
+												onClick={() =>
+													onResend(lastUserMessage.id, lastUserMessage.content)
+												}
+											>
+												<RotateCcw className="size-3" aria-hidden />
+												{t("pdfAsk.retryAction")}
+											</Button>
+										) : null}
+										<Button
+											type="button"
+											variant="ghost"
+											size="xs"
+											className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+											onClick={() => void openSettingsWindow("agent")}
+										>
+											<Settings className="size-3" aria-hidden />
+											{t("pdfAsk.openSettings")}
+										</Button>
+									</div>
+								) : null}
+							</div>
 						) : null}
 					</div>
 				</div>

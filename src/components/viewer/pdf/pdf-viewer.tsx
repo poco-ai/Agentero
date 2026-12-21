@@ -1157,6 +1157,7 @@ function PdfViewerInner({
 	const {
 		streaming,
 		askError,
+		askStatus,
 		openThread,
 		startFromAnchor,
 		sendAskQuestion,
@@ -2108,6 +2109,7 @@ function PdfViewerInner({
 		activeThread,
 		streaming,
 		askError,
+		askStatus,
 		sendAskQuestion,
 		resendAskQuestion,
 		hideAskThread,

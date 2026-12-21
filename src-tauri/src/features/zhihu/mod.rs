@@ -96,6 +96,7 @@ impl ExternalAgentProvider for ZhihuAgentProvider {
             ok: true,
             models: Some(models_event(agent_id, "warm", current)),
             collaboration: None,
+            commands: None,
             usage_used: None,
             usage_size: None,
             error: None,

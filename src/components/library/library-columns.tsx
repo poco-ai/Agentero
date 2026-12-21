@@ -184,7 +184,7 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 	);
 }
 
-/** Reading progress: how far the reader got, and the manual finished mark. */
+/** Compact reading state with page progress only while a paper is in flight. */
 function ReadingProgressCell({
 	paper,
 	ctx,
@@ -195,7 +195,7 @@ function ReadingProgressCell({
 	const state = readingState(ctx.progress);
 	const fraction = readingFraction(ctx.progress);
 	const pages =
-		ctx.progress && ctx.progress.pageCount > 0
+		state === "reading" && ctx.progress && ctx.progress.pageCount > 0
 			? ctx.t("papersLibrary.progressPages", {
 					read: Math.min(ctx.progress.furthestPage, ctx.progress.pageCount),
 					total: ctx.progress.pageCount,
@@ -206,15 +206,17 @@ function ReadingProgressCell({
 		state === "read" ? CircleCheck : state === "reading" ? CircleDot : Circle;
 	return (
 		<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
-			<div className="flex min-w-0 items-center gap-2">
+			<div className="flex min-w-0 items-center gap-2.5">
 				{toggle ? (
 					<button
 						type="button"
 						className={cn(
-							"shrink-0 rounded-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+							"shrink-0 rounded-full p-0.5 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
 							state === "read"
-								? "text-emerald-600 dark:text-emerald-500"
-								: "text-muted-foreground hover:text-foreground",
+								? "text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-500"
+								: state === "reading"
+									? "text-primary hover:bg-primary/10"
+									: "text-muted-foreground hover:bg-muted hover:text-foreground",
 						)}
 						aria-label={ctx.t(
 							state === "read"
@@ -237,17 +239,28 @@ function ReadingProgressCell({
 				) : (
 					<Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
 				)}
-				<span className="flex min-w-0 flex-1 flex-col gap-1">
-					<span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+				<span className="flex min-w-0 flex-col gap-1">
+					<span className="flex min-w-0 items-center gap-1.5">
+						<span className="truncate text-xs text-foreground/90">
+							{ctx.t(`papersLibrary.progressState.${state}`)}
+						</span>
+						{pages ? (
+							<span className="shrink-0 text-[10px] text-muted-foreground">
+								{pages}
+							</span>
+						) : null}
+					</span>
+					{state === "reading" && pages ? (
 						<span
-							className="block h-full rounded-full bg-primary transition-all"
-							style={{ width: `${Math.round(fraction * 100)}%` }}
-						/>
-					</span>
-					<span className="truncate text-[10px] text-muted-foreground">
-						{ctx.t(`papersLibrary.progressState.${state}`)}
-						{pages ? ` · ${pages}` : ""}
-					</span>
+							className="h-1 w-16 overflow-hidden rounded-full bg-muted"
+							aria-hidden
+						>
+							<span
+								className="block h-full rounded-full bg-primary transition-all"
+								style={{ width: `${Math.round(fraction * 100)}%` }}
+							/>
+						</span>
+					) : null}
 				</span>
 			</div>
 		</td>
