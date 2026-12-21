@@ -126,7 +126,7 @@ pub fn plan_from_facts(
     if allowed.is_empty() {
         expansion = ContextExpansion::PromptOnly;
     }
-    let budget = ContextBudget::for_sources(allowed.len());
+    let budget = ContextBudget::default();
     let fingerprint = fingerprint_of(&allowed, &budget, expansion);
     ContextPlan {
         mode: request.mode,
@@ -255,15 +255,9 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
                 "Research context for this turn. Answer from supplied passages when sufficient. \
                  For more evidence use only bound read, search, paper relations or paper regions (layout required). \
                  No --vault, paper get, downloads or unbound retries. Pass read_ref to read this turn only. \
-                 Cite the full cite or verified location. Budget: {} characters, {} per read, {} hits. \
-                 Stop at zero remaining and report gaps.",
-                plan.budget.full_chars,plan.budget.read_chars,plan.budget.search_limit
+                 Cite the full cite or verified location. Limits: {} characters per read, {} hits per search.",
+                plan.budget.read_chars, plan.budget.search_limit
             ));
-            if plan.allowed.len() > 1 {
-                lines.push(
-                    "For comparisons, divide the budget across the authorized sources.".into(),
-                );
-            }
         }
         ContextExpansion::PromptOnly => {
             lines.push(

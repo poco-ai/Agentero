@@ -166,7 +166,6 @@ fn prefetch(
     use agentero_core::features::evidence::execute_scoped;
     use serde_json::json;
     let mut sources = Vec::new();
-    let mut spent = 0;
     for item in plan.immediate.iter().take(2) {
         let is_directory = item.directory_path.is_some();
         let Some(path) = item
@@ -197,10 +196,9 @@ fn prefetch(
             }
             ("evidence_read", args, "evidence")
         };
-        let Ok((value, cost, _)) = execute_scoped(grant, name, args, spent) else {
+        let Ok((value, _)) = execute_scoped(grant, name, args) else {
             continue;
         };
-        spent += cost;
         if let Some(card) = value[cards].as_array().and_then(|rows| rows.first()) {
             if let (Some(excerpt), Some(cite)) = (card["excerpt"].as_str(), card["cite"].as_str()) {
                 if excerpt.is_empty() || sources.iter().any(|s| s == cite) {

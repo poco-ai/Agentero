@@ -482,7 +482,6 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
         "context_scope" if e.message.contains("selects its vault") => "Remove --vault and keep the desktop binding.",
         "context_scope" => "Use the bound read SOURCE --json for metadata or search QUERY --in SOURCE --json for evidence. Do not retry unbound.",
         "invalid_citation" => "Copy the read_ref or complete agentero://cite/ URI unchanged, or read the authorized path.",
-        "budget_exhausted" => "Stop requesting evidence. Answer from verified passages and disclose any gaps.",
         "missing_layout" | "layout_index_missing" => "Use an available text section or body search. Do not infer PDF locations.",
         "source_not_found" => "Check the authorized source, outline and available assets.",
         "scope_denied" | "permission_denied" => "Select a source in the authorized scope.",

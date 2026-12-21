@@ -25,7 +25,6 @@ fn denied() -> AppError {
 #[derive(Default)]
 struct Usage {
     history: Option<ReceiptFile>,
-    spent: usize,
     sources: Vec<String>,
     next_hit: usize,
     // Only identifiers returned by this live turn can be expanded. The
@@ -150,9 +149,8 @@ impl HostedTurn {
                 args["source"] = json!(uri);
             }
         }
-        let (mut result, spent, sources) =
-            match agentero_core::features::evidence::execute_scoped(grant, name, args, usage.spent)
-            {
+        let (mut result, sources) =
+            match agentero_core::features::evidence::execute_scoped(grant, name, args) {
                 Ok(outcome) => outcome,
                 Err(err) => {
                     if matches!(err.code(), "ambiguous_quote" | "ambiguous_section") {
@@ -174,7 +172,6 @@ impl HostedTurn {
                 }
             };
         self.ensure_active()?;
-        usage.spent += spent;
         if matches!(name, "evidence_search" | "paper_regions") {
             for row in result
                 .get_mut("items")
