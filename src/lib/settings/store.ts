@@ -1065,6 +1065,9 @@ function normalizeLayoutSettings(
 	if (typeof raw.autoFailover === "boolean") {
 		base.autoFailover = raw.autoFailover;
 	}
+	if (typeof raw.bodyAutoFailover === "boolean") {
+		base.bodyAutoFailover = raw.bodyAutoFailover;
+	}
 	base.providerConfigs = normalizeLayoutProviderConfigs(
 		(raw as { providerConfigs?: unknown }).providerConfigs,
 	);

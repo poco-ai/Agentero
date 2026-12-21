@@ -30,6 +30,8 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
+static BACKOFF: super::queue::Backoff = super::queue::Backoff::new();
+
 mod extract;
 
 const MINERU_BASE_URL: &str = "https://mineru.net";
@@ -1028,6 +1030,7 @@ async fn request_upload_url(
         .send()
         .await
         .map_err(|e| super::reqwest_error("MinerU batch submit failed", e))?;
+    BACKOFF.observe(&response);
     let status = response.status();
     let text = response
         .text()
@@ -1101,14 +1104,11 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
         let emit_progress = move |phase: &str, extracted: Option<u64>, total: Option<u64>| {
             emit_cloud_progress(&app, phase, extracted, total, request_id.clone());
         };
-        let zip_bytes = run_mineru_extract_unshared(
-            &credentials,
-            pdf_bytes,
-            &file_name,
-            &emit_progress,
-            &|| false,
-        )
-        .await?;
+        let zip_bytes =
+            run_mineru_extract(&credentials, pdf_bytes, &file_name, &emit_progress, &|| {
+                false
+            })
+            .await?;
         // Extract content_list.json + middle.json and map to page boxes.
         parse_result_zip(&zip_bytes)?
     };
@@ -1293,9 +1293,8 @@ fn merge_chunk_pages(
     Ok(())
 }
 
-/// Whole-document MinerU extract for PAPER.md body parsing. Identical
-/// concurrent body requests share one extraction; completed ZIPs are not
-/// retained in a cache. Layout analysis calls the unshared path directly.
+/// Identical concurrent whole-document layout and body requests share one
+/// extraction. Completed ZIPs are not retained in a cache.
 ///
 /// `selfHosted` chooses between the cloud batch flow (including custom relays)
 /// and a self-hosted deployment, whose dialect is detected from `/v1/health`
@@ -1335,6 +1334,7 @@ async fn run_mineru_extract_unshared(
         )
         .await;
     }
+    let _slot = super::queue::enter(cancel).await?;
     let DetectedDialect {
         dialect,
         version,
@@ -1442,6 +1442,7 @@ async fn run_cloud_extract(
     cancel: super::CancelFn<'_>,
     page_range: Option<&str>,
 ) -> Result<Vec<u8>, AppError> {
+    let (_slot, accepted) = BACKOFF.enter(cancel).await?;
     // 1) Request the presigned upload URL, then PUT the raw PDF bytes
     //    (no Content-Type — the presigned signature does not cover one).
     progress("uploading", None, None);
@@ -1467,6 +1468,7 @@ async fn run_cloud_extract(
         .send()
         .await
         .map_err(|e| super::reqwest_error("MinerU upload failed", e))?;
+    BACKOFF.observe(&upload);
     let upload_status = upload.status();
     if !upload_status.is_success() {
         let msg = format!("MinerU upload failed (HTTP {upload_status})");
@@ -1480,6 +1482,7 @@ async fn run_cloud_extract(
         target: "agentero::layout::hosted",
         "mineru batch {batch_id} uploaded HTTP {upload_status}"
     );
+    accepted();
 
     // 2) Poll until done (deadline guards a stuck task).
     let poll_url = format!("{base}/api/v4/extract-results/batch/{batch_id}");
@@ -1501,12 +1504,12 @@ async fn run_cloud_extract(
             )));
         }
         tokio::time::sleep(MINERU_POLL_INTERVAL).await;
-        let poll = client
-            .get(&poll_url)
-            .header("Authorization", auth)
-            .send()
-            .await
-            .map_err(|e| super::reqwest_error("MinerU task poll failed", e))?;
+        let poll = super::queue::get(
+            || client.get(&poll_url).header("Authorization", auth),
+            cancel,
+            "MinerU task poll failed",
+        )
+        .await?;
         let poll_status = poll.status();
         let poll_text = poll
             .text()
@@ -1588,11 +1591,12 @@ async fn run_cloud_extract(
 
     // 3) Download the result zip (presigned URL, no auth header).
     progress("downloading", None, None);
-    let zip_response = client
-        .get(&zip_url)
-        .send()
-        .await
-        .map_err(|e| super::reqwest_error("MinerU result download failed", e))?;
+    let zip_response = super::queue::get(
+        || client.get(&zip_url),
+        cancel,
+        "MinerU result download failed",
+    )
+    .await?;
     let zip_status = zip_response.status();
     if !zip_status.is_success() {
         let msg = format!("MinerU result download failed (HTTP {zip_status})");

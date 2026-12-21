@@ -6724,7 +6724,7 @@ export type LayoutSettings_Deserialize = {
 	 */
 	parserBackend?: string,
 	/**
-	 *  Concurrent remote layout-analysis jobs (1–3, default 1). Local ONNX
+	 *  Shared remote layout and body jobs (1–5, default 5). Local ONNX
 	 *  stays serial at 1.
 	 */
 	remoteConcurrency?: number,
@@ -6734,6 +6734,8 @@ export type LayoutSettings_Deserialize = {
 	 *  billing; excludes self-hosted MinerU).
 	 */
 	autoFailover?: boolean,
+	/**  Separate consent to send body parsing jobs to configured cloud backups. */
+	bodyAutoFailover?: boolean,
 	providerConfigs?: { [key in string]: LayoutProviderConfig_Deserialize },
 };
 
@@ -6750,7 +6752,7 @@ export type LayoutSettings_Serialize = {
 	 */
 	parserBackend: string,
 	/**
-	 *  Concurrent remote layout-analysis jobs (1–3, default 1). Local ONNX
+	 *  Shared remote layout and body jobs (1–5, default 5). Local ONNX
 	 *  stays serial at 1.
 	 */
 	remoteConcurrency: number,
@@ -6760,6 +6762,8 @@ export type LayoutSettings_Serialize = {
 	 *  billing; excludes self-hosted MinerU).
 	 */
 	autoFailover: boolean,
+	/**  Separate consent to send body parsing jobs to configured cloud backups. */
+	bodyAutoFailover: boolean,
 	providerConfigs: { [key in string]: LayoutProviderConfig_Serialize },
 };
 

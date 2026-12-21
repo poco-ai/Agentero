@@ -903,13 +903,17 @@
 			"openaiCompatible": "OpenAI 兼容"
 		},
 		"remoteConcurrency": {
-			"label": "远程版面并发数",
-			"help": "同时进行的远程版面分析任务上限（1–3）。本地模型始终串行（1）。",
+			"label": "远程解析并发数",
+			"help": "版面和正文使用 Paddle、MinerU 或 LlamaParse 时共用此上限（1–5，默认 5）。遇到限流可调低。",
 			"value": "同时 {{value}} 篇"
 		},
 		"autoFailover": {
-			"label": "失败时自动切换备用服务商",
-			"help": "主选远程版面服务不可用时，按顺序各尝试一次其他已填 API Key 的云端服务（不反复重试）；文档会发送给备用服务，可能产生额外费用。自建 MinerU 不参与自动切换。"
+			"label": "版面解析失败时切换备用服务商",
+			"help": "主选远程版面服务不可用时，按顺序各尝试一次其他已填 API Key 的云端服务。文档会发送给备用服务，可能产生额外费用。自建 MinerU 不参与自动切换。"
+		},
+		"bodyAutoFailover": {
+			"label": "正文解析失败时切换备用服务商",
+			"help": "云端正文解析服务不可用时，依次尝试其他已配置的云端解析服务。PDF 会上传至备用服务，可能产生额外费用。自建 MinerU 不参与切换。"
 		},
 		"menusHint": "这里只列出已配置好的服务商。若下拉里找不到 Paddle、MinerU 或 LlamaParse，请先在下方配置并保存，检测可用后即可在这里选择。",
 		"providerConfig": {

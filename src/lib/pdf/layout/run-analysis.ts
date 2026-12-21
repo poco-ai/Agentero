@@ -1135,22 +1135,18 @@ function startRemoteLayoutAnalysis(
 				res: Awaited<ReturnType<typeof invokeLayoutRemoteAnalyzePdf>>;
 			} | null = null;
 
-			for (let i = 0; i < candidates.length; i++) {
-				const candidate = candidates[i];
-				if (!candidate) continue;
+			const canUseBackup = (id: string) => {
+				const live = loadSettings().layout;
+				return (
+					live.backend === candidates[0]?.id &&
+					resolveRemoteLayoutProviderChain(live).some((p) => p.id === id)
+				);
+			};
+			for (const [i, candidate] of candidates.entries()) {
 				if (task.isAborted) return;
 				assertDocumentOpen(options.isDocumentOpen);
-				if (i > 0) {
-					const live = loadSettings().layout;
-					if (
-						!live.autoFailover ||
-						live.backend !== candidates[0]?.id ||
-						!resolveRemoteLayoutProviderChain(live).some(
-							(p) => p.id === candidate.id,
-						)
-					) {
-						throw new Error(summarizeProviderFailures(failures));
-					}
+				if (i > 0 && !canUseBackup(candidate.id)) {
+					throw new Error(summarizeProviderFailures(failures));
 				}
 				const requestId = `layout-remote-${documentId}-${crypto.randomUUID()}`;
 				currentRequestId = requestId;
@@ -1183,16 +1179,11 @@ function startRemoteLayoutAnalysis(
 					const message = errorText(error);
 					failures.push({ provider: candidate.id, message });
 					const next = candidates[i + 1];
-					const live = loadSettings().layout;
-					const canSwitch =
+					if (
+						next &&
 						isLayoutProviderUnavailableError(error) &&
-						Boolean(next) &&
-						live.autoFailover &&
-						live.backend === candidates[0]?.id &&
-						resolveRemoteLayoutProviderChain(live).some(
-							(p) => p.id === next?.id,
-						);
-					if (canSwitch && next) {
+						canUseBackup(next.id)
+					) {
 						logger.warn(
 							"layout remote provider unavailable; switching to backup provider",
 							{

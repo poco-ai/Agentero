@@ -159,7 +159,13 @@ export function LayoutPane({
 	// app cannot do MinerU". Explain the ordering where the user looks first,
 	// and drop the hint once any provider is usable.
 	const noProviderReady = !hasReadyProvider(cards, layout.providerConfigs);
-	const canEnableAutoFailover = hasAutoFailoverBackup(layout);
+	const sharedParser = isLayoutBackend(layout.parserBackend)
+		? layout.parserBackend
+		: "local";
+	const failoverOptions = [
+		["autoFailover", "layout-auto-failover", layout.backend],
+		["bodyAutoFailover", "body-auto-failover", sharedParser],
+	] as const;
 	const backendOptions = Object.values(LAYOUT_PROVIDERS).filter(
 		(descriptor) => {
 			if (!isRemoteLayoutProvider(descriptor)) return true;
@@ -307,7 +313,7 @@ export function LayoutPane({
 				>
 					<Select
 						value={String(layout.remoteConcurrency)}
-						disabled={layout.backend === "local"}
+						disabled={layout.backend === "local" && sharedParser === "local"}
 						onValueChange={(value) => {
 							const parsed = Number(value);
 							if (
@@ -338,25 +344,30 @@ export function LayoutPane({
 						</SelectContent>
 					</Select>
 				</SettingsRow>
-				<SettingsRow
-					label={
-						<HelpLabel
-							label={t("layout.autoFailover.label")}
-							help={t("layout.autoFailover.help")}
-						/>
-					}
-					htmlFor="layout-auto-failover"
-				>
-					<Switch
-						id="layout-auto-failover"
-						size="sm"
-						checked={layout.autoFailover}
-						disabled={!layout.autoFailover && !canEnableAutoFailover}
-						onCheckedChange={(checked) =>
-							patch({ layout: { ...layout, autoFailover: checked === true } })
+				{failoverOptions.map(([key, id, backend]) => (
+					<SettingsRow
+						key={id}
+						htmlFor={id}
+						label={
+							<HelpLabel
+								label={t(`layout.${key}.label`)}
+								help={t(`layout.${key}.help`)}
+							/>
 						}
-					/>
-				</SettingsRow>
+					>
+						<Switch
+							id={id}
+							size="sm"
+							checked={layout[key]}
+							disabled={
+								!layout[key] && !hasAutoFailoverBackup({ ...layout, backend })
+							}
+							onCheckedChange={(checked) =>
+								patch({ layout: { ...layout, [key]: checked === true } })
+							}
+						/>
+					</SettingsRow>
+				))}
 			</SettingsGroup>
 
 			{noProviderReady ? (

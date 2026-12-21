@@ -906,13 +906,17 @@
 			"openaiCompatible": "OpenAI-compatible"
 		},
 		"remoteConcurrency": {
-			"label": "Remote layout concurrency",
-			"help": "Max remote layout-analysis jobs running at once (1–3). On-device analysis stays serial at 1.",
+			"label": "Remote parsing concurrency",
+			"help": "Layout and body jobs using Paddle, MinerU or LlamaParse share this limit (1–5, default 5). Lower it if requests are throttled.",
 			"value": "{{value}} at a time"
 		},
 		"autoFailover": {
-			"label": "Auto-switch backup provider",
-			"help": "When the selected remote layout provider is unavailable, try each remaining configured cloud provider with an API key once without repeated retries. Documents will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded as both primary and backup."
+			"label": "Switch providers for layout analysis",
+			"help": "When the selected remote layout provider is unavailable, try each remaining configured cloud provider with an API key once. Documents will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded as both primary and backup."
+		},
+		"bodyAutoFailover": {
+			"label": "Switch providers for body parsing",
+			"help": "If the body parser is unavailable, try other configured cloud parsers in turn. PDFs will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded."
 		},
 		"menusHint": "Only configured providers are listed here. If Paddle, MinerU, or LlamaParse is missing, configure it below and save — it becomes selectable once the check passes.",
 		"providerConfig": {

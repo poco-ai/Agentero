@@ -1196,16 +1196,16 @@ fn layout_getters_resolve_builtin_without_a_provider_card() {
 #[test]
 fn layout_remote_concurrency_and_auto_failover_normalize() {
     let mut s = AppSettings::default();
-    assert_eq!(s.layout.remote_concurrency, 1);
+    assert_eq!(s.layout.remote_concurrency, 5);
     assert!(!s.layout.auto_failover);
 
     s.layout.remote_concurrency = 0;
     normalize(&mut s);
-    assert_eq!(s.layout.remote_concurrency, 1);
+    assert_eq!(s.layout.remote_concurrency, 5);
 
     s.layout.remote_concurrency = 9;
     normalize(&mut s);
-    assert_eq!(s.layout.remote_concurrency, 1);
+    assert_eq!(s.layout.remote_concurrency, 5);
 
     s.layout.remote_concurrency = 3;
     s.layout.auto_failover = true;

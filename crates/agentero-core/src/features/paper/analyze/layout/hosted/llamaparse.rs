@@ -30,6 +30,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+static BACKOFF: super::queue::Backoff = super::queue::Backoff::new();
+
 mod extract;
 
 pub const LLAMAPARSE_BASE_URL: &str = "https://api.cloud.llamaindex.ai";
@@ -238,6 +240,7 @@ async fn upload_file(
         .send()
         .await
         .map_err(|e| super::reqwest_error("LlamaParse file upload failed", e))?;
+    BACKOFF.observe(&response);
     let status = response.status();
     let text = response
         .text()
@@ -283,6 +286,7 @@ async fn create_parse_job(
         .send()
         .await
         .map_err(|e| super::reqwest_error("LlamaParse job submit failed", e))?;
+    BACKOFF.observe(&response);
     let status = response.status();
     let text = response
         .text()
@@ -358,6 +362,7 @@ async fn run_llamaparse_extract_unshared(
         return Err(AppError::message(CANCELLED_MESSAGE));
     }
 
+    let (_slot, accepted) = BACKOFF.enter(cancel).await?;
     // 1) Upload the PDF file.
     progress("uploading", None, None);
     let file_id = upload_file(&client, &base, &auth, pdf_bytes, file_name).await?;
@@ -367,6 +372,8 @@ async fn run_llamaparse_extract_unshared(
 
     // 2) Create the v2 parse job.
     let job_id = create_parse_job(&client, &base, &auth, &file_id, &tier).await?;
+    accepted();
+
     log::info!(
         target: "agentero::layout::hosted",
         "llamaparse job {job_id} created (tier={tier})"
@@ -396,13 +403,17 @@ async fn run_llamaparse_extract_unshared(
         if cancel() {
             return Err(AppError::message(CANCELLED_MESSAGE));
         }
-        let poll = client
-            .get(&poll_url)
-            .header("Authorization", &auth)
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(|e| super::reqwest_error("LlamaParse job poll failed", e))?;
+        let poll = super::queue::get(
+            || {
+                client
+                    .get(&poll_url)
+                    .header("Authorization", &auth)
+                    .header("Accept", "application/json")
+            },
+            cancel,
+            "LlamaParse job poll failed",
+        )
+        .await?;
         let poll_status = poll.status();
         let poll_text = poll
             .text()
@@ -464,18 +475,22 @@ async fn run_llamaparse_extract_unshared(
 
     // 4) Fetch expanded markdown, layout items, and image metadata.
     progress("downloading", None, None);
-    let response = client
-        .get(&poll_url)
-        .header("Authorization", &auth)
-        .header("Accept", "application/json")
-        .query(&[
-            ("expand", "markdown"),
-            ("expand", "items"),
-            ("expand", "images_content_metadata"),
-        ])
-        .send()
-        .await
-        .map_err(|e| super::reqwest_error("LlamaParse result fetch failed", e))?;
+    let response = super::queue::get(
+        || {
+            client
+                .get(&poll_url)
+                .header("Authorization", &auth)
+                .header("Accept", "application/json")
+                .query(&[
+                    ("expand", "markdown"),
+                    ("expand", "items"),
+                    ("expand", "images_content_metadata"),
+                ])
+        },
+        cancel,
+        "LlamaParse result fetch failed",
+    )
+    .await?;
     let status = response.status();
     let bytes = read_capped_bytes(response, MAX_RESULT_JSON_BYTES, "result").await?;
     let text = String::from_utf8(bytes)

@@ -18,6 +18,8 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+static BACKOFF: super::queue::Backoff = super::queue::Backoff::new();
+
 /// Fixed AI Studio PaddleOCR jobs endpoint (not configurable).
 const CLOUD_JOBS_URL: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
 /// Layout-analysis model: the only one that returns `layout_det_res` boxes.
@@ -259,6 +261,7 @@ async fn submit_job(
         .send()
         .await
         .map_err(|e| super::reqwest_error("Paddle job submit failed", e))?;
+    BACKOFF.observe(&response);
     let status = response.status();
     let text = response
         .text()
@@ -314,12 +317,14 @@ pub async fn run_paddle_ocr_job(
     let (jobs_url, auth) = resolve_cloud_target(api_key)?;
     let client = http::client(CLOUD_REQUEST_TIMEOUT)?;
 
+    let (_slot, accepted) = BACKOFF.enter(cancel).await?;
     // 1) Submit the whole-document job (multipart file upload).
     progress("uploading", None, None);
     let job_id = submit_job(
         &client, &jobs_url, &auth, file_bytes, file_name, mime, model, purpose,
     )
     .await?;
+    accepted();
 
     // 2) Poll until done (deadline guards a stuck job).
     let job_url = format!("{}/{}", jobs_url.trim_end_matches('/'), job_id);
@@ -332,12 +337,12 @@ pub async fn run_paddle_ocr_job(
             return Err(super::provider_unavailable("Paddle job timed out"));
         }
         tokio::time::sleep(CLOUD_POLL_INTERVAL).await;
-        let poll = client
-            .get(&job_url)
-            .header("Authorization", &auth)
-            .send()
-            .await
-            .map_err(|e| super::reqwest_error("Paddle job poll failed", e))?;
+        let poll = super::queue::get(
+            || client.get(&job_url).header("Authorization", &auth),
+            cancel,
+            "Paddle job poll failed",
+        )
+        .await?;
         let poll_status = poll.status();
         let poll_text = poll
             .text()
@@ -394,11 +399,12 @@ pub async fn run_paddle_ocr_job(
 
     // 3) Download the JSONL result; each line carries page results.
     progress("downloading", None, None);
-    let result_response = client
-        .get(&json_url)
-        .send()
-        .await
-        .map_err(|e| super::reqwest_error("Paddle result download failed", e))?;
+    let result_response = super::queue::get(
+        || client.get(&json_url),
+        cancel,
+        "Paddle result download failed",
+    )
+    .await?;
     let result_status = result_response.status();
     let result_text = result_response
         .text()

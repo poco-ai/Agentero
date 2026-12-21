@@ -6,6 +6,7 @@
 //! credentials live in a process-wide snapshot (same pattern as
 //! `http::configure_proxy`), refreshed at startup and on `settings_set`.
 
+use super::super::layout::hosted::LAYOUT_PROVIDER_UNAVAILABLE_CODE;
 use super::BodyParseAsset;
 use crate::error::AppError;
 use async_trait::async_trait;
@@ -123,6 +124,7 @@ pub fn provider_for_backend(backend: &str) -> Option<&'static str> {
 /// Process-wide parser engine snapshot.
 #[derive(Debug, Clone, Default)]
 pub struct ParserEngineConfig {
+    pub auto_failover: bool,
     pub backend: String,
     pub credentials: HashMap<String, EngineCredentials>,
 }
@@ -146,41 +148,74 @@ fn current_parser_config() -> ParserEngineConfig {
         .unwrap_or_default()
 }
 
-/// Run the configured engine; cloud failures fall back to local liteparse and
-/// leave the reason in `messages`. Cancellation propagates without fallback.
+const CLOUD_PARSERS: [&str; 3] = ["paddle", "mineru", "llamaparse"];
+
+/// Only availability failures may send a PDF to another cloud provider.
+/// Re-read consent and credentials before each backup attempt.
 pub async fn parse_body_with_engine(
     pdf_path: &Path,
     task_id: Option<&str>,
     messages: &mut Vec<String>,
 ) -> Result<BodyParseOutcome, AppError> {
     let config = current_parser_config();
-    let engine = engine_for(&config.backend);
-    let credentials = provider_for_backend(&config.backend)
-        .and_then(|provider| config.credentials.get(provider).cloned())
-        .unwrap_or_default();
-    let ctx = BodyParseCtx {
+    let mut engine = engine_for(&config.backend);
+    let primary = engine.id();
+    let mut backups = CLOUD_PARSERS.into_iter().filter(|id| *id != primary);
+    let mut failures = Vec::new();
+    let mut ctx = BodyParseCtx {
         pdf_path,
         task_id,
-        credentials,
+        credentials: provider_for_backend(primary)
+            .and_then(|key| config.credentials.get(key).cloned())
+            .unwrap_or_default(),
     };
-    if engine.id() != "local" {
+    while engine.id() != "local" {
+        let id = engine.id();
+        if ctx.is_cancelled() {
+            return Err(AppError::message(super::CANCELLED_MESSAGE));
+        }
         match engine.parse(&ctx).await {
             Ok(outcome) if !outcome.markdown.trim().is_empty() => return Ok(outcome),
-            Ok(_) => messages.push(format!(
-                "{}: empty markdown; falling back to local parser",
-                engine.id()
-            )),
+            Ok(_) => {
+                failures.push(format!("{id}: empty markdown"));
+                break;
+            }
             Err(e) => {
-                let msg = e.to_string();
-                if msg.contains(super::CANCELLED_MESSAGE) {
+                if ctx.is_cancelled() || e.to_string().contains(super::CANCELLED_MESSAGE) {
                     return Err(e);
                 }
-                messages.push(format!(
-                    "{} failed: {msg}; falling back to local parser",
-                    engine.id()
-                ));
+                failures.push(format!("{id} failed: {e}"));
+                if e.code() != LAYOUT_PROVIDER_UNAVAILABLE_CODE
+                    || !config.auto_failover
+                    || !CLOUD_PARSERS.contains(&primary)
+                    || ctx.credentials.self_hosted
+                {
+                    break;
+                }
             }
         }
+        let live = current_parser_config();
+        if !live.auto_failover
+            || live.backend != config.backend
+            || live.credentials.get(primary).is_some_and(|c| c.self_hosted)
+        {
+            break;
+        }
+        let Some((next, credentials)) = backups.find_map(|id| {
+            let c = live.credentials.get(id)?;
+            let key = c.api_key.as_deref()?.trim();
+            (!c.self_hosted && !key.is_empty()).then_some((id, c))
+        }) else {
+            break;
+        };
+        engine = engine_for(next);
+        ctx.credentials = credentials.clone();
+    }
+    if !failures.is_empty() {
+        messages.push(format!(
+            "{}; falling back to local parser",
+            failures.join("; ")
+        ));
     }
     local::LocalBodyEngine.parse(&ctx).await
 }

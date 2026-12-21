@@ -12,9 +12,9 @@ pub const DEFAULT_CONNECTOR_PORT: u16 = 23119;
 /// Default loopback port for the optional MCP HTTP server.
 pub const DEFAULT_MCP_PORT: u16 = 8765;
 
-/// Upper bound for `layout.remote_concurrency` (the settings UI offers 1–3;
+/// Upper bound for `layout.remote_concurrency` (the settings UI offers 1–5;
 /// higher values would hammer cloud OCR providers and consume upload budget).
-pub const MAX_REMOTE_LAYOUT_CONCURRENCY: u32 = 3;
+pub const MAX_REMOTE_LAYOUT_CONCURRENCY: u32 = 5;
 
 /// Upper bound for `auto_translate_import_concurrency` (the settings UI offers
 /// 1–5; larger values would hammer translation providers and disk).
@@ -618,7 +618,7 @@ pub struct LayoutSettings {
     /// `openaiCompatible` | `agentero` (built-in).
     #[serde(default = "default_parser_backend")]
     pub parser_backend: String,
-    /// Concurrent remote layout-analysis jobs (1–3, default 1). Local ONNX
+    /// Shared remote layout and body jobs (1–5, default 5). Local ONNX
     /// stays serial at 1.
     #[serde(default = "default_remote_layout_concurrency")]
     pub remote_concurrency: u32,
@@ -627,6 +627,9 @@ pub struct LayoutSettings {
     /// billing; excludes self-hosted MinerU).
     #[serde(default)]
     pub auto_failover: bool,
+    /// Separate consent to send body parsing jobs to configured cloud backups.
+    #[serde(default)]
+    pub body_auto_failover: bool,
     #[serde(default)]
     pub provider_configs: HashMap<String, LayoutProviderConfig>,
 }
@@ -638,6 +641,7 @@ impl Default for LayoutSettings {
             parser_backend: default_parser_backend(),
             remote_concurrency: default_remote_layout_concurrency(),
             auto_failover: false,
+            body_auto_failover: false,
             provider_configs: HashMap::new(),
         }
     }
@@ -896,7 +900,7 @@ pub(super) fn default_auto_translate_import_concurrency() -> u32 {
     1
 }
 pub(super) fn default_remote_layout_concurrency() -> u32 {
-    1
+    default_batch_import_concurrency()
 }
 pub(super) fn default_translate_concurrency() -> u32 {
     2

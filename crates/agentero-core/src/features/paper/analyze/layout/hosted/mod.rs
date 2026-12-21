@@ -17,6 +17,7 @@ pub mod llamaparse;
 pub mod mineru;
 pub mod openai_compatible;
 pub mod paddle;
+pub(crate) mod queue;
 
 /// Domain error code emitted when a remote layout provider fails due to
 /// availability, throttling, timeout, or a clearly transient upstream failure.

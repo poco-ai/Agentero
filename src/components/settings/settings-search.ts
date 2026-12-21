@@ -194,6 +194,7 @@ const CATALOG = {
 				"layout.backend.label",
 				"layout.parserBackend.label",
 				"layout.remoteConcurrency.label",
+				"layout.bodyAutoFailover.label",
 				"layout.autoFailover.label",
 			],
 		},

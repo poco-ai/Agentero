@@ -85,21 +85,8 @@ pub struct LayoutPdfSource {
     pub identity: String,
 }
 
-// Global LCM(1, 2, 3) = 6 permits across all remote layout providers and
-// WebViews so `remoteConcurrency` changes apply cleanly without swapping the
-// Semaphore out from under in-flight runs.
 const MIB: usize = 1024 * 1024;
-const PROVIDER_SLOT_LCM: usize = 6;
 static UPLOAD_BUDGET: Semaphore = Semaphore::const_new(96);
-static REMOTE_LAYOUT_SLOTS: Semaphore = Semaphore::const_new(PROVIDER_SLOT_LCM);
-
-fn provider_slot_permits(cap: usize) -> u32 {
-    match cap.clamp(1, 3) {
-        1 => 6,
-        2 => 3,
-        _ => 2,
-    }
-}
 
 fn budget_units(bytes: usize) -> Result<u32, AppError> {
     if bytes == 0 || bytes > MAX_PDF_BYTES {
@@ -185,12 +172,6 @@ pub async fn layout_remote_analyze_pdf(
     let credentials = inject_provider_credentials(&app, engine.id(), &mut args.api_key);
 
     let cancel = run.registration.token();
-    let slot_permits =
-        provider_slot_permits(app.state::<AppSettingsStore>().layout_remote_concurrency());
-    let _provider = tokio::select! {
-        _ = cancel.cancelled() => return Err(AppError::message(REMOTE_LAYOUT_CANCELLED).into()),
-        slot = REMOTE_LAYOUT_SLOTS.acquire_many(slot_permits) => slot.expect("permanent semaphore"),
-    };
     let label = window.label().to_owned();
     let local = if let Some(source) = source {
         let app = app.clone();
@@ -324,14 +305,5 @@ mod tests {
         let cancelled = layout_remote_cancel("layout-remote-test-b".into());
         assert_eq!(cancelled.ok(), Some(true));
         assert!(active.registration.is_cancelled());
-    }
-
-    #[test]
-    fn provider_slot_permits_scales_lcm_across_supported_caps() {
-        assert_eq!(provider_slot_permits(0), 6);
-        assert_eq!(provider_slot_permits(1), 6);
-        assert_eq!(provider_slot_permits(2), 3);
-        assert_eq!(provider_slot_permits(3), 2);
-        assert_eq!(provider_slot_permits(9), 2);
     }
 }
