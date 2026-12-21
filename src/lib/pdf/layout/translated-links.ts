@@ -7,6 +7,11 @@
  */
 
 import {
+	type TextReferenceLink,
+	textReferenceLink,
+} from "@/lib/pdf/text-reference-link";
+import { citationAuthors, citationNumbers } from "@/lib/pdf/text-references";
+import {
 	findPreservedLinkSpans,
 	type PreservedLinkSpan,
 	trimPreservedUrl,
@@ -42,6 +47,8 @@ export type GlyphRun = {
 export type LinkAssignContext = {
 	/** English text this block was translated from. */
 	source?: string;
+	/** Enables text-only previews in the interactive translation overlay. */
+	pageIndex?: number;
 	block?: NormBox;
 	runs?: readonly GlyphRun[];
 };
@@ -52,6 +59,7 @@ export type PreservedLinkAssignment = {
 	text: string;
 	/** PDF annotation id, when this span drives an in-document link. */
 	key: string | null;
+	previewLink?: TextReferenceLink;
 	url?: string;
 	/** Raw PDF fill `#rrggbb`, before paper-tone adjustment. */
 	color?: string;
@@ -490,13 +498,12 @@ function collectBindings(
 }
 
 function bindingsInOrder(
-	text: string,
+	spans: readonly PreservedLinkSpan[],
 	links: readonly TranslateLinkBox[],
 	context?: LinkAssignContext,
 ): PreservedLinkAssignment[] {
-	return collectBindings(links, findPreservedLinkSpans(text), context).flatMap(
-		(binding) =>
-			binding.parts.map((part) => assignmentFromPart(binding.start, part)),
+	return collectBindings(links, spans, context).flatMap((binding) =>
+		binding.parts.map((part) => assignmentFromPart(binding.start, part)),
 	);
 }
 
@@ -506,16 +513,12 @@ function bindingsInOrder(
  */
 function assignBySourceIdentity(
 	spans: readonly PreservedLinkSpan[],
-	source: string,
+	sourceSpans: readonly PreservedLinkSpan[],
 	links: readonly TranslateLinkBox[],
 	context?: LinkAssignContext,
 ): PreservedLinkAssignment[] {
 	const queues = new Map<string, SpanBinding[]>();
-	for (const binding of collectBindings(
-		links,
-		findPreservedLinkSpans(source),
-		context,
-	)) {
+	for (const binding of collectBindings(links, sourceSpans, context)) {
 		const key = compactToken(binding.text);
 		const queue = queues.get(key);
 		if (queue) queue.push(binding);
@@ -600,22 +603,54 @@ export function assignPreservedLinks(
 ): PreservedLinkAssignment[] {
 	const unique = dedupeTranslateLinks(links);
 	const spans = findPreservedLinkSpans(text);
-	if (!spans.length || !unique.length) {
-		return spans
-			.filter((span) => span.url)
-			.map((span) => ({
-				start: span.start,
-				end: span.end,
-				text: span.text,
-				key: null,
-				url: span.url,
-			}));
-	}
+	if (!spans.length) return [];
 	const source = context?.source;
-	if (source && source !== text && findPreservedLinkSpans(source).length > 0) {
-		return assignBySourceIdentity(spans, source, unique, context);
+	const sourceSpans =
+		source && source !== text ? findPreservedLinkSpans(source) : spans;
+	const assigned =
+		unique.length && sourceSpans !== spans && sourceSpans.length
+			? assignBySourceIdentity(spans, sourceSpans, unique, context)
+			: bindingsInOrder(spans, unique, unique.length ? context : undefined);
+	if (context?.pageIndex == null || !source) return assigned;
+
+	// A translated block can be ready before the source page has text
+	// geometry. Only infer citations also present in the source, and never
+	// cover an existing target (including a single member of a group).
+	const normalize = (value: string) =>
+		value.normalize("NFKC").replace(/\s+/g, "");
+	const original = new Set(
+		sourceSpans
+			.filter((s) => s.kind === "citation")
+			.map((s) => normalize(s.text)),
+	);
+	for (const span of spans) {
+		if (span.kind !== "citation" || !original.has(normalize(span.text)))
+			continue;
+		if (assigned.some((a) => a.start < span.end && a.end > span.start))
+			continue;
+		const label = span.text.normalize("NFKC");
+		const numbers = citationNumbers(label);
+		const authorYears = label.startsWith("(") ? citationAuthors(label) : [];
+		if (!numbers.length && !authorYears.length) continue;
+		// The overlay supplies the actual viewport anchor on pointer enter.
+		const previewLink = textReferenceLink(
+			{
+				text: span.text,
+				rect: { origin: { x: 0, y: 0 }, size: { width: 0, height: 0 } },
+				...(numbers.length ? { numbers } : { authorYears }),
+			},
+			context.pageIndex,
+			span.start,
+		);
+		assigned.push({
+			start: span.start,
+			end: span.end,
+			text: span.text,
+			key: null,
+			previewLink,
+		});
 	}
-	return bindingsInOrder(text, unique, context);
+	return assigned.sort((a, b) => a.start - b.start);
 }
 
 function matchSpan(

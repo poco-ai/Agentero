@@ -690,7 +690,9 @@ function LinkifiedText({
 		) : (
 			<a
 				key={part.key}
-				href={part.assignment.url ?? "#"}
+				href={
+					part.assignment.previewLink ? undefined : (part.assignment.url ?? "#")
+				}
 				draggable={false}
 				data-translated-link={part.assignment.key ?? part.assignment.url ?? ""}
 				className="select-text"
@@ -704,6 +706,7 @@ function LinkifiedText({
 					});
 				}}
 				onClick={(event) => {
+					if (part.assignment.previewLink) return;
 					activateTranslatedLinkClick(event, () => {
 						onOpenLink?.(part.assignment);
 					});
@@ -1210,6 +1213,7 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 					text,
 					linksByItem.get(item.id) ?? [],
 					{
+						pageIndex,
 						source: item.source,
 						...(glyphRuns?.length
 							? { block: item.sourceBbox, runs: glyphRuns }

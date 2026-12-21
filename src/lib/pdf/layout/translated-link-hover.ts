@@ -25,5 +25,7 @@ export function translatedLinkHoverAction(
 	const url = annotationUrl || assignedUrl;
 	if (url) return { kind: "url", url };
 	if (link) return { kind: "citation", link };
+	if (assignment.previewLink)
+		return { kind: "citation", link: assignment.previewLink };
 	return { kind: "clear" };
 }
