@@ -356,12 +356,30 @@ pub fn zcode_runtime_env() -> Vec<(String, String)> {
 /// (`~` expanded, a relative root resolved against the process cwd), otherwise
 /// the released default `~/.dsh`.
 ///
+/// Those are the harness's own rules, taken from the one resolver every `dsh`
+/// surface boots through (`resolveDshHome` in `@deepseek-ai/dsh-home-paths`):
+/// a configured path, then `$DSH_HOME`, then `~/.dsh`; a blank or
+/// whitespace-only override counts as unset; `~`, `~/` and `~\` expand while
+/// any other leading `~` stays literal; the result is resolved against the
+/// process cwd. The configured path is an in-process argument with no launcher
+/// flag behind it (`dsh --help` offers `--profile`, `--patch` and no home), so
+/// the environment is the only root a caller can choose from outside.
+///
 /// One owner for both sides of a Dsh session: the launch pins the result into
 /// the child environment (`acp/client.rs`), so neither a GUI-launched app's
 /// environment nor a second CLI installation can pick another root, and
 /// session loading resolves the same root here (`session/history.rs`) before
 /// handing it to the local history reader (`session/dsh_history.rs`), which
 /// reads under exactly the root the agent wrote to (#1429).
+///
+/// What one root shares is what the harness keeps at the root itself:
+/// `.credentials.yaml`, the home patch `cordis.patch.yml` that applies over
+/// every profile, and the session store the history reader follows. Per-profile
+/// configuration stays separate by design — the Settings UI writes a provider
+/// or model edit to `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, and
+/// `--profile acp` boots `profiles/acp` while the desktop app boots
+/// `profiles/desktop` — so a model configured in the desktop app is not visible
+/// here until it is written to a layer both profiles read.
 pub(crate) fn dsh_home(
     env: &std::collections::HashMap<String, String>,
     cwd: &std::path::Path,
@@ -840,6 +858,33 @@ mod tests {
         assert_eq!(
             dsh_home(&env, dir.path()).unwrap(),
             dir.path().join("relative")
+        );
+    }
+
+    /// The upstream resolver's remaining rules, case for case with
+    /// `packages/util/home-paths/tests/home-paths.spec.ts`: a blank override is
+    /// unset rather than the working directory, `~` and `~\` expand, and a
+    /// leading `~` that names another user stays literal.
+    #[test]
+    fn dsh_home_matches_upstream_on_blank_overrides_and_tilde_spellings() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let mut env = HashMap::from([(key.to_string(), dir.path().display().to_string())]);
+        for blank in ["", "   "] {
+            env.insert("DSH_HOME".into(), blank.into());
+            assert_eq!(dsh_home(&env, dir.path()).unwrap(), dir.path().join(".dsh"));
+        }
+        env.insert("DSH_HOME".into(), "~".into());
+        assert_eq!(dsh_home(&env, dir.path()).unwrap(), dir.path());
+        env.insert("DSH_HOME".into(), "~\\other".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("other")
+        );
+        env.insert("DSH_HOME".into(), "~other/dsh".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("~other/dsh")
         );
     }
 
