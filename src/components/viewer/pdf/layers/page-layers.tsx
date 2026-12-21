@@ -92,20 +92,21 @@ import {
 	isTextMarkupObject,
 } from "@/lib/pdf/highlight/annotation-store";
 import {
-	HIGHLIGHT_OPACITY,
 	type HighlightColor,
 	highlightHoverOverlayColor,
+	highlightOpacityForColor,
 	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import {
+	projectSentenceHighlights,
 	resolveTranslatedHighlightIds,
-	sentenceHighlightTints,
+	type SentenceHighlightProjection,
 } from "@/lib/pdf/highlight/sentence-tint";
-import type { HighlightQuoteTint } from "@/lib/pdf/highlight/translated-geometry";
-import type {
-	PdfTextMarkupAnnoObject,
-	PdfTextMarkupKind,
-} from "@/lib/pdf/highlight/types";
+import {
+	duplicateSourceHints,
+	type HighlightQuoteTint,
+	type TranslatedHighlightPaint,
+} from "@/lib/pdf/highlight/translated-geometry";
 import {
 	isLayoutTranslateItemPainted,
 	type LayoutTranslateItem,
@@ -149,6 +150,7 @@ import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import type { SelectionPin } from "@/lib/pdf/selection";
 import { citationLinksForTranslation } from "@/lib/pdf/text-reference-link";
 import type { PdfCommentDisplay } from "@/lib/settings";
+import { lookupChineseTerms } from "@/lib/translate/lexicon";
 import { PageBookmarkButton } from "../chrome/page-bookmark-button";
 
 /**
@@ -198,12 +200,7 @@ const TRANSLATION_SEARCH_LAYER_STYLE = {
 function TranslatedHighlightLayer({
 	paints,
 }: {
-	paints: readonly {
-		id: string;
-		color: HighlightColor;
-		shape: PdfTextMarkupKind;
-		rects: PdfAskNormalizedRect[];
-	}[];
+	paints: readonly TranslatedHighlightPaint[];
 }) {
 	if (!paints.length) return null;
 	return (
@@ -216,27 +213,23 @@ function TranslatedHighlightLayer({
 				paint.rects.map((rect) => (
 					<div
 						key={`${paint.id}:${rect.x}:${rect.y}:${rect.w}:${rect.h}`}
-						style={
-							paint.shape === "underline"
+						data-highlight-id={paint.id}
+						style={{
+							position: "absolute",
+							left: `${rect.x * 100}%`,
+							top: `${rect.y * 100}%`,
+							width: `${rect.w * 100}%`,
+							height: `${rect.h * 100}%`,
+							...(paint.shape === "underline"
 								? {
-										position: "absolute",
-										left: `${rect.x * 100}%`,
-										top: `${rect.y * 100}%`,
-										width: `${rect.w * 100}%`,
-										height: `${rect.h * 100}%`,
 										borderBottom: `2px solid ${normalizeHighlightColor(paint.color)}`,
 										boxSizing: "border-box",
 									}
 								: {
-										position: "absolute",
-										left: `${rect.x * 100}%`,
-										top: `${rect.y * 100}%`,
-										width: `${rect.w * 100}%`,
-										height: `${rect.h * 100}%`,
 										backgroundColor: normalizeHighlightColor(paint.color),
-										opacity: HIGHLIGHT_OPACITY,
-									}
-						}
+										opacity: highlightOpacityForColor(paint.color),
+									}),
+						}}
 					/>
 				)),
 			)}
@@ -401,15 +394,7 @@ export type PdfPageMarksSlice = {
 	 * Translated selection boxes keyed by 1-based page. Painted instead of the
 	 * English glyph boxes while this page's translation overlay is showing.
 	 */
-	translatedHighlightsByPage: ReadonlyMap<
-		number,
-		{
-			id: string;
-			color: HighlightColor;
-			shape: PdfTextMarkupKind;
-			rects: PdfAskNormalizedRect[];
-		}[]
-	>;
+	translatedHighlightsByPage: ReadonlyMap<number, TranslatedHighlightPaint[]>;
 };
 
 /** Layout-analysis derived overlays (element selection, debug boxes, translations). */
@@ -866,42 +851,56 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 	const translatedPaints =
 		marks.translatedHighlightsByPage.get(pageNumber) ?? [];
 	const highlightQuotes = marks.highlightQuotesByPage.get(pageNumber);
-	const resolvedTranslatedIds = useMemo(
-		() =>
-			translationVisible
-				? resolveTranslatedHighlightIds({
-						translatedPaints,
-						highlightQuotes,
-						layoutItems: layoutTranslateOnPage,
-						sentenceRectsByItemId: layout.sentenceRectsByItemId,
-					})
-				: EMPTY_HIGHLIGHT_SET,
-		[
-			translationVisible,
+	const dictionaryOn = useSettings(
+		(s) => s.translate.dictionary.mode !== "off",
+	);
+	const projection = useMemo(() => {
+		if (!translationVisible) return;
+		return projectSentenceHighlights({
+			dictionaryOn,
+			highlightQuotes,
+			layoutItems: layoutTranslateOnPage,
+			sentenceRectsByItemId: layout.sentenceRectsByItemId,
+		});
+	}, [
+		translationVisible,
+		dictionaryOn,
+		layoutTranslateOnPage,
+		highlightQuotes,
+		layout.sentenceRectsByItemId,
+	]);
+	const [aligned, setAligned] = useState<{
+		projection: SentenceHighlightProjection;
+		tints: SentenceHighlightProjection["tints"];
+	}>();
+	useEffect(() => {
+		if (!projection?.terms.length) return;
+		let current = true;
+		void lookupChineseTerms(projection.terms).then((entries) => {
+			if (!current) return;
+			const tints = projection.align(entries);
+			if (tints !== projection.tints) setAligned({ projection, tints });
+		});
+		return () => {
+			current = false;
+		};
+	}, [projection]);
+	const tints =
+		aligned && aligned.projection === projection
+			? aligned.tints
+			: projection?.tints;
+	const hiddenSourceIds = useMemo(() => {
+		if (!projection)
+			return translatedPaints.length
+				? duplicateSourceHints(translatedPaints)
+				: EMPTY_HIGHLIGHT_SET;
+		return resolveTranslatedHighlightIds({
 			translatedPaints,
-			highlightQuotes,
-			layoutTranslateOnPage,
-			layout.sentenceRectsByItemId,
-		],
-	);
-	const translatedSentenceTints = useMemo(
-		() =>
-			translationVisible
-				? sentenceHighlightTints({
-						layoutItems: layoutTranslateOnPage,
-						highlightQuotes,
-						sentenceRectsByItemId: layout.sentenceRectsByItemId,
-					})
-				: null,
-		[
-			translationVisible,
-			layoutTranslateOnPage,
-			highlightQuotes,
-			layout.sentenceRectsByItemId,
-		],
-	);
+			tints: projection.tints,
+		});
+	}, [projection, translatedPaints]);
 	const annotationRenderers = useMemo<BoxedAnnotationRenderer[]>(() => {
-		if (!translationVisible || resolvedTranslatedIds.size === 0) {
+		if (hiddenSourceIds.size === 0) {
 			return READING_ANNOTATION_RENDERERS;
 		}
 		// The translated sentence tint owns these marks while the overlay shows;
@@ -912,7 +911,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		): BoxedAnnotationRenderer => ({
 			...renderer,
 			render: (props) => {
-				if (resolvedTranslatedIds.has(props.currentObject.id)) {
+				if (hiddenSourceIds.has(props.currentObject.id)) {
 					return (
 						<span className="pointer-events-none hidden" aria-hidden="true" />
 					);
@@ -925,7 +924,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			suppress(PASSIVE_UNDERLINE_RENDERER),
 			PASSIVE_LINK_RENDERER,
 		];
-	}, [translationVisible, resolvedTranslatedIds]);
+	}, [hiddenSourceIds]);
 
 	const shellFractionAt = (clientX: number, clientY: number) => {
 		const pageRect = pageShellRef.current?.getBoundingClientRect();
@@ -944,83 +943,70 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		);
 	};
 
-	const textCommentAtPoint = (clientX: number, clientY: number) => {
-		if (!shownComments.length) return null;
-		const point = shellFractionAt(clientX, clientY);
-		if (!point) return null;
-		return (
-			shownComments.find(
-				(comment) =>
-					comment.kind !== "visual" &&
-					comment.rects.some(
-						(rect) =>
-							point.x >= rect.x &&
-							point.x <= rect.x + rect.w &&
-							point.y >= rect.y &&
-							point.y <= rect.y + rect.h,
-					),
-			) ?? null
-		);
-	};
-
-	const highlightAtPoint = (clientX: number, clientY: number) => {
+	// Resolve the painted mark before checking its note. A sentence hint
+	// with a comment must never steal a click from an exact word.
+	const highlightIdAtPoint = (
+		clientX: number,
+		clientY: number,
+		target: EventTarget | null,
+	) => {
 		const point = shellFractionAt(clientX, clientY);
 		if (!point || !annotationCap) return null;
-		const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
-		const unrotatedWidthPt = (quarter % 2 === 1 ? height : width) / zoom;
-		const unrotatedHeightPt = (quarter % 2 === 1 ? width : height) / zoom;
 		if (translationVisible) {
-			const x = point.x;
-			const y = point.y;
-			const hit = translatedPaints.find((paint) =>
+			const direct = translatedPaints.find((paint) =>
 				paint.rects.some(
 					(rect) =>
-						x >= rect.x &&
-						x <= rect.x + rect.w &&
-						y >= rect.y &&
-						y <= rect.y + rect.h,
+						point.x >= rect.x &&
+						point.x <= rect.x + rect.w &&
+						point.y >= rect.y &&
+						point.y <= rect.y + rect.h,
 				),
 			);
-			if (hit) {
-				const tracked = annotationCap
-					.forDocument(docId)
-					.getAnnotationById(hit.id);
-				if (tracked && isLiveAnnotation(tracked)) {
-					const object = tracked.object;
-					if (isTextMarkupObject(object) && object.pageIndex === pageIndex) {
-						return object;
-					}
-				}
-			}
+			if (direct) return direct.id;
+			const mapped = (target as Element | null)
+				?.closest?.("[data-sentence] [data-highlight-id]")
+				?.getAttribute("data-highlight-id");
+			if (mapped) return mapped;
 		}
-		const pageXPt = point.x * unrotatedWidthPt;
-		const pageYPt = point.y * unrotatedHeightPt;
-		const highlights = annotationCap
-			.forDocument(docId)
-			.getAnnotations()
-			.filter(isLiveAnnotation)
-			.map((annotation) => annotation.object)
-			.filter(
-				(annotation): annotation is PdfTextMarkupAnnoObject =>
-					isTextMarkupObject(annotation) &&
-					annotation.pageIndex === pageIndex &&
-					(!translationVisible || !resolvedTranslatedIds.has(annotation.id)),
-			);
-		return (
-			highlights.find((highlight) => {
-				const segments = highlight.segmentRects?.length
-					? highlight.segmentRects
-					: [highlight.rect];
-				return segments.some(
+		if (mode.translationOnly) return null;
+		const zoom = zoomRef.current > 0 ? zoomRef.current : 1;
+		const x = (point.x * (quarter % 2 === 1 ? height : width)) / zoom;
+		const y = (point.y * (quarter % 2 === 1 ? width : height)) / zoom;
+		let hint: string | null = null;
+		for (const tracked of annotationCap.forDocument(docId).getAnnotations()) {
+			const mark = tracked.object;
+			if (
+				!isLiveAnnotation(tracked) ||
+				mark.pageIndex !== pageIndex ||
+				!isTextMarkupObject(mark) ||
+				hiddenSourceIds.has(mark.id)
+			)
+				continue;
+			const segments = mark.segmentRects?.length
+				? mark.segmentRects
+				: [mark.rect];
+			if (
+				!segments.some(
 					(rect) =>
-						pageXPt >= rect.origin.x &&
-						pageXPt <= rect.origin.x + rect.size.width &&
-						pageYPt >= rect.origin.y &&
-						pageYPt <= rect.origin.y + rect.size.height,
-				);
-			}) ?? null
-		);
+						x >= rect.origin.x &&
+						x <= rect.origin.x + rect.size.width &&
+						y >= rect.origin.y &&
+						y <= rect.origin.y + rect.size.height,
+				)
+			)
+				continue;
+			if (!translatedPaints.some((p) => p.id === mark.id && p.sourceHintRects))
+				return mark.id;
+			hint ??= mark.id;
+		}
+		return hint;
 	};
+	const commentForHighlight = (id: string | null) =>
+		id
+			? shownComments.find(
+					(comment) => comment.kind !== "visual" && comment.id === id,
+				)
+			: undefined;
 
 	const handlePagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
 		// Any movement over the page is selection intent: arm the geometry load
@@ -1028,7 +1014,11 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		// stationary cursor).
 		armSelection();
 		if ((event.target as Element | null)?.closest("[data-pdf-chrome]")) return;
-		const comment = textCommentAtPoint(event.clientX, event.clientY);
+		const comment = shownComments.length
+			? commentForHighlight(
+					highlightIdAtPoint(event.clientX, event.clientY, event.target),
+				)
+			: undefined;
 		if (comment?.id === hoveredCommentId) return;
 		if (comment) {
 			handlers.onHoverComment(comment);
@@ -1049,23 +1039,6 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		if (hoveredCommentId) handlers.onLeaveComment();
 	};
 
-	const translatedHighlightAtTarget = (
-		target: EventTarget | null,
-	): string | null => {
-		if (!translatedSentenceTints) return null;
-		const sentenceEl = (target as Element | null)?.closest?.("[data-sentence]");
-		if (!sentenceEl) return null;
-		const itemId = sentenceEl
-			.closest("[data-layout-item]")
-			?.getAttribute("data-layout-item");
-		const sentenceIndex = Number(sentenceEl.getAttribute("data-sentence"));
-		if (!itemId || !Number.isInteger(sentenceIndex)) return null;
-		return (
-			translatedSentenceTints.get(itemId)?.get(sentenceIndex)?.highlightId ??
-			null
-		);
-	};
-
 	const handlePageClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
 		if (pageShellRef.current?.hasAttribute("data-layout-crop-release")) {
 			pageShellRef.current.removeAttribute("data-layout-crop-release");
@@ -1084,26 +1057,16 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		) {
 			return;
 		}
-		const comment = textCommentAtPoint(event.clientX, event.clientY);
-		if (comment) {
-			event.stopPropagation();
-			handlers.onOpenComment(comment);
-			return;
-		}
-		const highlight = highlightAtPoint(event.clientX, event.clientY);
-		if (!highlight) {
-			// In translated mode the English highlight is replaced by a sentence
-			// tint with no annotation hit area. Resolve the clicked sentence back
-			// to its highlight so the annotation menu (recolor / edit / delete)
-			// stays reachable.
-			const tintedId = translatedHighlightAtTarget(event.target);
-			if (!tintedId) return;
-			event.stopPropagation();
-			annotationCap?.forDocument(docId).selectAnnotation(pageIndex, tintedId);
-			return;
-		}
+		const id = highlightIdAtPoint(event.clientX, event.clientY, event.target);
+		if (!id) return;
 		event.stopPropagation();
-		annotationCap?.forDocument(docId).selectAnnotation(pageIndex, highlight.id);
+		if (mode.translationOnly) {
+			handlers.onEditHighlightAnnotation(id);
+			return;
+		}
+		const comment = commentForHighlight(id);
+		if (comment) handlers.onOpenComment(comment);
+		else annotationCap?.forDocument(docId).selectAnnotation(pageIndex, id);
 	};
 
 	const paperRaster = (
@@ -1276,8 +1239,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				pageHeightPx={height}
 				tone={tone}
 				layoutRegions={layout.rawRegionsByPage.get(pageIndex)}
-				highlightQuotes={highlightQuotes}
-				sentenceRectsByItemId={layout.sentenceRectsByItemId}
+				tintByItem={tints}
 				links={translateLinkBoxes}
 				glyphRuns={layout.glyphRunsByPage?.get(pageIndex)}
 				awaitingPreview={pageTranslateState.previewPending}
@@ -1313,6 +1275,8 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 	if (mode.translationOnly) {
 		return (
 			<div
+				ref={pageShellRef}
+				onClickCapture={handlePageClickCapture}
 				className={cn(
 					"relative overflow-visible rounded-sm ring-1",
 					PDF_PAPER_SHELL_CLASS[tone],

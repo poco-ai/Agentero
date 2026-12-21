@@ -28,14 +28,14 @@ import {
 import { cn } from "@/lib/core/utils";
 import {
 	highlightFill,
+	highlightOpacityForColor,
 	normalizeHighlightColor,
+	SENTENCE_HINT_OPACITY,
 } from "@/lib/pdf/highlight/palette";
 import {
-	sentenceHighlightTints,
+	sentenceTintRuns,
 	type TranslateSentenceTint,
 } from "@/lib/pdf/highlight/sentence-tint";
-import type { HighlightQuoteTint } from "@/lib/pdf/highlight/translated-geometry";
-import type { PdfHighlightRect } from "@/lib/pdf/highlight/types";
 import { isLayoutTranslateHeadingKind } from "@/lib/pdf/layout/labels";
 import { layoutTranslateSentenceNodes } from "@/lib/pdf/layout/layout-sentences";
 import type { LayoutTranslateItem } from "@/lib/pdf/layout/layout-translate";
@@ -113,17 +113,7 @@ type LayoutTranslateOverlayProps = {
 	tone?: PdfPaperTone;
 	/** Raw page regions, used as collision blockers when expanding overlays. */
 	layoutRegions?: readonly PdfLayoutRegion[];
-	/**
-	 * English highlights on this page without translated boxes. A sentence is
-	 * tinted when its English glyph boxes overlap the highlight; nothing is
-	 * written back.
-	 */
-	highlightQuotes?: readonly HighlightQuoteTint[];
-	/** English glyph boxes per sentence, keyed by layout item id. */
-	sentenceRectsByItemId?: ReadonlyMap<
-		string,
-		readonly (readonly PdfHighlightRect[])[]
-	>;
+	tintByItem?: ReadonlyMap<string, ReadonlyMap<number, TranslateSentenceTint>>;
 	/**
 	 * Page link annotations and bare URLs, in normalized page fractions.
 	 * Citation / ref / URL tokens preserved inside a block become its hit
@@ -863,40 +853,56 @@ export const LayoutTranslateParagraph = memo(function LayoutTranslateParagraph({
 			>
 				{slices && sentenceNodes ? (
 					slices.map((node, index) => {
-						const tint = tintedSentences?.get(node.index);
+						const runs = sentenceTintRuns(
+							node.text,
+							tintedSentences?.get(node.index),
+						);
 						return (
 							<Fragment key={node.index}>
 								{index > 0 ? sentenceNodes.gap : null}
-								<span
-									data-sentence={node.index}
-									data-highlight-id={tint?.highlightId}
-									className={cn(tint?.shape !== "underline" && "rounded-[1px]")}
-									style={
-										tint
-											? tint.shape === "underline"
-												? {
-														textDecorationLine: "underline",
-														textDecorationColor: normalizeHighlightColor(
-															tint.color,
-														),
-														textDecorationThickness: "2px",
-														textUnderlineOffset: "2px",
-													}
-												: { backgroundColor: highlightFill(tint.color) }
-											: undefined
-									}
-								>
-									<LinkifiedText
-										text={node.text}
-										assignments={assignmentsWithin(
-											linkAssignments ?? [],
-											node.start,
-											node.start + node.text.length,
-										)}
-										tone={tone}
-										onOpenLink={onOpenLink}
-										onHoverLink={onHoverLink}
-									/>
+								<span data-sentence={node.index}>
+									{runs.map(({ start, end, tint }) => (
+										<span
+											key={start}
+											data-highlight-id={tint?.highlightId}
+											className={cn(
+												tint?.shape !== "underline" && "rounded-[1px]",
+											)}
+											style={
+												tint
+													? tint.shape === "underline"
+														? {
+																textDecorationLine: "underline",
+																textDecorationColor: normalizeHighlightColor(
+																	tint.color,
+																),
+																textDecorationThickness: "2px",
+																textUnderlineOffset: "2px",
+															}
+														: {
+																backgroundColor: highlightFill(
+																	tint.color,
+																	tint.hint
+																		? SENTENCE_HINT_OPACITY
+																		: highlightOpacityForColor(tint.color),
+																),
+															}
+													: undefined
+											}
+										>
+											<LinkifiedText
+												text={node.text.slice(start, end)}
+												assignments={assignmentsWithin(
+													linkAssignments ?? [],
+													node.start + start,
+													node.start + end,
+												)}
+												tone={tone}
+												onOpenLink={onOpenLink}
+												onHoverLink={onHoverLink}
+											/>
+										</span>
+									))}
 								</span>
 							</Fragment>
 						);
@@ -933,8 +939,7 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 	pageHeightPx,
 	tone = "white",
 	layoutRegions,
-	highlightQuotes,
-	sentenceRectsByItemId,
+	tintByItem,
 	links,
 	glyphRuns,
 	awaitingPreview,
@@ -1109,15 +1114,6 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 			};
 		});
 	}, [items, layoutRegions, pageHeightPx, pageWidthPx]);
-	const tintByItem = useMemo(
-		() =>
-			sentenceHighlightTints({
-				layoutItems: items,
-				highlightQuotes,
-				sentenceRectsByItemId,
-			}),
-		[highlightQuotes, items, sentenceRectsByItemId],
-	);
 	const linksByItem = useMemo(
 		() => claimTranslateLinks(onPage, links ?? []),
 		[links, onPage],
@@ -1294,7 +1290,7 @@ export const LayoutTranslateOverlay = memo(function LayoutTranslateOverlay({
 									boxHeightPx={boxHeightPx}
 									isHeading={isHeading}
 									tone={tone}
-									tintedSentences={tintByItem.get(item.id)}
+									tintedSentences={tintByItem?.get(item.id)}
 									linkAssignments={linkAssignments}
 									onOpenLink={onOpenLink}
 									onHoverLink={onHoverLink}
