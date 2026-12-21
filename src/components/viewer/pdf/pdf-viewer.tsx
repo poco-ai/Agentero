@@ -1380,6 +1380,7 @@ function PdfViewerInner({
 		plainViewer,
 	});
 
+	const [elementHint, setElementHint] = useState<HTMLDivElement | null>(null);
 	const { elementSelecting, toggleElementSelection } = usePdfElementSelection({
 		docId,
 		engine,
@@ -2319,6 +2320,7 @@ function PdfViewerInner({
 			!immersiveReading &&
 			elementSelecting ? (
 				<LayoutElementActions
+					elementHint={elementHint}
 					docId={docId}
 					docCap={docCap}
 					paperRelPath={paperRelPath}
@@ -2412,7 +2414,10 @@ function PdfViewerInner({
 
 			{/* Always mounted: the hint stays for its exit after the mode ends. */}
 			{!translationOnly && !immersiveReading ? (
-				<PdfElementSelectionHint active={!readerEnabled && elementSelecting} />
+				<PdfElementSelectionHint
+					hintRef={setElementHint}
+					active={!readerEnabled && elementSelecting}
+				/>
 			) : null}
 
 			{/* Left rails paint last: they are full-height overlays, so they cover
