@@ -77,6 +77,20 @@ export function zoteroCollectionRoot(
 	return null;
 }
 
+/** A metadata pull can change the preferred PDF without moving either file. */
+export function zoteroPreferredPdf(
+	tags: readonly PaperTagInput[],
+): string | null {
+	const prefix = "@zotero:preferred-pdf:";
+	for (const tag of tags) {
+		const name = tagName(tag);
+		if (!name.startsWith(prefix)) continue;
+		const key = name.slice(prefix.length);
+		if (/^attachments\/[^/\\:]+\.pdf$/i.test(key)) return key;
+	}
+	return null;
+}
+
 export function isArxivTagName(name: string): boolean {
 	return name.trim().toLocaleLowerCase().startsWith(ARXIV_TAG_PREFIX);
 }
