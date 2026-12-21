@@ -26,6 +26,28 @@ export type TranslateSentenceTint = {
 /** Minimum share of the best overlap or of the sentence's own glyph area. */
 const MIN_OVERLAP_SHARE = 0.2;
 
+/** Ignore line breaks, hyphenation and punctuation when measuring a selection. */
+export function coversSentence(selection: string, sentence: string): boolean {
+	const compact = (text: string) =>
+		text
+			.normalize("NFKC")
+			.replace(/[^\p{L}\p{N}]/gu, "")
+			.toLowerCase();
+	const part = compact(selection);
+	const whole = compact(sentence);
+	if (!whole || !part) return false;
+	if (part.includes(whole)) return true;
+	const minimum = Math.ceil(whole.length * 0.8);
+	if (part.length < minimum) return false;
+	if (whole.includes(part)) return true;
+	// A selection spanning sentences may cover just a prefix or suffix here.
+	for (let n = Math.min(whole.length, part.length); n >= minimum; n--) {
+		if (part.endsWith(whole.slice(0, n)) || part.startsWith(whole.slice(-n)))
+			return true;
+	}
+	return false;
+}
+
 function intersectionArea(a: PdfHighlightRect, b: PdfHighlightRect): number {
 	const width = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
 	const height = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);

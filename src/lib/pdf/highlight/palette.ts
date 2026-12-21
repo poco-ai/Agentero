@@ -141,6 +141,7 @@ const PALETTE_OPACITY: Partial<Record<HighlightPaletteId, number>> = {
 
 /** Default fill opacity for highlight annotations. */
 export const HIGHLIGHT_OPACITY = BASE_OPACITY;
+export const SENTENCE_HINT_OPACITY = 0.14;
 
 /** Fill opacity for highlights created from the given palette group. */
 export function highlightOpacityForPalette(id: string | undefined): number {

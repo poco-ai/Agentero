@@ -62,6 +62,8 @@ export type PdfHighlight = {
 	 * stay in `rects`.
 	 */
 	translatedRects?: PdfHighlightRect[];
+	/** Source paint is only a locator for a partial translated selection. */
+	sourceHint?: boolean;
 	/**
 	 * The annotation lives in the PDF file (Preview, WPS, …), so the reader can
 	 * show it but never edit or delete it. Agentero does not write PDFs back.
@@ -86,6 +88,8 @@ export type HighlightCustom = {
 	 * page. Absent for a highlight made on the English text layer.
 	 */
 	translatedRects?: PdfHighlight["translatedRects"];
+	/** False marks an exact selection even when its opacity matches a legacy hint. */
+	sourceHint?: boolean;
 	/**
 	 * The annotation was copied out of the PDF on import so it can be edited
 	 * here. The PDF file itself is left untouched.

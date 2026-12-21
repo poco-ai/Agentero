@@ -81,6 +81,7 @@ import {
 	type HighlightColor,
 	highlightOpacityForColor,
 	normalizeHighlightColor,
+	SENTENCE_HINT_OPACITY,
 } from "@/lib/pdf/highlight/palette";
 import type {
 	HighlightCustom,
@@ -710,9 +711,9 @@ export function usePdfHighlights({
 			runAnnotationBatch(() => {
 				for (const page of pages) {
 					const id = crypto.randomUUID();
-					const translatedRects = translatedPages?.find(
+					const visible = translatedPages?.find(
 						(item) => item.pageIndex === page.pageIndex,
-					)?.rects;
+					);
 					const custom: HighlightCustom = {
 						app: "agentero",
 						paletteKey: hex,
@@ -723,7 +724,10 @@ export function usePdfHighlights({
 						page as FormattedSelection & Pick<HighlightCustom, "readerAnchors">
 					).readerAnchors;
 					if (anchors?.length) custom.readerAnchors = anchors;
-					if (translatedRects?.length) custom.translatedRects = translatedRects;
+					if (visible?.rects.length) {
+						custom.translatedRects = visible.rects;
+						if (!underline) custom.sourceHint = visible.sourceHint === true;
+					}
 					const base = {
 						id,
 						pageIndex: page.pageIndex,
@@ -732,7 +736,11 @@ export function usePdfHighlights({
 						strokeColor: hex,
 						// Underlines read as a solid stroke; highlights keep the
 						// translucent fill used by the palette.
-						opacity: underline ? 1 : highlightOpacityForColor(hex),
+						opacity: underline
+							? 1
+							: custom.sourceHint
+								? SENTENCE_HINT_OPACITY
+								: highlightOpacityForColor(hex),
 						created: new Date(),
 						custom,
 					};
