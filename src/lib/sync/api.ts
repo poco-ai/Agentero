@@ -41,6 +41,8 @@ export type SyncBackendConfig = {
 	forcePathStyle: boolean;
 	/** Optional custom HTTP User-Agent for S3 gateways with a client allowlist. */
 	userAgent: string;
+	/** Minimum interval (ms) between S3 requests; unset or 0 disables pacing. */
+	minRequestIntervalMs?: number;
 	/** WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string;
 	webdavUsername: string;
@@ -139,6 +141,7 @@ export const emptySyncConfig = (
 	secretKey: "",
 	forcePathStyle: true,
 	userAgent: "",
+	minRequestIntervalMs: undefined,
 	webdavUrl: "",
 	webdavUsername: "",
 	webdavPassword: "",
@@ -196,6 +199,10 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		secretKey: config.secretKey ?? "",
 		forcePathStyle: config.forcePathStyle ?? true,
 		userAgent: config.userAgent ?? "",
+		minRequestIntervalMs:
+			config.minRequestIntervalMs && config.minRequestIntervalMs > 0
+				? config.minRequestIntervalMs
+				: undefined,
 		webdavUrl: config.webdavUrl ?? "",
 		webdavUsername: config.webdavUsername ?? "",
 		webdavPassword: config.webdavPassword ?? "",

@@ -10117,6 +10117,12 @@ export type SyncBackendConfig_Deserialize = {
 	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
 	 */
 	userAgent?: string | null,
+	/**
+	 *  Optional minimum interval (in milliseconds) between S3 requests for
+	 *  rate-limited S3-compatible gateways. `None` (or `0`) keeps full
+	 *  concurrency with zero added delay.
+	 */
+	minRequestIntervalMs?: number | null,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl?: string,
 	webdavUsername?: string,
@@ -10196,6 +10202,12 @@ export type SyncBackendConfig_Serialize = {
 	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
 	 */
 	userAgent?: string,
+	/**
+	 *  Optional minimum interval (in milliseconds) between S3 requests for
+	 *  rate-limited S3-compatible gateways. `None` (or `0`) keeps full
+	 *  concurrency with zero added delay.
+	 */
+	minRequestIntervalMs?: number,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string,
 	webdavUsername: string,

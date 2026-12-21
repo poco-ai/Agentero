@@ -5,6 +5,16 @@
 //!
 //! Conditional writes are required by default. Only explicit degraded sync
 //! uses the publish lock with an unconditional HEAD PUT.
+//!
+//! Rate-limited S3-compatible gateways (e.g. CSTCloud Data Capsule) get:
+//! - Optional single-concurrency request pacing (`min_request_interval_ms`);
+//! - Polite `429`/`503` backoff (5s, 15s + `Retry-After`) with a shared
+//!   cooldown deadline so concurrent tasks pause together; and
+//! - An instance-scoped circuit breaker that fast-fails sustained lockouts
+//!   after 3 consecutive rate-limit waves (responses from one concurrent
+//!   burst share a single cooldown epoch, so a lone initial wave cannot
+//!   trip it with zero backoff retries), or exhausted retries, leaving
+//!   already-pushed blobs recorded for the next sync pass to resume.
 
 use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
@@ -14,12 +24,242 @@ use crate::features::sync::store::{
     PUBLISH_LOCK_PREFIX, PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::{watch, Semaphore, SemaphorePermit};
+
+/// Maximum polite retries on HTTP `429` / `503` per S3 request (3 attempts total).
+const MAX_RATE_LIMIT_RETRIES: usize = 2;
+
+/// Default polite backoff delays before retry 1 and retry 2.
+const DEFAULT_RATE_LIMIT_BACKOFFS: [Duration; MAX_RATE_LIMIT_RETRIES] =
+    [Duration::from_secs(5), Duration::from_secs(15)];
+
+/// Upper bound when honoring a server-supplied `Retry-After` integer-seconds header.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+/// Consecutive `429` / `503` responses across this `S3Client` that trip the circuit breaker.
+const CIRCUIT_BREAKER_THRESHOLD: u32 = 3;
+
+#[derive(Default)]
+struct RateLimitState {
+    /// Shared earliest instant at which the next S3 request attempt may start.
+    /// Updated by `min_request_interval_ms` pacing and pushed forward whenever
+    /// any request receives `429` or `503`.
+    next_allowed_at: Option<Instant>,
+    /// Consecutive `429` / `503` responses observed without an intervening
+    /// non-rate-limited HTTP response.
+    consecutive_rate_limits: u32,
+    /// Set once sustained rate limiting trips the circuit breaker for this pass.
+    tripped_status: Option<reqwest::StatusCode>,
+    /// Monotonic counter bumped whenever a rate-limited response installs a
+    /// shared cooldown. Requests dispatched before the last bump belong to an
+    /// already-superseded wave: their sibling failures join the active cooldown
+    /// without piling onto `consecutive_rate_limits`, so one initial burst of
+    /// concurrent `429`/`503` cannot trip the breaker with zero backoff retries.
+    cooldown_epoch: u64,
+}
+
+struct RateLimitController {
+    min_interval: Option<Duration>,
+    backoff_delays: [Duration; MAX_RATE_LIMIT_RETRIES],
+    max_retry_after: Duration,
+    /// Present only when `min_request_interval_ms > 0`, serializing S3 requests
+    /// to single concurrency while leaving default (`None`) concurrency untouched.
+    pacing_semaphore: Option<Semaphore>,
+    state: Mutex<RateLimitState>,
+    tripped_tx: watch::Sender<bool>,
+}
+
+impl RateLimitController {
+    fn new(min_request_interval_ms: Option<u32>) -> Self {
+        let min_interval = min_request_interval_ms
+            .filter(|&ms| ms > 0)
+            .map(|ms| Duration::from_millis(u64::from(ms)));
+        let pacing_semaphore = min_interval.map(|_| Semaphore::new(1));
+        let (tripped_tx, _) = watch::channel(false);
+        Self {
+            min_interval,
+            backoff_delays: DEFAULT_RATE_LIMIT_BACKOFFS,
+            max_retry_after: MAX_RETRY_AFTER,
+            pacing_semaphore,
+            state: Mutex::new(RateLimitState::default()),
+            tripped_tx,
+        }
+    }
+
+    fn tripped_status(&self) -> Option<reqwest::StatusCode> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .tripped_status
+    }
+
+    /// Acquire the optional single-concurrency pacing permit for the duration
+    /// of an S3 HTTP transaction. No-op (`Ok(None)`) when pacing is unset.
+    async fn acquire_pacing_permit(&self) -> Result<Option<SemaphorePermit<'_>>, AppError> {
+        if let Some(status) = self.tripped_status() {
+            return Err(rate_limit_circuit_error(status));
+        }
+        let Some(sem) = &self.pacing_semaphore else {
+            return Ok(None);
+        };
+        let mut rx = self.tripped_tx.subscribe();
+        tokio::select! {
+            biased;
+            _ = rx.wait_for(|&tripped| tripped) => {
+                let status = self
+                    .tripped_status()
+                    .unwrap_or(reqwest::StatusCode::TOO_MANY_REQUESTS);
+                Err(rate_limit_circuit_error(status))
+            }
+            permit = sem.acquire() => {
+                let permit = permit.map_err(|_| AppError::message("S3 pacing semaphore closed"))?;
+                if let Some(status) = self.tripped_status() {
+                    return Err(rate_limit_circuit_error(status));
+                }
+                Ok(Some(permit))
+            }
+        }
+    }
+
+    /// Enforce the circuit breaker, any active shared cooldown / pacing delay,
+    /// and advance `next_allowed_at` when `min_interval` is configured.
+    /// Returns the `cooldown_epoch` observed at dispatch time so callers can
+    /// attribute a later `429`/`503` response to the wave it was sent in.
+    async fn wait_before_attempt(&self) -> Result<u64, AppError> {
+        loop {
+            let (sleep_deadline, epoch) = {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(status) = state.tripped_status {
+                    return Err(rate_limit_circuit_error(status));
+                }
+                let now = Instant::now();
+                let sleep_deadline = match state.next_allowed_at {
+                    Some(deadline) if deadline > now => Some(deadline),
+                    _ => {
+                        if let Some(interval) = self.min_interval {
+                            state.next_allowed_at = Some(now + interval);
+                        }
+                        None
+                    }
+                };
+                (sleep_deadline, state.cooldown_epoch)
+            };
+            let Some(deadline) = sleep_deadline else {
+                return Ok(epoch);
+            };
+            let mut rx = self.tripped_tx.subscribe();
+            tokio::select! {
+                biased;
+                _ = rx.wait_for(|&tripped| tripped) => {
+                    let status = self
+                        .tripped_status()
+                        .unwrap_or(reqwest::StatusCode::TOO_MANY_REQUESTS);
+                    return Err(rate_limit_circuit_error(status));
+                }
+                _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {}
+            }
+        }
+    }
+
+    /// Reset consecutive rate-limit count on any non-`429`/`503` HTTP response.
+    fn on_non_rate_limit_response(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.consecutive_rate_limits = 0;
+    }
+
+    /// Record a `429` or `503` response: either trip the circuit breaker or
+    /// push the shared `next_allowed_at` cooldown forward so all concurrent
+    /// tasks pause together before the next retry attempt. `dispatched_epoch`
+    /// is the epoch observed by `wait_before_attempt` when this request was
+    /// sent: sibling failures from an already-superseded wave join the active
+    /// cooldown without piling onto `consecutive_rate_limits` again.
+    fn on_rate_limited(
+        &self,
+        attempt: usize,
+        dispatched_epoch: u64,
+        method: &str,
+        key: &str,
+        status: reqwest::StatusCode,
+        retry_after: Option<Duration>,
+    ) -> Result<(), AppError> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = state.tripped_status {
+            return Err(rate_limit_circuit_error(existing));
+        }
+        let wave_is_current = dispatched_epoch == state.cooldown_epoch;
+        if wave_is_current {
+            state.consecutive_rate_limits = state.consecutive_rate_limits.saturating_add(1);
+        }
+        let consecutive = state.consecutive_rate_limits;
+        if attempt >= self.backoff_delays.len() || consecutive >= CIRCUIT_BREAKER_THRESHOLD {
+            state.tripped_status = Some(status);
+            drop(state);
+            let _ = self.tripped_tx.send_replace(true);
+            log::warn!(
+                target: "agentero::sync",
+                "S3 {method} {key} got {status} (attempt {}/{}, consecutive={consecutive}); tripping circuit breaker",
+                attempt + 1,
+                self.backoff_delays.len() + 1
+            );
+            return Err(rate_limit_circuit_error(status));
+        }
+
+        let default_backoff = self.backoff_delays[attempt];
+        let wait = compute_backoff_delay(default_backoff, retry_after);
+        let cooldown_until = Instant::now() + wait;
+        state.next_allowed_at = Some(match state.next_allowed_at {
+            Some(existing) if existing > cooldown_until => existing,
+            _ => cooldown_until,
+        });
+        if wave_is_current {
+            state.cooldown_epoch += 1;
+        }
+        drop(state);
+        log::warn!(
+            target: "agentero::sync",
+            "S3 {method} {key} got {status} (attempt {}/{}); cooling down for {wait:?} before retry",
+            attempt + 1,
+            self.backoff_delays.len() + 1
+        );
+        Ok(())
+    }
+}
+
+fn is_rate_limited_status(status: reqwest::StatusCode) -> bool {
+    matches!(
+        status,
+        reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+    )
+}
+
+fn parse_retry_after(
+    headers: &reqwest::header::HeaderMap,
+    max_clamp: Duration,
+) -> Option<Duration> {
+    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    let secs = raw.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs).min(max_clamp))
+}
+
+fn compute_backoff_delay(default_backoff: Duration, retry_after: Option<Duration>) -> Duration {
+    retry_after.map_or(default_backoff, |ra| ra.max(default_backoff))
+}
+
+fn rate_limit_circuit_error(status: reqwest::StatusCode) -> AppError {
+    AppError::message(format!(
+        "S3 gateway rate-limited requests ({status}); sync aborted early to avoid extending the server lockout. Already-uploaded files are preserved and will resume on the next sync pass."
+    ))
+}
+
+#[cfg(test)]
+type TestClock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 pub struct S3Client {
     http: reqwest::Client,
@@ -34,6 +274,9 @@ pub struct S3Client {
     access_key: String,
     secret_key: String,
     session_token: Option<String>,
+    rate_limit: RateLimitController,
+    #[cfg(test)]
+    test_clock: Option<TestClock>,
 }
 
 struct S3LockCandidate {
@@ -86,12 +329,38 @@ impl S3Client {
             access_key: cfg.access_key.clone(),
             secret_key: cfg.secret_key.clone(),
             session_token: cfg.session_token.clone(),
+            rate_limit: RateLimitController::new(cfg.min_request_interval_ms),
+            #[cfg(test)]
+            test_clock: None,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_backoff_delays(
+        mut self,
+        backoff_delays: [Duration; MAX_RATE_LIMIT_RETRIES],
+    ) -> Self {
+        self.rate_limit.backoff_delays = backoff_delays;
+        self
+    }
+
+    #[cfg(test)]
+    fn with_test_clock(mut self, clock: TestClock) -> Self {
+        self.test_clock = Some(clock);
+        self
+    }
+
+    fn now_utc(&self) -> DateTime<Utc> {
+        #[cfg(test)]
+        if let Some(clock) = &self.test_clock {
+            return clock();
+        }
+        Utc::now()
     }
 
     /// DELETE an object. 404 counts as success (idempotent cleanup).
     async fn delete(&self, key: &str) -> Result<(), AppError> {
-        let resp = self.send("DELETE", key, &[], None, Vec::new()).await?;
+        let (resp, _permit) = self.send("DELETE", key, &[], None, Vec::new()).await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(());
         }
@@ -107,7 +376,7 @@ impl S3Client {
             ("max-keys".to_string(), max.to_string()),
             ("prefix".to_string(), full_prefix.clone()),
         ];
-        let resp = self.send("GET", "", &query, None, Vec::new()).await?;
+        let (resp, _permit) = self.send("GET", "", &query, None, Vec::new()).await?;
         let resp = check(resp, "LIST", &full_prefix).await?;
         let body = resp
             .text()
@@ -133,7 +402,7 @@ impl S3Client {
             ("list-type".to_owned(), "2".to_owned()),
             ("prefix".to_owned(), prefix.clone()),
         ];
-        let resp = self.send("GET", "", &query, None, Vec::new()).await?;
+        let (resp, _permit) = self.send("GET", "", &query, None, Vec::new()).await?;
         let xml = check(resp, "LIST", &prefix)
             .await?
             .text()
@@ -198,7 +467,7 @@ impl S3Client {
         } else {
             format!("{}/{}{key}", self.base_path, self.key_prefix)
         };
-        let now = Utc::now();
+        let now = self.now_utc();
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date = now.format("%Y%m%d").to_string();
 
@@ -263,7 +532,10 @@ impl S3Client {
         })
     }
 
-    /// Sign and send one buffered request. `key` empty → bucket-level request.
+    /// Sign and send one buffered request, applying optional pacing, polite
+    /// `429`/`503` backoff with fresh SigV4 signatures, and the circuit breaker.
+    /// Returns the response alongside the optional pacing permit so callers hold
+    /// single-concurrency serialization until response body reads finish.
     async fn send(
         &self,
         method: &str,
@@ -271,26 +543,53 @@ impl S3Client {
         query: &[(String, String)],
         extra_header: Option<(&str, String)>,
         body: Vec<u8>,
-    ) -> Result<reqwest::Response, AppError> {
+    ) -> Result<(reqwest::Response, Option<SemaphorePermit<'_>>), AppError> {
         let payload_hash = hex::encode(Sha256::digest(&body));
-        let signed = self.sign(method, key, query, &payload_hash)?;
         let extra = extra_header.map(|(name, value)| (name, value.clone()));
-        // Transport-level retries live in `send_with_retries`; every sync
-        // operation is idempotent (see its doc comment).
-        send_with_retries(&signed.method, &signed.url, || {
-            let mut req = self.http.request(signed.method.clone(), signed.url.clone());
-            for (name, value) in &signed.headers {
-                req = req.header(*name, value.clone());
+        let permit = self.rate_limit.acquire_pacing_permit().await?;
+        let display_key = if key.is_empty() { "/" } else { key };
+
+        for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
+            let dispatched_epoch = self.rate_limit.wait_before_attempt().await?;
+            let signed = self.sign(method, key, query, &payload_hash)?;
+            // Transport-level retries live in `send_with_retries`; every sync
+            // operation is idempotent (see its doc comment).
+            let resp = send_with_retries(&signed.method, &signed.url, || {
+                let mut req = self.http.request(signed.method.clone(), signed.url.clone());
+                for (name, value) in &signed.headers {
+                    req = req.header(*name, value.clone());
+                }
+                if let Some((name, value)) = &extra {
+                    req = req.header(*name, value.clone());
+                }
+                if !body.is_empty() || signed.method == reqwest::Method::PUT {
+                    req = req.body(body.clone());
+                }
+                req
+            })
+            .await?;
+
+            if is_rate_limited_status(resp.status()) {
+                let status = resp.status();
+                let retry_after =
+                    parse_retry_after(resp.headers(), self.rate_limit.max_retry_after);
+                drop(resp);
+                self.rate_limit.on_rate_limited(
+                    attempt,
+                    dispatched_epoch,
+                    method,
+                    display_key,
+                    status,
+                    retry_after,
+                )?;
+                continue;
             }
-            if let Some((name, value)) = &extra {
-                req = req.header(*name, value.clone());
-            }
-            if !body.is_empty() || signed.method == reqwest::Method::PUT {
-                req = req.body(body.clone());
-            }
-            req
-        })
-        .await
+
+            self.rate_limit.on_non_rate_limit_response();
+            return Ok((resp, permit));
+        }
+
+        unreachable!("rate-limit loop either returns or trips circuit breaker on final attempt")
     }
 }
 
@@ -329,7 +628,7 @@ impl RemoteStore for S3Client {
 
     /// GET an object. `None` on 404; otherwise `(body, etag)`.
     async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, String)>, AppError> {
-        let resp = self.send("GET", key, &[], None, Vec::new()).await?;
+        let (resp, _permit) = self.send("GET", key, &[], None, Vec::new()).await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -348,7 +647,7 @@ impl RemoteStore for S3Client {
         dest: &Path,
         on_bytes: ByteProgress<'_>,
     ) -> Result<Option<String>, AppError> {
-        let resp = self.send("GET", key, &[], None, Vec::new()).await?;
+        let (resp, _permit) = self.send("GET", key, &[], None, Vec::new()).await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -364,7 +663,7 @@ impl RemoteStore for S3Client {
         body: Vec<u8>,
         condition: PutCondition,
     ) -> Result<PutOutcome, AppError> {
-        let resp = self
+        let (resp, _permit) = self
             .send("PUT", key, &[], condition.header()?, body)
             .await?;
         if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
@@ -389,28 +688,63 @@ impl RemoteStore for S3Client {
             Some(hash) => hash.to_string(),
             None => sha256_file(file).await?,
         };
-        let signed = self.sign("PUT", key, &[], &payload_hash)?;
-        let counter = Arc::new(AtomicU64::new(0));
-        let body = file_body(file, counter.clone()).await?;
-        let mut request = self
-            .http
-            .request(signed.method.clone(), signed.url.clone())
-            .header(reqwest::header::CONTENT_LENGTH, len)
-            .body(body);
-        for (name, value) in &signed.headers {
-            request = request.header(*name, value.clone());
+        let extra_header = condition.header()?;
+        let _permit = self.rate_limit.acquire_pacing_permit().await?;
+
+        for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
+            let dispatched_epoch = self.rate_limit.wait_before_attempt().await?;
+            if attempt > 0 {
+                on_bytes(0, Some(len));
+            }
+            let signed = self.sign("PUT", key, &[], &payload_hash)?;
+            let counter = Arc::new(AtomicU64::new(0));
+            let body = file_body(file, counter.clone()).await?;
+            let mut request = self
+                .http
+                .request(signed.method.clone(), signed.url.clone())
+                .header(reqwest::header::CONTENT_LENGTH, len)
+                .body(body);
+            for (name, value) in &signed.headers {
+                request = request.header(*name, value.clone());
+            }
+            if let Some((name, value)) = &extra_header {
+                request = request.header(*name, value.clone());
+            }
+            let resp = send_once_with_progress(
+                signed.method,
+                &signed.url,
+                request,
+                counter,
+                len,
+                on_bytes,
+            )
+            .await?;
+
+            if is_rate_limited_status(resp.status()) {
+                let status = resp.status();
+                let retry_after =
+                    parse_retry_after(resp.headers(), self.rate_limit.max_retry_after);
+                drop(resp);
+                self.rate_limit.on_rate_limited(
+                    attempt,
+                    dispatched_epoch,
+                    "PUT",
+                    key,
+                    status,
+                    retry_after,
+                )?;
+                continue;
+            }
+
+            self.rate_limit.on_non_rate_limit_response();
+            if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+                return Ok(PutOutcome::PreconditionFailed);
+            }
+            check(resp, "PUT", key).await?;
+            return Ok(PutOutcome::Ok);
         }
-        if let Some((name, value)) = condition.header()? {
-            request = request.header(name, value);
-        }
-        let resp =
-            send_once_with_progress(signed.method, &signed.url, request, counter, len, on_bytes)
-                .await?;
-        if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
-            return Ok(PutOutcome::PreconditionFailed);
-        }
-        check(resp, "PUT", key).await?;
-        Ok(PutOutcome::Ok)
+
+        unreachable!("rate-limit loop either returns or trips circuit breaker on final attempt")
     }
 
     async fn probe_conditional_writes(&self) -> Result<bool, AppError> {
@@ -509,6 +843,12 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::sync::store::SyncStore;
+    use chrono::TimeZone;
+    use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     /// RFC 4231 test case 2 (short key, "what do ya want for nothing?").
     #[test]
@@ -536,15 +876,65 @@ mod tests {
         assert_eq!(uri_encode("a b/c"), "a%20b%2Fc");
     }
 
-    fn test_s3_config(endpoint: &str, user_agent: Option<&str>) -> SyncBackendConfig {
+    #[test]
+    fn retry_after_header_is_clamped_and_takes_max_with_default_backoff() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert_eq!(parse_retry_after(&headers, MAX_RETRY_AFTER), None);
+
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            reqwest::header::HeaderValue::from_static("12"),
+        );
+        let parsed = parse_retry_after(&headers, MAX_RETRY_AFTER);
+        assert_eq!(parsed, Some(Duration::from_secs(12)));
+        assert_eq!(
+            compute_backoff_delay(Duration::from_secs(5), parsed),
+            Duration::from_secs(12)
+        );
+        assert_eq!(
+            compute_backoff_delay(Duration::from_secs(15), parsed),
+            Duration::from_secs(15)
+        );
+
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            reqwest::header::HeaderValue::from_static("300"),
+        );
+        assert_eq!(
+            parse_retry_after(&headers, MAX_RETRY_AFTER),
+            Some(Duration::from_secs(60))
+        );
+
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            reqwest::header::HeaderValue::from_static("Wed, 21 Oct 2026 07:28:00 GMT"),
+        );
+        assert_eq!(parse_retry_after(&headers, MAX_RETRY_AFTER), None);
+    }
+
+    #[derive(Debug)]
+    struct CapturedRequest {
+        method: String,
+        headers: HashMap<String, String>,
+        body: Vec<u8>,
+        started_at: Instant,
+    }
+
+    fn test_s3_config(
+        endpoint: &str,
+        user_agent: Option<&str>,
+        min_request_interval_ms: Option<u32>,
+    ) -> SyncBackendConfig {
         SyncBackendConfig {
-            endpoint: endpoint.into(),
+            endpoint: endpoint.to_string(),
             region: "us-east-1".into(),
             bucket: "vault".into(),
-            access_key: "testkey".into(),
-            secret_key: "testsecret".into(),
+            prefix: "p".into(),
+            access_key: "test-ak".into(),
+            secret_key: "test-sk".into(),
             force_path_style: true,
             user_agent: user_agent.map(str::to_owned),
+            min_request_interval_ms,
             ..SyncBackendConfig::default()
         }
     }
@@ -585,7 +975,7 @@ mod tests {
             "bad\0ua",
             "bad\x7fua",
         ] {
-            let cfg = test_s3_config("http://127.0.0.1:9000", Some(bad));
+            let cfg = test_s3_config("http://127.0.0.1:9000", Some(bad), None);
             let err = S3Client::new(&cfg)
                 .err()
                 .expect("invalid UA must be rejected")
@@ -595,7 +985,7 @@ mod tests {
                 "expected User-Agent error for {bad:?}, got {err}"
             );
         }
-        assert!(S3Client::new(&test_s3_config("http://127.0.0.1:9000", Some("   "))).is_ok());
+        assert!(S3Client::new(&test_s3_config("http://127.0.0.1:9000", Some("   "), None)).is_ok());
     }
 
     #[tokio::test]
@@ -613,7 +1003,7 @@ mod tests {
         // 1. Configured User-Agent (with surrounding whitespace) is trimmed and sent,
         //    and is NOT added to SigV4 SignedHeaders.
         let (endpoint, server) = serve_s3_once(ok_resp);
-        let cfg = test_s3_config(&endpoint, Some("  rclone/v1.70.0  "));
+        let cfg = test_s3_config(&endpoint, Some("  rclone/v1.70.0  "), None);
         let client = S3Client::new(&cfg).unwrap();
         client.ensure_root().await.unwrap();
         let raw_headers = server.join().unwrap();
@@ -636,7 +1026,8 @@ mod tests {
         // 2. Mirror store path (`SyncStore::new` used by `publish_mirror` / `test_mirror_connection`)
         //    also honors `user_agent`.
         let (mirror_endpoint, mirror_server) = serve_s3_once(ok_resp);
-        let mirror_cfg = test_s3_config(&mirror_endpoint, Some("rclone/v1.70.0")).normalized();
+        let mirror_cfg =
+            test_s3_config(&mirror_endpoint, Some("rclone/v1.70.0"), None).normalized();
         let mirror_store =
             crate::features::sync::store::SyncStore::new(&mirror_cfg, Path::new(".")).unwrap();
         mirror_store.ensure_root().await.unwrap();
@@ -651,13 +1042,529 @@ mod tests {
         // 3. Omitted or whitespace-only User-Agent preserves default behavior (no forced UA header).
         for unset in [None, Some("   \t ")] {
             let (endpoint, server) = serve_s3_once(ok_resp);
-            let client = S3Client::new(&test_s3_config(&endpoint, unset)).unwrap();
+            let client = S3Client::new(&test_s3_config(&endpoint, unset, None)).unwrap();
             client.ensure_root().await.unwrap();
             let raw_headers = server.join().unwrap();
             let lower = raw_headers.to_ascii_lowercase();
             assert!(
                 !lower.lines().any(|line| line.starts_with("user-agent:")),
                 "expected no User-Agent header when unset ({unset:?}), got:\n{raw_headers}"
+            );
+        }
+    }
+
+    fn stepping_clock() -> TestClock {
+        let step = AtomicI64::new(0);
+        Arc::new(move || {
+            let offset = step.fetch_add(10, Ordering::SeqCst);
+            Utc.timestamp_opt(1_760_000_000 + offset, 0).unwrap()
+        })
+    }
+
+    fn read_http_request(stream: &mut std::net::TcpStream) -> CapturedRequest {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 16 * 1024];
+        let mut started_at = None;
+        let header_end = loop {
+            let n = stream.read(&mut buf).unwrap();
+            assert!(n > 0, "unexpected EOF before request headers");
+            if started_at.is_none() {
+                started_at = Some(Instant::now());
+            }
+            raw.extend_from_slice(&buf[..n]);
+            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos + 4;
+            }
+        };
+        let head = String::from_utf8_lossy(&raw[..header_end]).into_owned();
+        let mut lines = head.lines();
+        let first = lines.next().unwrap_or("");
+        let mut parts = first.split_whitespace();
+        let method = parts.next().unwrap_or("").to_string();
+        let mut headers = HashMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+        let content_len = headers
+            .get("content-length")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
+        while raw.len() < header_end + content_len {
+            let n = stream.read(&mut buf).unwrap();
+            assert!(n > 0, "unexpected EOF before request body");
+            raw.extend_from_slice(&buf[..n]);
+        }
+        CapturedRequest {
+            method,
+            headers,
+            body: raw[header_end..header_end + content_len].to_vec(),
+            started_at: started_at.unwrap_or_else(Instant::now),
+        }
+    }
+
+    fn spawn_scripted_server(
+        responses: Vec<Vec<u8>>,
+    ) -> (
+        String,
+        Arc<AtomicUsize>,
+        std::thread::JoinHandle<Vec<CapturedRequest>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let accepted_clone = accepted.clone();
+        let handle = std::thread::spawn(move || {
+            let mut captured = Vec::with_capacity(responses.len());
+            for resp in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                accepted_clone.fetch_add(1, Ordering::SeqCst);
+                let req = read_http_request(&mut stream);
+                captured.push(req);
+                stream.write_all(&resp).unwrap();
+                stream.flush().unwrap();
+            }
+            captured
+        });
+        (format!("http://{addr}"), accepted, handle)
+    }
+
+    #[tokio::test]
+    async fn send_retries_429_and_503_with_fresh_sigv4_and_never_retries_other_4xx() {
+        let responses = vec![
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                .to_vec(),
+            // Non-rate-limit 4xx responses must NEVER be retried:
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+            b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 12\r\nConnection: close\r\n\r\nAccessDenied"
+                .to_vec(),
+        ];
+        let (endpoint, accepted, server) = spawn_scripted_server(responses);
+        let cfg = test_s3_config(&endpoint, None, None);
+        let client = S3Client::new(&cfg)
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(20)])
+            .with_test_clock(stepping_clock());
+
+        let got = client.get("HEAD").await.unwrap();
+        assert_eq!(got, Some((b"ok".to_vec(), "\"v1\"".to_string())));
+        assert_eq!(accepted.load(Ordering::SeqCst), 3);
+
+        // 404 -> None in 1 request (no retry).
+        assert_eq!(client.get("missing").await.unwrap(), None);
+        assert_eq!(accepted.load(Ordering::SeqCst), 4);
+
+        // 412 -> PreconditionFailed in 1 request (no retry).
+        assert_eq!(
+            client
+                .put("HEAD", b"{}".to_vec(), PutCondition::IfNoneMatch)
+                .await
+                .unwrap(),
+            PutOutcome::PreconditionFailed
+        );
+        assert_eq!(accepted.load(Ordering::SeqCst), 5);
+
+        // 403 -> immediate error in 1 request (no retry).
+        let err = client.get("forbidden").await.unwrap_err().to_string();
+        assert!(err.contains("403"), "expected 403 error, got {err}");
+        assert_eq!(accepted.load(Ordering::SeqCst), 6);
+
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 6);
+        // Every retry attempt must re-sign with a fresh x-amz-date and signature.
+        let d0 = &captured[0].headers["x-amz-date"];
+        let d1 = &captured[1].headers["x-amz-date"];
+        let d2 = &captured[2].headers["x-amz-date"];
+        assert_ne!(d0, d1);
+        assert_ne!(d1, d2);
+        assert_ne!(
+            captured[0].headers["authorization"],
+            captured[1].headers["authorization"]
+        );
+        assert_ne!(
+            captured[1].headers["authorization"],
+            captured[2].headers["authorization"]
+        );
+    }
+
+    #[tokio::test]
+    async fn send_honors_retry_after_header_when_larger_than_default_backoff() {
+        let responses = vec![
+            b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let cfg = test_s3_config(&endpoint, None, None);
+        let client = S3Client::new(&cfg)
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(20)]);
+
+        let started = Instant::now();
+        let outcome = client
+            .put("vault.json", b"{}".to_vec(), PutCondition::IfNoneMatch)
+            .await
+            .unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(outcome, PutOutcome::Ok);
+        assert!(
+            elapsed >= Duration::from_millis(900),
+            "expected Retry-After: 1s to override 10ms test backoff, got {elapsed:?}"
+        );
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn put_file_with_progress_retries_429_and_503_restreaming_body_and_resigning() {
+        let responses = vec![
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"blob1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let cfg = test_s3_config(&endpoint, None, None);
+        let client = S3Client::new(&cfg)
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(20)])
+            .with_test_clock(stepping_clock());
+
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        let payload: Vec<u8> = (0..180_000).map(|i| (i % 251) as u8).collect();
+        std::fs::write(tmp.path(), &payload).unwrap();
+        let digest = hex::encode(Sha256::digest(&payload));
+
+        let samples = Mutex::new(Vec::<(u64, Option<u64>)>::new());
+        let outcome = client
+            .put_file_with_progress(
+                "blobs/aa/test",
+                tmp.path(),
+                payload.len() as u64,
+                Some(&digest),
+                PutCondition::IfNoneMatch,
+                &|done, total| samples.lock().unwrap().push((done, total)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome, PutOutcome::Ok);
+
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 3);
+        for (idx, req) in captured.iter().enumerate() {
+            assert_eq!(req.method, "PUT");
+            assert_eq!(
+                req.body, payload,
+                "attempt {idx} must stream full file body"
+            );
+            assert_eq!(req.headers["x-amz-content-sha256"], digest);
+            assert_eq!(req.headers["if-none-match"], "*");
+        }
+        assert_ne!(
+            captured[0].headers["x-amz-date"],
+            captured[1].headers["x-amz-date"]
+        );
+        assert_ne!(
+            captured[1].headers["x-amz-date"],
+            captured[2].headers["x-amz-date"]
+        );
+        assert_ne!(
+            captured[0].headers["authorization"],
+            captured[1].headers["authorization"]
+        );
+
+        let samples = samples.lock().unwrap();
+        let resets = samples
+            .iter()
+            .filter(|&&(done, total)| done == 0 && total == Some(payload.len() as u64))
+            .count();
+        assert!(
+            resets >= 2,
+            "expected progress reset to 0 before each of the 2 retries, got {samples:?}"
+        );
+        assert_eq!(
+            samples.last().copied(),
+            Some((payload.len() as u64, Some(payload.len() as u64)))
+        );
+    }
+
+    #[tokio::test]
+    async fn circuit_breaker_trips_on_sustained_429_and_short_circuits_subsequent_requests() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_server = hits.clone();
+        let server = std::thread::spawn(move || {
+            // Expect exactly 3 attempts; keep listener alive briefly during assertions
+            // so any unintended 4th connection would be counted.
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = read_http_request(&mut stream);
+                hits_server.fetch_add(1, Ordering::SeqCst);
+                stream
+                    .write_all(
+                        b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+                stream.flush().unwrap();
+            }
+            listener.set_nonblocking(true).unwrap();
+            std::thread::sleep(Duration::from_millis(40));
+            if listener.accept().is_ok() {
+                hits_server.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+
+        let cfg = test_s3_config(&format!("http://{addr}"), None, None);
+        let client = S3Client::new(&cfg)
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(15)]);
+
+        let err = client
+            .put(
+                "blobs/01/first",
+                b"data".to_vec(),
+                PutCondition::IfNoneMatch,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("429"), "expected 429 in message, got {err}");
+        assert!(
+            err.contains("preserved") && err.contains("resume"),
+            "expected resume guidance in message, got {err}"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+
+        // Subsequent buffered and streamed requests abort immediately without hitting the server.
+        let err2 = client.get("HEAD").await.unwrap_err().to_string();
+        assert!(err2.contains("429"));
+
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(tmp.path(), b"hello").unwrap();
+        let err3 = client
+            .put_file_with_progress(
+                "blobs/02/second",
+                tmp.path(),
+                5,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err3.contains("429"));
+
+        server.join().unwrap();
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            3,
+            "circuit breaker must prevent any network request after tripping"
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_cooldown_pauses_concurrent_callers_when_any_request_gets_429() {
+        let responses = vec![
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"2\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let cfg = test_s3_config(&endpoint, None, None);
+        let client = Arc::new(
+            S3Client::new(&cfg)
+                .unwrap()
+                .with_backoff_delays([Duration::from_millis(120), Duration::from_millis(240)]),
+        );
+
+        let c1 = client.clone();
+        let t1 = tokio::spawn(async move {
+            c1.put("blobs/aa/1", b"one".to_vec(), PutCondition::IfNoneMatch)
+                .await
+                .unwrap()
+        });
+        // Let t1 hit the 429 and install the shared 120ms cooldown.
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        let t2_queued_at = Instant::now();
+        let c2 = client.clone();
+        let t2 = tokio::spawn(async move {
+            c2.put("blobs/bb/2", b"two".to_vec(), PutCondition::IfNoneMatch)
+                .await
+                .unwrap()
+        });
+
+        let (o1, o2) = tokio::join!(t1, t2);
+        assert_eq!(o1.unwrap(), PutOutcome::Ok);
+        assert_eq!(o2.unwrap(), PutOutcome::Ok);
+        let t2_elapsed = t2_queued_at.elapsed();
+        assert!(
+            t2_elapsed >= Duration::from_millis(75),
+            "second caller should pause for the shared cooldown instead of hammering immediately, got {t2_elapsed:?}"
+        );
+
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 3);
+        let gap = captured[1]
+            .started_at
+            .duration_since(captured[0].started_at);
+        assert!(
+            gap >= Duration::from_millis(100),
+            "expected >=100ms shared cooldown gap after 429, got {gap:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_unpaced_429_wave_shares_one_cooldown_without_tripping_breaker() {
+        // 4 concurrent unpaced PUTs (no `min_request_interval_ms`) all rejected
+        // with 429 on attempt 0: only the first failure counts toward the
+        // breaker, sibling failures from the same wave join the shared cooldown,
+        // everyone waits one cooldown together, and attempt 1 succeeds — the
+        // breaker must not trip on a single initial burst.
+        let responses = vec![
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+            b"HTTP/1.1 200 OK\r\nETag: \"ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                .to_vec(),
+        ];
+        let (endpoint, accepted, server) = spawn_scripted_server(responses);
+        let cfg = test_s3_config(&endpoint, None, None);
+        let client = Arc::new(
+            S3Client::new(&cfg)
+                .unwrap()
+                .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(20)]),
+        );
+
+        let mut tasks = Vec::new();
+        for i in 0..4 {
+            let client = client.clone();
+            tasks.push(tokio::spawn(async move {
+                client
+                    .put(
+                        &format!("blobs/0{i}/wave"),
+                        format!("payload-{i}").into_bytes(),
+                        PutCondition::IfNoneMatch,
+                    )
+                    .await
+            }));
+        }
+        for task in tasks {
+            assert_eq!(task.await.unwrap().unwrap(), PutOutcome::Ok);
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 8);
+
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 8);
+        // Attempt 0 wave and attempt 1 wave are separated by the shared cooldown.
+        let wave_gap = captured[4]
+            .started_at
+            .duration_since(captured[3].started_at);
+        assert!(
+            wave_gap >= Duration::from_millis(5),
+            "expected the second wave to wait for the shared cooldown, got {wave_gap:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn min_request_interval_ms_enforces_spacing_and_single_concurrency_via_sync_store() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let active_srv = active.clone();
+        let max_active_srv = max_active.clone();
+
+        let server = std::thread::spawn(move || {
+            let mut starts = Vec::new();
+            for _ in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let req = read_http_request(&mut stream);
+                let cur = active_srv.fetch_add(1, Ordering::SeqCst) + 1;
+                max_active_srv.fetch_max(cur, Ordering::SeqCst);
+                starts.push(req.started_at);
+                // Hold the request open briefly so unserialized callers would overlap.
+                std::thread::sleep(Duration::from_millis(25));
+                active_srv.fetch_sub(1, Ordering::SeqCst);
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nETag: \"ok\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+                stream.flush().unwrap();
+            }
+            starts
+        });
+
+        let cfg = test_s3_config(&format!("http://{addr}"), None, Some(65));
+        let tmp_dir = tempfile::tempdir().unwrap();
+        // Exercise SyncStore::new (used by both primary sync and S3 mirror backups).
+        let store = Arc::new(SyncStore::new(&cfg, tmp_dir.path()).unwrap());
+
+        let file_path = tmp_dir.path().join("blob.bin");
+        std::fs::write(&file_path, b"paced-payload").unwrap();
+
+        let mut tasks = Vec::new();
+        for i in 0..4 {
+            let store = store.clone();
+            let path = file_path.clone();
+            tasks.push(tokio::spawn(async move {
+                store
+                    .put_file_with_progress(
+                        &format!("blobs/0{i}/blob"),
+                        &path,
+                        13,
+                        None,
+                        PutCondition::IfNoneMatch,
+                        &|_, _| {},
+                    )
+                    .await
+                    .unwrap()
+            }));
+        }
+        for task in tasks {
+            assert_eq!(task.await.unwrap(), PutOutcome::Ok);
+        }
+
+        let starts = server.join().unwrap();
+        assert_eq!(starts.len(), 4);
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            1,
+            "paced S3 store must serialize requests to single concurrency"
+        );
+        for pair in starts.windows(2) {
+            let delta = pair[1].duration_since(pair[0]);
+            assert!(
+                delta >= Duration::from_millis(55),
+                "expected consecutive request starts spaced by ~65ms, got {delta:?}"
             );
         }
     }
