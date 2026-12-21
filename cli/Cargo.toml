@@ -18,6 +18,8 @@ path = "src/main.rs"
 # Tauri-free domain services (catalog, vault, import, wiki, feeds, zotero, …).
 agentero-core = { path = "../crates/agentero-core" }
 agentero-mcp = { path = "../crates/agentero-mcp" }
+# Built-in agent harness (`agentero agent`), shared with desktop and cloud.
+agentero-harness = { path = "../crates/agentero-harness" }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

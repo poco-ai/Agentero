@@ -439,7 +439,7 @@ printf 'arch=%s
         match run_ssh_script(
             &destination,
             &options,
-            "chmod +x \"$HOME/.local/bin/agentero\" && \"$HOME/.local/bin/agentero\" --version",
+            "chmod +x \"$HOME/.local/bin/agentero\" && ln -sf \"$HOME/.local/bin/agentero\" \"$HOME/.local/bin/agentero-cli\" && \"$HOME/.local/bin/agentero\" --version",
         )
         .await
         {

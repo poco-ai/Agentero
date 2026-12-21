@@ -91,15 +91,23 @@ pub(crate) struct WarmIdleHooks {
     /// setup end keeps the warm result from clobbering a richer
     /// `config_option_update` that arrived after `session/new` (#638).
     pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
+    /// Latest slash commands pushed while warming, returned in `WarmResult`.
+    pub commands: Arc<Mutex<Option<Vec<crate::models::AgentCommand>>>>,
 }
 
 impl WarmIdleHooks {
     pub(crate) fn handle_notification(&self, notification: &SessionNotification) {
         if let SessionUpdate::AvailableCommandsUpdate(upd) = &notification.update {
+            let specs = crate::acp::updates::agent_commands_from_acp(upd);
             self.pool.record_available_commands(
                 self.command_scope.clone(),
                 normalized_available_command_names(upd),
             );
+            self.pool
+                .record_available_command_specs(self.command_scope.clone(), specs.clone());
+            if let Ok(mut g) = self.commands.lock() {
+                *g = Some(specs);
+            }
         }
         if let SessionUpdate::UsageUpdate(u) = &notification.update {
             if let Ok(mut g) = self.usage.lock() {

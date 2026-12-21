@@ -709,6 +709,11 @@ export const commands = {
 	 * them on the next turn too.
 	 */
 	agentPiProjectTrustGrant: (agentId: string, vaultPath: string, options?: InvokeOptions) => typedError<PiProjectTrustStatus, ErrorBody_Serialize>(__TAURI_INVOKE("agent_pi_project_trust_grant", { agentId, vaultPath }, options)),
+	agentHarnessSettingsGet: (options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_settings_get", undefined, options)),
+	agentHarnessSettingsSet: (patch: HarnessSettingsPatch_Deserialize, options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_settings_set", { patch }, options)),
+	agentHarnessRefreshCredits: (options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_refresh_credits", undefined, options)),
+	agentHarnessListModels: (options?: InvokeOptions) => typedError<string[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_list_models", undefined, options)),
+	agentHarnessMemoryPaths: (vaultPath: string | null, ensureUserProfile: boolean | null, options?: InvokeOptions) => typedError<HarnessMemoryPathsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_memory_paths", { vaultPath, ensureUserProfile }, options)),
 	remoteConnect: (args: RemoteConnectArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteSessionInfo, ErrorBody_Serialize>(__TAURI_INVOKE("remote_connect", { args }, options)),
 	/** Detect the remote OS, CLI/agent runtimes and the login home. */
 	remoteProbe: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_probe", { args }, options)),
@@ -1956,7 +1961,13 @@ export type AgentTemplate = "opencode" |
  *  内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
  *  （直答 + 标题检索）。凭证来自 App settings。
  */
-"zhihu" | "custom";
+"zhihu" |
+/**
+ *  Built-in Agentero Harness: the Rust-native engine shipped inside the
+ *  bundled `agentero-cli` sidecar (`agentero-cli agent --acp`). Zero
+ *  install; speaks ACP like every other local agent.
+ */
+"agentero" | "custom";
 
 /**  ACP tool call create/update for UI (`Tool` element). */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
@@ -5294,6 +5305,117 @@ export type GraphApplyPathsArgs = {
 	vaultPath: string,
 	/**  Absolute or vault-relative files and paper folders to fold into the index. */
 	paths: string[],
+};
+
+export type HarnessMemoryPathsDto = HarnessMemoryPathsDto_Serialize | HarnessMemoryPathsDto_Deserialize;
+
+export type HarnessMemoryPathsDto_Deserialize = {
+	userProfile: string,
+	userProfileExists: boolean,
+	workspaceMemory?: string | null,
+	workspaceMemoryExists: boolean,
+	memoryDir?: string | null,
+};
+
+export type HarnessMemoryPathsDto_Serialize = {
+	userProfile: string,
+	userProfileExists: boolean,
+	workspaceMemory: string | null,
+	workspaceMemoryExists: boolean,
+	memoryDir: string | null,
+};
+
+export type HarnessPresetDto = {
+	id: string,
+	name: string,
+	/**  UI category: `cloud` | `international` | `china` | `local` | `custom`. */
+	category: string,
+	protocol: string,
+	defaultBaseUrl: string,
+	defaultModel: string,
+	requiresApiKey: boolean,
+	isCustom: boolean,
+	hasApiKey: boolean,
+};
+
+export type HarnessProviderConfigDto = {
+	/**  Redacted (`*`-mask) over IPC when non-empty. */
+	apiKey: string,
+	baseUrl: string,
+	model: string,
+	protocol: string,
+	displayName: string,
+	isCustom: boolean,
+};
+
+export type HarnessSettingsDto = HarnessSettingsDto_Serialize | HarnessSettingsDto_Deserialize;
+
+export type HarnessSettingsDto_Deserialize = {
+	provider: string,
+	model: string,
+	fastModel: string,
+	visionModel: string,
+	approvalMode: string,
+	providers: { [key in string]: HarnessProviderConfigDto },
+	presets: HarnessPresetDto[],
+	accountSignedIn: boolean,
+	creditsProvisioned: boolean,
+	creditsDefaultModel?: string | null,
+};
+
+export type HarnessSettingsDto_Serialize = {
+	provider: string,
+	model: string,
+	fastModel: string,
+	visionModel: string,
+	approvalMode: string,
+	providers: { [key in string]: HarnessProviderConfigDto },
+	presets: HarnessPresetDto[],
+	accountSignedIn: boolean,
+	creditsProvisioned: boolean,
+	creditsDefaultModel: string | null,
+};
+
+export type HarnessSettingsPatch = HarnessSettingsPatch_Serialize | HarnessSettingsPatch_Deserialize;
+
+export type HarnessSettingsPatch_Deserialize = {
+	provider?: string | null,
+	model?: string | null,
+	fastModel?: string | null,
+	visionModel?: string | null,
+	approvalMode?: string | null,
+	/**  Target provider entry under `providers` when patching credentials/URL. */
+	providerId?: string | null,
+	/**  Plaintext secret, `*`-mask (unchanged), or `""` (clear). */
+	apiKey?: string | null,
+	baseUrl?: string | null,
+	providerModel?: string | null,
+	/**  Wire protocol override (`openai-chat` | `openai-responses` | `anthropic` | `gemini`). */
+	protocol?: string | null,
+	/**  Friendly display name for custom providers. */
+	displayName?: string | null,
+	/**  Remove a user-defined custom provider by ID. */
+	deleteProvider?: string | null,
+};
+
+export type HarnessSettingsPatch_Serialize = {
+	provider: string | null,
+	model: string | null,
+	fastModel: string | null,
+	visionModel: string | null,
+	approvalMode: string | null,
+	/**  Target provider entry under `providers` when patching credentials/URL. */
+	providerId: string | null,
+	/**  Plaintext secret, `*`-mask (unchanged), or `""` (clear). */
+	apiKey: string | null,
+	baseUrl: string | null,
+	providerModel: string | null,
+	/**  Wire protocol override (`openai-chat` | `openai-responses` | `anthropic` | `gemini`). */
+	protocol: string | null,
+	/**  Friendly display name for custom providers. */
+	displayName: string | null,
+	/**  Remove a user-defined custom provider by ID. */
+	deleteProvider: string | null,
 };
 
 export type HostDoctorReport = HostDoctorReport_Serialize | HostDoctorReport_Deserialize;
@@ -11354,6 +11476,7 @@ export type WarmResult_Deserialize = {
 	ok: boolean,
 	models?: AgentModelsEvent_Deserialize | null,
 	collaboration?: AgentCollaborationEvent_Deserialize | null,
+	commands?: AgentCommand_Deserialize[] | null,
 	usageUsed?: number | null,
 	usageSize?: number | null,
 	error?: string | null,
@@ -11364,6 +11487,7 @@ export type WarmResult_Serialize = {
 	ok: boolean,
 	models?: AgentModelsEvent_Serialize,
 	collaboration?: AgentCollaborationEvent_Serialize,
+	commands?: AgentCommand_Serialize[],
 	usageUsed?: number,
 	usageSize?: number,
 	error?: string,

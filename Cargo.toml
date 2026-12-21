@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp", "crates/agentero-remote", "crates/agentero-agent"]
+members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp", "crates/agentero-remote", "crates/agentero-agent", "crates/agentero-harness"]
 resolver = "2"
 
 # Shared dependencies declared once across workspace members.
