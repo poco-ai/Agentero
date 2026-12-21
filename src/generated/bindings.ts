@@ -360,6 +360,7 @@ export const commands = {
 	 */
 	translateTextStream: (args: TranslateTextArgs_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => typedError<TranslateTextResult, ErrorBody_Serialize>(__TAURI_INVOKE("translate_text_stream", { args, onDelta }, options)),
 	dictionaryLookup: (text: string, targetLang: string, options?: InvokeOptions) => typedError<DictionaryEntry[], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup", { text, targetLang }, options)),
+	dictionaryLookupMany: (terms: string[], options?: InvokeOptions) => typedError<DictionaryEntry[][], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup_many", { terms }, options)),
 	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_translate_cache_write", { args }, options)),
 	/**
 	 * Batch resolve identifiers and write papers into vault.

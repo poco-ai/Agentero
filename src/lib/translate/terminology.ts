@@ -6,12 +6,11 @@ import {
 } from "./glossary";
 
 export const TERMINOLOGY_REVISION = "ai-abc74818-ecdict-bc015ed-compounds-v4";
+const dictionaryKeys = new Set(
+	terms.flatMap((term) => term.aliases.map(normalizeTermKey)),
+);
 export const isKnownDictionaryTerm = (text: string) =>
-	terms.some((term) =>
-		term.aliases.some(
-			(alias) => normalizeTermKey(alias) === normalizeTermKey(text),
-		),
-	);
+	dictionaryKeys.has(normalizeTermKey(text));
 export function excludesAiSense(text: string): boolean {
 	return /master of laws|law degree|law school|voltage|electrical transformer|power transformer/i.test(
 		text,

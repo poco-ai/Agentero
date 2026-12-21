@@ -16,37 +16,54 @@ pub struct DictionaryEntry {
 }
 
 pub fn lookup(path: &Path, query: &str, target: &str) -> Result<Vec<DictionaryEntry>, AppError> {
-    let query = super::glossary::lookup_key(query);
-    if query.is_empty() || query.chars().count() > 80 || !matches!(target, "en" | "zh-CN") {
-        return Ok(vec![]);
+    Ok(lookup_many(path, &[query.to_owned()], target)?
+        .pop()
+        .unwrap_or_default())
+}
+
+/// Reuse one read-only connection and prepared statement for a sentence.
+pub fn lookup_many(
+    path: &Path,
+    queries: &[String],
+    target: &str,
+) -> Result<Vec<Vec<DictionaryEntry>>, AppError> {
+    if queries.is_empty() || !matches!(target, "en" | "zh-CN") {
+        return Ok(vec![vec![]; queries.len()]);
     }
     let db = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let mut stmt = db.prepare("SELECT word, phonetic, translation, definition, source, source_url FROM entries WHERE lookup = ?1 OR (NOT EXISTS(SELECT 1 FROM entries WHERE lookup = ?1) AND lookup IN (SELECT canonical FROM aliases WHERE lookup = ?1 LIMIT 2)) ORDER BY priority DESC LIMIT 4")?;
-    let entries = stmt
-        .query_map([&query], |row| {
-            Ok(DictionaryEntry {
-                word: row.get(0)?,
-                phonetic: row.get(1)?,
-                translation: row.get(2)?,
-                definition: row.get(3)?,
-                source: row.get(4)?,
-                source_url: row.get(5)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(entries
-        .into_iter()
-        .filter(|e| {
-            if target == "en" {
-                !e.definition.is_empty()
-            } else {
-                !e.translation.is_empty()
+    queries
+        .iter()
+        .map(|query| {
+            let query = super::glossary::lookup_key(query);
+            if query.is_empty() || query.chars().count() > 80 {
+                return Ok(vec![]);
             }
+            let mut entries = stmt
+                .query_map([&query], |row| {
+                    Ok(DictionaryEntry {
+                        word: row.get(0)?,
+                        phonetic: row.get(1)?,
+                        translation: row.get(2)?,
+                        definition: row.get(3)?,
+                        source: row.get(4)?,
+                        source_url: row.get(5)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            entries.retain(|e| {
+                if target == "en" {
+                    !e.definition.is_empty()
+                } else {
+                    !e.translation.is_empty()
+                }
+            });
+            Ok(entries)
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
