@@ -71,7 +71,6 @@ function sameClipInset(a?: ClipInset, b?: ClipInset): boolean {
 }
 
 export type UsePdfCardsOptions = {
-	isActive: boolean;
 	hostRef: RefObject<HTMLDivElement | null>;
 	pageTextMapRef: RefObject<Map<number, NormalizedRect[]>>;
 	threadsRef: RefObject<PdfAskThread[]>;
@@ -105,7 +104,6 @@ export type PdfCards = {
 };
 
 export function usePdfCards({
-	isActive,
 	hostRef,
 	pageTextMapRef,
 	threadsRef,
@@ -172,10 +170,6 @@ export function usePdfCards({
 
 	useLayoutEffect(() => {
 		if (activeCard?.kind !== "translate") return;
-		if (!isActive) {
-			hideActiveCard();
-			return;
-		}
 		// Embedded PDFs can be kept mounted with their parent editor. The
 		// workspace tab and pointer also identify when the reader leaves one.
 		const unsubscribe = workspaceStore.subscribe((next, previous) => {
@@ -201,7 +195,7 @@ export function usePdfCards({
 			unsubscribe();
 			document.removeEventListener("pointerdown", closeOnOtherPdf, true);
 		};
-	}, [activeCard, hideActiveCard, hostRef, isActive]);
+	}, [activeCard, hideActiveCard, hostRef]);
 
 	/**
 	 * Place the open pin card next to its gutter pin. Returns false when the
@@ -307,7 +301,6 @@ export function usePdfCards({
 	const openCard = useCallback(
 		(card: ActiveSelectionCard) => {
 			if (card.kind === "translate") {
-				if (!isActive) return;
 				claimSelectionTranslation(hideActiveCard);
 			} else if (ownsSelectionTranslation(hideActiveCard)) {
 				releaseSelectionTranslation(hideActiveCard);
@@ -348,7 +341,6 @@ export function usePdfCards({
 			cancelHoverHide,
 			cardHoverSurfaceRef,
 			hideActiveCard,
-			isActive,
 			onCardClose,
 			onCardOpen,
 			placeActiveCard,

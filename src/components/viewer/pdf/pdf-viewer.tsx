@@ -190,10 +190,7 @@ import {
 } from "@/lib/pdf/layout/translated-link-source";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
-import {
-	type ActiveSelectionCard,
-	selectionAnchorKey,
-} from "@/lib/pdf/selection";
+import type { ActiveSelectionCard } from "@/lib/pdf/selection";
 import { isSelectionInsertionRegion } from "@/lib/pdf/selection-appearance";
 import { filterMarksForPdf, MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { resolveSupplementFigureUrl } from "@/lib/pdf/supplement-figure-url";
@@ -1011,16 +1008,7 @@ function PdfViewerInner({
 	// ---- Text selection → floating action menu ----
 	// Placed after hostRef/zoomRef: the hook anchors the menu against the page
 	// element and needs both refs injected.
-	const {
-		selectionMenu,
-		setSelectionMenu,
-		openSentenceMenu,
-		isSelecting,
-		selectionStartPageIndex,
-		selectionStartCharIndex,
-		closeSelectionMenu,
-		rePlaceSelectionMenu,
-	} = usePdfTextSelection({
+	const textSelection = usePdfTextSelection({
 		ensureSelectionTextExclusions,
 		engine,
 		selectionTextExclusionsByPage,
@@ -1054,6 +1042,16 @@ function PdfViewerInner({
 			);
 		},
 	});
+	const {
+		selectionMenu,
+		setSelectionMenu,
+		openSentenceMenu,
+		isSelecting,
+		selectionStartPageIndex,
+		selectionStartCharIndex,
+		closeSelectionMenu,
+		rePlaceSelectionMenu,
+	} = textSelection;
 
 	/**
 	 * Session token of the single in-flight PDF agent run. Shared by ask and
@@ -1099,6 +1097,16 @@ function PdfViewerInner({
 		[],
 	);
 
+	const cards = usePdfCards({
+		hostRef,
+		pageTextMapRef,
+		threadsRef: visibleAskThreadsRef,
+		translatesRef,
+		visualTracesRef,
+		onCardOpen: resetChromeForOpenedCard,
+		onCardClose: resetChromeForClosedCard,
+		stopTranslateSession,
+	});
 	const {
 		activeCard,
 		activeCardRef,
@@ -1110,17 +1118,7 @@ function PdfViewerInner({
 		syncActiveCardPosition,
 		markCardHoverEnter,
 		scheduleHoverHide,
-	} = usePdfCards({
-		isActive,
-		hostRef,
-		pageTextMapRef,
-		threadsRef: visibleAskThreadsRef,
-		translatesRef,
-		visualTracesRef,
-		onCardOpen: resetChromeForOpenedCard,
-		onCardClose: resetChromeForClosedCard,
-		stopTranslateSession,
-	});
+	} = cards;
 
 	// ---- Selection → 翻译 (ephemeral card + marks/<id>.json) ----
 
@@ -1135,7 +1133,9 @@ function PdfViewerInner({
 		stopTranslateSession: stopTranslateSessionImpl,
 	} = usePdfSelectionTranslate({
 		docId,
-		isActive,
+		selection: textSelection,
+		autoTranslate: autoTranslateSelection && !plainViewer,
+		cards,
 		paperAbsPath,
 		paperRelPath,
 		sourcePdfKey,
@@ -1145,7 +1145,6 @@ function PdfViewerInner({
 		protectedTranslateIdsRef,
 		setTranslates,
 		upsertTranslate,
-		openCard,
 		activeSessionRef,
 	});
 	stopTranslateSessionRef.current = stopTranslateSessionImpl;
@@ -1640,6 +1639,7 @@ function PdfViewerInner({
 		upsertThread,
 		openThread,
 		openCard,
+		translateSelection,
 		openEditorForAnnotation,
 		beginRailEdit,
 		previewComment: setHoveredCommentId,
@@ -1648,52 +1648,6 @@ function PdfViewerInner({
 		deleteHighlightAnnotation,
 		updateHighlightColor,
 	});
-
-	const autoTranslatedSelectionRef = useRef<string | null>(null);
-
-	// A new drag-select is a fresh intent even when it covers text that was
-	// already auto-translated: the anchor key alone would collide with the last
-	// run and silently skip the new selection.
-	useEffect(() => {
-		if (isSelecting) autoTranslatedSelectionRef.current = null;
-	}, [isSelecting]);
-
-	// When enabled, translate as soon as text extraction has produced a usable
-	// selection anchor. Keep the toolbar open so the other selection actions stay
-	// available while the result card streams beside it.
-	//
-	// Keyed on the anchor, not on the menu object: re-placing the menu on scroll
-	// replaces the object (its `screen` moved) while keeping the anchor, so a
-	// menu-identity key re-translated once per wheel tick and stacked a 文A pin
-	// per tick.
-	useEffect(() => {
-		const anchorKey = selectionAnchorKey(selectionMenu?.anchor);
-		if (!isActive) {
-			autoTranslatedSelectionRef.current = anchorKey;
-			return;
-		}
-		// The translation overlay already has this sentence's translation.
-		// Sending the recovered English back would open another translate card.
-		if (selectionMenu?.fromTranslation) return;
-		if (
-			!selectionMenu ||
-			plainViewer ||
-			!autoTranslateSelection ||
-			!anchorKey
-		) {
-			autoTranslatedSelectionRef.current = null;
-			return;
-		}
-		if (autoTranslatedSelectionRef.current === anchorKey) return;
-		autoTranslatedSelectionRef.current = anchorKey;
-		translateSelection(selectionMenu.anchor);
-	}, [
-		autoTranslateSelection,
-		isActive,
-		plainViewer,
-		selectionMenu,
-		translateSelection,
-	]);
 
 	// ---- In-PDF highlight selection menu ----
 
@@ -2076,7 +2030,6 @@ function PdfViewerInner({
 		zoomCapRef,
 		immersiveReading,
 		pdfScrollStrategy,
-		isActive,
 		isRemotePaper,
 		plainViewer,
 		vaultPath,
