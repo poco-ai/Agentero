@@ -1,3 +1,4 @@
+import type { HighlightPaletteId } from "@/lib/pdf/highlight/palette";
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 import type {
 	PaperTreeLabelMode,
@@ -304,6 +305,11 @@ export type AppSettings = {
 	 * per note that previews on hover (`gutter`).
 	 */
 	pdfCommentDisplay: PdfCommentDisplay;
+	/**
+	 * PDF highlight palette group: `default` | `zotero` | `accessible` |
+	 * `extended`. Existing highlights keep their saved hex color.
+	 */
+	pdfHighlightPalette: HighlightPaletteId;
 	/**
 	 * How NOTES.md is initialized on paper import. `custom` copies the vault
 	 * template `.agentero/templates/NOTES.md`. Default: built-in skeleton.

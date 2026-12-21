@@ -346,7 +346,7 @@
 		"claimsOpenAttached": "Open the full text you attached",
 		"claimsCitedCount_one": "{{count}} claim",
 		"claimsCitedCount_other": "{{count}} claims",
-		"claimsOnlyCitation": "Claims citing \u201c{{title}}\u201d",
+		"claimsOnlyCitation": "Claims citing “{{title}}”",
 		"claimsLocate": "Locate claim in PDF",
 		"checkUnchecked": "{{count}} unchecked",
 		"checkStatus": {
@@ -466,10 +466,21 @@
 		},
 		"color": {
 			"yellow": "Yellow",
-			"green": "Green",
-			"blue": "Blue",
+			"orange": "Orange",
+			"red": "Red",
+			"coral": "Coral",
 			"pink": "Pink",
-			"purple": "Purple"
+			"rose": "Rose",
+			"magenta": "Magenta",
+			"purple": "Purple",
+			"indigo": "Indigo",
+			"blue": "Blue",
+			"sky": "Sky",
+			"teal": "Teal",
+			"green": "Green",
+			"gray": "Gray",
+			"slate": "Slate",
+			"vermillion": "Vermillion"
 		},
 		"copied": "Copied",
 		"copy": "Copy",

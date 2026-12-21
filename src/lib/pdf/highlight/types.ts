@@ -4,7 +4,6 @@ import type {
 	PdfHighlightAnnoObject,
 	PdfUnderlineAnnoObject,
 } from "@embedpdf/models";
-import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 
 export type PdfHighlightRect = {
 	/** 0–1 relative to page box */
@@ -53,7 +52,7 @@ export type PdfHighlight = {
 	rects: PdfHighlightRect[];
 	/** Highlighted source text */
 	quote: string;
-	/** Palette key (see pdf-highlight/palette); defaults to yellow when absent */
+	/** Stored hex color (see pdf-highlight/palette); legacy keys map to default group. */
 	color?: string;
 	/** Zotero-style annotation note; non-empty means this highlight is an annotation */
 	comment?: string;
@@ -74,7 +73,7 @@ export type PdfHighlight = {
 export type HighlightCustom = {
 	readerAnchors?: PdfHighlight["readerAnchors"];
 	app?: string;
-	paletteKey?: HighlightColor;
+	paletteKey?: string;
 	quote?: string;
 	/**
 	 * Paper-relative PDF path or MAIN_PDF_KEY. Legacy annotations without this

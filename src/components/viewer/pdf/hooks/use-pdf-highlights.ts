@@ -78,9 +78,9 @@ import {
 } from "@/lib/pdf/highlight/history";
 import { migrateHighlightMarks } from "@/lib/pdf/highlight/migrate-marks";
 import {
-	HIGHLIGHT_HEX,
-	HIGHLIGHT_OPACITY,
 	type HighlightColor,
+	highlightOpacityForColor,
+	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import type {
 	HighlightCustom,
@@ -705,6 +705,7 @@ export function usePdfHighlights({
 			const scope = annotationCap?.forDocument(docId);
 			if (!scope) return [] as { pageIndex: number; id: string }[];
 			const underline = shape === "underline";
+			const hex = normalizeHighlightColor(color);
 			const created: { pageIndex: number; id: string }[] = [];
 			runAnnotationBatch(() => {
 				for (const page of pages) {
@@ -714,7 +715,7 @@ export function usePdfHighlights({
 					)?.rects;
 					const custom: HighlightCustom = {
 						app: "agentero",
-						paletteKey: color,
+						paletteKey: hex,
 						quote,
 						sourcePdfKey,
 					};
@@ -728,10 +729,10 @@ export function usePdfHighlights({
 						pageIndex: page.pageIndex,
 						rect: page.rect,
 						segmentRects: page.segmentRects,
-						strokeColor: HIGHLIGHT_HEX[color],
+						strokeColor: hex,
 						// Underlines read as a solid stroke; highlights keep the
 						// translucent fill used by the palette.
-						opacity: underline ? 1 : HIGHLIGHT_OPACITY,
+						opacity: underline ? 1 : highlightOpacityForColor(hex),
 						created: new Date(),
 						custom,
 					};
@@ -777,14 +778,11 @@ export function usePdfHighlights({
 			if (!knownAnnotationIdsRef.current.has(id)) return;
 			const obj = tracked.object;
 			const custom = (obj.custom ?? {}) as HighlightCustom;
-			if (
-				custom.paletteKey === color &&
-				obj.strokeColor === HIGHLIGHT_HEX[color]
-			)
-				return;
+			const hex = normalizeHighlightColor(color);
+			if (custom.paletteKey === hex && obj.strokeColor === hex) return;
 			scope.updateAnnotation(pageIndex, id, {
-				strokeColor: HIGHLIGHT_HEX[color],
-				custom: { ...custom, paletteKey: color },
+				strokeColor: hex,
+				custom: { ...custom, paletteKey: hex },
 			});
 		},
 		[annotationCap, docId],

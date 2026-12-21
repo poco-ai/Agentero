@@ -471,6 +471,10 @@ pub(super) fn normalize(s: &mut AppSettings) {
     if !["rail", "gutter"].contains(&s.pdf_comment_display.as_str()) {
         s.pdf_comment_display = default_pdf_comment_display();
     }
+    if !["default", "zotero", "accessible", "extended"].contains(&s.pdf_highlight_palette.as_str())
+    {
+        s.pdf_highlight_palette = default_pdf_highlight_palette();
+    }
 
     // Library columns: drop unknown/duplicate keys, append missing ones
     // with their default visibility, and keep `title` visible.

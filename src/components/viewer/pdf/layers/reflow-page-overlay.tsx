@@ -11,7 +11,10 @@ import { AgenteroRenderLayer } from "@/components/viewer/pdf/layers/agentero-ren
 import { ReflowTileLayer } from "@/components/viewer/pdf/layers/reflow-tile-layer";
 import { useCoalescedTranslatedLinkHover } from "@/hooks/use-translated-link-gesture";
 import { cn } from "@/lib/core/utils";
-import { HIGHLIGHT_HEX, highlightFill } from "@/lib/pdf/highlight/palette";
+import {
+	highlightFill,
+	normalizeHighlightColor,
+} from "@/lib/pdf/highlight/palette";
 import type { TranslateSentenceTint } from "@/lib/pdf/highlight/sentence-tint";
 import { groupReflowUnitsBySentence } from "@/lib/pdf/layout/layout-sentences";
 import {
@@ -396,7 +399,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 													textDecoration: "none",
 													...(tint?.shape === "underline"
 														? {
-																borderBottom: `2px solid ${HIGHLIGHT_HEX[tint.color]}`,
+																borderBottom: `2px solid ${normalizeHighlightColor(tint.color)}`,
 																boxSizing: "border-box" as const,
 															}
 														: null),

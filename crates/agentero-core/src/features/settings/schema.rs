@@ -234,6 +234,9 @@ pub struct AppSettings {
     /// PDF annotation notes: `rail` (default) | `gutter`.
     #[serde(default = "default_pdf_comment_display")]
     pub pdf_comment_display: String,
+    /// PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`.
+    #[serde(default = "default_pdf_highlight_palette")]
+    pub pdf_highlight_palette: String,
     #[serde(default = "default_library_columns")]
     pub library_columns: Vec<LibraryColumnPref>,
     #[serde(default)]
@@ -690,6 +693,7 @@ impl Default for AppSettings {
             pdf_translate_tab: default_pdf_translate_tab(),
             pdf_sentence_hover: true,
             pdf_comment_display: default_pdf_comment_display(),
+            pdf_highlight_palette: default_pdf_highlight_palette(),
             library_columns: default_library_columns(),
             connector_enabled: false,
             connector_port: default_connector_port(),
@@ -796,6 +800,9 @@ pub(super) fn default_pdf_translate_tab() -> String {
 }
 pub(super) fn default_pdf_comment_display() -> String {
     "rail".into()
+}
+pub(super) fn default_pdf_highlight_palette() -> String {
+    "default".into()
 }
 /// Canonical papers-Library column keys, in default order.
 pub(super) const LIBRARY_COLUMN_KEYS: &[&str] = &[

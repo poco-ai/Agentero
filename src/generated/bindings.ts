@@ -2433,6 +2433,8 @@ export type AppSettings_Deserialize = {
 	pdfSentenceHover?: boolean,
 	/**  PDF annotation notes: `rail` (default) | `gutter`. */
 	pdfCommentDisplay?: string,
+	/**  PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`. */
+	pdfHighlightPalette?: string,
 	libraryColumns?: LibraryColumnPref_Deserialize[],
 	connectorEnabled?: boolean,
 	connectorPort?: number,
@@ -2632,6 +2634,8 @@ export type AppSettings_Serialize = {
 	pdfSentenceHover: boolean,
 	/**  PDF annotation notes: `rail` (default) | `gutter`. */
 	pdfCommentDisplay: string,
+	/**  PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`. */
+	pdfHighlightPalette: string,
 	libraryColumns: LibraryColumnPref_Serialize[],
 	connectorEnabled: boolean,
 	connectorPort: number,

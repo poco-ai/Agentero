@@ -719,6 +719,7 @@ export function SettingsContent({
 									pdfTranslateTab={settings.pdfTranslateTab}
 									pdfSentenceHover={settings.pdfSentenceHover}
 									pdfCommentDisplay={settings.pdfCommentDisplay}
+									pdfHighlightPalette={settings.pdfHighlightPalette}
 									vimMode={settings.vimMode}
 									patch={patch}
 								/>

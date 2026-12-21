@@ -92,10 +92,10 @@ import {
 	isTextMarkupObject,
 } from "@/lib/pdf/highlight/annotation-store";
 import {
-	HIGHLIGHT_HEX,
 	HIGHLIGHT_OPACITY,
 	type HighlightColor,
 	highlightHoverOverlayColor,
+	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import {
 	resolveTranslatedHighlightIds,
@@ -224,7 +224,7 @@ function TranslatedHighlightLayer({
 										top: `${rect.y * 100}%`,
 										width: `${rect.w * 100}%`,
 										height: `${rect.h * 100}%`,
-										borderBottom: `2px solid ${HIGHLIGHT_HEX[paint.color]}`,
+										borderBottom: `2px solid ${normalizeHighlightColor(paint.color)}`,
 										boxSizing: "border-box",
 									}
 								: {
@@ -233,7 +233,7 @@ function TranslatedHighlightLayer({
 										top: `${rect.y * 100}%`,
 										width: `${rect.w * 100}%`,
 										height: `${rect.h * 100}%`,
-										backgroundColor: HIGHLIGHT_HEX[paint.color],
+										backgroundColor: normalizeHighlightColor(paint.color),
 										opacity: HIGHLIGHT_OPACITY,
 									}
 						}
@@ -1795,7 +1795,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 												top: `${rect.y * 100}%`,
 												width: `${rect.w * 100}%`,
 												height: `${rect.h * 100}%`,
-												borderBottom: `2px solid ${HIGHLIGHT_HEX[emphasizedComment.color]}`,
+												borderBottom: `2px solid ${normalizeHighlightColor(emphasizedComment.color)}`,
 												boxSizing: "border-box",
 											}
 										: {

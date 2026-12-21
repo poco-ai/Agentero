@@ -10,7 +10,8 @@ import {
 } from "@/lib/pdf/highlight/annotation-items";
 import {
 	type HighlightColor,
-	highlightColorFromHex,
+	highlightHexOf,
+	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import { sanitizeTranslatedRects } from "@/lib/pdf/highlight/translated-geometry";
 import type {
@@ -274,8 +275,11 @@ export function isLiveAnnotation(
 
 export function highlightColorOf(obj: PdfTextMarkupAnnoObject): HighlightColor {
 	const custom = (obj.custom ?? {}) as HighlightCustom;
-	if (custom.paletteKey) return custom.paletteKey;
-	return highlightColorFromHex(obj.strokeColor ?? obj.color);
+	return (
+		highlightHexOf(custom.paletteKey) ??
+		highlightHexOf(obj.strokeColor ?? obj.color) ??
+		normalizeHighlightColor(custom.paletteKey)
+	);
 }
 
 export function highlightQuoteOf(obj: PdfTextMarkupAnnoObject): string {

@@ -11,6 +11,7 @@ import {
 	SelectionToolbarIconButton,
 } from "@/components/selection/selection-toolbar";
 import type { ScreenPoint } from "@/components/viewer/pdf/types";
+import { useHighlightPalette } from "@/hooks/use-highlight-palette";
 import {
 	type MarkupShapes,
 	oppositeTextMarkupKind,
@@ -19,10 +20,7 @@ import {
 	writeLastMarkupShape,
 	writeMarkupShape,
 } from "@/lib/pdf/highlight/markup-pref";
-import {
-	HIGHLIGHT_COLORS,
-	type HighlightColor,
-} from "@/lib/pdf/highlight/palette";
+import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import {
 	activateMenuContribution,
@@ -30,9 +28,10 @@ import {
 	visibleMenuContributions,
 } from "@/lib/shell/commands/menu-contributions";
 import {
-	HIGHLIGHT_COLOR_STACK_COLLAPSED_W,
-	HIGHLIGHT_COLOR_STACK_EXPANDED_W,
 	HighlightColorStack,
+	highlightColorStackCollapsedWidth,
+	highlightColorStackExpandedWidth,
+	highlightSwatchShortcut,
 } from "./highlight-color-stack";
 
 type SelectionMenuProps = {
@@ -68,6 +67,8 @@ export function SelectionMenu({
 	contributionContext,
 }: SelectionMenuProps) {
 	const { t } = useTranslation("viewer");
+	const palette = useHighlightPalette();
+	const colors = palette.colors;
 	const dividerRef = useRef<HTMLDivElement>(null);
 	const colorsRef = useRef<HTMLFieldSetElement>(null);
 	const [shapes, setShapes] = useState<MarkupShapes>(readMarkupShapes);
@@ -76,7 +77,7 @@ export function SelectionMenu({
 		useState<PdfTextMarkupKind>(readLastMarkupShape);
 	const toggleShape = useCallback(
 		(color: HighlightColor) => {
-			const next = oppositeTextMarkupKind(shapes[color]);
+			const next = oppositeTextMarkupKind(shapes[color] ?? "highlight");
 			writeMarkupShape(color, next);
 			setShapes({ ...shapes, [color]: next });
 			setNoteShape(next);
@@ -85,7 +86,7 @@ export function SelectionMenu({
 	);
 	const applyShape = useCallback(
 		(color: HighlightColor) => {
-			const shape = shapes[color];
+			const shape = shapes[color] ?? "highlight";
 			writeMarkupShape(color, shape);
 			setNoteShape(shape);
 			onHighlight?.(color, shape);
@@ -108,12 +109,12 @@ export function SelectionMenu({
 	// forces one shape; a future wavy shape adds its own prefix here.
 	const shortcutActions = useMemo<SelectionMenuShortcut[]>(
 		() =>
-			HIGHLIGHT_COLORS.map((color, i) => ({
-				key: String(i + 1),
+			colors.map((swatch, i) => ({
+				key: highlightSwatchShortcut(i),
 				alt: true,
-				run: () => applyForcedShape(color, "underline"),
+				run: () => applyForcedShape(swatch.hex, "underline"),
 			})),
-		[applyForcedShape],
+		[colors, applyForcedShape],
 	);
 	const contributions = contributionContext
 		? visibleMenuContributions("pdf.selection", contributionContext)
@@ -130,8 +131,8 @@ export function SelectionMenu({
 			onCopy={onCopy}
 			anchorRef={dividerRef}
 			expandingRef={colorsRef}
-			expandedWidth={HIGHLIGHT_COLOR_STACK_EXPANDED_W}
-			collapsedWidth={HIGHLIGHT_COLOR_STACK_COLLAPSED_W}
+			expandedWidth={highlightColorStackExpandedWidth(colors.length)}
+			collapsedWidth={highlightColorStackCollapsedWidth(colors.length)}
 			shortcutActions={showPalette ? shortcutActions : undefined}
 			beforeActions={
 				showHighlight && (showPalette || onNote) ? (

@@ -5,6 +5,7 @@ import {
 	commands,
 	events,
 } from "@/generated/bindings";
+import { isHighlightPaletteId } from "@/lib/pdf/highlight/palette";
 import { callCommand, fireCommand } from "@/lib/platform/ipc";
 import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
@@ -591,6 +592,9 @@ function normalizePartial(
 	}
 	if (!isPdfCommentDisplay(merged.pdfCommentDisplay)) {
 		merged.pdfCommentDisplay = DEFAULT_SETTINGS.pdfCommentDisplay;
+	}
+	if (!isHighlightPaletteId(merged.pdfHighlightPalette)) {
+		merged.pdfHighlightPalette = DEFAULT_SETTINGS.pdfHighlightPalette;
 	}
 	merged.libraryColumns = normalizeLibraryColumns(merged.libraryColumns);
 	if (typeof parsed.autoPaperReader !== "boolean") {

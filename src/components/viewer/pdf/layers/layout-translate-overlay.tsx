@@ -26,7 +26,10 @@ import {
 	subscribeLayoutSourcePeekPress,
 } from "@/components/viewer/pdf/layout-source-peek";
 import { cn } from "@/lib/core/utils";
-import { HIGHLIGHT_HEX, highlightFill } from "@/lib/pdf/highlight/palette";
+import {
+	highlightFill,
+	normalizeHighlightColor,
+} from "@/lib/pdf/highlight/palette";
 import {
 	sentenceHighlightTints,
 	type TranslateSentenceTint,
@@ -873,7 +876,9 @@ export const LayoutTranslateParagraph = memo(function LayoutTranslateParagraph({
 											? tint.shape === "underline"
 												? {
 														textDecorationLine: "underline",
-														textDecorationColor: HIGHLIGHT_HEX[tint.color],
+														textDecorationColor: normalizeHighlightColor(
+															tint.color,
+														),
 														textDecorationThickness: "2px",
 														textUnderlineOffset: "2px",
 													}

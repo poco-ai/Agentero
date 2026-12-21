@@ -487,6 +487,13 @@
 		},
 		"editorToolbar": {
 			"label": "格式工具栏"
+		},
+		"pdfHighlightPalette": {
+			"label": "高亮配色组",
+			"default": "默认 · 柔和五色",
+			"zotero": "Zotero 经典八色",
+			"accessible": "色觉友好六色",
+			"extended": "扩展十色"
 		}
 	},
 	"agent": {

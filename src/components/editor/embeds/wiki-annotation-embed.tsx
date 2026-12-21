@@ -22,7 +22,7 @@ import {
 	annotationAnchorY,
 	lookupAnnotationRef,
 } from "@/lib/pdf/annotation-ref";
-import type { HighlightColor } from "@/lib/pdf/highlight/palette";
+import { normalizeHighlightColor } from "@/lib/pdf/highlight/palette";
 import {
 	annotationTranslateSidecarPath,
 	readAnnotationTranslation,
@@ -296,7 +296,7 @@ export const WikiAnnotationEmbed = memo(function WikiAnnotationEmbed({
 	}
 
 	const { ref } = state;
-	const color: HighlightColor = ref.color ?? "yellow";
+	const color = normalizeHighlightColor(ref.color);
 	const isVisual = ref.kind === "visual" || ref.kind === "agent-trace";
 	const hasQuote = Boolean(ref.quote?.trim());
 	const hasComment = Boolean(ref.comment?.trim());
