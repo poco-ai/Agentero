@@ -91,6 +91,7 @@ import type { ApiError } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { LAUNCHER_SHORTCUTS } from "@/lib/shell/shortcuts";
 import {
 	type SidebarLauncherItemId,
 	setLauncherItemPinned,
@@ -674,6 +675,15 @@ function SidebarLauncher({
 	const { t } = useTranslation("app");
 	const [busy, setBusy] = useState(false);
 	const [query, setQuery] = useState("");
+	const [customizing, setCustomizing] = useState(false);
+	const [active, setActive] = useState(api.isActive);
+	useEffect(() => {
+		const subscription = api.onDidActiveChange(({ isActive }) =>
+			setActive(isActive),
+		);
+		setActive(api.isActive);
+		return () => subscription.dispose();
+	}, [api]);
 	const pinnedIds = useStore(sidebarLauncherPinsStore, (s) => s.pinnedIds);
 	const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
 	const vaultPath = useVaultStore((store) => store.vaultPath);
@@ -704,6 +714,9 @@ function SidebarLauncher({
 		[tree, vaultPath, papers],
 	);
 	const search = query.trim();
+	// Only the active new tab owns these keys. Results and the pin picker cover the cards.
+	const shortcutsEnabled =
+		rightSidebarOpen && active && !search && !customizing;
 	const knownFile = files.some((file) => file.vaultRelPath === search);
 	const webAddress = knownFile ? null : sidebarBrowserUrl(search);
 	const fileSearch = webAddress ? "" : search;
@@ -942,7 +955,7 @@ function SidebarLauncher({
 						<h2 className="font-semibold text-muted-foreground text-xs">
 							{t("sidebarTabs.open")}
 						</h2>
-						<Popover>
+						<Popover onOpenChange={setCustomizing}>
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<PopoverTrigger asChild>
@@ -996,6 +1009,12 @@ function SidebarLauncher({
 										type="button"
 										variant="secondary"
 										className={cardClass}
+										data-shortcut={
+											shortcutsEnabled
+												? LAUNCHER_SHORTCUTS[item.id].id
+												: undefined
+										}
+										data-shortcut-side="inline"
 										disabled={item.disabled}
 										onClick={item.onClick}
 									>
