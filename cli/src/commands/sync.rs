@@ -43,6 +43,8 @@ pub struct ConfigureArgs {
     pub bucket: Option<String>,
     /// Optional key prefix inside the bucket (multiple vaults per bucket).
     pub prefix: Option<String>,
+    /// Optional custom HTTP User-Agent header for S3-compatible gateways.
+    pub user_agent: Option<String>,
     /// WebDAV directory URL, e.g. https://dav.jianguoyun.com/dav/agentero/
     pub webdav_url: Option<String>,
     /// WebDAV username.
@@ -137,24 +139,38 @@ fn status(vault: &Path) -> Result<Value, CliError> {
                 .iter()
                 .map(|mirror| {
                     let state = engine::mirror_state(vault, mirror);
-                    json!({
+                    let mut entry = json!({
                         "backend": backend_label(mirror.backend),
                         "location": location_of(mirror),
                         "lastSyncAt": state.last_sync_at,
                         "lastVersion": state.last_version,
                         "lastError": state.last_error,
-                    })
+                    });
+                    if mirror.backend == SyncBackendKind::S3 {
+                        if let Some(ua) = &mirror.user_agent {
+                            entry["userAgent"] = json!(ua);
+                        }
+                    }
+                    entry
                 })
                 .collect()
         })
         .unwrap_or_default();
 
-    Ok(json!({
+    let mut out = json!({
         "backend": backend,
         "location": location,
         "last_run": meta.last_sync_at,
         "mirrors": mirrors,
-    }))
+    });
+    if let Some(ua) = binding
+        .as_ref()
+        .filter(|b| b.primary.backend == SyncBackendKind::S3)
+        .and_then(|b| b.primary.user_agent.as_ref())
+    {
+        out["user_agent"] = json!(ua);
+    }
+    Ok(out)
 }
 
 async fn configure(
@@ -235,11 +251,11 @@ fn assemble_config(
             "amazonaws.com"
         }
     );
-    // Toggling degraded sync does not require re-entering the saved S3 target.
+    // Updating S3 options (degraded sync or User-Agent) does not require re-entering the saved S3 target.
     let saved_s3_target = existing.as_ref().filter(|cfg| {
         cfg.backend == SyncBackendKind::S3
             && args.backend == BackendKind::S3
-            && args.allow_degraded_sync.is_some()
+            && (args.allow_degraded_sync.is_some() || args.user_agent.is_some())
             && args.endpoint.is_none()
             && args.bucket.as_deref() == Some(cfg.bucket.as_str())
             && args.region.is_none()
@@ -293,6 +309,9 @@ fn assemble_config(
     }
     if let Some(v) = &args.prefix {
         cfg.prefix = v.clone();
+    }
+    if let Some(v) = &args.user_agent {
+        cfg.user_agent = Some(v.clone());
     }
     if let Some(v) = &args.webdav_url {
         cfg.webdav_url = v.clone();
@@ -625,6 +644,7 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         region: string(a, "region").map(str::to_owned),
         bucket: string(a, "bucket").map(str::to_owned),
         prefix: string(a, "prefix").map(str::to_owned),
+        user_agent: string(a, "user_agent").map(str::to_owned),
         webdav_url: string(a, "url").map(str::to_owned),
         webdav_username: string(a, "username").map(str::to_owned),
         git_remote: string(a, "remote").map(str::to_owned),
