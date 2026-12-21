@@ -1,8 +1,6 @@
 import {
 	BookOpen,
 	Bot,
-	CircleCheck,
-	CircleDot,
 	Database,
 	Download,
 	FlaskConical,
@@ -52,7 +50,6 @@ import { cn } from "@/lib/core/utils";
 import { isPapersRoot } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import { openMagicWand } from "@/lib/paper/import-actions";
-import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import {
 	PLAZA_VIRTUAL_PATH,
 	type PlazaSource,
@@ -91,8 +88,6 @@ type PaperTreeRowProps = {
 	depth: number;
 	isCut: boolean;
 	label: string;
-	/** Reading progress of this paper; unread papers show no badge. */
-	progress?: PaperReadingProgress;
 	downloadReasons: Array<keyof typeof DOWNLOAD_REASON_KEYS>;
 	isDownloading: boolean;
 	isReading: boolean;
@@ -108,7 +103,6 @@ export function PaperTreeRow({
 	depth,
 	isCut,
 	label,
-	progress,
 	downloadReasons,
 	isDownloading,
 	isReading,
@@ -166,17 +160,6 @@ export function PaperTreeRow({
 			<FileTreeName className="min-w-0 flex-1 truncate" title={label}>
 				<PaperTitle text={label} />
 			</FileTreeName>
-			{progress?.finished ? (
-				<CircleCheck
-					className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
-					aria-label={t("papersLibrary.progressState.read")}
-				/>
-			) : (progress?.furthestPage ?? 0) > 1 ? (
-				<CircleDot
-					className="size-3.5 shrink-0 text-muted-foreground"
-					aria-label={t("papersLibrary.progressState.reading")}
-				/>
-			) : null}
 			{showActions ? (
 				<FileTreeActions
 					className="shrink-0"
