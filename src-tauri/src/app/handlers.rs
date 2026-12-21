@@ -149,6 +149,7 @@ macro_rules! command_list {
             crate::features::translate::commands::translate_text,
             crate::features::translate::commands::translate_text_stream,
             crate::features::translate::dictionary::dictionary_lookup,
+            crate::features::translate::dictionary::dictionary_lookup_many,
             crate::features::translate::layout_cache::layout_translate_cache_write,
             crate::features::paper::import::commands::lookup_import_batch,
             crate::features::paper::import::commands::chat_import_extract,

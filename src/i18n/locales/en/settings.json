@@ -488,6 +488,13 @@
 		},
 		"editorToolbar": {
 			"label": "Formatting toolbar"
+		},
+		"pdfHighlightPalette": {
+			"label": "Highlight palette",
+			"default": "Default · Soft five",
+			"zotero": "Zotero classic eight",
+			"accessible": "Color-vision friendly six",
+			"extended": "Extended ten"
 		}
 	},
 	"agent": {

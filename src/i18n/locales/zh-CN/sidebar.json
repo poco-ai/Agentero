@@ -240,6 +240,7 @@
 		"progressPages": "{{read}}/{{total}} 页",
 		"progressMarkRead": "标记为已读",
 		"progressMarkUnread": "取消已读标记",
+		"progressShowText": "显示文字",
 		"filterProgress": "按阅读状态筛选",
 		"progressFilterAll": "全部",
 		"heatmapTooltip": "共 {{total}} 次操作 · 高亮 {{highlights}} · 提问 {{asks}} · 翻译 {{translates}}",

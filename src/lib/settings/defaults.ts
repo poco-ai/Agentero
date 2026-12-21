@@ -197,6 +197,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	pdfTranslateTab: "hover",
 	pdfSentenceHover: true,
 	pdfCommentDisplay: "rail",
+	pdfHighlightPalette: "default",
 	paperNoteMode: "standard",
 	autoOpenPaperNotes: false,
 	autoIngest: true,

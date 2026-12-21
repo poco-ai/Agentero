@@ -48,8 +48,8 @@ export type UsePdfMarkActionsOptions = {
 	upsertThread: (thread: PdfAskThread) => void;
 	/** Ask cluster: re-open a pin's thread. */
 	openThread: (thread: PdfAskThread) => void;
-	/** Cards cluster: open a translate / visual card beside its mark. */
-	openCard: (card: ActiveSelectionCard) => void;
+	translateSelection: (pin: { pinId: string }) => void;
+	openCard: (card: { kind: "visual"; id: string }) => void;
 	/** Note editor: open the rail edit of a highlight pin. */
 	openEditorForAnnotation: (id: string) => void;
 	/** Note editor: open the rail edit of a visual pin (#396). */
@@ -86,6 +86,7 @@ export function usePdfMarkActions({
 	upsertThread,
 	openThread,
 	openCard,
+	translateSelection,
 	openEditorForAnnotation,
 	beginRailEdit,
 	previewComment,
@@ -106,7 +107,8 @@ export function usePdfMarkActions({
 				openThread(open);
 				return;
 			}
-			if (pin.kind === "translate") openCard({ kind: "translate", id: pin.id });
+			if (pin.kind === "translate")
+				return translateSelection({ pinId: pin.id });
 			// A note pin belongs to a highlight or, when a visual mark carries
 			// that id, to the mark's note.
 			if (pin.kind === "annotate") {
@@ -138,6 +140,7 @@ export function usePdfMarkActions({
 			upsertThread,
 			openThread,
 			openCard,
+			translateSelection,
 			openEditorForAnnotation,
 			beginRailEdit,
 			previewComment,

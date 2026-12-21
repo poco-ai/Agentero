@@ -6,7 +6,10 @@
  */
 
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
-import { HIGHLIGHT_HEX, HIGHLIGHT_OPACITY } from "@/lib/pdf/highlight/palette";
+import {
+	DEFAULT_HIGHLIGHT_COLOR,
+	HIGHLIGHT_OPACITY,
+} from "@/lib/pdf/highlight/palette";
 
 export function AskHighlightLayer({
 	paints,
@@ -42,7 +45,7 @@ export function AskHighlightLayer({
 								top: `${rect.y * 100}%`,
 								width: `${rect.w * 100}%`,
 								height: `${rect.h * 100}%`,
-								backgroundColor: HIGHLIGHT_HEX.yellow,
+								backgroundColor: DEFAULT_HIGHLIGHT_COLOR,
 								opacity: HIGHLIGHT_OPACITY,
 							}}
 							onMouseEnter={bridge ? onHoverEnter : undefined}

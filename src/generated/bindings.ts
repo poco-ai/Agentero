@@ -360,6 +360,7 @@ export const commands = {
 	 */
 	translateTextStream: (args: TranslateTextArgs_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => typedError<TranslateTextResult, ErrorBody_Serialize>(__TAURI_INVOKE("translate_text_stream", { args, onDelta }, options)),
 	dictionaryLookup: (text: string, targetLang: string, options?: InvokeOptions) => typedError<DictionaryEntry[], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup", { text, targetLang }, options)),
+	dictionaryLookupMany: (terms: string[], options?: InvokeOptions) => typedError<DictionaryEntry[][], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup_many", { terms }, options)),
 	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_translate_cache_write", { args }, options)),
 	/**
 	 * Batch resolve identifiers and write papers into vault.
@@ -2433,6 +2434,8 @@ export type AppSettings_Deserialize = {
 	pdfSentenceHover?: boolean,
 	/**  PDF annotation notes: `rail` (default) | `gutter`. */
 	pdfCommentDisplay?: string,
+	/**  PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`. */
+	pdfHighlightPalette?: string,
 	libraryColumns?: LibraryColumnPref_Deserialize[],
 	connectorEnabled?: boolean,
 	connectorPort?: number,
@@ -2632,6 +2635,8 @@ export type AppSettings_Serialize = {
 	pdfSentenceHover: boolean,
 	/**  PDF annotation notes: `rail` (default) | `gutter`. */
 	pdfCommentDisplay: string,
+	/**  PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`. */
+	pdfHighlightPalette: string,
 	libraryColumns: LibraryColumnPref_Serialize[],
 	connectorEnabled: boolean,
 	connectorPort: number,
@@ -6916,6 +6921,8 @@ export type LibraryColumnPref_Deserialize = {
 	visible: boolean,
 	widthRem?: number | null,
 	dateFormat?: string | null,
+	/**  Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean | null,
 };
 
 /**  One column in the papers Library table: array order = display order. */
@@ -6924,6 +6931,8 @@ export type LibraryColumnPref_Serialize = {
 	visible: boolean,
 	widthRem?: number | null,
 	dateFormat?: string,
+	/**  Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean,
 };
 
 export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } |

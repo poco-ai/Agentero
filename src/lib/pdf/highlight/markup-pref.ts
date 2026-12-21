@@ -10,24 +10,16 @@
 
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
-import { HIGHLIGHT_COLORS, type HighlightColor } from "./palette";
+import { normalizeHighlightColor } from "./palette";
 import type { PdfTextMarkupKind } from "./types";
 
 const KEY = STORAGE_KEYS.pdfMarkupShapes;
 
-export type MarkupShapes = Record<HighlightColor, PdfTextMarkupKind>;
-
-/** Fresh install: every swatch is a highlight. */
-const DEFAULT_SHAPES: MarkupShapes = {
-	yellow: "highlight",
-	green: "highlight",
-	blue: "highlight",
-	pink: "highlight",
-	purple: "highlight",
-};
+/** Swatch hex → remembered click shape. Missing entries default to highlight. */
+export type MarkupShapes = Record<string, PdfTextMarkupKind>;
 
 type StoredShapes = {
-	colors?: Partial<Record<HighlightColor, unknown>>;
+	colors?: Record<string, unknown>;
 	/** Shape of the last color the user touched; notes follow it. */
 	last?: unknown;
 };
@@ -38,10 +30,15 @@ function normalizeKind(value: unknown): PdfTextMarkupKind | null {
 
 function readState(): { colors: MarkupShapes; last: PdfTextMarkupKind } {
 	const stored = readJsonStorage<StoredShapes>(KEY, {});
-	const colors = { ...DEFAULT_SHAPES };
-	for (const color of HIGHLIGHT_COLORS) {
-		const kind = normalizeKind(stored?.colors?.[color]);
-		if (kind) colors[color] = kind;
+	const colors: MarkupShapes = {};
+	const storedColors = stored?.colors;
+	if (storedColors && typeof storedColors === "object") {
+		for (const [rawColor, rawKind] of Object.entries(storedColors)) {
+			const kind = normalizeKind(rawKind);
+			if (!kind) continue;
+			// Legacy preset keys ("blue" …) normalize to the default hex.
+			colors[normalizeHighlightColor(rawColor)] = kind;
+		}
 	}
 	return { colors, last: normalizeKind(stored?.last) ?? "highlight" };
 }
@@ -60,13 +57,10 @@ export function readLastMarkupShape(): PdfTextMarkupKind {
  * Persist one swatch's shape and make it the current note shape.
  * Best effort (quota / private mode).
  */
-export function writeMarkupShape(
-	color: HighlightColor,
-	kind: PdfTextMarkupKind,
-): void {
+export function writeMarkupShape(color: string, kind: PdfTextMarkupKind): void {
 	const { colors } = readState();
 	writeJsonStorage(KEY, {
-		colors: { ...colors, [color]: kind },
+		colors: { ...colors, [normalizeHighlightColor(color)]: kind },
 		last: kind,
 	});
 }

@@ -30,7 +30,12 @@ type LibraryPaperRowProps = {
 	/** Stable `t` + `onCellCopy` pair shared by all rows (memo friendly). */
 	ctx: Pick<
 		CellCtx,
-		"t" | "onCellCopy" | "easyScholarRanks" | "dateFormat" | "onToggleFinished"
+		| "t"
+		| "onCellCopy"
+		| "easyScholarRanks"
+		| "dateFormat"
+		| "progressShowText"
+		| "onToggleFinished"
 	>;
 	/** Selection mode: draw the leading checkbox cell. */
 	showSelection: boolean;
@@ -69,6 +74,7 @@ export const LibraryPaperRow = memo(function LibraryPaperRow({
 		onCellCopy: ctx.onCellCopy,
 		easyScholarRanks: ctx.easyScholarRanks,
 		dateFormat: ctx.dateFormat,
+		progressShowText: ctx.progressShowText,
 		heat,
 		progress,
 		onToggleFinished: ctx.onToggleFinished,

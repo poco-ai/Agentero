@@ -30,10 +30,14 @@ describe("library column settings migration", () => {
 		const customized = [...existing]
 			.reverse()
 			.map((c) => ({ ...c, visible: c.key === "title" }));
-		expect(normalize(customized)).toEqual([
-			...customized,
+		const progress = customized.find((c) => c.key === "progress");
+		expect(progress).toBeDefined();
+		const pinned = [
+			progress,
+			...customized.filter((c) => c.key !== "progress"),
 			{ key: "addedAt", visible: false },
-		]);
+		];
+		expect(normalize(customized)).toEqual(pinned);
 	});
 
 	it("preserves the legacy year migration and the saved added-date choice", () => {
@@ -43,6 +47,7 @@ describe("library column settings migration", () => {
 		}));
 		const migrated = normalize(legacy);
 		expect(migrated.map((c) => c.key)).toEqual([
+			"progress",
 			"title",
 			"authors",
 			"date",
@@ -50,10 +55,9 @@ describe("library column settings migration", () => {
 			"tags",
 			"id",
 			"citations",
-			"progress",
 			"addedAt",
 		]);
-		// The reading-progress column arrives visible: it is the point of it.
+		// The reading-progress column arrives visible and leading, icon-only.
 		expect(migrated.find((c) => c.key === "progress")).toEqual({
 			key: "progress",
 			visible: true,

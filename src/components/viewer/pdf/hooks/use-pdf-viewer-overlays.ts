@@ -115,7 +115,6 @@ export function usePdfViewerOverlays({
 	zoomCapRef,
 	immersiveReading,
 	pdfScrollStrategy,
-	isActive,
 	isRemotePaper,
 	plainViewer,
 	vaultPath,
@@ -168,7 +167,6 @@ export function usePdfViewerOverlays({
 	zoomCapRef: MutableRefObject<ZoomScope | null>;
 	immersiveReading: boolean;
 	pdfScrollStrategy: string;
-	isActive: boolean;
 	isRemotePaper: boolean;
 	plainViewer: boolean;
 	vaultPath: string | null;
@@ -424,7 +422,7 @@ export function usePdfViewerOverlays({
 
 	const cardTranslate = useMemo(
 		() => ({
-			record: isActive ? activeTranslate : null,
+			record: activeTranslate,
 			onModeChange: handleTranslateModeChange,
 			streaming: translateStreaming,
 			error: translateError,
@@ -436,7 +434,6 @@ export function usePdfViewerOverlays({
 			onHide: hideActiveCard,
 		}),
 		[
-			isActive,
 			activeTranslate,
 			translateStreaming,
 			translateError,

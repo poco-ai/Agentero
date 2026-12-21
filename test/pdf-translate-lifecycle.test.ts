@@ -21,6 +21,7 @@ vi.mock("react", async (importOriginal) => ({
 	useCallback: (callback: unknown) => callback,
 	useRef: (value: unknown) => ({ current: value }),
 	useState: (value: unknown) => [value, vi.fn()],
+	useLayoutEffect: (effect: () => void) => effect(),
 	useEffect: (effect: () => (() => void) | undefined) => {
 		const cleanup = effect();
 		if (cleanup) mocks.cleanups.push(cleanup);
@@ -59,7 +60,8 @@ function harness(sourcePdfKey?: string) {
 	const protectedIds = { current: new Set<string>() };
 	// biome-ignore lint/correctness/useHookAtTopLevel: React hooks are mocked to exercise callback logic without mounting.
 	const hook = usePdfSelectionTranslate({
-		isActive: true,
+		selection: { interactive: true, selectionMenu: null, isSelecting: false },
+		autoTranslate: false,
 		paperAbsPath: "D:/vault/papers/test",
 		paperRelPath: "papers/test",
 		sourcePdfKey,
@@ -85,7 +87,7 @@ function harness(sourcePdfKey?: string) {
 			];
 			return merged;
 		},
-		openCard: vi.fn(),
+		cards: { openCard: vi.fn(), hideActiveCard: vi.fn(), activeCard: null },
 		activeSessionRef: { current: null },
 	});
 	const start = () => {

@@ -56,6 +56,8 @@ function Fixture() {
 				onToggleColumn: noop,
 				dateFormat,
 				onDateFormatChange: setDateFormat,
+				progressShowText: false,
+				onProgressShowTextChange: noop,
 				onResetColumns: noop,
 				onColumnReorder: noop,
 				onColumnResize: noop,

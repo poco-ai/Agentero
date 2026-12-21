@@ -55,11 +55,13 @@ import {
 	type CellT,
 	comparePaperRows,
 	getDateColumnFormat,
+	getProgressColumnShowText,
 	isMissingLocalPdf,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
 	setDateColumnFormat,
+	setProgressColumnShowText,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import {
@@ -474,6 +476,18 @@ export function PapersLibrary({
 		[columns, onColumnsChange],
 	);
 
+	const progressShowText = useMemo(
+		() => getProgressColumnShowText(columns),
+		[columns],
+	);
+	const handleProgressShowTextChange = useCallback(
+		(showText: boolean) => {
+			if (!onColumnsChange) return;
+			onColumnsChange(setProgressColumnShowText(columns, showText));
+		},
+		[columns, onColumnsChange],
+	);
+
 	const resetColumns = useCallback(() => {
 		onColumnsChange?.(DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })));
 	}, [onColumnsChange]);
@@ -785,6 +799,7 @@ export function PapersLibrary({
 			| "onCellCopy"
 			| "easyScholarRanks"
 			| "dateFormat"
+			| "progressShowText"
 			| "onToggleFinished"
 		>
 	>(
@@ -793,9 +808,17 @@ export function PapersLibrary({
 			onCellCopy,
 			easyScholarRanks,
 			dateFormat,
+			progressShowText,
 			onToggleFinished: toggleFinished,
 		}),
-		[t, onCellCopy, easyScholarRanks, dateFormat, toggleFinished],
+		[
+			t,
+			onCellCopy,
+			easyScholarRanks,
+			dateFormat,
+			progressShowText,
+			toggleFinished,
+		],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -1465,6 +1488,8 @@ export function PapersLibrary({
 						onToggleColumn={toggleColumn}
 						dateFormat={dateFormat}
 						onDateFormatChange={handleDateFormatChange}
+						progressShowText={progressShowText}
+						onProgressShowTextChange={handleProgressShowTextChange}
 						onResetColumns={resetColumns}
 						onColumnReorder={handleColumnReorder}
 						onColumnResize={resizeColumn}
@@ -1479,16 +1504,27 @@ export function PapersLibrary({
 							{LIBRARY_SKELETON_ROW_KEYS.map((key, rowIndex) => (
 								<tr key={key} className="border-border/40 border-b">
 									{selectionActive ? <td className="w-8 min-w-8 p-0" /> : null}
-									{visibleColumns.map((col, colIndex) => (
-										<td key={col.key} className="px-3 py-2.5">
+									{visibleColumns.map((col) => (
+										<td
+											key={col.key}
+											className={
+												col.key === "progress" && !progressShowText
+													? "px-0 py-2.5"
+													: "px-3 py-2.5"
+											}
+										>
 											<Skeleton
 												className={cn(
-													"h-3",
-													colIndex === 0
-														? rowIndex % 3 === 0
-															? "w-3/5"
-															: "w-2/3"
-														: "w-12",
+													col.key === "progress" && !progressShowText
+														? "mx-auto size-4 rounded-full"
+														: cn(
+																"h-3",
+																col.key === "title"
+																	? rowIndex % 3 === 0
+																		? "w-3/5"
+																		: "w-2/3"
+																	: "w-12",
+															),
 												)}
 											/>
 										</td>

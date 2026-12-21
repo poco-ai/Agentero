@@ -57,6 +57,7 @@ import {
 import { publishLayoutSentenceCatalog } from "@/components/viewer/pdf/layout-sentence-hover";
 import { usePdfSentenceInteraction } from "@/components/viewer/pdf/layout-sentence-pairing";
 import { reportLayoutSourcePeekPress } from "@/components/viewer/pdf/layout-source-peek";
+import { ReaderEditor } from "@/components/viewer/pdf/reader/reader-editor";
 import type { PdfViewerInnerProps } from "@/components/viewer/pdf/types";
 import { ActiveCardScrollSync } from "@/components/viewer/pdf/viewport/active-card-scroll-sync";
 import { DockviewViewport } from "@/components/viewer/pdf/viewport/dockview-viewport";
@@ -552,10 +553,18 @@ export function PdfTranslationViewerInner({
 		suppression: selectionMenu ? "cancel" : null,
 	});
 
+	const [editing, setEditing] = useState<string | null>(null);
+	const selected = editing
+		? highlights.highlights.find((mark) => mark.id === editing)
+		: undefined;
+	useEffect(() => {
+		if (!isActive || selectionMenu || selection.noteDraft) setEditing(null);
+	}, [isActive, selectionMenu, selection.noteDraft]);
 	const pageMode = PAGE_MODE;
 	const pageHandlers = useMemo<PdfPageHandlers>(
 		() => ({
 			...EMPTY_HANDLERS,
+			onEditHighlightAnnotation: setEditing,
 			onTogglePageLayoutTranslate: togglePageLayoutTranslate,
 			onRetryPageLayoutTranslate: retryPageLayoutTranslate,
 			onCitationActivate: activateCitation,
@@ -589,7 +598,7 @@ export function PdfTranslationViewerInner({
 				height={rotatedHeight || height}
 				tone={pdfTone}
 				zoomRef={zoomRef}
-				annotationCap={null}
+				annotationCap={isRemotePaper ? null : annotationCap}
 				marks={pageMarks}
 				layout={pageLayout}
 				mode={pageMode}
@@ -601,6 +610,8 @@ export function PdfTranslationViewerInner({
 			pdfTone,
 			zoomRef,
 			pageMarks,
+			isRemotePaper,
+			annotationCap,
 			pageLayout,
 			pageHandlers,
 			reflowDisplayDocument,
@@ -683,6 +694,23 @@ export function PdfTranslationViewerInner({
 				// job can still be generating pages here, so stop that build too.
 				onStop={handleStopTranslate}
 			/>
+			{selected && !isRemotePaper && (
+				<ReaderEditor
+					key={selected.id}
+					mark={selected}
+					onClose={() => setEditing(null)}
+					actions={{
+						marks: highlights.highlights,
+						draft: selection.noteDraft,
+						saveDraft: selection.commitNote,
+						closeDraft: selection.dismissNote,
+						update: highlights.updateHighlightComment,
+						recolor: highlights.updateHighlightColor,
+						remove: highlights.deleteHighlightAnnotation,
+						editable: highlights.isSidecarAnnotation,
+					}}
+				/>
+			)}
 			{typeof document !== "undefined"
 				? createPortal(
 						<>

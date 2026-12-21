@@ -10,7 +10,8 @@ import {
 } from "@/lib/pdf/highlight/annotation-items";
 import {
 	type HighlightColor,
-	highlightColorFromHex,
+	highlightHexOf,
+	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import { sanitizeTranslatedRects } from "@/lib/pdf/highlight/translated-geometry";
 import type {
@@ -274,8 +275,11 @@ export function isLiveAnnotation(
 
 export function highlightColorOf(obj: PdfTextMarkupAnnoObject): HighlightColor {
 	const custom = (obj.custom ?? {}) as HighlightCustom;
-	if (custom.paletteKey) return custom.paletteKey;
-	return highlightColorFromHex(obj.strokeColor ?? obj.color);
+	return (
+		highlightHexOf(custom.paletteKey) ??
+		highlightHexOf(obj.strokeColor ?? obj.color) ??
+		normalizeHighlightColor(custom.paletteKey)
+	);
 }
 
 export function highlightQuoteOf(obj: PdfTextMarkupAnnoObject): string {
@@ -304,11 +308,19 @@ export function highlightViewFromObject(
 		color: highlightColorOf(obj),
 	};
 	if (comment) view.comment = comment;
-	const translated = sanitizeTranslatedRects(
-		(obj.custom as HighlightCustom | undefined)?.translatedRects,
-	);
-	if (translated.length > 0) view.translatedRects = translated;
-	const anchors = (obj.custom as HighlightCustom | undefined)?.readerAnchors;
+	const custom = obj.custom as HighlightCustom | undefined;
+	const translated = sanitizeTranslatedRects(custom?.translatedRects);
+	if (translated.length > 0) {
+		view.translatedRects = translated;
+		// Older translated selections encoded the hint only in their 14% fill.
+		if (
+			view.kind === "highlight" &&
+			(custom?.sourceHint === true ||
+				(custom?.sourceHint === undefined && obj.opacity === 0.14))
+		)
+			view.sourceHint = true;
+	}
+	const anchors = custom?.readerAnchors;
 	if (Array.isArray(anchors) && anchors.every(isReaderAnchor))
 		view.readerAnchors = anchors;
 	return view;

@@ -230,6 +230,24 @@ export function setDateColumnFormat(
 	});
 }
 
+/** Whether the progress column shows the reading-state label (`false` when unset). */
+export function getProgressColumnShowText(cols: LibraryColumnPref[]): boolean {
+	return cols.find((c) => c.key === "progress")?.showText === true;
+}
+
+/** Toggle the progress-column label without disturbing width/visibility. */
+export function setProgressColumnShowText(
+	cols: LibraryColumnPref[],
+	showText: boolean,
+): LibraryColumnPref[] {
+	return cols.map((c) => {
+		if (c.key !== "progress") return c;
+		if (showText) return { ...c, showText: true };
+		const { showText: _, ...rest } = c;
+		return rest;
+	});
+}
+
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */
 export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
@@ -246,6 +264,8 @@ export type CellCtx = {
 	easyScholarRanks: readonly EasyScholarRankId[];
 	/** Display format for the publication date column (sorting is unchanged). */
 	dateFormat: LibraryDateFormat;
+	/** Show the reading-state label beside the leading status icon. */
+	progressShowText: boolean;
 };
 
 export type ColumnDef = {

@@ -234,11 +234,17 @@ impl ToolContext {
             .unwrap_or(false)
     }
 
-    /// Display path relative to cwd when possible.
+    /// Display path relative to cwd (with POSIX `/` separators) when possible.
     pub fn display(&self, path: &Path) -> String {
-        path.strip_prefix(&self.cwd)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| path.display().to_string())
+        if let Ok(rel) = path.strip_prefix(&self.cwd) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+        let real_p = real_path(path);
+        let real_cwd = real_path(&self.cwd);
+        if let Ok(rel) = real_p.strip_prefix(&real_cwd) {
+            return rel.to_string_lossy().replace('\\', "/");
+        }
+        path.display().to_string()
     }
 
     /// Cap a large tool output at `max_chars` while spilling the full
@@ -487,7 +493,11 @@ mod tests {
         let capped = ctx.cap_tool_output("table_query", &full, 120);
         assert!(capped.contains("Full output ("));
         assert!(capped.contains(".agentero/agent/tool-outputs/table_query-"));
-        let spill_dir = dir.path().join(".agentero/agent/tool-outputs");
+        let spill_dir = dir
+            .path()
+            .join(".agentero")
+            .join("agent")
+            .join("tool-outputs");
         let entries: Vec<_> = std::fs::read_dir(spill_dir)
             .unwrap()
             .map(|e| e.unwrap().path())

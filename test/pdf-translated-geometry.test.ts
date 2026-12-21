@@ -41,7 +41,7 @@ describe("partitionHighlightPaint", () => {
 			highlight({
 				id: "cn",
 				quote: "Our work has three contributions.",
-				color: "yellow",
+				color: "#fcd34d",
 				translatedRects: [{ x: 0.22, y: 0.31, w: 0.18, h: 0.02 }],
 			}),
 			highlight({
@@ -55,7 +55,7 @@ describe("partitionHighlightPaint", () => {
 			{
 				id: "en",
 				quote: "Earlier English sentence.",
-				color: "yellow",
+				color: "#fcd34d",
 				shape: "highlight",
 				rects: [{ x: 0.1, y: 0.4, w: 0.5, h: 0.08 }],
 			},
@@ -63,7 +63,7 @@ describe("partitionHighlightPaint", () => {
 		expect(translatedByPage.get(1)).toEqual([
 			{
 				id: "cn",
-				color: "yellow",
+				color: "#fcd34d",
 				shape: "highlight",
 				rects: [{ x: 0.22, y: 0.31, w: 0.18, h: 0.02 }],
 			},
