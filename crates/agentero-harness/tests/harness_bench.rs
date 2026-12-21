@@ -866,7 +866,7 @@ Output written on main.pdf (8 pages).
     assert!(!reminder.contains("</system-reminder>"), "{reminder}");
     assert!(reminder.contains("&lt;/system-reminder>"), "{reminder}");
     let paths = vp.referenced_paths(dir.path(), None);
-    assert_eq!(paths, vec![dir.path().join("notes/summary.md")]);
+    assert_eq!(paths, vec![dir.path().join("notes").join("summary.md")]);
 
     // `$clear`, LaTeX `$$compact ...$$`, and pasted bug reports never hijack built-in slash commands.
     assert!(

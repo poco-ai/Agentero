@@ -372,16 +372,19 @@ mod tests {
     fn builds_parameterized_seatbelt_profile() {
         let dir = tempfile::tempdir().unwrap();
         let special = dir.path().join("Vault \"A\" (科研)");
+        // Windows forbids `"` in directory names; `macos::wrap` still accepts
+        // the lexical path via `canonicalize_best_effort`, keeping the quote-
+        // escaping assertion covered on every OS.
+        #[cfg(unix)]
         std::fs::create_dir_all(&special).unwrap();
         let ctx = ToolContext::new(special.clone(), None);
         let cmd = macos::wrap(&ctx, Path::new("/bin/bash"), "-c", "echo hi", false);
         assert!(cmd.sandboxed);
         assert_eq!(cmd.program, PathBuf::from("/usr/bin/sandbox-exec"));
         assert!(cmd.args.iter().any(|a| a.starts_with("WRITABLE_0=")));
-        assert!(cmd
-            .args
-            .iter()
-            .any(|a| a.starts_with("PROTECTED_0=") && a.ends_with(".git/hooks")));
+        assert!(cmd.args.iter().any(|a| {
+            a.starts_with("PROTECTED_0=") && a.replace('\\', "/").ends_with(".git/hooks")
+        }));
         let p_idx = cmd.args.iter().position(|a| a == "-p").unwrap();
         let profile = &cmd.args[p_idx + 1];
         assert!(profile.contains("(deny file-write*)"));
@@ -392,7 +395,7 @@ mod tests {
     #[test]
     fn builds_linux_bwrap_mounts_and_protects_git_hooks() {
         let dir = tempfile::tempdir().unwrap();
-        let hooks = dir.path().join(".git/hooks");
+        let hooks = dir.path().join(".git").join("hooks");
         std::fs::create_dir_all(&hooks).unwrap();
         let ctx = ToolContext::new(dir.path().to_path_buf(), None);
         let cmd = linux::wrap(
@@ -412,7 +415,7 @@ mod tests {
             .args
             .windows(3)
             .any(|w| w[0] == "--bind" && w[1] == canon_s && w[2] == canon_s));
-        let hooks_s = canon.join(".git/hooks").display().to_string();
+        let hooks_s = canon.join(".git").join("hooks").display().to_string();
         assert!(cmd
             .args
             .windows(3)

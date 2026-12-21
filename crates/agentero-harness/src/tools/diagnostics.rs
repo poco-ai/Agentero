@@ -350,7 +350,7 @@ fn inspect_tex(cwd: &Path, path: &Path, content: &str) -> Vec<String> {
             graphics_dirs.extend(extract_graphics_paths(&text));
             let rel_name = tex
                 .strip_prefix(&project_root)
-                .map(|p| p.display().to_string())
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_else(|_| tex.display().to_string());
             for line in text.lines() {
                 for lbl in extract_tex_cmd_args(strip_tex_comment(line), &["label"]) {

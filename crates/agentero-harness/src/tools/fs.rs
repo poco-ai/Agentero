@@ -672,7 +672,7 @@ impl Tool for GrepTool {
         let out = tokio::task::spawn_blocking(move || {
             let display = |p: &Path| {
                 p.strip_prefix(&cwd)
-                    .map(|r| r.display().to_string())
+                    .map(|r| r.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_else(|_| p.display().to_string())
             };
             let mut lines_out: Vec<String> = Vec::new();
