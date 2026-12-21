@@ -80,9 +80,23 @@ export type RunLayoutAnalysisOptions = {
 	 */
 	pageSizeAt?: (pageIndex: number) => { width: number; height: number } | null;
 	onProgress?: (messageStage: DocumentAnalysisProgress) => void;
+	/**
+	 * Job-level progress for a renderer-executed task. Fires for every running
+	 * stage, numeric or not, so the Host job lease keeps renewing while local
+	 * ONNX pages, the text-layer walk, or model prep are still working.
+	 */
+	onJobProgress?: (update: LayoutJobProgress) => void;
 	onDone?: (summary: string, total: number) => void;
 	onError?: (message: string, aborted: boolean) => void;
 };
+
+/** Progress forwarded to a JobCenter executor; `progress: null` is a keepalive. */
+export type LayoutJobProgress = {
+	progress: number | null;
+	phase: string;
+};
+
+const MERGING_MESSAGE = "Merging figures & captions…";
 
 /** Structural task shape shared by the local plugin task and the remote task. */
 export type LayoutTaskLike = {
@@ -382,11 +396,19 @@ export async function runDocumentLayoutAnalysis(
 
 	/** Attribute progress to this paper so the open Figures rail can match. */
 	const paperKey = options.paperAbsPath ?? null;
+	const analyzingMessage = options.paperLabel?.trim() || "Analyzing layout…";
 	const setUi = (
 		ui: Parameters<typeof setLayoutAnalysisUi>[0],
 		withPaper = false,
 	) => {
 		setLayoutAnalysisUi(ui, documentId, withPaper ? paperKey : undefined);
+		if (ui.stage !== "running") return;
+		// The Host renews the renderer lease on any non-terminal report, so
+		// indeterminate stages (progress: null) must reach it too.
+		options.onJobProgress?.({
+			progress: typeof ui.progress === "number" ? ui.progress : null,
+			phase: ui.message?.trim() || analyzingMessage,
+		});
 	};
 
 	const cancelClosedDocument = () => {
@@ -517,8 +539,6 @@ export async function runDocumentLayoutAnalysis(
 			}
 		}
 	}
-
-	const analyzingMessage = options.paperLabel?.trim() || "Analyzing layout…";
 
 	setUi(
 		{
@@ -664,7 +684,7 @@ export async function runDocumentLayoutAnalysis(
 			}
 			setUi({
 				stage: "running",
-				message: "Merging figures & captions…",
+				message: MERGING_MESSAGE,
 				progress: 99,
 				page: knownTotal ?? completedPages,
 				completed: knownTotal ?? completedPages,
@@ -835,7 +855,7 @@ async function finalizeRemoteLayoutRegions(args: {
 	setLayoutAnalysisUi(
 		{
 			stage: "running",
-			message: "Merging figures & captions…",
+			message: MERGING_MESSAGE,
 			progress: 99,
 			page: totalPages,
 			completed: totalPages,
@@ -844,6 +864,7 @@ async function finalizeRemoteLayoutRegions(args: {
 		documentId,
 		options.paperAbsPath,
 	);
+	options.onJobProgress?.({ progress: 99, phase: MERGING_MESSAGE });
 
 	const extracted = await enrichRawRegionsWithPageText(
 		scope,
@@ -1032,15 +1053,16 @@ function startRemoteLayoutAnalysis(
 							: p.phase === "downloading" || p.phase === "done"
 								? 96
 								: clampProgress(6 + (done / known) * 88);
+					const message = segmented
+						? i18n.t("viewer:figures.analyzingSegment", {
+								index: p.segmentIndex,
+								total: p.segmentTotal,
+							})
+						: analyzingMessage;
 					setLayoutAnalysisUi(
 						{
 							stage: "running",
-							message: segmented
-								? i18n.t("viewer:figures.analyzingSegment", {
-										index: p.segmentIndex,
-										total: p.segmentTotal,
-									})
-								: analyzingMessage,
+							message,
 							progress,
 							page: Math.min(done + 1, known),
 							completed: done,
@@ -1049,6 +1071,7 @@ function startRemoteLayoutAnalysis(
 						documentId,
 						paperAbsPath,
 					);
+					options.onJobProgress?.({ progress, phase: message });
 				});
 			}
 
@@ -1063,6 +1086,7 @@ function startRemoteLayoutAnalysis(
 				documentId,
 				paperAbsPath,
 			);
+			options.onJobProgress?.({ progress: 2, phase: analyzingMessage });
 			if (task.isAborted) return;
 			const res = await invokeLayoutRemoteAnalyzePdf({
 				provider: provider.id,

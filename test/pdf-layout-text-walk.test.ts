@@ -79,4 +79,22 @@ describe("cached MinerU caption text walk", () => {
 		});
 		expect(mocks.backfill).not.toHaveBeenCalled();
 	});
+	it("forwards non-numeric running stages to the job callback", async () => {
+		const updates: Array<{ progress: number | null; phase: string }> = [];
+		const scope = {
+			getPageLayout: () => null,
+			getPageTextRuns: vi.fn(),
+		} as unknown as LayoutAnalysisScope;
+		await runDocumentLayoutAnalysis(scope, "doc", {
+			paperAbsPath: "E:/paper",
+			totalPages: 1,
+			pageSizeAt: () => ({ width: 600, height: 800 }),
+			onJobProgress: (update) => updates.push(update),
+		});
+		// No percentage during the text walk, but the Host lease still needs a
+		// report. Terminal UI stages are never forwarded as job progress.
+		expect(updates).toEqual([
+			{ progress: null, phase: "Rebuilding from cached layout…" },
+		]);
+	});
 });

@@ -162,4 +162,47 @@ describe("task executor abort", () => {
 			.filter((args) => args.jobId === "job-failed");
 		expect(reports.some((args) => args.state === "succeeded")).toBe(false);
 	});
+
+	it("drops late reports once the host settled the job", async () => {
+		mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
+			status: "ok",
+			data: { ok: true, data: { params: null } },
+		});
+		let reported: () => void = () => undefined;
+		const settled = new Promise<void>((resolve) => {
+			reported = resolve;
+		});
+		registerTaskExecutor("layoutAnalyze", async (ctx) => {
+			await new Promise<void>((done) => {
+				if (ctx.signal.aborted) {
+					done();
+					return;
+				}
+				ctx.signal.addEventListener("abort", () => done(), { once: true });
+			});
+			// The Host already settled the job as failed; every one of these
+			// would bounce with "job not running or owned by another renderer".
+			await ctx.report({ state: "cancelled" });
+			await ctx.report({ progress: 100, state: "succeeded" });
+			await ctx.report({ progress: 50, phase: "late" });
+			reported();
+		});
+		startJobCenterExecutorListener();
+		mocks.emit("jobOffer", {
+			jobId: "job-settled",
+			kind: "layoutAnalyze",
+			vaultPath: "/vault",
+			paperPath: "papers/a",
+			force: false,
+			params: null,
+		});
+		await vi.waitFor(() =>
+			expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1),
+		);
+		mocks.emit("jobChanged", {
+			job: { id: "job-settled", state: "failed" },
+		});
+		await settled;
+		expect(mocks.commandSpy("jobReport")).not.toHaveBeenCalled();
+	});
 });

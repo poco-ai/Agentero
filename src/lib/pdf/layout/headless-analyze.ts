@@ -29,7 +29,10 @@ import {
 	writeLayoutIndexFromRaw,
 	writeLayoutTextBackfill,
 } from "@/lib/pdf/layout/io";
-import type { LayoutTaskLike } from "@/lib/pdf/layout/run-analysis";
+import type {
+	LayoutJobProgress,
+	LayoutTaskLike,
+} from "@/lib/pdf/layout/run-analysis";
 import {
 	enrichRawRegionsWithPageText,
 	runDocumentLayoutAnalysis,
@@ -65,6 +68,12 @@ export async function analyzePaperLayoutHeadless(opts: {
 	 */
 	force?: boolean;
 	signal?: AbortSignal;
+	/**
+	 * Job-level progress sink (JobCenter lease renewal). Forwarded into
+	 * `runDocumentLayoutAnalysis` so every running stage, including
+	 * indeterminate ones, reaches the Host.
+	 */
+	onJobProgress?: (update: LayoutJobProgress) => void;
 }): Promise<HeadlessLayoutResult> {
 	const paperAbsPath = opts.paperAbsPath.replace(/[/\\]+$/, "");
 	if (opts.signal?.aborted) throw new Error("cancelled");
@@ -244,6 +253,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 				paperLabel: opts.paperLabel,
 				totalPages: pageCount > 0 ? pageCount : null,
 				force: forceAnalysis,
+				onJobProgress: opts.onJobProgress,
 				pageSizeAt: (pageIndex) => {
 					const size = doc.pages[pageIndex]?.size;
 					return size && size.width > 0 && size.height > 0 ? size : null;

@@ -7,6 +7,7 @@
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
+import { createTaskProgressReporter } from "@/lib/jobs/task-progress";
 import {
 	awaitTaskSettled,
 	type JobSnapshot,
@@ -21,7 +22,6 @@ import {
 	layoutSidecarPath,
 	readLayoutSidecar,
 } from "@/lib/pdf/layout/io";
-import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import {
@@ -66,14 +66,14 @@ async function runLayoutAnalyzeExecutor(
 			});
 		});
 
-	const unsub = layoutAnalysisStore.subscribe((state) => {
-		const { ui, activeDocumentId } = state;
-		if (activeDocumentId !== documentId) return;
-		if (ui.stage !== "running" || typeof ui.progress !== "number") return;
-		void report({
-			progress: ui.progress,
-			phase: ui.message?.trim() || i18n.t("viewer:figures.analyzing"),
-		});
+	// Progress comes from this analysis run itself. The global
+	// layoutAnalysisStore is shared by every viewer tab and background job, so
+	// its activeDocumentId can be overwritten mid-run and starve the Host lease.
+	// Indeterminate stages still renew that lease, and the keep-alive covers
+	// stretches where the run emits nothing at all.
+	const progress = createTaskProgressReporter(report, {
+		initialPhase: i18n.t("viewer:figures.analyzing"),
+		signal,
 	});
 
 	try {
@@ -84,10 +84,12 @@ async function runLayoutAnalyzeExecutor(
 			documentId,
 			signal,
 			force: ctx.force,
+			onJobProgress: progress.update,
 		});
 		if (result.skipped) return { skipped: result.skipped };
 	} finally {
-		unsub();
+		// Drain queued reports before the handler reports the terminal state.
+		await progress.dispose();
 	}
 }
 
