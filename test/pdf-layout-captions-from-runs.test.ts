@@ -92,7 +92,7 @@ describe("recoverCaptionsFromRuns", () => {
 		);
 		expect(result[0].rect.h).toBe(8);
 	});
-	it("joins a second column only with continuous character order and matching top", () => {
+	it("splits a second column only with continuous character order and matching top", () => {
 		const texts = [
 			"Fig. 1 | A caption",
 			"continued through",
@@ -114,14 +114,17 @@ describe("recoverCaptionsFromRuns", () => {
 			return r;
 		});
 		const result = recoverCaptionsFromRuns([], 0, runs, page);
-		expect(result[0].title).toBe(texts.join(" "));
-		expect(result[0].rect).toEqual({ x: 40, y: 600, w: 510, h: 28 });
+		expect(result).toHaveLength(2);
+		expect(result[0].title).toBe(texts.slice(0, 3).join(" "));
+		expect(result[0].rect).toEqual({ x: 40, y: 600, w: 240, h: 28 });
+		expect(result[1].title).toBe(texts.slice(3).join(" "));
+		expect(result[1].rect).toEqual({ x: 310, y: 600, w: 240, h: 18 });
 		const unrelated = runs.map((r, i) =>
 			i >= 3 ? { ...r, charIndex: r.charIndex + 100 } : r,
 		);
-		expect(recoverCaptionsFromRuns([], 0, unrelated, page)[0].title).toBe(
-			texts.slice(0, 3).join(" "),
-		);
+		const noJoin = recoverCaptionsFromRuns([], 0, unrelated, page);
+		expect(noJoin).toHaveLength(1);
+		expect(noJoin[0].title).toBe(texts.slice(0, 3).join(" "));
 	});
 	it("does not duplicate existing numbered captions or an overlapping caption box", () => {
 		const existing = recoverCaptionsFromRuns(
@@ -200,9 +203,11 @@ describe("recoverCaptionsFromRuns", () => {
 			charIndex += text.length;
 			return item;
 		});
-		expect(recoverCaptionsFromRuns([], 0, runs, page)[0].title).toBe(
-			texts.join(" "),
-		);
+		expect(
+			recoverCaptionsFromRuns([], 0, runs, page)
+				.map((r) => r.title)
+				.join(" "),
+		).toBe(texts.join(" "));
 	});
 	it("grows partial caption geometry and ignores host titles without caption geometry", () => {
 		const caption = recoverCaptionsFromRuns(
