@@ -197,6 +197,13 @@ export function MirrorSection({
 										{field(index, "prefix", t("sync.prefix"))}
 										{field(index, "accessKey", t("sync.accessKey"))}
 										{field(index, "secretKey", t("sync.secretKey"), "password")}
+										{field(
+											index,
+											"userAgent",
+											t("sync.userAgent"),
+											"text",
+											t("sync.mirrorUserAgentPlaceholder"),
+										)}
 									</>
 								)}
 							</div>

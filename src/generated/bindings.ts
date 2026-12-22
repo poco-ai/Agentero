@@ -10099,6 +10099,11 @@ export type SyncBackendConfig_Deserialize = {
 	 *  Path style works with R2 / MinIO / AWS alike, so it is the default.
 	 */
 	forcePathStyle?: boolean,
+	/**
+	 *  Optional custom HTTP `User-Agent` header for S3-compatible gateways
+	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
+	 */
+	userAgent?: string | null,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl?: string,
 	webdavUsername?: string,
@@ -10173,6 +10178,11 @@ export type SyncBackendConfig_Serialize = {
 	 *  Path style works with R2 / MinIO / AWS alike, so it is the default.
 	 */
 	forcePathStyle: boolean,
+	/**
+	 *  Optional custom HTTP `User-Agent` header for S3-compatible gateways
+	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
+	 */
+	userAgent?: string,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string,
 	webdavUsername: string,
