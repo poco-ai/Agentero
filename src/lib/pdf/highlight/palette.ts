@@ -1,33 +1,13 @@
 /** PDF annotation color palette (highlight fill + underline bar). */
 
+import type { HighlightPaletteId } from "@/lib/settings/highlight-palette";
+
 /**
  * A highlight color is its actual lowercase hex value. Storing the hex keeps
  * saved highlights stable when the user switches palette groups or edits a
  * color. Legacy preset keys ("yellow" … "purple") map to the default group.
  */
 export type HighlightColor = string;
-
-export type HighlightPaletteId =
-	| "default"
-	| "zotero"
-	| "accessible"
-	| "extended";
-
-export const HIGHLIGHT_PALETTE_IDS: readonly HighlightPaletteId[] = [
-	"default",
-	"zotero",
-	"accessible",
-	"extended",
-] as const;
-
-export function isHighlightPaletteId(
-	value: unknown,
-): value is HighlightPaletteId {
-	return (
-		typeof value === "string" &&
-		(HIGHLIGHT_PALETTE_IDS as readonly string[]).includes(value)
-	);
-}
 
 export type HighlightColorName =
 	| "yellow"
@@ -118,8 +98,6 @@ export const HIGHLIGHT_PALETTES: readonly HighlightPalette[] = [
 		],
 	},
 ];
-
-export const DEFAULT_HIGHLIGHT_PALETTE_ID: HighlightPaletteId = "default";
 
 export function getHighlightPalette(id: string | undefined): HighlightPalette {
 	const found = HIGHLIGHT_PALETTES.find((palette) => palette.id === id);

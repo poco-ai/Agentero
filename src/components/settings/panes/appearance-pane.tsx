@@ -26,11 +26,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useThemePreviews } from "@/hooks/use-theme-previews";
 import { cn } from "@/lib/core/utils";
-import {
-	getHighlightPalette,
-	HIGHLIGHT_PALETTE_IDS,
-	type HighlightPaletteId,
-} from "@/lib/pdf/highlight/palette";
+import { getHighlightPalette } from "@/lib/pdf/highlight/palette";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import type {
 	AppSettings,
@@ -55,6 +51,10 @@ import {
 	WIKI_EMBED_FONT_SIZE_MAX,
 	WIKI_EMBED_FONT_SIZE_MIN,
 } from "@/lib/settings";
+import {
+	HIGHLIGHT_PALETTE_IDS,
+	type HighlightPaletteId,
+} from "@/lib/settings/highlight-palette";
 import { playCue } from "@/lib/ui/sound";
 import { applyUiTheme } from "@/lib/ui/theme";
 

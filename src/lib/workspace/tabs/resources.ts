@@ -33,6 +33,7 @@ import {
 	revokePdfViewerSource,
 } from "@/lib/paper";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
+import { zoteroPreferredPdf } from "@/lib/paper/tags";
 import { MAIN_ASK_PDF_KEY } from "@/lib/pdf/ask/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -496,19 +497,27 @@ export async function loadTabResources(
 		if (openingPaperRoot) {
 			// Path or file existence picks PDF vs HTML before any byte read. An
 			// archived snapshot also renders as HTML when the remote URL is gone.
+			const preferred = zoteroPreferredPdf(meta?.tags ?? []);
 			const mode = paperBodyMode(
-				Boolean(localPdfPath || remotePdf),
+				Boolean(localPdfPath || remotePdf || preferred),
 				htmlUrl,
 				Boolean(htmlArchivePath),
 			);
 			let pdfUrl: string | null = null;
 			let pdfBytes: ArrayBuffer | null = null;
 			let didDownload = false;
+			let sourcePdfKey: string = MAIN_ASK_PDF_KEY;
 			if (viewerModeSpec(mode).resource === "pdf") {
-				const loaded = await loadPaperPdf(localPdfPath, remotePdf, meta);
-				pdfUrl = loaded.pdfUrl;
-				pdfBytes = loaded.pdfBytes;
-				didDownload = loaded.didDownload;
+				if (preferred) {
+					pdfBytes = await readLocalPdfOnce(joinVaultPath(paperDir, preferred));
+					if (pdfBytes?.byteLength) sourcePdfKey = preferred;
+				}
+				if (!pdfBytes?.byteLength) {
+					const loaded = await loadPaperPdf(localPdfPath, remotePdf, meta);
+					pdfUrl = loaded.pdfUrl;
+					pdfBytes = loaded.pdfBytes;
+					didDownload = loaded.didDownload;
+				}
 			}
 			return {
 				kind: "paper",
@@ -517,7 +526,7 @@ export async function loadTabResources(
 				paperMeta: meta,
 				pdfUrl,
 				pdfBytes,
-				sourcePdfKey: MAIN_ASK_PDF_KEY,
+				sourcePdfKey,
 				htmlUrl,
 				htmlArchivePath,
 				imageUrl: null,

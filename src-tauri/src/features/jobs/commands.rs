@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use tauri::{Manager, State};
 
+use super::types::is_terminal_state;
 use super::{
     emit_job_changed, parse_lane, validate_job_paper, JobCenter, JobKind, JobLane, JobSnapshot,
     JobState,
@@ -257,6 +258,8 @@ pub async fn job_report(
     center: State<'_, JobCenter>,
     args: JobReportArgs,
 ) -> Result<JobSnapshot, CommandError> {
+    let job_id = args.job_id.clone();
+    let terminal_report = args.state.is_some_and(is_terminal_state);
     match center.report_renderer(window.label(), args).await {
         Some(snapshot) => {
             emit_job_changed(&app, snapshot.clone());
@@ -264,9 +267,23 @@ pub async fn job_report(
             // and `run_job` runs `wake_and_spawn_dependents` -> `drain_and_spawn`.
             Ok(snapshot)
         }
-        None => Err(CommandError::from(crate::core::error::AppError::message(
-            "job not running or owned by another renderer",
-        ))),
+        None => {
+            // The Host can settle or request cancellation before the WebView
+            // receives job:changed. Keep these stale reports distinguishable
+            // from invalid reports and live ownership violations.
+            if center.snapshot(&job_id).await.is_some_and(|job| {
+                is_terminal_state(job.state)
+                    || (!terminal_report && job.phase.as_deref() == Some("cancelling"))
+            }) {
+                return Err(CommandError::new(
+                    "job_report_stale",
+                    "job is settling or settled",
+                ));
+            }
+            Err(CommandError::message(
+                "job not running or owned by another renderer",
+            ))
+        }
     }
 }
 

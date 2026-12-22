@@ -119,17 +119,16 @@ fn grant_at(dir: &std::path::Path, rel: &str, kind: AllowedSourceKind) -> Contex
     }
 }
 fn read(grant: &ContextGrant, args: Value) -> Value {
-    execute_scoped(grant, "evidence_read", args, 0).unwrap().0
+    execute_scoped(grant, "evidence_read", args).unwrap().0
 }
 
 #[test]
 fn search_returns_a_card_not_the_note_body() {
     let (dir, grant, _) = vault_with_paper();
-    let (out, _, uris) = execute_scoped(
+    let (out, uris) = execute_scoped(
         &grant,
         "evidence_search",
         json!({"query":"scaled-dot-product","limit":3}),
-        0,
     )
     .unwrap();
     assert!(out["items"][0]["excerpt"]
@@ -176,7 +175,6 @@ fn tex_full_section_and_search_supersede_old_ocr() {
         &grant,
         "evidence_search",
         json!({"query":"TEX-METHOD-SENTINEL"}),
-        0
     )
     .unwrap()
     .0["items"]
@@ -199,7 +197,6 @@ fn directory_grant_searches_notes_and_lists_names() {
         &grant,
         "evidence_search",
         json!({"query":"directory-needle"}),
-        0,
     )
     .unwrap()
     .0;
@@ -255,7 +252,7 @@ fn read_defaults_to_metadata_and_refuses_other_papers() {
     assert!(meta["text"].as_str().unwrap().contains("Vaswani"));
     assert!(!meta.to_string().contains("FULL-BODY-SENTINEL"));
     fs::create_dir_all(dir.path().join("papers/other")).unwrap();
-    assert!(execute_scoped(&grant, "evidence_read", json!({"source":"papers/other"}), 0).is_err());
+    assert!(execute_scoped(&grant, "evidence_read", json!({"source":"papers/other"})).is_err());
 }
 #[test]
 fn read_opens_section_and_page_without_dumping_the_paper() {
@@ -266,11 +263,10 @@ fn read_opens_section_and_page_without_dumping_the_paper() {
     );
     assert!(section["text"].as_str().unwrap().contains("encoder stack"));
     assert!(!section["text"].as_str().unwrap().contains("3 Experiments"));
-    let (page, _, uris) = execute_scoped(
+    let (page, uris) = execute_scoped(
         &grant,
         "evidence_read",
         json!({"source":paper.path,"pages":[3]}),
-        0,
     )
     .unwrap();
     assert!(page["text"]
@@ -284,7 +280,7 @@ fn read_opens_section_and_page_without_dumping_the_paper() {
 fn relations_use_the_sidecar_and_citing_cache() {
     let (dir, grant, paper) = vault_with_paper();
     fs::create_dir_all(dir.path().join("papers/other")).unwrap();
-    let refs = execute_scoped(&grant, "paper_relations", json!({"paper":paper.path}), 0)
+    let refs = execute_scoped(&grant, "paper_relations", json!({"paper":paper.path}))
         .unwrap()
         .0;
     assert!(refs.to_string().contains("Attention Is All You Need"));
@@ -294,7 +290,6 @@ fn relations_use_the_sidecar_and_citing_cache() {
         &grant,
         "paper_relations",
         json!({"paper":paper.path,"direction":"cited-by"}),
-        0,
     )
     .unwrap()
     .0;
@@ -316,11 +311,10 @@ fn cited_by_uses_a_catalog_match_instead_of_the_seed() {
         paper_id: None,
         title: None,
     });
-    let (cited, _, sources) = execute_scoped(
+    let (cited, sources) = execute_scoped(
         &grant,
         "paper_relations",
         json!({"paper":paper.path,"direction":"cited-by"}),
-        0,
     )
     .unwrap();
     assert!(sources.iter().any(

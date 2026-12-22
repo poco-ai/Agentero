@@ -950,7 +950,7 @@ fn docvortex_text(value: Option<&Value>) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
-fn parse_result_zip(bytes: &[u8]) -> Result<LayoutRemoteAnalyzePdfResult, AppError> {
+pub(crate) fn parse_result_zip(bytes: &[u8]) -> Result<LayoutRemoteAnalyzePdfResult, AppError> {
     parse_result_zip_with_base(bytes, 0)
 }
 

@@ -51,6 +51,7 @@ import {
 	stopJobTaskProjection,
 } from "@/lib/jobs/job-center";
 import {
+	isTerminalJobState,
 	jobSnapshot,
 	subscribeJobs,
 	waitForTerminal,
@@ -477,15 +478,11 @@ function runTaskExecutor(
 ): Promise<void> {
 	const controller = new AbortController();
 	activeExecutors.add(controller);
+	let settled = false;
 	const checkAbort = (job: JobSnapshot) => {
-		if (
-			job.id === offer.jobId &&
-			(job.phase === "cancelling" ||
-				job.state === "cancelled" ||
-				job.state === "failed")
-		) {
-			controller.abort();
-		}
+		if (job.id !== offer.jobId) return;
+		settled = isTerminalJobState(job.state);
+		if (settled || job.phase === "cancelling") controller.abort();
 	};
 	const dispose = subscribeJobs(checkAbort);
 	const current = jobSnapshot(offer.jobId);
@@ -499,6 +496,7 @@ function runTaskExecutor(
 		params: offer.params,
 		signal: controller.signal,
 		report: (args) => {
+			if (settled) return Promise.resolve();
 			// Acknowledge cancellation only after the executor exits its work.
 			if (controller.signal.aborted && args.state !== "cancelled") {
 				if (!args.state || args.state === "running") return Promise.resolve();

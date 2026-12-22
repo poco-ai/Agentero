@@ -1,0 +1,36 @@
+---
+title: 用内置 Agentero 提问
+description: 不用另装 AI 助手，用 Agentero 自带的 Agent 提问，还能让它记住偏好、撤销改动。
+---
+
+Agentero 自带一个 Agent，名字就叫 **Agentero**，带 **内置** 徽标。不用另装 AI 助手，选个模型填上密钥就能问。
+
+## 开始提问
+
+<Steps>
+  <Step>
+    打开 **设置 → Agent**，在 **常用 Agent** 里找到 **Agentero**。
+  </Step>
+  <Step>
+    选 **模型来源** 和 **模型**，粘贴 **API Key**，点 **保存**。怎么挑见[给内置 Agent 选模型和密钥](/usage/agents/model-key/)。
+  </Step>
+  <Step>
+    回到右侧 Agent 栏，问一句「这篇论文要解决什么问题？」。
+  </Step>
+</Steps>
+
+你会看到状态从 **请填写 API Key** 变成 **已就绪**，消息能发出去了。
+
+它已经是默认 Agent。想用别的，点聊天顶部的 Agent 名称切换。
+
+## 让它记住偏好、撤销改动
+
+- `/remember` 把偏好或核实过的结论存进记忆，`/memory` 查看，`/memory forget 关键词` 删掉过时的。记忆是可编辑的 Markdown，你可以直接改。
+- `/undo` 把文件恢复到上一轮改动前，只回滚 Agent 改过的文件，不动你自己的版本库。
+- `/diff` 看这轮改了哪些文件，`/receipt` 导出一份研究回执。
+
+<Callout type="info">
+  想让它看图表、公式和表格，要选一个能看图的模型。纯文本模型收不到图片。
+</Callout>
+
+接下来：[给内置 Agent 选模型和密钥](/usage/agents/model-key/)。

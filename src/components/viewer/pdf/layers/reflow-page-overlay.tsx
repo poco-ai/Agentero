@@ -243,6 +243,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 				text,
 				linksByItem.get(item.id) ?? [],
 				{
+					pageIndex,
 					source: item.reflow?.source || item.source || item.raw,
 					...(glyphRuns?.length ? { block: item.bbox, runs: glyphRuns } : {}),
 				},
@@ -284,7 +285,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 			});
 			return [{ item, layout, placedGroups }];
 		});
-	}, [needsPreparedItems, items, links, glyphRuns, tints]);
+	}, [needsPreparedItems, items, links, glyphRuns, tints, pageIndex]);
 
 	const fillBands = useMemo(
 		() =>
@@ -546,13 +547,22 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 													<a
 														key={key}
 														data-highlight-id={tint?.highlightId}
-														href={assignment.url ?? "#"}
+														href={
+															assignment.previewLink
+																? undefined
+																: (assignment.url ?? "#")
+														}
 														draggable={false}
 														aria-label={assignment.text}
 														data-translated-link={
 															assignment.key ?? assignment.url ?? ""
 														}
-														tabIndex={first.start === assignment.start ? 0 : -1}
+														tabIndex={
+															!assignment.previewLink &&
+															first.start === assignment.start
+																? 0
+																: -1
+														}
 														className="select-text"
 														style={{
 															position: "absolute",
@@ -575,6 +585,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 															);
 														}}
 														onClick={(event) => {
+															if (assignment.previewLink) return;
 															activateTranslatedLinkClick(event, () => {
 																onOpenLink?.(assignment);
 															});

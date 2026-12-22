@@ -5,17 +5,24 @@ import {
 	formatShortcut,
 	getShortcut,
 	type ShortcutId,
+	shortcutAnchorAvailable,
 } from "@/lib/shell/shortcuts";
 
 /** Where the keycap sits relative to its anchor. */
 type PeekSide = "left" | "right" | "below";
 
-type PeekTarget = {
-	id: ShortcutId;
-	label: string;
+type PeekPosition = {
 	side: PeekSide;
 	rect: DOMRect;
 };
+
+type PeekTarget = {
+	id: ShortcutId;
+	label: string;
+} & (PeekPosition | { side: "inline"; anchor: HTMLElement });
+
+const keycapClass =
+	"animate-in fade-in-0 inline-flex items-center rounded border border-border/80 bg-popover/95 px-1.5 py-0.5 font-medium font-sans text-[11px] text-popover-foreground leading-none shadow-sm duration-100";
 
 /**
  * Hold this long before the keycaps appear. A quick ⌘C / ⌘V chord types its
@@ -31,14 +38,6 @@ const IS_MAC =
 	/Mac|iPhone|iPad|iPod/.test(navigator.platform);
 const PEEK_KEY = IS_MAC ? "Meta" : "Control";
 
-function anchorVisible(element: HTMLElement): boolean {
-	if (!element.isConnected) return false;
-	if (element.getClientRects().length === 0) return false;
-	if (element.closest("[hidden], [inert], [aria-hidden='true']")) return false;
-	if (element.matches(":disabled")) return false;
-	return element.getAttribute("aria-disabled") !== "true";
-}
-
 /**
  * Collect one keycap per shortcut id from the anchors rendered in this
  * document. The DOM decides availability: a command missing from the current
@@ -51,14 +50,19 @@ function collectTargets(): PeekTarget[] {
 	const anchors = document.querySelectorAll<HTMLElement>("[data-shortcut]");
 	for (const element of anchors) {
 		const id = element.dataset.shortcut as ShortcutId | undefined;
-		if (!id || seen.has(id) || !anchorVisible(element)) continue;
+		if (!id || seen.has(id) || !shortcutAnchorAvailable(element)) continue;
 		const def = getShortcut(id);
 		if (!def) continue;
 		const side = element.dataset.shortcutSide;
 		seen.add(id);
+		const label = formatShortcut(def);
+		if (side === "inline") {
+			targets.push({ id, label, side, anchor: element });
+			continue;
+		}
 		targets.push({
 			id,
-			label: formatShortcut(def),
+			label,
 			side: side === "left" || side === "below" ? side : "right",
 			rect: element.getBoundingClientRect(),
 		});
@@ -66,7 +70,10 @@ function collectTargets(): PeekTarget[] {
 	return targets;
 }
 
-function positionOf(target: PeekTarget, viewportWidth: number): CSSProperties {
+function positionOf(
+	target: PeekPosition,
+	viewportWidth: number,
+): CSSProperties {
 	const centerY = target.rect.top + target.rect.height / 2;
 	const toTheLeft: CSSProperties = {
 		right: viewportWidth - target.rect.left + 5,
@@ -94,8 +101,8 @@ function positionOf(target: PeekTarget, viewportWidth: number): CSSProperties {
  * commands that currently have a visible anchor. The overlay never consumes
  * the keystroke: pressing ⌘T while the keycaps are up still runs the command.
  *
- * Mounted as a sibling of the window tree (it portals the keycaps to `body`),
- * so each window opts in by rendering it once.
+ * Inline keycaps share the button's flex layout so long labels can truncate.
+ * Other keycaps float above the window in a portal to `body`.
  */
 export function ShortcutPeekProvider({ children }: { children?: ReactNode }) {
 	const [targets, setTargets] = useState<PeekTarget[] | null>(null);
@@ -199,15 +206,28 @@ export function ShortcutPeekProvider({ children }: { children?: ReactNode }) {
 							aria-hidden="true"
 							className="pointer-events-none fixed inset-0 z-[999]"
 						>
-							{targets.map((target) => (
-								<span
-									key={target.id}
-									className="animate-in fade-in-0 absolute inline-flex items-center rounded border border-border/80 bg-popover/95 px-1.5 py-0.5 font-medium font-sans text-[11px] text-popover-foreground leading-none shadow-sm duration-100"
-									style={positionOf(target, window.innerWidth)}
-								>
-									{target.label}
-								</span>
-							))}
+							{targets.map((target) =>
+								target.side === "inline" ? (
+									createPortal(
+										<span
+											aria-hidden="true"
+											className={`${keycapClass} pointer-events-none ml-auto shrink-0`}
+										>
+											{target.label}
+										</span>,
+										target.anchor,
+										target.id,
+									)
+								) : (
+									<span
+										key={target.id}
+										className={`${keycapClass} absolute`}
+										style={positionOf(target, window.innerWidth)}
+									>
+										{target.label}
+									</span>
+								),
+							)}
 						</div>,
 						document.body,
 					)

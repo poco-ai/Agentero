@@ -14,3 +14,4 @@ pub use agentero_core::features::pdf::text;
 
 pub mod annotations;
 pub mod bookmarks;
+pub mod ocr;

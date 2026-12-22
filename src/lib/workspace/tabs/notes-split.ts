@@ -6,6 +6,7 @@ import { paperNotesDir } from "@/lib/workspace/paper-notes";
 import {
 	basenameOf,
 	createPlaceholderTab,
+	displayedPdfPath,
 	findCanonicalTab,
 	isCanonicalView,
 	normalizeTabPath,
@@ -405,7 +406,7 @@ export function refreshPdfTab(
 	const key = normalizeTabPath(absPath);
 	return prev.map((t) => {
 		if (
-			normalizeTabPath(t.path) === key &&
+			normalizeTabPath(displayedPdfPath(t)) === key &&
 			viewerModeSpec(t.mode).resource === "pdf" &&
 			!t.texCompiling
 		) {

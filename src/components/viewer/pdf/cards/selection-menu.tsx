@@ -36,7 +36,7 @@ import {
 
 type SelectionMenuProps = {
 	screen: ScreenPoint;
-	avoidBounds?: DOMRectReadOnly;
+	avoidBounds?: DOMRectReadOnly | HTMLElement;
 	onHighlight?: (color: HighlightColor, shape: PdfTextMarkupKind) => void;
 	onAsk?: () => void;
 	onAddToChat?: () => void;

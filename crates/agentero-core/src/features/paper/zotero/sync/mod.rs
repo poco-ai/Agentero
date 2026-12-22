@@ -107,7 +107,7 @@ pub fn sync_zotero(
 
     let (conn, tmp_dir) = copy_zotero_sqlite(zotero_dir)?;
     let result = (|| -> Result<ZoteroSyncResult, AppError> {
-        let items = read_sync_items(&conn)?;
+        let items = read_sync_items(&conn, zotero_dir)?;
         progress(0, items.len(), "pull");
 
         let pull_report: PullReport = pull::pull(

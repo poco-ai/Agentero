@@ -48,6 +48,7 @@ impl BodyParseEngine for LlamaParseBodyEngine {
             return Err(AppError::message("LlamaParse returned no markdown content"));
         }
         Ok(BodyParseOutcome {
+            reader_hints: None,
             markdown: bundle.markdown,
             assets: bundle
                 .assets

@@ -4,8 +4,7 @@
  */
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { Bot, FolderIcon, ScrollText, Sparkles } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
-import { useStore } from "zustand";
+import type { ReactNode } from "react";
 import { contextPathIcon } from "@/components/agent/path-icon";
 import { TREE_ROW_INDENT_STEP_PX } from "@/components/sidebar/tree-row-styles";
 import { normalizePath } from "@/lib/core/path";
@@ -17,10 +16,6 @@ import {
 	paperHasVisibleChildren,
 	paperNeedsRead,
 } from "@/lib/paper";
-import {
-	loadReadingProgress,
-	readingProgressStore,
-} from "@/lib/paper/reading-progress-store";
 import { PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
 import type { ReviewChangeStatus } from "@/lib/review/api";
 import type { FileNode } from "@/lib/vault";
@@ -101,19 +96,11 @@ function PaperLeafRow({
 	const isDownloading =
 		actions.downloadingPath === node.path || actions.downloadingAll;
 	const isReading = actions.readingPath === node.path;
-	const relPath = ctx.relPathForNode(node.path);
-	const progress = useStore(readingProgressStore, (state) =>
-		state.byPath.get(relPath),
-	);
-	useEffect(() => {
-		if (ctx.vaultPath) void loadReadingProgress(ctx.vaultPath);
-	}, [ctx.vaultPath]);
 	return (
 		<PaperTreeRow
 			node={node}
 			depth={depth}
 			isCut={ctx.cutPathKeys.has(pathKey(node.path))}
-			progress={progress}
 			label={
 				picker
 					? meta?.title?.trim() || node.name

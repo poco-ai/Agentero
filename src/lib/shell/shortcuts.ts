@@ -6,8 +6,38 @@
 import { getPlatformOS } from "@/lib/platform/tauri";
 import type { ShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import { loadSettings } from "@/lib/settings/store";
+import type { SidebarLauncherItemId } from "@/lib/shell/sidebar-launcher-pins";
+
+// ⌘1–3 focus panes. Keep the remaining digits stable when cards are unpinned.
+export const LAUNCHER_SHORTCUTS = {
+	agent: { id: "launcherAgent", key: "4" },
+	notes: { id: "launcherNotes", key: "5" },
+	files: { id: "launcherFiles", key: "6" },
+	graph: { id: "launcherGraph", key: "7" },
+	browser: { id: "launcherBrowser", key: "8" },
+	terminal: { id: "launcherTerminal", key: "9" },
+} as const satisfies Record<SidebarLauncherItemId, { id: string; key: string }>;
+
+export type LauncherShortcutId =
+	(typeof LAUNCHER_SHORTCUTS)[SidebarLauncherItemId]["id"];
+
+const launcherShortcutIds = new Set<ShortcutId>(
+	Object.values(LAUNCHER_SHORTCUTS).map(({ id }) => id),
+);
+
+export function isLauncherShortcut(id: ShortcutId): id is LauncherShortcutId {
+	return launcherShortcutIds.has(id);
+}
+
+/** Keycaps and keyboard activation must agree on which controls are available. */
+export function shortcutAnchorAvailable(element: HTMLElement): boolean {
+	if (!element.isConnected || !element.getClientRects().length) return false;
+	if (element.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+	return !element.matches(":disabled, [aria-disabled='true']");
+}
 
 export type ShortcutId =
+	| LauncherShortcutId
 	| "settings"
 	| "newWindow"
 	| "openVault"
@@ -415,6 +445,14 @@ export const SHORTCUTS: ShortcutDef[] = [
 		shift: true,
 		whenSettingsClosed: true,
 	},
+	...Object.values(LAUNCHER_SHORTCUTS).map(
+		(binding): ShortcutDef => ({
+			...binding,
+			group: "Navigation",
+			meta: true,
+			whenSettingsClosed: true,
+		}),
+	),
 ];
 
 function shortcutAvailableOnPlatform(def: ShortcutDef): boolean {
@@ -652,7 +690,17 @@ export function getShortcut(
 ): ShortcutDef | null {
 	const def = SHORTCUTS.find((item) => item.id === id);
 	if (!def || !shortcutAvailableOnPlatform(def)) return null;
-	if (!Object.hasOwn(overrides, id)) return def;
+	if (!Object.hasOwn(overrides, id)) {
+		// A user may have claimed this digit before launcher shortcuts existed.
+		if (
+			isLauncherShortcut(id) &&
+			Object.values(overrides).some(
+				(binding) => binding && matchShortcut(chordEvent(binding), def),
+			)
+		)
+			return null;
+		return def;
+	}
 	const binding = overrides[id];
 	if (binding === null) return null;
 	if (!binding || !validateShortcutBinding(binding, id)) return null;
