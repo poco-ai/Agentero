@@ -121,6 +121,7 @@ const CATALOG = {
 				"appearance.pdfTranslateTab.label",
 				"appearance.pdfSentenceHover.label",
 				"appearance.pdfCommentDisplay.label",
+				"appearance.pdfHighlightPalette.label",
 			],
 		},
 	],

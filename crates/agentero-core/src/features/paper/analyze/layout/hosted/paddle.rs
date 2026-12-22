@@ -94,7 +94,7 @@ fn jpeg_dimensions_base64(b64: &str) -> Option<(u32, u32)> {
 /// Best-effort rendered-page size: the matching `dataInfo.pages[]` entry,
 /// else the inline `inputImage` JPEG header. The `&'static str` names the
 /// source (`"none"` → frontend must assume a render DPI).
-fn page_rendered_size(
+pub(crate) fn page_rendered_size(
     page: &Value,
     data_info: Option<&Value>,
     rendered_pages: &[(u32, u32)],
@@ -132,7 +132,7 @@ fn page_rendered_size(
 }
 
 /// Parse `dataInfo.pages` → per-page rendered pixel sizes.
-fn parse_rendered_pages(data_info: Option<&Value>) -> Vec<(u32, u32)> {
+pub(crate) fn parse_rendered_pages(data_info: Option<&Value>) -> Vec<(u32, u32)> {
     let Some(pages) = data_info
         .and_then(|d| d.get("pages"))
         .and_then(Value::as_array)

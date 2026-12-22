@@ -471,6 +471,10 @@ pub(super) fn normalize(s: &mut AppSettings) {
     if !["rail", "gutter"].contains(&s.pdf_comment_display.as_str()) {
         s.pdf_comment_display = default_pdf_comment_display();
     }
+    if !["default", "zotero", "accessible", "extended"].contains(&s.pdf_highlight_palette.as_str())
+    {
+        s.pdf_highlight_palette = default_pdf_highlight_palette();
+    }
 
     // Library columns: drop unknown/duplicate keys, append missing ones
     // with their default visibility, and keep `title` visible.
@@ -496,6 +500,11 @@ pub(super) fn normalize(s: &mut AppSettings) {
         } else {
             None
         };
+        let show_text = if key == "progress" && col.show_text == Some(true) {
+            Some(true)
+        } else {
+            None
+        };
         cols.push(LibraryColumnPref {
             key,
             visible: col.visible,
@@ -504,6 +513,7 @@ pub(super) fn normalize(s: &mut AppSettings) {
                 .filter(|w| w.is_finite() && *w > 0.0)
                 .map(|w| w.clamp(5.0, 120.0)),
             date_format,
+            show_text,
         });
     }
     for fallback in default_library_columns() {
@@ -514,6 +524,13 @@ pub(super) fn normalize(s: &mut AppSettings) {
     for col in cols.iter_mut() {
         if col.key == "title" {
             col.visible = true;
+        }
+    }
+    // Reading status stays the leading column, like a GitHub issue list.
+    if let Some(index) = cols.iter().position(|col| col.key == "progress") {
+        if index != 0 {
+            let progress = cols.remove(index);
+            cols.insert(0, progress);
         }
     }
     s.library_columns = cols;

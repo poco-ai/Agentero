@@ -1,4 +1,5 @@
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
+import type { HighlightPaletteId } from "@/lib/settings/highlight-palette";
 import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,
@@ -59,10 +60,13 @@ export type LibraryColumnPref = {
 	widthRem?: number;
 	/** Date column display format (`date` only; omitted = `"full"`). */
 	dateFormat?: LibraryDateFormat;
+	/** Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */
 export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
+	"progress",
 	"title",
 	"authors",
 	"date",
@@ -70,7 +74,6 @@ export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
 	"tags",
 	"id",
 	"citations",
-	"progress",
 	"addedAt",
 ];
 
@@ -302,6 +305,11 @@ export type AppSettings = {
 	 * per note that previews on hover (`gutter`).
 	 */
 	pdfCommentDisplay: PdfCommentDisplay;
+	/**
+	 * PDF highlight palette group: `default` | `zotero` | `accessible` |
+	 * `extended`. Existing highlights keep their saved hex color.
+	 */
+	pdfHighlightPalette: HighlightPaletteId;
 	/**
 	 * How NOTES.md is initialized on paper import. `custom` copies the vault
 	 * template `.agentero/templates/NOTES.md`. Default: built-in skeleton.

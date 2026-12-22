@@ -55,6 +55,7 @@ type DocumentManagerCapability = ReturnType<
 >["provides"];
 
 type LayoutElementActionsProps = {
+	elementHint: HTMLElement | null;
 	docId: string;
 	docCap: DocumentManagerCapability;
 	paperRelPath: string | null;
@@ -190,6 +191,7 @@ export function LayoutElementActions({
 }
 
 function LayoutElementMenu({
+	elementHint,
 	action,
 	docCap,
 	paperRelPath,
@@ -390,6 +392,7 @@ function LayoutElementMenu({
 	return (
 		<SelectionMenu
 			screen={action.screen}
+			avoidBounds={elementHint ?? undefined}
 			selectionText={quote}
 			onAddToChat={addToChat}
 			onAsk={action.members.length === 1 ? ask : undefined}

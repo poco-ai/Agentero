@@ -15,6 +15,8 @@ import {
 	attachAgentRun,
 	cancelAgentRun,
 	listAgents,
+	loadModelCatalog,
+	loadModelPref,
 	type PromptImage,
 	runOnce,
 } from "@/lib/agent";
@@ -46,6 +48,25 @@ export async function resolveAskAgent(
 		notifyError(msg);
 		onError(msg);
 		return null;
+	}
+	if (resolved.agentId === "builtin-agentero" && resolved.modelId) {
+		const catalog = loadModelCatalog("builtin-agentero");
+		if (
+			catalog?.models?.length &&
+			!catalog.models.some((m) => m.id === resolved.modelId)
+		) {
+			const pref = loadModelPref("builtin-agentero")?.trim() || undefined;
+			const fallbackModelId =
+				(pref && catalog.models.some((m) => m.id === pref)
+					? pref
+					: undefined) ||
+				catalog.currentId?.trim() ||
+				undefined;
+			return {
+				...resolved,
+				modelId: fallbackModelId,
+			};
+		}
 	}
 	return resolved;
 }
@@ -140,6 +161,60 @@ export type AskTurnPatch = (
 	onApplied?: (thread: PdfAskThread) => void,
 ) => void;
 
+export type AskErrorMessages = {
+	rateLimited: string;
+	authFailed: string;
+	quotaExceeded: string;
+	networkFailed: string;
+};
+
+/**
+ * Translate raw model-provider failures into actionable user copy while
+ * keeping unexpected or already-readable messages intact.
+ */
+export function formatAskProviderError(
+	raw: string,
+	messages: AskErrorMessages,
+): string {
+	const trimmed = raw.trim();
+	if (!trimmed) return trimmed;
+	const lower = trimmed.toLowerCase();
+	if (
+		lower.includes("(429)") ||
+		lower.includes("rate limit") ||
+		lower.includes("too many requests") ||
+		lower.includes("ai upstream request failed") ||
+		lower.includes("overloaded")
+	) {
+		return messages.rateLimited;
+	}
+	if (
+		lower.includes("(402)") ||
+		lower.includes("quota exceeded") ||
+		lower.includes("insufficient_quota")
+	) {
+		return messages.quotaExceeded;
+	}
+	if (
+		lower.includes("(401)") ||
+		lower.includes("(403)") ||
+		lower.includes("missing api key") ||
+		lower.includes("authentication required") ||
+		lower.includes("invalid api key")
+	) {
+		return messages.authFailed;
+	}
+	if (
+		lower.includes("dns error") ||
+		lower.includes("connection refused") ||
+		lower.includes("timed out") ||
+		lower.includes("error sending request")
+	) {
+		return messages.networkFailed;
+	}
+	return trimmed;
+}
+
 export type RunAskTurnOptions = AgentRunRefs & {
 	thread: PdfAskThread;
 	question: string;
@@ -159,6 +234,10 @@ export type RunAskTurnOptions = AgentRunRefs & {
 	persist?: (thread: PdfAskThread) => void;
 	setAskError: (message: string | null) => void;
 	setStreaming: (streaming: boolean) => void;
+	/** Live status label shown in the thinking shimmer (e.g. while retrying). */
+	setStatusText?: (status: string | null) => void;
+	retryingText?: () => string;
+	formatError?: (raw: string) => string;
 	failureText: () => string;
 };
 
@@ -182,6 +261,9 @@ export async function runAskTurn({
 	persist,
 	setAskError,
 	setStreaming,
+	setStatusText,
+	retryingText,
+	formatError,
 	failureText,
 	disposedRef,
 	unsubsRef,
@@ -206,6 +288,7 @@ export async function runAskTurn({
 	upsertThread(withUser);
 	void persist?.(withUser);
 	setAskError(null);
+	setStatusText?.(null);
 	setStreaming(true);
 
 	const assistantId = newMessageId();
@@ -253,7 +336,8 @@ export async function runAskTurn({
 				// completed handlers below need to patch.
 				void persist?.(withAssistant);
 			},
-			onStream: (ev) =>
+			onStream: (ev) => {
+				setStatusText?.(null);
 				patchThread(threadId, (th) => {
 					const msgs = [...th.messages];
 					const last = msgs[msgs.length - 1];
@@ -263,7 +347,21 @@ export async function runAskTurn({
 						content: last.content + ev.chunk,
 					};
 					return { ...th, messages: msgs };
-				}),
+				});
+			},
+			onStatus: setStatusText
+				? (ev) => {
+						const detail = ev.detail?.toLowerCase() ?? "";
+						if (
+							ev.phase === "reconnecting" ||
+							detail.includes("retrying") ||
+							detail.includes("429") ||
+							detail.includes("overloaded")
+						) {
+							setStatusText(retryingText ? retryingText() : ev.detail || null);
+						}
+					}
+				: undefined,
 			onCompleted: (ev) =>
 				patchThread(
 					threadId,
@@ -286,7 +384,8 @@ export async function runAskTurn({
 					persistApplied,
 				),
 			onFailed: (ev) => {
-				setAskError(ev.error || failureText());
+				const raw = ev.error || failureText();
+				setAskError(formatError ? formatError(raw) : raw);
 				patchThread(
 					threadId,
 					(th) => ({
@@ -296,10 +395,15 @@ export async function runAskTurn({
 					persistApplied,
 				);
 			},
-			onSettled: () => setStreaming(false),
+			onSettled: () => {
+				setStatusText?.(null);
+				setStreaming(false);
+			},
 		});
 	} catch (e) {
+		setStatusText?.(null);
 		setStreaming(false);
-		setAskError(e instanceof Error ? e.message : failureText());
+		const raw = e instanceof Error ? e.message : failureText();
+		setAskError(formatError ? formatError(raw) : raw);
 	}
 }

@@ -360,6 +360,7 @@ export const commands = {
 	 */
 	translateTextStream: (args: TranslateTextArgs_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => typedError<TranslateTextResult, ErrorBody_Serialize>(__TAURI_INVOKE("translate_text_stream", { args, onDelta }, options)),
 	dictionaryLookup: (text: string, targetLang: string, options?: InvokeOptions) => typedError<DictionaryEntry[], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup", { text, targetLang }, options)),
+	dictionaryLookupMany: (terms: string[], options?: InvokeOptions) => typedError<DictionaryEntry[][], ErrorBody_Serialize>(__TAURI_INVOKE("dictionary_lookup_many", { terms }, options)),
 	layoutTranslateCacheWrite: (args: LayoutTranslateCacheWriteArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_translate_cache_write", { args }, options)),
 	/**
 	 * Batch resolve identifiers and write papers into vault.
@@ -491,7 +492,7 @@ export const commands = {
 	 * not lost after a Finder/CLI move.
 	 */
 	paperRepath: (args: PaperRepathArgs, options?: InvokeOptions) => typedError<PaperRepathResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_repath", { args }, options)),
-	/** Update catalog `is_read` after paper-reader workflow completes (or reset). */
+	/** Set the shared paper read mark without changing PDF reading progress. */
 	paperSetIsRead: (args: PaperSetIsReadArgs, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_is_read", { args }, options)),
 	/**
 	 * Manually edit paper metadata (patch semantics: only provided fields change,
@@ -546,8 +547,6 @@ export const commands = {
 	 * and a manual "finished" mark is never touched.
 	 */
 	paperReadingProgressSet: (args: PaperReadingProgressSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_progress_set", { args }, options)),
-	/** Mark a paper finished (or back to unfinished); pages read are kept. */
-	paperReadingFinishedSet: (args: PaperReadingFinishedSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_finished_set", { args }, options)),
 	/**
 	 * Full-text search over the Vault's Markdown files. See `services::search`.
 	 *
@@ -709,6 +708,11 @@ export const commands = {
 	 * them on the next turn too.
 	 */
 	agentPiProjectTrustGrant: (agentId: string, vaultPath: string, options?: InvokeOptions) => typedError<PiProjectTrustStatus, ErrorBody_Serialize>(__TAURI_INVOKE("agent_pi_project_trust_grant", { agentId, vaultPath }, options)),
+	agentHarnessSettingsGet: (options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_settings_get", undefined, options)),
+	agentHarnessSettingsSet: (patch: HarnessSettingsPatch_Deserialize, options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_settings_set", { patch }, options)),
+	agentHarnessRefreshCredits: (options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_refresh_credits", undefined, options)),
+	agentHarnessListModels: (options?: InvokeOptions) => typedError<string[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_list_models", undefined, options)),
+	agentHarnessMemoryPaths: (vaultPath: string | null, ensureUserProfile: boolean | null, options?: InvokeOptions) => typedError<HarnessMemoryPathsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_memory_paths", { vaultPath, ensureUserProfile }, options)),
 	remoteConnect: (args: RemoteConnectArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteSessionInfo, ErrorBody_Serialize>(__TAURI_INVOKE("remote_connect", { args }, options)),
 	/** Detect the remote OS, CLI/agent runtimes and the login home. */
 	remoteProbe: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_probe", { args }, options)),
@@ -922,6 +926,7 @@ export const commands = {
 	/** Replace only the exact PDF revision the outline editor read. */
 	pdfSaveBookmarks: (path: string, expectedHash: string, bytesBase64: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_bookmarks", { path, expectedHash, bytesBase64 }, options)),
 	pdfSaveAnnotations: (vaultPath: string, path: string, expected: string | null, data: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_annotations", { vaultPath, path, expected, data }, options)),
+	pdfOcrRead: (vaultPath: string, path: string, page: number | null, query: string | null, caseSensitive: boolean, wholeWord: boolean, options?: InvokeOptions) => typedError<OcrRead, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_ocr_read", { vaultPath, path, page, query, caseSensitive, wholeWord }, options)),
 	/**
 	 * Ensure `host` may be served by the `agentero-web` proxy before its viewer
 	 * frame loads.
@@ -1956,7 +1961,13 @@ export type AgentTemplate = "opencode" |
  *  内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
  *  （直答 + 标题检索）。凭证来自 App settings。
  */
-"zhihu" | "custom";
+"zhihu" |
+/**
+ *  Built-in Agentero Harness: the Rust-native engine shipped inside the
+ *  bundled `agentero-cli` sidecar (`agentero-cli agent --acp`). Zero
+ *  install; speaks ACP like every other local agent.
+ */
+"agentero" | "custom";
 
 /**  ACP tool call create/update for UI (`Tool` element). */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
@@ -2422,6 +2433,8 @@ export type AppSettings_Deserialize = {
 	pdfSentenceHover?: boolean,
 	/**  PDF annotation notes: `rail` (default) | `gutter`. */
 	pdfCommentDisplay?: string,
+	/**  PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`. */
+	pdfHighlightPalette?: string,
 	libraryColumns?: LibraryColumnPref_Deserialize[],
 	connectorEnabled?: boolean,
 	connectorPort?: number,
@@ -2621,6 +2634,8 @@ export type AppSettings_Serialize = {
 	pdfSentenceHover: boolean,
 	/**  PDF annotation notes: `rail` (default) | `gutter`. */
 	pdfCommentDisplay: string,
+	/**  PDF highlight palette group: `default` | `zotero` | `accessible` | `extended`. */
+	pdfHighlightPalette: string,
 	libraryColumns: LibraryColumnPref_Serialize[],
 	connectorEnabled: boolean,
 	connectorPort: number,
@@ -5296,6 +5311,117 @@ export type GraphApplyPathsArgs = {
 	paths: string[],
 };
 
+export type HarnessMemoryPathsDto = HarnessMemoryPathsDto_Serialize | HarnessMemoryPathsDto_Deserialize;
+
+export type HarnessMemoryPathsDto_Deserialize = {
+	userProfile: string,
+	userProfileExists: boolean,
+	workspaceMemory?: string | null,
+	workspaceMemoryExists: boolean,
+	memoryDir?: string | null,
+};
+
+export type HarnessMemoryPathsDto_Serialize = {
+	userProfile: string,
+	userProfileExists: boolean,
+	workspaceMemory: string | null,
+	workspaceMemoryExists: boolean,
+	memoryDir: string | null,
+};
+
+export type HarnessPresetDto = {
+	id: string,
+	name: string,
+	/**  UI category: `cloud` | `international` | `china` | `local` | `custom`. */
+	category: string,
+	protocol: string,
+	defaultBaseUrl: string,
+	defaultModel: string,
+	requiresApiKey: boolean,
+	isCustom: boolean,
+	hasApiKey: boolean,
+};
+
+export type HarnessProviderConfigDto = {
+	/**  Redacted (`*`-mask) over IPC when non-empty. */
+	apiKey: string,
+	baseUrl: string,
+	model: string,
+	protocol: string,
+	displayName: string,
+	isCustom: boolean,
+};
+
+export type HarnessSettingsDto = HarnessSettingsDto_Serialize | HarnessSettingsDto_Deserialize;
+
+export type HarnessSettingsDto_Deserialize = {
+	provider: string,
+	model: string,
+	fastModel: string,
+	visionModel: string,
+	approvalMode: string,
+	providers: { [key in string]: HarnessProviderConfigDto },
+	presets: HarnessPresetDto[],
+	accountSignedIn: boolean,
+	creditsProvisioned: boolean,
+	creditsDefaultModel?: string | null,
+};
+
+export type HarnessSettingsDto_Serialize = {
+	provider: string,
+	model: string,
+	fastModel: string,
+	visionModel: string,
+	approvalMode: string,
+	providers: { [key in string]: HarnessProviderConfigDto },
+	presets: HarnessPresetDto[],
+	accountSignedIn: boolean,
+	creditsProvisioned: boolean,
+	creditsDefaultModel: string | null,
+};
+
+export type HarnessSettingsPatch = HarnessSettingsPatch_Serialize | HarnessSettingsPatch_Deserialize;
+
+export type HarnessSettingsPatch_Deserialize = {
+	provider?: string | null,
+	model?: string | null,
+	fastModel?: string | null,
+	visionModel?: string | null,
+	approvalMode?: string | null,
+	/**  Target provider entry under `providers` when patching credentials/URL. */
+	providerId?: string | null,
+	/**  Plaintext secret, `*`-mask (unchanged), or `""` (clear). */
+	apiKey?: string | null,
+	baseUrl?: string | null,
+	providerModel?: string | null,
+	/**  Wire protocol override (`openai-chat` | `openai-responses` | `anthropic` | `gemini`). */
+	protocol?: string | null,
+	/**  Friendly display name for custom providers. */
+	displayName?: string | null,
+	/**  Remove a user-defined custom provider by ID. */
+	deleteProvider?: string | null,
+};
+
+export type HarnessSettingsPatch_Serialize = {
+	provider: string | null,
+	model: string | null,
+	fastModel: string | null,
+	visionModel: string | null,
+	approvalMode: string | null,
+	/**  Target provider entry under `providers` when patching credentials/URL. */
+	providerId: string | null,
+	/**  Plaintext secret, `*`-mask (unchanged), or `""` (clear). */
+	apiKey: string | null,
+	baseUrl: string | null,
+	providerModel: string | null,
+	/**  Wire protocol override (`openai-chat` | `openai-responses` | `anthropic` | `gemini`). */
+	protocol: string | null,
+	/**  Friendly display name for custom providers. */
+	displayName: string | null,
+	/**  Remove a user-defined custom provider by ID. */
+	deleteProvider: string | null,
+};
+
 export type HostDoctorReport = HostDoctorReport_Serialize | HostDoctorReport_Deserialize;
 
 export type HostDoctorReport_Deserialize = {
@@ -6830,6 +6956,8 @@ export type LibraryColumnPref_Deserialize = {
 	visible: boolean,
 	widthRem?: number | null,
 	dateFormat?: string | null,
+	/**  Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean | null,
 };
 
 /**  One column in the papers Library table: array order = display order. */
@@ -6838,6 +6966,8 @@ export type LibraryColumnPref_Serialize = {
 	visible: boolean,
 	widthRem?: number | null,
 	dateFormat?: string,
+	/**  Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean,
 };
 
 export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"; id: string } |
@@ -7353,6 +7483,18 @@ export type NodeInstallResult_Serialize = {
 
 export type NotesTemplateSeedResult = {
 	created: boolean,
+};
+
+export type OcrRead = {
+	scansOnly: boolean,
+	slices: OcrSlice[],
+};
+
+export type OcrSlice = {
+	pageIndex: number,
+	text: string,
+	start: number,
+	boxes: ([number, number, number, number])[],
 };
 
 export type OpenInTerminalResult = {
@@ -7904,13 +8046,6 @@ export type PaperReadingActivityBatchArgs = {
 	vaultPath: string,
 	/**  Vault-relative paper folder paths, e.g. `papers/1706.03762`. */
 	paths: string[],
-};
-
-export type PaperReadingFinishedSetArgs = {
-	vaultPath: string,
-	/**  Vault-relative paper folder path. */
-	path: string,
-	finished: boolean,
 };
 
 export type PaperReadingProgressListArgs = {
@@ -8643,7 +8778,7 @@ export type ReadingProgress = {
 	furthestPage: number,
 	/**  Pages in the PDF as the reader's viewer counted them; 0 when unknown. */
 	pageCount: number,
-	/**  The reader marked the paper finished (always a deliberate act). */
+	/**  The catalog's `papers.is_read` mark, not a separate progress field. */
 	finished: boolean,
 	updatedAt: string,
 };
@@ -10004,6 +10139,11 @@ export type SyncBackendConfig_Deserialize = {
 	 *  Path style works with R2 / MinIO / AWS alike, so it is the default.
 	 */
 	forcePathStyle?: boolean,
+	/**
+	 *  Optional custom HTTP `User-Agent` header for S3-compatible gateways
+	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
+	 */
+	userAgent?: string | null,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl?: string,
 	webdavUsername?: string,
@@ -10078,6 +10218,11 @@ export type SyncBackendConfig_Serialize = {
 	 *  Path style works with R2 / MinIO / AWS alike, so it is the default.
 	 */
 	forcePathStyle: boolean,
+	/**
+	 *  Optional custom HTTP `User-Agent` header for S3-compatible gateways
+	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
+	 */
+	userAgent?: string,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string,
 	webdavUsername: string,
@@ -11390,6 +11535,7 @@ export type WarmResult_Deserialize = {
 	ok: boolean,
 	models?: AgentModelsEvent_Deserialize | null,
 	collaboration?: AgentCollaborationEvent_Deserialize | null,
+	commands?: AgentCommand_Deserialize[] | null,
 	usageUsed?: number | null,
 	usageSize?: number | null,
 	error?: string | null,
@@ -11400,6 +11546,7 @@ export type WarmResult_Serialize = {
 	ok: boolean,
 	models?: AgentModelsEvent_Serialize,
 	collaboration?: AgentCollaborationEvent_Serialize,
+	commands?: AgentCommand_Serialize[],
 	usageUsed?: number,
 	usageSize?: number,
 	error?: string,
@@ -12316,6 +12463,8 @@ export type ZoteroSyncResult = {
 	notesPulled: number,
 	annotationsPulled: number,
 	notesPushed: number,
+	/**  Agentero-marked notes whose item key was rewritten so Zotero can upload them. */
+	keysRepaired: number,
 	linkageBackfilled: number,
 	conflicts: SyncConflict[],
 	errors: string[],

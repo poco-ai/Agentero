@@ -1701,6 +1701,12 @@ impl JobCenter {
                     let requested = token.is_cancelled();
                     token.cancel();
                     let job = inner.jobs.get_mut(&id)?;
+                    if !requested {
+                        log::warn!(target: "agentero::jobs",
+                            "{expired}: id={job_id} kind={:?} last_phase={:?} last_progress={:?}",
+                            job.kind, job.phase, job.progress
+                        );
+                    }
                     job.progress = None;
                     job.phase = Some(if requested { "cancelled" } else { "failed" }.into());
                     job.error = (!requested).then(|| expired.to_string());

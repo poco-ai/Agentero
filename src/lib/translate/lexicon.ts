@@ -10,6 +10,49 @@ const MAX_ENTRIES = 256;
 const escapeMarkdown = (value: string) =>
 	value.replace(/[\\`*_{}[\]<>]/g, "\\$&");
 
+function remember(key: string, entries: DictionaryEntry[]) {
+	cache.set(key, entries);
+	while (cache.size > MAX_ENTRIES)
+		cache.delete(cache.keys().next().value as string);
+}
+
+/** Resolve a sentence's distinct uncached terms in a single local IPC call. */
+export async function lookupChineseTerms(terms: readonly string[]) {
+	const found = new Map<string, DictionaryEntry[]>();
+	if (!isTauri()) return found;
+	const missing = new Map<string, string[]>();
+	for (const term of new Set(terms)) {
+		if (!term) continue;
+		const key = JSON.stringify([normalizeTermKey(term), "zh-CN"]);
+		const hit = cache.get(key);
+		if (hit) found.set(term, hit);
+		else {
+			const aliases = missing.get(key);
+			if (aliases) aliases.push(term);
+			else missing.set(key, [term]);
+		}
+	}
+	if (!missing.size) return found;
+	try {
+		const queries = Array.from(missing.values(), (aliases) => aliases[0]);
+		const result = await callCommandResult(() =>
+			commands.dictionaryLookupMany(queries),
+		);
+		if (result.status !== "ok" || result.data.length !== queries.length)
+			return new Map<string, DictionaryEntry[]>();
+		let i = 0;
+		for (const [key, aliases] of missing) {
+			const entries = result.data[i++];
+			remember(key, entries);
+			for (const term of aliases) found.set(term, entries);
+		}
+		return found;
+	} catch {
+		// A partial set could turn an ambiguous match into a false positive.
+		return new Map<string, DictionaryEntry[]>();
+	}
+}
+
 /** No credentials or network. Missing/damaged resources fall back to the provider. */
 export async function lookupDictionary(
 	text: string,
@@ -28,9 +71,7 @@ export async function lookupDictionary(
 			commands.dictionaryLookup(text, targetLang),
 		);
 		if (result.status !== "ok") return [];
-		cache.set(key, result.data);
-		while (cache.size > MAX_ENTRIES)
-			cache.delete(cache.keys().next().value as string);
+		remember(key, result.data);
 		return result.data;
 	} catch {
 		return [];

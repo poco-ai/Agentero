@@ -2485,6 +2485,11 @@
 				"help_en": "Key prefix within the bucket"
 			},
 			{
+				"name": "user-agent",
+				"help": "自定义 HTTP User-Agent 请求头（传空串可清除）",
+				"help_en": "Custom HTTP User-Agent header for S3 requests (pass empty string to clear)"
+			},
+			{
 				"name": "allow-degraded-sync",
 				"help": "允许在不支持条件写入的 S3 兼容存储上使用发布锁降级同步",
 				"kind": "bool",

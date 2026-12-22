@@ -99,6 +99,7 @@ pub async fn warm_agent(
                 ok: false,
                 models: None,
                 collaboration: None,
+                commands: None,
                 usage_used: None,
                 usage_size: None,
                 error: Some(e.to_string()),
@@ -139,8 +140,10 @@ pub async fn warm_agent(
     );
     pool.retire_idle(&key);
 
+    let command_scope = command_scope_key(&agent_id, &cwd, remote.as_ref());
+
     // Healthy pooled slot from an earlier warm: reuse its cached models /
-    // usage instead of spawning a second agent process.
+    // usage / slash commands instead of spawning a second agent process.
     if let Some((models, collaboration, usage)) = pool.snapshot_warm_result(&key) {
         log::debug!(
             target: "agentero::agent",
@@ -151,11 +154,24 @@ pub async fn warm_agent(
         if let Some(ref collab) = collaboration {
             app.emit(crate::host::AgentWindowEvent::Collaboration(collab.clone()));
         }
+        let commands = pool.available_command_specs(&command_scope);
+        if let Some(ref cmds) = commands {
+            if !cmds.is_empty() {
+                app.emit(crate::host::AgentWindowEvent::Commands(
+                    crate::models::AgentCommandsEvent {
+                        session_id: session_id.clone(),
+                        agent_id: agent_id.clone(),
+                        commands: cmds.clone(),
+                    },
+                ));
+            }
+        }
         return WarmResult {
             agent_id,
             ok: true,
             models,
             collaboration,
+            commands,
             usage_used: usage.map(|(u, _)| u),
             usage_size: usage.map(|(_, s)| s),
             error: None,
@@ -170,6 +186,7 @@ pub async fn warm_agent(
                 ok: false,
                 models: None,
                 collaboration: None,
+                commands: None,
                 usage_used: None,
                 usage_size: None,
                 error: Some(e.to_string()),
@@ -181,15 +198,17 @@ pub async fn warm_agent(
         Arc::new(Mutex::new(None));
     let collaboration_out: Arc<Mutex<Option<AgentCollaborationEvent>>> = Arc::new(Mutex::new(None));
     let usage_out: Arc<Mutex<Option<(u64, u64)>>> = Arc::new(Mutex::new(None));
-    let command_scope = command_scope_key(&agent_id, &cwd, remote.as_ref());
+    let commands_out: Arc<Mutex<Option<Vec<crate::models::AgentCommand>>>> =
+        Arc::new(Mutex::new(None));
     let idle = WarmIdleHooks {
         app: app.clone(),
         session_id: session_id.clone(),
         agent_id: agent_id.clone(),
         pool: pool.clone(),
-        command_scope,
+        command_scope: command_scope.clone(),
         usage: usage_out.clone(),
         models: models_out.clone(),
+        commands: commands_out.clone(),
     };
     let registry = new_registry();
     let terminals = acp_terminals(Some(cwd.clone()));
@@ -257,6 +276,7 @@ pub async fn warm_agent(
             ok: false,
             models: None,
             collaboration: None,
+            commands: None,
             usage_used: None,
             usage_size: None,
             error: Some(WARM_CANCELLED_ERROR.to_string()),
@@ -268,12 +288,18 @@ pub async fn warm_agent(
             Ok(()) => {
                 let models = models_out.lock().ok().and_then(|g| g.clone());
                 let collaboration = collaboration_out.lock().ok().and_then(|g| g.clone());
+                let commands = commands_out
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .or_else(|| pool.available_command_specs(&command_scope));
                 let usage = usage_out.lock().ok().and_then(|g| *g);
                 WarmResult {
                     agent_id,
                     ok: true,
                     models,
                     collaboration,
+                    commands,
                     usage_used: usage.map(|(u, _)| u),
                     usage_size: usage.map(|(_, s)| s),
                     error: None,
@@ -284,6 +310,7 @@ pub async fn warm_agent(
                 ok: false,
                 models: None,
                 collaboration: None,
+                commands: None,
                 usage_used: None,
                 usage_size: None,
                 error: Some(error),
@@ -294,6 +321,7 @@ pub async fn warm_agent(
             ok: false,
             models: None,
             collaboration: None,
+            commands: None,
             usage_used: None,
             usage_size: None,
             error: Some("warm connection closed before setup finished".to_string()),
@@ -303,6 +331,7 @@ pub async fn warm_agent(
             ok: false,
             models: None,
             collaboration: None,
+            commands: None,
             usage_used: None,
             usage_size: None,
             error: Some(format!(

@@ -12,7 +12,6 @@ import {
 	type JobSnapshot,
 	registerTaskHandler,
 	type TaskExecutorContext,
-	type TaskReportArgs,
 } from "@/lib/jobs/tasks";
 import { findCanonicalPaperPdfPath } from "@/lib/paper/media";
 import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
@@ -21,7 +20,6 @@ import {
 	layoutSidecarPath,
 	readLayoutSidecar,
 } from "@/lib/pdf/layout/io";
-import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import {
@@ -58,37 +56,23 @@ async function runLayoutAnalyzeExecutor(
 		paperPath?.split("/").filter(Boolean).pop() || paperAbsPath;
 	const documentId = `headless-layout-${jobId}`;
 
-	const report = (args: TaskReportArgs) =>
-		ctx.report(args).catch((error) => {
-			logger.warn("layout analyze job report failed", {
-				jobId,
-				error: errorText(error),
+	const result = await analyzePaperLayoutHeadless({
+		jobId,
+		paperAbsPath,
+		paperLabel,
+		documentId,
+		signal,
+		force: ctx.force,
+		onJobProgress: (report) => {
+			void ctx.report(report).catch((error) => {
+				logger.warn("layout analyze job report failed", {
+					jobId,
+					error: errorText(error),
+				});
 			});
-		});
-
-	const unsub = layoutAnalysisStore.subscribe((state) => {
-		const { ui, activeDocumentId } = state;
-		if (activeDocumentId !== documentId) return;
-		if (ui.stage !== "running" || typeof ui.progress !== "number") return;
-		void report({
-			progress: ui.progress,
-			phase: ui.message?.trim() || i18n.t("viewer:figures.analyzing"),
-		});
+		},
 	});
-
-	try {
-		const result = await analyzePaperLayoutHeadless({
-			jobId,
-			paperAbsPath,
-			paperLabel,
-			documentId,
-			signal,
-			force: ctx.force,
-		});
-		if (result.skipped) return { skipped: result.skipped };
-	} finally {
-		unsub();
-	}
+	if (result.skipped) return { skipped: result.skipped };
 }
 
 /**

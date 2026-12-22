@@ -1191,6 +1191,17 @@ function VaultSyncForm({
 									}
 								/>
 							</SettingsRow>
+							<SettingsRow
+								label={
+									<HelpLabel
+										label={t("sync.userAgent")}
+										help={t("sync.userAgentHint")}
+									/>
+								}
+								htmlFor="sync-userAgent"
+							>
+								{field("userAgent", { placeholder: "rclone/v1.70.0" })}
+							</SettingsRow>
 						</SettingsGroup>
 					</CollapsibleContent>
 				</Collapsible>

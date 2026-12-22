@@ -1,5 +1,6 @@
-import { createPluginRegistration } from "@embedpdf/core";
-import { EmbedPDF, useCapability } from "@embedpdf/core/react";
+import { createPluginRegistration, refreshPages } from "@embedpdf/core";
+import { EmbedPDF, useCapability, useRegistry } from "@embedpdf/core/react";
+import type { PdfEngine } from "@embedpdf/models";
 import { AiManagerPluginPackage } from "@embedpdf/plugin-ai-manager/react";
 import {
 	BookmarkPluginPackage,
@@ -163,7 +164,9 @@ import {
 	useUiStore,
 } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
+import { matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { subscribeLiveJobs } from "@/lib/jobs/job-store";
 import { isPdfViewerSource } from "@/lib/paper";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import { lookupSubmit } from "@/lib/paper/import-actions";
@@ -188,12 +191,10 @@ import {
 	clearTranslatedLinkSource,
 	publishTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
+import { withOcrIndex } from "@/lib/pdf/ocr-engine";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
-import {
-	type ActiveSelectionCard,
-	selectionAnchorKey,
-} from "@/lib/pdf/selection";
+import type { ActiveSelectionCard } from "@/lib/pdf/selection";
 import { isSelectionInsertionRegion } from "@/lib/pdf/selection-appearance";
 import { filterMarksForPdf, MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { resolveSupplementFigureUrl } from "@/lib/pdf/supplement-figure-url";
@@ -208,6 +209,7 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import { markOnce } from "@/lib/platform/perf";
 import { loadSettings } from "@/lib/settings";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
 
 export type {
@@ -326,6 +328,26 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 	}, [sourceBytes]);
 	const effectiveSourceBytes = pdfBuffer ?? sourceBytes;
 
+	const { vaultPath, paperRelPath, sourcePdfKey } = props;
+	const readerEngine = useMemo(() => {
+		return engine &&
+			vaultPath &&
+			!isRemoteVaultHandle(vaultPath) &&
+			paperRelPath &&
+			!props.translationOnly &&
+			!props.isRemotePaper &&
+			!sourcePdfKey?.startsWith("attachments/")
+			? withOcrIndex(engine, docId, vaultPath, paperRelPath)
+			: engine;
+	}, [
+		engine,
+		docId,
+		vaultPath,
+		paperRelPath,
+		sourcePdfKey,
+		props.translationOnly,
+		props.isRemotePaper,
+	]);
 	const translationOnly = Boolean(props.translationOnly);
 	const plugins = useMemo(() => {
 		if (!source && !effectiveSourceBytes) return null;
@@ -386,6 +408,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 			...core,
 			createPluginRegistration(SelectionPluginPackage, {
 				resolveDragEndpoint: resolvePdfDragEndpoint,
+				maxCachedGeometries: 10,
 				// Text selection is enough for the floating menu. EmbedPDF's built-in
 				// marquee can be triggered by slight misses around glyphs and paints a
 				// large blue rectangle over the page; visual region annotation uses our
@@ -465,7 +488,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 		<div id="agentero-pdf-host" className={hostClass}>
 			<EmbedPDF
 				key={`${docId}::${source ?? "buffer"}`}
-				engine={engine}
+				engine={readerEngine ?? engine}
 				plugins={plugins}
 			>
 				<PdfPageBitmapCacheLifecycle />
@@ -519,6 +542,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 									/>
 								) : (
 									<PdfViewerInner
+										engine={readerEngine ?? engine}
 										{...props}
 										docId={docId}
 										baseDocId={baseDocId}
@@ -537,6 +561,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 });
 
 function PdfViewerInner({
+	engine,
 	docId,
 	baseDocId,
 	embeddedTarget,
@@ -569,7 +594,7 @@ function PdfViewerInner({
 	onHighlightsChange,
 	onAsksChange,
 	onVisualTracesChange,
-}: PdfViewerInnerProps) {
+}: PdfViewerInnerProps & { engine: PdfEngine }) {
 	const { t } = useTranslation("viewer");
 	// The writing preview does not paint sentence hover; only the reading
 	// viewer follows this setting.
@@ -586,12 +611,46 @@ function PdfViewerInner({
 	const onHighlightsChangeRef = useRef(onHighlightsChange);
 	onHighlightsChangeRef.current = onHighlightsChange;
 
-	const { engine } = usePdfEngineContext();
 	const { provides: zoom, state: zoomState } = useZoom(docId);
 	const { provides: scroll, state: scrollState } = useScroll(docId);
 	usePdfScrollSync(docId);
 	usePdfReadingMode(docId);
 	const { provides: selectionCap } = useSelectionCapability();
+	const { registry } = useRegistry();
+	useEffect(() => {
+		if (
+			!registry ||
+			!selectionCap ||
+			!vaultPath ||
+			!paperRelPath ||
+			translationOnly ||
+			sourcePdfKey?.startsWith("attachments/")
+		)
+			return;
+		return subscribeLiveJobs((job) => {
+			if (
+				job.kind !== "parseBody" ||
+				job.state !== "succeeded" ||
+				job.paperPath !== paperRelPath ||
+				!matchesVault(vaultPath, job.vaultId, job.vaultPath)
+			)
+				return;
+			// Empty pages may already have been visited before OCR finished.
+			const pages = Object.keys(selectionCap.getState(docId).geometry).map(
+				Number,
+			);
+			if (pages.length)
+				registry.getStore().dispatch(refreshPages(docId, pages));
+		});
+	}, [
+		registry,
+		selectionCap,
+		docId,
+		vaultPath,
+		paperRelPath,
+		sourcePdfKey,
+		translationOnly,
+	]);
 	const { provides: interactionCap } = useInteractionManagerCapability();
 	const { provides: annotationCap } = useCapability<PdfAnnotationPlugin>(
 		PdfAnnotationPlugin.id,
@@ -1011,16 +1070,7 @@ function PdfViewerInner({
 	// ---- Text selection → floating action menu ----
 	// Placed after hostRef/zoomRef: the hook anchors the menu against the page
 	// element and needs both refs injected.
-	const {
-		selectionMenu,
-		setSelectionMenu,
-		openSentenceMenu,
-		isSelecting,
-		selectionStartPageIndex,
-		selectionStartCharIndex,
-		closeSelectionMenu,
-		rePlaceSelectionMenu,
-	} = usePdfTextSelection({
+	const textSelection = usePdfTextSelection({
 		ensureSelectionTextExclusions,
 		engine,
 		selectionTextExclusionsByPage,
@@ -1054,6 +1104,16 @@ function PdfViewerInner({
 			);
 		},
 	});
+	const {
+		selectionMenu,
+		setSelectionMenu,
+		openSentenceMenu,
+		isSelecting,
+		selectionStartPageIndex,
+		selectionStartCharIndex,
+		closeSelectionMenu,
+		rePlaceSelectionMenu,
+	} = textSelection;
 
 	/**
 	 * Session token of the single in-flight PDF agent run. Shared by ask and
@@ -1099,6 +1159,16 @@ function PdfViewerInner({
 		[],
 	);
 
+	const cards = usePdfCards({
+		hostRef,
+		pageTextMapRef,
+		threadsRef: visibleAskThreadsRef,
+		translatesRef,
+		visualTracesRef,
+		onCardOpen: resetChromeForOpenedCard,
+		onCardClose: resetChromeForClosedCard,
+		stopTranslateSession,
+	});
 	const {
 		activeCard,
 		activeCardRef,
@@ -1110,17 +1180,7 @@ function PdfViewerInner({
 		syncActiveCardPosition,
 		markCardHoverEnter,
 		scheduleHoverHide,
-	} = usePdfCards({
-		isActive,
-		hostRef,
-		pageTextMapRef,
-		threadsRef: visibleAskThreadsRef,
-		translatesRef,
-		visualTracesRef,
-		onCardOpen: resetChromeForOpenedCard,
-		onCardClose: resetChromeForClosedCard,
-		stopTranslateSession,
-	});
+	} = cards;
 
 	// ---- Selection → 翻译 (ephemeral card + marks/<id>.json) ----
 
@@ -1135,7 +1195,9 @@ function PdfViewerInner({
 		stopTranslateSession: stopTranslateSessionImpl,
 	} = usePdfSelectionTranslate({
 		docId,
-		isActive,
+		selection: textSelection,
+		autoTranslate: autoTranslateSelection && !plainViewer,
+		cards,
 		paperAbsPath,
 		paperRelPath,
 		sourcePdfKey,
@@ -1145,7 +1207,6 @@ function PdfViewerInner({
 		protectedTranslateIdsRef,
 		setTranslates,
 		upsertTranslate,
-		openCard,
 		activeSessionRef,
 	});
 	stopTranslateSessionRef.current = stopTranslateSessionImpl;
@@ -1157,6 +1218,7 @@ function PdfViewerInner({
 	const {
 		streaming,
 		askError,
+		askStatus,
 		openThread,
 		startFromAnchor,
 		sendAskQuestion,
@@ -1380,6 +1442,7 @@ function PdfViewerInner({
 		plainViewer,
 	});
 
+	const [elementHint, setElementHint] = useState<HTMLDivElement | null>(null);
 	const { elementSelecting, toggleElementSelection } = usePdfElementSelection({
 		docId,
 		engine,
@@ -1639,6 +1702,7 @@ function PdfViewerInner({
 		upsertThread,
 		openThread,
 		openCard,
+		translateSelection,
 		openEditorForAnnotation,
 		beginRailEdit,
 		previewComment: setHoveredCommentId,
@@ -1647,52 +1711,6 @@ function PdfViewerInner({
 		deleteHighlightAnnotation,
 		updateHighlightColor,
 	});
-
-	const autoTranslatedSelectionRef = useRef<string | null>(null);
-
-	// A new drag-select is a fresh intent even when it covers text that was
-	// already auto-translated: the anchor key alone would collide with the last
-	// run and silently skip the new selection.
-	useEffect(() => {
-		if (isSelecting) autoTranslatedSelectionRef.current = null;
-	}, [isSelecting]);
-
-	// When enabled, translate as soon as text extraction has produced a usable
-	// selection anchor. Keep the toolbar open so the other selection actions stay
-	// available while the result card streams beside it.
-	//
-	// Keyed on the anchor, not on the menu object: re-placing the menu on scroll
-	// replaces the object (its `screen` moved) while keeping the anchor, so a
-	// menu-identity key re-translated once per wheel tick and stacked a 文A pin
-	// per tick.
-	useEffect(() => {
-		const anchorKey = selectionAnchorKey(selectionMenu?.anchor);
-		if (!isActive) {
-			autoTranslatedSelectionRef.current = anchorKey;
-			return;
-		}
-		// The translation overlay already has this sentence's translation.
-		// Sending the recovered English back would open another translate card.
-		if (selectionMenu?.fromTranslation) return;
-		if (
-			!selectionMenu ||
-			plainViewer ||
-			!autoTranslateSelection ||
-			!anchorKey
-		) {
-			autoTranslatedSelectionRef.current = null;
-			return;
-		}
-		if (autoTranslatedSelectionRef.current === anchorKey) return;
-		autoTranslatedSelectionRef.current = anchorKey;
-		translateSelection(selectionMenu.anchor);
-	}, [
-		autoTranslateSelection,
-		isActive,
-		plainViewer,
-		selectionMenu,
-		translateSelection,
-	]);
 
 	// ---- In-PDF highlight selection menu ----
 
@@ -2075,7 +2093,6 @@ function PdfViewerInner({
 		zoomCapRef,
 		immersiveReading,
 		pdfScrollStrategy,
-		isActive,
 		isRemotePaper,
 		plainViewer,
 		vaultPath,
@@ -2108,6 +2125,7 @@ function PdfViewerInner({
 		activeThread,
 		streaming,
 		askError,
+		askStatus,
 		sendAskQuestion,
 		resendAskQuestion,
 		hideAskThread,
@@ -2364,6 +2382,7 @@ function PdfViewerInner({
 			!immersiveReading &&
 			elementSelecting ? (
 				<LayoutElementActions
+					elementHint={elementHint}
 					docId={docId}
 					docCap={docCap}
 					paperRelPath={paperRelPath}
@@ -2457,7 +2476,10 @@ function PdfViewerInner({
 
 			{/* Always mounted: the hint stays for its exit after the mode ends. */}
 			{!translationOnly && !immersiveReading ? (
-				<PdfElementSelectionHint active={!readerEnabled && elementSelecting} />
+				<PdfElementSelectionHint
+					hintRef={setElementHint}
+					active={!readerEnabled && elementSelecting}
+				/>
 			) : null}
 
 			{/* Left rails paint last: they are full-height overlays, so they cover

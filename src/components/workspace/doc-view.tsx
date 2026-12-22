@@ -33,7 +33,11 @@ import {
 	rememberWritingSource,
 } from "@/lib/workspace/navigation";
 import { updateTab } from "@/lib/workspace/store";
-import { type DocTab, tabIsPaperNotes } from "@/lib/workspace/tabs";
+import {
+	type DocTab,
+	displayedPdfPath,
+	tabIsPaperNotes,
+} from "@/lib/workspace/tabs";
 import {
 	isHtmlPath,
 	isPlainPdfPath,
@@ -592,6 +596,12 @@ export const DocumentContent = memo(function DocumentContent({
 					fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}
 				>
 					<PdfViewer
+						key={tab.sourcePdfKey}
+						readingPositionKey={
+							tab.sourcePdfKey?.startsWith("attachments/")
+								? displayedPdfPath(tab)
+								: undefined
+						}
 						source={tab.pdfUrl}
 						sourceBytes={tab.pdfBytes}
 						sourcePdfKey={tab.sourcePdfKey}
@@ -610,7 +620,7 @@ export const DocumentContent = memo(function DocumentContent({
 						isRemotePaper={isRemoteArxivPath(tab.path)}
 						plainViewer={pdf.plainViewer || isPlainPdfPath(tab.path)}
 						texRootPath={tab.texRoot}
-						pdfPath={tab.path}
+						pdfPath={displayedPdfPath(tab)}
 						importIdentifier={tab.paperMeta?.source_url ?? undefined}
 						onOpenSettings={pdf.onOpenSettings}
 						className="h-full w-full"

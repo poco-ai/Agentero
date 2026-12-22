@@ -971,24 +971,28 @@ fn normalize_reconciles_library_columns() {
                 width_rem: None,
                 visible: true,
                 date_format: Some("year".into()),
+                show_text: None,
             },
             LibraryColumnPref {
                 key: "title".into(),
                 width_rem: None,
                 visible: false,
                 date_format: Some("year".into()),
+                show_text: None,
             },
             LibraryColumnPref {
                 key: "year".into(),
                 width_rem: None,
                 visible: false,
                 date_format: Some("year".into()),
+                show_text: None,
             },
             LibraryColumnPref {
                 key: "prop:test_prop".into(),
                 width_rem: Some(9.0),
                 visible: true,
                 date_format: None,
+                show_text: None,
             },
         ],
         ..AppSettings::default()
@@ -999,6 +1003,7 @@ fn normalize_reconciles_library_columns() {
     assert_eq!(
         keys,
         vec![
+            "progress",
             "title",
             "date",
             "prop:test_prop",
@@ -1064,6 +1069,61 @@ fn library_column_date_format_roundtrip_and_normalize() {
 }
 
 #[test]
+fn library_column_progress_show_text_roundtrip_and_normalize() {
+    let old: LibraryColumnPref =
+        serde_json::from_str(r#"{"key":"progress","visible":true}"#).unwrap();
+    assert_eq!(old.show_text, None);
+
+    let mut s = AppSettings::default();
+    let progress = s
+        .library_columns
+        .iter_mut()
+        .find(|c| c.key == "progress")
+        .unwrap();
+    progress.show_text = Some(true);
+    normalize(&mut s);
+    let encoded = serde_json::to_string(&s).unwrap();
+    let loaded: AppSettings = serde_json::from_str(&encoded).unwrap();
+    let loaded_progress = loaded
+        .library_columns
+        .iter()
+        .find(|c| c.key == "progress")
+        .unwrap();
+    assert_eq!(loaded_progress.show_text, Some(true));
+    assert_eq!(loaded.library_columns[0].key, "progress");
+
+    let mut s2 = loaded;
+    let progress2 = s2
+        .library_columns
+        .iter_mut()
+        .find(|c| c.key == "progress")
+        .unwrap();
+    progress2.show_text = Some(false);
+    s2.library_columns
+        .iter_mut()
+        .find(|c| c.key == "title")
+        .unwrap()
+        .show_text = Some(true);
+    normalize(&mut s2);
+    let progress_val = serde_json::to_value(
+        s2.library_columns
+            .iter()
+            .find(|c| c.key == "progress")
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(progress_val.get("showText").is_none());
+    let title_val = serde_json::to_value(
+        s2.library_columns
+            .iter()
+            .find(|c| c.key == "title")
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(title_val.get("showText").is_none());
+}
+
+#[test]
 fn library_columns_added_date_persists_through_host_store() {
     let store = AppSettingsStore::for_tests(AppSettings::default());
     let mut legacy = AppSettings::default();
@@ -1082,18 +1142,27 @@ fn library_columns_added_date_persists_through_host_store() {
     let added = loaded.library_columns.last().unwrap();
     assert_eq!(added.key, "addedAt");
     assert!(!added.visible);
+    assert_eq!(loaded.library_columns[0].key, "progress");
+    let mut expected_existing = existing.clone();
+    if let Some(index) = expected_existing
+        .iter()
+        .position(|(key, _)| key == "progress")
+    {
+        let progress = expected_existing.remove(index);
+        expected_existing.insert(0, progress);
+    }
     assert_eq!(
-        loaded.library_columns[..existing.len()]
+        loaded.library_columns[..expected_existing.len()]
             .iter()
             .map(|col| (col.key.clone(), col.visible))
             .collect::<Vec<_>>(),
-        existing
+        expected_existing
     );
 
     // Enable and move the column, then save via the desktop Host store.
     let mut added = loaded.library_columns.pop().unwrap();
     added.visible = true;
-    loaded.library_columns.insert(0, added);
+    loaded.library_columns.insert(1, added);
     let expected = serde_json::to_value(&loaded.library_columns).unwrap();
     let returned = store.set(loaded).expect("save settings through Host");
     assert_eq!(
@@ -1313,6 +1382,38 @@ fn embedding_is_builtin_tracks_the_resolved_endpoint() {
     assert_eq!(
         custom.embedding_config().map(|(base, _, _)| base),
         Some("https://embed.test/v1".into())
+    );
+}
+
+#[test]
+fn embedding_custom_fields_preserve_partial_stored_values_and_filter_masks() {
+    let partial = AppSettingsStore::for_tests(AppSettings {
+        embedding: EmbeddingSettings {
+            source: "custom".into(),
+            base_url: String::new(),
+            api_key: "sk-stored-only".into(),
+            model: String::new(),
+        },
+        ..AppSettings::default()
+    });
+    assert!(partial.embedding_config().is_none());
+    assert_eq!(
+        partial.embedding_custom_fields(),
+        (String::new(), Some("sk-stored-only".into()), String::new())
+    );
+
+    let masked = AppSettingsStore::for_tests(AppSettings {
+        embedding: EmbeddingSettings {
+            source: "custom".into(),
+            base_url: " https://embed.test/v1 ".into(),
+            api_key: "********".into(),
+            model: String::new(),
+        },
+        ..AppSettings::default()
+    });
+    assert_eq!(
+        masked.embedding_custom_fields(),
+        ("https://embed.test/v1".into(), None, String::new())
     );
 }
 

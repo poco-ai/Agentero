@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { useHighlightPalette } from "@/hooks/use-highlight-palette";
 import {
-	HIGHLIGHT_COLORS,
-	HIGHLIGHT_HEX,
 	type HighlightColor,
 	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
@@ -30,6 +29,7 @@ export function ReaderEditor({
 	onClose: () => void;
 }) {
 	const { t } = useTranslation("viewer");
+	const palette = useHighlightPalette();
 	const [value, setValue] = useState(mark?.comment ?? "");
 	const readOnly = mark && !actions.editable(mark.id);
 	function save() {
@@ -67,15 +67,19 @@ export function ReaderEditor({
 				<>
 					{mark && (
 						<div className="flex gap-2">
-							{HIGHLIGHT_COLORS.map((color) => (
+							{palette.colors.map((swatch) => (
 								<button
-									key={color}
+									key={swatch.hex}
 									className="size-5 rounded-full ring-offset-2 aria-pressed:ring-1"
 									type="button"
-									aria-pressed={normalizeHighlightColor(mark.color) === color}
-									aria-label={t(`selection.color.${color}`)}
-									style={{ background: HIGHLIGHT_HEX[color] }}
-									onClick={() => actions.recolor(mark.page - 1, mark.id, color)}
+									aria-pressed={
+										normalizeHighlightColor(mark.color) === swatch.hex
+									}
+									aria-label={t(`selection.color.${swatch.name}`)}
+									style={{ background: swatch.hex }}
+									onClick={() =>
+										actions.recolor(mark.page - 1, mark.id, swatch.hex)
+									}
 								/>
 							))}
 						</div>

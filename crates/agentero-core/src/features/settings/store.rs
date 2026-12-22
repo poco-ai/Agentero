@@ -413,6 +413,25 @@ impl AppSettingsStore {
         Some((base_url.to_string(), key, model.to_string()))
     }
 
+    /// Raw stored custom embedding fields `(base_url, api_key, model)` even when
+    /// the stored endpoint is incomplete. Used by `probe_embedding` so a draft
+    /// can fill in missing fields while still falling back to any already-stored
+    /// custom values (especially an existing secret represented as `*` in the UI).
+    pub fn embedding_custom_fields(&self) -> (String, Option<String>, String) {
+        let Ok(guard) = self.inner.lock() else {
+            return (String::new(), None, String::new());
+        };
+        let base_url = guard.embedding.base_url.trim().to_string();
+        let model = guard.embedding.model.trim().to_string();
+        let api_key = guard.embedding.api_key.trim();
+        let key = if api_key.is_empty() || is_translate_api_key_mask(api_key) {
+            None
+        } else {
+            Some(api_key.to_string())
+        };
+        (base_url, key, model)
+    }
+
     /// Decision-layer System One credentials. Returns None when the API key is
     /// unset or is a UI mask (`*`-only), so probes never send masks.
     pub fn decision_config(&self) -> Option<SystemOneCredentials> {

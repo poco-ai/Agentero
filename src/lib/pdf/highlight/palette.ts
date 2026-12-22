@@ -1,95 +1,202 @@
 /** PDF annotation color palette (highlight fill + underline bar). */
 
-export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "purple";
-
-export const HIGHLIGHT_COLORS: HighlightColor[] = [
-	"yellow",
-	"green",
-	"blue",
-	"pink",
-	"purple",
-];
-
-export const DEFAULT_HIGHLIGHT_COLOR: HighlightColor = "yellow";
+import type { HighlightPaletteId } from "@/lib/settings/highlight-palette";
 
 /**
- * Hex colors for EmbedPDF highlight annotations (which persist `strokeColor` as
- * a hex string + separate `opacity`). Kept in sync with the translucent Tailwind
- * fills below so the on-page highlight matches the swatch/palette UI.
+ * A highlight color is its actual lowercase hex value. Storing the hex keeps
+ * saved highlights stable when the user switches palette groups or edits a
+ * color. Legacy preset keys ("yellow" … "purple") map to the default group.
  */
-export const HIGHLIGHT_HEX: Record<HighlightColor, string> = {
+export type HighlightColor = string;
+
+export type HighlightColorName =
+	| "yellow"
+	| "orange"
+	| "red"
+	| "coral"
+	| "pink"
+	| "rose"
+	| "magenta"
+	| "purple"
+	| "indigo"
+	| "blue"
+	| "sky"
+	| "teal"
+	| "green"
+	| "gray"
+	| "slate"
+	| "vermillion";
+
+export type HighlightSwatch = {
+	hex: string;
+	/** i18n key under `viewer:selection.color.*`. */
+	name: HighlightColorName;
+};
+
+export type HighlightPalette = {
+	id: HighlightPaletteId;
+	colors: readonly HighlightSwatch[];
+};
+
+const DEFAULT_PALETTE_HEX = {
 	yellow: "#fcd34d",
 	green: "#86efac",
 	blue: "#7dd3fc",
 	pink: "#f9a8d4",
 	purple: "#d8b4fe",
+} as const;
+
+/** Built-in palette groups. Order inside a group is the toolbar order. */
+export const HIGHLIGHT_PALETTES: readonly HighlightPalette[] = [
+	{
+		id: "default",
+		colors: [
+			{ hex: DEFAULT_PALETTE_HEX.yellow, name: "yellow" },
+			{ hex: DEFAULT_PALETTE_HEX.green, name: "green" },
+			{ hex: DEFAULT_PALETTE_HEX.blue, name: "blue" },
+			{ hex: DEFAULT_PALETTE_HEX.pink, name: "pink" },
+			{ hex: DEFAULT_PALETTE_HEX.purple, name: "purple" },
+		],
+	},
+	{
+		id: "zotero",
+		colors: [
+			{ hex: "#ffd400", name: "yellow" },
+			{ hex: "#f19837", name: "orange" },
+			{ hex: "#ff6666", name: "red" },
+			{ hex: "#e56eee", name: "magenta" },
+			{ hex: "#a28ae5", name: "purple" },
+			{ hex: "#2ea8e5", name: "blue" },
+			{ hex: "#5fb236", name: "green" },
+			{ hex: "#aaaaaa", name: "gray" },
+		],
+	},
+	{
+		id: "accessible",
+		colors: [
+			{ hex: "#f0e442", name: "yellow" },
+			{ hex: "#e69f00", name: "orange" },
+			{ hex: "#d55e00", name: "vermillion" },
+			{ hex: "#cc79a7", name: "rose" },
+			{ hex: "#56b4e9", name: "sky" },
+			{ hex: "#009e73", name: "teal" },
+		],
+	},
+	{
+		id: "extended",
+		colors: [
+			{ hex: "#fcd34d", name: "yellow" },
+			{ hex: "#fdba74", name: "orange" },
+			{ hex: "#fca5a5", name: "coral" },
+			{ hex: "#f9a8d4", name: "pink" },
+			{ hex: "#d8b4fe", name: "purple" },
+			{ hex: "#a5b4fc", name: "indigo" },
+			{ hex: "#7dd3fc", name: "sky" },
+			{ hex: "#5eead4", name: "teal" },
+			{ hex: "#86efac", name: "green" },
+			{ hex: "#cbd5e1", name: "slate" },
+		],
+	},
+];
+
+export function getHighlightPalette(id: string | undefined): HighlightPalette {
+	const found = HIGHLIGHT_PALETTES.find((palette) => palette.id === id);
+	return found ?? HIGHLIGHT_PALETTES[0];
+}
+
+export const DEFAULT_HIGHLIGHT_COLOR: HighlightColor =
+	DEFAULT_PALETTE_HEX.yellow;
+
+/** Default palette hexes, in toolbar order. */
+export const HIGHLIGHT_COLORS: HighlightColor[] =
+	HIGHLIGHT_PALETTES[0].colors.map((c) => c.hex);
+
+const BASE_OPACITY = 0.4;
+/** Saturated palettes render slightly lighter on dark paper. */
+const PALETTE_OPACITY: Partial<Record<HighlightPaletteId, number>> = {
+	zotero: 0.35,
 };
 
 /** Default fill opacity for highlight annotations. */
-export const HIGHLIGHT_OPACITY = 0.4;
+export const HIGHLIGHT_OPACITY = BASE_OPACITY;
+export const SENTENCE_HINT_OPACITY = 0.14;
 
-/** Same fill the annotation layer paints, as an rgba string. */
-export function highlightFill(color: HighlightColor): string {
-	const hex = HIGHLIGHT_HEX[color].slice(1);
-	const value = Number.parseInt(hex, 16);
-	const red = (value >> 16) & 255;
-	const green = (value >> 8) & 255;
-	const blue = value & 255;
-	return `rgba(${red}, ${green}, ${blue}, ${HIGHLIGHT_OPACITY})`;
+/** Fill opacity for highlights created from the given palette group. */
+export function highlightOpacityForPalette(id: string | undefined): number {
+	return PALETTE_OPACITY[getHighlightPalette(id).id] ?? BASE_OPACITY;
 }
 
-/** Ordered hex list for the annotation plugin's color presets. */
-export const HIGHLIGHT_HEX_LIST: string[] = HIGHLIGHT_COLORS.map(
-	(c) => HIGHLIGHT_HEX[c],
-);
-
-/** Map a stored hex color back to the nearest known palette key. */
-export function highlightColorFromHex(hex: string | undefined): HighlightColor {
-	if (!hex) return DEFAULT_HIGHLIGHT_COLOR;
-	const target = hex.toLowerCase();
-	const found = HIGHLIGHT_COLORS.find(
-		(c) => HIGHLIGHT_HEX[c].toLowerCase() === target,
-	);
-	return found ?? DEFAULT_HIGHLIGHT_COLOR;
+/** Fill opacity for a palette swatch (saturated groups use their own). */
+export function highlightOpacityForColor(color: HighlightColor): number {
+	const hex = normalizeHighlightColor(color);
+	for (const palette of HIGHLIGHT_PALETTES) {
+		const opacity = PALETTE_OPACITY[palette.id];
+		if (
+			opacity !== undefined &&
+			palette.colors.some((swatch) => swatch.hex === hex)
+		) {
+			return opacity;
+		}
+	}
+	return BASE_OPACITY;
 }
 
-/** Coerce an arbitrary stored color string to a known palette key. */
+const LEGACY_COLOR_KEYS: Record<string, string> = {
+	...DEFAULT_PALETTE_HEX,
+};
+
+/** Parse a hex color or legacy preset key into a normalized hex value. */
+export function highlightHexOf(
+	value: string | null | undefined,
+): HighlightColor | null {
+	if (!value) return null;
+	const raw = value.trim().toLowerCase();
+	const legacy = LEGACY_COLOR_KEYS[raw];
+	if (legacy) return legacy;
+	if (/^#[0-9a-f]{6}$/.test(raw)) return raw;
+	if (/^#[0-9a-f]{3}$/.test(raw)) {
+		const [r, g, b] = raw.slice(1).split("");
+		return `#${r}${r}${g}${g}${b}${b}`;
+	}
+	return null;
+}
+
+/** Coerce an arbitrary stored color string to a hex value. */
 export function normalizeHighlightColor(
 	color: string | undefined,
 ): HighlightColor {
-	return HIGHLIGHT_COLORS.includes(color as HighlightColor)
-		? (color as HighlightColor)
-		: DEFAULT_HIGHLIGHT_COLOR;
+	return highlightHexOf(color) ?? DEFAULT_HIGHLIGHT_COLOR;
 }
 
-// Static class maps (Tailwind cannot see dynamically built class names).
-const SWATCH: Record<HighlightColor, string> = {
-	yellow: "bg-amber-400",
-	green: "bg-green-400",
-	blue: "bg-sky-400",
-	pink: "bg-pink-400",
-	purple: "bg-purple-400",
-};
-
-const BORDER: Record<HighlightColor, string> = {
-	yellow: "border-amber-400",
-	green: "border-green-400",
-	blue: "border-sky-400",
-	pink: "border-pink-400",
-	purple: "border-purple-400",
-};
-
-/** Solid dot class for the color picker swatch. */
-export function swatchColorClass(color: HighlightColor): string {
-	return SWATCH[color];
+/** Map a stored hex color back to a normalized palette color. */
+export function highlightColorFromHex(hex: string | undefined): HighlightColor {
+	return normalizeHighlightColor(hex);
 }
 
-/** Border-color class matching a highlight color (e.g. quoted-text rule). */
-export function swatchBorderClass(color: HighlightColor): string {
-	return BORDER[color];
+function hexToRgb(hex: string): [number, number, number] {
+	const value = Number.parseInt(hex.slice(1), 16);
+	return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
+
+/** Same fill the annotation layer paints, as an rgba string. */
+export function highlightFill(
+	color: HighlightColor,
+	opacity: number = BASE_OPACITY,
+): string {
+	const [red, green, blue] = hexToRgb(normalizeHighlightColor(color));
+	return `rgba(${red}, ${green}, ${blue}, ${opacity})`;
+}
+
+/** All preset hex values, for the annotation plugin's color presets. */
+export const HIGHLIGHT_HEX_LIST: string[] = [
+	...new Set(
+		HIGHLIGHT_PALETTES.flatMap((palette) =>
+			palette.colors.map((color) => color.hex),
+		),
+	),
+];
 
 /** Hover/edit emphasis overlay color. */
 export function highlightHoverOverlayColor(color: HighlightColor): string {
-	return `${HIGHLIGHT_HEX[color]}80`;
+	return `${normalizeHighlightColor(color)}80`;
 }

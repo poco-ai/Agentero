@@ -9,20 +9,35 @@ pub async fn dictionary_lookup(
     text: String,
     target_lang: String,
 ) -> Result<Vec<DictionaryEntry>, CommandError> {
-    let path = match app.path().resource_dir() {
-        Ok(dir) => dir.join("dictionary/lexicon.sqlite"),
-        Err(e) => return Err(CommandError::from(AppError::message(e.to_string()))),
-    };
+    let path = dictionary_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || lexicon::lookup(&path, &text, &target_lang))
+        .await
+        .map_err(|e| AppError::message(e.to_string()))?
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn dictionary_lookup_many(
+    app: AppHandle,
+    terms: Vec<String>,
+) -> Result<Vec<Vec<DictionaryEntry>>, CommandError> {
+    let path = dictionary_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || lexicon::lookup_many(&path, &terms, "zh-CN"))
+        .await
+        .map_err(|e| AppError::message(e.to_string()))?
+        .map_err(CommandError::from)
+}
+
+fn dictionary_path(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
+    let path = app
+        .path()
+        .resource_dir()
+        .map_err(|e| AppError::message(e.to_string()))?
+        .join("dictionary/lexicon.sqlite");
     let path = if cfg!(debug_assertions) && !path.exists() {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dictionary/lexicon.sqlite")
     } else {
         path
     };
-    match tauri::async_runtime::spawn_blocking(move || lexicon::lookup(&path, &text, &target_lang))
-        .await
-    {
-        Ok(Ok(entries)) => Ok(entries),
-        Ok(Err(e)) => Err(CommandError::from(e)),
-        Err(e) => Err(CommandError::from(AppError::message(e.to_string()))),
-    }
+    Ok(path)
 }

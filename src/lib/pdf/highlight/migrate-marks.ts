@@ -9,7 +9,6 @@ import type { AnnotationTransferItem } from "@embedpdf/plugin-annotation/react";
 
 import { listPdfHighlights } from "@/lib/pdf/highlight/io";
 import {
-	HIGHLIGHT_HEX,
 	HIGHLIGHT_OPACITY,
 	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
@@ -48,7 +47,7 @@ export async function migrateHighlightMarks(
 			pageIndex,
 			rect: unionRectsAll(segmentRects) ?? { origin: { x: 0, y: 0 }, size },
 			segmentRects,
-			strokeColor: HIGHLIGHT_HEX[color],
+			strokeColor: color,
 			opacity: underline ? 1 : HIGHLIGHT_OPACITY,
 			created: new Date(h.createdAt),
 			custom: { app: "agentero", paletteKey: color, quote: h.quote },

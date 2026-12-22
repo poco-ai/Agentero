@@ -35,6 +35,7 @@ import {
 	listenAgentTool,
 	listenAgentUsage,
 	STEERING_STATUS_PHASE,
+	saveCachedAcpCommands,
 } from "@/lib/agent";
 import type {
 	AgentSessionRecord,
@@ -349,10 +350,12 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 		collect(
 			listenAgentCommands((ev) => {
 				if (!scope.isActive()) return;
+				const mapped = mapAcpCommands(ev.commands);
+				saveCachedAcpCommands(ev.agentId, mapped);
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.setAcpCommandsByAgent((prev) => ({
 						...prev,
-						[ev.agentId]: mapAcpCommands(ev.commands),
+						[ev.agentId]: mapped,
 					}));
 				}
 			}),

@@ -31,6 +31,7 @@ import {
 	normalizeEasyScholarRanks,
 } from "@/lib/settings/easy-scholar-ranks";
 import { normalizeFontFamilyValue } from "@/lib/settings/fonts";
+import { isHighlightPaletteId } from "@/lib/settings/highlight-palette";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import {
 	isPaperTreeLabelMode,
@@ -593,6 +594,9 @@ function normalizePartial(
 	if (!isPdfCommentDisplay(merged.pdfCommentDisplay)) {
 		merged.pdfCommentDisplay = DEFAULT_SETTINGS.pdfCommentDisplay;
 	}
+	if (!isHighlightPaletteId(merged.pdfHighlightPalette)) {
+		merged.pdfHighlightPalette = DEFAULT_SETTINGS.pdfHighlightPalette;
+	}
 	merged.libraryColumns = normalizeLibraryColumns(merged.libraryColumns);
 	if (typeof parsed.autoPaperReader !== "boolean") {
 		merged.autoPaperReader = DEFAULT_SETTINGS.autoPaperReader;
@@ -826,6 +830,7 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 			const visible = (item as { visible?: unknown }).visible;
 			const width = (item as { widthRem?: unknown }).widthRem;
 			const dateFormat = (item as { dateFormat?: unknown }).dateFormat;
+			const showText = (item as { showText?: unknown }).showText;
 			saved.push({
 				key: k,
 				visible: typeof visible === "boolean" ? visible : true,
@@ -835,6 +840,7 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 				...(k === "date" && dateFormat === "year"
 					? { dateFormat: "year" as const }
 					: {}),
+				...(k === "progress" && showText === true ? { showText: true } : {}),
 			});
 		}
 	}
@@ -873,6 +879,11 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 
 	for (const c of out) {
 		if (c.key === "title") c.visible = true;
+	}
+	const progressIndex = out.findIndex((c) => c.key === "progress");
+	if (progressIndex > 0) {
+		const [progress] = out.splice(progressIndex, 1);
+		out.unshift(progress);
 	}
 	return out;
 }

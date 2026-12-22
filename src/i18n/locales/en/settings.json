@@ -488,10 +488,61 @@
 		},
 		"editorToolbar": {
 			"label": "Formatting toolbar"
+		},
+		"pdfHighlightPalette": {
+			"label": "Highlight palette",
+			"default": "Default · Soft five",
+			"zotero": "Zotero classic eight",
+			"accessible": "Color-vision friendly six",
+			"extended": "Extended ten"
 		}
 	},
 	"agent": {
 		"title": "Agent",
+		"harness": {
+			"section": "Agentero",
+			"builtinBadge": "Built-in",
+			"providerLabel": "Provider",
+			"modelLabel": "Model",
+			"modelAutoPlaceholder": "Leave empty for default model",
+			"keyLabel": "API Key",
+			"keyPlaceholder": "Paste API key",
+			"baseUrlLabel": "Base URL",
+			"save": "Save",
+			"refreshCredits": "Refresh account key",
+			"refreshModels": "Refresh model list",
+			"statusCreditsReady": "Account Credits ready",
+			"statusCreditsUnavailable": "Key sync failed — click refresh",
+			"statusSignInRequired": "Sign in required",
+			"statusReady": "Ready",
+			"statusLocalReady": "Local",
+			"statusMissingKey": "API key needed",
+			"customEndpointToggle": "Custom API endpoint (proxy / relay)",
+			"categories": {
+				"cloud": "Agentero Cloud",
+				"international": "International",
+				"china": "China",
+				"local": "Local",
+				"custom": "Custom"
+			},
+			"addCustomProvider": "Custom",
+			"customProviderTitle": "Add custom provider",
+			"customNameLabel": "Provider name",
+			"customNamePlaceholder": "e.g. Lab Proxy, OneAPI",
+			"protocolLabel": "API format",
+			"protocols": {
+				"openaiChat": "OpenAI Compatible (Chat)",
+				"openaiResponses": "OpenAI Responses",
+				"anthropic": "Anthropic (Messages)",
+				"gemini": "Google Gemini"
+			},
+			"customBaseUrlPlaceholder": "https://api.example.com/v1",
+			"customModelPlaceholder": "e.g. gpt-4.1, claude-sonnet-4-5",
+			"customKeyPlaceholder": "API key (optional for local)",
+			"createCustomProvider": "Add provider",
+			"cancelCustomProvider": "Cancel",
+			"deleteCustomProvider": "Delete custom provider"
+		},
 		"zhihu": {
 			"section": "Zhihu",
 			"keyLabel": "Access Secret",
@@ -1340,6 +1391,9 @@
 		"secretKey": "Secret access key",
 		"pathStyle": "Path-style addressing",
 		"pathStyleHint": "Keep on for R2 / MinIO; turn off for bucket subdomains.",
+		"userAgent": "User-Agent",
+		"userAgentHint": "Optional. Leave empty by default; set for gateways that require a specific User-Agent (e.g. rclone/v1.70.0).",
+		"mirrorUserAgentPlaceholder": "User-Agent (optional, e.g. rclone/v1.70.0)",
 		"gitRemote": "Repository URL",
 		"gitRemoteHint": "SSH uses your ssh-agent keys. HTTPS does not prompt: store a token with `git credential approve` or your credential helper before connecting.",
 		"gitBranch": "Branch",

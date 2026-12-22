@@ -241,6 +241,8 @@ export type UsePdfTextSelectionOptions = {
 };
 
 export type PdfTextSelection = {
+	/** Visible comparison panes can own selection actions without tab focus. */
+	interactive: boolean;
 	selectionStartPageIndex: number | null;
 	/** Character index under pointer-down. EmbedPDF reorders the range. */
 	selectionStartCharIndex: number | null;
@@ -859,6 +861,7 @@ export function usePdfTextSelection({
 	}, [interactive, selectionMenu, hostRef]);
 
 	return {
+		interactive,
 		selectionStartPageIndex,
 		selectionStartCharIndex,
 		selectionMenu: interactive ? selectionMenu : null,

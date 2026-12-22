@@ -36,6 +36,7 @@ import {
 	selectionSideFromSelection,
 } from "@/lib/agent/selection-side";
 import { publishSelection } from "@/lib/agent/selection-store";
+import { coversSentence } from "@/lib/pdf/highlight/sentence-tint";
 import { LAYOUT_REGION_CLICK_MOVE_TOLERANCE_PX } from "@/lib/pdf/layout/click-guard";
 import {
 	clipElementDragHits,
@@ -184,7 +185,10 @@ export async function locatePages(
 				size.width,
 				size.height,
 			);
-			if (located.length) return located;
+			if (located.length) {
+				pick.glyphRects = located;
+				return located;
+			}
 			// The whole block is the annotation only when the selection is that
 			// block. A sentence that missed the text layer must not fill the block.
 			if (pick.wholeBlock) {
@@ -432,6 +436,25 @@ export function usePdfTranslationSelection({
 						),
 						frames,
 					);
+					if (!coversSentence(resolved.copyText, resolved.paired)) {
+						for (const page of visiblePages) page.sourceHint = true;
+						const pick = resolved.pages[0];
+						if (
+							visiblePages.length === 1 &&
+							resolved.pages.length === 1 &&
+							hits.length === 1 &&
+							hits[0].sentenceIndex !== null &&
+							pick.glyphRects?.length &&
+							pick.locateText === resolved.quote
+						) {
+							visiblePages[0].sourcePair = {
+								source: pick.locateText,
+								translated: resolved.paired,
+								selected: resolved.copyText,
+								glyphs: pick.glyphRects,
+							};
+						}
+					}
 					const pageEl = pageElByIndex(root, pageIndex);
 					const domSelection = window.getSelection();
 					const side = selectionSideFromSelection(domSelection);

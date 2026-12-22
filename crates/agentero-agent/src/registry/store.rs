@@ -3,7 +3,8 @@ use crate::env::{build_child_env, effective_local_agent_env, resolve_command_in_
 use crate::models::{
     default_agent_proxy_url, is_builtin_template, merge_no_proxy, AgentDescriptor,
     AgentRegistryState, AgentTelemetrySummary, AgentTemplate, CatalogAcpStatus, CatalogEntry,
-    CatalogScanResponse, ProbeResult, UpsertAgentRequest, ZHIHU_AGENT_ID,
+    CatalogScanResponse, ProbeResult, UpsertAgentRequest, AGENTERO_AGENT_ID, AGENTERO_HARNESS_ARGS,
+    AGENTERO_HARNESS_COMMAND, ZHIHU_AGENT_ID,
 };
 use crate::registry::bundled;
 use crate::registry::discovery::probe_command;
@@ -673,6 +674,69 @@ fn builtin_agent_descriptor() -> AgentDescriptor {
 
 /// 确保内置 Agent 已注册，使其无需安装/探测即可出现在切换器。返回是否有变更。
 fn ensure_builtin_agents(state: &mut AgentRegistryState) -> bool {
+    let agentero = ensure_agentero_agent(state);
+    let zhihu = ensure_zhihu_agent(state);
+    agentero || zhihu
+}
+
+/// Descriptor of the built-in Agentero Harness. The command is a placeholder:
+/// launch resolves the bundled `agentero-cli` sidecar (see
+/// `acp::client::plan_local_launch`).
+fn agentero_agent_descriptor() -> AgentDescriptor {
+    AgentDescriptor {
+        supports_shell: true,
+        supports_steering: true,
+        id: AGENTERO_AGENT_ID.to_string(),
+        name: "Agentero".to_string(),
+        template: AgentTemplate::Agentero,
+        command: AGENTERO_HARNESS_COMMAND.to_string(),
+        args: AGENTERO_HARNESS_ARGS
+            .iter()
+            .map(|a| a.to_string())
+            .collect(),
+        env: HashMap::new(),
+        available: true,
+        last_error: None,
+        last_probe_ok: None,
+        last_probe_agent_name: None,
+        last_probe_error: None,
+        last_probed_at: None,
+    }
+}
+
+/// Register the built-in harness first in the list and make it the default
+/// when the user has not chosen one. Repairs a drifted row in place (user env
+/// overrides such as `AGENTERO_MODEL_*` are kept).
+fn ensure_agentero_agent(state: &mut AgentRegistryState) -> bool {
+    let mut changed = false;
+    match state.agents.iter_mut().find(|a| a.id == AGENTERO_AGENT_ID) {
+        Some(existing) => {
+            let expected = agentero_agent_descriptor();
+            if existing.template != expected.template
+                || existing.command != expected.command
+                || existing.args != expected.args
+                || !existing.supports_steering
+            {
+                existing.template = expected.template;
+                existing.command = expected.command;
+                existing.args = expected.args;
+                existing.supports_steering = true;
+                changed = true;
+            }
+        }
+        None => {
+            state.agents.insert(0, agentero_agent_descriptor());
+            changed = true;
+        }
+    }
+    if state.default_id.is_none() {
+        state.default_id = Some(AGENTERO_AGENT_ID.to_string());
+        changed = true;
+    }
+    changed
+}
+
+fn ensure_zhihu_agent(state: &mut AgentRegistryState) -> bool {
     match state.agents.iter_mut().find(|a| a.id == ZHIHU_AGENT_ID) {
         Some(existing) => {
             let mut changed = false;
@@ -946,7 +1010,8 @@ fn apply_user_agent_to_agent(agent: &mut AgentDescriptor, user_agent: &str, prov
         | AgentTemplate::MinimaxCode
         | AgentTemplate::MimoCode
         | AgentTemplate::Codebuddy
-        | AgentTemplate::Zhihu => {}
+        | AgentTemplate::Zhihu
+        | AgentTemplate::Agentero => {}
     }
 }
 
@@ -1092,6 +1157,14 @@ fn probe_or_bundled(agent: &mut AgentDescriptor) {
         agent.last_error = None;
         return;
     }
+    // The harness ships inside the app; available whenever the sidecar resolved.
+    if agent.template == AgentTemplate::Agentero {
+        let resolved = crate::install::harness_cli().is_some();
+        agent.available = resolved;
+        agent.last_error =
+            (!resolved).then(|| "bundled agentero-cli sidecar not found".to_string());
+        return;
+    }
     let environment = effective_local_agent_env(agent);
     let availability = local_command_availability(
         &agent.command,
@@ -1113,7 +1186,8 @@ mod tests {
         strip_removed_templates, AGENTERO_USER_AGENT_ENV, ANTHROPIC_CUSTOM_HEADERS_ENV,
     };
     use crate::models::{
-        merge_no_proxy, AgentDescriptor, AgentRegistryState, AgentTemplate, ZHIHU_AGENT_ID,
+        merge_no_proxy, AgentDescriptor, AgentRegistryState, AgentTemplate, AGENTERO_AGENT_ID,
+        ZHIHU_AGENT_ID,
     };
     use std::collections::HashMap;
 
@@ -1121,20 +1195,37 @@ mod tests {
     fn ensure_builtin_agents_injects_and_repairs_idempotently() {
         let mut state = AgentRegistryState::default();
         assert!(ensure_builtin_agents(&mut state));
-        assert_eq!(state.agents.len(), 1);
-        assert_eq!(state.agents[0].id, ZHIHU_AGENT_ID);
-        assert_eq!(state.agents[0].template, AgentTemplate::Zhihu);
-        assert!(state.agents[0].available);
+        assert_eq!(state.agents.len(), 2);
+        // The harness leads the list and becomes the default on a fresh registry.
+        assert_eq!(state.agents[0].id, AGENTERO_AGENT_ID);
+        assert_eq!(state.agents[0].template, AgentTemplate::Agentero);
+        assert_eq!(state.default_id.as_deref(), Some(AGENTERO_AGENT_ID));
+        assert_eq!(state.agents[1].id, ZHIHU_AGENT_ID);
+        assert_eq!(state.agents[1].template, AgentTemplate::Zhihu);
+        assert!(state.agents[1].available);
         // Already present and correct → no change.
         assert!(!ensure_builtin_agents(&mut state));
-        // Drifted row is repaired in place.
-        state.agents[0].template = AgentTemplate::Custom;
-        state.agents[0].available = false;
-        state.agents[0].last_error = Some("stale".to_string());
+        // Drifted rows are repaired in place.
+        state.agents[1].template = AgentTemplate::Custom;
+        state.agents[1].available = false;
+        state.agents[1].last_error = Some("stale".to_string());
+        state.agents[0].command = "something-else".to_string();
         assert!(ensure_builtin_agents(&mut state));
-        assert_eq!(state.agents[0].template, AgentTemplate::Zhihu);
-        assert!(state.agents[0].available);
-        assert!(state.agents[0].last_error.is_none());
+        assert_eq!(state.agents[1].template, AgentTemplate::Zhihu);
+        assert!(state.agents[1].available);
+        assert!(state.agents[1].last_error.is_none());
+        assert_eq!(state.agents[0].args, vec!["agent", "--acp"]);
+        assert_ne!(state.agents[0].command, "something-else");
+    }
+
+    #[test]
+    fn ensure_builtin_agents_keeps_a_user_chosen_default() {
+        let mut state = AgentRegistryState {
+            default_id: Some("catalog-claude".to_string()),
+            ..Default::default()
+        };
+        ensure_builtin_agents(&mut state);
+        assert_eq!(state.default_id.as_deref(), Some("catalog-claude"));
     }
 
     fn legacy_codex_app_server() -> AgentDescriptor {

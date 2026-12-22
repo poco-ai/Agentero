@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useThemePreviews } from "@/hooks/use-theme-previews";
 import { cn } from "@/lib/core/utils";
+import { getHighlightPalette } from "@/lib/pdf/highlight/palette";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import type {
 	AppSettings,
@@ -50,6 +51,10 @@ import {
 	WIKI_EMBED_FONT_SIZE_MAX,
 	WIKI_EMBED_FONT_SIZE_MIN,
 } from "@/lib/settings";
+import {
+	HIGHLIGHT_PALETTE_IDS,
+	type HighlightPaletteId,
+} from "@/lib/settings/highlight-palette";
 import { playCue } from "@/lib/ui/sound";
 import { applyUiTheme } from "@/lib/ui/theme";
 
@@ -74,6 +79,7 @@ export type AppearancePaneProps = {
 	pdfTranslateTab: PdfTranslateTabMode;
 	pdfSentenceHover: boolean;
 	pdfCommentDisplay: PdfCommentDisplay;
+	pdfHighlightPalette: HighlightPaletteId;
 	vimMode: boolean;
 	patch: (p: Partial<AppSettings>) => void;
 };
@@ -99,6 +105,7 @@ function AppearancePaneInner({
 	pdfTranslateTab,
 	pdfSentenceHover,
 	pdfCommentDisplay,
+	pdfHighlightPalette,
 	vimMode,
 	patch,
 }: AppearancePaneProps) {
@@ -653,6 +660,36 @@ function AppearancePaneInner({
 							))}
 						</SelectContent>
 					</Select>
+				</SettingsRow>
+				<SettingsRow label={t("appearance.pdfHighlightPalette.label")}>
+					<div className="flex items-center gap-3">
+						<div className="flex items-center gap-1" aria-hidden>
+							{getHighlightPalette(pdfHighlightPalette).colors.map((swatch) => (
+								<span
+									key={swatch.hex}
+									className="size-2.5 rounded-full ring-1 ring-black/20 dark:ring-white/20"
+									style={{ backgroundColor: swatch.hex }}
+								/>
+							))}
+						</div>
+						<Select
+							value={pdfHighlightPalette}
+							onValueChange={(value) =>
+								patch({ pdfHighlightPalette: value as HighlightPaletteId })
+							}
+						>
+							<SelectTrigger size="sm" className="min-w-[180px] max-w-[240px]">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{HIGHLIGHT_PALETTE_IDS.map((id) => (
+									<SelectItem key={id} value={id}>
+										{t(`appearance.pdfHighlightPalette.${id}`)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
 				</SettingsRow>
 			</SettingsGroup>
 		</>

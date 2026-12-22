@@ -61,5 +61,8 @@ pub mod github_repo;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod locate;
 pub mod marks;
+pub mod ocr_index;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod render;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod text;

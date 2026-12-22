@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, createElement } from "react";
+import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CARD_HOVER_HIDE_MS } from "@/components/viewer/pdf/floating-hover";
@@ -9,6 +9,7 @@ import {
 	type UsePdfCardsOptions,
 	usePdfCards,
 } from "@/components/viewer/pdf/hooks/use-pdf-cards";
+import { usePdfSelectionTranslate } from "@/components/viewer/pdf/hooks/use-pdf-selection-translate";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
 import { workspaceStore } from "@/lib/workspace/store";
@@ -31,8 +32,8 @@ let onCardClose: ReturnType<typeof vi.fn>;
 let options: UsePdfCardsOptions;
 const translation = { kind: "translate", id: "translate" } as const;
 
-function Harness({ active = true }: { active?: boolean }) {
-	cards = usePdfCards({ ...options, isActive: active });
+function Harness() {
+	cards = usePdfCards(options);
 	return null;
 }
 
@@ -48,7 +49,6 @@ beforeEach(async () => {
 	document.body.append(host);
 	onCardClose = vi.fn();
 	options = {
-		isActive: true,
 		hostRef: { current: host },
 		pageTextMapRef: { current: new Map() },
 		threadsRef: { current: [{ id: "ask", anchor } as PdfAskThread] },
@@ -150,13 +150,38 @@ it("closes the previous translation when another opens in the same viewer", asyn
 });
 
 it("closes a translation on deactivation and leaves it closed on return", async () => {
-	await act(async () => cards.openCard(translation));
-	await act(async () => root.render(createElement(Harness, { active: false })));
+	let translate!: ReturnType<
+		typeof usePdfSelectionTranslate
+	>["translateSelection"];
+	function Reader({ interactive }: { interactive: boolean }) {
+		cards = usePdfCards(options);
+		translate = usePdfSelectionTranslate({
+			selection: { interactive, selectionMenu: null, isSelecting: false },
+			autoTranslate: false,
+			cards,
+			paperAbsPath: null,
+			paperRelPath: null,
+			vaultPath: null,
+			onOpenSettings: undefined,
+			translatesRef: options.translatesRef,
+			protectedTranslateIdsRef: useRef(new Set<string>()),
+			setTranslates: vi.fn(),
+			upsertTranslate: (record) => record,
+			activeSessionRef: useRef<string | null>(null),
+		}).translateSelection;
+		return null;
+	}
+	const render = (interactive: boolean) =>
+		act(async () => root.render(createElement(Reader, { interactive })));
+	await render(true);
+	await act(async () => translate({ pinId: translation.id }));
+	expect(cards.activeCard).toEqual(translation);
+	await render(false);
 	expect(cards.activeCard).toBeNull();
 	expect(onCardClose).toHaveBeenCalledExactlyOnceWith(translation);
-	await act(async () => cards.openCard(translation));
+	await act(async () => translate({ pinId: translation.id }));
 	expect(cards.activeCard).toBeNull();
-	await act(async () => root.render(createElement(Harness, { active: true })));
+	await render(true);
 	expect(cards.activeCard).toBeNull();
 });
 

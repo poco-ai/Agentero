@@ -1,4 +1,3 @@
-import fontkit from "@pdf-lib/fontkit";
 import {
 	cleanText,
 	PDFArray,
@@ -12,6 +11,7 @@ import {
 	rgb,
 	StandardFonts,
 } from "pdf-lib";
+import { pdfLibFontkit } from "../fontkit";
 import { visiblePageBox } from "../page-box";
 import type { ReflowFontBytes } from "./fonts";
 import { drawFormulaGlyph, embedFormulaPages } from "./formula-write";
@@ -24,22 +24,22 @@ import type { FontKey, PageLayout, ReflowDocument } from "./types";
  */
 const parsedFonts = new WeakMap<
 	Uint8Array,
-	ReturnType<typeof fontkit.create>
+	ReturnType<typeof pdfLibFontkit.create>
 >();
 const reflowFontOptions = {
 	subset: false,
 	features: { liga: false, clig: false },
 };
 const cachingFontkit = {
-	...fontkit,
+	...pdfLibFontkit,
 	create(bytes: Uint8Array) {
 		const cached = parsedFonts.get(bytes);
 		if (cached) return cached;
-		const font = fontkit.create(bytes);
+		const font = pdfLibFontkit.create(bytes);
 		parsedFonts.set(bytes, font);
 		return font;
 	},
-} as typeof fontkit;
+} as typeof pdfLibFontkit;
 
 function fontSources(
 	fonts: Uint8Array | ReflowFontBytes,
@@ -93,7 +93,7 @@ async function embedUsedFonts(
 					if (codePoint !== undefined) codePoints.add(codePoint);
 				}
 			}
-	pdf.registerFontkit(fontkit);
+	pdf.registerFontkit(pdfLibFontkit);
 	const embedded = new Map<FontKey, ReflowFonts[FontKey]>();
 	for (const [key, codePoints] of used) {
 		const source = sources[key];

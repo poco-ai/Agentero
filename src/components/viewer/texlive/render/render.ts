@@ -1,5 +1,5 @@
 // Drawing rtex display lists (docs/DISPLAY_LIST.md, "Rendering rules") on a 2D canvas.
-import fontkit from "@pdf-lib/fontkit";
+import { createFont, type Font } from "@/lib/pdf/fontkit";
 import type { DisplayList, FontDesc, ImageInfo, Item, Line } from "../protocol";
 import { type FontResource, fontKey, type ImageResource } from "./font-key";
 
@@ -53,7 +53,7 @@ type LoadedFont =
 	| {
 			kind: "sfnt";
 			upem: number;
-			font: ReturnType<typeof fontkit.create>;
+			font: Font;
 			paths: Map<number, Path2D | null>;
 	  }
 	| {
@@ -76,7 +76,7 @@ export class FontStore {
 	add(key: string, res: FontResource): void {
 		if (res.kind === "sfnt") {
 			try {
-				const font = fontkit.create(res.data);
+				const font = createFont(res.data);
 				this.fonts.set(key, {
 					kind: "sfnt",
 					upem: font.unitsPerEm || 1000,

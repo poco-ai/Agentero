@@ -39,6 +39,8 @@ export type SyncBackendConfig = {
 	/** Masked (`***`) on the way out; send the mask back to keep the secret. */
 	secretKey: string;
 	forcePathStyle: boolean;
+	/** Optional custom HTTP User-Agent for S3 gateways with a client allowlist. */
+	userAgent: string;
 	/** WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string;
 	webdavUsername: string;
@@ -136,6 +138,7 @@ export const emptySyncConfig = (
 	accessKey: "",
 	secretKey: "",
 	forcePathStyle: true,
+	userAgent: "",
 	webdavUrl: "",
 	webdavUsername: "",
 	webdavPassword: "",
@@ -192,6 +195,7 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		accessKey: config.accessKey ?? "",
 		secretKey: config.secretKey ?? "",
 		forcePathStyle: config.forcePathStyle ?? true,
+		userAgent: config.userAgent ?? "",
 		webdavUrl: config.webdavUrl ?? "",
 		webdavUsername: config.webdavUsername ?? "",
 		webdavPassword: config.webdavPassword ?? "",

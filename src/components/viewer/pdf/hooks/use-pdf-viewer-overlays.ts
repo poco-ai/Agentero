@@ -115,7 +115,6 @@ export function usePdfViewerOverlays({
 	zoomCapRef,
 	immersiveReading,
 	pdfScrollStrategy,
-	isActive,
 	isRemotePaper,
 	plainViewer,
 	vaultPath,
@@ -148,6 +147,7 @@ export function usePdfViewerOverlays({
 	activeThread,
 	streaming,
 	askError,
+	askStatus,
 	sendAskQuestion,
 	resendAskQuestion,
 	hideAskThread,
@@ -167,7 +167,6 @@ export function usePdfViewerOverlays({
 	zoomCapRef: MutableRefObject<ZoomScope | null>;
 	immersiveReading: boolean;
 	pdfScrollStrategy: string;
-	isActive: boolean;
 	isRemotePaper: boolean;
 	plainViewer: boolean;
 	vaultPath: string | null;
@@ -200,6 +199,7 @@ export function usePdfViewerOverlays({
 	activeThread: PdfAskThread | null;
 	streaming: boolean;
 	askError: string | null;
+	askStatus?: string | null;
 	sendAskQuestion: (question: string) => void;
 	resendAskQuestion: (messageId: string, question: string) => void;
 	hideAskThread: () => void;
@@ -376,6 +376,7 @@ export function usePdfViewerOverlays({
 			paperLink,
 			streaming,
 			error: askError,
+			statusText: askStatus,
 			onSend: sendAskQuestion,
 			onResend: resendAskQuestion,
 			onHide: hideAskThread,
@@ -388,6 +389,7 @@ export function usePdfViewerOverlays({
 			paperLink,
 			streaming,
 			askError,
+			askStatus,
 			sendAskQuestion,
 			resendAskQuestion,
 			hideAskThread,
@@ -420,7 +422,7 @@ export function usePdfViewerOverlays({
 
 	const cardTranslate = useMemo(
 		() => ({
-			record: isActive ? activeTranslate : null,
+			record: activeTranslate,
 			onModeChange: handleTranslateModeChange,
 			streaming: translateStreaming,
 			error: translateError,
@@ -432,7 +434,6 @@ export function usePdfViewerOverlays({
 			onHide: hideActiveCard,
 		}),
 		[
-			isActive,
 			activeTranslate,
 			translateStreaming,
 			translateError,

@@ -64,13 +64,18 @@ impl S3Client {
         } else {
             format!("{}/", cfg.prefix)
         };
+        let user_agent = super::config::validate_s3_user_agent(cfg.user_agent.as_deref())?;
+        let mut builder = http::client_builder()
+            // Fail fast on a dead endpoint instead of hanging a sync
+            // pass; read-timeout only trips on a byte-free window, so
+            // slow-but-alive transfers are unaffected.
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .read_timeout(std::time::Duration::from_secs(60));
+        if let Some(ua) = user_agent {
+            builder = builder.user_agent(ua);
+        }
         Ok(Self {
-            http: http::client_builder()
-                // Fail fast on a dead endpoint instead of hanging a sync
-                // pass; read-timeout only trips on a byte-free window, so
-                // slow-but-alive transfers are unaffected.
-                .connect_timeout(std::time::Duration::from_secs(15))
-                .read_timeout(std::time::Duration::from_secs(60))
+            http: builder
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
             base_url: format!("{scheme}://{host}"),
@@ -529,5 +534,131 @@ mod tests {
     fn uri_encode_escapes_reserved() {
         assert_eq!(uri_encode("a-b_c.d~e"), "a-b_c.d~e");
         assert_eq!(uri_encode("a b/c"), "a%20b%2Fc");
+    }
+
+    fn test_s3_config(endpoint: &str, user_agent: Option<&str>) -> SyncBackendConfig {
+        SyncBackendConfig {
+            endpoint: endpoint.into(),
+            region: "us-east-1".into(),
+            bucket: "vault".into(),
+            access_key: "testkey".into(),
+            secret_key: "testsecret".into(),
+            force_path_style: true,
+            user_agent: user_agent.map(str::to_owned),
+            ..SyncBackendConfig::default()
+        }
+    }
+
+    /// Serve one HTTP/1.1 request on loopback and return the raw request header block.
+    fn serve_s3_once(response: &'static [u8]) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            let header_end = loop {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "client closed before request headers");
+                request.extend_from_slice(&buf[..n]);
+                if let Some(pos) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            stream.write_all(response).unwrap();
+            stream.flush().unwrap();
+            String::from_utf8_lossy(&request[..header_end]).into_owned()
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn s3_client_new_rejects_invalid_user_agent() {
+        for bad in [
+            "rclone/v1.70.0\r\nX-Injected: 1",
+            "rclone/v1.70.0\n",
+            "\r\n",
+            "bad\0ua",
+            "bad\x7fua",
+        ] {
+            let cfg = test_s3_config("http://127.0.0.1:9000", Some(bad));
+            let err = S3Client::new(&cfg)
+                .err()
+                .expect("invalid UA must be rejected")
+                .to_string();
+            assert!(
+                err.contains("User-Agent"),
+                "expected User-Agent error for {bad:?}, got {err}"
+            );
+        }
+        assert!(S3Client::new(&test_s3_config("http://127.0.0.1:9000", Some("   "))).is_ok());
+    }
+
+    #[tokio::test]
+    async fn s3_client_sends_custom_user_agent_and_keeps_sigv4_unsigned_headers_clean() {
+        let body = "<?xml version=\"1.0\"?><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+        let ok_resp: &'static [u8] = Box::leak(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .into_bytes()
+            .into_boxed_slice(),
+        );
+
+        // 1. Configured User-Agent (with surrounding whitespace) is trimmed and sent,
+        //    and is NOT added to SigV4 SignedHeaders.
+        let (endpoint, server) = serve_s3_once(ok_resp);
+        let cfg = test_s3_config(&endpoint, Some("  rclone/v1.70.0  "));
+        let client = S3Client::new(&cfg).unwrap();
+        client.ensure_root().await.unwrap();
+        let raw_headers = server.join().unwrap();
+        let lower = raw_headers.to_ascii_lowercase();
+        assert!(
+            lower
+                .lines()
+                .any(|line| line == "user-agent: rclone/v1.70.0"),
+            "expected exact User-Agent header, got:\n{raw_headers}"
+        );
+        let auth_line = lower
+            .lines()
+            .find(|line| line.starts_with("authorization:"))
+            .expect("missing SigV4 authorization header");
+        assert!(
+            !auth_line.contains("user-agent"),
+            "User-Agent must not appear in SigV4 SignedHeaders: {auth_line}"
+        );
+
+        // 2. Mirror store path (`SyncStore::new` used by `publish_mirror` / `test_mirror_connection`)
+        //    also honors `user_agent`.
+        let (mirror_endpoint, mirror_server) = serve_s3_once(ok_resp);
+        let mirror_cfg = test_s3_config(&mirror_endpoint, Some("rclone/v1.70.0")).normalized();
+        let mirror_store =
+            crate::features::sync::store::SyncStore::new(&mirror_cfg, Path::new(".")).unwrap();
+        mirror_store.ensure_root().await.unwrap();
+        let mirror_headers = mirror_server.join().unwrap().to_ascii_lowercase();
+        assert!(
+            mirror_headers
+                .lines()
+                .any(|line| line == "user-agent: rclone/v1.70.0"),
+            "mirror S3 SyncStore must send custom User-Agent:\n{mirror_headers}"
+        );
+
+        // 3. Omitted or whitespace-only User-Agent preserves default behavior (no forced UA header).
+        for unset in [None, Some("   \t ")] {
+            let (endpoint, server) = serve_s3_once(ok_resp);
+            let client = S3Client::new(&test_s3_config(&endpoint, unset)).unwrap();
+            client.ensure_root().await.unwrap();
+            let raw_headers = server.join().unwrap();
+            let lower = raw_headers.to_ascii_lowercase();
+            assert!(
+                !lower.lines().any(|line| line.starts_with("user-agent:")),
+                "expected no User-Agent header when unset ({unset:?}), got:\n{raw_headers}"
+            );
+        }
     }
 }

@@ -11,7 +11,6 @@
  * and broken layout.
  */
 
-import fontkit from "@pdf-lib/fontkit";
 import {
 	type PDFDocument,
 	type PDFFont,
@@ -25,6 +24,7 @@ import {
 import agenteroAppIconUrl from "@/assets/agentero-app-icon.svg";
 import { dataUrlToUint8Array, loadImage } from "@/lib/markdown/export/capture";
 import type { ExportTextLayer } from "@/lib/markdown/export/text-layer";
+import { pdfLibFontkit } from "@/lib/pdf/fontkit";
 
 /** A4 in PDF points (1/72"). */
 const A4_WIDTH_PT = 595.28;
@@ -140,7 +140,7 @@ export async function buildSearchablePdf(
 	const pageHeightImgPx = A4_HEIGHT_PT / imgPxToPt;
 
 	const pdfDoc = await PDFLibDocument.create();
-	pdfDoc.registerFontkit(fontkit);
+	pdfDoc.registerFontkit(pdfLibFontkit);
 
 	let font: PDFFont;
 	if (opts.fontBytes && opts.fontBytes.byteLength > 0) {

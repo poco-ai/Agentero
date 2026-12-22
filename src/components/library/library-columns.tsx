@@ -3,15 +3,7 @@
  * Each entry pairs header meta (label / width / min-width) with a per-paper
  * cell renderer; the table body just walks visible columns.
  */
-import {
-	ArrowDown,
-	ArrowUp,
-	ArrowUpDown,
-	Circle,
-	CircleCheck,
-	CircleDot,
-	FileWarning,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, FileWarning } from "lucide-react";
 import type { ReactNode } from "react";
 import { LibraryPaperTag } from "@/components/library/library-paper-tag";
 import {
@@ -26,6 +18,7 @@ import {
 	type SortKey,
 } from "@/components/library/library-row-utils";
 import { ReadingTitleHeat } from "@/components/library/reading-heatmap";
+import { ReadingStatusIcon } from "@/components/library/reading-status-icon";
 import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	Tooltip,
@@ -184,7 +177,7 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 	);
 }
 
-/** Reading progress: how far the reader got, and the manual finished mark. */
+/** Leading GitHub-style reading mark; label text is optional. */
 function ReadingProgressCell({
 	paper,
 	ctx,
@@ -192,63 +185,79 @@ function ReadingProgressCell({
 	paper: PaperLibraryRow;
 	ctx: CellCtx;
 }) {
-	const state = readingState(ctx.progress);
-	const fraction = readingFraction(ctx.progress);
+	const state = readingState(ctx.progress, paper.is_read);
+	const fraction = readingFraction(ctx.progress, paper.is_read);
 	const pages =
-		ctx.progress && ctx.progress.pageCount > 0
+		state === "reading" && ctx.progress && ctx.progress.pageCount > 0
 			? ctx.t("papersLibrary.progressPages", {
 					read: Math.min(ctx.progress.furthestPage, ctx.progress.pageCount),
 					total: ctx.progress.pageCount,
 				})
 			: null;
 	const toggle = ctx.onToggleFinished;
-	const Icon =
-		state === "read" ? CircleCheck : state === "reading" ? CircleDot : Circle;
+	const stateLabel = ctx.t(`papersLibrary.progressState.${state}`);
+	const actionLabel = ctx.t(
+		state === "read"
+			? "papersLibrary.progressMarkUnread"
+			: "papersLibrary.progressMarkRead",
+	);
+	const hint = pages ? `${stateLabel} · ${pages}` : stateLabel;
+	const icon = <ReadingStatusIcon state={state} fraction={fraction} />;
+	const tone =
+		state === "read"
+			? "text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-500"
+			: state === "reading"
+				? "text-blue-500 hover:bg-blue-500/10 dark:text-blue-400"
+				: "text-yellow-500 hover:bg-yellow-500/10 dark:text-yellow-400";
 	return (
-		<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
-			<div className="flex min-w-0 items-center gap-2">
+		<td
+			className={cn(
+				"min-w-0 max-w-0 overflow-hidden py-2.5",
+				ctx.progressShowText ? "px-3" : "px-0",
+			)}
+		>
+			<div
+				className={cn(
+					"flex min-w-0 items-center",
+					ctx.progressShowText ? "gap-2.5" : "justify-center",
+				)}
+			>
 				{toggle ? (
 					<button
 						type="button"
 						className={cn(
-							"shrink-0 rounded-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-							state === "read"
-								? "text-emerald-600 dark:text-emerald-500"
-								: "text-muted-foreground hover:text-foreground",
+							"shrink-0 rounded-full p-0 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+							tone,
 						)}
-						aria-label={ctx.t(
-							state === "read"
-								? "papersLibrary.progressMarkUnread"
-								: "papersLibrary.progressMarkRead",
-						)}
-						title={ctx.t(
-							state === "read"
-								? "papersLibrary.progressMarkUnread"
-								: "papersLibrary.progressMarkRead",
-						)}
+						aria-label={`${actionLabel} · ${hint}`}
+						title={`${actionLabel} · ${hint}`}
 						onClick={(event) => {
 							// The row itself opens the paper.
 							event.stopPropagation();
 							toggle(paper, state !== "read");
 						}}
 					>
-						<Icon className="size-4" aria-hidden />
+						{icon}
 					</button>
 				) : (
-					<Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+					<span className={cn("shrink-0", tone)} title={hint}>
+						{icon}
+					</span>
 				)}
-				<span className="flex min-w-0 flex-1 flex-col gap-1">
-					<span className="h-1 w-full overflow-hidden rounded-full bg-muted">
-						<span
-							className="block h-full rounded-full bg-primary transition-all"
-							style={{ width: `${Math.round(fraction * 100)}%` }}
-						/>
+				{ctx.progressShowText ? (
+					<span className="flex min-w-0 flex-col gap-1">
+						<span className="flex min-w-0 items-center gap-1.5">
+							<span className="truncate text-xs text-foreground/90">
+								{stateLabel}
+							</span>
+							{pages ? (
+								<span className="shrink-0 text-[10px] text-muted-foreground">
+									{pages}
+								</span>
+							) : null}
+						</span>
 					</span>
-					<span className="truncate text-[10px] text-muted-foreground">
-						{ctx.t(`papersLibrary.progressState.${state}`)}
-						{pages ? ` · ${pages}` : ""}
-					</span>
-				</span>
+				) : null}
 			</div>
 		</td>
 	);
@@ -410,7 +419,7 @@ export const COLUMN_META = {
 	progress: {
 		labelKey: "papersLibrary.colProgress",
 		widthWeight: 12,
-		headerClassName: "min-w-[140px]",
+		headerClassName: "min-w-[1.5rem]",
 		render: (p, ctx) => <ReadingProgressCell paper={p} ctx={ctx} />,
 	},
 	citations: {

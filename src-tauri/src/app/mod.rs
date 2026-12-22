@@ -193,6 +193,27 @@ pub fn run() {
         // Windows ACP launches run through the CLI's process-tree wrapper so a
         // launcher's descendants cannot outlive the connection.
         crate::features::agent::acp::launch::init_process_wrapper(resource_dir.as_deref());
+        // Built-in Agentero Harness runs from the bundled CLI sidecar.
+        crate::features::agent::install::init_harness_cli(resource_dir.as_deref());
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            struct AppAccountAuth(tauri::AppHandle);
+            #[async_trait::async_trait]
+            impl crate::features::agent::harness::AccountAuthProvider for AppAccountAuth {
+                fn api_origin(&self) -> String {
+                    crate::app::account::api_origin().to_string()
+                }
+                async fn session_bearer(&self) -> Option<String> {
+                    crate::app::account::session_bearer(&self.0).await
+                }
+            }
+            crate::features::agent::harness::init_account_auth(std::sync::Arc::new(
+                AppAccountAuth(app.handle().clone()),
+            ));
+            tauri::async_runtime::spawn(async {
+                let _ = crate::features::agent::harness::sync_credits_key(false).await;
+            });
+        }
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
         // JobCenter itself lives in features/jobs, alongside the domains it

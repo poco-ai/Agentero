@@ -55,11 +55,13 @@ import {
 	type CellT,
 	comparePaperRows,
 	getDateColumnFormat,
+	getProgressColumnShowText,
 	isMissingLocalPdf,
 	reorderColumns,
 	type SortDir,
 	type SortKey,
 	setDateColumnFormat,
+	setProgressColumnShowText,
 	toggleColumnVisibility,
 } from "@/components/library/library-row-utils";
 import {
@@ -115,7 +117,11 @@ import {
 	refreshLibraryCitations,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
-import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
+import {
+	type GraphRequest,
+	libraryStore,
+	setLibraryPaperIsRead,
+} from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import {
 	type ReadingState,
@@ -125,7 +131,6 @@ import {
 import {
 	loadReadingProgress,
 	readingProgressStore,
-	setReadingFinished,
 } from "@/lib/paper/reading-progress-store";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
@@ -364,8 +369,8 @@ export function PapersLibrary({
 	const toggleFinished = useCallback(
 		(paper: PaperLibraryRow, finished: boolean) => {
 			if (!vaultPath || !paper.path) return;
-			void setReadingFinished(vaultPath, paper.path, finished).catch((error) =>
-				notifyError(error),
+			void setLibraryPaperIsRead(vaultPath, paper.path, finished).catch(
+				(error) => notifyError(error),
 			);
 		},
 		[vaultPath],
@@ -474,6 +479,18 @@ export function PapersLibrary({
 		[columns, onColumnsChange],
 	);
 
+	const progressShowText = useMemo(
+		() => getProgressColumnShowText(columns),
+		[columns],
+	);
+	const handleProgressShowTextChange = useCallback(
+		(showText: boolean) => {
+			if (!onColumnsChange) return;
+			onColumnsChange(setProgressColumnShowText(columns, showText));
+		},
+		[columns, onColumnsChange],
+	);
+
 	const resetColumns = useCallback(() => {
 		onColumnsChange?.(DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })));
 	}, [onColumnsChange]);
@@ -572,7 +589,8 @@ export function PapersLibrary({
 		if (readingFilter !== "all") {
 			filtered = filtered.filter(
 				({ paper }) =>
-					readingState(progressByPath.get(paper.path ?? "")) === readingFilter,
+					readingState(progressByPath.get(paper.path ?? ""), paper.is_read) ===
+					readingFilter,
 			);
 		}
 		if (showCards && !filtering) {
@@ -585,11 +603,15 @@ export function PapersLibrary({
 			// Progress lives outside the cached row (it changes while reading),
 			// so it gets its own comparator over the live map.
 			const value = (row: (typeof copy)[number]) =>
-				readingSortValue(progressByPath.get(row.paper.path ?? ""));
+				readingSortValue(
+					progressByPath.get(row.paper.path ?? ""),
+					row.paper.is_read,
+				);
 			copy.sort((a, b) => {
-				const cmp = value(a) - value(b);
-				if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
-				return comparePaperRows(a, b, "title", "asc");
+				const left = value(a);
+				const right = value(b);
+				if (left === right) return comparePaperRows(a, b, "title", "asc");
+				return sortDir === "asc" ? left - right : right - left;
 			});
 			return copy;
 		}
@@ -785,6 +807,7 @@ export function PapersLibrary({
 			| "onCellCopy"
 			| "easyScholarRanks"
 			| "dateFormat"
+			| "progressShowText"
 			| "onToggleFinished"
 		>
 	>(
@@ -793,9 +816,17 @@ export function PapersLibrary({
 			onCellCopy,
 			easyScholarRanks,
 			dateFormat,
+			progressShowText,
 			onToggleFinished: toggleFinished,
 		}),
-		[t, onCellCopy, easyScholarRanks, dateFormat, toggleFinished],
+		[
+			t,
+			onCellCopy,
+			easyScholarRanks,
+			dateFormat,
+			progressShowText,
+			toggleFinished,
+		],
 	);
 
 	/** Selected papers, resolved on action only (never per marquee frame). */
@@ -807,6 +838,30 @@ export function PapersLibrary({
 				)
 				.map((row) => row.paper),
 		[],
+	);
+
+	const updateSelectedFinished = useCallback(
+		(finished: boolean) => {
+			const paths = collectSelectedPapers()
+				.map((paper) => paper.path)
+				.filter((path): path is string => Boolean(path));
+			if (!paths.length || !vaultPath) return;
+			void Promise.allSettled(
+				paths.map((path) => setLibraryPaperIsRead(vaultPath, path, finished)),
+			).then((results) => {
+				const failed = results.filter((result) => result.status === "rejected");
+				if (failed.length > 0) {
+					notifyError(
+						t("papersLibrary.selection.progressFailed", {
+							count: failed.length,
+						}),
+					);
+					return;
+				}
+				clearSelection();
+			});
+		},
+		[clearSelection, collectSelectedPapers, t, vaultPath],
 	);
 
 	const absPathsForPapers = useCallback(
@@ -1441,6 +1496,8 @@ export function PapersLibrary({
 						onToggleColumn={toggleColumn}
 						dateFormat={dateFormat}
 						onDateFormatChange={handleDateFormatChange}
+						progressShowText={progressShowText}
+						onProgressShowTextChange={handleProgressShowTextChange}
 						onResetColumns={resetColumns}
 						onColumnReorder={handleColumnReorder}
 						onColumnResize={resizeColumn}
@@ -1455,16 +1512,27 @@ export function PapersLibrary({
 							{LIBRARY_SKELETON_ROW_KEYS.map((key, rowIndex) => (
 								<tr key={key} className="border-border/40 border-b">
 									{selectionActive ? <td className="w-8 min-w-8 p-0" /> : null}
-									{visibleColumns.map((col, colIndex) => (
-										<td key={col.key} className="px-3 py-2.5">
+									{visibleColumns.map((col) => (
+										<td
+											key={col.key}
+											className={
+												col.key === "progress" && !progressShowText
+													? "px-0 py-2.5"
+													: "px-3 py-2.5"
+											}
+										>
 											<Skeleton
 												className={cn(
-													"h-3",
-													colIndex === 0
-														? rowIndex % 3 === 0
-															? "w-3/5"
-															: "w-2/3"
-														: "w-12",
+													col.key === "progress" && !progressShowText
+														? "mx-auto size-4 rounded-full"
+														: cn(
+																"h-3",
+																col.key === "title"
+																	? rowIndex % 3 === 0
+																		? "w-3/5"
+																		: "w-2/3"
+																	: "w-12",
+															),
 												)}
 											/>
 										</td>
@@ -1576,6 +1644,16 @@ export function PapersLibrary({
 							broadcastAgentAttachContext(paths);
 							presentAgentComposer();
 						}}
+						onMarkRead={
+							vaultPath && isTauri() && canEditMeta
+								? () => updateSelectedFinished(true)
+								: undefined
+						}
+						onMarkUnread={
+							vaultPath && isTauri() && canEditMeta
+								? () => updateSelectedFinished(false)
+								: undefined
+						}
 						onExportCitations={
 							vaultPath && isTauri() && canEditMeta
 								? () => openExportPanel("selection")

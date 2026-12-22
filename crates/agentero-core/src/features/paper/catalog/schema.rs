@@ -20,6 +20,8 @@
 //! - v14: `paper_reading_progress` — how far the reader got in each paper's PDF
 //!   and whether they marked it finished (side table: recording a page must
 //!   not bump `papers.updated_at` and reorder the library)
+//! - v15: merge the duplicate finished flag into `papers.is_read`, leaving
+//!   only PDF page statistics in `paper_reading_progress`
 
 use crate::error::AppError;
 use crate::sqlite::MigrationStep;
@@ -30,7 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Current catalog schema version written to `schema_meta`.
-pub const SCHEMA_VERSION: i32 = 14;
+pub const SCHEMA_VERSION: i32 = 15;
 
 const DDL_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -331,7 +333,7 @@ pub fn with_catalog<T>(
 
 /// Migration ladder, applied by [`crate::sqlite::run_migrations`] (per-step
 /// version re-read, stamping, `newer than app` guard).
-const MIGRATION_STEPS: [MigrationStep; 14] = [
+const MIGRATION_STEPS: [MigrationStep; SCHEMA_VERSION as usize] = [
     MigrationStep::batch(1, DDL_V1),
     // SQLite ADD COLUMN is not fully batch-safe across existing cols; the
     // v2–v4 entries run one-by-one and ignore duplicate-column errors.
@@ -348,6 +350,7 @@ const MIGRATION_STEPS: [MigrationStep; 14] = [
     MigrationStep::batch(12, MIGRATE_V11_TO_V12),
     MigrationStep::script_tolerant(13, MIGRATE_V12_TO_V13),
     MigrationStep::script(14, MIGRATE_V13_TO_V14),
+    MigrationStep::custom(15, migrate_v15),
 ];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {
@@ -358,6 +361,32 @@ fn migrate(conn: &Connection) -> Result<(), AppError> {
         &MIGRATION_STEPS,
         set_schema_version,
     )
+}
+
+fn migrate_v15(conn: &Connection) -> Result<(), AppError> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    // Another writer may have migrated between the ladder's version read and
+    // this write reservation. Checking the column also makes a retry safe.
+    let has_finished: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('paper_reading_progress') WHERE name='finished')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_finished {
+        // v14 inserted finished=0 on ordinary page turns, so a zero cannot
+        // reliably clear a legacy mark. Preserve a positive mark from either
+        // source without changing the paper's timestamp or its progress.
+        tx.execute_batch(
+            "UPDATE papers SET is_read = 1
+             WHERE is_read = 0 AND path IN
+                 (SELECT path FROM paper_reading_progress WHERE finished <> 0);
+             ALTER TABLE paper_reading_progress DROP COLUMN finished;",
+        )?;
+    }
+    // The schema change and stamp must become visible together to other apps.
+    set_schema_version(&tx, 15)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// v7: data-only migration inside one transaction. Legacy writers emitted

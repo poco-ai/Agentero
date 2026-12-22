@@ -1,5 +1,5 @@
 import { Sparkles } from "lucide-react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useEffect, useRef } from "react";
 import { cleanSkillDisplayName } from "@/components/agent/composer/composer-inline-dom";
 import { COMPOSER_MENU_SURFACE } from "@/components/agent/composer/composer-menu-surface";
 import { PopoverContent } from "@/components/ui/popover";
@@ -99,15 +99,29 @@ export function ComposerSlashMenu({
 	onAttachSlashCommand: (command: AcpCommand) => void;
 	onSlashActiveIndexChange: (index: number) => void;
 }) {
+	const listRef = useRef<HTMLDivElement | null>(null);
+
+	useEffect(() => {
+		if (slashOptions.length === 0) return;
+		const activeItem = listRef.current?.querySelector<HTMLElement>(
+			`#agent-slash-option-${slashActiveIndex}`,
+		);
+		activeItem?.scrollIntoView({ block: "nearest" });
+	}, [slashActiveIndex, slashOptions.length]);
+
 	return (
 		<PopoverContent
+			ref={listRef}
 			id="agent-slash-menu"
 			role="listbox"
 			side="top"
 			align="start"
 			sideOffset={8}
 			{...menuContentProps}
-			className={COMPOSER_MENU_SURFACE}
+			className={cn(
+				COMPOSER_MENU_SURFACE,
+				"max-h-[min(22rem,var(--radix-popover-content-available-height))] overflow-y-auto overscroll-contain",
+			)}
 		>
 			{slashOptions.map((command, index) => {
 				const isSkill = command.kind === "skill";
@@ -119,7 +133,7 @@ export function ComposerSlashMenu({
 						role="option"
 						aria-selected={slashActiveIndex === index}
 						className={cn(
-							"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm focus-visible:outline-none",
+							"flex w-full shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm focus-visible:outline-none",
 							slashActiveIndex === index ? "bg-muted" : "hover:bg-muted/70",
 						)}
 						onMouseEnter={() => onSlashActiveIndexChange(index)}

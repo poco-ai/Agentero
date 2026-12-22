@@ -5,7 +5,6 @@ import { getKatexHtml } from "@/lib/math/katex-cache";
 import { proseMathMatches } from "@/lib/paper/title-math";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import {
-	HIGHLIGHT_HEX,
 	highlightFill,
 	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
@@ -172,7 +171,7 @@ function marked(
 							mark.kind === "underline"
 								? {
 										textDecoration: "underline",
-										textDecorationColor: HIGHLIGHT_HEX[color],
+										textDecorationColor: color,
 										textDecorationThickness: "2px",
 										textUnderlineOffset: "3px",
 									}

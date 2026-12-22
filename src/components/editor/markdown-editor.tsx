@@ -44,8 +44,8 @@ import {
 } from "@/components/editor/overlays/html-preview-panel";
 import { SlashCommandMenu } from "@/components/editor/overlays/slash-command-menu";
 import {
-	MINIMUM_TOC_HEADINGS,
 	queryTocHeadings,
+	shouldShowToc,
 	TocSidebar,
 } from "@/components/editor/overlays/toc-sidebar";
 import { WikiLinkSuggestion } from "@/components/editor/overlays/wiki-link-suggestion";
@@ -210,21 +210,6 @@ function BlockSelectionPublishBridge({ onChange }: { onChange: () => void }) {
 		onChange();
 	}, [onChange, selectedIds]);
 	return null;
-}
-
-/**
- * Headings are top-level blocks, so this counts them without touching leaves —
- * far cheaper than the full walks TocSidebar performs once mounted.
- */
-function hasEnoughHeadings(children: readonly unknown[]): boolean {
-	let count = 0;
-	for (const node of children) {
-		const type = (node as { type?: unknown }).type;
-		if (typeof type !== "string" || !/^h[1-6]$/.test(type)) continue;
-		count += 1;
-		if (count >= MINIMUM_TOC_HEADINGS) return true;
-	}
-	return false;
 }
 
 /** Cmd+A inside a non-editable island (Mermaid preview, embed card) selects that block. */
@@ -551,7 +536,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 
 	const [tocMounted, setTocMounted] = useState(false);
 	const refreshTocMounted = useCallback(() => {
-		setTocMounted(hasEnoughHeadings(editor.children));
+		setTocMounted(shouldShowToc(queryTocHeadings(editor)));
 	}, [editor]);
 
 	const handleChange = useCallback(() => {

@@ -2,7 +2,9 @@ import {
 	normalizeQuoteContext,
 	quoteContextFromText,
 } from "@/lib/agent/selection-context";
+import { alignSourceHighlight } from "@/lib/pdf/highlight/word-alignment";
 import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
+import { loadSettings } from "@/lib/settings/store";
 /**
  * Selection actions (highlight / note / copy / ask / add-to-chat / translate).
  *
@@ -99,54 +101,81 @@ export function usePdfSelectionActions({
 	const selectionMenuRef = useRef(selectionMenu);
 	selectionMenuRef.current = selectionMenu;
 
+	const activeDoc = useRef(docId);
+	useEffect(() => {
+		activeDoc.current = docId;
+		return () => {
+			activeDoc.current = "";
+		};
+	}, [docId]);
+	const saveMark = useCallback(
+		async (
+			draft: Parameters<PdfSelectionActions["handleCommitSelectionNote"]>[0],
+			color: HighlightColor,
+			comment?: string,
+		) => {
+			let { pages, quote, visiblePages, shape } = draft;
+			const visible = visiblePages?.[0];
+			if (
+				visible?.sourcePair &&
+				shape !== "underline" &&
+				loadSettings().translate.dictionary.mode !== "off"
+			) {
+				const match = await alignSourceHighlight(visible);
+				if (activeDoc.current !== docId) return;
+				if (match) {
+					pages = [match.page];
+					quote = match.quote;
+					visiblePages = [
+						{ pageIndex: visible.pageIndex, rects: visible.rects },
+					];
+				}
+			}
+			const write = () => {
+				const [first] = createHighlights(
+					pages,
+					color,
+					quote,
+					visiblePages,
+					shape,
+				);
+				if (first && comment)
+					updateHighlightComment(first.pageIndex, first.id, comment);
+			};
+			if (comment) runAnnotationBatch(write);
+			else write();
+		},
+		[createHighlights, updateHighlightComment, runAnnotationBatch, docId],
+	);
+
 	const handleHighlight = useCallback(
 		(color: HighlightColor, shape: PdfTextMarkupKind) => {
 			const menu = selectionMenuRef.current;
 			if (!menu?.pages.length) return;
-			createHighlights(
-				menu.pages,
+			void saveMark(
+				{
+					pages: menu.pages,
+					quote: menu.anchor.quote ?? "",
+					visiblePages: menu.visiblePages,
+					shape,
+				},
 				color,
-				menu.anchor.quote ?? "",
-				menu.visiblePages,
-				shape,
 			);
 			closeSelectionMenu();
 		},
-		[createHighlights, closeSelectionMenu],
+		[saveMark, closeSelectionMenu],
 	);
 
-	const handleCommitSelectionNote = useCallback(
-		(
-			draft: {
-				pages: FormattedSelection[];
-				quote: string;
-				shape?: PdfTextMarkupKind;
-				visiblePages?: readonly VisibleSelectionPage[];
-			},
-			comment: string,
-		) => {
+	const handleCommitSelectionNote = useCallback<
+		PdfSelectionActions["handleCommitSelectionNote"]
+	>(
+		(draft, comment) => {
 			const trimmed = comment.trim();
 			if (!trimmed || !draft.pages.length) return;
-			runAnnotationBatch(() => {
-				const created = createHighlights(
-					draft.pages,
-					DEFAULT_HIGHLIGHT_COLOR,
-					draft.quote,
-					draft.visiblePages,
-					draft.shape,
-				);
-				const first = created[0];
-				closeSelectionMenu();
-				if (!first) return;
-				updateHighlightComment(first.pageIndex, first.id, trimmed);
-			});
+			void saveMark(draft, DEFAULT_HIGHLIGHT_COLOR, trimmed);
+			closeSelectionMenu();
 		},
-		[
-			createHighlights,
-			updateHighlightComment,
-			closeSelectionMenu,
-			runAnnotationBatch,
-		],
+		[saveMark, closeSelectionMenu],
 	);
 
 	const handleMenuAsk = useCallback(() => {

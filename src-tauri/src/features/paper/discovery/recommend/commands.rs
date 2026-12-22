@@ -1,12 +1,12 @@
 //! Tauri commands for arXiv daily recommendation.
 
 use super::{
-    last_result, probe_embedding_endpoint, recommend, ProbeEmbeddingResult, RecommendResult,
-    ERR_NO_EMBEDDING,
+    last_result, probe_embedding_endpoint, recommend, resolve_probe_config, ProbeEmbeddingResult,
+    RecommendResult,
 };
 use crate::core::blocking::run_blocking;
 use crate::core::command_util::try_vault;
-use crate::core::error::{AppError, CommandError};
+use crate::core::error::CommandError;
 use crate::features::system::settings::AppSettingsStore;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
@@ -93,40 +93,23 @@ pub async fn probe_embedding(
     // Read managed state before awaiting: the guard must not cross an await.
     let settings = app.state::<AppSettingsStore>();
     let uses_builtin = settings.embedding_is_builtin();
-    let stored = settings.embedding_config();
-    let (base_url, api_key, model) = match stored {
-        Some(triple) => triple,
-        None => return Err(CommandError::from(AppError::message(ERR_NO_EMBEDDING))),
-    };
-    // The built-in key is shared, not the caller's, so an override would let
-    // any webview redirect it to an arbitrary host.
-    let (resolved_base, resolved_key, resolved_model) = if uses_builtin {
-        (base_url, api_key, model)
-    } else {
-        let override_base = args
-            .base_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let override_key = args
-            .api_key
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && !s.chars().all(|c| c == '*'));
-        let override_model = args
-            .model
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+    let (builtin_config, stored_custom) = if uses_builtin {
         (
-            override_base.unwrap_or(&base_url).to_string(),
-            override_key.map(|s| s.to_string()).or(api_key),
-            override_model.unwrap_or(&model).to_string(),
+            settings.embedding_config(),
+            (String::new(), None, String::new()),
         )
+    } else {
+        (None, settings.embedding_custom_fields())
     };
-    if resolved_base.trim().is_empty() || resolved_model.trim().is_empty() {
-        return Err(CommandError::from(AppError::message(ERR_NO_EMBEDDING)));
-    }
+    let (resolved_base, resolved_key, resolved_model) = resolve_probe_config(
+        uses_builtin,
+        builtin_config,
+        stored_custom,
+        args.base_url.as_deref(),
+        args.api_key.as_deref(),
+        args.model.as_deref(),
+    )
+    .map_err(CommandError::from)?;
     match probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model).await {
         Ok(result) => Ok(result),
         Err(e) => Err(CommandError::from(e)),
