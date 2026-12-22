@@ -44,11 +44,12 @@ import {
 	activeJobs,
 	initialActiveJobs,
 	isTerminalJobState,
+	jobSnapshot,
 	refreshJob,
 	subscribeJobs,
 } from "@/lib/jobs/job-store";
 import { joinTaskDetail, paperTaskLabel } from "@/lib/jobs/task-label";
-import { callCommand } from "@/lib/platform/ipc";
+import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
@@ -268,17 +269,25 @@ export async function jobReport(args: {
 	state?: JobState | null;
 	params?: Json | null;
 }): Promise<void> {
-	await callCommand(() =>
-		commands.jobReport({
-			instance: rendererInstance,
-			jobId: args.jobId,
-			progress: args.progress ?? null,
-			phase: args.phase ?? null,
-			error: args.error ?? null,
-			state: args.state ?? null,
-			params: args.params ?? null,
-		} satisfies JobReportArgs),
-	);
+	const current = jobSnapshot(args.jobId);
+	if (current && isTerminalJobState(current.state)) return;
+	try {
+		await callCommand(() =>
+			commands.jobReport({
+				instance: rendererInstance,
+				jobId: args.jobId,
+				progress: args.progress ?? null,
+				phase: args.phase ?? null,
+				error: args.error ?? null,
+				state: args.state ?? null,
+				params: args.params ?? null,
+			} satisfies JobReportArgs),
+		);
+	} catch (error) {
+		// A report dispatched before job:changed can still arrive after the
+		// Host settles the job. Do not turn that race into an executor failure.
+		if ((error as ApiError)?.code !== "job_report_stale") throw error;
+	}
 }
 
 /**
