@@ -17,6 +17,7 @@ use crate::features::catalog::papers::{self, PaperRecord};
 use crate::features::catalog::{get_reading_progress, ReadingProgress};
 use crate::fs::normalize_rel_separators;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -43,6 +44,25 @@ pub struct TrashItem {
     pub reading_progress: BTreeMap<String, ReadingProgress>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub page_counts: BTreeMap<String, i64>,
+}
+
+impl TrashItem {
+    /// v14 manifests may contain a manual mark only in the PDF progress
+    /// snapshot. Promote it before publishing either the row or its sidecar.
+    pub fn catalog_row_for_restore<'a>(&self, row: &'a PaperRecord) -> Cow<'a, PaperRecord> {
+        if !row.is_read
+            && self
+                .reading_progress
+                .get(&row.path)
+                .is_some_and(|p| p.finished)
+        {
+            let mut marked = row.clone();
+            marked.is_read = true;
+            Cow::Owned(marked)
+        } else {
+            Cow::Borrowed(row)
+        }
+    }
 }
 
 /// Durable move intent; old manifests already describe trashed files.
@@ -100,7 +120,7 @@ pub fn restore_catalog(vault: &Path, item: &TrashItem) -> Result<(), AppError> {
     for row in &item.catalog_rows {
         papers::restore_paper(
             vault,
-            row,
+            &item.catalog_row_for_restore(row),
             item.reading_progress.get(&row.path),
             item.page_counts.get(&row.path).copied(),
         )?;
@@ -718,7 +738,8 @@ fn restore_local_entry(
                 if !sidecar.parent().expect("sidecar parent").try_exists()? {
                     continue;
                 }
-                crate::fs::atomic_write(&sidecar, &serde_json::to_vec_pretty(row)?)?;
+                let record = item.catalog_row_for_restore(row);
+                crate::fs::atomic_write(&sidecar, &serde_json::to_vec_pretty(record.as_ref())?)?;
             }
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
@@ -1048,6 +1069,21 @@ mod tests {
             })
             .unwrap();
             let batch = trash_paths(root.path(), &[selected.into()]).unwrap();
+            // v14 stored manual marks only in the progress snapshot. A
+            // watcher rebuilding from the restored sidecar must see the mark.
+            let batch_dir = root.path().join(TRASH_REL).join(&batch.batch_id);
+            let mut manifest = read_manifest(&batch_dir).unwrap();
+            manifest.items[0].reading_progress.insert(
+                path.to_owned(),
+                ReadingProgress {
+                    current_page: 2,
+                    furthest_page: 8,
+                    page_count: 20,
+                    finished: true,
+                    updated_at: crate::time::now_rfc3339_millis(),
+                },
+            );
+            write_manifest(&batch_dir, &manifest).unwrap();
             crate::features::catalog::with_catalog(root.path(), |conn| {
                 conn.execute_batch("CREATE TRIGGER fail_restore BEFORE INSERT ON papers BEGIN SELECT RAISE(FAIL, 'injected'); END;")?;
                 Ok(())
@@ -1064,13 +1100,12 @@ mod tests {
             )
             .unwrap();
             restore_batch(root.path(), &batch.batch_id).unwrap();
-            assert_eq!(
-                papers::get_by_path(root.path(), path)
-                    .unwrap()
-                    .unwrap()
-                    .title,
-                "Latest"
-            );
+            let row = papers::get_by_path(root.path(), path).unwrap().unwrap();
+            assert_eq!(row.title, "Latest");
+            assert!(row.is_read);
+            let progress = get_reading_progress(root.path(), path).unwrap().unwrap();
+            assert_eq!(progress.furthest_page, 8);
+            assert!(progress.finished);
         }
     }
 

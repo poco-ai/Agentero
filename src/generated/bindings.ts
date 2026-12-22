@@ -492,7 +492,7 @@ export const commands = {
 	 * not lost after a Finder/CLI move.
 	 */
 	paperRepath: (args: PaperRepathArgs, options?: InvokeOptions) => typedError<PaperRepathResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_repath", { args }, options)),
-	/** Update catalog `is_read` after paper-reader workflow completes (or reset). */
+	/** Set the shared paper read mark without changing PDF reading progress. */
 	paperSetIsRead: (args: PaperSetIsReadArgs, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_is_read", { args }, options)),
 	/**
 	 * Manually edit paper metadata (patch semantics: only provided fields change,
@@ -547,8 +547,6 @@ export const commands = {
 	 * and a manual "finished" mark is never touched.
 	 */
 	paperReadingProgressSet: (args: PaperReadingProgressSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_progress_set", { args }, options)),
-	/** Mark a paper finished (or back to unfinished); pages read are kept. */
-	paperReadingFinishedSet: (args: PaperReadingFinishedSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_finished_set", { args }, options)),
 	/**
 	 * Full-text search over the Vault's Markdown files. See `services::search`.
 	 *
@@ -8014,13 +8012,6 @@ export type PaperReadingActivityBatchArgs = {
 	paths: string[],
 };
 
-export type PaperReadingFinishedSetArgs = {
-	vaultPath: string,
-	/**  Vault-relative paper folder path. */
-	path: string,
-	finished: boolean,
-};
-
 export type PaperReadingProgressListArgs = {
 	vaultPath: string,
 };
@@ -8751,7 +8742,7 @@ export type ReadingProgress = {
 	furthestPage: number,
 	/**  Pages in the PDF as the reader's viewer counted them; 0 when unknown. */
 	pageCount: number,
-	/**  The reader marked the paper finished (always a deliberate act). */
+	/**  The catalog's `papers.is_read` mark, not a separate progress field. */
 	finished: boolean,
 	updatedAt: string,
 };

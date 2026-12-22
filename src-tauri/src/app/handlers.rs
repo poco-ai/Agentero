@@ -201,7 +201,6 @@ macro_rules! command_list {
             crate::features::paper::catalog::commands::paper_reading_activity_batch,
             crate::features::paper::catalog::commands::paper_reading_progress_list,
             crate::features::paper::catalog::commands::paper_reading_progress_set,
-            crate::features::paper::catalog::commands::paper_reading_finished_set,
             crate::features::markdown::search::commands::vault_search,
             crate::features::markdown::tables::commands::research_table_list,
             crate::features::markdown::tables::commands::research_table_backlinks,

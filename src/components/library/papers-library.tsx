@@ -117,7 +117,11 @@ import {
 	refreshLibraryCitations,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
-import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
+import {
+	type GraphRequest,
+	libraryStore,
+	setLibraryPaperIsRead,
+} from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import {
 	type ReadingState,
@@ -127,7 +131,6 @@ import {
 import {
 	loadReadingProgress,
 	readingProgressStore,
-	setReadingFinished,
 } from "@/lib/paper/reading-progress-store";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
@@ -366,8 +369,8 @@ export function PapersLibrary({
 	const toggleFinished = useCallback(
 		(paper: PaperLibraryRow, finished: boolean) => {
 			if (!vaultPath || !paper.path) return;
-			void setReadingFinished(vaultPath, paper.path, finished).catch((error) =>
-				notifyError(error),
+			void setLibraryPaperIsRead(vaultPath, paper.path, finished).catch(
+				(error) => notifyError(error),
 			);
 		},
 		[vaultPath],
@@ -586,7 +589,8 @@ export function PapersLibrary({
 		if (readingFilter !== "all") {
 			filtered = filtered.filter(
 				({ paper }) =>
-					readingState(progressByPath.get(paper.path ?? "")) === readingFilter,
+					readingState(progressByPath.get(paper.path ?? ""), paper.is_read) ===
+					readingFilter,
 			);
 		}
 		if (showCards && !filtering) {
@@ -599,11 +603,15 @@ export function PapersLibrary({
 			// Progress lives outside the cached row (it changes while reading),
 			// so it gets its own comparator over the live map.
 			const value = (row: (typeof copy)[number]) =>
-				readingSortValue(progressByPath.get(row.paper.path ?? ""));
+				readingSortValue(
+					progressByPath.get(row.paper.path ?? ""),
+					row.paper.is_read,
+				);
 			copy.sort((a, b) => {
-				const cmp = value(a) - value(b);
-				if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
-				return comparePaperRows(a, b, "title", "asc");
+				const left = value(a);
+				const right = value(b);
+				if (left === right) return comparePaperRows(a, b, "title", "asc");
+				return sortDir === "asc" ? left - right : right - left;
 			});
 			return copy;
 		}
@@ -839,7 +847,7 @@ export function PapersLibrary({
 				.filter((path): path is string => Boolean(path));
 			if (!paths.length || !vaultPath) return;
 			void Promise.allSettled(
-				paths.map((path) => setReadingFinished(vaultPath, path, finished)),
+				paths.map((path) => setLibraryPaperIsRead(vaultPath, path, finished)),
 			).then((results) => {
 				const failed = results.filter((result) => result.status === "rejected");
 				if (failed.length > 0) {

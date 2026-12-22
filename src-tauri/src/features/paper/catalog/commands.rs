@@ -143,7 +143,7 @@ pub struct PaperSetIsReadArgs {
     pub is_read: bool,
 }
 
-/// Update catalog `is_read` after paper-reader workflow completes (or reset).
+/// Set the shared paper read mark without changing PDF reading progress.
 #[tauri::command]
 pub async fn paper_set_is_read(
     app: AppHandle,
@@ -730,32 +730,6 @@ pub async fn paper_reading_progress_set(
                 args.page_count,
             )
         }) {
-            Ok(progress) => Ok(progress),
-            Err(e) => Err(CommandError::from(e)),
-        }
-    })
-    .await
-}
-
-#[derive(Debug, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct PaperReadingFinishedSetArgs {
-    pub vault_path: String,
-    /// Vault-relative paper folder path.
-    pub path: String,
-    pub finished: bool,
-}
-
-/// Mark a paper finished (or back to unfinished); pages read are kept.
-#[tauri::command]
-pub async fn paper_reading_finished_set(
-    args: PaperReadingFinishedSetArgs,
-) -> Result<ReadingProgress, CommandError> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match service::normalize_paper_path(&args.path)
-            .and_then(|path| reading_progress::set_reading_finished(&vault, &path, args.finished))
-        {
             Ok(progress) => Ok(progress),
             Err(e) => Err(CommandError::from(e)),
         }
