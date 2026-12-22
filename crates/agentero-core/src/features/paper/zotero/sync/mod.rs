@@ -59,6 +59,8 @@ pub struct ZoteroSyncResult {
     pub notes_pulled: usize,
     pub annotations_pulled: usize,
     pub notes_pushed: usize,
+    /// Agentero-marked notes whose item key was rewritten so Zotero can upload them.
+    pub keys_repaired: usize,
     pub linkage_backfilled: usize,
     pub conflicts: Vec<SyncConflict>,
     pub errors: Vec<String>,
@@ -134,13 +136,19 @@ pub fn sync_zotero(
 
         if args.push_notes {
             progress(0, 0, "push");
-            match push::push_notes(vault, zotero_dir, &push_candidates, |current, total| {
-                progress(current, total, "push")
-            }) {
-                Ok(report) => {
-                    out.notes_pushed = report.pushed;
+            // A library damaged by an earlier build needs the key repair even
+            // when no NOTES.md changed since the last pass.
+            let needs_repair = push::has_repairable_keys(&conn)?;
+            if !push_candidates.is_empty() || needs_repair {
+                match push::push_notes(vault, zotero_dir, &push_candidates, |current, total| {
+                    progress(current, total, "push")
+                }) {
+                    Ok(report) => {
+                        out.notes_pushed = report.pushed;
+                        out.keys_repaired = report.keys_repaired;
+                    }
+                    Err(e) => out.errors.push(e.to_string()),
                 }
-                Err(e) => out.errors.push(e.to_string()),
             }
         }
         Ok(out)
