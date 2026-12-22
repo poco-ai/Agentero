@@ -5,7 +5,8 @@
 //! - Mandatory timestamped backup of `zotero.sqlite` (+wal/shm) before any
 //!   write; only the newest few backups are kept.
 //! - Only creates/replaces Agentero-marked child notes (marker carries the
-//!   paper id); user-written notes are never touched.
+//!   paper id) and repairs their item keys; user-written notes are never
+//!   touched.
 //! - One transaction for the whole pass; any failure rolls everything back.
 //!
 //! Known boundary (verified against a real Zotero 7 library): `items` /
@@ -15,7 +16,7 @@
 
 use crate::error::AppError;
 use crate::features::paper::zotero::codec;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -36,21 +37,20 @@ pub struct PushCandidate {
 #[derive(Debug, Default)]
 pub struct PushReport {
     pub pushed: usize,
+    pub keys_repaired: usize,
     pub backup_path: Option<String>,
 }
 
 /// Push vault notes into Zotero. See module docs for the safety contract.
+///
+/// Callers decide whether there is work: a pass with no candidates still
+/// repairs keys left behind by earlier builds.
 pub fn push_notes(
     vault: &Path,
     zotero_dir: &Path,
     candidates: &[PushCandidate],
     progress: impl Fn(usize, usize),
 ) -> Result<PushReport, AppError> {
-    if candidates.is_empty() {
-        progress(0, 0);
-        return Ok(PushReport::default());
-    }
-
     let db_path = zotero_dir.join("zotero.sqlite");
     if !db_path.is_file() {
         return Err(AppError::message(
@@ -73,6 +73,7 @@ pub fn push_notes(
 
     let total = candidates.len();
     let tx = conn.unchecked_transaction()?;
+    let keys_repaired = repair_marked_note_keys(&tx)?;
     let mut failures: Vec<String> = Vec::new();
     let mut pushed = 0usize;
     for (idx, cand) in candidates.iter().enumerate() {
@@ -128,6 +129,7 @@ pub fn push_notes(
     progress(total, total);
     Ok(PushReport {
         pushed,
+        keys_repaired,
         backup_path: Some(backup.to_string_lossy().to_string()),
     })
 }
@@ -353,15 +355,103 @@ fn prune_old_backups(backups_dir: &Path) {
     }
 }
 
-/// Fresh 8-char Zotero-style item key (base32 without 0/1/l/o).
+/// Fresh 8-char Zotero item key.
 fn zotero_key() -> String {
-    const ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
     uuid::Uuid::new_v4()
         .as_bytes()
         .iter()
         .take(8)
-        .map(|b| ALPHABET[(b % 32) as usize] as char)
+        .map(|b| KEY_ALPHABET.as_bytes()[(b % 32) as usize] as char)
         .collect()
+}
+
+/// Zotero's base32 key alphabet: uppercase, without 0/1/L/O. The server
+/// answers HTTP 400 `is not a valid item key` for anything else, so a note
+/// carrying a lowercase key can never upload.
+const KEY_ALPHABET: &str = "23456789ABCDEFGHIJKMNPQRSTUVWXYZ";
+
+fn valid_key(key: &str) -> bool {
+    key.len() == 8 && key.chars().all(|c| KEY_ALPHABET.contains(c))
+}
+
+fn key_taken(tx: &Connection, library_id: i64, key: &str) -> Result<bool, AppError> {
+    let found: Option<i64> = tx
+        .query_row(
+            "SELECT itemID FROM items WHERE libraryID = ?1 AND key = ?2",
+            params![library_id, key],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| AppError::message(format!("look up item key {key}: {e}")))?;
+    Ok(found.is_some())
+}
+
+/// A key the server accepts and that is still free in this library. Prefers
+/// the uppercase form of `preferred` so an existing note keeps its identity.
+fn usable_key(tx: &Connection, library_id: i64, preferred: &str) -> Result<String, AppError> {
+    let mut candidate = preferred.to_ascii_uppercase();
+    for _ in 0..16 {
+        if valid_key(&candidate) && !key_taken(tx, library_id, &candidate)? {
+            return Ok(candidate);
+        }
+        candidate = zotero_key();
+    }
+    Err(AppError::message(
+        "could not allocate a free Zotero item key",
+    ))
+}
+
+/// Rewrite the keys of Agentero-marked notes that Zotero's server would
+/// reject. Lowercase keys leave a pushed note stuck at version 0 and stop the
+/// whole library's upload with `Made no progress during upload`. Only marked
+/// notes are touched.
+fn repair_marked_note_keys(tx: &Connection) -> Result<usize, AppError> {
+    let mut stmt = tx
+        .prepare(
+            "SELECT i.itemID, i.libraryID, i.key FROM items i
+             JOIN itemNotes n ON n.itemID = i.itemID
+             WHERE n.note LIKE '%agentero:sync paper=%'",
+        )
+        .map_err(|e| AppError::message(format!("prepare key repair lookup: {e}")))?;
+    let rows: Vec<(i64, i64, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| AppError::message(format!("lookup repairable keys: {e}")))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| AppError::message(format!("read repairable keys: {e}")))?;
+    drop(stmt);
+
+    let mut repaired = 0usize;
+    for (item_id, library_id, key) in rows {
+        if valid_key(&key) {
+            continue;
+        }
+        let next = usable_key(tx, library_id, &key)?;
+        tx.execute(
+            "UPDATE items SET key = ?2 WHERE itemID = ?1",
+            params![item_id, next],
+        )
+        .map_err(|e| AppError::message(format!("repair key of note {item_id}: {e}")))?;
+        repaired += 1;
+    }
+    Ok(repaired)
+}
+
+/// True when this Zotero library still holds Agentero-marked notes whose keys
+/// the server would reject. Read-only, so it is safe on the pull-side copy.
+pub fn has_repairable_keys(conn: &Connection) -> Result<bool, AppError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT i.key FROM items i
+             JOIN itemNotes n ON n.itemID = i.itemID
+             WHERE n.note LIKE '%agentero:sync paper=%'",
+        )
+        .map_err(|e| AppError::message(format!("prepare key check: {e}")))?;
+    let keys: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .map_err(|e| AppError::message(format!("check item keys: {e}")))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| AppError::message(format!("read item keys: {e}")))?;
+    Ok(keys.iter().any(|k| !valid_key(k)))
 }
 
 #[cfg(test)]
@@ -370,11 +460,13 @@ mod tests {
 
     #[test]
     fn zotero_key_shape() {
-        let key = zotero_key();
-        assert_eq!(key.len(), 8);
-        assert!(key
-            .chars()
-            .all(|c| "23456789abcdefghijkmnpqrstuvwxyz".contains(c)));
+        for _ in 0..64 {
+            let key = zotero_key();
+            assert_eq!(key.len(), 8);
+            assert!(valid_key(&key), "{key} is not a Zotero item key");
+            assert!(!key.chars().any(|c| c.is_ascii_lowercase()));
+            assert!(!key.contains(['0', '1', 'L', 'O']));
+        }
     }
 
     #[tokio::test]
@@ -587,6 +679,118 @@ mod tests {
             )
             .unwrap();
         assert_eq!(trashed, 1, "stale marked note reclaimed to trash");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Keys written by earlier builds are lowercase, which Zotero's server
+    /// rejects. A pass with no note changes must still repair them.
+    #[tokio::test]
+    async fn push_repairs_lowercase_keys_without_candidates() {
+        let base = std::env::temp_dir().join(format!(
+            "motif-zkeyfix-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let zdir = base.join("zotero");
+        fs::create_dir_all(&zdir).unwrap();
+        setup_db(&zdir);
+        {
+            let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+            conn.execute(
+                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (7, 28, 1, '9i92uedv')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO itemNotes VALUES (7, 4, '<!-- agentero:sync paper=x -->body<!-- /agentero:sync -->', NULL)",
+                [],
+            )
+            .unwrap();
+            // A user note that happens to have a lowercase key is not ours.
+            conn.execute(
+                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (9, 28, 1, 'aw9agzbt')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO itemNotes VALUES (9, 4, 'user written', NULL)",
+                [],
+            )
+            .unwrap();
+            assert!(has_repairable_keys(&conn).unwrap());
+        }
+        let vault = base.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+
+        let report = push_notes(&vault, &zdir, &[], |_, _| {}).unwrap();
+        assert_eq!(report.pushed, 0);
+        assert_eq!(report.keys_repaired, 1);
+
+        let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+        let key: String = conn
+            .query_row("SELECT key FROM items WHERE itemID = 7", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(key, "9I92UEDV", "uppercase form keeps the note's identity");
+        let body: String = conn
+            .query_row("SELECT note FROM itemNotes WHERE itemID = 7", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(body.contains("body"), "note content must not change");
+        let user_key: String = conn
+            .query_row("SELECT key FROM items WHERE itemID = 9", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(user_key, "aw9agzbt", "user notes are never touched");
+        assert!(!has_repairable_keys(&conn).unwrap());
+        drop(conn);
+
+        // Idempotent: a second pass has nothing left to repair.
+        let again = push_notes(&vault, &zdir, &[], |_, _| {}).unwrap();
+        assert_eq!(again.keys_repaired, 0);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Uppercasing can land on a key another item already holds; the repair
+    /// must then allocate a different valid key instead of failing.
+    #[tokio::test]
+    async fn push_key_repair_allocates_a_free_key_on_collision() {
+        let base = std::env::temp_dir().join(format!(
+            "motif-zkeyclash-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let zdir = base.join("zotero");
+        fs::create_dir_all(&zdir).unwrap();
+        setup_db(&zdir);
+        {
+            let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+            conn.execute(
+                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (7, 28, 1, 'rp8kq8hh')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO itemNotes VALUES (7, 4, '<!-- agentero:sync paper=x -->body<!-- /agentero:sync -->', NULL)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (9, 28, 1, 'RP8KQ8HH')",
+                [],
+            )
+            .unwrap();
+        }
+        let vault = base.join("vault");
+        fs::create_dir_all(&vault).unwrap();
+
+        let report = push_notes(&vault, &zdir, &[], |_, _| {}).unwrap();
+        assert_eq!(report.keys_repaired, 1);
+        let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+        let key: String = conn
+            .query_row("SELECT key FROM items WHERE itemID = 7", [], |r| r.get(0))
+            .unwrap();
+        assert!(valid_key(&key), "got: {key}");
+        assert_ne!(key, "RP8KQ8HH", "must not collide with the existing item");
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -85,6 +85,7 @@ uuid = { workspace = true }
 # Tesseract is the only OCR backend we build; leaving `ocria-nano` off keeps
 # liteparse's default feature set from pulling the ONNX Runtime client in.
 liteparse = { version = "2.23.3", default-features = false, features = ["tesseract"] }
+tesseract-rs = { version = "0.5.2", features = ["build-tesseract"] }
 # The PDFium binding liteparse itself sits on (shared dylib, one global loader).
 # `features::pdf_locate` uses the text engine directly for quote → page rects,
 # bypassing liteparse's layout pass.

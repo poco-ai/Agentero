@@ -16,6 +16,7 @@ impl BodyParseEngine for LocalBodyEngine {
         let (markdown, body_source, body_quality) =
             super::super::run_liteparse_markdown(ctx.pdf_path, ctx.task_id).await?;
         Ok(BodyParseOutcome {
+            reader_hints: None,
             markdown,
             assets: Vec::new(),
             body_source,

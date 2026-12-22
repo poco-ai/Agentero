@@ -24,6 +24,9 @@ use std::time::Duration;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) mod scan;
+
 const PAPER_MD: &str = "PAPER.md";
 
 /// A derived file returned by a body-parse engine alongside its Markdown.
@@ -49,6 +52,8 @@ const PDF_RENDER_WORKER_ARG: &str = "--agentero-internal-pdf-render-worker";
 const PDF_LOCATE_WORKER_ARG: &str = "--agentero-internal-pdf-locate-worker";
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 const PDF_PARSE_TIMEOUT: Duration = Duration::from_secs(120);
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+const PDF_INDEX_WORKER_ARG: &str = "--agentero-internal-pdf-index-worker";
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 const PDF_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -523,6 +528,8 @@ fn pdf_parse_worker_request_from_args(
     };
     let worker_arg = if mode == OsStr::new(PDF_PARSE_WORKER_ARG) {
         PDF_PARSE_WORKER_ARG
+    } else if mode == OsStr::new(PDF_INDEX_WORKER_ARG) {
+        PDF_INDEX_WORKER_ARG
     } else if mode == OsStr::new(PDF_PROBE_WORKER_ARG) {
         PDF_PROBE_WORKER_ARG
     } else if mode == OsStr::new(PDF_RENDER_WORKER_ARG) {
@@ -586,6 +593,14 @@ pub fn try_run_pdf_parse_worker() -> Option<i32> {
                     .map(|pages| PdfProbeWorkerResponse::Ok { pages })
                     .map_err(|error| error.to_string())
                     .and_then(|r| serde_json::to_value(&r).map_err(|e| e.to_string()))
+            } else if request.worker_arg == PDF_INDEX_WORKER_ARG {
+                runtime
+                    .block_on(scan::hosted(
+                        &request.pdf_path,
+                        &request.response_path.with_file_name("request.json"),
+                    ))
+                    .map(|()| serde_json::json!({"status":"ok"}))
+                    .map_err(|e| e.to_string())
             } else if request.worker_arg == PDF_RENDER_WORKER_ARG {
                 let out_dir = request
                     .response_path
@@ -819,6 +834,34 @@ async fn run_liteparse_markdown(
     }
 }
 
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) async fn hosted_index(
+    pdf: &Path,
+    task: Option<&str>,
+    hints: scan::Hints,
+) -> Result<(), AppError> {
+    if !hints.has_regions && crate::features::pdf::ocr_index::cache_path(pdf)?.is_file() {
+        return Ok(());
+    }
+    let (bytes, _dir) = spawn_pdf_worker_with_dir(
+        PDF_INDEX_WORKER_ARG,
+        pdf,
+        task,
+        PDF_PARSE_TIMEOUT,
+        Some(&serde_json::to_string(&hints)?),
+    )
+    .await?;
+    let response: serde_json::Value = serde_json::from_slice(&bytes)?;
+    if response["status"] != "ok" {
+        return Err(AppError::message(
+            response["message"]
+                .as_str()
+                .unwrap_or("OCR indexing failed"),
+        ));
+    }
+    Ok(())
+}
+
 /// Spawn the isolated parser worker in the given mode and return its raw
 /// response bytes. Shared by the body-parse and metadata-probe paths.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -887,6 +930,11 @@ async fn spawn_pdf_worker_with_dir(
         command.env(PDFIUM_LIB_PATH_ENV, dir);
     }
 
+    let progress = worker_dir.join("ocr-progress");
+    if matches!(worker_arg, PDF_PARSE_WORKER_ARG | PDF_INDEX_WORKER_ARG) {
+        command.env("AGENTERO_OCR_PROGRESS", &progress);
+    }
+    let mut last_progress = None;
     let mut child = command
         .spawn()
         .map_err(|error| AppError::message(format!("start isolated PDF parser: {error}")))?;
@@ -903,6 +951,14 @@ async fn spawn_pdf_worker_with_dir(
                 )))?;
             }
             _ = &mut timeout => {
+                // Keep the hang watchdog but allow long books to make progress.
+                if let Ok(stamp)=fs::metadata(&progress).and_then(|m|m.modified()) {
+                    if last_progress!=Some(stamp) {
+                        last_progress=Some(stamp);
+                        timeout.as_mut().reset(tokio::time::Instant::now()+timeout_limit);
+                        continue
+                    }
+                }
                 let _ = child.kill().await;
                 let _ = child.wait().await;
                 return Err(AppError::message(format!(
@@ -1079,49 +1135,79 @@ fn pdf_parse_task_is_cancelled(task_id: Option<&str>) -> bool {
 async fn run_liteparse_markdown_direct(
     pdf_path: &Path,
 ) -> Result<(String, String, String), AppError> {
-    // Read the PDF via std::fs (Unicode-safe on Windows) and hand PDFium an
-    // in-memory buffer. `FPDF_LoadDocument`'s path handling is unreliable for
-    // non-ASCII paths on Windows (e.g. a Chinese `文档` segment in a OneDrive
-    // vault path), which made Zotero-imported papers silently fail to produce
-    // PAPER.md; `FPDF_LoadMemDocument` (used for `PdfInput::Bytes`) has no path
-    // step and is immune.
-    let data = fs::read(pdf_path).map_err(|e| AppError::message(format!("read pdf: {e}")))?;
-
-    // Prefer native text; OCR is best-effort and must not abort the whole parse.
-    let config = LiteParseConfig {
+    let cache = crate::features::pdf::ocr_index::cache_path(pdf_path).ok();
+    // PDFium cannot reliably open Unicode Windows paths (#1119).
+    let input = match pdf_path.to_str() {
+        Some(path) if !cfg!(windows) => liteparse::types::PdfInput::Path(path.into()),
+        _ => liteparse::types::PdfInput::Bytes(fs::read(pdf_path)?),
+    };
+    let mut config = LiteParseConfig {
         ocr_enabled: true,
         ocr_failure_fatal: false,
+        ocr_language: scan::language(false),
+        num_workers: 1,
         output_format: OutputFormat::Markdown,
         image_mode: ImageMode::Off,
         quiet: true,
-        max_pages: 500,
+        max_pages: u32::MAX as usize,
         extract_links: true,
         ..Default::default()
     };
-
-    let parser = LiteParse::new(config);
-
-    // Complexity pre-pass for quality labeling (cheap text-layer only).
-    let needs_ocr = match parser
-        .is_complex(liteparse::types::PdfInput::Bytes(data.clone()))
-        .await
-    {
-        Ok(pages) => pages.iter().any(|p| p.needs_ocr),
-        Err(_) => false,
+    // Only pages without native characters can replace
+    // native selection. LiteParse can also OCR figures on normal text pages.
+    let count = {
+        let lib = liteparse_pdfium::Library::init();
+        let doc = match &input {
+            liteparse::types::PdfInput::Bytes(data) => lib.load_document_from_bytes(data, None),
+            liteparse::types::PdfInput::Path(path) => lib.load_document(path, None),
+        }
+        .map_err(|e| AppError::message(format!("open PDF: {e:?}")))?;
+        let count = doc.page_count().max(0);
+        for i in 0..count {
+            let Ok(page) = doc.page(i) else { continue };
+            if page.text().is_ok_and(|t| t.char_count() == 0) {
+                config
+                    .ocr_page_request_fields
+                    .insert(i as u32 + 1, [("reader_page".into(), i.to_string())].into());
+            }
+        }
+        count as usize
     };
+    let needs_ocr = !config.ocr_page_request_fields.is_empty();
+    let engine = Arc::new(scan::ReaderOcr::new(
+        count,
+        config.ocr_page_request_fields.len() == count,
+    ));
+    let parser = LiteParse::new(config).with_ocr_engine(engine.clone());
 
-    let result = parser
-        .parse_input(liteparse::types::PdfInput::Bytes(data))
-        .await
-        .map_err(|e| AppError::message(format!("liteparse: {e}")))?;
-
+    let err = |e| AppError::message(format!("liteparse: {e}"));
+    let mut markdown = String::new();
+    if needs_ocr {
+        let mut session = parser.open_batch_session(input, 16).await.map_err(err)?;
+        while let Some(batch) = session.next_batch().await.map_err(err)? {
+            if !markdown.is_empty() {
+                markdown.push_str("\n\n");
+            }
+            markdown.push_str(&batch.result.text);
+            scan::heartbeat(batch.end_page as usize);
+        }
+        drop(session);
+        drop(parser);
+        if let (Ok(engine), Some(path)) = (Arc::try_unwrap(engine), cache) {
+            if let Err(e) = engine.index.into_inner().unwrap().publish(&path) {
+                eprintln!("OCR index: {e}");
+            }
+        }
+    } else {
+        markdown = parser.parse_input(input).await.map_err(err)?.text;
+    }
     let (body_source, body_quality) = if needs_ocr {
         ("ocr".to_string(), "low".to_string())
     } else {
         ("pdf".to_string(), "medium".to_string())
     };
 
-    Ok((result.text, body_source, body_quality))
+    Ok((markdown, body_source, body_quality))
 }
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -1365,6 +1451,7 @@ mod tests {
             )
             .unwrap();
             Ok(engines::BodyParseOutcome {
+                reader_hints: None,
                 markdown: "STALE-OCR".into(),
                 assets: vec![],
                 body_source: "vlm".into(),

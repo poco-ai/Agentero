@@ -12,7 +12,7 @@ brew tap poco-ai/agentero
 brew install agentero
 ```
 
-下面三条命令依次查看版本、列出知识库、查看指定知识库的信息（把最后一条的目录换成你自己的）：
+下面三条命令依次查看版本、列出知识库、查看指定知识库的信息（目录换成你自己的）：
 
 ```sh
 agentero --version
@@ -33,7 +33,7 @@ agentero search "method" --in papers/demo --kind body --limit 5 --json
 agentero help paper --json
 ```
 
-用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认只列直接子命令，需要完整命令树时传 `--full`；任意列表或对象输出都支持全局 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
+用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认只列直接子命令，需要完整命令树时传 `--full`；任意列表和对象输出都能用 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
 
 ## 联网查找与导入
 
@@ -48,6 +48,19 @@ agentero paper search "retrieval augmented generation" --plain | head -3 |
 
 `paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果里附核查报告（`report`），其余格式走联网转换。
 
-`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时输出会带上具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试即可。
+`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时会给出具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试。
+
+## 在终端里用内置 Agent
+
+`agentero agent` 直接跑内置 Agent，模型和密钥沿用桌面端 **设置 → Agent** 里那份。
+
+```sh
+agentero agent -p "这篇论文要解决什么问题？"
+agentero agent sessions
+agentero agent models
+agentero agent config
+```
+
+`-p` 跑一轮就打印答案，加 `--json` 改成逐行事件；`sessions` 列出当前知识库的会话，`models` 列出这家供应商可用的模型，`config` 查看生效的模型配置（不含密钥）。`--acp` 供桌面端和编辑器接入，一般不用自己敲。
 
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。

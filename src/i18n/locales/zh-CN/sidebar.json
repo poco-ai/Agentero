@@ -698,6 +698,7 @@
 		"summaryNotesPulled": "为 {{count}} 篇论文补充了笔记",
 		"summaryAnnotationsPulled": "为 {{count}} 篇论文补充了批注",
 		"summaryNotesPushed": "已推送 {{count}} 条笔记到 Zotero",
+		"summaryKeysRepaired": "已修复 {{count}} 条笔记的 Zotero 编号，现在可以正常同步",
 		"summaryUnlinked": "{{count}} 个 Zotero 条目没有对应论文（可用迁移导入）",
 		"summaryErrors": "{{count}} 项失败",
 		"conflictsTitle": "{{count}} 个冲突（已跳过，请手动处理）"

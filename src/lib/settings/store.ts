@@ -5,7 +5,6 @@ import {
 	commands,
 	events,
 } from "@/generated/bindings";
-import { isHighlightPaletteId } from "@/lib/pdf/highlight/palette";
 import { callCommand, fireCommand } from "@/lib/platform/ipc";
 import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
@@ -32,6 +31,7 @@ import {
 	normalizeEasyScholarRanks,
 } from "@/lib/settings/easy-scholar-ranks";
 import { normalizeFontFamilyValue } from "@/lib/settings/fonts";
+import { isHighlightPaletteId } from "@/lib/settings/highlight-palette";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import {
 	isPaperTreeLabelMode,

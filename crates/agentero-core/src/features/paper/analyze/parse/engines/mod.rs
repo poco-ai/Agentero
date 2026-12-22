@@ -20,6 +20,7 @@ mod local;
 /// source of truth for a paper.
 #[derive(Debug, Clone)]
 pub struct BodyParseOutcome {
+    pub(crate) reader_hints: Option<super::scan::Hints>,
     pub markdown: String,
     pub assets: Vec<BodyParseAsset>,
     pub body_source: String,
@@ -165,7 +166,24 @@ pub async fn parse_body_with_engine(
     };
     if engine.id() != "local" {
         match engine.parse(&ctx).await {
-            Ok(outcome) if !outcome.markdown.trim().is_empty() => return Ok(outcome),
+            Ok(mut outcome) if !outcome.markdown.trim().is_empty() => {
+                let mut hints = outcome.reader_hints.take().unwrap_or_default();
+                hints.chinese = outcome
+                    .markdown
+                    .chars()
+                    .take(8192)
+                    .filter(|c| matches!(*c, '一'..='鿿'))
+                    .take(8)
+                    .count()
+                    >= 8;
+                if let Err(error) = super::hosted_index(pdf_path, task_id, hints).await {
+                    if ctx.is_cancelled() {
+                        return Err(error);
+                    }
+                    messages.push(format!("OCR text layer: {error}"));
+                }
+                return Ok(outcome);
+            }
             Ok(_) => messages.push(format!(
                 "{}: empty markdown; falling back to local parser",
                 engine.id()

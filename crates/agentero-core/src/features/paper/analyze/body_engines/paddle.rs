@@ -1,6 +1,7 @@
 //! Paddle body-parse engine: run the shared AI Studio OCR job and join the
 //! per-page markdown carried in the JSONL result.
 
+use super::super::parse::scan::{Hints, Region};
 use crate::error::AppError;
 use crate::features::paper::analyze::layout::hosted::paddle::{
     run_paddle_ocr_job, PaddleJobPurpose,
@@ -40,7 +41,7 @@ impl BodyParseEngine for PaddleBodyEngine {
             .map(str::trim)
             .filter(|m| !m.is_empty())
             .unwrap_or(DEFAULT_PADDLE_BODY_MODEL);
-        let (jsonl, _data_info) = run_paddle_ocr_job(
+        let (jsonl, data_info) = run_paddle_ocr_job(
             ctx.credentials.api_key.as_deref(),
             pdf_bytes,
             file_name,
@@ -51,13 +52,14 @@ impl BodyParseEngine for PaddleBodyEngine {
             &|| ctx.is_cancelled(),
         )
         .await?;
-        let markdown = markdown_from_jsonl(&jsonl);
+        let (markdown, hints) = parse_body(&jsonl, data_info.as_ref());
         if markdown.trim().is_empty() {
             return Err(AppError::message(format!(
                 "Paddle model `{model}` returned no markdown content"
             )));
         }
         Ok(BodyParseOutcome {
+            reader_hints: Some(hints),
             markdown,
             assets: Vec::new(),
             body_source: "paddle".to_string(),
@@ -66,36 +68,102 @@ impl BodyParseEngine for PaddleBodyEngine {
     }
 }
 
-/// Join per-page markdown from the PP-StructureV3 JSONL result. Tolerant to
-/// schema drift: `markdown.text`, a plain `markdown` string, then the
-/// `prunedResult.parsing_res_list[].block_content` blocks.
+#[cfg(test)]
 fn markdown_from_jsonl(jsonl: &str) -> String {
-    let mut pages: Vec<String> = Vec::new();
-    for line in jsonl.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(line_value) = serde_json::from_str::<Value>(line) else {
+    parse_body(jsonl, None).0
+}
+
+// A JSONL record can contain several pages. The rendered sizes in its
+// dataInfo are record-local, while the index must span the entire PDF.
+fn parse_body(jsonl: &str, info: Option<&Value>) -> (String, Hints) {
+    use super::super::layout::hosted::paddle::{page_rendered_size, parse_rendered_pages};
+    let mut pages = Vec::new();
+    let mut hints = Hints::default();
+    let sizes = parse_rendered_pages(info);
+    let mut index = 0;
+    for line in jsonl.lines().filter(|l| !l.trim().is_empty()) {
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        let result = line_value
-            .get("result")
-            .cloned()
-            .unwrap_or_else(|| line_value.clone());
-        let Some(results) = result.get("layoutParsingResults").and_then(Value::as_array) else {
+        let result = value.get("result").unwrap_or(&value);
+        let Some(results) = result["layoutParsingResults"].as_array() else {
             continue;
         };
-        for page in results {
-            if let Some(text) = page_markdown(page) {
-                let text = text.trim();
-                if !text.is_empty() {
-                    pages.push(text.to_string());
+        let local = result.get("dataInfo");
+        let local_sizes = parse_rendered_pages(local);
+        for (i, page) in results.iter().enumerate() {
+            if let Some(text) = page_markdown(page).filter(|t| !t.trim().is_empty()) {
+                pages.push(text.trim().to_owned());
+            }
+            let pruned = &page["prunedResult"];
+            let size = pruned["width"]
+                .as_u64()
+                .zip(pruned["height"].as_u64())
+                .filter(|&(w, h)| w > 0 && h > 0)
+                .map(|(w, h)| (w as u32, h as u32))
+                .or_else(|| {
+                    let (w, h, _) = if local_sizes.get(i).is_some() {
+                        page_rendered_size(page, local, &local_sizes, i)
+                    } else {
+                        page_rendered_size(page, info, &sizes, index)
+                    };
+                    w.zip(h)
+                });
+            if let Some((w, h)) = size.filter(|&(w, h)| w > 0 && h > 0) {
+                let regions = body_regions(pruned, w as f32, h as f32);
+                if !regions.is_empty() {
+                    hints.lines.insert(index, regions);
                 }
             }
+            index += 1;
         }
     }
-    pages.join("\n\n")
+    hints.has_regions = true;
+    (pages.join("\n\n"), hints)
+}
+
+// VL sometimes puts a group's entire text in the first block, leaving
+// continuation rectangles empty (notably around illustrations).
+fn body_regions(pruned: &Value, w: f32, h: f32) -> Vec<Region> {
+    let mut groups = std::collections::HashMap::<u64, usize>::new();
+    let mut regions = Vec::<Region>::new();
+    for block in pruned["parsing_res_list"].as_array().into_iter().flatten() {
+        if !matches!(
+            block["block_label"].as_str(),
+            Some(
+                "text"
+                    | "paragraph_title"
+                    | "doc_title"
+                    | "abstract"
+                    | "reference"
+                    | "vertical_text"
+                    | "list"
+            )
+        ) {
+            continue;
+        }
+        let Ok([l, t, r, b]) = serde_json::from_value::<[f32; 4]>(block["block_bbox"].clone())
+        else {
+            continue;
+        };
+        let rect = [l / w, t / h, r / w, b / h].map(|v| v.clamp(0., 1.));
+        if rect[0] >= rect[2] || rect[1] >= rect[3] {
+            continue;
+        }
+        let text = block["block_content"].as_str().unwrap_or("").trim();
+        let group = block["group_id"].as_u64();
+        if text.is_empty() {
+            if let Some(&i) = group.and_then(|g| groups.get(&g)) {
+                regions[i].boxes.push(rect);
+            }
+        } else {
+            if let Some(g) = group {
+                groups.insert(g, regions.len());
+            }
+            regions.push(Region::new(text.to_owned(), rect));
+        }
+    }
+    regions
 }
 
 fn page_markdown(page: &Value) -> Option<String> {
