@@ -102,6 +102,7 @@ impl BodyParseEngine for OpenAiVlmBodyEngine {
         let (pages, guard) = run_liteparse_render_pngs(ctx.pdf_path, ctx.task_id).await?;
         let markdown = ocr_rendered_pages(&pages, guard.path(), ctx, &target).await?;
         Ok(BodyParseOutcome {
+            reader_hints: None,
             markdown,
             assets: Vec::new(),
             body_source: "vlm".to_string(),
