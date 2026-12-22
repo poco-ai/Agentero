@@ -50,4 +50,17 @@ agentero paper search "retrieval augmented generation" --plain | head -3 |
 
 `paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时输出会带上具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试即可。
 
+## 在终端里用内置 Agent
+
+`agentero agent` 直接跑内置 Agent，模型和密钥沿用桌面端 **设置 → Agent** 里填的那份。
+
+```sh
+agentero agent -p "这篇论文要解决什么问题？"
+agentero agent sessions
+agentero agent models
+agentero agent config
+```
+
+`-p` 跑一轮就把答案打到标准输出，加 `--json` 改成逐行事件；`sessions` 列出当前目录所属知识库的会话，`models` 列出这家供应商可用的模型，`config` 查看当前生效的模型配置（不含密钥）。`--acp` 供桌面端和编辑器接入，一般不用自己敲。
+
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。
