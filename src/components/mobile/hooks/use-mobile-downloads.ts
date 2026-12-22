@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { bridgeRpc } from "@/lib/bridge/client";
 import { prepareBridgePaperPdf } from "@/lib/bridge/pdf";
-import { notifyError } from "@/lib/core/notify";
+import { getBridgePaper } from "@/lib/paper/catalog/bridge";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
+import { notifyError } from "@/lib/platform/notify";
 import { type PinnedPaper, savePin } from "../offline-library";
 
 async function downloadPaper(
@@ -22,9 +22,7 @@ async function downloadPaper(
 		if (!res.ok) throw new Error();
 		blob = await res.blob();
 	} else {
-		const verified = await bridgeRpc<PaperMetadata>("paper_get", {
-			path: paper.path,
-		});
+		const verified = await getBridgePaper(paper.path);
 		signal.throwIfAborted();
 		if (verified.id !== paper.id) throw new Error("paper_conflict");
 		const prepared = await prepareBridgePaperPdf(paper.path, signal, scope);

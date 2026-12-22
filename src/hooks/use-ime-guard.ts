@@ -3,7 +3,7 @@ import {
 	IME_COMPOSITION_END_GRACE_MS,
 	IME_CONFIRM_KEY_MAX_WAIT_MS,
 	isImeKeyboardEvent,
-} from "@/lib/core/ime";
+} from "@/lib/platform/ime";
 
 type KeyLike = Parameters<typeof isImeKeyboardEvent>[0] & { key: string };
 

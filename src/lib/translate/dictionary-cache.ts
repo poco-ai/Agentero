@@ -9,7 +9,7 @@ import {
 	stat,
 	writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath } from "@/lib/vault/path";
 import { TERMINOLOGY_REVISION } from "./terminology";
 

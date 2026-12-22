@@ -12,24 +12,24 @@ import type { DragEvent as ReactDragEvent } from "react";
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useFileDragOverlay } from "@/hooks/use-file-drag-overlay";
+import { libraryDropParentDir } from "@/lib/paper/api";
+import { dropLocalPdfs } from "@/lib/paper/import-actions";
+import { currentLookupParentDir } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/platform/notify";
+import {
+	pdfsFromPaths,
+	type ResolvedDropPdf,
+	resolveDroppedPdfPaths,
+	snapshotDataTransfer,
+} from "@/lib/vault/external-file-drop";
 import {
 	dataTransferLooksLikeOsFiles,
 	dataTransferLooksLikePdfs,
 	dataTransferLooksLikeVaultMove,
 	hasPdfExtension,
 	isPdfMimeOrUti,
-} from "@/lib/core/file-accept";
-import { notifyError } from "@/lib/core/notify";
-import { isVaultFileDragActive } from "@/lib/core/vault-file-drag";
-import { libraryDropParentDir } from "@/lib/paper/api";
-import { dropLocalPdfs } from "@/lib/paper/import-actions";
-import { currentLookupParentDir } from "@/lib/paper/library-actions";
-import {
-	pdfsFromPaths,
-	type ResolvedDropPdf,
-	resolveDroppedPdfPaths,
-	snapshotDataTransfer,
-} from "@/lib/shell/external-file-drop";
+} from "@/lib/vault/file-accept";
+import { isVaultFileDragActive } from "@/lib/vault/vault-file-drag";
 
 function snapshotLooksLikePdf(
 	snap: ReturnType<typeof snapshotDataTransfer>,

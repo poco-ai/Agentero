@@ -3,6 +3,7 @@ export {
 	createAgentDockTab,
 	createPlaceholderTab,
 	createViewId,
+	displayedPdfPath,
 	ensureFullLibraryTab,
 	findCanonicalTab,
 	insertPlaceholderTab,

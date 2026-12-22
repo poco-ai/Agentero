@@ -11,13 +11,14 @@ pub mod commands;
 
 use std::sync::{Arc, Mutex};
 
-use agentero_core::features::zhihu::{ZhihuClient, DEFAULT_MODEL};
-
-use crate::features::agent::models::{
+use agentero_agent::host::{AgentWindowEvent, ExternalAgentProvider, ExternalAgentRunRequest};
+use agentero_agent::models::{
     AgentCommand, AgentCommandsEvent, AgentFailedEvent, AgentModelChoice, AgentModelsEvent,
-    AgentResultPayload, AgentStreamEvent, AgentStreamKind,
+    AgentResultPayload, AgentStreamEvent, AgentStreamKind, WarmResult,
 };
-use crate::features::agent::AgentEventEmitter;
+use agentero_agent::AgentEventEmitter;
+use agentero_core::features::zhihu::{ZhihuClient, DEFAULT_MODEL};
+use tauri::{AppHandle, Manager};
 
 /// 内置 Agent 的模型（展示名对齐开放平台）。
 pub const ZHIHU_MODEL_ID: &str = DEFAULT_MODEL;
@@ -63,21 +64,81 @@ pub fn builtin_commands() -> Vec<AgentCommand> {
     Vec::new()
 }
 
+/// [`ExternalAgentProvider`] implementation backed by the Zhihu Open Platform.
+///
+/// Registered by `TauriAgentHost::builtin_provider`, completely inverting the
+/// `agent -> zhihu` dependency into `zhihu -> agentero-agent`.
+pub struct ZhihuAgentProvider {
+    app: AppHandle,
+}
+
+impl ZhihuAgentProvider {
+    pub fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+#[async_trait::async_trait]
+impl ExternalAgentProvider for ZhihuAgentProvider {
+    fn warm(
+        &self,
+        events: &AgentEventEmitter,
+        agent_id: &str,
+        model_id: Option<&str>,
+    ) -> WarmResult {
+        emit_warm_events(events, agent_id, model_id);
+        let current = model_id
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .unwrap_or(ZHIHU_MODEL_ID);
+        WarmResult {
+            agent_id: agent_id.to_string(),
+            ok: true,
+            models: Some(models_event(agent_id, "warm", current)),
+            collaboration: None,
+            commands: None,
+            usage_used: None,
+            usage_size: None,
+            error: None,
+        }
+    }
+
+    async fn run_once(&self, request: ExternalAgentRunRequest) {
+        let secret = self
+            .app
+            .state::<crate::features::system::settings::AppSettingsStore>()
+            .zhihu_access_secret();
+        run_once(ZhihuRunOnce {
+            app: request.events,
+            session_id: request.session_id,
+            message_id: request.message_id,
+            agent_id: request.agent_id,
+            prompt: request.prompt,
+            sources: request.sources,
+            prompt_only: request.prompt_only,
+            resume_session_id: request.resume_session_id,
+            model_id: request.model_id,
+            secret,
+            cancellation: request.cancellation,
+        })
+        .await;
+    }
+}
+
 /// 广播模型目录 + 斜杠命令（面板打开 / 切换 Agent 时 warm 调用）。
 pub fn emit_warm_events(app: &AgentEventEmitter, agent_id: &str, model_id: Option<&str>) {
     let current = model_id
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .unwrap_or(ZHIHU_MODEL_ID);
-    let _ = app.emit("agent:models", models_event(agent_id, "warm", current));
-    let _ = app.emit(
-        "agent:commands",
-        AgentCommandsEvent {
-            session_id: "warm".to_string(),
-            agent_id: agent_id.to_string(),
-            commands: builtin_commands(),
-        },
-    );
+    app.emit(AgentWindowEvent::Models(models_event(
+        agent_id, "warm", current,
+    )));
+    app.emit(AgentWindowEvent::Commands(AgentCommandsEvent {
+        session_id: "warm".to_string(),
+        agent_id: agent_id.to_string(),
+        commands: builtin_commands(),
+    }));
 }
 
 /// 运行一轮：按 prompt 前缀分流到检索或直答；错误统一走 `agent:failed`。
@@ -89,13 +150,10 @@ pub async fn run_once(params: ZhihuRunOnce) {
     match execute(&params, &provider_session_id).await {
         Ok(()) => {}
         Err(error) => {
-            let _ = params.app.emit(
-                "agent:failed",
-                AgentFailedEvent {
-                    session_id: params.session_id.clone(),
-                    error: error.to_string(),
-                },
-            );
+            params.app.emit(AgentWindowEvent::Failed(AgentFailedEvent {
+                session_id: params.session_id.clone(),
+                error: error.to_string(),
+            }));
         }
     }
 }
@@ -154,14 +212,11 @@ async fn run_chat(
         if let Ok(mut buf) = content_cb.lock() {
             buf.push_str(delta);
         }
-        let _ = emitter.emit(
-            "agent:stream",
-            AgentStreamEvent {
-                session_id: session_cb.clone(),
-                chunk: delta.to_string(),
-                kind: AgentStreamKind::Message,
-            },
-        );
+        emitter.emit(AgentWindowEvent::Stream(AgentStreamEvent {
+            session_id: session_cb.clone(),
+            chunk: delta.to_string(),
+            kind: AgentStreamKind::Message,
+        }));
     });
 
     let mut cancel = params.cancellation.clone();
@@ -183,9 +238,9 @@ fn emit_completed(
     content: String,
     stop_reason: Option<&str>,
 ) {
-    let _ = params.app.emit(
-        "agent:completed",
-        AgentResultPayload {
+    params
+        .app
+        .emit(AgentWindowEvent::Completed(AgentResultPayload {
             session_id: params.session_id.clone(),
             message_id: params.message_id.clone(),
             content,
@@ -197,8 +252,7 @@ fn emit_completed(
             stop_reason: stop_reason.map(str::to_string),
             provider_session_id: Some(provider_session_id.to_string()),
             telemetry: None,
-        },
-    );
+        }));
 }
 
 fn take(content: &Arc<Mutex<String>>) -> String {

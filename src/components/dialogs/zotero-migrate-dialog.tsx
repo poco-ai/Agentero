@@ -45,8 +45,6 @@ import {
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { writeJsonStorage } from "@/lib/core/storage";
-import { runLocalActivity } from "@/lib/core/tasks";
 import { scheduleSilentCitationBackfillAllMissing } from "@/lib/paper/citation-backfill";
 import {
 	discoverZoteroDirs,
@@ -57,10 +55,16 @@ import {
 	type ZoteroMigrateResult,
 	type ZoteroScan,
 } from "@/lib/paper/import/zotero-migrate";
+import { writeJsonStorage } from "@/lib/platform/storage";
+import {
+	LEGACY_STORAGE_KEYS,
+	STORAGE_KEYS,
+} from "@/lib/platform/storage-registry";
 import { ensureVault } from "@/lib/vault";
 
 /** Remembered import options (localStorage). */
-const OPTS_KEY = "motif.zotero.opts";
+const OPTS_KEY = STORAGE_KEYS.zoteroMigrateOpts;
+const LEGACY_OPTS_KEY = LEGACY_STORAGE_KEYS.zoteroMigrateOpts;
 type SavedOpts = {
 	copyPdfs: boolean;
 	preserveCollections: boolean;
@@ -123,7 +127,10 @@ export function ZoteroMigrateDialog({
 	onDone: () => void;
 }) {
 	const { t } = useTranslation(["sidebar", "app"]);
-	const saved = useMemo(() => loadStoredOpts(OPTS_KEY, DEFAULT_OPTS), []);
+	const saved = useMemo(
+		() => loadStoredOpts(OPTS_KEY, DEFAULT_OPTS, LEGACY_OPTS_KEY),
+		[],
+	);
 	const [dir, setDir] = useState<string | null>(null);
 	const [scan, setScan] = useState<ZoteroScan | null>(null);
 	const [scanning, setScanning] = useState(false);
@@ -152,7 +159,11 @@ export function ZoteroMigrateDialog({
 	if (open !== appliedOpen) {
 		setAppliedOpen(open);
 		if (open) {
-			const remembered = loadStoredOpts(OPTS_KEY, DEFAULT_OPTS).parentDir;
+			const remembered = loadStoredOpts(
+				OPTS_KEY,
+				DEFAULT_OPTS,
+				LEGACY_OPTS_KEY,
+			).parentDir;
 			const captured = initialParentDir?.trim();
 			setParentDir(captured || remembered.trim() || "papers");
 		}
@@ -320,51 +331,35 @@ export function ZoteroMigrateDialog({
 		setError(null);
 		setProgress({ current: 0, total: selectedItems.size });
 		try {
-			const res = await runLocalActivity(
-				{
-					kind: "zoteroMigrate",
-					title: t("sidebar:zoteroMigrate.task"),
-					detail: dir,
+			// Ensure onboarding tutorial notes exist before migration
+			// (new vaults already have them; existing vaults may be missing them).
+			try {
+				await ensureVault(vaultPath, i18n.language);
+			} catch {
+				// Best-effort: do not block Zotero migration if ensure fails.
+			}
+			const res = await migrateZotero({
+				vaultPath,
+				zoteroDir: dir,
+				parentDir: parentDir.trim() || "papers",
+				copyPdfs,
+				preserveCollections,
+				migrateNotes,
+				migrateAnnotations,
+				includeItems:
+					selectedItems.size === scan.items.length
+						? undefined
+						: Array.from(selectedItems),
+				// Multi-folder items land inside the folder being imported,
+				// not in some deeper unrelated branch.
+				preferCollection:
+					typeof collFilter === "number" && collFilter !== 0
+						? collFilter
+						: undefined,
+				onProgress: (current, total) => {
+					setProgress({ current, total });
 				},
-				async ({ setDetail, setProgress: setBg }) => {
-					// Ensure onboarding tutorial notes exist before migration
-					// (new vaults already have them; existing vaults may be missing them).
-					try {
-						await ensureVault(vaultPath, i18n.language);
-					} catch {
-						// Best-effort: do not block Zotero migration if ensure fails.
-					}
-					return migrateZotero({
-						vaultPath,
-						zoteroDir: dir,
-						parentDir: parentDir.trim() || "papers",
-						copyPdfs,
-						preserveCollections,
-						migrateNotes,
-						migrateAnnotations,
-						includeItems:
-							selectedItems.size === scan.items.length
-								? undefined
-								: Array.from(selectedItems),
-						// Multi-folder items land inside the folder being imported,
-						// not in some deeper unrelated branch.
-						preferCollection:
-							typeof collFilter === "number" && collFilter !== 0
-								? collFilter
-								: undefined,
-						onProgress: (current, total) => {
-							setProgress({ current, total });
-							setBg(total ? Math.round((current / total) * 100) : null);
-							setDetail(
-								t("sidebar:zoteroMigrate.progressLabel", {
-									current,
-									total,
-								}),
-							);
-						},
-					});
-				},
-			);
+			});
 			onDone();
 			if (res.imported > 0) {
 				scheduleSilentCitationBackfillAllMissing(vaultPath);
@@ -435,6 +430,13 @@ export function ZoteroMigrateDialog({
 									<li>
 										{t("sidebar:zoteroMigrate.summaryPruned", {
 											count: result.pruned,
+										})}
+									</li>
+								) : null}
+								{result.unprocessed > 0 ? (
+									<li>
+										{t("sidebar:zoteroMigrate.summaryUnprocessed", {
+											count: result.unprocessed,
 										})}
 									</li>
 								) : null}

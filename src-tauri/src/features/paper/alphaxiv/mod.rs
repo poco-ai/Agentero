@@ -4,5 +4,4 @@
 //! The key is stored by [`crate::features::system::settings::AppSettingsStore`]
 //! and leaves this process only as an `Authorization` header.
 
-#[cfg(feature = "desktop")]
 pub mod commands;

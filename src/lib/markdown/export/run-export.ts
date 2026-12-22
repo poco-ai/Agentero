@@ -1,9 +1,5 @@
-import { createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	applyPngWatermark,
 	captureElementPng,
@@ -17,17 +13,18 @@ import { collectExportTextLayer } from "@/lib/markdown/export/text-layer";
 import type {
 	MarkdownExportRequest,
 	MarkdownExportResult,
-	MarkdownExportSurfaceComponent,
+	MarkdownExportSurfaceMount,
 } from "@/lib/markdown/export/types";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import { writeVaultBytes, writeVaultFile } from "@/lib/vault/fs";
-import { WikiNavContext } from "@/lib/wiki/nav-context";
 
 const EXPORT_WIDTH_PX = 800;
 
 async function loadSystemCjkFontBytes(): Promise<Uint8Array | null> {
 	try {
-		const payload = await callApi(() => commands.exportSystemCjkFont(), {
+		const payload = await callCommand(() => commands.exportSystemCjkFont(), {
 			fallback: "export_system_cjk_font failed",
 		});
 		if (!payload?.bytesBase64) return null;
@@ -52,7 +49,7 @@ async function loadSystemCjkFontBytes(): Promise<Uint8Array | null> {
  */
 export async function runMarkdownExport(
 	request: MarkdownExportRequest,
-	Surface: MarkdownExportSurfaceComponent,
+	mountSurface: MarkdownExportSurfaceMount,
 ): Promise<MarkdownExportResult> {
 	if (!isTauri()) {
 		throw new Error("export-desktop-only");
@@ -90,41 +87,25 @@ export async function runMarkdownExport(
 	document.body.appendChild(host);
 
 	const imageReads = new AbortController();
-	let root: Root | null = null;
+	let unmountSurface: (() => void) | undefined;
 	try {
 		const surfaceRef: { current: HTMLElement | null } = { current: null };
-		root = createRoot(host);
-		// Separate React root: re-provide WikiNav so embeds can resolve vault paths.
-		const wikiNavValue = {
-			onWikiNavigate: () => {},
-			vaultPath: request.vaultPath,
-			mdFiles: request.mdFiles,
-		};
 		await new Promise<void>((resolve, reject) => {
 			const timeout = window.setTimeout(
 				() => reject(new Error("export-mount-timeout")),
 				15_000,
 			);
-			root?.render(
-				createElement(
-					WikiNavContext.Provider,
-					{ value: wikiNavValue },
-					createElement(Surface, {
-						loadImage: createExportImageLoader(imageReads.signal),
-						markdown: request.markdown,
-						filePath: request.filePath,
-						expandEmbeds: request.options.expandEmbeds,
-						paperHeader: request.options.includePaperHeader
-							? request.paperHeader
-							: null,
-						onMounted: (el: HTMLElement) => {
-							surfaceRef.current = el;
-							window.clearTimeout(timeout);
-							resolve();
-						},
-					}),
-				),
-			);
+			const unmount = mountSurface({
+				host,
+				request,
+				loadImage: createExportImageLoader(imageReads.signal),
+				onMounted: (el: HTMLElement) => {
+					surfaceRef.current = el;
+					window.clearTimeout(timeout);
+					resolve();
+				},
+			});
+			unmountSurface = unmount;
 		});
 
 		const surface = surfaceRef.current;
@@ -168,11 +149,7 @@ export async function runMarkdownExport(
 		return { status: "saved", path, format };
 	} finally {
 		imageReads.abort();
-		try {
-			root?.unmount();
-		} catch {
-			// ignore unmount races
-		}
+		if (unmountSurface) unmountSurface();
 		host.remove();
 	}
 }

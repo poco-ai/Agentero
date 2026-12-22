@@ -12,16 +12,17 @@ import { type Extension, Prec, type Text } from "@codemirror/state";
 import { type EditorView, keymap } from "@codemirror/view";
 import { latex, latexLanguage } from "codemirror-lang-latex";
 import { bibtexScholarExtension } from "@/components/viewer/bibtex-scholar-extension";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { basenameOf, dirnameOf, joinPath } from "@/lib/core/path";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { texCommentEnter } from "@/lib/tex/comment-continuation";
-import {
-	texIntelligenceExtensions,
-	texProjectCompletionSource,
-} from "@/lib/tex/editor-intelligence";
 import { type TexItemTiming, texItemEnter } from "@/lib/tex/item-continuation";
 import { type FileNode, listVaultDirChildren } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
+import {
+	texIntelligenceExtensions,
+	texProjectCompletionSource,
+} from "@/lib/workspace/tex/editor-intelligence";
 import { textLanguageIdForPath } from "@/lib/workspace/viewer";
 
 /**
@@ -368,8 +369,10 @@ export function texChktexLintSource(
 ): (view: EditorView) => Promise<Diagnostic[]> {
 	return async (view) => {
 		try {
-			const res = await commands.chktexLint(path, view.state.doc.toString());
-			if (!res.ok) return [];
+			const res = await callCommandResult(() =>
+				commands.chktexLint(path, view.state.doc.toString()),
+			);
+			if (res.status !== "ok") return [];
 			return chktexDiagnostics(res.data ?? [], view.state.doc);
 		} catch {
 			return [];

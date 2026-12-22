@@ -54,7 +54,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import { formatLocaleTimestamp } from "@/i18n";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type ResearchTableBacklink,
 	researchTableBacklinks,

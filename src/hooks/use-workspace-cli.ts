@@ -8,11 +8,11 @@ import {
 	events,
 	type Json,
 	type WorkspaceRequest,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
-import { listenEventSafe } from "@/lib/core/tauri-events";
-import { openLocalVaultPath } from "@/lib/vault/actions";
+import { callCommandResult } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
 import { dockHandle } from "@/lib/workspace/dock-registry";
@@ -22,6 +22,7 @@ import {
 	findCanonicalTab,
 	type SplitDirection,
 } from "@/lib/workspace/tabs";
+import { openLocalVaultPath } from "@/lib/workspace/vault-actions";
 
 function object(value: Json): Record<string, Json> {
 	return value && typeof value === "object" && !Array.isArray(value)
@@ -101,18 +102,20 @@ async function dispatch(
 	if (req.route === "app window") {
 		const feature = args.feature;
 		if (feature === "settings") {
-			const res = await commands.settingsWindowOpen(
-				typeof args.section === "string" ? args.section : null,
-				vault,
+			const res = await callCommandResult(() =>
+				commands.settingsWindowOpen(
+					typeof args.section === "string" ? args.section : null,
+					vault,
+				),
 			);
-			if (res.status === "error") throw new Error(res.error);
+			if (res.status === "error") throw new Error(res.error.message);
 			return { window: "settings" };
 		}
 		if (feature !== "agent" && feature !== "annotations")
 			throw new Error("Unknown feature window");
 		if (args.section) throw new Error("--section is only valid for settings");
 		const { openFeatureWindow, featureWindowLabel } = await import(
-			"@/lib/shell/feature-window"
+			"@/lib/workspace/feature-window"
 		);
 		await openFeatureWindow(feature);
 		const label = featureWindowLabel(feature);
@@ -132,7 +135,7 @@ async function dispatch(
 			tabs.find(
 				(t) =>
 					t.kind === "paper" &&
-					normalizePath(abs).startsWith(normalizePath(t.path) + "/"),
+					normalizePath(abs).startsWith(`${normalizePath(t.path)}/`),
 			)
 		);
 	};
@@ -185,29 +188,26 @@ export function useWorkspaceCli(doc?: RefObject<DocTab | null>) {
 		// must execute only once even when it outlives the next delivery attempt.
 		if (!isTauri()) return;
 		const handled = new Map<string, Promise<Json>>();
-		return listenEventSafe(
-			events.cliWorkspace(getCurrentWebviewWindow()),
-			(req) => {
-				let job = handled.get(req.id);
-				if (!job) {
-					job = dispatch(req, doc);
-					handled.set(req.id, job);
-					const release = () => setTimeout(() => handled.delete(req.id), 15000);
-					void job.then(release, release);
-				}
-				void job
-					.then(
-						(value) =>
-							commands.workspaceCliReply({ id: req.id, value, error: null }),
-						(err) =>
-							commands.workspaceCliReply({
-								id: req.id,
-								value: null,
-								error: String(err),
-							}),
-					)
-					.catch(() => {});
-			},
-		);
+		return listenWindowEventSafe(events.cliWorkspace, (req) => {
+			let job = handled.get(req.id);
+			if (!job) {
+				job = dispatch(req, doc);
+				handled.set(req.id, job);
+				const release = () => setTimeout(() => handled.delete(req.id), 15000);
+				void job.then(release, release);
+			}
+			void job
+				.then(
+					(value) =>
+						commands.workspaceCliReply({ id: req.id, value, error: null }),
+					(err) =>
+						commands.workspaceCliReply({
+							id: req.id,
+							value: null,
+							error: String(err),
+						}),
+				)
+				.catch(() => {});
+		});
 	}, [doc]);
 }

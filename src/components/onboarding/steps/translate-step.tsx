@@ -26,8 +26,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import type {
 	AppSettings,
 	CommercialTranslateProviderId,
@@ -35,6 +35,10 @@ import type {
 	TranslateProviderId,
 } from "@/lib/settings";
 import { saveSettingsAsync } from "@/lib/settings";
+import {
+	DEFAULT_TRANSLATE_SETTINGS,
+	EMPTY_TRANSLATE_PROVIDER_CONFIG,
+} from "@/lib/settings/translate-defaults";
 import {
 	applyOpenAiCompatibleTranslatePreset,
 	COMMERCIAL_MT_DEFAULT_BASE_URLS,
@@ -44,10 +48,6 @@ import {
 	probeCommercialMtProvider,
 	resolveCommercialMtDocsUrl,
 } from "@/lib/translate";
-import {
-	DEFAULT_TRANSLATE_SETTINGS,
-	EMPTY_TRANSLATE_PROVIDER_CONFIG,
-} from "@/lib/translate/defaults";
 import type { ProbeStatus } from "@/lib/ui/probe-status";
 
 const FIRST_COMMERCIAL_PROVIDER: CommercialTranslateProviderId = "deepl";

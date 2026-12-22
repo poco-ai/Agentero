@@ -5,12 +5,12 @@
  * old tabsRef/activeTabIdRef mirrors in App.
  */
 
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createStore } from "zustand/vanilla";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
-import { perfActive } from "@/lib/core/perf";
-import { isTauri } from "@/lib/core/tauri";
+import { perfActive } from "@/lib/platform/perf";
+import { isTauri } from "@/lib/platform/tauri";
+import { currentWindowLabel } from "@/lib/platform/window-label";
 import { isFreshWindow } from "@/lib/vault/session";
 import { getVaultPath } from "@/lib/vault/store";
 import {
@@ -18,6 +18,7 @@ import {
 	type DocTab,
 	loadWindowVaultLayout,
 	patchTab,
+	revokeTabMediaSources,
 	seedTabs,
 } from "@/lib/workspace/tabs";
 import type { PersistedTabs } from "@/lib/workspace/tabs/types";
@@ -58,15 +59,7 @@ export const workspaceStore = createStore<WorkspaceStore>(() => ({
 
 let initialized = false;
 
-/** Tauri window label. Tests and non-Tauri callers share the primary label. */
-export function currentWindowLabel(): string {
-	if (!isTauri()) return "main";
-	try {
-		return getCurrentWindow().label || "main";
-	} catch {
-		return "main";
-	}
-}
+export { currentWindowLabel };
 
 function withPersistedPane(tab: DocTab, pane: DocTab["pane"]): DocTab {
 	if (pane !== "split" && pane !== "translation") return tab;
@@ -133,23 +126,20 @@ function tabsFromPersisted(persisted: PersistedTabs): DocTab[] {
 }
 
 function applyPersistedWorkspace(persisted: PersistedTabs | null): void {
-	if (!persisted?.tabs.length) {
-		workspaceStore.setState({
-			tabs: [],
-			activeTabId: null,
-			dockLayout: null,
-		});
-		return;
-	}
-	const tabs = tabsFromPersisted(persisted);
+	const tabs = persisted?.tabs.length ? tabsFromPersisted(persisted) : [];
+	const previous = getTabs();
 	workspaceStore.setState({
 		tabs,
+		pdfLru: [],
+		editorLru: [],
+		closedTabs: [],
 		activeTabId:
-			persisted.activeId && tabs.some((tab) => tab.id === persisted.activeId)
+			persisted?.activeId && tabs.some((tab) => tab.id === persisted.activeId)
 				? persisted.activeId
 				: (tabs[0]?.id ?? null),
-		dockLayout: persisted.layout ?? null,
+		dockLayout: tabs.length ? (persisted?.layout ?? null) : null,
 	});
+	for (const tab of previous) revokeTabMediaSources(tab);
 }
 
 /** Drop open panels and the saved snapshot without reading storage. */

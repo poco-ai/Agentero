@@ -1,10 +1,10 @@
 import { readDir } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import { basenameOf, joinPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { readVaultBytes, vaultPathExists } from "@/lib/vault";
 import {
 	parseRemoteJoinedPath,

@@ -16,8 +16,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { setAgentUserAgent, USER_AGENT_PRESETS } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 
 export function AgentUserAgentBlock({
 	initialUserAgent,

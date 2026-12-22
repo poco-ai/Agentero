@@ -23,6 +23,10 @@ import { useAgentPermissionSurfaces } from "@/components/agent/hooks/use-agent-p
 import { useAgentSend } from "@/components/agent/hooks/use-agent-send";
 import { useAgentSessionRuntime } from "@/components/agent/hooks/use-agent-session-runtime";
 import type { AgentPanelProps } from "@/components/agent/types";
+import {
+	useAgentSessionScope,
+	useAgentSessionStore,
+} from "@/hooks/use-agent-scope";
 import { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import {
 	cancelAgentRun,
@@ -37,8 +41,6 @@ import {
 	applyAgentSessionHandoffOnce,
 	getActiveLines,
 	isActiveTabRunning,
-	useAgentSessionScope,
-	useAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import {
 	type AgentOption,
@@ -58,17 +60,18 @@ import {
 	seedVisualDraftSession,
 	visualDraftSessionKey,
 } from "@/lib/agent/visual-context-store";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
-import { featureWindowLabel } from "@/lib/shell/feature-window";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { featureWindowLabel } from "@/lib/workspace/feature-window";
+import { currentWindowLabel } from "@/lib/workspace/store";
 import {
-	broadcastAgentSessionHandoff,
 	listenAgentSessionHandoff,
+	matchesHandoffVault,
 	newDeliveryId,
 	registerAgentHandoffReaders,
-} from "@/lib/shell/workspace-broadcast";
-import { currentWindowLabel } from "@/lib/workspace/store";
+	sendAgentSessionHandoff,
+} from "@/lib/workspace/workspace-broadcast";
 
 export type UseAgentPanelArgs = Pick<
 	AgentPanelProps,
@@ -268,7 +271,7 @@ export function useAgentPanel({
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		warming,
-		agentListenersReady,
+		agentListenersReady: runtimeReady,
 		setAgentListenersReady,
 		usage,
 		setUsage,
@@ -391,6 +394,7 @@ export function useAgentPanel({
 	} = runtime;
 
 	const {
+		interactionsReady,
 		permissionRequest,
 		setPermissionRequest,
 		elicitationRequest,
@@ -402,6 +406,8 @@ export function useAgentPanel({
 		setToolAskUserRequest,
 		ownsSession: isChatOwnedSession,
 	});
+
+	const agentListenersReady = runtimeReady && interactionsReady;
 
 	/** Request-shaping context for the send pipeline (agent/model selection). */
 	const turnConfig = {
@@ -594,7 +600,7 @@ export function useAgentPanel({
 	};
 	useEffect(() => {
 		if (!isRailScope) return;
-		registerAgentHandoffReaders({
+		return registerAgentHandoffReaders({
 			composerText: () => snapshotComposer().text,
 			mentions: () => snapshotComposer().mentionedPaths,
 			skillIds: () => snapshotComposer().selectedSkillIds,
@@ -611,6 +617,10 @@ export function useAgentPanel({
 		if (!isRailScope || !agentListenersReady || !isTauri()) return;
 		const targetLabel = currentWindowLabel();
 		if (targetLabel !== featureWindowLabel("agent")) return;
+		const sourceLabel = new URLSearchParams(window.location.search).get(
+			"source_label",
+		);
+		if (!sourceLabel || sourceLabel === targetLabel) return;
 		const targetInstance = newDeliveryId();
 		let active = true;
 		const pending = listenAgentSessionHandoff((payload) => {
@@ -619,7 +629,8 @@ export function useAgentPanel({
 				payload.kind !== "snapshot" ||
 				payload.targetLabel !== targetLabel ||
 				payload.targetInstance !== targetInstance ||
-				payload.vaultPath !== vaultPath
+				payload.sourceLabel !== sourceLabel ||
+				!matchesHandoffVault(vaultPath, payload.vaultPath)
 			)
 				return;
 			applyAgentSessionHandoffOnce(payload);
@@ -628,8 +639,9 @@ export function useAgentPanel({
 		void pending.then(
 			() => {
 				if (active)
-					broadcastAgentSessionHandoff({
+					sendAgentSessionHandoff({
 						kind: "ready",
+						sourceLabel,
 						targetLabel,
 						targetInstance,
 						vaultPath,
@@ -650,7 +662,7 @@ export function useAgentPanel({
 			!isRailScope ||
 			!handoff ||
 			!agentListenersReady ||
-			handoff.vaultPath !== vaultPath
+			!matchesHandoffVault(vaultPath, handoff.vaultPath)
 		)
 			return;
 		if (handoff.targetLabel !== currentWindowLabel()) return;
@@ -708,7 +720,7 @@ export function useAgentPanel({
 			setAskUserRequest(handoff.askUserRequest);
 		}
 		// Rebinding before these refs are populated drops fast terminal events.
-		broadcastAgentSessionHandoff({
+		sendAgentSessionHandoff({
 			kind: "ack",
 			deliveryId: handoff.deliveryId,
 			sourceLabel: handoff.sourceLabel,

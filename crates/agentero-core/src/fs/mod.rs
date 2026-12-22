@@ -7,6 +7,8 @@ mod local;
 mod name;
 mod path;
 mod store;
+pub use store::commit_text;
+pub(crate) use store::EDIT_COMMIT;
 
 pub use dir_link::{
     create_directory_link, is_linked_dir, linked_dir_vault_rel, relative_link_target,

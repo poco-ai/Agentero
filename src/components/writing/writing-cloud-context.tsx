@@ -7,11 +7,11 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
 import { useWritingProject } from "@/hooks/use-writing-project";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isMobileApp } from "@/lib/core/tauri";
+import { notifyError } from "@/lib/platform/notify";
+import { isMobileApp } from "@/lib/platform/tauri";
 import { vaultRelativePath } from "@/lib/vault/path";
 import { onCheckoutChange } from "@/lib/writing/cloud/checkout";
 import {

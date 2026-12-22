@@ -1,17 +1,6 @@
-/**
- * Tab open/close, paper+NOTES pairing, and library / file-tree selection.
- */
-
-import i18n from "@/i18n";
 import { notePaperFocus, track } from "@/lib/activity";
-import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
-import { closeZenWorkspace } from "@/lib/agent/zen-store";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { closeTopOverlay } from "@/lib/core/overlay-stack";
-import { isTauri } from "@/lib/core/tauri";
-import { decideSync, registerDecision } from "@/lib/decision/registry";
 import {
 	campaignIdFromDiskPath,
 	campaignVirtualPath,
@@ -21,16 +10,11 @@ import {
 } from "@/lib/experiments/path";
 import { lifecycle } from "@/lib/lifecycle";
 import {
-	findLocalPdfPath,
 	isPaperDirectory,
 	isPaperNoteDocPath,
 	isRemoteArxivPath,
 	isUnderPaperAttachments,
 	isUnderPapers,
-	loadPaperMetadata,
-	localFileToArrayBuffer,
-	notesPathForPaper,
-	type PaperMetadata,
 	paperDirFromPath,
 	type RemotePaperItem,
 	remoteArxivPath,
@@ -45,11 +29,8 @@ import {
 	TRASH_VIRTUAL_PATH,
 } from "@/lib/paper/api";
 import { refreshLibrary, setLibraryScopePath } from "@/lib/paper/library-store";
-import {
-	remapTabAnnotations,
-	removeTabAnnotations,
-} from "@/lib/pdf/annotations-store";
-import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	isPlazaVirtualPath,
 	type PlazaSource,
@@ -57,7 +38,7 @@ import {
 } from "@/lib/plaza";
 import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
-import { remapSidebarPaths } from "@/lib/shell/sidebar-tabs";
+import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { type FileNode, joinVaultPath, vaultPathExists } from "@/lib/vault";
 import {
@@ -77,12 +58,14 @@ import {
 	cacheActiveTabBeforeDock,
 	dockHandle,
 } from "@/lib/workspace/dock-registry";
-import { vaultLoadGeneration } from "@/lib/workspace/identity";
-import { needsSave, prepareLeave } from "@/lib/workspace/prepare-leave";
+import {
+	hasUnsavedChanges,
+	needsSave,
+	prepareLeave,
+} from "@/lib/workspace/prepare-leave";
 import {
 	getActiveTabId,
 	getTabs,
-	pushClosedTabs,
 	setActiveTabId,
 	setTabs,
 	takeClosedTab,
@@ -93,13 +76,20 @@ import {
 	legacyWritingDirectory,
 	resolveWritingTarget,
 } from "@/lib/writing/project-target";
+import { closeTab, showLibraryPanel } from "./close-tabs";
 import {
 	paperNotePaths,
 	paperNotesDir,
 	rememberPaperNote,
 	resumePaperNote,
 } from "./paper-notes";
-import { applyDiskChange } from "./persistence";
+import { remapWorkspacePaths } from "./remap-tabs";
+import {
+	invalidatePlaceholder,
+	loadPlaceholderResources,
+	pendingPlaceholderPath,
+	refreshOpenPaperPdf,
+} from "./resource-loading";
 import {
 	basenameOf,
 	createNotesSplitPane,
@@ -114,68 +104,27 @@ import {
 	insertPlaceholderTab,
 	isCanonicalView,
 	isPaperContentTab,
-	loadTabResources,
 	normalizeTabPath,
 	type OpenPlacement,
-	paperNotePaneTitle,
 	paperReadingPlacements,
-	patchFromTabResources,
 	type ReadingColumns,
-	readingPairCloseIds,
-	remapPathUnder,
-	remapTabsUnderPath,
-	removeTab,
-	removeTabsUnderPath,
 	revokeTabMediaSources,
 	splitPaneIdForPath,
 	tabHasNotesSplit,
 	tabIsPaperNoteDocument,
 	tabIsPaperNotes,
 	tabNotesEligible,
-	tabTitleForPath,
 } from "./tabs";
-
 import { type CenterViewMode, preferredModeForPath } from "./viewer";
+import { openWritingPanel } from "./writing-navigation";
 
-/**
- * Library is resident: with a Vault open its tab must always exist in the
- * strip. Active focus is left to dockview (`onDidActivePanelChange` / sync end).
- */
-function withLibraryPresent(next: DocTab[]): DocTab[] {
-	if (!getVaultPath()) return next;
-	return ensureFullLibraryTab(next).tabs;
-}
-
-/** Put Library on the dock. `inactive` keeps the document the user is reading. */
-function showLibraryPanel(library: DocTab, inactive: boolean): void {
-	if (!inactive) {
-		cacheActiveTabBeforeDock(library.id);
-		dockHandle()?.activatePanel(library.id);
-	}
-	dockHandle()?.openPanel(
-		library,
-		undefined,
-		inactive ? { inactive: true } : undefined,
-	);
-}
-
-/** Drop closed panels, and place Library if this update just inserted it. */
-function detachClosedPanels(
-	before: readonly DocTab[],
-	removedIds: readonly string[],
-): void {
-	for (const id of removedIds) dockHandle()?.removePanel(id);
-	const library = getTabs().find((tab) => isLibraryVirtualPath(tab.path));
-	if (!library || before.some((tab) => tab.id === library.id)) return;
-	const activeId = getActiveTabId();
-	const keptActiveDocument = Boolean(
-		activeId && !removedIds.includes(activeId),
-	);
-	const otherDocument = getTabs().some(
-		(tab) => !isLibraryVirtualPath(tab.path),
-	);
-	showLibraryPanel(library, keptActiveDocument || otherDocument);
-}
+export { closePlazaTabs, closeTab, closeTabsUnderPath } from "./close-tabs";
+export { syncRenamedPaperTabs, syncUpdatedPaperTabs } from "./remap-tabs";
+export { refreshOpenPaperPdf } from "./resource-loading";
+export {
+	rememberWritingSource,
+	writingPanelForRoot,
+} from "./writing-navigation";
 
 /**
  * Suppress companion-tab sync while we programmatically flip paper+NOTES
@@ -262,7 +211,7 @@ export function handleActivePanelChange(panelId: string | null): void {
 		? (getTabs().find((t) => t.id === panelId) ?? null)
 		: null;
 	// Feature popout windows follow the main dock's active document.
-	void import("@/lib/shell/workspace-broadcast").then(
+	void import("@/lib/workspace/workspace-broadcast").then(
 		({ broadcastWorkspaceActive }) => {
 			broadcastWorkspaceActive({
 				path: activeTab?.path ?? null,
@@ -352,103 +301,6 @@ export function handleActivePanelChange(panelId: string | null): void {
 	}
 }
 
-const placeholderLoads = new Map<string, { path: string }>();
-
-async function loadPlaceholderResources(id: string, path: string) {
-	const load = { path };
-	placeholderLoads.set(id, load);
-	const { vaultPath, tree, paperFolders } = vaultStore.getState();
-	const generation = vaultLoadGeneration();
-	try {
-		const tab = getTabs().find((tab) => tab.id === id);
-		// A moved companion already knows its owner before the tree catches up.
-		const folders =
-			tab?.notesPath === path
-				? [path.replace(/[\\/]NOTES\.md$/i, "")]
-				: paperFolders;
-		const res = await loadTabResources(path, vaultPath, tree, folders);
-		const current = getTabs().find((tab) => tab.id === id);
-		if (
-			current?.path !== path ||
-			placeholderLoads.get(id) !== load ||
-			getVaultPath() !== vaultPath ||
-			vaultLoadGeneration() !== generation
-		) {
-			return;
-		}
-		return { res, current };
-	} finally {
-		if (placeholderLoads.get(id) === load) placeholderLoads.delete(id);
-	}
-}
-
-const probingPaperPdf = new Map<string, Promise<void>>();
-
-function canRefreshOpenPaperPdf(tab: DocTab): boolean {
-	return (
-		tab.kind === "paper" &&
-		tab.loaded &&
-		!tab.pdfBytes &&
-		((tab.mode === "pdf" && !tab.pdfUrl?.startsWith("blob:")) ||
-			(tab.mode === "html" && !tab.pdfUrl))
-	);
-}
-
-/** Switch open readers to the local PDF after a download or a repeat open. */
-export async function refreshOpenPaperPdf(paperDir: string): Promise<void> {
-	const vaultPath = getVaultPath();
-	if (
-		!vaultPath ||
-		isRemoteArxivPath(paperDir) ||
-		!getTabs().some(canRefreshOpenPaperPdf)
-	) {
-		return;
-	}
-	const generation = vaultLoadGeneration();
-	const key = normalizeTabPath(paperDir);
-	const matches = (tab: DocTab) =>
-		canRefreshOpenPaperPdf(tab) && normalizeTabPath(tab.path) === key;
-	const stillInVault = () =>
-		getVaultPath() === vaultPath && vaultLoadGeneration() === generation;
-
-	// Assets may arrive while a click is probing the old directory. Wait
-	// for that probe, then check again if the reader still lacks local bytes.
-	const pending = probingPaperPdf.get(key);
-	if (pending) await pending;
-	if (!stillInVault() || probingPaperPdf.has(key) || !getTabs().some(matches)) {
-		return;
-	}
-
-	const probe = (async () => {
-		const path = await findLocalPdfPath(paperDir);
-		if (!path || !stillInVault()) return;
-		const [pdfBytes, meta] = await Promise.all([
-			localFileToArrayBuffer(path),
-			loadPaperMetadata(paperDir, vaultPath),
-		]);
-		if (!pdfBytes?.byteLength || !stillInVault()) return;
-
-		setTabs((tabs) =>
-			tabs.map((tab) =>
-				matches(tab)
-					? {
-							...tab,
-							mode: "pdf",
-							pdfUrl: null,
-							pdfBytes,
-							paperMeta: meta ?? tab.paperMeta,
-							title: meta?.title || tab.title,
-						}
-					: tab,
-			),
-		);
-	})().finally(() => {
-		probingPaperPdf.delete(key);
-	});
-	probingPaperPdf.set(key, probe);
-	await probe;
-}
-
 const noteReplacements = new Map<string, symbol>();
 
 type OpenTabOptions = {
@@ -495,7 +347,13 @@ export function openTab(path: string, opts?: OpenTabOptions): void {
 					if (
 						saved &&
 						session.isActive() &&
-						getTabs().some((tab) => tab.id === id && tab.path === from.path)
+						!hasUnsavedChanges([id]) &&
+						getTabs().some(
+							(tab) =>
+								tab.id === id &&
+								tab.path === from.path &&
+								tab.mode === from.mode,
+						)
 					) {
 						openPreparedTab(path, opts);
 					}
@@ -576,6 +434,7 @@ function openPreparedTab(path: string, opts?: OpenTabOptions): void {
 	setTabs(nextTabs);
 	if (!opts?.inactive) cacheActiveTabBeforeDock(insertedId);
 	if (replaced) {
+		revokeTabMediaSources(replaced);
 		dockHandle()?.remapPanel(replaced.id, placeholder);
 		dockHandle()?.activatePanel(insertedId);
 	} else if (opts?.inactive) {
@@ -587,20 +446,7 @@ function openPreparedTab(path: string, opts?: OpenTabOptions): void {
 	void (async () => {
 		const result = await resources;
 		if (!result) return;
-		const { res } = result;
-		if (res.error) {
-			notifyError(
-				res.error === "cannotPreview"
-					? i18n.t("app:errors.cannotPreview", { name: basenameOf(path) })
-					: res.error,
-			);
-		}
-		// Guard against a transient PDF-probe miss with the placeholder's
-		// preferMode (⇧⌘T reopen of a closed PDF tab), not `existing` — an
-		// existing tab returned early above and is never patched here.
-		const patch = patchFromTabResources(res, placeholder);
-		updateTab(insertedId, patch);
-
+		const { res, patch } = result;
 		// Paper default: NOTES in the notes column (or first-time right split).
 		const wantDefaultNotes =
 			!opts?.inactive &&
@@ -724,116 +570,6 @@ function openNotesForPaper(
 	}
 }
 
-const closingTabs = new Set<string>();
-
-/**
- * Close a tab; focus stays with dockview; full Library when emptied.
- * Closing a paper body (PDF/HTML) also closes its NOTES companion;
- * closing NOTES leaves the body open.
- */
-export function closeTab(id: string, opts: { remember?: boolean } = {}): void {
-	// Library is resident — never closable (its close affordance is hidden).
-	const target = getTabs().find((t) => t.id === id);
-	if (!target || isLibraryVirtualPath(target.path)) return;
-	// Resolve pair before setState so Strict Mode double-invoke is stable.
-	const idsToClose = readingPairCloseIds(getTabs(), id);
-	if (closingTabs.has(id)) return;
-	if (!needsSave(idsToClose)) {
-		commitCloseTab(target, idsToClose, opts);
-		return;
-	}
-	const session = currentVaultSession();
-	const sources = getTabs().filter((tab) => idsToClose.includes(tab.id));
-	closingTabs.add(id);
-	void prepareLeave({ reason: "close-view", viewIds: idsToClose }).then(
-		(saved) => {
-			closingTabs.delete(id);
-			if (!saved || !session.isActive()) return;
-			const tabs = getTabs();
-			const pair = readingPairCloseIds(tabs, id);
-			if (
-				pair.length !== idsToClose.length ||
-				!sources.every(
-					(source) =>
-						pair.includes(source.id) &&
-						tabs.some(
-							(tab) => tab.id === source.id && tab.path === source.path,
-						),
-				)
-			)
-				return;
-			commitCloseTab(target, idsToClose, opts);
-		},
-	);
-}
-
-function commitCloseTab(
-	target: DocTab,
-	idsToClose: string[],
-	opts: { remember?: boolean },
-): void {
-	const active = getActiveTabId();
-	if (active && idsToClose.includes(active)) {
-		notePaperFocus(null);
-	}
-
-	if (opts.remember !== false) rememberClosedTabs(idsToClose);
-
-	const before = getTabs();
-	const removedIds: string[] = [];
-	setTabs((prev) => {
-		let next = prev;
-		const removedList: DocTab[] = [];
-		for (const closeId of idsToClose) {
-			const result = removeTab(next, closeId);
-			next = result.tabs;
-			if (result.removed) removedList.push(result.removed);
-		}
-		if (!removedList.length) return prev;
-		removedIds.push(...removedList.map((tab) => tab.id));
-		for (const r of removedList) revokeTabMediaSources(r);
-		return withLibraryPresent(next);
-	});
-	detachClosedPanels(before, removedIds);
-	for (const closeId of idsToClose) cancelPdfNavigationForTab(closeId);
-	removeTabAnnotations(idsToClose);
-	if (isZenVirtualPath(target.path)) closeZenWorkspace();
-}
-
-/**
- * Push the panels about to close onto the reopen history (⇧⌘T). Library and
- * Trash are auto-managed, and a NOTES companion is skipped when its paper body
- * closes with it — reopening the body brings NOTES back.
- */
-function rememberClosedTabs(idsToClose: readonly string[]): void {
-	const tabs = getTabs();
-	const closing = idsToClose
-		.map((closeId) => tabs.find((t) => t.id === closeId))
-		.filter((tab): tab is DocTab => Boolean(tab));
-	const companionIds = new Set(
-		closing.flatMap((tab) =>
-			readingPairCloseIds(tabs, tab.id).filter((closeId) => closeId !== tab.id),
-		),
-	);
-	pushClosedTabs(
-		closing
-			.filter(
-				(tab) =>
-					!companionIds.has(tab.id) &&
-					!isLibraryVirtualPath(tab.path) &&
-					!isTrashVirtualPath(tab.path) &&
-					!isZenVirtualPath(tab.path) &&
-					!isAnyLabVirtualPath(tab.path) &&
-					!isAgentDockPath(tab.path),
-			)
-			.map((tab) => ({
-				path: tab.path,
-				mode: tab.mode,
-				...(tab.writingRoot ? { writingRoot: tab.writingRoot } : {}),
-			})),
-	);
-}
-
 /** ⇧⌘T — reopen the most recently closed panel that is not already open. */
 export function reopenClosedTab(): void {
 	for (let entry = takeClosedTab(); entry; entry = takeClosedTab()) {
@@ -847,117 +583,6 @@ export function reopenClosedTab(): void {
 		openTab(entry.path, { preferMode: entry.mode });
 		return;
 	}
-}
-
-/** Close every Plaza overview / source tab. */
-export function closePlazaTabs(): void {
-	const before = getTabs();
-	let removedIds: string[] = [];
-	setTabs((prev) => {
-		const removed = prev.filter(
-			(tab) => tab.kind === "plaza" || isPlazaVirtualPath(tab.path),
-		);
-		if (!removed.length) return prev;
-		for (const tab of removed) revokeTabMediaSources(tab);
-		removedIds = removed.map((tab) => tab.id);
-		const tabs = prev.filter((tab) => !removedIds.includes(tab.id));
-		return withLibraryPresent(tabs);
-	});
-	detachClosedPanels(before, removedIds);
-	if (removedIds.length) removeTabAnnotations(removedIds);
-}
-
-/**
- * Preserve mounted workspace state when a filesystem path changes identity.
- * Works for a single file and for a tree (a paper folder and everything under
- * it), keeping dockview panels, tab ids, annotations, tree selection, and the
- * Library scope pointed at the new path.
- */
-export function remapMovedWorkspacePaths(
-	fromAbs: string,
-	toAbs: string,
-	fromRel: string,
-	toRel: string,
-): void {
-	const previousTabs = getTabs();
-	const remappedTabs = remapTabsUnderPath(
-		previousTabs,
-		fromAbs,
-		toAbs,
-		fromRel,
-		toRel,
-	).map((tab, index) => {
-		const previous = previousTabs[index];
-		// Derive the title from the move, not from a new lookup by destination.
-		if (
-			!previous ||
-			previous.path === tab.path ||
-			basenameOf(previous.path) === basenameOf(tab.path) ||
-			!tabIsPaperNoteDocument(tab)
-		) {
-			return tab;
-		}
-		return {
-			...tab,
-			title: paperNotePaneTitle(tab.path, tab.notesPath, tab.paperMeta),
-		};
-	});
-	for (let index = 0; index < previousTabs.length; index++) {
-		const previous = previousTabs[index];
-		const remapped = remappedTabs[index];
-		if (!previous || !remapped || previous === remapped) continue;
-		dockHandle()?.remapPanel(previous.id, remapped);
-	}
-	const active = previousTabs.find((tab) => tab.id === getActiveTabId());
-	if (active) {
-		// The view id does not follow the path. Dockview keeps the same panel
-		// and only receives the updated path params.
-		cacheActiveTabBeforeDock(active.id);
-	}
-	const annotationMoves = previousTabs.flatMap((tab, index) => {
-		const next = remappedTabs[index];
-		if (!next || next.id === tab.id) return [];
-		return [{ fromId: tab.id, toId: next.id }];
-	});
-	if (annotationMoves.length) remapTabAnnotations(annotationMoves);
-	setTabs(remappedTabs);
-	remapSidebarPaths(fromAbs, toAbs, fromRel, toRel);
-	const movedLoads = remappedTabs
-		.filter(
-			(tab, index) =>
-				tab.path !== previousTabs[index]?.path && placeholderLoads.has(tab.id),
-		)
-		.map((tab) => tab.id);
-	if (movedLoads.length) hydratePlaceholderTabs(movedLoads);
-	setTreeSelectedPath((path) =>
-		path ? remapPathUnder(path, fromAbs, toAbs) : path,
-	);
-	setLibraryScopePath((scope) =>
-		scope ? remapPathUnder(scope, fromRel, toRel) : scope,
-	);
-	for (const [root, source] of [...recentWritingFiles]) {
-		const nextRoot = remapPathUnder(root, fromAbs, toAbs);
-		const nextSource = remapPathUnder(source, fromAbs, toAbs);
-		if (nextRoot === root && nextSource === source) continue;
-		recentWritingFiles.delete(root);
-		recentWritingFiles.set(nextRoot, nextSource);
-	}
-}
-
-/** Close every panel whose path is at or under the given path. */
-export function closeTabsUnderPath(path: string): void {
-	const before = getTabs();
-	let removedIds: string[] = [];
-	setTabs((prev) => {
-		const { tabs, removed } = removeTabsUnderPath(prev, path);
-		if (!removed.length) return prev;
-		for (const t of removed) revokeTabMediaSources(t);
-		removedIds = removed.map((t) => t.id);
-		return withLibraryPresent(tabs);
-	});
-	detachClosedPanels(before, removedIds);
-	for (const removedId of removedIds) cancelPdfNavigationForTab(removedId);
-	if (removedIds.length) removeTabAnnotations(removedIds);
 }
 
 /** Cycle the active panel by dockview visual order (api.panels). */
@@ -1248,7 +873,7 @@ export function hydratePlaceholderTabs(tabIds: readonly string[]): void {
 			!tab ||
 			tab.loaded ||
 			tab.texCompiling ||
-			placeholderLoads.get(id)?.path === tab.path
+			pendingPlaceholderPath(id) === tab.path
 		) {
 			continue;
 		}
@@ -1258,18 +883,7 @@ export function hydratePlaceholderTabs(tabIds: readonly string[]): void {
 		void (async () => {
 			const result = await loadPlaceholderResources(id, tab.path);
 			if (!result) return;
-			const { res, current } = result;
-			if (res.error) {
-				notifyError(
-					res.error === "cannotPreview"
-						? i18n.t("app:errors.cannotPreview", {
-								name: basenameOf(tab.path),
-							})
-						: res.error,
-				);
-			}
-			const patch = patchFromTabResources(res, current);
-			updateTab(id, patch);
+			const { res, patch } = result;
 			// The saved layout may have no companion for this paper.
 			if (
 				res.kind === "paper" &&
@@ -1310,7 +924,7 @@ export function rehydrateMisclassifiedPaperTabs(): void {
 	}
 	if (!ids.length) return;
 
-	for (const id of ids) placeholderLoads.delete(id);
+	for (const id of ids) invalidatePlaceholder(id);
 	for (const id of ids) updateTab(id, { loaded: false });
 	hydratePlaceholderTabs(ids);
 }
@@ -1369,200 +983,49 @@ export function openFolderLibrary(folderAbs: string): void {
 	openTab(LIBRARY_VIRTUAL_PATH);
 }
 
-/**
- * Pure-rule decision for a file-tree click. Registered locally (see
- * `@/lib/decision/registry`) because the whole judgement depends on frontend
- * state and needs no AI round-trip.
- */
-registerDecision<{ node: FileNode }>({
-	id: "file-tree.click",
-	description: "Decide what to do when a file-tree node is clicked",
-	defaultAction: "noop",
-	rules: [
-		({ node }) => (isLibraryVirtualPath(node.path) ? "select-library" : null),
-		({ node }) => (isTrashVirtualPath(node.path) ? "select-trash" : null),
-		({ node }) => (isPlazaVirtualPath(node.path) ? "select-plaza" : null),
-		({ node }) =>
-			node.kind === "directory" && isPaperDirectory(node.path, node.children)
-				? "open-paper"
-				: null,
-		({ node }) =>
-			node.kind === "directory" &&
-			isVaultSkillDirectory(getVaultPath(), node.path)
-				? "open-skill"
-				: null,
-		({ node }) => (node.kind === "directory" ? "scope-library" : null),
-		({ node }) => (node.kind === "file" ? "open-path" : null),
-	],
-});
+type FileTreeClickAction =
+	| "select-library"
+	| "select-trash"
+	| "select-plaza"
+	| "open-paper"
+	| "open-skill"
+	| "scope-library"
+	| "open-path"
+	| "noop";
 
-/** File-tree click dispatch: Library / Trash / Plaza / paper dir / org dir / file. */
-const recentWritingFiles = new Map<string, string>();
-let writingSelectionRequest = 0;
-/** Latest source swap request per writing panel; stale loads are dropped. */
-const writingSourceSwaps = new Map<string, number>();
-
-export function rememberWritingSource(path: string, root: string): void {
-	if (/\.tex$/i.test(path)) recentWritingFiles.set(root, path);
-}
-
-/** Last source shown by a writing project, matched case-insensitively. */
-function recentWritingSource(root: string): string | null {
-	const key = normalizeTabPath(root);
-	for (const [project, source] of recentWritingFiles) {
-		if (normalizeTabPath(project) === key) return source;
+/** Pure-rule decision for a file-tree click. */
+function decideFileTreeClick(node: FileNode): FileTreeClickAction {
+	if (isLibraryVirtualPath(node.path)) return "select-library";
+	if (isTrashVirtualPath(node.path)) return "select-trash";
+	if (isPlazaVirtualPath(node.path)) return "select-plaza";
+	if (node.kind === "directory") {
+		if (isPaperDirectory(node.path, node.children)) return "open-paper";
+		if (isVaultSkillDirectory(getVaultPath(), node.path)) return "open-skill";
+		return "scope-library";
 	}
-	return null;
+	if (node.kind === "file") return "open-path";
+	return "noop";
 }
 
-/**
- * The one dock panel that owns a writing project. A legacy session can still
- * hold several tabs for one root (each was opened as its own source): prefer
- * the active one, then the tab showing the project's recent source.
- */
-export function writingPanelForRoot(
-	tabs: readonly DocTab[],
-	root: string,
-): DocTab | null {
-	const key = normalizeTabPath(root);
-	const candidates = tabs.filter(
-		(tab) =>
-			tab.writingRoot &&
-			normalizeTabPath(tab.writingRoot) === key &&
-			isCanonicalView(tab),
-	);
-	if (!candidates.length) return null;
-	const activeId = getActiveTabId();
-	const active = candidates.find((tab) => tab.id === activeId);
-	if (active) return active;
-	const recent = recentWritingSource(root);
-	if (recent) {
-		const recentKey = normalizeTabPath(recent);
-		const matching = candidates.find(
-			(tab) => normalizeTabPath(tab.path) === recentKey,
-		);
-		if (matching) return matching;
-	}
-	return candidates[0] ?? null;
-}
-
-/**
- * Open a source file of a writing project.
- *
- * The project owns one dock panel: an existing project panel swaps its left
- * source pane in place (the embedded compiled PDF, its page/zoom/scroll and
- * the source/PDF split stay untouched), a target already open in another tab
- * is focused, and a different project opens/activates its own panel.
- *
- * `restoreSource` is the compiled-PDF entry: it shows the project's recent
- * source instead of the PDF itself.
- */
 export function openWritingSource(
 	path: string,
 	root: string,
 	restoreSource = false,
-): void {
-	const target = restoreSource ? (recentWritingSource(root) ?? root) : path;
-	const existing = findCanonicalTab(getTabs(), target);
-	if (existing) {
-		// Existing dedupe: never open the same file twice. Give a tab that
-		// predates project identity its owner so later opens find it.
-		if (
-			!existing.writingRoot ||
-			normalizeTabPath(existing.writingRoot) !== normalizeTabPath(root)
-		) {
-			updateTab(existing.id, { writingRoot: root });
-		}
-		rememberWritingSource(target, root);
-		setTreeSelectedPath(target);
-		cacheActiveTabBeforeDock(existing.id);
-		dockHandle()?.activatePanel(existing.id);
-		return;
-	}
-	const panel = writingPanelForRoot(getTabs(), root);
-	if (panel) {
-		swapWritingSource(panel, target, root);
-		return;
-	}
-	rememberWritingSource(target, root);
-	setTreeSelectedPath(target);
-	openTab(target);
-	const opened = findCanonicalTab(getTabs(), target);
-	if (opened) updateTab(opened.id, { writingRoot: root });
+) {
+	openWritingPanel(openTab, path, root, restoreSource);
 }
 
-/**
- * Replace one writing panel's source pane with `target`, keeping the dockview
- * panel id and `writingRoot` (so `ProjectPdf` keyed by the root does not reload
- * and the split ratio survives). The outgoing editor flushes first, then
- * `textEpoch` remounts the source viewer on the new file.
- */
-function swapWritingSource(panel: DocTab, target: string, root: string): void {
-	const token = (writingSourceSwaps.get(panel.id) ?? 0) + 1;
-	writingSourceSwaps.set(panel.id, token);
-	cacheActiveTabBeforeDock(panel.id);
-	dockHandle()?.activatePanel(panel.id);
-	if (normalizeTabPath(panel.path) === normalizeTabPath(target)) {
-		rememberWritingSource(target, root);
-		setTreeSelectedPath(target);
-		return;
-	}
-	void (async () => {
-		const vaultState = vaultStore.getState();
-		const generation = vaultLoadGeneration();
-		const res = await loadTabResources(
-			target,
-			vaultState.vaultPath,
-			vaultState.tree,
-			vaultState.paperFolders,
-		);
-		const stillCurrent = () =>
-			writingSourceSwaps.get(panel.id) === token &&
-			vaultLoadGeneration() === generation &&
-			getVaultPath() === vaultState.vaultPath &&
-			getTabs().find((tab) => tab.id === panel.id && tab.path === panel.path);
-		if (!stillCurrent()) {
-			revokeTabMediaSources(res);
-			return;
-		}
-		if (res.error) {
-			notifyError(
-				res.error === "cannotPreview"
-					? i18n.t("app:errors.cannotPreview", { name: basenameOf(target) })
-					: res.error,
-			);
-			return;
-		}
-		// The outgoing editor must not lose its debounced autosave to the
-		// remount below. A refused save (disk conflict) keeps the panel as-is.
-		const saved = await prepareLeave({
-			reason: "replace-view",
-			viewIds: [panel.id],
-		});
-		const latest = saved && stillCurrent();
-		if (!latest) {
-			revokeTabMediaSources(res);
-			return;
-		}
-		// The outgoing source pane may currently show a project asset (image /
-		// material PDF) holding a viewer source lease; replace releases it.
-		revokeTabMediaSources(latest);
-		updateTab(panel.id, {
-			...patchFromTabResources(res, latest),
-			path: target,
-			title: tabTitleForPath(target),
-			writingRoot: root,
-			// Remount the source viewer on the new file. The dockview panel (and
-			// the compiled-PDF pane inside it) stays mounted.
-			textEpoch: latest.textEpoch + 1,
-			markdownDirty: false,
-			notesDirty: false,
-			textDirty: false,
-		});
-		rememberWritingSource(target, root);
-		setTreeSelectedPath(target);
-	})();
+export function remapMovedWorkspacePaths(
+	fromAbs: string,
+	toAbs: string,
+	fromRel: string,
+	toRel: string,
+) {
+	const moved = remapWorkspacePaths(fromAbs, toAbs, fromRel, toRel);
+	if (moved.length) hydratePlaceholderTabs(moved);
 }
+
+let writingSelectionRequest = 0;
 
 /**
  * Resolve `path` to its writing project and open it through
@@ -1669,7 +1132,7 @@ export function selectFileNode(node: FileNode): void {
 }
 
 function selectFileNodeNormally(node: FileNode): void {
-	switch (decideSync<{ node: FileNode }>("file-tree.click", { node })) {
+	switch (decideFileTreeClick(node)) {
 		case "select-library":
 			selectLibrary();
 			return;
@@ -1709,121 +1172,4 @@ function selectFileNodeNormally(node: FileNode): void {
 		default:
 			return;
 	}
-}
-
-/**
- * Synchronize open workspace tabs when a paper has been recognized and renamed.
- * Refreshes the paper's metadata and PDF, and reloads NOTES through the
- * separate disk-change path so a pending note cannot hold up the body.
- */
-export async function syncRenamedPaperTabs(
-	vaultId: string,
-	toAbs: string,
-): Promise<void> {
-	const vaultState = vaultStore.getState();
-	const generation = vaultLoadGeneration();
-	let res: Awaited<ReturnType<typeof loadTabResources>>;
-	try {
-		res = await loadTabResources(
-			toAbs,
-			vaultId,
-			vaultState.tree,
-			vaultState.paperFolders,
-		);
-	} catch {
-		return;
-	}
-	if (vaultLoadGeneration() !== generation) return;
-
-	const notesPath = res.notesPath ?? notesPathForPaper(toAbs);
-	const paperKey = normalizeTabPath(toAbs);
-	const notesKey = normalizeTabPath(notesPath);
-	const currentTabs = getTabs();
-
-	for (const tab of currentTabs) {
-		const tabPath = tab.path ? normalizeTabPath(tab.path) : "";
-		if (tabPath === paperKey) {
-			updateTab(tab.id, {
-				title: res.title || tab.title,
-				paperMeta: res.paperMeta ?? tab.paperMeta,
-				pdfUrl: res.pdfUrl ?? tab.pdfUrl,
-				pdfBytes: res.pdfBytes ?? tab.pdfBytes,
-				sourcePdfKey: res.sourcePdfKey ?? tab.sourcePdfKey,
-				notesPath,
-			});
-		} else if (tabPath === notesKey) {
-			updateTab(tab.id, {
-				paperMeta: res.paperMeta ?? tab.paperMeta,
-				notesPath,
-				title: paperNotePaneTitle(
-					tab.path,
-					notesPath,
-					res.paperMeta ?? tab.paperMeta,
-				),
-			});
-		}
-	}
-
-	if (notesPath) {
-		void applyDiskChange(notesPath);
-	}
-}
-
-/**
- * Synchronize open workspace tabs when a paper's metadata has been edited or refreshed.
- * Updates the tab's `title` (for paper tabs) and `paperMeta`, and notifies open NOTES.md
- * of possible title sync on disk.
- */
-export function syncUpdatedPaperTabs(
-	vaultPath: string,
-	relPath: string,
-	updated: PaperMetadata,
-	fallbackId?: string,
-): void {
-	const normRel = relPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-	const paperAbs = joinVaultPath(vaultPath, normRel);
-	const notesAbs = joinVaultPath(vaultPath, `${normRel}/NOTES.md`);
-	const normNotesRel = `${normRel}/notes.md`.toLowerCase();
-
-	setTabs((prev) =>
-		prev.map((tab) => {
-			const tabRel = toVaultRelative(vaultPath, tab.path)
-				.replace(/\\/g, "/")
-				.replace(/^\/+|\/+$/g, "");
-			const metaRel = tab.paperMeta?.path
-				?.replace(/\\/g, "/")
-				.replace(/^\/+|\/+$/g, "");
-
-			const isDirectPaperTab =
-				tabRel === normRel || metaRel === normRel || tab.path === paperAbs;
-
-			const isSamePaperId = Boolean(
-				fallbackId && tab.paperMeta?.id && tab.paperMeta.id === fallbackId,
-			);
-
-			const isNotesTab =
-				Boolean(tab.notesPath && tab.notesPath === notesAbs) ||
-				Boolean(tabRel && tabRel.toLowerCase() === normNotesRel);
-
-			if (!isDirectPaperTab && !isSamePaperId && !isNotesTab) {
-				return tab;
-			}
-
-			const nextTitle =
-				tab.kind === "paper"
-					? updated.title?.trim() || basenameOf(tab.path)
-					: tab.notesPath
-						? paperNotePaneTitle(tab.path, tab.notesPath, updated)
-						: tab.title;
-
-			return {
-				...tab,
-				title: nextTitle,
-				// A full catalog record omits cleared optional fields.
-				paperMeta: updated,
-			};
-		}),
-	);
-
-	void applyDiskChange(notesAbs);
 }

@@ -1,10 +1,6 @@
-const WIKI_TARGET_EXTENSION =
-	/\.(md|mdx|markdown|pdf|png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i;
+import { isWikiTargetPath } from "@/lib/vault/path-kinds";
 
-/** Paths currently indexed as Wiki link or embed targets. */
-export function isWikiTargetPath(path: string): boolean {
-	return WIKI_TARGET_EXTENSION.test(path);
-}
+export { isWikiTargetPath };
 
 /**
  * Watcher rename events cannot reliably distinguish files from directories.

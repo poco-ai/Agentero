@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	allowsNativeSelectAll,
 	isNativeSelectAllEvent,
-} from "@/lib/shell/native-select-all";
+} from "@/lib/platform/native-select-all";
 
 function keyEvent(init: {
 	key: string;

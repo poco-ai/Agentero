@@ -51,10 +51,25 @@ impl IngestQueue {
         }
     }
 
+    /// Cancel all active vault ingest scopes (app shutdown).
+    pub fn cancel_all(&self) {
+        let scopes: Vec<_> = self
+            .vaults
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .map(|(_, scope)| scope)
+            .collect();
+        for scope in scopes {
+            scope.cancel.cancel();
+            scope.probes.close();
+        }
+    }
+
     fn scope(&self, app: &tauri::AppHandle, vault: &Path) -> Option<Arc<IngestScope>> {
         let mut vaults = self.vaults.lock().unwrap_or_else(|e| e.into_inner());
         if !app
-            .state::<crate::app::vault_session::VaultHolders>()
+            .state::<crate::core::vault_session::VaultHolders>()
             .is_held(&vault.to_string_lossy())
         {
             return None;

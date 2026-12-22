@@ -43,6 +43,29 @@ pub struct LayoutAnalyzeContext {
     pub app: AppHandle,
     pub credentials: HostedProviderCredentials,
     pub args: LayoutRemoteAnalyzePdfArgs,
+    /// Native callers avoid the WebView Base64 round trip.
+    pub pdf_bytes: Option<Vec<u8>>,
+}
+
+impl LayoutAnalyzeContext {
+    pub(super) fn take_upload(&mut self) -> Result<(Vec<u8>, String), AppError> {
+        let Some(bytes) = self.pdf_bytes.take() else {
+            return super::prepare_pdf_upload(
+                &self.args.pdf_base64,
+                self.args.file_name.as_deref(),
+            );
+        };
+        if bytes.is_empty() || bytes.len() > super::MAX_PDF_BYTES {
+            return Err(AppError::message("layout_remote: invalid PDF size"));
+        }
+        Ok((
+            bytes,
+            self.args
+                .file_name
+                .take()
+                .unwrap_or_else(|| "paper.pdf".into()),
+        ))
+    }
 }
 
 #[async_trait]

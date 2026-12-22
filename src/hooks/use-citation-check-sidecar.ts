@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { subscribeJobs } from "@/lib/core/job-store";
+import type { JobSnapshot } from "@/generated/bindings";
 import { matchesVault } from "@/lib/core/path";
+import { subscribeJobs } from "@/lib/jobs/job-store";
 import { invalidateCitationCheckCache } from "@/lib/paper/citation-extras";
 import { type CitationCheckSidecar, citationCheckList } from "@/lib/paper/refs";
 
@@ -23,11 +24,15 @@ export function useCitationCheckSidecar(
 	running: boolean;
 	/** True while the tier-2 claim check job is running. */
 	claimRunning: boolean;
+	/** The running tier-1 job (progress, phase, id to cancel); null when idle. */
+	checkJob: JobSnapshot | null;
+	/** The running tier-2 job; null when idle. */
+	claimJob: JobSnapshot | null;
 } {
 	const [check, setCheck] = useState<CitationCheckSidecar | null>(null);
 	const [loading, setLoading] = useState(false);
-	const [running, setRunning] = useState(false);
-	const [claimRunning, setClaimRunning] = useState(false);
+	const [checkJob, setCheckJob] = useState<JobSnapshot | null>(null);
+	const [claimJob, setClaimJob] = useState<JobSnapshot | null>(null);
 	const reloadRef = useRef<(() => void) | null>(null);
 
 	// Track the jobs across remounts: snapshot deliveries replay active
@@ -41,9 +46,9 @@ export function useCitationCheckSidecar(
 			const isClaim = job.kind === "claimCheck";
 			const busy = job.state === "queued" || job.state === "running";
 			if (isClaim) {
-				setClaimRunning(busy);
+				setClaimJob(busy ? job : null);
 			} else {
-				setRunning(busy);
+				setCheckJob(busy ? job : null);
 			}
 			if (busy) return;
 			if (
@@ -61,6 +66,8 @@ export function useCitationCheckSidecar(
 
 	useEffect(() => {
 		setCheck(null);
+		setCheckJob(null);
+		setClaimJob(null);
 		if (!vaultPath || !paperPath) {
 			reloadRef.current = null;
 			return;
@@ -87,5 +94,12 @@ export function useCitationCheckSidecar(
 		};
 	}, [vaultPath, paperPath]);
 
-	return { check, loading, running, claimRunning };
+	return {
+		check,
+		loading,
+		running: checkJob != null,
+		claimRunning: claimJob != null,
+		checkJob,
+		claimJob,
+	};
 }

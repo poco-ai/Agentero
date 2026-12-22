@@ -8,21 +8,22 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	normalizeBranch,
 	parseGitHubRemote,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 import { readWritingSyncPrefs } from "@/lib/writing/sync-prefs";
 
 export {
 	normalizeBranch,
 	parseGitHubRemote,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 
-export const WRITING_GITHUB_KEY = "agentero.writing.github.v1";
+export const WRITING_GITHUB_KEY = STORAGE_KEYS.writingGithub;
 
 export type WritingGitHubLink = {
 	remote: string;
@@ -125,6 +126,7 @@ export function writeWritingGitHub(
 		projects: { ...readProjects(item), [project]: link },
 	};
 	writeJsonStorage(WRITING_GITHUB_KEY, raw, storage);
+	notifyLegacyWritingSyncChanged();
 }
 
 /** Remove a legacy link so an explicit disconnect cannot fall back to it. */
@@ -149,4 +151,30 @@ export function clearWritingGitHub(
 	}
 	raw[vaultPath] = next;
 	writeJsonStorage(WRITING_GITHUB_KEY, raw, storage);
+	notifyLegacyWritingSyncChanged();
+}
+
+const legacySyncListeners = new Set<() => void>();
+
+/** Notify in-window subscribers that legacy writing GitHub sync config changed. */
+export function notifyLegacyWritingSyncChanged(): void {
+	for (const listener of legacySyncListeners) {
+		listener();
+	}
+}
+
+/** Subscribe to both in-window and cross-window legacy writing sync changes. */
+export function subscribeLegacyWritingSync(listener: () => void): () => void {
+	legacySyncListeners.add(listener);
+	const onStorage = (event: StorageEvent) => {
+		if (event.key === WRITING_GITHUB_KEY || event.key === null) listener();
+	};
+	const hasWindow =
+		typeof window !== "undefined" &&
+		typeof window.addEventListener === "function";
+	if (hasWindow) window.addEventListener("storage", onStorage);
+	return () => {
+		legacySyncListeners.delete(listener);
+		if (hasWindow) window.removeEventListener("storage", onStorage);
+	};
 }

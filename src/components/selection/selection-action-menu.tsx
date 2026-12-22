@@ -27,16 +27,16 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { isEditableClipboardTarget } from "@/components/viewer/pdf/host-dom";
 import type { ScreenPoint } from "@/components/viewer/pdf/types";
+import { useSelectionOverlayGuard } from "@/hooks/use-selection-overlay";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { clamp } from "@/lib/core/math";
-import { settingsStore } from "@/lib/settings/react-store";
+import { settingsStore } from "@/lib/settings/store";
 import {
 	matchesAriaShortcut,
 	matchShortcut,
 	type ShortcutDef,
 } from "@/lib/shell/shortcuts";
 import { selectionTranslateMode } from "@/lib/translate/dictionary";
-import { useSelectionOverlayGuard } from "@/lib/workspace/selection-overlay";
 
 /**
  * Modifier shortcut owned by the menu source, such as ⌥1 → underline. Bare
@@ -69,8 +69,8 @@ export type SelectionActionMenuProps = {
 			bottom: number;
 		};
 	};
-	/** Bounds of the translation card opened alongside this toolbar, if any. */
-	avoidBounds?: DOMRectReadOnly;
+	/** Avoid a translation card or a live mode hint when placing the toolbar. */
+	avoidBounds?: DOMRectReadOnly | HTMLElement;
 	onAsk?: () => void;
 	onAddToChat?: () => void;
 	onTranslate?: () => void;
@@ -158,7 +158,7 @@ function SelectionCopyButton({
 /** Shared selection actions and measured placement; viewers supply extension slots. */
 export function SelectionActionMenu({
 	screen,
-	avoidBounds,
+	avoidBounds: obstacle,
 	onAsk,
 	onAddToChat,
 	onTranslate,
@@ -326,6 +326,10 @@ export function SelectionActionMenu({
 				dimmed = chosenTop !== preferredTop || top !== chosenTop;
 			}
 			const rightEdge = window.innerWidth - right;
+			const avoidBounds =
+				obstacle instanceof HTMLElement
+					? obstacle.getBoundingClientRect()
+					: obstacle;
 			if (
 				avoidBounds &&
 				rightEdge > avoidBounds.left - CARD_GAP &&
@@ -363,6 +367,7 @@ export function SelectionActionMenu({
 		place();
 		const observer = new ResizeObserver(place);
 		observer.observe(menu);
+		if (obstacle instanceof HTMLElement) observer.observe(obstacle);
 		window.addEventListener("resize", place);
 		return () => {
 			observer.disconnect();
@@ -377,7 +382,7 @@ export function SelectionActionMenu({
 		screen.bottom,
 		screen.selectionBounds?.top,
 		screen.selectionBounds?.bottom,
-		avoidBounds,
+		obstacle,
 		anchorRef,
 		expandingRef,
 		expandedWidth,

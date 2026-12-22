@@ -10,13 +10,19 @@ export type TitleMathSegment =
 	| { kind: "text"; value: string }
 	| { kind: "math"; value: string };
 
+function isEscaped(text: string, at: number) {
+	let start = at;
+	while (start > 0 && text[start - 1] === "\\") start--;
+	return (at - start) % 2 === 1;
+}
+
 /** True when `text` contains at least one unescaped math delimiter. */
 export function hasTitleMath(text: string): boolean {
 	if (!text) return false;
 	if (text.includes("\\(") || text.includes("\\[")) return true;
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] !== "$") continue;
-		if (i > 0 && text[i - 1] === "\\") continue;
+		if (isEscaped(text, i)) continue;
 		return true;
 	}
 	return false;
@@ -60,7 +66,11 @@ export function parseTitleMath(input: string): TitleMathSegment[] {
 type MathMatch = { index: number; body: string; consumed: number };
 
 /** Earliest closed math span at/after `from`, or null. */
-function nextMathMatch(text: string, from: number): MathMatch | null {
+function nextMathMatch(
+	text: string,
+	from: number,
+	mode: "title" | "prose" = "title",
+): MathMatch | null {
 	let best: MathMatch | null = null;
 
 	const consider = (match: MathMatch | null) => {
@@ -68,26 +78,55 @@ function nextMathMatch(text: string, from: number): MathMatch | null {
 		if (!best || match.index < best.index) best = match;
 	};
 
-	consider(matchDollar(text, from));
+	consider(matchDollar(text, from, mode === "prose"));
 	consider(matchWrapped(text, from, "\\(", "\\)"));
 	consider(matchWrapped(text, from, "\\[", "\\]"));
 	return best;
 }
 
-function matchDollar(text: string, from: number): MathMatch | null {
+/** Raw offsets are shared by layout sentence cuts and reader rendering. */
+export function* proseMathMatches(text: string) {
+	if (!hasTitleMath(text)) return;
+	let cursor = 0;
+	while (cursor < text.length) {
+		const match = nextMathMatch(text, cursor, "prose");
+		if (!match) return;
+		cursor = match.index + match.consumed;
+		if (match.body.trim()) yield match;
+	}
+}
+
+function matchDollar(
+	text: string,
+	from: number,
+	prose: boolean,
+): MathMatch | null {
 	for (let i = from; i < text.length; i++) {
 		if (text[i] !== "$") continue;
-		if (i > 0 && text[i - 1] === "\\") continue;
+		if (isEscaped(text, i)) continue;
 
 		const display = text[i + 1] === "$";
 		const openLen = display ? 2 : 1;
 		const close = display ? "$$" : "$";
 		const bodyStart = i + openLen;
-		const closeAt = findDollarCloser(text, bodyStart, close);
+		const closeAt = findDollarCloser(text, bodyStart, close, prose);
 		if (closeAt < 0) continue;
+		const body = text.slice(bodyStart, closeAt);
+		if (prose && !display) {
+			// Keep currency literal, including a price directly before $x$ or $$x$$.
+			if (/^\s|\s$/u.test(body) || /\d/u.test(text[closeAt + 1] ?? ""))
+				continue;
+			if (/^\d+(?:\.\d+)?[，。；：、]/u.test(body)) continue;
+			if (
+				/^\d+(?:\.\d+)?$/u.test(body) &&
+				text.startsWith("$$", closeAt) &&
+				text.indexOf("$$", closeAt + 2) >= 0
+			)
+				continue;
+		}
 		return {
 			index: i,
-			body: text.slice(bodyStart, closeAt),
+			body,
 			consumed: closeAt + close.length - i,
 		};
 	}
@@ -112,13 +151,17 @@ function matchWrapped(
 	};
 }
 
-function findDollarCloser(text: string, from: number, close: string): number {
+function findDollarCloser(
+	text: string,
+	from: number,
+	close: string,
+	prose: boolean,
+): number {
 	for (let i = from; i <= text.length - close.length; i++) {
-		if (!text.startsWith(close, i)) continue;
+		if (!text.startsWith(close, i) || isEscaped(text, i)) continue;
 		if (close === "$") {
-			if (i > 0 && text[i - 1] === "\\") continue;
 			// Opening was single `$`; a `$$` here is display open, not our close.
-			if (text[i + 1] === "$") continue;
+			if (!prose && text[i + 1] === "$") continue;
 		}
 		return i;
 	}

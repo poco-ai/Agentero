@@ -6,9 +6,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { registerExternalLibraryReconciler } from "@/app/bootstrap/refresh-wave";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
+import { matchesVault } from "@/lib/core/path";
 import { startJobCompletionRefresh } from "@/lib/paper/job-refresh";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { holdWindowVault } from "@/lib/vault/window-hold";
+import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile";
 
 function canonicalVaultPath(path: string | null | undefined): string {
 	return (path ?? "").trim().replace(/[\\/]+$/, "");
@@ -19,15 +23,14 @@ export function vaultPathsMatch(
 	a: string | null | undefined,
 	b: string | null | undefined,
 ): boolean {
-	const left = canonicalVaultPath(a);
-	const right = canonicalVaultPath(b);
-	return left.length > 0 && left === right;
+	return matchesVault(a ?? null, b);
 }
 
 export type WindowVaultHold = {
 	/** Start a vault operation. Invalidates any older ticket. */
 	claim(): number;
 	current(): number;
+	holds(path: string): boolean;
 	/** Drop `ticket` only while it is still the current one. */
 	invalidate(ticket: number): void;
 	/**
@@ -44,6 +47,14 @@ export type WindowVaultHold = {
 
 export function useWindowVaultHold(): WindowVaultHold {
 	useCatalogChanges();
+	// Wire external library reconciliation so `noteCatalogChange()` flushes
+	// don't no-op in popouts that skip `registerLifecycleHandlers()`.
+	useEffect(() => {
+		registerExternalLibraryReconciler(reconcileExternalLibraryChange);
+		return () => {
+			registerExternalLibraryReconciler(null);
+		};
+	}, []);
 	// Keep the shared stream alive without claiming executor work or
 	// duplicating main-window notifications.
 	useEffect(() => startJobCompletionRefresh({ popout: true }), []);
@@ -67,6 +78,13 @@ export function useWindowVaultHold(): WindowVaultHold {
 	}, []);
 
 	const current = useCallback(() => epochRef.current, []);
+	const holds = useCallback(
+		(path: string) =>
+			isRemoteVaultHandle(path)
+				? !heldRef.current
+				: matchesVault(heldRef.current?.path ?? null, path),
+		[],
+	);
 
 	const invalidate = useCallback((ticket: number) => {
 		if (epochRef.current === ticket) epochRef.current += 1;
@@ -116,7 +134,7 @@ export function useWindowVaultHold(): WindowVaultHold {
 	);
 
 	return useMemo(
-		() => ({ claim, current, invalidate, enqueue, adopt }),
-		[claim, current, invalidate, enqueue, adopt],
+		() => ({ claim, current, invalidate, enqueue, adopt, holds }),
+		[claim, current, invalidate, enqueue, adopt, holds],
 	);
 }

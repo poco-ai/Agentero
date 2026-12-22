@@ -6,7 +6,7 @@ import {
 	agentSurfaceTitle,
 	isAgentSurfacePath,
 	openAgentSurfacePanel,
-} from "@/lib/agent/agent-surface";
+} from "@/lib/workspace/agent-rail-surfaces";
 
 const CCF_PATH = "agentero:plaza/ccf-deadlines";
 type AddPanelOptions = Parameters<AgentSurfaceDock["addPanel"]>[0];

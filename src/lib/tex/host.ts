@@ -3,8 +3,8 @@ import {
 	commands,
 	type LatexBuildOptions as HostBuildOptions,
 	type SyncTexLocation as HostLocation,
-} from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type {
 	CompileLogEvent as LatexCompileLog,
@@ -14,7 +14,7 @@ export type {
 	LatexDiagnostic,
 	LatexProjectInfo,
 	SyncTexSource,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 
 export type LatexTool = {
 	command: string;
@@ -58,7 +58,7 @@ export const getLatexArtifacts = (
 	rootPath: string,
 	build?: LatexBuildOptions | null,
 ) =>
-	callApi(() =>
+	callCommand(() =>
 		commands.latexBuildArtifacts(rootPath, hostBuildOptions(build)),
 	);
 export const inspectLatexProject = (
@@ -67,7 +67,7 @@ export const inspectLatexProject = (
 	rootPath?: string | null,
 	build?: LatexBuildOptions | null,
 ) =>
-	callApi(() =>
+	callCommand(() =>
 		commands.latexProjectInspect(
 			texPath,
 			vaultPath,
@@ -86,16 +86,20 @@ export const syncTexForward = (
 	line: number,
 	column = 1,
 ) =>
-	callApi(() => commands.latexSynctexForward(pdfPath, texPath, line, column));
+	callCommand(() =>
+		commands.latexSynctexForward(pdfPath, texPath, line, column),
+	);
 export const syncTexBackward = (
 	pdfPath: string,
 	page: number,
 	x: number,
 	y: number,
-) => callApi(() => commands.latexSynctexBackward(pdfPath, page, x, y));
+) => callCommand(() => commands.latexSynctexBackward(pdfPath, page, x, y));
 export async function cleanLatexArtifacts(
 	rootPath: string,
 	build?: LatexBuildOptions | null,
 ): Promise<void> {
-	await callApi(() => commands.latexClean(rootPath, hostBuildOptions(build)));
+	await callCommand(() =>
+		commands.latexClean(rootPath, hostBuildOptions(build)),
+	);
 }

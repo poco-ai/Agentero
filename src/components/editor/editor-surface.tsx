@@ -8,9 +8,8 @@ import {
 	useEditorRef,
 } from "platejs/react";
 import { type ComponentProps, type RefObject, useEffect } from "react";
-
-import { markOnce } from "@/lib/core/perf";
 import { cn } from "@/lib/core/utils";
+import { markOnce } from "@/lib/platform/perf";
 
 const editorContainerClassName = cn(
 	// Neutral selection (not brand blue) so selected text stays readable in light/dark.

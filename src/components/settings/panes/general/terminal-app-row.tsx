@@ -8,7 +8,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	probeTerminalApps,
 	type TerminalAppStatus,

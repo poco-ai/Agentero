@@ -4,23 +4,22 @@
  * so handlers just do the work and throw on failure.
  */
 
+import type { ExportSelection } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { BackgroundTaskCancelledError } from "@/lib/core/background-tasks";
-import type { ExportSelection } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyWarning } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
+import { mapLimit } from "@/lib/core/utils";
+import { BackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
 import {
 	registerTaskHandler,
 	reportTaskPhase,
 	type TaskExecutorContext,
 	throwIfTaskCancelled,
-} from "@/lib/core/tasks";
-import { mapLimit } from "@/lib/core/utils";
+} from "@/lib/jobs/tasks";
 import {
 	flushCommittedLibraryList,
 	noteCommittedLibraryList,
-} from "@/lib/lifecycle/refresh-wave";
+} from "@/lib/lifecycle/refresh-port";
 import {
 	exportLibraryToFile,
 	importLibraryFromFile,
@@ -36,6 +35,8 @@ import {
 } from "@/lib/paper/library-actions";
 import { refreshLibrary, setCitingScanDraft } from "@/lib/paper/library-store";
 import { libraryCitingScan } from "@/lib/paper/refs";
+import { logger } from "@/lib/platform/logger";
+import { notifyWarning } from "@/lib/platform/notify";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 /** Register the library-scope executors (before `startTaskRuntime`). */
@@ -59,7 +60,7 @@ async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
 	);
 	// The result describes the vault it was scanned from; a switch mid-scan
 	// means the dialog would be about the wrong library.
-	if (getVaultPath() === ctx.vaultPath) setCitingScanDraft(result);
+	if (matchesVault(getVaultPath(), ctx.vaultPath)) setCitingScanDraft(result);
 }
 
 /** Wire guard for the export job's `selection` param (JSON job params). */
@@ -120,10 +121,13 @@ async function runLibraryIoJob(ctx: TaskExecutorContext): Promise<void> {
 			ctx,
 			i18n.t("sidebar:papersLibrary.importDone", { count: r.imported }),
 		);
-		await refreshTree(ctx.vaultPath);
-		await refreshLibrary();
-		if (r.imported > 0) {
-			scheduleSilentCitationBackfillAllMissing(ctx.vaultPath);
+		const activeVault = getVaultPath();
+		if (activeVault && matchesVault(activeVault, ctx.vaultPath)) {
+			await refreshTree(activeVault);
+			await refreshLibrary();
+			if (r.imported > 0) {
+				scheduleSilentCitationBackfillAllMissing(activeVault);
+			}
 		}
 		if (r.errors.length) {
 			notifyWarning(
@@ -210,7 +214,8 @@ async function runCitationRefreshJob(
 		stats.failed += report.failed;
 		stats.processed = Math.min(total, i + chunk.length);
 		if (report.updated > 0) {
-			if (getVaultPath() === ctx.vaultPath) noteCommittedLibraryList();
+			if (matchesVault(getVaultPath(), ctx.vaultPath))
+				noteCommittedLibraryList();
 		}
 		await reportStats();
 	}
@@ -268,7 +273,8 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 			if (Object.keys(patch).length > 0 && paper.path) {
 				await updatePaperMeta(ctx.vaultPath, paper.path, patch);
 				stats.updated++;
-				if (getVaultPath() === ctx.vaultPath) noteCommittedLibraryList();
+				if (matchesVault(getVaultPath(), ctx.vaultPath))
+					noteCommittedLibraryList();
 			} else {
 				stats.empty++;
 			}

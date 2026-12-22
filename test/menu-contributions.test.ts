@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 }));
 
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type {
 	MenuContext,
 	MenuContribution,

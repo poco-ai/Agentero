@@ -1,8 +1,8 @@
 import { ignore, type PdfEngine } from "@embedpdf/models";
 import pdfiumWasmUrl from "@embedpdf/pdfium/pdfium.wasm?url";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import { loadSystemCjkFontFallback } from "@/lib/pdf/system-font-fallback";
+import { logger } from "@/lib/platform/logger";
 
 /** The worker factory patch exposes its initialization handshake. */
 type WorkerPdfEngine = PdfEngine & {

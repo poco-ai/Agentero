@@ -6,19 +6,18 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { PaneHeader } from "@/components/shell/pane-header";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import {
 	PanelCard,
 	PanelCardActions,
 	PanelCardButton,
 	PanelEmptyState,
 } from "@/components/viewer/panels/panel-primitives";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
 import type { PdfVisualTraceThumbnail } from "@/lib/pdf/agent-trace/thumbnail";
-import { annotationWikilinkMarkdown } from "@/lib/pdf/annotation-ref";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { annotationWikilinkMarkdown } from "@/lib/wiki/annotation-link";
 
 /** PDF selection-ask conversation for the annotations sidebar. */
 export type AskRow = {

@@ -9,6 +9,7 @@ import {
 import { ElementApi, NodeApi, type SlateEditor, type TNode } from "platejs";
 import i18n from "@/i18n";
 import { cn } from "@/lib/core/utils";
+import { noteTodos } from "../plugins/note-todo";
 
 const markerWidthByDepth = {
 	1: "w-5",
@@ -59,8 +60,7 @@ const NO_HEADINGS: RelHeading[] = [];
  * Headings inside one node's subtree, keyed on the node object.
  *
  * Slate reuses every node object an edit did not touch, so a keystroke
- * invalidates only the block it landed in. Recursion skips text leaves, which
- * cannot contain a heading and make up the bulk of a long document.
+ * invalidates only the block it landed in. Text leaves can contribute inline TODO markers.
  */
 const subtreeHeadingCache = new WeakMap<object, RelHeading[]>();
 
@@ -81,9 +81,25 @@ function subtreeHeadings(node: TNode): RelHeading[] {
 				type,
 			});
 		}
-	} else if (ElementApi.isElement(node)) {
+	}
+	if (
+		ElementApi.isElement(node) &&
+		node.type !== "code_line" &&
+		node.type !== "code_block"
+	) {
 		for (const [index, child] of node.children.entries()) {
-			if (!ElementApi.isElement(child)) continue;
+			if (!ElementApi.isElement(child)) {
+				for (const { offset, title } of noteTodos(child)) {
+					found.push({
+						type: "noteTodo",
+						depth: 2,
+						title,
+						path: [index],
+						id: String(offset),
+					});
+				}
+				continue;
+			}
 			for (const heading of subtreeHeadings(child)) {
 				found.push({ ...heading, path: [index, ...heading.path] });
 			}
@@ -117,7 +133,15 @@ export function queryTocHeadings(editor: SlateEditor): Heading[] {
 	const list: Heading[] = [];
 	for (const [index, node] of editor.children.entries()) {
 		for (const heading of subtreeHeadings(node)) {
-			list.push({ ...heading, path: [index, ...heading.path] });
+			const path = [index, ...heading.path];
+			list.push({
+				...heading,
+				path,
+				id:
+					heading.type === "noteTodo"
+						? `todo-${path.join("-")}-${heading.id}`
+						: heading.id,
+			});
 		}
 	}
 	const key = list
@@ -152,11 +176,18 @@ export function queryTocHeadings(editor: SlateEditor): Heading[] {
  */
 export const MINIMUM_TOC_HEADINGS = 3;
 
+export function shouldShowToc(items: Heading[]) {
+	return (
+		items.length >= MINIMUM_TOC_HEADINGS ||
+		items.some((item) => item.type === "noteTodo")
+	);
+}
+
 export function TocSidebar(props: TocSideBarProps) {
 	const state = useTocSideBarState(props);
 	const { navProps, onContentClick } = useTocSideBar(state);
 
-	if (state.headingList.length < MINIMUM_TOC_HEADINGS) return null;
+	if (!shouldShowToc(state.headingList)) return null;
 
 	return (
 		<nav
@@ -184,6 +215,7 @@ export function TocSidebar(props: TocSideBarProps) {
 					className="max-h-[min(46vh,28rem)] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 				>
 					{state.headingList.map((item, index) => {
+						const todo = item.type === "noteTodo";
 						const active = item.id === state.activeContentId;
 						const depth = Math.min(Math.max(item.depth || 1, 1), 6);
 
@@ -205,7 +237,29 @@ export function TocSidebar(props: TocSideBarProps) {
 									depth === 1 && "text-foreground/80",
 									active && "text-foreground hover:text-foreground",
 								)}
-								onClick={(event) => onContentClick(event, item, "smooth")}
+								onClick={(event) => {
+									if (todo) {
+										const node = NodeApi.get(state.editor, item.path);
+										const offset = item.id.split("-").at(-1);
+										const marker =
+											node &&
+											state.editor.api
+												.toDOMNode(node)
+												?.querySelector<HTMLElement>(
+													`[data-note-todo="${offset}"]`,
+												);
+										if (marker) {
+											state.onContentScroll({
+												behavior: "smooth",
+												el: marker,
+												id: item.id,
+												path: item.path,
+											});
+											return;
+										}
+									}
+									onContentClick(event, item, "smooth");
+								}}
 							>
 								{/*
 								 * The label is out of flow: its depth indent never widens the
@@ -231,6 +285,7 @@ export function TocSidebar(props: TocSideBarProps) {
 									<span
 										className={cn(
 											"min-w-0 truncate text-left text-xs",
+											todo && "text-amber-700 dark:text-amber-300",
 											active
 												? "font-semibold"
 												: depth === 1
@@ -252,6 +307,8 @@ export function TocSidebar(props: TocSideBarProps) {
 										"group-hover/item:bg-muted-foreground/70",
 										active &&
 											"h-1 bg-foreground ring-2 ring-foreground/15 group-hover/item:bg-foreground",
+										todo &&
+											"h-2 w-2 bg-amber-500 group-hover/item:bg-amber-600",
 									)}
 								/>
 							</button>

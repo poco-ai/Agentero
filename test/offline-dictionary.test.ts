@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { isDictionaryLookup } from "@/lib/translate/dictionary";
 import { glossaryConstraint } from "@/lib/translate/glossary";
 import {
@@ -11,8 +11,8 @@ import { buildTranslateMessages } from "@/lib/translate/prompt";
 import { defaultGlossaryConstraint } from "@/lib/translate/terminology";
 import compoundFixture from "./fixtures/translate-compounds.json";
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/generated/bindings", () => ({
 	commands: { dictionaryLookup: vi.fn() },
 }));
 
@@ -46,7 +46,7 @@ describe("bundled dictionary", () => {
 	beforeEach(() => vi.mocked(commands.dictionaryLookup).mockReset());
 	it("looks up locally and reuses normalized queries without a second Host call", async () => {
 		vi.mocked(commands.dictionaryLookup).mockResolvedValue({
-			ok: true,
+			status: "ok",
 			data: [
 				{
 					word: "example",
@@ -72,7 +72,7 @@ describe("bundled dictionary", () => {
 			new Error("missing resource"),
 		);
 		vi.mocked(commands.dictionaryLookup).mockResolvedValueOnce({
-			ok: true,
+			status: "ok",
 			data: [],
 		});
 		expect(await lookupDictionary("unknown-dictionary-entry", "zh-CN")).toEqual(

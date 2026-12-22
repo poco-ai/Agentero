@@ -2,24 +2,16 @@ import type {
 	SimilarityGraph,
 	SimilarityLink,
 	SimilarityPaper,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import {
 	type ActiveGraph,
 	computeYearBubbleColor,
 	computeYearSpan,
 	type GraphNode,
 } from "@/lib/graph";
-import { firstAuthorSurname } from "@/lib/graph/model";
 
 type Link = SimilarityLink & { score: number };
 export type PaperNetwork = { nodes: SimilarityPaper[]; edges: Link[] };
-export function paperLabel(p: SimilarityPaper) {
-	const name = firstAuthorSurname(p.authors) || p.title || p.id;
-	return (
-		(name.length > 17 ? `${name.slice(0, 16)}…` : name) +
-		(p.year ? `, ${p.year}` : "")
-	);
-}
 
 // Candidate papers can form their own island. Only show recommendations
 // reachable from the seed, while retaining every library paper in scope.

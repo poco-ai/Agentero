@@ -1,3 +1,4 @@
+import { useSessionMetaStore } from "@/hooks/use-app-stores";
 /**
  * Progressive-disclosure Session Context + Cost + TPS + Token Breakdown widget.
  *
@@ -35,7 +36,6 @@ import {
 	formatTps,
 	lookupSessionMeta,
 	type SessionTelemetrySummary,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { cn } from "@/lib/core/utils";
 

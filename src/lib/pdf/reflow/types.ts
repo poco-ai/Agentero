@@ -1,4 +1,4 @@
-import type { ReflowFontRole } from "@/lib/core/bindings";
+import type { ReflowFontRole } from "@/generated/bindings";
 
 /** Coordinates throughout the IR are page points, top-left origin. */
 export type Box = { x: number; y: number; w: number; h: number };

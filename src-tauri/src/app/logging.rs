@@ -1,7 +1,7 @@
 //! Tauri log plugin configuration and log-folder maintenance.
 
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -25,6 +25,7 @@ pub fn build_log_plugin() -> tauri_plugin_log::Builder {
     let mut builder = tauri_plugin_log::Builder::new()
         .level(default_level)
         .level_for("agentero_lib::features::agent", agent_level)
+        .level_for("agentero_agent", agent_level)
         .level_for("agentero::op", log::LevelFilter::Info)
         // Third-party crates flood Debug with per-token / per-frame
         // traces (html5ever parsing, rustls handshakes); keep dev readable.
@@ -132,16 +133,18 @@ fn clear_one_log_file(path: &Path) -> std::io::Result<()> {
 }
 
 #[tauri::command]
-pub async fn logs_clear(app: AppHandle) -> ApiResult<u64> {
+pub async fn logs_clear(app: AppHandle) -> Result<u64, CommandError> {
     let dir = match app.path().app_log_dir() {
         Ok(d) => d,
         Err(e) => {
-            return map_err(AppError::message(format!("app log dir unavailable: {e}")));
+            return Err(CommandError::from(AppError::message(format!(
+                "app log dir unavailable: {e}"
+            ))));
         }
     };
     run_blocking(move || match clear_log_dir(&dir) {
-        Ok(n) => ApiResult::ok(n),
-        Err(e) => map_err(e),
+        Ok(n) => Ok(n),
+        Err(e) => Err(CommandError::from(e)),
     })
     .await
 }

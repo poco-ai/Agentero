@@ -10,23 +10,23 @@
  * here, and those have no lifecycle event.
  */
 
+import type { JobSnapshot } from "@/generated/bindings";
 import i18n from "@/i18n";
-import type { JobSnapshot } from "@/lib/core/bindings";
-import { subscribeLiveJobs } from "@/lib/core/job-store";
-import {
-	type NotifyOptions,
-	notifyError,
-	notifyWarning,
-} from "@/lib/core/notify";
 import { basenameOf, joinPath, matchesVault } from "@/lib/core/path";
-import { isTerminalJobState, type JobKind } from "@/lib/core/tasks";
-import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-wave";
+import { subscribeLiveJobs } from "@/lib/jobs/job-store";
+import { isTerminalJobState, type JobKind } from "@/lib/jobs/tasks";
+import { noteCommittedLibraryList } from "@/lib/lifecycle/refresh-port";
 import { libraryStore, setEditMetaDraft } from "@/lib/paper/library-store";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import {
 	notifyOpenReviewDownloadIssue,
 	openReviewPdfIssue,
 } from "@/lib/paper/openreview-download";
+import {
+	type NotifyOptions,
+	notifyError,
+	notifyWarning,
+} from "@/lib/platform/notify";
 import { getVaultPath } from "@/lib/vault/store";
 
 const REFRESH_ON_KINDS: ReadonlySet<JobKind> = new Set([

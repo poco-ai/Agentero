@@ -36,22 +36,22 @@ vi.mock("@/lib/tex/project-index", async (importOriginal) => ({
 
 import { parseBibEntries } from "@/lib/bibtex/parse";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { buildTexProjectIndex, texPathKey } from "@/lib/tex/project-index";
+import { parseTexBibitems } from "@/lib/tex/source";
 import {
 	addCatalogCitation,
 	attachProjectBibliography,
 	catalogBibEntry,
 	existingCatalogCitation,
-} from "@/lib/tex/catalog-citation";
+} from "@/lib/workspace/tex/catalog-citation";
 import {
 	insertTexCitation,
 	texMathAt,
 	texProjectCompletionSource,
 	texReferenceContext,
 	texReferenceDefinition,
-} from "@/lib/tex/editor-intelligence";
-import { registerTexEditor } from "@/lib/tex/editor-navigation";
-import { buildTexProjectIndex, texPathKey } from "@/lib/tex/project-index";
-import { parseTexBibitems } from "@/lib/tex/source";
+} from "@/lib/workspace/tex/editor-intelligence";
+import { registerTexEditor } from "@/lib/workspace/tex/editor-navigation";
 
 const rootPath = "/vault/thesis/main.tex";
 const chapterPath = "/vault/thesis/chapters/intro.tex";

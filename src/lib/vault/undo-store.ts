@@ -5,7 +5,7 @@
  * replaces the pending one — only the last step is undoable.
  */
 import { createStore } from "zustand/vanilla";
-import { allowsNativeSelectAll } from "@/lib/shell/native-select-all";
+import { allowsNativeSelectAll } from "@/lib/platform/native-select-all";
 
 export type VaultUndoEntry = {
 	/** Stable identity so the pill restarts its countdown per action. */

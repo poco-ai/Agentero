@@ -31,7 +31,7 @@ const OUTPUTS = {
 	),
 	guidance: path.join(
 		ROOT,
-		"src-tauri/src/features/agent/prompt/openui_guidance.generated.txt",
+		"crates/agentero-agent/src/prompt/openui_guidance.generated.txt",
 	),
 };
 

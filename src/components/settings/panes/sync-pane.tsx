@@ -3,36 +3,27 @@ import {
 	ArrowUpFromLine,
 	ChevronRight,
 	CircleHelp,
-	CloudDownload,
 	CloudUpload,
 	Link2,
 	LoaderCircle,
-	Plus,
-	RefreshCw,
-	Trash2,
 	TriangleAlert,
 	Unplug,
 	X,
 } from "lucide-react";
-import type { ComponentType } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { FaAws } from "react-icons/fa6";
-import {
-	SiAlibabacloud,
-	SiBaidu,
-	SiCloudflare,
-	SiGithub,
-	SiGitlab,
-	SiMinio,
-	SiNextcloud,
-} from "react-icons/si";
 import { onAuthenticated, onSignedOut } from "tauri-plugin-better-auth/client";
-import { JianguoyunIcon } from "@/components/icons/jianguoyun-icon";
 import {
 	CloudUsageLine,
 	useCloudUsage,
 } from "@/components/settings/cloud-usage";
+import { CloudVaultSection } from "@/components/settings/panes/sync/cloud-vault-section";
+import { MirrorSection } from "@/components/settings/panes/sync/mirror-section";
+import {
+	GIT_PROVIDER_LINKS,
+	SYNC_PROVIDER_LINKS,
+	WEBDAV_PROVIDER_LINKS,
+} from "@/components/settings/panes/sync/provider-links";
 import {
 	HelpLabel,
 	PageTitle,
@@ -68,27 +59,28 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { authClient } from "@/features/account/client";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { events } from "@/generated/bindings";
 import { formatLocaleTimestamp } from "@/i18n";
-import { formatBytes } from "@/lib/core/background-tasks";
-import { events } from "@/lib/core/bindings";
-import type { ApiError } from "@/lib/core/ipc";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { displayPath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { authClient } from "@/lib/account/client";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
+import { displayPath, matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { formatBytes } from "@/lib/jobs/background-tasks";
 import {
-	emptySyncConfig,
+	errorMessage,
+	notifyError,
+	notifySuccess,
+} from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
+import {
 	isSyncMirrorPhase,
 	isSyncProgressPhase,
 	SYNC_INTERVAL_CHOICES,
 	type SyncBackendConfig,
 	type SyncCloudVault,
-	type SyncMirrorStatus,
 	type SyncOverwriteDirection,
 	type SyncOverwritePreview,
 	type SyncProgressEvent,
@@ -107,135 +99,20 @@ import {
 } from "@/lib/sync/api";
 import { notifySyncOutcome, restoreCloudVault } from "@/lib/sync/cloud-vaults";
 import { syncPhaseDetail } from "@/lib/sync/progress";
+import {
+	BACKEND_OPTIONS,
+	classifySyncError,
+	DEGRADED_NOTICE_DISMISSED_KEY,
+	defaultSyncConfig,
+	hasCustomS3AdvancedOptions,
+	hasSyncConfigChanged,
+	isCloudSyncBlocked,
+	localVaultChoices,
+	shouldShowDegradedSyncToggle,
+	visibleSyncStatus,
+} from "@/lib/sync/sync-config-controller";
 import { vaultDisplayName } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getRecentVaults } from "@/lib/vault/session";
-
-type SyncProviderLink = {
-	id: string;
-	name: string;
-	docsUrl: string;
-	icon: ComponentType<{ className?: string }>;
-	iconClassName: string;
-};
-
-const SYNC_PROVIDER_LINKS: SyncProviderLink[] = [
-	{
-		id: "aws",
-		name: "AWS S3",
-		docsUrl:
-			"https://docs.aws.amazon.com/AmazonS3/latest/userguide/GetStartedWithS3.html",
-		icon: FaAws,
-		iconClassName: "text-[#FF9900]",
-	},
-	{
-		id: "cloudflare-r2",
-		name: "Cloudflare R2",
-		docsUrl: "https://developers.cloudflare.com/r2/get-started/s3/",
-		icon: SiCloudflare,
-		iconClassName: "text-[#F38020]",
-	},
-	{
-		id: "minio",
-		name: "MinIO",
-		docsUrl:
-			"https://docs.min.io/aistor/administration/console/security-and-access/",
-		icon: SiMinio,
-		iconClassName: "text-[#C72E49]",
-	},
-	{
-		id: "alibaba-oss",
-		name: "Alibaba Cloud OSS",
-		docsUrl:
-			"https://www.alibabacloud.com/help/en/oss/developer-reference/use-aws-sdks-to-access-oss",
-		icon: SiAlibabacloud,
-		iconClassName: "text-[#FF6A00]",
-	},
-	{
-		id: "baidu-bos",
-		name: "Baidu BOS",
-		docsUrl: "https://cloud.baidu.com/doc/BOS/s/ojwvyq973",
-		icon: SiBaidu,
-		iconClassName: "text-[#2932E1]",
-	},
-];
-
-const WEBDAV_PROVIDER_LINKS: SyncProviderLink[] = [
-	{
-		id: "jianguoyun",
-		name: "Jianguoyun",
-		docsUrl: "https://help.jianguoyun.com/?p=2064",
-		icon: JianguoyunIcon,
-		iconClassName: "text-[#C7792B]",
-	},
-	{
-		id: "nextcloud",
-		name: "Nextcloud",
-		docsUrl:
-			"https://docs.nextcloud.com/server/latest/user_manual/en/files/access_webdav.html",
-		icon: SiNextcloud,
-		iconClassName: "text-[#0082C9]",
-	},
-];
-
-const GIT_PROVIDER_LINKS: SyncProviderLink[] = [
-	{
-		id: "github",
-		name: "GitHub",
-		docsUrl:
-			"https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-new-repository",
-		icon: SiGithub,
-		iconClassName: "text-foreground",
-	},
-	{
-		id: "gitlab",
-		name: "GitLab",
-		docsUrl: "https://docs.gitlab.com/ee/user/project/repository/",
-		icon: SiGitlab,
-		iconClassName: "text-[#FC6D26]",
-	},
-];
-
-const ALL_BACKEND_OPTIONS = [
-	{ value: "agentero", labelKey: "sync.backendAgentero" },
-	{ value: "s3", labelKey: "sync.backendS3" },
-	{ value: "webdav", labelKey: "sync.backendWebdav" },
-	{ value: "git", labelKey: "sync.backendGit" },
-] as const;
-
-/** Ordinary builds hide the account backend along with all sign-in UI. */
-const BACKEND_OPTIONS = ALL_BACKEND_OPTIONS.filter(
-	(option) => option.value !== "agentero" || accountSurfaceEnabled,
-);
-
-const defaultSyncConfig = () =>
-	emptySyncConfig(accountSurfaceEnabled ? "agentero" : "s3");
-
-/** Hide a stored account binding from builds without the account surface. */
-function visibleSyncStatus(status: SyncStatus): SyncStatus {
-	if (accountSurfaceEnabled || status.config?.backend !== "agentero") {
-		return status;
-	}
-	return { ...status, configured: false, config: undefined };
-}
-
-/** Dismissing the conditional-writes notice is a permanent, device-local choice. */
-const DEGRADED_NOTICE_DISMISSED_KEY =
-	"agentero.sync.degradedNoticeDismissed.v1";
-
-/** Local Vaults this pane can edit: the opener plus the shared MRU list. */
-function localVaultChoices(primary: string | null): string[] {
-	const out: string[] = [];
-	const seen = new Set<string>();
-	for (const candidate of [primary, ...getRecentVaults()]) {
-		if (!candidate || isRemoteVaultHandle(candidate)) continue;
-		const key = candidate.replace(/[\\/]+$/, "");
-		if (seen.has(key)) continue;
-		seen.add(key);
-		out.push(candidate);
-	}
-	return out;
-}
 
 export function SyncPane({ vaultPath }: { vaultPath: string | null }) {
 	const [vaults, setVaults] = useState(() => localVaultChoices(vaultPath));
@@ -397,12 +274,7 @@ function VaultSyncForm({
 		if (next.config) {
 			setForm(next.config);
 			// Surface the advanced group when it holds non-default values.
-			if (
-				next.config.backend === "s3" &&
-				(next.config.region !== "us-east-1" ||
-					next.config.prefix !== "" ||
-					!next.config.forcePathStyle)
-			) {
+			if (hasCustomS3AdvancedOptions(next.config)) {
 				setAdvancedOpen(true);
 			}
 		} else {
@@ -453,63 +325,57 @@ function VaultSyncForm({
 	useEffect(() => {
 		if (!localVault) return;
 		const offs = [
-			toSafeDisposer(
-				events.syncState.listen((event) => {
-					const payload: SyncStateEvent = event.payload;
-					if (payload.vaultPath !== localVault) return;
-					setSyncing(payload.status === "syncing");
-					setSyncError(
-						payload.status === "error"
-							? (payload.error ?? t("sync.statusError"))
-							: null,
-					);
-					if (payload.status !== "syncing") {
-						setProgress(null);
-						setMirrorLive({});
-						void refresh().catch(() => undefined);
-					}
-					if (payload.status === "error") {
-						const detail = payload.error ?? t("sync.statusError");
-						notifyError(
-							payload.errorCode === "sync_no_conditional_writes"
-								? t("sync.noConditionalWrites")
-								: detail,
-							{
-								id: `sync:${localVault}`,
-								description:
-									payload.errorCode === "sync_no_conditional_writes"
-										? detail
-										: undefined,
-							},
-						);
-					}
-				}),
-			),
-			toSafeDisposer(
-				events.syncProgress.listen((event) => {
-					const { vaultPath, phase } = event.payload;
-					if (vaultPath === localVault && isSyncProgressPhase(phase)) {
-						setProgress(event.payload);
-					}
-				}),
-			),
-			toSafeDisposer(
-				events.syncMirror.listen((event) => {
-					const payload = event.payload;
-					if (payload.vaultPath !== localVault) return;
-					if (!isSyncMirrorPhase(payload.status)) return;
-					setMirrorLive((prev) => ({
-						...prev,
-						[payload.index]: {
-							status: payload.status as "started" | "published" | "error",
-							error: payload.error ?? undefined,
+			listenEventSafe(events.syncState, (payload: SyncStateEvent) => {
+				if (!matchesVault(localVault, payload.vaultPath)) return;
+				setSyncing(payload.status === "syncing");
+				setSyncError(
+					payload.status === "error"
+						? (payload.error ?? t("sync.statusError"))
+						: null,
+				);
+				if (payload.status !== "syncing") {
+					setProgress(null);
+					setMirrorLive({});
+					void refresh().catch(() => undefined);
+				}
+				if (payload.status === "error") {
+					const detail = payload.error ?? t("sync.statusError");
+					notifyError(
+						payload.errorCode === "sync_no_conditional_writes"
+							? t("sync.noConditionalWrites")
+							: detail,
+						{
+							id: `sync:${localVault}`,
+							description:
+								payload.errorCode === "sync_no_conditional_writes"
+									? detail
+									: undefined,
 						},
-					}));
-					if (payload.status !== "started") {
-						void refresh().catch(() => undefined);
-					}
-				}),
-			),
+					);
+				}
+			}),
+			listenEventSafe(events.syncProgress, (payload) => {
+				if (
+					matchesVault(localVault, payload.vaultPath) &&
+					isSyncProgressPhase(payload.phase)
+				) {
+					setProgress(payload);
+				}
+			}),
+			listenEventSafe(events.syncMirror, (payload) => {
+				if (!matchesVault(localVault, payload.vaultPath)) return;
+				if (!isSyncMirrorPhase(payload.status)) return;
+				setMirrorLive((prev) => ({
+					...prev,
+					[payload.index]: {
+						status: payload.status as "started" | "published" | "error",
+						error: payload.error ?? undefined,
+					},
+				}));
+				if (payload.status !== "started") {
+					void refresh().catch(() => undefined);
+				}
+			}),
 		];
 		return () => {
 			for (const off of offs) off();
@@ -637,28 +503,26 @@ function VaultSyncForm({
 			: isWebdav
 				? WEBDAV_PROVIDER_LINKS
 				: SYNC_PROVIDER_LINKS;
-	const cloudBlocked =
-		isAgentero &&
-		(!cloudUsage?.signedIn ||
-			cloudUsage.limit === 0 ||
-			(cloudSubject === "organization" && !activeOrgId));
+	const cloudBlocked = isCloudSyncBlocked(
+		form,
+		cloudUsage,
+		cloudSubject,
+		activeOrgId,
+	);
 
 	const reportSyncError = (error: unknown) => {
-		const detail = errorMessage(error);
-		const code = error instanceof Error ? (error as ApiError).code : undefined;
-		if (code === "sync_no_conditional_writes") {
-			setSyncError(detail);
-			notifyError(t("sync.noConditionalWrites"), { description: detail });
-			return;
-		}
-		const message =
-			code === "git_auth_failed"
-				? t("sync.gitAuthFailed", { detail })
-				: code === "git_tls_failed"
-					? t("sync.gitTlsFailed", { detail })
-					: detail;
-		setSyncError(message);
-		notifyError(message);
+		const classified = classifySyncError(error, {
+			noConditionalWrites: t("sync.noConditionalWrites"),
+			gitAuthFailed: (detail) => t("sync.gitAuthFailed", { detail }),
+			gitTlsFailed: (detail) => t("sync.gitTlsFailed", { detail }),
+		});
+		setSyncError(classified.stateError);
+		notifyError(
+			classified.toastTitle,
+			classified.toastDescription
+				? { description: classified.toastDescription }
+				: undefined,
+		);
 	};
 
 	const save = async () => {
@@ -819,15 +683,8 @@ function VaultSyncForm({
 			: status?.configured
 				? "bg-emerald-500"
 				: "bg-muted-foreground/35";
-	const configChanged =
-		JSON.stringify(form) !== JSON.stringify(status?.config) ||
-		JSON.stringify(mirrors) !==
-			JSON.stringify((status?.mirrors ?? []).map((mirror) => mirror.config));
-	const showDegradedSync =
-		status?.configured &&
-		status.config?.backend === form.backend &&
-		(isWebdav || form.backend === "s3") &&
-		!form.conditionalWrites;
+	const configChanged = hasSyncConfigChanged(form, mirrors, status);
+	const showDegradedSync = shouldShowDegradedSyncToggle(form, status);
 	const degradedSyncRow = showDegradedSync ? (
 		<SettingsRow
 			label={
@@ -1486,347 +1343,5 @@ function VaultSyncForm({
 				</DialogContent>
 			</Dialog>
 		</section>
-	);
-}
-
-/** Cloud vaults of the signed-in subject: link this vault to one, or
- * download one into a fresh local vault (new device / new machine). */
-function CloudVaultSection({
-	vaults,
-	loading,
-	busy,
-	onRefresh,
-	onJoin,
-	onDownload,
-}: {
-	vaults: SyncCloudVault[] | null;
-	loading: boolean;
-	busy: boolean;
-	onRefresh: () => void;
-	onJoin?: (vault: SyncCloudVault) => void;
-	onDownload: (vault: SyncCloudVault) => void;
-}) {
-	const { t } = useTranslation("settings");
-	return (
-		<div className="border-t px-3 py-2.5">
-			<div className="mb-1.5 flex items-center justify-between gap-2">
-				<span className="text-muted-foreground text-xs">
-					{t("sync.cloudVaults")}
-				</span>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-sm"
-					onClick={onRefresh}
-					disabled={loading || busy}
-					aria-label={t("sync.cloudVaultsRefresh")}
-				>
-					<RefreshCw
-						className={cn("size-3.5", loading && "animate-spin")}
-						aria-hidden
-					/>
-				</Button>
-			</div>
-			{vaults !== null && vaults.length === 0 ? (
-				<p className="text-muted-foreground text-xs">
-					{t("sync.cloudVaultsEmpty")}
-				</p>
-			) : (
-				<ul className="space-y-1">
-					{(vaults ?? []).map((vault) => (
-						<li
-							key={vault.id}
-							className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
-						>
-							<span className="min-w-0 flex-1">
-								<span className="block truncate text-sm">{vault.name}</span>
-								<span className="block truncate text-muted-foreground text-xs">
-									{t("sync.cloudVaultUpdated", {
-										time: formatLocaleTimestamp(vault.updatedAt),
-									})}
-								</span>
-							</span>
-							{onJoin ? (
-								vault.matched ? (
-									<span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
-										<Link2 className="size-3.5" aria-hidden />
-										{t("sync.cloudVaultMatched")}
-									</span>
-								) : (
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										className="shrink-0"
-										disabled={busy}
-										onClick={() => onJoin(vault)}
-									>
-										<Link2 data-icon="inline-start" />
-										{t("sync.joinVault")}
-									</Button>
-								)
-							) : null}
-							{onJoin ? (
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											className="shrink-0"
-											disabled={busy}
-											aria-label={t("sync.downloadVault")}
-											onClick={() => onDownload(vault)}
-										>
-											<CloudDownload className="size-4" aria-hidden />
-										</Button>
-									</TooltipTrigger>
-									<TooltipContent side="bottom">
-										{t("sync.downloadVault")}
-									</TooltipContent>
-								</Tooltip>
-							) : (
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									className="shrink-0"
-									disabled={busy}
-									onClick={() => onDownload(vault)}
-								>
-									<CloudDownload data-icon="inline-start" />
-									{t("sync.downloadVault")}
-								</Button>
-							)}
-						</li>
-					))}
-				</ul>
-			)}
-		</div>
-	);
-}
-
-/** True when two bindings point at the same mirror store (compare like
- * `remote_identity` does: backend + address + account, never secrets). */
-function sameMirrorTarget(a: SyncBackendConfig, b: SyncBackendConfig): boolean {
-	if (a.backend !== b.backend) return false;
-	if (a.backend === "webdav") {
-		return (
-			a.webdavUrl.trim().replace(/\/+$/, "") ===
-				b.webdavUrl.trim().replace(/\/+$/, "") &&
-			a.webdavUsername.trim() === b.webdavUsername.trim()
-		);
-	}
-	if (a.backend === "git") {
-		return (
-			a.gitRemote.trim() === b.gitRemote.trim() &&
-			a.gitBranch.trim() === b.gitBranch.trim()
-		);
-	}
-	if (a.backend === "s3") {
-		return (
-			a.endpoint.trim() === b.endpoint.trim() &&
-			a.bucket.trim() === b.bucket.trim() &&
-			a.prefix.trim() === b.prefix.trim() &&
-			a.accessKey.trim() === b.accessKey.trim()
-		);
-	}
-	return false;
-}
-
-/** Read-only mirrors: published after each primary pass, never read back. */
-function MirrorSection({
-	mirrors,
-	statuses,
-	live,
-	onChange,
-}: {
-	mirrors: SyncBackendConfig[];
-	statuses: SyncMirrorStatus[];
-	live: Record<
-		number,
-		{ status: "started" | "published" | "error"; error?: string }
-	>;
-	onChange: (next: SyncBackendConfig[]) => void;
-}) {
-	const { t } = useTranslation("settings");
-	const patch = (index: number, partial: Partial<SyncBackendConfig>) =>
-		onChange(
-			mirrors.map((mirror, i) =>
-				i === index ? { ...mirror, ...partial } : mirror,
-			),
-		);
-
-	const field = (
-		index: number,
-		key: keyof SyncBackendConfig,
-		label: string,
-		type: "text" | "password" = "text",
-		placeholder?: string,
-	) => (
-		<Input
-			key={String(key)}
-			type={type}
-			value={String(mirrors[index][key] ?? "")}
-			onChange={(event) =>
-				patch(index, {
-					[key]: event.target.value,
-				} as Partial<SyncBackendConfig>)
-			}
-			placeholder={placeholder}
-			aria-label={label}
-			className="h-8 text-xs"
-		/>
-	);
-
-	return (
-		<>
-			<SettingsSectionLabel className="mt-4">
-				<HelpLabel label={t("sync.mirrors")} help={t("sync.mirrorsHint")} />
-			</SettingsSectionLabel>
-			<SettingsGroup>
-				{mirrors.map((mirror, index) => {
-					const status = statuses.find((entry) =>
-						sameMirrorTarget(entry.config, mirror),
-					);
-					const liveState = live[index];
-					const liveStatus = liveState?.status;
-					const dot =
-						liveStatus === "error" || status?.lastError
-							? "bg-destructive"
-							: liveStatus === "started"
-								? "bg-sky-500"
-								: liveStatus === "published" || status?.lastSyncAt
-									? "bg-emerald-500"
-									: "bg-muted-foreground/35";
-					const statusLabel =
-						liveStatus === "started"
-							? t("sync.mirrorPublishing")
-							: liveStatus === "error"
-								? (liveState?.error ?? t("sync.mirrorError"))
-								: status?.lastError
-									? t("sync.mirrorError")
-									: status?.lastSyncAt
-										? t("sync.mirrorLastPublished", {
-												time: formatLocaleTimestamp(status.lastSyncAt),
-											})
-										: t("sync.mirrorNeverPublished");
-					const statusTitle =
-						liveStatus === "error"
-							? (liveState?.error ?? statusLabel)
-							: (status?.lastError ?? statusLabel);
-					return (
-						<div
-							// biome-ignore lint/suspicious/noArrayIndexKey: controlled rows, append/remove only
-							key={`${mirror.backend}-${index}`}
-							className="space-y-2 border-border/50 border-t px-3 py-2 first:border-t-0"
-						>
-							<div className="flex flex-wrap items-center gap-2">
-								<Select
-									value={mirror.backend}
-									onValueChange={(value) => {
-										if (
-											value !== "s3" &&
-											value !== "webdav" &&
-											value !== "git"
-										) {
-											return;
-										}
-										patch(index, { ...emptySyncConfig(value) });
-									}}
-								>
-									<SelectTrigger
-										size="sm"
-										className="w-36"
-										aria-label={t("sync.mirrorBackend")}
-									>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="webdav">
-											{t("sync.backendWebdav")}
-										</SelectItem>
-										<SelectItem value="git">{t("sync.backendGit")}</SelectItem>
-										<SelectItem value="s3">{t("sync.backendS3")}</SelectItem>
-									</SelectContent>
-								</Select>
-								<span
-									role="status"
-									aria-label={statusLabel}
-									title={statusTitle}
-									className={cn("size-2 rounded-full", dot)}
-								/>
-								<span className="text-muted-foreground text-xs">
-									{t("sync.mirrorReadOnly")}
-								</span>
-								<Button
-									type="button"
-									size="icon"
-									variant="ghost"
-									className="ml-auto"
-									aria-label={t("sync.mirrorRemove")}
-									onClick={() =>
-										onChange(mirrors.filter((_, i) => i !== index))
-									}
-								>
-									<Trash2 className="size-4" />
-								</Button>
-							</div>
-							<div className="grid gap-2 sm:grid-cols-2">
-								{mirror.backend === "webdav" ? (
-									<>
-										{field(
-											index,
-											"webdavUrl",
-											t("sync.serverUrl"),
-											"text",
-											"https://dav.example.com/dav/agentero/",
-										)}
-										{field(index, "webdavUsername", t("sync.username"))}
-										{field(
-											index,
-											"webdavPassword",
-											t("sync.password"),
-											"password",
-										)}
-									</>
-								) : mirror.backend === "git" ? (
-									<>
-										{field(
-											index,
-											"gitRemote",
-											t("sync.gitRemote"),
-											"text",
-											"git@github.com:you/vault.git",
-										)}
-										{field(index, "gitBranch", t("sync.gitBranch"))}
-									</>
-								) : (
-									<>
-										{field(index, "endpoint", t("sync.endpoint"))}
-										{field(index, "bucket", t("sync.bucket"))}
-										{field(index, "prefix", t("sync.prefix"))}
-										{field(index, "accessKey", t("sync.accessKey"))}
-										{field(index, "secretKey", t("sync.secretKey"), "password")}
-									</>
-								)}
-							</div>
-						</div>
-					);
-				})}
-				<div className="px-3 py-2">
-					<Button
-						type="button"
-						size="sm"
-						variant="outline"
-						onClick={() => onChange([...mirrors, emptySyncConfig("webdav")])}
-						disabled={mirrors.length >= 3}
-					>
-						<Plus data-icon="inline-start" />
-						{t("sync.mirrorAdd")}
-					</Button>
-				</div>
-			</SettingsGroup>
-		</>
 	);
 }

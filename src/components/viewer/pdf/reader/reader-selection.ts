@@ -59,6 +59,65 @@ export type ReaderSelectionOptions = Pick<
 	sentenceHover?: boolean;
 };
 
+// A DOM selection can start inside a KaTeX glyph. Select the whole formula
+// and recover its exact OCR spelling for offsets, copying and saved quotes.
+function readerRangeText(range: Range) {
+	const fragment = range.cloneContents();
+	for (const node of fragment.querySelectorAll<HTMLElement>(
+		"[data-reader-math]",
+	)) {
+		node.replaceWith(node.dataset.readerMath ?? "");
+	}
+	return fragment.textContent ?? "";
+}
+
+function enclosingMath(node: Node) {
+	const element = node instanceof Element ? node : node.parentElement;
+	return element?.closest("[data-reader-math]");
+}
+
+function alignMathRange(part: Range) {
+	const first = enclosingMath(part.startContainer);
+	const last = enclosingMath(part.endContainer);
+	// A range touching only the outside edge must not clone an empty
+	// math wrapper: readerRangeText would restore its entire source.
+	if (first) {
+		if (
+			part.startContainer === first &&
+			part.startOffset === first.childNodes.length
+		)
+			part.setStartAfter(first);
+		else part.setStartBefore(first);
+	}
+	if (last) {
+		if (part.endContainer === last && part.endOffset === 0)
+			part.setEndBefore(last);
+		else part.setEndAfter(last);
+	}
+}
+
+// Ctrl+F can run before the async selection menu is ready. Read the live
+// selection in the same source coordinates as the reader's find query.
+export function readerFindText(host: HTMLElement | null) {
+	const selection = window.getSelection();
+	if (!host || !selection?.rangeCount || selection.isCollapsed) return null;
+	const range = selection.getRangeAt(0);
+	const start = range.startContainer;
+	const line = (
+		start instanceof Element ? start : start.parentElement
+	)?.closest("[data-reader-side]");
+	if (
+		!line ||
+		!host.contains(line) ||
+		!line.contains(range.endContainer) ||
+		!line.querySelector("[data-reader-math]")
+	)
+		return null;
+	const part = range.cloneRange();
+	alignMathRange(part);
+	return readerRangeText(part).trim() || null;
+}
+
 export function readerSelection(
 	root: HTMLElement,
 	range: Range,
@@ -82,8 +141,12 @@ export function readerSelection(
 		"[data-reader-side]",
 	)) {
 		const part = selectedRangeWithin(range, line);
-		const quote = part?.toString().trim();
-		if (!part || !quote) continue;
+		if (!part) continue;
+		const hasMath = line.querySelector("[data-reader-math]");
+		if (hasMath) alignMathRange(part);
+		const selected = hasMath ? readerRangeText(part) : part.toString();
+		const quote = selected.trim();
+		if (!quote) continue;
 		const block = line.closest<HTMLElement>("[data-block]");
 		if (!block) continue;
 		const pageIndex =
@@ -94,11 +157,12 @@ export function readerSelection(
 		const id = data.block ?? "";
 		const side =
 			line.dataset.readerSide === "translation" ? "translation" : "source";
-		const text = line.textContent ?? "";
 		const prefix = part.cloneRange();
 		prefix.selectNodeContents(line);
+		const text = hasMath ? readerRangeText(prefix) : (line.textContent ?? "");
 		prefix.setEnd(part.startContainer, part.startOffset);
-		const offset = prefix.toString().length + part.toString().indexOf(quote);
+		const before = hasMath ? readerRangeText(prefix) : prefix.toString();
+		const offset = before.length + selected.indexOf(quote);
 		const end = offset + quote.length;
 		copies.push(quote);
 		let source = quote;

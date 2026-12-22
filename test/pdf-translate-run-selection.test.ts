@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
 import {
 	getAgentTranslateSessionId,
 	setAgentTranslateSessionId,
-} from "@/lib/pdf/translate/agent-session-cache";
-import { runSelectionTranslate } from "@/lib/pdf/translate/run-selection";
-import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+} from "@/lib/translate/selection/agent-session-cache";
+import { runSelectionTranslate } from "@/lib/translate/selection/run-selection";
 
 const runOnce = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 const attachAgentRun = vi.fn<(...args: unknown[]) => Promise<void>>();
@@ -47,7 +46,7 @@ vi.mock("@/lib/agent", () => ({
 	},
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: (message: string) => notifyError(message),
 }));
 

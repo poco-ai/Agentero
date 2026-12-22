@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DocTab } from "@/lib/workspace/tabs/types";
 import {
 	type PdfDocumentSurface,
 	pdfSurfaceForDocument,
@@ -6,8 +7,7 @@ import {
 	pdfTranslationSourceId,
 	registerPdfDocumentSurface,
 	subscribePdfDocumentSurfaces,
-} from "@/lib/pdf/document-surface";
-import type { DocTab } from "@/lib/workspace/tabs/types";
+} from "@/lib/workspace/viewer/pdf-document-surface";
 
 function tab(patch: Partial<DocTab> & { id: string; path: string }): DocTab {
 	return {

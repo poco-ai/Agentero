@@ -13,16 +13,16 @@ import {
 } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { exists } from "@tauri-apps/plugin-fs";
-import i18n from "@/i18n";
 import {
 	commands,
 	type MigrateProgress,
 	type ZoteroMigrateResult,
 	type ZoteroScan_Serialize,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type { ZoteroMigrateResult };
 
@@ -112,7 +112,7 @@ export async function scanZotero(zoteroDir: string): Promise<ZoteroScan> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("sidebar:zoteroMigrate.desktopOnly"));
 	}
-	const scan = await callApi(() => commands.zoteroScan({ zoteroDir }), {
+	const scan = await callCommand(() => commands.zoteroScan({ zoteroDir }), {
 		fallback: "zotero_scan failed",
 	});
 	return { ...scan, warning: scan.warning ?? undefined };
@@ -146,7 +146,7 @@ export async function migrateZotero(opts: {
 		onProgress.onmessage = (m) =>
 			cb(m.current, m.total, m.phase as ZoteroMigratePhase);
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.zoteroMigrate(
 				{

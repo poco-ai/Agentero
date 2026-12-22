@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
 import {
 	applyOpenAiCompatibleTranslatePreset,
 	buildTranslateMessages,
@@ -31,7 +32,6 @@ import {
 	translateUserTemplateIssue,
 	unknownTranslatePlaceholders,
 } from "@/lib/translate";
-import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
 import { isDictionaryLookup } from "@/lib/translate/dictionary";
 
 describe("translate lang", () => {

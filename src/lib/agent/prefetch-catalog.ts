@@ -9,7 +9,7 @@ import {
 	invalidateCatalogScan,
 	scanCatalogCached,
 } from "@/lib/agent/catalog-scan";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 let started = false;
 

@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { listPapers } from "@/lib/paper/api";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
-import { addCatalogCitation } from "@/lib/tex/catalog-citation";
+import { notifyError } from "@/lib/platform/notify";
 import { vaultStore } from "@/lib/vault/store";
+import { addCatalogCitation } from "@/lib/workspace/tex/catalog-citation";
 
 export function TexCitationPicker({
 	path,

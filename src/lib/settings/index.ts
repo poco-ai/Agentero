@@ -35,13 +35,16 @@ export {
 } from "@/lib/settings/fonts";
 export {
 	ensureSettingsLoaded,
+	getSettings,
+	initSettingsStore,
+	initSettingsSync,
 	loadSettings,
+	patchSettings,
 	saveSettings,
 	saveSettingsAsync,
+	settingsStore,
 	subscribeSettings,
-	useUiScale,
 } from "@/lib/settings/store";
-export { initSettingsSync } from "@/lib/settings/sync";
 export type {
 	AgentPermissionMode,
 	AiResponseLanguage,

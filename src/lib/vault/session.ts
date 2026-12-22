@@ -1,17 +1,20 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { callResult } from "@/lib/core/ipc";
-import { perfActive } from "@/lib/core/perf";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { perfActive } from "@/lib/platform/perf";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import {
+	LEGACY_STORAGE_KEYS,
+	readMigratedStorageItem,
+	STORAGE_KEYS,
+} from "@/lib/platform/storage-registry";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
-/** Per-window vault (sessionStorage — isolated across ⌘N windows). */
-const SESSION_VAULT_KEY = "agentero-vault-path";
-/** Last opened vault for “restore last vault” on the primary window. */
-const LAST_VAULT_KEY = "agentero-vault-path";
-/** MRU list for welcome screen (localStorage, shared). */
-const RECENT_VAULTS_KEY = "agentero-recent-vaults";
+const SESSION_VAULT_KEY = STORAGE_KEYS.sessionVault;
+const LEGACY_SESSION_VAULT_KEY = LEGACY_STORAGE_KEYS.sessionVault;
+const LAST_VAULT_KEY = STORAGE_KEYS.lastVault;
+const RECENT_VAULTS_KEY = STORAGE_KEYS.recentVaults;
 const MAX_RECENT_VAULTS = 8;
 
 /** True when this window was opened via ⌘N / New Window (`?fresh=1`). */
@@ -25,7 +28,12 @@ export function isFreshWindow(): boolean {
 
 export function getSessionVaultPath(): string | null {
 	try {
-		return sessionStorage.getItem(SESSION_VAULT_KEY);
+		if (typeof sessionStorage === "undefined") return null;
+		return readMigratedStorageItem(
+			SESSION_VAULT_KEY,
+			LEGACY_SESSION_VAULT_KEY,
+			sessionStorage,
+		);
 	} catch {
 		return null;
 	}
@@ -103,6 +111,7 @@ export function saveVaultPath(path: string | null): void {
 		if (path) {
 			// Always keep window-session binding (local path or live remote handle).
 			sessionStorage.setItem(SESSION_VAULT_KEY, path);
+			sessionStorage.removeItem(LEGACY_SESSION_VAULT_KEY);
 			// A perf run must not replace the user's last-opened vault.
 			if (perfActive()) return;
 			// Durable "last / recent local" only for real filesystem roots.
@@ -112,6 +121,7 @@ export function saveVaultPath(path: string | null): void {
 			}
 		} else {
 			sessionStorage.removeItem(SESSION_VAULT_KEY);
+			sessionStorage.removeItem(LEGACY_SESSION_VAULT_KEY);
 		}
 	} catch {
 		// ignore quota / private mode
@@ -123,5 +133,5 @@ export async function openNewWindow(): Promise<void> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.openDesktopOnly"));
 	}
-	await callResult(() => commands.windowNew());
+	await callCommand(() => commands.windowNew());
 }

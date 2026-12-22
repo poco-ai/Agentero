@@ -13,7 +13,8 @@ import {
 	LayoutAnalysisPluginPackage,
 } from "@embedpdf/plugin-layout-analysis";
 import { RenderPluginPackage } from "@embedpdf/plugin-render";
-import type { LayoutWriteTarget } from "@/lib/core/bindings";
+import type { LayoutWriteTarget } from "@/generated/bindings";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 
 import { findCanonicalPaperPdfPath, localFileToArrayBuffer } from "@/lib/paper";
@@ -29,16 +30,42 @@ import {
 	writeLayoutIndexFromRaw,
 	writeLayoutTextBackfill,
 } from "@/lib/pdf/layout/io";
-import type { LayoutTaskLike } from "@/lib/pdf/layout/run-analysis";
 import {
 	enrichRawRegionsWithPageText,
+	type LayoutJobProgress,
+	type LayoutTaskLike,
+	type RunLayoutAnalysisOptions,
 	runDocumentLayoutAnalysis,
 } from "@/lib/pdf/layout/run-analysis";
 import { clearLayoutDocumentResult } from "@/lib/pdf/layout/store";
 
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 
+// Backend callbacks can be active while their rounded display progress is
+// unchanged. Coalesce these ticks, but let real activity renew the lease.
+const REPEAT_PROGRESS_MS = 60_000;
+
+function createProgressReporter(
+	listener: (progress: LayoutJobProgress) => void,
+	signal?: AbortSignal,
+): (progress: LayoutJobProgress) => void {
+	let last: (LayoutJobProgress & { at: number }) | undefined;
+	return ({ phase, progress = null }) => {
+		if (signal?.aborted) return;
+		const at = performance.now();
+		if (
+			last?.phase === phase &&
+			last.progress === progress &&
+			at - last.at < REPEAT_PROGRESS_MS
+		)
+			return;
+		last = { phase, progress, at };
+		listener({ phase, progress });
+	};
+}
+
 export type HeadlessLayoutResult = {
+	skipped?: string;
 	fromCache: boolean;
 	summary: string;
 	regionCount: number;
@@ -55,7 +82,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 	target?: LayoutWriteTarget;
 	/** Label shown in the background-task toast instead of "Analyzing layout…". */
 	paperLabel?: string;
-	/** Caller-owned EmbedPDF document id, so progress can be attributed to this run. */
+	/** Caller-owned EmbedPDF document id for the viewer UI and diagnostics. */
 	documentId?: string;
 	/**
 	 * Re-run even when `source/layout.json` already has regions. JobCenter
@@ -64,9 +91,14 @@ export async function analyzePaperLayoutHeadless(opts: {
 	 */
 	force?: boolean;
 	signal?: AbortSignal;
+	onJobProgress?: RunLayoutAnalysisOptions["onJobProgress"];
 }): Promise<HeadlessLayoutResult> {
 	const paperAbsPath = opts.paperAbsPath.replace(/[/\\]+$/, "");
 	if (opts.signal?.aborted) throw new Error("cancelled");
+	const onJobProgress = opts.onJobProgress
+		? createProgressReporter(opts.onJobProgress, opts.signal)
+		: undefined;
+	onJobProgress?.({ phase: i18n.t("viewer:pdf.loading") });
 
 	const target =
 		opts.target ?? (await captureLayoutTarget(paperAbsPath, opts.jobId));
@@ -97,6 +129,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 		return {
 			fromCache: false,
 			summary: "skipped: no local PDF",
+			skipped: "missing-pdf",
 			regionCount: 0,
 		};
 	}
@@ -178,7 +211,8 @@ export async function analyzePaperLayoutHeadless(opts: {
 					scope,
 					existing.regions,
 					pageSizes,
-					() => docCap.isDocumentOpen(documentId),
+					() => !opts.signal?.aborted && docCap.isDocumentOpen(documentId),
+					onJobProgress,
 				);
 				if (opts.signal?.aborted) throw new Error("cancelled");
 				if (!audited.complete) {
@@ -236,6 +270,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 			}
 			opts.signal?.addEventListener("abort", onAbort);
 			void runDocumentLayoutAnalysis(scope, documentId, {
+				openedPdf: { path: pdfPath, buffer },
 				paperAbsPath,
 				target,
 				paperLabel: opts.paperLabel,
@@ -247,6 +282,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 				},
 				isDocumentOpen: () =>
 					!opts.signal?.aborted && docCap.isDocumentOpen(documentId),
+				onJobProgress,
 				onDone: (s) => finish(() => resolve(s)),
 				onError: (message, aborted) => {
 					finish(() => {

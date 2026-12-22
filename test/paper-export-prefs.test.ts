@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { StorageLike } from "@/lib/core/storage";
 import {
 	DEFAULT_PAPER_EXPORT_PREFS,
 	loadPaperExportPrefs,
 	quickCopyOrder,
 	savePaperExportPrefs,
 } from "@/lib/paper/export-prefs";
+import type { StorageLike } from "@/lib/platform/storage";
 
 function memoryStorage(
 	initial: Record<string, string> = {},

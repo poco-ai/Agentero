@@ -7,19 +7,20 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	DEFAULT_WRITING_SYNC_PREFS,
 	WRITING_SYNC_INTERVALS,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 
 export {
 	WRITING_SYNC_INTERVALS,
 	type WritingSyncMode,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 
-export const WRITING_SYNC_MODE_KEY = "agentero.writing.syncMode.v1";
+export const WRITING_SYNC_MODE_KEY = STORAGE_KEYS.writingSyncMode;
 
 export type WritingSyncPrefs = Pick<
 	WritingGitHubSyncConfig,

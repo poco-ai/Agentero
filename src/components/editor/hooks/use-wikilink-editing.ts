@@ -10,8 +10,8 @@ import {
 	useEffect,
 	useRef,
 } from "react";
+import { normalizeWikiTrigger } from "@/lib/markdown/normalize-wiki-trigger";
 import { wikiLinkArrowDirection } from "@/lib/wiki/completion";
-import { normalizeWikiTrigger } from "@/lib/wiki/normalize-wiki-trigger";
 import {
 	isWikiLinkDraftEditingOffset,
 	isWikiLinkDraftText,

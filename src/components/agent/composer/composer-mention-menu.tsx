@@ -6,12 +6,12 @@ import { COMPOSER_MENU_SURFACE } from "@/components/agent/composer/composer-menu
 import { ContextPathIcon } from "@/components/agent/context-path-icon";
 import { PopoverContent } from "@/components/ui/popover";
 import { useVaultStore } from "@/hooks/use-app-stores";
-import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/agent/composer-focus";
 import { isMentionFolder, mentionCandidateLabel } from "@/lib/agent/mention";
 import { lookupPlazaMention } from "@/lib/agent/plaza-mention";
 import { cn } from "@/lib/core/utils";
 import { joinVaultPath, treeFindNode } from "@/lib/vault";
 import { loadDirChildren } from "@/lib/vault/store";
+import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/workspace/agent/composer-focus";
 
 /** Must render inside the composer `Popover` subtree — `PopoverContent` needs its context. */
 export function ComposerMentionMenu({

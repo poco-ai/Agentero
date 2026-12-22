@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commands } from "@/generated/bindings";
 import {
 	type CliInstallStatus,
 	installCliCommand,
 	syncCliWithApp,
 } from "@/lib/cli/api";
-import { commands } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		cliInstallStatus: vi.fn(),
 		cliInstallCommand: vi.fn(),
 	},
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: vi.fn() }));
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: vi.fn() }));
+vi.mock("@/lib/platform/logger", () => ({
 	logger: { info: vi.fn(), warn: vi.fn() },
 }));
 

@@ -11,21 +11,18 @@ const host = vi.hoisted(() => ({
 	listeners: [] as ((event: { payload: unknown }) => void)[],
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
 vi.mock("@tauri-apps/api/core", () => ({
 	Channel: class {},
 	invoke: async (command: string, args?: { settings: unknown }) => {
 		if (command === "settings_set") {
 			host.settings = JSON.parse(JSON.stringify(args?.settings));
-			return { ok: true, data: host.settings };
+			return host.settings;
 		}
 		return {
-			ok: true,
-			data: {
-				settings: host.settings,
-				existed: host.existed,
-				path: "/tmp/settings.json",
-			},
+			settings: host.settings,
+			existed: host.existed,
+			path: "/tmp/settings.json",
 		};
 	},
 }));

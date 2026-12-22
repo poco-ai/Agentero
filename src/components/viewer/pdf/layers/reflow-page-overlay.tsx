@@ -9,14 +9,23 @@ import {
 } from "react";
 import { AgenteroRenderLayer } from "@/components/viewer/pdf/layers/agentero-render-layer";
 import { ReflowTileLayer } from "@/components/viewer/pdf/layers/reflow-tile-layer";
+import { useCoalescedTranslatedLinkHover } from "@/hooks/use-translated-link-gesture";
 import { cn } from "@/lib/core/utils";
-import { HIGHLIGHT_HEX, highlightFill } from "@/lib/pdf/highlight/palette";
-import type { TranslateSentenceTint } from "@/lib/pdf/highlight/sentence-tint";
+import {
+	highlightFill,
+	highlightOpacityForColor,
+	normalizeHighlightColor,
+	SENTENCE_HINT_OPACITY,
+} from "@/lib/pdf/highlight/palette";
+import {
+	type HighlightTint,
+	sentenceTintRuns,
+	type TranslateSentenceTint,
+} from "@/lib/pdf/highlight/sentence-tint";
 import { groupReflowUnitsBySentence } from "@/lib/pdf/layout/layout-sentences";
 import {
 	activateTranslatedLinkClick,
 	rememberTranslatedLinkOrigin,
-	useCoalescedTranslatedLinkHover,
 } from "@/lib/pdf/layout/translated-link-gesture";
 import {
 	assignPreservedLinks,
@@ -41,6 +50,7 @@ import type { PlacedUnit } from "@/lib/pdf/reflow/types";
 type GlyphFrame = { left: number; top: number; width: number; height: number };
 
 type GlyphPlacement = {
+	tint?: HighlightTint;
 	unit: PlacedUnit;
 	start: number;
 	assignment: PreservedLinkAssignment | null;
@@ -116,6 +126,7 @@ function chunkPlacements(
 		if (
 			prev &&
 			last &&
+			prev.tint === item.tint &&
 			(sameLinkLine(prev, item) || samePlainTextLine(prev, item))
 		) {
 			last.push(item);
@@ -232,17 +243,36 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 				text,
 				linksByItem.get(item.id) ?? [],
 				{
+					pageIndex,
 					source: item.reflow?.source || item.source || item.raw,
 					...(glyphRuns?.length ? { block: item.bbox, runs: glyphRuns } : {}),
 				},
 			);
 			let offset = 0;
 			const placedGroups = groups.map((group) => {
+				const tint =
+					group.index === undefined
+						? undefined
+						: tints?.get(item.id)?.get(group.index);
+				const spans = tint
+					? sentenceTintRuns(
+							group.units.map((unit) => unit.text).join(""),
+							tint,
+						)
+					: [];
+				const groupStart = offset;
+				let spanIndex = 0;
 				const placed: GlyphPlacement[] = group.units.map((unit) => {
+					while (
+						spanIndex < spans.length &&
+						offset - groupStart >= spans[spanIndex].end
+					)
+						spanIndex++;
 					const start = offset;
 					offset += unit.text.length;
 					return {
 						unit,
+						tint: spans[spanIndex]?.tint,
 						start,
 						assignment:
 							assignments.find(
@@ -253,35 +283,39 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 				});
 				return { index: group.index, runs: chunkPlacements(placed) };
 			});
-			return [{ item, layout, groups, placedGroups }];
+			return [{ item, layout, placedGroups }];
 		});
-	}, [needsPreparedItems, items, links, glyphRuns]);
+	}, [needsPreparedItems, items, links, glyphRuns, tints, pageIndex]);
 
 	const fillBands = useMemo(
 		() =>
-			preparedItems.flatMap(({ item, groups }) =>
-				groups.flatMap((group) => {
-					const tint =
-						group.index === undefined
-							? undefined
-							: tints?.get(item.id)?.get(group.index);
-					if (!tint || tint.shape === "underline") return [];
-					return reflowHighlightLineBands(
-						group.units.map((unit) => glyphFrame(unit, 0, 0, sx, sy)),
-					).map((line) => (
-						<div
-							key={`${item.id}:${group.index}:${line.left}:${line.top}:${line.width}`}
-							style={{
-								position: "absolute",
-								...line,
-								backgroundColor: highlightFill(tint.color),
-								borderRadius: 1,
-							}}
-						/>
-					));
-				}),
+			preparedItems.flatMap(({ item, placedGroups }) =>
+				placedGroups.flatMap((group) =>
+					group.runs.flatMap((run) => {
+						const tint = run[0]?.tint;
+						if (!tint || tint.shape === "underline") return [];
+						return reflowHighlightLineBands(
+							run.map(({ unit }) => glyphFrame(unit, 0, 0, sx, sy)),
+						).map((line) => (
+							<div
+								key={`${item.id}:${group.index}:${line.left}:${line.top}:${line.width}`}
+								style={{
+									position: "absolute",
+									...line,
+									backgroundColor: highlightFill(
+										tint.color,
+										tint.hint
+											? SENTENCE_HINT_OPACITY
+											: highlightOpacityForColor(tint.color),
+									),
+									borderRadius: 1,
+								}}
+							/>
+						));
+					}),
+				),
 			),
-		[preparedItems, tints, sx, sy],
+		[preparedItems, sx, sy],
 	);
 
 	return (
@@ -365,10 +399,6 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 								}}
 							>
 								{placedGroups.map((group) => {
-									const tint =
-										group.index === undefined
-											? undefined
-											: tints?.get(item.id)?.get(group.index);
 									return (
 										<span
 											key={group.index ?? "block"}
@@ -377,6 +407,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 											{group.runs.map((run) => {
 												const first = run[0];
 												if (!first) return null;
+												const tint = first.tint;
 												const glyphStyle = (
 													frame: GlyphFrame,
 													fontSize: number,
@@ -396,7 +427,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 													textDecoration: "none",
 													...(tint?.shape === "underline"
 														? {
-																borderBottom: `2px solid ${HIGHLIGHT_HEX[tint.color]}`,
+																borderBottom: `2px solid ${normalizeHighlightColor(tint.color)}`,
 																boxSizing: "border-box" as const,
 															}
 														: null),
@@ -516,13 +547,22 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 													<a
 														key={key}
 														data-highlight-id={tint?.highlightId}
-														href={assignment.url ?? "#"}
+														href={
+															assignment.previewLink
+																? undefined
+																: (assignment.url ?? "#")
+														}
 														draggable={false}
 														aria-label={assignment.text}
 														data-translated-link={
 															assignment.key ?? assignment.url ?? ""
 														}
-														tabIndex={first.start === assignment.start ? 0 : -1}
+														tabIndex={
+															!assignment.previewLink &&
+															first.start === assignment.start
+																? 0
+																: -1
+														}
 														className="select-text"
 														style={{
 															position: "absolute",
@@ -545,6 +585,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 															);
 														}}
 														onClick={(event) => {
+															if (assignment.previewLink) return;
 															activateTranslatedLinkClick(event, () => {
 																onOpenLink?.(assignment);
 															});

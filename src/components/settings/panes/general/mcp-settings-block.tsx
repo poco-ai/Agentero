@@ -14,13 +14,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { events } from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
-import { events } from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	type McpStatus,
 	mcpGetStatus,
@@ -34,6 +30,10 @@ import {
 	mcpTunnelStatus,
 	mcpTunnelStop,
 } from "@/lib/mcp/tunnel";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
 
 export function McpSettingsBlock({

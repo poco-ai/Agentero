@@ -1,9 +1,10 @@
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
+import type { HighlightPaletteId } from "@/lib/pdf/highlight/palette";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,
-} from "@/lib/paper/tree-modes";
-import type { LayoutSettings } from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/paper-tree-modes";
+import type { LayoutSettings } from "@/lib/settings/pdf-layout";
 import type { ShortcutOverrides } from "@/lib/settings/shortcut-bindings";
 import type {
 	CommercialTranslateProviderId,
@@ -11,14 +12,14 @@ import type {
 	TranslateProviderId,
 	TranslateSettings,
 	TranslateTargetLang,
-} from "@/lib/translate/types";
+} from "@/lib/settings/translate-providers";
 
 export type {
 	LayoutBackend,
 	LayoutProviderConfig,
 	LayoutProviderId,
 	LayoutSettings,
-} from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/pdf-layout";
 export type {
 	CommercialTranslateProviderId,
 	PaperTreeLabelMode,
@@ -42,7 +43,8 @@ export type BuiltinLibraryColumnKey =
 	| "publication"
 	| "tags"
 	| "id"
-	| "citations";
+	| "citations"
+	| "progress";
 
 /** Sortable / customizable columns in the papers Library table, including custom properties. */
 export type LibraryColumnKey = BuiltinLibraryColumnKey | `prop:${string}`;
@@ -58,10 +60,13 @@ export type LibraryColumnPref = {
 	widthRem?: number;
 	/** Date column display format (`date` only; omitted = `"full"`). */
 	dateFormat?: LibraryDateFormat;
+	/** Progress column only: show the reading-state label beside the icon. */
+	showText?: boolean;
 };
 
 /** Canonical column order (also the source of truth for reconciliation). */
 export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
+	"progress",
 	"title",
 	"authors",
 	"date",
@@ -202,6 +207,7 @@ export type AlphaXivSettings = {
 };
 
 export type AppSettings = {
+	revision?: number;
 	/** Null disables a command; absent ids use their default shortcut. */
 	shortcutOverrides: ShortcutOverrides;
 	// General
@@ -299,6 +305,11 @@ export type AppSettings = {
 	 * per note that previews on hover (`gutter`).
 	 */
 	pdfCommentDisplay: PdfCommentDisplay;
+	/**
+	 * PDF highlight palette group: `default` | `zotero` | `accessible` |
+	 * `extended`. Existing highlights keep their saved hex color.
+	 */
+	pdfHighlightPalette: HighlightPaletteId;
 	/**
 	 * How NOTES.md is initialized on paper import. `custom` copies the vault
 	 * template `.agentero/templates/NOTES.md`. Default: built-in skeleton.
@@ -529,6 +540,8 @@ export type DecisionSettings = {
 	smartHighlight: boolean;
 	/** In-flight smart-highlight batches. One of 1, 2, 4, 16. */
 	smartHighlightConcurrency: number;
+	/** Scoring questions per request. One of 8, 16, 32, 64. */
+	smartHighlightQuestionLimit: number;
 	/** Seconds for one smart-highlight batch, counted from send. */
 	smartHighlightTimeoutSecs: number;
 };

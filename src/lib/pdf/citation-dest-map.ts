@@ -19,7 +19,6 @@
  */
 
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
 import { findLocalPdfPath, localFileToArrayBuffer } from "@/lib/paper";
 import {
 	buildPdfDestMaps,
@@ -29,6 +28,7 @@ import type {
 	CitationDestKeysRequest,
 	CitationDestKeysResponse,
 } from "@/lib/pdf/citation-dest-keys.worker";
+import { logger } from "@/lib/platform/logger";
 
 /** Max cached PDFs; each entry is a small coord → value string map. */
 const CACHE_LIMIT = 16;

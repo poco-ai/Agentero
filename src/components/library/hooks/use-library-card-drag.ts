@@ -12,9 +12,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PaperRow } from "@/components/library/library-row-utils";
 import { paperSelectionKey } from "@/components/library/library-selection";
 import { subscribeTauriFileDrop } from "@/lib/agent/tauri-file-drop";
-import { dataTransferTypes } from "@/lib/core/file-accept";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
-import { isWindows } from "@/lib/core/tauri";
+import type { PaperLibraryRow } from "@/lib/paper";
+import { isWindows } from "@/lib/platform/tauri";
+import { joinVaultPath } from "@/lib/vault";
+import { dataTransferTypes } from "@/lib/vault/file-accept";
 import {
 	beginVaultFileDrag,
 	clearVaultFileDragPaths,
@@ -23,9 +25,7 @@ import {
 	VAULT_FILE_DRAG_TYPE,
 	vaultFileDragGeneration,
 	vaultFileDragPaths,
-} from "@/lib/core/vault-file-drag";
-import type { PaperLibraryRow } from "@/lib/paper";
-import { joinVaultPath } from "@/lib/vault";
+} from "@/lib/vault/vault-file-drag";
 
 function isSelfOrDescendant(target: string, sources: string[]): boolean {
 	const norm = normalizePath(target);

@@ -1,4 +1,5 @@
 export {
+	commitVaultText,
 	createVaultDirectory,
 	createVaultFile,
 	isMarkdownPath,
@@ -44,8 +45,8 @@ export {
 	removeRecentVault,
 	saveVaultPath,
 } from "@/lib/vault/session";
-// openLocalVaultPath / activateVault live in actions (import from there to
-// avoid circular re-exports through this barrel).
+// openLocalVaultPath / activateVault / attachWindowToVault live in actions
+// (import from there to avoid circular re-exports through this barrel).
 export {
 	collectTreeRefreshTargets,
 	collectWikiTargetRelPaths,

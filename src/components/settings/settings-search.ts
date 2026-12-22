@@ -121,6 +121,7 @@ const CATALOG = {
 				"appearance.pdfTranslateTab.label",
 				"appearance.pdfSentenceHover.label",
 				"appearance.pdfCommentDisplay.label",
+				"appearance.pdfHighlightPalette.label",
 			],
 		},
 	],
@@ -210,6 +211,7 @@ const CATALOG = {
 			labels: [
 				"experimental.decision.smartHighlight",
 				"experimental.decision.concurrency.label",
+				"experimental.decision.questionLimit.label",
 				"experimental.decision.timeout.label",
 				"experimental.decision.provider.label",
 				"experimental.decision.apiKey.label",

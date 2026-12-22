@@ -10,7 +10,12 @@
  */
 
 import { dirnameOf, normalizePath } from "@/lib/core/path";
-import { isTexPath } from "@/lib/workspace/viewer";
+import { isUnderPapers } from "@/lib/vault/paper-paths";
+/** .tex source file outside papers/ (compilable in the file tree). */
+export function isTexPath(path: string | null): boolean {
+	if (!path || !/\.tex$/i.test(path)) return false;
+	return !isUnderPapers(path);
+}
 
 export type TexProject = {
 	/** Buffer the outline follows. Compile still resolves this to the root. */

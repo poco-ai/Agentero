@@ -10,7 +10,7 @@ import { useFileDragOverlay } from "@/hooks/use-file-drag-overlay";
 import {
 	dataTransferLooksLikeImages,
 	hasImageExtension,
-} from "@/lib/core/file-accept";
+} from "@/lib/vault/file-accept";
 
 const OVERLAY_SELECTORS = ["[data-agent-panel]"];
 

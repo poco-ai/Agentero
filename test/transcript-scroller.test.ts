@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/message-scroller";
 import type { ChatLine } from "@/lib/agent/chat-state";
 
-vi.mock("@/lib/settings", () => ({ useUiScale: () => 1 }));
+vi.mock("@/hooks/use-ui-scale", () => ({ useUiScale: () => 1 }));
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (key: string) => key }),
 }));

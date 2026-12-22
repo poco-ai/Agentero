@@ -1,4 +1,12 @@
+import {
+	type BrowserCookieCommand,
+	type CookieImportFinishedEvent,
+	type CookieImportProgressEvent,
+	commands,
+	events,
+} from "@/generated/bindings";
 import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
 import {
 	backgroundTasksStore,
 	completeBackgroundTask,
@@ -8,23 +16,17 @@ import {
 	removeBackgroundTask,
 	startBackgroundTask,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
-import {
-	type BrowserCookieCommand,
-	type CookieImportFinishedEvent,
-	type CookieImportProgressEvent,
-	commands,
-	events,
-} from "@/lib/core/bindings";
-import { errorText } from "@/lib/core/error";
-import { callResult } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+} from "@/lib/jobs/background-tasks";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
 
 function command(action: BrowserCookieCommand, viewId = "") {
-	return callResult(() => commands.sidebarBrowserCookieCommand(viewId, action));
+	return callCommand(() =>
+		commands.sidebarBrowserCookieCommand(viewId, action),
+	);
 }
 
 function row(id: string) {

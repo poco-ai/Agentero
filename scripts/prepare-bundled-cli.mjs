@@ -81,6 +81,9 @@ if (st.size < 1024) {
 	);
 	process.exit(1);
 }
+// Unlink before copying so macOS Apple Silicon creates a fresh inode instead of
+// invalidating XNU's cached code-signature vnode entry (which causes SIGKILL 137).
+fs.rmSync(dest, { force: true });
 fs.copyFileSync(src, dest);
 try {
 	fs.chmodSync(dest, 0o755);

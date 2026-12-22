@@ -30,17 +30,17 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { formatRelativeTime } from "@/lib/core/relative-time";
 import { cn } from "@/lib/core/utils";
-import { addFeedItemToChat } from "@/lib/plaza/feed-chat";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { beginFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	cleanFeedSummary,
 	type FeedItem,
 	feedDetailMarkdown,
 	feedsResolveBody,
-	formatFeedWhen,
 } from "@/lib/plaza/feeds";
+import { addFeedItemToChat } from "@/lib/workspace/actions/feed-chat";
 
 export function PlazaFeedItemRow({
 	item,
@@ -58,7 +58,7 @@ export function PlazaFeedItemRow({
 	importing: boolean;
 }) {
 	const { t, i18n } = useTranslation("sidebar");
-	const when = formatFeedWhen(item.publishedAt, i18n.language);
+	const when = formatRelativeTime(item.publishedAt, i18n.language);
 	const summary = cleanFeedSummary(item.summaryText);
 	const href = item.url?.trim() || item.paperUrl?.trim();
 
@@ -198,7 +198,7 @@ export function PlazaFeedItemDetail({
 }) {
 	const { t, i18n } = useTranslation("sidebar");
 	const [resolving, setResolving] = useState(!item.bodyMarkdown);
-	const when = formatFeedWhen(item.publishedAt, i18n.language);
+	const when = formatRelativeTime(item.publishedAt, i18n.language);
 	const href = item.url?.trim() || item.paperUrl?.trim();
 	const imported = Boolean(item.importedAt);
 	const canImport = Boolean(item.paperUrl?.trim() || item.url?.trim());

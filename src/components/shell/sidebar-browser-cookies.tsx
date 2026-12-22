@@ -18,6 +18,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { callCommandResult } from "@/lib/platform/ipc";
 
 function SiteFavicon({ domain }: { domain: string }) {
 	const [failed, setFailed] = useState(false);
@@ -52,17 +53,17 @@ import {
 	HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import {
 	type BrowserCookieCommand,
 	type BrowserCookieDomain,
 	type BrowserCookiePreview,
 	commands,
-} from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+} from "@/generated/bindings";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import {
 	isCookieImportRunning,
 	runCookieImport,
@@ -72,8 +73,10 @@ import {
 const COOKIE_EDITOR_EXTENSION_ID = "dhdfnoenjedcedipmdoeibpnmpojjpce";
 
 async function cookieCommand(viewId: string, command: BrowserCookieCommand) {
-	const result = await commands.sidebarBrowserCookieCommand(viewId, command);
-	if (result.status === "error") throw new Error(result.error);
+	const result = await callCommandResult(() =>
+		commands.sidebarBrowserCookieCommand(viewId, command),
+	);
+	if (result.status === "error") throw new Error(result.error.message);
 	return result.data;
 }
 

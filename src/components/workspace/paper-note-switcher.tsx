@@ -15,6 +15,7 @@
 import { ChevronDown, FilePlus2, NotebookPen } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -26,9 +27,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useVaultStore } from "@/hooks/use-app-stores";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { basenameOf } from "@/lib/core/path";
-import { createNoteInFolder } from "@/lib/vault/actions";
 import { isMarkdownPath } from "@/lib/vault/path-kinds";
 import { switchPaperNote } from "@/lib/workspace/actions";
 import { requestNoteRename } from "@/lib/workspace/paper-note-rename";
@@ -43,6 +42,7 @@ import {
 	findCanonicalTab,
 	normalizeTabPath,
 } from "@/lib/workspace/tabs";
+import { createNoteInFolder } from "@/lib/workspace/vault-actions";
 
 type NoteEntry = {
 	path: string;

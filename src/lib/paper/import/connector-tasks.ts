@@ -1,24 +1,26 @@
 /** The Host owns the attachment writer. Rows observe each attempt without a
  * second job or a cancel button that only stops forwarding progress. */
+
+import { type ConnectorProgress, events } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { matchesVault } from "@/lib/core/path";
 import {
 	completeBackgroundTask,
 	failBackgroundTask,
 	getBackgroundTasksSnapshot,
 	removeBackgroundTask,
 	startBackgroundTask,
-} from "@/lib/core/background-tasks";
-import { type ConnectorProgress, events } from "@/lib/core/bindings";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+} from "@/lib/jobs/background-tasks";
 import { connectorGetStatus } from "@/lib/paper/import/connector";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { currentWindowLabel } from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
-import { currentWindowLabel } from "@/lib/workspace/store";
 
 function project(event: ConnectorProgress) {
-	if (!event.key || event.vaultPath !== getVaultPath()) return;
+	if (!event.key || !matchesVault(getVaultPath(), event.vaultPath)) return;
 	const id = `connector:${event.key}`;
 	const row = getBackgroundTasksSnapshot().tasks.find((t) => t.id === id);
 	if (row && row.status !== "running") return;

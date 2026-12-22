@@ -10,10 +10,9 @@ import { LocalHtmlViewer } from "@/components/viewer/local-html-viewer";
 import { RecycleBinView } from "@/components/workspace/recycle-bin-view";
 import { TexProjectView } from "@/components/writing/tex-project-view";
 import { useSharedWritingEditor } from "@/components/writing/writing-cloud-context";
+import type { HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
-import type { HtmlPreviewGrant } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { boardVaultPath } from "@/lib/experiments/board-vault";
 import {
 	campaignIdFromVirtualPath,
@@ -24,6 +23,7 @@ import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
+import { notifyError } from "@/lib/platform/notify";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
@@ -33,7 +33,11 @@ import {
 	rememberWritingSource,
 } from "@/lib/workspace/navigation";
 import { updateTab } from "@/lib/workspace/store";
-import { type DocTab, tabIsPaperNotes } from "@/lib/workspace/tabs";
+import {
+	type DocTab,
+	displayedPdfPath,
+	tabIsPaperNotes,
+} from "@/lib/workspace/tabs";
 import {
 	isHtmlPath,
 	isPlainPdfPath,
@@ -592,6 +596,12 @@ export const DocumentContent = memo(function DocumentContent({
 					fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}
 				>
 					<PdfViewer
+						key={tab.sourcePdfKey}
+						readingPositionKey={
+							tab.sourcePdfKey?.startsWith("attachments/")
+								? displayedPdfPath(tab)
+								: undefined
+						}
 						source={tab.pdfUrl}
 						sourceBytes={tab.pdfBytes}
 						sourcePdfKey={tab.sourcePdfKey}
@@ -610,7 +620,7 @@ export const DocumentContent = memo(function DocumentContent({
 						isRemotePaper={isRemoteArxivPath(tab.path)}
 						plainViewer={pdf.plainViewer || isPlainPdfPath(tab.path)}
 						texRootPath={tab.texRoot}
-						pdfPath={tab.path}
+						pdfPath={displayedPdfPath(tab)}
 						importIdentifier={tab.paperMeta?.source_url ?? undefined}
 						onOpenSettings={pdf.onOpenSettings}
 						className="h-full w-full"

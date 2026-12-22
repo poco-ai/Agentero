@@ -12,18 +12,19 @@ import { Check, ChevronDownIcon, FileDiff } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { DiffStatCounts } from "@/components/shell/diff-stat-counts";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
-import type { AgentTurnFileChange } from "@/lib/core/bindings";
+import type { AgentTurnFileChange } from "@/generated/bindings";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
-import { openFileInSidebarDiff, reviewStore } from "@/lib/review/store";
+import { reviewStore } from "@/lib/review/store";
 import { DIFF_TONES } from "@/lib/ui/diff-tokens";
+import { openFileInSidebarDiff } from "@/lib/workspace/sidebar-tab-actions";
 
 function statusLetter(status: string): "M" | "A" | "D" {
 	if (status === "added") return "A";

@@ -18,7 +18,7 @@ import { isEditableClipboardTarget } from "@/components/viewer/pdf/host-dom";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useTypewriter } from "@/hooks/use-typewriter";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { isDictionaryLookup } from "@/lib/translate/dictionary";
 import type { SelectionTranslateMode } from "@/lib/translate/types";
 

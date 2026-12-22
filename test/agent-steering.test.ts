@@ -49,12 +49,12 @@ vi.mock("@/lib/agent", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: (...args: unknown[]) => notifyErrorMock(...args),
 	notifyWarning: (...args: unknown[]) => notifyWarningMock(...args),
 }));
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => true,
 }));
 
@@ -78,10 +78,8 @@ import {
 	useAgentSessionRuntime,
 } from "@/components/agent/hooks/use-agent-session-runtime";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import {
-	AgentSessionScopeContext,
-	createAgentSessionStore,
-} from "@/lib/agent/agent-session-store";
+import { AgentSessionScopeContext } from "@/hooks/use-agent-scope";
+import { createAgentSessionStore } from "@/lib/agent/agent-session-store";
 
 function queuedPrompt(overrides: Partial<QueuedPrompt> = {}): QueuedPrompt {
 	return {

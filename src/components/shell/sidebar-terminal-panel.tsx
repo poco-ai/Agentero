@@ -14,12 +14,8 @@ import { Terminal } from "@xterm/xterm";
 import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useRef } from "react";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import {
-	closeSidebarTab,
-	type SidebarPanelParams,
-} from "@/lib/shell/sidebar-tabs";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { uiStore } from "@/lib/shell/ui-store";
 import {
 	decodeTerminalData,
@@ -34,6 +30,10 @@ import {
 	terminalTheme,
 	watchTerminalTheme,
 } from "@/lib/terminal/theme";
+import {
+	closeSidebarTab,
+	type SidebarPanelParams,
+} from "@/lib/workspace/sidebar-tabs";
 
 import "@xterm/xterm/css/xterm.css";
 

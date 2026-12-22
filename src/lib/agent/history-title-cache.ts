@@ -1,6 +1,7 @@
 import type { AcpLoadSessionResult, AcpSessionInfo } from "@/lib/agent/api";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 /**
  * Best-effort cache of hydrated ACP history titles.
@@ -13,10 +14,10 @@ import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
  * User renames (#710) are stored as overrides and always win over ACP titles.
  */
 
-const STORAGE_KEY = "agentero.agent-history-titles.v1";
-const OVERRIDE_KEY = "agentero.agent-history-title-overrides.v1";
-const EMPTY_KEY = "agentero.agent-empty-sessions.v1";
-const DISMISSED_KEY = "agentero.agent-dismissed-sessions.v1";
+const STORAGE_KEY = STORAGE_KEYS.agentHistoryTitles;
+const OVERRIDE_KEY = STORAGE_KEYS.agentHistoryTitleOverrides;
+const EMPTY_KEY = STORAGE_KEYS.agentEmptySessions;
+const DISMISSED_KEY = STORAGE_KEYS.agentDismissedSessions;
 const MAX_ENTRIES = 400;
 const MAX_EMPTY = 2000;
 

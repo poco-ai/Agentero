@@ -10,9 +10,9 @@ import {
 	type QuestionDraftInput,
 	type ZhihuQuestionDraft,
 	type ZhihuSearchItem,
-} from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** 知乎开放平台个人中心，用于获取 / 重新生成 Access Secret。 */
 export const ZHIHU_DEVELOPER_PROFILE_URL =
@@ -28,7 +28,7 @@ export const ZHIHU_HOME_URL = "https://www.zhihu.com/";
 export async function probeZhihuSecret(signal?: AbortSignal): Promise<boolean> {
 	if (!isTauri()) return false;
 	try {
-		const ok = await callApi(() => commands.zhihuProbe(), {
+		const ok = await callCommand(() => commands.zhihuProbe(), {
 			fallback: "Zhihu probe failed",
 		});
 		if (signal?.aborted) return false;
@@ -47,7 +47,7 @@ export async function probeZhihuSecret(signal?: AbortSignal): Promise<boolean> {
 export async function buildZhihuQuestionDraft(
 	input: QuestionDraftInput,
 ): Promise<ZhihuQuestionDraft> {
-	return callApi(() => commands.zhihuQuestionDraft(input), {
+	return callCommand(() => commands.zhihuQuestionDraft(input), {
 		fallback: "Zhihu question draft failed",
 		desktopOnly: "Zhihu question draft requires the desktop app",
 	});
@@ -62,7 +62,7 @@ export async function searchZhihuDiscussions(
 	query: string,
 	count = 10,
 ): Promise<ZhihuSearchItem[]> {
-	return callApi(() => commands.zhihuSearch(query, count), {
+	return callCommand(() => commands.zhihuSearch(query, count), {
 		fallback: "Zhihu search failed",
 		desktopOnly: "Zhihu search requires the desktop app",
 	});

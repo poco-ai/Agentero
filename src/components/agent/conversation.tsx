@@ -10,8 +10,8 @@ import {
 	MessageScrollerProvider,
 	MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
-import { prefersReducedMotion } from "@/lib/core/motion";
 import { cn } from "@/lib/core/utils";
+import { prefersReducedMotion } from "@/lib/platform/motion";
 
 export type ConversationProps = ComponentProps<typeof MessageScroller> & {
 	/**

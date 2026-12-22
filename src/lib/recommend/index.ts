@@ -11,9 +11,10 @@ import {
 	type ProbeEmbeddingResult,
 	type RecommendItem,
 	type RecommendResult,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
+import { isSecretMask } from "@/lib/core/secret-mask";
+import { callCommand } from "@/lib/platform/ipc";
 
 /** Read models come straight from the generated wire contract. */
 export type { ProbeEmbeddingResult, RecommendItem, RecommendResult };
@@ -40,7 +41,41 @@ export function isNoCandidatesError(error: unknown): boolean {
 }
 
 export function isProbeFailedError(error: unknown): boolean {
-	return errorMessage(error) === ERR_PROBE_FAILED;
+	const msg = errorMessage(error);
+	return msg === ERR_PROBE_FAILED || msg.startsWith(`${ERR_PROBE_FAILED}:`);
+}
+
+const MAX_PROBE_DETAIL_CHARS = 180;
+
+/**
+ * Extract a concise, sanitized failure reason from a `probeEmbedding` error
+ * for settings tooltips, stripping internal markers and redacting secrets.
+ */
+export function probeErrorDetail(
+	error: unknown,
+	secrets: readonly (string | undefined)[] = [],
+): string | null {
+	let detail = errorMessage(error);
+	if (!detail || detail === ERR_PROBE_FAILED || detail === ERR_NO_EMBEDDING) {
+		return null;
+	}
+	if (detail.startsWith(`${ERR_PROBE_FAILED}:`)) {
+		detail = detail.slice(ERR_PROBE_FAILED.length + 1).trim();
+	}
+	if (!detail) return null;
+
+	for (const rawSecret of secrets) {
+		const secret = rawSecret?.trim();
+		if (!secret || isSecretMask(secret)) continue;
+		detail = detail.split(secret).join("***");
+	}
+	detail = detail.replace(/\bBearer\s+\S+/gi, "Bearer ***");
+	detail = detail.replace(/\s+/g, " ").trim();
+	if (!detail) return null;
+	if (detail.length > MAX_PROBE_DETAIL_CHARS) {
+		return `${detail.slice(0, MAX_PROBE_DETAIL_CHARS - 1).trimEnd()}…`;
+	}
+	return detail;
 }
 
 /**
@@ -55,7 +90,7 @@ export async function probeEmbedding(opts?: {
 	apiKey?: string;
 	model?: string;
 }): Promise<ProbeEmbeddingResult> {
-	return callApi(
+	return callCommand(
 		() =>
 			commands.probeEmbedding({
 				baseUrl: opts?.baseUrl ?? null,
@@ -76,7 +111,7 @@ export async function recommendArxiv(opts: {
 	topN?: number;
 	force?: boolean;
 }): Promise<RecommendResult> {
-	return callApi(
+	return callCommand(
 		() =>
 			commands.recommendArxiv({
 				vaultPath: opts.vaultPath,
@@ -92,7 +127,7 @@ export async function recommendArxiv(opts: {
 export async function recommendArxivLast(
 	vaultPath: string,
 ): Promise<RecommendResult | null> {
-	const result = await callApi(
+	const result = await callCommand(
 		() => commands.recommendArxivLast({ vaultPath }),
 		{ fallback: "recommend.failed" },
 	);

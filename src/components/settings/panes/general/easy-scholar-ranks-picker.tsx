@@ -12,7 +12,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 const TRIGGER_CLASS =
 	"flex min-h-8 w-full min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-left text-xs outline-none transition-colors hover:bg-muted/30 focus-visible:border-ring dark:bg-input/30";

@@ -5,8 +5,8 @@ import type { LucideIcon } from "lucide-react";
 import { Check, CircleAlert, Copy, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import type {
 	EditorDiagnostic,
 	LintSeverity,

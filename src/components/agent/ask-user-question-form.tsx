@@ -20,8 +20,8 @@ import {
 } from "@/components/ui/questionnaire";
 import type { AskUserAnswer, AskUserQuestion } from "@/lib/agent/chat-state";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 
 /** ACP response adapters consume labels in question order; UI state belongs to Questionnaire. */
 export function AskUserQuestionForm({

@@ -106,7 +106,6 @@ pub struct ContextBudget {
     pub search_limit: u32,
     pub card_chars: u32,
     pub read_chars: u32,
-    pub full_chars: u32,
 }
 
 impl Default for ContextBudget {
@@ -115,20 +114,6 @@ impl Default for ContextBudget {
             search_limit: 5,
             card_chars: 280,
             read_chars: 8_000,
-            full_chars: 28_000,
-        }
-    }
-}
-
-impl ContextBudget {
-    /// Scale the cumulative turn budget with the number of authorized sources
-    /// (1 -> 28K, 2 -> 38K, 3 -> 48K, 4+ -> 58K) so multi-paper comparisons do
-    /// not starve each source.
-    pub fn for_sources(source_count: usize) -> Self {
-        let n = source_count.clamp(1, 4) as u32;
-        Self {
-            full_chars: 28_000 + 10_000 * (n - 1),
-            ..Self::default()
         }
     }
 }

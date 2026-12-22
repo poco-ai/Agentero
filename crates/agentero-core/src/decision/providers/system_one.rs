@@ -65,6 +65,20 @@ impl SystemOneProvider {
         (self.auth)()
     }
 
+    /// Check that the provider has a non-empty API key configured. Callers
+    /// running batch workflows (such as tier-2 claim verification) call this
+    /// upfront so missing credentials fail immediately instead of after
+    /// downloading dozens of PDFs.
+    pub fn ensure_configured(&self) -> Result<(), AppError> {
+        let creds = self.credentials()?;
+        if creds.api_key.trim().is_empty() {
+            return Err(AppError::message(
+                "decision provider API key is not configured",
+            ));
+        }
+        Ok(())
+    }
+
     /// POST a raw System One body and return the decoded JSON response.
     ///
     /// The configured model is injected into `body["model"]`. This is the single

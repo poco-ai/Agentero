@@ -18,19 +18,21 @@ import {
 	formatAskUserAnswers,
 	isBackgroundWorkflowHistoryTitle,
 	isPendingAskUserToolStatus,
+	isStaleDshOfficialPref,
 	mergeModelChoices,
 	parseAskUserQuestions,
 	providerSessionIdForHistoryLoad,
 	questionsFromAskUserDtos,
 	questionsFromElicitationFields,
 	resolveSelected,
+	sanitizeDshCachedCatalog,
 	shouldAttachLocalTranscript,
 	shouldDeferSessionEvent,
 	upsertChatSessionTurn,
 	upsertPlanPart,
 } from "@/lib/agent/chat-state";
 import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
-import { resetAgentChatIds } from "@/lib/pdf-visual/ids";
+import { resetAgentChatIds } from "@/lib/agent/ids";
 
 beforeEach(() => {
 	resetAgentChatIds();
@@ -1162,5 +1164,150 @@ describe("shouldAttachLocalTranscript", () => {
 				historyStatus: "completed",
 			}),
 		).toBe(false);
+	});
+});
+
+describe("Dsh model catalog helpers", () => {
+	it("sanitizeDshCachedCatalog strips single synthetic deepseek-official placeholder and promotes account model", () => {
+		const cleaned = sanitizeDshCachedCatalog({
+			configId: "model",
+			currentId: '["deepseek-official","deepseek-v4-flash"]',
+			models: [
+				{
+					id: '["deepseek-official","deepseek-v4-flash"]',
+					name: "deepseek-v4-flash",
+					group: "DeepSeek",
+				},
+				{
+					id: '["deepseek-account","deepseek-flash"]',
+					name: "DeepSeek-V4.1-Flash",
+					group: "DeepSeek Account",
+				},
+			],
+		});
+		expect(cleaned.currentId).toBe('["deepseek-account","deepseek-flash"]');
+		expect(cleaned.models).toEqual([
+			{
+				id: '["deepseek-account","deepseek-flash"]',
+				name: "DeepSeek-V4.1-Flash",
+				group: "DeepSeek Account",
+			},
+		]);
+
+		const emptied = sanitizeDshCachedCatalog({
+			configId: "model",
+			currentId: '["deepseek-official","deepseek-v4-flash"]',
+			models: [
+				{
+					id: '["deepseek-official","deepseek-v4-flash"]',
+					name: "deepseek-v4-flash",
+					group: "DeepSeek",
+				},
+			],
+		});
+		expect(emptied.currentId).toBe("");
+		expect(emptied.models).toEqual([]);
+	});
+
+	it("sanitizeDshCachedCatalog preserves configured deepseek-official catalogs", () => {
+		const multi = {
+			configId: "model",
+			currentId: '["deepseek-official","deepseek-flash"]',
+			models: [
+				{
+					id: '["deepseek-official","deepseek-flash"]',
+					name: "DeepSeek-V4.1-Flash",
+					group: "DeepSeek",
+				},
+				{
+					id: '["deepseek-official","deepseek-v4-pro"]',
+					name: "DeepSeek-V4-Pro",
+					group: "DeepSeek",
+				},
+			],
+		};
+		expect(sanitizeDshCachedCatalog(multi)).toBe(multi);
+
+		const singleDisplayNamed = {
+			configId: "model",
+			currentId: '["deepseek-official","deepseek-flash"]',
+			models: [
+				{
+					id: '["deepseek-official","deepseek-flash"]',
+					name: "DeepSeek-V4.1-Flash",
+					group: "DeepSeek",
+				},
+			],
+		};
+		expect(sanitizeDshCachedCatalog(singleDisplayNamed)).toBe(
+			singleDisplayNamed,
+		);
+	});
+
+	it("isStaleDshOfficialPref detects stale deepseek-official pref only when live Dsh catalog lacks it", () => {
+		const accountOnly = [
+			{
+				id: '["deepseek-account","deepseek-flash"]',
+				name: "DeepSeek-V4.1-Flash",
+				group: "DeepSeek Account",
+			},
+		];
+		expect(
+			isStaleDshOfficialPref(
+				'["deepseek-official","deepseek-v4-flash"]',
+				accountOnly,
+			),
+		).toBe(true);
+		expect(
+			isStaleDshOfficialPref('["deepseek-official","deepseek-v4-flash"]', [
+				...accountOnly,
+				{
+					id: '["deepseek-official","deepseek-flash"]',
+					name: "DeepSeek-V4.1-Flash",
+					group: "DeepSeek",
+				},
+			]),
+		).toBe(false);
+		expect(
+			isStaleDshOfficialPref('["deepseek-official","deepseek-v4-flash"]', [
+				{ id: "gpt-5", name: "GPT-5", group: null },
+			]),
+		).toBe(false);
+		expect(
+			isStaleDshOfficialPref(
+				'["deepseek-account","deepseek-flash"]',
+				accountOnly,
+			),
+		).toBe(false);
+	});
+
+	it("dedupeModelsClient preserves same-named models across distinct Dsh providers while deduping non-Dsh", () => {
+		const deduped = dedupeModelsClient([
+			{
+				id: '["deepseek-official","deepseek-flash"]',
+				name: "DeepSeek-V4.1-Flash",
+				group: "DeepSeek",
+			},
+			{
+				id: '["deepseek-account","deepseek-flash"]',
+				name: "DeepSeek-V4.1-Flash",
+				group: "DeepSeek Account",
+			},
+			{ id: "gpt-5", name: "GPT-5", group: "Recent" },
+			{ id: "openai/gpt-5", name: "GPT-5", group: "All" },
+		]);
+		expect(deduped).toEqual([
+			{
+				id: '["deepseek-official","deepseek-flash"]',
+				name: "DeepSeek-V4.1-Flash",
+				group: "DeepSeek",
+			},
+			{
+				id: '["deepseek-account","deepseek-flash"]',
+				name: "DeepSeek-V4.1-Flash",
+				group: "DeepSeek Account",
+			},
+			{ id: "gpt-5", name: "GPT-5", group: "Recent" },
+		]);
 	});
 });

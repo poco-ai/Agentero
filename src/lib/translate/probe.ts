@@ -3,11 +3,11 @@
  * Used by Settings → Translate when the default-service Select opens or on Confirm.
  */
 
-import { authClient } from "@/features/account/client";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
-import { BUILTIN_PROVIDER_ID } from "@/lib/core/builtin";
+import { authClient } from "@/lib/account/client";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { hasSecret, isSecretMask } from "@/lib/core/secret-mask";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
+import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
 import { invokeTranslateText } from "@/lib/translate/api";
 import type {
 	CommercialTranslateProviderId,

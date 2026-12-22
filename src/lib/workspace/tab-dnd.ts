@@ -1,12 +1,12 @@
 import {
 	dataTransferLooksLikeVaultMove,
 	dataTransferTypes,
-} from "@/lib/core/file-accept";
+} from "@/lib/vault/file-accept";
 import {
 	LIBRARY_CARD_DRAG_TYPE,
 	vaultFileDragPaths,
 	vaultFileDragPurpose,
-} from "@/lib/core/vault-file-drag";
+} from "@/lib/vault/vault-file-drag";
 
 /**
  * Vault-relative or absolute paths from a file-tree drag (`text/plain`, one path per line).

@@ -4,7 +4,7 @@ import {
 	isAnyModalOverlayOpen,
 	pushOverlay,
 	subscribeOverlayStack,
-} from "@/lib/core/overlay-stack";
+} from "@/lib/shell/overlay-stack";
 
 /**
  * While `open` is true, register this overlay on the app stack so

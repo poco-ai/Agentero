@@ -51,8 +51,6 @@ import { useCitationImport } from "@/hooks/use-citation-import";
 import { usePaperRefsSidecar } from "@/hooks/use-paper-refs-sidecar";
 import { usePapersOrgFolders } from "@/hooks/use-papers-org-folders";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { lookupSubmit } from "@/lib/paper/import-actions";
 import type { Citation } from "@/lib/paper/refs";
 import {
@@ -81,6 +79,8 @@ import {
 	referenceLines,
 	referenceRectsOverlap,
 } from "@/lib/pdf/text-references";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 type AnnotationCapabilityProvides = ReturnType<
 	typeof useAnnotationCapability

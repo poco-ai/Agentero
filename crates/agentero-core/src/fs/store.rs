@@ -147,6 +147,40 @@ fn apply_mode(file: &fs::File, opts: &AtomicOpts) {
 #[cfg(not(unix))]
 fn apply_mode(_file: &fs::File, _opts: &AtomicOpts) {}
 
+// Serialize the final comparison and rename with local trash moves. Staging,
+// syncing and indexing remain outside this short process-local critical section.
+pub(crate) static EDIT_COMMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn commit_text(path: &Path, expected: Option<&str>, content: &str) -> io::Result<bool> {
+    let opts = AtomicOpts::OWNER_ONLY;
+    let mut temp = create_temp(path, &opts)?;
+    temp.write_all(content.as_bytes())?;
+    temp.as_file().sync_all()?;
+    let _guard = EDIT_COMMIT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(expected) = expected {
+        let disk = fs::read_to_string(path)?;
+        if disk == content {
+            return Ok(true);
+        }
+        if disk != expected {
+            return Ok(false);
+        }
+        let file = fs::OpenOptions::new().write(true).open(path)?;
+        temp.as_file()
+            .set_permissions(file.metadata()?.permissions())?;
+        persist_temp_file(temp, path)?;
+    } else {
+        match temp.persist_noclobber(path) {
+            Ok(_) => (),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
+                return Ok(fs::read_to_string(path)? == content);
+            }
+            Err(e) => return Err(e.error),
+        }
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

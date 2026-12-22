@@ -18,7 +18,7 @@ import {
 } from "@/lib/paper/api";
 import { isPlazaVirtualPath, plazaTitleForPath } from "@/lib/plaza";
 import { isResearchTablePath, TABLE_SUFFIX } from "@/lib/research-table/model";
-import { basenameOf, normalizePathKey } from "@/lib/vault/path";
+import { basenameOf, joinVaultPath, normalizePathKey } from "@/lib/vault/path";
 import type {
 	DocTab,
 	TabPaneKind,
@@ -366,6 +366,7 @@ export function patchFromTabResources(
 		imageUrl: res.imageUrl,
 		notesPath: res.notesPath,
 		notesSeed: res.notesSeed,
+		notesMissing: res.notesMissing,
 		markdownSeed: res.markdownSeed,
 		textSeed: res.textSeed ?? "",
 		seedKey: 1,
@@ -475,4 +476,19 @@ export function removeTabsUnderPath(
 		return { tabs: prev, removed };
 	}
 	return { tabs: survivors, removed };
+}
+
+/** Keep the tab's paper identity while bookmarks and reloads target the displayed file. */
+export function displayedPdfPath(
+	tab: Pick<DocTab, "path" | "sourcePdfKey" | "notesPath">,
+): string {
+	const folder = tab.notesPath?.replace(/[\\/]NOTES\.md$/i, "");
+	if (
+		folder &&
+		tab.sourcePdfKey?.startsWith("attachments/") &&
+		normalizePathKey(tab.path) === normalizePathKey(folder)
+	) {
+		return joinVaultPath(folder, tab.sourcePdfKey);
+	}
+	return tab.path;
 }

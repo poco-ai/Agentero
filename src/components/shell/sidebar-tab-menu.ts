@@ -7,17 +7,10 @@ import {
 } from "@/components/workspace/tab-context-menu";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
-import { paperDirFromPath } from "@/lib/paper/detect";
 import { notesPathForPaper } from "@/lib/paper/paths";
-import {
-	closeSidebarTab,
-	openOrActivateSidebarTarget,
-	type SidebarPanelParams,
-	type SidebarPanelTarget,
-	sidebarExtraNotePath,
-} from "@/lib/shell/sidebar-tabs";
+import { notifyError } from "@/lib/platform/notify";
+import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
 import {
 	canMoveSidebarPanelToMain,
@@ -29,6 +22,13 @@ import {
 	type SidebarFileTarget,
 	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
+import {
+	closeSidebarTab,
+	openOrActivateSidebarTarget,
+	type SidebarPanelParams,
+	type SidebarPanelTarget,
+	sidebarExtraNotePath,
+} from "@/lib/workspace/sidebar-tabs";
 import { pdfHandleFor } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
 type SidebarTabMenuOptions = {

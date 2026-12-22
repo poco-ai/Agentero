@@ -17,7 +17,6 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import {
 	listTrash,
@@ -25,6 +24,7 @@ import {
 	restoreTrashItem,
 	type TrashEntry,
 } from "@/lib/paper/api";
+import { notifyError } from "@/lib/platform/notify";
 
 /**
  * Recycle Bin center view (Zotero-style): lists items previously deleted into

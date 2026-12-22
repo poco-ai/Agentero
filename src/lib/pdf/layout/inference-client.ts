@@ -6,7 +6,7 @@ import type {
 } from "@embedpdf/ai";
 import { Task, TaskStage } from "@embedpdf/models";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
+import { logger } from "@/lib/platform/logger";
 import type {
 	LayoutInferenceRequest,
 	LayoutInferenceResponse,

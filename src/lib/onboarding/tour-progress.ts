@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 export type TourPhase = "workspace" | "reading";
 export type TourProgress = {
 	workspaceDone: boolean;
@@ -5,7 +6,7 @@ export type TourProgress = {
 	phase: TourPhase;
 	step: number;
 };
-const KEY = "agentero-feature-tour-progress-v2";
+const KEY = STORAGE_KEYS.featureTourProgress;
 const initial = (): TourProgress => ({
 	workspaceDone: false,
 	readingDone: false,

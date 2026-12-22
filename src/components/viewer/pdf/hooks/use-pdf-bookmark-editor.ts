@@ -3,12 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { commands } from "@/lib/core/bindings";
+import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
-import { isMobileApp } from "@/lib/core/tauri";
 import { findLocalPdfPath } from "@/lib/paper/media";
 import { bookmarkPageIndex } from "@/lib/pdf/bookmark";
 import { noteBookmarkWrite } from "@/lib/pdf/bookmark-echo";
@@ -17,6 +13,10 @@ import {
 	editableBookmarks,
 	removePageBookmark,
 } from "@/lib/pdf/bookmark-edit";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/platform/notify";
+import { isMobileApp } from "@/lib/platform/tauri";
 
 type Draft = {
 	nodes: EditableBookmark[];
@@ -165,7 +165,7 @@ export function usePdfBookmarkEditor({
 			).join("");
 			const saved = await buildPdf(current.bytes, current.nodes);
 			noteBookmarkWrite(filePath);
-			await callApi(() =>
+			await callCommand(() =>
 				commands.pdfSaveBookmarks(filePath, hash, base64(saved)),
 			);
 			// Keep the open document mounted. Swapping pdfBytes mints a new

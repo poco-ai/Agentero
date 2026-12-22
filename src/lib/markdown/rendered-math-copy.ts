@@ -1,8 +1,8 @@
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import {
 	RENDERED_MATH_SELECTOR,
 	renderedMathSource,
 } from "@/lib/markdown/rendered-math";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 /** Temporary marker copied into the selection fragment to preserve display mode. */
 const COPY_DISPLAY_ATTR = "data-agentero-copy-display";

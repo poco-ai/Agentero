@@ -3,12 +3,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { PlainCodeBlock } from "@/components/agent/rendering/plain-code-block";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/core/clipboard", () => ({
+vi.mock("@/lib/platform/clipboard", () => ({
 	copyTextToClipboard: vi.fn(async () => true),
 }));
 vi.mock("@/hooks/use-highlighted-code", () => ({

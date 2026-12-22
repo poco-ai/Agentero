@@ -1,3 +1,4 @@
+import { useAgentRolesStore } from "@/hooks/use-app-stores";
 /**
  * Dynamic Agent & Role Preset Picker for the Composer footer.
  *
@@ -43,7 +44,6 @@ import {
 	type AgentRolePreset,
 	agentRolesStore,
 	resolveAgentForRole,
-	useAgentRolesStore,
 } from "@/lib/agent/agent-roles";
 import type { AgentOption } from "@/lib/agent/chat-state";
 import { cn } from "@/lib/core/utils";

@@ -1,7 +1,7 @@
 /**
  * Shared chip / mention-row icon (paper / folder / typed file).
  */
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
+import { contextPathIcon } from "@/components/agent/path-icon";
 
 export function ContextPathIcon({
 	path,

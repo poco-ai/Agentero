@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { type CatalogScanResponse, listAgents } from "@/lib/agent";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * listAgents registry backing the agent/model pickers; refreshes when the

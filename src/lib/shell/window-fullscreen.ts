@@ -3,9 +3,9 @@
  */
 
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri, isWindows } from "@/lib/core/tauri";
+import { logger } from "@/lib/platform/logger";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri, isWindows } from "@/lib/platform/tauri";
 
 /** Toggle Tauri `setFullscreen` on the focused window (no-op off Windows). */
 export async function toggleBorderlessFullscreen(): Promise<void> {

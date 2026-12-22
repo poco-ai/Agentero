@@ -18,7 +18,7 @@ import {
 import { clearUiVaultState, uiStore } from "@/lib/shell/ui-store";
 import { clearWikiVaultState, wikiStore } from "@/lib/wiki/store";
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,
@@ -28,6 +28,8 @@ vi.mock("@/lib/core/tauri", () => ({
 describe("vault-scoped store clears", () => {
 	it("drops library catalog rows but keeps the monotonic trash signal", () => {
 		libraryStore.setState({
+			skillImportDraft: [],
+			paperSearchDraft: [],
 			papers: [{ path: "papers/a", title: "A" }] as never,
 			paperMetaByRelPath: new Map([["papers/a", {} as never]]),
 			editMetaDraft: {} as never,
@@ -41,6 +43,8 @@ describe("vault-scoped store clears", () => {
 
 		const s = libraryStore.getState();
 		expect(s.papers).toEqual([]);
+		expect(s.skillImportDraft).toBeNull();
+		expect(s.paperSearchDraft).toBeNull();
 		expect(s.paperMetaByRelPath.size).toBe(0);
 		expect(s.editMetaDraft).toBeNull();
 		expect(s.loading).toBe(false);
@@ -133,7 +137,6 @@ describe("vault-scoped store clears", () => {
 
 	it("closes vault dialogs but keeps chrome, window truth and signals", () => {
 		uiStore.setState({
-			skillImportDraft: [] as never,
 			zoteroOpen: true,
 			alphaxivOpen: true,
 			zoteroSyncOpen: true,
@@ -150,7 +153,6 @@ describe("vault-scoped store clears", () => {
 		clearUiVaultState();
 
 		const s = uiStore.getState();
-		expect(s.skillImportDraft).toBeNull();
 		expect(s.zoteroOpen).toBe(false);
 		expect(s.alphaxivOpen).toBe(false);
 		expect(s.zoteroSyncOpen).toBe(false);

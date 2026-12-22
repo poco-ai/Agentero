@@ -5,7 +5,7 @@
 //! JobCenter; the paper fact events live here and reach the frontend through
 //! the [`crate::app_handle::HostHooks`] emit callback.
 
-use crate::app_handle::AppHandle;
+use crate::app_handle::{AppHandle, HostEvent};
 use serde::Serialize;
 use std::path::Path;
 
@@ -19,20 +19,20 @@ pub const PAPER_RENAMED_EVENT: &str = "paper:renamed";
 /// form, usually canonical — not a fixed canonicalization identity.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PaperEventPayload {
-    vault_id: String,
-    paper_id: String,
+pub struct PaperEventPayload {
+    pub vault_id: String,
+    pub paper_id: String,
     /// Vault-relative paper folder. Empty when the emitter only knows the id.
-    path: String,
-    timestamp: i64,
+    pub path: String,
+    pub timestamp: i64,
 }
 
 pub fn emit_paper_imported(app: Option<&AppHandle>, vault: &Path, paper_id: &str, path: &str) {
-    emit_paper_event(app, PAPER_IMPORTED_EVENT, vault, paper_id, path);
+    emit_paper_event(app, HostEvent::PaperImported, vault, paper_id, path);
 }
 
 pub fn emit_paper_assets_ready(app: Option<&AppHandle>, vault: &Path, paper_id: &str, path: &str) {
-    emit_paper_event(app, PAPER_ASSETS_READY_EVENT, vault, paper_id, path);
+    emit_paper_event(app, HostEvent::PaperAssetsReady, vault, paper_id, path);
 }
 
 /// Fact payload for `paper:renamed`: a committed paper folder changed identity
@@ -58,41 +58,27 @@ pub struct PaperRenamedEvent {
 
 pub fn emit_paper_renamed(app: Option<&AppHandle>, vault: &Path, event: PaperRenamedEvent) {
     let Some(app) = app else { return };
-    #[derive(Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Payload<'a> {
-        vault_id: String,
-        #[serde(flatten)]
-        event: &'a PaperRenamedEvent,
-        timestamp: i64,
-    }
-    app.emit(
-        PAPER_RENAMED_EVENT,
-        &Payload {
-            vault_id: vault.to_string_lossy().to_string(),
-            event: &event,
-            timestamp: now_ms(),
-        },
-    );
+    app.emit(HostEvent::PaperRenamed {
+        vault_id: vault.to_string_lossy().into_owned(),
+        event,
+        timestamp: now_ms(),
+    });
 }
 
 fn emit_paper_event(
     app: Option<&AppHandle>,
-    event: &str,
+    event: fn(PaperEventPayload) -> HostEvent,
     vault: &Path,
     paper_id: &str,
     path: &str,
 ) {
     let Some(app) = app else { return };
-    app.emit(
-        event,
-        &PaperEventPayload {
-            vault_id: vault.to_string_lossy().to_string(),
-            paper_id: paper_id.to_string(),
-            path: crate::fs::normalize_rel_separators(path),
-            timestamp: now_ms(),
-        },
-    );
+    app.emit(event(PaperEventPayload {
+        vault_id: vault.to_string_lossy().to_string(),
+        paper_id: paper_id.to_string(),
+        path: crate::fs::normalize_rel_separators(path),
+        timestamp: now_ms(),
+    }));
 }
 
 pub fn now_ms() -> i64 {

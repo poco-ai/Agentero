@@ -5,10 +5,9 @@ import {
 	LayoutDetectionPipeline,
 } from "@embedpdf/ai";
 import { createAiRuntime } from "@embedpdf/ai/web";
-
-import { isTauri, isWindows } from "@/lib/core/tauri";
 import { createLayoutInferenceClient } from "@/lib/pdf/layout/inference-client";
 import { layoutModelLocalUrl } from "@/lib/pdf/layout/model";
+import { isTauri, isWindows } from "@/lib/platform/tauri";
 
 /**
  * Shared browser AI runtime for EmbedPDF layout analysis.

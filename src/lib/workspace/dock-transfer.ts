@@ -10,16 +10,9 @@
 
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
-import {
-	openOrActivateSidebarTarget,
-	removeSidebarViewForTransfer,
-	type SidebarAgentTarget,
-	type SidebarPanelTarget,
-	sidebarPanelTarget,
-} from "@/lib/shell/sidebar-tabs";
+import { notifyError } from "@/lib/platform/notify";
 import { uiStore } from "@/lib/shell/ui-store";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
@@ -32,6 +25,13 @@ import {
 	type SidebarFileTarget,
 	sidebarFileTarget,
 } from "@/lib/workspace/sidebar-files";
+import {
+	openOrActivateSidebarTarget,
+	removeSidebarViewForTransfer,
+	type SidebarAgentTarget,
+	type SidebarPanelTarget,
+	sidebarPanelTarget,
+} from "@/lib/workspace/sidebar-tabs";
 import { currentWindowLabel, getTabs, setTabs } from "@/lib/workspace/store";
 import {
 	createAgentDockTab,
@@ -255,6 +255,8 @@ async function moveSidebarFileToMain(
 		}
 		return;
 	}
+	if (sidebarPanelTarget(viewId) !== target || hasUnsavedChanges([viewId]))
+		return;
 	persistMainLayoutNow();
 	removeSidebarViewForTransfer(viewId);
 }

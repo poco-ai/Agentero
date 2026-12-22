@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
-import { isTauri } from "@/lib/core/tauri";
+import { matchesVault } from "@/lib/core/path";
 import { isPaperAssetPath, isUnderPapers } from "@/lib/paper/paths";
+import { isTauri } from "@/lib/platform/tauri";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import {
 	startVaultWatch,
@@ -10,7 +11,7 @@ import {
 } from "@/lib/vault/fs-watch";
 import { invalidateSeedCache } from "@/lib/vault/seed-cache";
 import { currentVaultSession, vaultLoadGeneration } from "@/lib/vault/store";
-import { isWritingManifestPath } from "@/lib/writing/project-manifest";
+import { isWritingManifestPath } from "@/lib/vault/writing-manifest";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 
 type VaultFileEventsParams = {
@@ -123,7 +124,7 @@ export function useVaultFileEvents({
 			},
 			(payload) =>
 				session.isActive() &&
-				payload.vaultPath === vaultPath &&
+				matchesVault(vaultPath, payload.vaultPath) &&
 				payload.generation === generation &&
 				!handlersRef.current.shouldIgnoreEvent?.(payload),
 		);

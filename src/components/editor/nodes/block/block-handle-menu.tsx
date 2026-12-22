@@ -28,7 +28,6 @@ import {
 	PopoverContent,
 } from "@/components/ui/popover";
 import i18n from "@/i18n";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
 import {
 	blockChatSelectionInput,
@@ -37,8 +36,9 @@ import {
 	resolveHandleBlocks,
 	serializeSelectedBlocksAsMarkdown,
 } from "@/lib/markdown/block-selection";
-import { resolveMarkdownSelectionLinesForPath } from "@/lib/markdown/markdown-selection-lines-registry";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
+import { resolveMarkdownSelectionLinesForPath } from "@/lib/workspace/markdown-selection-lines-registry";
 
 const MENU_CLOSE_MS = 120;
 /** Past MENU_CLOSE_MS plus the PopoverContent fade, so the exit animation runs. */

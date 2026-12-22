@@ -13,6 +13,7 @@ import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import { formatLocaleTimestamp } from "@/i18n";
 import {
 	type AcpDeleteSessionResult,
@@ -25,7 +26,6 @@ import {
 	type AgentSessionRecord,
 	type AgentSessionStoreApi,
 	agentSessionStore,
-	useAgentSessionScope,
 } from "@/lib/agent/agent-session-store";
 import { annotationSnapshotsFromMessage } from "@/lib/agent/annotation-snapshot";
 import {
@@ -57,7 +57,7 @@ import {
 	setUserHistoryTitle,
 	titleFromLoadedHistory,
 } from "@/lib/agent/history-title-cache";
-import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
+import { nextLineId } from "@/lib/agent/ids";
 import {
 	displayHistoryTitle,
 	hasAgenteroTurnTag,
@@ -77,9 +77,9 @@ import {
 	matchSavedTurnMarkup,
 	normalizeTurnPlainForMatch,
 } from "@/lib/agent/turn-markup-persistence";
-import { isTauri } from "@/lib/core/tauri";
 import { mapLimit } from "@/lib/core/utils";
-import { nextLineId } from "@/lib/pdf-visual/ids";
+import { isTauri } from "@/lib/platform/tauri";
+import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 
 /** Strip Host/Codex machine envelopes so Chat never shows system preamble. */
 export const sanitizeChatLines = (

@@ -41,12 +41,12 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useImeGuard } from "@/hooks/use-ime-guard";
+import { cn } from "@/lib/core/utils";
 import {
 	dataTransferLooksLikeOsFiles,
 	fileMatchesAccept,
 	filesFromDataTransfer,
-} from "@/lib/core/file-accept";
-import { cn } from "@/lib/core/utils";
+} from "@/lib/vault/file-accept";
 
 // ============================================================================
 // Helpers

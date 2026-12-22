@@ -17,23 +17,23 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/lib/activity", () => ({ track: vi.fn() }));
-vi.mock("@/lib/core/background-tasks", () => ({
+vi.mock("@/lib/jobs/background-tasks", () => ({
 	isBackgroundTaskCancelledError: () => false,
 }));
-vi.mock("@/lib/core/bindings", () => ({ commands: {} }));
+vi.mock("@/generated/bindings", () => ({ commands: {} }));
 vi.mock("@/lib/core/error", () => ({
 	errorText: (error: unknown) => String(error),
 }));
-vi.mock("@/lib/core/ipc", () => ({ callApiResult: vi.fn() }));
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/ipc", () => ({ callCommand: vi.fn() }));
+vi.mock("@/lib/platform/logger", () => ({
 	logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: mocks.notifyError,
 	notifySuccess: vi.fn(),
 	notifyWarning: vi.fn(),
 }));
-vi.mock("@/lib/core/tasks", () => ({
+vi.mock("@/lib/jobs/tasks", () => ({
 	awaitTaskSettled: mocks.awaitTaskSettled,
 	cancelTask: vi.fn(),
 	enqueueTask: mocks.enqueueTask,
@@ -46,6 +46,11 @@ vi.mock("@/lib/paper/library-actions", () => ({
 }));
 vi.mock("@/lib/paper/library-store", () => ({
 	libraryStore: {},
+	shiftPaperSearchDraft: vi.fn(),
+	settlePaperSearchDraft: vi.fn(),
+	setSkillImportDraft: vi.fn(),
+	clearPaperSearchDraft: vi.fn(),
+	addPaperSearchDraft: mocks.addPaperSearchDraft,
 	refreshLibrary: vi.fn(),
 	setCitingScanDraft: vi.fn(),
 	setLibraryIoBusy: vi.fn(),
@@ -62,20 +67,15 @@ vi.mock("@/lib/paper/lookup-diagnostics", () => ({
 	lookupDegradedWarning: () => null,
 }));
 vi.mock("@/lib/pdf/layout", () => ({ enqueuePaperLayoutAnalysis: vi.fn() }));
-vi.mock("@/lib/settings/react-store", () => ({ getSettings: () => ({}) }));
-vi.mock("@/lib/shell/external-file-drop", () => ({
+vi.mock("@/lib/settings/store", () => ({ getSettings: () => ({}) }));
+vi.mock("@/lib/vault/external-file-drop", () => ({
 	cleanupImportTempPaths: vi.fn(),
 	isImportTempPath: () => false,
 	normalizeDroppedPath: (path: string) => path,
 }));
 vi.mock("@/lib/shell/ui-store", () => ({
-	addPaperSearchDraft: mocks.addPaperSearchDraft,
 	bumpLookupOpenSignal: vi.fn(),
-	clearPaperSearchDraft: vi.fn(),
 	layout: () => undefined,
-	setSkillImportDraft: vi.fn(),
-	settlePaperSearchDraft: vi.fn(),
-	shiftPaperSearchDraft: vi.fn(),
 	uiStore: { getState: () => ({ sidebarCollapsed: false }) },
 }));
 vi.mock("@/lib/vault", () => ({

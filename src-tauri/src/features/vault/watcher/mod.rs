@@ -9,13 +9,20 @@ use std::time::{Duration, Instant};
 
 use notify_debouncer_full::notify::event::{ModifyKind, RenameMode};
 use notify_debouncer_full::notify::{
-    Config as NotifyConfig, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    Config as NotifyConfig, Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode,
+    Watcher,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, EventTarget, Manager};
+use tauri::{AppHandle, Manager};
 
 /// Trailing quiet window before a batch of FS events is emitted to the UI.
 const DEBOUNCE: Duration = Duration::from_millis(300);
+
+fn watch_config() -> NotifyConfig {
+    // Refreshing an open tab can itself trigger more open events on inotify.
+    // Keep file changes and close-after-write, but skip open events.
+    NotifyConfig::default().with_event_kinds(EventKindMask::CORE | EventKindMask::ACCESS_CLOSE)
+}
 
 /// Payload for the `vault:file-changed` event (consumed by the renderer).
 #[derive(specta::Type, Clone, Serialize)]
@@ -87,7 +94,7 @@ impl FsWatchController {
                     move |res| {
                         let _ = tx.send(res);
                     },
-                    NotifyConfig::default(),
+                    watch_config(),
                 ) {
                     Ok(w) => w,
                     Err(e) => {
@@ -164,10 +171,12 @@ impl FsWatchController {
                                         &payload.kind,
                                         &payload.paths,
                                     );
-                                    let _ = app.emit_to(
-                                        EventTarget::webview_window(label.clone()),
-                                        "vault:file-changed",
-                                        payload,
+                                    let _ = crate::features::events_contract::emit_window(
+                                        &app,
+                                        &label,
+                                        &crate::features::events_contract::VaultFileChangedEvent(
+                                            payload,
+                                        ),
                                     );
                                 }
                             }
@@ -201,6 +210,17 @@ impl FsWatchController {
             .unwrap_or_else(|e| e.into_inner())
             .remove(window_label);
         drop(watcher);
+    }
+
+    /// Stop every active window filesystem watcher (app shutdown).
+    pub fn stop_all(&self) {
+        let watchers: Vec<_> = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .collect();
+        drop(watchers);
     }
 }
 

@@ -4,8 +4,13 @@
 //! like jobs/agent/watcher). The flat aliases below are kept for the headless
 //! CLI and migrated code; the desktop Host calls the semantic paths directly.
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(all(
+    feature = "analytics",
+    not(any(target_os = "ios", target_os = "android"))
+))]
 pub mod analytics;
+pub mod builtin;
+pub mod compile;
 pub mod context;
 pub mod evidence;
 pub mod lab;
@@ -15,9 +20,11 @@ pub mod open_request;
 pub mod paper;
 pub mod pdf;
 pub mod research_table;
+pub mod settings;
 pub mod sync;
 pub mod translate;
 pub mod vault;
+pub mod writing;
 pub mod zhihu;
 
 // Stable historical `features::` paths, backed by the semantic module tree.

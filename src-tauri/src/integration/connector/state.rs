@@ -1,5 +1,8 @@
 //! Process-wide connector server state and lifecycle.
 
+mod attachments;
+mod sessions;
+
 use super::server;
 use crate::core::error::AppError;
 use agentero_core::features::paper::with_paper_target;
@@ -8,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 /// Default Zotero Connector port (must match official extension default).
@@ -179,6 +182,10 @@ struct Inner {
     app: Option<AppHandle>,
 }
 
+/// Callback registered by the app shell to dispatch Word macro HTTP commands
+/// without coupling `integration::connector` directly to `integration::word`.
+pub type WordCommandHandler = Arc<dyn Fn(AppHandle, String) -> Result<(), String> + Send + Sync>;
+
 /// Shared controller managed by Tauri (`app.manage`).
 pub struct ConnectorController {
     inner: Mutex<Inner>,
@@ -188,6 +195,8 @@ pub struct ConnectorController {
     running: AtomicBool,
     /// Remote vault registry (injected at app start) for `remote:…` saves.
     remote_registry: Mutex<Option<Arc<crate::integration::remote::RemoteRegistry>>>,
+    /// Word macro HTTP command dispatcher (injected at app start).
+    word_handler: Mutex<Option<WordCommandHandler>>,
 }
 
 impl Default for ConnectorController {
@@ -217,6 +226,7 @@ impl ConnectorController {
             lifecycle: AsyncMutex::new(()),
             running: AtomicBool::new(false),
             remote_registry: Mutex::new(None),
+            word_handler: Mutex::new(None),
         }
     }
 
@@ -238,6 +248,21 @@ impl ConnectorController {
 
     pub fn remote_registry(&self) -> Option<Arc<crate::integration::remote::RemoteRegistry>> {
         self.remote_registry.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn set_word_handler(&self, handler: WordCommandHandler) {
+        if let Ok(mut g) = self.word_handler.lock() {
+            *g = Some(handler);
+        }
+    }
+
+    pub fn dispatch_word_command(
+        &self,
+        app: AppHandle,
+        command: String,
+    ) -> Option<Result<(), String>> {
+        let handler = self.word_handler.lock().ok().and_then(|g| g.clone())?;
+        Some(handler(app, command))
     }
 
     pub fn status(&self) -> ConnectorStatus {
@@ -524,661 +549,6 @@ impl ConnectorController {
         self.running.store(false, Ordering::SeqCst);
     }
 
-    pub fn create_session(
-        &self,
-        session_id: &str,
-        items: Vec<ProgressItem>,
-    ) -> Result<SessionTarget, AppError> {
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        self.gc_sessions_locked(&mut g);
-        if g.sessions.contains_key(session_id) {
-            return Err(AppError::message("SESSION_EXISTS"));
-        }
-        let vault_path = g.vault_handle.clone().ok_or_else(|| {
-            AppError::message("No vault open — open a local or remote vault in Agentero first")
-        })?;
-        let handle = if crate::integration::remote::parse_remote_handle(&vault_path).is_some() {
-            vault_path.clone()
-        } else {
-            crate::core::fs::canonicalize_best_effort(Path::new(&vault_path))
-                .to_string_lossy()
-                .into_owned()
-        };
-        let target = SessionTarget {
-            handle,
-            vault_path,
-            window_label: g.window_label.clone(),
-            parent_dir: g.parent_dir.clone(),
-            io_gate: Arc::new(AsyncMutex::new(())),
-        };
-        g.sessions.insert(
-            session_id.to_string(),
-            SaveSession {
-                created: std::time::Instant::now(),
-                items,
-                done: false,
-                target: target.clone(),
-                desired_parent: Some(target.parent_dir.clone()),
-                paper_paths: Vec::new(),
-                item_map: HashMap::new(),
-                local_identities: HashMap::new(),
-                attachment_phase: HashMap::new(),
-                active_writers: 0,
-                pending_saved: Vec::new(),
-                pending_recognition: std::collections::HashSet::new(),
-                initial_finalized: false,
-            },
-        );
-        Ok(target)
-    }
-
-    pub fn session_target(&self, session_id: &str) -> Result<SessionTarget, AppError> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.sessions
-            .get(session_id)
-            .map(|s| s.target.clone())
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))
-    }
-
-    /// Record one imported item. New papers remain pending until their primary
-    /// attachment path is terminal; deduped papers are mapped but never moved.
-    pub fn record_session_import(
-        &self,
-        session_id: &str,
-        connector_item_id: &str,
-        mut payload: ConnectorItemSaved,
-        waits_for_attachment: bool,
-    ) -> Result<(), AppError> {
-        payload.path = payload.path.replace('\\', "/");
-        // Capture outside the controller lock: a concurrent publisher may hold the guard.
-        let target = self.session_target(session_id)?;
-        let local_identity =
-            if crate::integration::remote::parse_remote_handle(&target.handle).is_none() {
-                Some(with_paper_target(
-                    &Path::new(&target.handle).join(&payload.path),
-                    None,
-                    Ok,
-                )?)
-            } else {
-                None
-            };
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g
-            .sessions
-            .get_mut(session_id)
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        if let Some(identity) = local_identity {
-            session
-                .local_identities
-                .entry(payload.path.clone())
-                .or_insert(identity);
-        }
-        let item_key = if connector_item_id.is_empty() {
-            payload.id.clone()
-        } else {
-            connector_item_id.to_string()
-        };
-        if !item_key.is_empty() {
-            session
-                .item_map
-                .insert(item_key.clone(), payload.path.clone());
-        }
-        if payload.deduped {
-            return Ok(());
-        }
-        if !session.paper_paths.contains(&payload.path) {
-            session.paper_paths.push(payload.path.clone());
-        }
-        session.attachment_phase.insert(
-            item_key,
-            if waits_for_attachment {
-                AttachmentPhase::AwaitingBrowserOrResolver
-            } else {
-                AttachmentPhase::TerminalSuccess
-            },
-        );
-        session.pending_saved.push(payload);
-        Ok(())
-    }
-
-    /// Map a Connector item id (stringified) to its paper folder, so a later
-    /// `saveAttachment` can resolve `parentItemID` → paper.
-    pub fn record_session_item_paper(
-        &self,
-        session_id: &str,
-        connector_item_id: &str,
-        paper_path: &str,
-    ) {
-        if connector_item_id.is_empty() {
-            return;
-        }
-        if let Ok(mut g) = self.inner.lock() {
-            if let Some(s) = g.sessions.get_mut(session_id) {
-                s.item_map
-                    .insert(connector_item_id.to_string(), paper_path.replace('\\', "/"));
-            }
-        }
-    }
-
-    /// Paper folders that still need the layout follow-up: everything in the
-    /// session except papers whose recognition job owns it.
-    pub fn session_layout_paths(&self, session_id: &str) -> Option<Vec<String>> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.sessions.get(session_id).map(|session| {
-            session
-                .paper_paths
-                .iter()
-                .filter(|path| !session.pending_recognition.contains(*path))
-                .cloned()
-                .collect()
-        })
-    }
-
-    /// Mark a paper as recognition-owned so the finalizer leaves its layout
-    /// follow-up to the recognize runner (which runs against the final path).
-    pub fn record_pending_recognition(&self, session_id: &str, paper_path: &str) {
-        if let Ok(mut g) = self.inner.lock() {
-            if let Some(session) = g.sessions.get_mut(session_id) {
-                session
-                    .pending_recognition
-                    .insert(paper_path.replace('\\', "/"));
-            }
-        }
-    }
-
-    /// Resolve a saved paper by Connector item id, falling back to the only
-    /// paper in the session for older saveSingleFile callers.
-    pub fn session_item_paper(&self, session_id: &str, item_id: Option<&str>) -> Option<String> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g.sessions.get(session_id)?;
-        session.paper_for(item_id).map(str::to_owned)
-    }
-
-    /// Exact Connector item id → paper path (no last-paper fallback).
-    /// Used by OA resolvers so multi-item saves cannot attach the wrong PDF.
-    pub fn session_item_paper_exact(
-        &self,
-        session_id: &str,
-        item_id: &str,
-    ) -> Result<Option<String>, AppError> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g
-            .sessions
-            .get(session_id)
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        Ok(session.item_map.get(item_id).cloned())
-    }
-
-    fn session_io_gate(&self, session_id: &str) -> Result<Arc<AsyncMutex<()>>, AppError> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.sessions
-            .get(session_id)
-            .map(|session| Arc::clone(&session.target.io_gate))
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))
-    }
-
-    fn attachment_key(session: &SaveSession, item_id: Option<&str>) -> Option<String> {
-        if let Some(id) = item_id.filter(|id| session.attachment_phase.contains_key(*id)) {
-            return Some(id.to_owned());
-        }
-        // A deduped item has a path but no attachment phase. An alias may
-        // settle only a phase belonging to the very same paper.
-        let path = session.paper_for(item_id)?;
-        let mut matches = session.attachment_phase.keys().filter(|key| {
-            session
-                .item_map
-                .get(*key)
-                .is_some_and(|candidate| candidate == path)
-        });
-        let key = matches.next()?;
-        matches.next().is_none().then(|| key.clone())
-    }
-
-    fn set_attachment_writing(
-        &self,
-        session_id: &str,
-        item_id: Option<&str>,
-        phase: AttachmentPhase,
-    ) -> Result<(), AppError> {
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g
-            .sessions
-            .get_mut(session_id)
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        if session.paper_for(item_id).is_none() {
-            return Err(AppError::message("no unambiguous paper for attachment"));
-        }
-        session.active_writers += 1;
-        if let Some(key) = Self::attachment_key(session, item_id) {
-            session.attachment_phase.insert(key, phase);
-        }
-        Ok(())
-    }
-
-    pub async fn begin_browser_attachment(
-        &self,
-        session_id: &str,
-        item_id: Option<&str>,
-    ) -> Result<(), AppError> {
-        let gate = self.session_io_gate(session_id)?;
-        let _guard = gate.lock().await;
-        self.set_attachment_writing(session_id, item_id, AttachmentPhase::WritingBrowser)
-    }
-
-    pub async fn begin_fallback_attachment(
-        &self,
-        session_id: &str,
-        item_id: &str,
-    ) -> Result<(), AppError> {
-        let gate = self.session_io_gate(session_id)?;
-        let _guard = gate.lock().await;
-        self.set_attachment_writing(session_id, Some(item_id), AttachmentPhase::WritingFallback)
-    }
-
-    /// One id per actual writer, independent of a collection rename, other
-    /// overlapping writers or retries for the same Connector item.
-    pub fn attachment_progress(
-        &self,
-        session_id: &str,
-        item_id: Option<&str>,
-        detail: &str,
-    ) -> Option<ConnectorProgress> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g.sessions.get(session_id)?;
-        let path = session.paper_for(item_id)?.to_owned();
-        let title = session
-            .pending_saved
-            .iter()
-            .find(|saved| saved.path == path)
-            .map(|saved| saved.title.clone())
-            .unwrap_or_else(|| path.rsplit('/').next().unwrap_or("paper").to_owned());
-        Some(ConnectorProgress {
-            key: uuid::Uuid::new_v4().to_string(),
-            vault_path: session.target.vault_path.clone(),
-            window_label: session.target.window_label.clone(),
-            session_id: session_id.to_string(),
-            path,
-            title,
-            status: ConnectorAttachmentStatus::Running,
-            progress: None,
-            detail: Some(detail.to_string()),
-            error: None,
-        })
-    }
-
-    pub(super) fn local_identity(&self, session_id: &str, path: &str) -> Result<String, AppError> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        g.sessions
-            .get(session_id)
-            .and_then(|s| s.local_identities.get(path))
-            .cloned()
-            .ok_or_else(|| AppError::message("missing original paper identity"))
-    }
-
-    /// Resolve the Vault and relative path together for a browser upload.
-    fn resolve_attachment(
-        &self,
-        session_id: &str,
-        parent_item_id: Option<&str>,
-    ) -> Result<(String, String), AppError> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g
-            .sessions
-            .get(session_id)
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        let path = session
-            .paper_for(parent_item_id)
-            .ok_or_else(|| AppError::message("no paper folder for attachment"))?
-            .to_owned();
-        Ok((session.target.handle.clone(), path))
-    }
-
-    /// Write a browser-uploaded attachment as the paper's `{id}.pdf` (login-wall PDFs).
-    /// Local vault: sync write. Remote vault: SFTP via async runtime.
-    pub async fn write_attachment_pdf(
-        &self,
-        session_id: &str,
-        parent_item_id: Option<&str>,
-        bytes: &[u8],
-    ) -> Result<String, AppError> {
-        if bytes.len() < 4 || &bytes[..4] != b"%PDF" {
-            return Err(AppError::message("uploaded attachment is not a PDF"));
-        }
-        let gate = self.session_io_gate(session_id)?;
-        let _guard = gate.lock().await;
-        let (handle, rel) = self.resolve_attachment(session_id, parent_item_id)?;
-
-        if let Some(sid) = crate::integration::remote::parse_remote_handle(&handle) {
-            let reg = self
-                .remote_registry()
-                .ok_or_else(|| AppError::message("remote registry unavailable"))?;
-            let session = reg.get(sid).await?;
-            return super::import::write_attachment_pdf_remote(session, &rel, bytes).await;
-        }
-
-        let identity = self.local_identity(session_id, &rel)?;
-        let id = rel.rsplit('/').next().unwrap_or("paper");
-        crate::features::paper::import::download::publish_attachment_pdf(
-            &Path::new(&handle).join(&rel),
-            id,
-            bytes,
-            Some(&identity),
-        )?;
-        Ok(rel)
-    }
-
-    pub fn mark_session_done(&self, session_id: &str) {
-        if let Ok(mut g) = self.inner.lock() {
-            if let Some(s) = g.sessions.get_mut(session_id) {
-                s.done = true;
-            }
-        }
-    }
-
-    fn path_is_in_parent(path: &str, parent: &str) -> bool {
-        path.rsplit_once('/')
-            .is_some_and(|(current_parent, _)| current_parent == parent)
-    }
-
-    fn rebase_path(value: &str, from: &str, to: &str) -> String {
-        if value == from {
-            return to.to_string();
-        }
-        value
-            .strip_prefix(from)
-            .filter(|suffix| suffix.starts_with('/'))
-            .map(|suffix| format!("{to}{suffix}"))
-            .unwrap_or_else(|| value.to_string())
-    }
-
-    fn rebase_session_path(&self, session_id: &str, from: &str, to: &str) {
-        if from == to {
-            return;
-        }
-        if let Ok(mut g) = self.inner.lock() {
-            if let Some(session) = g.sessions.get_mut(session_id) {
-                if let Some(identity) = session.local_identities.remove(from) {
-                    session.local_identities.insert(to.to_owned(), identity);
-                }
-                for path in &mut session.paper_paths {
-                    *path = Self::rebase_path(path, from, to);
-                }
-                for path in session.item_map.values_mut() {
-                    *path = Self::rebase_path(path, from, to);
-                }
-                for saved in &mut session.pending_saved {
-                    saved.path = Self::rebase_path(&saved.path, from, to);
-                }
-                session.pending_recognition = session
-                    .pending_recognition
-                    .iter()
-                    .map(|path| Self::rebase_path(path, from, to))
-                    .collect();
-            }
-        }
-    }
-
-    async fn move_paper_to_parent(
-        &self,
-        vault_handle: &str,
-        from: &str,
-        parent: &str,
-    ) -> Result<String, AppError> {
-        if Self::path_is_in_parent(from, parent) {
-            return Ok(from.to_string());
-        }
-        if let Some(sid) = crate::integration::remote::parse_remote_handle(vault_handle) {
-            let reg = self
-                .remote_registry()
-                .ok_or_else(|| AppError::message("remote registry unavailable"))?;
-            let session = reg.get(sid).await?;
-            return super::import::move_paper_folder_remote(&session, from, parent).await;
-        }
-
-        let app = self
-            .app_handle()
-            .ok_or_else(|| AppError::message("Connector app handle unavailable"))?;
-        let index = app
-            .state::<crate::features::vault::rename::WikiIndexState>()
-            .handle();
-        let result = crate::features::paper::catalog::service::paper_move_service(
-            crate::features::paper::catalog::service::PaperMoveArgs {
-                vault_path: vault_handle.to_string(),
-                from_rel: from.to_string(),
-                dest_parent_rel: parent.to_string(),
-                dirty_paths: Vec::new(),
-            },
-            index,
-        )
-        .await?;
-        Ok(result.new_rel)
-    }
-
-    /// Apply a ready desired target while the caller holds this session's IO gate.
-    async fn apply_ready_session_target(&self, session_id: &str) -> Result<(), AppError> {
-        let (vault_handle, desired_parent, paths) = {
-            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let session = g
-                .sessions
-                .get(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-            if session.active_writers != 0
-                || session.attachment_phase.is_empty()
-                || session
-                    .attachment_phase
-                    .values()
-                    .any(|phase| !phase.is_terminal())
-            {
-                return Ok(());
-            }
-            let Some(parent) = session.desired_parent.clone() else {
-                return Ok(());
-            };
-            (
-                session.target.handle.clone(),
-                parent,
-                session.paper_paths.clone(),
-            )
-        };
-
-        let moved = !paths.is_empty();
-        for from in paths {
-            if crate::integration::remote::parse_remote_handle(&vault_handle).is_none() {
-                let identity = self.local_identity(session_id, &from)?;
-                with_paper_target(
-                    &Path::new(&vault_handle).join(&from),
-                    Some(&identity),
-                    |_| Ok(()),
-                )?;
-            }
-            let new_rel = match self
-                .move_paper_to_parent(&vault_handle, &from, &desired_parent)
-                .await
-            {
-                Ok(path) => path,
-                Err(error) => {
-                    self.emit_error(
-                        &format!("move {from} to {desired_parent}: {error}"),
-                        Some(session_id),
-                    );
-                    return Err(error);
-                }
-            };
-            self.rebase_session_path(session_id, &from, &new_rel);
-        }
-
-        let (pending, first_finalize) = {
-            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let session = g
-                .sessions
-                .get_mut(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-            session.desired_parent = None;
-            if session.initial_finalized {
-                (Vec::new(), false)
-            } else {
-                session.initial_finalized = true;
-                (std::mem::take(&mut session.pending_saved), true)
-            }
-        };
-        for saved in pending {
-            self.emit_item_saved(saved);
-        }
-        if first_finalize || moved {
-            // Every attachment has landed and the papers are now at their final
-            // collection path: queue the layout follow-up (+ optional import
-            // translation) that the JobCenter never ran for this browser-driven
-            // save. A later collection move re-queues against the new path too.
-            super::import::spawn_layout_after_session_papers(self, session_id);
-        }
-        Ok(())
-    }
-
-    pub async fn complete_attachment(
-        &self,
-        session_id: &str,
-        item_id: Option<&str>,
-        success: bool,
-        writer_finished: bool,
-    ) -> Result<(), AppError> {
-        let gate = self.session_io_gate(session_id)?;
-        let _guard = gate.lock().await;
-        let enqueue_single = {
-            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let session = g
-                .sessions
-                .get_mut(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-            if writer_finished {
-                session.active_writers =
-                    session.active_writers.checked_sub(1).ok_or_else(|| {
-                        AppError::message("attachment writer completion without a matching start")
-                    })?;
-            }
-            if let Some(key) = Self::attachment_key(session, item_id) {
-                session.attachment_phase.insert(
-                    key,
-                    if success {
-                        AttachmentPhase::TerminalSuccess
-                    } else {
-                        AttachmentPhase::TerminalFailure
-                    },
-                );
-            }
-            // The session finalizer owns layout for its new papers. A
-            // deduped paper or a later upload has no such pending handoff.
-            success
-                && (session.initial_finalized
-                    || session
-                        .paper_for(item_id)
-                        .is_some_and(|path| !session.paper_paths.iter().any(|paper| paper == path)))
-        };
-        self.apply_ready_session_target(session_id).await?;
-        if enqueue_single {
-            super::import::spawn_layout_after_connector_pdf(self, session_id, item_id);
-        }
-        Ok(())
-    }
-
-    pub async fn finalize_session_if_ready(&self, session_id: &str) -> Result<(), AppError> {
-        let gate = self.session_io_gate(session_id)?;
-        let _guard = gate.lock().await;
-        self.apply_ready_session_target(session_id).await
-    }
-
-    /// Remember the latest collection picker target. Pending attachment IO only
-    /// changes desired state; terminal sessions use the shared paper move.
-    pub async fn update_session_target(
-        &self,
-        session_id: &str,
-        target: &str,
-    ) -> Result<String, AppError> {
-        let parent = super::targets::resolve_target_parent(target).ok_or_else(|| {
-            AppError::message(format!("unknown or invalid save target: {target}"))
-        })?;
-
-        let target = self.session_target(session_id)?;
-        let _guard = target.io_gate.lock().await;
-        {
-            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let session = g
-                .sessions
-                .get_mut(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-            session.desired_parent = Some(parent.clone());
-            // A late collection change for another vault must not reconfigure
-            // the next save in the currently active workspace.
-            if g.vault_handle.as_ref() == Some(&target.vault_path)
-                && g.window_label == target.window_label
-            {
-                g.parent_dir = parent.clone();
-            }
-        }
-        self.apply_ready_session_target(session_id).await?;
-        Ok(parent)
-    }
-
-    /// Apply Connector's post-save tags to every paper in a session.
-    pub async fn update_session_tags(
-        &self,
-        session_id: &str,
-        tags: &[String],
-    ) -> Result<(), AppError> {
-        let target = self.session_target(session_id)?;
-        let _guard = target.io_gate.lock().await;
-        let handle = target.handle;
-        let paths = {
-            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            g.sessions
-                .get(session_id)
-                .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?
-                .paper_paths
-                .clone()
-        };
-        let paper_tags: Vec<crate::features::paper::catalog::papers::PaperTag> =
-            tags.iter().cloned().map(Into::into).collect();
-        if let Some(sid) = crate::integration::remote::parse_remote_handle(&handle) {
-            let reg = self
-                .remote_registry()
-                .ok_or_else(|| AppError::message("remote registry unavailable"))?;
-            let session = reg.get(sid).await?;
-            for path in paths {
-                let row = crate::features::paper::catalog::papers::add_tags(
-                    &session.work_root,
-                    &path,
-                    &paper_tags,
-                )?;
-                let metadata = serde_json::to_vec_pretty(&row)
-                    .map_err(|e| AppError::message(e.to_string()))?;
-                session
-                    .fs
-                    .write(
-                        &format!("{path}/metadata.json"),
-                        &metadata,
-                        crate::core::fs::WriteOpts {
-                            create_parents: true,
-                        },
-                    )
-                    .await?;
-            }
-            session
-                .catalog
-                .lock()
-                .await
-                .push(session.fs.clone())
-                .await?;
-        } else {
-            let vault = PathBuf::from(handle);
-            for path in paths {
-                let identity = self.local_identity(session_id, &path)?;
-                with_paper_target(&vault.join(&path), Some(&identity), |_| {
-                    crate::features::paper::catalog::papers::add_tags(&vault, &path, &paper_tags)
-                })?;
-            }
-        }
-        Ok(())
-    }
-
     /// JSON body for `/connector/getSelectedCollection` (async for remote targets).
     pub async fn selected_collection_json(&self) -> serde_json::Value {
         let (parent, handle) = {
@@ -1269,56 +639,6 @@ impl ConnectorController {
         })
     }
 
-    pub fn session_progress_json(&self, session_id: &str) -> Result<serde_json::Value, AppError> {
-        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let session = g
-            .sessions
-            .get(session_id)
-            .ok_or_else(|| AppError::message("SESSION_NOT_FOUND"))?;
-        let items: Vec<serde_json::Value> = session
-            .items
-            .iter()
-            .map(|it| {
-                let atts: Vec<serde_json::Value> = it
-                    .attachments
-                    .iter()
-                    .map(|a| {
-                        serde_json::json!({
-                            "id": format!("{}_{}", session_id, a.id),
-                            "title": a.title,
-                            "contentType": a.content_type,
-                            "mimeType": a.content_type,
-                            "progress": a.progress,
-                        })
-                    })
-                    .collect();
-                serde_json::json!({
-                    "id": it.id,
-                    "title": it.title,
-                    "itemType": it.item_type,
-                    "attachments": atts,
-                })
-            })
-            .collect();
-        Ok(serde_json::json!({
-            "items": items,
-            "done": session.done,
-        }))
-    }
-
-    fn gc_sessions_locked(&self, g: &mut Inner) {
-        let ttl = if g.sessions.len() >= 10 {
-            std::time::Duration::from_secs(60)
-        } else {
-            std::time::Duration::from_secs(600)
-        };
-        g.sessions.retain(|_, s| {
-            s.active_writers != 0
-                || Arc::strong_count(&s.target.io_gate) > 1
-                || s.created.elapsed() < ttl
-        });
-    }
-
     pub fn emit_item_saved(&self, payload: ConnectorItemSaved) {
         // Only after the attachment writers and collection move have settled.
         // The common body preparation resolves arXiv TeX before considering OCR.
@@ -1327,10 +647,22 @@ impl ConnectorController {
             if let Some(session_id) = crate::integration::remote::parse_remote_handle(&vault) {
                 if let Some(registry) = self.remote_registry() {
                     let session_id = session_id.to_string();
+                    let vault_handle = vault.clone();
                     let path = payload.path.clone();
                     let app = self.app_handle();
                     let vault_path = payload.vault_path.clone();
                     tauri::async_runtime::spawn(async move {
+                        if let Some(app_ref) = app.as_ref() {
+                            if let Some(holders) =
+                                app_ref.try_state::<crate::core::vault_session::VaultHolders>()
+                            {
+                                let key =
+                                    crate::core::vault_session::holder_key(&vault_handle).await;
+                                if !holders.is_held(&key) {
+                                    return;
+                                }
+                            }
+                        }
                         let result = async {
                             let session = registry.get(&session_id).await?;
                             crate::integration::remote::import_bridge::prepare_body_remote(
@@ -1354,7 +686,7 @@ impl ConnectorController {
                 }
             } else {
                 if let Some(app) = self.app_handle() {
-                    crate::features::jobs::spawn_parse_body_after_assets(
+                    crate::features::paper::import::job_runners::spawn_parse_body_after_assets(
                         Some(&app),
                         std::path::Path::new(&vault),
                         &payload.path,
@@ -1363,10 +695,12 @@ impl ConnectorController {
                 }
             }
         }
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let _ = app.emit("connector:item-saved", &payload);
-            }
+        let app = self.inner.lock().ok().and_then(|g| g.app.clone());
+        if let Some(app) = app {
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::ConnectorItemSavedEvent(payload),
+            );
         }
     }
 
@@ -1382,27 +716,34 @@ impl ConnectorController {
             g.app.clone()
         };
         if let Some(app) = app {
-            let _ = app.emit("connector:progress", &payload);
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::ConnectorProgressEvent(payload),
+            );
         }
     }
 
     pub fn emit_error(&self, message: &str, session_id: Option<&str>) {
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let vault = session_id
-                    .and_then(|id| g.sessions.get(id))
-                    .map(|s| s.target.vault_path.as_str());
-                emit_connector_error(app, message, session_id, vault);
-            }
+        let target = self.inner.lock().ok().and_then(|g| {
+            let app = g.app.clone()?;
+            let vault = session_id
+                .and_then(|id| g.sessions.get(id))
+                .map(|s| s.target.vault_path.clone());
+            Some((app, vault))
+        });
+        if let Some((app, vault)) = target {
+            emit_connector_error(&app, message, session_id, vault.as_deref());
         }
     }
 
     fn emit_status(&self) {
         let status = self.status();
-        if let Ok(g) = self.inner.lock() {
-            if let Some(app) = &g.app {
-                let _ = app.emit("connector:status", &status);
-            }
+        let app = self.inner.lock().ok().and_then(|g| g.app.clone());
+        if let Some(app) = app {
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::ConnectorStatusEvent(status),
+            );
         }
     }
 
@@ -1420,13 +761,13 @@ fn emit_connector_error(
     session_id: Option<&str>,
     vault_path: Option<&str>,
 ) {
-    let _ = app.emit(
-        "connector:error",
-        serde_json::json!({
-            "message": message,
-            "sessionId": session_id,
-            "vaultPath": vault_path,
-        }),
+    let _ = crate::app::events_contract::emit_global(
+        app,
+        &crate::app::events_contract::ConnectorErrorEvent {
+            vault_path: vault_path.map(str::to_string),
+            message: message.to_string(),
+            session_id: session_id.map(str::to_string),
+        },
     );
 }
 
@@ -1931,6 +1272,8 @@ mod tests {
     fn connector_does_not_start_parser_before_item_saved_handoff() {
         let parser_entrypoint = ["maybe_generate_paper_md_", "after_download"].concat();
         assert!(!include_str!("state.rs").contains(&parser_entrypoint));
+        assert!(!include_str!("state/sessions.rs").contains(&parser_entrypoint));
+        assert!(!include_str!("state/attachments.rs").contains(&parser_entrypoint));
         assert!(!include_str!("import.rs").contains(&parser_entrypoint));
         assert!(!include_str!("server.rs").contains(&parser_entrypoint));
     }

@@ -16,12 +16,15 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { accountWebOrigin } from "@/features/account/client";
-import { useOrganizations } from "@/features/account/data";
-import { overviewOptions, useSpending } from "@/features/capabilities/data";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
+import {
+	overviewOptions,
+	useOrganizations,
+	useSpending,
+} from "@/hooks/use-account";
+import { accountWebOrigin } from "@/lib/account/client";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 
 export function CloudCapabilities({
 	user,

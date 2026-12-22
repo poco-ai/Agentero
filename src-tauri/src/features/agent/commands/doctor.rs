@@ -1,6 +1,4 @@
-#[cfg(not(target_os = "ios"))]
-use crate::app::terminal::{open_terminal_agent_cli, open_terminal_confirm_login};
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::features::agent::doctor::{
     diagnose_host, install_node, HostDoctorReport, NodeInstallResult,
 };
@@ -9,10 +7,14 @@ use crate::features::agent::doctor_agents::{diagnose_agents, AgentAcpDiagnostic}
 use crate::features::agent::env::{
     effective_local_agent_env, local_login_shell_env, resolve_command_in_agent_env,
 };
+#[cfg(not(target_os = "ios"))]
 use crate::features::agent::registry::{interactive_cli, template_info};
+use crate::features::agent::tauri_host::TauriAgentHost;
 use crate::features::agent::{AgentRegistry, AgentWarmGate};
 #[cfg(not(target_os = "ios"))]
 use crate::features::system::settings::AppSettingsStore;
+#[cfg(not(target_os = "ios"))]
+use crate::features::terminal::{open_terminal_agent_cli, open_terminal_confirm_login};
 #[cfg(not(target_os = "ios"))]
 use std::collections::HashMap;
 #[cfg(not(target_os = "ios"))]
@@ -22,11 +24,10 @@ use tauri::{AppHandle, State};
 #[tauri::command]
 pub async fn doctor_check_host(
     registry: State<'_, AgentRegistry>,
-) -> Result<ApiResult<HostDoctorReport>, String> {
-    Ok(match diagnose_host(registry.inner()).await {
-        Ok(report) => ApiResult::ok(report),
-        Err(error) => map_err(error),
-    })
+) -> Result<HostDoctorReport, CommandError> {
+    diagnose_host(registry.inner())
+        .await
+        .map_err(CommandError::from)
 }
 
 /// One-click install of Node.js via the host package manager (winget / brew),
@@ -37,17 +38,35 @@ pub async fn doctor_check_host(
 #[tauri::command]
 pub async fn doctor_install_node(
     app: AppHandle,
-    registry: State<'_, AgentRegistry>,
     task_id: Option<String>,
-) -> Result<ApiResult<NodeInstallResult>, String> {
-    let result = install_node(registry.inner(), Some(&app), task_id.as_deref()).await;
-    if let Some(task_id) = task_id.as_deref() {
-        crate::features::agent::registry::lifecycle::clear_lifecycle_cancel(task_id);
-    }
-    Ok(match result {
-        Ok(result) => ApiResult::ok(result),
-        Err(error) => map_err(error),
-    })
+) -> Result<NodeInstallResult, CommandError> {
+    use crate::features::jobs::{JobCenter, JobKind, RunOutcome};
+    use tauri::Manager;
+    JobCenter::run_command(
+        app,
+        JobKind::NodeInstall,
+        "",
+        move |_, app, started| async move {
+            let registry = app.state::<AgentRegistry>();
+            let host = TauriAgentHost::new(app.clone());
+            let id = task_id.as_deref().unwrap_or(&started.snapshot.id);
+            let _legacy = task_id.as_ref().map(|_| {
+                crate::features::jobs::cancel::TaskCancelRegistration::new(
+                    id,
+                    &started.cancel_token,
+                )
+            });
+            let result = install_node(registry.inner(), Some(&host), Some(id)).await;
+            crate::features::agent::registry::lifecycle::clear_lifecycle_cancel(id);
+            let result = result?;
+            let outcome = match result.outcome {
+                agentero_agent::doctor::NodeInstallOutcome::Installed => RunOutcome::Succeeded,
+                _ => RunOutcome::Failed(result.error.clone()),
+            };
+            Ok((result, outcome))
+        },
+    )
+    .await
 }
 
 /// Re-probe every registered Agent over ACP and return classified failures.
@@ -57,13 +76,11 @@ pub async fn doctor_check_agents(
     app: AppHandle,
     registry: State<'_, AgentRegistry>,
     warm_gate: State<'_, AgentWarmGate>,
-) -> Result<ApiResult<Vec<AgentAcpDiagnostic>>, String> {
-    Ok(
-        match diagnose_agents(registry.inner(), warm_gate.inner(), &app).await {
-            Ok(report) => ApiResult::ok(report),
-            Err(error) => map_err(error),
-        },
-    )
+) -> Result<Vec<AgentAcpDiagnostic>, CommandError> {
+    let host = TauriAgentHost::new(app);
+    diagnose_agents(registry.inner(), warm_gate.inner(), &host)
+        .await
+        .map_err(CommandError::from)
 }
 
 /// Open the template-owned CLI login command in a confirm-to-run terminal.
@@ -73,11 +90,11 @@ pub fn doctor_open_agent_login_terminal(
     registry: State<'_, AgentRegistry>,
     store: State<'_, AppSettingsStore>,
     template_id: String,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let Some(info) = template_info(&template_id) else {
-        return map_err(crate::core::error::AppError::message(
+        return Err(CommandError::from(crate::core::error::AppError::message(
             "unknown agent template",
-        ));
+        )));
     };
     let Some(command) = info
         .login_command
@@ -85,15 +102,15 @@ pub fn doctor_open_agent_login_terminal(
         .map(str::trim)
         .filter(|command| !command.is_empty())
     else {
-        return map_err(crate::core::error::AppError::message(
+        return Err(CommandError::from(crate::core::error::AppError::message(
             "agent template does not define a login command",
-        ));
+        )));
     };
     let environment = login_command_environment(registry.inner(), &template_id);
     let command = resolve_login_command(command, &environment);
     match open_terminal_confirm_login(&command, &terminal_preference(&store)) {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(error),
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -109,22 +126,22 @@ pub fn doctor_open_agent_cli_terminal(
     registry: State<'_, AgentRegistry>,
     store: State<'_, AppSettingsStore>,
     template_id: String,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let Some(info) = template_info(&template_id) else {
-        return map_err(crate::core::error::AppError::message(
+        return Err(CommandError::from(crate::core::error::AppError::message(
             "unknown agent template",
-        ));
+        )));
     };
     let Some(binary) = interactive_cli(&info) else {
-        return map_err(crate::core::error::AppError::message(
+        return Err(CommandError::from(crate::core::error::AppError::message(
             "agent template does not define a CLI command",
-        ));
+        )));
     };
     let environment = login_command_environment(registry.inner(), &template_id);
     let command = resolve_login_command(&binary, &environment);
     match open_terminal_agent_cli(&command, &terminal_preference(&store)) {
-        Ok(()) => ApiResult::ok(()),
-        Err(error) => map_err(error),
+        Ok(()) => Ok(()),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 

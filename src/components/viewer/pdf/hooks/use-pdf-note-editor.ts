@@ -20,6 +20,7 @@ import {
 	isTextMarkupObject,
 	textMarkupKindOf,
 } from "@/lib/pdf/highlight/annotation-store";
+import { DEFAULT_HIGHLIGHT_COLOR } from "@/lib/pdf/highlight/palette";
 
 type AnnotationCapabilityProvides = ReturnType<
 	typeof useAnnotationCapability
@@ -103,7 +104,7 @@ export function usePdfNoteEditor({
 				kind: "highlight",
 				comment: obj.contents?.trim() ?? "",
 				quote: markup ? highlightQuoteOf(obj) : "",
-				color: markup ? highlightColorOf(obj) : "yellow",
+				color: markup ? highlightColorOf(obj) : DEFAULT_HIGHLIGHT_COLOR,
 				shape: markup ? textMarkupKindOf(obj) : "highlight",
 				anchorY: anchorYForHighlight(id),
 				rects: rectsForHighlight(id),

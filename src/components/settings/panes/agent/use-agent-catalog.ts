@@ -16,13 +16,10 @@ import {
 	probeCatalogAgent,
 	scanCatalog,
 } from "@/lib/agent";
+import { remoteAgentProbe, remoteAgentScan } from "@/lib/agent/remote-catalog";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
-import {
-	remoteAgentProbe,
-	remoteAgentScan,
-} from "@/lib/vault/remote/remote-vault";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Where the agent catalog lives: this machine or the SSH host of a remote vault. */
 export type AgentCatalogTransport = "local" | { remote: { sessionId: string } };

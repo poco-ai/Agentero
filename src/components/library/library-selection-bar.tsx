@@ -4,6 +4,8 @@
  * view (no layout shift, so a marquee drag never moves rows under the pointer).
  */
 import {
+	Circle,
+	CircleCheck,
 	Copy,
 	FolderInput,
 	MessageSquarePlus,
@@ -13,12 +15,14 @@ import {
 	XIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { FloatingPill } from "@/components/ui/pill";
-import { SelectionPill } from "@/components/ui/selection-pill";
+import { FloatingPill } from "@/components/shared/pill";
+import { SelectionPill } from "@/components/shared/selection-pill";
 
 export function LibrarySelectionBar({
 	count,
 	onAddToChat,
+	onMarkRead,
+	onMarkUnread,
 	onExportCitations,
 	onCopy,
 	onMove,
@@ -28,6 +32,8 @@ export function LibrarySelectionBar({
 }: {
 	count: number;
 	onAddToChat: () => void;
+	onMarkRead?: () => void;
+	onMarkUnread?: () => void;
 	/** Open the export panel scoped to the selected papers. */
 	onExportCitations?: () => void;
 	onCopy?: () => void;
@@ -93,6 +99,22 @@ export function LibrarySelectionBar({
 			destructive: true,
 		},
 	];
+	if (onMarkRead) {
+		actions.splice(1, 0, {
+			id: "mark-read",
+			label: t("papersLibrary.selection.markRead"),
+			icon: <CircleCheck className="size-3.5" />,
+			onSelect: onMarkRead,
+		});
+	}
+	if (onMarkUnread) {
+		actions.splice(onMarkRead ? 2 : 1, 0, {
+			id: "mark-unread",
+			label: t("papersLibrary.selection.markUnread"),
+			icon: <Circle className="size-3.5" />,
+			onSelect: onMarkUnread,
+		});
+	}
 	// Mounted at count 0 too: the pill needs its lane to sink out.
 	return (
 		<FloatingPill show={count > 0} className="bottom-4 z-30 px-3">

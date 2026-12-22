@@ -165,7 +165,7 @@ async fn download_changelog(
 pub async fn app_changelog(
     app: tauri::AppHandle,
     request: ChangelogRequest,
-) -> Result<Option<Changelog>, String> {
+) -> Result<Option<Changelog>, crate::core::error::CommandError> {
     let path = app
         .path()
         .app_cache_dir()
@@ -222,7 +222,7 @@ pub async fn app_update_check<R: Runtime>(
     webview: Webview<R>,
     proxy: Option<String>,
     retry_on_timeout: bool,
-) -> Result<Option<AppUpdate>, String> {
+) -> Result<Option<AppUpdate>, crate::core::error::CommandError> {
     let mut builder = webview.updater_builder().timeout(CHECK_TIMEOUT);
     if let Some(proxy) = proxy {
         builder = builder.proxy(tauri::Url::parse(&proxy).map_err(|error| error.to_string())?);

@@ -10,8 +10,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { probeZhihuSecret, ZHIHU_DEVELOPER_PROFILE_URL } from "@/lib/zhihu";
 
 type ProbeStatus = "idle" | "probing" | "ok" | "fail";

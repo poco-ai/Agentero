@@ -1,3 +1,4 @@
+import { useZenStore } from "@/hooks/use-app-stores";
 /**
  * Agent workspace center: one Dockview tab per open conversation.
  *
@@ -36,17 +37,17 @@ import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
 import { Button } from "@/components/ui/button";
 import { DocumentTab } from "@/components/workspace/document-tab";
 import { registerAgentDock } from "@/lib/agent/agent-dock-registry";
+import { displayHistoryTitle } from "@/lib/agent/prompt-display";
+import { zenScopeId, zenStore } from "@/lib/agent/zen-store";
+import { plazaSourceForPath } from "@/lib/plaza";
+import { uiStore } from "@/lib/shell/ui-store";
+import { closeAgentWindow } from "@/lib/workspace/agent/agent-window";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
 import {
 	AGENT_SURFACE_COMPONENT,
 	isAgentSurfacePath,
 	openAgentSurfacePanel,
-} from "@/lib/agent/agent-surface";
-import { closeAgentWindow } from "@/lib/agent/agent-window";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
-import { displayHistoryTitle } from "@/lib/agent/prompt-display";
-import { useZenStore, zenScopeId, zenStore } from "@/lib/agent/zen-store";
-import { plazaSourceForPath } from "@/lib/plaza";
-import { uiStore } from "@/lib/shell/ui-store";
+} from "@/lib/workspace/agent-rail-surfaces";
 import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
 
 const COMPONENT_SESSION = "agent-session";

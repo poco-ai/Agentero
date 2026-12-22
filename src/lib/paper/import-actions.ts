@@ -6,10 +6,8 @@
 
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
-import { isBackgroundTaskCancelledError } from "@/lib/core/background-tasks";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
+import { isBackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
 import {
 	awaitTaskSettled,
 	cancelTask,
@@ -18,18 +16,21 @@ import {
 	reportTaskPhase,
 	type TaskExecutorContext,
 	throwIfTaskCancelled,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import {
+	addPaperSearchDraft,
+	clearPaperSearchDraft,
 	libraryStore,
-	refreshLibrary,
 	setCitingScanDraft,
 	setLibraryIoBusy,
+	setSkillImportDraft,
+	settlePaperSearchDraft,
+	shiftPaperSearchDraft,
 } from "@/lib/paper/library-store";
 import {
 	addPapersByIdentifiers,
 	discardSkillDiscovery,
-	importLocalPdfs,
 	installDiscoveredSkills,
 	type LocalPdfImportEntry,
 	type LookupBatchAddResult,
@@ -42,23 +43,19 @@ import {
 	lookupDegradedWarning,
 } from "@/lib/paper/lookup-diagnostics";
 import { notifyOpenReviewDownloadIssue } from "@/lib/paper/openreview-download";
-import { enqueuePaperLayoutAnalysis } from "@/lib/pdf/layout";
-import { getSettings } from "@/lib/settings/react-store";
+import { logger } from "@/lib/platform/logger";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
+import { getSettings } from "@/lib/settings/store";
+import { bumpLookupOpenSignal, layout, uiStore } from "@/lib/shell/ui-store";
 import {
 	cleanupImportTempPaths,
 	isImportTempPath,
 	normalizeDroppedPath,
-} from "@/lib/shell/external-file-drop";
-import {
-	addPaperSearchDraft,
-	bumpLookupOpenSignal,
-	clearPaperSearchDraft,
-	layout,
-	setSkillImportDraft,
-	settlePaperSearchDraft,
-	shiftPaperSearchDraft,
-	uiStore,
-} from "@/lib/shell/ui-store";
+} from "@/lib/vault/external-file-drop";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
 
 /** ⇧⌘I — expand the left rail (popover owns focus) and open the wand. */
@@ -608,7 +605,7 @@ export function inferLookupSource(raw: string): string {
 }
 
 export function cancelSkillImport(): void {
-	const draft = uiStore.getState().skillImportDraft;
+	const draft = libraryStore.getState().skillImportDraft;
 	setSkillImportDraft(null);
 	for (const discovery of draft ?? []) {
 		void discardSkillDiscovery(discovery.discoveryId);
@@ -672,85 +669,6 @@ export async function importLocalPdf(opts?: {
 		setLibraryIoBusy(null);
 		void cleanupImportTempPaths(stagingPaths);
 	}
-}
-
-/** Executor body of a local-PDF (`mode: "localPdf"`) import job. */
-export async function runLocalPdfImportJob(
-	ctx: TaskExecutorContext,
-): Promise<void> {
-	const result = await importLocalPdfs({
-		vaultRoot: ctx.vaultPath,
-		parentDir: ctx.paperPath || "papers",
-		entries: localPdfJobEntries(ctx.params),
-		// The job id doubles as the Host parse-phase progress task id.
-		progressTaskId: ctx.jobId,
-	});
-	// The user closed the picker: nothing imported, nothing to report.
-	if (!result) return;
-	throwIfTaskCancelled(ctx);
-	await refreshLibrary();
-
-	const merged = result.papers.filter((p) => p.status === "deduped");
-	const created = result.papers.length - merged.length;
-	await reportTaskPhase(
-		ctx,
-		created > 0
-			? i18n.t("sidebar:papersLibrary.importPdfDone", { count: created })
-			: merged.length === 1
-				? i18n.t("sidebar:papersLibrary.importPdfMerged", {
-						title: merged[0].title,
-					})
-				: i18n.t("sidebar:papersLibrary.importPdfMergedMany", {
-						count: merged.length,
-					}),
-	);
-	// Tree / wiki / library refresh runs via the paper:imported handler.
-	for (const paper of result.papers) {
-		if (paper.recognizePending) {
-			// The RecognizeMetadata runner owns the follow-ups so they
-			// run against the paper's final (post-rename) path.
-			continue;
-		}
-		if (paper.paperDir) {
-			enqueuePaperLayoutAnalysis({
-				paperAbsPath: paper.paperDir.replace(/[\\/]+$/, ""),
-				paperLabel: paper.title?.trim() || paper.path,
-				autoTranslate: true,
-			});
-		}
-	}
-	if (merged.length === 1) {
-		notifySuccess(
-			i18n.t("sidebar:papersLibrary.importPdfMerged", {
-				title: merged[0].title,
-			}),
-		);
-	} else if (merged.length > 1) {
-		notifySuccess(
-			i18n.t("sidebar:papersLibrary.importPdfMergedMany", {
-				count: merged.length,
-			}),
-		);
-	}
-	if (result.errors.length) {
-		const doneText =
-			created > 0
-				? `${i18n.t("sidebar:papersLibrary.importPdfDone", { count: created })}; `
-				: "";
-		notifyWarning(`${doneText}${result.errors.slice(0, 2).join("; ")}`);
-	}
-}
-
-function localPdfJobEntries(
-	params: unknown,
-): LocalPdfImportEntry[] | undefined {
-	const entries =
-		params && typeof params === "object"
-			? (params as { entries?: unknown }).entries
-			: undefined;
-	return Array.isArray(entries)
-		? (entries as LocalPdfImportEntry[])
-		: undefined;
 }
 
 /**

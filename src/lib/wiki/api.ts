@@ -3,16 +3,19 @@ import {
 	commands,
 	type ResolvedLink_Serialize,
 	type WikiEmbedResponse_Serialize,
+	type WikiRenameResult,
+	type WikiRenameRollback,
+	type WikiRenameSkipped,
 	type WikiSearchCandidate_Serialize,
-} from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+} from "@/generated/bindings";
 import { normalizeRelPath, toVaultRelative } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
+import { prepareWritingPathMove } from "@/lib/vault/writing-manifest";
 import {
 	escapeWikiLinkAlias,
 	unescapeWikiLinkText,
 } from "@/lib/wiki/wikilink-model";
-import { prepareWritingPathMove } from "@/lib/writing/project-manifest";
 
 export { normalizeRelPath as normalizeVaultRel, toVaultRelative };
 
@@ -173,22 +176,7 @@ export type RebuildResult = {
 	nodes: number;
 };
 
-export type WikiRenameRollback =
-	| "not-needed"
-	| "completed"
-	| "manual-recovery-required";
-
-export type WikiRenameSkipped = {
-	path: string;
-	reason: string;
-};
-
-export type WikiRenameResult = {
-	movedPath: string;
-	updatedSources: string[];
-	skipped: WikiRenameSkipped[];
-	rollback: WikiRenameRollback;
-};
+export type { WikiRenameResult, WikiRenameRollback, WikiRenameSkipped };
 
 export type WikiRenameHeadingRequest = {
 	path: string;
@@ -321,7 +309,7 @@ export async function moveVaultPath(
 ): Promise<WikiRenameResult> {
 	const rollback = await prepareWritingPathMove(vaultPath, fromRel, toRel);
 	try {
-		return await callApiResult(
+		return await callCommand(
 			() => commands.wikiMove({ vaultPath, fromRel, toRel, dirtyPaths }),
 			WIKI_CALL_OPTS,
 		);
@@ -337,7 +325,7 @@ export async function renameWikiHeading(
 	request: WikiRenameHeadingRequest,
 	dirtyPaths: string[],
 ): Promise<WikiRenameHeadingResult> {
-	return callApiResult(
+	return callCommand(
 		() => commands.wikiRenameHeading({ vaultPath, ...request, dirtyPaths }),
 		WIKI_CALL_OPTS,
 	);
@@ -350,7 +338,7 @@ export async function previewExternalRenameRepair(
 	toRel: string,
 	dirtyPaths: string[],
 ): Promise<WikiExternalRenamePreview> {
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.wikiExternalRenamePreview({
 				vaultPath,
@@ -368,7 +356,7 @@ export async function applyExternalRenameRepair(
 	candidateId: string,
 	dirtyPaths: string[],
 ): Promise<WikiRenameResult> {
-	return callApiResult(
+	return callCommand(
 		() =>
 			commands.wikiApplyExternalRenameRepair({
 				vaultPath,
@@ -1000,7 +988,7 @@ export async function getBacklinks(
 	if (!vaultPath || !isTauri()) {
 		return { path: toVaultRelative(vaultPath, path), backlinks: [] };
 	}
-	const response = await callApiResult(
+	const response = await callCommand(
 		() => commands.graphGetBacklinks(vaultPath, path),
 		WIKI_CALL_OPTS,
 	);
@@ -1014,7 +1002,7 @@ export async function resolveWikiReference(
 	syntax: InternalLinkSyntax = "wikilink",
 ): Promise<ResolvedLink | null> {
 	if (!vaultPath || !isTauri()) return null;
-	const response = await callApiResult(
+	const response = await callCommand(
 		() => commands.wikiResolve(vaultPath, sourcePath, linkText, syntax),
 		WIKI_CALL_OPTS,
 	);
@@ -1029,7 +1017,7 @@ export async function readWikiEmbed(
 	if (!vaultPath) {
 		throw new Error(WIKI_CALL_OPTS.desktopOnly);
 	}
-	const response = await callApiResult(
+	const response = await callCommand(
 		() => commands.wikiEmbedRead(vaultPath, sourcePath, linkText),
 		WIKI_CALL_OPTS,
 	);
@@ -1048,7 +1036,7 @@ export async function searchWikiLinks(
 	},
 ): Promise<WikiSearchCandidate[]> {
 	if (!vaultPath || !isTauri()) return [];
-	const results = await callApiResult(
+	const results = await callCommand(
 		() =>
 			commands.wikiSearch(
 				vaultPath,
@@ -1064,7 +1052,7 @@ export async function searchWikiLinks(
 export async function rebuildWikiIndex(
 	vaultPath: string,
 ): Promise<RebuildResult> {
-	return callApiResult(() => commands.graphRebuild(vaultPath), WIKI_CALL_OPTS);
+	return callCommand(() => commands.graphRebuild(vaultPath), WIKI_CALL_OPTS);
 }
 
 /** Fold known files or one paper folder into the warm index. */
@@ -1072,7 +1060,7 @@ export async function applyWikiPaths(
 	vaultPath: string,
 	paths: string[],
 ): Promise<RebuildResult> {
-	return callApiResult(
+	return callCommand(
 		() => commands.graphApplyPaths({ vaultPath, paths }),
 		WIKI_CALL_OPTS,
 	);

@@ -9,7 +9,7 @@ import {
 import {
 	DEFAULT_MINERU_LANGUAGE,
 	type LayoutProviderConfig,
-} from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/pdf-layout";
 
 function cardFor(
 	backend: "mineru" | "paddle" | "llamaparse",

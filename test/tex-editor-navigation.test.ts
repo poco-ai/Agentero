@@ -11,7 +11,7 @@ import {
 	markTexEditorActive,
 	navigateTexSource,
 	registerTexEditor,
-} from "@/lib/tex/editor-navigation";
+} from "@/lib/workspace/tex/editor-navigation";
 
 const path = "/vault/main.tex";
 const cleanup: (() => void)[] = [];

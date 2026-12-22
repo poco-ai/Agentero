@@ -15,7 +15,7 @@ vi.mock("react-i18next", () => ({
 	initReactI18next: { type: "3rdParty", init: () => undefined },
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/pdf/translate/run-selection", () => ({
+vi.mock("@/lib/translate/selection/run-selection", () => ({
 	runSelectionTranslate: vi.fn(),
 }));
 vi.mock("@/lib/pdf/ask/run-turn", () => ({
@@ -23,7 +23,7 @@ vi.mock("@/lib/pdf/ask/run-turn", () => ({
 	runAskTurn: vi.fn(),
 	resendBaseMessages: vi.fn(),
 }));
-vi.mock("@/lib/core/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
+vi.mock("@/lib/platform/clipboard", () => ({ copyTextToClipboard: vi.fn() }));
 
 function Host() {
 	const draft = useStore(selectionChatStore, (state) => state.draft);

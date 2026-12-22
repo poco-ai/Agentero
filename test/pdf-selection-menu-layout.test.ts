@@ -9,7 +9,7 @@ import { SelectionActionMenu } from "@/components/selection/selection-action-men
 import { SelectionMenu } from "@/components/viewer/pdf/cards/selection-menu";
 import { TranslateCard } from "@/components/viewer/pdf/cards/translate-card";
 import { HIGHLIGHT_COLORS } from "@/lib/pdf/highlight/palette";
-import { settingsStore } from "@/lib/settings/react-store";
+import { settingsStore } from "@/lib/settings/store";
 import { formatShortcut } from "@/lib/shell/shortcuts";
 import { installResizeObserver } from "./helpers/observers";
 

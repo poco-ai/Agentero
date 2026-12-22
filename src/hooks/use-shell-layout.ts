@@ -7,9 +7,6 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { errorText } from "@/lib/core/error";
-import { MOTION_MS, prefersReducedMotion } from "@/lib/core/motion";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	applyShellPreset,
 	chromeLayoutStore,
@@ -32,14 +29,14 @@ import {
 	setRightRailOpen,
 	resetRailWidth as storeResetRailWidth,
 } from "@/lib/layout";
+import { MOTION_MS, prefersReducedMotion } from "@/lib/platform/motion";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import type { LayoutPresetMode } from "@/lib/shell/layout-presets";
-import {
-	relayoutSidebarDock,
-	settleSidebarComparisons,
-} from "@/lib/shell/sidebar-tabs";
 import {
 	registerLayoutController,
 	setRightRailSlidingOut,
+	startUiChromeSync,
 	uiStore,
 } from "@/lib/shell/ui-store";
 import {
@@ -48,6 +45,10 @@ import {
 } from "@/lib/shell/window-fullscreen";
 import { setNotesSplit, toggleNotesSplit } from "@/lib/workspace/actions";
 import { dockHandle } from "@/lib/workspace/dock-registry";
+import {
+	relayoutSidebarDock,
+	settleSidebarComparisons,
+} from "@/lib/workspace/sidebar-tabs";
 import { getActiveTabId, getTabs } from "@/lib/workspace/store";
 import { tabHasNotesSplit, tabNotesEligible } from "@/lib/workspace/tabs";
 import { resolveActivePdfTabId } from "@/lib/workspace/viewer/pdf-viewer-registry";
@@ -733,6 +734,8 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			observer.disconnect();
 		};
 	}, [controller, sidebarPanelRef, rightSidebarPanelRef]);
+
+	useEffect(() => startUiChromeSync(), []);
 
 	return {
 		groupElementRef,

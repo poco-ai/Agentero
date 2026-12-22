@@ -3,9 +3,9 @@ import {
 	type UsageBoard,
 	type UsageDayStat,
 	type UsageRecord,
-} from "@/lib/core/bindings";
-import { callApi, callApiResult } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type { UsageBoard, UsageDayStat };
 
@@ -16,7 +16,7 @@ export async function recordActivityEvents(
 	events: ActivityRecord[],
 ): Promise<number> {
 	if (!isTauri() || events.length === 0) return 0;
-	return callApiResult(() => commands.activityRecordEvents({ events }), {
+	return callCommand(() => commands.activityRecordEvents({ events }), {
 		fallback: "activity_record_events failed",
 	});
 }
@@ -30,14 +30,14 @@ export async function fetchUsageBoard(args: {
 	if (!isTauri()) {
 		return { days: [], papers: [], workflows: [], weekPaperCount: 0 };
 	}
-	return callApi(() => commands.usageBoardQuery(args), {
+	return callCommand(() => commands.usageBoardQuery(args), {
 		fallback: "usage_board failed",
 	});
 }
 
 export async function clearUsage(vault?: string): Promise<number> {
 	if (!isTauri()) return 0;
-	return callApi(() => commands.usageClear({ vault: vault ?? null }), {
+	return callCommand(() => commands.usageClear({ vault: vault ?? null }), {
 		fallback: "usage_clear failed",
 	});
 }

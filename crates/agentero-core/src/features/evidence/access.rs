@@ -25,13 +25,12 @@ pub fn scoped_operation(name: &str) -> bool {
 }
 
 /// Run one operation with host-owned authority. The host serializes requests
-/// for this turn, commits the returned cost and releases only a live result.
+/// for this turn, and releases only a live result.
 pub fn execute_scoped(
     grant: &ContextGrant,
     name: &str,
     args: Value,
-    spent: usize,
-) -> Result<(Value, usize, Vec<String>)> {
+) -> Result<(Value, Vec<String>)> {
     if !scoped_operation(name) {
         return Err(denied());
     }
@@ -42,15 +41,10 @@ pub fn execute_scoped(
         }
     }
     let _reset = Reset(REJECT_ALIASES.replace(true));
-    run(grant, name, args, spent)
+    run(grant, name, args)
 }
 
-fn run(
-    grant: &ContextGrant,
-    name: &str,
-    mut args: Value,
-    spent: usize,
-) -> Result<(Value, usize, Vec<String>)> {
+fn run(grant: &ContextGrant, name: &str, mut args: Value) -> Result<(Value, Vec<String>)> {
     let vault = Path::new(&grant.vault_path);
     if let Some(target) = args.as_object_mut().and_then(|m| m.remove("vault")) {
         if target.as_str() != Some(&grant.vault_path) {
@@ -109,14 +103,7 @@ fn run(
         }
         Ok(rel)
     };
-    let left = (grant.budget.full_chars as usize).saturating_sub(spent);
-    if left == 0 {
-        return Err(AppError::domain(
-            "budget_exhausted",
-            "turn evidence budget exhausted",
-        ));
-    }
-    let max_read = left.min(grant.budget.read_chars as usize);
+    let max_read = grant.budget.read_chars as usize;
     let max_hits = grant.budget.search_limit as usize;
     let max_regions = max_hits.saturating_mul(4).clamp(20, 50);
     let mut clamped = Vec::new();
@@ -152,11 +139,7 @@ fn run(
             let input: ReadInput = serde_json::from_value(args)?;
             scope(&input.source)?;
             if input.max_chars.unwrap_or(4000) > max_read {
-                clamped.push(if left < grant.budget.read_chars as usize {
-                    "remaining"
-                } else {
-                    "read_limit"
-                });
+                clamped.push("read_limit");
             }
             read::read_bounded(vault, input, true, max_read)?
         }
@@ -221,7 +204,6 @@ fn run(
     };
     // Record only evidence actually returned. Preserve desktop-readable links.
     let mut uris = Vec::new();
-    let mut consumed = out["text"].as_str().map_or(0, |t| t.chars().count());
     let list = if name == "evidence_search" {
         "items"
     } else {
@@ -234,9 +216,8 @@ fn run(
                     .as_str()
                     .unwrap_or("")
                     .chars()
-                    .take((grant.budget.card_chars as usize).min(left.saturating_sub(consumed)))
+                    .take(grant.budget.card_chars as usize)
                     .collect();
-                consumed += excerpt.chars().count();
                 c["excerpt"] = json!(excerpt);
             }
             if c["excerpt"] == "" {
@@ -251,38 +232,8 @@ fn run(
         }
     }
     // Detailed metadata duplicates the bounded metadata passage (notably abstracts).
-    // Give row, region and relationship listings the same cumulative budget.
     if let Some(object) = out.as_object_mut() {
         object.remove("metadata");
-    }
-    for field in ["entries", "regions", "items", "outline"] {
-        if field == "items" && name == "evidence_search" {
-            continue;
-        }
-        if let Some(rows) = out.get_mut(field).and_then(Value::as_array_mut) {
-            let original = rows.len();
-            let mut keep = 0;
-            for row in rows.iter() {
-                let cost = row_content_chars(row);
-                if cost > left.saturating_sub(consumed) {
-                    break;
-                }
-                consumed += cost;
-                keep += 1;
-            }
-            rows.truncate(keep);
-            if keep < original {
-                if keep == 0 && consumed == 0 {
-                    return Err(AppError::domain(
-                        "budget_exhausted",
-                        "turn budget too small for the next item",
-                    ));
-                }
-                out["next_cursor"] = Value::Null;
-                out["truncated"] = json!(true);
-                clamped.push("remaining");
-            }
-        }
     }
     if let Some(cite) = out["section_start"]["cite"].as_str() {
         uris.push(cite.to_owned());
@@ -297,7 +248,7 @@ fn run(
         );
     }
     if name == "paper_relations" {
-        // Only the relationships that survived the scope + budget filters are sources.
+        // Only the relationships that survived the scope filter are sources.
         for item in out["items"].as_array().into_iter().flatten() {
             let uri = if let Some(path) = item["paper"].as_str() {
                 let Some(record) = paper(vault, path)? else {
@@ -327,60 +278,12 @@ fn run(
             }
         }
     }
-    if consumed >= left {
-        out["next_cursor"] = Value::Null;
-        if !clamped.contains(&"remaining") {
-            clamped.push("remaining");
-        }
-    }
-    let remaining = left.saturating_sub(consumed);
     out["budget"] = json!({
-        "charged": consumed,
-        "remaining": remaining,
-        "max_read": remaining.min(grant.budget.read_chars as usize),
+        "max_read": max_read,
         "max_hits": max_hits,
         "max_regions": max_regions,
         "clamped": clamped,
     });
 
-    Ok((out, consumed, uris))
-}
-
-/// Charge only substantive content text for listing/outline/region rows rather
-/// than opaque protocol metadata (`cite`, `read_ref`, `box`, `revision`, JSON
-/// punctuation). A small floor keeps untitled rows bounded.
-fn row_content_chars(row: &Value) -> usize {
-    if let Some(text) = row.as_str() {
-        return text.chars().count().max(1);
-    }
-    let Some(obj) = row.as_object() else {
-        return row.to_string().chars().count().max(1);
-    };
-    let mut chars = 0usize;
-    for key in [
-        "text",
-        "excerpt",
-        "title",
-        "name",
-        "path",
-        "paper",
-        "identifier",
-        "anchor",
-        "region",
-        "kind",
-        "venue",
-        "date",
-    ] {
-        if let Some(s) = obj.get(key).and_then(Value::as_str) {
-            chars += s.chars().count();
-        }
-    }
-    if let Some(authors) = obj.get("authors").and_then(Value::as_array) {
-        for author in authors {
-            if let Some(s) = author.as_str() {
-                chars += s.chars().count();
-            }
-        }
-    }
-    chars.max(16)
+    Ok((out, uris))
 }

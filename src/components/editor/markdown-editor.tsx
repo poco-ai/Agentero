@@ -22,6 +22,7 @@ import {
 import { MarkdownDocProvider } from "@/components/editor/context/markdown-doc-context";
 import { Editor, EditorContainer } from "@/components/editor/editor-surface";
 import { WikiEmbedProjectionProvider } from "@/components/editor/embeds/projection-context";
+import { createMarkdownExportSurfaceMount } from "@/components/editor/export-renderer";
 import { useCompletionDrafts } from "@/components/editor/hooks/use-completion-drafts";
 import { useEditorContextMenu } from "@/components/editor/hooks/use-editor-context-menu";
 import { useMarkdownPersistence } from "@/components/editor/hooks/use-markdown-persistence";
@@ -43,8 +44,8 @@ import {
 } from "@/components/editor/overlays/html-preview-panel";
 import { SlashCommandMenu } from "@/components/editor/overlays/slash-command-menu";
 import {
-	MINIMUM_TOC_HEADINGS,
 	queryTocHeadings,
+	shouldShowToc,
 	TocSidebar,
 } from "@/components/editor/overlays/toc-sidebar";
 import { WikiLinkSuggestion } from "@/components/editor/overlays/wiki-link-suggestion";
@@ -80,10 +81,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLibraryStore, useSettings } from "@/hooks/use-app-stores";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
+import { useUiScale } from "@/hooks/use-ui-scale";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import i18n from "@/i18n";
-import { scrollBehavior } from "@/lib/core/motion";
-import { errorMessage, notifyError, notifySuccess } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import {
 	insertBreakAfterSelectedVoidBlocks,
@@ -104,7 +104,6 @@ import type {
 import { splitFrontmatter, wrapFrontmatter } from "@/lib/markdown/frontmatter";
 import { saveImageToMarkdownAssets } from "@/lib/markdown/image";
 import { convertInlineMathAtCaret } from "@/lib/markdown/inline-math-auto-close";
-import { registerMarkdownSelectionLinesProvider } from "@/lib/markdown/markdown-selection-lines-registry";
 import {
 	flushMarkdownScrollMemory,
 	getMarkdownScrollAnchor,
@@ -116,15 +115,21 @@ import {
 	blockAtSourceLine,
 	sourceBlockLines,
 } from "@/lib/markdown/source-block-lines";
-import { useUiScale } from "@/lib/settings";
+import { scrollBehavior } from "@/lib/platform/motion";
+import {
+	errorMessage,
+	notifyError,
+	notifySuccess,
+} from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import { formatModShortcut, isFindShortcut } from "@/lib/shell/shortcuts";
 import { readVaultFile } from "@/lib/vault";
 import type { LinkFragment, WikiRenameHeadingRequest } from "@/lib/wiki";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import {
 	findWikiHeadingIndex,
 	hasWikiBlockAnchor,
 } from "@/lib/wiki/navigation";
+import { registerMarkdownSelectionLinesProvider } from "@/lib/workspace/markdown-selection-lines-registry";
 import { registerMarkdownEditor } from "@/lib/workspace/viewer/markdown-editor-registry";
 
 const MarkdownPlateContent = memo(Editor);
@@ -205,21 +210,6 @@ function BlockSelectionPublishBridge({ onChange }: { onChange: () => void }) {
 		onChange();
 	}, [onChange, selectedIds]);
 	return null;
-}
-
-/**
- * Headings are top-level blocks, so this counts them without touching leaves —
- * far cheaper than the full walks TocSidebar performs once mounted.
- */
-function hasEnoughHeadings(children: readonly unknown[]): boolean {
-	let count = 0;
-	for (const node of children) {
-		const type = (node as { type?: unknown }).type;
-		if (typeof type !== "string" || !/^h[1-6]$/.test(type)) continue;
-		count += 1;
-		if (count >= MINIMUM_TOC_HEADINGS) return true;
-	}
-	return false;
 }
 
 /** Cmd+A inside a non-editable island (Mermaid preview, embed card) selects that block. */
@@ -546,7 +536,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 
 	const [tocMounted, setTocMounted] = useState(false);
 	const refreshTocMounted = useCallback(() => {
-		setTocMounted(hasEnoughHeadings(editor.children));
+		setTocMounted(shouldShowToc(queryTocHeadings(editor)));
 	}, [editor]);
 
 	const handleChange = useCallback(() => {
@@ -872,15 +862,19 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 	useEffect(() => {
 		const path = filePath?.trim();
 		if (!path) return;
-		return registerMarkdownSelectionLinesProvider(path, {
-			resolve: () =>
-				resolveSelectionSourceLines({
-					editor,
-					frontmatter: wrapFrontmatter(frontmatterYamlRef.current),
-					docVersion: docVersionRef.current,
-				}),
-		});
-	}, [editor, filePath]);
+		return registerMarkdownSelectionLinesProvider(
+			path,
+			{
+				resolve: () =>
+					resolveSelectionSourceLines({
+						editor,
+						frontmatter: wrapFrontmatter(frontmatterYamlRef.current),
+						docVersion: docVersionRef.current,
+					}),
+			},
+			tabId,
+		);
+	}, [editor, filePath, tabId]);
 
 	const handleEditorValueChange = useCallback(() => {
 		// Presentation-only projection batch (wikilink source/display swap):
@@ -934,7 +928,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 						options,
 						paperHeader: exportPaperHeader,
 					},
-					MarkdownExportSurface,
+					createMarkdownExportSurfaceMount(MarkdownExportSurface),
 				);
 				if (gen !== exportGenerationRef.current) return;
 				if (result.status === "cancelled") return;
@@ -1069,10 +1063,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 		) : null;
 	const barTrailing = (
 		<>
-			<EditorStatusInfo
-				filePath={filePath}
-				vaultPath={wikiNav?.vaultPath ?? null}
-			/>
+			<EditorStatusInfo filePath={filePath} />
 			{/* Properties edit the YAML frontmatter; the source view shows the
 			    same frontmatter as raw text, so the popover is rendered mode only. */}
 			{toolbarVisible && !source ? (

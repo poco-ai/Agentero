@@ -38,6 +38,7 @@ import {
 	type SetStateAction,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -45,9 +46,8 @@ import { useTranslation } from "react-i18next";
 import type { PdfViewerProps } from "@/components/viewer/pdf/types";
 import { cancelAgentRun, disposeAgentRun } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import type { PdfAskAnchor } from "@/lib/pdf/ask/types";
-import type { ActiveSelectionCard } from "@/lib/pdf/selection";
+import { selectionAnchorKey } from "@/lib/pdf/selection";
 import {
 	createTranslateRecord,
 	deletePdfTranslate,
@@ -55,9 +55,16 @@ import {
 	writePdfTranslate,
 } from "@/lib/pdf/translate";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+import { notifyError } from "@/lib/platform/notify";
+import type { PdfCards } from "./use-pdf-cards";
+import type { PdfTextSelection } from "./use-pdf-text-selection";
 
 export type UsePdfSelectionTranslateOptions = {
-	isActive: boolean;
+	selection: Pick<
+		PdfTextSelection,
+		"interactive" | "selectionMenu" | "isSelecting"
+	>;
+	autoTranslate: boolean;
 	docId?: string;
 	/** Sidecar root for `marks/<id>.json` (null for loose PDFs — nothing persists). */
 	paperAbsPath: string | null;
@@ -78,7 +85,7 @@ export type UsePdfSelectionTranslateOptions = {
 		options?: { preservePinned?: boolean },
 	) => PdfTranslateRecord;
 	/** Cards cluster; owned by {@link usePdfCards}. */
-	openCard: (card: ActiveSelectionCard) => void;
+	cards: Pick<PdfCards, "openCard" | "hideActiveCard" | "activeCard">;
 	/**
 	 * Single in-flight PDF agent run, shared with the ask cluster. Parent-owned so
 	 * either cluster can cancel the other's session token.
@@ -89,9 +96,9 @@ export type UsePdfSelectionTranslateOptions = {
 export type PdfSelectionTranslate = {
 	translateStreaming: boolean;
 	translateError: string | null;
-	/** Selection-menu action: create the record and start the run. */
+	/** Open a saved translation or start a run for the source selection. */
 	translateSelection: (
-		anchor: PdfAskAnchor,
+		anchor: PdfAskAnchor | { pinId: string },
 		mode?: SelectionTranslateMode,
 		existing?: PdfTranslateRecord,
 	) => void;
@@ -108,7 +115,8 @@ export type PdfSelectionTranslate = {
 };
 
 export function usePdfSelectionTranslate({
-	isActive,
+	selection: { interactive, selectionMenu, isSelecting },
+	autoTranslate,
 	docId,
 	paperAbsPath,
 	paperRelPath,
@@ -119,7 +127,7 @@ export function usePdfSelectionTranslate({
 	protectedTranslateIdsRef,
 	setTranslates,
 	upsertTranslate,
-	openCard,
+	cards: { openCard, hideActiveCard, activeCard },
 	activeSessionRef,
 }: UsePdfSelectionTranslateOptions): PdfSelectionTranslate {
 	const { t } = useTranslation("viewer");
@@ -284,14 +292,23 @@ export function usePdfSelectionTranslate({
 		],
 	);
 
+	useLayoutEffect(() => {
+		if (!interactive && activeCard?.kind === "translate") hideActiveCard();
+	}, [interactive, activeCard, hideActiveCard]);
+
 	const translateSelection = useCallback(
 		(
-			anchor: PdfAskAnchor,
+			anchor: PdfAskAnchor | { pinId: string },
 			requestedMode?: SelectionTranslateMode,
 			existing?: PdfTranslateRecord,
 		) => {
+			if (!interactive) return;
+			if ("pinId" in anchor) {
+				openCard({ kind: "translate", id: anchor.pinId });
+				return;
+			}
 			const quote = anchor.quote?.trim();
-			if (!quote || !isActive) return;
+			if (!quote) return;
 			const results = { ...existing?.results };
 			if (existing?.result?.trim() && !existing.error && !existing.mode)
 				results[existing.mode ?? selectionTranslateMode(quote)] =
@@ -419,7 +436,7 @@ export function usePdfSelectionTranslate({
 		[
 			t,
 			docId,
-			isActive,
+			interactive,
 			vaultPath,
 			paperAbsPath,
 			paperRelPath,
@@ -432,6 +449,25 @@ export function usePdfSelectionTranslate({
 			activeSessionRef,
 		],
 	);
+
+	// Repositioning the menu on scroll preserves the anchor. A fresh drag
+	// over the same words should still start another translation.
+	const lastAutoAnchor = useRef<string | null>(null);
+	useEffect(() => {
+		if (isSelecting) lastAutoAnchor.current = null;
+	}, [isSelecting]);
+
+	useEffect(() => {
+		if (selectionMenu?.fromTranslation) return;
+		const key = selectionAnchorKey(selectionMenu?.anchor);
+		if (!autoTranslate || !selectionMenu || !key) {
+			lastAutoAnchor.current = null;
+			return;
+		}
+		if (key === lastAutoAnchor.current) return;
+		lastAutoAnchor.current = key;
+		translateSelection(selectionMenu.anchor);
+	}, [autoTranslate, selectionMenu, translateSelection]);
 
 	return {
 		translateStreaming,

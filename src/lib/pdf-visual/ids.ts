@@ -1,8 +1,6 @@
 /**
- * Id generators shared by the Agent chat and PDF visual-trace domains
- * (neutral seam, P2-18 sink). Previously each domain owned one half
- * (`agent/chat-state` held line/part counters, `pdf/agent-trace/io` held
- * trace ids) and the other reached across — both now import from here.
+ * Id generators for PDF visual marks / traces (neutral seam shared by
+ * `agent/visual-context-store` and `pdf/agent-trace/io`).
  */
 
 import { nanoid } from "nanoid";
@@ -15,22 +13,4 @@ export function newTraceId(): string {
 /** New id for one transcript message inside a visual trace. */
 export function newTraceMessageId(): string {
 	return nanoid(10);
-}
-
-let chatLineSeq = 0;
-export function nextLineId(prefix: string) {
-	chatLineSeq += 1;
-	return `${prefix}-${chatLineSeq}`;
-}
-
-let agentPartSeq = 0;
-export function nextPartId(prefix: string) {
-	agentPartSeq += 1;
-	return `${prefix}-${agentPartSeq}`;
-}
-
-/** Test helper — reset module counters between cases. */
-export function resetAgentChatIds() {
-	chatLineSeq = 0;
-	agentPartSeq = 0;
 }

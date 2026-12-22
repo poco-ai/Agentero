@@ -7,11 +7,14 @@
 
 mod citation;
 mod doctor;
+mod harness;
+pub mod install;
 mod interaction;
 mod pi;
 mod registry;
 mod remote;
 mod session;
+mod swarm;
 
 use serde::Serialize;
 
@@ -22,11 +25,12 @@ pub struct AgentUserAgentResponse {
     pub user_agent_provider_ids: String,
 }
 
-pub use crate::features::agent::swarm::commands::*;
 pub use citation::*;
 pub use doctor::*;
+pub use harness::*;
 pub use interaction::*;
 pub use pi::*;
 pub use registry::*;
 pub use remote::*;
 pub use session::*;
+pub use swarm::*;

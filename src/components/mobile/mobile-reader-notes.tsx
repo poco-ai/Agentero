@@ -19,9 +19,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/platform/notify";
 import { computeDiffChanges } from "@/lib/review/cjk-diff";
 import { joinVaultPath } from "@/lib/vault/path";
 import { MobileSheet } from "./mobile-sheet";
@@ -285,13 +285,12 @@ function NoteConflict({
 		[],
 	);
 	return (
-		<div className="flex shrink-0 items-center gap-2 bg-muted/60 px-4 py-2 text-sm">
+		<div className="flex shrink-0 items-center gap-3 bg-amber-500/10 px-4 py-2 text-sm">
 			<p role="alert" className="min-w-0 flex-1">
 				{t("readerExtra.conflict")}
 			</p>
 			<Button
-				variant="outline"
-				className="h-11"
+				className="min-h-11 rounded-xl"
 				onClick={() => {
 					setChanges(computeDiffChanges(remote.content, draft.content));
 					setPreview(combineNotes(draft, remote));
@@ -467,7 +466,7 @@ function NoteEditor({ note, raw, ...source }: NoteProps & { raw: boolean }) {
 									);
 								}}
 								className={cn(
-									"min-h-0 w-full shrink-0 resize-none rounded-none border-0 p-0 text-base leading-relaxed shadow-none dark:bg-transparent",
+									"min-h-11 w-full shrink-0 resize-none rounded-none border-0 p-0 text-base leading-relaxed shadow-none dark:bg-transparent",
 									raw && "font-mono",
 									!quote && "min-h-24 grow",
 									!quotes.length &&
@@ -510,7 +509,7 @@ export function MobileReaderNotes(props: NoteProps) {
 			<div
 				className={cn(
 					"flex shrink-0 items-center gap-1 border-b pr-2 pl-4",
-					dirty && note.canWrite && "py-1",
+					dirty && note.canWrite && !note.conflict && "py-1",
 				)}
 			>
 				<span
@@ -573,7 +572,7 @@ export function MobileReaderNotes(props: NoteProps) {
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
-				{dirty && note.canWrite && phase === "ready" && (
+				{dirty && note.canWrite && !note.conflict && phase === "ready" && (
 					<Button
 						className="min-h-11 rounded-xl px-4"
 						disabled={!note.canSave}

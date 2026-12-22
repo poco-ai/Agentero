@@ -27,7 +27,7 @@ import {
 	isDefaultEasyScholarRanks,
 	reorderEasyScholarRanks,
 	toggleEasyScholarRank,
-} from "@/lib/paper/easy-scholar-ranks";
+} from "@/lib/settings/easy-scholar-ranks";
 
 const DRAG_THRESHOLD_PX = 4;
 

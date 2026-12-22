@@ -7,5 +7,4 @@
 
 pub use agentero_core::usage::*;
 
-#[cfg(feature = "desktop")]
 pub mod commands;

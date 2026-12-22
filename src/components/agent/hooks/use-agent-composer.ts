@@ -20,13 +20,13 @@ import type { ComposerInlineInputHandle } from "@/components/agent/composer/comp
 import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-context";
 import { useChatInputTarget } from "@/components/agent/hooks/use-chat-input-target";
 import { usePlazaMentionSource } from "@/components/agent/hooks/use-plaza-mention-source";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import {
 	useSelectionStore,
 	useVisualContextStore,
 } from "@/hooks/use-app-stores";
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
-import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
 import type { ChatLine } from "@/lib/agent/chat-state";
 import {
 	appendMissingInlineTokens,
@@ -46,16 +46,7 @@ import {
 	replaceSelectionToken,
 	replaceTrailingTriggerWithToken,
 } from "@/lib/agent/composer-inline-tokens";
-import {
-	subscribePendingAgentComposerPrompt,
-	takePendingAgentComposerPrompt,
-} from "@/lib/agent/composer-seed";
 import { composerScopeKey } from "@/lib/agent/composer-state";
-import {
-	listenAgentAttachContext,
-	subscribePendingAgentContextPaths,
-	takePendingAgentContextPaths,
-} from "@/lib/agent/context-attach";
 import {
 	contextPathDisplayName,
 	normalizeContextPath,
@@ -100,14 +91,7 @@ import {
 	planVisualMarkerSync,
 	type VisualMarkerBaseline,
 } from "@/lib/agent/visual-marker-sync";
-import {
-	dataTransferLooksLikeImages,
-	dataTransferLooksLikePdfs,
-	dataTransferLooksLikeVaultMove,
-	dataTransferTypes,
-} from "@/lib/core/file-accept";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import { draggedFeedMentionPath, isFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	collectUserPromptTexts,
@@ -116,7 +100,19 @@ import {
 	shouldNavigateHistoryDown,
 	shouldNavigateHistoryUp,
 } from "@/lib/ui/prompt-recall";
+import {
+	dataTransferLooksLikeImages,
+	dataTransferLooksLikePdfs,
+	dataTransferLooksLikeVaultMove,
+	dataTransferTypes,
+} from "@/lib/vault/file-accept";
 import { toVaultRelative } from "@/lib/wiki";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import {
+	subscribePendingAgentComposerPrompt,
+	takePendingAgentComposerPrompt,
+} from "@/lib/workspace/agent/composer-seed";
+import { subscribeComposerAttachments } from "@/lib/workspace/agent/context-attach";
 
 export type UseAgentComposerOptions = {
 	refs: Pick<
@@ -823,26 +819,13 @@ export function useAgentComposer({
 		setSelectedSkillIds,
 	]);
 
-	// File tree "Add to chat" → drop paths as context chips (same as @-mention).
-	// Handles same-window (module pub/sub) and the singleton feature window
-	// (Tauri event). Consumes one pending batch on mount.
 	useEffect(() => {
 		if (!inputTarget) return;
-		const consume = (paths: string[]) => {
-			// Clear the stash so another surface switching target later cannot
-			// re-attach a batch this composer already took.
-			takePendingAgentContextPaths();
-			attachContextPaths(paths);
-		};
-		const pending = takePendingAgentContextPaths();
-		if (pending) attachContextPaths(pending);
-		const unsubscribe = subscribePendingAgentContextPaths(consume);
-		const unlisten = toSafeDisposer(listenAgentAttachContext(consume));
-		return () => {
-			unsubscribe();
-			unlisten();
-		};
-	}, [attachContextPaths, inputTarget]);
+		return subscribeComposerAttachments({ scopeId, sessionId }, (paths) => {
+			if (paths.length) attachContextPaths(paths);
+			focusAgentComposer({ scopeId, preserveCaret: true });
+		});
+	}, [attachContextPaths, inputTarget, scopeId, sessionId]);
 
 	/**
 	 * Drag from file tree sets `text/plain` vault paths (newline-separated).

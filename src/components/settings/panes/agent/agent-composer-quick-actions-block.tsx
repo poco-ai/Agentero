@@ -8,10 +8,8 @@ import {
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import {
-	getVisibleAddMenuBuiltins,
-	useComposerQuickActions,
-} from "@/lib/agent/composer-quick-actions";
+import { useComposerQuickActions } from "@/hooks/use-app-stores";
+import { getVisibleAddMenuBuiltins } from "@/lib/agent/composer-quick-actions";
 
 export function AgentComposerQuickActionsBlock() {
 	const { t } = useTranslation("settings");

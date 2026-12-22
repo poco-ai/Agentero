@@ -88,19 +88,32 @@ export function matchAcpCommandText(
 	};
 }
 
+function slashCommandMatchRank(command: AcpCommand, q: string): number {
+	const name = command.name.toLowerCase();
+	if (name === q) return 0;
+	if (name.startsWith(q)) return 1;
+	const title = command.title.toLowerCase();
+	if (name.includes(q) || title.includes(q)) return 2;
+	if (command.description.toLowerCase().includes(q)) return 3;
+	return -1;
+}
+
 export function filterSlashCommands(
 	commands: AcpCommand[],
 	query: string,
+	limit = 30,
 ): AcpCommand[] {
 	const q = normalizeAcpCommandName(query).toLowerCase().trim();
-	return commands
-		.filter((command) => {
-			if (!q) return true;
-			return [command.name, command.title, command.description].some((value) =>
-				value.toLowerCase().includes(q),
-			);
-		})
-		.slice(0, 8);
+	if (!q) return commands.slice(0, limit);
+	const ranked: Array<{ command: AcpCommand; rank: number; index: number }> =
+		[];
+	for (let index = 0; index < commands.length; index++) {
+		const command = commands[index];
+		const rank = slashCommandMatchRank(command, q);
+		if (rank >= 0) ranked.push({ command, rank, index });
+	}
+	ranked.sort((a, b) => a.rank - b.rank || a.index - b.index);
+	return ranked.slice(0, limit).map((entry) => entry.command);
 }
 
 export type LocalSkillCandidate = {
@@ -139,7 +152,7 @@ export function mapSkillSlashCommands(
 				.toLowerCase()
 				.includes(q);
 		})
-		.slice(0, options.limit ?? 6)
+		.slice(0, options.limit ?? 12)
 		.map((skill) => ({
 			id: `skill:${skill.id}`,
 			name: skill.id,
@@ -200,10 +213,11 @@ export function buildSlashOptions(
 		limit?: number;
 	} = {},
 ): AcpCommand[] {
+	const limit = options.limit ?? 30;
 	const mergedCommands = options.builtInCommands?.length
 		? mergeBuiltInSlashCommands(commands, options.builtInCommands)
 		: commands;
-	const acpCommands = filterSlashCommands(mergedCommands, query);
+	const acpCommands = filterSlashCommands(mergedCommands, query, limit);
 	const commandNames = new Set(
 		acpCommands.map((command) => command.name.toLowerCase()),
 	);
@@ -213,5 +227,5 @@ export function buildSlashOptions(
 			excludeIds: options.selectedSkillIds,
 			excludeNames: commandNames,
 		}),
-	].slice(0, options.limit ?? 10);
+	].slice(0, limit);
 }

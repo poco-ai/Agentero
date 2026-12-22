@@ -37,8 +37,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
-import { notifyError } from "@/lib/core/notify";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
+import { notifyError } from "@/lib/platform/notify";
 import { researchTableErrorMessage } from "@/lib/research-table/errors";
 import { safeTableReference } from "@/lib/research-table/markdown";
 import {

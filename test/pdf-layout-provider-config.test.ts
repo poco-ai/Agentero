@@ -9,7 +9,7 @@ import {
 import {
 	DEFAULT_LAYOUT_SETTINGS,
 	type LayoutSettings,
-} from "@/lib/pdf/layout/settings";
+} from "@/lib/settings/pdf-layout";
 
 function layoutWith(
 	partial: Partial<LayoutSettings> &

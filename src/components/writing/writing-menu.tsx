@@ -11,8 +11,8 @@ import {
 	ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
 import {

@@ -4,9 +4,9 @@
 //! the parent module); enqueue via `job_model_download_enqueue`.
 
 use super::{status, LayoutModelStatus};
-use crate::core::error::ApiResult;
+use crate::core::error::CommandError;
 
 #[tauri::command]
-pub fn layout_model_status() -> ApiResult<LayoutModelStatus> {
-    ApiResult::ok(status())
+pub fn layout_model_status() -> Result<LayoutModelStatus, CommandError> {
+    Ok(status())
 }

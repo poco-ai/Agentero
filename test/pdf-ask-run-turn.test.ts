@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyThread } from "@/lib/pdf/ask";
 import {
 	type AskTurnPatch,
+	formatAskProviderError,
 	resendBaseMessages,
 	runAskTurn,
 	stopAskRun,
@@ -22,7 +23,7 @@ vi.mock("@/lib/agent", () => ({
 	cancelAgentRun: (...args: unknown[]) => cancelAgentRun(...args),
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: () => undefined,
 }));
 
@@ -350,5 +351,38 @@ describe("stopAskRun", () => {
 		stopAskRun({ current: null }, { current: null }, onStopped);
 		expect(cancelAgentRun).not.toHaveBeenCalled();
 		expect(onStopped).not.toHaveBeenCalled();
+	});
+});
+
+describe("formatAskProviderError", () => {
+	const messages = {
+		rateLimited: "RATE_LIMITED",
+		authFailed: "AUTH_FAILED",
+		quotaExceeded: "QUOTA_EXCEEDED",
+		networkFailed: "NETWORK_FAILED",
+	};
+
+	it("maps common provider errors to actionable copy and preserves unknown errors", () => {
+		expect(
+			formatAskProviderError(
+				"model provider error (429): AI upstream request failed",
+				messages,
+			),
+		).toBe("RATE_LIMITED");
+		expect(
+			formatAskProviderError("missing API key for provider `openai`", messages),
+		).toBe("AUTH_FAILED");
+		expect(
+			formatAskProviderError(
+				"quota exceeded: model provider error (402): balance empty",
+				messages,
+			),
+		).toBe("QUOTA_EXCEEDED");
+		expect(
+			formatAskProviderError("error sending request: dns error", messages),
+		).toBe("NETWORK_FAILED");
+		expect(formatAskProviderError("custom failure", messages)).toBe(
+			"custom failure",
+		);
 	});
 });

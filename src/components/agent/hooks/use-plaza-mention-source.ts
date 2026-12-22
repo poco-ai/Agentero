@@ -7,14 +7,14 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { RecommendItem } from "@/generated/bindings";
 import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import {
 	arxivRecMentionPath,
 	PLAZA_ARXIV_REC_COLLECTION_PATH,
 	registerPlazaMentionEntries,
 } from "@/lib/agent/plaza-mention";
-import type { RecommendItem } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import { feedMentionEntry } from "@/lib/plaza/feed-mention";
 import { feedsItems } from "@/lib/plaza/feeds";
 import { PLAZA_SOURCES, plazaSourceLabel } from "@/lib/plaza/sources";

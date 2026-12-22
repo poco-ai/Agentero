@@ -1,10 +1,7 @@
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::features::system::network::{diagnose_network, NetworkDoctorReport};
 
 #[tauri::command]
-pub async fn doctor_check_network() -> Result<ApiResult<NetworkDoctorReport>, String> {
-    Ok(match diagnose_network().await {
-        Ok(report) => ApiResult::ok(report),
-        Err(error) => map_err(error),
-    })
+pub async fn doctor_check_network() -> Result<NetworkDoctorReport, CommandError> {
+    diagnose_network().await.map_err(CommandError::from)
 }

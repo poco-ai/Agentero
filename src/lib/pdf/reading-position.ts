@@ -4,9 +4,10 @@
  * path; loose PDFs without a paper path are not tracked.
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const KEY = "agentero-pdf-reading-pos";
+const KEY = STORAGE_KEYS.pdfReadingPosition;
 
 function readMap(): Record<string, number> {
 	const parsed = readJsonStorage<unknown>(KEY, {});

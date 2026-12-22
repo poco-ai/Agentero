@@ -8,8 +8,8 @@ const ensureTexEnginesMock = vi.hoisted(() => vi.fn());
 const dock = vi.hoisted(() => ({ openPanel: vi.fn(), activatePanel: vi.fn() }));
 vi.mock("@/lib/workspace/dock-registry", () => ({ dockHandle: () => dock }));
 
-vi.mock("@/lib/core/tauri", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/core/tauri")>();
+vi.mock("@/lib/platform/tauri", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/platform/tauri")>();
 	return { ...actual, isTauri: () => true };
 });
 
@@ -18,7 +18,14 @@ vi.mock("@/lib/vault", async (importOriginal) => {
 	return {
 		...actual,
 		readVaultFile: readVaultFileMock,
-		writeVaultFile: writeVaultFileMock,
+		commitVaultText: async (
+			path: string,
+			_expected: string,
+			content: string,
+		) => {
+			await writeVaultFileMock(path, content);
+			return true;
+		},
 	};
 });
 
@@ -34,16 +41,16 @@ vi.mock("@/lib/tex/host", async (importOriginal) => ({
 	})),
 }));
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),
 	notifySuccess: vi.fn(),
 }));
 
-vi.mock("@/lib/workspace/tex-compile", async (importOriginal) => {
+vi.mock("@/lib/tex/compile-store", async (importOriginal) => {
 	const actual =
-		await importOriginal<typeof import("@/lib/workspace/tex-compile")>();
+		await importOriginal<typeof import("@/lib/tex/compile-store")>();
 	return {
 		...actual,
 		compileTexFile: compileTexFileMock,
@@ -51,8 +58,9 @@ vi.mock("@/lib/workspace/tex-compile", async (importOriginal) => {
 	};
 });
 
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { texBuildStore } from "@/lib/tex/build-state";
+import { texCompileStore } from "@/lib/tex/compile-store";
 import {
 	DEFAULT_TEX_SETTINGS,
 	setTexProjectRoot,
@@ -68,7 +76,6 @@ import {
 } from "@/lib/workspace/actions";
 import { workspaceStore } from "@/lib/workspace/store";
 import { createPlaceholderTab } from "@/lib/workspace/tabs";
-import { texCompileStore } from "@/lib/workspace/tex-compile";
 import { texPdfPath } from "@/lib/workspace/viewer";
 
 const VAULT = "/Users/philfan/l/paper";

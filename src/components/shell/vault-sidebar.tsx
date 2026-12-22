@@ -30,7 +30,6 @@ import {
 } from "@/hooks/use-app-stores";
 import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import type { PaperTag } from "@/lib/paper";
 import {
 	isPaperDirectory,
@@ -48,14 +47,12 @@ import {
 import {
 	discoverCitingPapers,
 	downloadAllMissingAssets,
-	downloadPaperAssetsAction,
 	editPaperMetaFromTree,
 	libraryExport,
 	libraryImport,
-	paperTagsChange,
-	readPaper,
 	rescanLibraryPapers,
 } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
@@ -68,6 +65,22 @@ import {
 	vaultDisplayName,
 	vaultRelativePath,
 } from "@/lib/vault";
+import { createContextFor } from "@/lib/vault/create-menu";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";
+import {
+	openPaper,
+	openPaperNotes,
+	openPlazaSource,
+	selectFileNode,
+	selectLibrary,
+	selectTrash,
+} from "@/lib/workspace/actions";
+import { paperTagsChange } from "@/lib/workspace/papers/actions";
+import {
+	downloadPaperAssetsAction,
+	readPaper,
+} from "@/lib/workspace/papers/assets";
 import {
 	cancelCreate,
 	cancelRenamePath,
@@ -86,18 +99,7 @@ import {
 	startCreate,
 	startRenamePath,
 	trashPathsAndNotify,
-} from "@/lib/vault/actions";
-import { createContextFor } from "@/lib/vault/create-menu";
-import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { loadDirChildren, type TreeCreateKind } from "@/lib/vault/store";
-import {
-	openPaper,
-	openPaperNotes,
-	openPlazaSource,
-	selectFileNode,
-	selectLibrary,
-	selectTrash,
-} from "@/lib/workspace/actions";
+} from "@/lib/workspace/vault-actions";
 import { bindWritingVault } from "@/lib/writing/store";
 
 // Stable callbacks so the memoized header / tree bail out on unrelated renders.

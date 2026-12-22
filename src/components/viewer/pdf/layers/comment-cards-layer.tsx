@@ -49,7 +49,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageResponse } from "@/components/agent/message";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import {
 	Tooltip,
 	TooltipContent,
@@ -74,8 +74,7 @@ import { cn } from "@/lib/core/utils";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import {
 	DEFAULT_HIGHLIGHT_COLOR,
-	HIGHLIGHT_HEX,
-	swatchColorClass,
+	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import type { SelectionPin } from "@/lib/pdf/selection";
 import { type PinPlacement, pinFromRects } from "@/lib/pdf/selection/pin";
@@ -445,14 +444,15 @@ function MarkerGlyph({
 		return (
 			<Underline
 				className="size-3"
-				style={{ color: HIGHLIGHT_HEX[color] }}
+				style={{ color: normalizeHighlightColor(color) }}
 				aria-hidden
 			/>
 		);
 	}
 	return (
 		<span
-			className={cn("block size-2 rounded-full", swatchColorClass(color))}
+			className="block size-2 rounded-full"
+			style={{ backgroundColor: normalizeHighlightColor(color) }}
 			aria-hidden
 		/>
 	);

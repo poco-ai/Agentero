@@ -73,6 +73,7 @@ type PdfCardStackProps = {
 		paperLink?: string;
 		streaming: boolean;
 		error: string | null;
+		statusText?: string | null;
 		onSend: (question: string) => void;
 		onResend: (messageId: string, question: string) => void;
 		onHide: () => void;
@@ -215,6 +216,7 @@ export const PdfCardStack = memo(function PdfCardStack({
 						preferRight={cardScreen.preferRight ?? true}
 						streaming={ask.streaming}
 						error={ask.error}
+						statusText={ask.statusText}
 						onSend={ask.onSend}
 						onResend={ask.onResend}
 						onHide={ask.onHide}

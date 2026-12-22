@@ -1,3 +1,4 @@
+import { startSidebarPdfSurface } from "@/lib/workspace/sidebar-pdf-surface";
 /**
  * Right rail: Agent chat.
  * Subscribes to stores directly.
@@ -39,6 +40,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { contextPathIcon } from "@/components/agent/path-icon";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { sidebarTabContextMenuItems } from "@/components/shell/sidebar-tab-menu";
 import { Button } from "@/components/ui/button";
@@ -49,7 +52,6 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -63,49 +65,38 @@ import { PaperNoteMenu } from "@/components/workspace/paper-note-switcher";
 import { buildTabGroupChipContextMenuItems } from "@/components/workspace/tab-context-menu";
 import { AgenteroTabGroupChip } from "@/components/workspace/tab-group-chip";
 import { sidebarTabIcon } from "@/components/workspace/tab-icon";
-import { useAgentScope } from "@/hooks/use-agent-scope";
+import {
+	AgentSessionScopeContext,
+	useAgentScope,
+} from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
 	useSettings,
+	useSwarmStore,
 	useUiStore,
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
-import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import { listAgents } from "@/lib/agent/api";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { isDismissedAcpSession } from "@/lib/agent/history-title-cache";
 import { sessionHistoryItem, sessionReference } from "@/lib/agent/session-ref";
-import { swarmStore, useSwarmStore } from "@/lib/agent/swarm-store";
+import { swarmStore } from "@/lib/agent/swarm-store";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
-import type { ApiError } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import type { ApiError } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { LAUNCHER_SHORTCUTS } from "@/lib/shell/shortcuts";
 import {
 	type SidebarLauncherItemId,
 	setLauncherItemPinned,
 	sidebarLauncherPinsStore,
 } from "@/lib/shell/sidebar-launcher-pins";
-import {
-	newSidebarTab,
-	sidebarLauncherNotesPath,
-} from "@/lib/shell/sidebar-tab-actions";
-import {
-	closeSidebarTab,
-	connectSidebarDock,
-	openOrActivateSidebarTarget,
-	type SidebarAgentTarget,
-	type SidebarPanelParams,
-	sidebarExtraNotePath,
-	switchSidebarPaperNote,
-	updateSidebarAgentTarget,
-} from "@/lib/shell/sidebar-tabs";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -142,6 +133,20 @@ import {
 	sidebarLauncherFileTarget,
 	sidebarPaperTitle,
 } from "@/lib/workspace/sidebar-files";
+import {
+	newSidebarTab,
+	sidebarLauncherNotesPath,
+} from "@/lib/workspace/sidebar-tab-actions";
+import {
+	closeSidebarTab,
+	connectSidebarDock,
+	openOrActivateSidebarTarget,
+	type SidebarAgentTarget,
+	type SidebarPanelParams,
+	sidebarExtraNotePath,
+	switchSidebarPaperNote,
+	updateSidebarAgentTarget,
+} from "@/lib/workspace/sidebar-tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
 
 // The panel stays out of the first paint. Once the vault is open and the main
@@ -670,6 +675,15 @@ function SidebarLauncher({
 	const { t } = useTranslation("app");
 	const [busy, setBusy] = useState(false);
 	const [query, setQuery] = useState("");
+	const [customizing, setCustomizing] = useState(false);
+	const [active, setActive] = useState(api.isActive);
+	useEffect(() => {
+		const subscription = api.onDidActiveChange(({ isActive }) =>
+			setActive(isActive),
+		);
+		setActive(api.isActive);
+		return () => subscription.dispose();
+	}, [api]);
 	const pinnedIds = useStore(sidebarLauncherPinsStore, (s) => s.pinnedIds);
 	const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
 	const vaultPath = useVaultStore((store) => store.vaultPath);
@@ -700,6 +714,9 @@ function SidebarLauncher({
 		[tree, vaultPath, papers],
 	);
 	const search = query.trim();
+	// Only the active new tab owns these keys. Results and the pin picker cover the cards.
+	const shortcutsEnabled =
+		rightSidebarOpen && active && !search && !customizing;
 	const knownFile = files.some((file) => file.vaultRelPath === search);
 	const webAddress = knownFile ? null : sidebarBrowserUrl(search);
 	const fileSearch = webAddress ? "" : search;
@@ -938,7 +955,7 @@ function SidebarLauncher({
 						<h2 className="font-semibold text-muted-foreground text-xs">
 							{t("sidebarTabs.open")}
 						</h2>
-						<Popover>
+						<Popover onOpenChange={setCustomizing}>
 							<Tooltip>
 								<TooltipTrigger asChild>
 									<PopoverTrigger asChild>
@@ -992,6 +1009,12 @@ function SidebarLauncher({
 										type="button"
 										variant="secondary"
 										className={cardClass}
+										data-shortcut={
+											shortcutsEnabled
+												? LAUNCHER_SHORTCUTS[item.id].id
+												: undefined
+										}
+										data-shortcut-side="inline"
 										disabled={item.disabled}
 										onClick={item.onClick}
 									>
@@ -1031,6 +1054,7 @@ const components = {
 };
 
 function SidebarDock({ vaultPath }: { vaultPath: string }) {
+	useEffect(startSidebarPdfSurface, []);
 	const { t } = useTranslation(["app", "viewer", "agent"]);
 	const root = useRef<HTMLElement>(null);
 	const disconnect = useRef<(() => void) | null>(null);

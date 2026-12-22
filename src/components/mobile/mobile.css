@@ -176,6 +176,7 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 
 .mobile-tab[aria-current="page"] {
 	color: var(--foreground);
+	background: var(--muted);
 	font-weight: 600;
 }
 
@@ -184,9 +185,6 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 		flex: none;
 		width: 100%;
 		min-height: 3.5rem;
-	}
-	.mobile-tab[aria-current="page"] {
-		background: var(--muted);
 	}
 }
 
@@ -209,6 +207,28 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 	container-type: inline-size;
 }
 
+@container (width < 16rem) {
+	h1:has(+ .mobile-search input:not(:placeholder-shown)) {
+		flex: 0;
+		padding: 0;
+	}
+	.mobile-search:has(input:not(:placeholder-shown)) {
+		flex: 1;
+	}
+	.mobile-search:not(:focus-within):has(input:placeholder-shown) {
+		position: relative;
+		width: 2.75rem;
+		justify-content: center;
+		padding: 0;
+	}
+	.mobile-search:not(:focus-within) input:placeholder-shown {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		opacity: 0;
+	}
+}
+
 @container (width < 21rem) {
 	.mobile-agent-tools button {
 		width: 44px;
@@ -225,8 +245,8 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 /* Keep the last visible line whole when the keyboard shortens the viewport. */
 .mobile-question {
 	--limit: min(9rem, 32dvh - 1.25rem, 40cqh - 1.25rem);
-	max-height: var(--limit);
+	max-height: calc(var(--limit) + 1.25rem);
 	@supports (height: round(down, 1rem, 1px)) {
-		max-height: round(down, var(--limit), 1.5rem);
+		max-height: calc(round(down, var(--limit), 1.5rem) + 1.25rem);
 	}
 }

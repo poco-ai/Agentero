@@ -8,11 +8,8 @@
 //! under our own scheme for the 广场 panel, and [`commands`] exposes both over
 //! IPC.
 
-#[cfg(feature = "desktop")]
 pub mod commands;
-#[cfg(feature = "desktop")]
 pub mod page;
-#[cfg(feature = "desktop")]
 pub mod proxy;
 
 pub use agentero_core::features::paper::discovery::coolpapers::{

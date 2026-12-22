@@ -13,8 +13,13 @@ import { latex } from "codemirror-lang-latex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const chktexLint = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/core/bindings", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/core/bindings")>();
+vi.mock("@/lib/platform/tauri", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/platform/tauri")>()),
+	isTauri: () => true,
+}));
+
+vi.mock("@/generated/bindings", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/generated/bindings")>();
 	return { ...actual, commands: { ...actual.commands, chktexLint } };
 });
 vi.mock("codemirror-lang-latex", async (importOriginal) => {
@@ -27,7 +32,7 @@ import { textLanguageExtensions } from "@/components/viewer/text-editor-language
 let view: EditorView | null = null;
 beforeEach(() => {
 	vi.clearAllMocks();
-	chktexLint.mockResolvedValue({ ok: true, data: [] });
+	chktexLint.mockResolvedValue({ status: "ok", data: [] });
 });
 afterEach(() => {
 	view?.destroy();
@@ -76,7 +81,7 @@ describe("configured LaTeX editor lint", () => {
 		);
 		// These are the native ChkTeX 1.7.9 results for the two newblock lines.
 		chktexLint.mockResolvedValue({
-			ok: true,
+			status: "ok",
 			data: [46, 47].map((line) => ({
 				line,
 				column: 10,

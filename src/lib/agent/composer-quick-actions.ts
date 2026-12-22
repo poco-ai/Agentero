@@ -10,7 +10,7 @@
  * `BroadcastChannel`.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import {
 	COMPOSER_ADD_BUILTIN_IDS,
@@ -32,7 +32,8 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export type { ComposerAddBuiltinId, ComposerAddSection };
 export { isComposerAddBuiltinId, isComposerAddSection };
@@ -41,9 +42,7 @@ export const DEFAULT_ADD_MENU_BUILTIN_IDS: readonly ComposerAddBuiltinId[] =
 	COMPOSER_ADD_BUILTIN_IDS;
 
 export const COMPOSER_QUICK_ACTIONS_STORAGE_KEY =
-	"agentero.composer-quick-actions.v1";
-
-const BROADCAST_CHANNEL_NAME = "agentero.composer-quick-actions.sync.v1";
+	STORAGE_KEYS.composerQuickActions;
 
 export type ComposerQuickActionPrompt = {
 	id: string;
@@ -648,17 +647,6 @@ function extractPrefs(
 	};
 }
 
-let syncChannel: BroadcastChannel | null = null;
-
-function broadcastSync(): void {
-	if (!syncChannel) return;
-	try {
-		syncChannel.postMessage({ type: "sync" });
-	} catch {
-		// Ignore closed or unavailable channel.
-	}
-}
-
 const initialPrefs = readComposerQuickActionsPrefs();
 
 export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
@@ -669,7 +657,6 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 			if (samePrefs(current, normalized)) return;
 			writeComposerQuickActionsPrefs(normalized);
 			set(normalized);
-			broadcastSync();
 		};
 
 		return {
@@ -942,7 +929,6 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 				const defaults = createDefaultComposerQuickActionsPrefs();
 				writeComposerQuickActionsPrefs(defaults);
 				set(defaults);
-				broadcastSync();
 			},
 		};
 	},
@@ -959,25 +945,12 @@ export function reloadComposerQuickActions(
 	return next;
 }
 
-const identitySelector = <T>(state: T): T => state;
-
-export function useComposerQuickActions(): ComposerQuickActionsState;
-export function useComposerQuickActions<T>(
-	selector: (state: ComposerQuickActionsState) => T,
-): T;
-export function useComposerQuickActions<T = ComposerQuickActionsState>(
-	selector?: (state: ComposerQuickActionsState) => T,
-): T {
-	return useStore(
-		composerQuickActionsStore,
-		selector ?? (identitySelector as (state: ComposerQuickActionsState) => T),
-	);
-}
-
-if (
-	typeof window !== "undefined" &&
-	typeof window.addEventListener === "function"
-) {
+/**
+ * Subscribe to cross-window `storage` updates and i18n language switches so
+ * untouched built-in quick actions re-resolve in the active locale.
+ * Started explicitly from app bootstrap (zero import-time side effects).
+ */
+export function startComposerQuickActionsSync(): () => void {
 	const onStorage = (event: StorageEvent) => {
 		if (
 			event.key === COMPOSER_QUICK_ACTIONS_STORAGE_KEY ||
@@ -986,28 +959,20 @@ if (
 			reloadComposerQuickActions();
 		}
 	};
-	window.addEventListener("storage", onStorage);
-
-	if (typeof BroadcastChannel === "function") {
-		try {
-			syncChannel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-			syncChannel.addEventListener("message", () => {
-				reloadComposerQuickActions();
-			});
-		} catch {
-			syncChannel = null;
-		}
+	const onLanguageChanged = () => {
+		reloadComposerQuickActions();
+	};
+	const hasWindow =
+		typeof window !== "undefined" &&
+		typeof window.addEventListener === "function";
+	if (hasWindow) {
+		window.addEventListener("storage", onStorage);
 	}
-
-	import.meta.hot?.dispose(() => {
-		window.removeEventListener("storage", onStorage);
-		syncChannel?.close();
-		syncChannel = null;
-	});
+	i18n.on("languageChanged", onLanguageChanged);
+	return () => {
+		if (hasWindow) {
+			window.removeEventListener("storage", onStorage);
+		}
+		i18n.off("languageChanged", onLanguageChanged);
+	};
 }
-
-// Untouched built-ins resolve their default template in the current language,
-// so a locale switch has to re-resolve the persisted overrides.
-i18n.on("languageChanged", () => {
-	reloadComposerQuickActions();
-});

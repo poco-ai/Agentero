@@ -6,7 +6,7 @@ import {
 	noteTreePaths,
 	noteWikiPath,
 	registerWikiRevisionBump,
-} from "@/lib/lifecycle/refresh-wave";
+} from "@/app/bootstrap/refresh-wave";
 import { ensurePaperRows, listPapers } from "@/lib/paper/api";
 import { setLibraryPapers } from "@/lib/paper/library-store";
 import {
@@ -34,7 +34,7 @@ vi.mock("@/lib/vault/store", () => ({
 vi.mock("@/lib/vault/shell-activity", () => ({
 	watchRefreshDelayMs: () => 400,
 }));
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/vault/remote/remote-vault", () => ({
 	isRemoteVaultHandle: () => false,
 }));
@@ -48,7 +48,7 @@ vi.mock("@/lib/wiki/embed-refresh", () => ({
 type Job = { id: string; kind: string; vaultPath: string };
 const active = new Map<string, Job>();
 const listeners = new Set<(job: Job) => void>();
-vi.mock("@/lib/core/job-store", () => ({
+vi.mock("@/lib/jobs/job-store", () => ({
 	activeJobs: () => [...active.values()],
 	subscribeJobs: (listener: (job: Job) => void) => {
 		listeners.add(listener);

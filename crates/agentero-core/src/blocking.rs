@@ -10,19 +10,21 @@
 //! [`tokio::task::spawn_blocking`] targets the same blocking pool the desktop
 //! shell would use — without this crate depending on tauri.
 
-use crate::error::{map_err, ApiResult, AppError};
-use serde::Serialize;
+use crate::error::{AppError, CommandError};
 
 /// Execute a blocking closure on the blocking thread pool and return its
-/// `ApiResult`. A join failure (panic/cancel) is surfaced as an API error.
-pub async fn run_blocking<T, F>(f: F) -> ApiResult<T>
+/// `Result<T, CommandError>`. A join failure (panic/cancel) is surfaced as a
+/// [`CommandError`].
+pub async fn run_blocking<T, F>(f: F) -> Result<T, CommandError>
 where
-    T: Serialize + Send + 'static,
-    F: FnOnce() -> ApiResult<T> + Send + 'static,
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CommandError> + Send + 'static,
 {
     match tokio::task::spawn_blocking(f).await {
         Ok(result) => result,
-        Err(e) => map_err(AppError::message(format!("blocking task failed: {e}"))),
+        Err(e) => Err(CommandError::from(AppError::message(format!(
+            "blocking task failed: {e}"
+        )))),
     }
 }
 
@@ -42,12 +44,11 @@ mod tests {
                 worker.id(),
                 worker.name()
             );
-            ApiResult::ok(worker.id() != caller)
+            Ok(worker.id() != caller)
         })
         .await;
-        assert!(result.ok, "blocking closure result is surfaced");
         assert_eq!(
-            result.data,
+            result.ok(),
             Some(true),
             "closure must run on a blocking-pool thread, not the caller"
         );
@@ -55,11 +56,8 @@ mod tests {
 
     #[tokio::test]
     async fn run_blocking_surfaces_panics_as_api_errors() {
-        let result: ApiResult<()> = run_blocking(|| panic!("boom")).await;
-        assert!(!result.ok);
-        assert!(result
-            .error
-            .as_ref()
-            .is_some_and(|e| e.message.contains("blocking task failed")));
+        let result: Result<(), CommandError> = run_blocking(|| panic!("boom")).await;
+        let err = result.expect_err("panic should surface as CommandError");
+        assert!(err.message.contains("blocking task failed"));
     }
 }

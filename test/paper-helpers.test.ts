@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/plugin-fs", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tauri-apps/plugin-fs")>()),
 	readDir,
 }));
-vi.mock("@/lib/core/tauri", async () => ({
+vi.mock("@/lib/platform/tauri", async () => ({
 	...(await import("./helpers/tauri")).makeTauriPlatform(),
 	isTauri: () => platform.isTauri,
 }));
@@ -18,7 +18,7 @@ import {
 	joinTaskDetail,
 	paperTaskLabel,
 	registerPaperTitleLookup,
-} from "@/lib/core/task-label";
+} from "@/lib/jobs/task-label";
 import { libraryStore } from "@/lib/paper/library-store";
 import { looksLikeTitleSearchQuery } from "@/lib/paper/lookup";
 import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";

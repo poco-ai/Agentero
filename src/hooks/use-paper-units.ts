@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 
 import { arePaperNotes } from "@/lib/paper/children";
-import { isPaperDirectory } from "@/lib/paper/detect";
 import { type FileNode, vaultRelativePath } from "@/lib/vault";
+import { isPaperDirectory } from "@/lib/vault/paper-folders";
 import { treeFindNode } from "@/lib/vault/path";
 
 /**

@@ -2,10 +2,8 @@ import { Underline } from "lucide-react";
 import { cn } from "@/lib/core/utils";
 import {
 	DEFAULT_HIGHLIGHT_COLOR,
-	HIGHLIGHT_HEX,
 	type HighlightColor,
-	swatchBorderClass,
-	swatchColorClass,
+	normalizeHighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 
@@ -32,6 +30,7 @@ export function AnnotationQuoteBlock({
 	textClassName?: string;
 }) {
 	const quoteText = quote?.trim() ? quote : null;
+	const hex = normalizeHighlightColor(color);
 	if (!locationLabel && !quoteText) return null;
 	return (
 		<div>
@@ -41,15 +40,13 @@ export function AnnotationQuoteBlock({
 						shape === "underline" ? (
 							<Underline
 								className="size-3 shrink-0"
-								style={{ color: HIGHLIGHT_HEX[color] }}
+								style={{ color: hex }}
 								aria-hidden
 							/>
 						) : (
 							<span
-								className={cn(
-									"size-2 shrink-0 rounded-full",
-									swatchColorClass(color),
-								)}
+								className="size-2 shrink-0 rounded-full"
+								style={{ backgroundColor: hex }}
 								aria-hidden
 							/>
 						)
@@ -75,8 +72,9 @@ export function AnnotationQuoteBlock({
 						locationLabel || showSwatch ? "mt-1.5" : undefined,
 						textClassName,
 						selectable && "cursor-text select-text",
-						showSwatch ? swatchBorderClass(color) : "border-border",
+						!showSwatch && "border-border",
 					)}
+					style={showSwatch ? { borderColor: hex } : undefined}
 				>
 					{quoteText}
 					{translation?.trim() ? (

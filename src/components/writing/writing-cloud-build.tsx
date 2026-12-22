@@ -16,10 +16,13 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { getTexEditorCursor } from "@/lib/tex/editor-navigation";
-import { jumpWritingPdf, syncWritingPdfToSource } from "@/lib/tex/synctex";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
+import { getTexEditorCursor } from "@/lib/workspace/tex/editor-navigation";
+import {
+	jumpWritingPdf,
+	syncWritingPdfToSource,
+} from "@/lib/workspace/tex/synctex";
 import { contentRequest, WritingApiError } from "@/lib/writing/cloud/api";
 import {
 	buildFinished,

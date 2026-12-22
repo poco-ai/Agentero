@@ -18,7 +18,7 @@ vi.mock("@/lib/paper", async (importOriginal) => {
 	return { ...actual, localFileToArrayBuffer: localFileToArrayBufferMock };
 });
 
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyError: vi.fn(),
 	notifyUndo: vi.fn(),
 	notifyWarning: vi.fn(),

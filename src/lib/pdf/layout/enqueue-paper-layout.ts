@@ -4,16 +4,15 @@
  * API when Rust emits `job:offer` for a `layoutAnalyze` job.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
 import {
-	registerTaskExecutor,
+	awaitTaskSettled,
+	type JobSnapshot,
+	registerTaskHandler,
 	type TaskExecutorContext,
-	type TaskReportArgs,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { findCanonicalPaperPdfPath } from "@/lib/paper/media";
 import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
 import {
@@ -21,7 +20,8 @@ import {
 	layoutSidecarPath,
 	readLayoutSidecar,
 } from "@/lib/pdf/layout/io";
-import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
 import {
 	isPathMissingError,
 	joinVaultPath,
@@ -42,12 +42,12 @@ function normalizePaperKey(paperAbsPath: string): string {
  * `startTaskRuntime` (see `use-app-bootstrap`).
  */
 export function registerLayoutTaskExecutor(): void {
-	registerTaskExecutor("layoutAnalyze", runLayoutAnalyzeExecutor);
+	registerTaskHandler("layoutAnalyze", runLayoutAnalyzeExecutor);
 }
 
 async function runLayoutAnalyzeExecutor(
 	ctx: TaskExecutorContext,
-): Promise<void> {
+): Promise<undefined | { skipped: string }> {
 	const { jobId, vaultPath, paperPath, signal } = ctx;
 	const paperAbsPath = paperPath
 		? joinVaultPath(vaultPath, paperPath)
@@ -56,44 +56,23 @@ async function runLayoutAnalyzeExecutor(
 		paperPath?.split("/").filter(Boolean).pop() || paperAbsPath;
 	const documentId = `headless-layout-${jobId}`;
 
-	const report = (args: TaskReportArgs) =>
-		ctx.report(args).catch((error) => {
-			logger.warn("layout analyze job report failed", {
-				jobId,
-				error: errorText(error),
+	const result = await analyzePaperLayoutHeadless({
+		jobId,
+		paperAbsPath,
+		paperLabel,
+		documentId,
+		signal,
+		force: ctx.force,
+		onJobProgress: (report) => {
+			void ctx.report(report).catch((error) => {
+				logger.warn("layout analyze job report failed", {
+					jobId,
+					error: errorText(error),
+				});
 			});
-		});
-
-	const unsub = layoutAnalysisStore.subscribe((state) => {
-		const { ui, activeDocumentId } = state;
-		if (activeDocumentId !== documentId) return;
-		if (ui.stage !== "running" || typeof ui.progress !== "number") return;
-		void report({
-			progress: ui.progress,
-			phase: ui.message?.trim() || i18n.t("viewer:figures.analyzing"),
-		});
+		},
 	});
-
-	try {
-		if (signal.aborted) throw new Error("cancelled");
-		await analyzePaperLayoutHeadless({
-			jobId,
-			paperAbsPath,
-			paperLabel,
-			documentId,
-			signal,
-			force: ctx.force,
-		});
-		await report({ progress: 100, phase: "completed", state: "succeeded" });
-	} catch (e) {
-		const message = errorText(e);
-		const state = message.toLowerCase().includes("cancel")
-			? "cancelled"
-			: "failed";
-		await report({ state, error: state === "failed" ? message : undefined });
-	} finally {
-		unsub();
-	}
+	if (result.skipped) return { skipped: result.skipped };
 }
 
 /**
@@ -138,7 +117,7 @@ export function enqueuePaperLayoutAnalysis(opts: {
 		try {
 			const cached = await readLayoutSidecar(paperAbsPath);
 			if (cached?.regions?.length) return;
-			await callApiResult(
+			await callCommand(
 				() =>
 					commands.jobLayoutAnalyzeEnqueue({
 						vaultPath,
@@ -151,7 +130,7 @@ export function enqueuePaperLayoutAnalysis(opts: {
 			);
 			// Enqueue dedupes with an existing job without changing its lane.
 			if (opts.focus) {
-				await callApiResult(
+				await callCommand(
 					() => commands.jobFocusPaper({ vaultPath, path: paperRelPath }),
 					{ fallback: "layout analysis priority failed" },
 				);
@@ -197,6 +176,65 @@ async function removePaperLayoutSidecars(paperAbsPath: string): Promise<void> {
 	);
 }
 
+export function resolveActiveVaultPaperRelPath(
+	paperAbsPath: string | null | undefined,
+	explicitRelPath?: string | null,
+): { vaultPath: string; paperRelPath: string } | null {
+	const vaultPath = getVaultPath();
+	if (!vaultPath || vaultPath.startsWith("remote:")) return null;
+	const explicit = (explicitRelPath ?? "")
+		.replace(/\\/g, "/")
+		.replace(/^[/\\]+/, "");
+	if (explicit) return { vaultPath, paperRelPath: explicit };
+	const normalizedAbs = paperAbsPath?.trim().replace(/[/\\]+$/, "") ?? "";
+	if (!normalizedAbs) return null;
+	const rel = vaultRelativePath(vaultPath, normalizedAbs)?.replace(
+		/^[/\\]+/,
+		"",
+	);
+	return rel ? { vaultPath, paperRelPath: rel } : null;
+}
+
+/**
+ * Run layout analysis for an active-vault paper through JobCenter
+ * (`JobKind::LayoutAnalyze`, `lane: "focus"`) so in-viewer and headless runs
+ * share ONNX concurrency=1, dedupe, `LayoutTranslate` invalidation, and
+ * `LayoutWriteTarget.jobId` write protection. Returns `null` when the paper
+ * does not belong to the active local vault (caller falls back to local run).
+ */
+export async function runPaperLayoutAnalysisJob(opts: {
+	paperAbsPath: string;
+	paperRelPath?: string | null;
+	force?: boolean;
+}): Promise<JobSnapshot | null> {
+	const scope = resolveActiveVaultPaperRelPath(
+		opts.paperAbsPath,
+		opts.paperRelPath,
+	);
+	if (!scope) return null;
+	const job = await callCommand(
+		() =>
+			commands.jobLayoutAnalyzeEnqueue({
+				vaultPath: scope.vaultPath,
+				path: scope.paperRelPath,
+				lane: "focus",
+				force: opts.force ?? true,
+				autoTranslate: false,
+			}),
+		{ fallback: "layout analysis enqueue failed" },
+	);
+	// Promote an existing deduped normal/idle job to focus.
+	await callCommand(
+		() =>
+			commands.jobFocusPaper({
+				vaultPath: scope.vaultPath,
+				path: scope.paperRelPath,
+			}),
+		{ fallback: "layout analysis priority failed" },
+	).catch(() => undefined);
+	return awaitTaskSettled(job);
+}
+
 /**
  * Enqueue a focus `layoutAnalyze` job with `force: true` for one paper.
  * The executor forwards `force` into `analyzePaperLayoutHeadless`, which
@@ -233,7 +271,7 @@ export async function forcePaperLayoutAnalysis(opts: {
 	const pdfPath = await findCanonicalPaperPdfPath(paperAbsPath);
 	if (!pdfPath) throw new LayoutReanalyzeError("missing-pdf");
 
-	await callApiResult(
+	await callCommand(
 		() =>
 			commands.jobLayoutAnalyzeEnqueue({
 				vaultPath,

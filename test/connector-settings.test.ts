@@ -6,11 +6,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectorSettingsBlock } from "@/components/settings/panes/general/connector-settings-block";
+import type { ConnectorStatus } from "@/generated/bindings";
 import enCommon from "@/i18n/locales/en/common.json";
 import enSettings from "@/i18n/locales/en/settings.json";
 import zhCommon from "@/i18n/locales/zh-CN/common.json";
 import zhSettings from "@/i18n/locales/zh-CN/settings.json";
-import type { ConnectorStatus } from "@/lib/core/bindings";
 import { connectorStatusError } from "@/lib/paper/import/connector-errors";
 import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 
@@ -22,8 +22,8 @@ const api = vi.hoisted(() => ({
 	patch: vi.fn(),
 }));
 vi.mock("@/lib/paper/import/connector", () => api);
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: api.notifyError }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: api.notifyError }));
 vi.mock("@/components/settings/word-settings", () => ({
 	WordSettings: () => null,
 }));

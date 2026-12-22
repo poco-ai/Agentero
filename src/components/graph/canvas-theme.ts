@@ -8,28 +8,21 @@ export interface GraphCanvasPalette {
 	border: string;
 	brand: string;
 	note: string;
-	noteFill: string;
-	noteSoft: string;
 	paper: string;
-	paperFill: string;
 	paperSoft: string;
-	paperRing: string;
 	bridge: string;
 	ghostStroke: string;
-	ghostFill: string;
 	pillGhostFill: string;
 	pillShadow: string;
-	monoInk: string;
-	monoInkSoft: string;
-	monoNote: string;
 	yearBubbleNote: string;
 	yearScale: { old: string; recent: string; unknown: string };
 	origin: string;
 	yearBubbleGhostFill: string;
-	paperNoteFill: string;
 	labelBg: string;
 	yearLine: string;
 	yearText: string;
+	yearWatermarkStroke: string;
+	yearWatermarkAlpha: number;
 	trackBg: string;
 	trackBorder: string;
 	fontSans: string;
@@ -89,12 +82,8 @@ export function resolveGraphCanvasPalette(
 		border,
 		brand,
 		note: isDark ? "#a78bfa" : "#6d5ce7",
-		noteFill: isDark ? "#2a2442" : "#f3f0ff",
-		noteSoft: isDark ? "rgba(167,139,250,0.18)" : "rgba(109,92,231,0.12)",
 		paper: isDark ? "#60a5fa" : "#2563eb",
-		paperFill: isDark ? "#1d293e" : "#eff6ff",
 		paperSoft: isDark ? "rgba(96,165,250,0.18)" : "rgba(37,99,235,0.11)",
-		paperRing: isDark ? "rgba(96,165,250,0.58)" : "rgba(37,99,235,0.48)",
 		bridge: isDark ? "#f59e0b" : "#d97706",
 		ghostStroke: isDark
 			? highContrast
@@ -103,14 +92,10 @@ export function resolveGraphCanvasPalette(
 			: highContrast
 				? "#64748b"
 				: "#94a3b8",
-		ghostFill: isDark ? "rgba(39, 39, 46, 0.6)" : "rgba(248, 250, 252, 0.88)",
 		pillGhostFill: isDark
 			? "rgba(35, 38, 45, 0.74)"
 			: "rgba(255, 255, 255, 0.78)",
 		pillShadow: isDark ? "rgba(0, 0, 0, 0.35)" : "rgba(15, 23, 42, 0.08)",
-		monoInk: isDark ? "#d4d7df" : "#2e333e",
-		monoInkSoft: isDark ? "#353944" : "#ffffff",
-		monoNote: isDark ? "#9ca3af" : "#525a6b",
 		yearScale: {
 			old: readToken(cs, "--map-old", mutedFg),
 			recent: readToken(cs, "--map-new", brand),
@@ -121,7 +106,6 @@ export function resolveGraphCanvasPalette(
 		yearBubbleGhostFill: isDark
 			? "rgba(148, 163, 184, 0.12)"
 			: "rgba(148, 163, 184, 0.16)",
-		paperNoteFill: isDark ? "#202e42" : "#e0edff",
 		labelBg: isDark ? "rgba(24, 24, 29, 0.82)" : "rgba(255, 255, 255, 0.84)",
 		yearLine: isDark
 			? highContrast
@@ -131,6 +115,14 @@ export function resolveGraphCanvasPalette(
 				? "rgba(15,23,42,0.14)"
 				: "rgba(15,23,42,0.06)",
 		yearText: isDark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.42)",
+		yearWatermarkStroke: isDark ? "#ffffff" : "#0f172a",
+		yearWatermarkAlpha: isDark
+			? highContrast
+				? 0.28
+				: 0.16
+			: highContrast
+				? 0.24
+				: 0.14,
 		trackBg: isDark ? "rgba(167,139,250,0.05)" : "rgba(109,92,231,0.04)",
 		trackBorder: isDark ? "rgba(167,139,250,0.16)" : "rgba(109,92,231,0.14)",
 		fontSans,

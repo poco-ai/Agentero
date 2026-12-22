@@ -1,27 +1,31 @@
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 
 use super::{collect_status, install, uninstall, FinderServiceStatus};
 use tauri::{AppHandle, Runtime};
 
 #[tauri::command]
-pub fn finder_service_status<R: Runtime>(_app: AppHandle<R>) -> ApiResult<FinderServiceStatus> {
-    ApiResult::ok(collect_status())
+pub fn finder_service_status<R: Runtime>(
+    _app: AppHandle<R>,
+) -> Result<FinderServiceStatus, CommandError> {
+    Ok(collect_status())
 }
 
 #[tauri::command]
 pub async fn finder_service_install<R: Runtime>(
     _app: AppHandle<R>,
-) -> ApiResult<FinderServiceStatus> {
+) -> Result<FinderServiceStatus, CommandError> {
     match install() {
-        Ok(status) => ApiResult::ok(status),
-        Err(e) => map_err(e),
+        Ok(status) => Ok(status),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
 #[tauri::command]
-pub fn finder_service_uninstall<R: Runtime>(_app: AppHandle<R>) -> ApiResult<FinderServiceStatus> {
+pub fn finder_service_uninstall<R: Runtime>(
+    _app: AppHandle<R>,
+) -> Result<FinderServiceStatus, CommandError> {
     match uninstall() {
-        Ok(status) => ApiResult::ok(status),
-        Err(e) => map_err(e),
+        Ok(status) => Ok(status),
+        Err(e) => Err(CommandError::from(e)),
     }
 }

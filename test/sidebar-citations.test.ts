@@ -20,7 +20,7 @@ vi.mock("@/lib/vault/store", () => ({
 	vaultLoadGeneration: () => mocks.generation,
 }));
 vi.mock("@/lib/agent/api", () => ({ resolvePdfCitation: mocks.resolve }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/workspace/sidebar-files", async (original) => ({
 	...(await original<typeof import("@/lib/workspace/sidebar-files")>()),
 	readSidebarFile: mocks.read,
@@ -34,7 +34,7 @@ vi.mock("@/lib/workspace/viewer-actions", () => ({
 		page: target.pageIndex + 1,
 	}),
 }));
-vi.mock("@/lib/shell/sidebar-tabs", () => ({
+vi.mock("@/lib/workspace/sidebar-tabs", () => ({
 	openOrActivateSidebarTarget: mocks.open,
 }));
 vi.mock("@/lib/pdf/pending-pdf-page", () => ({

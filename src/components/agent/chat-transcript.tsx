@@ -89,6 +89,7 @@ import {
 	selectionSurfaceProps,
 	useSelectionSource,
 } from "@/components/selection/selection-surface";
+import { Shimmer } from "@/components/shared/shimmer";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -101,9 +102,10 @@ import {
 	MessageScrollerItem,
 	useMessageScroller,
 } from "@/components/ui/message-scroller";
-import { Shimmer } from "@/components/ui/shimmer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveChatLines } from "@/lib/agent/agent-session-store";
+import type { PresentedFile } from "@/generated/bindings";
+import { useActiveChatLines } from "@/hooks/use-agent-scope";
+import { useMessageSelectionStore } from "@/hooks/use-app-stores";
 import {
 	annotationSnapshotsForMarkers,
 	formatAnnotationSnapshotsForCopy,
@@ -133,19 +135,15 @@ import {
 	inlineMarkupToPlain,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
-import { openMentionTarget } from "@/lib/agent/mention-open";
-import {
-	messageSelectionStore,
-	useMessageSelectionStore,
-} from "@/lib/agent/message-selection-store";
+import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
-import type { PresentedFile } from "@/lib/core/bindings";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
+import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 import { workspaceStore } from "@/lib/workspace/store";
 import { isTexPath } from "@/lib/workspace/viewer";
 

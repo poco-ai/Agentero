@@ -3,17 +3,14 @@
  * Progressive: callers apply each result as soon as it completes.
  */
 
-import i18n from "@/i18n";
-import { listenAgentCompleted, listenAgentFailed, runOnce } from "@/lib/agent";
 import {
 	commands,
 	type Json,
 	type LayoutWriteTarget,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { runOnce, waitForAgentTerminal } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	ERR_TRANSLATE_INDEX_PROMPT_ECHO,
 	isIndexPromptEchoError,
@@ -40,17 +37,15 @@ import type {
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
 import { validReflowTranslation } from "@/lib/pdf/reflow/types";
-import {
-	evictAgentTranslateSessionId,
-	getAgentTranslateSessionId,
-	setAgentTranslateSessionId,
-} from "@/lib/pdf/translate/agent-session-cache";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
-import { runTranslate } from "@/lib/translate";
 import {
 	DEFAULT_TRANSLATE_CONCURRENCY,
 	normalizeTranslateConcurrency,
-} from "@/lib/translate/defaults";
+} from "@/lib/settings/translate-defaults";
+import { runTranslate } from "@/lib/translate";
 import { isTranslateTransportError } from "@/lib/translate/errors";
 import { langsFromSettings } from "@/lib/translate/lang";
 import {
@@ -59,6 +54,11 @@ import {
 	restoreInlineTokens,
 } from "@/lib/translate/mask";
 import { resolveConfiguredTranslateAgent } from "@/lib/translate/resolve-agent";
+import {
+	evictAgentTranslateSessionId,
+	getAgentTranslateSessionId,
+	setAgentTranslateSessionId,
+} from "@/lib/translate/selection/agent-session-cache";
 import { TERMINOLOGY_REVISION } from "@/lib/translate/terminology";
 import type {
 	CommercialTranslateProviderId,
@@ -735,7 +735,7 @@ export async function writeLayoutTranslateSidecar(
 	};
 	if (options.signal?.aborted) return;
 	if (isTauri() && !paperAbsPath.startsWith("remote:")) {
-		await callApi(() =>
+		await callCommand(() =>
 			commands.layoutTranslateCacheWrite({
 				paperAbsPath,
 				target: options.target ?? null,
@@ -939,42 +939,34 @@ async function resolveLayoutTranslateAgentOpts(options: {
 					agentId,
 					modelId,
 				);
-				const accepted = await runOnce({
-					prompt,
-					agentId,
-					modelId,
-					sessionId: cachedSessionId ?? undefined,
-					vaultPath: vaultPath ?? undefined,
-					workflow: "translate",
-					permissionMode: "auto",
-					hideFromChatHistory: true,
-				});
-				const sessionId = accepted.sessionId;
-				return await new Promise<string>((resolve, reject) => {
-					const unsubs: Array<() => void> = [];
-					const cleanup = () => {
-						for (const u of unsubs) u();
-					};
-					void listenAgentCompleted((ev) => {
-						if (ev.sessionId !== sessionId) return;
-						cleanup();
-						if (ev.providerSessionId && ev.stopReason !== "cancelled") {
-							setAgentTranslateSessionId(
-								paperKey,
+				try {
+					const { result } = await waitForAgentTerminal(
+						() =>
+							runOnce({
+								prompt,
 								agentId,
 								modelId,
-								ev.providerSessionId,
-							);
-						}
-						resolve((ev.content ?? "").trim());
-					}).then((u) => unsubs.push(u));
-					void listenAgentFailed((ev) => {
-						if (ev.sessionId !== sessionId) return;
-						cleanup();
-						evictAgentTranslateSessionId(paperKey, agentId, modelId);
-						reject(new Error(ev.error || "Agent translation failed"));
-					}).then((u) => unsubs.push(u));
-				});
+								sessionId: cachedSessionId ?? undefined,
+								vaultPath: vaultPath ?? undefined,
+								workflow: "translate",
+								permissionMode: "auto",
+								hideFromChatHistory: true,
+							}),
+						{ fallbackError: "Agent translation failed" },
+					);
+					if (result.providerSessionId && result.stopReason !== "cancelled") {
+						setAgentTranslateSessionId(
+							paperKey,
+							agentId,
+							modelId,
+							result.providerSessionId,
+						);
+					}
+					return (result.content ?? "").trim();
+				} catch (error) {
+					evictAgentTranslateSessionId(paperKey, agentId, modelId);
+					throw error;
+				}
 			},
 		},
 	};

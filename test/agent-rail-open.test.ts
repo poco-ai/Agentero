@@ -1,5 +1,4 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { runChatShortcut } from "@/lib/agent/selection-chat-shortcut";
 import {
 	clearSelections,
 	consumeSelections,
@@ -7,9 +6,10 @@ import {
 	publishSelection,
 	selectionsForRecipient,
 } from "@/lib/agent/selection-store";
-import { DEFAULT_SIDEBAR_AGENT } from "@/lib/shell/sidebar-tabs";
 import { uiStore } from "@/lib/shell/ui-store";
-import { openRightTab } from "@/lib/shell/ui-window-actions";
+import { runChatShortcut } from "@/lib/workspace/agent/selection-chat-shortcut";
+import { DEFAULT_SIDEBAR_AGENT } from "@/lib/workspace/sidebar-tabs";
+import { openRightTab } from "@/lib/workspace/ui-window-actions";
 
 const actions = vi.hoisted(() => ({
 	focusFeatureWindow: vi.fn(async () => true),
@@ -22,18 +22,18 @@ const actions = vi.hoisted(() => ({
 	})),
 }));
 
-vi.mock("@/lib/shell/sidebar-tabs", () => ({
+vi.mock("@/lib/workspace/sidebar-tabs", () => ({
 	DEFAULT_SIDEBAR_AGENT: { kind: "agent", scopeId: null },
 	openOrActivateSidebarTarget: actions.openOrActivateSidebarTarget,
 	toggleSidebarTabs: actions.toggleSidebarTabs,
 }));
-vi.mock("@/lib/shell/feature-window", () => ({
+vi.mock("@/lib/workspace/feature-window", () => ({
 	focusFeatureWindow: actions.focusFeatureWindow,
 }));
-vi.mock("@/lib/agent/chat-input-surface", () => ({
+vi.mock("@/lib/workspace/agent/chat-input-surface", () => ({
 	chatInputRecipient: actions.chatInputRecipient,
 }));
-vi.mock("@/lib/agent/composer-focus", () => ({
+vi.mock("@/lib/workspace/agent/composer-focus", () => ({
 	presentAgentComposer: actions.presentAgentComposer,
 }));
 

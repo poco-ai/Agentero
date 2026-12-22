@@ -1,6 +1,6 @@
-use crate::app::command_util::{lock_wiki_index, try_vault};
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::command_util::{lock_wiki_index, try_vault};
+use crate::core::error::{AppError, CommandError};
 use crate::features::markdown::wiki::graph::{
     build_vault_graph_snapshot_from_inputs, VaultGraphSnapshot, VaultGraphSnapshotOptions,
     WikiGraphInputs,
@@ -36,13 +36,13 @@ pub async fn graph_get_backlinks(
     index: State<'_, WikiIndexState>,
     vault_path: String,
     path: String,
-) -> Result<ApiResult<BacklinksResponse>, String> {
+) -> Result<BacklinksResponse, CommandError> {
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let guard = lock_wiki_index!(index, &vault_path);
-        ApiResult::ok(guard.get_backlinks(&vault_path, &path))
+        Ok(guard.get_backlinks(&vault_path, &path))
     })
-    .await)
+    .await
 }
 
 #[tauri::command]
@@ -52,18 +52,18 @@ pub async fn wiki_resolve(
     source_path: String,
     link_text: String,
     syntax: Option<InternalLinkSyntax>,
-) -> Result<ApiResult<WikiResolveResponse>, String> {
+) -> Result<WikiResolveResponse, CommandError> {
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let guard = lock_wiki_index!(index, &vault_path);
-        ApiResult::ok(guard.resolve_text(
+        Ok(guard.resolve_text(
             &vault_path,
             &source_path,
             &link_text,
             syntax.unwrap_or(InternalLinkSyntax::Wikilink),
         ))
     })
-    .await)
+    .await
 }
 
 /// Resolve and read the exact source projection for one `![[...]]` embed.
@@ -73,16 +73,16 @@ pub async fn wiki_embed_read(
     vault_path: String,
     source_path: String,
     link_text: String,
-) -> Result<ApiResult<WikiEmbedResponse>, String> {
+) -> Result<WikiEmbedResponse, CommandError> {
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let guard = lock_wiki_index!(index, &vault_path);
         match guard.read_embed(&vault_path, &source_path, &link_text) {
-            Ok(response) => ApiResult::ok(response),
-            Err(error) => map_err(AppError::message(error)),
+            Ok(response) => Ok(response),
+            Err(error) => Err(CommandError::from(AppError::message(error))),
         }
     })
-    .await)
+    .await
 }
 
 #[tauri::command]
@@ -92,13 +92,13 @@ pub async fn wiki_search(
     query: String,
     path: Option<String>,
     kind: Option<WikiSearchCandidateKind>,
-) -> Result<ApiResult<Vec<WikiSearchCandidate>>, String> {
+) -> Result<Vec<WikiSearchCandidate>, CommandError> {
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let guard = lock_wiki_index!(index, &vault_path);
-        ApiResult::ok(guard.search_scoped(&query, path.as_deref(), kind.as_ref()))
+        Ok(guard.search_scoped(&query, path.as_deref(), kind.as_ref()))
     })
-    .await)
+    .await
 }
 
 /// Explicitly rename one saved heading and rewrite every resolved inbound
@@ -107,9 +107,9 @@ pub async fn wiki_search(
 pub async fn wiki_rename_heading(
     args: WikiRenameHeadingArgs,
     index: State<'_, WikiIndexState>,
-) -> Result<ApiResult<WikiRenameHeadingResult>, String> {
+) -> Result<WikiRenameHeadingResult, CommandError> {
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let mut guard = lock_wiki_index!(index);
         match run_heading_rename_transaction(
@@ -122,44 +122,44 @@ pub async fn wiki_rename_heading(
             &args.new_text,
             &args.dirty_paths,
         ) {
-            Ok(result) => ApiResult::ok(result),
-            Err(error) => ApiResult::err_with_details(
+            Ok(result) => Ok(result),
+            Err(error) => Err(CommandError::from_err_with_details(
                 AppError::message(error.to_string()),
                 serde_json::json!({
                     "code": error.code,
                     "rollback": error.rollback,
                     "paths": error.paths,
                 }),
-            ),
+            )),
         }
     })
-    .await)
+    .await
 }
 
 #[tauri::command]
 pub async fn graph_rebuild(
     index: State<'_, WikiIndexState>,
     vault_path: String,
-) -> Result<ApiResult<RebuildResult>, String> {
+) -> Result<RebuildResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let op = OpTimer::start("graph_rebuild");
         let mut guard = lock_wiki_index!(index; op);
         match guard.rebuild(&vault_path) {
             Ok(r) => {
                 op.finish_ok();
-                ApiResult::ok(r)
+                Ok(r)
             }
             Err(e) => {
                 let err = AppError::message(e);
                 op.finish_err(&err);
-                map_err(err)
+                Err(CommandError::from(err))
             }
         }
     })
-    .await)
+    .await
 }
 
 #[derive(Debug, serde::Deserialize, specta::Type)]
@@ -176,17 +176,17 @@ pub struct GraphApplyPathsArgs {
 pub async fn graph_apply_paths(
     index: State<'_, WikiIndexState>,
     args: GraphApplyPathsArgs,
-) -> Result<ApiResult<RebuildResult>, String> {
+) -> Result<RebuildResult, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let op = OpTimer::start("graph_apply");
         let mut guard = lock_wiki_index!(index; op);
         match guard.apply_known_paths(&args.vault_path, &args.paths) {
             Ok(WikiPathApply::Applied(result)) => {
                 op.finish_ok();
-                ApiResult::ok(result)
+                Ok(result)
             }
             Ok(WikiPathApply::NeedsRebuild) => {
                 op.finish_ok_extra("fallback=rebuild");
@@ -194,23 +194,23 @@ pub async fn graph_apply_paths(
                 match guard.rebuild(&args.vault_path) {
                     Ok(result) => {
                         rebuild.finish_ok();
-                        ApiResult::ok(result)
+                        Ok(result)
                     }
                     Err(error) => {
                         let err = AppError::message(error);
                         rebuild.finish_err(&err);
-                        map_err(err)
+                        Err(CommandError::from(err))
                     }
                 }
             }
             Err(error) => {
                 let err = AppError::message(error);
                 op.finish_err(&err);
-                map_err(err)
+                Err(CommandError::from(err))
             }
         }
     })
-    .await)
+    .await
 }
 
 #[derive(Debug, serde::Deserialize, specta::Type)]
@@ -233,11 +233,11 @@ pub struct VaultGraphSnapshotArgs {
 pub async fn vault_graph_snapshot(
     index: State<'_, WikiIndexState>,
     args: VaultGraphSnapshotArgs,
-) -> Result<ApiResult<VaultGraphSnapshot>, String> {
+) -> Result<VaultGraphSnapshot, CommandError> {
     use crate::core::log_util::OpTimer;
 
     let index = index.handle();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let op = OpTimer::start("vault_graph_snapshot");
         let vault = try_vault!(&args.vault_path, op);
         let inputs = {
@@ -245,7 +245,7 @@ pub async fn vault_graph_snapshot(
             if let Err(error) = guard.rebuild(&args.vault_path) {
                 let err = AppError::message(error);
                 op.finish_err(&err);
-                return map_err(err);
+                return Err(CommandError::from(err));
             }
             WikiGraphInputs::from_index(&guard)
         };
@@ -261,13 +261,13 @@ pub async fn vault_graph_snapshot(
                     snapshot.edges.len(),
                     snapshot.total_ghost_candidates,
                 ));
-                ApiResult::ok(snapshot)
+                Ok(snapshot)
             }
             Err(err) => {
                 op.finish_err(&err);
-                map_err(err)
+                Err(CommandError::from(err))
             }
         }
     })
-    .await)
+    .await
 }

@@ -8,8 +8,8 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedReferenceCard } from "@/components/agent/composer/feed-reference-card";
+import type { FeedItem } from "@/generated/bindings";
 import { registerPlazaMentionEntries } from "@/lib/agent/plaza-mention";
-import type { FeedItem } from "@/lib/core/bindings";
 import { feedMentionEntry } from "@/lib/plaza/feed-mention";
 
 const item = {

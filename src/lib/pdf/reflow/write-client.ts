@@ -1,4 +1,4 @@
-import { logger } from "@/lib/core/logger";
+import { logger } from "@/lib/platform/logger";
 import type { ReflowWriteTimings } from "./pdf-write";
 import {
 	executeWriteJob,

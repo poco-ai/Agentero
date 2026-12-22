@@ -28,8 +28,8 @@ import {
 	type SkillTreeLabel,
 } from "@/lib/vault/agent-tree";
 import { createContextFor } from "@/lib/vault/create-menu";
+import { isWritingProjectMetadataPath } from "@/lib/vault/writing-manifest";
 import { toVaultRelative } from "@/lib/wiki";
-import { isWritingProjectMetadataPath } from "@/lib/writing/project-manifest";
 import {
 	isVirtualTreePath,
 	pathKey,

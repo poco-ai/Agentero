@@ -1,11 +1,5 @@
+import type { Json } from "@/generated/bindings";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
-import type { Json } from "@/lib/core/bindings";
-import { perfActive } from "@/lib/core/perf";
-import {
-	readStorageRaw,
-	removeStorageKey,
-	writeStorageRaw,
-} from "@/lib/core/storage";
 import {
 	getCachedWorkspaceLayout,
 	isWorkspaceLayoutUnreadable,
@@ -13,6 +7,13 @@ import {
 	patchWorkspaceLayout,
 } from "@/lib/layout";
 import { isRemoteArxivPath } from "@/lib/paper";
+import { perfActive } from "@/lib/platform/perf";
+import {
+	readStorageRaw,
+	removeStorageKey,
+	writeStorageRaw,
+} from "@/lib/platform/storage";
+import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	legacyPaneKindFromId,
 	legacyPathFromPanelId,
@@ -27,10 +28,10 @@ import type {
 } from "@/lib/workspace/tabs/types";
 import { isCenterViewMode } from "@/lib/workspace/viewer";
 
-const TABS_STORAGE_KEY = "agentero-open-tabs";
-const TABS_ROLLBACK_KEY = "agentero-open-tabs.rollback";
+const TABS_STORAGE_KEY = LEGACY_STORAGE_KEYS.openTabs;
+const TABS_ROLLBACK_KEY = LEGACY_STORAGE_KEYS.openTabsRollback;
 /** Set once the main window has its own layout, so the legacy key is not adopted again. */
-const TABS_MIGRATED_KEY = "agentero-open-tabs.migrated";
+const TABS_MIGRATED_KEY = LEGACY_STORAGE_KEYS.openTabsMigrated;
 
 /** Tracks last unreadable state across legacy `persistedLayoutIsUnreadable()` checks. */
 let lastReadUnreadable = false;
@@ -317,7 +318,7 @@ export function workspaceLayoutStorageKey(
 	vaultPath: string,
 ): string {
 	const vault = vaultPath.replace(/[\\/]+$/, "");
-	return `agentero-open-tabs::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
+	return `${LEGACY_STORAGE_KEYS.openTabs}::${encodeURIComponent(label)}::${encodeURIComponent(vault)}`;
 }
 
 function markLegacyLayoutMigrated(): void {
@@ -354,7 +355,6 @@ export function loadWindowVaultLayout(
 			lastReadUnreadable = true;
 			return null;
 		}
-		markLegacyLayoutMigrated();
 		lastReadUnreadable = false;
 		return parsed;
 	}
@@ -370,7 +370,6 @@ export function loadWindowVaultLayout(
 			markWorkspaceLayoutUnreadable(vaultPath, true);
 			return null;
 		}
-		markLegacyLayoutMigrated();
 		return parsed;
 	}
 
@@ -413,23 +412,18 @@ export function saveWorkspaceLayout(
 	if (perfActive() || !vaultPath || label !== "main") return;
 	if (!shouldWritePersistedLayout(layout, vaultPath)) return;
 	retainPrimaryRawForRollback();
-	removeStorageKey(workspaceLayoutStorageKey(label, vaultPath));
-	if (hasPanels(layout)) {
-		patchWorkspaceLayout(
-			vaultPath,
-			{ mainDock: layout as Json },
-			{ label, fresh: false },
-		);
-		markWorkspaceLayoutUnreadable(vaultPath, false);
-		lastReadUnreadable = false;
-	} else {
-		patchWorkspaceLayout(
-			vaultPath,
-			{ clearMainDock: true },
-			{ label, fresh: false },
-		);
-		markWorkspaceLayoutUnreadable(vaultPath, false);
-		lastReadUnreadable = false;
-	}
-	markLegacyLayoutMigrated();
+	patchWorkspaceLayout(
+		vaultPath,
+		hasPanels(layout) ? { mainDock: layout as Json } : { clearMainDock: true },
+		{
+			label,
+			fresh: false,
+			onSaved() {
+				removeStorageKey(workspaceLayoutStorageKey(label, vaultPath));
+				markWorkspaceLayoutUnreadable(vaultPath, false);
+				lastReadUnreadable = false;
+				markLegacyLayoutMigrated();
+			},
+		},
+	);
 }

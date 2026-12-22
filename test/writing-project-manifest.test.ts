@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 	remove: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-fs", () => mocks);
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
 vi.mock("@/lib/vault/scope", () => ({ ensureLocalFsScope: async () => {} }));
 
 import {
@@ -18,7 +18,7 @@ import {
 	parseWritingManifest,
 	setWritingProjectCompiler,
 	type WritingManifest,
-} from "@/lib/writing/project-manifest";
+} from "@/lib/vault/writing-manifest";
 
 const vault = "/vault";
 const shelf = "/vault/thesis";

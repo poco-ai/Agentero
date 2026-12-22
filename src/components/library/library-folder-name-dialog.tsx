@@ -10,10 +10,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { confirmRenamePath, createVaultFolder } from "@/lib/vault/actions";
+import { notifyError } from "@/lib/platform/notify";
 import { isValidVaultEntryName } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
+import {
+	confirmRenamePath,
+	createVaultFolder,
+} from "@/lib/workspace/vault-actions";
 
 export type LibraryFolderDraft = { vaultPath: string } & (
 	| { kind: "create"; parentPath: string }

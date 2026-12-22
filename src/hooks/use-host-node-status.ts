@@ -12,9 +12,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { isTauri } from "@/lib/core/tauri";
 import { doctorCheckHost, type HostDoctorReport } from "@/lib/doctor/api";
 import {
 	HOST_NODE_INSTALLED_EVENT,
@@ -24,6 +21,9 @@ import {
 	type HostNodeGap,
 	NODE_DOWNLOAD_URL,
 } from "@/lib/doctor/node-guidance";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type HostNodeStatus = {
 	nodeMissing: boolean;

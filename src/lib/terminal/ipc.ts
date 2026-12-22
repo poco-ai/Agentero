@@ -10,28 +10,28 @@ import type {
 	TerminalChunk,
 	TerminalSpawnArgs,
 	TerminalSpawnResult,
-} from "@/lib/core/bindings";
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+} from "@/generated/bindings";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 const DESKTOP_ONLY = "The terminal requires the desktop app.";
 
 export function spawnTerminal(
 	args: TerminalSpawnArgs,
 ): Promise<TerminalSpawnResult> {
-	return callApi(() => commands.terminalSpawn(args), {
+	return callCommand(() => commands.terminalSpawn(args), {
 		desktopOnly: DESKTOP_ONLY,
 	});
 }
 
 export function readTerminal(id: string): Promise<TerminalChunk> {
-	return callApi(() => commands.terminalRead(id), {
+	return callCommand(() => commands.terminalRead(id), {
 		desktopOnly: DESKTOP_ONLY,
 	});
 }
 
 export function writeTerminal(id: string, data: string): Promise<null> {
-	return callApi(() => commands.terminalWrite(id, data), {
+	return callCommand(() => commands.terminalWrite(id, data), {
 		desktopOnly: DESKTOP_ONLY,
 	});
 }
@@ -41,13 +41,13 @@ export function resizeTerminal(
 	cols: number,
 	rows: number,
 ): Promise<null> {
-	return callApi(() => commands.terminalResize(id, cols, rows), {
+	return callCommand(() => commands.terminalResize(id, cols, rows), {
 		desktopOnly: DESKTOP_ONLY,
 	});
 }
 
 export function killTerminal(id: string): Promise<null> {
-	return callApi(() => commands.terminalKill(id), {
+	return callCommand(() => commands.terminalKill(id), {
 		desktopOnly: DESKTOP_ONLY,
 	});
 }

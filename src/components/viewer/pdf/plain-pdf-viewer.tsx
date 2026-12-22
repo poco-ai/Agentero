@@ -49,8 +49,6 @@ import {
 } from "react";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { markOnce } from "@/lib/core/perf";
 import { cn } from "@/lib/core/utils";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
 import {
@@ -68,6 +66,8 @@ import {
 } from "@/lib/pdf/pending-pdf-page";
 import { loadSystemCjkFontFallback } from "@/lib/pdf/system-font-fallback";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
+import { notifyError } from "@/lib/platform/notify";
+import { markOnce } from "@/lib/platform/perf";
 import { normalizeFindSeed } from "@/lib/shell/find-seed";
 import { isFindShortcut } from "@/lib/shell/shortcuts";
 import { PageBookmarkButton } from "./chrome/page-bookmark-button";

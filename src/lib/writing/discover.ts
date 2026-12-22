@@ -7,16 +7,16 @@ import {
 	listVaultDirChildren,
 	readVaultFile,
 } from "@/lib/vault";
+import {
+	listExplicitWritingProjects,
+	WRITING_MANIFEST,
+} from "@/lib/vault/writing-manifest";
 import { isWritingSourceName } from "@/lib/writing/files";
 import {
 	type Manuscript,
 	manuscriptFromRoot,
 	writingProjectTitle,
 } from "@/lib/writing/session";
-import {
-	listExplicitWritingProjects,
-	WRITING_MANIFEST,
-} from "./project-manifest";
 
 const FILES_PER_DIR = 64;
 const DIRS_PER_LEVEL = 16;

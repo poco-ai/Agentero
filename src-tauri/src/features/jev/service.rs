@@ -80,6 +80,8 @@ pub struct SmartHighlightLimits {
     /// Batches allowed in flight. Waiting batches are not polled, so their
     /// HTTP timeout has not started.
     pub concurrency: usize,
+    /// Maximum number of scoring questions to send in a single request.
+    pub question_limit: usize,
     /// Deadline for one batch, measured from when its request is sent.
     pub request_timeout: Duration,
 }
@@ -88,6 +90,7 @@ impl Default for SmartHighlightLimits {
     fn default() -> Self {
         Self {
             concurrency: 16,
+            question_limit: MAX_QUESTIONS_PER_REQUEST,
             request_timeout: Duration::from_secs(120),
         }
     }
@@ -96,8 +99,8 @@ impl Default for SmartHighlightLimits {
 /// Sentences that fit in one request. Each sentence asks one score question
 /// per dimension, and the request must stay at or under
 /// [`MAX_QUESTIONS_PER_REQUEST`].
-fn sentences_per_request() -> usize {
-    (MAX_QUESTIONS_PER_REQUEST / DIMS.len()).max(1)
+fn sentences_per_request(question_limit: usize) -> usize {
+    (question_limit / DIMS.len()).max(1)
 }
 
 /// Best-effort sentence extraction from a paper's PDF, including each
@@ -247,7 +250,7 @@ async fn jev_suggest_highlights_impl<F: FnMut(usize, usize) + Send>(
         return Err(AppError::message("jevNoReadableText"));
     }
 
-    let batch_size = sentences_per_request();
+    let batch_size = sentences_per_request(limits.question_limit);
     let total_batches = sentences.chunks(batch_size).len();
     let on_progress = std::sync::Arc::new(std::sync::Mutex::new(on_progress));
     let completed_batches = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -420,7 +423,7 @@ mod tests {
 
     #[test]
     fn each_highlight_batch_stays_within_the_question_cap() {
-        let size = sentences_per_request();
+        let size = sentences_per_request(MAX_QUESTIONS_PER_REQUEST);
         let sentences: Vec<Sentence> = (0..size).map(|i| sentence(&format!("s{i}"))).collect();
         let questions = build_questions(&sentences);
         assert_eq!(questions.len(), size * DIMS.len());

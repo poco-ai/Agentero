@@ -44,6 +44,7 @@ import {
 	useLibraryTagSuggestions,
 } from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
+import { MathText } from "@/components/shared/math-text";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -51,7 +52,6 @@ import {
 	CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { MathText } from "@/components/ui/math-text";
 import {
 	Popover,
 	PopoverAnchor,
@@ -59,10 +59,7 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { useChromeLayoutStore, useSettings } from "@/hooks/use-app-stores";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import {
 	clampPaperInfoHeightPx,
@@ -88,6 +85,9 @@ import {
 	copyPaperZhihuDraft,
 	type ZhihuDraft,
 } from "@/lib/paper/zhihu-ask";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";

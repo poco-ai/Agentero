@@ -20,13 +20,13 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	type AliasRepairCandidate,
 	type DoctorReport,
 	doctorApplyAliases,
 	doctorIgnoreAliases,
 } from "@/lib/doctor/api";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { DoctorSection } from "./doctor-sections";
 
 type CandidateDraft = AliasRepairCandidate & { selected: boolean };
