@@ -26,12 +26,12 @@ import {
 	hasTranscriptChips,
 	inlineMarkupToPlain,
 } from "@/lib/agent/composer-inline-tokens";
+import { nextLineId, nextPartId } from "@/lib/agent/ids";
 import {
 	isVisualAnnotationPromptText,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { nextLineId, nextPartId } from "@/lib/pdf-visual/ids";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { selectionsPromptBlock } from "./selection-prompt";
 import type { SelectionContext } from "./selection-store";
 
@@ -442,6 +442,7 @@ function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
 		case "codebuddy":
 		case "qoder-cn":
 		case "zhihu":
+		case "agentero":
 		case "custom":
 			return templateId;
 		default:
@@ -1283,6 +1284,79 @@ export async function copyText(text: string) {
 	await copyTextToClipboard(text);
 }
 
+/** Parse Dsh's opaque ACP model value (`["<provider>","<model>"]`). */
+export function parseDshModelRoute(
+	id: string | null | undefined,
+): [string, string] | null {
+	const raw = typeof id === "string" ? id.trim() : "";
+	if (!raw.startsWith("[")) return null;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (
+			Array.isArray(parsed) &&
+			parsed.length === 2 &&
+			typeof parsed[0] === "string" &&
+			typeof parsed[1] === "string"
+		) {
+			const provider = parsed[0].trim();
+			const model = parsed[1].trim();
+			if (provider && model) return [provider, model];
+		}
+	} catch {
+		return null;
+	}
+	return null;
+}
+
+export function isDshOfficialModelId(id: string | null | undefined): boolean {
+	return parseDshModelRoute(id)?.[0] === "deepseek-official";
+}
+
+/**
+ * Drop the single synthetic `deepseek-official` placeholder from a cached Dsh
+ * catalog (written before unconfigured API filtering existed) and promote the
+ * first `deepseek-account` model when `currentId` pointed at it.
+ */
+export function sanitizeDshCachedCatalog<
+	T extends {
+		configId: string;
+		currentId: string;
+		models: AgentModelChoice[];
+	},
+>(catalog: T): T {
+	const officialModels = catalog.models.filter((m) =>
+		isDshOfficialModelId(m.id),
+	);
+	if (officialModels.length !== 1) return catalog;
+	const placeholder = officialModels[0];
+	const route = parseDshModelRoute(placeholder.id);
+	if (!route || route[1] !== placeholder.name.trim()) return catalog;
+
+	const placeholderId = placeholder.id.trim();
+	const models = catalog.models.filter((m) => m.id.trim() !== placeholderId);
+	const currentId =
+		catalog.currentId.trim() === placeholderId
+			? (models.find(
+					(m) => parseDshModelRoute(m.id)?.[0] === "deepseek-account",
+				)?.id ??
+				models[0]?.id ??
+				"")
+			: catalog.currentId;
+	return { ...catalog, currentId, models };
+}
+
+export function isStaleDshOfficialPref(
+	pref: string | null | undefined,
+	incomingModels: AgentModelChoice[],
+): boolean {
+	if (!isDshOfficialModelId(pref)) return false;
+	if (incomingModels.length === 0) return false;
+	return (
+		incomingModels.every((m) => parseDshModelRoute(m.id) !== null) &&
+		!incomingModels.some((m) => isDshOfficialModelId(m.id))
+	);
+}
+
 /** Client-side dedupe (id first, then display name) for cached/stale catalogs. */
 export function dedupeModelsClient(
 	models: AgentModelChoice[],
@@ -1294,9 +1368,11 @@ export function dedupeModelsClient(
 		const id = m.id.trim();
 		const nameKey = m.name.trim().toLowerCase();
 		if (!id || !nameKey) continue;
-		if (seenIds.has(id) || seenNames.has(nameKey)) continue;
+		const route = parseDshModelRoute(id);
+		const nameDedupeKey = route ? `${route[0]}\0${nameKey}` : nameKey;
+		if (seenIds.has(id) || seenNames.has(nameDedupeKey)) continue;
 		seenIds.add(id);
-		seenNames.add(nameKey);
+		seenNames.add(nameDedupeKey);
 		out.push({
 			id,
 			name: m.name.trim(),

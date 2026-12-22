@@ -37,7 +37,6 @@ import {
 	useVaultStore,
 } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import {
@@ -45,6 +44,7 @@ import {
 	setSidebarFilesTreeLayout,
 } from "@/lib/layout";
 import { isPaperDirectory, type PaperMetadata } from "@/lib/paper";
+import { notifyError } from "@/lib/platform/notify";
 import type {
 	ConfirmedReviewChange,
 	ReviewChangeStatus,
@@ -56,11 +56,6 @@ import {
 	refreshVaultReview,
 	reviewStore,
 } from "@/lib/review/store";
-import {
-	clearSidebarFilesFocus,
-	type SidebarPanelParams,
-	sidebarFilesFocusState,
-} from "@/lib/shell/sidebar-tabs";
 import type { FileNode } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
 import {
@@ -77,6 +72,11 @@ import {
 	sidebarPickerFileTarget,
 	sidebarVaultRelative,
 } from "@/lib/workspace/sidebar-files";
+import {
+	clearSidebarFilesFocus,
+	type SidebarPanelParams,
+	sidebarFilesFocusState,
+} from "@/lib/workspace/sidebar-tabs";
 import { createViewId } from "@/lib/workspace/tabs/model";
 import { SidebarFilePreview } from "./sidebar-file-view";
 

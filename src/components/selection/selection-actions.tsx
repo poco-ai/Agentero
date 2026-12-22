@@ -15,7 +15,7 @@ import { selectionAnnotationBody } from "@/lib/agent/selection-prompt";
 import { registerSelectionAddToChat } from "@/lib/agent/selection-quick-chat";
 import { isVaultSelection } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import {
 	isCommentableTexPath,
@@ -183,6 +183,7 @@ export function SelectionActions({
 					}
 					streaming={ask.streaming}
 					error={ask.askError}
+					statusText={ask.askStatus}
 					onSend={ask.sendAskQuestion}
 					onResend={ask.resendAskQuestion}
 					onHide={ask.hideAsk}

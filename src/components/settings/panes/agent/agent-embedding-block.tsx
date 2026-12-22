@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	SettingsGroup,
@@ -20,11 +20,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { accountApiOrigin } from "@/features/account/client";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { accountApiOrigin } from "@/lib/account/client";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { isSecretMask } from "@/lib/core/secret-mask";
 import { cn } from "@/lib/core/utils";
-import { probeEmbedding } from "@/lib/recommend";
+import { probeEmbedding, probeErrorDetail } from "@/lib/recommend";
 import type { AppSettings, EmbeddingSettings } from "@/lib/settings";
 
 export function AgentEmbeddingBlock({
@@ -41,8 +41,22 @@ export function AgentEmbeddingBlock({
 	const [embDraft, setEmbDraft] = useState<EmbeddingSettings>(() => ({
 		...embedding,
 	}));
+	const prevEmbeddingRef = useRef(embedding);
 	useEffect(() => {
-		setEmbDraft({ ...embedding });
+		const prev = prevEmbeddingRef.current;
+		prevEmbeddingRef.current = embedding;
+		// Only overwrite fields that actually changed on the Host so an in-flight
+		// blur save for one field (e.g. apiKey masking) cannot wipe another field
+		// the user is still typing (e.g. model).
+		setEmbDraft((draft) => ({
+			source:
+				embedding.source !== prev.source ? embedding.source : draft.source,
+			baseUrl:
+				embedding.baseUrl !== prev.baseUrl ? embedding.baseUrl : draft.baseUrl,
+			apiKey:
+				embedding.apiKey !== prev.apiKey ? embedding.apiKey : draft.apiKey,
+			model: embedding.model !== prev.model ? embedding.model : draft.model,
+		}));
 	}, [embedding]);
 	const commitEmbedding = useCallback(
 		(next: Partial<EmbeddingSettings>) => {
@@ -59,6 +73,7 @@ export function AgentEmbeddingBlock({
 	const [embProbeStatus, setEmbProbeStatus] = useState<
 		"idle" | "probing" | "ok" | "failed" | "unconfigured"
 	>("idle");
+	const [embProbeDetail, setEmbProbeDetail] = useState<string | null>(null);
 	// Auto-flip the dot to "unconfigured" when the draft lacks a baseUrl/model
 	// (and we're not in the middle of a probe). Otherwise keep the last status.
 	// The built-in source has no endpoint to test, so it is skipped entirely.
@@ -67,6 +82,7 @@ export function AgentEmbeddingBlock({
 		if (embDraft.source !== "custom") return;
 		if (!embDraft.baseUrl.trim() || !embDraft.model.trim()) {
 			setEmbProbeStatus("unconfigured");
+			setEmbProbeDetail(null);
 		} else if (embProbeStatus === "unconfigured") {
 			setEmbProbeStatus("idle");
 		}
@@ -83,6 +99,7 @@ export function AgentEmbeddingBlock({
 		if (!baseUrl || !model) return;
 		setEmbProbeBusy(true);
 		setEmbProbeStatus("probing");
+		setEmbProbeDetail(null);
 		try {
 			// Skip the apiKey override when the user has not typed a new key
 			// (empty or Host `*` mask) so the Host falls back to the stored secret.
@@ -93,12 +110,21 @@ export function AgentEmbeddingBlock({
 				model,
 			});
 			setEmbProbeStatus("ok");
-		} catch {
+			setEmbProbeDetail(null);
+		} catch (error) {
 			setEmbProbeStatus("failed");
+			setEmbProbeDetail(
+				probeErrorDetail(error, [embDraft.apiKey, settings.embedding.apiKey]),
+			);
 		} finally {
 			setEmbProbeBusy(false);
 		}
-	}, [embDraft.apiKey, embDraft.baseUrl, embDraft.model]);
+	}, [
+		embDraft.apiKey,
+		embDraft.baseUrl,
+		embDraft.model,
+		settings.embedding.apiKey,
+	]);
 
 	function embProbeDotClass(status: typeof embProbeStatus): string {
 		switch (status) {
@@ -116,6 +142,13 @@ export function AgentEmbeddingBlock({
 	}
 
 	const isCustomSource = embDraft.source === "custom";
+	const probeStatusLabel = t(
+		`agent.embedding.probeStatus.${embProbeStatus}` as "agent.embedding.probeStatus.idle",
+	);
+	const probeTooltip =
+		embProbeStatus === "failed" && embProbeDetail
+			? `${probeStatusLabel} · ${embProbeDetail}`
+			: probeStatusLabel;
 
 	return (
 		<>
@@ -130,20 +163,14 @@ export function AgentEmbeddingBlock({
 							<TooltipTrigger asChild>
 								<span
 									role="status"
-									aria-label={t(
-										`agent.embedding.probeStatus.${embProbeStatus}` as "agent.embedding.probeStatus.idle",
-									)}
+									aria-label={probeTooltip}
 									className={cn(
 										"size-1.5 shrink-0 rounded-full",
 										embProbeDotClass(embProbeStatus),
 									)}
 								/>
 							</TooltipTrigger>
-							<TooltipContent>
-								{t(
-									`agent.embedding.probeStatus.${embProbeStatus}` as "agent.embedding.probeStatus.idle",
-								)}
-							</TooltipContent>
+							<TooltipContent>{probeTooltip}</TooltipContent>
 						</Tooltip>
 						<Button
 							type="button"

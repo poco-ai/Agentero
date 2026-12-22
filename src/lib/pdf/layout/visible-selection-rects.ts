@@ -6,6 +6,7 @@
  * note chip, and the tint drawn while that chip is open follow these boxes.
  */
 
+import type { Rect } from "@embedpdf/models";
 import { clamp01 } from "@/lib/core/math";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import { groupReadingLines } from "@/lib/pdf/layout/reading-order";
@@ -26,6 +27,15 @@ export type PageFrame = {
 };
 
 export type VisibleSelectionPage = {
+	/** The source boxes locate a sentence, while the user selected only part of it. */
+	sourceHint?: boolean;
+	/** Transient input for a deferred lookup on save, never stored in the mark. */
+	sourcePair?: {
+		source: string;
+		translated: string;
+		selected: string;
+		glyphs: readonly Rect[];
+	};
 	/** 0-based page index, same as EmbedPDF. */
 	pageIndex: number;
 	rects: PdfAskNormalizedRect[];

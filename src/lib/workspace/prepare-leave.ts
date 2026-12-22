@@ -1,7 +1,7 @@
-import { accountSurfaceEnabled } from "@/features/account/visibility";
 import i18n from "@/i18n";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifyReminder } from "@/lib/core/notify";
+import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { currentVaultSession } from "@/lib/vault/store";
 import { getSidebarDocuments } from "./sidebar-documents";
@@ -157,7 +157,11 @@ async function flush(ids: string[] | undefined, active: () => boolean) {
 	return !hasUnsavedChanges(participants(ids));
 }
 
-type PendingLeave = { ids?: string[]; result: Promise<boolean> };
+type PendingLeave = {
+	ids?: string[];
+	committing: boolean;
+	result: Promise<boolean>;
+};
 const pending = new Map<string, PendingLeave>();
 
 function overlaps(ids?: string[]) {
@@ -181,8 +185,11 @@ export function prepareLeave(
 		viewIds && [...viewIds].sort(),
 	]);
 	const existing = pending.get(key);
-	if (existing && !commit && viewIds) return existing.result;
-	if (overlaps(viewIds)) return Promise.resolve(false);
+	// A completed trash operation may have deliberately retained a dirty view.
+	// Its result cannot authorize an independent close of the same view.
+	if (existing && !existing.committing && !commit && viewIds)
+		return existing.result;
+	if (existing || overlaps(viewIds)) return Promise.resolve(false);
 	const remote = !!session.vaultPath && isRemoteVaultHandle(session.vaultPath);
 	const request: Promise<boolean> = Promise.resolve().then(async () => {
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +219,6 @@ export function prepareLeave(
 			pending.delete(key);
 		}
 	});
-	pending.set(key, { ids: viewIds, result: request });
+	pending.set(key, { ids: viewIds, committing: !!commit, result: request });
 	return request;
 }

@@ -3,12 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import {
 	type DoctorReport,
 	doctorApplyVisualMarks,
 	type VisualMarkCandidate,
 } from "@/lib/doctor/api";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { DoctorSection } from "./doctor-sections";
 
 type VisualMarkDraft = VisualMarkCandidate & { selected: boolean };

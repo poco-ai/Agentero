@@ -4,13 +4,15 @@
  * localStorage, same pattern as the Zotero dialog options
  * (`motif.zotero.opts`).
  */
+
 import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const STORAGE_KEY = "agentero-paper-export-prefs.v1";
+const STORAGE_KEY = STORAGE_KEYS.paperExportPreferences;
 
 /** Panel output formats (local, offline). */
 export type PaperExportFormat = "bibtex" | "text";

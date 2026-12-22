@@ -15,11 +15,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import {
 	Tooltip,
 	TooltipContent,
@@ -27,9 +26,9 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { PromptImage } from "@/lib/agent";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import {
 	compareLayoutReadingOrder,
 	dedupeLayoutRegions,

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { bridgeRpc } from "@/lib/bridge/client";
 import type {
 	SearchHit_Serialize,
 	VaultSearchResult_Serialize,
-} from "@/lib/core/bindings";
-import { notifyError } from "@/lib/core/notify";
+} from "@/generated/bindings";
+import { bridgeRpc } from "@/lib/bridge/client";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { notifyError } from "@/lib/platform/notify";
 import { MobileSheet } from "./mobile-sheet";
 
 export function MobileVaultResults({

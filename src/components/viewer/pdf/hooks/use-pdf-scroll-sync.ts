@@ -3,8 +3,8 @@ import { useViewportCapability } from "@embedpdf/plugin-viewport/react";
 import type { ZoomLevel } from "@embedpdf/plugin-zoom";
 import { useZoomCapability } from "@embedpdf/plugin-zoom/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { usePdfTranslationSourceId } from "@/hooks/use-pdf-document-surface";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
-import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import {
 	alignScrollSyncFrom,
 	beginZoomSync,

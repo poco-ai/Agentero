@@ -7,14 +7,15 @@ import { useTranslation } from "react-i18next";
 import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context";
 import { ExternalLinkElement } from "@/components/editor/nodes/inline/external-link-popover";
 import { linkClassName } from "@/components/editor/nodes/inline/link-styles";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {
 	cleanCitationHref,
 	isAgentCitationHref,
 	isVaultPdfHref,
 } from "@/lib/agent/citation-href";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	isVaultLocalMarkdownLink,
 	navFromResolvedLink,
@@ -23,7 +24,6 @@ import {
 	WIKI_HREF_PREFIX,
 	wikiFragmentSuffix,
 } from "@/lib/wiki";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import { openCitation, openHtmlPreviewLink } from "@/lib/workspace/actions";
 
 type LinkEl = TElement & {

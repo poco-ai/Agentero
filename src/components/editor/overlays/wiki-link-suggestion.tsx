@@ -19,15 +19,12 @@ import {
 	type CompletionMenuController,
 	useCompletionMenu,
 } from "@/components/editor/hooks/use-completion-menu";
-import { ViewportFloating } from "@/components/ui/viewport-floating";
+import { ViewportFloating } from "@/components/shared/viewport-floating";
 import { useDebouncedCallback } from "@/hooks/use-debounce";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import {
 	annotationSnippet,
 	listPaperAnnotationSummaries,
-	paperAbsFromSourceFile,
-	paperAbsFromWikiTarget,
-	paperAbsFromWorkspaceTab,
-	pdfTabIdForPaper,
 	truncateAnnotationPreview,
 } from "@/lib/pdf/annotation-ref";
 import { annotationsStore } from "@/lib/pdf/annotations-store";
@@ -37,6 +34,10 @@ import {
 	searchWikiLinks,
 	type WikiSearchCandidate,
 } from "@/lib/wiki";
+import {
+	paperAbsFromSourceFile,
+	paperAbsFromWikiTarget,
+} from "@/lib/wiki/annotation-link";
 import {
 	addRecentWikiCandidate,
 	findWikiCompletionMatch,
@@ -54,7 +55,6 @@ import {
 	wikiTabContinuesCompletion,
 	wikiTabKeepsSourceDraft,
 } from "@/lib/wiki/completion";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import { loadPdfHeadingCandidates } from "@/lib/wiki/pdf-anchor-completion";
 import {
 	isWikiLinkDraftText,
@@ -64,6 +64,10 @@ import {
 	wikiLinkToMarkdown,
 } from "@/lib/wiki/wikilink-model";
 import { getActiveTabId, getTabs, workspaceStore } from "@/lib/workspace/store";
+import {
+	paperAbsFromWorkspaceTab,
+	pdfTabIdForPaper,
+} from "@/lib/workspace/tabs/paper";
 
 export type WikiCompletionDraft = {
 	raw: string;

@@ -11,7 +11,7 @@ import {
 	type ExplicitWritingProject,
 	explicitWritingProjectForPath,
 	writingLibraryRelative,
-} from "@/lib/writing/project-manifest";
+} from "@/lib/vault/writing-manifest";
 import { writingProjectOwner } from "@/lib/writing/project-target";
 import { writingHistoryProjectRel } from "@/lib/writing/session";
 import { writingTreeStore } from "@/lib/writing/tree-target";

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FsDirEntry } from "@/lib/core/bindings";
+import type { FsDirEntry } from "@/generated/bindings";
 
 // A remote (SSH) vault tree is built renderer-side through `remoteList`, so
 // the sync-store hiding rule lives in `lib/vault/tree.ts`. Fake the session

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 use tokio::process::Command;
 
 /// Event name follows the `domain:event` convention.
@@ -288,7 +288,10 @@ impl McpTunnelController {
             Err(_) => return,
         };
         if let Some(app) = app {
-            let _ = app.emit(MCP_TUNNEL_STATUS_EVENT, &status);
+            let _ = crate::app::events_contract::emit_global(
+                &app,
+                &crate::app::events_contract::McpTunnelStatusEvent(status),
+            );
         }
     }
 

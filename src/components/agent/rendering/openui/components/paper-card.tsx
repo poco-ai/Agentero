@@ -2,8 +2,8 @@
 
 import type { ElementNode } from "@openuidev/lang-core";
 import { useTranslation } from "react-i18next";
+import { MathText } from "@/components/shared/math-text";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MathText } from "@/components/ui/math-text";
 import { isOpenUiSourceTarget } from "@/lib/agent/openui/source";
 import { cn } from "@/lib/core/utils";
 import { useOpenUiSource } from "../source-context";

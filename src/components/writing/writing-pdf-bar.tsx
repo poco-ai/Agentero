@@ -5,6 +5,8 @@
 import {
 	Check,
 	ChevronDown,
+	Download,
+	ExternalLink,
 	History,
 	Loader2,
 	MonitorPlay,
@@ -25,29 +27,39 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WritingProblems } from "@/components/writing/writing-problems";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { commands } from "@/generated/bindings";
 import {
 	useWritingProject,
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
-import { commands } from "@/lib/core/bindings";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { normalizePath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
+import { cancelTask } from "@/lib/jobs/tasks";
+import { callCommandResult } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isTauri } from "@/lib/platform/tauri";
 import { ensureTexBuildEvents, texBuildStore } from "@/lib/tex/build-state";
-import { rememberTexEngine } from "@/lib/tex/engine";
-import { getVaultPath } from "@/lib/vault/store";
-import { compileTexProject } from "@/lib/workspace/actions";
 import {
+	canInstallLatexRuntime,
 	cleanTexAuxFiles,
 	engineChoiceForRoot,
 	initTexEngines,
+	installLatexRuntimeInBackground,
+	latexDownloadUrl,
 	type TexEngineChoice,
 	texCompileStore,
-} from "@/lib/workspace/tex-compile";
+} from "@/lib/tex/compile-store";
+import { rememberTexEngine } from "@/lib/tex/engine";
+import { getVaultPath } from "@/lib/vault/store";
+import {
+	isWritingCompiler,
+	setWritingProjectCompiler,
+} from "@/lib/vault/writing-manifest";
+import { compileTexProject } from "@/lib/workspace/actions";
 import {
 	COMPILE_SUCCESS_FLASH_MS,
 	compileButtonDisplay,
@@ -56,13 +68,10 @@ import {
 } from "@/lib/writing/compile-button";
 import {
 	readLegacyWritingGitHubSyncConfig,
+	subscribeLegacyWritingSync,
 	type WritingGitHubLink,
 	writingGitHubLinkFromConfig,
 } from "@/lib/writing/github";
-import {
-	isWritingCompiler,
-	setWritingProjectCompiler,
-} from "@/lib/writing/project-manifest";
 import {
 	closeWritingHistory,
 	openWritingHistory,
@@ -126,6 +135,13 @@ export function WritingPdfBar({
 	const display = compileButtonDisplay(phase, successFlash);
 	const running = display === "running";
 	const ready = enginesLoading || engines.length > 0;
+	const latexInstallTask = useStore(backgroundTasksStore, (state) =>
+		state.tasks.find(
+			(task) =>
+				task.kind === "latexInstall" &&
+				(task.status === "queued" || task.status === "running"),
+		),
+	);
 	const vault = getVaultPath();
 	const projectRelative = useWritingProjectRelative(vault, rootFile);
 	const projectLookup = useWritingProject(vault, rootFile);
@@ -154,10 +170,7 @@ export function WritingPdfBar({
 		void ensureTexBuildEvents();
 	}, []);
 
-	useEffect(() => {
-		window.addEventListener("storage", refreshLegacySync);
-		return () => window.removeEventListener("storage", refreshLegacySync);
-	}, []);
+	useEffect(() => subscribeLegacyWritingSync(refreshLegacySync), []);
 
 	useEffect(() => {
 		if (
@@ -262,12 +275,12 @@ export function WritingPdfBar({
 			return;
 		}
 		if (!isTauri()) return;
-		const status = await commands.rtexStatus();
-		if (!status.ok || !status.data?.available) {
+		const status = await callCommandResult(() => commands.rtexStatus());
+		if (status.status === "error" || !status.data.available) {
 			notifyError(
-				status.error?.message ??
-					status.data?.error ??
-					t("fileTree.livePreviewUnavailable"),
+				(status.status === "error"
+					? status.error.message
+					: status.data.error) ?? t("fileTree.livePreviewUnavailable"),
 			);
 			return;
 		}
@@ -328,14 +341,14 @@ export function WritingPdfBar({
 							size="sm"
 							className="rounded-l-none border-l border-primary-foreground/25 px-1.5"
 							aria-label={t("writing.compileMenu")}
-							disabled={!ready}
+							disabled={enginesLoading}
 						>
 							<ChevronDown aria-hidden />
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start">
 						<DropdownMenuItem
-							disabled={running}
+							disabled={!ready || running}
 							onSelect={() => {
 								void compileTexProject(rootFile, "force");
 							}}
@@ -343,7 +356,7 @@ export function WritingPdfBar({
 							{t("latexBuild:rebuild")}
 						</DropdownMenuItem>
 						<DropdownMenuItem
-							disabled={running}
+							disabled={!ready || running}
 							onSelect={() => {
 								void compileTexProject(rootFile, "clean");
 							}}
@@ -351,7 +364,7 @@ export function WritingPdfBar({
 							{t("latexBuild:cleanRebuild")}
 						</DropdownMenuItem>
 						<DropdownMenuItem
-							disabled={running}
+							disabled={!ready || running}
 							onSelect={() => {
 								void cleanTexAuxFiles(rootFile);
 							}}
@@ -370,9 +383,32 @@ export function WritingPdfBar({
 								{t("fileTree.detectingEngines")}
 							</DropdownMenuItem>
 						) : engines.length === 0 ? (
-							<DropdownMenuItem disabled>
-								{t("fileTree.noLatexEngine")}
-							</DropdownMenuItem>
+							canInstallLatexRuntime() ? (
+								<DropdownMenuItem
+									disabled={Boolean(latexInstallTask)}
+									onSelect={() => {
+										void installLatexRuntimeInBackground();
+									}}
+								>
+									{latexInstallTask ? (
+										<Loader2 className="size-4 animate-spin" aria-hidden />
+									) : (
+										<Download className="size-4" aria-hidden />
+									)}
+									<span>
+										{latexInstallTask
+											? t("fileTree.installingTinyTex")
+											: t("fileTree.installTinyTex")}
+									</span>
+								</DropdownMenuItem>
+							) : (
+								<DropdownMenuItem
+									onSelect={() => openExternalUrl(latexDownloadUrl())}
+								>
+									<ExternalLink className="size-4" aria-hidden />
+									<span>{t("fileTree.downloadLatex")}</span>
+								</DropdownMenuItem>
+							)
 						) : (
 							engines.map((engine) => {
 								const selected = engineChoice?.engineId === engine.id;

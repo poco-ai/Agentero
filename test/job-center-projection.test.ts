@@ -3,27 +3,39 @@ import {
 	type BackgroundTaskIcon,
 	backgroundTasksStore,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
+} from "@/lib/jobs/background-tasks";
 import {
 	type JobChangedSnapshot,
 	projectJobToBackgroundTask,
+	reconcileProjectedJobsForVault,
+	registerActiveVaultLookup,
 	startJobCenterExecutorListener,
 	startJobTaskProjection,
 	stopJobCenterExecutorListener,
 	stopJobTaskProjection,
-} from "@/lib/core/job-center";
+} from "@/lib/jobs/job-center";
+import { initialActiveJobs, subscribeJobs } from "@/lib/jobs/job-store";
 import {
 	registerTaskExecutor,
+	startTaskRuntime,
 	type TaskExecutorContext,
-} from "@/lib/core/tasks";
+} from "@/lib/jobs/tasks";
 import { libraryStore } from "@/lib/paper/library-store";
 // Side-effect: register catalog title lookup used by JobCenter subjects.
 import "@/lib/paper/task-label";
 
 const globalWithWindow = globalThis as typeof globalThis & {
-	window?: { setTimeout: typeof setTimeout };
+	window?: {
+		setTimeout: typeof setTimeout;
+		addEventListener: ReturnType<typeof vi.fn>;
+		removeEventListener: ReturnType<typeof vi.fn>;
+	};
 };
-globalWithWindow.window = { setTimeout };
+globalWithWindow.window = {
+	setTimeout,
+	addEventListener: vi.fn(),
+	removeEventListener: vi.fn(),
+};
 
 type FakeListener = (e: {
 	event: string;
@@ -80,35 +92,44 @@ const mocks = vi.hoisted(() => {
 // Renderer jobs are offered to every window; these tests run as the winner.
 mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	status: "ok",
-	data: { ok: true, data: true },
+	data: { ok: true, data: { params: null } },
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => mocks.tauri,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
-	callApi: vi.fn(async () => undefined),
-	// Faithful to the real helper: invoke the bound command and unwrap the
-	// typed-error + ApiResult envelope.
-	callApiResult: vi.fn(
+vi.mock("@/lib/platform/ipc", () => ({
+	// Faithful to the real helper: invoke the bound command and unwrap.
+	callCommand: vi.fn(
 		async (
 			fn: () => Promise<{
 				status: string;
-				error?: string;
-				data: { ok: boolean; data: unknown };
+				error?: { message?: string } | string;
+				data: unknown;
 			}>,
 		) => {
 			const res = await fn();
-			if (res.status === "error") throw new Error(res.error ?? "ipc error");
-			if (!res.data.ok) throw new Error("host error");
-			return res.data.data;
+			if (res.status === "error") {
+				const msg =
+					typeof res.error === "string" ? res.error : res.error?.message;
+				throw new Error(msg ?? "ipc error");
+			}
+			const inner = res.data as { ok?: boolean; data?: unknown } | null;
+			if (inner && typeof inner === "object" && "ok" in inner) {
+				if (!inner.ok) throw new Error("host error");
+				return inner.data;
+			}
+			return res.data;
 		},
 	),
-	callResult: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+	getCurrentWebviewWindow: () => ({ label: "main" }),
+}));
+
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -117,18 +138,17 @@ vi.mock("@/lib/core/bindings", () => ({
 		get: (_target, prop) => {
 			if (typeof prop !== "string") return undefined;
 			const binding = mocks.bindingFor(prop);
-			// Typed specta binding: `listen(cb)` resolves to the UnlistenFn.
-			return {
-				listen: (cb: FakeListener) => {
-					const unlisten = vi.fn(() => {
-						const idx = binding.listeners.indexOf(cb);
-						if (idx >= 0) binding.listeners.splice(idx, 1);
-					});
-					binding.listeners.push(cb);
-					binding.unlistens.push(unlisten);
-					return Promise.resolve(unlisten);
-				},
+			// Typed specta binding: callable for window scope, `listen(cb)` resolves to UnlistenFn.
+			const listen = (cb: FakeListener) => {
+				const unlisten = vi.fn(() => {
+					const idx = binding.listeners.indexOf(cb);
+					if (idx >= 0) binding.listeners.splice(idx, 1);
+				});
+				binding.listeners.push(cb);
+				binding.unlistens.push(unlisten);
+				return Promise.resolve(unlisten);
 			};
+			return Object.assign(() => ({ listen }), { listen });
 		},
 	}),
 }));
@@ -203,6 +223,7 @@ function task(id: string) {
 
 describe("job task projection", () => {
 	afterEach(async () => {
+		registerActiveVaultLookup(null);
 		stopJobTaskProjection();
 		stopJobCenterExecutorListener();
 		mocks.tauri = false;
@@ -300,7 +321,7 @@ describe("job task projection", () => {
 		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1);
 
 		mocks.emit("jobChanged", {
-			job: layoutJob({ id: "job-exec-1", state: "cancelled" }),
+			job: layoutJob({ id: "job-exec-1", phase: "cancelling" }),
 		});
 		await aborted;
 		expect(contexts[0]?.signal.aborted).toBe(true);
@@ -348,7 +369,7 @@ describe("job task projection", () => {
 		// `job:changed` still projects the owned job in this window's panel.
 		mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
 			status: "ok",
-			data: { ok: true, data: false },
+			data: { ok: true, data: null },
 		});
 		mocks.emit("jobOffer", offer("job-claim-lose", "papers/b"));
 		await flush();
@@ -426,7 +447,7 @@ describe("job task projection", () => {
 				"A Paper",
 			],
 			[
-				{ mode: "localPdf", entries: [{ filePath: "/tmp/a.pdf" }] },
+				{ mode: "localPdf", firstFile: "a.pdf", entriesCount: 1 },
 				"fileUp",
 				"Import PDF",
 				"a.pdf",
@@ -474,7 +495,8 @@ describe("job task projection", () => {
 				id: "job-import-many",
 				params: {
 					mode: "localPdf",
-					entries: [{ filePath: "/tmp/a.pdf" }, { filePath: "/tmp/b.pdf" }],
+					firstFile: "a.pdf",
+					entriesCount: 2,
 				},
 			}),
 		);
@@ -535,7 +557,7 @@ describe("job task projection", () => {
 			paperPath: "",
 			progress: null,
 			phase: "queued",
-			params: { papers: [{ path: "papers/a" }, { path: "papers/b" }] },
+			params: { papersCount: 2 },
 		} as JobChangedSnapshot);
 		expect(task("job-refresh-1")?.kind).toBe("metadataRefresh");
 		expect(task("job-refresh-1")?.title).toBe("Sync publication info");
@@ -549,11 +571,214 @@ describe("job task projection", () => {
 			paperPath: "",
 			progress: 50,
 			phase: "1 / 2 · 1 updated · 0 failed · 0 not found",
-			params: { papers: [{ path: "papers/a" }, { path: "papers/b" }] },
+			params: { papersCount: 2 },
 		} as JobChangedSnapshot);
 		expect(task("job-refresh-1")?.progress).toBe(50);
 		expect(task("job-refresh-1")?.detail).toBe(
 			"1 / 2 · 1 updated · 0 failed · 0 not found",
 		);
+	});
+
+	it("recovers initialActiveJobs after a transient jobActiveSnapshot failure", async () => {
+		mocks.tauri = true;
+		const activeJob = layoutJob({ id: "job-recover-1", state: "running" });
+		mocks
+			.commandSpy("jobActiveSnapshot")
+			.mockRejectedValueOnce(new Error("host busy"))
+			.mockResolvedValueOnce({
+				status: "ok",
+				data: { ok: true, data: { watermark: 0, jobs: [activeJob] } },
+			});
+		const unsub = subscribeJobs(() => undefined);
+		try {
+			await flush();
+			// Second call retries jobActiveSnapshot instead of staying permanently rejected.
+			const jobs = await initialActiveJobs();
+			expect(jobs.map((j) => j.id)).toEqual(["job-recover-1"]);
+		} finally {
+			unsub();
+		}
+	});
+
+	it("ref-counts startTaskRuntime across overlapping mounts and unmounts", async () => {
+		mocks.tauri = true;
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
+			status: "ok",
+			data: { ok: true, data: { watermark: 0, jobs: [] } },
+		});
+		const disposeA = startTaskRuntime();
+		const disposeB = startTaskRuntime();
+		await flush();
+		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(1);
+		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1);
+
+		// First unmount keeps the runtime active; double-dispose is idempotent.
+		disposeA();
+		disposeA();
+		await flush();
+		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(1);
+		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1);
+
+		// Final unmount tears down listeners.
+		disposeB();
+		await flush();
+		expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(0);
+		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(0);
+	});
+
+	it("drops out-of-order and duplicate job snapshots using monotonic seq", async () => {
+		mocks.tauri = true;
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
+			status: "ok",
+			data: { ok: true, data: { watermark: 0, jobs: [] } },
+		});
+		const seen: Array<{ seq: number; progress: number | null | undefined }> =
+			[];
+		const unsub = subscribeJobs((job) => {
+			if (job.id === "job-seq-1") {
+				seen.push({ seq: job.seq, progress: job.progress });
+			}
+		});
+		try {
+			await flush();
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 5, progress: 50 }),
+			});
+			// Stale out-of-order progress tick (seq 3 < 5) and duplicate (seq 5 <= 5) drop.
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 3, progress: 20 }),
+			});
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 5, progress: 50 }),
+			});
+			// Strictly newer tick advances.
+			mocks.emit("jobChanged", {
+				job: layoutJob({ id: "job-seq-1", seq: 6, progress: 80 }),
+			});
+			expect(seen).toEqual([
+				{ seq: 5, progress: 50 },
+				{ seq: 6, progress: 80 },
+			]);
+		} finally {
+			unsub();
+		}
+	});
+
+	it("rejects foreign-vault offers before claiming and isolates HUD rows across vault switches", async () => {
+		mocks.tauri = true;
+		let activeVault: string | null = "/vault-a";
+		registerActiveVaultLookup(() => activeVault);
+
+		const executed: string[] = [];
+		registerTaskExecutor("layoutAnalyze", async (ctx) => {
+			executed.push(ctx.jobId);
+		});
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
+			status: "ok",
+			data: {
+				ok: true,
+				data: {
+					watermark: 2,
+					jobs: [
+						layoutJob({
+							id: "job-vault-b-running",
+							vaultId: "/vault-b",
+							vaultPath: "/vault-b",
+							state: "running",
+							seq: 2,
+						}),
+					],
+				},
+			},
+		});
+
+		startJobCenterExecutorListener();
+		startJobTaskProjection();
+		await flush();
+
+		// Initial claimRunningJobOffers must not claim Vault B's running job while Vault A is active.
+		expect(mocks.commandSpy("jobRendererClaim")).not.toHaveBeenCalled();
+		expect(task("job-vault-b-running")).toBeUndefined();
+
+		// Direct offer for Vault B is rejected before claim; offer for Vault A claims and runs.
+		mocks.emit("jobOffer", {
+			jobId: "job-offer-b",
+			kind: "layoutAnalyze",
+			vaultPath: "/vault-b",
+			paperPath: "papers/b",
+			force: false,
+			params: null,
+		});
+		mocks.emit("jobOffer", {
+			jobId: "job-offer-a",
+			kind: "layoutAnalyze",
+			vaultPath: "/vault-a",
+			paperPath: "papers/a",
+			force: false,
+			params: null,
+		});
+		await flush();
+		expect(executed).toEqual(["job-offer-a"]);
+
+		// Project active Vault A job + global modelDownload job.
+		mocks.emit("jobChanged", {
+			job: layoutJob({
+				id: "job-vault-a-active",
+				vaultId: "/vault-a",
+				vaultPath: "/vault-a",
+				state: "running",
+				seq: 3,
+			}),
+		});
+		mocks.emit("jobChanged", {
+			job: modelJob({
+				id: "job-global-model",
+				vaultId: "",
+				vaultPath: "",
+				state: "running",
+				seq: 4,
+			}),
+		});
+		expect(task("job-vault-a-active")).toBeDefined();
+		expect(task("job-global-model")).toBeDefined();
+		expect(task("job-vault-b-running")).toBeUndefined();
+
+		// Vault switch clears Vault A rows, preserves global modelDownload, and projects Vault B active jobs.
+		reconcileProjectedJobsForVault(null);
+		expect(task("job-vault-a-active")).toBeUndefined();
+		expect(task("job-global-model")).toBeDefined();
+
+		activeVault = "/vault-b";
+		reconcileProjectedJobsForVault("/vault-b");
+		expect(task("job-vault-a-active")).toBeUndefined();
+		expect(task("job-global-model")).toBeDefined();
+		expect(task("job-vault-b-running")).toBeDefined();
+	});
+
+	it("skips HUD projection, progress listener, and running-offer recovery in popout mode", async () => {
+		mocks.tauri = true;
+		mocks.commandSpy("jobActiveSnapshot").mockResolvedValue({
+			status: "ok",
+			data: {
+				ok: true,
+				data: {
+					watermark: 0,
+					jobs: [layoutJob({ id: "job-popout-skip", state: "running" })],
+				},
+			},
+		});
+		const dispose = startTaskRuntime({
+			projectHud: false,
+			claimExisting: false,
+		});
+		try {
+			await flush();
+			expect(mocks.bindingFor("jobOffer").listeners).toHaveLength(1);
+			expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(0);
+			expect(mocks.bindingFor("jobProgress").listeners).toHaveLength(0);
+			expect(mocks.commandSpy("jobRendererClaim")).not.toHaveBeenCalled();
+		} finally {
+			dispose();
+		}
 	});
 });

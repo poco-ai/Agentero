@@ -3,16 +3,12 @@ import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useStore } from "zustand";
+import i18n from "@/app/bootstrap/i18n";
 import { RightSidebar } from "@/components/shell/right-sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DocumentContent } from "@/components/workspace/doc-view";
-import i18n from "@/i18n";
-import * as tauri from "@/lib/core/tauri";
 import { resetWorkspaceLayoutCacheForTests } from "@/lib/layout";
-import {
-	openOrActivateSidebarTarget,
-	switchSidebarPaperNote,
-} from "@/lib/shell/sidebar-tabs";
+import * as tauri from "@/lib/platform/tauri";
 import { uiStore } from "@/lib/shell/ui-store";
 import { readVaultFile, writeVaultFile } from "@/lib/vault/fs";
 import {
@@ -25,6 +21,10 @@ import { moveVaultPath } from "@/lib/wiki";
 import { persistFile } from "@/lib/workspace/persistence";
 import { getSidebarDocuments } from "@/lib/workspace/sidebar-documents";
 import { sidebarFileTarget } from "@/lib/workspace/sidebar-files";
+import {
+	openOrActivateSidebarTarget,
+	switchSidebarPaperNote,
+} from "@/lib/workspace/sidebar-tabs";
 import { getTabs, setTabs, workspaceStore } from "@/lib/workspace/store";
 import { createPlaceholderTab } from "@/lib/workspace/tabs/model";
 import { loadTabResources } from "@/lib/workspace/tabs/resources";
@@ -67,6 +67,10 @@ vi.mock("@/lib/vault/fs", async (original) => ({
 	...(await original<typeof import("@/lib/vault/fs")>()),
 	readVaultFile: vi.fn(),
 	writeVaultFile: vi.fn(),
+	commitVaultText: async (path: string, _expected: string, content: string) => {
+		await writeVaultFile(path, content);
+		return true;
+	},
 }));
 // The rail reads a note it swaps to through the same file guard as the app.
 vi.mock("@tauri-apps/plugin-fs", async (original) => ({

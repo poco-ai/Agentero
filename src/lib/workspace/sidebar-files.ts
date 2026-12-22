@@ -1,19 +1,19 @@
 import { lstat, stat } from "@tauri-apps/plugin-fs";
+import { commands, type HtmlPreviewGrant } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands, type HtmlPreviewGrant } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
 import {
 	basenameOf,
 	dirnameOf,
 	normalizeLocalPath,
 	normalizePath,
 } from "@/lib/core/path";
-import { isPaperDirectory, paperDirFromPath } from "@/lib/paper/detect";
 import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
+import { callCommand } from "@/lib/platform/ipc";
 import { isResearchTablePath } from "@/lib/research-table/model";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";
+import { isPaperDirectory, paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isMarkdownPath, isTextOpenable } from "@/lib/vault/path-kinds";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
@@ -425,9 +425,7 @@ export async function readSidebarFile(
 	switch (target.kind) {
 		case "html":
 			return {
-				htmlGrant: await callApiResult(() =>
-					commands.htmlPreviewGrant({ path }),
-				),
+				htmlGrant: await callCommand(() => commands.htmlPreviewGrant({ path })),
 			};
 		case "notes":
 			try {

@@ -1,5 +1,6 @@
-import { commands } from "@/lib/core/bindings";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 /** In-flight / completed fs-scope grants, keyed by normalized vault root. */
@@ -22,8 +23,7 @@ export function ensureLocalFsScope(rootPath: string | null): Promise<void> {
 	const key = rootPath.replace(/[\\/]+$/, "");
 	let pending = fsScopeGrants.get(key);
 	if (!pending) {
-		pending = commands
-			.vaultAllowFsScope(key)
+		pending = callCommand(() => commands.vaultAllowFsScope(key))
 			.then(() => undefined)
 			.catch(() => {
 				// Best-effort: the static scope may already cover it; the actual

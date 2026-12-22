@@ -11,7 +11,7 @@ import {
 	listenPairPending,
 	type PairPendingEvent,
 } from "@/lib/bridge/client";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 
 const disconnected: BridgeClientStatus = { connected: false, paired: false };
 
@@ -22,7 +22,10 @@ export function useBridgeStatus() {
 	const [phase, setPhase] = useState<BridgeProgressPhase>();
 	const [resuming, setResuming] = useState(false);
 	const [paused, setPaused] = useState(false);
-	const [pairing, setPairing] = useState<{ offer: string | null } | null>(null);
+	const [pairing, setPairing] = useState<{
+		offer: string | null;
+		canRestore?: boolean;
+	} | null>(null);
 	const previous = useRef<BridgeClientStatus | null>(null);
 	const revision = useRef(0);
 
@@ -110,7 +113,11 @@ export function useBridgeStatus() {
 
 	const connect = async (offerUrl: string, deviceName: string) => {
 		const id = ++revision.current;
+		// A launch URL may arrive before resume. Snapshot the old pairing only
+		// when the user actually starts a connection.
 		previous.current ??= status;
+		const canRestore = previous.current.paired;
+		setPairing((current) => current && { ...current, canRestore });
 		setPairPending(null);
 		setPhase(undefined);
 		try {

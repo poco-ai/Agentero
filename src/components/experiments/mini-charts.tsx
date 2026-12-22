@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { MetricPoint, PrimaryMetric } from "@/lib/core/bindings";
+import type { MetricPoint, PrimaryMetric } from "@/generated/bindings";
 import { cn } from "@/lib/core/utils";
 import type { LabRun } from "@/lib/experiments/lab-store";
 

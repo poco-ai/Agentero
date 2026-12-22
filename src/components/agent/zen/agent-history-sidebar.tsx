@@ -81,19 +81,21 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useVaultStore } from "@/hooks/use-app-stores";
+import {
+	useSessionMetaStore,
+	useVaultStore,
+	useZenStore,
+} from "@/hooks/use-app-stores";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
 import {
 	type AcpSessionInfo,
 	type AgentTemplate,
 	deleteSession,
 } from "@/lib/agent/api";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	rememberDismissedAcpSession,
 	setUserHistoryTitle,
 } from "@/lib/agent/history-title-cache";
-import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import {
@@ -105,13 +107,14 @@ import {
 	type SessionSortMode,
 	sessionMetaKey,
 	sessionMetaStore,
-	useSessionMetaStore,
 } from "@/lib/agent/session-meta-store";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
-import { useZenStore, zenStore } from "@/lib/agent/zen-store";
-import { notifyError } from "@/lib/core/notify";
+import { zenStore } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 import { vaultDisplayName } from "@/lib/vault";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 
 type SidebarSessionRow = {
 	key: string;

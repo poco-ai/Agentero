@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ZhihuSearchItem } from "@/lib/core/bindings";
+import type { ZhihuSearchItem } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { loadSettings } from "@/lib/settings";
 import { searchZhihuDiscussions } from "@/lib/zhihu";
 

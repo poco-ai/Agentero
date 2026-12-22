@@ -34,11 +34,12 @@ import { WikiAnnotationEmbed } from "@/components/editor/embeds/wiki-annotation-
 import { useMarkdownExportMode } from "@/components/editor/markdown-export-mode-context";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useInView } from "@/hooks/use-in-view";
+import { useUiScale } from "@/hooks/use-ui-scale";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import { errorText } from "@/lib/core/error";
 import { createKeyedCache } from "@/lib/core/keyed-cache";
 import { cn } from "@/lib/core/utils";
 import type { AnnotationRefKind } from "@/lib/pdf/annotation-ref";
-import { useUiScale } from "@/lib/settings";
 import { joinVaultPath } from "@/lib/vault";
 import {
 	navFromResolvedLink,
@@ -52,7 +53,6 @@ import {
 	wikiEmbedResponseKind,
 } from "@/lib/wiki/embed";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
-import { useWikiNav } from "@/lib/wiki/nav-context";
 import { subscribeWikiEmbedRetry } from "@/lib/wiki/store";
 import type { WikiSlateNode } from "@/lib/wiki/wikilink-model";
 import { isImagePath } from "@/lib/workspace/viewer";

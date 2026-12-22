@@ -30,10 +30,10 @@ import {
 } from "@/components/ui/tooltip";
 import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { cn } from "@/lib/core/utils";
-import { moveFeatureToWindow } from "@/lib/shell/leaf";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import type { LayoutMode } from "@/lib/shell/ui-store";
 import { openPalette } from "@/lib/shell/ui-store";
+import { moveFeatureToWindow } from "@/lib/workspace/leaf";
 
 type TitleBarProps = {
 	isMacDesktop: boolean;

@@ -9,34 +9,37 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/shared/empty-state";
 import { SidebarBrowserAnnotations } from "@/components/shell/sidebar-browser-annotations";
 import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookies";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { useUiStore } from "@/hooks/use-app-stores";
-import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import {
 	commands,
 	type SidebarBrowserCommand,
 	type SidebarBrowserState,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
+import { useUiStore } from "@/hooks/use-app-stores";
+import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { openExternalUrl } from "@/lib/core/open-external";
-import {
-	type SidebarPanelParams,
-	updateSidebarBrowser,
-} from "@/lib/shell/sidebar-tabs";
+import { callCommandResult } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	NATIVE_WEBVIEW_OVERLAY_SELECTOR,
 	sidebarBrowserUrl,
 	supportsSidebarBrowser,
 } from "@/lib/web-view/sidebar-browser-url";
 import { DOCKVIEW_DRAGGING_CLASS } from "@/lib/workspace/dockview-drag-selection";
+import {
+	type SidebarPanelParams,
+	updateSidebarBrowser,
+} from "@/lib/workspace/sidebar-tabs";
 
 async function browserCommand(viewId: string, command: SidebarBrowserCommand) {
-	const result = await commands.sidebarBrowserCommand(viewId, command);
-	if (result.status === "error") throw new Error(result.error);
+	const result = await callCommandResult(() =>
+		commands.sidebarBrowserCommand(viewId, command),
+	);
+	if (result.status === "error") throw new Error(result.error.message);
 	return result.data;
 }
 
@@ -170,8 +173,10 @@ export function SidebarBrowserPanel({
 					obscured() &&
 					!annotationPreview.current
 				) {
-					const result = await commands.sidebarBrowserSnapshot(api.id);
-					if (result.status === "error") throw new Error(result.error);
+					const result = await callCommandResult(() =>
+						commands.sidebarBrowserSnapshot(api.id),
+					);
+					if (result.status === "error") throw new Error(result.error.message);
 					if (result.data) {
 						const image = new Image();
 						image.src = `data:${result.data.mimeType};base64,${result.data.data}`;

@@ -25,12 +25,12 @@ import type {
 	InstructionAction,
 	InstructionPackage,
 	InstructionPlan,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
 import { basenameOf, displayPath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import { instructionGroups, vaultInstructions } from "@/lib/vault/instructions";
 import { InstructionPreview } from "./instruction-preview";
 

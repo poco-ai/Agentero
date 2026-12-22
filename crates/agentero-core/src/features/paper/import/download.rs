@@ -114,7 +114,7 @@ impl OpenReviewPdfIssue {
 /// `features::jobs::emit_job_progress`; core emitters share this name.
 pub const JOB_PROGRESS_EVENT: &str = "job:progress";
 
-#[derive(specta::Type, Debug, Clone, Serialize)]
+#[derive(specta::Type, Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetDownloadProgress {
     pub task_id: String,
@@ -286,7 +286,7 @@ impl<'a> AssetProgressAggregator<'a> {
         let (Some(app), Some(payload)) = (self.app, payload) else {
             return;
         };
-        app.emit(JOB_PROGRESS_EVENT, &payload);
+        app.emit(crate::app_handle::HostEvent::JobProgress(payload));
     }
 }
 

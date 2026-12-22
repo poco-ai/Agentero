@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	createVaultDirectory,
 	removeVaultPath,
 	vaultPathExists,
 } from "@/lib/vault";
-import { confirmRenamePath } from "@/lib/vault/actions";
 import { refreshTree, vaultStore } from "@/lib/vault/store";
 import { moveVaultPath } from "@/lib/wiki";
+import { confirmRenamePath } from "@/lib/workspace/vault-actions";
 
-vi.mock("@/lib/core/notify", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/core/notify")>();
+vi.mock("@/lib/platform/notify", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/platform/notify")>();
 	return { ...actual, notifyError: vi.fn() };
 });
 

@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const notifyReminder = vi.fn();
 const openSettingsWindow = vi.fn();
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => true,
 }));
-vi.mock("@/lib/core/notify", () => ({
+vi.mock("@/lib/platform/notify", () => ({
 	notifyReminder: (...args: unknown[]) => notifyReminder(...args),
 	setNetworkFailureReporter: vi.fn(),
 }));
@@ -17,15 +17,15 @@ vi.mock("@/i18n", () => ({
 	default: { t: (key: string) => key },
 }));
 
-type ReminderModule = typeof import("@/lib/settings/reminders");
+type ReminderModule = typeof import("@/lib/shell/settings-reminders");
 
 async function load(): Promise<{
-	settingsStore: typeof import("@/lib/settings/react-store").settingsStore;
+	settingsStore: typeof import("@/lib/settings/store").settingsStore;
 	reminders: ReminderModule;
 }> {
 	vi.resetModules();
-	const { settingsStore } = await import("@/lib/settings/react-store");
-	const reminders = await import("@/lib/settings/reminders");
+	const { settingsStore } = await import("@/lib/settings/store");
+	const reminders = await import("@/lib/shell/settings-reminders");
 	return { settingsStore, reminders };
 }
 

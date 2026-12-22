@@ -1,7 +1,7 @@
-import { commands, type OpenWithApp } from "@/lib/core/bindings";
-import { callApiResult } from "@/lib/core/ipc";
+import { commands, type OpenWithApp } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
-export type { OpenWithApp } from "@/lib/core/bindings";
+export type { OpenWithApp } from "@/generated/bindings";
 
 /**
  * Menu rows (file manager, installed editors, terminal), probed once per
@@ -13,7 +13,7 @@ let appsPromise: Promise<OpenWithApp[]> | null = null;
 /** Probe the curated menu list (file manager + installed editors + terminal). */
 export function probeOpenWithApps(): Promise<OpenWithApp[]> {
 	if (!appsPromise) {
-		appsPromise = callApiResult(() => commands.pathOpenWithApps()).catch(
+		appsPromise = callCommand(() => commands.pathOpenWithApps()).catch(
 			(error: unknown) => {
 				appsPromise = null;
 				throw error;
@@ -31,5 +31,5 @@ export async function openPaperFolderWith(
 	appId: string,
 	path: string,
 ): Promise<void> {
-	await callApiResult(() => commands.pathOpenWith(appId, path));
+	await callCommand(() => commands.pathOpenWith(appId, path));
 }

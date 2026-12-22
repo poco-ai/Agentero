@@ -5,14 +5,21 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, EventTarget, Manager};
+use tauri::{AppHandle, Manager};
 
-use crate::app::vault_session::VaultHolders;
+use crate::app::events_contract::{emit_window, WorkspaceCliRequestEvent};
+use crate::core::vault_session::VaultHolders;
 
 type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
 static PENDING: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, ReplySender>>,
 > = std::sync::LazyLock::new(std::sync::Mutex::default);
+
+/// Drop all pending CLI reply channels on app exit so waiting tasks fail fast
+/// instead of hanging until their timeout expires.
+pub(crate) fn shutdown_all() {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
 
 /// Where a request directory was found. A vault mailbox only accepts requests
 /// carrying a live turn token bound to that vault; the config-dir endpoint
@@ -41,7 +48,7 @@ pub async fn workspace_open_source(
     app: AppHandle,
     vault: String,
     source: String,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     use agentero_core::features::context::present_files;
     use tauri_plugin_opener::OpenerExt;
     if !source.starts_with("agentero://cite/") {
@@ -53,7 +60,7 @@ pub async fn workspace_open_source(
             return app
                 .opener()
                 .reveal_item_in_dir(root.join(&files[0].path))
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.to_string().into());
         }
     }
     let request = WorkspaceRequest {
@@ -65,7 +72,7 @@ pub async fn workspace_open_source(
     };
     let value = dispatch(&app, request).await?;
     if let Some(message) = value.get("message").and_then(Value::as_str) {
-        return Err(message.to_owned());
+        return Err(message.into());
     }
     Ok(())
 }
@@ -378,9 +385,9 @@ async fn ask_window(
     let is_doc_close = request.route == "app close" && label.starts_with("doc-");
     let result = async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(if request.route == "app open" { 45 } else { 10 });
+        let event = WorkspaceCliRequestEvent(request.clone());
         loop {
-            app.emit_to(EventTarget::webview_window(window.label()), REQUEST, &request)
-                .map_err(|e| e.to_string())?;
+            emit_window(app, window.label(), &event).map_err(|e| e.to_string())?;
             let response = tokio::time::timeout(Duration::from_millis(300), &mut receiver).await;
             if let Ok(response) = response {
                 let reply = response.map_err(|_| "workspace closed")?;

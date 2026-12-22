@@ -6,6 +6,7 @@
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { basenameOf, normalizePath } from "@/lib/core/path";
+import { resolveTexPdfPath } from "@/lib/tex/compile-store";
 import { inferRequiredEngine, parseTexProgram } from "@/lib/tex/engine";
 import {
 	createVaultDirectory,
@@ -18,8 +19,6 @@ import {
 	writeVaultFile,
 } from "@/lib/vault";
 import { refreshTree } from "@/lib/vault/store";
-import { resolveTexPdfPath } from "@/lib/workspace/tex-compile";
-import { isWritingSourceName } from "@/lib/writing/files";
 import {
 	createWritingDirectory,
 	type ExplicitWritingProject,
@@ -31,7 +30,8 @@ import {
 	type WritingManifest,
 	writeWritingManifest,
 	writingLibraryRelative,
-} from "@/lib/writing/project-manifest";
+} from "@/lib/vault/writing-manifest";
+import { isWritingSourceName } from "@/lib/writing/files";
 import { writingProjectOwner } from "@/lib/writing/project-target";
 import {
 	type WritingTemplateId,

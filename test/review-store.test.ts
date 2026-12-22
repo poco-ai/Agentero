@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
 	clearPendingDiffRequest,
 	clearReviewVaultState,
-	openFileInSidebarDiff,
 	pendingStatusByAbsPath,
 	reviewStore,
 } from "@/lib/review/store";
+import { openFileInSidebarDiff } from "@/lib/workspace/sidebar-tab-actions";
 
 describe("reviewStore", () => {
 	beforeEach(() => {

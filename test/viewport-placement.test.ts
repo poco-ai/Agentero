@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeViewportFloating } from "@/lib/core/viewport-placement";
+import { placeViewportFloating } from "@/lib/platform/viewport-placement";
 
 const VIEWPORT = { height: 640, width: 900 };
 const EDGE = 8;

@@ -1,14 +1,20 @@
 import { useEffect, useRef } from "react";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
 import {
+	isLauncherShortcut,
+	type LauncherShortcutId,
 	resolveShortcutId,
 	type ShortcutId,
+	shortcutAnchorAvailable,
 	shortcutBelongsToTextField,
 } from "@/lib/shell/shortcuts";
 import { activeMarkdownEditorId } from "@/lib/workspace/markdown-source-toggle";
 
 /** One handler per global keyboard shortcut. */
-export type ShortcutHandlers = Record<ShortcutId, () => void>;
+export type ShortcutHandlers = Record<
+	Exclude<ShortcutId, LauncherShortcutId>,
+	() => void
+>;
 
 /**
  * Shortcuts that act on the vault file tree and make no sense anywhere else.
@@ -101,6 +107,18 @@ export function useAppShortcuts(
 			// ⌘← / ⇧⌘← line jumps, ⌘X/⌘V native cut/paste, ⌥A composed chars,
 			// ⌘B bold. The shared helper owns that id/target decision.
 			if (shortcutBelongsToTextField(id, event)) return;
+
+			// The active launcher's buttons own their actions and availability.
+			// Leave the chord alone when its card isn't offered.
+			if (isLauncherShortcut(id)) {
+				const button = document.querySelector<HTMLButtonElement>(
+					`button[data-shortcut="${id}"]`,
+				);
+				if (!button || !shortcutAnchorAvailable(button)) return;
+				event.preventDefault();
+				if (!event.repeat) button.click();
+				return;
+			}
 
 			// File-tree shortcuts only apply on the tree's own surface. Elsewhere
 			// the event must reach the platform so the focused viewer still gets

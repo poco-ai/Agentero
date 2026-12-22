@@ -10,10 +10,11 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { initNotifySink } from "@/app/bootstrap/notify-sink";
 import { BackfillPrompt } from "@/components/paper/backfill-prompt";
 import { DoctorBackfillSection } from "@/components/settings/panes/doctor-backfill-section";
+import type { BackfillPreview } from "@/generated/bindings";
 import { showBackfillPromptToast } from "@/hooks/use-paper-backfill-prompt";
-import type { BackfillPreview } from "@/lib/core/bindings";
 import {
 	dismissPaperBackfill,
 	enqueuePaperBackfill,
@@ -27,21 +28,22 @@ const mocks = vi.hoisted(() => ({
 	custom: vi.fn(),
 	dismiss: vi.fn(),
 }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		jobBackfillPreview: mocks.preview,
 		jobBackfillEnqueue: mocks.enqueue,
 	},
 }));
-vi.mock("@/lib/core/ipc", () => ({
-	callApiResult: (fn: () => unknown) => fn(),
+vi.mock("@/lib/platform/ipc", () => ({
+	callCommand: (fn: () => unknown) => fn(),
 }));
 vi.mock("sonner", () => ({
-	toast: { custom: mocks.custom, dismiss: mocks.dismiss },
-}));
-vi.mock("@/lib/core/notify", () => ({
-	notifyError: vi.fn(),
-	notifySuccess: vi.fn(),
+	toast: {
+		custom: mocks.custom,
+		dismiss: mocks.dismiss,
+		error: vi.fn(),
+		success: vi.fn(),
+	},
 }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("react-i18next", () => ({
@@ -51,7 +53,10 @@ vi.mock("react-i18next", () => ({
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // Install the same presenter the main window mounts, so `maybeShowPaperBackfill`
 // reaches the (mocked) sonner toast like it does in the app.
-beforeAll(() => setBackfillPromptPresenter(showBackfillPromptToast));
+beforeAll(() => {
+	initNotifySink();
+	setBackfillPromptPresenter(showBackfillPromptToast);
+});
 afterAll(() => setBackfillPromptPresenter(null));
 const preview: BackfillPreview = {
 	downloadSource: 1,

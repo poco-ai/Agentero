@@ -3,7 +3,7 @@
 import { RangeApi } from "platejs";
 import { createPlatePlugin } from "platejs/react";
 import { WikiLinkElement } from "@/components/editor/nodes/inline/wikilink-node";
-import { normalizeWikiTrigger } from "@/lib/wiki/normalize-wiki-trigger";
+import { normalizeWikiTrigger } from "@/lib/markdown/normalize-wiki-trigger";
 import { isWikiLinkNode, wikiLinkNodeSource } from "@/lib/wiki/wikilink-model";
 
 /**

@@ -4,7 +4,7 @@
 //! decision, and `agent_pi_project_trust_grant` writes the Vault entry when the
 //! user explicitly asks. The global Pi `settings.json` is read-only here.
 
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::features::agent::env::effective_local_agent_env;
 use crate::features::agent::models::AgentTemplate;
 use crate::features::agent::pi_trust::{self, PiProjectTrustStatus};
@@ -56,16 +56,16 @@ pub fn agent_pi_project_trust_status(
     registry: State<'_, AgentRegistry>,
     agent_id: String,
     vault_path: String,
-) -> ApiResult<PiProjectTrustStatus> {
-    let result = (|| {
+) -> Result<PiProjectTrustStatus, CommandError> {
+    let result: Result<_, crate::core::error::AppError> = (|| {
         let env = pi_agent_env(registry.inner(), &agent_id)?;
         let vault = local_vault_path(&vault_path)?;
         let (agent_dir, home) = pi_trust::dirs_from_env(&env, &vault)?;
         pi_trust::status(&vault, &agent_dir, &home)
     })();
     match result {
-        Ok(status) => ApiResult::ok(status),
-        Err(error) => map_err(error),
+        Ok(status) => Ok(status),
+        Err(error) => Err(CommandError::from(error)),
     }
 }
 
@@ -82,8 +82,8 @@ pub fn agent_pi_project_trust_grant(
     queries: State<'_, Arc<crate::features::agent::session::query::AgentQueryPool>>,
     agent_id: String,
     vault_path: String,
-) -> ApiResult<PiProjectTrustStatus> {
-    let result = (|| {
+) -> Result<PiProjectTrustStatus, CommandError> {
+    let result: Result<_, crate::core::error::AppError> = (|| {
         let env = pi_agent_env(registry.inner(), &agent_id)?;
         let vault = local_vault_path(&vault_path)?;
         let (agent_dir, home) = pi_trust::dirs_from_env(&env, &vault)?;
@@ -100,7 +100,7 @@ pub fn agent_pi_project_trust_grant(
         Ok(status)
     })();
     match result {
-        Ok(status) => ApiResult::ok(status),
-        Err(error) => map_err(error),
+        Ok(status) => Ok(status),
+        Err(error) => Err(CommandError::from(error)),
     }
 }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type SimilarityGraph } from "@/lib/core/bindings";
+import { commands, type SimilarityGraph } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 
 import { connectedCandidates } from "./model";
 
@@ -12,9 +12,9 @@ function enrich(vault: string, queries: string[]) {
 	const id = JSON.stringify([vault, queries]);
 	let work = inFlight.get(id);
 	if (!work) {
-		work = callApi(() => commands.libraryGraphEnrich(vault, queries)).finally(
-			() => inFlight.delete(id),
-		);
+		work = callCommand(() =>
+			commands.libraryGraphEnrich(vault, queries),
+		).finally(() => inFlight.delete(id));
 		inFlight.set(id, work);
 	}
 	return work;
@@ -43,7 +43,7 @@ export function useSimilarity(
 			setProgress(0);
 			setExploring(action === "explore");
 			const read = async (extra: string[] = []) => {
-				const graph = await callApi(() =>
+				const graph = await callCommand(() =>
 					commands.librarySimilarityGraph(vault, paths, extra),
 				);
 				if (alive()) {
@@ -69,7 +69,7 @@ export function useSimilarity(
 				if (action === "explore" && origin) {
 					if (queries.includes(origin)) await enrich(vault, [origin]);
 					if (!alive()) return;
-					const candidates = await callApi(() =>
+					const candidates = await callCommand(() =>
 						commands.libraryGraphDiscover(vault, origin),
 					);
 					if (!alive()) return;

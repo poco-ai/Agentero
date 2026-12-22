@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	BackgroundTaskCancelledError,
 	getBackgroundTasksSnapshot,
-} from "@/lib/core/background-tasks";
+} from "@/lib/jobs/background-tasks";
 
 const globalWithWindow = globalThis as typeof globalThis & {
 	window?: { setTimeout: typeof setTimeout };
@@ -65,33 +65,43 @@ const mocks = vi.hoisted(() => {
 // Renderer jobs are offered to every window; these tests run as the winner.
 mocks.commandSpy("jobRendererClaim").mockResolvedValue({
 	status: "ok",
-	data: { ok: true, data: true },
+	data: { ok: true, data: { params: null } },
 });
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => mocks.tauri,
 }));
 
-vi.mock("@/lib/core/ipc", () => ({
-	callApi: vi.fn(async () => undefined),
-	callApiResult: vi.fn(
+vi.mock("@/lib/platform/ipc", () => ({
+	callCommand: vi.fn(
 		async (
 			fn: () => Promise<{
 				status: string;
-				error?: string;
-				data: { ok: boolean; data: unknown };
+				error?: { message?: string } | string;
+				data: unknown;
 			}>,
 		) => {
 			const res = await fn();
-			if (res.status === "error") throw new Error(res.error ?? "ipc error");
-			if (!res.data.ok) throw new Error("host error");
-			return res.data.data;
+			if (res.status === "error") {
+				const msg =
+					typeof res.error === "string" ? res.error : res.error?.message;
+				throw new Error(msg ?? "ipc error");
+			}
+			const inner = res.data as { ok?: boolean; data?: unknown } | null;
+			if (inner && typeof inner === "object" && "ok" in inner) {
+				if (!inner.ok) throw new Error("host error");
+				return inner.data;
+			}
+			return res.data;
 		},
 	),
-	callResult: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+	getCurrentWebviewWindow: () => ({ label: "main" }),
+}));
+
+vi.mock("@/generated/bindings", () => ({
 	commands: new Proxy({} as Record<string, unknown>, {
 		get: (_target, prop) =>
 			typeof prop === "string" ? mocks.commandSpy(prop) : undefined,
@@ -100,17 +110,16 @@ vi.mock("@/lib/core/bindings", () => ({
 		get: (_target, prop) => {
 			if (typeof prop !== "string") return undefined;
 			const binding = mocks.bindingFor(prop);
-			return {
-				listen: (cb: FakeListener) => {
-					const unlisten = vi.fn(() => {
-						const idx = binding.listeners.indexOf(cb);
-						if (idx >= 0) binding.listeners.splice(idx, 1);
-					});
-					binding.listeners.push(cb);
-					binding.unlistens.push(unlisten);
-					return Promise.resolve(unlisten);
-				},
+			const listen = (cb: FakeListener) => {
+				const unlisten = vi.fn(() => {
+					const idx = binding.listeners.indexOf(cb);
+					if (idx >= 0) binding.listeners.splice(idx, 1);
+				});
+				binding.listeners.push(cb);
+				binding.unlistens.push(unlisten);
+				return Promise.resolve(unlisten);
 			};
+			return Object.assign(() => ({ listen }), { listen });
 		},
 	}),
 }));
@@ -137,7 +146,9 @@ vi.mock("@/lib/paper/import/connector", () => ({
 	connectorGetStatus: mocks.restore,
 }));
 vi.mock("@/lib/system/notifications", () => ({ notifySystem: vi.fn() }));
-vi.mock("@/lib/workspace/store", () => ({ currentWindowLabel: () => "main" }));
+vi.mock("@/lib/platform/window-label", () => ({
+	currentWindowLabel: () => "main",
+}));
 
 const handlers = vi.hoisted(() => ({
 	lookup: vi.fn(async () => undefined),
@@ -152,6 +163,8 @@ vi.mock("@/lib/paper/import-actions", () => ({
 	runLookupImportJob: handlers.lookup,
 	runLookupBatchImportJob: handlers.lookupBatch,
 	runSkillImportJob: handlers.skill,
+}));
+vi.mock("@/lib/workspace/papers/local-pdf-import", () => ({
 	runLocalPdfImportJob: handlers.localPdf,
 }));
 
@@ -159,27 +172,31 @@ vi.mock("@/lib/plaza/import", () => ({
 	runPlazaImportJob: handlers.plaza,
 }));
 
-vi.mock("@/lib/paper/coolpapers", () => ({
+vi.mock("@/lib/workspace/papers/coolpapers", () => ({
 	runCoolNotesImportJob: handlers.coolNotes,
 }));
 
 import {
 	startJobCenterExecutorListener,
 	stopJobCenterExecutorListener,
-} from "@/lib/core/job-center";
+} from "@/lib/jobs/job-center";
 import { startConnectorProgressRelay } from "@/lib/paper/import/connector-tasks";
-import { registerImportTaskExecutor } from "@/lib/paper/import/import-tasks";
+import { registerImportTaskExecutor } from "@/lib/workspace/papers/import-tasks";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function offer(jobId: string, kind: string, params: unknown) {
+	mocks.commandSpy("jobRendererClaim").mockResolvedValueOnce({
+		status: "ok",
+		data: { ok: true, data: { params } },
+	});
 	mocks.emit("jobOffer", {
 		jobId,
 		kind,
 		vaultPath: "/vault",
 		paperPath: "papers",
 		force: false,
-		params,
+		params: null,
 	});
 }
 

@@ -16,9 +16,17 @@ import {
 	subscribeTauriFileDrop,
 } from "@/lib/agent/tauri-file-drop";
 import { errorText } from "@/lib/core/error";
-import { dataTransferTypes } from "@/lib/core/file-accept";
-import { notifyError } from "@/lib/core/notify";
 import { dirnameOf } from "@/lib/core/path";
+import { arePaperNotes, isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
+import { notifyError } from "@/lib/platform/notify";
+import type { FileNode } from "@/lib/vault";
+import {
+	dataTransferHasFiles,
+	pdfsFromPaths,
+	resolveDroppedPdfPaths,
+	snapshotDataTransfer,
+} from "@/lib/vault/external-file-drop";
+import { dataTransferTypes } from "@/lib/vault/file-accept";
 import {
 	beginVaultFileDrag,
 	clearVaultFileDragPaths,
@@ -26,15 +34,7 @@ import {
 	VAULT_FILE_DRAG_TYPE,
 	vaultFileDragGeneration,
 	vaultFileDragPaths,
-} from "@/lib/core/vault-file-drag";
-import { arePaperNotes, isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
-import {
-	dataTransferHasFiles,
-	pdfsFromPaths,
-	resolveDroppedPdfPaths,
-	snapshotDataTransfer,
-} from "@/lib/shell/external-file-drop";
-import type { FileNode } from "@/lib/vault";
+} from "@/lib/vault/vault-file-drag";
 import { isVirtualTreePath } from "../tree-helpers";
 import type { TreeCreateDraft, TreeRenameDraft } from "../types";
 

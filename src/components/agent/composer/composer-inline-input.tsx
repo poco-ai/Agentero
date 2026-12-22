@@ -15,19 +15,19 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useOptionalPromptInputAttachments } from "@/components/agent/composer/prompt-input";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import { useImeGuard } from "@/hooks/use-ime-guard";
-import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
-import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/agent/composer-focus";
 import {
 	parseInlineTokenParts,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { decideComposerExternalValueSync } from "@/lib/agent/composer-sync";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
-import { filesFromDataTransfer } from "@/lib/core/file-accept";
-import { isImeKeyboardEvent } from "@/lib/core/ime";
 import { cn } from "@/lib/core/utils";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import { isFeedMentionPath } from "@/lib/plaza/feed-mention";
+import { filesFromDataTransfer } from "@/lib/vault/file-accept";
+import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/workspace/agent/composer-focus";
 
 import {
 	CARET_PAD,

@@ -178,22 +178,24 @@ impl AcademicApi for OpenAlexApi {
 
 async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
     let url = format!(
-        "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}",
+        "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
         urlencoding::encode(doi.trim()),
-        env_mailto()
+        env_mailto(),
+        env_api_key_suffix()
     );
-    let value = client::get_json(&url).await?;
+    let value = get_citation_json(&url).await?;
     map_work(&value).ok_or(ApiError::NotFound)
 }
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {
     let url = format!(
-        "{API_BASE}?search={}&per_page={}&select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}",
+        "{API_BASE}?search={}&per_page={}&select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
         urlencoding::encode(title),
         limit,
-        env_mailto()
+        env_mailto(),
+        env_api_key_suffix()
     );
-    let value = client::get_json(&url).await?;
+    let value = get_citation_json(&url).await?;
     let Some(items) = value.get("results").and_then(|v| v.as_array()) else {
         return Ok(Vec::new());
     };
@@ -283,6 +285,16 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from);
+    let arxiv_id = doi
+        .as_deref()
+        .and_then(arxiv_id_from_text)
+        .or_else(|| landing_url.as_deref().and_then(arxiv_id_from_text))
+        .or_else(|| pdf_url.as_deref().and_then(arxiv_id_from_text));
+    let pdf_url = pdf_url.or_else(|| {
+        arxiv_id
+            .as_deref()
+            .map(|id| format!("https://arxiv.org/pdf/{id}"))
+    });
     let abstract_text = work
         .get("abstract_inverted_index")
         .and_then(|v| v.as_object())
@@ -291,7 +303,7 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
     Some(ApiPaper {
         identifiers: PaperIdentifiers {
             doi,
-            arxiv_id: None,
+            arxiv_id,
             isbn: None,
             pmid: None,
         },
@@ -350,6 +362,27 @@ fn pages_from_biblio(biblio: &Value) -> Option<String> {
         Some(last) if !last.is_empty() && last != first => Some(format!("{first}--{last}")),
         _ => Some(first.to_string()),
     }
+}
+
+/// Extract a bare arXiv identifier from an arXiv DataCite DOI
+/// (`10.48550/arXiv.1706.03762`) or an `arxiv.org/abs|pdf/…` URL.
+fn arxiv_id_from_text(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    for marker in ["10.48550/arxiv.", "arxiv.org/abs/", "arxiv.org/pdf/"] {
+        if let Some(pos) = lower.find(marker) {
+            let tail = &text[pos + marker.len()..];
+            let token: String = tail
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '-'))
+                .collect();
+            let trimmed = token.trim_end_matches(".pdf");
+            let bare = crate::features::scholar_api::identifiers::strip_arxiv_version(trimmed);
+            if bare.len() >= 7 {
+                return Some(bare);
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -1,26 +1,34 @@
-import { ChevronLeft, Inbox, LoaderCircle, Trash2 } from "lucide-react";
+import { ChevronLeft, Inbox, Laptop, LoaderCircle, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { bridgeRpc } from "@/lib/bridge/client";
-import { notifyError } from "@/lib/core/notify";
+import { getBridgePaper } from "@/lib/paper/catalog/bridge";
+import { matchesCatalogPaper } from "@/lib/paper/paths";
+import type { PaperMetadata } from "@/lib/paper/types";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	readJsonStorage,
 	removeStorageKey,
 	writeJsonStorage,
-} from "@/lib/core/storage";
-import type { PaperMetadata } from "@/lib/paper/types";
+} from "@/lib/platform/storage";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { emptyLibraryFilters, filterLibraryPapers } from "./library-filters";
 import { MobileSheet } from "./mobile-sheet";
+
+// The desktop limits the serialized identifier to 2048 UTF-8 bytes.
+function checkedSource(text: string) {
+	return new TextEncoder().encode(text).length <= 2048 ? text : null;
+}
 
 export function normalizeSource(value: string): string | null {
 	const text = value.trim();
 	if (!text || text.length > 2048 || /\s/.test(text)) return null;
 	const doi = text.replace(/^(?:doi:|https?:\/\/(?:dx\.)?doi\.org\/)/i, "");
-	if (/^10\.\d{4,9}\/[^:]+$/i.test(doi)) return doi.toLowerCase();
+	if (/^10\.\d{4,9}\/[^:]+$/i.test(doi))
+		return checkedSource(doi.toLowerCase());
 	const id = text
 		.replace(/^(?:arxiv:|https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/)/i, "")
 		.replace(/\.pdf$/i, "");
@@ -33,8 +41,8 @@ export function normalizeSource(value: string): string | null {
 			url.password
 		)
 			return null;
-		url.hash = "";
-		return url.href;
+		// Fragments can identify a PDF page or a section of a research note.
+		return checkedSource(url.href);
 	} catch {
 		return null;
 	}
@@ -248,8 +256,7 @@ export function MobileInbox({
 			void libraryState.refresh();
 			return;
 		}
-		const matches = (paper: PaperMetadata) =>
-			item.id ? paper.id === item.id : paper.path === item.path;
+		const matches = (paper: PaperMetadata) => matchesCatalogPaper(paper, item);
 		const cached =
 			libraryState.papers.find(matches) ??
 			libraryState.pins.find((pin) => matches(pin.paper))?.paper;
@@ -261,9 +268,7 @@ export function MobileInbox({
 		setOpening(item.text);
 		try {
 			if (!connected || !item.path) throw new Error();
-			const paper = await bridgeRpc<PaperMetadata>("paper_get", {
-				path: item.path,
-			});
+			const paper = await getBridgePaper(item.path);
 			if (!matches(paper)) throw new Error();
 			if (pending.current === item) openPaper(paper);
 		} catch {
@@ -299,7 +304,8 @@ export function MobileInbox({
 				title={t(lookup ? "libraryDesign.searchAll" : "inbox.title")}
 				description={
 					target && (
-						<span className="break-words [overflow-wrap:anywhere]">
+						<span className="flex items-start gap-2 [overflow-wrap:anywhere]">
+							<Laptop className="mt-0.5 size-4 shrink-0" aria-hidden />
 							{target}
 						</span>
 					)
@@ -331,22 +337,39 @@ export function MobileInbox({
 								add();
 							}}
 						>
-							<Input
-								aria-label={t("inbox.source")}
-								value={draft.text}
-								placeholder={t("inbox.source")}
-								autoCapitalize="off"
-								autoCorrect="off"
-								inputMode="url"
-								maxLength={2048}
-								className="h-12 text-base"
-								onChange={(e) => {
-									setInvalid(false);
-									setDrafts([{ ...draft, text: e.target.value }, ...others]);
-								}}
-							/>
+							<label
+								htmlFor="mobile-source"
+								className="grid min-w-0 gap-1.5 font-medium"
+							>
+								{t("inbox.source")}
+								<Input
+									id="mobile-source"
+									aria-invalid={invalid}
+									aria-describedby={invalid ? "mobile-inbox-error" : undefined}
+									value={draft.text}
+									placeholder="10.1234/…   ·   2412.12345   ·   https://…"
+									autoCapitalize="off"
+									autoCorrect="off"
+									inputMode="url"
+									maxLength={2048}
+									className="h-12 rounded-xl font-normal text-base"
+									onChange={(e) => {
+										setInvalid(false);
+										setDrafts([{ ...draft, text: e.target.value }, ...others]);
+									}}
+								/>
+							</label>
+							{invalid && (
+								<p
+									id="mobile-inbox-error"
+									role="alert"
+									className="text-destructive"
+								>
+									{t("inbox.invalid")}
+								</p>
+							)}
 							{source && (
-								<p className="break-all text-muted-foreground">
+								<p className="break-all rounded-xl bg-muted/70 px-3 py-2 text-muted-foreground">
 									{source.startsWith("http")
 										? t("libraryDesign.link")
 										: source.startsWith("10.")
@@ -355,21 +378,21 @@ export function MobileInbox({
 									· {source}
 								</p>
 							)}
-							<Input
-								aria-label={t("inbox.reason")}
-								value={draft.reason}
-								placeholder={t("inbox.reason")}
-								maxLength={500}
-								className="h-11 text-base"
-								onChange={(e) =>
-									setDrafts([{ ...draft, reason: e.target.value }, ...others])
-								}
-							/>
-							{invalid && (
-								<p role="alert" className="text-destructive">
-									{t("inbox.invalid")}
-								</p>
-							)}
+							<label
+								htmlFor="mobile-reason"
+								className="grid min-w-0 gap-1.5 font-medium"
+							>
+								{t("inbox.reason")}
+								<Input
+									id="mobile-reason"
+									value={draft.reason}
+									maxLength={500}
+									className="h-11 rounded-xl font-normal text-base"
+									onChange={(e) =>
+										setDrafts([{ ...draft, reason: e.target.value }, ...others])
+									}
+								/>
+							</label>
 							{!canSend && (
 								<p className="text-muted-foreground">
 									{t(
@@ -380,7 +403,7 @@ export function MobileInbox({
 								</p>
 							)}
 							<Button
-								className="h-auto min-h-11 whitespace-normal text-base"
+								className="h-auto min-h-12 whitespace-normal rounded-xl text-base"
 								type="submit"
 								disabled={!draft.text.trim() || (!duplicate && sending)}
 							>
@@ -588,7 +611,7 @@ function LegacyMatches({
 			)}
 			{rows.map((paper) => (
 				<button
-					key={paper.id}
+					key={paper.path || paper.id}
 					type="button"
 					className="block min-h-11 w-full break-words py-3 text-left"
 					onClick={() => onOpen(paper)}

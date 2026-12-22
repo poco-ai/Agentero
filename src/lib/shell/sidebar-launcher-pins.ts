@@ -5,6 +5,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export const SIDEBAR_LAUNCHER_ITEM_IDS = [
 	"agent",
@@ -26,7 +27,7 @@ export const DEFAULT_PINNED_LAUNCHER_ITEMS: readonly SidebarLauncherItemId[] = [
 ];
 
 export const SIDEBAR_LAUNCHER_PINS_STORAGE_KEY =
-	"agentero-sidebar-launcher-pins-v1";
+	STORAGE_KEYS.sidebarLauncherPins;
 
 const VALID_ITEM_ID_SET = new Set<string>(SIDEBAR_LAUNCHER_ITEM_IDS);
 
@@ -171,13 +172,19 @@ export function reloadPinnedLauncherItems(
 	return next;
 }
 
-if (
-	typeof window !== "undefined" &&
-	typeof window.addEventListener === "function"
-) {
-	window.addEventListener("storage", (event) => {
+/** Subscribe to cross-window `storage` updates for sidebar launcher pins. */
+export function startSidebarLauncherPinsSync(): () => void {
+	if (
+		typeof window === "undefined" ||
+		typeof window.addEventListener !== "function"
+	) {
+		return () => undefined;
+	}
+	const onStorage = (event: StorageEvent) => {
 		if (event.key === SIDEBAR_LAUNCHER_PINS_STORAGE_KEY || event.key === null) {
 			reloadPinnedLauncherItems();
 		}
-	});
+	};
+	window.addEventListener("storage", onStorage);
+	return () => window.removeEventListener("storage", onStorage);
 }

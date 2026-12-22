@@ -26,9 +26,9 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import type { PdfReadingControls } from "@/components/viewer/pdf/types";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN, stepPdfZoom } from "@/lib/pdf/zoom";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { useReaderPosition } from "./mobile-reader-position";
 import {
 	type MobileReaderSource,
@@ -37,7 +37,8 @@ import {
 	type ReaderPdf,
 } from "./reader-source";
 
-const iconButton = "size-[max(44px,2.5rem)] p-0 [&_svg]:size-5";
+const iconButton =
+	"size-[clamp(44px,2.75rem,14vw)] min-h-[44px] min-w-[44px] rounded-full p-0 [&_svg]:size-5";
 const row =
 	"mx-auto flex w-full max-w-xl items-center justify-between px-2 py-1";
 const focusSearch = (field: HTMLInputElement | null) =>
@@ -238,7 +239,7 @@ export function MobileReaderControls({
 		<div
 			data-no-swipe
 			data-pdf-chrome
-			className="z-10 shrink-0 border-t bg-background text-sm"
+			className="z-10 shrink-0 border-border/60 border-t bg-background text-sm shadow-[0_-4px_16px_rgb(0_0_0/0.04)]"
 		>
 			{passage && !quote && (
 				<div className="mx-auto max-w-xl px-4 pt-3">

@@ -6,6 +6,7 @@ import {
 	PanelRightOpen,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -17,14 +18,13 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
-import { commands, type PresentedFile } from "@/lib/core/bindings";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
+import { commands, type PresentedFile } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult, callResult } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
 import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { revealInOsLabelKey } from "@/lib/vault/reveal";
 import {
@@ -93,13 +93,13 @@ export function ArtifactCard({ file, onOpen }: ArtifactCardProps) {
 			return;
 		}
 		runDesktopAction(() =>
-			callResult(() => commands.workspaceOpenSource(file.vault, file.path)),
+			callCommand(() => commands.workspaceOpenSource(file.vault, file.path)),
 		);
 	};
 
 	const openWithDefaultApp = () => {
 		runDesktopAction(() =>
-			callApiResult(() => commands.pathOpenDefault(absolutePath)),
+			callCommand(() => commands.pathOpenDefault(absolutePath)),
 		);
 	};
 

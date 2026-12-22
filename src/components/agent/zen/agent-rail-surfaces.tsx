@@ -18,9 +18,9 @@ import {
 } from "@/components/sidebar/tree-row-styles";
 import { useSettings } from "@/hooks/use-app-stores";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
-import { closeAgentWindow } from "@/lib/agent/agent-window";
 import { cn } from "@/lib/core/utils";
 import { plazaSourceForPath } from "@/lib/plaza";
+import { closeAgentWindow } from "@/lib/workspace/agent/agent-window";
 import { agentRailSurfaces } from "@/lib/workspace/agent-rail-surfaces";
 import { openPlazaSource } from "@/lib/workspace/navigation";
 

@@ -37,7 +37,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { PaperTitle } from "@/components/paper/paper-title";
-import { MathText } from "@/components/ui/math-text";
+import { MathText } from "@/components/shared/math-text";
 import {
 	Tooltip,
 	TooltipContent,
@@ -62,14 +62,14 @@ import {
 	PaperDropTab,
 	WorkspacePaperDrag,
 } from "@/components/workspace/workspace-paper-drag";
+import { useSelectionOverlayActive } from "@/hooks/use-selection-overlay";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { displayPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { installLayoutFlushListeners, registerLayoutFlush } from "@/lib/layout";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
+import { notifyError } from "@/lib/platform/notify";
 import { isPlazaVirtualPath } from "@/lib/plaza/sources";
-import { moveDocToWindow } from "@/lib/shell/leaf";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { TAG_COLOR_IDS, tagSwatchStyle } from "@/lib/ui/tag-colors";
@@ -89,6 +89,7 @@ import {
 import { installDockviewDragSelectionGuard } from "@/lib/workspace/dockview-drag-selection";
 import { installDockviewSashFrameLoop } from "@/lib/workspace/dockview-sash";
 import { agenteroDockTheme } from "@/lib/workspace/dockview-theme";
+import { moveDocToWindow } from "@/lib/workspace/leaf";
 import {
 	ensureLibraryTabFirst,
 	isLibraryPanel,
@@ -110,7 +111,6 @@ import {
 	installResizeGesture,
 	subscribeResizeGesture,
 } from "@/lib/workspace/resize-gesture";
-import { useSelectionOverlayActive } from "@/lib/workspace/selection-overlay";
 import { getTabs } from "@/lib/workspace/store";
 import { readDraggedVaultPaths } from "@/lib/workspace/tab-dnd";
 import {
@@ -826,7 +826,7 @@ export const DockWorkspace = memo(
 					const panels = api.panels;
 					const cur = api.activePanel?.id;
 					const idx = panels.findIndex((p) => p.id === cur);
-					const base = idx < 0 ? 0 : idx;
+					const base = Math.max(idx, 0);
 					const nextIdx = (base + delta + panels.length) % panels.length;
 					panels[nextIdx]?.api.setActive();
 				},
@@ -839,7 +839,7 @@ export const DockWorkspace = memo(
 					if (panels.length < 2) return;
 					const cur = group.activePanel?.id;
 					const idx = panels.findIndex((panel) => panel.id === cur);
-					const base = idx < 0 ? 0 : idx;
+					const base = Math.max(idx, 0);
 					const next = panels[(base + delta + panels.length) % panels.length];
 					next?.api.setActive();
 				},

@@ -16,6 +16,7 @@ import {
 	EDGE_DIM_ALPHA,
 	EDGE_HIGHLIGHT_ALPHA,
 	edgeVisualKey,
+	extractPaperTitleShortName,
 	GRAPH_NODE_STYLE_STORAGE_KEY,
 	GRAPH_NODE_STYLES,
 	hasNonDefaultFilters,
@@ -24,7 +25,9 @@ import {
 	isPointInsidePaddedShape,
 	minimapToWorld,
 	NODE_DIM_ALPHA,
+	nodeCanvasLabel,
 	nodeLabelParts,
+	nodeShortLabel,
 	parseGraphNodeStyle,
 	readGraphNodeStyle,
 	resolveFocusNodeId,
@@ -233,9 +236,10 @@ function makeFixtureSnapshot(): VaultGraphSnapshot {
 describe("graph model — Local BFS, folding, and filtering", () => {
 	it("computes Local 1-hop vs 2-hop BFS around focus node", () => {
 		const snapshot = makeFixtureSnapshot();
+		const withNotes = { ...DEFAULT_GRAPH_FILTERS, showNotes: true };
 
 		const hop1 = computeActiveGraph(snapshot, {
-			filters: DEFAULT_GRAPH_FILTERS,
+			filters: withNotes,
 			scope: "local",
 			focusNodeId: "papers/flash2-2023",
 			depth: 1,
@@ -255,7 +259,7 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 		expect(hop1Ids.has("notes/isolated.md")).toBe(false);
 
 		const hop1WithGhosts = computeActiveGraph(snapshot, {
-			filters: { ...DEFAULT_GRAPH_FILTERS, showGhosts: true },
+			filters: { ...withNotes, showGhosts: true },
 			scope: "local",
 			focusNodeId: "papers/flash2-2023",
 			depth: 1,
@@ -266,7 +270,7 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 		).toBe(true);
 
 		const hop2 = computeActiveGraph(snapshot, {
-			filters: DEFAULT_GRAPH_FILTERS,
+			filters: withNotes,
 			scope: "local",
 			focusNodeId: "papers/flash2-2023",
 			depth: 2,
@@ -279,10 +283,11 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 
 	it("folds paper sub-notes and deduplicates parallel bridges by default, and rewires when expanded", () => {
 		const snapshot = makeFixtureSnapshot();
+		const withNotes = { ...DEFAULT_GRAPH_FILTERS, showNotes: true };
 
 		// Folded (default): sub-notes hidden, parallel bridges to parent merged
 		const folded = computeActiveGraph(snapshot, {
-			filters: DEFAULT_GRAPH_FILTERS,
+			filters: withNotes,
 			scope: "global",
 			focusNodeId: null,
 			depth: 1,
@@ -297,7 +302,7 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 
 		// Expanded: sub-notes visible, paper_note_link active, bridges rewired to sub-notes
 		const expanded = computeActiveGraph(snapshot, {
-			filters: { ...DEFAULT_GRAPH_FILTERS, expandPaperNotes: true },
+			filters: { ...withNotes, expandPaperNotes: true },
 			scope: "global",
 			focusNodeId: null,
 			depth: 1,
@@ -315,14 +320,17 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 		).toHaveLength(2);
 	});
 
-	it("defaults to notes + library papers only (ghosts & paper sub-notes off) and treats defaults as clean baseline", () => {
+	it("defaults to library papers only (vault notes, ghosts & paper sub-notes off) and treats defaults as clean baseline", () => {
 		const snapshot = makeFixtureSnapshot();
 
-		expect(DEFAULT_GRAPH_FILTERS.showNotes).toBe(true);
+		expect(DEFAULT_GRAPH_FILTERS.showNotes).toBe(false);
 		expect(DEFAULT_GRAPH_FILTERS.showPapers).toBe(true);
 		expect(DEFAULT_GRAPH_FILTERS.showGhosts).toBe(false);
 		expect(DEFAULT_GRAPH_FILTERS.expandPaperNotes).toBe(false);
 		expect(hasNonDefaultFilters(DEFAULT_GRAPH_FILTERS, "")).toBe(false);
+		expect(
+			hasNonDefaultFilters({ ...DEFAULT_GRAPH_FILTERS, showNotes: true }, ""),
+		).toBe(true);
 		expect(
 			hasNonDefaultFilters({ ...DEFAULT_GRAPH_FILTERS, showGhosts: true }, ""),
 		).toBe(true);
@@ -335,13 +343,22 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 			depth: 1,
 			searchQuery: "",
 		});
-		expect(defaultGraph.nodes.some((n) => n.kind === "note")).toBe(true);
+		expect(defaultGraph.nodes.some((n) => n.kind === "note")).toBe(false);
 		expect(defaultGraph.nodes.some((n) => n.kind === "paper")).toBe(true);
 		expect(defaultGraph.nodes.some((n) => n.kind === "ghost")).toBe(false);
 		expect(defaultGraph.nodes.some((n) => n.kind === "paper_note")).toBe(false);
 		expect(
 			defaultGraph.edges.some((e) => e.target === "ghost:milakov-2018"),
 		).toBe(false);
+
+		const withNotes = computeActiveGraph(snapshot, {
+			filters: { ...DEFAULT_GRAPH_FILTERS, showNotes: true },
+			scope: "global",
+			focusNodeId: null,
+			depth: 1,
+			searchQuery: "",
+		});
+		expect(withNotes.nodes.some((n) => n.kind === "note")).toBe(true);
 
 		const withGhosts = computeActiveGraph(snapshot, {
 			filters: { ...DEFAULT_GRAPH_FILTERS, showGhosts: true },
@@ -408,7 +425,11 @@ describe("graph layouts — Lineage determinism & force stability", () => {
 	it("produces deterministic chronological Lineage layout with older years above newer years and notes on right track", () => {
 		const snapshot = makeFixtureSnapshot();
 		const graph = computeActiveGraph(snapshot, {
-			filters: { ...DEFAULT_GRAPH_FILTERS, showGhosts: true },
+			filters: {
+				...DEFAULT_GRAPH_FILTERS,
+				showNotes: true,
+				showGhosts: true,
+			},
 			scope: "global",
 			focusNodeId: "papers/flash2-2023",
 			depth: 1,
@@ -447,6 +468,7 @@ describe("graph layouts — Lineage determinism & force stability", () => {
 		const notesOnly = computeActiveGraph(snapshot, {
 			filters: {
 				...DEFAULT_GRAPH_FILTERS,
+				showNotes: true,
 				showPapers: false,
 				showGhosts: false,
 			},
@@ -539,11 +561,140 @@ describe("graph layouts — Lineage determinism & force stability", () => {
 			width: 460,
 			height: 600,
 			inspectorHeight: 150,
+			layout: "lineage",
 		});
 		expect(Number.isFinite(camera.x)).toBe(true);
 		expect(Number.isFinite(camera.y)).toBe(true);
-		expect(camera.zoom).toBeGreaterThanOrEqual(0.45);
+		expect(camera.zoom).toBeGreaterThanOrEqual(0.62);
 		expect(camera.zoom).toBeLessThanOrEqual(1.22);
+	});
+
+	it("supports descending timeline direction, wraps crowded year bands into balanced sub-rows, and clears noteTrackX", () => {
+		const base = makeFixtureSnapshot();
+		const crowdedNodes = [...base.nodes];
+		for (let i = 0; i < 8; i++) {
+			crowdedNodes.push({
+				kind: "paper",
+				id: `papers/extra-2024-${i}`,
+				path: `papers/extra-2024-${i}`,
+				title: `Paper ${i}: Crowded Year`,
+				authors: [`Author ${i}`],
+				year: 2024,
+				venue: "ICML",
+				citationCount: 100 - i,
+				paperNotesCount: 0,
+				mainNotePath: null,
+				pdfPath: null,
+				tags: [],
+				doi: null,
+				arxivId: `2407.0000${i}`,
+				excerpt: null,
+			});
+		}
+		crowdedNodes.push({
+			kind: "paper",
+			id: "papers/undated-extra",
+			path: "papers/undated-extra",
+			title: "Undated Extra",
+			authors: [],
+			year: null,
+			venue: null,
+			citationCount: null,
+			paperNotesCount: 0,
+			mainNotePath: null,
+			pdfPath: null,
+			tags: [],
+			doi: null,
+			arxivId: null,
+			excerpt: null,
+		});
+		const graph = computeActiveGraph(
+			{ ...base, nodes: crowdedNodes },
+			{
+				filters: DEFAULT_GRAPH_FILTERS,
+				scope: "global",
+				focusNodeId: null,
+				depth: 1,
+				searchQuery: "",
+			},
+		);
+
+		// Descending puts 2024 above 2023 above 2017, with undated "—" still at the bottom
+		const descPill = computeLineageLayout(graph, null, 520, 480, {
+			direction: "desc",
+			nodeStyle: "compact-pill",
+		});
+		expect(descPill.yearBands.map((b) => b.year)).toEqual([
+			2024,
+			2023,
+			2017,
+			null,
+		]);
+		const y2024Band = descPill.yearBands[0]?.y ?? 0;
+		const y2023Band = descPill.yearBands[1]?.y ?? 0;
+		const y2017Band = descPill.yearBands[2]?.y ?? 0;
+		const yNullBand = descPill.yearBands[3]?.y ?? 0;
+		expect(y2024Band).toBeLessThan(y2023Band);
+		expect(y2023Band).toBeLessThan(y2017Band);
+		expect(y2017Band).toBeLessThan(yNullBand);
+
+		// 9 papers in 2024 wrap into multiple sub-rows (compact-pill maxPerRow <= 5)
+		const y2024Papers = graph.nodes
+			.filter((n) => n.kind === "paper" && n.year === 2024)
+			.map((n) => descPill.targets.get(n.id)?.y ?? 0);
+		expect(new Set(y2024Papers).size).toBeGreaterThan(1);
+
+		// noteTrackX clears past the rightmost paper in the widest sub-row
+		let maxPaperX = Number.NEGATIVE_INFINITY;
+		for (const n of graph.nodes) {
+			if (n.kind === "paper" || n.kind === "ghost") {
+				const x = descPill.targets.get(n.id)?.x ?? Number.NEGATIVE_INFINITY;
+				if (x > maxPaperX) maxPaperX = x;
+			}
+		}
+		expect(descPill.noteTrackX).toBeGreaterThan(maxPaperX + 90);
+
+		// Tall multi-year lineage camera enforces readable min zoom >= 0.62
+		const tallNodes = [...base.nodes];
+		for (let yr = 2000; yr <= 2025; yr++) {
+			tallNodes.push({
+				kind: "paper",
+				id: `papers/yr-${yr}`,
+				path: `papers/yr-${yr}`,
+				title: `Paper ${yr}`,
+				authors: ["Author"],
+				year: yr,
+				venue: null,
+				citationCount: 10,
+				paperNotesCount: 0,
+				mainNotePath: null,
+				pdfPath: null,
+				tags: [],
+				doi: null,
+				arxivId: null,
+				excerpt: null,
+			});
+		}
+		const tallGraph = computeActiveGraph(
+			{ ...base, nodes: tallNodes },
+			{
+				filters: DEFAULT_GRAPH_FILTERS,
+				scope: "global",
+				focusNodeId: null,
+				depth: 1,
+				searchQuery: "",
+			},
+		);
+		const tallLayout = computeLineageLayout(tallGraph, null, 460, 500, {
+			direction: "asc",
+			nodeStyle: "year-bubble",
+		});
+		const tallCam = computeFitCamera(tallGraph, tallLayout.targets, {
+			width: 460,
+			height: 500,
+			layout: "lineage",
+		});
+		expect(tallCam.zoom).toBeGreaterThanOrEqual(0.62);
 	});
 });
 
@@ -571,7 +722,11 @@ describe("graph visual transitions — hover & selection fade-in / fade-out", ()
 	it("smoothly fades hovered neighborhood in/out, highlights hovered edge endpoints, and prunes stale entries", () => {
 		const snapshot = makeFixtureSnapshot();
 		const graph = computeActiveGraph(snapshot, {
-			filters: { ...DEFAULT_GRAPH_FILTERS, showGhosts: true },
+			filters: {
+				...DEFAULT_GRAPH_FILTERS,
+				showNotes: true,
+				showGhosts: true,
+			},
 			scope: "global",
 			focusNodeId: "papers/flash2-2023",
 			depth: 1,
@@ -687,7 +842,11 @@ describe("graph visual transitions — hover & selection fade-in / fade-out", ()
 
 		// Filtering graph prunes stale visual entries cleanly
 		const filtered = computeActiveGraph(snapshot, {
-			filters: { ...DEFAULT_GRAPH_FILTERS, showGhosts: false },
+			filters: {
+				...DEFAULT_GRAPH_FILTERS,
+				showNotes: true,
+				showGhosts: false,
+			},
 			scope: "global",
 			focusNodeId: null,
 			depth: 1,
@@ -710,7 +869,7 @@ describe("graph minimap — world <-> minimap projection & viewport rect clampin
 	it("returns null for empty graphs or missing positions and preserves round-trip world <-> minimap mapping", () => {
 		const snapshot = makeFixtureSnapshot();
 		const graph = computeActiveGraph(snapshot, {
-			filters: DEFAULT_GRAPH_FILTERS,
+			filters: { ...DEFAULT_GRAPH_FILTERS, showNotes: true },
 			scope: "global",
 			focusNodeId: null,
 			depth: 1,
@@ -843,29 +1002,27 @@ describe("graph minimap — world <-> minimap projection & viewport rect clampin
 });
 
 describe("graph node styles — defaults, persistence & geometry", () => {
-	it("defaults to dual-ring, persists A/B/C/D styles, and falls back safely on legacy/malformed input", () => {
-		expect(DEFAULT_GRAPH_NODE_STYLE).toBe("dual-ring");
-		expect(GRAPH_NODE_STYLES).toEqual([
-			"dual-ring",
-			"year-bubble",
-			"compact-pill",
-			"editorial-mono",
-		]);
-		expect(isGraphNodeStyle("dual-ring")).toBe(true);
+	it("defaults to year-bubble, persists 2 styles, and falls back safely on legacy/malformed input", () => {
+		expect(DEFAULT_GRAPH_NODE_STYLE).toBe("year-bubble");
+		expect(GRAPH_NODE_STYLES).toEqual(["year-bubble", "compact-pill"]);
 		expect(isGraphNodeStyle("year-bubble")).toBe(true);
 		expect(isGraphNodeStyle("compact-pill")).toBe(true);
-		expect(isGraphNodeStyle("editorial-mono")).toBe(true);
+		expect(isGraphNodeStyle("dual-ring")).toBe(false);
+		expect(isGraphNodeStyle("editorial-mono")).toBe(false);
 		expect(isGraphNodeStyle("hybrid-progressive")).toBe(false);
 		expect(isGraphNodeStyle(42)).toBe(false);
 
-		expect(parseGraphNodeStyle(null)).toBe("dual-ring");
-		expect(parseGraphNodeStyle("")).toBe("dual-ring");
-		expect(parseGraphNodeStyle("hybrid-progressive")).toBe("dual-ring");
-		expect(parseGraphNodeStyle("not-a-style")).toBe("dual-ring");
-		expect(parseGraphNodeStyle("{bad-json")).toBe("dual-ring");
+		expect(parseGraphNodeStyle(null)).toBe("year-bubble");
+		expect(parseGraphNodeStyle("")).toBe("year-bubble");
+		expect(parseGraphNodeStyle("dual-ring")).toBe("year-bubble");
+		expect(parseGraphNodeStyle("editorial-mono")).toBe("year-bubble");
+		expect(parseGraphNodeStyle('"editorial-mono"')).toBe("year-bubble");
+		expect(parseGraphNodeStyle("hybrid-progressive")).toBe("year-bubble");
+		expect(parseGraphNodeStyle("not-a-style")).toBe("year-bubble");
+		expect(parseGraphNodeStyle("{bad-json")).toBe("year-bubble");
 		expect(parseGraphNodeStyle("year-bubble")).toBe("year-bubble");
 		expect(parseGraphNodeStyle("compact-pill")).toBe("compact-pill");
-		expect(parseGraphNodeStyle('"editorial-mono"')).toBe("editorial-mono");
+		expect(parseGraphNodeStyle('"compact-pill"')).toBe("compact-pill");
 
 		const bag = new Map<string, string>();
 		const fakeStorage = {
@@ -874,16 +1031,20 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 				bag.set(key, value);
 			},
 		};
-		expect(readGraphNodeStyle(fakeStorage)).toBe("dual-ring");
-		writeGraphNodeStyle("year-bubble", fakeStorage);
-		expect(bag.get(GRAPH_NODE_STYLE_STORAGE_KEY)).toBe("year-bubble");
 		expect(readGraphNodeStyle(fakeStorage)).toBe("year-bubble");
+		writeGraphNodeStyle("compact-pill", fakeStorage);
+		expect(bag.get(GRAPH_NODE_STYLE_STORAGE_KEY)).toBe("compact-pill");
+		expect(readGraphNodeStyle(fakeStorage)).toBe("compact-pill");
 
-		// Legacy hybrid-progressive or corrupted storage value safely falls back to dual-ring
+		// Legacy dual-ring, editorial-mono, hybrid-progressive or corrupted storage falls back to year-bubble
+		bag.set(GRAPH_NODE_STYLE_STORAGE_KEY, "dual-ring");
+		expect(readGraphNodeStyle(fakeStorage)).toBe("year-bubble");
+		bag.set(GRAPH_NODE_STYLE_STORAGE_KEY, "editorial-mono");
+		expect(readGraphNodeStyle(fakeStorage)).toBe("year-bubble");
 		bag.set(GRAPH_NODE_STYLE_STORAGE_KEY, "hybrid-progressive");
-		expect(readGraphNodeStyle(fakeStorage)).toBe("dual-ring");
+		expect(readGraphNodeStyle(fakeStorage)).toBe("year-bubble");
 		bag.set(GRAPH_NODE_STYLE_STORAGE_KEY, "corrupted-value");
-		expect(readGraphNodeStyle(fakeStorage)).toBe("dual-ring");
+		expect(readGraphNodeStyle(fakeStorage)).toBe("year-bubble");
 	});
 
 	it("splits paper label and year suffix cleanly without duplicating 'YY", () => {
@@ -895,30 +1056,22 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 		if (!vaswani || !flash2 || !survey) return;
 
 		// Vaswani has no colon so nodeCanvasLabel yields "Vaswani '17" — must not duplicate '17
-		expect(nodeLabelParts(vaswani, "dual-ring")).toEqual({
-			label: "Vaswani",
-			yearSuffix: "'17",
-		});
 		expect(nodeLabelParts(vaswani, "year-bubble")).toEqual({
 			label: "Vaswani",
 			yearSuffix: "'17",
-		});
-		expect(nodeLabelParts(vaswani, "editorial-mono")).toEqual({
-			label: "Vaswani",
-			yearSuffix: "2017",
 		});
 		// Colon-prefixed title keeps concise prefix + year suffix
 		expect(nodeLabelParts(flash2, "compact-pill")).toEqual({
 			label: "FlashAttention-2",
 			yearSuffix: "'23",
 		});
-		expect(nodeLabelParts(survey, "dual-ring")).toEqual({
+		expect(nodeLabelParts(survey, "year-bubble")).toEqual({
 			label: "Attention Survey",
 			yearSuffix: null,
 		});
 	});
 
-	it("matches hit-testing and citation arrow boundary offsets across circle, diamond, bubble, and pill shapes", () => {
+	it("matches hit-testing and citation arrow boundary offsets across bubble, diamond, and pill shapes", () => {
 		const snapshot = makeFixtureSnapshot();
 		const paper = snapshot.nodes[1]; // FlashAttention-2
 		const ghost = snapshot.nodes[5]; // Milakov 2018
@@ -958,46 +1111,7 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 			false,
 		);
 
-		// Editorial mono paper resolves as a diamond; dual-ring paper resolves as a circle
-		// with outer ring radius balanced close to Note radius and inner core ~55%
-		const diamondShape = resolveNodeScreenShape(paper, {
-			nodeStyle: "editorial-mono",
-			degree: 3,
-			sizeBy: "degree",
-			zoom: 1,
-			hoverAmount: 0,
-			isSelected: false,
-		});
-		expect(diamondShape.kind).toBe("diamond");
-
-		const dualPaperShape = resolveNodeScreenShape(paper, {
-			nodeStyle: "dual-ring",
-			degree: 3,
-			sizeBy: "degree",
-			zoom: 1,
-			hoverAmount: 0,
-			isSelected: false,
-		});
-		const dualNoteShape = resolveNodeScreenShape(note, {
-			nodeStyle: "dual-ring",
-			degree: 3,
-			sizeBy: "degree",
-			zoom: 1,
-			hoverAmount: 0,
-			isSelected: false,
-		});
-		expect(dualPaperShape.kind).toBe("circle");
-		expect(dualNoteShape.kind).toBe("circle");
-		if (dualPaperShape.kind === "circle" && dualNoteShape.kind === "circle") {
-			expect(
-				Math.abs(dualPaperShape.outerRadius - dualNoteShape.radius),
-			).toBeLessThan(1.5);
-			expect(
-				dualPaperShape.coreRadius / dualPaperShape.outerRadius,
-			).toBeCloseTo(0.55, 2);
-		}
-
-		// Year-bubble: papers & ghosts are circles, notes are diamonds
+		// Year-bubble (merged with dual-ring): papers have core sphere + outer ring, ghosts are circles, notes are diamonds
 		const bubblePaperShape = resolveNodeScreenShape(paper, {
 			nodeStyle: "year-bubble",
 			degree: 3,
@@ -1023,6 +1137,12 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 			isSelected: false,
 		});
 		expect(bubblePaperShape.kind).toBe("circle");
+		if (bubblePaperShape.kind === "circle") {
+			expect(bubblePaperShape.outerRadius).toBeGreaterThan(
+				bubblePaperShape.coreRadius,
+			);
+			expect(bubblePaperShape.radius).toBe(bubblePaperShape.outerRadius);
+		}
 		expect(bubbleGhostShape.kind).toBe("circle");
 		expect(bubbleNoteShape.kind).toBe("diamond");
 
@@ -1054,7 +1174,7 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 			);
 		}
 
-		// Pill camera fit reserves more horizontal breathing room than dual-ring
+		// Pill camera fit reserves more horizontal breathing room than year-bubble
 		const graph = computeActiveGraph(snapshot, {
 			filters: DEFAULT_GRAPH_FILTERS,
 			scope: "global",
@@ -1066,17 +1186,17 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 			["papers/vaswani-2017", { x: -160, y: 0 }],
 			["papers/flash3-2024", { x: 160, y: 0 }],
 		]);
-		const camDual = computeFitCamera(graph, positions, {
+		const camBubble = computeFitCamera(graph, positions, {
 			width: 420,
 			height: 520,
-			nodeStyle: "dual-ring",
+			nodeStyle: "year-bubble",
 		});
 		const camPill = computeFitCamera(graph, positions, {
 			width: 420,
 			height: 520,
 			nodeStyle: "compact-pill",
 		});
-		expect(camPill.zoom).toBeLessThan(camDual.zoom);
+		expect(camPill.zoom).toBeLessThan(camBubble.zoom);
 	});
 
 	it("maps older papers to airy cyan and newer papers to deep cobalt in year-bubble mode", () => {
@@ -1111,5 +1231,263 @@ describe("graph node styles — defaults, persistence & geometry", () => {
 		const singleSpan = computeYearSpan(snapshot.nodes.slice(0, 1));
 		expect(singleSpan).toEqual({ minYear: 2013, maxYear: 2017 });
 		expect(computeYearBubbleColor(null, singleSpan, false)).toMatch(/^hsl\(/);
+	});
+
+	it("collapses sparse years and dynamically aggregates dense months in timeline mode", () => {
+		const sparseSnapshot: VaultGraphSnapshot = {
+			nodes: [
+				{
+					kind: "paper",
+					id: "papers/jan-2025",
+					path: "papers/jan-2025",
+					title: "Jan 2025 Paper",
+					authors: ["Alice Smith"],
+					year: 2025,
+					venue: null,
+					citationCount: 10,
+					paperNotesCount: 0,
+					mainNotePath: null,
+					pdfPath: null,
+					tags: [],
+					doi: null,
+					arxivId: null,
+					excerpt: null,
+				},
+				{
+					kind: "paper",
+					id: "papers/nov-2025",
+					path: "papers/nov-2025",
+					title: "Nov 2025 arXiv Paper",
+					authors: ["Bob Lee"],
+					year: 2025,
+					venue: null,
+					citationCount: 20,
+					paperNotesCount: 0,
+					mainNotePath: null,
+					pdfPath: null,
+					tags: [],
+					doi: null,
+					arxivId: "2511.01234",
+					excerpt: null,
+				},
+				{
+					kind: "paper",
+					id: "papers/mar-2026",
+					path: "papers/mar-2026",
+					title: "Mar 2026 Paper",
+					authors: ["Carol Wu"],
+					year: 2026,
+					venue: null,
+					citationCount: 5,
+					paperNotesCount: 0,
+					mainNotePath: null,
+					pdfPath: null,
+					tags: [],
+					doi: null,
+					arxivId: null,
+					excerpt: null,
+				},
+			],
+			edges: [],
+		};
+		const sparseGraph = computeActiveGraph(sparseSnapshot, {
+			filters: DEFAULT_GRAPH_FILTERS,
+			scope: "global",
+			focusNodeId: null,
+			depth: 1,
+			searchQuery: "",
+		});
+		const sparseMonths = new Map<string, number | null>([
+			["papers/jan-2025", 1],
+			["papers/mar-2026", 3],
+		]);
+		const sparseAsc = computeLineageLayout(sparseGraph, null, 460, 620, {
+			direction: "asc",
+			nodeMonths: sparseMonths,
+		});
+		expect(sparseAsc.yearBands.map((b) => b.label)).toEqual(["2025", "2026"]);
+		expect(sparseAsc.yearBands.every((b) => b.isYearStart === true)).toBe(true);
+
+		const sparseDesc = computeLineageLayout(sparseGraph, null, 460, 620, {
+			direction: "desc",
+			nodeMonths: sparseMonths,
+		});
+		expect(sparseDesc.yearBands.map((b) => b.label)).toEqual(["2026", "2025"]);
+
+		// Dense year (2025 across 8 distinct months) + sparse year (2024 across 2 months)
+		const makePaper = (
+			id: string,
+			year: number,
+			arxivId: string | null = null,
+		) => ({
+			kind: "paper" as const,
+			id,
+			path: id,
+			title: id,
+			authors: ["Author"],
+			year,
+			venue: null,
+			citationCount: 10,
+			paperNotesCount: 0,
+			mainNotePath: null,
+			pdfPath: null,
+			tags: [],
+			doi: null,
+			arxivId,
+			excerpt: null,
+		});
+
+		const denseNodes = [
+			makePaper("papers/2024-feb", 2024, "2402.00001"),
+			makePaper("papers/2024-sep", 2024, "2409.00002"),
+			makePaper("papers/2025-m01", 2025, "2501.00001"),
+			makePaper("papers/2025-m02", 2025, "2502.00001"),
+			makePaper("papers/2025-m04", 2025, "2504.00001"),
+			makePaper("papers/2025-m06a", 2025, "2506.00001"),
+			makePaper("papers/2025-m06b", 2025, "2506.00002"),
+			makePaper("papers/2025-m07a", 2025, "2507.00001"),
+			makePaper("papers/2025-m07b", 2025, "2507.00002"),
+			makePaper("papers/2025-m10", 2025, "2510.00001"),
+			makePaper("papers/2025-m11a", 2025, "2511.00001"),
+			makePaper("papers/2025-m11b", 2025, "2511.00002"),
+			makePaper("papers/2025-m11c", 2025, "2511.00003"),
+			makePaper("papers/2025-m12", 2025, "2512.00001"),
+		];
+		const denseGraph = computeActiveGraph(
+			{ nodes: denseNodes, edges: [] },
+			{
+				filters: DEFAULT_GRAPH_FILTERS,
+				scope: "global",
+				focusNodeId: null,
+				depth: 1,
+				searchQuery: "",
+			},
+		);
+
+		const denseAsc = computeLineageLayout(denseGraph, null, 640, 620, {
+			direction: "asc",
+		});
+		expect(denseAsc.yearBands.map((b) => b.label)).toEqual([
+			"2024",
+			"2025.01–04",
+			"2025.06–10",
+			"2025.11–12",
+		]);
+		expect(denseAsc.yearBands.map((b) => b.isYearStart)).toEqual([
+			true,
+			true,
+			false,
+			false,
+		]);
+		for (let i = 1; i < denseAsc.yearBands.length; i++) {
+			expect(denseAsc.yearBands[i]?.y).toBeGreaterThan(
+				denseAsc.yearBands[i - 1]?.y ?? Number.NEGATIVE_INFINITY,
+			);
+		}
+
+		const denseDesc = computeLineageLayout(denseGraph, null, 640, 620, {
+			direction: "desc",
+		});
+		expect(denseDesc.yearBands.map((b) => b.label)).toEqual([
+			"2025.10–12",
+			"2025.04–07",
+			"2025.01–02",
+			"2024",
+		]);
+		expect(denseDesc.yearBands.map((b) => b.isYearStart)).toEqual([
+			true,
+			false,
+			false,
+			true,
+		]);
+		for (let i = 1; i < denseDesc.yearBands.length; i++) {
+			expect(denseDesc.yearBands[i]?.y).toBeGreaterThan(
+				denseDesc.yearBands[i - 1]?.y ?? Number.NEGATIVE_INFINITY,
+			);
+		}
+	});
+
+	it("prefers paper title short-names/acronyms over author surnames across graph labels", () => {
+		expect(
+			extractPaperTitleShortName(
+				"Poco: Parallel Online Co-Verification of Tool Calls during Accelerated Reasoning",
+			),
+		).toBe("Poco");
+		expect(extractPaperTitleShortName("R1: Reasoning Models")).toBe("R1");
+		expect(
+			extractPaperTitleShortName("ParallelSpec — Fast Speculative Decoding"),
+		).toBe("ParallelSpec");
+
+		expect(
+			extractPaperTitleShortName(
+				"Direct Preference Optimization (DPO): Your Language Model is Secretly a Reward Model",
+			),
+		).toBe("DPO");
+		expect(
+			extractPaperTitleShortName(
+				"Parallel Online Co-Verification of Tool Calls (Poco)",
+			),
+		).toBe("Poco");
+		expect(
+			extractPaperTitleShortName(
+				"Scaling Large Language Models (LLMs) with Parallel Decoding (ParaDec)",
+			),
+		).toBe("ParaDec");
+		expect(
+			extractPaperTitleShortName(
+				"Scaling Laws for Large Language Models (LLMs)",
+			),
+		).toBeNull();
+
+		expect(
+			extractPaperTitleShortName(
+				"DeepSeek-R1 Incentivizes Reasoning Capability in LLMs",
+			),
+		).toBe("DeepSeek-R1");
+		expect(
+			extractPaperTitleShortName("DiffuSpec accelerates speculative decoding"),
+		).toBe("DiffuSpec");
+		expect(
+			extractPaperTitleShortName("EAGLE-2 Faster Inference of Language Models"),
+		).toBe("EAGLE-2");
+		expect(extractPaperTitleShortName("vLLM for High-Throughput Serving")).toBe(
+			"vLLM",
+		);
+
+		expect(extractPaperTitleShortName("Attention Is All You Need")).toBeNull();
+		expect(
+			extractPaperTitleShortName("Online normalizer calculation for softmax"),
+		).toBeNull();
+		expect(
+			extractPaperTitleShortName(
+				"3D Gaussian Splatting for Real-Time Radiance Field Rendering",
+			),
+		).toBeNull();
+
+		const snapshot = makeFixtureSnapshot();
+		const vaswani = snapshot.nodes[0];
+		const flash2 = snapshot.nodes[1];
+		expect(vaswani && flash2).toBeTruthy();
+		if (!vaswani || !flash2) return;
+
+		expect(nodeCanvasLabel(vaswani)).toBe("Vaswani '17");
+		expect(nodeShortLabel(vaswani)).toBe("Vaswani '17");
+		expect(nodeCanvasLabel(flash2)).toBe("FlashAttention-2");
+		expect(nodeShortLabel(flash2)).toBe("FlashAttention-2 '23");
+
+		const dpoPaper = {
+			...vaswani,
+			id: "papers/dpo-2023",
+			title:
+				"Direct Preference Optimization (DPO): Your Language Model is Secretly a Reward Model",
+			authors: ["Rafael Rafailov"],
+			year: 2023,
+		};
+		expect(nodeCanvasLabel(dpoPaper)).toBe("DPO");
+		expect(nodeShortLabel(dpoPaper)).toBe("DPO '23");
+		expect(nodeLabelParts(dpoPaper, "year-bubble")).toEqual({
+			label: "DPO",
+			yearSuffix: "'23",
+		});
 	});
 });

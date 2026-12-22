@@ -5,7 +5,7 @@
 
 import { displayPath, normalizePath } from "@/lib/core/path";
 import { joinVaultPath } from "@/lib/vault/path";
-import { manuscriptDir } from "@/lib/writing/session";
+import { manuscriptDir } from "@/lib/vault/writing-paths";
 
 export type LogProblem = {
 	severity: "error" | "warning";

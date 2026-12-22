@@ -135,10 +135,8 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 
 				const { palette, focusNodeId, selectedNodeId, nodeStyle } = frame;
 				const { nodes, edges } = frame.graph;
-				const isMono = nodeStyle === "editorial-mono";
 				const isPill = nodeStyle === "compact-pill";
-				const isYearBubble = nodeStyle === "year-bubble";
-				const yearSpan = isYearBubble ? computeYearSpan(nodes) : null;
+				const yearSpan = !isPill ? computeYearSpan(nodes) : null;
 
 				// 1. Subtle edge hairlines
 				ctx.save();
@@ -150,7 +148,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 					if (!sa || !sb) continue;
 					const p1 = worldToMinimap(projection, sa.x, sa.y);
 					const p2 = worldToMinimap(projection, sb.x, sb.y);
-					if (isMono || edge.kind === "similarity") {
+					if (edge.kind === "similarity") {
 						ctx.strokeStyle = palette.mutedFg;
 					} else if (
 						edge.kind === "citation" ||
@@ -180,26 +178,24 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 
 					if (active) {
 						ctx.save();
-						ctx.strokeStyle = isMono
-							? palette.brand
-							: isYearBubble
-								? node.kind === "note"
-									? palette.yearBubbleNote
-									: node.kind === "paper" && yearSpan
-										? computeYearBubbleColor(
-												node.year,
-												yearSpan,
-												palette.isDark,
-												palette.yearScale,
-											)
-										: node.kind === "ghost"
-											? palette.brand
-											: palette.paper
-								: node.kind === "note"
-									? palette.note
+						ctx.strokeStyle = !isPill
+							? node.kind === "note"
+								? palette.yearBubbleNote
+								: node.kind === "paper" && yearSpan
+									? computeYearBubbleColor(
+											node.year,
+											yearSpan,
+											palette.isDark,
+											palette.yearScale,
+										)
 									: node.kind === "ghost"
 										? palette.brand
-										: palette.paper;
+										: palette.paper
+							: node.kind === "note"
+								? palette.note
+								: node.kind === "ghost"
+									? palette.brand
+									: palette.paper;
 						ctx.globalAlpha = isSelected ? 0.9 : 0.72;
 						ctx.lineWidth = 1.1;
 						if (isPill) {
@@ -214,11 +210,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 								rh,
 								node.kind === "paper" || node.kind === "ghost" ? 2.2 : 999,
 							);
-						} else if (
-							(isMono && (node.kind === "paper" || node.kind === "ghost")) ||
-							(isYearBubble &&
-								(node.kind === "note" || node.kind === "paper_note"))
-						) {
+						} else if (node.kind === "note" || node.kind === "paper_note") {
 							drawDiamond(
 								ctx,
 								p.x,
@@ -230,11 +222,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 							ctx.arc(
 								p.x,
 								p.y,
-								node.kind === "paper"
-									? 4.6
-									: node.kind === "paper_note"
-										? 3.4
-										: 4,
+								node.kind === "paper" ? 4.6 : 4,
 								0,
 								Math.PI * 2,
 							);
@@ -244,16 +232,24 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 					}
 
 					ctx.save();
-					if (isYearBubble && yearSpan) {
+					if (!isPill && yearSpan) {
 						if (node.kind === "paper") {
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
-							ctx.fillStyle = computeYearBubbleColor(
+							const fill = computeYearBubbleColor(
 								node.year,
 								yearSpan,
 								palette.isDark,
 								palette.yearScale,
 							);
+							ctx.beginPath();
+							ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+							ctx.strokeStyle = fill;
+							ctx.globalAlpha = 0.42;
+							ctx.lineWidth = 0.75;
+							ctx.stroke();
+
+							ctx.beginPath();
+							ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+							ctx.fillStyle = fill;
 							ctx.globalAlpha = 0.96;
 							ctx.fill();
 						} else if (node.kind === "ghost") {
@@ -275,35 +271,7 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 							ctx.globalAlpha = isSubnote ? 0.82 : 0.94;
 							ctx.fill();
 						}
-					} else if (isMono) {
-						if (node.kind === "paper") {
-							drawDiamond(ctx, p.x, p.y, 2.7);
-							ctx.fillStyle = active ? palette.brand : palette.monoInk;
-							ctx.globalAlpha = 0.92;
-							ctx.fill();
-						} else if (node.kind === "ghost") {
-							drawDiamond(ctx, p.x, p.y, 2.5);
-							ctx.fillStyle = palette.sidebar;
-							ctx.strokeStyle = palette.ghostStroke;
-							ctx.lineWidth = 0.8;
-							ctx.setLineDash([1.5, 1.2]);
-							ctx.fill();
-							ctx.stroke();
-							ctx.setLineDash([]);
-						} else {
-							ctx.fillStyle = active ? palette.brand : palette.monoNote;
-							ctx.globalAlpha = node.kind === "paper_note" ? 0.78 : 0.9;
-							ctx.beginPath();
-							ctx.arc(
-								p.x,
-								p.y,
-								node.kind === "paper_note" ? 1.4 : 1.8,
-								0,
-								Math.PI * 2,
-							);
-							ctx.fill();
-						}
-					} else if (isPill) {
+					} else {
 						if (node.kind === "paper") {
 							const nw = 6.2;
 							const nh = 3.2;
@@ -329,43 +297,6 @@ export const GraphMinimap = forwardRef<GraphMinimapHandle, GraphMinimapProps>(
 								node.kind === "paper_note" ? palette.paper : palette.note;
 							ctx.globalAlpha = node.kind === "paper_note" ? 0.82 : 0.94;
 							drawRoundedRect(ctx, p.x - nw / 2, p.y - nh / 2, nw, nh, 999);
-							ctx.fill();
-						}
-					} else {
-						// dual-ring
-						if (node.kind === "paper") {
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, 2.9, 0, Math.PI * 2);
-							ctx.strokeStyle = palette.paperRing;
-							ctx.lineWidth = 0.85;
-							ctx.stroke();
-
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
-							ctx.fillStyle = palette.paper;
-							ctx.globalAlpha = 0.96;
-							ctx.fill();
-						} else if (node.kind === "ghost") {
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
-							ctx.fillStyle = palette.sidebar;
-							ctx.strokeStyle = palette.ghostStroke;
-							ctx.lineWidth = 0.85;
-							ctx.setLineDash([1.5, 1.2]);
-							ctx.fill();
-							ctx.stroke();
-							ctx.setLineDash([]);
-						} else if (node.kind === "paper_note") {
-							ctx.fillStyle = palette.paper;
-							ctx.globalAlpha = 0.82;
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
-							ctx.fill();
-						} else {
-							ctx.fillStyle = palette.note;
-							ctx.globalAlpha = 0.94;
-							ctx.beginPath();
-							ctx.arc(p.x, p.y, 1.9, 0, Math.PI * 2);
 							ctx.fill();
 						}
 					}

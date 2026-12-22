@@ -1,6 +1,6 @@
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type ResearchTableSummary = {
 	path: string;
@@ -25,9 +25,12 @@ export async function listResearchTables(
 	vaultPath: string,
 ): Promise<ResearchTableListResult> {
 	if (!isTauri() || !vaultPath) return EMPTY_LIST;
-	const wire = await callApi(() => commands.researchTableList({ vaultPath }), {
-		fallback: "research_table_list failed",
-	});
+	const wire = await callCommand(
+		() => commands.researchTableList({ vaultPath }),
+		{
+			fallback: "research_table_list failed",
+		},
+	);
 	return {
 		truncated: wire.truncated,
 		tables: wire.tables.map((table) => ({
@@ -46,7 +49,7 @@ export async function researchTableBacklinks(opts: {
 	id?: string;
 }): Promise<ResearchTableBacklink[]> {
 	if (!isTauri() || !opts.vaultPath || !opts.path) return [];
-	const wire = await callApi(
+	const wire = await callCommand(
 		() =>
 			commands.researchTableBacklinks({
 				vaultPath: opts.vaultPath,

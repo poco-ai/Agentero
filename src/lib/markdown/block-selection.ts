@@ -1,6 +1,9 @@
 import { expandListItemsWithChildren } from "@platejs/list";
 import { MarkdownPlugin } from "@platejs/markdown";
-import { BlockSelectionPlugin } from "@platejs/selection/react";
+import type {
+	BlockSelectionConfig,
+	BlockSelectionPlugin as InstalledSelection,
+} from "@platejs/selection/react";
 import {
 	ElementApi,
 	getPluginByType,
@@ -14,6 +17,11 @@ import {
 import { COLUMN_GROUP_KEY } from "@/lib/markdown/columns";
 import { IMAGE_GROUP_KEY } from "@/lib/markdown/image-group";
 import { stripInlinePlaceholders } from "@/lib/markdown/serialize";
+
+// The editor owns the installed plugin. Look up its API by key.
+const BlockSelectionPlugin: Pick<BlockSelectionConfig, "key"> = {
+	key: "blockSelection",
+};
 
 /** Zero-width / whitespace that Slate uses to keep an empty text leaf alive. */
 const INVISIBLE_RE = /\s|\u200B|\u200C|\u200D|\uFEFF/g;
@@ -58,7 +66,7 @@ export function serializeBlocksAsMarkdown(
 
 export function selectedBlockNodes(editor: SlateEditor): TElement[] {
 	return editor
-		.getApi(BlockSelectionPlugin)
+		.getApi<BlockSelectionConfig>(BlockSelectionPlugin)
 		.blockSelection.getNodes({ sort: true })
 		.map(([node]) => node);
 }
@@ -91,16 +99,22 @@ export function selectElementAsBlocks(
 		.map((block) => block.id)
 		.filter((id): id is string => typeof id === "string");
 	if (ids.length === 0) return [];
-	editor.getApi(BlockSelectionPlugin).blockSelection.set(ids);
+	editor
+		.getApi<BlockSelectionConfig>(BlockSelectionPlugin)
+		.blockSelection.set(ids);
 	return blocks;
 }
 
 export function duplicateSelectedBlocks(editor: SlateEditor): void {
-	editor.getTransforms(BlockSelectionPlugin).blockSelection.duplicate();
+	editor
+		.getTransforms<typeof InstalledSelection>(BlockSelectionPlugin)
+		.blockSelection.duplicate();
 }
 
 export function removeSelectedBlocks(editor: SlateEditor): void {
-	editor.getTransforms(BlockSelectionPlugin).blockSelection.removeNodes();
+	editor
+		.getTransforms<typeof InstalledSelection>(BlockSelectionPlugin)
+		.blockSelection.removeNodes();
 }
 
 export function isElementBlockSelected(
@@ -147,7 +161,8 @@ export function selectTopLevelBlockThenAll(
 	if (!ElementApi.isElement(node)) return false;
 	const range = editor.api.range(topPath);
 	if (!range) return false;
-	const api = editor.getApi(BlockSelectionPlugin).blockSelection;
+	const api =
+		editor.getApi<BlockSelectionConfig>(BlockSelectionPlugin).blockSelection;
 	if (isElementBlockSelected(editor, node)) {
 		api.selectAll();
 		return true;
@@ -236,7 +251,9 @@ export function insertBreakAfterSelectedVoidBlocks(
 	if (!isVoidLike) return false;
 	const lastPath = editor.api.findPath(nodes[nodes.length - 1]);
 	if (!lastPath) return false;
-	editor.getApi(BlockSelectionPlugin).blockSelection.deselect();
+	editor
+		.getApi<BlockSelectionConfig>(BlockSelectionPlugin)
+		.blockSelection.deselect();
 	insertParagraphAfterPath(editor, lastPath);
 	return true;
 }

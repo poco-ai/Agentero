@@ -2,16 +2,16 @@
 
 use super::tunnel::{McpTunnelController, McpTunnelStatus};
 use super::{McpController, McpStatus};
-use crate::core::error::ApiResult;
 use crate::core::error::AppError;
+use crate::core::error::CommandError;
 use crate::features::system::settings::AppSettingsStore;
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-pub fn mcp_get_status(ctrl: State<'_, Arc<McpController>>) -> ApiResult<McpStatus> {
-    ApiResult::ok(ctrl.status())
+pub fn mcp_get_status(ctrl: State<'_, Arc<McpController>>) -> Result<McpStatus, CommandError> {
+    Ok(ctrl.status())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -25,7 +25,7 @@ pub async fn mcp_set_enabled(
     ctrl: State<'_, Arc<McpController>>,
     tunnel: State<'_, Arc<McpTunnelController>>,
     args: McpSetEnabledArgs,
-) -> Result<ApiResult<McpStatus>, String> {
+) -> Result<McpStatus, CommandError> {
     use crate::core::log_util::OpTimer;
     let op = OpTimer::start_with("mcp_set_enabled", format!("enabled={}", args.enabled));
     let ctrl = Arc::clone(&ctrl);
@@ -49,7 +49,7 @@ pub async fn mcp_set_enabled(
             status.listening, status.port
         ));
     }
-    Ok(ApiResult::ok(status))
+    Ok(status)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -62,9 +62,9 @@ pub struct McpSetPortArgs {
 pub async fn mcp_set_port(
     ctrl: State<'_, Arc<McpController>>,
     args: McpSetPortArgs,
-) -> Result<ApiResult<McpStatus>, String> {
+) -> Result<McpStatus, CommandError> {
     let ctrl = Arc::clone(&ctrl);
-    Ok(ApiResult::ok(ctrl.set_port(args.port).await))
+    Ok(ctrl.set_port(args.port).await)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -74,9 +74,12 @@ pub struct McpSetVaultArgs {
 }
 
 #[tauri::command]
-pub fn mcp_set_vault(ctrl: State<'_, Arc<McpController>>, args: McpSetVaultArgs) -> ApiResult<()> {
+pub fn mcp_set_vault(
+    ctrl: State<'_, Arc<McpController>>,
+    args: McpSetVaultArgs,
+) -> Result<(), CommandError> {
     ctrl.set_vault(args.vault_path);
-    ApiResult::ok(())
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -91,9 +94,9 @@ pub struct McpSetKnownVaultsArgs {
 pub fn mcp_set_known_vaults(
     ctrl: State<'_, Arc<McpController>>,
     args: McpSetKnownVaultsArgs,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     ctrl.set_known_vaults(args.vaults);
-    ApiResult::ok(())
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -106,19 +109,19 @@ pub struct McpSetParentDirArgs {
 pub fn mcp_set_parent_dir(
     ctrl: State<'_, Arc<McpController>>,
     args: McpSetParentDirArgs,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     let dir = crate::core::fs::normalize_rel_separators(args.parent_dir.trim());
     if !dir.is_empty() {
         ctrl.set_parent_dir(dir);
     }
-    ApiResult::ok(())
+    Ok(())
 }
 
 #[tauri::command]
 pub fn mcp_tunnel_status(
     tunnel: State<'_, Arc<McpTunnelController>>,
-) -> ApiResult<McpTunnelStatus> {
-    ApiResult::ok(tunnel.status())
+) -> Result<McpTunnelStatus, CommandError> {
+    Ok(tunnel.status())
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -133,7 +136,7 @@ pub async fn mcp_tunnel_start(
     mcp: State<'_, Arc<McpController>>,
     store: State<'_, AppSettingsStore>,
     args: McpTunnelStartArgs,
-) -> Result<ApiResult<McpTunnelStatus>, String> {
+) -> Result<McpTunnelStatus, CommandError> {
     use crate::core::log_util::OpTimer;
     let op = OpTimer::start_with("mcp_tunnel_start", "");
 
@@ -143,14 +146,14 @@ pub async fn mcp_tunnel_start(
             "mcp_tunnel",
             "Configure Tunnel ID and Runtime API key first.",
         );
-        return Ok(ApiResult::err(err));
+        return Err(CommandError::from(err));
     };
 
     let mcp_status = mcp.status();
     if !mcp_status.listening {
         let err = AppError::message("MCP server is not listening.");
         op.finish_err_msg("mcp_tunnel", "MCP server is not listening.");
-        return Ok(ApiResult::err(err));
+        return Err(CommandError::from(err));
     }
 
     let tunnel = Arc::clone(&tunnel);
@@ -164,11 +167,13 @@ pub async fn mcp_tunnel_start(
     } else {
         op.finish_ok_extra(format!("phase={:?}", status.phase));
     }
-    Ok(ApiResult::ok(status))
+    Ok(status)
 }
 
 #[tauri::command]
-pub fn mcp_tunnel_stop(tunnel: State<'_, Arc<McpTunnelController>>) -> ApiResult<McpTunnelStatus> {
+pub fn mcp_tunnel_stop(
+    tunnel: State<'_, Arc<McpTunnelController>>,
+) -> Result<McpTunnelStatus, CommandError> {
     tunnel.stop();
-    ApiResult::ok(tunnel.status())
+    Ok(tunnel.status())
 }

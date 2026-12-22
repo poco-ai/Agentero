@@ -19,7 +19,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type ChartKind,
 	chartAggregates,

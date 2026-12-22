@@ -101,6 +101,7 @@ import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
 import { insertBreakAfterHorizontalRule } from "@/lib/markdown/block-selection";
 import { handleCodeBlockDeleteBackward } from "@/lib/markdown/code-block-delete";
 import { highlightInputRule } from "@/lib/markdown/highlight-input-rule";
+import { NoteTodoPlugin } from "./note-todo";
 
 const lowlight = createLowlight(common);
 
@@ -204,6 +205,7 @@ export const MarkdownEditorKit = [
 		node: { component: HighlightLeaf },
 	}),
 	KbdPlugin.withComponent(KbdLeaf),
+	NoteTodoPlugin,
 	WikiBlockIdPlugin,
 
 	// Indentation + lists

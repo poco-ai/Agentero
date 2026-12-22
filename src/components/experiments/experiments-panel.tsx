@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -25,14 +26,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLabStore } from "@/hooks/use-lab-store";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
-import { useLabStore } from "@/lib/experiments/lab-store";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	listResearchTables,
 	type ResearchTableSummary,

@@ -43,10 +43,9 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
+import { useUiScale } from "@/hooks/use-ui-scale";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { writeJsonStorage } from "@/lib/core/storage";
-import { runLocalActivity } from "@/lib/core/tasks";
 import { scheduleSilentCitationBackfillAllMissing } from "@/lib/paper/citation-backfill";
 import {
 	discoverZoteroDirs,
@@ -57,13 +56,18 @@ import {
 	type ZoteroMigrateResult,
 	type ZoteroScan,
 } from "@/lib/paper/import/zotero-migrate";
-import { useUiScale } from "@/lib/settings";
+import { writeJsonStorage } from "@/lib/platform/storage";
+import {
+	LEGACY_STORAGE_KEYS,
+	STORAGE_KEYS,
+} from "@/lib/platform/storage-registry";
 import { ensureVault } from "@/lib/vault";
 
 type FolderScope = number | "all";
 
 /** Remembered import options (localStorage). */
-const OPTS_KEY = "motif.zotero.opts";
+const OPTS_KEY = STORAGE_KEYS.zoteroMigrateOpts;
+const LEGACY_OPTS_KEY = LEGACY_STORAGE_KEYS.zoteroMigrateOpts;
 type SavedOpts = {
 	copyPdfs: boolean;
 	preserveCollections: boolean;
@@ -126,7 +130,10 @@ export function ZoteroMigrateDialog({
 	onDone: () => void;
 }) {
 	const { t } = useTranslation(["sidebar", "app"]);
-	const saved = useMemo(() => loadStoredOpts(OPTS_KEY, DEFAULT_OPTS), []);
+	const saved = useMemo(
+		() => loadStoredOpts(OPTS_KEY, DEFAULT_OPTS, LEGACY_OPTS_KEY),
+		[],
+	);
 	const [dir, setDir] = useState<string | null>(null);
 	const [scan, setScan] = useState<ZoteroScan | null>(null);
 	const [scanning, setScanning] = useState(false);
@@ -157,7 +164,11 @@ export function ZoteroMigrateDialog({
 	if (open !== appliedOpen) {
 		setAppliedOpen(open);
 		if (open) {
-			const remembered = loadStoredOpts(OPTS_KEY, DEFAULT_OPTS).parentDir;
+			const remembered = loadStoredOpts(
+				OPTS_KEY,
+				DEFAULT_OPTS,
+				LEGACY_OPTS_KEY,
+			).parentDir;
 			const captured = initialParentDir?.trim();
 			setParentDir(captured || remembered.trim() || "papers");
 		}
@@ -246,8 +257,10 @@ export function ZoteroMigrateDialog({
 		if (!scan) return [];
 		return collFilter === "all"
 			? scan.items
-			: (collectionItems?.get(collFilter) ?? []);
+			: (collectionItems?.byId.get(collFilter) ?? []);
 	}, [scan, collFilter, collectionItems]);
+	const ambiguousFolder =
+		collFilter !== "all" && collectionItems?.ambiguousIds.has(collFilter);
 	const selectedItems = useMemo(
 		() => selections.get(collFilter) ?? new Set(folderItems.map((it) => it.id)),
 		[selections, collFilter, folderItems],
@@ -314,51 +327,35 @@ export function ZoteroMigrateDialog({
 		setError(null);
 		setProgress({ current: 0, total: selectedItems.size });
 		try {
-			const res = await runLocalActivity(
-				{
-					kind: "zoteroMigrate",
-					title: t("sidebar:zoteroMigrate.task"),
-					detail: dir,
+			// Ensure onboarding tutorial notes exist before migration
+			// (new vaults already have them; existing vaults may be missing them).
+			try {
+				await ensureVault(vaultPath, i18n.language);
+			} catch {
+				// Best-effort: do not block Zotero migration if ensure fails.
+			}
+			const res = await migrateZotero({
+				vaultPath,
+				zoteroDir: dir,
+				parentDir: parentDir.trim() || "papers",
+				copyPdfs,
+				preserveCollections,
+				migrateNotes,
+				migrateAnnotations,
+				includeItems:
+					collFilter === "all" && selectedItems.size === scan.items.length
+						? undefined
+						: Array.from(selectedItems),
+				// Multi-folder items land inside the folder being imported,
+				// not in some deeper unrelated branch.
+				preferCollection:
+					typeof collFilter === "number" && collFilter !== 0
+						? collFilter
+						: undefined,
+				onProgress: (current, total) => {
+					setProgress({ current, total });
 				},
-				async ({ setDetail, setProgress: setBg }) => {
-					// Ensure onboarding tutorial notes exist before migration
-					// (new vaults already have them; existing vaults may be missing them).
-					try {
-						await ensureVault(vaultPath, i18n.language);
-					} catch {
-						// Best-effort: do not block Zotero migration if ensure fails.
-					}
-					return migrateZotero({
-						vaultPath,
-						zoteroDir: dir,
-						parentDir: parentDir.trim() || "papers",
-						copyPdfs,
-						preserveCollections,
-						migrateNotes,
-						migrateAnnotations,
-						includeItems:
-							collFilter === "all" && selectedItems.size === scan.items.length
-								? undefined
-								: Array.from(selectedItems),
-						// Multi-folder items land inside the folder being imported,
-						// not in some deeper unrelated branch.
-						preferCollection:
-							typeof collFilter === "number" && collFilter !== 0
-								? collFilter
-								: undefined,
-						onProgress: (current, total) => {
-							setProgress({ current, total });
-							setBg(total ? Math.round((current / total) * 100) : null);
-							setDetail(
-								t("sidebar:zoteroMigrate.progressLabel", {
-									current,
-									total,
-								}),
-							);
-						},
-					});
-				},
-			);
+			});
 			onDone();
 			if (res.imported > 0) {
 				scheduleSilentCitationBackfillAllMissing(vaultPath);
@@ -426,6 +423,13 @@ export function ZoteroMigrateDialog({
 									<li>
 										{t("sidebar:zoteroMigrate.summaryPruned", {
 											count: result.pruned,
+										})}
+									</li>
+								) : null}
+								{result.unprocessed > 0 ? (
+									<li>
+										{t("sidebar:zoteroMigrate.summaryUnprocessed", {
+											count: result.unprocessed,
 										})}
 									</li>
 								) : null}
@@ -666,7 +670,7 @@ export function ZoteroMigrateDialog({
 																? (c.path.split("/").pop() ?? c.path)
 																: t("sidebar:zoteroMigrate.unfiled");
 															const count =
-																collectionItems?.get(c.id)?.length ??
+																collectionItems?.byId.get(c.id)?.length ??
 																c.itemCount;
 															return (
 																<SelectItem key={c.id} value={String(c.id)}>
@@ -675,7 +679,11 @@ export function ZoteroMigrateDialog({
 																		style={{ paddingLeft: `${depth * 12}px` }}
 																	>
 																		{depth > 0 ? "└ " : ""}
-																		{leaf} ({count})
+																		{leaf}
+																		{collectionItems?.ambiguousIds.has(c.id)
+																			? ` #${c.id}`
+																			: ""}{" "}
+																		({count})
 																	</span>
 																</SelectItem>
 															);
@@ -684,7 +692,15 @@ export function ZoteroMigrateDialog({
 												</Select>
 											) : null}
 										</div>
-										{search || collFilter !== "all" ? (
+										{ambiguousFolder ? (
+											<p
+												role="status"
+												className="text-amber-700 text-xs dark:text-amber-300"
+											>
+												{t("sidebar:zoteroMigrate.ambiguousFolderHint")}
+											</p>
+										) : null}
+										{search || (collFilter !== "all" && !ambiguousFolder) ? (
 											<p className="text-muted-foreground text-xs">
 												{search
 													? t("sidebar:zoteroMigrate.searchFilterHint")
@@ -776,32 +792,49 @@ export function ZoteroMigrateDialog({
 	);
 }
 
-/** Index once in scan order. A paper in two branches counts only once in
- * their common parent. Paths (rather than leaf names) match the picker. */
+/** The scan gives us IDs for direct membership, but only paths for
+ * ancestry. A sanitized path can represent two distinct collections. */
 function indexCollectionItems(scan: ZoteroScan) {
-	const paths = new Map(scan.collections.map((c) => [c.id, c.path]));
-	const byPath = new Map<string, ZoteroScan["items"]>();
-	for (const path of paths.values()) byPath.set(path, []);
+	const byId = new Map<number, ZoteroScan["items"]>();
+	const paths = new Map<number, string>();
+	const unique = new Map<string, number | null>();
+	const ambiguousIds = new Set<number>();
+	for (const { id, path } of scan.collections) {
+		byId.set(id, []);
+		paths.set(id, path);
+		const previous = unique.get(path);
+		if (previous !== undefined) {
+			if (previous !== null) ambiguousIds.add(previous);
+			ambiguousIds.add(id);
+			unique.set(path, null);
+		} else {
+			unique.set(path, id);
+		}
+	}
 
-	const seen = new Set<string>();
+	const seen = new Set<number>();
 	for (const item of scan.items) {
 		if (item.collections.length === 0) {
-			byPath.get("")?.push(item);
+			byId.get(0)?.push(item);
 			continue;
 		}
 		seen.clear();
 		for (const id of item.collections) {
+			if (seen.has(id)) continue;
+			seen.add(id);
+			byId.get(id)?.push(item);
 			let path = paths.get(id);
-			while (path && !seen.has(path)) {
-				seen.add(path);
-				byPath.get(path)?.push(item);
-				const slash = path.lastIndexOf("/");
-				if (slash < 0) break;
-				path = path.slice(0, slash);
+			while (path?.includes("/")) {
+				path = path.slice(0, path.lastIndexOf("/"));
+				const parent = unique.get(path);
+				if (parent == null) continue;
+				if (seen.has(parent)) break;
+				seen.add(parent);
+				byId.get(parent)?.push(item);
 			}
 		}
 	}
-	return new Map(scan.collections.map((c) => [c.id, byPath.get(c.path) ?? []]));
+	return { byId, ambiguousIds };
 }
 
 /** Keep scrolling local: the dialog owns selection, including offscreen items. */

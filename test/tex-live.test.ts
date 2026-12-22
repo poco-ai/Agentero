@@ -1,7 +1,7 @@
 import { Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { ByteIndex } from "@/lib/tex-live/byte-index";
-import { useTexLiveStatusStore } from "@/lib/tex-live/status";
+import { texLiveStatusStore } from "@/lib/tex-live/status";
 
 describe("tex-live ByteIndex", () => {
 	it("maps UTF-16 positions to UTF-8 bytes on mixed text", () => {
@@ -31,7 +31,7 @@ describe("tex-live ByteIndex", () => {
 
 describe("live preview status ownership", () => {
 	it("keeps the surviving pane ready when its sibling closes", () => {
-		const { setStatus, clearStatus } = useTexLiveStatusStore.getState();
+		const { setStatus, clearStatus } = texLiveStatusStore.getState();
 		const first = Symbol();
 		const second = Symbol();
 		const root = "/vault/main.tex";
@@ -39,13 +39,13 @@ describe("live preview status ownership", () => {
 		setStatus(root, ready, first);
 		setStatus(root, ready, second);
 		clearStatus(root, first);
-		expect(useTexLiveStatusStore.getState().byRoot[root]).toEqual(ready);
+		expect(texLiveStatusStore.getState().byRoot[root]).toEqual(ready);
 		clearStatus(root, second);
-		expect(useTexLiveStatusStore.getState().byRoot[root]).toBeUndefined();
+		expect(texLiveStatusStore.getState().byRoot[root]).toBeUndefined();
 	});
 
 	it("restores the remaining pane's last status when the latest publisher closes", () => {
-		const { setStatus, clearStatus } = useTexLiveStatusStore.getState();
+		const { setStatus, clearStatus } = texLiveStatusStore.getState();
 		const first = Symbol();
 		const second = Symbol();
 		const root = "/vault/other.tex";
@@ -53,12 +53,12 @@ describe("live preview status ownership", () => {
 		setStatus(root, failed, first);
 		setStatus(root, { status: "live", error: null }, second);
 		clearStatus(root, second);
-		expect(useTexLiveStatusStore.getState().byRoot[root]).toEqual(failed);
+		expect(texLiveStatusStore.getState().byRoot[root]).toEqual(failed);
 		clearStatus(root, first);
 	});
 
 	it("ignores repeated or unrelated pane cleanup without clearing a surviving publisher", () => {
-		const { setStatus, clearStatus } = useTexLiveStatusStore.getState();
+		const { setStatus, clearStatus } = texLiveStatusStore.getState();
 		const owner = Symbol();
 		const unknown = Symbol();
 		const root = "/vault/final.tex";
@@ -66,9 +66,9 @@ describe("live preview status ownership", () => {
 		setStatus(root, waiting, owner);
 		clearStatus(root, unknown);
 		clearStatus(root, unknown);
-		expect(useTexLiveStatusStore.getState().byRoot[root]).toEqual(waiting);
+		expect(texLiveStatusStore.getState().byRoot[root]).toEqual(waiting);
 		clearStatus(root, owner);
 		clearStatus(root, owner);
-		expect(useTexLiveStatusStore.getState().byRoot[root]).toBeUndefined();
+		expect(texLiveStatusStore.getState().byRoot[root]).toBeUndefined();
 	});
 });

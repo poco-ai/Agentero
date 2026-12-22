@@ -18,12 +18,13 @@ import {
 
 const mocks = vi.hoisted(() => ({ embedRead: vi.fn() }));
 
-vi.mock("@/lib/core/ipc", async (importOriginal) => {
-	const original = await importOriginal<typeof import("@/lib/core/ipc")>();
-	return { ...original, callApiResult: async (fn: () => unknown) => fn() };
+vi.mock("@/lib/platform/ipc", async (importOriginal) => {
+	const original = await importOriginal<typeof import("@/lib/platform/ipc")>();
+	return { ...original, callCommand: async (fn: () => unknown) => fn() };
 });
-vi.mock("@/lib/core/bindings", async (importOriginal) => {
-	const original = await importOriginal<typeof import("@/lib/core/bindings")>();
+vi.mock("@/generated/bindings", async (importOriginal) => {
+	const original =
+		await importOriginal<typeof import("@/generated/bindings")>();
 	return {
 		...original,
 		commands: { ...original.commands, wikiEmbedRead: mocks.embedRead },

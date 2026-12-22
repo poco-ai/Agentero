@@ -44,13 +44,13 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
-import { scrollBehavior } from "@/lib/core/motion";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { cn } from "@/lib/core/utils";
 import {
 	broadcastOnboardingRequest,
 	broadcastTourRequest,
 } from "@/lib/onboarding/api";
+import { scrollBehavior } from "@/lib/platform/motion";
 import type { AppSettings } from "@/lib/settings";
 import { closeSettingsWindow } from "@/lib/shell/settings-window";
 import {
@@ -719,6 +719,7 @@ export function SettingsContent({
 									pdfTranslateTab={settings.pdfTranslateTab}
 									pdfSentenceHover={settings.pdfSentenceHover}
 									pdfCommentDisplay={settings.pdfCommentDisplay}
+									pdfHighlightPalette={settings.pdfHighlightPalette}
 									vimMode={settings.vimMode}
 									patch={patch}
 								/>

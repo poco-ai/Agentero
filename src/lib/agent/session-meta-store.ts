@@ -6,11 +6,19 @@
  * lineage, parent/subagent relations, and cumulative turn telemetry) here.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import { encodeMentionToken } from "@/lib/agent/composer-inline-tokens";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import {
+	readJsonStorage,
+	removeStorageKey,
+	writeJsonStorage,
+} from "@/lib/platform/storage";
+import {
+	LEGACY_STORAGE_KEYS,
+	STORAGE_KEYS,
+} from "@/lib/platform/storage-registry";
 
-const STORAGE_KEY = "agentero.agent-session-meta.v1";
+const PREFIX = STORAGE_KEYS.sessionMetaPrefix;
 
 export type SessionGroupBy = "project" | "time" | "agent";
 
@@ -222,13 +230,105 @@ export function normalizeVaultKey(path: string | null | undefined): string {
 	return path.replace(/\\/g, "/").replace(/\/+$/, "");
 }
 
+// Independent keys make concurrent pin/archive edits commute even when
+// both webviews start from the same snapshot. Arrays are whole field values.
+const preferences = [
+	"folders",
+	"groupBy",
+	"sortMode",
+	"manualRanks",
+	"collapsedGroups",
+] as const;
+
+function* changes(
+	previous: Partial<PersistedState>,
+	patch: Partial<PersistedState>,
+) {
+	for (const field of preferences) {
+		if (field in patch && previous[field] !== patch[field]) {
+			yield [PREFIX + field, patch[field]] as const;
+		}
+	}
+	if (!patch.entries || previous.entries === patch.entries) return;
+	const keys = new Set([
+		...Object.keys(previous.entries ?? {}),
+		...Object.keys(patch.entries),
+	]);
+	for (const key of keys) {
+		const before = previous.entries?.[key];
+		const after = patch.entries[key];
+		if (before === after) continue;
+		const fields = new Set([
+			...Object.keys(before ?? {}),
+			...Object.keys(after ?? {}),
+		]);
+		for (const name of fields) {
+			const field = name as keyof SessionMetaEntry;
+			if (before?.[field] !== after?.[field]) {
+				yield [PREFIX + JSON.stringify([key, field]), after?.[field]] as const;
+			}
+		}
+	}
+}
+
 function loadInitial(): PersistedState {
-	const raw = readJsonStorage<Partial<PersistedState>>(STORAGE_KEY, {});
+	const legacy = readJsonStorage<Partial<PersistedState> | null>(
+		LEGACY_STORAGE_KEYS.sessionMeta,
+		null,
+	);
+	const raw = legacy ?? {};
+	const entries: PersistedState["entries"] = Object.create(null);
+	if (legacy?.entries && typeof legacy.entries === "object")
+		Object.assign(entries, legacy.entries);
+	try {
+		if (typeof localStorage !== "undefined") {
+			// Resume interrupted imports without overwriting newer v2 edits.
+			if (legacy) {
+				let verified = true;
+				for (const [key, value] of changes({}, legacy)) {
+					if (localStorage.getItem(key) !== null) continue;
+					if (
+						!writeJsonStorage(key, value) ||
+						localStorage.getItem(key) !== JSON.stringify(value)
+					)
+						verified = false;
+				}
+				if (verified) removeStorageKey(LEGACY_STORAGE_KEYS.sessionMeta);
+			}
+			for (let i = 0; i < localStorage.length; i++) {
+				const key = localStorage.key(i);
+				if (!key?.startsWith(PREFIX)) continue;
+				const suffix = key.slice(PREFIX.length);
+				const value = readJsonStorage<unknown>(key, undefined);
+				if (value === undefined) continue;
+				if (preferences.some((field) => field === suffix)) {
+					Object.assign(raw, { [suffix]: value });
+				} else if (suffix.startsWith("[")) {
+					let pair: unknown;
+					try {
+						pair = JSON.parse(suffix);
+					} catch {
+						continue;
+					}
+					if (
+						!Array.isArray(pair) ||
+						pair.length !== 2 ||
+						!pair.every((v) => typeof v === "string")
+					)
+						continue;
+					const [id, field] = pair;
+					entries[id] = { ...entries[id], [field]: value };
+				}
+			}
+		}
+	} catch {
+		// Storage may be unavailable or restricted. Preserve the legacy snapshot.
+	}
 	const groupBy: SessionGroupBy =
 		raw.groupBy === "time" || raw.groupBy === "agent" ? raw.groupBy : "project";
 	return {
 		folders: Array.isArray(raw.folders) ? raw.folders : [],
-		entries: raw.entries && typeof raw.entries === "object" ? raw.entries : {},
+		entries,
 		groupBy,
 		sortMode: raw.sortMode === "manual" ? "manual" : "recent",
 		manualRanks:
@@ -240,17 +340,6 @@ function loadInitial(): PersistedState {
 				? raw.collapsedGroups
 				: {},
 	};
-}
-
-function persist(state: PersistedState): void {
-	writeJsonStorage(STORAGE_KEY, {
-		folders: state.folders,
-		entries: state.entries,
-		groupBy: state.groupBy,
-		sortMode: state.sortMode,
-		manualRanks: state.manualRanks,
-		collapsedGroups: state.collapsedGroups,
-	});
 }
 
 /** Keep one ref per paper; a later ref refreshes the stored path in place. */
@@ -286,8 +375,10 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 	) => {
 		set((prev) => {
 			const patch = updater(prev);
-			const next = { ...prev, ...patch };
-			persist(next);
+			for (const [key, value] of changes(prev, patch)) {
+				if (value === undefined) removeStorageKey(key);
+				else writeJsonStorage(key, value);
+			}
 			return patch;
 		});
 	};
@@ -734,12 +825,6 @@ export const sessionMetaStore = createStore<SessionMetaState>((set, get) => {
 		},
 	};
 });
-
-export function useSessionMetaStore<T>(
-	selector: (state: SessionMetaState) => T,
-): T {
-	return useStore(sessionMetaStore, selector);
-}
 
 /** A finished turn whose reply the user has not opened yet. */
 export function hasPendingCompletion(

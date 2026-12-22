@@ -1,25 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GraphView } from "@/components/graph";
+import { commands, type JobKind } from "@/generated/bindings";
 import {
 	useLibraryStore,
 	useVaultStore,
 	useWikiStore,
 } from "@/hooks/use-app-stores";
-import { commands, type JobKind } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
+import { matchesVault } from "@/lib/core/path";
 import type {
 	GraphGhostNode,
 	GraphNoteNode,
 	GraphPaperNode,
 	GraphPaperNoteNode,
+	GraphScope,
 	VaultGraphSnapshot,
 } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import { lifecycle } from "@/lib/lifecycle";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import { openPaper, openPaperNotes, openPath } from "@/lib/workspace/actions";
@@ -55,6 +57,9 @@ export function KnowledgeGraph({
 	onSelection,
 	paths,
 	parentDir,
+	scope,
+	onScopeChange,
+	lineageOrder,
 }: {
 	visible: boolean;
 	compact?: boolean;
@@ -65,6 +70,9 @@ export function KnowledgeGraph({
 	onSelection: (id: string | null) => void;
 	paths?: Set<string>;
 	parentDir?: string;
+	scope?: GraphScope;
+	onScopeChange?: (scope: GraphScope) => void;
+	lineageOrder?: "asc" | "desc";
 }) {
 	const { t } = useTranslation("app");
 	const vaultPath = useVaultStore((s) => s.vaultPath);
@@ -113,7 +121,7 @@ export function KnowledgeGraph({
 
 			setLoading(true);
 			try {
-				const data = await callApiResult(
+				const data = await callCommand(
 					() => commands.vaultGraphSnapshot({ vaultPath: targetVault }),
 					{ fallback: t("sidebarGraph.loadFailed") },
 				);
@@ -215,11 +223,20 @@ export function KnowledgeGraph({
 		if (!vaultPath) return;
 		const trigger = () => scheduleRefresh(vaultPath);
 		const unsubs = [
-			lifecycle.on("paper:imported", trigger),
-			lifecycle.on("paper:assets-ready", trigger),
-			lifecycle.on("paper:renamed", trigger),
+			lifecycle.on("paper:imported", ({ vaultId }) => {
+				if (matchesVault(vaultPath, vaultId)) trigger();
+			}),
+			lifecycle.on("paper:assets-ready", ({ vaultId }) => {
+				if (matchesVault(vaultPath, vaultId)) trigger();
+			}),
+			lifecycle.on("paper:renamed", ({ vaultId }) => {
+				if (matchesVault(vaultPath, vaultId)) trigger();
+			}),
 			lifecycle.on("job:completed", (payload) => {
-				if (GRAPH_RELEVANT_JOB_KINDS.has(payload.kind)) {
+				if (
+					GRAPH_RELEVANT_JOB_KINDS.has(payload.kind) &&
+					matchesVault(vaultPath, payload.vaultId)
+				) {
 					trigger();
 				}
 			}),
@@ -339,6 +356,7 @@ export function KnowledgeGraph({
 	return (
 		<GraphView
 			compact={compact}
+			vaultPath={vaultPath}
 			onExpand={onExpand}
 			onFocusChange={onFocusChange}
 			snapshot={scoped}
@@ -356,6 +374,9 @@ export function KnowledgeGraph({
 			onOpenNote={handleOpenNote}
 			onImportGhostPaper={handleImportGhostPaper}
 			onRefresh={handleRefresh}
+			scope={scope}
+			onScopeChange={onScopeChange}
+			lineageOrder={lineageOrder}
 		/>
 	);
 }

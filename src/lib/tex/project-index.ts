@@ -1,9 +1,15 @@
 import { EditorState } from "@codemirror/state";
 import { latexLanguage } from "codemirror-lang-latex";
+import { events } from "@/generated/bindings";
 import { type BibEntry, parseBibEntries } from "@/lib/bibtex/parse";
-import { events } from "@/lib/core/bindings";
-import { dirnameOf, joinPath, normalizePath } from "@/lib/core/path";
-import { listenEventSafe } from "@/lib/core/tauri-events";
+import {
+	dirnameOf,
+	joinPath,
+	matchesVault,
+	normalizePath,
+} from "@/lib/core/path";
+import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
+import { resolveTexRoot } from "@/lib/tex/compile-store";
 import { texBuildOptions, texSettingsStore } from "@/lib/tex/config";
 import { inspectLatexProject, type LatexProjectInfo } from "@/lib/tex/host";
 import {
@@ -14,7 +20,6 @@ import {
 import { parseTexBibitems } from "@/lib/tex/source";
 import { readVaultFile } from "@/lib/vault/fs";
 import { vaultStore } from "@/lib/vault/store";
-import { resolveTexRoot } from "@/lib/workspace/tex-compile";
 
 export type TexLabel = {
 	key: string;
@@ -97,8 +102,13 @@ export function subscribeTexProjectChanges(
 	subscriber: (paths: readonly string[]) => void,
 ): () => void {
 	subscribers.add(subscriber);
-	unlistenFiles ??= listenEventSafe(events.vaultFileChanged, ({ paths }) =>
-		notifyTexProjectFilesChanged(paths),
+	unlistenFiles ??= listenWindowEventSafe(
+		events.vaultFileChanged,
+		(payload) => {
+			const active = vaultStore.getState().vaultPath;
+			if (active && !matchesVault(active, payload.vaultPath)) return;
+			notifyTexProjectFilesChanged(payload.paths);
+		},
 	);
 	return () => {
 		subscribers.delete(subscriber);
@@ -108,10 +118,27 @@ export function subscribeTexProjectChanges(
 		}
 	};
 }
-texSettingsStore.subscribe((state, previous) => {
-	if (state.roots !== previous.roots || state.projects !== previous.projects)
-		cache.clear();
-});
+/**
+ * Subscribe the project index cache to TeX root/project setting changes.
+ * Returns a disposer for lifecycle teardown (no import-time subscription).
+ */
+export function startTexProjectIndex(): () => void {
+	return texSettingsStore.subscribe((state, previous) => {
+		if (state.roots !== previous.roots || state.projects !== previous.projects)
+			cache.clear();
+	});
+}
+
+/** Drop vault-scoped TeX project index caches and pending buffer timers. */
+export function clearTexProjectIndexVaultState(): void {
+	cache.clear();
+	texFileCache.clear();
+	bibFileCache.clear();
+	if (bufferNotifyTimer !== null) {
+		clearTimeout(bufferNotifyTimer);
+		bufferNotifyTimer = null;
+	}
+}
 
 export function registerTexProjectBuffer(
 	path: string,

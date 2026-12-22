@@ -45,8 +45,8 @@ vi.mock("@/hooks/use-paper-refs-sidecar", () => ({
 vi.mock("@/hooks/use-papers-org-folders", () => ({
 	usePapersOrgFolders: () => [],
 }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: () => {} }));
-vi.mock("@/lib/core/open-external", () => ({
+vi.mock("@/lib/platform/notify", () => ({ notifyError: () => {} }));
+vi.mock("@/lib/platform/open-external", () => ({
 	openExternalUrl: (url: string) => io.openedUrls.push(url),
 }));
 vi.mock("@/lib/paper/import-actions", () => ({ lookupSubmit: async () => {} }));

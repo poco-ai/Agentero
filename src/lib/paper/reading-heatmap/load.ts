@@ -1,6 +1,4 @@
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
 import {
 	aggregateReadingHeatmap,
 	emptyHeatmap,
@@ -9,6 +7,8 @@ import type {
 	ReadingActivityPoint,
 	ReadingHeatmap,
 } from "@/lib/paper/reading-heatmap/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type ReadingHeatmapBatch = {
 	heatmaps: Map<string, ReadingHeatmap>;
@@ -38,7 +38,7 @@ async function fetchReadingActivityBatch(
 	try {
 		// Wire points type `y`/`weight` as nullable; JS arithmetic in the
 		// aggregator treats `null` as 0 (unchanged from the pre-binding cast).
-		return (await callApi(
+		return (await callCommand(
 			() => commands.paperReadingActivityBatch({ vaultPath, paths: rels }),
 			{ fallback: "paper_reading_activity_batch failed" },
 		)) as Record<string, ReadingActivityPoint[]>;

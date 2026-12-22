@@ -1,10 +1,10 @@
 import { deleteScopedFiles } from "@/lib/bridge/file-cache";
+import type { PaperMetadata } from "@/lib/paper/types";
 import {
 	readJsonStorage,
 	removeStorageKey,
 	writeJsonStorage,
-} from "@/lib/core/storage";
-import type { PaperMetadata } from "@/lib/paper/types";
+} from "@/lib/platform/storage";
 
 export type LibrarySnapshot = { papers: PaperMetadata[]; updated: number };
 export type PinnedPaper = {
@@ -158,11 +158,14 @@ export function removePin(scope: string, id: string) {
 		return () => undefined;
 	});
 }
-export async function clearOfflineLibrary(scope: string) {
+export async function clearOfflineLibrary(
+	scope: string,
+	preserveDrafts = false,
+) {
 	if (!scope) return;
 	removeStorageKey(recentKey(scope));
 	removeStorageKey(`mobile-shelf:${scope}`);
-	removeStorageKey(`mobile-inbox-drafts:${scope}`);
+	if (!preserveDrafts) removeStorageKey(`mobile-inbox-drafts:${scope}`);
 	if (typeof indexedDB === "undefined") return;
 	await Promise.all([
 		deleteScopedFiles(scope),

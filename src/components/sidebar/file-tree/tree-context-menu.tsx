@@ -10,13 +10,13 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { TREE_CREATE_ACTIONS } from "@/components/sidebar/tree-create-actions";
 import {
 	FloatingMenu,
 	FloatingMenuItem,
 	FloatingMenuSeparator,
 	FloatingMenuShortcut,
-} from "@/components/ui/floating-menu";
+} from "@/components/shared/floating-menu";
+import { TREE_CREATE_ACTIONS } from "@/components/sidebar/tree-create-actions";
 import { cn } from "@/lib/core/utils";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import {

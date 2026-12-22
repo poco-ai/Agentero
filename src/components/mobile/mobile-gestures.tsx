@@ -100,6 +100,8 @@ function useSwipe(
 		if (!state.claimed) {
 			const dy = Math.abs(e.clientY - state.y);
 			if (Math.max(Math.abs(dx), dy) < 9) return;
+			// A spring may have advanced since pointerdown while resolving intent.
+			state.start = progress.get();
 			if (
 				Math.abs(dx) < dy * 1.3 ||
 				(dx < 0 && state.start <= 0) ||

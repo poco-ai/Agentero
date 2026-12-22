@@ -28,17 +28,17 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { commands, type InstitutionProxyProbe } from "@/lib/core/bindings";
+import { commands, type InstitutionProxyProbe } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi, callResult } from "@/lib/core/ipc";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
 import {
 	PAPER_TREE_LABEL_MODES,
 	PAPER_TREE_SORT_MODES,
 	type PaperTreeLabelMode,
 	type PaperTreeSortMode,
 } from "@/lib/paper";
+import { callCommand, callCommandResult } from "@/lib/platform/ipc";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
 	AUTO_UPDATE_INTERNAL_LINKS,
@@ -147,21 +147,25 @@ export function GeneralPane({
 		setInstitutionProxyTesting(true);
 		setInstitutionProxyResult(undefined);
 		try {
-			const result = await commands.institutionProxyProbe(null);
+			const result = await callCommandResult(() =>
+				commands.institutionProxyProbe(null),
+			);
 			if (generation !== proxyProbeGeneration.current) return;
 			setInstitutionProxyResult(
-				result.ok && result.data
+				result.status === "ok"
 					? { status: "ok", probe: result.data }
 					: {
 							status: "fail",
-							code: result.error?.code,
-							message: result.error?.message ?? "failed",
+							code: result.error.code,
+							message: result.error.message || "failed",
 						},
 			);
-			if (result.error?.code === "institution_proxy_not_logged_in") {
-				notifyError(t("general.institutionProxy.notLoggedIn"));
-			} else if (result.error?.code === "institution_proxy_auth_required") {
-				notifyError(t("general.institutionProxy.cookieExpired"));
+			if (result.status === "error") {
+				if (result.error.code === "institution_proxy_not_logged_in") {
+					notifyError(t("general.institutionProxy.notLoggedIn"));
+				} else if (result.error.code === "institution_proxy_auth_required") {
+					notifyError(t("general.institutionProxy.cookieExpired"));
+				}
 			}
 		} catch (error) {
 			if (generation !== proxyProbeGeneration.current) return;
@@ -189,7 +193,7 @@ export function GeneralPane({
 			)
 				return;
 			try {
-				const captured = await callResult(() =>
+				const captured = await callCommand(() =>
 					commands.institutionProxyLoginOpen(
 						next.institutionProxyPrefix,
 						autoLogin,
@@ -222,7 +226,7 @@ export function GeneralPane({
 		try {
 			const clearPrefix =
 				settings.institutionProxyType === "carsi" ? null : prefix || null;
-			const next = await callApi(
+			const next = await callCommand(
 				() => commands.institutionProxyLoginClear(clearPrefix),
 				{ fallback: t("general.institutionProxy.clearLoginFailed") },
 			);
@@ -240,20 +244,22 @@ export function GeneralPane({
 	useEffect(() => {
 		if (!isTauri()) return;
 		let cancelled = false;
-		void commands.institutionProxyPresets().then((result) => {
-			if (cancelled || !result.ok || !result.data) return;
-			setInstitutionProxyPresets(
-				result.data.map((preset) => ({
-					id: preset.id,
-					kind: preset.kind,
-					prefix: preset.prefix,
-					autoLogin: preset.autoLogin,
-					label: t(`general.institutionProxy.presets.${preset.id}`, {
-						defaultValue: preset.id,
-					}),
-				})),
-			);
-		});
+		void callCommandResult(() => commands.institutionProxyPresets()).then(
+			(result) => {
+				if (cancelled || result.status !== "ok") return;
+				setInstitutionProxyPresets(
+					result.data.map((preset) => ({
+						id: preset.id,
+						kind: preset.kind,
+						prefix: preset.prefix,
+						autoLogin: preset.autoLogin,
+						label: t(`general.institutionProxy.presets.${preset.id}`, {
+							defaultValue: preset.id,
+						}),
+					})),
+				);
+			},
+		);
 		return () => {
 			cancelled = true;
 		};
@@ -449,7 +455,7 @@ export function GeneralPane({
 	useEffect(() => {
 		if (!isTauri()) return;
 		let cancelled = false;
-		void callApi(() => commands.networkSystemProxy())
+		void callCommand(() => commands.networkSystemProxy())
 			.then((p) => {
 				if (!cancelled) setSystemProxy(p ?? null);
 			})

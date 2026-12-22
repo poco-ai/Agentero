@@ -6,7 +6,7 @@
  * whole App.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { registerPdfHandle } from "@/components/viewer";
 import {
@@ -19,11 +19,9 @@ import {
 	useVaultStore,
 	useWorkspaceStore,
 } from "@/hooks/use-app-stores";
+import { matchesVault } from "@/lib/core/path";
 import { isLibraryVirtualPath } from "@/lib/paper/api";
-import {
-	openLibraryPaper,
-	rescanLibraryPapers,
-} from "@/lib/paper/library-actions";
+import { rescanLibraryPapers } from "@/lib/paper/library-actions";
 import { setLibraryQuery } from "@/lib/paper/library-store";
 import {
 	setTabAsks,
@@ -32,13 +30,15 @@ import {
 } from "@/lib/pdf/annotations-store";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { resolveFontFamilyCss } from "@/lib/settings";
-import { patchSettings } from "@/lib/settings/react-store";
+import { patchSettings } from "@/lib/settings/store";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault";
-import { handleTrashChanged } from "@/lib/vault/actions";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { refreshTree, setTreeSelectedPath } from "@/lib/vault/store";
-import { renameWikiHeadingAction } from "@/lib/wiki/actions";
+import {
+	getVaultPath,
+	refreshTree,
+	setTreeSelectedPath,
+} from "@/lib/vault/store";
 import {
 	closePlazaTabs,
 	closeTab,
@@ -54,9 +54,10 @@ import {
 	rehydrateMisclassifiedPaperTabs,
 	selectLibrary,
 } from "@/lib/workspace/actions";
+import { renameWikiHeadingAction } from "@/lib/workspace/actions/wiki-rename";
 import { registerDockHandle } from "@/lib/workspace/dock-registry";
+import { openLibraryPaper } from "@/lib/workspace/papers/actions";
 import { evictPdfBuffers, nextPdfLru } from "@/lib/workspace/pdf-retention";
-import "@/lib/workspace/workspace-pdf-surface";
 import {
 	currentWindowLabel,
 	setDockLayout,
@@ -65,13 +66,15 @@ import {
 	setTabs,
 	toggleTabHtmlMode,
 	updateTab,
+	workspaceStore,
 } from "@/lib/workspace/store";
 import {
 	applyMarkdownConflictChoice,
 	saveWorkspaceLayout,
-	shouldWritePersistedLayout,
 } from "@/lib/workspace/tabs";
+import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { viewerModeSpec } from "@/lib/workspace/viewer";
+import { startWorkspacePdfSurface } from "@/lib/workspace/workspace-pdf-surface";
 
 /**
  * Number of PDF *viewers* kept mounted (most recent first). Dockview already
@@ -109,12 +112,13 @@ function handleLibraryColumnsChange(cols: LibraryColumnPref[]): void {
 }
 
 export function WorkspaceHost() {
+	useEffect(startWorkspacePdfSurface, []);
 	const { t } = useTranslation(["app"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const tabs = useWorkspaceStore((s) => s.tabs);
 	const activeTabId = useWorkspaceStore((s) => s.activeTabId);
-	const dockLayout = useWorkspaceStore((s) => s.dockLayout);
+	const initialDockLayoutRef = useRef(workspaceStore.getState().dockLayout);
 	const pdfLru = useWorkspaceStore((s) => s.pdfLru);
 	const editorLru = useWorkspaceStore((s) => s.editorLru);
 	const libraryPapers = useLibraryStore((s) => s.papers);
@@ -277,13 +281,22 @@ export function WorkspaceHost() {
 	}, [vaultPath, hasLibraryTab]);
 
 	// Layout alone is persisted (panels + order + active + path/mode in params).
-	// The key is this window's label plus the open vault, so two main windows
-	// do not overwrite each other.
+	// Persist directly from a vanilla store subscription so layout debounces
+	// never trigger a full WorkspaceHost React re-render.
 	useEffect(() => {
 		if (!vaultPath) return;
-		if (!shouldWritePersistedLayout(dockLayout)) return;
-		saveWorkspaceLayout(currentWindowLabel(), vaultPath, dockLayout);
-	}, [dockLayout, vaultPath]);
+		const persist = (layout: unknown) => {
+			// A vault switch publishes the next layout before React cleans up this subscription.
+			if (!matchesVault(vaultPath, getVaultPath())) return;
+			saveWorkspaceLayout(currentWindowLabel(), vaultPath, layout);
+		};
+		persist(workspaceStore.getState().dockLayout);
+		return workspaceStore.subscribe((state, prev) => {
+			if (state.dockLayout !== prev.dockLayout) {
+				persist(state.dockLayout);
+			}
+		});
+	}, [vaultPath]);
 
 	// Domain callbacks pinned with useCallback so the per-domain prop objects
 	// below keep their identity across host re-renders.
@@ -426,7 +439,7 @@ export function WorkspaceHost() {
 			ref={registerDockHandle}
 			tabs={tabs}
 			activePanelId={activeTabId}
-			layout={dockLayout}
+			layout={initialDockLayoutRef.current}
 			keepMountedIds={keepMountedIds}
 			centerProps={centerProps}
 			onActivePanelChange={handleActivePanelChange}

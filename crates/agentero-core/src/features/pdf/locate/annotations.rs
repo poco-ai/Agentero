@@ -53,26 +53,67 @@ pub fn load(paper_dir: &Path) -> Vec<Value> {
 /// Append `items`, dropping ids that already exist, then write atomically so a
 /// concurrently reading viewer never sees a half-written array.
 pub fn append(paper_dir: &Path, items: Vec<Value>) -> Result<usize, AppError> {
+    append_with_source(paper_dir, items, None)
+}
+
+/// Repair only unscoped imports. Keep edits and explicit source assignments.
+/// An untouched old mark may have been measured against a different PDF.
+pub(crate) fn append_with_source(
+    paper_dir: &Path,
+    items: Vec<Value>,
+    source: Option<&str>,
+) -> Result<usize, AppError> {
     if items.is_empty() {
         return Ok(0);
     }
-    let mut existing = load(paper_dir);
-    let mut seen: Vec<String> = existing.iter().filter_map(annotation_id).collect();
-    let mut added = 0;
-    for item in items {
-        match annotation_id(&item) {
-            Some(id) if seen.contains(&id) => continue,
-            Some(id) => seen.push(id),
-            None => continue,
+    // A broken or unreadable store must not be replaced by a new import.
+    let mut existing: Vec<Value> = match fs::read(annotations_path(paper_dir)) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(err) => return Err(err.into()),
+    };
+    let mut seen: std::collections::HashMap<_, _> = existing
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| Some((annotation_id(item)?, i)))
+        .collect();
+    let mut changed = 0;
+    for mut item in items {
+        let Some(id) = annotation_id(&item) else {
+            continue;
+        };
+        if let Some(&index) = seen.get(&id) {
+            if let Some(key) = source {
+                let old = &mut existing[index]["annotation"];
+                let fresh = &item["annotation"];
+                if old["custom"]["app"] == "agentero" && old["custom"]["sourcePdfKey"].is_null() {
+                    if old["modified"].is_null()
+                        && old["contents"] == fresh["contents"]
+                        && old["strokeColor"] == fresh["strokeColor"]
+                        && old["type"] == fresh["type"]
+                        && old["custom"]["quote"] == fresh["custom"]["quote"]
+                    {
+                        for field in ["pageIndex", "rect", "segmentRects"] {
+                            old[field] = fresh[field].clone();
+                        }
+                    }
+                    old["custom"]["sourcePdfKey"] = json!(key);
+                    changed += 1;
+                }
+            }
+            continue;
         }
+        if let Some(key) = source {
+            item["annotation"]["custom"]["sourcePdfKey"] = json!(key);
+        }
+        seen.insert(id, existing.len());
         existing.push(item);
-        added += 1;
+        changed += 1;
     }
-    if added == 0 {
-        return Ok(0);
+    if changed > 0 {
+        write_all(paper_dir, &existing)?;
     }
-    write_all(paper_dir, &existing)?;
-    Ok(added)
+    Ok(changed)
 }
 
 /// Patch one annotation in place. Returns false when the id is unknown.

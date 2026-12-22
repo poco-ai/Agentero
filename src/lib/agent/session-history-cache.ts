@@ -1,6 +1,8 @@
 /** Shared ACP history queries, keyed by Vault and Agent. */
+
 import { type AcpSessionInfo, listSessions } from "@/lib/agent/api";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export type HarnessHistoryEntry = {
 	sessions: AcpSessionInfo[];
@@ -10,7 +12,7 @@ export type HarnessHistoryEntry = {
 	limited: boolean;
 };
 
-const STORAGE_KEY = "agentero.harness-history.v1";
+const STORAGE_KEY = STORAGE_KEYS.agentSessionHistory;
 const TTL_MS = 5 * 60_000;
 const MAX_RECENT_SESSIONS = 80;
 const MAX_ENTRIES = 40;

@@ -7,10 +7,7 @@ import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
 import { deserializeMarkdownBody } from "@/lib/markdown/deserialize-md";
 import {
 	annotationWikilinkAlias,
-	annotationWikilinkMarkdown,
-	paperAbsFromWikiTarget,
 	truncateAnnotationPreview,
-	wikiTargetForPaper,
 } from "@/lib/pdf/annotation-ref";
 import {
 	extractWikilinks,
@@ -21,6 +18,11 @@ import {
 	resolveWikiTarget,
 	splitAnnotationSugar,
 } from "@/lib/wiki";
+import {
+	annotationWikilinkMarkdown,
+	paperAbsFromWikiTarget,
+	wikiTargetForPaper,
+} from "@/lib/wiki/annotation-link";
 import { parseWikiCompletionQuery } from "@/lib/wiki/completion";
 import {
 	parseWikiLinkMarkdown,

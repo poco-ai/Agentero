@@ -1,24 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
-
-import { BUILTIN_PROVIDER_ID } from "@/lib/core/builtin";
 import {
 	isProviderCardConfigurable,
 	PARSER_PROVIDERS,
 } from "@/lib/pdf/layout/providers";
+import { BUILTIN_PROVIDER_ID } from "@/lib/settings/builtin";
+import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import {
 	DEFAULT_LAYOUT_SETTINGS,
 	LAYOUT_BACKENDS,
 	LAYOUT_PROVIDER_IDS,
 	PARSER_BACKENDS,
-} from "@/lib/pdf/layout/settings";
-import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
+} from "@/lib/settings/pdf-layout";
 import { applyExternalSettings, loadSettings } from "@/lib/settings/store";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
 import type { AppSettings, EmbeddingSettings } from "@/lib/settings/types";
-import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
 import { probeFreeMtProviders } from "@/lib/translate/probe";
 import { FREE_MT_PROVIDER_IDS } from "@/lib/translate/types";
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,

@@ -20,13 +20,14 @@ rmcp = { version = "3.13.0", default-features = false, features = [
   "transport-io",
 ] }
 schemars = "1.2.3"
-specta = { version = "=2.0.0-rc.29", features = ["derive"] }
-base64 = "0.23.1"
-uuid = { version = "1.29.3", features = ["v4"] }
+specta = { workspace = true }
+base64 = { workspace = true }
+uuid = { workspace = true }
 subtle = "2"
-tempfile.workspace = true
-ring = "0.17"
-async-trait = "0.1.91"
+tempfile = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+async-trait = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net"] }

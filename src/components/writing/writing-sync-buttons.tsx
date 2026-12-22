@@ -11,8 +11,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { getTexEditorCursor } from "@/lib/tex/editor-navigation";
-import { syncTexToPdf, syncWritingPdfToSource } from "@/lib/tex/synctex";
+import { getTexEditorCursor } from "@/lib/workspace/tex/editor-navigation";
+import {
+	syncTexToPdf,
+	syncWritingPdfToSource,
+} from "@/lib/workspace/tex/synctex";
 import { isTexPath } from "@/lib/workspace/viewer";
 
 export function WritingSyncButtons({

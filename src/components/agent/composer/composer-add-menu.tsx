@@ -1,3 +1,4 @@
+import { useComposerQuickActions } from "@/hooks/use-app-stores";
 /**
  * Composer "+" menu. One surface for every input the triggers already accept:
  * images / library import, Vault papers and files, Plaza entries, skills,
@@ -59,7 +60,6 @@ import {
 	type ComposerQuickActionBuiltin,
 	getAddMenuQuickActions,
 	getVisibleAddMenuBuiltins,
-	useComposerQuickActions,
 } from "@/lib/agent/composer-quick-actions";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { cn } from "@/lib/core/utils";

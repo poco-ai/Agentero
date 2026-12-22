@@ -3,15 +3,15 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { settingsCardClassName } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
+import { useCcfStarredStore } from "@/hooks/use-ccf-starred";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
-import { closeAgentWindow } from "@/lib/agent/agent-window";
 import { cn } from "@/lib/core/utils";
 import { plazaSourceForPath } from "@/lib/plaza";
 import {
 	type CcfDeadlineItem,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
-import { useCcfStarredStore } from "@/lib/plaza/ccf-starred";
+import { closeAgentWindow } from "@/lib/workspace/agent/agent-window";
 import { openPlazaSource } from "@/lib/workspace/navigation";
 
 const DAY_MS = 86_400_000;

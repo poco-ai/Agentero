@@ -1,18 +1,16 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
-import { callApiResult } from "@/lib/core/ipc";
-import { normalizePath, toVaultRelative } from "@/lib/core/path";
-import { enqueueTaskSettled } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
+import { matchesVault, normalizePath, toVaultRelative } from "@/lib/core/path";
 import {
 	campaignIdFromVirtualPath,
 	isAnyLabVirtualPath,
 	isCampaignVirtualPath,
 } from "@/lib/experiments/path";
 import { campaignTitleFor } from "@/lib/experiments/titles";
+import { enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
 	canAttemptPdfDownload,
 	canonicalPaperPdfPath,
@@ -35,7 +33,10 @@ import {
 	revokePdfViewerSource,
 } from "@/lib/paper";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
+import { zoteroPreferredPdf } from "@/lib/paper/tags";
 import { MAIN_ASK_PDF_KEY } from "@/lib/pdf/ask/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	isPlazaVirtualPath,
 	plazaSourceForPath,
@@ -57,6 +58,7 @@ import {
 } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { readSeedCached } from "@/lib/vault/seed-cache";
+import { currentVaultSession } from "@/lib/vault/store";
 import { tabTitleForPath } from "@/lib/workspace/tabs/model";
 import { paperNotePaneTitle } from "@/lib/workspace/tabs/notes-split";
 import {
@@ -84,7 +86,7 @@ function samePdfPath(
 	return normalizePathKey(a) === normalizePathKey(b);
 }
 
-const pdfAutoDownloadTried = new Set<string>();
+const pdfAutoDownloadTried = new WeakMap<AbortSignal, Set<string>>();
 
 /**
  * Open-paper reconcile (§7.4 入口②): ask the Host to backfill `PAPER.md`
@@ -93,6 +95,7 @@ const pdfAutoDownloadTried = new Set<string>();
  * replacing the old client-side precheck + session-set.
  */
 function reconcilePaperOnOpen(
+	session: ReturnType<typeof currentVaultSession>,
 	paperDir: string,
 	vaultPath: string | null,
 ): void {
@@ -103,7 +106,9 @@ function reconcilePaperOnOpen(
 	if (!rel) return;
 	// Host ParseBody/ParseRefs jobs; keep them off the PDF-open critical path.
 	scheduleIdle(() => {
-		void callApiResult(
+		if (!session.isActive() || !matchesVault(session.vaultPath, vaultPath))
+			return;
+		void callCommand(
 			() => commands.jobReconcilePaper({ vaultPath, path: rel }),
 			{ fallback: "paper reconcile failed" },
 		).catch(() => undefined);
@@ -119,6 +124,7 @@ function reconcilePaperOnOpen(
  * the caller already listed the paper directory and found no PDF.
  */
 async function resolvePaperPdfSource(
+	session: ReturnType<typeof currentVaultSession>,
 	paperDir: string,
 	vaultPath: string | null,
 	meta: PaperMetadata | null,
@@ -153,10 +159,17 @@ async function resolvePaperPdfSource(
 	const rel = toVaultRelative(vaultPath, paperDir)
 		.replace(/\\/g, "/")
 		.replace(/^\/+|\/+$/g, "");
-	if (!rel || pdfAutoDownloadTried.has(rel)) {
+	const tried = pdfAutoDownloadTried.get(session.signal) ?? new Set<string>();
+	if (
+		!rel ||
+		!session.isActive() ||
+		!matchesVault(session.vaultPath, vaultPath) ||
+		tried.has(rel)
+	) {
 		return { pdfUrl: remotePdf, pdfBytes: null, didDownload: false };
 	}
-	pdfAutoDownloadTried.add(rel);
+	tried.add(rel);
+	pdfAutoDownloadTried.set(session.signal, tried);
 
 	let didDownload = false;
 	try {
@@ -195,6 +208,7 @@ export async function loadTabResources(
 	tree: FileNode[],
 	paperFolders: string[],
 ): Promise<TabResources> {
+	const session = currentVaultSession();
 	if (isTrashVirtualPath(path)) {
 		return {
 			kind: "trash",
@@ -398,6 +412,7 @@ export async function loadTabResources(
 			// bundle path may have vanished and still need a download. A probe
 			// that already listed an empty directory skips that second listing.
 			return resolvePaperPdfSource(
+				session,
 				paperDir,
 				vaultPath,
 				pdfMeta,
@@ -478,23 +493,31 @@ export async function loadTabResources(
 		// Open-paper reconcile (§7.4 入口②): backfill PAPER.md (ParseBody) and
 		// references (ParseRefs) as needed. Idempotent — the JobCenter dedupes
 		// jobs, so this is safe even right after a download.
-		reconcilePaperOnOpen(paperDir, vaultPath);
+		reconcilePaperOnOpen(session, paperDir, vaultPath);
 		if (openingPaperRoot) {
 			// Path or file existence picks PDF vs HTML before any byte read. An
 			// archived snapshot also renders as HTML when the remote URL is gone.
+			const preferred = zoteroPreferredPdf(meta?.tags ?? []);
 			const mode = paperBodyMode(
-				Boolean(localPdfPath || remotePdf),
+				Boolean(localPdfPath || remotePdf || preferred),
 				htmlUrl,
 				Boolean(htmlArchivePath),
 			);
 			let pdfUrl: string | null = null;
 			let pdfBytes: ArrayBuffer | null = null;
 			let didDownload = false;
+			let sourcePdfKey: string = MAIN_ASK_PDF_KEY;
 			if (viewerModeSpec(mode).resource === "pdf") {
-				const loaded = await loadPaperPdf(localPdfPath, remotePdf, meta);
-				pdfUrl = loaded.pdfUrl;
-				pdfBytes = loaded.pdfBytes;
-				didDownload = loaded.didDownload;
+				if (preferred) {
+					pdfBytes = await readLocalPdfOnce(joinVaultPath(paperDir, preferred));
+					if (pdfBytes?.byteLength) sourcePdfKey = preferred;
+				}
+				if (!pdfBytes?.byteLength) {
+					const loaded = await loadPaperPdf(localPdfPath, remotePdf, meta);
+					pdfUrl = loaded.pdfUrl;
+					pdfBytes = loaded.pdfBytes;
+					didDownload = loaded.didDownload;
+				}
 			}
 			return {
 				kind: "paper",
@@ -503,7 +526,7 @@ export async function loadTabResources(
 				paperMeta: meta,
 				pdfUrl,
 				pdfBytes,
-				sourcePdfKey: MAIN_ASK_PDF_KEY,
+				sourcePdfKey,
 				htmlUrl,
 				htmlArchivePath,
 				imageUrl: null,
@@ -552,6 +575,7 @@ export async function loadTabResources(
 		let imageUrl: string | null = null;
 		let markdownSeed = "";
 		let notesSeed = "";
+		let notesMissing = false;
 		let error: string | undefined;
 
 		switch (viewerModeSpec(mode).resource) {
@@ -628,6 +652,7 @@ export async function loadTabResources(
 						if (await vaultPathExists(path).catch(() => true)) {
 							error = errorText(e);
 						} else {
+							notesMissing = true;
 							notesSeed = NOTES_PLACEHOLDER;
 						}
 					}
@@ -669,6 +694,7 @@ export async function loadTabResources(
 			imageUrl,
 			notesPath,
 			notesSeed,
+			notesMissing,
 			markdownSeed,
 			loaded: true,
 			didDownloadAssets: didDownload,

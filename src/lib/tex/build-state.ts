@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
-import { events } from "@/lib/core/bindings";
+import { events } from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
-import { isTauri } from "@/lib/core/tauri";
+import { isTauri } from "@/lib/platform/tauri";
 import type {
 	LatexCompileLog,
 	LatexCompileResult,
@@ -173,10 +173,14 @@ export function receiveTexResult(payload: LatexCompileResult): void {
 }
 
 let listeners: Promise<void> | null = null;
+let disposeListeners: (() => void) | null = null;
+let listenerGeneration = 0;
+
 /** Install before enqueueing, so even a very fast compiler cannot outrun the UI. */
 export function ensureTexBuildEvents(): Promise<void> {
 	if (!isTauri()) return Promise.resolve();
 	if (!listeners) {
+		const gen = ++listenerGeneration;
 		listeners = (async () => {
 			const subscriptions = await Promise.allSettled([
 				events.compileLog.listen(({ payload }) => receiveTexLog(payload)),
@@ -184,12 +188,34 @@ export function ensureTexBuildEvents(): Promise<void> {
 					receiveTexResult(payload),
 				),
 			]);
-			if (subscriptions.some((result) => result.status === "rejected")) {
-				for (const result of subscriptions)
-					if (result.status === "fulfilled") result.value();
-				listeners = null;
+			const unlistens = subscriptions.flatMap((result) =>
+				result.status === "fulfilled" ? [result.value] : [],
+			);
+			// Disposed while subscribing, or one subscription failed: release any
+			// attached listeners and clear the cached promise so a later call retries.
+			if (
+				gen !== listenerGeneration ||
+				subscriptions.some((result) => result.status === "rejected")
+			) {
+				for (const off of unlistens) off();
+				if (gen === listenerGeneration) listeners = null;
+				return;
 			}
-		})();
+			disposeListeners = () => {
+				for (const off of unlistens) off();
+			};
+		})().catch((error) => {
+			if (gen === listenerGeneration) listeners = null;
+			throw error;
+		});
 	}
 	return listeners;
+}
+
+/** Tear down the singleton TeX build event listeners. */
+export function disposeTexBuildEvents(): void {
+	listenerGeneration += 1;
+	listeners = null;
+	disposeListeners?.();
+	disposeListeners = null;
 }

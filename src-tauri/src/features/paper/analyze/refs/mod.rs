@@ -7,22 +7,15 @@
 
 pub use agentero_core::features::paper::analyze::refs::*;
 
-#[cfg(feature = "desktop")]
-pub mod claims_service;
-#[cfg(feature = "desktop")]
 pub mod commands;
 
-#[cfg(feature = "desktop")]
 use std::path::Path;
-#[cfg(feature = "desktop")]
 use std::sync::Arc;
-#[cfg(feature = "desktop")]
 use tauri::Manager;
 
 /// Register the refs job runner + backfill probe with the JobCenter at app
 /// startup. Dependency inversion: the scheduler dispatches, refs owns the
 /// execution (no jobs→refs edge).
-#[cfg(feature = "desktop")]
 pub fn register_job_runners(center: &crate::features::jobs::JobCenter) {
     use crate::features::jobs::JobKind;
     center.register_runner(JobKind::ParseRefs, Arc::new(parse_refs_runner));
@@ -36,7 +29,6 @@ pub fn register_job_runners(center: &crate::features::jobs::JobCenter) {
 
 /// Runner for [`crate::features::jobs::JobKind::ParseRefs`]: parse the cite
 /// sidecar; online reference lookup is always enabled.
-#[cfg(feature = "desktop")]
 fn parse_refs_runner(
     center: crate::features::jobs::JobCenter,
     app: tauri::AppHandle,
@@ -46,11 +38,14 @@ fn parse_refs_runner(
     center.run_job(app, started, |_center, _app, started| async move {
         let StartedJob {
             vault_path: vault,
-            paper_path: path,
+            paper_path,
             force,
             cancel_token,
             ..
         } = started;
+        let Some(path) = paper_path else {
+            return RunOutcome::Failed(Some("refs job is missing paper path".into()));
+        };
         if !agentero_core::features::paper::analyze::refs::is_paper_scope(&vault, &path) {
             log::debug!(target: "agentero::paper", "skip refs job for non-paper folder: {path}");
             return RunOutcome::Succeeded;
@@ -71,7 +66,6 @@ fn parse_refs_runner(
 /// parsed reference against the scholarly databases, reporting per-reference
 /// progress. The result persists to `source/agentero-citation-check.json`;
 /// the renderer reads that sidecar (no payload handoff needed).
-#[cfg(feature = "desktop")]
 fn citation_check_runner(
     center: crate::features::jobs::JobCenter,
     app: tauri::AppHandle,
@@ -81,31 +75,27 @@ fn citation_check_runner(
 
     center.run_job(app, started, |center, app, started| async move {
         let job_id = started.snapshot.id.clone();
+        // An unforced run only retries what an earlier run could not settle.
+        let retry_failed_only = !started.force;
         let vault_path = started.vault_path;
-        let paper_path = started.paper_path;
+        let Some(paper_path) = started.paper_path else {
+            return RunOutcome::Failed(Some("citation check job is missing paper path".into()));
+        };
         let cancel_token = started.cancel_token;
 
         let cancelled = {
             let token = cancel_token.clone();
             std::sync::Arc::new(move || token.is_cancelled())
         };
-        let on_progress = {
-            let center = center.clone();
-            let job_id = job_id.clone();
-            std::sync::Arc::new(move |current: usize, total: usize| {
-                let progress = if total == 0 {
-                    100.0
-                } else {
-                    (current as f32 / total as f32) * 100.0
-                };
-                let center = center.clone();
-                let job_id = job_id.clone();
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    center.report_progress(&app, &job_id, progress, "checking".into()).await;
-                });
-            })
-        };
+        let (progress_tx, progress_handle) = center.progress_reporter(app.clone(), job_id);
+        let on_progress = std::sync::Arc::new(move |current: usize, total: usize| {
+            let progress = if total == 0 {
+                100.0
+            } else {
+                (current as f32 / total as f32) * 100.0
+            };
+            progress_tx.report(progress, "checking");
+        });
 
         let run = check_citations(
             &vault_path,
@@ -114,8 +104,10 @@ fn citation_check_runner(
                 cancelled: Some(cancelled),
                 progress: Some(on_progress),
             },
+            retry_failed_only,
         )
         .await;
+        progress_handle.finish().await;
 
         match run {
             Ok(sidecar) => {
@@ -145,7 +137,6 @@ fn citation_check_runner(
 /// entailment. Each in-text claim is verified against the cited paper's
 /// full text via the shared System One provider; verdicts merge into the
 /// citation-check sidecar and the renderer reads that file.
-#[cfg(feature = "desktop")]
 fn claim_check_runner(
     center: crate::features::jobs::JobCenter,
     app: tauri::AppHandle,
@@ -156,8 +147,11 @@ fn claim_check_runner(
 
     center.run_job(app.clone(), started, |center, app, started| async move {
         let job_id = started.snapshot.id.clone();
+        let force = started.force;
         let vault_path = started.vault_path;
-        let paper_path = started.paper_path;
+        let Some(paper_path) = started.paper_path else {
+            return RunOutcome::Failed(Some("claim check job is missing paper path".into()));
+        };
         let cancel_token = started.cancel_token;
 
         let provider: Arc<SystemOneProvider> = {
@@ -165,40 +159,35 @@ fn claim_check_runner(
             app.state::<Arc<SystemOneProvider>>().inner().clone()
         };
 
-        let on_progress = {
-            std::sync::Arc::new(move |current: usize, total: usize| {
+        let (progress_tx, progress_handle) = center.progress_reporter(app.clone(), job_id);
+        let run = claims_service::check_claims(
+            provider,
+            &vault_path,
+            &paper_path,
+            force,
+            &cancel_token,
+            move |current, total| {
                 let progress = if total == 0 {
                     100.0
                 } else {
                     (current as f32 / total as f32) * 100.0
                 };
-                let center = center.clone();
-                let job_id = job_id.clone();
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    center.report_progress(&app, &job_id, progress, "verifying".into()).await;
-                });
-            })
-        };
-
-        let run = claims_service::check_claims(
-            provider,
-            &vault_path,
-            &paper_path,
-            &cancel_token,
-            move |current, total| on_progress(current, total),
+                progress_tx.report(progress, "verifying");
+            },
         )
         .await;
+        progress_handle.finish().await;
 
         match run {
             Ok(summary) => {
                 log::info!(
                     target: "agentero::paper",
-                    "op=claim_check status=ok path={paper_path} supported={} contradicted={} inconclusive={} noText={} failed={}",
+                    "op=claim_check status=ok path={paper_path} supported={} contradicted={} inconclusive={} noText={} paywalled={} failed={}",
                     summary.supported,
                     summary.contradicted,
                     summary.inconclusive,
                     summary.no_text,
+                    summary.paywalled,
                     summary.failed
                 );
                 RunOutcome::Succeeded
@@ -220,36 +209,30 @@ fn claim_check_runner(
 /// direct tokio spawn otherwise). Shadows the tauri-free core variant for
 /// desktop callers; the core pipeline reaches this through
 /// `agentero_core::app_handle::HostHooks::spawn_parse_after_import`.
-#[cfg(feature = "desktop")]
 pub fn spawn_parse_after_import(app: Option<&tauri::AppHandle>, vault: &Path, path_rel: &str) {
     if !agentero_core::features::paper::analyze::refs::is_paper_scope(vault, path_rel) {
         log::debug!(target: "agentero::paper", "skip refs parse for non-paper folder: {path_rel}");
         return;
     }
     if let Some(app) = app {
+        let epoch = app
+            .state::<crate::core::vault_session::VaultHolders>()
+            .epoch();
         let vault = vault.to_path_buf();
         let path_rel = path_rel.to_string();
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let center = app.state::<crate::features::jobs::JobCenter>().handle();
-            let snapshot = center
-                .enqueue_parse_refs(
-                    &vault,
-                    &path_rel,
-                    crate::features::jobs::JobLane::Normal,
-                    false,
-                )
+            center
+                .submit_if_held_and_spawn(&app, &vault, epoch, || {
+                    center.enqueue_parse_refs(
+                        &vault,
+                        &path_rel,
+                        crate::features::jobs::JobLane::Normal,
+                        false,
+                    )
+                })
                 .await;
-            crate::features::jobs::emit_job_changed(&app, snapshot.clone());
-            match center.try_start(&snapshot.id).await {
-                crate::features::jobs::StartOutcome::Started(started) => {
-                    center.run_started(&app, started).await;
-                }
-                crate::features::jobs::StartOutcome::Skipped(skipped) => {
-                    crate::features::jobs::emit_job_changed(&app, skipped);
-                }
-                crate::features::jobs::StartOutcome::Waiting => {}
-            }
         });
         return;
     }

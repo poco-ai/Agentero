@@ -16,13 +16,14 @@
  * @see https://github.com/ccfddl/ccf-deadlines
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 /** Slim public dataset: latest + upcoming editions only. */
 export const CCF_DEADLINES_DATA_URL =
 	"https://ccfddl.com/conference/initial.json";
 
-const CACHE_KEY = "plaza:ccf-deadlines:v2";
+const CACHE_KEY = STORAGE_KEYS.plazaDeadlines;
 
 /** Estimate only while the last known cycle is recent enough to recur. */
 const ESTIMATE_RECENT_MS = 548 * 86_400_000; // ~18 months

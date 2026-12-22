@@ -4,7 +4,7 @@ import {
 	evictAgentTranslateSessionId,
 	getAgentTranslateSessionId,
 	setAgentTranslateSessionId,
-} from "@/lib/pdf/translate/agent-session-cache";
+} from "@/lib/translate/selection/agent-session-cache";
 
 describe("agent translate session cache", () => {
 	it("builds keys that include paper, agent and model", () => {

@@ -10,7 +10,7 @@
  *   mark a just-finalizing pin as "interrupted"
  */
 
-import { createPendingSessionRegistry } from "@/lib/core/pending-session-registry";
+import { createPendingSessionRegistry } from "@/lib/agent/pending-session-registry";
 
 export type PendingVisualTraceWrite = {
 	paperAbsPath: string;

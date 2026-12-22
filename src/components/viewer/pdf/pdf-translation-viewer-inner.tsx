@@ -57,6 +57,7 @@ import {
 import { publishLayoutSentenceCatalog } from "@/components/viewer/pdf/layout-sentence-hover";
 import { usePdfSentenceInteraction } from "@/components/viewer/pdf/layout-sentence-pairing";
 import { reportLayoutSourcePeekPress } from "@/components/viewer/pdf/layout-source-peek";
+import { ReaderEditor } from "@/components/viewer/pdf/reader/reader-editor";
 import type { PdfViewerInnerProps } from "@/components/viewer/pdf/types";
 import { ActiveCardScrollSync } from "@/components/viewer/pdf/viewport/active-card-scroll-sync";
 import { DockviewViewport } from "@/components/viewer/pdf/viewport/dockview-viewport";
@@ -67,11 +68,10 @@ import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
 import { PdfVimKeyHandler } from "@/components/viewer/pdf/viewport/pdf-vim-key-handler";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
 import { useSettings } from "@/hooks/use-app-stores";
-import { backgroundTasksStore } from "@/lib/core/background-tasks";
-import { openExternalUrl } from "@/lib/core/open-external";
+import { usePdfTranslationSourceId } from "@/hooks/use-pdf-document-surface";
 import { sameRelPaperPath } from "@/lib/core/path";
+import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
-import { usePdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import { PdfAnnotationPlugin } from "@/lib/pdf/highlight/annotation-plugin";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import { mirrorLayoutResultToTranslation } from "@/lib/pdf/layout";
@@ -89,6 +89,7 @@ import {
 } from "@/lib/pdf/layout/translated-link-source";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 
@@ -337,6 +338,7 @@ export function PdfTranslationViewerInner({
 		search,
 		searchState,
 		scroll,
+		paperPath: paperRelPath,
 		getSeed: () =>
 			domSelectionSeed(hostRef.current) ??
 			selectionMenu?.copyText ??
@@ -551,10 +553,18 @@ export function PdfTranslationViewerInner({
 		suppression: selectionMenu ? "cancel" : null,
 	});
 
+	const [editing, setEditing] = useState<string | null>(null);
+	const selected = editing
+		? highlights.highlights.find((mark) => mark.id === editing)
+		: undefined;
+	useEffect(() => {
+		if (!isActive || selectionMenu || selection.noteDraft) setEditing(null);
+	}, [isActive, selectionMenu, selection.noteDraft]);
 	const pageMode = PAGE_MODE;
 	const pageHandlers = useMemo<PdfPageHandlers>(
 		() => ({
 			...EMPTY_HANDLERS,
+			onEditHighlightAnnotation: setEditing,
 			onTogglePageLayoutTranslate: togglePageLayoutTranslate,
 			onRetryPageLayoutTranslate: retryPageLayoutTranslate,
 			onCitationActivate: activateCitation,
@@ -588,7 +598,7 @@ export function PdfTranslationViewerInner({
 				height={rotatedHeight || height}
 				tone={pdfTone}
 				zoomRef={zoomRef}
-				annotationCap={null}
+				annotationCap={isRemotePaper ? null : annotationCap}
 				marks={pageMarks}
 				layout={pageLayout}
 				mode={pageMode}
@@ -600,6 +610,8 @@ export function PdfTranslationViewerInner({
 			pdfTone,
 			zoomRef,
 			pageMarks,
+			isRemotePaper,
+			annotationCap,
 			pageLayout,
 			pageHandlers,
 			reflowDisplayDocument,
@@ -682,6 +694,23 @@ export function PdfTranslationViewerInner({
 				// job can still be generating pages here, so stop that build too.
 				onStop={handleStopTranslate}
 			/>
+			{selected && !isRemotePaper && (
+				<ReaderEditor
+					key={selected.id}
+					mark={selected}
+					onClose={() => setEditing(null)}
+					actions={{
+						marks: highlights.highlights,
+						draft: selection.noteDraft,
+						saveDraft: selection.commitNote,
+						closeDraft: selection.dismissNote,
+						update: highlights.updateHighlightComment,
+						recolor: highlights.updateHighlightColor,
+						remove: highlights.deleteHighlightAnnotation,
+						editable: highlights.isSidecarAnnotation,
+					}}
+				/>
+			)}
 			{typeof document !== "undefined"
 				? createPortal(
 						<>
@@ -711,6 +740,7 @@ export function PdfTranslationViewerInner({
 									screen={ask.ask.screen}
 									streaming={ask.streaming}
 									error={ask.askError}
+									statusText={ask.askStatus}
 									onSend={ask.sendAskQuestion}
 									onResend={ask.resendAskQuestion}
 									onHide={ask.hideAsk}

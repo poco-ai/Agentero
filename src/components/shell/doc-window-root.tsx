@@ -5,8 +5,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
+import { WikiNavProvider } from "@/components/shell/wiki-nav-provider";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
+import { registerPdfHandle } from "@/components/viewer";
 import {
 	DocView,
 	type DocViewEditorProps,
@@ -27,19 +29,27 @@ import {
 	vaultPathsMatch,
 } from "@/hooks/use-window-vault-hold";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
-import { isMacOS } from "@/lib/core/tauri";
+import { initLifecycleBridge } from "@/lib/lifecycle";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { refreshLibrary } from "@/lib/paper/library-store";
-import { applyDocumentChrome, resolveFontFamilyCss } from "@/lib/settings";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
+import { resolveFontFamilyCss } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import {
+	openDocWindow,
 	readDocWindowParams,
 	startDocMoveTarget,
 } from "@/lib/shell/doc-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
-import { openRecentVault } from "@/lib/vault/actions";
-import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
+import { joinVaultPath } from "@/lib/vault/path";
+import {
+	getVaultPath,
+	refreshTree,
+	vaultLoadGeneration,
+	vaultStore,
+} from "@/lib/vault/store";
+import { normalizeVaultRel, type WikiNavTarget } from "@/lib/wiki";
 import { shouldIgnoreInternalRenameEvent } from "@/lib/wiki/store";
 import {
 	applyDiskChange,
@@ -47,7 +57,7 @@ import {
 	persistFile,
 	persistTextFile,
 } from "@/lib/workspace/actions";
-import { vaultLoadGeneration } from "@/lib/workspace/identity";
+import { startDocTrashTarget } from "@/lib/workspace/resource-change";
 import {
 	applyMarkdownConflictChoice,
 	createPlaceholderTab,
@@ -58,8 +68,19 @@ import {
 	syncTabSeedsForPath,
 	tabIsPaperNotes,
 } from "@/lib/workspace/tabs";
-import { isCenterViewMode } from "@/lib/workspace/viewer";
+import { attachWindowToVault } from "@/lib/workspace/vault-actions";
+import { isCenterViewMode, preferredModeForPath } from "@/lib/workspace/viewer";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
+
+// A document popout has no dock. Keep the source open when following a link.
+function navigateInPopout(nav: WikiNavTarget) {
+	const vault = getVaultPath();
+	if (!vault || nav.status !== "resolved" || !nav.path) return;
+	const relative = normalizeVaultRel(nav.path);
+	if (!relative || relative.split("/").includes("..")) return;
+	const path = joinVaultPath(vault, relative);
+	void openDocWindow(path, preferredModeForPath(path));
+}
 
 // DocView's memo compares domain objects by identity; the popout never shows
 // Library / PDF-chrome surfaces, so constant no-op stubs keep it that way.
@@ -77,7 +98,7 @@ const LIBRARY_STUB: DocViewLibraryProps = {
 };
 const PDF_STUB: DocViewPdfProps = {
 	onOpenSettings: () => openSettingsWindow("general"),
-	registerHandle: () => {},
+	registerHandle: registerPdfHandle,
 	onHighlightsChange: () => {},
 	onAsksChange: () => {},
 	onVisualTracesChange: () => {},
@@ -120,21 +141,15 @@ export function DocWindowRoot() {
 	const textFontFamily = useSettings((s) => s.textFontFamily);
 	const lineHeight = useSettings((s) => s.editorLineHeight);
 	const showToolbar = useSettings((s) => s.showEditorToolbar);
-	const uiScale = useSettings((s) => s.uiScale);
-	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
-	const monoFontFamily = useSettings((s) => s.monoFontFamily);
 	const fontFamily = resolveFontFamilyCss(textFontFamily, "text");
-	useExternalFileDrop();
+	useExternalFileDrop({ allowImport: false });
 	const vaultHold = useWindowVaultHold();
 	useDoctorDirtyPaths(vaultPath, tab);
 
 	useEffect(() => {
-		applyDocumentChrome({
-			uiScale,
-			interfaceFontFamily,
-			monoFontFamily,
-		});
-	}, [uiScale, interfaceFontFamily, monoFontFamily]);
+		if (!isTauri()) return;
+		return initLifecycleBridge();
+	}, []);
 
 	useEffect(() => {
 		const ticket = vaultHold.claim();
@@ -154,7 +169,7 @@ export function DocWindowRoot() {
 			const vault = params.vaultPath;
 			if (vault) {
 				await vaultHold.enqueue(ticket, async () => {
-					await openRecentVault(vault);
+					await attachWindowToVault(vault);
 					if (ticket !== vaultHold.current()) return;
 					if (vaultPathsMatch(getVaultPath(), vault)) {
 						await vaultHold.adopt(vault, ticket);
@@ -201,6 +216,36 @@ export function DocWindowRoot() {
 			vaultHold.invalidate(ticket);
 		};
 	}, [params.path, params.mode, params.vaultPath, t, vaultHold]);
+
+	useEffect(() => {
+		if (!isTauri()) return;
+		return startDocTrashTarget(
+			() => {
+				const current = tabRef.current;
+				if (!readyRef.current || !current) return null;
+				return {
+					id: current.id,
+					path: current.path,
+					notesPath: current.notesPath,
+					dirty: tabHasUnsavedDraft(current),
+				};
+			},
+			(clean) => {
+				// A removed paper no longer permits first-save creation of NOTES.
+				// A draft typed during deletion can still be recovered or saved as a copy.
+				const current = tabRef.current;
+				if (current?.notesMissing) {
+					tabRef.current = { ...current, notesMissing: false };
+					setTab((previous) =>
+						previous?.id === current.id
+							? { ...previous, notesMissing: false }
+							: previous,
+					);
+				}
+				if (clean) closeCurrentWindow();
+			},
+		);
+	}, []);
 
 	// Accept a move only after this window's own load settles. A path that is
 	// not this window's URL is ignored. An already-loaded document accepts
@@ -300,16 +345,23 @@ export function DocWindowRoot() {
 
 	const onPersistFile = useCallback(
 		async (path: string, md: string, lastSaved: string, tabId: string) => {
-			const ok = await persistFile(path, md, lastSaved, tabId, () => {
-				// The popout owns its tab outside the main workspace store.
-				setTab((prev) => {
-					if (!prev || prev.id !== tabId) return prev;
-					const file = (tabIsPaperNotes(prev) && prev.notesPath) || prev.path;
-					return normalizeTabPath(file) === normalizeTabPath(path)
-						? { ...prev, markdownConflict: true }
-						: prev;
-				});
-			});
+			const ok = await persistFile(
+				path,
+				md,
+				lastSaved,
+				tabId,
+				() => {
+					// The popout owns its tab outside the main workspace store.
+					setTab((prev) => {
+						if (!prev || prev.id !== tabId) return prev;
+						const file = (tabIsPaperNotes(prev) && prev.notesPath) || prev.path;
+						return normalizeTabPath(file) === normalizeTabPath(path)
+							? { ...prev, markdownConflict: true }
+							: prev;
+					});
+				},
+				tabRef.current ?? undefined,
+			);
 			if (ok) {
 				// Popout tabs live in local state. Refresh this pane the same way
 				// the main window refreshes its siblings.
@@ -388,17 +440,19 @@ export function DocWindowRoot() {
 						{error ?? t("windows.loading")}
 					</div>
 				) : (
-					<DocView
-						tab={tab}
-						active
-						keepMounted
-						vaultPath={vaultPath}
-						library={LIBRARY_STUB}
-						editor={editorProps}
-						pdf={PDF_STUB}
-						text={textProps}
-						onTrashChanged={NOOP_TRASH_CHANGED}
-					/>
+					<WikiNavProvider onWikiNavigate={navigateInPopout}>
+						<DocView
+							tab={tab}
+							active
+							keepMounted
+							vaultPath={vaultPath}
+							library={LIBRARY_STUB}
+							editor={editorProps}
+							pdf={PDF_STUB}
+							text={textProps}
+							onTrashChanged={NOOP_TRASH_CHANGED}
+						/>
+					</WikiNavProvider>
 				)}
 			</div>
 		</div>

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentVaultState } from "@/lib/agent/agent-session-store";
 import {
 	encodeSelectionToken,
 	extractSelectionTokens,
@@ -25,7 +26,6 @@ import {
 	pinActiveSelection,
 	publishSelection,
 } from "@/lib/agent/selection-store";
-import { vaultStore } from "@/lib/vault/store";
 
 const screen = { x: 200, y: 120 };
 describe("Add to chat selections", () => {
@@ -102,15 +102,13 @@ describe("Add to chat selections", () => {
 		expect(decoded[0]?.comment).toBe("逐行解释");
 	});
 	it("discards menu drafts on vault change", () => {
-		const previous = vaultStore.getState().vaultPath;
 		openSelectionChat(
 			{ text: "quote", sourcePath: "a.md", origin: "markdown" },
 			screen,
 		);
-		vaultStore.setState({ vaultPath: "/different-vault" });
+		clearAgentVaultState();
 		expect(selectionChatStore.getState().draft).toBeNull();
 		expect(currentSelections()).toEqual([]);
-		vaultStore.setState({ vaultPath: previous });
 	});
 });
 

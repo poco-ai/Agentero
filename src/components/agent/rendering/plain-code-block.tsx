@@ -24,8 +24,8 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export function downloadText(filename: string, text: string) {
 	const blob = new Blob([text], { type: "text/plain;charset=utf-8" });

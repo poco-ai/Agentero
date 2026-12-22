@@ -10,7 +10,7 @@ import {
 	joinTaskDetail,
 	paperTaskLabel,
 	registerPaperTitleLookup,
-} from "@/lib/core/task-label";
+} from "@/lib/jobs/task-label";
 import { libraryStore } from "@/lib/paper/library-store";
 
 registerPaperTitleLookup(

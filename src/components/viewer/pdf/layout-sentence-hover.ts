@@ -6,7 +6,6 @@
  */
 
 import type { PdfEngine, Rect } from "@embedpdf/models";
-import { pdfTranslationSourceId } from "@/lib/pdf/document-surface";
 import {
 	type ElementSentenceHit,
 	type ElementSentenceMember,
@@ -37,6 +36,7 @@ import {
 	pageSelectionInkRects,
 	selectionGlyphInkRect,
 } from "@/lib/pdf/selection-appearance";
+import { pdfTranslationSourceId } from "@/lib/workspace/viewer/pdf-document-surface";
 
 setLayoutSentenceScopeLookup(pdfTranslationSourceId);
 

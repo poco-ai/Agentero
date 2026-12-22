@@ -1,5 +1,4 @@
 import { toVaultRelative } from "@/lib/core/path";
-import { getPlatformOS } from "@/lib/core/tauri";
 import {
 	EXPERIMENTS_VIRTUAL_PATH,
 	isCampaignVirtualPath,
@@ -12,6 +11,7 @@ import {
 	paperVisibleChildren,
 } from "@/lib/paper";
 import { LIBRARY_VIRTUAL_PATH, TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
+import { getPlatformOS } from "@/lib/platform/tauri";
 import { isPlazaVirtualPath, PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
 import {
 	isResearchTablePath,

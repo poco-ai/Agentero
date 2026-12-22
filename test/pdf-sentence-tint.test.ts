@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	projectSentenceHighlights,
 	resolveTranslatedHighlightIds,
-	sentenceHighlightTints,
 	sentenceIndexesForHighlightTint,
 	sentenceIndexesOverlappingHighlight,
 } from "@/lib/pdf/highlight/sentence-tint";
@@ -113,7 +113,7 @@ describe("sentenceGlyphRects", () => {
 	});
 });
 
-describe("sentenceHighlightTints", () => {
+describe("projectSentenceHighlights", () => {
 	const item: LayoutTranslateItem = {
 		id: "item-1",
 		pageIndex: 0,
@@ -141,7 +141,8 @@ describe("sentenceHighlightTints", () => {
 			id: "item-2",
 			sentences: [{ quote: "Next paragraph.", translated: "下一段。" }],
 		};
-		const tints = sentenceHighlightTints({
+		const { tints } = projectSentenceHighlights({
+			dictionaryOn: true,
 			layoutItems: [item, next],
 			highlightQuotes: [highlight("hl-1", "Second sentence.")],
 			sentenceRectsByItemId: new Map([
@@ -149,28 +150,37 @@ describe("sentenceHighlightTints", () => {
 				[next.id, [[box(0.248)]]],
 			]),
 		});
-		expect(tints.get(item.id)?.get(1)).toEqual({
-			color: "yellow",
-			shape: "highlight",
-			highlightId: "hl-1",
-		});
+		expect(tints.get(item.id)?.get(1)).toEqual([
+			{
+				color: "yellow",
+				shape: "highlight",
+				highlightId: "hl-1",
+			},
+		]);
 		expect(tints.get(item.id)?.has(0)).toBe(false);
 		expect(tints.has(next.id)).toBe(false);
 	});
 
-	it("keeps the first highlight when two match the same sentence", () => {
-		const tints = sentenceHighlightTints({
+	it("preserves both highlights in order when two match the same sentence", () => {
+		const { tints } = projectSentenceHighlights({
+			dictionaryOn: true,
 			layoutItems: [item],
 			highlightQuotes: [
 				highlight("hl-first", "First sentence."),
 				highlight("hl-second", "First sentence."),
 			],
 		});
-		expect(tints.get("item-1")?.get(0)?.highlightId).toBe("hl-first");
+		expect(
+			tints
+				.get("item-1")
+				?.get(0)
+				?.map((paint) => paint.highlightId),
+		).toEqual(["hl-first", "hl-second"]);
 	});
 
 	it("skips sentences that are not painted yet", () => {
-		const tints = sentenceHighlightTints({
+		const { tints } = projectSentenceHighlights({
+			dictionaryOn: true,
 			layoutItems: [{ ...item, status: "pending", translated: undefined }],
 			highlightQuotes: [highlight("hl-1", "First sentence.")],
 		});
@@ -195,6 +205,7 @@ describe("resolveTranslatedHighlightIds", () => {
 
 	it("includes highlights recorded directly on the translation overlay", () => {
 		const result = resolveTranslatedHighlightIds({
+			tints: new Map(),
 			translatedPaints: [{ id: "paint-1" }],
 		});
 		expect(result.has("paint-1")).toBe(true);
@@ -202,21 +213,27 @@ describe("resolveTranslatedHighlightIds", () => {
 
 	it("suppresses English highlights that overlap a painted translated sentence", () => {
 		const result = resolveTranslatedHighlightIds({
-			highlightQuotes: [
-				{
-					id: "hl-matched",
-					quote: "First sentence.",
-					color: "yellow",
-					rects: [{ x: 0.1, y: 0.2, w: 0.4, h: 0.05 }],
-				},
-				{
-					id: "hl-untranslated",
-					quote: "References: [1] Author et al.",
-					color: "yellow",
-					rects: [{ x: 0.1, y: 0.8, w: 0.4, h: 0.05 }],
-				},
-			],
-			layoutItems: [itemDone],
+			translatedPaints: [],
+			tints: projectSentenceHighlights({
+				dictionaryOn: true,
+				highlightQuotes: [
+					{
+						id: "hl-matched",
+						quote: "First sentence.",
+						color: "yellow",
+						shape: "highlight",
+						rects: [{ x: 0.1, y: 0.2, w: 0.4, h: 0.05 }],
+					},
+					{
+						id: "hl-untranslated",
+						quote: "References: [1] Author et al.",
+						color: "yellow",
+						shape: "highlight",
+						rects: [{ x: 0.1, y: 0.8, w: 0.4, h: 0.05 }],
+					},
+				],
+				layoutItems: [itemDone],
+			}).tints,
 		});
 
 		expect(result.has("hl-matched")).toBe(true);
@@ -236,30 +253,25 @@ describe("resolveTranslatedHighlightIds", () => {
 			error: "Network error",
 		};
 
-		const resultPending = resolveTranslatedHighlightIds({
-			highlightQuotes: [
-				{
-					id: "hl-1",
-					quote: "First sentence.",
-					color: "yellow",
-					rects: [{ x: 0.1, y: 0.2, w: 0.4, h: 0.05 }],
-				},
-			],
-			layoutItems: [itemPending],
-		});
-		expect(resultPending.has("hl-1")).toBe(false);
-
-		const resultError = resolveTranslatedHighlightIds({
-			highlightQuotes: [
-				{
-					id: "hl-1",
-					quote: "First sentence.",
-					color: "yellow",
-					rects: [{ x: 0.1, y: 0.2, w: 0.4, h: 0.05 }],
-				},
-			],
-			layoutItems: [itemErrorClean],
-		});
-		expect(resultError.has("hl-1")).toBe(false);
+		for (const item of [itemPending, itemErrorClean]) {
+			const { tints } = projectSentenceHighlights({
+				dictionaryOn: true,
+				layoutItems: [item],
+				highlightQuotes: [
+					{
+						id: "hl-1",
+						quote: "First sentence.",
+						color: "yellow",
+						shape: "highlight",
+						rects: [box(0.2)],
+					},
+				],
+			});
+			expect(
+				resolveTranslatedHighlightIds({ tints, translatedPaints: [] }).has(
+					"hl-1",
+				),
+			).toBe(false);
+		}
 	});
 });

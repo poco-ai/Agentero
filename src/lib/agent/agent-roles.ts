@@ -7,12 +7,13 @@
  * for fast Tab cycling in the composer.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const STORAGE_KEY = "agentero.agent-roles.v1";
+const STORAGE_KEY = STORAGE_KEYS.agentRoles;
 
 export type AgentRoleIcon =
 	| "pen-line"
@@ -220,9 +221,3 @@ export const agentRolesStore = createStore<AgentRolesState>((set) => {
 		},
 	};
 });
-
-export function useAgentRolesStore<T>(
-	selector: (state: AgentRolesState) => T,
-): T {
-	return useStore(agentRolesStore, selector);
-}

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { fetchUsageBoard, type UsageBoard } from "@/lib/activity/api";
 import { boardQueryRange } from "@/lib/activity/board";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 export const EMPTY_USAGE_BOARD: UsageBoard = {

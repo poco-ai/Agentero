@@ -10,7 +10,6 @@
 import type { VirtualItem } from "@tanstack/react-virtual";
 import { useEffect, useRef, useState } from "react";
 import type { PaperRow } from "@/components/library/library-row-utils";
-import { logger } from "@/lib/core/logger";
 import type { PaperMetadata } from "@/lib/paper";
 import { listPaperPageCounts, savePaperPageCounts } from "@/lib/paper/api";
 import {
@@ -21,6 +20,7 @@ import {
 	type ReadingHeatmap,
 } from "@/lib/paper/reading-heatmap";
 import { getPdfPageCount } from "@/lib/pdf/page-count";
+import { logger } from "@/lib/platform/logger";
 import { joinVaultPath } from "@/lib/vault";
 
 export function useLibraryHeatmap({

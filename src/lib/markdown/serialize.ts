@@ -3,7 +3,7 @@ import { defaultRules, type MdRules } from "@platejs/markdown";
 import { mathToMarkdown } from "mdast-util-math";
 import type { Options } from "mdast-util-to-markdown";
 import { type Descendant, type TEquationElement, TextApi } from "platejs";
-import type { TexDelimiter } from "@/lib/markdown/math-normalize";
+import type { TexDelimiter } from "@/lib/math/markdown";
 
 const PLACEHOLDER = "\u200B";
 const FENCE_MARKER = /`{3,}|~{3,}/;

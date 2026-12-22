@@ -704,10 +704,10 @@ mod tests {
                 out.hits.len(),
                 started.elapsed().as_millis()
             );
-            crate::error::ApiResult::ok((off_thread, out.hits.len()))
+            Ok((off_thread, out.hits.len()))
         })
         .await;
-        let (off_thread, hits) = result.data.expect("search result data");
+        let (off_thread, hits) = result.expect("search result data");
         assert!(
             off_thread,
             "vault_search must execute on the blocking pool, not the calling thread"

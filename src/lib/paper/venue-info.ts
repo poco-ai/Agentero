@@ -5,17 +5,16 @@
  * `#submitted:` / `#easyscholar:` as compatibility projections. This module
  * turns those raw values into one display model.
  */
-import {
-	type EasyScholarRankId,
-	easyScholarRankIdFromTagName,
-} from "@/lib/paper/easy-scholar-ranks";
+
 import {
 	EASY_SCHOLAR_TAG_PREFIX,
+	easyScholarRankIdFromTagName,
 	isEasyScholarTagName,
 	isSubmittedTagName,
 	SUBMITTED_TAG_PREFIX,
 } from "@/lib/paper/tag-namespaces";
 import { type PaperTagInput, tagName } from "@/lib/paper/tags";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 export type VenueStatus = "published" | "submitted" | "preprint" | "none";
 

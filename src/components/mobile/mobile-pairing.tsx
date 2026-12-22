@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import type { useBridgeStatus } from "./hooks/use-bridge-status";
 import { isPairOfferUrl } from "./hooks/use-pair-offer-links";
 import { MobileSheet } from "./mobile-sheet";
@@ -22,6 +22,12 @@ export function MobilePairing({
 	const [waiting, setWaiting] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
+	const invalid = !!offer.trim() && !isPairOfferUrl(offer.trim());
+	const feedback = invalid ? t("connect.invalid") : error;
+	const canRestore =
+		pairing &&
+		(pairing.canRestore ?? status.paired) &&
+		status.lastError !== "device_revoked";
 	const verifying = !!pairPending || (waiting && !status.lastError);
 
 	useEffect(() => {
@@ -30,7 +36,7 @@ export function MobilePairing({
 			setSheet("paste");
 			setError("");
 		}
-	}, [pairing]);
+	}, [pairing?.offer]);
 
 	function explain(message: string) {
 		if (message === "device_revoked") return t("mobileShell.revoked");
@@ -53,7 +59,11 @@ export function MobilePairing({
 		setError("");
 		setBusy(true);
 		try {
-			const device = navigator.userAgent.match(/Android|iPad/)?.[0] ?? "iPhone";
+			const device =
+				navigator.userAgent.match(/Android|iPad/)?.[0] ??
+				(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
+					? "iPad"
+					: "iPhone");
 			await bridge.connect(url, device);
 			setWaiting(true);
 			setSheet(null);
@@ -155,9 +165,7 @@ export function MobilePairing({
 						disabled={busy}
 						onClick={cancel}
 					>
-						{pairing && status.lastError !== "device_revoked"
-							? t("mobileShell.restore")
-							: t("connect.cancel")}
+						{canRestore ? t("mobileShell.restore") : t("connect.cancel")}
 					</Button>
 				)}
 			</div>
@@ -176,24 +184,30 @@ export function MobilePairing({
 							value={offer}
 							placeholder={t("connect.placeholder")}
 							aria-label={t("connect.paste")}
-							aria-invalid={!!error}
+							aria-invalid={!!feedback}
+							aria-describedby={feedback ? "mobile-pair-error" : undefined}
 							onChange={(event) => {
 								setOffer(event.target.value);
 								setError("");
 							}}
-							className="min-h-24 resize-none"
+							className="min-h-24 resize-none rounded-xl p-3"
 							autoCapitalize="off"
 							autoCorrect="off"
 							spellCheck={false}
 							disabled={busy}
 						/>
-						{error && (
-							<p className="text-destructive" role="alert">
-								{error}
+						{feedback && (
+							<p
+								id="mobile-pair-error"
+								className="text-destructive"
+								role="alert"
+							>
+								{feedback}
 							</p>
 						)}
 						<Button
-							disabled={busy || !offer.trim()}
+							className="min-h-12 rounded-xl text-base"
+							disabled={busy || !offer.trim() || invalid}
 							onClick={() => submit(offer)}
 						>
 							{busy ? t("connect.connecting") : t("connect.action")}

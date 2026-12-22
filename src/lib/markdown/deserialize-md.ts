@@ -10,14 +10,14 @@ import {
 	type Value,
 } from "platejs";
 import { errorText } from "@/lib/core/error";
-import { logger } from "@/lib/core/logger";
+import { selectMarkdownRemarkPluginsForDeserialize } from "@/lib/markdown/remark-plugins";
 import {
 	hasTexDelimiterMark,
 	readTexDelimiter,
 	stripTexDelimiterMarks,
 	type TexDelimiter,
-} from "@/lib/markdown/math-normalize";
-import { selectMarkdownRemarkPluginsForDeserialize } from "@/lib/markdown/remark-plugins";
+} from "@/lib/math/markdown";
+import { logger } from "@/lib/platform/logger";
 import { repairNoteEquation } from "./repair-note-math";
 
 /**

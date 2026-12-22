@@ -39,15 +39,15 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useInView } from "@/hooks/use-in-view";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
-import { broadcastAgentAttachContext } from "@/lib/agent/context-attach";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { broadcastAgentAttachContext } from "@/lib/workspace/agent/context-attach";
 
 const gridClass =
 	"grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-5";

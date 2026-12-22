@@ -148,7 +148,7 @@ impl Telemetry {
             log::info!(target: "agentero::op", "op start telemetry enabled=true");
         }
 
-        *self.inner.lock().unwrap() = Some(Inner {
+        *self.inner.lock().unwrap_or_else(|e| e.into_inner()) = Some(Inner {
             client,
             distinct_id,
             session_id,
@@ -164,7 +164,7 @@ impl Telemetry {
         if projections.is_empty() {
             return;
         }
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let Some(inner) = guard.as_ref() else {
             return;
         };
@@ -197,7 +197,7 @@ impl Telemetry {
     /// Record local `app.exited`, then capture PostHog `app exited` and flush.
     /// Called from the synchronous `RunEvent::Exit` callback.
     pub fn shutdown(&self) {
-        let Some(inner) = self.inner.lock().unwrap().take() else {
+        let Some(inner) = self.inner.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
         let duration_ms = now_ms().saturating_sub(inner.started_at_ms);

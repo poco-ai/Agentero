@@ -18,6 +18,7 @@ import { AgentEmbeddingBlock } from "@/components/settings/panes/agent/agent-emb
 import { AgentNodeNotice } from "@/components/settings/panes/agent/agent-node-notice";
 import { AgentPersonalPromptBlock } from "@/components/settings/panes/agent/agent-personal-prompt-block";
 import { AgentUserAgentBlock } from "@/components/settings/panes/agent/agent-user-agent-block";
+import { AgenteroAgentRow } from "@/components/settings/panes/agent/agentero-agent-row";
 import { useAgentCatalog } from "@/components/settings/panes/agent/use-agent-catalog";
 import { useAgentRegistry } from "@/components/settings/panes/agent/use-agent-registry";
 import { useAgentUninstall } from "@/components/settings/panes/agent/use-agent-uninstall";
@@ -38,11 +39,11 @@ import {
 	openAgentCliTerminal,
 	upsertAgent,
 } from "@/lib/agent";
+import { remoteAgentOpenInstallTerminal } from "@/lib/agent/remote-catalog";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import type { AppSettings } from "@/lib/settings";
-import { remoteAgentOpenInstallTerminal } from "@/lib/vault/remote/remote-vault";
 import { InstructionsBlock } from "./agent/instructions-block";
 
 export function AgentPane({
@@ -219,6 +220,7 @@ export function AgentPane({
 			</div>
 
 			<SettingsGroup>
+				<AgenteroAgentRow onChanged={() => void refreshSeatRegistry()} />
 				<AgentCatalogRows
 					catalog={catalog}
 					loading={loading}

@@ -9,7 +9,7 @@ import {
 	subscribeWikiEmbedRetry,
 } from "@/lib/wiki/store";
 
-vi.mock("@/lib/lifecycle/refresh-wave", () => ({
+vi.mock("@/lib/lifecycle/refresh-port", () => ({
 	noteWikiPath: vi.fn(),
 	registerWikiRevisionBump: vi.fn(),
 	clearRefreshWave: vi.fn(),

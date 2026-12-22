@@ -23,10 +23,10 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { accountWebOrigin } from "@/features/account/client";
+import { accountWebOrigin } from "@/lib/account/client";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { isMobileApp } from "@/lib/core/tauri";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { isMobileApp } from "@/lib/platform/tauri";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openWritingFile } from "@/lib/workspace/navigation";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";

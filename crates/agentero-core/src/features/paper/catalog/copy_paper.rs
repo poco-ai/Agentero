@@ -4,7 +4,7 @@
 //! original stays put and the duplicate becomes a second catalog row with the
 //! same logical `id` (multi-path papers are already a supported state).
 
-use super::{papers, plan_paper_copy_under};
+use super::{papers, plan_paper_copy_under, transfer};
 use crate::error::AppError;
 use serde::Serialize;
 use std::fs;
@@ -21,30 +21,34 @@ pub struct PaperCopyResult {
 
 /// Copy `from_rel` into `dest_parent_rel`, keeping the folder name.
 ///
-/// Never overwrites: an existing target is an error. The filesystem copy is
-/// rolled back when anything fails midway, so no half paper is left behind.
+/// Build the complete folder in a private sibling. A failed copy can only
+/// clean up its own stage, even if another writer creates the target.
 pub fn copy_paper_under(
     vault: &Path,
     from_rel: &str,
     dest_parent_rel: &str,
 ) -> Result<PaperCopyResult, AppError> {
     let (from, new_rel) = plan_paper_copy_under(vault, from_rel, dest_parent_rel)?;
-    let from_abs = vault.join(&from);
-    let to_abs = vault.join(&new_rel);
-    if let Err(error) = copy_dir_all(&from_abs, &to_abs) {
-        let _ = fs::remove_dir_all(&to_abs);
-        return Err(error);
+    let root = vault.canonicalize()?;
+    let source = root.join(&from);
+    crate::features::vault::files::require_canonical(&root, &from, &source.canonicalize()?)?;
+    let target = crate::features::vault::files::contained_write_target(&root, &new_rel)?;
+    crate::features::vault::files::require_canonical(&root, &new_rel, &target)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| AppError::message("Missing target parent"))?;
+    fs::create_dir_all(parent)?;
+    if parent.canonicalize()?.starts_with(source.canonicalize()?) {
+        return Err(AppError::message("cannot copy a folder into itself"));
     }
-    let cataloged = match papers::get_by_path(vault, &from)? {
-        Some(record) => {
-            papers::upsert_paper(vault, &record.at_path(&new_rel))?;
-            if let Some(count) = papers::get_page_count(vault, &from)? {
-                papers::set_page_counts(vault, &[(new_rel.clone(), count)])?;
-            }
-            true
-        }
-        None => false,
-    };
+    let stage = tempfile::Builder::new()
+        .prefix(".agentero-copy-")
+        .tempdir_in(parent)?;
+    copy_dir_all(&source, stage.path())?;
+    let cataloged = papers::publish_copy(vault, &from, &new_rel, || {
+        transfer::publish(stage.path(), &target)?;
+        Ok(())
+    })?;
     Ok(PaperCopyResult { new_rel, cataloged })
 }
 

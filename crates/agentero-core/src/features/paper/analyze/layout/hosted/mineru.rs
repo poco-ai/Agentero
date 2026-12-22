@@ -925,6 +925,20 @@ fn docvortex_text(value: Option<&Value>) -> Option<String> {
             Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
             Value::Object(map) => {
                 if let Some(content) = map.get("content") {
+                    // Docvortex stores inline TeX without the Markdown delimiters
+                    // that distinguish it from prose in the layout sidecar.
+                    if let (Some("equation_inline"), Some(tex)) = (
+                        map.get("type").and_then(Value::as_str).map(str::trim),
+                        content.as_str().map(str::trim),
+                    ) {
+                        let wrapped = (tex.starts_with('$') && tex.ends_with('$'))
+                            || (tex.starts_with("\\(") && tex.ends_with("\\)"))
+                            || (tex.starts_with("\\[") && tex.ends_with("\\]"));
+                        if !tex.is_empty() && !wrapped {
+                            out.push(format!("${tex}$"));
+                            return;
+                        }
+                    }
                     collect(content, out);
                 }
             }
@@ -1052,13 +1066,14 @@ fn batch_file_entry(file_name: &str, is_ocr: bool, page_range: Option<&str>) -> 
 }
 
 async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdfResult, AppError> {
+    let mut ctx = ctx;
+    let (pdf_bytes, file_name) = ctx.take_upload()?;
     let LayoutAnalyzeContext {
         app,
         credentials,
         args,
+        ..
     } = ctx;
-    let (pdf_bytes, file_name) =
-        super::prepare_pdf_upload(&args.pdf_base64, args.file_name.as_deref())?;
     let page_count = args.page_count.unwrap_or(0);
     let request_id = args.request_id.clone();
 

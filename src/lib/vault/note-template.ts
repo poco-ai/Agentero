@@ -3,8 +3,8 @@
  * Used by the `custom` paperNoteMode; seeded on demand from Settings → General.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
 
 export type NotesTemplateSeedResult = {
 	/** `false` when `.agentero/templates/NOTES.md` already exists. */
@@ -15,5 +15,5 @@ export type NotesTemplateSeedResult = {
 export async function notesTemplateSeed(
 	vaultPath: string,
 ): Promise<NotesTemplateSeedResult> {
-	return callApi(() => commands.notesTemplateSeed(vaultPath));
+	return callCommand(() => commands.notesTemplateSeed(vaultPath));
 }

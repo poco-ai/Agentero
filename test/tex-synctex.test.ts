@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	}[],
 }));
 vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/tex/host", () => ({
 	syncTexForward: mocks.forward,
 	getLatexArtifacts: mocks.artifacts,
@@ -27,10 +27,10 @@ vi.mock("@/lib/tex/host", () => ({
 vi.mock("@/lib/tex/config", () => ({
 	texBuildOptions: () => ({ outDir: "build", jobname: "paper" }),
 }));
-vi.mock("@/lib/tex/editor-navigation", () => ({
+vi.mock("@/lib/workspace/tex/editor-navigation", () => ({
 	getTexEditorCursor: mocks.cursor,
 }));
-vi.mock("@/lib/workspace/tex-compile", () => ({
+vi.mock("@/lib/tex/compile-store", () => ({
 	resolveTexRoot: mocks.resolve,
 }));
 vi.mock("@/lib/workspace/navigation", () => ({ openTab: mocks.open }));
@@ -46,7 +46,7 @@ import {
 	registerTexPdfViewer,
 	syncTexAfterBuild,
 	syncTexToPdf,
-} from "@/lib/tex/synctex";
+} from "@/lib/workspace/tex/synctex";
 
 const location = { page: 3, x: 80, y: 200, width: 340, height: 12 };
 beforeEach(() => {

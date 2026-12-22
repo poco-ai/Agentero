@@ -11,7 +11,6 @@ use crate::core::paths::agentero_config_dir;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-#[cfg(feature = "desktop")]
 pub mod commands;
 
 pub const WORKFLOW_NAME: &str = "Open with Agentero";

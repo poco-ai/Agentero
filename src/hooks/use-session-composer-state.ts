@@ -6,7 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useAgentSessionScope } from "@/lib/agent/agent-session-store";
+import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import {
 	type AgentComposerState,
 	clearSubmittedComposerState,

@@ -13,11 +13,14 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { onAuthenticated, onSignedOut } from "tauri-plugin-better-auth/client";
 import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import {
 	type AgentEffortChoice,
 	type AgentListResponse,
@@ -25,9 +28,11 @@ import {
 	type AgentModelChoice,
 	type AgentSkill,
 	type CatalogScanResponse,
+	clearModelPref,
 	invalidateCatalogScan,
 	listAgentSkills,
 	listAgents,
+	loadCachedAcpCommands,
 	loadCollaborationCatalog,
 	loadCollaborationPref,
 	loadModelCatalog,
@@ -36,6 +41,7 @@ import {
 	loadReasoningEffortPref,
 	markModelPicked,
 	resolveReasoningEffort,
+	saveCachedAcpCommands,
 	saveCollaborationCatalog,
 	saveCollaborationPref,
 	saveModelCatalog,
@@ -51,15 +57,21 @@ import {
 	ensureModelsInclude,
 	errorChatLine,
 	errorText,
+	isDshOfficialModelId,
+	isStaleDshOfficialPref,
 	mergeModelChoices,
+	parseDshModelRoute,
+	sanitizeDshCachedCatalog,
 } from "@/lib/agent/chat-state";
-import type { AcpCommand } from "@/lib/agent/slash-commands";
+import { type AcpCommand, mapAcpCommands } from "@/lib/agent/slash-commands";
 import {
 	completeBackgroundTask,
+	failBackgroundTask,
 	startBackgroundTask,
-} from "@/lib/core/background-tasks";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/lib/jobs/background-tasks";
 import { lifecycle } from "@/lib/lifecycle";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /**
  * Debounce before the Chat-open / agent-switch warm spawns its ACP process.
@@ -201,10 +213,32 @@ export function useAgentConfig({
 			models: AgentModelChoice[];
 		}) => {
 			const cur = selectedAgentIdRef.current;
-			const pref = loadModelPref(ev.agentId)?.trim() || null;
+			const rawPref = loadModelPref(ev.agentId)?.trim() || null;
 			const current = ev.currentId?.trim() || null;
 			const incoming = dedupeModelsClient(ev.models);
-			const seen = modelsSeenRef.current.get(ev.agentId);
+			const isDshAccountOnly =
+				incoming.length > 0 &&
+				incoming.every((m) => parseDshModelRoute(m.id) !== null) &&
+				!incoming.some((m) => isDshOfficialModelId(m.id));
+			let pref = rawPref;
+			const isStaleBuiltinPref =
+				ev.agentId === "builtin-agentero" &&
+				Boolean(pref) &&
+				incoming.length > 0 &&
+				!incoming.some((m) => m.id === pref) &&
+				Boolean(current) &&
+				incoming.some((m) => m.id === current);
+			if (isStaleDshOfficialPref(rawPref, incoming) || isStaleBuiltinPref) {
+				clearModelPref(ev.agentId);
+				pref = null;
+			}
+			const rawSeen = modelsSeenRef.current.get(ev.agentId);
+			const seen =
+				ev.agentId === "builtin-agentero" && incoming.length > 0
+					? undefined
+					: rawSeen && isDshAccountOnly
+						? rawSeen.filter((m) => !isDshOfficialModelId(m.id))
+						: rawSeen;
 			const base =
 				seen && seen.length > incoming.length
 					? mergeModelChoices(seen, incoming)
@@ -222,9 +256,16 @@ export function useAgentConfig({
 			if (cur && cur !== ev.agentId) return;
 			setModelId((prev) => {
 				const prevId = prev?.trim() || null;
-				const next = pref || prevId || current || catalogModels[0]?.id || null;
+				const next =
+					pref ||
+					current ||
+					(prevId && catalogModels.some((m) => m.id === prevId)
+						? prevId
+						: null) ||
+					catalogModels[0]?.id ||
+					null;
 				// Nested setState: keep free-form selection visible in the picker.
-				setModels(ensureModelsInclude(catalogModels, [next, prevId]));
+				setModels(ensureModelsInclude(catalogModels, [next]));
 				return next;
 			});
 		},
@@ -360,6 +401,14 @@ export function useAgentConfig({
 			setUsageBySession({});
 			return;
 		}
+		const cachedCommands = loadCachedAcpCommands(selectedAgentId);
+		if (cachedCommands.length > 0) {
+			setAcpCommandsByAgent((prev) =>
+				prev[selectedAgentId]?.length
+					? prev
+					: { ...prev, [selectedAgentId]: cachedCommands },
+			);
+		}
 		const collabCatalog = loadCollaborationCatalog(selectedAgentId);
 		const collabPref = loadCollaborationPref(selectedAgentId);
 		if (collabCatalog?.modes?.length) {
@@ -385,8 +434,16 @@ export function useAgentConfig({
 		setUsage(null);
 		setUsageBySession({});
 		setFavoriteIds(loadModelFavorites(selectedAgentId));
-		const catalog = loadModelCatalog(selectedAgentId);
-		const pref = loadModelPref(selectedAgentId);
+		const rawCatalog = loadModelCatalog(selectedAgentId);
+		const catalog = rawCatalog ? sanitizeDshCachedCatalog(rawCatalog) : null;
+		let pref = loadModelPref(selectedAgentId);
+		if (rawCatalog && catalog && catalog !== rawCatalog) {
+			saveModelCatalog(selectedAgentId, catalog);
+			if (isDshOfficialModelId(pref)) {
+				clearModelPref(selectedAgentId);
+				pref = null;
+			}
+		}
 		if (catalog?.models.length) {
 			const preferred =
 				(pref?.trim() ? pref.trim() : null) ||
@@ -428,7 +485,7 @@ export function useAgentConfig({
 			 * superseded model pref does not leave the spinner stuck.
 			 */
 			stillWarming?: () => boolean;
-		}) => {
+		}): Promise<{ ok: true } | { ok: false; error: string }> => {
 			setWarming(true);
 			try {
 				const result = await warmAgent({
@@ -439,10 +496,20 @@ export function useAgentConfig({
 					collaborationModeId: args.collaborationModeId,
 				});
 				if (args.generation !== warmGenRef.current || !args.stillValid()) {
-					return;
+					return { ok: true };
 				}
 				if (result.models) applyModelsEvent(result.models);
 				if (result.collaboration) applyCollaborationEvent(result.collaboration);
+				if (result.commands?.length) {
+					const mapped = mapAcpCommands(result.commands);
+					if (mapped.length > 0) {
+						saveCachedAcpCommands(args.agentId, mapped);
+						setAcpCommandsByAgent((prev) => ({
+							...prev,
+							[args.agentId]: mapped,
+						}));
+					}
+				}
 				if (
 					result.usageUsed != null &&
 					result.usageSize != null &&
@@ -450,8 +517,10 @@ export function useAgentConfig({
 				) {
 					setUsage({ used: result.usageUsed, size: result.usageSize });
 				}
-			} catch {
+				return { ok: true };
+			} catch (error) {
 				// Warm is best-effort; first message can still discover models.
+				return { ok: false, error: errorText(error) };
 			} finally {
 				const keepWarmingCheck = args.stillWarming ?? args.stillValid;
 				if (args.generation === warmGenRef.current && keepWarmingCheck()) {
@@ -490,8 +559,9 @@ export function useAgentConfig({
 					!cancelled &&
 					selectedAgentIdRef.current === agentId &&
 					vaultPathRef.current === requestVaultPath,
-			}).finally(() => {
-				completeBackgroundTask(taskId);
+			}).then((outcome) => {
+				if (outcome.ok) completeBackgroundTask(taskId);
+				else failBackgroundTask(taskId, outcome.error);
 			});
 		}, WARM_SPAWN_DEBOUNCE_MS);
 		return () => {
@@ -506,6 +576,42 @@ export function useAgentConfig({
 		selectedAgentIdRef,
 		vaultPathRef,
 	]);
+
+	// Re-sync Credits key and re-warm the built-in Agentero harness immediately
+	// when the user signs in or out, so Chat gets the account key and model list
+	// without requiring a restart or agent switch.
+	useEffect(() => {
+		if (!accountSurfaceEnabled || !isTauri() || !agentListenersReady) return;
+		const refreshBuiltinHarness = () => {
+			void callCommand(() => commands.agentHarnessSettingsGet())
+				.catch(() => {})
+				.finally(() => {
+					const agentId = selectedAgentIdRef.current;
+					if (agentId !== "builtin-agentero") return;
+					const requestVaultPath = vaultPathRef.current;
+					const gen = ++warmGenRef.current;
+					void runWarmAgent({
+						agentId,
+						vaultPath: requestVaultPath,
+						modelId: loadModelPref(agentId) ?? undefined,
+						collaborationModeId: loadCollaborationPref(agentId) ?? undefined,
+						generation: gen,
+						stillValid: () =>
+							selectedAgentIdRef.current === agentId &&
+							vaultPathRef.current === requestVaultPath,
+					});
+				});
+		};
+		const stops = [
+			onAuthenticated(refreshBuiltinHarness),
+			onSignedOut(refreshBuiltinHarness),
+		];
+		return () => {
+			for (const stop of stops) {
+				void stop.then((unlisten) => unlisten()).catch(() => {});
+			}
+		};
+	}, [agentListenersReady, runWarmAgent, selectedAgentIdRef, vaultPathRef]);
 
 	const selectedModelName = useMemo(() => {
 		if (!modelId) return null;

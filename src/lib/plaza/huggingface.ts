@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 const API_URL = "https://huggingface.co/api/daily_papers";
 const PAGE_SIZE = 50;
@@ -23,7 +24,7 @@ export const HUGGING_FACE_SORTS = [
 export type HuggingFaceFeedMode = (typeof HUGGING_FACE_FEED_MODES)[number];
 export type HuggingFaceSort = (typeof HUGGING_FACE_SORTS)[number];
 
-const PREFS_KEY = "plaza:huggingface:prefs";
+const PREFS_KEY = STORAGE_KEYS.plazaHuggingFacePreferences;
 const prefsSchema = z.object({
 	mode: z.enum(HUGGING_FACE_FEED_MODES),
 	sort: z.enum(HUGGING_FACE_SORTS),

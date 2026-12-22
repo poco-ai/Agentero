@@ -1,5 +1,7 @@
-import { DEFAULT_EASY_SCHOLAR_RANKS } from "@/lib/paper/easy-scholar-ranks";
-import { DEFAULT_LAYOUT_SETTINGS } from "@/lib/pdf/layout/settings";
+import { DEFAULT_EASY_SCHOLAR_RANKS } from "@/lib/settings/easy-scholar-ranks";
+import { DEFAULT_LAYOUT_SETTINGS } from "@/lib/settings/pdf-layout";
+import { DEFAULT_UI_THEME } from "@/lib/settings/theme";
+import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
 import type {
 	AppSettings,
 	DecisionProviderId,
@@ -9,8 +11,6 @@ import type {
 	PdfAskSettings,
 } from "@/lib/settings/types";
 import { DEFAULT_LIBRARY_COLUMNS } from "@/lib/settings/types";
-import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/translate/defaults";
-import { DEFAULT_UI_THEME } from "@/lib/ui/theme";
 
 export const DEFAULT_PDF_ASK_SETTINGS: PdfAskSettings = {
 	agentId: "",
@@ -34,6 +34,7 @@ export const DEFAULT_DECISION_BASE_URL = "https://api.typesafe.ai/v1/systemone";
 export const DEFAULT_DECISION_MODEL = "jev-latest";
 
 export const SMART_HIGHLIGHT_CONCURRENCY_CHOICES = [1, 2, 4, 16] as const;
+export const SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES = [8, 16, 32, 64] as const;
 export const SMART_HIGHLIGHT_TIMEOUT_MIN_SECS = 30;
 export const SMART_HIGHLIGHT_TIMEOUT_MAX_SECS = 600;
 
@@ -44,6 +45,7 @@ export const DEFAULT_DECISION_SETTINGS: DecisionSettings = {
 	model: DEFAULT_DECISION_MODEL,
 	smartHighlight: false,
 	smartHighlightConcurrency: 16,
+	smartHighlightQuestionLimit: 64,
 	smartHighlightTimeoutSecs: 120,
 };
 
@@ -195,6 +197,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	pdfTranslateTab: "hover",
 	pdfSentenceHover: true,
 	pdfCommentDisplay: "rail",
+	pdfHighlightPalette: "default",
 	paperNoteMode: "standard",
 	autoOpenPaperNotes: false,
 	autoIngest: true,

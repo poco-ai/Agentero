@@ -5,8 +5,8 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { Bot, FolderIcon, ScrollText, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { TREE_ROW_INDENT_STEP_PX } from "@/components/sidebar/tree-row-styles";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { normalizePath } from "@/lib/core/path";
 import {
 	formatPaperTreeLabel,

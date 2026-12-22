@@ -14,20 +14,21 @@ import { addSelectionToChat } from "@/components/selection/add-selection-to-chat
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
+import { commands } from "@/generated/bindings";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import type { PromptImage } from "@/lib/agent/api";
-import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { addBrowserVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { callCommandResult, fireCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type BrowserCapture,
 	cropBrowserAnnotation,
 	normalizeBrowserCapture,
 } from "@/lib/web-view/browser-annotation";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 
 const elementTypes = [
 	"heading",
@@ -77,9 +78,11 @@ export function SidebarBrowserAnnotations({
 		setPicking(false);
 		setPreview(null);
 		onPreviewChange(null);
-		void commands
-			.sidebarBrowserAnnotationCommand(viewId, { kind: "cancel" })
-			.catch(() => undefined);
+		void fireCommand(
+			() =>
+				commands.sidebarBrowserAnnotationCommand(viewId, { kind: "cancel" }),
+			"cancel browser annotation",
+		);
 	}, [onPreviewChange, viewId]);
 	useOverlayRegistration(
 		`browser-annotation-${viewId}`,
@@ -105,9 +108,11 @@ export function SidebarBrowserAnnotations({
 		() => () => {
 			operation.current += 1;
 			onPreviewChange(null);
-			void commands
-				.sidebarBrowserAnnotationCommand(viewId, { kind: "cancel" })
-				.catch(() => undefined);
+			void fireCommand(
+				() =>
+					commands.sidebarBrowserAnnotationCommand(viewId, { kind: "cancel" }),
+				"cancel browser annotation",
+			);
 		},
 		[onPreviewChange, viewId],
 	);
@@ -120,23 +125,25 @@ export function SidebarBrowserAnnotations({
 			await prepare();
 			if (id !== operation.current) return;
 			const theme = getComputedStyle(document.documentElement);
-			const response = await commands.sidebarBrowserAnnotationCommand(viewId, {
-				kind: "start",
-				ui: {
-					primary: theme.getPropertyValue("--primary").trim(),
-					primaryForeground: theme
-						.getPropertyValue("--primary-foreground")
-						.trim(),
-					types: Object.fromEntries(
-						elementTypes.map((type) => [
-							type,
-							t(`sidebarBrowser.elementTypes.${type}`),
-						]),
-					),
-				},
-			});
+			const response = await callCommandResult(() =>
+				commands.sidebarBrowserAnnotationCommand(viewId, {
+					kind: "start",
+					ui: {
+						primary: theme.getPropertyValue("--primary").trim(),
+						primaryForeground: theme
+							.getPropertyValue("--primary-foreground")
+							.trim(),
+						types: Object.fromEntries(
+							elementTypes.map((type) => [
+								type,
+								t(`sidebarBrowser.elementTypes.${type}`),
+							]),
+						),
+					},
+				}),
+			);
 			if (id !== operation.current) return;
-			if (response.status === "error") throw new Error(response.error);
+			if (response.status === "error") throw new Error(response.error.message);
 			if (!response.data) return;
 			const capture = normalizeBrowserCapture(response.data);
 			const image = await cropBrowserAnnotation(

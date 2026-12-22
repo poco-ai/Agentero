@@ -21,9 +21,7 @@ fn main() {
              publicKeyToken='6595b64144ccf1df' language='*' processorArchitecture='*'"
         );
     }
-    if env::var_os("CARGO_FEATURE_DESKTOP").is_some() {
-        tauri_build::build();
-    }
+    tauri_build::build();
     forward_build_env();
 }
 

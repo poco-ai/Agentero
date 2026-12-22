@@ -13,7 +13,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { openWritingFile } from "@/lib/workspace/navigation";
 import { createWritingProject } from "@/lib/writing/projects";
 import {

@@ -46,9 +46,9 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
 import { countWords } from "@/lib/markdown/stats";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	type ReviewChangeStatus,
 	type ReviewFileDiff,
@@ -76,12 +76,14 @@ import {
 	acceptReviewFile,
 	acceptReviewHunk,
 	refreshVaultReview,
-	revertReviewFile,
-	revertReviewHunk,
 } from "@/lib/review/store";
 import { DIFF_STAT_CLASS, DIFF_TONES } from "@/lib/ui/diff-tokens";
 import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
+import {
+	revertReviewFile,
+	revertReviewHunk,
+} from "@/lib/workspace/actions/review-revert";
 import { applyDiskChange } from "@/lib/workspace/persistence";
 
 type DiffDisplayMode = "prose" | "unified";

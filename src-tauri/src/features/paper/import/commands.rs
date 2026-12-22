@@ -1,6 +1,6 @@
 //! Magic-wand / identifier import commands.
 
-use crate::core::error::{ApiResult, AppError};
+use crate::core::error::{AppError, CommandError};
 use crate::core::fs::resolve_vault;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::core::remote::parse_remote_handle;
@@ -31,7 +31,7 @@ pub async fn paper_verify_openreview_pdf(
     app: tauri::AppHandle,
     vault_path: String,
     path: String,
-) -> Result<OpenReviewPdfVerification, String> {
+) -> Result<OpenReviewPdfVerification, CommandError> {
     let url = tauri::async_runtime::spawn_blocking(move || {
         let vault = resolve_vault(&vault_path).map_err(|error| error.to_string())?;
         let paper = crate::features::paper::catalog::papers::get_by_path(&vault, &path)
@@ -72,7 +72,7 @@ pub async fn lookup_import_batch(
     remote: State<'_, Arc<dyn RemoteImportOps>>,
     cache: State<'_, CapsCache>,
     args: LookupImportBatchArgs,
-) -> Result<ApiResult<LookupImportBatchResult>, String> {
+) -> Result<LookupImportBatchResult, CommandError> {
     let n = args.texts.len();
     let op = OpTimer::start_with("lookup_import_batch", format!("count={n}"));
     let cancel = args
@@ -80,7 +80,7 @@ pub async fn lookup_import_batch(
         .as_deref()
         .and_then(crate::features::jobs::task_cancel_token);
     if args.task_id.is_some() && cancel.as_ref().is_none_or(|token| token.is_cancelled()) {
-        return Ok(op.finish_result(Err(AppError::message("background task cancelled"))));
+        return op.finish_result(Err(AppError::message("background task cancelled")));
     }
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
@@ -99,13 +99,13 @@ pub async fn lookup_import_batch(
                 );
             }
         }
-        return Ok(op.finish_result(result));
+        return op.finish_result(result);
     }
     let vault_path = args.vault_path.clone();
     let result =
         super::import_by_identifier_batch(args, Some(&host_app), Some(&cache), note_mode).await;
     if cancel.is_some_and(|token| token.is_cancelled()) {
-        return Ok(op.finish_result(result));
+        return op.finish_result(result);
     }
     if let Ok(batch) = &result {
         if let Ok(vault) = resolve_vault(&vault_path) {
@@ -121,7 +121,7 @@ pub async fn lookup_import_batch(
                     continue;
                 }
                 if paper.pdf {
-                    crate::features::jobs::spawn_layout_after_import(
+                    crate::features::paper::import::job_runners::spawn_layout_after_import(
                         Some(&app),
                         &vault,
                         &paper.path,
@@ -132,7 +132,8 @@ pub async fn lookup_import_batch(
                 }
             }
             if !candidates.is_empty() {
-                use crate::features::jobs::{commands::enqueue_missing_assets, JobLane};
+                use super::job_commands::enqueue_missing_assets;
+                use crate::features::jobs::JobLane;
                 if let Err(error) =
                     enqueue_missing_assets(&app, &vault, Some(candidates), JobLane::Normal).await
                 {
@@ -152,7 +153,7 @@ pub async fn lookup_import_batch(
                     &skipped.value,
                 ) {
                     if agentero_core::features::paper::source::needs_preparation(&vault, &paper) {
-                        crate::features::jobs::spawn_parse_body_after_assets(
+                        crate::features::paper::import::job_runners::spawn_parse_body_after_assets(
                             Some(&app),
                             &vault,
                             &paper.path,
@@ -163,7 +164,7 @@ pub async fn lookup_import_batch(
             }
         }
     }
-    Ok(op.finish_result(result))
+    op.finish_result(result)
 }
 
 #[derive(Debug, serde::Deserialize, specta::Type)]
@@ -190,7 +191,7 @@ pub struct ChatImportExtractResult {
 #[tauri::command]
 pub async fn chat_import_extract(
     args: ChatImportExtractArgs,
-) -> Result<ApiResult<ChatImportExtractResult>, String> {
+) -> Result<ChatImportExtractResult, CommandError> {
     let share_url = super::chat_extract::is_share_url(&args.text);
     let op = OpTimer::start_with(
         "chat_import_extract",
@@ -205,14 +206,12 @@ pub async fn chat_import_extract(
         } else {
             Ok((super::chat_extract::extract_identifiers(&args.text), None))
         };
-    Ok(
-        op.finish_result(result.map(|(ids, fetched_from)| ChatImportExtractResult {
-            arxiv: ids.arxiv,
-            dois: ids.dois,
-            pmids: ids.pmids,
-            fetched_from,
-        })),
-    )
+    op.finish_result(result.map(|(ids, fetched_from)| ChatImportExtractResult {
+        arxiv: ids.arxiv,
+        dois: ids.dois,
+        pmids: ids.pmids,
+        fetched_from,
+    }))
 }
 
 #[derive(Debug, serde::Deserialize, specta::Type)]
@@ -227,7 +226,7 @@ pub struct SkillInstallArgs {
 }
 
 #[tauri::command]
-pub async fn skill_install(args: SkillInstallArgs) -> ApiResult<Vec<SkillImportResult>> {
+pub async fn skill_install(args: SkillInstallArgs) -> Result<Vec<SkillImportResult>, CommandError> {
     let op = OpTimer::start_with(
         "skill_install",
         format!("discovery_id={}", trunc(&args.discovery_id, 40)),
@@ -242,7 +241,7 @@ pub async fn skill_install(args: SkillInstallArgs) -> ApiResult<Vec<SkillImportR
 }
 
 #[tauri::command]
-pub fn skill_discard(discovery_id: String) -> ApiResult<()> {
+pub fn skill_discard(discovery_id: String) -> Result<(), CommandError> {
     let op = OpTimer::start_with(
         "skill_discard",
         format!("discovery_id={}", trunc(&discovery_id, 40)),
@@ -257,7 +256,7 @@ pub async fn paper_import_local_pdf(
     remote: State<'_, Arc<dyn RemoteImportOps>>,
     cache: State<'_, CapsCache>,
     args: ImportLocalPdfArgs,
-) -> Result<ApiResult<ImportLocalPdfResult>, String> {
+) -> Result<ImportLocalPdfResult, CommandError> {
     let n = args.file_paths.len();
     let op = OpTimer::start_with("paper_import_local_pdf", format!("count={n}"));
     let cancel = args
@@ -265,7 +264,7 @@ pub async fn paper_import_local_pdf(
         .as_deref()
         .and_then(crate::features::jobs::task_cancel_token);
     if args.task_id.is_some() && cancel.as_ref().is_none_or(|token| token.is_cancelled()) {
-        return Ok(op.finish_result(Err(AppError::message("background task cancelled"))));
+        return op.finish_result(Err(AppError::message("background task cancelled")));
     }
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
     let host_app = crate::features::host_hooks::wrap(&app);
@@ -290,7 +289,7 @@ pub async fn paper_import_local_pdf(
         let vault_path = args.vault_path.clone();
         let result = super::import_local_pdfs(args, Some(&host_app), Some(&cache), note_mode).await;
         if cancel.is_some_and(|token| token.is_cancelled()) {
-            return Ok(op.finish_result(result));
+            return op.finish_result(result);
         }
         if let Ok(imported) = &result {
             if let Ok(vault) = resolve_vault(&vault_path) {
@@ -305,16 +304,16 @@ pub async fn paper_import_local_pdf(
         }
         result
     };
-    Ok(op.finish_result_ok_extra(result, |r| {
+    op.finish_result_ok_extra(result, |r| {
         format!("imported={} errors={}", r.papers.len(), r.errors.len())
-    }))
+    })
 }
 
 /// Stage a path-less OS drop (File bytes as base64) into `~/.agentero/import-tmp/`.
 #[tauri::command]
 pub async fn paper_stage_import_file(
     args: StageImportFileArgs,
-) -> ApiResult<StageImportFileResult> {
+) -> Result<StageImportFileResult, CommandError> {
     crate::core::blocking::run_blocking(move || {
         let name = trunc(&args.file_name, 80);
         let op = OpTimer::start_with("paper_stage_import_file", format!("name={name}"));
@@ -347,7 +346,7 @@ pub async fn paper_recapture_webpage(
     cache: State<'_, CapsCache>,
     vault_path: String,
     path: String,
-) -> Result<ApiResult<WebpageSnapshotResult>, String> {
+) -> Result<WebpageSnapshotResult, CommandError> {
     let rel = path.trim().replace('\\', "/").trim_matches('/').to_string();
     let op = OpTimer::start_with(
         "paper_recapture_webpage",
@@ -369,7 +368,7 @@ pub async fn paper_recapture_webpage(
             Err(err) => Err(err),
         }
     };
-    Ok(op.finish_result(result))
+    op.finish_result(result)
 }
 
 /// Resolve an identifier (DOI/arXiv) to metadata without importing — backs
@@ -377,7 +376,9 @@ pub async fn paper_recapture_webpage(
 /// arXiv id is not sent to title search); S2 `publicationVenue` enriches
 /// truncated Crossref / empty Translator venues. Title search is fallback.
 #[tauri::command]
-pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_resolve_identifier(
+    args: PaperResolveIdentifierArgs,
+) -> Result<PaperRecord, CommandError> {
     let text = trunc(args.text.trim(), 60);
     let op = OpTimer::start_with("paper_resolve_identifier", format!("text={text}"));
 
@@ -403,7 +404,7 @@ pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiRe
                 }
                 super::enrich_remote_urls(&mut meta);
                 op.finish_ok();
-                return ApiResult::ok(meta);
+                return Ok(meta);
             }
             Err(e) => {
                 log::warn!("identifier resolve failed for {text}: {e}");
@@ -415,7 +416,7 @@ pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiRe
         Ok(mut meta) => {
             super::enrich_remote_urls(&mut meta);
             op.finish_ok();
-            return ApiResult::ok(meta);
+            return Ok(meta);
         }
         Err(e) => {
             log::warn!("chain resolve failed for {text}: {e}");
@@ -424,7 +425,7 @@ pub async fn paper_resolve_identifier(args: PaperResolveIdentifierArgs) -> ApiRe
 
     let err = AppError::message(format!("could not resolve metadata for {text}"));
     op.finish_err(&err);
-    crate::core::error::map_err(err)
+    Err(CommandError::from(err))
 }
 
 /// Fill / replace `publication` from S2 when the current value is empty,
@@ -450,7 +451,7 @@ pub struct NotesTemplateSeedResult {
 /// Seed `{vault}/.agentero/templates/NOTES.md` with a starting template for
 /// the `custom` paper-note mode. Never overwrites an existing template.
 #[tauri::command]
-pub fn notes_template_seed(vault_path: String) -> ApiResult<NotesTemplateSeedResult> {
+pub fn notes_template_seed(vault_path: String) -> Result<NotesTemplateSeedResult, CommandError> {
     let op = OpTimer::start_with(
         "notes_template_seed",
         format!("vault={}", trunc(&vault_path, 120)),

@@ -1,5 +1,6 @@
 import wikiLink from "@flowershow/remark-wiki-link";
 import { remarkMention } from "@platejs/markdown";
+import type { Parent } from "mdast";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkDirective from "remark-directive";
 import remarkEmoji from "remark-emoji";
@@ -31,6 +32,7 @@ export const MARKDOWN_REMARK_PLUGINS = [
 	remarkMention,
 	remarkImageGroup,
 	remarkDirective,
+	remarkNoteTodo,
 	remarkResearchTable,
 	remarkColumns,
 	remarkWhitelistHtml,
@@ -66,10 +68,42 @@ export function selectMarkdownRemarkPluginsForDeserialize(
 		plugins.push(remarkMention);
 	if (source.includes("!")) plugins.push(remarkImageGroup);
 	if (hasColon) {
-		plugins.push(remarkDirective);
+		plugins.push(remarkDirective, remarkNoteTodo);
 		plugins.push(remarkResearchTable);
 	}
 	if (source.includes("::")) plugins.push(remarkColumns);
 	plugins.push(remarkWhitelistHtml);
 	return plugins as RemarkPluginList;
+}
+
+// remark-directive parses the colon and word in //TODO:why as a directive.
+// Restore the literal source before Plate drops the unsupported inline node.
+function remarkNoteTodo() {
+	return (root: Parent, file: { value: unknown }) => {
+		const source = String(file.value);
+		if (!source.includes("//TODO:")) return;
+		function restore(parent: Parent) {
+			for (let i = 0; i < parent.children.length; i++) {
+				const child = parent.children[i];
+				const prev = parent.children[i - 1];
+				if (
+					child.type === "textDirective" &&
+					prev?.type === "text" &&
+					prev.value.endsWith("//TODO")
+				) {
+					const start = child.position?.start.offset;
+					const end = child.position?.end.offset;
+					if (start !== undefined && end !== undefined) {
+						prev.value += source.slice(start, end);
+						if (prev.position && child.position)
+							prev.position.end = child.position.end;
+						parent.children.splice(i--, 1);
+						continue;
+					}
+				}
+				if ("children" in child) restore(child);
+			}
+		}
+		restore(root);
+	};
 }

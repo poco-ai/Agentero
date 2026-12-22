@@ -8,8 +8,7 @@
  * `getLines(state)` derives the active transcript — never a second copy.
  */
 
-import { createContext, useContext } from "react";
-import { createStore, type StoreApi, useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type {
 	AskUserRequest,
@@ -18,6 +17,7 @@ import type {
 	PromptImage,
 } from "@/lib/agent/api";
 import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import { clearSelectionChatVaultState } from "@/lib/agent/selection-chat-store";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 
@@ -394,36 +394,6 @@ export type AgentSessionScope = {
 	scopeId: string | null;
 };
 
-const DEFAULT_SCOPE: AgentSessionScope = {
-	store: agentSessionStore,
-	scopeId: null,
-};
-
-export const AgentSessionScopeContext =
-	createContext<AgentSessionScope>(DEFAULT_SCOPE);
-
-export function useAgentSessionScope(): AgentSessionScope {
-	return useContext(AgentSessionScopeContext);
-}
-
-/** Store of the surrounding chat surface (rail by default). */
-export function useAgentSessionStoreApi(): AgentSessionStoreApi {
-	return useContext(AgentSessionScopeContext).store;
-}
-
-export function useAgentSessionStore<T>(
-	selector: (s: AgentSessionStore) => T,
-): T {
-	return useStore(useAgentSessionStoreApi(), selector);
-}
-
-/** Active transcript — derived from sessions[activeTabId].lines (or draft). */
-export function useActiveChatLines(): ChatLine[] {
-	return useAgentSessionStore((s) =>
-		getActiveLines(s.sessions, s.activeTabId, s.draftLines),
-	);
-}
-
 /** Whether the active tab's session has a turn in flight. */
 export function isActiveTabRunning(s: AgentSessionStore): boolean {
 	return s.sessions.some(
@@ -537,6 +507,7 @@ export function resetAgentSessionHandoffApplied(): void {
  * PDF-pin turns until it happened to remount.
  */
 export function clearAgentVaultState(): void {
+	clearSelectionChatVaultState();
 	agentSessionStore.setState({
 		sessions: [],
 		activeTabId: "draft",

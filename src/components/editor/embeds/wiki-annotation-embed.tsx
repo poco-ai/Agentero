@@ -21,9 +21,8 @@ import {
 	type AnnotationRef,
 	annotationAnchorY,
 	lookupAnnotationRef,
-	paperAbsFromWikiTarget,
 } from "@/lib/pdf/annotation-ref";
-import type { HighlightColor } from "@/lib/pdf/highlight/palette";
+import { normalizeHighlightColor } from "@/lib/pdf/highlight/palette";
 import {
 	annotationTranslateSidecarPath,
 	readAnnotationTranslation,
@@ -36,6 +35,7 @@ import {
 import { ANNOTATIONS_JSON, MARKS_FOLDER } from "@/lib/pdf/selection/marks-io";
 import { joinVaultPath } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
+import { paperAbsFromWikiTarget } from "@/lib/wiki/annotation-link";
 import { subscribeWikiEmbedTarget } from "@/lib/wiki/embed-refresh";
 
 const ANNOTATION_REF_CACHE_LIMIT = 64;
@@ -296,7 +296,7 @@ export const WikiAnnotationEmbed = memo(function WikiAnnotationEmbed({
 	}
 
 	const { ref } = state;
-	const color: HighlightColor = ref.color ?? "yellow";
+	const color = normalizeHighlightColor(ref.color);
 	const isVisual = ref.kind === "visual" || ref.kind === "agent-trace";
 	const hasQuote = Boolean(ref.quote?.trim());
 	const hasComment = Boolean(ref.comment?.trim());

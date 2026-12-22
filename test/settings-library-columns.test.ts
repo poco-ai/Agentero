@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from "@/lib/settings/defaults";
 import { applyExternalSettings, loadSettings } from "@/lib/settings/store";
 import type { AppSettings, LibraryColumnPref } from "@/lib/settings/types";
 
-vi.mock("@/lib/core/tauri", () => ({
+vi.mock("@/lib/platform/tauri", () => ({
 	isTauri: () => false,
 	isMacOS: () => false,
 	isMobileApp: () => false,
@@ -30,10 +30,14 @@ describe("library column settings migration", () => {
 		const customized = [...existing]
 			.reverse()
 			.map((c) => ({ ...c, visible: c.key === "title" }));
-		expect(normalize(customized)).toEqual([
-			...customized,
+		const progress = customized.find((c) => c.key === "progress");
+		expect(progress).toBeDefined();
+		const pinned = [
+			progress,
+			...customized.filter((c) => c.key !== "progress"),
 			{ key: "addedAt", visible: false },
-		]);
+		];
+		expect(normalize(customized)).toEqual(pinned);
 	});
 
 	it("preserves the legacy year migration and the saved added-date choice", () => {
@@ -43,6 +47,7 @@ describe("library column settings migration", () => {
 		}));
 		const migrated = normalize(legacy);
 		expect(migrated.map((c) => c.key)).toEqual([
+			"progress",
 			"title",
 			"authors",
 			"date",
@@ -52,6 +57,11 @@ describe("library column settings migration", () => {
 			"citations",
 			"addedAt",
 		]);
+		// The reading-progress column arrives visible and leading, icon-only.
+		expect(migrated.find((c) => c.key === "progress")).toEqual({
+			key: "progress",
+			visible: true,
+		});
 		expect(migrated.at(-1)).toEqual({ key: "addedAt", visible: false });
 		migrated[migrated.length - 1].visible = true;
 		expect(normalize(migrated)).toEqual(migrated);

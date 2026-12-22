@@ -8,8 +8,8 @@ vi.mock("@/components/editor/nodes/inline/wikilink-node", () => ({
 
 import { MarkdownKit } from "@/components/editor/plugins/markdown-kit";
 import { WikiLinkPlugin } from "@/components/editor/plugins/wikilink-plugin";
+import { normalizeWikiTrigger } from "@/lib/markdown/normalize-wiki-trigger";
 import { findWikiCompletionTrigger } from "@/lib/wiki/completion";
-import { normalizeWikiTrigger } from "@/lib/wiki/normalize-wiki-trigger";
 import {
 	parseWikiLinkMarkdown,
 	type WikiSlateNode,

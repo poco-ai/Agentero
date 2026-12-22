@@ -9,6 +9,11 @@
 import { FolderOpen } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	isCommittedRefreshPath,
+	noteExternalLibraryPaths,
+	noteTreePaths,
+} from "@/app/bootstrap/refresh-wave";
 import { AgentHistorySidebar } from "@/components/agent/zen/agent-history-sidebar";
 import { AgentWorkspace } from "@/components/agent/zen/agent-workspace";
 import { OnboardingRoot } from "@/components/onboarding/onboarding-root";
@@ -55,40 +60,18 @@ import {
 } from "@/hooks/use-shell-layout";
 import { useVaultFileEvents } from "@/hooks/use-vault-file-events";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
-import {
-	closeAgentTabOrWindow,
-	splitAgentModePane,
-	toggleAgentWindow,
-} from "@/lib/agent/agent-window";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
-import {
-	listenOpenAgentWithPrompt,
-	setPendingAgentComposerPrompt,
-} from "@/lib/agent/composer-seed";
-import { runChatShortcut } from "@/lib/agent/selection-chat-shortcut";
 import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
-import { closeTopOverlay } from "@/lib/core/overlay-stack";
-import { isMacOS, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
-import {
-	isCommittedRefreshPath,
-	noteExternalLibraryPaths,
-	noteTreePaths,
-} from "@/lib/lifecycle/refresh-wave";
 import { openMagicWand } from "@/lib/paper/import-actions";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
-import { getSettings, patchSettings } from "@/lib/settings/react-store";
+import { getSettings, patchSettings } from "@/lib/settings/store";
+import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import {
 	openSettingsWindow,
 	toggleSettingsWindow,
 } from "@/lib/shell/settings-window";
-import {
-	closeFocusedSidebarTab,
-	cycleFocusedSidebarTab,
-	newSidebarTab,
-	trackSidebarTabInteraction,
-} from "@/lib/shell/sidebar-tab-actions";
 import {
 	type LayoutMode,
 	layout,
@@ -96,24 +79,8 @@ import {
 	toggleSidebar,
 	uiStore,
 } from "@/lib/shell/ui-store";
-import { openRightTab, toggleChat } from "@/lib/shell/ui-window-actions";
 import { toggleBorderlessFullscreen } from "@/lib/shell/window-fullscreen";
-import {
-	createNewVault,
-	deleteSelectedPath,
-	migrateZoteroFromWelcome,
-	newWindow,
-	openLocalVaultPath,
-	openRecentVault,
-	openRemoteVault,
-	openSelectedInTerminal,
-	openVault,
-	refreshAll,
-	removeRecent,
-	revealSelectedInFinder,
-} from "@/lib/vault/actions";
 import { renameMayAffectWikiTargets } from "@/lib/wiki";
-import { handleExternalRename } from "@/lib/wiki/actions";
 import {
 	scheduleWikiRebuild,
 	shouldIgnoreInternalRenameEvent,
@@ -127,7 +94,40 @@ import {
 	splitActivePane,
 	splitActivePaneDown,
 } from "@/lib/workspace/actions";
+import { handleExternalRename } from "@/lib/workspace/actions/wiki-rename";
+import {
+	closeAgentTabOrWindow,
+	splitAgentModePane,
+	toggleAgentWindow,
+} from "@/lib/workspace/agent/agent-window";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import {
+	listenOpenAgentWithPrompt,
+	setPendingAgentComposerPrompt,
+} from "@/lib/workspace/agent/composer-seed";
+import { runChatShortcut } from "@/lib/workspace/agent/selection-chat-shortcut";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
+import {
+	closeFocusedSidebarTab,
+	cycleFocusedSidebarTab,
+	newSidebarTab,
+	trackSidebarTabInteraction,
+} from "@/lib/workspace/sidebar-tab-actions";
+import { openRightTab, toggleChat } from "@/lib/workspace/ui-window-actions";
+import {
+	createNewVault,
+	deleteSelectedPath,
+	migrateZoteroFromWelcome,
+	newWindow,
+	openLocalVaultPath,
+	openRecentVault,
+	openRemoteVault,
+	openSelectedInTerminal,
+	openVault,
+	refreshAll,
+	removeRecent,
+	revealSelectedInFinder,
+} from "@/lib/workspace/vault-actions";
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu

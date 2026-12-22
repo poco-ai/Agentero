@@ -6,12 +6,12 @@
  * promises deduped), because a hover card can re-expand the same reference
  * many times and the results are stable enough for a session.
  */
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
 import type { Citation, CitationCheckSidecar } from "@/lib/paper/refs";
 import { citationCheckList } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type CitedByPaper = { path: string; title: string };
 
@@ -47,6 +47,12 @@ export function invalidateCitationCheckCache(): void {
 	checkSidecarCache.clear();
 }
 
+/** Invalidate all session citation-extras caches (after re-parsing references). */
+export function invalidateCitationExtrasCache(): void {
+	checkSidecarCache.clear();
+	citedByCache.clear();
+}
+
 /**
  * EasyScholar metric tags (`#easyscholar:if=25.6`, …) for a venue name,
  * or `null` when unavailable (no key configured / no data / offline).
@@ -57,7 +63,7 @@ export function fetchVenueRanks(venue: string): Promise<string[] | null> {
 	if (!key || !isTauri()) return Promise.resolve(null);
 	const cached = venueRanksCache.get(key);
 	if (cached) return cached;
-	const pending = callApi(() => commands.paperVenueRanks({ venue }), {
+	const pending = callCommand(() => commands.paperVenueRanks({ venue }), {
 		fallback: "venue ranks failed",
 	})
 		.then((result) => (result.tags.length > 0 ? result.tags : null))
@@ -111,7 +117,7 @@ export function fetchCitationCitedBy(
 	]);
 	const cached = citedByCache.get(key);
 	if (cached) return cached;
-	const pending = callApi(
+	const pending = callCommand(
 		() =>
 			commands.citationCitedBy({
 				vaultPath,

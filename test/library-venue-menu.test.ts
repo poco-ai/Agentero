@@ -2,12 +2,12 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import i18n from "@/app/bootstrap/i18n";
 import type { CellT } from "@/components/library/library-row-utils";
 import { LibraryTableHeader } from "@/components/library/library-table-header";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import i18n from "@/i18n";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import type { LibraryColumnPref, LibraryDateFormat } from "@/lib/settings";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 const columns: LibraryColumnPref[] = [
 	{ key: "title", visible: true },
@@ -56,6 +56,8 @@ function Fixture() {
 				onToggleColumn: noop,
 				dateFormat,
 				onDateFormatChange: setDateFormat,
+				progressShowText: false,
+				onProgressShowTextChange: noop,
 				onResetColumns: noop,
 				onColumnReorder: noop,
 				onColumnResize: noop,

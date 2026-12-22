@@ -119,16 +119,16 @@ pub struct LayoutRemoteAnalyzePdfResult {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudProgressPayload {
-    phase: String,
-    extracted_pages: Option<u64>,
-    total_pages: Option<u64>,
+    pub phase: String,
+    pub extracted_pages: Option<u64>,
+    pub total_pages: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    request_id: Option<String>,
+    pub request_id: Option<String>,
     /// 1-based chunk index when a provider splits one PDF into several jobs.
     #[serde(skip_serializing_if = "Option::is_none")]
-    segment_index: Option<u32>,
+    pub segment_index: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    segment_total: Option<u32>,
+    pub segment_total: Option<u32>,
 }
 
 /// Emit one `layout-remote:progress` event (payload shared by all engines).
@@ -152,9 +152,8 @@ pub(crate) fn emit_cloud_progress_segment(
     request_id: Option<String>,
     segment: Option<(u32, u32)>,
 ) {
-    app.emit(
-        CLOUD_PROGRESS_EVENT,
-        &CloudProgressPayload {
+    app.emit(crate::app_handle::HostEvent::LayoutProgress(
+        CloudProgressPayload {
             phase: phase.to_string(),
             extracted_pages,
             total_pages,
@@ -162,7 +161,7 @@ pub(crate) fn emit_cloud_progress_segment(
             segment_index: segment.map(|(index, _)| index),
             segment_total: segment.map(|(_, total)| total),
         },
-    );
+    ));
 }
 
 #[derive(Debug, Clone, Deserialize, specta::Type)]
@@ -184,7 +183,8 @@ pub struct LayoutRemoteProbeResult {
 }
 
 /// Per-request payload cap for whole-PDF uploads, measured in base64 chars.
-const MAX_PDF_BASE64_CHARS: usize = 96 * 1024 * 1024;
+pub const MAX_PDF_BYTES: usize = 72 * 1024 * 1024;
+const MAX_PDF_BASE64_CHARS: usize = MAX_PDF_BYTES / 3 * 4;
 
 fn prepare_pdf_upload(
     pdf_base64: &str,

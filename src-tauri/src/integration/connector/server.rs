@@ -1218,8 +1218,9 @@ async fn mac_word_command(
     let Some(app) = state.ctrl.app_handle() else {
         return StatusCode::SERVICE_UNAVAILABLE;
     };
-    match crate::integration::word::accept(app, query.command) {
-        Ok(()) => StatusCode::OK,
-        Err(_) => StatusCode::CONFLICT,
+    match state.ctrl.dispatch_word_command(app, query.command) {
+        Some(Ok(())) => StatusCode::OK,
+        Some(Err(_)) => StatusCode::CONFLICT,
+        None => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

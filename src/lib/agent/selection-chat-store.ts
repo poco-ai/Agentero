@@ -59,10 +59,8 @@ export function dismissSelectionChat(): void {
 	selectionChatStore.setState({ draft: null });
 }
 
-// Quotes must never cross vault boundaries.
-vaultStore.subscribe((state, previous) => {
-	if (state.vaultPath !== previous.vaultPath) {
-		dismissSelectionChat();
-		annotationRanges.clear();
-	}
-});
+/** Drop ephemeral selection menu drafts and annotation ranges on vault teardown. */
+export function clearSelectionChatVaultState(): void {
+	dismissSelectionChat();
+	annotationRanges.clear();
+}

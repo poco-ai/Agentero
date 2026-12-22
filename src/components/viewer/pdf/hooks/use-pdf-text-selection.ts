@@ -63,7 +63,6 @@ import {
 	clearActiveSelection,
 	publishSelection,
 } from "@/lib/agent/selection-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { translationHitsFromRange } from "@/lib/pdf/layout/layout-sentence-selection";
 import { getLayoutDocumentResult } from "@/lib/pdf/layout/store";
 import { clearTranslationSelectionBands } from "@/lib/pdf/layout/translation-selection-bands";
@@ -72,6 +71,7 @@ import {
 	visibleMenuPoint,
 } from "@/lib/pdf/layout/visible-selection-rects";
 import { linkPreviewDragActive } from "@/lib/pdf/link-preview-drag";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 type SelectionCapabilityProvides = ReturnType<
 	typeof useSelectionCapability
@@ -241,6 +241,8 @@ export type UsePdfTextSelectionOptions = {
 };
 
 export type PdfTextSelection = {
+	/** Visible comparison panes can own selection actions without tab focus. */
+	interactive: boolean;
 	selectionStartPageIndex: number | null;
 	/** Character index under pointer-down. EmbedPDF reorders the range. */
 	selectionStartCharIndex: number | null;
@@ -859,6 +861,7 @@ export function usePdfTextSelection({
 	}, [interactive, selectionMenu, hostRef]);
 
 	return {
+		interactive,
 		selectionStartPageIndex,
 		selectionStartCharIndex,
 		selectionMenu: interactive ? selectionMenu : null,

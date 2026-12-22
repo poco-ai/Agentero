@@ -28,7 +28,7 @@ use tokio::sync::oneshot;
 
 pub const MCP_STATUS_EVENT: &str = "mcp:status";
 /// Default desktop loopback port.
-pub const DEFAULT_MCP_PORT: u16 = 8765;
+pub use agentero_core::features::settings::DEFAULT_MCP_PORT;
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

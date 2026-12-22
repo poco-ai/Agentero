@@ -1,3 +1,7 @@
+import { manuscriptDir } from "@/lib/vault/writing-paths";
+
+export { manuscriptDir };
+
 /**
  * One writing project the surface can open.
  * The root file is the TeX main file. A title the author wrote wins; an
@@ -9,10 +13,11 @@ import {
 	readJsonStorage,
 	type StorageLike,
 	writeJsonStorage,
-} from "@/lib/core/storage";
+} from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { vaultRelativePath } from "@/lib/vault/path";
 
-export const WRITING_STORAGE_KEY = "agentero.writing.v1";
+export const WRITING_STORAGE_KEY = STORAGE_KEYS.writing;
 export const WRITING_RECENT_LIMIT = 8;
 
 export type WorkspaceSurface = "reading" | "writing";
@@ -110,13 +115,6 @@ export function writingProjectTitle(
 	const stem = basenameOf(rootFile).replace(/\.tex$/i, "");
 	if (!/^(main|thesis)$/i.test(stem)) return stem;
 	return "";
-}
-
-/** Parent directory of the root file, keeping the path's own separators. */
-export function manuscriptDir(rootFile: string): string {
-	const trimmed = rootFile.replace(/[\\/]+$/, "");
-	const index = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-	return index <= 0 ? "" : trimmed.slice(0, index);
 }
 
 /**

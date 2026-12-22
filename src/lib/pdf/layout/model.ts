@@ -1,9 +1,9 @@
-import { commands, type LayoutModelStatus } from "@/lib/core/bindings";
+import { commands, type LayoutModelStatus } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { logger } from "@/lib/core/logger";
-import { enqueueTask, enqueueTaskSettled } from "@/lib/core/tasks";
-import { isTauri } from "@/lib/core/tauri";
+import { enqueueTask, enqueueTaskSettled } from "@/lib/jobs/tasks";
+import { callCommand } from "@/lib/platform/ipc";
+import { logger } from "@/lib/platform/logger";
+import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 
 /** Local custom-protocol URL for the XDG-cached ONNX (Host serves the file). */
@@ -16,7 +16,7 @@ export function layoutModelLocalUrl(fileName = "pp-doclayoutv3.onnx"): string {
 
 export async function getLayoutModelStatus(): Promise<LayoutModelStatus | null> {
 	if (!isTauri()) return null;
-	return callApi(() => commands.layoutModelStatus());
+	return callCommand(() => commands.layoutModelStatus());
 }
 
 function modelDownloadSpec() {

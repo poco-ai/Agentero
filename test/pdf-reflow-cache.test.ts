@@ -31,7 +31,7 @@ import {
 	type ReflowPage,
 } from "@/lib/pdf/reflow/types";
 
-vi.mock("@/lib/core/logger", () => ({
+vi.mock("@/lib/platform/logger", () => ({
 	logOp: (_name: string, _fields: unknown, run: () => Promise<unknown>) =>
 		run(),
 	logger: {
@@ -58,7 +58,9 @@ const tree = vi.hoisted(() => ({
 	tauri: true,
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => tree.tauri !== false }));
+vi.mock("@/lib/platform/tauri", () => ({
+	isTauri: () => tree.tauri !== false,
+}));
 vi.mock("@tauri-apps/api/path", () => ({
 	appCacheDir: async () => "/app-cache",
 	join: async (...parts: string[]) => parts.join("/"),

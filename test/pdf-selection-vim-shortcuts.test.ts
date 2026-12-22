@@ -142,53 +142,80 @@ async function rightClickSwatch(color: string) {
 
 it("right-click flips only the swatch it targets", async () => {
 	await render(true);
-	await rightClickSwatch("blue");
+	await rightClickSwatch(HIGHLIGHT_COLORS[2]);
 	expect(await press("1")).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("yellow", "highlight");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[0],
+		"highlight",
+	);
 	expect(await press("3")).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("blue", "underline");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[2],
+		"underline",
+	);
 });
 
 it("remembers each swatch's shape across selection menus", async () => {
 	await render(true);
-	await rightClickSwatch("green");
+	await rightClickSwatch(HIGHLIGHT_COLORS[1]);
 	await render(false);
 	await render(true);
 	expect(await press("3")).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("blue", "highlight");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[2],
+		"highlight",
+	);
 	expect(await press("2")).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("green", "underline");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[1],
+		"underline",
+	);
 });
 
 it("forces underline with the Option+digit prefix without changing the swatch shape", async () => {
 	await render(true);
 	// macOS composes ⌥1 into "¡"; the physical code still identifies the key.
 	expect(await press("¡", { code: "Digit1", altKey: true })).toBe(true);
-	expect(onHighlight).toHaveBeenCalledExactlyOnceWith("yellow", "underline");
+	expect(onHighlight).toHaveBeenCalledExactlyOnceWith(
+		HIGHLIGHT_COLORS[0],
+		"underline",
+	);
 	// Notes follow the forced shape.
 	expect(await press("n")).toBe(true);
 	expect(onNote).toHaveBeenLastCalledWith("underline");
 	// Bare digits keep the swatch's remembered shape.
 	expect(await press("1")).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("yellow", "highlight");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[0],
+		"highlight",
+	);
 	expect(mocks.scroll.scrollToPage).not.toHaveBeenCalled();
 });
 
 it("keeps the Option+digit underline independent of a right-clicked swatch", async () => {
 	await render(true);
-	await rightClickSwatch("green");
+	await rightClickSwatch(HIGHLIGHT_COLORS[1]);
 	// Windows/Linux keep the digit as event.key under Alt.
 	expect(await press("2", { code: "Digit2", altKey: true })).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("green", "underline");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[1],
+		"underline",
+	);
 	expect(await press("2")).toBe(true);
-	expect(onHighlight).toHaveBeenLastCalledWith("green", "underline");
+	expect(onHighlight).toHaveBeenLastCalledWith(
+		HIGHLIGHT_COLORS[1],
+		"underline",
+	);
 });
 
 it("clears the Vim page prefix when a selection action takes over and restores navigation on close", async () => {
 	expect(await press("9")).toBe(true);
 	await render(true);
 	expect(await press("2")).toBe(true);
-	expect(onHighlight).toHaveBeenCalledExactlyOnceWith("green", "highlight");
+	expect(onHighlight).toHaveBeenCalledExactlyOnceWith(
+		HIGHLIGHT_COLORS[1],
+		"highlight",
+	);
 	await render(false);
 	await press("G", { shiftKey: true });
 	expect(mocks.scroll.scrollToPage).toHaveBeenLastCalledWith({

@@ -9,7 +9,7 @@
  */
 
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { listCommands } from "@/lib/shell/commands/registry";
 import type { MenuContext } from "@/lib/shell/commands/types";
 

@@ -5,7 +5,7 @@ import {
 	isPdfFileName,
 	pathsFromDataTransfer,
 	pdfPathsFromDataTransfer,
-} from "@/lib/shell/external-file-drop";
+} from "@/lib/vault/external-file-drop";
 
 function mockDt(opts: {
 	types?: string[];

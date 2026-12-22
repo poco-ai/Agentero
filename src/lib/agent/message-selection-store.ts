@@ -6,7 +6,7 @@
  * whole transcript.
  */
 
-import { createStore, useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
 
 export type MessageSelectionState = {
 	/** Scope key (sessionId or scopeId) currently in selection mode, or null. */
@@ -49,9 +49,3 @@ export const messageSelectionStore = createStore<MessageSelectionState>(
 		clear: () => set({ scopeKey: null, selectedIds: new Set() }),
 	}),
 );
-
-export function useMessageSelectionStore<T>(
-	selector: (state: MessageSelectionState) => T,
-): T {
-	return useStore(messageSelectionStore, selector);
-}

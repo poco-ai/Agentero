@@ -4,12 +4,15 @@ import {
 	encodeMentionToken,
 	encodeVisualToken,
 } from "@/lib/agent/composer-inline-tokens";
-import { assembleTurnPrompt, paperContextBlock } from "@/lib/agent/turn-prompt";
 import type {
 	BrowserVisualDraft,
 	PdfVisualDraft,
 } from "@/lib/agent/visual-context-store";
 import type { PaperMetadata } from "@/lib/paper";
+import {
+	assembleTurnPrompt,
+	paperContextBlock,
+} from "@/lib/workspace/agent/turn-prompt";
 
 const t = ((key: string) => key) as unknown as TFunction<"agent", undefined>;
 

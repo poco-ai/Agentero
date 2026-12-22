@@ -1,7 +1,7 @@
 //! Tauri FS plugin scope grants for the active local Vault.
 
-use crate::app::command_util::vault_path_arg;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::command_util::vault_path_arg;
+use crate::core::error::{AppError, CommandError};
 use crate::core::log_util::{trunc, OpTimer};
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_fs::FsExt;
@@ -14,7 +14,10 @@ use tauri_plugin_fs::FsExt;
 /// call with "forbidden path" until the user re-picks it. Called whenever a
 /// local vault becomes active, before the file tree loads. Idempotent.
 #[tauri::command]
-pub fn vault_allow_fs_scope<R: Runtime>(app: AppHandle<R>, path: String) -> ApiResult<()> {
+pub fn vault_allow_fs_scope<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+) -> Result<(), CommandError> {
     let op = OpTimer::start_with(
         "vault_allow_fs_scope",
         format!("path={}", trunc(&path, 200)),
@@ -23,7 +26,7 @@ pub fn vault_allow_fs_scope<R: Runtime>(app: AppHandle<R>, path: String) -> ApiR
         Ok(p) => p,
         Err(err) => {
             op.finish_err(&err);
-            return map_err(err);
+            return Err(CommandError::from(err));
         }
     };
     match app.fs_scope().allow_directory(&p, true) {
@@ -31,7 +34,7 @@ pub fn vault_allow_fs_scope<R: Runtime>(app: AppHandle<R>, path: String) -> ApiR
         Err(e) => {
             let err = AppError::message(format!("allow fs scope failed: {e}"));
             op.finish_err(&err);
-            map_err(err)
+            Err(CommandError::from(err))
         }
     }
 }

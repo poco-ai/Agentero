@@ -23,8 +23,6 @@ import {
 import { layoutSentenceLineRects } from "@/components/viewer/pdf/layout-sentence-hover";
 import type { SelectionCommentDraft } from "@/components/viewer/pdf/types";
 import type { PromptImage } from "@/lib/agent";
-import { chatInputRecipient } from "@/lib/agent/chat-input-surface";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	normalizeQuoteContext,
 	quoteContextFromText,
@@ -35,8 +33,6 @@ import {
 } from "@/lib/agent/selection-quick-chat";
 import type { SelectionRecipient } from "@/lib/agent/selection-store";
 import { addVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
-import { notifyError } from "@/lib/core/notify";
 import type { PdfAskAnchor, PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
@@ -49,12 +45,17 @@ import {
 import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
 import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-rects";
 import { unionNormalizedRegions } from "@/lib/pdf/region";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/platform/notify";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 
 type DocumentManagerCapability = ReturnType<
 	typeof useDocumentManagerCapability
 >["provides"];
 
 type LayoutElementActionsProps = {
+	elementHint: HTMLElement | null;
 	docId: string;
 	docCap: DocumentManagerCapability;
 	paperRelPath: string | null;
@@ -190,6 +191,7 @@ export function LayoutElementActions({
 }
 
 function LayoutElementMenu({
+	elementHint,
 	action,
 	docCap,
 	paperRelPath,
@@ -390,6 +392,7 @@ function LayoutElementMenu({
 	return (
 		<SelectionMenu
 			screen={action.screen}
+			avoidBounds={elementHint ?? undefined}
 			selectionText={quote}
 			onAddToChat={addToChat}
 			onAsk={action.members.length === 1 ? ask : undefined}

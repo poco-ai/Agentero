@@ -937,7 +937,7 @@ pub fn read(vault: &Path, input: ReadInput, full_text: bool) -> Result<Value> {
     read_bounded(vault, input, full_text, usize::MAX)
 }
 
-// A turn's remaining balance controls the slice, never the identity or
+// The per-read limit controls the slice, never the identity or
 // coordinates of the passage being paged.
 pub(super) fn read_bounded(
     vault: &Path,

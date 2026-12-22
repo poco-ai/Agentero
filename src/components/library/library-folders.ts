@@ -5,7 +5,7 @@ import {
 	normalizeLibraryScope,
 	resolveLibraryScopePath,
 } from "@/lib/paper/api";
-import { isPaperDirectory } from "@/lib/paper/detect";
+import { isPaperDirectory } from "@/lib/vault/paper-folders";
 import {
 	joinVaultPath,
 	treeFindNode,

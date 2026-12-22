@@ -12,7 +12,7 @@ import {
 	normalizeBranch,
 	parseGitHubRemote,
 	type WritingGitHubSyncConfig,
-} from "@/lib/writing/sync-config";
+} from "@/lib/vault/writing-sync-config";
 
 export function WritingSyncForm({
 	config,

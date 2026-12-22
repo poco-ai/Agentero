@@ -238,6 +238,8 @@ export function stepGraphVisualState(
 	}
 
 	// ---- Step Edges ----
+	const densityFactor =
+		edges.length <= 30 ? 1 : Math.max(0.28, 30 / edges.length);
 	const activeEdgeKeys = new Set<string>();
 	for (const edge of edges) {
 		const key = edgeVisualKey(edge);
@@ -251,10 +253,11 @@ export function stepGraphVisualState(
 				!searchMatches.has(edge.source) &&
 				!searchMatches.has(edge.target));
 
-		const restAlpha =
+		const baseRestAlpha =
 			edge.kind === "citation" ? EDGE_CITATION_ALPHA : EDGE_DEFAULT_ALPHA;
+		const restAlpha = baseRestAlpha * densityFactor;
 		const targetEdgeAlpha = isDimmed
-			? EDGE_DIM_ALPHA
+			? Math.min(EDGE_DIM_ALPHA, restAlpha)
 			: isHighlighted
 				? EDGE_HIGHLIGHT_ALPHA
 				: restAlpha;

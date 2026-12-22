@@ -8,9 +8,10 @@
  */
 
 import { normalizePath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const ENGINE_STORAGE_KEY = "agentero.texEngineByRoot";
+const ENGINE_STORAGE_KEY = STORAGE_KEYS.texEngineByRoot;
 const KNOWN_ENGINES = new Set(["pdflatex", "xelatex", "lualatex"]);
 
 /** First `% !TEX program = …` / `% !TEX TS-program = …` that names an engine. */

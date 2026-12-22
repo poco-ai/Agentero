@@ -11,9 +11,9 @@
  * so 125% / non-integer DPR does not drift chrome metrics.
  */
 
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { commands } from "@/generated/bindings";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 /** Built-in non-system tokens shown at the top of the font picker. */
 export const FONT_STACK_PRESETS = [
@@ -158,7 +158,7 @@ export async function listSystemFonts(): Promise<string[]> {
 async function loadSystemFonts(): Promise<string[]> {
 	if (!isTauri()) return [];
 	try {
-		const fonts = await callApi(() => commands.listSystemFonts(), {
+		const fonts = await callCommand(() => commands.listSystemFonts(), {
 			fallback: "Failed to list system fonts",
 		});
 		if (!Array.isArray(fonts)) return [];

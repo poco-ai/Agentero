@@ -1,6 +1,7 @@
 import { Loader2, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -10,7 +11,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import {
 	Tooltip,
 	TooltipContent,
@@ -19,11 +19,11 @@ import {
 } from "@/components/ui/tooltip";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import {
 	forcePaperLayoutAnalysis,
 	LayoutReanalyzeError,
 } from "@/lib/pdf/layout";
+import { notifyError } from "@/lib/platform/notify";
 
 type PdfForceLayoutButtonProps = {
 	paperAbsPath?: string | null;

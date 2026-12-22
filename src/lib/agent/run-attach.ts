@@ -12,29 +12,32 @@
  */
 
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import type { RefObject } from "react";
 import {
 	type AgentFailedEvent,
 	type AgentResultPayload,
+	type AgentStatusEvent,
 	type AgentStreamEvent,
 	cancelAgentRun,
 	listenAgentCompleted,
 	listenAgentFailed,
+	listenAgentStatus,
 	listenAgentStream,
 	type RunOnceAccepted,
 } from "@/lib/agent/api";
-import { toSafeDisposer } from "@/lib/core/tauri-events";
 import { createDisposableScope } from "@/lib/lifecycle/scope";
+import { toSafeDisposer } from "@/lib/platform/tauri-events";
+
+export type MutableRef<T> = { current: T };
 
 export type AgentRunRefs = {
 	/** True once the owning viewer unmounted; guards late-accepted runs. */
-	disposedRef: RefObject<boolean>;
+	disposedRef: MutableRef<boolean>;
 	/** IPC unlisteners of the in-flight run (null when idle). */
-	unsubsRef: RefObject<UnlistenFn[] | null>;
+	unsubsRef: MutableRef<UnlistenFn[] | null>;
 	/** The cluster's own token for the in-flight run. */
-	sessionRef: RefObject<string | null>;
+	sessionRef: MutableRef<string | null>;
 	/** Viewer-wide single-run slot shared by the ask + translate clusters. */
-	activeSessionRef: RefObject<string | null>;
+	activeSessionRef: MutableRef<string | null>;
 };
 
 export type AttachAgentRunOptions = AgentRunRefs & {
@@ -43,6 +46,8 @@ export type AttachAgentRunOptions = AgentRunRefs & {
 	onArmed?: (sessionId: string) => void;
 	/** Message chunk; foreign sessions and thought chunks are filtered out. */
 	onStream: (ev: AgentStreamEvent) => void;
+	/** Optional status/notice updates (e.g. provider retry notices). */
+	onStatus?: (ev: AgentStatusEvent) => void;
 	/** Terminal success; the listeners are detached right after. */
 	onCompleted: (ev: AgentResultPayload) => void;
 	/** Terminal failure; the listeners are detached right after. */
@@ -61,6 +66,7 @@ export async function attachAgentRun({
 	activeSessionRef,
 	onArmed,
 	onStream,
+	onStatus,
 	onCompleted,
 	onFailed,
 	onSettled,
@@ -98,7 +104,7 @@ export async function attachAgentRun({
 		return pending;
 	};
 	try {
-		await Promise.all([
+		const listeners: Array<Promise<UnlistenFn>> = [
 			subscribe(
 				listenAgentStream((ev) => {
 					if (ev.kind !== "thought") receive(ev.sessionId, () => onStream(ev));
@@ -114,7 +120,15 @@ export async function attachAgentRun({
 					receive(ev.sessionId, () => onFailed(ev), true),
 				),
 			),
-		]);
+		];
+		if (onStatus) {
+			listeners.push(
+				subscribe(
+					listenAgentStatus((ev) => receive(ev.sessionId, () => onStatus(ev))),
+				),
+			);
+		}
+		await Promise.all(listeners);
 		if (!scope.isActive() || disposedRef.current) {
 			scope.dispose();
 			return;

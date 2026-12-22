@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import type { LatexBuildOptions, LatexRecipe } from "@/lib/tex/host";
 
 export type TexAutoBuild = "never" | "onSave" | "onFileChange";
@@ -26,7 +27,7 @@ export const DEFAULT_TEX_SETTINGS: TexProjectSettings = {
 	jobname: "",
 };
 
-const STORAGE_KEY = "agentero.texProjects.v1";
+const STORAGE_KEY = STORAGE_KEYS.texProjects;
 type TexSettingsState = {
 	projects: Record<string, TexProjectSettings>;
 	/** Directory -> explicitly chosen root, including a subfiles document. */

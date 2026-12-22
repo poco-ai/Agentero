@@ -11,6 +11,7 @@ import { type AgentRunRefs, disposeAgentRun } from "@/lib/agent/run-attach";
 import { errorText } from "@/lib/core/error";
 import { createEmptyThread } from "@/lib/pdf/ask";
 import {
+	formatAskProviderError,
 	resendBaseMessages,
 	resolveAskAgent,
 	runAskTurn,
@@ -43,6 +44,7 @@ export function useSelectionAsk<S>({
 	const [ask, setAskState] = useState<SelectionAskState<S> | null>(null);
 	const [streaming, setStreaming] = useState(false);
 	const [askError, setAskError] = useState<string | null>(null);
+	const [askStatus, setAskStatus] = useState<string | null>(null);
 	const current = useRef(ask);
 	const run = useRef<AgentRunRefs | null>(null);
 	const busy = useRef(false);
@@ -50,6 +52,7 @@ export function useSelectionAsk<S>({
 		if (run.current) disposeAgentRun(run.current);
 		run.current = null;
 		busy.current = false;
+		setAskStatus(null);
 		setStreaming(false);
 	}, []);
 	const setAsk = useCallback(
@@ -58,6 +61,7 @@ export function useSelectionAsk<S>({
 			current.current = value;
 			setAskState(value);
 			setAskError(null);
+			setAskStatus(null);
 		},
 		[stopAskStreaming],
 	);
@@ -124,6 +128,17 @@ export function useSelectionAsk<S>({
 							applied?.(thread);
 						},
 						setAskError: fail,
+						setStatusText: (value) => {
+							if (isCurrent()) setAskStatus(value);
+						},
+						retryingText: () => t("pdfAsk.retrying"),
+						formatError: (raw) =>
+							formatAskProviderError(raw, {
+								rateLimited: t("pdfAsk.errorRateLimited"),
+								authFailed: t("pdfAsk.errorAuthFailed"),
+								quotaExceeded: t("pdfAsk.errorQuotaExceeded"),
+								networkFailed: t("pdfAsk.errorNetworkFailed"),
+							}),
 						setStreaming: (value) => {
 							if (!isCurrent()) return;
 							setStreaming(value);
@@ -160,6 +175,7 @@ export function useSelectionAsk<S>({
 		setAsk,
 		streaming,
 		askError,
+		askStatus,
 		sendAskQuestion,
 		resendAskQuestion,
 		hideAsk,

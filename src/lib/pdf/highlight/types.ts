@@ -4,7 +4,6 @@ import type {
 	PdfHighlightAnnoObject,
 	PdfUnderlineAnnoObject,
 } from "@embedpdf/models";
-import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 
 export type PdfHighlightRect = {
 	/** 0–1 relative to page box */
@@ -53,7 +52,7 @@ export type PdfHighlight = {
 	rects: PdfHighlightRect[];
 	/** Highlighted source text */
 	quote: string;
-	/** Palette key (see pdf-highlight/palette); defaults to yellow when absent */
+	/** Stored hex color (see pdf-highlight/palette); legacy keys map to default group. */
 	color?: string;
 	/** Zotero-style annotation note; non-empty means this highlight is an annotation */
 	comment?: string;
@@ -63,6 +62,8 @@ export type PdfHighlight = {
 	 * stay in `rects`.
 	 */
 	translatedRects?: PdfHighlightRect[];
+	/** Source paint is only a locator for a partial translated selection. */
+	sourceHint?: boolean;
 	/**
 	 * The annotation lives in the PDF file (Preview, WPS, …), so the reader can
 	 * show it but never edit or delete it. Agentero does not write PDFs back.
@@ -74,7 +75,7 @@ export type PdfHighlight = {
 export type HighlightCustom = {
 	readerAnchors?: PdfHighlight["readerAnchors"];
 	app?: string;
-	paletteKey?: HighlightColor;
+	paletteKey?: string;
 	quote?: string;
 	/**
 	 * Paper-relative PDF path or MAIN_PDF_KEY. Legacy annotations without this
@@ -87,6 +88,8 @@ export type HighlightCustom = {
 	 * page. Absent for a highlight made on the English text layer.
 	 */
 	translatedRects?: PdfHighlight["translatedRects"];
+	/** False marks an exact selection even when its opacity matches a legacy hint. */
+	sourceHint?: boolean;
 	/**
 	 * The annotation was copied out of the PDF on import so it can be edited
 	 * here. The PDF file itself is left untouched.

@@ -7,7 +7,7 @@ import {
 	isAnyModalOverlayOpen,
 	isAnyOverlayOpen,
 	pushOverlay,
-} from "@/lib/core/overlay-stack";
+} from "@/lib/shell/overlay-stack";
 
 afterEach(() => {
 	while (isAnyOverlayOpen()) {

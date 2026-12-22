@@ -6,14 +6,14 @@
  */
 
 import { Channel } from "@tauri-apps/api/core";
-import i18n from "@/i18n";
 import {
 	commands,
 	type SyncProgress,
 	type ZoteroSyncResult,
-} from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+} from "@/generated/bindings";
+import i18n from "@/i18n";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 export type ZoteroSyncPhase = "read" | "pull" | "push";
 
@@ -40,7 +40,7 @@ export async function syncZotero(opts: {
 		onProgress.onmessage = (m) =>
 			cb(m.current, m.total, m.phase as ZoteroSyncPhase);
 	}
-	return callApi(
+	return callCommand(
 		() =>
 			commands.zoteroSync(
 				{

@@ -12,13 +12,13 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
+import { useCustomProperties } from "@/hooks/use-app-stores";
 import { cn } from "@/lib/core/utils";
 import type { CustomProperty } from "@/lib/paper/custom-properties-store";
 import {
 	createOptionAndSetCustomProperty,
 	deleteCustomPropertyOption,
 	setPaperCustomProperty,
-	useCustomProperties,
 } from "@/lib/paper/custom-properties-store";
 import {
 	TAG_COLOR_IDS,

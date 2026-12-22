@@ -12,7 +12,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import type {
 	HostDoctorReport,
@@ -21,6 +20,7 @@ import type {
 } from "@/lib/doctor/api";
 import { installNodeInBackground } from "@/lib/doctor/install-node";
 import { NODE_DOWNLOAD_URL } from "@/lib/doctor/node-guidance";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { DoctorSection } from "./doctor-sections";
 
 function StatusIcon({ ok }: { ok: boolean }) {

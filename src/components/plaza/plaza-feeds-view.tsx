@@ -19,6 +19,11 @@ import {
 	PlazaFeedItemDetail,
 	PlazaFeedItemRow,
 } from "@/components/plaza/plaza-feeds-item";
+import {
+	FloatingMenu,
+	FloatingMenuItem,
+	FloatingMenuSeparator,
+} from "@/components/shared/floating-menu";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -27,21 +32,16 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	FloatingMenu,
-	FloatingMenuItem,
-	FloatingMenuSeparator,
-} from "@/components/ui/floating-menu";
 import { Input } from "@/components/ui/input";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { copyTextToClipboard } from "@/lib/core/clipboard";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	ARXIV_FEED_CHIPS,
 	arxivFeedUrl,
@@ -64,7 +64,7 @@ import {
 import {
 	subscribeFeedDetail,
 	takePendingFeedDetailId,
-} from "@/lib/plaza/mention-open";
+} from "@/lib/workspace/actions/plaza-mention";
 
 const STALE_REFRESH_MS = 15 * 60 * 1000;
 

@@ -23,8 +23,8 @@ import {
 	pickComposerImageFiles,
 } from "@/lib/agent/prompt-image";
 import { canSteerComposerText } from "@/lib/agent/steering";
-import { notifyError } from "@/lib/core/notify";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 
 /** Pending image attachment chips (inside PromptInput attachment context). */
 export function ComposerImageAttachments({

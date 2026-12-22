@@ -25,7 +25,7 @@ import {
 	useCompletionMenu,
 } from "@/components/editor/hooks/use-completion-menu";
 import { QuoteIcon } from "@/components/icons/quote-icon";
-import { ViewportFloating } from "@/components/ui/viewport-floating";
+import { ViewportFloating } from "@/components/shared/viewport-floating";
 import { cn } from "@/lib/core/utils";
 import {
 	executeSlashCommand,

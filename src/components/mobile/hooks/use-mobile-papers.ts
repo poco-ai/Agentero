@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { bridgeRpc } from "@/lib/bridge/client";
+import { listBridgePapers } from "@/lib/paper/catalog/bridge";
+import { matchesCatalogPaper } from "@/lib/paper/paths";
 import type { PaperMetadata } from "@/lib/paper/types";
 import {
 	type LibrarySnapshot,
@@ -74,10 +75,9 @@ export function useMobilePapers({
 		if (pending.current) return pending.current;
 		const token = generation.current;
 		setLoading(true);
-		const request = bridgeRpc<PaperMetadata[]>("paper_list")
+		const request = listBridgePapers()
 			.then((papers) => {
 				if (token !== generation.current) return;
-				if (!Array.isArray(papers)) throw new Error("Invalid catalog");
 				const next = { scope, papers, updated: Date.now() };
 				setSnapshot(next);
 				setFailed(false);
@@ -136,7 +136,9 @@ export function useMobilePapers({
 		setLoading(false);
 		const next = {
 			...current,
-			papers: current.papers.map((row) => (row.id === paper.id ? paper : row)),
+			papers: current.papers.map((row) =>
+				matchesCatalogPaper(row, paper) ? paper : row,
+			),
 		};
 		setSnapshot(next);
 		void saveSnapshot(scope, next).catch(() => setStorageFailed(true));

@@ -4,13 +4,13 @@ import type { TFunction } from "i18next";
 import { useCallback, useEffect, useState } from "react";
 import type { PdfHighlights } from "@/components/viewer/pdf/hooks/use-pdf-highlights";
 import type { SuggestedHighlight } from "@/components/viewer/pdf/types";
-import { commands, type JobSnapshot } from "@/lib/core/bindings";
+import { commands, type JobSnapshot } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApiResult } from "@/lib/core/ipc";
-import { waitForTerminal } from "@/lib/core/job-store";
-import { notifyError } from "@/lib/core/notify";
 import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
+import { waitForTerminal } from "@/lib/jobs/job-store";
 import { normalizeHighlightColor } from "@/lib/pdf/highlight/palette";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 
 /** Smart-highlight job submission, result application, and subscription lifetime. */
 export function usePdfSmartHighlights({
@@ -93,11 +93,15 @@ export function usePdfSmartHighlights({
 		}
 		const controller = new AbortController();
 		void waitForTerminal(pending, controller.signal)
-			.then((job) => {
+			.then(async (job) => {
 				if (controller.signal.aborted) return;
 				if (job.state === "succeeded") {
+					const { params } = await callCommand(() =>
+						commands.jobReadResult(job.id),
+					);
+					if (controller.signal.aborted) return;
 					const result = (
-						job.params as {
+						params as {
 							result?: { highlights?: SuggestedHighlight[] };
 						} | null
 					)?.result;
@@ -126,7 +130,7 @@ export function usePdfSmartHighlights({
 	const handleSmartHighlight = useCallback(async () => {
 		if (!vaultPath || !paperRelPath) return;
 		try {
-			const snapshot = await callApiResult(() =>
+			const snapshot = await callCommand(() =>
 				commands.jobJevSmartHighlightsEnqueue({
 					vaultPath,
 					path: paperRelPath,

@@ -21,8 +21,8 @@ const mocks = vi.hoisted(() => ({
 	ui: vi.fn(),
 }));
 
-vi.mock("@/lib/core/tauri", () => ({ isTauri: () => true }));
-vi.mock("@/lib/core/bindings", () => ({
+vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
+vi.mock("@/generated/bindings", () => ({
 	commands: {
 		layoutPaperIdentity: async () => ({ ok: true, data: "test-paper" }),
 	},

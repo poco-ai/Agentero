@@ -5,7 +5,7 @@
  * Layering constraint: imports only `@/lib/core/*` and `@/lib/shell/layout-presets`.
  */
 
-import type { Json } from "@/lib/core/bindings";
+import type { Json } from "@/generated/bindings";
 
 export const LAYOUT_SCHEMA_VERSION = 1;
 export const MAX_TREE_EXPANDED_PATHS = 500;

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { contextPathIcon } from "@/components/agent/path-icon";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { PLAZA_SOURCE_ICONS } from "@/components/plaza/source-icons";
 import {
@@ -45,7 +46,6 @@ import { NewProjectButton } from "@/components/writing/new-project-button";
 import { NewProjectForm } from "@/components/writing/new-project-form";
 import { ProjectSettingsButton } from "@/components/writing/project-settings-button";
 import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
-import { contextPathIcon } from "@/lib/agent/context-path-icon";
 import { cn } from "@/lib/core/utils";
 import { isPapersRoot } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
@@ -65,7 +65,7 @@ import {
 } from "@/lib/vault/agent-tree";
 import { normalizePathKey } from "@/lib/vault/path";
 import { setTreeSelectedPath } from "@/lib/vault/store";
-import { sameWritingDirectory } from "@/lib/writing/project-manifest";
+import { sameWritingDirectory } from "@/lib/vault/writing-manifest";
 import type { TexCompileActions as TexCompileHookActions } from "./hooks/use-tex-compile";
 import {
 	DOWNLOAD_REASON_KEYS,

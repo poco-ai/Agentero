@@ -36,8 +36,6 @@ import {
 import { useTranslation } from "react-i18next";
 import type { CardScreenPoint } from "@/components/viewer/pdf/types";
 import { disposeAgentRun, type PromptImage } from "@/lib/agent";
-import { pdfAskContextRequest } from "@/lib/agent/context-request";
-import { notifyError } from "@/lib/core/notify";
 import {
 	createEmptyThread,
 	deletePdfAskThread,
@@ -45,11 +43,13 @@ import {
 } from "@/lib/pdf/ask";
 import {
 	buildPdfAskPrompt,
+	pdfAskContextRequest,
 	rememberPairedAskTranslation,
 } from "@/lib/pdf/ask/prompt";
 import {
 	cancelAskRun,
 	dispatchAskTurn,
+	formatAskProviderError,
 	type ResolvedAskAgent,
 	resendBaseMessages,
 	resolveAskAgent,
@@ -63,6 +63,7 @@ import type {
 	PdfAskThread,
 } from "@/lib/pdf/ask/types";
 import type { ActiveSelectionCard } from "@/lib/pdf/selection";
+import { notifyError } from "@/lib/platform/notify";
 
 export type UsePdfAskThreadsOptions = {
 	/** Sidecar root for `marks/<id>.json` (null for loose PDFs — nothing persists). */
@@ -96,6 +97,7 @@ export type PdfAskThreads = {
 	/** True while an ask turn is streaming into the open card. */
 	streaming: boolean;
 	askError: string | null;
+	askStatus: string | null;
 	/** Open (or re-open) a thread's conversation card. */
 	openThread: (thread: PdfAskThread) => void;
 	/** Selection-menu action: create an empty thread and open its card. */
@@ -136,6 +138,7 @@ export function usePdfAskThreads({
 	const { t } = useTranslation("viewer");
 	const [streaming, setStreaming] = useState(false);
 	const [askError, setAskError] = useState<string | null>(null);
+	const [askStatus, setAskStatus] = useState<string | null>(null);
 	/** Per-run IPC unlisteners of the in-flight ask turn (null when idle). */
 	const runUnsubsRef = useRef<UnlistenFn[] | null>(null);
 	/** ACP session of the in-flight ask turn (null when idle). */
@@ -191,6 +194,7 @@ export function usePdfAskThreads({
 
 	const clearAskError = useCallback(() => {
 		setAskError(null);
+		setAskStatus(null);
 	}, []);
 
 	const removeThread = useCallback(
@@ -213,6 +217,7 @@ export function usePdfAskThreads({
 			// Non-explicit closes keep a started draft (and its pin/highlight); the
 			// card itself deletes only when the composer was never touched.
 			setAskError(null);
+			setAskStatus(null);
 			cancelPendingCrop();
 		},
 		[cancelPendingCrop],
@@ -272,6 +277,7 @@ export function usePdfAskThreads({
 				const request = Symbol();
 				pendingCropRef.current = request;
 				setAskError(null);
+				setAskStatus(null);
 				setStreaming(true);
 				try {
 					images = [await captureRegion(anchor.page - 1, region)];
@@ -302,6 +308,15 @@ export function usePdfAskThreads({
 				persist,
 				setAskError,
 				setStreaming,
+				setStatusText: setAskStatus,
+				retryingText: () => t("pdfAsk.retrying"),
+				formatError: (raw) =>
+					formatAskProviderError(raw, {
+						rateLimited: t("pdfAsk.errorRateLimited"),
+						authFailed: t("pdfAsk.errorAuthFailed"),
+						quotaExceeded: t("pdfAsk.errorQuotaExceeded"),
+						networkFailed: t("pdfAsk.errorNetworkFailed"),
+					}),
 				failureText: () => t("pdfAsk.agentFailed"),
 				disposedRef: runDisposedRef,
 				unsubsRef: runUnsubsRef,
@@ -442,12 +457,14 @@ export function usePdfAskThreads({
 
 	const stopAskStreaming = useCallback(() => {
 		cancelPendingCrop();
+		setAskStatus(null);
 		stopAskRun(askSessionRef, activeSessionRef, () => setStreaming(false));
 	}, [activeSessionRef, cancelPendingCrop]);
 
 	return {
 		streaming,
 		askError,
+		askStatus,
 		openThread,
 		startFromAnchor,
 		resolvePdfAskAgent,

@@ -3,12 +3,12 @@ import { useTranslation } from "react-i18next";
 import { type AgentRunRefs, disposeAgentRun } from "@/lib/agent/run-attach";
 import type { SelectionDraftScreen } from "@/lib/agent/selection-chat-store";
 import type { SelectionContext } from "@/lib/agent/selection-store";
-import { runSelectionTranslate } from "@/lib/pdf/translate/run-selection";
 import { loadSettings } from "@/lib/settings";
 import {
 	dictionarySurrounding,
 	selectionTranslateMode,
 } from "@/lib/translate/dictionary";
+import { runSelectionTranslate } from "@/lib/translate/selection/run-selection";
 import type { SelectionTranslateMode } from "@/lib/translate/types";
 import { getVaultPath } from "@/lib/vault/store";
 import {

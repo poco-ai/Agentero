@@ -1,15 +1,15 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { resolvePdfCitation } from "@/lib/agent/api";
 import { isAgentCitationHref } from "@/lib/agent/citation-href";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import {
 	beginPdfNavigation,
 	completePdfNavigation,
 	type PdfNavigationTarget,
 } from "@/lib/pdf/pending-pdf-page";
-import { openOrActivateSidebarTarget } from "@/lib/shell/sidebar-tabs";
+import { callCommandResult } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { normalizePathKey } from "@/lib/vault/path";
 import { getVaultPath, vaultLoadGeneration } from "@/lib/vault/store";
 import {
@@ -22,6 +22,7 @@ import {
 	sidebarPaperPdf,
 	sidebarPdfPageCount,
 } from "@/lib/workspace/sidebar-files";
+import { openOrActivateSidebarTarget } from "@/lib/workspace/sidebar-tabs";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
 import {
 	citationNavigationTarget,
@@ -67,11 +68,10 @@ export async function openSidebarCitation(
 		let targetReference: ResolvedAgentReference = reference;
 		let line: unknown;
 		if (reference.kind === "evidence") {
-			const evidence = await commands.agentResolveEvidence(
-				vault,
-				reference.href,
+			const evidence = await callCommandResult(() =>
+				commands.agentResolveEvidence(vault, reference.href),
 			);
-			if (evidence.status === "error") throw new Error(evidence.error);
+			if (evidence.status === "error") throw new Error(evidence.error.message);
 			const { fragment, line: evidenceLine } = evidenceLinkFragment(
 				evidence.data[1],
 			);

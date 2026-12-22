@@ -2,15 +2,15 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { EMBED_PAGE_ATTR, pageElByIndex } from "@/components/viewer/pdf/coords";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
-import { navigateTexSource } from "@/lib/tex/editor-navigation";
+import { notifyError } from "@/lib/platform/notify";
 import { syncTexBackward } from "@/lib/tex/host";
-import { registerTexPdfViewer } from "@/lib/tex/synctex";
 import {
 	syncTexClickPoint,
 	syncTexHighlightBox,
 } from "@/lib/tex/synctex-geometry";
+import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
+import { registerTexPdfViewer } from "@/lib/workspace/tex/synctex";
 
 export function usePdfSyncTex(options: {
 	docId: string;

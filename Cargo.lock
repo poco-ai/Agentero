@@ -92,9 +92,10 @@ dependencies = [
 name = "agentero"
 version = "0.20.5"
 dependencies = [
- "agent-client-protocol",
+ "agentero-agent",
  "agentero-core",
  "agentero-mcp",
+ "agentero-remote",
  "apple-native-keyring-store",
  "async-trait",
  "axum",
@@ -106,7 +107,6 @@ dependencies = [
  "ctor",
  "dirs",
  "ed25519-dalek",
- "encoding_rs",
  "fern",
  "flate2",
  "fontdb",
@@ -114,7 +114,6 @@ dependencies = [
  "gtk",
  "hayagriva",
  "hex",
- "htmd",
  "keyring",
  "log",
  "notify-debouncer-full",
@@ -122,15 +121,12 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
- "openssh",
- "openssh-sftp-client",
  "os_info",
  "portable-pty",
  "posthog",
  "reqwest",
  "roxmltree 0.21.3",
  "rtex-core",
- "rusqlite",
  "rustls",
  "security-framework",
  "security-framework-sys",
@@ -141,6 +137,7 @@ dependencies = [
  "soup3",
  "specta",
  "specta-typescript",
+ "syn 2.0.119",
  "tar",
  "tauri",
  "tauri-build",
@@ -172,6 +169,40 @@ dependencies = [
  "winreg 0.56.0",
  "wry",
  "zip",
+]
+
+[[package]]
+name = "agentero-agent"
+version = "0.20.5"
+dependencies = [
+ "agent-client-protocol",
+ "agentero-core",
+ "agentero-harness",
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "encoding_rs",
+ "flate2",
+ "futures-util",
+ "hex",
+ "log",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "specta",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "walkdir 3.1.1",
+ "which",
+ "winreg 0.56.0",
+ "zip",
  "zstd",
 ]
 
@@ -180,6 +211,7 @@ name = "agentero-cli"
 version = "0.20.5"
 dependencies = [
  "agentero-core",
+ "agentero-harness",
  "agentero-mcp",
  "assert_cmd",
  "base64 0.23.1",
@@ -213,6 +245,7 @@ dependencies = [
  "dom_smoothie",
  "duckdb",
  "dunce",
+ "encoding_rs",
  "feed-rs",
  "flate2",
  "futures-util",
@@ -227,6 +260,7 @@ dependencies = [
  "reqwest",
  "roxmltree 0.21.3",
  "rusqlite",
+ "rustix",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -248,6 +282,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentero-harness"
+version = "0.20.5"
+dependencies = [
+ "agent-client-protocol",
+ "agentero-core",
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "glob",
+ "libc",
+ "log",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "walkdir 3.1.1",
+]
+
+[[package]]
 name = "agentero-mcp"
 version = "0.20.5"
 dependencies = [
@@ -255,17 +316,43 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "hmac",
  "log",
- "ring",
  "rmcp",
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "specta",
  "subtle",
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "agentero-remote"
+version = "0.20.5"
+dependencies = [
+ "agentero-core",
+ "async-trait",
+ "chrono",
+ "dirs",
+ "futures-util",
+ "hex",
+ "log",
+ "openssh",
+ "openssh-sftp-client",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "specta",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "walkdir 3.1.1",
+ "which",
 ]
 
 [[package]]
@@ -8696,6 +8783,7 @@ checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
 dependencies = [
  "bytes",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-util",
  "libc",

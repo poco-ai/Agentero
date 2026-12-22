@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChoiceCard } from "@/components/onboarding/choice-card";
 import { CloudVaultRestoreCard } from "@/components/shell/cloud-vault-restore-card";
-import { accountSurfaceEnabled } from "@/features/account/visibility";
+import { useAccountCloudVaults } from "@/hooks/use-cloud-vaults";
+import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
-import { useAccountCloudVaults } from "@/lib/sync/cloud-vaults";
 
 export function VaultChoiceStep({
 	onCreate,

@@ -26,7 +26,7 @@ import { clientRectMoved } from "@/components/agent/composer/composer-annotation
 import { MessageResponse } from "@/components/agent/message";
 import { Button } from "@/components/ui/button";
 import { lookupPlazaMention } from "@/lib/agent/plaza-mention";
-import { formatFeedWhen } from "@/lib/plaza/feeds";
+import { formatRelativeTime } from "@/lib/core/relative-time";
 
 /** Streamdown/typography defaults are chat-sized; the card is a 24rem preview. */
 const EXCERPT_CLASS =
@@ -122,7 +122,7 @@ export function FeedReferenceCard({
 	});
 	const entry = lookupPlazaMention(path);
 	const title = entry?.title.trim() || path;
-	const when = formatFeedWhen(entry?.publishedAt ?? null, i18n.language);
+	const when = formatRelativeTime(entry?.publishedAt ?? null, i18n.language);
 	const meta = [entry?.sourceLabel, when].filter(Boolean).join(" · ");
 
 	return createPortal(

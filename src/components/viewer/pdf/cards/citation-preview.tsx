@@ -25,15 +25,16 @@ import { PDF_FLOAT_CARD } from "@/components/viewer/pdf/chrome/pdf-chrome-surfac
 import { computePreviewPlacement } from "@/components/viewer/pdf/preview-placement";
 import type { ScreenPoint } from "@/components/viewer/pdf/types";
 import { useVaultStore } from "@/hooks/use-app-stores";
-import { openExternalUrl } from "@/lib/core/open-external";
 import { cn } from "@/lib/core/utils";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import type { Citation } from "@/lib/paper/refs";
 import {
 	citationExternalUrl,
 	citationImportIdentifier,
+	matchedRecordUrl,
 } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
 
@@ -143,17 +144,6 @@ function CitationPreviewRow({
 		if (metaRef.current) observer.observe(metaRef.current);
 		return () => observer.disconnect();
 	}, [expanded]);
-	const expandable =
-		truncated ||
-		(m.authors?.length ?? 0) > 1 ||
-		Boolean(m.doi || m.arxivId || citation.localMatch);
-	const metaParts = citationMetaParts(citation);
-	const inLibrary = Boolean(citation.localMatch);
-	const importable =
-		!inLibrary &&
-		(citationImportIdentifier(citation) != null || importMenu?.remotePaper);
-	const link = citationExternalUrl(citation);
-	const importing = importMenu?.importingId === citation.id;
 	const extras = useCitationExtras({
 		vaultPath,
 		paperPath,
@@ -161,6 +151,24 @@ function CitationPreviewRow({
 		local,
 		active: expanded,
 	});
+	const matchedRecord = extras.checkEntry?.matched ?? null;
+	const expandable =
+		truncated ||
+		(m.authors?.length ?? 0) > 1 ||
+		Boolean(
+			m.doi ||
+				m.arxivId ||
+				citation.localMatch ||
+				(extras.checkEntry?.issues?.length ?? 0) > 0,
+		);
+	const metaParts = citationMetaParts(citation);
+	const inLibrary = Boolean(citation.localMatch);
+	const importable =
+		!inLibrary &&
+		(citationImportIdentifier(citation, matchedRecord) != null ||
+			importMenu?.remotePaper);
+	const link = citationExternalUrl(citation, matchedRecord);
+	const importing = importMenu?.importingId === citation.id;
 	// Numbered refs show `[7]`. Unnumbered bib keys become `cite-…` ids with no
 	// spaces; `shrink-0` lets that string paint past the 300px card.
 	const label = citation.display || t("references.previewLabel");
@@ -180,8 +188,11 @@ function CitationPreviewRow({
 					{label}
 				</span>
 				<span className="flex shrink-0 items-center gap-1">
-					{extras.checkEntry ? (
-						<CitationCheckChip entry={extras.checkEntry} />
+					{extras.checkEntry || extras.contradictedClaims > 0 ? (
+						<CitationCheckChip
+							entry={extras.checkEntry}
+							contradictedClaims={extras.contradictedClaims}
+						/>
 					) : null}
 					{inLibrary ? (
 						<span className="flex items-center gap-1 text-caption text-emerald-600 dark:text-emerald-500">
@@ -194,7 +205,23 @@ function CitationPreviewRow({
 							folders={importMenu.folders}
 							lastImportParentDir={importMenu.lastImportParentDir}
 							importing={importing}
-							onImport={(folder) => importMenu.onImport(citation, folder)}
+							onImport={(folder) => {
+								const enriched: Citation =
+									matchedRecord &&
+									(!citation.metadata.doi || !citation.metadata.arxivId)
+										? {
+												...citation,
+												metadata: {
+													...citation.metadata,
+													doi: citation.metadata.doi ?? matchedRecord.doi,
+													arxivId:
+														citation.metadata.arxivId ?? matchedRecord.arxivId,
+													title: citation.metadata.title ?? matchedRecord.title,
+												},
+											}
+										: citation;
+								importMenu.onImport(enriched, folder);
+							}}
 							onOpenChange={importMenu.onOpenChange}
 						>
 							<button
@@ -267,25 +294,20 @@ function CitationPreviewRow({
 								))}
 							</ul>
 						) : null}
-						{extras.checkEntry?.matched &&
-						extras.checkEntry.status !== "verified" ? (
+						{matchedRecord &&
+						extras.checkEntry?.status !== "verified" &&
+						matchedRecordUrl(matchedRecord) ? (
 							<button
 								type="button"
 								className="block truncate text-left text-[11px] leading-4 text-primary hover:underline"
-								title={extras.checkEntry.matched.title}
+								title={matchedRecord.title}
 								onClick={(event) => {
 									event.stopPropagation();
-									const matched = extras.checkEntry?.matched;
-									const link = matched?.doi
-										? `https://doi.org/${matched.doi}`
-										: matched?.arxivId
-											? `https://arxiv.org/abs/${matched.arxivId}`
-											: null;
-									if (link) openExternalUrl(link);
+									const recordUrl = matchedRecordUrl(matchedRecord);
+									if (recordUrl) openExternalUrl(recordUrl);
 								}}
 							>
-								{t("references.checkOpenRecord")} ·{" "}
-								{extras.checkEntry.matched.title}
+								{t("references.checkOpenRecord")} · {matchedRecord.title}
 							</button>
 						) : null}
 						{extras.metrics.length || extras.citedBy ? (

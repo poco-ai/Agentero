@@ -1,28 +1,13 @@
-/**
- * Mode hint for layout element selection.
- *
- * Entering the mode used to explain itself only in the toggle's tooltip, so
- * the two things it adds — clicking keeps adding elements, and a held
- * modifier turns a drag into a crop — stayed undiscoverable. This capsule
- * states both for as long as the mode is on.
- *
- * It is the same capsule as the selection bars (PILL_SURFACE, FloatingPill),
- * centered in the viewer's top row, level with the toolbars at either corner.
- * It never takes the pointer, so the elements underneath it stay selectable.
- */
-
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { LayoutElementSelectIcon } from "@/components/icons/layout-element-select-icon";
 import {
-	FloatingPill,
-	PILL_SURFACE,
-	PillDivider,
-	PillLabel,
-} from "@/components/ui/pill";
-import { isMacOS } from "@/lib/core/tauri";
-import { cn } from "@/lib/core/utils";
+	SelectionToolbar,
+	SelectionToolbarDivider,
+} from "@/components/selection/selection-toolbar";
+import { FloatingPill } from "@/components/shared/pill";
+import { isMacOS } from "@/lib/platform/tauri";
 
 /** Key cap for a held or pressed key; a click is an icon, not a cap. */
 function HintKey({ children }: { children: ReactNode }) {
@@ -35,8 +20,10 @@ function HintKey({ children }: { children: ReactNode }) {
 
 export const PdfElementSelectionHint = memo(function PdfElementSelectionHint({
 	active,
+	hintRef,
 }: {
 	active: boolean;
+	hintRef: Ref<HTMLDivElement>;
 }) {
 	const { t } = useTranslation("viewer");
 	// The gesture accepts either Alt or Meta; name the one each platform
@@ -44,30 +31,29 @@ export const PdfElementSelectionHint = memo(function PdfElementSelectionHint({
 	const cropKey = isMacOS() ? "⌥" : "Alt";
 
 	return (
-		// The toolbars' own row (top-2), centered between them.
-		<FloatingPill show={active} side="top" className="top-2 z-10 px-2">
-			<div
+		// Leave room for the page and zoom controls below the hint.
+		<FloatingPill show={active} className="bottom-14 z-10 px-2">
+			<SelectionToolbar
+				ref={hintRef}
+				role="status"
 				data-pdf-chrome
-				className={cn(
-					"pointer-events-none max-w-full flex-wrap justify-center px-3",
-					PILL_SURFACE,
-				)}
+				className="pointer-events-none h-auto min-h-8 flex-wrap justify-center gap-x-1.5 gap-y-1 px-2 py-1 text-xs text-foreground"
 			>
-				<PillLabel className="mr-1 flex items-center gap-1 whitespace-nowrap">
+				<span className="flex items-center gap-1 whitespace-nowrap">
 					<LayoutElementSelectIcon className="size-3.5 shrink-0 text-primary" />
 					{t("figures.hintMultiSelect")}
-				</PillLabel>
-				<PillDivider />
-				<PillLabel className="mr-1 flex items-center gap-1 whitespace-nowrap pl-2">
+				</span>
+				<SelectionToolbarDivider />
+				<span className="flex items-center gap-1 whitespace-nowrap">
 					<HintKey>{cropKey}</HintKey>
 					{t("figures.hintCropDrag")}
-				</PillLabel>
-				<PillDivider />
-				<PillLabel className="flex items-center gap-1 whitespace-nowrap pl-2">
+				</span>
+				<SelectionToolbarDivider />
+				<span className="flex items-center gap-1 whitespace-nowrap">
 					<HintKey>Esc</HintKey>
 					{t("figures.hintExit")}
-				</PillLabel>
-			</div>
+				</span>
+			</SelectionToolbar>
 		</FloatingPill>
 	);
 });

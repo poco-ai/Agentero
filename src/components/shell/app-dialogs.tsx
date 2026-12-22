@@ -27,14 +27,14 @@ import {
 	confirmPaperSearchImport,
 	confirmSkillImport,
 } from "@/lib/paper/import-actions";
-import { paperMetaChange } from "@/lib/paper/library-actions";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
 	setZoteroSyncOpen,
 } from "@/lib/shell/ui-store";
-import { refreshAll } from "@/lib/vault/actions";
+import { paperMetaChange } from "@/lib/workspace/papers/actions";
+import { refreshAll } from "@/lib/workspace/vault-actions";
 
 export function AppDialogs() {
 	const vaultPath = useVaultStore((s) => s.vaultPath);
@@ -45,8 +45,8 @@ export function AppDialogs() {
 	const zoteroSyncOpen = useUiStore((s) => s.zoteroSyncOpen);
 	const editMetaDraft = useLibraryStore((s) => s.editMetaDraft);
 	const citingScanDraft = useLibraryStore((s) => s.citingScanDraft);
-	const skillImportDraft = useUiStore((s) => s.skillImportDraft);
-	const paperSearchDraft = useUiStore((s) => s.paperSearchDraft);
+	const skillImportDraft = useLibraryStore((s) => s.skillImportDraft);
+	const paperSearchDraft = useLibraryStore((s) => s.paperSearchDraft);
 
 	return (
 		<>

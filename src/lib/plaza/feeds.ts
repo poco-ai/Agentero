@@ -6,11 +6,11 @@ import {
 	commands,
 	type FeedItem_Serialize as FeedItem,
 	type FeedSub,
-} from "@/lib/core/bindings";
+} from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callApi } from "@/lib/core/ipc";
-import { notifyError } from "@/lib/core/notify";
 import { lookupSubmit } from "@/lib/paper/import-actions";
+import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 
 /** Wire shapes from the generated bindings (feeds.sqlite rows). */
 export type { FeedItem, FeedSub };
@@ -200,27 +200,6 @@ const META_PREFIXES = [
 ] as const;
 
 /**
- * Relative ("3 hours ago") then short-date feed timestamp. Kept next to the
- * feed display helpers so the list card and the Agent preview agree.
- */
-export function formatFeedWhen(iso: string | null, locale: string): string {
-	if (!iso) return "";
-	const date = new Date(iso);
-	if (Number.isNaN(date.getTime())) return "";
-	const diffSec = Math.round((date.getTime() - Date.now()) / 1000);
-	const abs = Math.abs(diffSec);
-	const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-	if (abs < 60) return rtf.format(diffSec, "second");
-	if (abs < 3600) return rtf.format(Math.round(diffSec / 60), "minute");
-	if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), "hour");
-	if (abs < 86400 * 7) return rtf.format(Math.round(diffSec / 86400), "day");
-	return new Intl.DateTimeFormat(locale, {
-		month: "short",
-		day: "numeric",
-	}).format(date);
-}
-
-/**
  * Drop arXiv RSS headers so cards show the abstract, not the id / type.
  * Line breaks are preserved for callers that keep paragraph structure.
  */
@@ -284,26 +263,26 @@ export function feedDetailMarkdown(item: FeedItem): string {
 const SETTLE_TIMEOUT_MS = 120_000;
 
 export async function feedsList(): Promise<FeedSub[]> {
-	const data = await callApi(() => commands.feedsList(), {
+	const data = await callCommand(() => commands.feedsList(), {
 		fallback: "feeds.listFailed",
 	});
 	return data.subscriptions;
 }
 
 export async function feedsAdd(url: string, title?: string): Promise<FeedSub> {
-	return callApi(() => commands.feedsAdd({ url, title: title ?? null }), {
+	return callCommand(() => commands.feedsAdd({ url, title: title ?? null }), {
 		fallback: "feeds.addFailed",
 	});
 }
 
 export async function feedsRemove(id: string): Promise<void> {
-	await callApi(() => commands.feedsRemove({ id }), {
+	await callCommand(() => commands.feedsRemove({ id }), {
 		fallback: "feeds.removeFailed",
 	});
 }
 
 export async function feedsRename(id: string, title: string): Promise<FeedSub> {
-	return callApi(() => commands.feedsRename({ id, title }), {
+	return callCommand(() => commands.feedsRename({ id, title }), {
 		fallback: "feeds.renameFailed",
 	});
 }
@@ -312,7 +291,7 @@ export async function feedsRefresh(opts?: {
 	id?: string;
 	staleOnly?: boolean;
 }): Promise<{ subscriptions: FeedSub[]; fetched: number; failed: number }> {
-	return callApi(
+	return callCommand(
 		() =>
 			commands.feedsRefresh({
 				id: opts?.id ?? null,
@@ -329,7 +308,7 @@ export async function feedsItems(opts?: {
 	beforePublishedAt?: string;
 	beforeId?: string;
 }): Promise<FeedItem[]> {
-	const data = await callApi(
+	const data = await callCommand(
 		() =>
 			commands.feedsItems({
 				subscriptionId: opts?.subscriptionId ?? null,
@@ -344,7 +323,7 @@ export async function feedsItems(opts?: {
 }
 
 export async function feedsMarkImported(id: string): Promise<FeedItem> {
-	return callApi(() => commands.feedsMarkImported({ id }), {
+	return callCommand(() => commands.feedsMarkImported({ id }), {
 		fallback: "feeds.markFailed",
 	});
 }
@@ -353,13 +332,13 @@ export async function feedsSetPinned(
 	id: string,
 	pinned: boolean,
 ): Promise<FeedSub> {
-	return callApi(() => commands.feedsSetPinned({ id, pinned }), {
+	return callCommand(() => commands.feedsSetPinned({ id, pinned }), {
 		fallback: "feeds.pinFailed",
 	});
 }
 
 export async function feedsResolveBody(id: string): Promise<FeedItem> {
-	return callApi(() => commands.feedsResolveBody({ id }), {
+	return callCommand(() => commands.feedsResolveBody({ id }), {
 		fallback: "feeds.resolveFailed",
 	});
 }
@@ -443,7 +422,7 @@ export async function feedsSetRead(
 	id: string,
 	read: boolean,
 ): Promise<FeedItem> {
-	return callApi(() => commands.feedsSetRead({ id, read }), {
+	return callCommand(() => commands.feedsSetRead({ id, read }), {
 		fallback: "feeds.markFailed",
 	});
 }

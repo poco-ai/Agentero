@@ -34,7 +34,7 @@ describe("highlightColorFromItems", () => {
 				quote: "RQ2: Are models strong?",
 				page: 6,
 			}),
-		).toBe("pink");
+		).toBe("#f9a8d4");
 	});
 
 	it("matches the quote on the same page when the id is absent", () => {
@@ -43,7 +43,7 @@ describe("highlightColorFromItems", () => {
 				quote: "RQ2:  Are models strong?",
 				page: 6,
 			}),
-		).toBe("blue");
+		).toBe("#7dd3fc");
 		expect(
 			highlightColorFromItems(items, {
 				quote: "RQ2: Are models strong?",

@@ -1,4 +1,4 @@
-import { normalizeMarkdownMath } from "@/lib/markdown/math-normalize";
+import { normalizeMarkdownMath } from "@/lib/math/markdown";
 
 import { linkifyBareUrls, linkifyBareVaultCitations } from "./bare-url-link";
 import { stripCitationStatusTags } from "./citation-href";

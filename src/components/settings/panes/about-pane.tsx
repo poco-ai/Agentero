@@ -33,15 +33,15 @@ import {
 	plazaScratchStats,
 } from "@/lib/agent/plaza-scratch";
 import { errorText } from "@/lib/core/error";
-import { clearLogs } from "@/lib/core/logger";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
-import { openExternalUrl } from "@/lib/core/open-external";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import {
 	clearReflowCaches,
 	openReflowCacheFolder,
 	reflowCacheUsage,
 } from "@/lib/pdf/reflow/cache-manage";
+import { clearLogs } from "@/lib/platform/logger";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { openExternalUrl } from "@/lib/platform/open-external";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import {
 	checkForUpdate,
 	getUpdateSnapshot,

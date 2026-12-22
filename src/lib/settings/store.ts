@@ -1,30 +1,15 @@
-import { useEffect, useState } from "react";
+import { createStore } from "zustand/vanilla";
 import {
 	type AppSettings_Deserialize,
 	type AppSettings_Serialize,
 	commands,
 	events,
-} from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
-import {
-	DEFAULT_EASY_SCHOLAR_RANKS,
-	normalizeEasyScholarRanks,
-} from "@/lib/paper/easy-scholar-ranks";
-import {
-	isPaperTreeLabelMode,
-	isPaperTreeSortMode,
-} from "@/lib/paper/tree-modes";
-import {
-	DEFAULT_LAYOUT_SETTINGS,
-	DEFAULT_MINERU_LANGUAGE,
-	isLayoutBackend,
-	isLayoutProviderId,
-	isMineruLanguage,
-	isParserBackend,
-	type LayoutSettings,
-} from "@/lib/pdf/layout/settings";
-import { migrateBilingualViews } from "@/lib/pdf/view-mode-storage";
+} from "@/generated/bindings";
+import { isHighlightPaletteId } from "@/lib/pdf/highlight/palette";
+import { callCommand, fireCommand } from "@/lib/platform/ipc";
+import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
+import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import {
 	clampEditorLineHeight,
 	clampMarkdownMaxWidth,
@@ -37,13 +22,46 @@ import {
 	DEFAULT_PDF_ASK_SETTINGS,
 	DEFAULT_SETTINGS,
 	SMART_HIGHLIGHT_CONCURRENCY_CHOICES,
+	SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES,
 	SMART_HIGHLIGHT_TIMEOUT_MAX_SECS,
 	SMART_HIGHLIGHT_TIMEOUT_MIN_SECS,
 	snapUiScale,
 } from "@/lib/settings/defaults";
+import {
+	DEFAULT_EASY_SCHOLAR_RANKS,
+	normalizeEasyScholarRanks,
+} from "@/lib/settings/easy-scholar-ranks";
 import { normalizeFontFamilyValue } from "@/lib/settings/fonts";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
+import {
+	isPaperTreeLabelMode,
+	isPaperTreeSortMode,
+} from "@/lib/settings/paper-tree-modes";
+import {
+	DEFAULT_LAYOUT_SETTINGS,
+	DEFAULT_MINERU_LANGUAGE,
+	isLayoutBackend,
+	isLayoutProviderId,
+	isMineruLanguage,
+	isParserBackend,
+	type LayoutSettings,
+} from "@/lib/settings/pdf-layout";
+import { migrateBilingualViews } from "@/lib/settings/pdf-view-mode-storage";
 import { normalizeShortcutOverrides } from "@/lib/settings/shortcut-bindings";
+import { isKnownUiTheme } from "@/lib/settings/theme";
+import {
+	DEFAULT_TRANSLATE_SETTINGS,
+	normalizeTranslateConcurrency,
+} from "@/lib/settings/translate-defaults";
+import type {
+	TranslateSettings,
+	TranslateTargetLang,
+} from "@/lib/settings/translate-providers";
+import {
+	isCommercialTranslateProvider,
+	isTranslateProviderId,
+} from "@/lib/settings/translate-providers";
+import { stripUnknownTranslatePlaceholders } from "@/lib/settings/translate-template";
 import {
 	type AlphaXivSettings,
 	type AppSettings,
@@ -64,23 +82,9 @@ import {
 	type PaperReaderSettings,
 	type PdfAskSettings,
 } from "@/lib/settings/types";
-import {
-	DEFAULT_TRANSLATE_SETTINGS,
-	normalizeTranslateConcurrency,
-} from "@/lib/translate/defaults";
-import { stripUnknownTranslatePlaceholders } from "@/lib/translate/prompt";
-import {
-	isCommercialTranslateProvider,
-	isTranslateProviderId,
-} from "@/lib/translate/services";
-import type {
-	TranslateSettings,
-	TranslateTargetLang,
-} from "@/lib/translate/types";
-import { isKnownUiTheme } from "@/lib/ui/theme";
 
 /** Legacy browser key — only used once to migrate into Host `settings.json`. */
-const LEGACY_SETTINGS_KEY = "agentero-settings";
+const LEGACY_SETTINGS_KEY = LEGACY_STORAGE_KEYS.settings;
 
 /**
  * Host wire snapshot → frontend domain type.
@@ -97,21 +101,28 @@ function fromSettingsWire(raw: SettingsWire): AppSettings {
 	return raw as AppSettings;
 }
 
-/** In-memory snapshot (source of truth between Host round-trips). */
-let cache: AppSettings = {
-	...DEFAULT_SETTINGS,
-	shortcutOverrides: {},
-	institutionProxyCookies: {},
-	libraryColumns: DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })),
-	translate: { ...DEFAULT_TRANSLATE_SETTINGS },
-	layout: { ...DEFAULT_SETTINGS.layout, providerConfigs: {} },
-	pdfAsk: { ...DEFAULT_PDF_ASK_SETTINGS },
-	paperReader: { ...DEFAULT_PAPER_READER_SETTINGS },
-	embedding: { ...DEFAULT_EMBEDDING_SETTINGS },
-	dismissedReminders: [],
-	decision: { ...DEFAULT_DECISION_SETTINGS },
-	alphaxiv: { ...DEFAULT_SETTINGS.alphaxiv },
-};
+function createInitialSettings(): AppSettings {
+	return {
+		...DEFAULT_SETTINGS,
+		shortcutOverrides: {},
+		institutionProxyCookies: {},
+		libraryColumns: DEFAULT_LIBRARY_COLUMNS.map((c) => ({ ...c })),
+		translate: { ...DEFAULT_TRANSLATE_SETTINGS },
+		layout: { ...DEFAULT_SETTINGS.layout, providerConfigs: {} },
+		pdfAsk: { ...DEFAULT_PDF_ASK_SETTINGS },
+		paperReader: { ...DEFAULT_PAPER_READER_SETTINGS },
+		embedding: { ...DEFAULT_EMBEDDING_SETTINGS },
+		dismissedReminders: [],
+		decision: { ...DEFAULT_DECISION_SETTINGS },
+		alphaxiv: { ...DEFAULT_SETTINGS.alphaxiv },
+	};
+}
+
+/** Single in-memory settings store (source of truth between Host round-trips). */
+export const settingsStore = createStore<AppSettings>(() =>
+	createInitialSettings(),
+);
+
 let loaded = false;
 let loadPromise: Promise<AppSettings> | null = null;
 
@@ -133,17 +144,50 @@ function cloneSettings(s: AppSettings): AppSettings {
 	};
 }
 
-function setCache(s: AppSettings): AppSettings {
-	cache = cloneSettings(s);
-	return cache;
+function commitSettings(s: AppSettings): AppSettings {
+	const prev = settingsStore.getState();
+	const cloned = cloneSettings(s);
+	// Preserve top-level field references when content is unchanged so
+	// Zustand selectors on untouched domains do not re-render.
+	let changed = false;
+	const merged = { ...prev };
+	const sink = merged as Record<string, unknown>;
+	for (const key of Object.keys(cloned) as (keyof AppSettings)[]) {
+		const before = prev[key];
+		const after = cloned[key];
+		const differs =
+			after !== null && typeof after === "object"
+				? JSON.stringify(before) !== JSON.stringify(after)
+				: before !== after;
+		if (differs) {
+			sink[key] = after;
+			changed = true;
+		}
+	}
+	if (!changed) return prev;
+	settingsStore.setState(merged, true);
+	return settingsStore.getState();
+}
+
+/** Read the current in-memory settings snapshot directly from the store. */
+export function getSettings(): AppSettings {
+	return settingsStore.getState();
 }
 
 /**
- * Synchronous read of the in-memory cache.
+ * Synchronous cloned read of the in-memory settings store.
  * Call {@link ensureSettingsLoaded} at boot so this reflects the file on disk.
  */
 export function loadSettings(): AppSettings {
-	return cloneSettings(cache);
+	return cloneSettings(settingsStore.getState());
+}
+
+/**
+ * Kept as a boot-time hook for callers that previously initialized the mirror
+ * store; `settingsStore` is now the single source of truth directly.
+ */
+export function initSettingsStore(): void {
+	// No-op: `settingsStore` is already the single in-memory source of truth.
 }
 
 /**
@@ -156,7 +200,7 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 	loadPromise = (async () => {
 		try {
 			if (isTauri()) {
-				const res = await callApi(() => commands.settingsGet(), {
+				const res = await callCommand(() => commands.settingsGet(), {
 					fallback: "settings_get failed",
 				});
 				let next = normalizeSettings(fromSettingsWire(res.settings));
@@ -165,21 +209,24 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 					const legacy = readLegacyLocalStorage();
 					if (legacy) {
 						next = normalizeSettings(legacy);
-						await queueSave(next);
+						next = await queueSave(
+							next,
+							normalizeSettings(fromSettingsWire(res.settings)),
+						);
 					}
 				}
 				// Drop dual-source: file is authoritative after first load.
 				clearLegacyLocalStorage();
-				setCache(next);
+				applyExternalSettings(next);
 			} else {
 				// Browser-only dev: no XDG file; keep in-memory defaults
 				// (optional one-shot hydrate from legacy key for web preview).
 				const legacy = readLegacyLocalStorage();
-				if (legacy) setCache(normalizeSettings(legacy));
+				if (legacy) commitSettings(normalizeSettings(legacy));
 			}
 		} catch (e) {
 			console.warn("[settings] load failed, using defaults", e);
-			setCache({ ...DEFAULT_SETTINGS });
+			commitSettings({ ...DEFAULT_SETTINGS });
 		} finally {
 			loaded = true;
 		}
@@ -188,97 +235,133 @@ export async function ensureSettingsLoaded(): Promise<AppSettings> {
 	return loadPromise;
 }
 
+function resolveLocalePreference(pref: AppSettings["locale"]): "en" | "zh-CN" {
+	if (pref === "en" || pref === "zh-CN") return pref;
+	const nav =
+		typeof navigator !== "undefined" && navigator.language
+			? navigator.language
+			: "en";
+	return nav.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+}
+
+function syncHostLocaleIfChanged(
+	previousLocale: AppSettings["locale"],
+	nextLocale: AppSettings["locale"],
+): void {
+	if (!isTauri() || nextLocale === previousLocale) return;
+	const resolved = resolveLocalePreference(nextLocale);
+	void fireCommand(() => commands.setLocale(resolved), "setLocale");
+}
+
 /**
- * Update cache and persist to Host `settings.json` (Tauri).
+ * Update store and persist to Host `settings.json` (Tauri).
  * Fire-and-forget on the write path so UI stays snappy; errors are logged.
  */
 export function saveSettings(settings: AppSettings): void {
+	const previous = settingsStore.getState();
 	const next = normalizeSettings(settings);
-	applyExternalSettings(next);
+	commitSettings(next);
 	if (!isTauri()) return;
-	void queueSave(next).catch((e) => {
+	syncHostLocaleIfChanged(previous.locale, next.locale);
+	void queueSave(next, previous).catch((e) => {
 		console.warn("[settings] save failed", e);
 	});
 }
 
-/**
- * Host writes run one at a time.
- *
- * `settings_set` is `async` so the WebView2 UI thread never blocks on the
- * `settings.json` write and the subscriber fan-out. Async means two saves can
- * overlap, and each one persists a whole snapshot: without a queue an older
- * snapshot can win the race and drop the user's newest edit. Chaining keeps the
- * old synchronous ordering without blocking the UI thread.
- */
-let saveQueue: Promise<unknown> = Promise.resolve();
-let enqueuedSaves = 0;
+/** Merge a partial update into the current settings and persist. */
+export function patchSettings(patch: Partial<AppSettings>): void {
+	saveSettings({ ...settingsStore.getState(), ...patch });
+}
 
-function queueSave(settings: AppSettings): Promise<AppSettings> {
-	const token = ++enqueuedSaves;
-	const run = saveQueue.then(() => persistToHost(settings, token));
-	saveQueue = run.then(
-		() => undefined,
-		() => undefined,
+// Each edit owns only its top-level fields. Incoming Host revisions replace
+// the baseline and pending changes are projected back over it in local order.
+let saveQueue: Promise<unknown> = Promise.resolve();
+const pending = new Set<Partial<AppSettings>>();
+let committed = settingsStore.getState();
+
+function queueSave(
+	settings: AppSettings,
+	previous: AppSettings,
+): Promise<AppSettings> {
+	const fields = (Object.keys(settings) as (keyof AppSettings)[]).filter(
+		(key) =>
+			key !== "revision" &&
+			JSON.stringify(settings[key]) !== JSON.stringify(previous[key]),
 	);
+	const patch = Object.fromEntries(fields.map((key) => [key, settings[key]]));
+	pending.add(patch);
+	const run = saveQueue.then(async () => {
+		try {
+			const result = await callCommand(
+				() =>
+					commands.settingsSet(
+						{ ...settings, revision: previous.revision ?? 0 },
+						fields,
+					),
+				{ fallback: "settings_set failed" },
+			);
+			pending.delete(patch);
+			applyExternalSettings(fromSettingsWire(result));
+			return loadSettings();
+		} catch (error) {
+			pending.delete(patch);
+			applyExternalSettings(committed);
+			throw error;
+		}
+	});
+	saveQueue = run.catch(() => undefined);
 	return run;
 }
 
 type SettingsListener = (settings: AppSettings) => void;
 
-const settingsListeners = new Set<SettingsListener>();
-
 /** Subscribe to local saves and cross-window settings. Returns unsubscribe. */
 export function subscribeSettings(listener: SettingsListener): () => void {
-	settingsListeners.add(listener);
-	return () => {
-		settingsListeners.delete(listener);
-	};
-}
-
-/** React hook that tracks the current `uiScale` without re-rendering on other
- *  settings changes. Useful for scale-aware virtualized lists. */
-export function useUiScale(): number {
-	const [scale, setScale] = useState(() => loadSettings().uiScale);
-	useEffect(() => {
-		return subscribeSettings((next) => {
-			setScale((prev) => (prev === next.uiScale ? prev : next.uiScale));
-		});
-	}, []);
-	return scale;
+	return settingsStore.subscribe((state) => {
+		try {
+			listener(cloneSettings(state));
+		} catch (e) {
+			console.warn("[settings] listener failed", e);
+		}
+	});
 }
 
 /** Apply a settings snapshot broadcast by the Host (`settings:changed`). */
 export function applyExternalSettings(raw: AppSettings): void {
-	const next = normalizeSettings(raw);
-	setCache(next);
-	for (const listener of settingsListeners) {
-		try {
-			listener(loadSettings());
-		} catch (e) {
-			console.warn("[settings] listener failed", e);
-		}
-	}
+	if ((raw.revision ?? 0) >= (committed.revision ?? 0))
+		committed = normalizeSettings(raw);
+	commitSettings(Object.assign({}, committed, ...pending));
 }
 
-let syncStarted = false;
+let syncDisposer: (() => void) | null = null;
 
 /**
  * Start listening for cross-window `settings:changed` broadcasts (Tauri only).
- * Called once at boot; keeps this window's cache + subscribers fresh when the
+ * Called at boot; keeps this window's cache + subscribers fresh when the
  * settings window (or another main window) persists changes.
+ *
+ * Returns a disposer for the singleton listener. If subscribing fails
+ * transiently, the cached disposer resets so a later call can retry.
  */
-export function initSettingsSync(): void {
-	if (syncStarted || !isTauri()) return;
-	syncStarted = true;
-	void (async () => {
-		try {
-			await events.settingsChanged.listen((event) => {
-				applyExternalSettings(fromSettingsWire(event.payload));
-			});
-		} catch (e) {
+export function initSettingsSync(): () => void {
+	if (!isTauri()) return () => undefined;
+	if (!syncDisposer) {
+		const disposer = listenEventSafe(events.settingsChanged, (payload) => {
+			applyExternalSettings(fromSettingsWire(payload));
+		});
+		syncDisposer = disposer;
+		void disposer.ready.catch((e) => {
+			if (syncDisposer === disposer) syncDisposer = null;
 			console.warn("[settings] sync listener failed", e);
+		});
+	}
+	const active = syncDisposer;
+	return () => {
+		if (syncDisposer === active) {
+			syncDisposer = null;
+			active();
 		}
-	})();
+	};
 }
 
 /** Awaitable save (settings UI / tests). */
@@ -286,37 +369,25 @@ export async function saveSettingsAsync(
 	settings: AppSettings,
 	{ rollbackOnError = false } = {},
 ): Promise<AppSettings> {
-	const previous = cache;
+	const previous = settingsStore.getState();
 	const next = normalizeSettings(settings);
-	applyExternalSettings(next);
+	commitSettings(next);
 	if (!isTauri()) return loadSettings();
-	const optimistic = cache;
+	syncHostLocaleIfChanged(previous.locale, next.locale);
+
 	try {
-		return await queueSave(next);
+		return await queueSave(next, previous);
 	} catch (error) {
-		// A subsequent save or Host notification owns the newer snapshot.
-		if (rollbackOnError && cache === optimistic) {
-			const persisted = await callApi(() => commands.settingsGet())
-				.then((result) => fromSettingsWire(result.settings))
-				.catch(() => previous);
-			if (cache === optimistic) applyExternalSettings(persisted);
+		if (rollbackOnError && !pending.size) {
+			await callCommand(() => commands.settingsGet())
+				.then((result) =>
+					applyExternalSettings(fromSettingsWire(result.settings)),
+				)
+				.catch(() => undefined);
+			syncHostLocaleIfChanged(next.locale, settingsStore.getState().locale);
 		}
 		throw error;
 	}
-}
-
-async function persistToHost(
-	settings: AppSettings,
-	token: number,
-): Promise<AppSettings> {
-	const res = await callApi(() => commands.settingsSet(settings), {
-		fallback: "settings_set failed",
-	});
-	const next = normalizeSettings(fromSettingsWire(res));
-	// A newer save is already queued: its optimistic snapshot is the current
-	// truth, so this response must not roll the cache back to an older value.
-	if (token === enqueuedSaves) applyExternalSettings(next);
-	return token === enqueuedSaves ? loadSettings() : next;
 }
 
 function readLegacyLocalStorage(): AppSettings | null {
@@ -522,6 +593,9 @@ function normalizePartial(
 	if (!isPdfCommentDisplay(merged.pdfCommentDisplay)) {
 		merged.pdfCommentDisplay = DEFAULT_SETTINGS.pdfCommentDisplay;
 	}
+	if (!isHighlightPaletteId(merged.pdfHighlightPalette)) {
+		merged.pdfHighlightPalette = DEFAULT_SETTINGS.pdfHighlightPalette;
+	}
 	merged.libraryColumns = normalizeLibraryColumns(merged.libraryColumns);
 	if (typeof parsed.autoPaperReader !== "boolean") {
 		merged.autoPaperReader = DEFAULT_SETTINGS.autoPaperReader;
@@ -693,6 +767,14 @@ function normalizeDecisionSettings(raw: unknown): DecisionSettings {
 		base.smartHighlightConcurrency = partial.smartHighlightConcurrency;
 	}
 	if (
+		typeof partial.smartHighlightQuestionLimit === "number" &&
+		(SMART_HIGHLIGHT_QUESTION_LIMIT_CHOICES as readonly number[]).includes(
+			partial.smartHighlightQuestionLimit,
+		)
+	) {
+		base.smartHighlightQuestionLimit = partial.smartHighlightQuestionLimit;
+	}
+	if (
 		typeof partial.smartHighlightTimeoutSecs === "number" &&
 		Number.isFinite(partial.smartHighlightTimeoutSecs)
 	) {
@@ -747,6 +829,7 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 			const visible = (item as { visible?: unknown }).visible;
 			const width = (item as { widthRem?: unknown }).widthRem;
 			const dateFormat = (item as { dateFormat?: unknown }).dateFormat;
+			const showText = (item as { showText?: unknown }).showText;
 			saved.push({
 				key: k,
 				visible: typeof visible === "boolean" ? visible : true,
@@ -756,6 +839,7 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 				...(k === "date" && dateFormat === "year"
 					? { dateFormat: "year" as const }
 					: {}),
+				...(k === "progress" && showText === true ? { showText: true } : {}),
 			});
 		}
 	}
@@ -794,6 +878,11 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 
 	for (const c of out) {
 		if (c.key === "title") c.visible = true;
+	}
+	const progressIndex = out.findIndex((c) => c.key === "progress");
+	if (progressIndex > 0) {
+		const [progress] = out.splice(progressIndex, 1);
+		out.unshift(progress);
 	}
 	return out;
 }

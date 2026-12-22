@@ -11,8 +11,20 @@ use tauri::Manager;
 
 #[cfg(target_os = "macos")]
 #[derive(Default)]
-struct NativeMenuState {
+pub(crate) struct NativeMenuState {
     inner: std::sync::Mutex<NativeMenuConfig>,
+}
+
+#[cfg(target_os = "macos")]
+impl NativeMenuState {
+    pub(crate) fn new(locale: String) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(NativeMenuConfig {
+                locale,
+                ..Default::default()
+            }),
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -147,10 +159,6 @@ fn menu_accelerator(
         None => Some(default.to_string()),
     }
 }
-
-/// Broadcast when a native menu item is clicked; payload `{ action: <menu id> }`.
-/// This event requests a renderer action and uses the `domain:event` convention.
-pub const MENU_INVOKED_EVENT: &str = "menu:invoked";
 
 /// Labels for the native application menu.
 #[cfg(target_os = "macos")]
@@ -360,12 +368,11 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), String> {
         .get()
         .map_err(|e| e.to_string())?
         .settings;
-    app.manage(NativeMenuState {
-        inner: std::sync::Mutex::new(NativeMenuConfig {
-            locale: settings.locale,
-            ..Default::default()
-        }),
-    });
+    app.state::<NativeMenuState>()
+        .inner
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .locale = settings.locale;
     refresh_menu(app)?;
     let handle = app.clone();
     app.state::<AppSettingsStore>().subscribe(move |_| {
@@ -414,7 +421,7 @@ pub fn release_window(app: &tauri::AppHandle, label: &str) {
 pub fn set_menu_shortcut_recording(
     window: tauri::WebviewWindow,
     recording: bool,
-) -> Result<(), String> {
+) -> Result<(), crate::core::error::CommandError> {
     #[cfg(target_os = "macos")]
     {
         let app = window.app_handle();
@@ -436,7 +443,10 @@ pub fn set_menu_shortcut_recording(
 
 /// Rebuild the menu with the renderer-resolved locale, including system language.
 #[tauri::command]
-pub fn set_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> {
+pub fn set_locale(
+    app: tauri::AppHandle,
+    locale: String,
+) -> Result<(), crate::core::error::CommandError> {
     #[cfg(target_os = "macos")]
     {
         app.state::<NativeMenuState>()

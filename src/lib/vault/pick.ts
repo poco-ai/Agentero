@@ -1,8 +1,8 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { commands } from "@/lib/core/bindings";
-import { callApi } from "@/lib/core/ipc";
-import { isTauri } from "@/lib/core/tauri";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 import {
 	remoteEnsureVault,
 	remoteSessionIdFromHandle,
@@ -57,9 +57,9 @@ export async function createVault(
 		throw new Error(i18n.t("app:vault.createDesktopOnly"));
 	}
 
-	const { logOp } = await import("@/lib/core/logger");
+	const { logOp } = await import("@/lib/platform/logger");
 	return logOp("createVault", { path, locale }, async () => {
-		return callApi(() => commands.vaultCreate(path, locale ?? null), {
+		return callCommand(() => commands.vaultCreate(path, locale ?? null), {
 			fallback: i18n.t("app:vault.createFailed"),
 		});
 	});
@@ -77,13 +77,13 @@ export async function ensureVault(
 		throw new Error(i18n.t("app:vault.createDesktopOnly"));
 	}
 
-	const { logOp } = await import("@/lib/core/logger");
+	const { logOp } = await import("@/lib/platform/logger");
 	return logOp("ensureVault", { path, locale }, async () => {
 		const remoteSessionId = remoteSessionIdFromHandle(path);
 		if (remoteSessionId) {
 			return remoteEnsureVault(remoteSessionId, locale);
 		}
-		return callApi(() => commands.vaultEnsure(path, locale ?? null), {
+		return callCommand(() => commands.vaultEnsure(path, locale ?? null), {
 			fallback: i18n.t("app:vault.createFailed"),
 		});
 	});

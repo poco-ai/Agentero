@@ -1,5 +1,6 @@
 /** Bind the browser's next save to one workspace and handle scoped save events. */
 import { useEffect } from "react";
+import { events } from "@/generated/bindings";
 import {
 	useLibraryStore,
 	useSettings,
@@ -7,16 +8,16 @@ import {
 } from "@/hooks/use-app-stores";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import i18n from "@/i18n";
-import { events } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
-import { isTauri } from "@/lib/core/tauri";
+import { matchesVault } from "@/lib/core/path";
 import {
 	connectorSetEnabled,
 	connectorSetVault,
 } from "@/lib/paper/import/connector";
 import { connectorStatusError } from "@/lib/paper/import/connector-errors";
 import { scheduleLibraryRefresh } from "@/lib/paper/library-store";
+import { notifyError } from "@/lib/platform/notify";
+import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath } from "@/lib/vault";
 import { getVaultPath, scheduleTreeRefresh } from "@/lib/vault/store";
 import { openPaper } from "@/lib/workspace/actions";
@@ -50,7 +51,7 @@ export function useConnectorSync(): void {
 	}, [vaultPath, libraryScopePath]);
 
 	useEffect(() => {
-		if (!isTauri()) return;
+		if (!isTauri() || currentWindowLabel() !== "main") return;
 		void connectorSetEnabled(connectorEnabled)
 			.then((st) => {
 				const message = connectorStatusError(
@@ -64,7 +65,7 @@ export function useConnectorSync(): void {
 
 	useTauriEvent(events.connectorItemSaved, (event) => {
 		const vault = getVaultPath();
-		if (!vault || vault !== event.vaultPath) return;
+		if (!vault || !matchesVault(vault, event.vaultPath)) return;
 		scheduleTreeRefresh();
 		scheduleLibraryRefresh();
 		const rel = event.path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
@@ -74,7 +75,8 @@ export function useConnectorSync(): void {
 	});
 
 	useTauriEvent(events.connectorError, (event) => {
-		if (event.vaultPath && event.vaultPath !== getVaultPath()) return;
+		if (event.vaultPath && !matchesVault(getVaultPath(), event.vaultPath))
+			return;
 		const msg = event.message.trim();
 		if (msg) notifyError(msg);
 	});

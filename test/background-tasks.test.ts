@@ -10,7 +10,7 @@ import {
 	retireFinishedBackgroundTasks,
 	startBackgroundTask,
 	updateBackgroundTask,
-} from "@/lib/core/background-tasks";
+} from "@/lib/jobs/background-tasks";
 
 function task(id: string) {
 	return backgroundTasksStore.getState().tasks.find((item) => item.id === id);

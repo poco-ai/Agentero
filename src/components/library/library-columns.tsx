@@ -18,6 +18,7 @@ import {
 	type SortKey,
 } from "@/components/library/library-row-utils";
 import { ReadingTitleHeat } from "@/components/library/reading-heatmap";
+import { ReadingStatusIcon } from "@/components/library/reading-status-icon";
 import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	Tooltip,
@@ -32,6 +33,7 @@ import {
 	publicationDateTimeValue,
 	publicationYearText,
 } from "@/lib/paper";
+import { readingFraction, readingState } from "@/lib/paper/reading-progress";
 import { type VenueStatus, venueInfo } from "@/lib/paper/venue-info";
 
 const COPY_CELL_BASE =
@@ -171,6 +173,92 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 					) : null}
 				</span>
 			</CopyCellButton>
+		</td>
+	);
+}
+
+/** Leading GitHub-style reading mark; label text is optional. */
+function ReadingProgressCell({
+	paper,
+	ctx,
+}: {
+	paper: PaperLibraryRow;
+	ctx: CellCtx;
+}) {
+	const state = readingState(ctx.progress);
+	const fraction = readingFraction(ctx.progress);
+	const pages =
+		state === "reading" && ctx.progress && ctx.progress.pageCount > 0
+			? ctx.t("papersLibrary.progressPages", {
+					read: Math.min(ctx.progress.furthestPage, ctx.progress.pageCount),
+					total: ctx.progress.pageCount,
+				})
+			: null;
+	const toggle = ctx.onToggleFinished;
+	const stateLabel = ctx.t(`papersLibrary.progressState.${state}`);
+	const actionLabel = ctx.t(
+		state === "read"
+			? "papersLibrary.progressMarkUnread"
+			: "papersLibrary.progressMarkRead",
+	);
+	const hint = pages ? `${stateLabel} · ${pages}` : stateLabel;
+	const icon = <ReadingStatusIcon state={state} fraction={fraction} />;
+	const tone =
+		state === "read"
+			? "text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-500"
+			: state === "reading"
+				? "text-blue-500 hover:bg-blue-500/10 dark:text-blue-400"
+				: "text-yellow-500 hover:bg-yellow-500/10 dark:text-yellow-400";
+	return (
+		<td
+			className={cn(
+				"min-w-0 max-w-0 overflow-hidden py-2.5",
+				ctx.progressShowText ? "px-3" : "px-0",
+			)}
+		>
+			<div
+				className={cn(
+					"flex min-w-0 items-center",
+					ctx.progressShowText ? "gap-2.5" : "justify-center",
+				)}
+			>
+				{toggle ? (
+					<button
+						type="button"
+						className={cn(
+							"shrink-0 rounded-full p-0 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+							tone,
+						)}
+						aria-label={`${actionLabel} · ${hint}`}
+						title={`${actionLabel} · ${hint}`}
+						onClick={(event) => {
+							// The row itself opens the paper.
+							event.stopPropagation();
+							toggle(paper, state !== "read");
+						}}
+					>
+						{icon}
+					</button>
+				) : (
+					<span className={cn("shrink-0", tone)} title={hint}>
+						{icon}
+					</span>
+				)}
+				{ctx.progressShowText ? (
+					<span className="flex min-w-0 flex-col gap-1">
+						<span className="flex min-w-0 items-center gap-1.5">
+							<span className="truncate text-xs text-foreground/90">
+								{stateLabel}
+							</span>
+							{pages ? (
+								<span className="shrink-0 text-[10px] text-muted-foreground">
+									{pages}
+								</span>
+							) : null}
+						</span>
+					</span>
+				) : null}
+			</div>
 		</td>
 	);
 }
@@ -327,6 +415,12 @@ export const COLUMN_META = {
 				</CopyTd>
 			);
 		},
+	},
+	progress: {
+		labelKey: "papersLibrary.colProgress",
+		widthWeight: 12,
+		headerClassName: "min-w-[1.5rem]",
+		render: (p, ctx) => <ReadingProgressCell paper={p} ctx={ctx} />,
 	},
 	citations: {
 		labelKey: "papersLibrary.colCitations",

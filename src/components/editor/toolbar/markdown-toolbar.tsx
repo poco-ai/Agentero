@@ -53,14 +53,14 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { useLibraryStore } from "@/hooks/use-app-stores";
-import { errorMessage, notifyError } from "@/lib/core/notify";
+import { useWikiNav } from "@/hooks/wiki-nav-context";
 import { copyFileToMarkdownAssets, pickImageFiles } from "@/lib/markdown/image";
 import { hasTextSelection } from "@/lib/markdown/input-context";
-import { fetchCoolPapersNotes } from "@/lib/paper/coolpapers";
 import type { PaperMetadata } from "@/lib/paper/types";
+import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { formatModShortcut } from "@/lib/shell/shortcuts";
 import { paperRelFromNotes } from "@/lib/vault";
-import { useWikiNav } from "@/lib/wiki/nav-context";
+import { fetchCoolPapersNotes } from "@/lib/workspace/papers/coolpapers";
 import { MarkdownOpenWithButton } from "./markdown-open-with";
 import { ToolbarButton } from "./primitives";
 import {

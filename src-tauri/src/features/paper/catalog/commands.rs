@@ -4,19 +4,21 @@
 //! inside `run_blocking`, keeping the main thread (Windows UI message pump)
 //! free.
 
-use crate::app::command_util::try_vault;
 use crate::core::blocking::run_blocking;
-use crate::core::error::{map_err, ApiResult, AppError};
+use crate::core::command_util::try_vault;
+use crate::core::error::{AppError, CommandError};
 use crate::core::fs::{ensure_vault_dir, resolve_paper_dir};
 use crate::core::log_util::OpTimer;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
+use crate::features::paper::catalog::reading_progress::{self, ReadingProgress};
 use crate::features::paper::catalog::{probe_paper_caps, CapsCache};
 use crate::features::pdf::marks::activity as reading_activity;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
-use super::{properties, service};
+pub use super::query::PaperListRow;
+use super::{properties, query, service};
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +34,7 @@ pub struct PaperGetArgs {
 
 /// Get one paper's metadata from catalog.sqlite.
 #[tauri::command]
-pub async fn paper_get(args: PaperGetArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_get(args: PaperGetArgs) -> Result<PaperRecord, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         service::get_paper(&vault, args.path.as_deref(), args.id.as_deref())
@@ -64,16 +66,16 @@ pub struct PaperOpenBundle {
 pub async fn paper_open_bundle(
     args: PaperOpenBundleArgs,
     cache: State<'_, CapsCache>,
-) -> Result<ApiResult<PaperOpenBundle>, String> {
+) -> Result<PaperOpenBundle, CommandError> {
     let cache = cache.inner().clone();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let vault = PathBuf::from(args.vault_path.trim());
         match paper_open_bundle_inner(&vault, &args.path, Some(&cache)) {
-            Ok(bundle) => ApiResult::ok(bundle),
-            Err(e) => map_err(e),
+            Ok(bundle) => Ok(bundle),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
-    .await)
+    .await
 }
 
 fn paper_open_bundle_inner(
@@ -86,8 +88,7 @@ fn paper_open_bundle_inner(
     // Existing papers are not scanned at import time. Fill once on open so
     // Paper Info can show the repository from this bundle.
     agentero_core::features::paper::import::code_repo::fill_code_repo_on_open(vault, &path_rel);
-    let paper = papers::get_by_path(vault, &path_rel)?
-        .ok_or_else(|| AppError::message("paper not found in catalog"))?;
+    let paper = query::get_by_path_or_id(vault, Some(&path_rel), None)?;
     let caps = cache
         .map(|c| c.caps_for(vault, &path_rel))
         .unwrap_or_else(|| probe_paper_caps(&paper_dir));
@@ -106,15 +107,6 @@ pub struct PaperListArgs {
     pub vault_path: String,
 }
 
-/// One library row: the catalog record plus a local-PDF probe.
-#[derive(Debug, Serialize, specta::Type)]
-pub struct PaperListRow {
-    #[serde(flatten)]
-    pub paper: PaperRecord,
-    /// List projection only: whether `papers/<id>/` currently holds a PDF.
-    pub has_pdf: bool,
-}
-
 /// List all papers for the library table (catalog.sqlite).
 ///
 /// Returns one row per logical paper `id` so the Library never shows duplicate
@@ -123,35 +115,23 @@ pub struct PaperListRow {
 pub async fn paper_list(
     args: PaperListArgs,
     cache: State<'_, CapsCache>,
-) -> Result<ApiResult<Vec<PaperListRow>>, String> {
+) -> Result<Vec<PaperListRow>, CommandError> {
     let cache = cache.inner().clone();
-    Ok(run_blocking(move || {
+    run_blocking(move || {
         let op = OpTimer::start("paper_list");
         let vault = try_vault!(&args.vault_path, op);
-        // Projection intentionally differs from `remote_paper_list` (raw
-        // `PaperRecord`, no has_pdf probe, no id dedupe) — known drift kept
-        // for wire stability.
-        match papers::list_all_unique_by_id(&vault) {
+        match query::list_library(&vault, &cache) {
             Ok(rows) => {
-                let out: Vec<_> = rows
-                    .into_iter()
-                    .map(|paper| {
-                        let has_pdf =
-                            !paper.path.is_empty() && cache.caps_for(&vault, &paper.path).has_pdf();
-                        PaperListRow { paper, has_pdf }
-                    })
-                    .collect();
-                let count = out.len();
-                op.finish_ok_extra(format!("count={count}"));
-                ApiResult::ok(out)
+                op.finish_ok_extra(format!("count={}", rows.len()));
+                Ok(rows)
             }
             Err(e) => {
                 op.finish_err(&e);
-                map_err(e)
+                Err(CommandError::from(e))
             }
         }
     })
-    .await)
+    .await
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -165,7 +145,10 @@ pub struct PaperSetIsReadArgs {
 
 /// Update catalog `is_read` after paper-reader workflow completes (or reset).
 #[tauri::command]
-pub async fn paper_set_is_read(app: AppHandle, args: PaperSetIsReadArgs) -> ApiResult<PaperRecord> {
+pub async fn paper_set_is_read(
+    app: AppHandle,
+    args: PaperSetIsReadArgs,
+) -> Result<PaperRecord, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let result = service::set_is_read(&vault, &args.path, args.is_read);
@@ -190,20 +173,20 @@ pub struct PaperUpdateMetaArgs {
 pub async fn paper_update_meta(
     window: tauri::WebviewWindow,
     args: PaperUpdateMetaArgs,
-) -> ApiResult<PaperRecord> {
+) -> Result<PaperRecord, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let result = match service::normalize_paper_path(&args.path)
             .and_then(|path| papers::update_meta(&vault, &path, &args.patch))
         {
-            Ok(row) => ApiResult::ok(row),
-            Err(e) => map_err(e),
+            Ok(row) => Ok(row),
+            Err(e) => Err(CommandError::from(e)),
         };
         emit_catalog_changed(
             window.app_handle(),
             &args.vault_path,
             CatalogChangeKind::Papers,
-            result.ok.then(|| window.label()),
+            result.is_ok().then(|| window.label()),
         );
         result
     })
@@ -331,7 +314,7 @@ pub struct PaperSetTagsArgs {
 pub async fn paper_set_tags(
     window: tauri::WebviewWindow,
     args: PaperSetTagsArgs,
-) -> ApiResult<PaperRecord> {
+) -> Result<PaperRecord, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let result = service::set_tags(&vault, &args.path, &args.tags);
@@ -339,7 +322,7 @@ pub async fn paper_set_tags(
             window.app_handle(),
             &args.vault_path,
             CatalogChangeKind::Papers,
-            result.ok.then(|| window.label()),
+            result.is_ok().then(|| window.label()),
         );
         result
     })
@@ -361,7 +344,7 @@ pub struct PaperSyncPublicationArgs {
 pub async fn paper_sync_publication(
     app: tauri::AppHandle,
     args: PaperSyncPublicationArgs,
-) -> ApiResult<crate::features::paper::venue::VenueSyncReport> {
+) -> Result<crate::features::paper::venue::VenueSyncReport, CommandError> {
     use tauri::Manager;
     let vault = try_vault!(&args.vault_path);
     let key = app
@@ -369,8 +352,8 @@ pub async fn paper_sync_publication(
         .easy_scholar_key();
     match crate::features::paper::venue::sync_publication(&vault, &args.paths, key.as_deref()).await
     {
-        Ok(report) => ApiResult::ok(report),
-        Err(e) => map_err(e),
+        Ok(report) => Ok(report),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -416,7 +399,7 @@ const VENUE_RANKS_MISS_TTL: std::time::Duration = std::time::Duration::from_secs
 pub async fn paper_venue_ranks(
     app: tauri::AppHandle,
     args: PaperVenueRanksArgs,
-) -> ApiResult<PaperVenueRanksResult> {
+) -> Result<PaperVenueRanksResult, CommandError> {
     use crate::features::paper::scholar_api::sources::easy_scholar::{
         tags_from_metrics, EasyScholarApi,
     };
@@ -426,7 +409,7 @@ pub async fn paper_venue_ranks(
 
     let venue = args.venue.trim().to_string();
     if venue.is_empty() {
-        return ApiResult::ok(PaperVenueRanksResult {
+        return Ok(PaperVenueRanksResult {
             venue,
             tags: Vec::new(),
             configured: true,
@@ -440,7 +423,7 @@ pub async fn paper_venue_ranks(
             VENUE_RANKS_MISS_TTL
         };
         if hit.fetched_at.elapsed() < ttl {
-            return ApiResult::ok(PaperVenueRanksResult {
+            return Ok(PaperVenueRanksResult {
                 venue,
                 tags: hit.tags.clone(),
                 configured: true,
@@ -451,7 +434,7 @@ pub async fn paper_venue_ranks(
         .state::<crate::features::system::settings::AppSettingsStore>()
         .easy_scholar_key();
     let Some(key) = key.filter(|k| !k.trim().is_empty()) else {
-        return ApiResult::ok(PaperVenueRanksResult {
+        return Ok(PaperVenueRanksResult {
             venue,
             tags: Vec::new(),
             configured: false,
@@ -479,7 +462,7 @@ pub async fn paper_venue_ranks(
             fetched_at: std::time::Instant::now(),
         },
     );
-    ApiResult::ok(PaperVenueRanksResult {
+    Ok(PaperVenueRanksResult {
         venue,
         tags,
         configured: true,
@@ -503,7 +486,7 @@ pub struct PaperRefreshCitationsArgs {
 #[tauri::command]
 pub async fn paper_refresh_citations(
     args: PaperRefreshCitationsArgs,
-) -> ApiResult<crate::features::paper::citations::CitationRefreshReport> {
+) -> Result<crate::features::paper::citations::CitationRefreshReport, CommandError> {
     let vault = try_vault!(&args.vault_path);
     let allow_title_fallback = !args.only_missing;
     match crate::features::paper::citations::refresh_citations(
@@ -514,8 +497,8 @@ pub async fn paper_refresh_citations(
     )
     .await
     {
-        Ok(report) => ApiResult::ok(report),
-        Err(e) => map_err(e),
+        Ok(report) => Ok(report),
+        Err(e) => Err(CommandError::from(e)),
     }
 }
 
@@ -535,7 +518,7 @@ pub struct PaperRescanResult {
 /// Rebuild catalog rows from `papers/` metadata.json — recovers papers that are
 /// on disk but missing from the catalog (added externally, or a lost row).
 #[tauri::command]
-pub async fn paper_rescan(args: PaperRescanArgs) -> ApiResult<PaperRescanResult> {
+pub async fn paper_rescan(args: PaperRescanArgs) -> Result<PaperRescanResult, CommandError> {
     run_blocking(move || {
         use crate::core::log_util::OpTimer;
 
@@ -544,11 +527,11 @@ pub async fn paper_rescan(args: PaperRescanArgs) -> ApiResult<PaperRescanResult>
         match papers::rebuild_from_disk(&vault) {
             Ok(count) => {
                 op.finish_ok_extra(format!("count={count}"));
-                ApiResult::ok(PaperRescanResult { count })
+                Ok(PaperRescanResult { count })
             }
             Err(e) => {
                 op.finish_err(&e);
-                map_err(e)
+                Err(CommandError::from(e))
             }
         }
     })
@@ -576,7 +559,9 @@ pub struct PaperEnsureRowsResult {
 /// Ensure catalog rows for watcher paths. Falls back to a full rescan only
 /// when a path under `papers/` is not one paper folder.
 #[tauri::command]
-pub async fn paper_ensure_rows(args: PaperEnsureRowsArgs) -> ApiResult<PaperEnsureRowsResult> {
+pub async fn paper_ensure_rows(
+    args: PaperEnsureRowsArgs,
+) -> Result<PaperEnsureRowsResult, CommandError> {
     use crate::features::paper::catalog::papers::PaperRowsTouch;
 
     run_blocking(move || {
@@ -588,7 +573,7 @@ pub async fn paper_ensure_rows(args: PaperEnsureRowsArgs) -> ApiResult<PaperEnsu
         match papers::ensure_rows_for_paths(&vault, &args.paths) {
             Ok(PaperRowsTouch::Ensured { count }) => {
                 op.finish_ok_extra(format!("count={count}"));
-                ApiResult::ok(PaperEnsureRowsResult {
+                Ok(PaperEnsureRowsResult {
                     count,
                     rescanned: false,
                 })
@@ -600,14 +585,14 @@ pub async fn paper_ensure_rows(args: PaperEnsureRowsArgs) -> ApiResult<PaperEnsu
                     target: "agentero::op",
                     "op end paper_rescan ok=true duration_ms={ms} fallback=ensure count={count}"
                 );
-                ApiResult::ok(PaperEnsureRowsResult {
+                Ok(PaperEnsureRowsResult {
                     count,
                     rescanned: true,
                 })
             }
             Err(error) => {
                 op.finish_err(&error);
-                map_err(error)
+                Err(CommandError::from(error))
             }
         }
     })
@@ -624,12 +609,12 @@ pub struct PaperPageCountsArgs {
 #[tauri::command]
 pub async fn paper_page_counts(
     args: PaperPageCountsArgs,
-) -> ApiResult<std::collections::HashMap<String, i64>> {
+) -> Result<std::collections::HashMap<String, i64>, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match papers::list_page_counts(&vault) {
-            Ok(counts) => ApiResult::ok(counts),
-            Err(e) => map_err(e),
+            Ok(counts) => Ok(counts),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await
@@ -649,7 +634,10 @@ pub struct PaperReadingActivityBatchArgs {
 #[tauri::command]
 pub async fn paper_reading_activity_batch(
     args: PaperReadingActivityBatchArgs,
-) -> ApiResult<std::collections::HashMap<String, Vec<reading_activity::ReadingActivityPoint>>> {
+) -> Result<
+    std::collections::HashMap<String, Vec<reading_activity::ReadingActivityPoint>>,
+    CommandError,
+> {
     run_blocking(move || {
         use crate::core::log_util::OpTimer;
 
@@ -661,7 +649,7 @@ pub async fn paper_reading_activity_batch(
         let out = reading_activity::collect_reading_activity(&vault, &args.paths);
         let points: usize = out.values().map(Vec::len).sum();
         op.finish_ok_extra(format!("points={points}"));
-        ApiResult::ok(out)
+        Ok(out)
     })
     .await
 }
@@ -676,7 +664,7 @@ pub struct PaperSetPageCountsArgs {
 
 /// Persist newly discovered PDF page counts (heatmap page-count cache).
 #[tauri::command]
-pub async fn paper_set_page_counts(args: PaperSetPageCountsArgs) -> ApiResult<()> {
+pub async fn paper_set_page_counts(args: PaperSetPageCountsArgs) -> Result<(), CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         let counts: Vec<(String, i64)> = args
@@ -686,8 +674,90 @@ pub async fn paper_set_page_counts(args: PaperSetPageCountsArgs) -> ApiResult<()
             .filter(|(path, count)| !path.is_empty() && *count > 0)
             .collect();
         match papers::set_page_counts(&vault, &counts) {
-            Ok(()) => ApiResult::ok(()),
-            Err(e) => map_err(e),
+            Ok(()) => Ok(()),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadingProgressListArgs {
+    pub vault_path: String,
+}
+
+/// Reading progress for every paper that has one, keyed by vault-relative path.
+#[tauri::command]
+pub async fn paper_reading_progress_list(
+    args: PaperReadingProgressListArgs,
+) -> Result<std::collections::HashMap<String, ReadingProgress>, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match reading_progress::list_reading_progress(&vault) {
+            Ok(progress) => Ok(progress),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadingProgressSetArgs {
+    pub vault_path: String,
+    /// Vault-relative paper folder path.
+    pub path: String,
+    /// 1-based page the reader is on.
+    pub current_page: i64,
+    /// Pages in the PDF as the viewer counted them.
+    pub page_count: i64,
+}
+
+/// Record where the reader is in a paper's PDF. The furthest page only grows,
+/// and a manual "finished" mark is never touched.
+#[tauri::command]
+pub async fn paper_reading_progress_set(
+    args: PaperReadingProgressSetArgs,
+) -> Result<ReadingProgress, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match service::normalize_paper_path(&args.path).and_then(|path| {
+            reading_progress::record_reading_progress(
+                &vault,
+                &path,
+                args.current_page,
+                args.page_count,
+            )
+        }) {
+            Ok(progress) => Ok(progress),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadingFinishedSetArgs {
+    pub vault_path: String,
+    /// Vault-relative paper folder path.
+    pub path: String,
+    pub finished: bool,
+}
+
+/// Mark a paper finished (or back to unfinished); pages read are kept.
+#[tauri::command]
+pub async fn paper_reading_finished_set(
+    args: PaperReadingFinishedSetArgs,
+) -> Result<ReadingProgress, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match service::normalize_paper_path(&args.path)
+            .and_then(|path| reading_progress::set_reading_finished(&vault, &path, args.finished))
+        {
+            Ok(progress) => Ok(progress),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await
@@ -709,7 +779,7 @@ pub struct PaperCopyArgs {
 /// Duplicate a folder into another `papers/` folder (the library's batch
 /// "copy to folder"). Never overwrites; the source keeps its links and row.
 #[tauri::command]
-pub async fn paper_copy(args: PaperCopyArgs) -> ApiResult<PaperCopyResult> {
+pub async fn paper_copy(args: PaperCopyArgs) -> Result<PaperCopyResult, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match agentero_core::features::paper::catalog::copy_paper::copy_paper_under(
@@ -717,8 +787,8 @@ pub async fn paper_copy(args: PaperCopyArgs) -> ApiResult<PaperCopyResult> {
             &args.from_rel,
             &args.dest_parent_rel,
         ) {
-            Ok(result) => ApiResult::ok(result),
-            Err(error) => map_err(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
     .await
@@ -729,14 +799,11 @@ pub async fn paper_copy(args: PaperCopyArgs) -> ApiResult<PaperCopyResult> {
 #[tauri::command]
 pub async fn paper_move(
     args: PaperMoveArgs,
-    index: State<'_, crate::features::vault::rename::WikiIndexState>,
-) -> Result<ApiResult<PaperMoveResult>, String> {
-    Ok(
-        match super::service::paper_move_service(args, index.handle()).await {
-            Ok(result) => ApiResult::ok(result),
-            Err(error) => map_err(error),
-        },
-    )
+    index: State<'_, crate::features::markdown::wiki::WikiIndexState>,
+) -> Result<PaperMoveResult, CommandError> {
+    super::service::paper_move_service(args, index.handle())
+        .await
+        .map_err(CommandError::from)
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -762,7 +829,7 @@ pub struct PaperRepathResult {
 /// `pdf_page_counts` in sync with the new disk layout so titles/metadata are
 /// not lost after a Finder/CLI move.
 #[tauri::command]
-pub async fn paper_repath(args: PaperRepathArgs) -> ApiResult<PaperRepathResult> {
+pub async fn paper_repath(args: PaperRepathArgs) -> Result<PaperRepathResult, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match crate::features::paper::catalog::papers::move_under_path(
@@ -770,8 +837,8 @@ pub async fn paper_repath(args: PaperRepathArgs) -> ApiResult<PaperRepathResult>
             &args.from_rel,
             &args.to_rel,
         ) {
-            Ok(count) => ApiResult::ok(PaperRepathResult { count }),
-            Err(e) => map_err(e),
+            Ok(count) => Ok(PaperRepathResult { count }),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await
@@ -800,13 +867,13 @@ pub(crate) fn emit_catalog_changed(
     kind: CatalogChangeKind,
     source_window: Option<&str>,
 ) {
-    let _ = app.emit(
-        "catalog:changed",
-        CatalogChangedPayload {
+    let _ = crate::features::events_contract::emit_global(
+        app,
+        &crate::features::events_contract::CatalogChangedEvent(CatalogChangedPayload {
             vault_id: vault_id.to_owned(),
             kind,
             source_window: source_window.map(str::to_owned),
-        },
+        }),
     );
 }
 
@@ -817,7 +884,7 @@ async fn mutate_properties<T: Serialize + Send + 'static>(
     vault_path: String,
     kind: CatalogChangeKind,
     mutate: impl FnOnce(&Path) -> Result<T, AppError> + Send + 'static,
-) -> ApiResult<T> {
+) -> Result<T, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&vault_path);
         let result = mutate(&vault);
@@ -830,8 +897,8 @@ async fn mutate_properties<T: Serialize + Send + 'static>(
             result.is_ok().then(|| window.label()),
         );
         match result {
-            Ok(value) => ApiResult::ok(value),
-            Err(error) => map_err(error),
+            Ok(value) => Ok(value),
+            Err(error) => Err(CommandError::from(error)),
         }
     })
     .await
@@ -848,12 +915,12 @@ pub struct CatalogListPropertiesArgs {
 #[tauri::command]
 pub async fn catalog_list_properties(
     args: CatalogListPropertiesArgs,
-) -> ApiResult<Vec<properties::CustomProperty>> {
+) -> Result<Vec<properties::CustomProperty>, CommandError> {
     run_blocking(move || {
         let vault = try_vault!(&args.vault_path);
         match properties::list_properties(&vault) {
-            Ok(v) => ApiResult::ok(v),
-            Err(e) => map_err(e),
+            Ok(v) => Ok(v),
+            Err(e) => Err(CommandError::from(e)),
         }
     })
     .await
@@ -875,7 +942,7 @@ pub struct CatalogCreatePropertyArgs {
 pub async fn catalog_create_property(
     window: tauri::WebviewWindow,
     args: CatalogCreatePropertyArgs,
-) -> ApiResult<properties::CustomProperty> {
+) -> Result<properties::CustomProperty, CommandError> {
     mutate_properties(
         window,
         args.vault_path,
@@ -903,7 +970,7 @@ pub struct CatalogUpdatePropertyArgs {
 pub async fn catalog_update_property(
     window: tauri::WebviewWindow,
     args: CatalogUpdatePropertyArgs,
-) -> ApiResult<properties::CustomProperty> {
+) -> Result<properties::CustomProperty, CommandError> {
     mutate_properties(
         window,
         args.vault_path,
@@ -924,7 +991,7 @@ pub struct CatalogDeletePropertyArgs {
 pub async fn catalog_delete_property(
     window: tauri::WebviewWindow,
     args: CatalogDeletePropertyArgs,
-) -> ApiResult<()> {
+) -> Result<(), CommandError> {
     mutate_properties(
         window,
         args.vault_path,
@@ -948,7 +1015,7 @@ pub struct CatalogSetPaperPropertyArgs {
 pub async fn catalog_set_paper_property(
     window: tauri::WebviewWindow,
     args: CatalogSetPaperPropertyArgs,
-) -> ApiResult<PaperRecord> {
+) -> Result<PaperRecord, CommandError> {
     mutate_properties(
         window,
         args.vault_path,
@@ -986,7 +1053,7 @@ pub struct CatalogCreateOptionAndSetResult {
 pub async fn catalog_create_option_and_set(
     window: tauri::WebviewWindow,
     args: CatalogCreateOptionAndSetArgs,
-) -> ApiResult<CatalogCreateOptionAndSetResult> {
+) -> Result<CatalogCreateOptionAndSetResult, CommandError> {
     mutate_properties(
         window,
         args.vault_path,
@@ -1017,7 +1084,7 @@ pub struct CatalogDeletePropertyOptionArgs {
 pub async fn catalog_delete_property_option(
     window: tauri::WebviewWindow,
     args: CatalogDeletePropertyOptionArgs,
-) -> ApiResult<properties::CustomProperty> {
+) -> Result<properties::CustomProperty, CommandError> {
     mutate_properties(
         window,
         args.vault_path,
@@ -1025,4 +1092,28 @@ pub async fn catalog_delete_property_option(
         move |vault| properties::delete_property_option(vault, &args.property_id, &args.option_id),
     )
     .await
+}
+
+/// Probe the configured EasyScholar key by querying a stable journal.
+/// Returns false when no key is configured, the request fails, or the API
+/// rejects the key (non-200 / non-200 code).
+#[tauri::command]
+pub async fn easy_scholar_probe(app: tauri::AppHandle) -> Result<bool, CommandError> {
+    use crate::features::paper::scholar_api::sources::easy_scholar::EasyScholarApi;
+    use crate::features::system::settings::AppSettingsStore;
+    use tauri::Manager;
+
+    let store = app.state::<AppSettingsStore>();
+    let Some(key) = store.easy_scholar_key() else {
+        return Ok(false);
+    };
+    let source = EasyScholarApi::new(key);
+    let ok = match source.fetch_raw("Nature").await {
+        Ok(json) => json
+            .get("code")
+            .and_then(|v| v.as_i64())
+            .is_some_and(|code| code == 200),
+        Err(_) => false,
+    };
+    Ok(ok)
 }

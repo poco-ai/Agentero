@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), session: vi.fn() }));
 vi.mock("tauri-plugin-better-auth/client", () => ({ tauriFetch: mocks.fetch }));
-vi.mock("@/features/account/visibility", () => ({
+vi.mock("@/lib/account/visibility", () => ({
 	accountSurfaceEnabled: true,
 }));
-vi.mock("@/features/account/client", () => ({
+vi.mock("@/lib/account/client", () => ({
 	accountApiOrigin: "https://account.test",
 	authClient: { getSession: mocks.session },
 }));
 const { hostedTranslation, capabilityRequest } = await import(
-	"@/features/capabilities/data"
+	"@/lib/account/capabilities"
 );
 
 const storage = new Map<string, string>();

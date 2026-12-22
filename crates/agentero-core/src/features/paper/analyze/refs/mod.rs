@@ -9,6 +9,7 @@ pub mod bib;
 pub mod check;
 pub mod citing;
 pub mod claims;
+pub mod claims_service;
 pub mod latex;
 pub mod similarity;
 
@@ -18,8 +19,9 @@ pub use check::{
     ClaimCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
 };
 pub use claims::{
-    claim_evidence, extract_claims, read_check_sidecar_for_claims, top_passages, ClaimCandidate,
-    EvidenceSource, MAX_CLAIMS,
+    attach_claim_evidence, attached_evidence_rel_path, claim_evidence, extract_claims,
+    quote_is_grounded, read_check_sidecar_for_claims, top_passages, ClaimCandidate,
+    EvidenceOutcome, EvidenceSource, ATTACHED_EVIDENCE_DIR, MAX_CLAIMS,
 };
 
 use crate::error::AppError;
@@ -378,6 +380,7 @@ async fn parse_paper_refs_prepared(
     if papers::get_by_path(&vault, &path_rel)?.map(|r| (r.id, r.added_at)) != paper_id {
         return Err(AppError::message("paper replaced during reference parsing"));
     }
+    let _lock = lock_publication(&vault)?;
     write_sidecar(&sidecar_path, &sidecar)?;
     Ok(sidecar)
 }
@@ -419,6 +422,49 @@ pub fn spawn_parse_after_import(
 pub fn read_sidecar(path: &Path) -> Option<CiteSidecar> {
     let text = fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+// PaperTarget serializes same-process publishers. The file lease also
+// coordinates CLI and desktop writes without covering network lookups.
+fn lock_publication(vault: &Path) -> Result<fs::File, AppError> {
+    let root = vault.join(".agentero");
+    fs::create_dir_all(&root)?;
+    let path = root.join("reference-publication.lock");
+    if path.is_symlink() {
+        return Err(AppError::message("Invalid reference publication lock"));
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn check_input(path: &Path) -> Result<(CiteSidecar, [u8; 32]), AppError> {
+    let bytes = fs::read(path).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => {
+            AppError::message("references have not been parsed for this paper yet")
+        }
+        _ => err.into(),
+    })?;
+    Ok((
+        serde_json::from_slice(&bytes)?,
+        Sha256::digest(&bytes).into(),
+    ))
+}
+
+fn lock_for_check(vault: &Path, path: &Path, revision: [u8; 32]) -> Result<fs::File, AppError> {
+    let lock = lock_publication(vault)?;
+    if <[u8; 32]>::from(Sha256::digest(fs::read(path)?)) != revision {
+        return Err(AppError::domain(
+            "references_changed",
+            "References changed during verification. Run the check again.",
+        ));
+    }
+    Ok(lock)
 }
 
 fn write_sidecar(path: &Path, sidecar: &CiteSidecar) -> Result<(), AppError> {
@@ -614,6 +660,23 @@ pub fn draft_from_api_paper(paper: crate::features::scholar_api::ApiPaper) -> Re
 fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
     let f = &e.fields;
     let nonempty = |s: &String| !s.trim().is_empty();
+    let url = f
+        .get("url")
+        .filter(|s| nonempty(s))
+        .and_then(|u| latex::extract_url(u).or_else(|| Some(u.trim().to_string())))
+        .or_else(|| f.get("howpublished").and_then(|v| latex::extract_url(v)))
+        .or_else(|| f.get("note").and_then(|v| latex::extract_url(v)));
+    let venue = f
+        .get("journal")
+        .or_else(|| f.get("booktitle"))
+        .or_else(|| f.get("journaltitle"))
+        .filter(|s| nonempty(s))
+        .cloned()
+        .or_else(|| {
+            f.get("note")
+                .filter(|s| s.to_ascii_lowercase().contains("blog"))
+                .cloned()
+        });
     RefDraft {
         key: Some(e.key.clone()),
         raw: None,
@@ -623,15 +686,10 @@ fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
             .map(|a| bib::split_authors(a))
             .unwrap_or_default(),
         year: f.get("year").and_then(|y| latex::extract_year(y)),
-        venue: f
-            .get("journal")
-            .or_else(|| f.get("booktitle"))
-            .or_else(|| f.get("journaltitle"))
-            .filter(|s| nonempty(s))
-            .cloned(),
+        venue,
         doi: f.get("doi").filter(|s| nonempty(s)).cloned(),
         arxiv_id: arxiv_from_bib(f),
-        url: f.get("url").filter(|s| nonempty(s)).cloned(),
+        url,
         source: "bib",
     }
 }
@@ -778,20 +836,51 @@ fn fuzzy_match(base: &[RefDraft], used: &[bool], o: &RefDraft) -> Option<usize> 
 }
 
 fn apply_online(d: &mut RefDraft, o: &RefDraft) {
-    if o.title.is_some() {
+    // Only fill fields that local parsing (`.bib` / `.bbl` / inline
+    // `thebibliography`) did not already extract: overwriting a locally parsed
+    // year, author list, or venue with S2's record would mask real errors in
+    // the paper or inject preprint years (e.g. overwriting ICLR 2024 with 2023).
+    if d.title.is_none() && o.title.is_some() {
         d.title = o.title.clone();
     }
-    if !o.authors.is_empty() {
-        d.authors = o.authors.clone();
+    if d.authors.is_empty() && !o.authors.is_empty() {
+        // Guard against S2 substituting an institutional group name (e.g.
+        // "Alibaba Token Foundry") when `d.raw` explicitly lists individual
+        // authors.
+        let single_group_conflicts_raw = o.authors.len() == 1
+            && d.raw.as_deref().is_some_and(|raw| {
+                let lead = raw.split('.').next().unwrap_or("");
+                let author_lower = o.authors[0].to_lowercase();
+                let lead_lower = lead.to_lowercase();
+                lead.contains(',')
+                    && !author_lower
+                        .split_whitespace()
+                        .last()
+                        .is_some_and(|tok| tok.len() >= 2 && lead_lower.contains(tok))
+            });
+        if !single_group_conflicts_raw {
+            d.authors = o.authors.clone();
+        }
     }
-    if o.year.is_some() {
+    if d.year.is_none() && o.year.is_some() {
         d.year = o.year;
     }
-    if o.venue.is_some() {
+    if d.venue.is_none() && o.venue.is_some() {
         d.venue = o.venue.clone();
     }
     if d.doi.is_none() {
-        d.doi = o.doi.clone();
+        // Avoid copying S2's synthetic arXiv DataCite DOI (`10.48550/arXiv.*`)
+        // onto entries that never cited a DOI: `d.arxiv_id` already carries
+        // the arXiv identifier, and injecting an arXiv DOI produces false
+        // version-mismatch warnings against published conference DOIs.
+        let is_arxiv_doi = o.doi.as_deref().is_some_and(|doi| {
+            doi.trim()
+                .to_ascii_lowercase()
+                .starts_with("10.48550/arxiv.")
+        });
+        if !is_arxiv_doi {
+            d.doi = o.doi.clone();
+        }
     }
     if d.arxiv_id.is_none() {
         d.arxiv_id = o.arxiv_id.clone();

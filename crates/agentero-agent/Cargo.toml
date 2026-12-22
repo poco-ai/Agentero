@@ -1,0 +1,49 @@
+[package]
+name = "agentero-agent"
+# Keep in lockstep with `agentero`: `install::app_version()` reads
+# `CARGO_PKG_VERSION` to match managed/bundled CLI binaries against the app.
+version = "0.20.5"
+edition = "2021"
+description = "Tauri-independent BYOA ACP agent engine, registry, session pool, swarm manager, and CLI installer"
+authors = ["you"]
+license = "MIT"
+publish = false
+
+[dependencies]
+agentero-core = { path = "../agentero-core" }
+agentero-harness = { path = "../agentero-harness" }
+# session/load replay relies on the SDK's notification/response ordering.
+agent-client-protocol = { version = "5.9.0", features = ["process", "unstable_end_turn_token_usage", "unstable_session_fork", "unstable_session_cursors"] }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+dirs = { workspace = true }
+flate2 = { workspace = true }
+futures-util = { workspace = true }
+hex = { workspace = true }
+log = { workspace = true }
+reqwest = { workspace = true, features = ["json", "rustls", "query", "form", "socks", "multipart", "cookies"] }
+semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+specta = { workspace = true, features = ["chrono04"] }
+tar = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "rt", "rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
+tokio-util = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true, features = ["serde"] }
+walkdir = { workspace = true }
+which = { workspace = true }
+zip = { workspace = true }
+# Read Dsh's existing compressed transcripts when its ACP bridge cannot replay them.
+zstd = { version = "0.14.5", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+encoding_rs = "0.8.44"
+winreg = { workspace = true }
+
+[dev-dependencies]
+# `start_paused` virtual clock for stream coalescer / throttle unit tests.
+tokio = { workspace = true, features = ["test-util", "macros"] }

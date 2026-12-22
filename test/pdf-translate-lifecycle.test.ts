@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeTranslateRefresh } from "@/components/viewer/pdf/hooks/use-pdf-marks-io";
 import { usePdfSelectionTranslate } from "@/components/viewer/pdf/hooks/use-pdf-selection-translate";
 import { createTranslateRecord } from "@/lib/pdf/translate/io";
-import type { RunSelectionTranslateOptions } from "@/lib/pdf/translate/run-selection";
 import { parsePdfTranslateRecord } from "@/lib/pdf/translate/schema";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+import type { RunSelectionTranslateOptions } from "@/lib/translate/selection/run-selection";
 
 const mocks = vi.hoisted(() => ({
 	write: vi.fn<(...args: unknown[]) => Promise<void>>(),
@@ -21,6 +21,7 @@ vi.mock("react", async (importOriginal) => ({
 	useCallback: (callback: unknown) => callback,
 	useRef: (value: unknown) => ({ current: value }),
 	useState: (value: unknown) => [value, vi.fn()],
+	useLayoutEffect: (effect: () => void) => effect(),
 	useEffect: (effect: () => (() => void) | undefined) => {
 		const cleanup = effect();
 		if (cleanup) mocks.cleanups.push(cleanup);
@@ -30,7 +31,7 @@ vi.mock("react-i18next", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react-i18next")>()),
 	useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notify }));
+vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notify }));
 vi.mock("@/lib/agent", () => ({
 	cancelAgentRun: mocks.cancel,
 	disposeAgentRun: ({ disposedRef }: { disposedRef: { current: boolean } }) => {
@@ -59,7 +60,8 @@ function harness(sourcePdfKey?: string) {
 	const protectedIds = { current: new Set<string>() };
 	// biome-ignore lint/correctness/useHookAtTopLevel: React hooks are mocked to exercise callback logic without mounting.
 	const hook = usePdfSelectionTranslate({
-		isActive: true,
+		selection: { interactive: true, selectionMenu: null, isSelecting: false },
+		autoTranslate: false,
 		paperAbsPath: "D:/vault/papers/test",
 		paperRelPath: "papers/test",
 		sourcePdfKey,
@@ -85,7 +87,7 @@ function harness(sourcePdfKey?: string) {
 			];
 			return merged;
 		},
-		openCard: vi.fn(),
+		cards: { openCard: vi.fn(), hideActiveCard: vi.fn(), activeCard: null },
 		activeSessionRef: { current: null },
 	});
 	const start = () => {

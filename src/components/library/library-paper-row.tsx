@@ -17,6 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import type { ReadingHeatmap } from "@/lib/paper/reading-heatmap";
+import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import type { LibraryColumnPref } from "@/lib/settings";
 
 type LibraryPaperRowProps = {
@@ -24,9 +25,18 @@ type LibraryPaperRowProps = {
 	index: number;
 	row: PaperRow;
 	heat: ReadingHeatmap | undefined;
+	progress: PaperReadingProgress | undefined;
 	visibleColumns: LibraryColumnPref[];
 	/** Stable `t` + `onCellCopy` pair shared by all rows (memo friendly). */
-	ctx: Pick<CellCtx, "t" | "onCellCopy" | "easyScholarRanks" | "dateFormat">;
+	ctx: Pick<
+		CellCtx,
+		| "t"
+		| "onCellCopy"
+		| "easyScholarRanks"
+		| "dateFormat"
+		| "progressShowText"
+		| "onToggleFinished"
+	>;
 	/** Selection mode: draw the leading checkbox cell. */
 	showSelection: boolean;
 	selected: boolean;
@@ -47,6 +57,7 @@ export const LibraryPaperRow = memo(function LibraryPaperRow({
 	index,
 	row,
 	heat,
+	progress,
 	visibleColumns,
 	ctx,
 	showSelection,
@@ -63,7 +74,10 @@ export const LibraryPaperRow = memo(function LibraryPaperRow({
 		onCellCopy: ctx.onCellCopy,
 		easyScholarRanks: ctx.easyScholarRanks,
 		dateFormat: ctx.dateFormat,
+		progressShowText: ctx.progressShowText,
 		heat,
+		progress,
+		onToggleFinished: ctx.onToggleFinished,
 		tags: row.tags,
 	};
 	return (

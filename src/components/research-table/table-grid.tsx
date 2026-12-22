@@ -16,7 +16,7 @@ import "@glideapps/glide-data-grid/dist/index.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FieldCellEditor } from "@/components/research-table/field-cell-editor";
 import { useGridTheme } from "@/components/research-table/use-grid-theme";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { researchTableErrorMessage } from "@/lib/research-table/errors";
 import {
 	type CellValue,

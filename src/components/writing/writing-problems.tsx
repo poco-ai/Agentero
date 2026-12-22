@@ -29,21 +29,19 @@ import {
 	type EditorDiagnostic,
 	SEVERITY_META,
 } from "@/components/viewer/text-editor-lint-footer";
-import { presentAgentComposer } from "@/lib/agent/composer-focus";
 import {
 	createSelectionContext,
 	pinSelection,
 } from "@/lib/agent/selection-store";
 import { basenameOf, normalizePath } from "@/lib/core/path";
-import { cancelTask } from "@/lib/core/tasks";
 import { cn } from "@/lib/core/utils";
+import { cancelTask } from "@/lib/jobs/tasks";
 import { type TexBuildSnapshot, texBuildStore } from "@/lib/tex/build-state";
 import { sortBySeverity } from "@/lib/tex/editor-diagnostic";
 import {
 	editorLintStore,
 	pendingEditorLineJump,
 } from "@/lib/tex/editor-lint-bridge";
-import { navigateTexSource } from "@/lib/tex/editor-navigation";
 import {
 	compileFailureHeadline,
 	type LogProblem,
@@ -56,6 +54,8 @@ import {
 	texBufferVersion,
 } from "@/lib/tex/project-index";
 import { type TexRequirement, texRequirements } from "@/lib/tex/requirements";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
 import { manuscriptDir } from "@/lib/writing/session";
 
 type Row = {

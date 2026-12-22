@@ -6,6 +6,7 @@ import { paperNotesDir } from "@/lib/workspace/paper-notes";
 import {
 	basenameOf,
 	createPlaceholderTab,
+	displayedPdfPath,
 	findCanonicalTab,
 	isCanonicalView,
 	normalizeTabPath,
@@ -382,6 +383,7 @@ export function seedTabs(
 		}
 		const next = { ...tab };
 		next[spec.seed] = content;
+		if (kind === "notes") next.notesMissing = false;
 		next[spec.dirty] = false;
 		if (kind === "notes" || kind === "markdown") next.markdownConflict = false;
 		if (bump) next[spec.key] = tab[spec.key] + 1;
@@ -404,7 +406,7 @@ export function refreshPdfTab(
 	const key = normalizeTabPath(absPath);
 	return prev.map((t) => {
 		if (
-			normalizeTabPath(t.path) === key &&
+			normalizeTabPath(displayedPdfPath(t)) === key &&
 			viewerModeSpec(t.mode).resource === "pdf" &&
 			!t.texCompiling
 		) {
@@ -473,6 +475,7 @@ export function syncTabSeedsForPath(
 	return prev.map((tab) => {
 		const notes = Boolean(tab.notesPath && pathKey(tab.notesPath) === norm);
 		if (!notes && pathKey(tab.path) !== norm) return tab;
+		if (notes && tab.notesMissing) tab = { ...tab, notesMissing: false };
 		const seed = notes ? "notesSeed" : "markdownSeed";
 		const dirty = notes ? tab.notesDirty : tab.markdownDirty;
 		const key = notes ? "notesKey" : "seedKey";

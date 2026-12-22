@@ -12,8 +12,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { cn } from "@/lib/core/utils";
+import type { PaperSearchDraftGroup } from "@/lib/paper/library-store";
 import type { PaperSearchCandidate } from "@/lib/paper/lookup";
-import type { PaperSearchDraftGroup } from "@/lib/shell/ui-store";
 
 /** Shows the head of the title-search queue; picking one imports it. */
 export function PaperSearchDialog({

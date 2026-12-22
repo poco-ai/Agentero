@@ -1,7 +1,8 @@
 import type { AgentEffortChoice } from "@/lib/agent/api";
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const EFFORT_PREF_KEY = "agentero-agent-reasoning-effort-pref";
+const EFFORT_PREF_KEY = STORAGE_KEYS.agentReasoningEffort;
 
 // ACP has no universal strength ordering. Keep in sync with session/config.rs.
 const EFFORT_ORDER = [

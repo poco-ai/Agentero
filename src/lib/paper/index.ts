@@ -26,15 +26,6 @@ export {
 	paperVisibleChildren,
 } from "@/lib/paper/children";
 export {
-	collectPaperFoldersFromTree,
-	detectPaperDirectory,
-	directoryHasPaperMarkers,
-	isPaperDirectory,
-	paperDeleteDescent,
-	paperDirFromPath,
-	resolvePapersParentDir,
-} from "@/lib/paper/detect";
-export {
 	loadPaperMetadata,
 	loadPaperOpenBundle,
 	type PaperOpenBundle,
@@ -101,3 +92,12 @@ export type {
 	PaperMetadata,
 	PaperTag,
 } from "@/lib/paper/types";
+export {
+	collectPaperFoldersFromTree,
+	detectPaperDirectory,
+	directoryHasPaperMarkers,
+	isPaperDirectory,
+	paperDeleteDescent,
+	paperDirFromPath,
+	resolvePapersParentDir,
+} from "@/lib/vault/paper-folders";

@@ -19,16 +19,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { AlphaXivFolder, AlphaXivFolderPaper } from "@/generated/bindings";
+import { commands } from "@/generated/bindings";
 import { useLibraryStore } from "@/hooks/use-app-stores";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import i18n from "@/i18n";
-import type { AlphaXivFolder, AlphaXivFolderPaper } from "@/lib/core/bindings";
-import { commands } from "@/lib/core/bindings";
 import { errorText } from "@/lib/core/error";
-import { type ApiError, callApi } from "@/lib/core/ipc";
-import { notifyError, notifySuccess, notifyWarning } from "@/lib/core/notify";
 import { hasSecret } from "@/lib/core/secret-mask";
-import { isMobileApp, isTauri } from "@/lib/core/tauri";
 import { cn } from "@/lib/core/utils";
 import {
 	type AlphaXivImportPlanItem,
@@ -37,16 +34,23 @@ import {
 	alphaXivRowKey,
 	arxivMatchKey,
 	formatAlphaXivAddedAt,
-	importAlphaXivPlan,
 	libraryArxivIds,
 	planAlphaXivImport,
 } from "@/lib/paper/alphaxiv-import";
 import { libraryStore } from "@/lib/paper/library-store";
+import { type ApiError, callCommand } from "@/lib/platform/ipc";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 import { openPaper } from "@/lib/workspace/actions";
+import { importAlphaXivPlan } from "@/lib/workspace/papers/alphaxiv-import";
 
 type FolderNode = { folder: AlphaXivFolder; depth: number };
 
@@ -291,7 +295,7 @@ export function AlphaXivImportDialog({
 			return;
 		}
 		setLoading(true);
-		void callApi(() => commands.alphaxivListFolders(), {
+		void callCommand(() => commands.alphaxivListFolders(), {
 			fallback: i18n.t("sidebar:alphaxivImport.loadFailed"),
 		})
 			.then((loaded) => {

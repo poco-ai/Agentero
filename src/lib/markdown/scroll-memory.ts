@@ -13,9 +13,10 @@
  * does not clamp the view to the bottom.
  */
 
-import { readJsonStorage, writeJsonStorage } from "@/lib/core/storage";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const STORAGE_KEY = "agentero-md-scroll";
+const STORAGE_KEY = STORAGE_KEYS.markdownScroll;
 export const MARKDOWN_SCROLL_MEMORY_LIMIT = 64;
 const SAVE_MS = 400;
 

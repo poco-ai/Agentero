@@ -13,16 +13,16 @@ import {
 	useWritingProjectRelative,
 } from "@/hooks/use-writing-project";
 import { errorText } from "@/lib/core/error";
-import { notifyError } from "@/lib/core/notify";
+import { notifyError } from "@/lib/platform/notify";
+import {
+	parseWritingManifest,
+	writeWritingManifest,
+} from "@/lib/vault/writing-manifest";
 import {
 	readLegacyWritingGitHubSyncConfig,
 	writeWritingGitHub,
 	writingGitHubLinkFromConfig,
 } from "@/lib/writing/github";
-import {
-	parseWritingManifest,
-	writeWritingManifest,
-} from "@/lib/writing/project-manifest";
 import { writeWritingSyncPrefs } from "@/lib/writing/sync-prefs";
 import { bumpWritingTreeRevision } from "@/lib/writing/tree-target";
 import { uploadWritingProject } from "@/lib/writing/upload";
@@ -67,9 +67,6 @@ export function WritingSyncTab({
 					intervalMinutes: next.intervalMinutes,
 				});
 			}
-			// Writes in this window do not fire a real storage event, but older
-			// consumers still read the legacy key while a project is loading.
-			window.dispatchEvent(new Event("storage"));
 			await uploadWritingProject(projectRelative, link);
 		} catch (error) {
 			notifyError(errorText(error));

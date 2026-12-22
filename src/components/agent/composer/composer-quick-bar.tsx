@@ -1,3 +1,4 @@
+import { useComposerQuickActions } from "@/hooks/use-app-stores";
 /**
  * Below-composer Quick Actions bar. Renders user-configured prompts, skills,
  * commands, and pinned built-in "+" entries in a single compact horizontally
@@ -40,7 +41,6 @@ import {
 	type ComposerPromptQuickAction,
 	isBuiltinQuickAction,
 	isBuiltinQuickActionModified,
-	useComposerQuickActions,
 } from "@/lib/agent/composer-quick-actions";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { cn } from "@/lib/core/utils";

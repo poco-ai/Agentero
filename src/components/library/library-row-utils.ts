@@ -9,9 +9,9 @@ import {
 	customPropertiesStore,
 	propertyType,
 } from "@/lib/paper/custom-properties-store";
-import type { EasyScholarRankId } from "@/lib/paper/easy-scholar-ranks";
 import { publicationDateSortKey } from "@/lib/paper/publication-date";
 import type { ReadingHeatmap } from "@/lib/paper/reading-heatmap";
+import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import {
 	editablePaperTags,
 	type PaperTag,
@@ -23,6 +23,7 @@ import type {
 	LibraryColumnPref,
 	LibraryDateFormat,
 } from "@/lib/settings";
+import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 export type BuiltinLibraryColumnKey =
 	import("@/lib/settings").BuiltinLibraryColumnKey;
@@ -63,7 +64,8 @@ export type PaperRow = {
 	tags: PaperTag[];
 	searchText: string;
 	tagSearch: string;
-	sort: Record<SortKey, string | number>;
+	/** Missing keys (progress) are compared by the caller that owns them. */
+	sort: Partial<Record<SortKey, string | number>>;
 };
 
 /**
@@ -159,7 +161,10 @@ export function comparePaperRows(
 	const av = a.sort[key];
 	const bv = b.sort[key];
 	let cmp = 0;
-	if (typeof av === "number" && typeof bv === "number") {
+	if (av === undefined || bv === undefined) {
+		// A key this row does not carry sorts after the ones that do.
+		cmp = av === bv ? 0 : av === undefined ? 1 : -1;
+	} else if (typeof av === "number" && typeof bv === "number") {
 		// Equal missing values (-Infinity) must still use the stable tie-break.
 		cmp = av === bv ? 0 : av - bv;
 	} else {
@@ -225,6 +230,24 @@ export function setDateColumnFormat(
 	});
 }
 
+/** Whether the progress column shows the reading-state label (`false` when unset). */
+export function getProgressColumnShowText(cols: LibraryColumnPref[]): boolean {
+	return cols.find((c) => c.key === "progress")?.showText === true;
+}
+
+/** Toggle the progress-column label without disturbing width/visibility. */
+export function setProgressColumnShowText(
+	cols: LibraryColumnPref[],
+	showText: boolean,
+): LibraryColumnPref[] {
+	return cols.map((c) => {
+		if (c.key !== "progress") return c;
+		if (showText) return { ...c, showText: true };
+		const { showText: _, ...rest } = c;
+		return rest;
+	});
+}
+
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */
 export type CellT = (key: string, options?: Record<string, unknown>) => string;
 
@@ -232,11 +255,17 @@ export type CellCtx = {
 	t: CellT;
 	onCellCopy: (text: string | null | undefined, label: string) => void;
 	heat: ReadingHeatmap | undefined;
+	/** How far this paper's PDF has been read; `undefined` when never opened. */
+	progress: PaperReadingProgress | undefined;
+	/** Mark this paper finished / unfinished (absent on read-only surfaces). */
+	onToggleFinished?: (paper: PaperLibraryRow, finished: boolean) => void;
 	tags: PaperTag[];
 	/** EasyScholar rank systems enabled in settings (display filter). */
 	easyScholarRanks: readonly EasyScholarRankId[];
 	/** Display format for the publication date column (sorting is unchanged). */
 	dateFormat: LibraryDateFormat;
+	/** Show the reading-state label beside the leading status icon. */
+	progressShowText: boolean;
 };
 
 export type ColumnDef = {

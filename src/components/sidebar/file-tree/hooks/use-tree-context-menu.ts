@@ -11,7 +11,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
-import { notifyError } from "@/lib/core/notify";
 import {
 	isPaperDirectory,
 	isPapersRoot,
@@ -20,9 +19,9 @@ import {
 	paperNeedsAssetDownload,
 } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
-import { removeZoteroReference } from "@/lib/paper/library-actions";
+import { notifyError } from "@/lib/platform/notify";
 import { PLAZA_SOURCES, PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
-import { getSettings, patchSettings } from "@/lib/settings/react-store";
+import { getSettings, patchSettings } from "@/lib/settings/store";
 import {
 	type FileNode,
 	joinVaultPath,
@@ -38,6 +37,7 @@ import {
 	addFilePathToChat,
 	copyFilePath,
 } from "@/lib/workspace/file-path-actions";
+import { removeZoteroReference } from "@/lib/workspace/papers/actions";
 import { isTexPath } from "@/lib/workspace/viewer";
 import type { TreeContextMenuPortalProps } from "../tree-context-menu";
 import { pathKey, VAULT_ROOT_LABEL_KEY, vaultRootFace } from "../tree-helpers";

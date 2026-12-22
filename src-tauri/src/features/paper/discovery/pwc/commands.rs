@@ -4,7 +4,7 @@
 //! id, the Host resolves it against the public API and commits through the same
 //! dedupe → shell → catalog → assets pipeline as the 魔棒.
 
-use crate::core::error::{map_err, ApiResult};
+use crate::core::error::CommandError;
 use crate::core::fs::resolve_vault;
 use crate::features::paper::catalog::CapsCache;
 use crate::features::paper::import::paper_import::PaperCommitResult;
@@ -27,10 +27,10 @@ pub async fn paper_pwc_import(
     app: tauri::AppHandle,
     cache: tauri::State<'_, CapsCache>,
     args: PwcImportArgs,
-) -> Result<ApiResult<PaperCommitResult>, String> {
+) -> Result<PaperCommitResult, CommandError> {
     let vault = match resolve_vault(&args.vault_path) {
         Ok(vault) => vault,
-        Err(error) => return Ok(map_err(error)),
+        Err(error) => return Err(CommandError::from(error)),
     };
     let host_app = crate::features::host_hooks::wrap(&app);
     let note_mode = crate::features::paper::import::note_mode_from_app(&app);
@@ -56,10 +56,14 @@ pub async fn paper_pwc_import(
             // DownloadAssets runner, so queue the layout follow-up (+ optional
             // import translation) here for new papers with a local PDF.
             if crate::features::paper::import::commit_needs_layout_follow_up(&commit) {
-                crate::features::jobs::spawn_layout_after_import(Some(&app), &vault, &commit.path);
+                crate::features::paper::import::job_runners::spawn_layout_after_import(
+                    Some(&app),
+                    &vault,
+                    &commit.path,
+                );
             }
-            Ok(ApiResult::ok(commit))
+            Ok(commit)
         }
-        Err(error) => Ok(map_err(error)),
+        Err(error) => Err(CommandError::from(error)),
     }
 }

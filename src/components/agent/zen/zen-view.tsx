@@ -27,26 +27,22 @@ import {
 	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
 } from "@/components/sidebar/tree-row-styles";
+import { AgentSessionScopeContext } from "@/hooks/use-agent-scope";
 import {
 	useLibraryStore,
 	useSettings,
 	useVaultStore,
+	useZenStore,
 } from "@/hooks/use-app-stores";
-import { AgentSessionScopeContext } from "@/lib/agent/agent-session-store";
 import type { AcpSessionInfo } from "@/lib/agent/api";
-import { focusAgentComposer } from "@/lib/agent/composer-focus";
-import { focusOwnedAgentSession } from "@/lib/agent/open-owned-session";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
-import {
-	useZenStore,
-	type ZenSlot,
-	zenScopeId,
-	zenStore,
-} from "@/lib/agent/zen-store";
+import { type ZenSlot, zenScopeId, zenStore } from "@/lib/agent/zen-store";
 import { cn } from "@/lib/core/utils";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
+import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 import { openSidebarCitation } from "@/lib/workspace/sidebar-citations";
 import { useZenHarnessHistory } from "./use-zen-history";
 

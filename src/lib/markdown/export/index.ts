@@ -25,7 +25,7 @@ export type {
 	MarkdownExportPaperHeader,
 	MarkdownExportRequest,
 	MarkdownExportResult,
-	MarkdownExportSurfaceComponent,
+	MarkdownExportSurfaceMount,
 	MarkdownExportSurfaceProps,
 	ResolvePaperHeaderInput,
 } from "@/lib/markdown/export/types";

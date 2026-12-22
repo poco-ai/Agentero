@@ -15,11 +15,11 @@ vi.mock("@/i18n", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/lib/core/error", () => ({
 	errorText: (error: unknown) => String(error),
 }));
-vi.mock("@/lib/core/notify", () => ({ notifyError: mocks.notifyError }));
-vi.mock("@/lib/plaza/mention-open", () => ({
+vi.mock("@/lib/platform/notify", () => ({ notifyError: mocks.notifyError }));
+vi.mock("@/lib/workspace/actions/plaza-mention", () => ({
 	openPlazaMentionPath: mocks.openPlazaMentionPath,
 }));
-vi.mock("@/lib/shell/sidebar-tabs", () => ({
+vi.mock("@/lib/workspace/sidebar-tabs", () => ({
 	openOrActivateSidebarTarget: mocks.openOrActivateSidebarTarget,
 	focusSidebarFilesPath: mocks.focusSidebarFilesPath,
 }));
@@ -38,7 +38,7 @@ vi.mock("@/lib/workspace/sidebar-files", () => ({
 	sidebarVaultRelative: mocks.sidebarVaultRelative,
 }));
 
-import { openMentionTarget } from "@/lib/agent/mention-open";
+import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 
 const notesFile = { markdown: "# Notes" };
 const pdfFile = { pdfBytes: new ArrayBuffer(0) };

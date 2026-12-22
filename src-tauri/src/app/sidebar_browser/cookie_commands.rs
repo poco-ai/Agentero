@@ -1,6 +1,4 @@
 use serde::{Deserialize, Serialize};
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-use tauri::Emitter;
 use tauri::WebviewWindow;
 
 #[derive(Deserialize, specta::Type)]
@@ -82,10 +80,12 @@ pub async fn sidebar_browser_cookie_command(
     window: WebviewWindow,
     view_id: String,
     command: BrowserCookieCommand,
-) -> Result<BrowserCookieResult, String> {
+) -> Result<BrowserCookieResult, crate::core::error::CommandError> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        desktop::execute(window, view_id, command).await
+        desktop::execute(window, view_id, command)
+            .await
+            .map_err(Into::into)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -452,9 +452,13 @@ pub(super) mod desktop {
                     finishing: false,
                 });
                 let active = ActiveImport;
-                let _ = window.emit(
-                    "cookie-import:progress",
-                    serde_json::json!({"id": id, "done": 0, "total": total}),
+                let _ = crate::app::events_contract::emit_global(
+                    window.app_handle(),
+                    &crate::app::events_contract::CookieImportProgressEvent {
+                        id: id.clone(),
+                        done: 0,
+                        total,
+                    },
                 );
                 let mut imported = 0;
                 let mut imported_domains = BTreeSet::new();
@@ -494,9 +498,13 @@ pub(super) mod desktop {
                     if let Some(p) = progress().as_mut() {
                         p.done = imported;
                     }
-                    let _ = window.emit(
-                        "cookie-import:progress",
-                        serde_json::json!({"id": id, "done": imported, "total": total}),
+                    let _ = crate::app::events_contract::emit_global(
+                        window.app_handle(),
+                        &crate::app::events_contract::CookieImportProgressEvent {
+                            id: id.clone(),
+                            done: imported,
+                            total,
+                        },
                     );
                 }
                 if let Some(p) = progress().as_mut() {
@@ -515,12 +523,16 @@ pub(super) mod desktop {
                 }
                 let failure = failure.or_else(|| reloaded.err());
                 drop(active);
-                let _ = window.emit(
-                    "cookie-import:finished",
-                    serde_json::json!({
-                        "id": id, "cancelled": cancelled, "imported": imported, "skipped": skipped,
-                        "failed": usize::from(failure.is_some()), "error": failure,
-                    }),
+                let _ = crate::app::events_contract::emit_global(
+                    window.app_handle(),
+                    &crate::app::events_contract::CookieImportFinishedEvent {
+                        id,
+                        error: failure.clone(),
+                        cancelled,
+                        imported,
+                        skipped,
+                        failed: usize::from(failure.is_some()),
+                    },
                 );
                 if let Some(error) = failure {
                     return Err(error);

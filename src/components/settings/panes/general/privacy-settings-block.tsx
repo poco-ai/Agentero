@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { clearUsage } from "@/lib/activity";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/core/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import type { AppSettings } from "@/lib/settings";
 
 export function PrivacySettingsBlock({

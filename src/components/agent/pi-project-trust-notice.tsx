@@ -1,8 +1,8 @@
 import { Loader2, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { usePiProjectTrust } from "@/components/agent/hooks/use-pi-project-trust";
+import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { Button } from "@/components/ui/button";
-import { QuietIconButton } from "@/components/ui/quiet-icon-button";
 import type { AgentTemplate } from "@/lib/agent";
 
 /**

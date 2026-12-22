@@ -1,4 +1,4 @@
-import { AsyncQueuer } from "@tanstack/react-pacer";
+import { AsyncQueuer } from "@tanstack/pacer";
 import { stat } from "@tauri-apps/plugin-fs";
 import { LruCache } from "@/lib/core/lru-cache";
 import { normalizeLocalPath } from "@/lib/core/path";
