@@ -253,23 +253,6 @@ export async function saveReadingProgress(
 	}
 }
 
-/** Mark a paper finished, or back to unfinished. Pages read are kept. */
-export async function setPaperReadingFinished(
-	vaultPath: string,
-	path: string,
-	finished: boolean,
-): Promise<PaperReadingProgress | null> {
-	if (!isTauri()) return null;
-	const { isRemoteVaultHandle } = await import(
-		"@/lib/vault/remote/remote-vault"
-	);
-	if (isRemoteVaultHandle(vaultPath)) return null;
-	return await callCommand(
-		() => commands.paperReadingFinishedSet({ vaultPath, path, finished }),
-		{ fallback: "paper_reading_finished_set failed" },
-	);
-}
-
 export type { TrashResult };
 
 /**
@@ -374,9 +357,8 @@ export async function copyPaperFolder(
 	);
 }
 
-/**
- * Mark paper as read / unread after paper-reader workflow (catalog authority).
- */ export async function setPaperIsRead(
+/** Set the shared catalog read mark, independent of PDF page progress. */
+export async function setPaperIsRead(
 	vaultPath: string,
 	path: string,
 	isRead: boolean,

@@ -185,8 +185,8 @@ function ReadingProgressCell({
 	paper: PaperLibraryRow;
 	ctx: CellCtx;
 }) {
-	const state = readingState(ctx.progress);
-	const fraction = readingFraction(ctx.progress);
+	const state = readingState(ctx.progress, paper.is_read);
+	const fraction = readingFraction(ctx.progress, paper.is_read);
 	const pages =
 		state === "reading" && ctx.progress && ctx.progress.pageCount > 0
 			? ctx.t("papersLibrary.progressPages", {

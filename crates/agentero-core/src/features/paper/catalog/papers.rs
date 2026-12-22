@@ -439,7 +439,9 @@ pub(super) fn publish_copy(
         let record = get_conn(&tx, from)?;
         let cataloged = record.is_some();
         if let Some(record) = record {
-            upsert_conn(&tx, &record.at_path(to))?;
+            let mut copy = record.at_path(to);
+            copy.is_read = false;
+            upsert_conn(&tx, &copy)?;
             tx.execute("INSERT INTO pdf_page_counts(path,page_count) SELECT ?1,page_count FROM pdf_page_counts WHERE path=?2",[to,from])?;
         }
         publish()?;
@@ -469,9 +471,9 @@ pub(crate) fn restore_paper(
         }
         if let Some(p) = progress {
             tx.execute(
-                "INSERT INTO paper_reading_progress(path,current_page,furthest_page,page_count,finished,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(path) DO NOTHING",
-                params![path,p.current_page,p.furthest_page,p.page_count,p.finished,p.updated_at],
+                "INSERT INTO paper_reading_progress(path,current_page,furthest_page,page_count,updated_at)
+                 VALUES (?1,?2,?3,?4,?5) ON CONFLICT(path) DO NOTHING",
+                params![path,p.current_page,p.furthest_page,p.page_count,p.updated_at],
             )?;
         }
         if let Some(count) = pages {

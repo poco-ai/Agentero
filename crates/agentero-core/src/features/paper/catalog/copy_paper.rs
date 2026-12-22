@@ -101,6 +101,8 @@ mod tests {
     #[test]
     fn duplicates_files_catalog_row_and_page_counts() {
         let root = fixture();
+        papers::set_is_read(root.path(), "papers/inbox/demo", true).unwrap();
+        super::super::record_reading_progress(root.path(), "papers/inbox/demo", 3, 5).unwrap();
         let copied = copy_paper_under(root.path(), "papers/inbox/demo", "papers/archive").unwrap();
         assert_eq!(copied.new_rel, "papers/archive/demo");
         assert!(copied.cataloged);
@@ -114,7 +116,13 @@ mod tests {
             let row = papers::get_by_path(root.path(), rel).unwrap().unwrap();
             assert_eq!(row.id, "demo");
             assert_eq!(row.title, "Demo");
+            assert_eq!(row.is_read, rel == "papers/inbox/demo");
         }
+        assert!(
+            super::super::get_reading_progress(root.path(), "papers/archive/demo")
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             papers::get_page_count(root.path(), "papers/archive/demo").unwrap(),
             Some(5)

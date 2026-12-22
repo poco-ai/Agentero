@@ -1,16 +1,12 @@
 /**
  * Reading progress for the open vault, shared by the PDF viewer (which
- * records pages) and the library / file tree (which show them). The catalog
+ * records pages) and the library (which shows them). The catalog
  * is authoritative; this store is the in-memory mirror that keeps the two
  * surfaces in step without a refetch per page turn.
  */
 import { createStore } from "zustand/vanilla";
 import { matchesVault } from "@/lib/core/path";
-import {
-	listReadingProgress,
-	saveReadingProgress,
-	setPaperReadingFinished,
-} from "@/lib/paper/api";
+import { listReadingProgress, saveReadingProgress } from "@/lib/paper/api";
 import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import { currentVaultSession } from "@/lib/vault/store";
 
@@ -61,9 +57,8 @@ async function updateProgress(
 }
 
 /**
- * Load every paper's progress for a vault. Surfaces that only display it
- * (the file tree) call this once; the Library passes `force` when it comes
- * back into focus so a paper read elsewhere shows up.
+ * Load every paper's progress for a vault. The Library passes `force` when it
+ * comes back into focus so pages read elsewhere show up.
  */
 export async function loadReadingProgress(
 	vaultPath: string,
@@ -103,16 +98,5 @@ export async function recordReadingProgress(
 ): Promise<void> {
 	return updateProgress(vaultPath, path, () =>
 		saveReadingProgress(vaultPath, path, currentPage, pageCount),
-	);
-}
-
-/** Mark a paper finished / unfinished and mirror the result. */
-export async function setReadingFinished(
-	vaultPath: string,
-	path: string,
-	finished: boolean,
-): Promise<void> {
-	return updateProgress(vaultPath, path, () =>
-		setPaperReadingFinished(vaultPath, path, finished),
 	);
 }
