@@ -12436,6 +12436,8 @@ export type ZoteroSyncResult = {
 	notesPulled: number,
 	annotationsPulled: number,
 	notesPushed: number,
+	/**  Agentero-marked notes whose item key was rewritten so Zotero can upload them. */
+	keysRepaired: number,
 	linkageBackfilled: number,
 	conflicts: SyncConflict[],
 	errors: string[],
