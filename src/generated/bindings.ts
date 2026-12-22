@@ -928,6 +928,7 @@ export const commands = {
 	/** Replace only the exact PDF revision the outline editor read. */
 	pdfSaveBookmarks: (path: string, expectedHash: string, bytesBase64: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_bookmarks", { path, expectedHash, bytesBase64 }, options)),
 	pdfSaveAnnotations: (vaultPath: string, path: string, expected: string | null, data: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_annotations", { vaultPath, path, expected, data }, options)),
+	pdfOcrRead: (vaultPath: string, path: string, page: number | null, query: string | null, caseSensitive: boolean, wholeWord: boolean, options?: InvokeOptions) => typedError<OcrRead, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_ocr_read", { vaultPath, path, page, query, caseSensitive, wholeWord }, options)),
 	/**
 	 * Ensure `host` may be served by the `agentero-web` proxy before its viewer
 	 * frame loads.
@@ -7448,6 +7449,18 @@ export type NodeInstallResult_Serialize = {
 
 export type NotesTemplateSeedResult = {
 	created: boolean,
+};
+
+export type OcrRead = {
+	scansOnly: boolean,
+	slices: OcrSlice[],
+};
+
+export type OcrSlice = {
+	pageIndex: number,
+	text: string,
+	start: number,
+	boxes: ([number, number, number, number])[],
 };
 
 export type OpenInTerminalResult = {

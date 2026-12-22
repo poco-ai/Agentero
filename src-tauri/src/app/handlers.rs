@@ -368,6 +368,7 @@ macro_rules! desktop_commands {
             crate::features::pdf::export::commands::export_system_cjk_font,
             crate::features::pdf::bookmarks::pdf_save_bookmarks,
             crate::features::pdf::annotations::pdf_save_annotations,
+            crate::features::pdf::ocr::pdf_ocr_read,
             crate::features::web::commands::web_proxy_allow_host,
             crate::features::web::commands::web_proxy_resolve_image,
             crate::features::web::commands::html_preview_grant,
