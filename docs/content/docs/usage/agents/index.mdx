@@ -1,13 +1,15 @@
 ---
-title: 接上你电脑上的 Agent
-description: Agentero 接你电脑上已登录的 Agent（如 Claude Code、Codex），设置权限后就能提问。
+title: 选一个 Agent 开始提问
+description: 用内置的 Agentero，或接你电脑上已登录的 Claude Code、Codex；设置权限后就能提问。
 ---
 
-Agentero 不内置 AI，它接你电脑上已经登录的 Agent，比如 Claude Code、Codex。用哪个、数据怎么走，你决定。
+Agentero 自带一个 Agent，选个模型填上密钥就能用。也可以接你电脑上已经登录的 Agent，比如 Claude Code、Codex。用哪个、数据怎么走，你决定。
 
-[![设置 → Agent：本机 Agent 列表与就绪状态](/assets/screenshots/settings-agent.png)](/assets/screenshots/settings-agent.png)
+## 用内置的 Agentero
 
-## 连接 Agent
+不用另装 AI 助手。打开 **设置 → Agent**，在 **Agentero** 这一行选模型、填密钥就能问，详见[用内置 Agentero 提问](/usage/agents/builtin-agent/)。
+
+## 接电脑上已装的 Agent
 
 <Steps>
   <Step>
@@ -17,9 +19,11 @@ Agentero 不内置 AI，它接你电脑上已经登录的 Agent，比如 Claude 
     列表里找到你装好的 Agent：提示登录就先登录，提示安装就跟着装完。
   </Step>
   <Step>
-    状态变成 **就绪** 后，选它做默认 Agent。
+    这一行不再提示安装或登录后，选它做 **默认 Agent**。
   </Step>
 </Steps>
+
+[![设置 → Agent：本机 Agent 列表与就绪状态](/assets/screenshots/settings-agent.png)](/assets/screenshots/settings-agent.png)
 
 你会看到右侧 Agent 栏能发消息了。试一句「这篇论文要解决什么问题？」。
 
@@ -54,6 +58,8 @@ Agentero 不内置 AI，它接你电脑上已经登录的 Agent，比如 Claude 
 ## 继续探索
 
 <Cards>
+  <Card href="/usage/agents/builtin-agent/" title="用内置 Agentero 提问" description="不用另装 AI 助手，还能让它记住偏好、撤销改动。" />
+  <Card href="/usage/agents/model-key/" title="给内置 Agent 选模型和密钥" description="国际、国内、本地模型和自定义供应商，密钥填一次就好。" />
   <Card href="/usage/agents/ask-pdf/" title="在 PDF 上提问" description="选中原文划词提问，回答带出处时点一下跳回 PDF 核对。" />
   <Card href="/usage/agents/multi-paper/" title="对比多篇论文" description="用 @ 把多篇论文放进同一条消息，先筛摘要再决定读哪篇。" />
   <Card href="/usage/agents/sessions/" title="管理会话与 Agent 窗口" description="并排开多个会话，导出对话，回到论文时接回相关会话。" />
