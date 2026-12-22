@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { plainTexTitle } from "@/lib/core/plain-title";
 import { texTokenClass } from "@/lib/tex/highlight";
 import { latexFromClipboard } from "@/lib/tex/html-to-latex";
-import { plainTexTitle } from "@/lib/tex/plain-title";
 import { texRequirements } from "@/lib/tex/requirements";
 import {
 	bibliographyFilePath,

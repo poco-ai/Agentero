@@ -3,7 +3,7 @@
  * The outline uses these when the grammar only knows the standard headings.
  */
 
-import { plainTexTitle } from "@/lib/tex/plain-title";
+import { plainTexTitle } from "@/lib/core/plain-title";
 import { texSourceCode } from "@/lib/tex/source";
 
 export type CustomSection = {
