@@ -196,6 +196,7 @@ export async function translatePaperLayoutHeadless(opts: {
 			documentId: `headless-layout-repair-${opts.jobId}`,
 			force: true,
 			signal,
+			onJobProgress: ({ phase }) => report({ phase }),
 		});
 		layout = await readLayoutSidecar(opts.paperAbsPath);
 		signal?.throwIfAborted();
