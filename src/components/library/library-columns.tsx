@@ -439,16 +439,13 @@ export const COLUMN_META = {
 		labelKey: "papersLibrary.colRemark",
 		widthWeight: 18,
 		headerClassName: "min-w-[140px]",
-		render: (p, ctx) => (
+		render: (p) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
 				<TextCell
-					singleLinePaste
+					paperPath={p.path}
+					property={null}
 					disabled={isRemoteVaultHandle(getVaultPath())}
-					label={ctx.t("papersLibrary.colRemark")}
-					value={extractPaperRemark(p.extra) || undefined}
-					onCommit={(next, original) =>
-						setLibraryPaperRemark(p.path, next, original)
-					}
+					value={extractPaperRemark(p.extra)}
 				/>
 			</td>
 		),
@@ -462,15 +459,11 @@ import { TextCell } from "@/components/library/text-cell";
 import {
 	customPropertiesStore,
 	propertyType,
-	setPaperCustomProperty,
 } from "@/lib/paper/custom-properties-store";
-import {
-	extractPaperRemark,
-	setLibraryPaperRemark,
-} from "@/lib/paper/library-store";
+
+import { extractPaperRemark } from "@/lib/paper/library-store";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
-
 export function getColumnMeta(key: SortKey): ColumnDef {
 	if (Object.hasOwn(COLUMN_META, key)) {
 		return COLUMN_META[key as BuiltinLibraryColumnKey];
@@ -494,10 +487,8 @@ export function getColumnMeta(key: SortKey): ColumnDef {
 					<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
 						{propertyType(prop) === "text" ? (
 							<TextCell
-								label={prop.name}
-								onCommit={(next) =>
-									setPaperCustomProperty(p.path ?? "", prop.id, next)
-								}
+								paperPath={p.path ?? ""}
+								property={prop}
 								value={p.custom_props?.[prop.id]}
 							/>
 						) : (

@@ -227,11 +227,51 @@ mod tests {
 
     #[test]
     fn fill_only_empty_fields() {
-        let mut record = papers::PaperRecord::local_pdf("x".into(), "T".into()).at_path("papers/x");
-        record.paper_type = papers::PaperKind::Doi;
-        record.year = Some(2020);
-        record.doi = Some("10.1/keep".into());
-        record.openreview_url = Some("https://openreview.net/forum?id=keep".into());
+        let mut record = papers::PaperRecord {
+            path: "papers/x".into(),
+            id: "x".into(),
+            paper_type: papers::PaperKind::Doi,
+            title: "T".into(),
+            authors: vec![],
+            creators: None,
+            year: Some(2020),
+            date: None,
+            abstract_text: None,
+            tags: vec![],
+            arxiv_id: None,
+            doi: Some("10.1/keep".into()),
+            isbn: None,
+            issn: None,
+            pmid: None,
+            publication: None,
+            volume: None,
+            issue: None,
+            pages: None,
+            publisher: None,
+            place: None,
+            series: None,
+            language: None,
+            pdf_url: None,
+            html_url: None,
+            source_url: None,
+            code_repo: None,
+            openreview_url: Some("https://openreview.net/forum?id=keep".into()),
+            body_source: None,
+            body_quality: None,
+            bibtex_key: None,
+            citation_count: None,
+            zotero_item_type: None,
+            meta_source: None,
+            extra: None,
+            summary: None,
+            status: "completed".into(),
+            is_read: false,
+            zotero_item_id: None,
+            zotero_last_synced: None,
+            custom_props: Default::default(),
+            added_at: "t".into(),
+            updated_at: "t".into(),
+        };
         let mut meta = papers::PaperRecord::local_pdf("x".into(), "T".into());
         meta.paper_type = papers::PaperKind::Doi;
         meta.year = Some(2021);

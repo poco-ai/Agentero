@@ -1,5 +1,6 @@
 import {
 	Check,
+	ChevronDown,
 	Ellipsis,
 	FileText,
 	FolderOpen,
@@ -31,22 +32,31 @@ import {
 	folderSelectionKey,
 	paperSelectionKey,
 } from "@/components/library/library-selection";
+import { SelectCell } from "@/components/library/select-cell";
+import { TextCellEditor } from "@/components/library/text-cell";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useCustomProperties } from "@/hooks/use-app-stores";
 import { useInView } from "@/hooks/use-in-view";
+import { vaultPathKey } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
-import type { CustomProperty } from "@/lib/paper/custom-properties-store";
+import { propertyType } from "@/lib/paper/custom-properties-store";
 import { extractPaperRemark } from "@/lib/paper/library-store";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
 import { notifyError } from "@/lib/platform/notify";
+import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { revealInFileManager, revealInOsLabelKey } from "@/lib/vault/reveal";
@@ -93,7 +103,7 @@ function CoverFrame({
 }: {
 	children: (inView: boolean) => ReactNode;
 	flipped: boolean;
-	backValue: string;
+	backValue: ReactNode;
 	fieldId?: string;
 }) {
 	const ref = useRef<HTMLDivElement>(null);
@@ -105,9 +115,28 @@ function CoverFrame({
 		>
 			<div
 				className={cn(
-					"relative size-full transform-3d motion-safe:transition-transform motion-safe:duration-[380ms] motion-safe:ease-in-out",
+					"relative size-full transform-3d motion-safe:transition-transform motion-safe:duration-[420ms] motion-safe:ease-[cubic-bezier(.38,0,.22,1)] rounded-xl",
 					flipped && "rotate-y-180",
 				)}
+				onTransitionStart={(e) => {
+					if (
+						e.target === e.currentTarget &&
+						e.propertyName === "transform" &&
+						!window.matchMedia("(prefers-reduced-motion: reduce)").matches
+					) {
+						e.currentTarget.animate(
+							[
+								{
+									offset: 0.4,
+									scale: "0.96",
+									translate: "0 -3px",
+									boxShadow: "0 8px 16px rgb(0 0 0 / 0.12)",
+								},
+							],
+							{ duration: 420, easing: "ease-in-out" },
+						);
+					}
+				}}
 			>
 				<div
 					aria-hidden
@@ -126,7 +155,7 @@ function CoverFrame({
 							key={fieldId}
 							data-card-back-scroll
 							tabIndex={flipped ? 0 : -1}
-							className="agentero-scroll mt-11 min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 pb-2 text-xs leading-relaxed whitespace-pre-wrap break-words select-text"
+							className="agentero-scroll mt-11 min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 pb-2 text-xs leading-relaxed whitespace-pre-wrap break-words select-text motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
 						>
 							{backValue}
 						</div>
@@ -329,13 +358,76 @@ function CardControls({
 	);
 }
 
+const segmentClass = "rounded-none border-0 px-1.5";
+
+function useCardFields(vaultPath: string | null) {
+	const properties = useCustomProperties();
+	const key =
+		STORAGE_KEYS.libraryCardBackFieldPrefix + vaultPathKey(vaultPath ?? "");
+	const [id, setId] = useState(() => readJsonStorage(key, ""));
+	useEffect(() => setId(readJsonStorage(key, "")), [key]);
+	const property = properties.find((p) => p.id === id);
+	return useMemo(
+		() => ({
+			properties,
+			property,
+			select(next: string) {
+				setId(next);
+				writeJsonStorage(key, next);
+			},
+		}),
+		[properties, property, key],
+	);
+}
+type CardFields = ReturnType<typeof useCardFields>;
+
+function FieldMenu({ fields }: { fields: CardFields }) {
+	const { t } = useTranslation("sidebar");
+	const label = t("papersLibrary.cardBackField");
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					className={segmentClass}
+					title={label}
+					aria-label={label}
+				>
+					<ChevronDown className="size-3.5" />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="center"
+				className="max-h-64 max-w-64 overflow-y-auto"
+			>
+				<DropdownMenuLabel>{label}</DropdownMenuLabel>
+				<DropdownMenuRadioGroup
+					value={fields.property?.id ?? ""}
+					onValueChange={fields.select}
+				>
+					<DropdownMenuRadioItem value="">
+						{t("papersLibrary.colRemark")}
+					</DropdownMenuRadioItem>
+					{fields.properties.map((p) => (
+						<DropdownMenuRadioItem key={p.id} value={p.id}>
+							<span className="truncate">{p.name}</span>
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
 const PaperCard = memo(function PaperCard({
 	row,
 	index,
 	vaultPath,
 	selected,
 	dateFormat,
-	backProp,
+	fields,
 	drag,
 	onSelect,
 	onPaperClick,
@@ -345,7 +437,7 @@ const PaperCard = memo(function PaperCard({
 	vaultPath: string | null;
 	selected: boolean;
 	dateFormat: Intl.DateTimeFormat;
-	backProp: CustomProperty | null;
+	fields: CardFields;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onPaperClick: (
@@ -353,7 +445,7 @@ const PaperCard = memo(function PaperCard({
 		paper: PaperMetadata,
 	) => void;
 }) {
-	const { t } = useTranslation("sidebar");
+	const { t } = useTranslation(["sidebar", "common"]);
 	const paper = row.paper;
 	const title = paper.title?.trim() || paper.id;
 	const date = addedDate(paper.added_at);
@@ -361,13 +453,33 @@ const PaperCard = memo(function PaperCard({
 		vaultPath && paper.path && paper.has_pdf !== false
 			? joinVaultPath(vaultPath, paper.path)
 			: null;
+	const backProp = fields.property;
 	const backLabel = backProp ? backProp.name : t("papersLibrary.colRemark");
 	const backValue = backProp
-		? propertyLabel(paper, backProp).trim()
+		? propertyLabel(paper, backProp)
 		: extractPaperRemark(paper.extra);
 	const [flipped, setFlipped] = useState(false);
 	const cardDrag = flipped ? undefined : drag;
-	if (flipped && !backValue) setFlipped(false);
+	const [editingField, setEditingField] = useState<string | null>(null);
+	const field = backProp?.id ?? "";
+	const editing = editingField === field;
+	if (editingField !== null && !editing) setEditingField(null);
+	const select = backProp && propertyType(backProp) === "select";
+
+	const editButton =
+		flipped && vaultPath && paper.path ? (
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon-sm"
+				className={segmentClass}
+				title={t("common:edit")}
+				aria-label={t("common:edit")}
+				onClick={select ? undefined : () => setEditingField(field)}
+			>
+				<Pencil className="size-3.5" />
+			</Button>
+		) : null;
 	const flipLabel = t(
 		flipped ? "papersLibrary.cardShowFront" : "papersLibrary.cardShowBack",
 		{ field: backLabel },
@@ -392,7 +504,12 @@ const PaperCard = memo(function PaperCard({
 			}
 			onDragEnd={cardDrag?.onPaperDragEnd}
 		>
-			{backValue && (
+			<div
+				className={cn(
+					flipped ? cn(cardIconClass, "absolute top-2 z-10") : cardControlClass,
+					"left-1/2 flex w-max max-w-[calc(100%-5.5rem)] -translate-x-1/2 divide-x overflow-hidden border has-data-[state=open]:pointer-events-auto has-data-[state=open]:opacity-100",
+				)}
+			>
 				<Button
 					type="button"
 					variant="ghost"
@@ -401,20 +518,47 @@ const PaperCard = memo(function PaperCard({
 					aria-label={flipLabel}
 					title={flipLabel}
 					aria-pressed={flipped}
-					className={cn(
-						cardControlClass,
-						"left-1/2 max-w-[calc(100%-5.5rem)] -translate-x-1/2 border aria-pressed:pointer-events-auto aria-pressed:opacity-100",
-					)}
+					className={cn(segmentClass, "min-w-0 shrink pl-2")}
 					onClick={() => setFlipped(!flipped)}
 				>
-					<RotateCw aria-hidden />
+					<RotateCw
+						aria-hidden
+						className={cn(
+							"motion-safe:transition-transform motion-safe:duration-[420ms]",
+							flipped && "rotate-180",
+						)}
+					/>
 					<span className="truncate">{backLabel}</span>
 				</Button>
-			)}
+				{fields.properties.length > 0 && <FieldMenu fields={fields} />}
+				{editButton &&
+					(select ? (
+						<SelectCell
+							paperPath={paper.path}
+							property={backProp}
+							selectedOptionId={paper.custom_props?.[backProp.id]}
+							trigger={editButton}
+						/>
+					) : (
+						editButton
+					))}
+			</div>
 			<CoverFrame
 				flipped={flipped}
-				backValue={backValue}
 				fieldId={backProp?.id}
+				backValue={
+					editing ? (
+						<TextCellEditor
+							paperPath={paper.path}
+							property={backProp ?? null}
+							value={backValue}
+							multiline={!!backProp}
+							onClose={() => setEditingField(null)}
+						/>
+					) : (
+						backValue || "—"
+					)
+				}
 			>
 				{(inView) =>
 					inView && path ? (
@@ -470,7 +614,7 @@ export function LibraryCardView({
 	vaultPath,
 	visible,
 	selectedKeys,
-	backProp = null,
+
 	drag,
 	onSelect,
 	onNavigateFolder,
@@ -483,7 +627,7 @@ export function LibraryCardView({
 	vaultPath: string | null;
 	visible: boolean;
 	selectedKeys: ReadonlySet<string>;
-	backProp?: CustomProperty | null;
+
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onNavigateFolder?: (path: string) => void;
@@ -495,6 +639,7 @@ export function LibraryCardView({
 	) => void;
 }) {
 	const { t, i18n } = useTranslation("sidebar");
+	const fields = useCardFields(vaultPath);
 	const folderLabelId = useId();
 	const dateFormat = useMemo(
 		() => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }),
@@ -654,12 +799,12 @@ export function LibraryCardView({
 					<ul className={gridClass}>
 						{rows.map((row, index) => (
 							<PaperCard
-								key={paperSelectionKey(row.paper)}
+								key={`${vaultPath}:${paperSelectionKey(row.paper)}`}
 								row={row}
 								index={index}
 								vaultPath={localVaultPath}
 								selected={selectedKeys.has(paperSelectionKey(row.paper))}
-								backProp={backProp}
+								fields={fields}
 								drag={drag}
 								onSelect={onSelect}
 								dateFormat={dateFormat}

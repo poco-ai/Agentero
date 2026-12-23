@@ -85,15 +85,11 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-	useCustomProperties,
 	useLibraryStore,
 	useSettings,
 	useVaultStore,
@@ -102,7 +98,7 @@ import {
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { useUiScale } from "@/hooks/use-ui-scale";
 import { errorText } from "@/lib/core/error";
-import { dirnameOf, vaultPathKey } from "@/lib/core/path";
+import { dirnameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import {
@@ -143,8 +139,6 @@ import {
 } from "@/lib/pdf/layout";
 import { allowsNativeSelectAll } from "@/lib/platform/native-select-all";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
-import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
-import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
@@ -316,12 +310,6 @@ export function PapersLibrary({
 	const [expanded, setExpanded] = useState<GraphRequest>();
 
 	const showTable = mode === "table";
-	const customProps = useCustomProperties();
-	const backKey =
-		STORAGE_KEYS.libraryCardBackFieldPrefix + vaultPathKey(vaultPath ?? "");
-	const [backId, setBackId] = useState(() => readJsonStorage(backKey, ""));
-	useEffect(() => setBackId(readJsonStorage(backKey, "")), [backKey]);
-	const backProp = customProps.find((p) => p.id === backId);
 	const tree = useVaultStore((state) => (showCards ? state.tree : null));
 	const [sortKey, setSortKey] = useState<SortKey>("title");
 	const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -1436,7 +1424,6 @@ export function PapersLibrary({
 								? (path) => void trashPathsAndNotify([path])
 								: undefined
 						}
-						backProp={backProp ?? null}
 						onPaperClick={handleCardClick}
 					/>
 				) : null}
@@ -1766,8 +1753,7 @@ export function PapersLibrary({
 				query={inputValue}
 				onSearch={onQueryChange ? onSearchInputChange : undefined}
 			>
-				{!showTable &&
-				(showCards || availableTags.length > 0 || tagFilterActive) ? (
+				{!showTable && (availableTags.length > 0 || tagFilterActive) ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
 							<Button
@@ -1787,30 +1773,8 @@ export function PapersLibrary({
 						</DropdownMenuTrigger>
 						<DropdownMenuContent
 							align="end"
-							className="max-h-72 min-w-44 overflow-y-auto"
+							className="max-h-64 overflow-y-auto"
 						>
-							{showCards && (
-								<DropdownMenuRadioGroup
-									value={backProp?.id ?? ""}
-									onValueChange={(id) => {
-										setBackId(id);
-										writeJsonStorage(backKey, id);
-									}}
-								>
-									<DropdownMenuLabel>
-										{t("papersLibrary.cardBackField")}
-									</DropdownMenuLabel>
-									{[
-										{ id: "", name: t("papersLibrary.colRemark") },
-										...customProps,
-									].map(({ id, name }) => (
-										<DropdownMenuRadioItem key={id} value={id}>
-											{name}
-										</DropdownMenuRadioItem>
-									))}
-									{availableTags.length > 0 && <DropdownMenuSeparator />}
-								</DropdownMenuRadioGroup>
-							)}
 							{availableTags.map((tag) => (
 								<DropdownMenuItem
 									key={tag.name}

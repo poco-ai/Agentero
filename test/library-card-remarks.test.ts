@@ -5,7 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryCardView } from "@/components/library/library-card-view";
 import { buildPaperRow } from "@/components/library/library-row-utils";
-import type { CustomProperty } from "@/lib/paper/custom-properties-store";
+import * as custom from "@/lib/paper/custom-properties-store";
+import {
+	type CustomProperty,
+	customPropertiesStore,
+} from "@/lib/paper/custom-properties-store";
+import * as library from "@/lib/paper/library-store";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (k: string) => k, i18n: { language: "en" } }),
@@ -38,15 +43,58 @@ const stage: CustomProperty = {
 	name: "Stage",
 	type: "select",
 	orderIndex: 0,
-	options: [{ id: "o1", name: "Core Read" }],
+	options: [
+		{ id: "o1", name: "Core Read" },
+		{ id: "o2", name: "Later" },
+	],
 	createdAt: "t",
 	updatedAt: "t",
 };
 
+function find<T extends HTMLElement = HTMLElement>(
+	card: Element,
+	selector: string,
+) {
+	const result = card.querySelector<T>(selector);
+	if (!result) throw Error(`Missing ${selector}`);
+	return result;
+}
+const choose = async (card: Element, name: string) => {
+	const trigger = find(card, '[aria-label="papersLibrary.cardBackField"]');
+	await act(async () =>
+		trigger.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+		),
+	);
+
+	const option = [
+		...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+	].find((e) => e.textContent === name);
+	if (!option) throw Error(`Missing field ${name}`);
+	await act(async () => option.click());
+};
+const click = async (card: Element, selector: string) =>
+	act(async () => find(card, selector).click());
+const edit = '[aria-label="common:edit"]';
+const flipButton = "[data-card-flip]";
+const note = {
+	...stage,
+	id: "p_note",
+	type: "text" as const,
+	name: "Note",
+	options: [],
+};
+
+const saveRemark = vi.spyOn(library, "setLibraryPaperRemark");
+const saveProperty = vi.spyOn(custom, "setPaperCustomProperty");
 describe("LibraryCardView flip", () => {
 	let el: HTMLDivElement;
 	let root: Root;
 	beforeEach(() => {
+		localStorage.clear();
+		customPropertiesStore.setState({ properties: [stage, note] });
+		saveRemark.mockReset().mockResolvedValue(undefined);
+		saveProperty.mockReset().mockResolvedValue(true);
 		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 		el = document.createElement("div");
 		document.body.append(el);
@@ -58,44 +106,43 @@ describe("LibraryCardView flip", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("flips without opening/dragging, resolves select options, and resets when empty", async () => {
-		const onPaperClick = vi.fn();
-		const rows = [
-			mk("has", "remark: hello: world", { p_stage: "o1" }),
-			mk("empty"),
-		];
-		const drag = {
-			didJustDrag: () => false,
-			dropTarget: null,
-			isDraggingPaper: false,
-			onPaperDragStart: vi.fn(),
-			onPaperDragEnd: vi.fn(),
-			dropTargetProps: vi.fn(),
-		};
-		const show = (backProp: CustomProperty | null) =>
-			act(async () =>
-				root.render(
-					createElement(LibraryCardView, {
-						folders: [],
-						rows,
-						vaultPath: null,
-						visible: true,
-						selectedKeys: new Set(),
-						backProp,
-						drag,
-						onSelect: vi.fn(),
-						onPaperClick,
-					}),
-				),
-			);
-
-		await show(null);
+	const onPaperClick = vi.fn();
+	const drag = {
+		didJustDrag: () => false,
+		dropTarget: null,
+		isDraggingPaper: false,
+		onPaperDragStart: vi.fn(),
+		onPaperDragEnd: vi.fn(),
+		dropTargetProps: vi.fn(),
+	};
+	const showCard = async (
+		extra?: string,
+		vaultPath: string | null = "/test",
+	) => {
+		const rows = [mk("id", extra, { p_stage: "o1" }), mk("empty")];
+		await act(async () =>
+			root.render(
+				createElement(LibraryCardView, {
+					folders: [],
+					rows,
+					vaultPath,
+					visible: true,
+					selectedKeys: new Set(),
+					drag,
+					onSelect: vi.fn(),
+					onPaperClick,
+				}),
+			),
+		);
+		return find(el, "[data-library-paper]");
+	};
+	it("flips without opening or dragging and edits the selected option", async () => {
+		await showCard("remark: hello: world");
 		const cards = el.querySelectorAll<HTMLLIElement>("li[data-library-paper]");
 		const card = cards[0];
-		const flip = card.querySelector<HTMLButtonElement>("[data-card-flip]");
-		const back = card.querySelector<HTMLElement>("[data-card-back-scroll]");
-		if (!flip || !back) throw new Error("Missing remark controls");
-		expect(cards[1].querySelector("[data-card-flip]")).toBeNull();
+		const flip = find(card, flipButton);
+		const back = find(card, "[data-card-back-scroll]");
+		expect(cards[1].querySelector("[data-card-flip]")).not.toBeNull();
 		expect(card.getAttribute("draggable")).toBe("true");
 		expect(flip.textContent).toBe("papersLibrary.colRemark");
 		expect(back.tabIndex).toBe(-1);
@@ -114,20 +161,81 @@ describe("LibraryCardView flip", () => {
 		expect(card.getAttribute("draggable")).toBe("true");
 		await act(async () => flip.click());
 
-		await show(stage);
+		await choose(card, "Stage");
 		expect(flip.textContent).toBe("Stage");
+		expect(cards[1].querySelector(flipButton)?.textContent).toBe("Stage");
 		expect(card.querySelector("[data-card-back]")?.textContent).toBe(
 			"Core Read",
 		);
 		expect(back.isConnected).toBe(false);
-		await show({ ...stage, id: "p_empty" });
-		expect(card.querySelector("[data-card-flip]")).toBeNull();
-		expect(card.getAttribute("draggable")).toBe("true");
-		await show(null);
-		expect(card.hasAttribute("data-flipped")).toBe(false);
-		await act(async () =>
-			card.querySelector<HTMLButtonElement>("button[data-hint]")?.click(),
-		);
+		await click(card, edit);
+		const option = [
+			...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+		].find((e) => e.textContent === "Later");
+		if (!option) throw Error("Missing select option");
+		await act(async () => option.click());
+		expect(saveProperty).toHaveBeenCalledWith("papers/id", "p_stage", "o2");
+		expect(onPaperClick).not.toHaveBeenCalled();
+		await click(card, flipButton);
+		await click(card, "button[data-hint]");
 		expect(onPaperClick).toHaveBeenCalledOnce();
+	});
+	it("saves on blur with the initial remark and cancels on Escape", async () => {
+		const card = await showCard();
+		await click(card, flipButton);
+		await click(card, edit);
+		const input = find<HTMLInputElement>(card, "input");
+		input.value = "new remark";
+		await showCard("remark: external change");
+		expect(
+			find<HTMLButtonElement>(
+				card,
+				'[aria-label="papersLibrary.cardBackField"]',
+			).disabled,
+		).toBe(false);
+		await act(async () => input.blur());
+		expect(saveRemark).toHaveBeenCalledWith("papers/id", "new remark", "");
+		expect(card.querySelector("input")).toBeNull();
+		await click(card, edit);
+		const again = find<HTMLInputElement>(card, "input");
+		again.value = "discard";
+		await act(async () =>
+			again.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			),
+		);
+		expect(saveRemark).toHaveBeenCalledOnce();
+	});
+	it("saves multiline text only to the selected property and drops stale editors", async () => {
+		const card = await showCard("remark: keep");
+		await choose(card, "Note");
+		await click(card, flipButton);
+		await click(card, edit);
+		const input = find<HTMLTextAreaElement>(card, "textarea");
+		input.value = "first\nsecond";
+		await act(async () =>
+			input.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "Enter",
+					ctrlKey: true,
+					bubbles: true,
+				}),
+			),
+		);
+		expect(saveProperty).toHaveBeenCalledWith(
+			"papers/id",
+			"p_note",
+			"first\nsecond",
+		);
+		await click(card, edit);
+		await act(async () => customPropertiesStore.setState({ properties: [] }));
+		expect(card.querySelector("textarea")).toBeNull();
+		expect(card.querySelector("[data-card-back]")?.textContent).toBe("keep");
+		expect(saveRemark).not.toHaveBeenCalled();
+	});
+	it("keeps a read-only back without a local vault", async () => {
+		const card = await showCard("remark: read only", null);
+		await click(card, flipButton);
+		expect(card.querySelector(edit)).toBeNull();
 	});
 });

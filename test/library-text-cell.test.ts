@@ -6,6 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TextCell } from "@/components/library/text-cell";
 
 const onCommit = vi.fn();
+const saveProperty = vi.fn();
+vi.mock("@/lib/paper/custom-properties-store", () => ({
+	setPaperCustomProperty: (...args: unknown[]) => saveProperty(...args),
+}));
+vi.mock("@/lib/paper/library-store", () => ({
+	setLibraryPaperRemark: (...args: unknown[]) => onCommit(...args),
+}));
 const notifyError = vi.fn();
 vi.mock("@/lib/platform/notify", () => ({
 	notifyError: (message: string) => notifyError(message),
@@ -21,10 +28,9 @@ function render(value: string | undefined) {
 	return act(async () =>
 		root.render(
 			createElement(TextCell, {
-				label: "Remark",
+				paperPath: "papers/x",
+				property: null,
 				value,
-				onCommit,
-				singleLinePaste: true,
 			}),
 		),
 	);
@@ -34,13 +40,9 @@ const input = () => container.querySelector("input");
 const open = () => act(async () => container.querySelector("button")?.click());
 
 function type(value: string) {
-	const el = input()!;
-	const setter = Object.getOwnPropertyDescriptor(
-		HTMLInputElement.prototype,
-		"value",
-	)?.set;
-	setter?.call(el, value);
-	el.dispatchEvent(new Event("input", { bubbles: true }));
+	const el = input();
+	if (!el) throw Error("Missing input");
+	el.value = value;
 }
 
 function key(name: string) {
@@ -64,6 +66,38 @@ afterEach(async () => {
 });
 
 describe("TextCell", () => {
+	it("keeps existing line breaks on blur and saves custom text by property id", async () => {
+		const property = {
+			id: "note",
+			name: "Note",
+			type: "text" as const,
+			orderIndex: 0,
+			options: [],
+			createdAt: "",
+			updatedAt: "",
+		};
+		await act(async () =>
+			root.render(
+				createElement(TextCell, {
+					paperPath: "papers/x",
+					property,
+					value: "a\r\nb",
+				}),
+			),
+		);
+		const editor = () => {
+			const el = container.querySelector("textarea");
+			if (!el) throw Error("Missing textarea");
+			return el;
+		};
+		await open();
+		await act(async () => editor().blur());
+		expect(saveProperty).not.toHaveBeenCalled();
+		await open();
+		editor().value = "new\ntext";
+		await act(async () => editor().blur());
+		expect(saveProperty).toHaveBeenCalledWith("papers/x", "note", "new\ntext");
+	});
 	it("commits the trimmed text on Enter and closes the editor", async () => {
 		await render(undefined);
 		await open();
@@ -73,7 +107,7 @@ describe("TextCell", () => {
 			type("  see §3  ");
 			key("Enter");
 		});
-		expect(onCommit).toHaveBeenCalledWith("see §3", "");
+		expect(onCommit).toHaveBeenCalledWith("papers/x", "see §3", "");
 		expect(input()).toBeNull();
 	});
 
@@ -84,7 +118,7 @@ describe("TextCell", () => {
 			type("   ");
 			key("Enter");
 		});
-		expect(onCommit).toHaveBeenCalledWith(null, "old");
+		expect(onCommit).toHaveBeenCalledWith("papers/x", null, "old");
 	});
 
 	it("reverts on Escape and skips the write when nothing changed", async () => {
@@ -117,6 +151,6 @@ describe("TextCell", () => {
 			type("edited");
 			key("Enter");
 		});
-		expect(onCommit).toHaveBeenCalledWith("edited", "old");
+		expect(onCommit).toHaveBeenCalledWith("papers/x", "edited", "old");
 	});
 });

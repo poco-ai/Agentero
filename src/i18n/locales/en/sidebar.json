@@ -229,7 +229,7 @@
 		"colAuthors": "Authors",
 		"colAddedAt": "Date added",
 		"colRemark": "Remark",
-		"cardBackField": "Card back field",
+		"cardBackField": "Card back field (all cards)",
 		"cardShowBack": "Flip to view {{field}}",
 		"cardShowFront": "Flip to cover",
 		"remark_duplicate": "Extra contains multiple remark lines; overwrite refused.",
