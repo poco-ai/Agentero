@@ -414,6 +414,7 @@
 		"analyzing": "正在解析版面…",
 		"extractingText": "正在提取 PDF 文本（{{page}} / {{total}} 页）…",
 		"analyzingSegment": "正在解析版面，第 {{index}}/{{total}} 段…",
+		"switchingProvider": "{{from}} 不可用，自动切换至 {{to}}…",
 		"queued": "版面解析排队中…",
 		"progressPages": "{{page}} / {{total}} 页",
 		"progressPct": "{{pct}}%",
