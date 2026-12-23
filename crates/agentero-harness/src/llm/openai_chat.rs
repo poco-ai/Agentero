@@ -83,6 +83,21 @@ impl OpenAiChatClient {
         if let Some(key) = self.config.api_key.as_deref().filter(|k| !k.is_empty()) {
             req = req.bearer_auth(key);
         }
+        if reqwest::Url::parse(&self.config.base_url)
+            .ok()
+            .and_then(|u| {
+                u.host_str()
+                    .map(|h| h.eq_ignore_ascii_case("api.perplexity.ai"))
+            })
+            .unwrap_or(false)
+            && !self
+                .config
+                .extra_headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("X-Pplx-Integration"))
+        {
+            req = req.header("X-Pplx-Integration", "agentero");
+        }
         for (k, v) in &self.config.extra_headers {
             req = req.header(k, v);
         }
