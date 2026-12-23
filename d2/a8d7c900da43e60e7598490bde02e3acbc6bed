@@ -1,0 +1,132 @@
+crates/agentero-core/Cargo.toml
+  s_2e9b6da06ad5b6::t_26c1d77db7a7d9 60-62
+crates/agentero-core/src/features/sync/webdav.rs
+  s_2e9b6da06ad5b6::t_ad5b89550ad816 462-471
+  s_2e9b6da06ad5b6::t_044118c23d9233 13-16
+  s_2e9b6da06ad5b6::t_3a8d1ead7f85ca 38-40
+  s_2e9b6da06ad5b6::t_3c26e7fce8dd6d 76
+  s_2e9b6da06ad5b6::t_0f75b8f8069a12 194,199
+  s_2e9b6da06ad5b6::t_9c86e51786766a 318-328,331,333,340
+  s_2e9b6da06ad5b6::t_8c2da7ae904ffa 454
+  s_2e9b6da06ad5b6::t_97f09c54492bfc 81-90
+  s_2e9b6da06ad5b6::t_7254bc3011fdfc 404-410
+crates/agentero-core/src/features/sync/engine.rs
+  s_2e9b6da06ad5b6::t_9cdf77f0c42805 1223-1231
+  s_2e9b6da06ad5b6::t_70c469dedf7787 1608-1610,1612-1613,1615-1621,1624-1625
+  s_2e9b6da06ad5b6::t_1d6913262e2afc 1121-1124,1126-1140,1626
+crates/agentero-core/src/features/sync/agentero.rs
+  s_2e9b6da06ad5b6::t_395732510c928a 156,161
+  s_2e9b6da06ad5b6::t_a1e0553ec9550e 264
+  s_2e9b6da06ad5b6::t_006f7bdc0fd810 8
+  s_2e9b6da06ad5b6::t_7254bc3011fdfc 9-10
+  s_2e9b6da06ad5b6::t_c75f34a07e59ab 331-340
+  s_2e9b6da06ad5b6::t_cc1b47f2e60e31 35-37
+  s_2e9b6da06ad5b6::t_fb34c64deacbfb 323
+crates/agentero-core/src/features/sync/store.rs
+  s_2e9b6da06ad5b6::t_0048b3edbe15dc 675
+  s_2e9b6da06ad5b6::t_8534cb7e54bd2f 374-401
+  s_2e9b6da06ad5b6::t_cd2c92a7c25057 477,484
+  s_2e9b6da06ad5b6::t_193da0379513e3 522-523,531-532,542,553-561
+  s_2e9b6da06ad5b6::t_157cb4f40ac661 727-733,735-806
+  s_2e9b6da06ad5b6::t_844b5604ed6fb4 507
+  s_2e9b6da06ad5b6::t_71c55e092d22e6 402-405,418
+  s_2e9b6da06ad5b6::t_5a0b7701fe1f51 476,491-492,503-506,508-514
+  s_2e9b6da06ad5b6::t_7254bc3011fdfc 734
+  s_2e9b6da06ad5b6::t_5d2c9cc77de24a 441-457
+crates/agentero-core/src/features/sync/s3.rs
+  s_2e9b6da06ad5b6::t_0cab1bf5fa1ca8 51-80
+  s_2e9b6da06ad5b6::t_2860e0657fb4ee 1467
+  s_2e9b6da06ad5b6::t_97bfe03d2e4456 1278-1279
+  s_2e9b6da06ad5b6::t_0329f9767e3518 985-987
+  s_2e9b6da06ad5b6::t_7254bc3011fdfc 868,2216
+  s_2e9b6da06ad5b6::t_f18e783bf30902 1449
+  s_2e9b6da06ad5b6::t_10478ab598fe80 734
+  s_2e9b6da06ad5b6::t_ed0a4b6f78d795 909-936
+  s_2e9b6da06ad5b6::t_2212bc11521d39 579-591,596,598,616
+  s_2e9b6da06ad5b6::t_69d174b2e63220 1078
+  s_2e9b6da06ad5b6::t_421944934c3574 376
+  s_2e9b6da06ad5b6::t_0d95b96778414c 652-726,728-733,735-867,869-900
+  s_2e9b6da06ad5b6::t_6f76721d3f1894 22-24,32,35
+  s_2e9b6da06ad5b6::t_a14b50098bc3f1 1062
+  s_2e9b6da06ad5b6::t_c2d89db92f58e9 298-302
+  s_2e9b6da06ad5b6::t_b6297b772b5b99 315-317
+  s_2e9b6da06ad5b6::t_d280db45b0aa2a 354,357,359-360,366
+  s_2e9b6da06ad5b6::t_5a395b91de8831 727
+  s_2e9b6da06ad5b6::t_1039c786429ce4 1935-2215,2217-2238
+  s_2e9b6da06ad5b6::t_c05fe997ca2903 1022-1043
+Cargo.toml
+  s_2e9b6da06ad5b6::t_cfd42529d8a419 12-13
+Cargo.lock
+  s_2e9b6da06ad5b6::t_9e116000f2b9cd 241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "d2a8d7c900da43e60e7598490bde02e3acbc6bed",
+  "prompts": {},
+  "sessions": {
+    "s_2e9b6da06ad5b6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f58cfd45-553c-4b85-94ab-7bb196d0df5f",
+        "model": "glink/Qwen4-Max-SPOT:glink_domestic"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0048b3edbe15dc": 3,
+    "t_006f7bdc0fd810": 3,
+    "t_0329f9767e3518": 2,
+    "t_044118c23d9233": 2,
+    "t_0cab1bf5fa1ca8": 3,
+    "t_0d95b96778414c": 3,
+    "t_0f75b8f8069a12": 2,
+    "t_1039c786429ce4": 3,
+    "t_10478ab598fe80": 3,
+    "t_157cb4f40ac661": 3,
+    "t_193da0379513e3": 2,
+    "t_1d6913262e2afc": 3,
+    "t_1dc462aa9c7a05": 3,
+    "t_2212bc11521d39": 2,
+    "t_236172c53cf562": 3,
+    "t_26c1d77db7a7d9": 3,
+    "t_2786552390f812": 2,
+    "t_2860e0657fb4ee": 3,
+    "t_395732510c928a": 3,
+    "t_3a14313ff448e8": 3,
+    "t_3a8d1ead7f85ca": 2,
+    "t_3c26e7fce8dd6d": 3,
+    "t_421944934c3574": 3,
+    "t_5a0b7701fe1f51": 2,
+    "t_5a395b91de8831": 3,
+    "t_5d2c9cc77de24a": 3,
+    "t_69d174b2e63220": 3,
+    "t_6f76721d3f1894": 3,
+    "t_70c469dedf7787": 3,
+    "t_71c55e092d22e6": 2,
+    "t_7254bc3011fdfc": 3,
+    "t_844b5604ed6fb4": 3,
+    "t_8534cb7e54bd2f": 2,
+    "t_8c2da7ae904ffa": 3,
+    "t_97bfe03d2e4456": 3,
+    "t_97f09c54492bfc": 3,
+    "t_9c86e51786766a": 3,
+    "t_9cdf77f0c42805": 3,
+    "t_a14b50098bc3f1": 2,
+    "t_a1e0553ec9550e": 3,
+    "t_ad5b89550ad816": 3,
+    "t_b6297b772b5b99": 3,
+    "t_c05fe997ca2903": 3,
+    "t_c2d89db92f58e9": 2,
+    "t_c75f34a07e59ab": 3,
+    "t_cc1b47f2e60e31": 3,
+    "t_cd2c92a7c25057": 3,
+    "t_cfd42529d8a419": 3,
+    "t_d08b259c4f9406": 3,
+    "t_d280db45b0aa2a": 2,
+    "t_ed0a4b6f78d795": 3,
+    "t_f18e783bf30902": 3,
+    "t_fb34c64deacbfb": 3
+  }
+}
