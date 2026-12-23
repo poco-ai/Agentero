@@ -403,9 +403,10 @@ const PaperCard = memo(function PaperCard({
 							{backLabel}
 						</span>
 						<div
+							key={backProp?.id}
 							data-card-back-scroll
 							tabIndex={flipped ? 0 : -1}
-							className="agentero-scroll min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 pb-11 text-xs leading-relaxed whitespace-pre-wrap break-words select-text"
+							className="agentero-scroll mb-10 min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 text-xs leading-relaxed whitespace-pre-wrap break-words select-text"
 						>
 							{backValue}
 						</div>
