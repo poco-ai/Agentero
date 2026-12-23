@@ -8,7 +8,8 @@
 //!   the link-aware wiki rename transaction (`papers/<slug>` →
 //!   `papers/1706.03762`), including the `{id}.pdf` file and catalog paths;
 //! - canonical entry already in the library → merge the placeholder into it
-//!   (PDF becomes the main/attachment file, placeholder removed);
+//!   (PDF becomes the main/attachment file, placeholder `attachments/` move
+//!   along, placeholder removed);
 //! - title-only hit / no match → catalog metadata upsert in place.
 //!
 //! Every failure degrades to the metadata upsert — a paper is never lost or
@@ -272,8 +273,10 @@ async fn rename_to_canonical(
 }
 
 /// Merge the placeholder into an existing canonical entry: the PDF becomes
-/// the entry's main `{id}.pdf` (when it has none) or lands in `attachments/`;
-/// identifiers are backfilled, the placeholder row + folder are removed.
+/// the entry's main `{id}.pdf` (when it has none) or lands in `attachments/`,
+/// and the placeholder's own `attachments/` follow it; identifiers are
+/// backfilled, the placeholder row + folder are removed (the folder is kept
+/// when any attachment could not be moved).
 fn merge_placeholder_into(
     ctx: &ApplyCtx<'_>,
     record: &mut PaperRecord,
@@ -318,9 +321,16 @@ fn merge_placeholder_into(
     papers::upsert_paper(vault, &target)?;
 
     papers::delete_under_path(vault, path_rel)?;
-    if let Err(e) = std::fs::remove_dir_all(&placeholder_dir) {
+    // Folder ingest parks sibling PDFs in the placeholder's `attachments/`:
+    // carry them over first, and keep the folder if any could not be moved.
+    if move_placeholder_attachments(&placeholder_dir, &target_dir) {
+        if let Err(e) = std::fs::remove_dir_all(&placeholder_dir) {
+            log::warn!(target: "agentero::import",
+                "placeholder folder removal failed: {e} ({path_rel})");
+        }
+    } else {
         log::warn!(target: "agentero::import",
-            "placeholder folder removal failed: {e} ({path_rel})");
+            "placeholder attachments not fully moved, keeping folder: {path_rel}");
     }
 
     if let Some(c) = cache {
@@ -342,6 +352,43 @@ fn merge_placeholder_into(
     );
 
     Ok(RecognizeApply::Merged { into: target.path })
+}
+
+/// Move every entry of the placeholder's `attachments/` into the target's
+/// `attachments/` under a collision-safe name. Returns `false` when any entry
+/// could not be moved, so the caller keeps the placeholder folder.
+fn move_placeholder_attachments(placeholder_dir: &Path, target_dir: &Path) -> bool {
+    let src_dir = placeholder_dir.join("attachments");
+    let entries = match std::fs::read_dir(&src_dir).and_then(|dir| {
+        dir.map(|e| e.map(|e| e.path()))
+            .collect::<std::io::Result<Vec<_>>>()
+    }) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(e) => {
+            log::warn!(target: "agentero::import", "merge attachments listing failed: {e}");
+            return false;
+        }
+    };
+    if entries.is_empty() {
+        return true;
+    }
+    let dest_dir = target_dir.join("attachments");
+    if let Err(e) = std::fs::create_dir_all(&dest_dir) {
+        log::warn!(target: "agentero::import", "merge attachments dir creation failed: {e}");
+        return false;
+    }
+    let mut all_moved = true;
+    for src in entries {
+        let dest =
+            crate::features::paper::import::paper_import::unique_attachment_path(&dest_dir, &src);
+        if let Err(e) = std::fs::rename(&src, &dest) {
+            log::warn!(target: "agentero::import",
+                "merge attachment move failed: {e} ({:?})", src.file_name().unwrap_or_default());
+            all_moved = false;
+        }
+    }
+    all_moved
 }
 
 fn placeholder_id_from_path(path_rel: &str) -> String {
