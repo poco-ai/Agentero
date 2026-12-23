@@ -2496,6 +2496,14 @@
 				"help_en": "Allow lock-guarded degraded sync on S3-compatible storage without conditional writes"
 			},
 			{
+				"name": "min-request-interval-ms",
+				"help": "S3 请求最小间隔毫秒数（0 表示不限速；限流网关可设为 1200）",
+				"kind": "integer",
+				"min": 0.0,
+				"max": 60000.0,
+				"help_en": "Minimum interval between S3 requests in milliseconds (0 disables pacing; 1200 for rate-limited gateways)"
+			},
+			{
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,

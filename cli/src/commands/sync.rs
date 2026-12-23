@@ -63,6 +63,8 @@ pub struct ConfigureArgs {
     /// resurrected deletions are possible; every device sharing the store must
     /// opt in separately.
     pub allow_degraded_sync: Option<String>,
+    /// Optional minimum interval between S3 requests in milliseconds (0 disables pacing).
+    pub min_request_interval_ms: Option<u32>,
     /// Bulky asset categories to keep out of sync (comma list of
     /// pdf,source,attachments,translation). Notes, sidecars and marks always sync.
     /// `translation` is off unless Settings turns it on; listing it here keeps it off.
@@ -150,6 +152,9 @@ fn status(vault: &Path) -> Result<Value, CliError> {
                         if let Some(ua) = &mirror.user_agent {
                             entry["userAgent"] = json!(ua);
                         }
+                        if let Some(ms) = mirror.min_request_interval_ms {
+                            entry["minRequestIntervalMs"] = json!(ms);
+                        }
                     }
                     entry
                 })
@@ -169,6 +174,13 @@ fn status(vault: &Path) -> Result<Value, CliError> {
         .and_then(|b| b.primary.user_agent.as_ref())
     {
         out["user_agent"] = json!(ua);
+    }
+    if let Some(ms) = binding
+        .as_ref()
+        .filter(|b| b.primary.backend == SyncBackendKind::S3)
+        .and_then(|b| b.primary.min_request_interval_ms)
+    {
+        out["min_request_interval_ms"] = json!(ms);
     }
     Ok(out)
 }
@@ -251,11 +263,14 @@ fn assemble_config(
             "amazonaws.com"
         }
     );
-    // Updating S3 options (degraded sync or User-Agent) does not require re-entering the saved S3 target.
+    // Updating S3 options (degraded sync, User-Agent or request pacing) does not require
+    // re-entering the saved S3 target.
     let saved_s3_target = existing.as_ref().filter(|cfg| {
         cfg.backend == SyncBackendKind::S3
             && args.backend == BackendKind::S3
-            && (args.allow_degraded_sync.is_some() || args.user_agent.is_some())
+            && (args.allow_degraded_sync.is_some()
+                || args.user_agent.is_some()
+                || args.min_request_interval_ms.is_some())
             && args.endpoint.is_none()
             && args.bucket.as_deref() == Some(cfg.bucket.as_str())
             && args.region.is_none()
@@ -330,6 +345,9 @@ fn assemble_config(
     }
     if let Some(v) = &args.allow_degraded_sync {
         cfg.allow_degraded_sync = parse_bool_flag("allow-degraded-sync", v)?;
+    }
+    if let Some(v) = args.min_request_interval_ms {
+        cfg.min_request_interval_ms = Some(v);
     }
     if let Some(v) = &args.git_ssl_ca_info {
         cfg.git_ssl_ca_info = v.clone();
@@ -652,6 +670,14 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         git_allow_insecure_http: a["allow_insecure_http"].as_bool().map(|v| v.to_string()),
         git_ssl_ca_info: string(a, "ca_file").map(str::to_owned),
         allow_degraded_sync: a["allow_degraded_sync"].as_bool().map(|v| v.to_string()),
+        min_request_interval_ms: a["min_request_interval_ms"]
+            .as_u64()
+            .map(|v| {
+                u32::try_from(v).map_err(|_| {
+                    CliError::usage("min-request-interval-ms must be between 0 and 60000")
+                })
+            })
+            .transpose()?,
         exclude: strings(a, "exclude"),
     };
     let supplied = string(a, "credentials_input")
