@@ -679,6 +679,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn merge_moves_user_files_into_target_attachments() {
+        let vault = temp_vault();
+        commit_placeholder(&vault, "attention-paper");
+        // Folder ingest adopts in place: whatever else the user kept next to
+        // the PDF is still in the placeholder folder.
+        let placeholder = vault.join("papers/attention-paper");
+        std::fs::write(placeholder.join("data.xlsx"), b"table").expect("write data");
+        std::fs::create_dir_all(placeholder.join("code")).expect("code dir");
+        std::fs::write(placeholder.join("code/main.py"), b"print(1)").expect("write code");
+        let canonical = commit_canonical(&vault);
+
+        let outcome = merge_attention_placeholder(&vault).await;
+
+        assert!(
+            matches!(outcome, RecognizeApply::Merged { .. }),
+            "{outcome:?}"
+        );
+        assert!(!placeholder.exists());
+        assert_eq!(
+            std::fs::read(canonical.join("attachments/data.xlsx")).expect("moved data"),
+            b"table"
+        );
+        assert_eq!(
+            std::fs::read(canonical.join("attachments/code/main.py")).expect("moved code"),
+            b"print(1)"
+        );
+        // The placeholder's own shell is not user content.
+        assert!(!canonical.join("attachments/NOTES.md").exists());
+        assert!(!canonical.join("attachments/metadata.json").exists());
+        assert_eq!(
+            std::fs::read_to_string(canonical.join("NOTES.md")).expect("target notes"),
+            "# Canonical\n"
+        );
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[tokio::test]
+    async fn merge_keeps_placeholder_folder_when_user_file_move_fails() {
+        let vault = temp_vault();
+        commit_placeholder(&vault, "attention-paper");
+        let placeholder = vault.join("papers/attention-paper");
+        std::fs::write(placeholder.join("data.xlsx"), b"table").expect("write data");
+        let canonical = commit_canonical(&vault);
+        // A file squatting on `attachments` makes every move into it fail.
+        std::fs::write(canonical.join("attachments"), b"not a dir").expect("squat");
+
+        let outcome = merge_attention_placeholder(&vault).await;
+
+        assert!(
+            matches!(outcome, RecognizeApply::Merged { .. }),
+            "{outcome:?}"
+        );
+        assert!(canonical.join("1706.03762.pdf").is_file());
+        assert_eq!(
+            std::fs::read(placeholder.join("data.xlsx")).expect("kept"),
+            b"table"
+        );
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[tokio::test]
     async fn title_only_updates_metadata_in_place() {
         let vault = temp_vault();
         commit_placeholder(&vault, "attention-paper");
