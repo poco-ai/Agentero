@@ -8,8 +8,8 @@
 //!   the link-aware wiki rename transaction (`papers/<slug>` →
 //!   `papers/1706.03762`), including the `{id}.pdf` file and catalog paths;
 //! - canonical entry already in the library → merge the placeholder into it
-//!   (PDF becomes the main/attachment file, placeholder `attachments/` move
-//!   along, placeholder removed);
+//!   (PDF becomes the main/attachment file, placeholder attachments and user
+//!   files move into its `attachments/`, placeholder removed);
 //! - title-only hit / no match → catalog metadata upsert in place.
 //!
 //! Every failure degrades to the metadata upsert — a paper is never lost or
@@ -274,9 +274,9 @@ async fn rename_to_canonical(
 
 /// Merge the placeholder into an existing canonical entry: the PDF becomes
 /// the entry's main `{id}.pdf` (when it has none) or lands in `attachments/`,
-/// and the placeholder's own `attachments/` follow it; identifiers are
-/// backfilled, the placeholder row + folder are removed (the folder is kept
-/// when any attachment could not be moved).
+/// and the placeholder's attachments and user files follow it into
+/// `attachments/`; identifiers are backfilled, the placeholder row + folder
+/// are removed (the folder is kept unless only its shell is left).
 fn merge_placeholder_into(
     ctx: &ApplyCtx<'_>,
     record: &mut PaperRecord,
@@ -321,16 +321,17 @@ fn merge_placeholder_into(
     papers::upsert_paper(vault, &target)?;
 
     papers::delete_under_path(vault, path_rel)?;
-    // Folder ingest parks sibling PDFs in the placeholder's `attachments/`:
-    // carry them over first, and keep the folder if any could not be moved.
-    if move_placeholder_attachments(&placeholder_dir, &target_dir) {
-        if let Err(e) = std::fs::remove_dir_all(&placeholder_dir) {
+    // Folder ingest adopts the user's folder in place: sibling PDFs sit in
+    // its `attachments/`, other user files next to the PDF. Carry them over
+    // first; the folder is deleted only once nothing but its shell is left.
+    if move_placeholder_contents(&placeholder_dir, &target_dir) {
+        if let Err(e) = remove_placeholder_shell(&placeholder_dir) {
             log::warn!(target: "agentero::import",
-                "placeholder folder removal failed: {e} ({path_rel})");
+                "placeholder folder removal failed, keeping it: {e} ({path_rel})");
         }
     } else {
         log::warn!(target: "agentero::import",
-            "placeholder attachments not fully moved, keeping folder: {path_rel}");
+            "placeholder contents not fully moved, keeping folder: {path_rel}");
     }
 
     if let Some(c) = cache {
@@ -354,19 +355,20 @@ fn merge_placeholder_into(
     Ok(RecognizeApply::Merged { into: target.path })
 }
 
-/// Move every entry of the placeholder's `attachments/` into the target's
-/// `attachments/` under a collision-safe name. Returns `false` when any entry
-/// could not be moved, so the caller keeps the placeholder folder.
-fn move_placeholder_attachments(placeholder_dir: &Path, target_dir: &Path) -> bool {
-    let src_dir = placeholder_dir.join("attachments");
-    let entries = match std::fs::read_dir(&src_dir).and_then(|dir| {
-        dir.map(|e| e.map(|e| e.path()))
-            .collect::<std::io::Result<Vec<_>>>()
-    }) {
+/// Files the import itself writes into a placeholder folder. Exact names: a
+/// folder already holding either is never adopted, so these are always ours;
+/// everything else in the folder belongs to the user.
+const PLACEHOLDER_SHELL_FILES: &[&str] = &["NOTES.md", "metadata.json"];
+
+/// Move what the placeholder holds besides its shell — every entry of its
+/// `attachments/` plus any other file or folder at its root — into the
+/// target's `attachments/` under collision-safe names. Returns `false` when
+/// anything could not be listed or moved, so the caller keeps the folder.
+fn move_placeholder_contents(placeholder_dir: &Path, target_dir: &Path) -> bool {
+    let entries = match placeholder_user_entries(placeholder_dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
         Err(e) => {
-            log::warn!(target: "agentero::import", "merge attachments listing failed: {e}");
+            log::warn!(target: "agentero::import", "merge placeholder listing failed: {e}");
             return false;
         }
     };
@@ -389,6 +391,53 @@ fn move_placeholder_attachments(placeholder_dir: &Path, target_dir: &Path) -> bo
         }
     }
     all_moved
+}
+
+fn placeholder_user_entries(placeholder_dir: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut entries = Vec::new();
+    for path in list_dir(placeholder_dir)? {
+        if is_attachments(&path) {
+            entries.extend(list_dir(&path)?);
+        } else if !is_shell_file(&path) {
+            entries.push(path);
+        }
+    }
+    Ok(entries)
+}
+
+/// Delete the emptied placeholder without recursion: shell files one by one,
+/// then the empty `attachments/` and the folder itself. Anything that showed
+/// up after the move makes this fail, and the folder stays.
+fn remove_placeholder_shell(placeholder_dir: &Path) -> std::io::Result<()> {
+    for path in list_dir(placeholder_dir)? {
+        if is_attachments(&path) {
+            std::fs::remove_dir(&path)?;
+        } else if is_shell_file(&path) {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    std::fs::remove_dir(placeholder_dir)
+}
+
+fn list_dir(dir: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    std::fs::read_dir(dir)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect()
+}
+
+fn is_shell_file(path: &Path) -> bool {
+    path.is_file() && PLACEHOLDER_SHELL_FILES.contains(&file_name_str(path))
+}
+
+/// Case-insensitive like the adoption's own `join("attachments")` on macOS.
+fn is_attachments(path: &Path) -> bool {
+    file_name_str(path).eq_ignore_ascii_case("attachments")
+}
+
+fn file_name_str(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
 }
 
 fn placeholder_id_from_path(path_rel: &str) -> String {
