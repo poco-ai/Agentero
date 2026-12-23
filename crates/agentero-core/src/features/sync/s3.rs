@@ -21,8 +21,9 @@ use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::store::{
     bulk_client, check, counted_bytes_body, etag_of, file_body, lock_key,
     response_to_file_with_progress, send_once_with_progress, send_with_retries, stall_window,
-    ByteProgress, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
-    PUBLISH_LOCK_PREFIX, PUBLISH_LOCK_TTL_SECS,
+    ByteProgress, LockInfo, LockOutcome, MultipartFailure, PutCondition, PutOutcome, RemoteStore,
+    MAX_PART_TRANSPORT_RETRIES, MULTIPART_THRESHOLD, PART_SIZE, PUBLISH_LOCK_PREFIX,
+    PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
 use chrono::{DateTime, Utc};
@@ -47,36 +48,6 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// Consecutive `429` / `503` responses across this `S3Client` that trip the circuit breaker.
 const CIRCUIT_BREAKER_THRESHOLD: u32 = 3;
-
-/// Encoded blobs larger than this upload via S3 multipart upload instead of
-/// one PUT (issue #1433): a single giant request over a slow or
-/// proxy-buffered uplink cannot resume and used to trip the 60s read window.
-const MULTIPART_THRESHOLD: u64 = 16 * 1024 * 1024;
-
-/// Uniform part size. At least 5 MiB (the R2 / B2 minimum), and every part
-/// except the last has exactly this size — R2 and B2 reject multipart
-/// uploads whose non-final parts differ in size.
-const PART_SIZE: u64 = 8 * 1024 * 1024;
-
-/// Transport-level retries for one UploadPart. Re-sending a part is
-/// idempotent (same uploadId + partNumber overwrites), so unlike a whole
-/// conditional PUT, timeouts and disconnects can be retried in place — a
-/// failure costs at most one part, not the whole object.
-const MAX_PART_TRANSPORT_RETRIES: usize = 2;
-
-/// Why a multipart attempt ended before producing a [`PutOutcome`].
-enum MultipartFailure {
-    /// The store refused to initiate multipart (unimplemented API, or
-    /// credentials scoped to plain PUT); the caller falls back to one PUT.
-    Unsupported,
-    Failed(AppError),
-}
-
-impl From<AppError> for MultipartFailure {
-    fn from(error: AppError) -> Self {
-        Self::Failed(error)
-    }
-}
 
 #[derive(Default)]
 struct RateLimitState {
