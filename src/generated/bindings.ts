@@ -499,6 +499,8 @@ export const commands = {
 	 * empty strings clear). Marks the row `meta_source = "manual"`.
 	 */
 	paperUpdateMeta: (args: PaperUpdateMetaArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_update_meta", { args }, options)),
+	/** Update or clear the `remark:` line in a paper's `extra` field. */
+	paperSetRemark: (args: PaperSetRemarkArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_remark", { args }, options)),
 	/** Replace catalog tags for a paper (syncs metadata.json projection). */
 	paperSetTags: (args: PaperSetTagsArgs_Deserialize, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_tags", { args }, options)),
 	/**
@@ -8338,6 +8340,22 @@ export type PaperSetPageCountsArgs = {
 	vaultPath: string,
 	/**  vault-relative paper path → page count. */
 	counts: { [key in string]: number },
+};
+
+export type PaperSetRemarkArgs = PaperSetRemarkArgs_Serialize | PaperSetRemarkArgs_Deserialize;
+
+export type PaperSetRemarkArgs_Deserialize = {
+	vaultPath: string,
+	path: string,
+	value?: string | null,
+	expected?: string | null,
+};
+
+export type PaperSetRemarkArgs_Serialize = {
+	vaultPath: string,
+	path: string,
+	value: string | null,
+	expected: string | null,
 };
 
 export type PaperSetTagsArgs = PaperSetTagsArgs_Serialize | PaperSetTagsArgs_Deserialize;

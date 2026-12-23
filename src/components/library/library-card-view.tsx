@@ -5,6 +5,7 @@ import {
 	FolderOpen,
 	MessageSquarePlus,
 	Pencil,
+	RotateCw,
 	Trash2,
 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ import { LibraryPaperMenuItems } from "@/components/library/library-row-menu";
 import {
 	addedDate,
 	type PaperRow,
+	propertyLabel,
 } from "@/components/library/library-row-utils";
 import {
 	folderSelectionKey,
@@ -41,6 +43,8 @@ import {
 import { useInView } from "@/hooks/use-in-view";
 import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
+import type { CustomProperty } from "@/lib/paper/custom-properties-store";
+import { extractPaperRemark } from "@/lib/paper/library-store";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
 import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -94,7 +98,7 @@ function CoverFrame({
 		<span
 			ref={ref}
 			aria-hidden
-			className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-muted/40 group-hover:shadow-raised motion-safe:transition-shadow motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out)"
+			className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-muted/40 backface-hidden group-data-[flipped]:rotate-y-180 group-hover:shadow-raised motion-safe:transition-[transform,box-shadow] motion-safe:duration-300 motion-safe:ease-(--motion-ease-out)"
 		>
 			{children(inView)}
 			<span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-border/70 ring-inset" />
@@ -300,6 +304,7 @@ const PaperCard = memo(function PaperCard({
 	vaultPath,
 	selected,
 	dateFormat,
+	backProp,
 	drag,
 	onSelect,
 	onPaperClick,
@@ -309,6 +314,7 @@ const PaperCard = memo(function PaperCard({
 	vaultPath: string | null;
 	selected: boolean;
 	dateFormat: Intl.DateTimeFormat;
+	backProp: CustomProperty | null;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onPaperClick: (
@@ -324,24 +330,36 @@ const PaperCard = memo(function PaperCard({
 		vaultPath && paper.path && paper.has_pdf !== false
 			? joinVaultPath(vaultPath, paper.path)
 			: null;
+	const backLabel = backProp ? backProp.name : t("papersLibrary.colRemark");
+	const backValue = backProp
+		? propertyLabel(paper, backProp).trim()
+		: extractPaperRemark(paper.extra);
+	const [flipped, setFlipped] = useState(false);
+	const cardDrag = flipped ? undefined : drag;
+	if (flipped && !backValue) setFlipped(false);
+	const flipLabel = t(
+		flipped ? "papersLibrary.cardShowFront" : "papersLibrary.cardShowBack",
+		{ field: backLabel },
+	);
 	const fallback = <FileText className="size-8 text-muted-foreground/65" />;
 	return (
 		<li
 			className={cn(
 				cardSurfaceClass,
 				"before:pointer-events-none before:absolute before:-inset-1.5 before:-z-1 before:rounded-2xl data-selected:before:bg-primary/15 motion-safe:before:transition-colors motion-safe:before:duration-(--motion-duration-fast)",
-				drag && "cursor-grab active:cursor-grabbing",
+				cardDrag && "cursor-grab active:cursor-grabbing",
 			)}
 			data-library-card
 			data-selected={selected || undefined}
 			data-library-paper
+			data-flipped={flipped || undefined}
 			data-library-paper-title={title}
 			data-index={index}
-			draggable={drag ? true : undefined}
+			draggable={cardDrag ? true : undefined}
 			onDragStart={
-				drag ? (event) => drag.onPaperDragStart(row, event) : undefined
+				cardDrag ? (event) => cardDrag.onPaperDragStart(row, event) : undefined
 			}
-			onDragEnd={drag?.onPaperDragEnd}
+			onDragEnd={cardDrag?.onPaperDragEnd}
 		>
 			<button
 				type="button"
@@ -374,6 +392,42 @@ const PaperCard = memo(function PaperCard({
 					</time>
 				) : null}
 			</button>
+			{backValue && (
+				<div className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/3]">
+					<div
+						data-card-back
+						inert={!flipped}
+						className="flex size-full rotate-y-180 flex-col rounded-xl border bg-card text-card-foreground backface-hidden group-data-[flipped]:pointer-events-auto group-data-[flipped]:rotate-y-0 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-(--motion-ease-out)"
+					>
+						<span className="truncate px-10 py-2 text-center text-xs text-muted-foreground">
+							{backLabel}
+						</span>
+						<div
+							data-card-back-scroll
+							tabIndex={flipped ? 0 : -1}
+							className="agentero-scroll min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 pb-11 text-xs leading-relaxed whitespace-pre-wrap break-words select-text"
+						>
+							{backValue}
+						</div>
+					</div>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						data-card-flip
+						aria-label={flipLabel}
+						title={flipLabel}
+						aria-pressed={flipped}
+						className={cn(
+							cardIconClass,
+							"pointer-events-auto absolute bottom-2 left-2 z-10 border",
+						)}
+						onClick={() => setFlipped(!flipped)}
+					>
+						<RotateCw aria-hidden />
+					</Button>
+				</div>
+			)}
 			<CardControls
 				title={title}
 				selected={selected}
@@ -393,6 +447,7 @@ export function LibraryCardView({
 	vaultPath,
 	visible,
 	selectedKeys,
+	backProp = null,
 	drag,
 	onSelect,
 	onNavigateFolder,
@@ -405,6 +460,7 @@ export function LibraryCardView({
 	vaultPath: string | null;
 	visible: boolean;
 	selectedKeys: ReadonlySet<string>;
+	backProp?: CustomProperty | null;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onNavigateFolder?: (path: string) => void;
@@ -580,6 +636,7 @@ export function LibraryCardView({
 								index={index}
 								vaultPath={localVaultPath}
 								selected={selectedKeys.has(paperSelectionKey(row.paper))}
+								backProp={backProp}
 								drag={drag}
 								onSelect={onSelect}
 								dateFormat={dateFormat}

@@ -1728,6 +1728,63 @@ pub fn set_body_source(
     })
 }
 
+/// Compare and edit only the remark line under the catalog write lock.
+pub fn set_remark(
+    vault_root: &Path,
+    path: &str,
+    value: Option<&str>,
+    expected: Option<&str>,
+) -> Result<PaperRecord, AppError> {
+    if value.is_some_and(|v| v.contains(['\r', '\n'])) {
+        return Err(AppError::domain("remark_multiline", "single line only"));
+    }
+    mutate_paper(vault_root, path, |row| {
+        let raw = row.extra.as_deref().unwrap_or_default();
+        let mut lines: Vec<_> = raw.split_inclusive('\n').collect();
+        let mut matches = lines.iter().enumerate().filter_map(|(i, line)| {
+            let (key, text) = line.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case("remark")
+                .then_some((i, text.trim()))
+        });
+        let hit = matches.next();
+        if matches.next().is_some() {
+            return Err(AppError::domain("remark_duplicate", "duplicate remark key"));
+        }
+        if hit.map(|(_, text)| text).unwrap_or_default() != expected.unwrap_or_default() {
+            return Err(AppError::domain(
+                "remark_conflict",
+                "remark changed elsewhere",
+            ));
+        }
+        let next = value.unwrap_or_default().trim();
+        let replacement;
+        if let Some((i, _)) = hit {
+            let line = lines.remove(i);
+            if !next.is_empty() {
+                let ending = &line[line.trim_end_matches(['\r', '\n']).len()..];
+                replacement = format!("remark: {next}{ending}");
+                lines.insert(i, &replacement);
+            } else if !line.ends_with('\n') && i > 0 {
+                lines[i - 1] = lines[i - 1].trim_end_matches(['\r', '\n']);
+            }
+        } else if !next.is_empty() {
+            // Prepend so clearing the remark restores even a missing final newline.
+            let eol = if raw.is_empty() {
+                ""
+            } else if raw.contains("\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            };
+            replacement = format!("remark: {next}{eol}");
+            lines.insert(0, &replacement);
+        }
+        row.extra = (!lines.is_empty()).then(|| lines.concat());
+        Ok(())
+    })
+}
+
 pub(crate) fn mutate_paper(
     vault_root: &Path,
     path: &str,
@@ -3669,5 +3726,28 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remark_preserves_extra_and_rejects_ambiguous_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, p) = (dir.path(), "papers/r");
+        fs::create_dir_all(v.join(p)).unwrap();
+        let mut rec = PaperRecord::local_pdf("r".into(), "T".into()).at_path(p);
+        rec.meta_source = Some("zotero".into());
+        let edit = |value, old| set_remark(v, p, value, old);
+        for raw in ["a: 1\n", "a: 1\r\nb: 2"] {
+            rec.extra = Some(raw.into());
+            upsert_paper(v, &rec).unwrap();
+            edit(Some("中文: A"), None).unwrap();
+            assert!(edit(Some("x"), None).is_err());
+            assert!(edit(Some("a\nb"), Some("中文: A")).is_err());
+            let updated = edit(Some("B"), Some("中文: A")).unwrap();
+            assert_eq!(updated.meta_source, rec.meta_source);
+            assert_eq!(edit(None, Some("B")).unwrap().extra, rec.extra);
+        }
+        rec.extra = Some("remark: a\nRemark: b".into());
+        upsert_paper(v, &rec).unwrap();
+        assert!(edit(Some("c"), Some("a")).is_err());
     }
 }

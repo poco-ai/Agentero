@@ -309,6 +309,38 @@ pub struct PaperSetTagsArgs {
     pub tags: Vec<papers::PaperTag>,
 }
 
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperSetRemarkArgs {
+    pub vault_path: String,
+    pub path: String,
+    pub value: Option<String>,
+    pub expected: Option<String>,
+}
+
+/// Update or clear the `remark:` line in a paper's `extra` field.
+#[tauri::command]
+pub async fn paper_set_remark(
+    window: tauri::WebviewWindow,
+    args: PaperSetRemarkArgs,
+) -> Result<PaperRecord, CommandError> {
+    mutate_properties(
+        window,
+        args.vault_path,
+        CatalogChangeKind::Papers,
+        move |vault| {
+            let path = service::normalize_paper_path(&args.path)?;
+            papers::set_remark(
+                vault,
+                &path,
+                args.value.as_deref(),
+                args.expected.as_deref(),
+            )
+        },
+    )
+    .await
+}
+
 /// Replace catalog tags for a paper (syncs metadata.json projection).
 #[tauri::command]
 pub async fn paper_set_tags(

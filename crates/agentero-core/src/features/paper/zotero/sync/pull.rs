@@ -14,7 +14,7 @@ use crate::features::paper::zotero::codec;
 use crate::features::paper::zotero::db::{
     append_markdown_blocks,
     pdf_attachments::{apply_pdfs, PdfOptions},
-    SyncItem,
+    save_existing, SyncItem,
 };
 use serde::Serialize;
 use std::fs;
@@ -155,7 +155,7 @@ pub(crate) fn pull(
 
         // Advance the watermark so the next pull starts from here.
         record.zotero_last_synced = Some(now_iso());
-        papers::upsert_paper(vault, &record)?;
+        save_existing(vault, record)?;
     }
     progress(total, total);
     Ok(report)
@@ -227,51 +227,11 @@ mod tests {
 
     #[test]
     fn fill_only_empty_fields() {
-        let mut record = papers::PaperRecord {
-            path: "papers/x".into(),
-            id: "x".into(),
-            paper_type: papers::PaperKind::Doi,
-            title: "T".into(),
-            authors: vec![],
-            creators: None,
-            year: Some(2020),
-            date: None,
-            abstract_text: None,
-            tags: vec![],
-            arxiv_id: None,
-            doi: Some("10.1/keep".into()),
-            isbn: None,
-            issn: None,
-            pmid: None,
-            publication: None,
-            volume: None,
-            issue: None,
-            pages: None,
-            publisher: None,
-            place: None,
-            series: None,
-            language: None,
-            pdf_url: None,
-            html_url: None,
-            source_url: None,
-            code_repo: None,
-            openreview_url: Some("https://openreview.net/forum?id=keep".into()),
-            body_source: None,
-            body_quality: None,
-            bibtex_key: None,
-            citation_count: None,
-            zotero_item_type: None,
-            meta_source: None,
-            extra: None,
-            summary: None,
-            status: "completed".into(),
-            is_read: false,
-            zotero_item_id: None,
-            zotero_last_synced: None,
-            custom_props: Default::default(),
-            added_at: "t".into(),
-            updated_at: "t".into(),
-        };
+        let mut record = papers::PaperRecord::local_pdf("x".into(), "T".into()).at_path("papers/x");
+        record.paper_type = papers::PaperKind::Doi;
+        record.year = Some(2020);
+        record.doi = Some("10.1/keep".into());
+        record.openreview_url = Some("https://openreview.net/forum?id=keep".into());
         let mut meta = papers::PaperRecord::local_pdf("x".into(), "T".into());
         meta.paper_type = papers::PaperKind::Doi;
         meta.year = Some(2021);
@@ -310,5 +270,42 @@ mod tests {
         ));
         // No watermark → anything dated counts as newer.
         assert!(newer_than(Some("2020-01-01 00:00:00"), None));
+    }
+
+    #[test]
+    fn pull_preserves_local_remark_edit_and_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, p) = (dir.path(), "papers/z");
+        fs::create_dir_all(v.join(p)).unwrap();
+        let mut rec = papers::PaperRecord::local_pdf("z".into(), "T".into()).at_path(p);
+        rec.zotero_item_id = Some(4);
+        rec.extra = Some("remark: local".into());
+        papers::upsert_paper(v, &rec).unwrap();
+
+        let item = SyncItem {
+            item_id: 4,
+            json: serde_json::json!({"itemType":"journalArticle","title":"T","extra":"remark: z","DOI":"10.1/z"}),
+            notes: vec![],
+            pdfs: vec![],
+            annotations: vec![],
+        };
+        let opts = PullOptions {
+            metadata: true,
+            notes: false,
+            annotations: false,
+        };
+        let run = |next: Option<&str>, exp: Option<&str>| {
+            pull(v, std::slice::from_ref(&item), &opts, |i, _| {
+                if i == 0 {
+                    papers::set_remark(v, p, next, exp).unwrap();
+                }
+            })
+            .unwrap();
+            papers::get_by_path(v, p).unwrap().unwrap()
+        };
+        let after_edit = run(Some("edited"), Some("local"));
+        assert_eq!(after_edit.extra.as_deref(), Some("remark: edited"));
+        assert_eq!(after_edit.doi.as_deref(), Some("10.1/z"));
+        assert_eq!(run(None, Some("edited")).extra, None);
     }
 }

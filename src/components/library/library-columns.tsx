@@ -435,6 +435,24 @@ export const COLUMN_META = {
 			);
 		},
 	},
+	remark: {
+		labelKey: "papersLibrary.colRemark",
+		widthWeight: 18,
+		headerClassName: "min-w-[140px]",
+		render: (p, ctx) => (
+			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
+				<TextCell
+					singleLinePaste
+					disabled={isRemoteVaultHandle(getVaultPath())}
+					label={ctx.t("papersLibrary.colRemark")}
+					value={extractPaperRemark(p.extra) || undefined}
+					onCommit={(next, original) =>
+						setLibraryPaperRemark(p.path, next, original)
+					}
+				/>
+			</td>
+		),
+	},
 } as const satisfies Record<BuiltinLibraryColumnKey, ColumnDef>;
 
 export { SortIcon };
@@ -444,7 +462,14 @@ import { TextCell } from "@/components/library/text-cell";
 import {
 	customPropertiesStore,
 	propertyType,
+	setPaperCustomProperty,
 } from "@/lib/paper/custom-properties-store";
+import {
+	extractPaperRemark,
+	setLibraryPaperRemark,
+} from "@/lib/paper/library-store";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
+import { getVaultPath } from "@/lib/vault/store";
 
 export function getColumnMeta(key: SortKey): ColumnDef {
 	if (Object.hasOwn(COLUMN_META, key)) {
@@ -469,8 +494,10 @@ export function getColumnMeta(key: SortKey): ColumnDef {
 					<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
 						{propertyType(prop) === "text" ? (
 							<TextCell
-								paperPath={p.path ?? ""}
-								property={prop}
+								label={prop.name}
+								onCommit={(next) =>
+									setPaperCustomProperty(p.path ?? "", prop.id, next)
+								}
 								value={p.custom_props?.[prop.id]}
 							/>
 						) : (

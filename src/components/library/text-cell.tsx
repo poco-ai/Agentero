@@ -1,5 +1,5 @@
 /**
- * Inline-editable Text Cell for custom paper properties.
+ * Inline-editable Text Cell for paper properties and remarks.
  *
  * Click opens an input seeded with the current value; Enter / blur commits,
  * Escape reverts. A blank value clears the assignment. The commit is skipped
@@ -10,23 +10,24 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EDITABLE_CELL } from "@/components/library/cell-styles";
 import { cn } from "@/lib/core/utils";
-import {
-	type CustomProperty,
-	setPaperCustomProperty,
-} from "@/lib/paper/custom-properties-store";
+import { notifyError } from "@/lib/platform/notify";
 
 type TextCellProps = {
-	paperPath: string;
-	property: CustomProperty;
+	label: string;
+	singleLinePaste?: boolean;
+	disabled?: boolean;
+	onCommit: (next: string | null, original: string) => Promise<unknown>;
 	value: string | undefined;
 	className?: string;
 };
 
 export function TextCell({
-	paperPath,
-	property,
+	label,
+	onCommit,
 	value,
 	className,
+	singleLinePaste,
+	disabled,
 }: TextCellProps) {
 	const { t } = useTranslation("sidebar");
 	const [editing, setEditing] = useState(false);
@@ -35,9 +36,8 @@ export function TextCell({
 	/** Guards the blur that fires when the popover-less input unmounts. */
 	const committedRef = useRef(false);
 
-	useEffect(() => {
-		if (!editing) setDraft(value ?? "");
-	}, [editing, value]);
+	// Keep the value from edit start even if a catalog refresh updates the row.
+	const original = useRef("");
 
 	useEffect(() => {
 		if (editing) inputRef.current?.select();
@@ -45,6 +45,7 @@ export function TextCell({
 
 	const startEditing = () => {
 		committedRef.current = false;
+		original.current = value ?? "";
 		setDraft(value ?? "");
 		setEditing(true);
 	};
@@ -54,8 +55,8 @@ export function TextCell({
 		committedRef.current = true;
 		setEditing(false);
 		const next = draft.trim();
-		if (next === (value ?? "").trim()) return;
-		await setPaperCustomProperty(paperPath, property.id, next || null);
+		if (next === original.current.trim()) return;
+		await onCommit(next || null, original.current);
 	};
 
 	const cancel = () => {
@@ -82,18 +83,28 @@ export function TextCell({
 				type="text"
 				value={draft}
 				onChange={(e) => setDraft(e.target.value)}
+				onPaste={(event) => {
+					if (
+						singleLinePaste &&
+						/[\r\n]/.test(event.clipboardData.getData("text"))
+					) {
+						event.preventDefault();
+						notifyError(t("papersLibrary.remark_multiline"));
+					}
+				}}
 				onKeyDown={onKeyDown}
 				onBlur={() => void commit()}
 				onClick={(e) => e.stopPropagation()}
 				onDoubleClick={(e) => e.stopPropagation()}
 				className="w-full min-w-0 rounded-sm border border-ring bg-transparent px-1.5 py-0.5 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
-				aria-label={property.name}
+				aria-label={label}
 			/>
 		);
 	}
 
 	return (
 		<button
+			disabled={disabled}
 			type="button"
 			onClick={(e) => {
 				e.stopPropagation();
@@ -101,7 +112,7 @@ export function TextCell({
 			}}
 			onDoubleClick={(e) => e.stopPropagation()}
 			title={value || t("papersLibrary.customProperties.editTextValue")}
-			aria-label={t("papersLibrary.customProperties.editTextValue")}
+			aria-label={label}
 			className={cn(
 				EDITABLE_CELL,
 				"group/text cursor-text text-left",

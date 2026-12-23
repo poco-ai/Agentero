@@ -190,6 +190,7 @@ macro_rules! command_list {
             crate::features::paper::catalog::commands::paper_repath,
             crate::features::paper::catalog::commands::paper_set_is_read,
             crate::features::paper::catalog::commands::paper_update_meta,
+            crate::features::paper::catalog::commands::paper_set_remark,
             crate::features::paper::catalog::commands::paper_set_tags,
             crate::features::paper::catalog::commands::paper_sync_publication,
             crate::features::paper::catalog::commands::paper_venue_ranks,

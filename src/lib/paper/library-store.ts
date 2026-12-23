@@ -5,6 +5,9 @@
  */
 
 import { createStore } from "zustand/vanilla";
+import { commands } from "@/generated/bindings";
+import i18n from "@/i18n";
+import { errorText } from "@/lib/core/error";
 import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
 import { setPaperIsRead, setPaperTags } from "@/lib/paper/api";
 import {
@@ -19,8 +22,12 @@ import type {
 import type { CitingScanResult } from "@/lib/paper/refs";
 import type { PaperTagInput } from "@/lib/paper/tags";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
+import { paperFromWire } from "@/lib/paper/wire";
+import { type ApiError, callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { perfWait } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 import { currentVaultSession, getVaultPath } from "@/lib/vault/store";
 
@@ -130,6 +137,7 @@ function samePapers(a: PaperLibraryRow[], b: PaperLibraryRow[]): boolean {
 			x.has_pdf !== y.has_pdf ||
 			x.title !== y.title ||
 			(x.code_repo ?? "") !== (y.code_repo ?? "") ||
+			(x.extra ?? "") !== (y.extra ?? "") ||
 			tagsFingerprint(x.tags) !== tagsFingerprint(y.tags) ||
 			JSON.stringify(x.custom_props ?? {}) !==
 				JSON.stringify(y.custom_props ?? {})
@@ -267,6 +275,37 @@ export async function setLibraryPaperIsRead(
 				: row,
 		),
 	);
+}
+
+/** Read the first `remark:` line from `extra`, preserving colons in the body. */
+export function extractPaperRemark(extra: string | null | undefined): string {
+	return extra?.match(/^[^\S\r\n]*remark[^\S\r\n]*:(.*)$/im)?.[1].trim() ?? "";
+}
+
+/** Update the `remark:` line in local `extra` and project it into the library row. */
+export async function setLibraryPaperRemark(
+	path: string,
+	value: string | null,
+	expected: string,
+) {
+	const session = currentVaultSession();
+	const { vaultPath } = session;
+	if (!vaultPath || !path || isRemoteVaultHandle(vaultPath)) return;
+	try {
+		const updated = await callCommand(() =>
+			commands.paperSetRemark({ vaultPath, path, value, expected }),
+		);
+		if (session.isActive()) replaceLibraryPaper(path, paperFromWire(updated));
+	} catch (error) {
+		const code = (error as ApiError | undefined)?.code;
+		const fallback = errorText(error);
+		if (session.isActive())
+			notifyError(
+				code?.startsWith("remark_")
+					? i18n.t(`sidebar:papersLibrary.${code}`, { defaultValue: fallback })
+					: fallback,
+			);
+	}
 }
 
 /**
