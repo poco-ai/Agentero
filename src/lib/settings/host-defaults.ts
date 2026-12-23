@@ -3,6 +3,9 @@ export const HOST_SETTINGS = {
   "layout": {
     "backend": "local",
     "parserBackend": "local",
+    "remoteConcurrency": 5,
+    "autoFailover": false,
+    "bodyAutoFailover": false,
     "providerConfigs": {}
   },
   "layoutBackends": [
@@ -62,5 +65,6 @@ export const HOST_SETTINGS = {
   "translateConcurrency": 2,
   "maxTranslateConcurrency": 8,
   "maxImportConcurrency": 5,
+  "maxRemoteConcurrency": 5,
   "maxTemplateChars": 8000
 } as const;

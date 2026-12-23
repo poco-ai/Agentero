@@ -321,11 +321,7 @@ describe("job task projection", () => {
 		expect(mocks.bindingFor("jobChanged").listeners).toHaveLength(1);
 
 		mocks.emit("jobChanged", {
-			job: layoutJob({
-				id: "job-exec-1",
-				state: "running",
-				phase: "cancelling",
-			}),
+			job: layoutJob({ id: "job-exec-1", phase: "cancelling" }),
 		});
 		await aborted;
 		expect(contexts[0]?.signal.aborted).toBe(true);

@@ -80,7 +80,7 @@ describe("cached MinerU caption text walk", () => {
 		expect(mocks.backfill).not.toHaveBeenCalled();
 	});
 	it("forwards non-numeric running stages to the job callback", async () => {
-		const updates: Array<{ progress: number | null; phase: string }> = [];
+		const updates: Array<{ progress?: number | null; phase: string }> = [];
 		const scope = {
 			getPageLayout: () => null,
 			getPageTextRuns: vi.fn(),
@@ -95,6 +95,7 @@ describe("cached MinerU caption text walk", () => {
 		// report. Terminal UI stages are never forwarded as job progress.
 		expect(updates).toEqual([
 			{ progress: null, phase: "Rebuilding from cached layout…" },
+			{ phase: "Extracting PDF text (1 / 1 pages)…" },
 		]);
 	});
 });

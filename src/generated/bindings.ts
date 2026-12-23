@@ -92,7 +92,7 @@ export const commands = {
 	 * settled request ids are a no-op so unmount cleanup can fire unconditionally.
 	 */
 	layoutRemoteCancel: (requestId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_cancel", { requestId }, options)),
-	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
+	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
 	agentListAgents: (options?: InvokeOptions) => typedError<AgentListResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_agents", undefined, options)),
 	agentListSkills: (vaultPath: string | null, options?: InvokeOptions) => typedError<AgentSkill_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_skills", { vaultPath }, options)),
 	agentScanCatalog: (options?: InvokeOptions) => typedError<CatalogScanResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_scan_catalog", undefined, options)),
@@ -492,7 +492,7 @@ export const commands = {
 	 * not lost after a Finder/CLI move.
 	 */
 	paperRepath: (args: PaperRepathArgs, options?: InvokeOptions) => typedError<PaperRepathResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_repath", { args }, options)),
-	/** Update catalog `is_read` after paper-reader workflow completes (or reset). */
+	/** Set the shared paper read mark without changing PDF reading progress. */
 	paperSetIsRead: (args: PaperSetIsReadArgs, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_set_is_read", { args }, options)),
 	/**
 	 * Manually edit paper metadata (patch semantics: only provided fields change,
@@ -547,8 +547,6 @@ export const commands = {
 	 * and a manual "finished" mark is never touched.
 	 */
 	paperReadingProgressSet: (args: PaperReadingProgressSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_progress_set", { args }, options)),
-	/** Mark a paper finished (or back to unfinished); pages read are kept. */
-	paperReadingFinishedSet: (args: PaperReadingFinishedSetArgs, options?: InvokeOptions) => typedError<ReadingProgress, ErrorBody_Serialize>(__TAURI_INVOKE("paper_reading_finished_set", { args }, options)),
 	/**
 	 * Full-text search over the Vault's Markdown files. See `services::search`.
 	 *
@@ -928,6 +926,7 @@ export const commands = {
 	/** Replace only the exact PDF revision the outline editor read. */
 	pdfSaveBookmarks: (path: string, expectedHash: string, bytesBase64: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_bookmarks", { path, expectedHash, bytesBase64 }, options)),
 	pdfSaveAnnotations: (vaultPath: string, path: string, expected: string | null, data: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_annotations", { vaultPath, path, expected, data }, options)),
+	pdfOcrRead: (vaultPath: string, path: string, page: number | null, query: string | null, caseSensitive: boolean, wholeWord: boolean, options?: InvokeOptions) => typedError<OcrRead, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_ocr_read", { vaultPath, path, page, query, caseSensitive, wholeWord }, options)),
 	/**
 	 * Ensure `host` may be served by the `agentero-web` proxy before its viewer
 	 * frame loads.
@@ -6785,8 +6784,18 @@ export type LayoutRemoteProbeArgs_Serialize = {
 	provider: string | null,
 };
 
-export type LayoutRemoteProbeResult = {
+export type LayoutRemoteProbeResult = LayoutRemoteProbeResult_Serialize | LayoutRemoteProbeResult_Deserialize;
+
+export type LayoutRemoteProbeResult_Deserialize = {
 	jobId: string,
+	/**  Available model ids from `GET {base}/models` (OpenAI-compatible only). */
+	models?: string[] | null,
+};
+
+export type LayoutRemoteProbeResult_Serialize = {
+	jobId: string,
+	/**  Available model ids from `GET {base}/models` (OpenAI-compatible only). */
+	models?: string[],
 };
 
 /**
@@ -6840,6 +6849,19 @@ export type LayoutSettings_Deserialize = {
 	 *  `openaiCompatible` | `agentero` (built-in).
 	 */
 	parserBackend?: string,
+	/**
+	 *  Shared remote layout and body jobs (1–5, default 5). Local ONNX
+	 *  stays serial at 1.
+	 */
+	remoteConcurrency?: number,
+	/**
+	 *  Try each remaining ready cloud provider once when the selected remote
+	 *  layout provider is unavailable (default off: cross-provider upload &
+	 *  billing; excludes self-hosted MinerU).
+	 */
+	autoFailover?: boolean,
+	/**  Separate consent to send body parsing jobs to configured cloud backups. */
+	bodyAutoFailover?: boolean,
 	providerConfigs?: { [key in string]: LayoutProviderConfig_Deserialize },
 };
 
@@ -6855,6 +6877,19 @@ export type LayoutSettings_Serialize = {
 	 *  `openaiCompatible` | `agentero` (built-in).
 	 */
 	parserBackend: string,
+	/**
+	 *  Shared remote layout and body jobs (1–5, default 5). Local ONNX
+	 *  stays serial at 1.
+	 */
+	remoteConcurrency: number,
+	/**
+	 *  Try each remaining ready cloud provider once when the selected remote
+	 *  layout provider is unavailable (default off: cross-provider upload &
+	 *  billing; excludes self-hosted MinerU).
+	 */
+	autoFailover: boolean,
+	/**  Separate consent to send body parsing jobs to configured cloud backups. */
+	bodyAutoFailover: boolean,
 	providerConfigs: { [key in string]: LayoutProviderConfig_Serialize },
 };
 
@@ -7450,6 +7485,18 @@ export type NotesTemplateSeedResult = {
 	created: boolean,
 };
 
+export type OcrRead = {
+	scansOnly: boolean,
+	slices: OcrSlice[],
+};
+
+export type OcrSlice = {
+	pageIndex: number,
+	text: string,
+	start: number,
+	boxes: ([number, number, number, number])[],
+};
+
 export type OpenInTerminalResult = {
 	/**  Absolute directory opened as the terminal cwd. */
 	cwd: string,
@@ -7999,13 +8046,6 @@ export type PaperReadingActivityBatchArgs = {
 	vaultPath: string,
 	/**  Vault-relative paper folder paths, e.g. `papers/1706.03762`. */
 	paths: string[],
-};
-
-export type PaperReadingFinishedSetArgs = {
-	vaultPath: string,
-	/**  Vault-relative paper folder path. */
-	path: string,
-	finished: boolean,
 };
 
 export type PaperReadingProgressListArgs = {
@@ -8738,7 +8778,7 @@ export type ReadingProgress = {
 	furthestPage: number,
 	/**  Pages in the PDF as the reader's viewer counted them; 0 when unknown. */
 	pageCount: number,
-	/**  The reader marked the paper finished (always a deliberate act). */
+	/**  The catalog's `papers.is_read` mark, not a separate progress field. */
 	finished: boolean,
 	updatedAt: string,
 };
@@ -10099,6 +10139,11 @@ export type SyncBackendConfig_Deserialize = {
 	 *  Path style works with R2 / MinIO / AWS alike, so it is the default.
 	 */
 	forcePathStyle?: boolean,
+	/**
+	 *  Optional custom HTTP `User-Agent` header for S3-compatible gateways
+	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
+	 */
+	userAgent?: string | null,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl?: string,
 	webdavUsername?: string,
@@ -10173,6 +10218,11 @@ export type SyncBackendConfig_Serialize = {
 	 *  Path style works with R2 / MinIO / AWS alike, so it is the default.
 	 */
 	forcePathStyle: boolean,
+	/**
+	 *  Optional custom HTTP `User-Agent` header for S3-compatible gateways
+	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
+	 */
+	userAgent?: string,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string,
 	webdavUsername: string,
@@ -12413,6 +12463,8 @@ export type ZoteroSyncResult = {
 	notesPulled: number,
 	annotationsPulled: number,
 	notesPushed: number,
+	/**  Agentero-marked notes whose item key was rewritten so Zotero can upload them. */
+	keysRepaired: number,
 	linkageBackfilled: number,
 	conflicts: SyncConflict[],
 	errors: string[],

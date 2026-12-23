@@ -184,12 +184,13 @@ impl JobCenter {
     }
 
     /// Seed the layout-analyze cap from the current settings backend.
-    pub fn with_layout_backend(backend: &str) -> Self {
+    pub fn with_layout_backend(backend: &str, remote_concurrency: usize) -> Self {
         let center = Self::new();
         if let Ok(mut inner) = center.inner.try_lock() {
-            inner
-                .concurrency_overrides
-                .insert(JobKind::LayoutAnalyze, layout_analyze_concurrency(backend));
+            inner.concurrency_overrides.insert(
+                JobKind::LayoutAnalyze,
+                layout_analyze_concurrency(backend, remote_concurrency),
+            );
         }
         center
     }
@@ -241,8 +242,8 @@ impl JobCenter {
             .insert(JobKind::LayoutTranslate, cap.max(1));
     }
 
-    pub async fn apply_layout_backend(&self, backend: &str) {
-        self.set_layout_analyze_cap(layout_analyze_concurrency(backend))
+    pub async fn apply_layout_backend(&self, backend: &str, remote_concurrency: usize) {
+        self.set_layout_analyze_cap(layout_analyze_concurrency(backend, remote_concurrency))
             .await;
     }
 
@@ -276,7 +277,10 @@ impl JobCenter {
 
     /// Register the settings reader `refresh_layout_backend` re-reads
     /// (provided by the app assembly).
-    pub fn set_layout_backend_source(&self, source: impl Fn() -> String + Send + Sync + 'static) {
+    pub fn set_layout_backend_source(
+        &self,
+        source: impl Fn() -> (String, usize) + Send + Sync + 'static,
+    ) {
         self.inner
             .try_lock()
             .expect("job center is idle while runners are registered")
@@ -316,7 +320,9 @@ impl JobCenter {
     pub async fn refresh_layout_backend(&self) {
         let source = self.inner.lock().await.layout_backend_source.clone();
         if let Some(source) = source {
-            self.apply_layout_backend(&source()).await;
+            let (backend, remote_concurrency) = source();
+            self.apply_layout_backend(&backend, remote_concurrency)
+                .await;
         }
     }
 
@@ -1695,6 +1701,12 @@ impl JobCenter {
                     let requested = token.is_cancelled();
                     token.cancel();
                     let job = inner.jobs.get_mut(&id)?;
+                    if !requested {
+                        log::warn!(target: "agentero::jobs",
+                            "{expired}: id={job_id} kind={:?} last_phase={:?} last_progress={:?}",
+                            job.kind, job.phase, job.progress
+                        );
+                    }
                     job.progress = None;
                     job.phase = Some(if requested { "cancelled" } else { "failed" }.into());
                     job.error = (!requested).then(|| expired.to_string());

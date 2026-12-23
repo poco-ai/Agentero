@@ -229,7 +229,8 @@ pub fn run() {
             center.validate_runners();
             let handle = app.handle().clone();
             center.set_layout_backend_source(move || {
-                handle.state::<AppSettingsStore>().layout_backend()
+                let store = handle.state::<AppSettingsStore>();
+                (store.layout_backend(), store.layout_remote_concurrency())
             });
             // Deep agentero-core pollers (pdf parse, asset downloads, citing
             // scans) check cancellation through the JobCenter task-id registry.
@@ -354,9 +355,14 @@ pub fn run() {
             {
                 let handle = app.handle().clone();
                 let center = handle.state::<crate::features::jobs::JobCenter>().inner().clone();
-                let (tx, mut rx) = tokio::sync::watch::channel(None::<(u32, String, usize, usize)>);
+                let (tx, mut rx) =
+                    tokio::sync::watch::channel(None::<(u32, String, usize, usize, usize)>);
                 settings_store.subscribe(move |s| {
                     let backend = s.layout.backend.clone();
+                    let layout_remote_cap = s.layout.remote_concurrency.clamp(
+                        1,
+                        crate::features::system::settings::MAX_REMOTE_LAYOUT_CONCURRENCY,
+                    ) as usize;
                     let import_cap = s.batch_import_concurrency.max(1) as usize;
                     // Out-of-range background-translation caps fall back to 1
                     // instead of parking papers forever.
@@ -368,15 +374,25 @@ pub fn run() {
                         if matches!(pending, Some((revision, ..)) if *revision >= s.revision) {
                             return false;
                         }
-                        *pending = Some((s.revision, backend, import_cap, translate_cap));
+                        *pending = Some((
+                            s.revision,
+                            backend,
+                            layout_remote_cap,
+                            import_cap,
+                            translate_cap,
+                        ));
                         true
                     });
                 });
                 tauri::async_runtime::spawn(async move {
                     while rx.changed().await.is_ok() {
                         let latest = rx.borrow_and_update().clone();
-                        if let Some((_, backend, import_cap, translate_cap)) = latest {
-                            center.apply_layout_backend(&backend).await;
+                        if let Some((_, backend, layout_remote_cap, import_cap, translate_cap)) =
+                            latest
+                        {
+                            center
+                                .apply_layout_backend(&backend, layout_remote_cap)
+                                .await;
                             center.apply_import_concurrency(import_cap).await;
                             center
                                 .apply_layout_translate_concurrency(translate_cap)

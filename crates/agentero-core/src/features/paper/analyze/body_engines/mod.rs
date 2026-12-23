@@ -65,7 +65,9 @@ pub fn register_body_engines() {
 /// the Host process.
 pub fn refresh_parser_config(store: &AppSettingsStore) {
     register_body_engines();
+    super::layout::hosted::queue::configure(store.layout_remote_concurrency());
     engines::configure_parser(engines::ParserEngineConfig {
+        auto_failover: store.body_auto_failover(),
         backend: store.parser_backend(),
         credentials: parser_credentials(store),
     });
@@ -169,6 +171,7 @@ mod tests {
         register_body_engines();
         configure_parser(ParserEngineConfig {
             backend: "mineru".to_string(),
+            auto_failover: false,
             credentials: HashMap::from([("mineru".to_string(), EngineCredentials::default())]),
         });
 

@@ -209,6 +209,13 @@ export function ZoteroSyncDialog({
 										})}
 									</li>
 								) : null}
+								{result.keysRepaired > 0 ? (
+									<li>
+										{t("sidebar:zoteroSync.summaryKeysRepaired", {
+											count: result.keysRepaired,
+										})}
+									</li>
+								) : null}
 								{result.unlinked > 0 ? (
 									<li>
 										{t("sidebar:zoteroSync.summaryUnlinked", {

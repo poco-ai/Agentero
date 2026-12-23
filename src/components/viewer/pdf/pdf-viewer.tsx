@@ -1,5 +1,6 @@
-import { createPluginRegistration } from "@embedpdf/core";
-import { EmbedPDF, useCapability } from "@embedpdf/core/react";
+import { createPluginRegistration, refreshPages } from "@embedpdf/core";
+import { EmbedPDF, useCapability, useRegistry } from "@embedpdf/core/react";
+import type { PdfEngine } from "@embedpdf/models";
 import { AiManagerPluginPackage } from "@embedpdf/plugin-ai-manager/react";
 import {
 	BookmarkPluginPackage,
@@ -163,7 +164,9 @@ import {
 	useUiStore,
 } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
+import { matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { subscribeLiveJobs } from "@/lib/jobs/job-store";
 import { isPdfViewerSource } from "@/lib/paper";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import { lookupSubmit } from "@/lib/paper/import-actions";
@@ -188,6 +191,7 @@ import {
 	clearTranslatedLinkSource,
 	publishTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
+import { withOcrIndex } from "@/lib/pdf/ocr-engine";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import type { ActiveSelectionCard } from "@/lib/pdf/selection";
@@ -205,6 +209,7 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import { markOnce } from "@/lib/platform/perf";
 import { loadSettings } from "@/lib/settings";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
 
 export type {
@@ -323,6 +328,26 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 	}, [sourceBytes]);
 	const effectiveSourceBytes = pdfBuffer ?? sourceBytes;
 
+	const { vaultPath, paperRelPath, sourcePdfKey } = props;
+	const readerEngine = useMemo(() => {
+		return engine &&
+			vaultPath &&
+			!isRemoteVaultHandle(vaultPath) &&
+			paperRelPath &&
+			!props.translationOnly &&
+			!props.isRemotePaper &&
+			!sourcePdfKey?.startsWith("attachments/")
+			? withOcrIndex(engine, docId, vaultPath, paperRelPath)
+			: engine;
+	}, [
+		engine,
+		docId,
+		vaultPath,
+		paperRelPath,
+		sourcePdfKey,
+		props.translationOnly,
+		props.isRemotePaper,
+	]);
 	const translationOnly = Boolean(props.translationOnly);
 	const plugins = useMemo(() => {
 		if (!source && !effectiveSourceBytes) return null;
@@ -383,6 +408,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 			...core,
 			createPluginRegistration(SelectionPluginPackage, {
 				resolveDragEndpoint: resolvePdfDragEndpoint,
+				maxCachedGeometries: 10,
 				// Text selection is enough for the floating menu. EmbedPDF's built-in
 				// marquee can be triggered by slight misses around glyphs and paints a
 				// large blue rectangle over the page; visual region annotation uses our
@@ -462,7 +488,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 		<div id="agentero-pdf-host" className={hostClass}>
 			<EmbedPDF
 				key={`${docId}::${source ?? "buffer"}`}
-				engine={engine}
+				engine={readerEngine ?? engine}
 				plugins={plugins}
 			>
 				<PdfPageBitmapCacheLifecycle />
@@ -516,6 +542,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 									/>
 								) : (
 									<PdfViewerInner
+										engine={readerEngine ?? engine}
 										{...props}
 										docId={docId}
 										baseDocId={baseDocId}
@@ -534,6 +561,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 });
 
 function PdfViewerInner({
+	engine,
 	docId,
 	baseDocId,
 	embeddedTarget,
@@ -566,7 +594,7 @@ function PdfViewerInner({
 	onHighlightsChange,
 	onAsksChange,
 	onVisualTracesChange,
-}: PdfViewerInnerProps) {
+}: PdfViewerInnerProps & { engine: PdfEngine }) {
 	const { t } = useTranslation("viewer");
 	// The writing preview does not paint sentence hover; only the reading
 	// viewer follows this setting.
@@ -583,12 +611,46 @@ function PdfViewerInner({
 	const onHighlightsChangeRef = useRef(onHighlightsChange);
 	onHighlightsChangeRef.current = onHighlightsChange;
 
-	const { engine } = usePdfEngineContext();
 	const { provides: zoom, state: zoomState } = useZoom(docId);
 	const { provides: scroll, state: scrollState } = useScroll(docId);
 	usePdfScrollSync(docId);
 	usePdfReadingMode(docId);
 	const { provides: selectionCap } = useSelectionCapability();
+	const { registry } = useRegistry();
+	useEffect(() => {
+		if (
+			!registry ||
+			!selectionCap ||
+			!vaultPath ||
+			!paperRelPath ||
+			translationOnly ||
+			sourcePdfKey?.startsWith("attachments/")
+		)
+			return;
+		return subscribeLiveJobs((job) => {
+			if (
+				job.kind !== "parseBody" ||
+				job.state !== "succeeded" ||
+				job.paperPath !== paperRelPath ||
+				!matchesVault(vaultPath, job.vaultId, job.vaultPath)
+			)
+				return;
+			// Empty pages may already have been visited before OCR finished.
+			const pages = Object.keys(selectionCap.getState(docId).geometry).map(
+				Number,
+			);
+			if (pages.length)
+				registry.getStore().dispatch(refreshPages(docId, pages));
+		});
+	}, [
+		registry,
+		selectionCap,
+		docId,
+		vaultPath,
+		paperRelPath,
+		sourcePdfKey,
+		translationOnly,
+	]);
 	const { provides: interactionCap } = useInteractionManagerCapability();
 	const { provides: annotationCap } = useCapability<PdfAnnotationPlugin>(
 		PdfAnnotationPlugin.id,

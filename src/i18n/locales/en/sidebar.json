@@ -732,6 +732,8 @@
 		"summaryAnnotationsPulled_other": "Annotations added to {{count}} papers",
 		"summaryNotesPushed_one": "{{count}} note pushed to Zotero",
 		"summaryNotesPushed_other": "{{count}} notes pushed to Zotero",
+		"summaryKeysRepaired_one": "Fixed the Zotero key of {{count}} note so it can sync",
+		"summaryKeysRepaired_other": "Fixed the Zotero keys of {{count}} notes so they can sync",
 		"summaryUnlinked_one": "{{count}} Zotero item has no vault paper (use migration to import it)",
 		"summaryUnlinked_other": "{{count}} Zotero items have no vault paper (use migration to import them)",
 		"summaryErrors": "{{count}} failed",

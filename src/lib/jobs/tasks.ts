@@ -478,15 +478,11 @@ function runTaskExecutor(
 ): Promise<void> {
 	const controller = new AbortController();
 	activeExecutors.add(controller);
+	let settled = false;
 	const checkAbort = (job: JobSnapshot) => {
-		if (
-			job.id === offer.jobId &&
-			(job.phase === "cancelling" ||
-				job.state === "cancelled" ||
-				job.state === "failed")
-		) {
-			controller.abort();
-		}
+		if (job.id !== offer.jobId) return;
+		settled = isTerminalJobState(job.state);
+		if (settled || job.phase === "cancelling") controller.abort();
 	};
 	const dispose = subscribeJobs(checkAbort);
 	const current = jobSnapshot(offer.jobId);
@@ -503,6 +499,7 @@ function runTaskExecutor(
 			// The Host may have already settled this job (progress timeout,
 			// cancellation, dependency failure). A late report would only bounce
 			// with "job not running or owned by another renderer".
+			if (settled) return Promise.resolve();
 			const current = jobSnapshot(offer.jobId);
 			if (current && isTerminalJobState(current.state)) {
 				return Promise.resolve();

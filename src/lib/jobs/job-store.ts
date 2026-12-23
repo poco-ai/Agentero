@@ -39,7 +39,15 @@ function deliver(listener: Listener, ...args: Parameters<Listener>): void {
 	try {
 		listener(...args);
 	} catch (error) {
-		logger.warn("job observer failed", { error: errorText(error) });
+		const [job, source] = args;
+		logger.warn("job observer failed", {
+			jobId: job.id,
+			kind: job.kind,
+			state: job.state,
+			source,
+			error: errorText(error),
+			stack: error instanceof Error ? error.stack : undefined,
+		});
 	}
 }
 

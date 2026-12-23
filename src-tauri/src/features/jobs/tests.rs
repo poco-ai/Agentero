@@ -666,14 +666,17 @@ async fn layout_analyze_concurrency_cap_is_one() {
 }
 
 #[tokio::test]
-async fn layout_analyze_paddle_backend_allows_two_parallel_jobs() {
+async fn layout_analyze_paddle_backend_respects_remote_concurrency_cap() {
     let center = JobCenter::new();
-    center.apply_layout_backend("paddle").await;
+    center.apply_layout_backend("paddle", 2).await;
     let a = center
         .enqueue_layout_analyze(vault("paddle-a"), "papers/a", JobLane::Normal, false)
         .await;
     let b = center
         .enqueue_layout_analyze(vault("paddle-b"), "papers/b", JobLane::Normal, false)
+        .await;
+    let c = center
+        .enqueue_layout_analyze(vault("paddle-c"), "papers/c", JobLane::Normal, false)
         .await;
 
     match center.try_start(&a.id).await {
@@ -684,16 +687,26 @@ async fn layout_analyze_paddle_backend_allows_two_parallel_jobs() {
         StartOutcome::Started(..) => {}
         other => panic!("expected paddle jobs to start in parallel, got {other:?}"),
     }
+    match center.try_start(&c.id).await {
+        StartOutcome::Waiting => {}
+        other => panic!("expected third paddle job waiting at cap 2, got {other:?}"),
+    }
     assert_eq!(
         center.running_count_for_test(JobKind::LayoutAnalyze).await,
         2
     );
 
-    center.apply_layout_backend("local").await;
-    let c = center
-        .enqueue_layout_analyze(vault("paddle-c"), "papers/c", JobLane::Normal, false)
-        .await;
+    center.apply_layout_backend("paddle", 3).await;
     match center.try_start(&c.id).await {
+        StartOutcome::Started(..) => {}
+        other => panic!("expected third paddle job to start at cap 3, got {other:?}"),
+    }
+
+    center.apply_layout_backend("local", 3).await;
+    let d = center
+        .enqueue_layout_analyze(vault("paddle-d"), "papers/d", JobLane::Normal, false)
+        .await;
+    match center.try_start(&d.id).await {
         StartOutcome::Waiting => {}
         other => panic!("expected local cap to apply after switch, got {other:?}"),
     }

@@ -85,22 +85,8 @@ pub struct LayoutPdfSource {
     pub identity: String,
 }
 
-// One full-size PDF, or two smaller concurrent analyses. Permits cover the
-// upload and provider lifecycle across all WebViews, including direct runs.
 const MIB: usize = 1024 * 1024;
 static UPLOAD_BUDGET: Semaphore = Semaphore::const_new(96);
-fn provider_slots(id: &str) -> &'static Semaphore {
-    static PADDLE: Semaphore = Semaphore::const_new(2);
-    static MINERU: Semaphore = Semaphore::const_new(2);
-    static LLAMA: Semaphore = Semaphore::const_new(2);
-    static OTHER: Semaphore = Semaphore::const_new(2);
-    match id {
-        "paddle" => &PADDLE,
-        "mineru" => &MINERU,
-        "llamaparse" => &LLAMA,
-        _ => &OTHER,
-    }
-}
 
 fn budget_units(bytes: usize) -> Result<u32, AppError> {
     if bytes == 0 || bytes > MAX_PDF_BYTES {
@@ -186,10 +172,6 @@ pub async fn layout_remote_analyze_pdf(
     let credentials = inject_provider_credentials(&app, engine.id(), &mut args.api_key);
 
     let cancel = run.registration.token();
-    let _provider = tokio::select! {
-        _ = cancel.cancelled() => return Err(AppError::message(REMOTE_LAYOUT_CANCELLED).into()),
-        slot = provider_slots(engine.id()).acquire() => slot.expect("permanent semaphore"),
-    };
     let label = window.label().to_owned();
     let local = if let Some(source) = source {
         let app = app.clone();

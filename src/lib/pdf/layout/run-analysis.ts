@@ -36,9 +36,13 @@ import {
 } from "@/lib/pdf/layout/paddle";
 import {
 	isRemoteLayoutProvider,
-	layoutProviderFor,
 	type RemoteLayoutProviderDescriptor,
 } from "@/lib/pdf/layout/providers";
+import {
+	isLayoutProviderUnavailableError,
+	LAYOUT_PROVIDER_UNAVAILABLE_CODE,
+	resolveRemoteLayoutProviderChain,
+} from "@/lib/pdf/layout/remote-failover";
 import {
 	setLayoutAnalysisUi,
 	setLayoutDocumentResult,
@@ -48,6 +52,7 @@ import {
 	enrichCaptionRegionsWithText,
 } from "@/lib/pdf/layout/title-text";
 import type {
+	LayoutAnalysisUiStatus,
 	PdfLayoutDocumentResult,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
@@ -55,6 +60,9 @@ import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings/store";
+
+/** Progress forwarded to a JobCenter executor; `progress: null` is a keepalive. */
+export type LayoutJobProgress = { phase: string; progress?: number | null };
 
 export type RunLayoutAnalysisOptions = {
 	/** Already opened headless source. */
@@ -81,19 +89,14 @@ export type RunLayoutAnalysisOptions = {
 	pageSizeAt?: (pageIndex: number) => { width: number; height: number } | null;
 	onProgress?: (messageStage: DocumentAnalysisProgress) => void;
 	/**
-	 * Job-level progress for a renderer-executed task. Fires for every running
-	 * stage, numeric or not, so the Host job lease keeps renewing while local
-	 * ONNX pages, the text-layer walk, or model prep are still working.
+	 * Report activity for this run, independently of the shared viewer UI.
+	 * Fires for every running stage, numeric or not, so the Host job lease
+	 * keeps renewing while local ONNX pages, the text-layer walk, or model
+	 * prep are still working.
 	 */
-	onJobProgress?: (update: LayoutJobProgress) => void;
+	onJobProgress?: (progress: LayoutJobProgress) => void;
 	onDone?: (summary: string, total: number) => void;
 	onError?: (message: string, aborted: boolean) => void;
-};
-
-/** Progress forwarded to a JobCenter executor; `progress: null` is a keepalive. */
-export type LayoutJobProgress = {
-	progress: number | null;
-	phase: string;
 };
 
 const MERGING_MESSAGE = "Merging figures & captions…";
@@ -239,6 +242,7 @@ export async function enrichRawRegionsWithPageText(
 	raw: PdfLayoutRegion[],
 	pageSizes: Map<number, { width: number; height: number }>,
 	isDocumentOpen?: () => boolean,
+	onJobProgress?: RunLayoutAnalysisOptions["onJobProgress"],
 ): Promise<{
 	regions: PdfLayoutRegion[];
 	complete: boolean;
@@ -249,8 +253,16 @@ export async function enrichRawRegionsWithPageText(
 	let complete = true;
 	const pages = new Set([...pageSizes.keys(), ...raw.map((r) => r.pageIndex)]);
 	const textCharsByPage = new Map<number, number>();
+	let page = 0;
 	for (const pageIndex of pages) {
 		assertDocumentOpen(isDocumentOpen);
+		page += 1;
+		onJobProgress?.({
+			phase: i18n.t("viewer:figures.extractingText", {
+				page,
+				total: pages.size,
+			}),
+		});
 		const pageSize = pageSizes.get(pageIndex);
 		if (!pageSize || pageSize.width <= 0 || pageSize.height <= 0) {
 			complete = false;
@@ -305,8 +317,7 @@ async function buildTextAwareResult(
 	scope: LayoutAnalysisScope,
 	documentId: string,
 	docLayout: DocumentLayout,
-	force: boolean | undefined,
-	isDocumentOpen?: () => boolean,
+	{ force, isDocumentOpen, onJobProgress }: RunLayoutAnalysisOptions,
 ): Promise<{
 	rawRegions: PdfLayoutRegion[];
 	result: PdfLayoutDocumentResult;
@@ -324,6 +335,7 @@ async function buildTextAwareResult(
 		raw,
 		pageSizes,
 		isDocumentOpen,
+		onJobProgress,
 	);
 	raw = extracted.regions;
 	const completeness = buildLayoutCompleteness({
@@ -394,21 +406,18 @@ export async function runDocumentLayoutAnalysis(
 		},
 	};
 
-	/** Attribute progress to this paper so the open Figures rail can match. */
+	/** Publish per-run progress first; the UI is only a shared projection. */
 	const paperKey = options.paperAbsPath ?? null;
-	const analyzingMessage = options.paperLabel?.trim() || "Analyzing layout…";
-	const setUi = (
-		ui: Parameters<typeof setLayoutAnalysisUi>[0],
-		withPaper = false,
-	) => {
-		setLayoutAnalysisUi(ui, documentId, withPaper ? paperKey : undefined);
-		if (ui.stage !== "running") return;
-		// The Host renews the renderer lease on any non-terminal report, so
-		// indeterminate stages (progress: null) must reach it too.
-		options.onJobProgress?.({
-			progress: typeof ui.progress === "number" ? ui.progress : null,
-			phase: ui.message?.trim() || analyzingMessage,
-		});
+	const setUi = (ui: LayoutAnalysisUiStatus, jobPhase?: string) => {
+		if (ui.stage === "running") {
+			// The Host renews the renderer lease on any non-terminal report, so
+			// indeterminate stages (progress: null) must reach it too.
+			options.onJobProgress?.({
+				phase: jobPhase ?? ui.message,
+				progress: typeof ui.progress === "number" ? ui.progress : null,
+			});
+		}
+		setLayoutAnalysisUi(ui, documentId, paperKey);
 	};
 
 	const cancelClosedDocument = () => {
@@ -435,14 +444,11 @@ export async function runDocumentLayoutAnalysis(
 				// sidecar only merges in memory and does not show analyzing.
 				const needsText = layoutSidecarNeedsTextLayer(cached);
 				if (needsText) {
-					setUi(
-						{
-							stage: "running",
-							message: "Rebuilding from cached layout…",
-							progress: null,
-						},
-						true,
-					);
+					setUi({
+						stage: "running",
+						message: "Rebuilding from cached layout…",
+						progress: null,
+					});
 				}
 				const extracted = needsText
 					? await enrichRawRegionsWithPageText(
@@ -450,6 +456,7 @@ export async function runDocumentLayoutAnalysis(
 							cached.regions,
 							estimatePageSizesFromRegions(cached.regions, scope, options),
 							options.isDocumentOpen,
+							options.onJobProgress,
 						)
 					: null;
 				const raw = extracted?.regions ?? cached.regions;
@@ -540,18 +547,13 @@ export async function runDocumentLayoutAnalysis(
 		}
 	}
 
-	setUi(
-		{
-			stage: "running",
-			message: analyzingMessage,
-			progress: null,
-		},
-		true,
-	);
+	const analyzingMessage =
+		options.paperLabel?.trim() || i18n.t("viewer:figures.analyzing");
 
 	// Remote layout backend (Settings → Layout): whole-PDF async job.
 	// Falls back to local ONNX when the paper folder / page count is unknown.
-	const provider = layoutProviderFor(loadSettings().layout.backend);
+	const candidates = resolveRemoteLayoutProviderChain(loadSettings().layout);
+	const provider = candidates[0];
 	if (
 		provider &&
 		isRemoteLayoutProvider(provider) &&
@@ -559,14 +561,22 @@ export async function runDocumentLayoutAnalysis(
 		typeof options.totalPages === "number" &&
 		options.totalPages > 0
 	) {
-		return startRemoteLayoutAnalysis(provider, scope, documentId, options, {
+		setUi({ stage: "running", message: analyzingMessage, progress: null });
+		return startRemoteLayoutAnalysis(candidates, scope, documentId, options, {
 			paperAbsPath: options.paperAbsPath,
 			totalPages: Math.floor(options.totalPages),
 			analyzingMessage,
 			cancelClosedDocument,
+			setUi,
 		});
 	}
 
+	setUi(
+		{ stage: "running", message: analyzingMessage, progress: null },
+		options.onJobProgress
+			? i18n.t("viewer:pdf.layout.preparingModel")
+			: undefined,
+	);
 	try {
 		const s = await ensureLayoutModel();
 		if (s && !s.ready) {
@@ -588,16 +598,13 @@ export async function runDocumentLayoutAnalysis(
 			: null;
 	let completedPages = 0;
 
-	setUi(
-		{
-			stage: "running",
-			message: analyzingMessage,
-			progress: 0,
-			completed: 0,
-			total: knownTotal ?? undefined,
-		},
-		true,
-	);
+	setUi({
+		stage: "running",
+		message: analyzingMessage,
+		progress: 0,
+		completed: 0,
+		total: knownTotal ?? undefined,
+	});
 
 	let task: LayoutTask<DocumentLayout, DocumentAnalysisProgress>;
 	try {
@@ -666,14 +673,20 @@ export async function runDocumentLayoutAnalysis(
 				break;
 		}
 
-		setUi({
-			stage: "running",
-			message,
-			progress,
-			page,
-			completed: completedPages,
-			total: knownTotal ?? undefined,
-		});
+		setUi(
+			{
+				stage: "running",
+				message,
+				progress,
+				page,
+				completed: completedPages,
+				total: knownTotal ?? undefined,
+			},
+			// Large PDFs can process several pages at the same rounded percent.
+			options.onJobProgress && page != null && knownTotal != null
+				? i18n.t("viewer:figures.progressPages", { page, total: knownTotal })
+				: undefined,
+		);
 	});
 
 	task.wait(
@@ -690,13 +703,7 @@ export async function runDocumentLayoutAnalysis(
 				completed: knownTotal ?? completedPages,
 				total: knownTotal ?? undefined,
 			});
-			void buildTextAwareResult(
-				scope,
-				documentId,
-				docLayout,
-				options.force,
-				options.isDocumentOpen,
-			)
+			void buildTextAwareResult(scope, documentId, docLayout, options)
 				.then(async ({ rawRegions, result, completeness }) => {
 					if (options.isDocumentOpen && !options.isDocumentOpen()) {
 						cancelClosedDocument();
@@ -783,7 +790,17 @@ class RemoteLayoutTask implements LayoutTaskLike {
 	private progressListeners: Array<(p: DocumentAnalysisProgress) => void> = [];
 	private settled = false;
 	private aborted = false;
-	constructor(private readonly requestId: string) {}
+	private activeRequestId: string | null = null;
+	private readonly abortController = new AbortController();
+	constructor(private readonly onAbort?: () => void) {}
+
+	setRequestId(requestId: string | null): void {
+		this.activeRequestId = requestId;
+	}
+
+	get signal(): AbortSignal {
+		return this.abortController.signal;
+	}
 
 	onProgress(listener: (p: DocumentAnalysisProgress) => void): void {
 		this.progressListeners.push(listener);
@@ -807,12 +824,18 @@ class RemoteLayoutTask implements LayoutTaskLike {
 	abort(reason: LayoutAnalysisErrorReason): void {
 		if (this.settled) return;
 		this.aborted = true;
-		void invokeLayoutRemoteCancel(this.requestId).catch((error) => {
-			logger.warn("layout remote cancel failed", {
-				requestId: this.requestId,
-				error: errorText(error),
+		this.abortController.abort(reason);
+		const requestId = this.activeRequestId;
+		this.activeRequestId = null;
+		if (requestId) {
+			void invokeLayoutRemoteCancel(requestId).catch((error) => {
+				logger.warn("layout remote cancel failed", {
+					requestId,
+					error: errorText(error),
+				});
 			});
-		});
+		}
+		this.onAbort?.();
 		this.settle({ type: "abort", reason });
 	}
 
@@ -849,28 +872,27 @@ async function finalizeRemoteLayoutRegions(args: {
 	backendLabel: string;
 	sidecarMode: LayoutSidecarMode;
 	cancelClosedDocument: () => void;
+	setUi: (ui: LayoutAnalysisUiStatus) => void;
 }): Promise<void> {
-	const { scope, documentId, options, task, pageSizes, totalPages } = args;
+	const { scope, documentId, options, task, pageSizes, totalPages, setUi } =
+		args;
+	if (task.isAborted) return;
 	assertDocumentOpen(options.isDocumentOpen);
-	setLayoutAnalysisUi(
-		{
-			stage: "running",
-			message: MERGING_MESSAGE,
-			progress: 99,
-			page: totalPages,
-			completed: totalPages,
-			total: totalPages,
-		},
-		documentId,
-		options.paperAbsPath,
-	);
-	options.onJobProgress?.({ progress: 99, phase: MERGING_MESSAGE });
+	setUi({
+		stage: "running",
+		message: MERGING_MESSAGE,
+		progress: 99,
+		page: totalPages,
+		completed: totalPages,
+		total: totalPages,
+	});
 
 	const extracted = await enrichRawRegionsWithPageText(
 		scope,
 		args.raw,
 		pageSizes,
 		options.isDocumentOpen,
+		options.onJobProgress,
 	);
 	let enriched = extracted.regions;
 	const completeness = buildLayoutCompleteness({
@@ -940,10 +962,7 @@ async function finalizeRemoteLayoutRegions(args: {
 	}
 	setLayoutDocumentResult(result);
 	const summary = summarizeLayoutResult(result);
-	setLayoutAnalysisUi(
-		{ stage: "done", message: summary, total: result.regions.length },
-		documentId,
-	);
+	setUi({ stage: "done", message: summary, total: result.regions.length });
 	console.info("[layout-analysis]", {
 		documentId,
 		summary,
@@ -959,6 +978,7 @@ type RemoteRunDeps = {
 	totalPages: number;
 	analyzingMessage: string;
 	cancelClosedDocument: () => void;
+	setUi: (ui: LayoutAnalysisUiStatus) => void;
 };
 
 /** Only affects the point `rect` when no real page size is known. */
@@ -991,19 +1011,54 @@ export function validateRemoteLayoutPageCount(
  * polls and streams progress events, then per-page boxes come back in one
  * result — no per-page rendering or requests on our side.
  */
+function raceWithAbort<T>(
+	promise: Promise<T>,
+	signal: AbortSignal,
+): Promise<T> {
+	if (signal.aborted) return Promise.reject(new Error("cancelled"));
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => reject(new Error("cancelled"));
+		signal.addEventListener("abort", onAbort, { once: true });
+		promise.then(
+			(value) => {
+				signal.removeEventListener("abort", onAbort);
+				resolve(value);
+			},
+			(error) => {
+				signal.removeEventListener("abort", onAbort);
+				reject(error);
+			},
+		);
+	});
+}
+
+function summarizeProviderFailures(
+	failures: ReadonlyArray<{ provider: string; message: string }>,
+): string {
+	return failures
+		.map((f) => `${f.provider}: ${f.message.trim().slice(0, 160)}`)
+		.join(" | ");
+}
+
 function startRemoteLayoutAnalysis(
-	provider: RemoteLayoutProviderDescriptor,
+	candidates: readonly RemoteLayoutProviderDescriptor[],
 	scope: LayoutAnalysisScope,
 	documentId: string,
 	options: RunLayoutAnalysisOptions,
 	deps: RemoteRunDeps,
 ): RemoteLayoutTask {
-	const { paperAbsPath, totalPages, analyzingMessage } = deps;
-	const requestId = `layout-remote-${documentId}-${crypto.randomUUID()}`;
-	const task = new RemoteLayoutTask(requestId);
+	const { paperAbsPath, totalPages, analyzingMessage, setUi } = deps;
+	let cancelledReported = false;
+	const task = new RemoteLayoutTask(() => {
+		if (cancelledReported) return;
+		cancelledReported = true;
+		setUi({ stage: "cancelled" });
+		options.onError?.("cancelled", true);
+	});
 
 	void (async () => {
 		let unlisten: (() => void) | null = null;
+		let currentRequestId: string | null = null;
 		try {
 			assertDocumentOpen(options.isDocumentOpen);
 			const pdfPath =
@@ -1031,7 +1086,13 @@ function startRemoteLayoutAnalysis(
 			if (isTauri()) {
 				unlisten = await events.layoutRemoteProgress.listen((event) => {
 					const p = event.payload;
-					if (task.isAborted || p.requestId !== requestId) return;
+					if (
+						task.isAborted ||
+						!currentRequestId ||
+						p.requestId !== currentRequestId
+					) {
+						return;
+					}
 					const known =
 						typeof p.totalPages === "number" && p.totalPages > 0
 							? p.totalPages
@@ -1053,54 +1114,122 @@ function startRemoteLayoutAnalysis(
 							: p.phase === "downloading" || p.phase === "done"
 								? 96
 								: clampProgress(6 + (done / known) * 88);
-					const message = segmented
-						? i18n.t("viewer:figures.analyzingSegment", {
-								index: p.segmentIndex,
-								total: p.segmentTotal,
-							})
-						: analyzingMessage;
-					setLayoutAnalysisUi(
-						{
-							stage: "running",
-							message,
-							progress,
-							page: Math.min(done + 1, known),
-							completed: done,
-							total: known,
-						},
-						documentId,
-						paperAbsPath,
-					);
-					options.onJobProgress?.({ progress, phase: message });
+					setUi({
+						stage: "running",
+						message: segmented
+							? i18n.t("viewer:figures.analyzingSegment", {
+									index: p.segmentIndex,
+									total: p.segmentTotal,
+								})
+							: analyzingMessage,
+						progress,
+						page: Math.min(done + 1, known),
+						completed: done,
+						total: known,
+					});
 				});
 			}
 
-			setLayoutAnalysisUi(
-				{
-					stage: "running",
-					message: analyzingMessage,
-					progress: 2,
-					completed: 0,
-					total: totalPages,
-				},
-				documentId,
-				paperAbsPath,
-			);
-			options.onJobProgress?.({ progress: 2, phase: analyzingMessage });
 			if (task.isAborted) return;
-			const res = await invokeLayoutRemoteAnalyzePdf({
-				provider: provider.id,
-				pdfBase64,
-				source,
-				fileName: pdfPath.split(/[/\\]/).pop() || "paper.pdf",
-				requestId,
-				pageCount: totalPages,
+			assertDocumentOpen(options.isDocumentOpen);
+			setUi({
+				stage: "running",
+				message: analyzingMessage,
+				progress: 2,
+				completed: 0,
+				total: totalPages,
 			});
+			const fileName = pdfPath.split(/[/\\]/).pop() || "paper.pdf";
+			const failures: Array<{ provider: string; message: string }> = [];
+			let winner: {
+				provider: RemoteLayoutProviderDescriptor;
+				res: Awaited<ReturnType<typeof invokeLayoutRemoteAnalyzePdf>>;
+			} | null = null;
+
+			const canUseBackup = (id: string) => {
+				const live = loadSettings().layout;
+				return (
+					live.backend === candidates[0]?.id &&
+					resolveRemoteLayoutProviderChain(live).some((p) => p.id === id)
+				);
+			};
+			for (const [i, candidate] of candidates.entries()) {
+				if (task.isAborted) return;
+				assertDocumentOpen(options.isDocumentOpen);
+				if (i > 0 && !canUseBackup(candidate.id)) {
+					throw new Error(summarizeProviderFailures(failures));
+				}
+				const requestId = `layout-remote-${documentId}-${crypto.randomUUID()}`;
+				currentRequestId = requestId;
+				task.setRequestId(requestId);
+				try {
+					const res = await raceWithAbort(
+						invokeLayoutRemoteAnalyzePdf({
+							provider: candidate.id,
+							pdfBase64,
+							source,
+							fileName,
+							requestId,
+							pageCount: totalPages,
+						}),
+						task.signal,
+					);
+					assertDocumentOpen(options.isDocumentOpen);
+					if (task.isAborted) return;
+					validateRemoteLayoutPageCount(res.pages.length, totalPages);
+					winner = { provider: candidate, res };
+					break;
+				} catch (error) {
+					if (
+						task.isAborted ||
+						isLayoutDocumentClosedError(error) ||
+						(options.isDocumentOpen && !options.isDocumentOpen())
+					) {
+						throw error;
+					}
+					const message = errorText(error);
+					failures.push({ provider: candidate.id, message });
+					const next = candidates[i + 1];
+					if (
+						next &&
+						isLayoutProviderUnavailableError(error) &&
+						canUseBackup(next.id)
+					) {
+						logger.warn(
+							"layout remote provider unavailable; switching to backup provider",
+							{
+								from: candidate.id,
+								to: next.id,
+								code: LAYOUT_PROVIDER_UNAVAILABLE_CODE,
+							},
+						);
+						setUi({
+							stage: "running",
+							message: i18n.t("viewer:figures.switchingProvider", {
+								from: i18n.t(`settings:layout.backend.${candidate.id}`, {
+									defaultValue: candidate.id,
+								}),
+								to: i18n.t(`settings:layout.backend.${next.id}`, {
+									defaultValue: next.id,
+								}),
+							}),
+							progress: 2,
+							completed: 0,
+							total: totalPages,
+						});
+						continue;
+					}
+					if (failures.length === 1) throw error;
+					throw new Error(summarizeProviderFailures(failures));
+				}
+			}
+
 			unlisten?.();
 			unlisten = null;
+			currentRequestId = null;
+			task.setRequestId(null);
 			assertDocumentOpen(options.isDocumentOpen);
-			if (task.isAborted) return;
-			validateRemoteLayoutPageCount(res.pages.length, totalPages);
+			if (task.isAborted || !winner) return;
 
 			const raw: PdfLayoutRegion[] = [];
 			const pageSizes = new Map<number, { width: number; height: number }>();
@@ -1114,7 +1243,7 @@ function startRemoteLayoutAnalysis(
 							? injected
 							: CLOUD_FALLBACK_PAGE_SIZE;
 				pageSizes.set(pageIndex, size);
-				const page = res.pages[pageIndex];
+				const page = winner.res.pages[pageIndex];
 				if (!page) continue;
 				raw.push(
 					...paddlePageToRegions({
@@ -1122,7 +1251,7 @@ function startRemoteLayoutAnalysis(
 						pageIndex,
 						pageWidth: size.width,
 						pageHeight: size.height,
-						idPrefix: provider.id,
+						idPrefix: winner.provider.id,
 					}),
 				);
 			}
@@ -1135,9 +1264,10 @@ function startRemoteLayoutAnalysis(
 				raw,
 				pageSizes,
 				totalPages,
-				backendLabel: provider.id,
-				sidecarMode: provider.sidecarMode,
+				backendLabel: winner.provider.id,
+				sidecarMode: winner.provider.sidecarMode,
 				cancelClosedDocument: deps.cancelClosedDocument,
+				setUi,
 			});
 		} catch (error) {
 			if (task.isAborted) return;
@@ -1153,10 +1283,12 @@ function startRemoteLayoutAnalysis(
 				return;
 			}
 			const message = errorText(error);
-			setLayoutAnalysisUi({ stage: "error", message }, documentId);
+			setUi({ stage: "error", message });
 			options.onError?.(message, false);
 			task.settle({ type: "error", reason: { message } });
 		} finally {
+			currentRequestId = null;
+			task.setRequestId(null);
 			unlisten?.();
 		}
 	})();

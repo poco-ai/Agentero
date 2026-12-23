@@ -214,3 +214,231 @@ fn sync_test_and_disconnect_without_binding_fail_fast() {
             .stderr(predicate::str::contains("\"code\":\"sync_not_configured\""));
     }
 }
+
+/// Minimal loopback S3 stub supporting ListObjectsV2 and conditional-write probe
+/// (`PUT` / `GET` / `DELETE`), recording every incoming `User-Agent` header.
+fn spawn_loopback_s3_stub(
+    expected_requests: usize,
+) -> (String, std::thread::JoinHandle<Vec<Option<String>>>) {
+    use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let mut objects: HashMap<String, (Vec<u8>, String)> = HashMap::new();
+        let mut rev = 0usize;
+        let mut recorded_uas = Vec::new();
+
+        for _ in 0..expected_requests {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 8192];
+            let header_end = loop {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0, "unexpected EOF before headers");
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let head_str = String::from_utf8_lossy(&raw[..header_end]).into_owned();
+            let mut lines = head_str.lines();
+            let req_line = lines.next().unwrap_or("");
+            let mut parts = req_line.split_whitespace();
+            let method = parts.next().unwrap_or("");
+            let target = parts.next().unwrap_or("");
+            let path = target.split('?').next().unwrap_or("");
+
+            let mut content_len = 0usize;
+            let mut if_match: Option<String> = None;
+            let mut if_none_match = false;
+            let mut ua: Option<String> = None;
+            for line in lines {
+                if let Some((name, val)) = line.split_once(':') {
+                    let val = val.trim();
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_len = val.parse().unwrap_or(0);
+                    } else if name.eq_ignore_ascii_case("if-match") {
+                        if_match = Some(val.to_string());
+                    } else if name.eq_ignore_ascii_case("if-none-match") && val == "*" {
+                        if_none_match = true;
+                    } else if name.eq_ignore_ascii_case("user-agent") {
+                        ua = Some(val.to_string());
+                    }
+                }
+            }
+            while raw.len() < header_end + content_len {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+            }
+            let body = raw[header_end..header_end + content_len].to_vec();
+            recorded_uas.push(ua);
+
+            let resp = match method {
+                "GET" if target.contains("list-type=2") => {
+                    let xml = "<?xml version=\"1.0\"?><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{xml}",
+                        xml.len()
+                    )
+                    .into_bytes()
+                }
+                "GET" => match objects.get(path) {
+                    Some((bytes, etag)) => {
+                        let mut r = format!(
+                            "HTTP/1.1 200 OK\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            bytes.len()
+                        )
+                        .into_bytes();
+                        r.extend_from_slice(bytes);
+                        r
+                    }
+                    None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                },
+                "PUT" => {
+                    let current = objects.get(path).map(|(_, tag)| tag.as_str());
+                    let failed = (if_none_match && current.is_some())
+                        || if_match.as_deref().is_some_and(|want| current != Some(want));
+                    if failed {
+                        b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+                    } else {
+                        rev += 1;
+                        let etag = format!("\"e{rev}\"");
+                        objects.insert(path.to_string(), (body, etag.clone()));
+                        format!(
+                            "HTTP/1.1 200 OK\r\nETag: {etag}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .into_bytes()
+                    }
+                }
+                "DELETE" => {
+                    objects.remove(path);
+                    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_vec()
+                }
+                _ => b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+            };
+            stream.write_all(&resp).unwrap();
+            stream.flush().unwrap();
+        }
+        recorded_uas
+    });
+    (format!("{}://{addr}", "http"), handle)
+}
+
+#[test]
+fn sync_connect_s3_honors_and_reports_custom_user_agent() {
+    let tmp = tempdir().unwrap();
+    let vault = tmp.path().join("vault");
+    create_vault(&vault);
+    let home = tmp.path().join(".test-home");
+    let creds = r#"{"access_key":"ak","secret_key":"sk"}"#;
+
+    // Invalid User-Agent (contains control char) fails validation before network IO.
+    agentero()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .args([
+            "sync",
+            "connect",
+            "s3",
+            "--vault",
+            vault.to_str().unwrap(),
+            "--endpoint",
+            "http://127.0.0.1:9000",
+            "--bucket",
+            "b",
+            "--user-agent",
+            "rclone/v1.70.0\nX-Injected: 1",
+            "--credentials-input",
+            "-",
+            "--json",
+        ])
+        .write_stdin(creds)
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("\"code\":\"sync_config_invalid\""))
+        .stderr(predicate::str::contains("User-Agent"));
+
+    // test_connection performs 6 S3 requests:
+    // 1 LIST (ensure_root) + PUT + GET + PUT(match) + PUT(stale->412) + DELETE.
+    let (endpoint, server) = spawn_loopback_s3_stub(12);
+
+    agentero()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .args([
+            "sync",
+            "connect",
+            "s3",
+            "--vault",
+            vault.to_str().unwrap(),
+            "--endpoint",
+            &endpoint,
+            "--bucket",
+            "b",
+            "--user-agent",
+            "  rclone/v1.70.0  ",
+            "--credentials-input",
+            "-",
+            "--json",
+        ])
+        .write_stdin(creds)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"backend\":\"s3\""))
+        .stdout(predicate::str::contains(
+            "\"user_agent\":\"rclone/v1.70.0\"",
+        ));
+
+    agentero()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .args([
+            "sync",
+            "status",
+            "--vault",
+            vault.to_str().unwrap(),
+            "--text",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("rclone/v1.70.0"));
+
+    // Clearing --user-agent "" on the existing S3 bucket reuses the saved endpoint/secrets
+    // and omits the User-Agent header again.
+    agentero()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .args([
+            "sync",
+            "connect",
+            "s3",
+            "--vault",
+            vault.to_str().unwrap(),
+            "--bucket",
+            "b",
+            "--user-agent",
+            "   ",
+            "--json",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"user_agent\"").not());
+
+    let uas = server.join().unwrap();
+    assert_eq!(uas.len(), 12);
+    assert!(uas[..6]
+        .iter()
+        .all(|ua| ua.as_deref() == Some("rclone/v1.70.0")));
+    assert!(uas[6..].iter().all(Option::is_none));
+}

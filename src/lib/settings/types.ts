@@ -1,5 +1,5 @@
-import type { HighlightPaletteId } from "@/lib/pdf/highlight/palette";
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
+import type { HighlightPaletteId } from "@/lib/settings/highlight-palette";
 import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,

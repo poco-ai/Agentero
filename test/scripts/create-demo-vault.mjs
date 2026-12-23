@@ -30,7 +30,7 @@ const REPO_ROOT = path.resolve(__dirname, "../..");
 
 /** Version of the fixture DDL below, before the Host opens it. */
 const SEED_SCHEMA_VERSION = 3;
-const DESKTOP_SCHEMA_VERSION = 14;
+const DESKTOP_SCHEMA_VERSION = 15;
 
 /**
  * Fresh CREATE for schema v3 (v1 base + v2 Translator cols + v3 is_read).
@@ -727,7 +727,7 @@ async function verifyVault(root) {
 			if (migrated) {
 				execFileSync("sqlite3", [
 					dbPath,
-					"SELECT path, current_page, furthest_page, finished FROM paper_reading_progress LIMIT 0;",
+					"SELECT path, current_page, furthest_page, page_count FROM paper_reading_progress LIMIT 0;",
 				]);
 			}
 			const count = execFileSync(
