@@ -10,9 +10,10 @@
 use crate::error::AppError;
 use crate::features::sync::config::{normalize_webdav_url, SyncBackendConfig};
 use crate::features::sync::store::{
-    arbitrate_locks, check, etag_of, file_body, lock_key, response_to_file_with_progress,
-    send_once_with_progress, send_with_retries, ByteProgress, LockCandidate, LockInfo, LockOutcome,
-    PutCondition, PutOutcome, RemoteStore, PUBLISH_LOCK_TTL_SECS,
+    arbitrate_locks, bulk_client, check, etag_of, file_body, lock_key,
+    response_to_file_with_progress, send_once_with_progress, send_with_retries, ByteProgress,
+    LockCandidate, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
+    PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
 use std::collections::{BTreeSet, HashSet};
@@ -34,6 +35,9 @@ const PROPFIND_LOCKS_BODY: &[u8] = br#"<?xml version="1.0" encoding="utf-8"?>
 
 pub struct WebdavClient {
     http: reqwest::Client,
+    /// Streamed blob transfers run on this client; the byte-progress
+    /// watchdog in `store.rs` is the real stall detector (see `bulk_client`).
+    bulk: reqwest::Client,
     /// `scheme://host[:port]` of the configured server directory URL.
     origin: String,
     /// Directory path segments below the origin, e.g. `["dav", "agentero"]`.
@@ -69,14 +73,21 @@ impl WebdavClient {
         let counter = Arc::new(AtomicU64::new(0));
         let body = file_body(file, counter.clone()).await?;
         let request = self
-            .http
+            .bulk
             .put(&url)
             .basic_auth(&self.username, Some(&self.password))
             .header(reqwest::header::CONTENT_LENGTH, len)
             .body(body);
-        let response =
-            send_once_with_progress(reqwest::Method::PUT, &url, request, counter, len, on_bytes)
-                .await?;
+        let response = send_once_with_progress(
+            reqwest::Method::PUT,
+            &url,
+            request,
+            counter,
+            len,
+            super::store::stall_window(len),
+            on_bytes,
+        )
+        .await?;
         check(response, "PUT", key).await.map(|_| ())
     }
 
@@ -180,11 +191,12 @@ impl WebdavClient {
             http: http::client_builder()
                 // Fail fast on a dead endpoint instead of hanging a sync
                 // pass; read-timeout only trips on a byte-free window, so
-                // slow-but-alive transfers are unaffected.
+                // slow-but-alive metadata requests are unaffected.
                 .connect_timeout(std::time::Duration::from_secs(15))
                 .read_timeout(std::time::Duration::from_secs(60))
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
+            bulk: bulk_client(http::client_builder())?,
             origin,
             dir,
             username: cfg.webdav_username.trim().to_string(),
@@ -303,8 +315,7 @@ impl WebdavClient {
         url
     }
 
-    /// Send one authenticated request; transport-level retries live in
-    /// `send_with_retries`.
+    /// Send one authenticated request on the control-plane client.
     async fn send(
         &self,
         method: reqwest::Method,
@@ -312,9 +323,21 @@ impl WebdavClient {
         headers: &[(&str, String)],
         body: Vec<u8>,
     ) -> Result<reqwest::Response, AppError> {
+        self.send_via(&self.http, method, url, headers, body).await
+    }
+
+    /// Send one authenticated request; transport-level retries live in
+    /// `send_with_retries`.
+    async fn send_via(
+        &self,
+        http: &reqwest::Client,
+        method: reqwest::Method,
+        url: &str,
+        headers: &[(&str, String)],
+        body: Vec<u8>,
+    ) -> Result<reqwest::Response, AppError> {
         send_with_retries(&method, url, || {
-            let mut req = self
-                .http
+            let mut req = http
                 .request(method.clone(), url)
                 .basic_auth(&self.username, Some(&self.password));
             for (name, value) in headers {
@@ -378,7 +401,13 @@ impl RemoteStore for WebdavClient {
         on_bytes: ByteProgress<'_>,
     ) -> Result<Option<String>, AppError> {
         let resp = self
-            .send(method("GET")?, &self.url_for(key), &[], Vec::new())
+            .send_via(
+                &self.bulk,
+                method("GET")?,
+                &self.url_for(key),
+                &[],
+                Vec::new(),
+            )
             .await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
@@ -422,7 +451,7 @@ impl RemoteStore for WebdavClient {
         let counter = Arc::new(AtomicU64::new(0));
         let body = file_body(file, counter.clone()).await?;
         let mut request = self
-            .http
+            .bulk
             .put(&url)
             .basic_auth(&self.username, Some(&self.password))
             .header(reqwest::header::CONTENT_LENGTH, len)
@@ -430,9 +459,16 @@ impl RemoteStore for WebdavClient {
         for (name, value) in headers {
             request = request.header(name, value);
         }
-        let resp =
-            send_once_with_progress(reqwest::Method::PUT, &url, request, counter, len, on_bytes)
-                .await?;
+        let resp = send_once_with_progress(
+            reqwest::Method::PUT,
+            &url,
+            request,
+            counter,
+            len,
+            super::store::stall_window(len),
+            on_bytes,
+        )
+        .await?;
         if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
             return Ok(PutOutcome::PreconditionFailed);
         }

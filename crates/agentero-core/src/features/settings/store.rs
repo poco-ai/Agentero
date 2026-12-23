@@ -204,6 +204,20 @@ impl AppSettingsStore {
             .unwrap_or_else(default_layout_backend)
     }
 
+    /// Shared remote parsing parallelism (1–5; out-of-range values clamp).
+    pub fn layout_remote_concurrency(&self) -> usize {
+        self.inner
+            .lock()
+            .ok()
+            .map(|guard| {
+                guard
+                    .layout
+                    .remote_concurrency
+                    .clamp(1, MAX_REMOTE_LAYOUT_CONCURRENCY) as usize
+            })
+            .unwrap_or_else(|| default_remote_layout_concurrency() as usize)
+    }
+
     /// Magic-wand / import parallelism, seeded into the JobCenter `Import` cap.
     pub fn batch_import_concurrency(&self) -> usize {
         self.inner
@@ -235,6 +249,10 @@ impl AppSettingsStore {
                     .clamp(1, MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY) as usize
             })
             .unwrap_or_else(|| default_auto_translate_import_concurrency() as usize)
+    }
+
+    pub fn body_auto_failover(&self) -> bool {
+        self.inner.lock().is_ok_and(|s| s.layout.body_auto_failover)
     }
 
     /// PAPER.md body-parse engine backend (`local` when unset).

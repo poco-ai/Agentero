@@ -1202,6 +1202,45 @@ function VaultSyncForm({
 							>
 								{field("userAgent", { placeholder: "rclone/v1.70.0" })}
 							</SettingsRow>
+							<SettingsRow
+								label={
+									<HelpLabel
+										label={t("sync.minRequestIntervalMs")}
+										help={t("sync.minRequestIntervalMsHint")}
+									/>
+								}
+								htmlFor="sync-minRequestIntervalMs"
+							>
+								<Input
+									id="sync-minRequestIntervalMs"
+									className="w-64"
+									type="number"
+									min={0}
+									max={60000}
+									step={100}
+									placeholder={t("sync.minRequestIntervalMsPlaceholder")}
+									value={
+										form.minRequestIntervalMs
+											? String(form.minRequestIntervalMs)
+											: ""
+									}
+									onChange={(e) => {
+										const raw = e.target.value.trim();
+										if (!raw) {
+											patch({ minRequestIntervalMs: undefined });
+											return;
+										}
+										const parsed = Number.parseInt(raw, 10);
+										patch({
+											minRequestIntervalMs:
+												Number.isNaN(parsed) || parsed <= 0
+													? undefined
+													: parsed,
+										});
+									}}
+									autoComplete="off"
+								/>
+							</SettingsRow>
 						</SettingsGroup>
 					</CollapsibleContent>
 				</Collapsible>

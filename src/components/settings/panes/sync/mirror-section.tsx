@@ -204,6 +204,36 @@ export function MirrorSection({
 											"text",
 											t("sync.mirrorUserAgentPlaceholder"),
 										)}
+										<Input
+											key="minRequestIntervalMs"
+											type="number"
+											min={0}
+											max={60000}
+											step={100}
+											value={
+												mirror.minRequestIntervalMs
+													? String(mirror.minRequestIntervalMs)
+													: ""
+											}
+											onChange={(event) => {
+												const raw = event.target.value.trim();
+												if (!raw) {
+													patch(index, { minRequestIntervalMs: undefined });
+													return;
+												}
+												const parsed = Number.parseInt(raw, 10);
+												patch(index, {
+													minRequestIntervalMs:
+														Number.isNaN(parsed) || parsed <= 0
+															? undefined
+															: parsed,
+												});
+											}}
+											placeholder={t("sync.minRequestIntervalMs")}
+											aria-label={t("sync.minRequestIntervalMs")}
+											title={t("sync.minRequestIntervalMsHint")}
+											className="h-8 text-xs"
+										/>
 									</>
 								)}
 							</div>

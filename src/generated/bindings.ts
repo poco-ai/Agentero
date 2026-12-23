@@ -92,7 +92,7 @@ export const commands = {
 	 * settled request ids are a no-op so unmount cleanup can fire unconditionally.
 	 */
 	layoutRemoteCancel: (requestId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_cancel", { requestId }, options)),
-	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
+	layoutRemoteProbe: (args: LayoutRemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<LayoutRemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_probe", { args }, options)),
 	agentListAgents: (options?: InvokeOptions) => typedError<AgentListResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_agents", undefined, options)),
 	agentListSkills: (vaultPath: string | null, options?: InvokeOptions) => typedError<AgentSkill_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_skills", { vaultPath }, options)),
 	agentScanCatalog: (options?: InvokeOptions) => typedError<CatalogScanResponse_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_scan_catalog", undefined, options)),
@@ -6784,8 +6784,18 @@ export type LayoutRemoteProbeArgs_Serialize = {
 	provider: string | null,
 };
 
-export type LayoutRemoteProbeResult = {
+export type LayoutRemoteProbeResult = LayoutRemoteProbeResult_Serialize | LayoutRemoteProbeResult_Deserialize;
+
+export type LayoutRemoteProbeResult_Deserialize = {
 	jobId: string,
+	/**  Available model ids from `GET {base}/models` (OpenAI-compatible only). */
+	models?: string[] | null,
+};
+
+export type LayoutRemoteProbeResult_Serialize = {
+	jobId: string,
+	/**  Available model ids from `GET {base}/models` (OpenAI-compatible only). */
+	models?: string[],
 };
 
 /**
@@ -6839,6 +6849,19 @@ export type LayoutSettings_Deserialize = {
 	 *  `openaiCompatible` | `agentero` (built-in).
 	 */
 	parserBackend?: string,
+	/**
+	 *  Shared remote layout and body jobs (1–5, default 5). Local ONNX
+	 *  stays serial at 1.
+	 */
+	remoteConcurrency?: number,
+	/**
+	 *  Try each remaining ready cloud provider once when the selected remote
+	 *  layout provider is unavailable (default off: cross-provider upload &
+	 *  billing; excludes self-hosted MinerU).
+	 */
+	autoFailover?: boolean,
+	/**  Separate consent to send body parsing jobs to configured cloud backups. */
+	bodyAutoFailover?: boolean,
 	providerConfigs?: { [key in string]: LayoutProviderConfig_Deserialize },
 };
 
@@ -6854,6 +6877,19 @@ export type LayoutSettings_Serialize = {
 	 *  `openaiCompatible` | `agentero` (built-in).
 	 */
 	parserBackend: string,
+	/**
+	 *  Shared remote layout and body jobs (1–5, default 5). Local ONNX
+	 *  stays serial at 1.
+	 */
+	remoteConcurrency: number,
+	/**
+	 *  Try each remaining ready cloud provider once when the selected remote
+	 *  layout provider is unavailable (default off: cross-provider upload &
+	 *  billing; excludes self-hosted MinerU).
+	 */
+	autoFailover: boolean,
+	/**  Separate consent to send body parsing jobs to configured cloud backups. */
+	bodyAutoFailover: boolean,
 	providerConfigs: { [key in string]: LayoutProviderConfig_Serialize },
 };
 
@@ -10108,6 +10144,12 @@ export type SyncBackendConfig_Deserialize = {
 	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
 	 */
 	userAgent?: string | null,
+	/**
+	 *  Optional minimum interval (in milliseconds) between S3 requests for
+	 *  rate-limited S3-compatible gateways. `None` (or `0`) keeps full
+	 *  concurrency with zero added delay.
+	 */
+	minRequestIntervalMs?: number | null,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl?: string,
 	webdavUsername?: string,
@@ -10187,6 +10229,12 @@ export type SyncBackendConfig_Serialize = {
 	 *  that enforce a client allowlist (for example `rclone/v1.70.0`).
 	 */
 	userAgent?: string,
+	/**
+	 *  Optional minimum interval (in milliseconds) between S3 requests for
+	 *  rate-limited S3-compatible gateways. `None` (or `0`) keeps full
+	 *  concurrency with zero added delay.
+	 */
+	minRequestIntervalMs?: number,
 	/**  WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string,
 	webdavUsername: string,

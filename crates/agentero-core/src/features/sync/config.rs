@@ -57,6 +57,11 @@ pub struct SyncBackendConfig {
     /// that enforce a client allowlist (for example `rclone/v1.70.0`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<String>,
+    /// Optional minimum interval (in milliseconds) between S3 requests for
+    /// rate-limited S3-compatible gateways. `None` (or `0`) keeps full
+    /// concurrency with zero added delay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_request_interval_ms: Option<u32>,
     /// WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`.
     #[serde(default)]
     pub webdav_url: String,
@@ -165,6 +170,9 @@ pub fn hydrate_agentero(cfg: &mut SyncBackendConfig) {
 /// Interval choices offered by the settings UI; anything else snaps to 30.
 pub const INTERVAL_CHOICES: &[u32] = &[15, 30, 60];
 
+/// Upper bound on optional S3 request pacing (60 seconds).
+pub const MAX_S3_MIN_REQUEST_INTERVAL_MS: u32 = 60_000;
+
 /// Replace a non-empty secret with the same number of `*` characters (same
 /// convention as the desktop translate API-key mask).
 fn mask_secret(secret: &str) -> String {
@@ -225,6 +233,13 @@ impl SyncBackendConfig {
                     ));
                 }
                 validate_s3_user_agent(self.user_agent.as_deref())?;
+                if let Some(ms) = self.min_request_interval_ms {
+                    if ms > MAX_S3_MIN_REQUEST_INTERVAL_MS {
+                        return Err(AppError::message(format!(
+                            "S3 request interval cannot exceed {MAX_S3_MIN_REQUEST_INTERVAL_MS} ms (60s)"
+                        )));
+                    }
+                }
                 require_https("endpoint", &self.endpoint)
             }
             SyncBackendKind::Webdav => {
@@ -280,6 +295,7 @@ impl SyncBackendConfig {
             .user_agent
             .take()
             .and_then(|s| trim_s3_user_agent(&s).map(str::to_owned));
+        self.min_request_interval_ms = self.min_request_interval_ms.filter(|&ms| ms > 0);
         self.webdav_url = normalize_webdav_url(&self.webdav_url);
         self.webdav_username = self.webdav_username.trim().to_string();
         self.webdav_password = self.webdav_password.trim().to_string();
@@ -1211,5 +1227,70 @@ mod tests {
         assert_eq!(base.remote_identity(), with_rclone.remote_identity());
         assert_eq!(base.remote_identity(), with_other.remote_identity());
         assert_eq!(backend_identity(&base), backend_identity(&with_rclone));
+    }
+
+    #[test]
+    fn s3_min_request_interval_ms_serde_normalization_validation_and_identity() {
+        // Legacy config without minRequestIntervalMs deserializes as None and omits the key on write.
+        let legacy: SyncBackendConfig = serde_json::from_str(
+            r#"{"endpoint":"https://s3.example.com","bucket":"b","accessKey":"a","secretKey":"secret"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.min_request_interval_ms, None);
+        let legacy_json = serde_json::to_string(&legacy).unwrap();
+        assert!(!legacy_json.contains("minRequestIntervalMs"));
+
+        // Some(0) normalizes to None.
+        let zero = SyncBackendConfig {
+            min_request_interval_ms: Some(0),
+            ..legacy.clone()
+        }
+        .normalized();
+        assert_eq!(zero.min_request_interval_ms, None);
+        assert!(zero.validate().is_ok());
+
+        // Positive value roundtrips in camelCase and remains unmasked.
+        let paced = SyncBackendConfig {
+            min_request_interval_ms: Some(1200),
+            ..legacy.clone()
+        }
+        .normalized();
+        assert_eq!(paced.min_request_interval_ms, Some(1200));
+        assert!(paced.validate().is_ok());
+        let paced_json = serde_json::to_string(&paced).unwrap();
+        assert!(paced_json.contains(r#""minRequestIntervalMs":1200"#));
+        let decoded: SyncBackendConfig = serde_json::from_str(&paced_json).unwrap();
+        assert_eq!(decoded.min_request_interval_ms, Some(1200));
+
+        let masked = paced.masked();
+        assert_eq!(masked.min_request_interval_ms, Some(1200));
+        assert_eq!(masked.secret_key, "******");
+
+        // Boundary validation: 60_000 is allowed, 60_001 is rejected.
+        let at_limit = SyncBackendConfig {
+            min_request_interval_ms: Some(MAX_S3_MIN_REQUEST_INTERVAL_MS),
+            ..legacy.clone()
+        };
+        assert!(at_limit.validate().is_ok());
+
+        let over_limit = SyncBackendConfig {
+            min_request_interval_ms: Some(MAX_S3_MIN_REQUEST_INTERVAL_MS + 1),
+            ..legacy.clone()
+        };
+        let err = over_limit.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("60000"),
+            "expected max interval in error message, got: {err}"
+        );
+
+        // Tuning pacing must not look like switching remotes.
+        assert_eq!(
+            legacy.clone().normalized().remote_identity(),
+            paced.remote_identity()
+        );
+        assert_eq!(
+            backend_identity(&legacy.normalized()),
+            backend_identity(&paced)
+        );
     }
 }

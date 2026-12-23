@@ -956,6 +956,19 @@
 			"llamaparse": "LlamaParse",
 			"openaiCompatible": "OpenAI-compatible"
 		},
+		"remoteConcurrency": {
+			"label": "Remote parsing concurrency",
+			"help": "Layout and body jobs using Paddle, MinerU or LlamaParse share this limit (1–5, default 5). Lower it if requests are throttled.",
+			"value": "{{value}} at a time"
+		},
+		"autoFailover": {
+			"label": "Switch providers for layout analysis",
+			"help": "When the selected remote layout provider is unavailable, try each remaining configured cloud provider with an API key once. Documents will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded as both primary and backup."
+		},
+		"bodyAutoFailover": {
+			"label": "Switch providers for body parsing",
+			"help": "If the body parser is unavailable, try other configured cloud parsers in turn. PDFs will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded."
+		},
 		"menusHint": "Only configured providers are listed here. If Paddle, MinerU, or LlamaParse is missing, configure it below and save — it becomes selectable once the check passes.",
 		"providerConfig": {
 			"section": "Provider settings",
@@ -989,7 +1002,9 @@
 			},
 			"model": {
 				"label": "Model",
-				"presetsAria": "Model presets"
+				"presetsAria": "Model presets",
+				"refreshAria": "Fetch available cloud models",
+				"refreshEmpty": "Endpoint responded, but no model list was returned."
 			},
 			"tier": {
 				"label": "Tier",
@@ -1379,6 +1394,9 @@
 		"userAgent": "User-Agent",
 		"userAgentHint": "Optional. Leave empty by default; set for gateways that require a specific User-Agent (e.g. rclone/v1.70.0).",
 		"mirrorUserAgentPlaceholder": "User-Agent (optional, e.g. rclone/v1.70.0)",
+		"minRequestIntervalMs": "Request interval (ms)",
+		"minRequestIntervalMsHint": "Optional minimum delay between S3 requests (0–60000 ms). Leave empty or 0 for full speed; set to 1200 for rate-limited S3 gateways.",
+		"minRequestIntervalMsPlaceholder": "0 (no limit; e.g. 1200)",
 		"gitRemote": "Repository URL",
 		"gitRemoteHint": "SSH uses your ssh-agent keys. HTTPS does not prompt: store a token with `git credential approve` or your credential helper before connecting.",
 		"gitBranch": "Branch",

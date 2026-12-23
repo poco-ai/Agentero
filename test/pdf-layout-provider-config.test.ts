@@ -7,6 +7,10 @@ import {
 	PARSER_PROVIDERS,
 } from "@/lib/pdf/layout/providers";
 import {
+	hasAutoFailoverBackup,
+	resolveRemoteLayoutProviderChain,
+} from "@/lib/pdf/layout/remote-failover";
+import {
 	DEFAULT_LAYOUT_SETTINGS,
 	type LayoutSettings,
 } from "@/lib/settings/pdf-layout";
@@ -108,5 +112,66 @@ describe("provider card descriptors", () => {
 		});
 		expect(llamaparse[0]?.supportsSelfHosted).toBeUndefined();
 		expect(LAYOUT_PROVIDERS.llamaparse.sidecarMode).toBe("llamaparse-layout");
+	});
+});
+
+describe("remote layout failover", () => {
+	const cfg = (
+		overrides: Partial<LayoutSettings["providerConfigs"]["paddle"]> = {},
+	) => ({
+		apiKey: "",
+		baseUrl: "",
+		model: "",
+		prompt: "",
+		language: "ch",
+		isOcr: false,
+		selfHosted: false,
+		...overrides,
+	});
+
+	it("respects autoFailover and excludes self-hosted MinerU as primary or backup", () => {
+		const cloud = layoutWith({
+			backend: "paddle",
+			providerConfigs: {
+				paddle: cfg({ apiKey: "p" }),
+				mineru: cfg({ apiKey: "m" }),
+				openaiCompatible: cfg({ apiKey: "o" }),
+			},
+		});
+		expect(resolveRemoteLayoutProviderChain(cloud).map((p) => p.id)).toEqual([
+			"paddle",
+		]);
+		expect(
+			resolveRemoteLayoutProviderChain({ ...cloud, autoFailover: true }).map(
+				(p) => p.id,
+			),
+		).toEqual(["paddle", "mineru"]);
+		expect(hasAutoFailoverBackup(cloud)).toBe(true);
+
+		const selfHostedPrimary = layoutWith({
+			backend: "mineru",
+			autoFailover: true,
+			providerConfigs: {
+				paddle: cfg({ apiKey: "p" }),
+				mineru: cfg({ selfHosted: true, baseUrl: "http://127.0.0.1:8012" }),
+			},
+		});
+		expect(
+			resolveRemoteLayoutProviderChain(selfHostedPrimary).map((p) => p.id),
+		).toEqual(["mineru"]);
+		expect(hasAutoFailoverBackup(selfHostedPrimary)).toBe(false);
+
+		const selfHostedBackup = layoutWith({
+			backend: "paddle",
+			autoFailover: true,
+			providerConfigs: {
+				paddle: cfg({ apiKey: "p" }),
+				mineru: cfg({ selfHosted: true, baseUrl: "http://127.0.0.1:8012" }),
+			},
+		});
+		expect(
+			resolveRemoteLayoutProviderChain(selfHostedBackup).map((p) => p.id),
+		).toEqual(["paddle"]);
+		expect(hasAutoFailoverBackup(selfHostedBackup)).toBe(false);
 	});
 });

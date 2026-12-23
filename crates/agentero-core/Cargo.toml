@@ -57,6 +57,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 bitflags = "2.13.2"
 sha2 = { workspace = true }
 hex = { workspace = true }
+# Multipart upload parts are hashed in memory, then streamed as zero-copy
+# `Bytes` chunks so the counted body never duplicates the part buffer.
+bytes = { workspace = true }
 walkdir = { workspace = true }
 base64 = { workspace = true }
 encoding_rs = "0.8.44"

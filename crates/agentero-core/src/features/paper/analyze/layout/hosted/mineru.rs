@@ -30,6 +30,8 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
+static BACKOFF: super::queue::Backoff = super::queue::Backoff::new();
+
 mod extract;
 
 const MINERU_BASE_URL: &str = "https://mineru.net";
@@ -319,21 +321,24 @@ fn mineru_api_error(context: &str, body: &Value, status: StatusCode) -> AppError
             "MinerU {context} failed: invalid API token ({code})"
         ));
     }
-    if !code.is_empty() {
+    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
         return AppError::message(format!(
-            "MinerU {context} failed ({code}): {}",
-            mineru_msg(body)
+            "MinerU {context} failed: invalid API token (HTTP {status})"
         ));
     }
-    if status == StatusCode::UNAUTHORIZED {
-        return AppError::message(format!(
-            "MinerU {context} failed: invalid API token (HTTP 401)"
-        ));
+    let msg = if !code.is_empty() {
+        format!("MinerU {context} failed ({code}): {}", mineru_msg(body))
+    } else {
+        format!(
+            "MinerU {context} failed (HTTP {status}). This endpoint did not answer as the official \
+             cloud API — a self-hosted server needs \"Self-hosted API\" enabled in Settings → Layout"
+        )
+    };
+    if super::is_failover_http_status(status) {
+        super::provider_unavailable(msg)
+    } else {
+        AppError::message(msg)
     }
-    AppError::message(format!(
-        "MinerU {context} failed (HTTP {status}). This endpoint did not answer as the official \
-         cloud API — a self-hosted server needs \"Self-hosted API\" enabled in Settings → Layout"
-    ))
 }
 
 /// Poll-state classification for `extract_result[].state` (cloud v4) and
@@ -1024,19 +1029,23 @@ async fn request_upload_url(
         .json(&body)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("MinerU batch submit failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("MinerU batch submit failed", e))?;
+    BACKOFF.observe(&response);
     let status = response.status();
     let text = response
         .text()
         .await
-        .map_err(|e| AppError::message(format!("MinerU response read failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("MinerU response read failed", e))?;
     let value: Value = serde_json::from_str(&text).map_err(|_| {
         let snippet = http::http_err_snippet(&text);
-        AppError::message(format!(
-            "MinerU batch submit failed (HTTP {status}): {snippet}"
-        ))
+        let msg = format!("MinerU batch submit failed (HTTP {status}): {snippet}");
+        if super::is_failover_http_status(status) {
+            super::provider_unavailable(msg)
+        } else {
+            AppError::message(msg)
+        }
     })?;
-    if mineru_code(&value) != "0" {
+    if !status.is_success() || mineru_code(&value) != "0" {
         return Err(mineru_api_error("batch submit", &value, status));
     }
     let data = value.get("data").cloned().unwrap_or_default();
@@ -1095,14 +1104,11 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
         let emit_progress = move |phase: &str, extracted: Option<u64>, total: Option<u64>| {
             emit_cloud_progress(&app, phase, extracted, total, request_id.clone());
         };
-        let zip_bytes = run_mineru_extract_unshared(
-            &credentials,
-            pdf_bytes,
-            &file_name,
-            &emit_progress,
-            &|| false,
-        )
-        .await?;
+        let zip_bytes =
+            run_mineru_extract(&credentials, pdf_bytes, &file_name, &emit_progress, &|| {
+                false
+            })
+            .await?;
         // Extract content_list.json + middle.json and map to page boxes.
         parse_result_zip(&zip_bytes)?
     };
@@ -1220,11 +1226,14 @@ async fn analyze_cloud_chunked(
 /// One segment failed: name the slice so the user sees which part of the
 /// book failed instead of a bare upstream message.
 fn segment_failure(index: u32, total: u32, start: u32, end: u32, error: AppError) -> AppError {
-    AppError::message(format!(
-        "MinerU layout segment {index}/{total} (pages {}-{}) failed: {error}",
-        start + 1,
-        end
-    ))
+    super::wrap_preserving_code(
+        &error,
+        format!(
+            "MinerU layout segment {index}/{total} (pages {}-{}) failed: {error}",
+            start + 1,
+            end
+        ),
+    )
 }
 
 /// Place one segment's page results at their absolute page index. The cloud
@@ -1284,9 +1293,8 @@ fn merge_chunk_pages(
     Ok(())
 }
 
-/// Whole-document MinerU extract for PAPER.md body parsing. Identical
-/// concurrent body requests share one extraction; completed ZIPs are not
-/// retained in a cache. Layout analysis calls the unshared path directly.
+/// Identical concurrent whole-document layout and body requests share one
+/// extraction. Completed ZIPs are not retained in a cache.
 ///
 /// `selfHosted` chooses between the cloud batch flow (including custom relays)
 /// and a self-hosted deployment, whose dialect is detected from `/v1/health`
@@ -1326,6 +1334,7 @@ async fn run_mineru_extract_unshared(
         )
         .await;
     }
+    let _slot = super::queue::enter(cancel).await?;
     let DetectedDialect {
         dialect,
         version,
@@ -1433,6 +1442,7 @@ async fn run_cloud_extract(
     cancel: super::CancelFn<'_>,
     page_range: Option<&str>,
 ) -> Result<Vec<u8>, AppError> {
+    let (_slot, accepted) = BACKOFF.enter(cancel).await?;
     // 1) Request the presigned upload URL, then PUT the raw PDF bytes
     //    (no Content-Type — the presigned signature does not cover one).
     progress("uploading", None, None);
@@ -1457,17 +1467,22 @@ async fn run_cloud_extract(
         .body(pdf_bytes)
         .send()
         .await
-        .map_err(|e| AppError::message(format!("MinerU upload failed: {e}")))?;
+        .map_err(|e| super::reqwest_error("MinerU upload failed", e))?;
+    BACKOFF.observe(&upload);
     let upload_status = upload.status();
     if !upload_status.is_success() {
-        return Err(AppError::message(format!(
-            "MinerU upload failed (HTTP {upload_status})"
-        )));
+        let msg = format!("MinerU upload failed (HTTP {upload_status})");
+        return Err(if super::is_failover_http_status(upload_status) {
+            super::provider_unavailable(msg)
+        } else {
+            AppError::message(msg)
+        });
     }
     log::info!(
         target: "agentero::layout::hosted",
         "mineru batch {batch_id} uploaded HTTP {upload_status}"
     );
+    accepted();
 
     // 2) Poll until done (deadline guards a stuck task).
     let poll_url = format!("{base}/api/v4/extract-results/batch/{batch_id}");
@@ -1484,29 +1499,32 @@ async fn run_cloud_extract(
                 "mineru batch {batch_id} timed out after {:?}",
                 started.elapsed()
             );
-            return Err(AppError::message(format!(
+            return Err(super::provider_unavailable(format!(
                 "MinerU task timed out (batch {batch_id}, state {last_state})"
             )));
         }
         tokio::time::sleep(MINERU_POLL_INTERVAL).await;
-        let poll = client
-            .get(&poll_url)
-            .header("Authorization", auth)
-            .send()
-            .await
-            .map_err(|e| AppError::message(format!("MinerU task poll failed: {e}")))?;
+        let poll = super::queue::get(
+            || client.get(&poll_url).header("Authorization", auth),
+            cancel,
+            "MinerU task poll failed",
+        )
+        .await?;
         let poll_status = poll.status();
         let poll_text = poll
             .text()
             .await
-            .map_err(|e| AppError::message(format!("MinerU poll read failed: {e}")))?;
+            .map_err(|e| super::reqwest_error("MinerU poll read failed", e))?;
         let poll_value: Value = serde_json::from_str(&poll_text).map_err(|_| {
             let snippet = http::http_err_snippet(&poll_text);
-            AppError::message(format!(
-                "MinerU task poll failed (HTTP {poll_status}): {snippet}"
-            ))
+            let msg = format!("MinerU task poll failed (HTTP {poll_status}): {snippet}");
+            if super::is_failover_http_status(poll_status) {
+                super::provider_unavailable(msg)
+            } else {
+                AppError::message(msg)
+            }
         })?;
-        if mineru_code(&poll_value) != "0" {
+        if !poll_status.is_success() || mineru_code(&poll_value) != "0" {
             return Err(mineru_api_error("task poll", &poll_value, poll_status));
         }
         let result = poll_value
@@ -1557,24 +1575,36 @@ async fn run_cloud_extract(
                     .and_then(Value::as_str)
                     .filter(|m| !m.trim().is_empty())
                     .unwrap_or("unknown error");
-                return Err(AppError::message(format!("MinerU task failed: {msg}")));
+                return Err(super::classify_job_failure("MinerU task failed", msg));
             }
-            ExtractState::InProgress => progress(&state, extracted, total),
+            ExtractState::InProgress => {
+                if matches!(
+                    state.trim().to_ascii_lowercase().as_str(),
+                    "cancelled" | "canceled"
+                ) {
+                    return Err(AppError::message("MinerU task cancelled"));
+                }
+                progress(&state, extracted, total);
+            }
         }
     };
 
     // 3) Download the result zip (presigned URL, no auth header).
     progress("downloading", None, None);
-    let zip_response = client
-        .get(&zip_url)
-        .send()
-        .await
-        .map_err(|e| AppError::message(format!("MinerU result download failed: {e}")))?;
+    let zip_response = super::queue::get(
+        || client.get(&zip_url),
+        cancel,
+        "MinerU result download failed",
+    )
+    .await?;
     let zip_status = zip_response.status();
     if !zip_status.is_success() {
-        return Err(AppError::message(format!(
-            "MinerU result download failed (HTTP {zip_status})"
-        )));
+        let msg = format!("MinerU result download failed (HTTP {zip_status})");
+        return Err(if super::is_failover_http_status(zip_status) {
+            super::provider_unavailable(msg)
+        } else {
+            AppError::message(msg)
+        });
     }
     read_capped_zip(zip_response).await
 }
@@ -1586,7 +1616,7 @@ async fn read_capped_zip(mut response: reqwest::Response) -> Result<Vec<u8>, App
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| AppError::message(format!("MinerU result read failed: {e}")))?
+        .map_err(|e| super::reqwest_error("MinerU result read failed", e))?
     {
         if zip_bytes.len() + chunk.len() > MAX_RESULT_ZIP_BYTES {
             return Err(AppError::message("MinerU result zip too large"));
@@ -2161,7 +2191,10 @@ async fn probe(
             .find_map(|k| value.get(*k).and_then(Value::as_str))
             .unwrap_or("mineru-probe-ok")
             .to_string();
-        Ok(LayoutRemoteProbeResult { job_id })
+        Ok(LayoutRemoteProbeResult {
+            job_id,
+            models: None,
+        })
     } else {
         Err(mineru_api_error("probe", &value, status))
     }
@@ -2199,6 +2232,7 @@ async fn probe_self_hosted(
     }
     Ok(LayoutRemoteProbeResult {
         job_id: format!("mineru {}", detected.version),
+        models: None,
     })
 }
 

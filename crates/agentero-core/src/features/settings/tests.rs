@@ -1263,6 +1263,31 @@ fn layout_getters_resolve_builtin_without_a_provider_card() {
 }
 
 #[test]
+fn layout_remote_concurrency_and_auto_failover_normalize() {
+    let mut s = AppSettings::default();
+    assert_eq!(s.layout.remote_concurrency, 5);
+    assert!(!s.layout.auto_failover);
+
+    s.layout.remote_concurrency = 0;
+    normalize(&mut s);
+    assert_eq!(s.layout.remote_concurrency, 5);
+
+    s.layout.remote_concurrency = 9;
+    normalize(&mut s);
+    assert_eq!(s.layout.remote_concurrency, 5);
+
+    s.layout.remote_concurrency = 3;
+    s.layout.auto_failover = true;
+    normalize(&mut s);
+    assert_eq!(s.layout.remote_concurrency, 3);
+    assert!(s.layout.auto_failover);
+
+    let store = AppSettingsStore::for_tests(s);
+    assert_eq!(store.layout_remote_concurrency(), 3);
+    assert!(store.get().unwrap().settings.layout.auto_failover);
+}
+
+#[test]
 fn embedding_source_is_inferred_only_when_unset() {
     let empty_default_source = if builtin::available() {
         "builtin"

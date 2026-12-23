@@ -1118,10 +1118,26 @@ impl MergePlan {
             Ok::<_, AppError>((hash, outcome))
         }))
         .buffer_unordered(UPLOAD_CONCURRENCY);
+        // One failed blob must not abandon the rest of the pass: every blob
+        // that still lands is recorded as pushed, so the next pass resumes
+        // with only the failures left to send (issue #1433).
+        let mut first_err: Option<AppError> = None;
         while let Some(result) = pending.next().await {
-            let (hash, _) = result?;
-            local::record_pushed(vault, store_id, &hash);
-            uploaded += 1;
+            match result {
+                Ok((hash, _)) => {
+                    local::record_pushed(vault, store_id, &hash);
+                    uploaded += 1;
+                }
+                Err(e) => {
+                    log::warn!(target: "agentero::sync", "blob upload failed: {e}");
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+        }
+        if let Some(e) = first_err {
+            return Err(e);
         }
         Ok(uploaded)
     }
@@ -1185,6 +1201,13 @@ async fn upload_one<S: RemoteStore>(
             shared
                 .bytes_done
                 .fetch_add(mapped - previous, Ordering::Relaxed);
+        } else if previous > mapped {
+            // A retried stream restarts at zero (e.g. after a `429`/`503`
+            // backoff), so the file's earlier contribution must be refunded
+            // to keep aggregate `bytes_done` within `bytes_total`.
+            shared
+                .bytes_done
+                .fetch_sub(previous - mapped, Ordering::Relaxed);
         }
         report(false);
     };
@@ -1197,7 +1220,15 @@ async fn upload_one<S: RemoteStore>(
             condition,
             &on_bytes,
         )
-        .await?;
+        .await
+        // Name the file behind the blob so a failed transfer is actionable
+        // ("which PDF got stuck?") instead of an opaque content hash.
+        .map_err(|e| {
+            AppError::message(format!(
+                "upload {source_rel} ({} bytes, blob {}): {e}",
+                entry.size, entry.hash
+            ))
+        })?;
     let previous = file_reported.swap(entry.size, Ordering::Relaxed);
     if entry.size > previous {
         shared
@@ -1574,12 +1605,24 @@ async fn run_mirror<S: RemoteStore>(
                 .await
             }))
             .buffer_unordered(UPLOAD_CONCURRENCY);
+            // Same resilience as the primary pass: a failed blob does not
+            // abandon its siblings; the first error fails the pass at the end.
+            let mut first_err: Option<AppError> = None;
             while let Some(result) = pending.next().await {
-                match result? {
-                    PutOutcome::Ok => uploaded += 1,
+                match result {
+                    Ok(PutOutcome::Ok) => uploaded += 1,
                     // Already present (a previous pass uploaded it before publishing).
-                    PutOutcome::PreconditionFailed => {}
+                    Ok(PutOutcome::PreconditionFailed) => {}
+                    Err(e) => {
+                        log::warn!(target: "agentero::sync", "mirror blob upload failed: {e}");
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
                 }
+            }
+            if let Some(e) = first_err {
+                return Err(e);
             }
         }
         outcome.uploaded += uploaded;
@@ -2012,6 +2055,213 @@ mod tests {
         let (gets, puts) = store.counts();
         assert_eq!((gets - before.0, puts - before.1), (1, 0));
 
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    /// A mid-pass S3 `429` circuit-breaker abort preserves every blob already
+    /// recorded via `local::record_pushed`, so the next sync pass resumes
+    /// without re-uploading them.
+    #[tokio::test]
+    async fn s3_mid_pass_429_abort_preserves_pushed_blobs_and_resumes() {
+        use crate::features::sync::s3::S3Client;
+        use std::collections::HashMap;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+
+        #[derive(Default)]
+        struct ServerState {
+            objects: HashMap<String, (Vec<u8>, String)>,
+            rev: usize,
+            blob_put_budget: usize,
+            blob_puts: usize,
+            blob_put_keys: Vec<String>,
+        }
+
+        let state = Arc::new(Mutex::new(ServerState {
+            blob_put_budget: 2,
+            ..Default::default()
+        }));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let state_srv = state.clone();
+        let stop_srv = stop.clone();
+
+        let server = std::thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            while !stop_srv.load(Ordering::SeqCst) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 16 * 1024];
+                let header_end = loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break 0;
+                    }
+                    raw.extend_from_slice(&buf[..n]);
+                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                };
+                if header_end == 0 {
+                    continue;
+                }
+                let head = String::from_utf8_lossy(&raw[..header_end]).into_owned();
+                let mut lines = head.lines();
+                let first = lines.next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+                let path = target.split('?').next().unwrap_or(target).to_string();
+                let mut headers = HashMap::new();
+                for line in lines {
+                    if let Some((k, v)) = line.split_once(':') {
+                        headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                    }
+                }
+                let content_len = headers
+                    .get("content-length")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0);
+                while raw.len() < header_end + content_len {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert!(n > 0);
+                    raw.extend_from_slice(&buf[..n]);
+                }
+                let body = raw[header_end..header_end + content_len].to_vec();
+
+                let mut guard = state_srv.lock().unwrap();
+                let resp: Vec<u8> = match method {
+                    "GET" => match guard.objects.get(&path) {
+                        Some((data, etag)) => {
+                            let mut out = format!(
+                                "HTTP/1.1 200 OK\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                data.len()
+                            )
+                            .into_bytes();
+                            out.extend_from_slice(data);
+                            out
+                        }
+                        None => {
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .to_vec()
+                        }
+                    },
+                    "DELETE" => {
+                        guard.objects.remove(&path);
+                        b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
+                    }
+                    "PUT" => {
+                        let is_blob = path.contains("/blobs/");
+                        if is_blob && guard.blob_puts >= guard.blob_put_budget {
+                            b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                .to_vec()
+                        } else {
+                            let existing_etag = guard.objects.get(&path).map(|(_, etag)| etag.as_str());
+                            let precondition_failed = match (
+                                headers.get("if-none-match").map(String::as_str),
+                                headers.get("if-match").map(String::as_str),
+                            ) {
+                                (Some("*"), _) => existing_etag.is_some(),
+                                (_, Some(expected)) => existing_etag != Some(expected),
+                                _ => false,
+                            };
+                            if precondition_failed {
+                                b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                    .to_vec()
+                            } else {
+                                guard.rev += 1;
+                                let etag = format!("\"r{}\"", guard.rev);
+                                guard.objects.insert(path.clone(), (body, etag.clone()));
+                                if is_blob {
+                                    guard.blob_puts += 1;
+                                    guard.blob_put_keys.push(path);
+                                }
+                                format!(
+                                    "HTTP/1.1 200 OK\r\nETag: {etag}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                )
+                                .into_bytes()
+                            }
+                        }
+                    }
+                    _ => b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_vec(),
+                };
+                drop(guard);
+                let _ = stream.write_all(&resp);
+                let _ = stream.flush();
+            }
+        });
+
+        let vault = temp_vault("s3-429-resume");
+        fs::create_dir_all(vault.join("notes")).unwrap();
+        for name in ["a", "b", "c", "d"] {
+            fs::write(
+                vault.join("notes").join(format!("{name}.md")),
+                format!("# {name}\n"),
+            )
+            .unwrap();
+        }
+
+        let cfg = SyncBackendConfig {
+            endpoint: format!("http://{addr}"),
+            region: "us-east-1".into(),
+            bucket: "vault".into(),
+            prefix: "resume".into(),
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+            force_path_style: true,
+            // Single concurrency keeps upload ordering deterministic.
+            min_request_interval_ms: Some(1),
+            ..SyncBackendConfig::default()
+        };
+
+        // Pass 1: 2 blobs succeed, 3rd hits sustained 429 and trips circuit breaker.
+        let client1 = S3Client::new(&cfg)
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(1), Duration::from_millis(1)]);
+        let err = run_sync(&vault, &cfg, &client1, noop_progress())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("429"), "expected 429 abort error, got {err}");
+        let pass1_keys = state.lock().unwrap().blob_put_keys.clone();
+        assert_eq!(pass1_keys.len(), 2);
+
+        // Pass 2: lift rate limit, fresh S3Client resumes with only the 2 remaining blobs.
+        {
+            let mut guard = state.lock().unwrap();
+            guard.blob_put_budget = usize::MAX;
+            guard.blob_put_keys.clear();
+        }
+        let client2 = S3Client::new(&cfg)
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(1), Duration::from_millis(1)]);
+        let resumed = run_sync(&vault, &cfg, &client2, noop_progress())
+            .await
+            .unwrap();
+        assert_eq!((resumed.version, resumed.uploaded), (1, 2));
+        let pass2_keys = state.lock().unwrap().blob_put_keys.clone();
+        assert_eq!(pass2_keys.len(), 2);
+        for key in &pass1_keys {
+            assert!(
+                !pass2_keys.contains(key),
+                "pass 2 must not re-upload already-pushed blob {key}"
+            );
+        }
+
+        stop.store(true, Ordering::SeqCst);
+        let _ = server.join();
         let _ = fs::remove_dir_all(&vault);
     }
 
