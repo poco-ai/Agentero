@@ -55,8 +55,6 @@ import { broadcastAgentAttachContext } from "@/lib/workspace/agent/context-attac
 
 const gridClass =
 	"grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-5";
-const cardClass =
-	"block w-full min-w-0 cursor-pointer select-none rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 const cardSurfaceClass = "group relative isolate min-w-0";
 const cardIconClass =
 	"cursor-pointer rounded-full border-border/60 bg-popover text-popover-foreground shadow-raised hover:bg-accent focus-visible:border-ring motion-reduce:transition-none";
@@ -89,20 +87,53 @@ const folderStackLayouts = [
 
 function CoverFrame({
 	children,
+	flipped,
+	backValue,
+	fieldId,
 }: {
 	children: (inView: boolean) => ReactNode;
+	flipped: boolean;
+	backValue: string;
+	fieldId?: string;
 }) {
-	const ref = useRef<HTMLSpanElement>(null);
+	const ref = useRef<HTMLDivElement>(null);
 	const inView = useInView(ref, { rootMargin: "160px 0px", keepAlive: false });
 	return (
-		<span
+		<div
 			ref={ref}
-			aria-hidden
-			className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-muted/40 backface-hidden group-data-[flipped]:rotate-y-180 group-hover:shadow-raised motion-safe:transition-[transform,box-shadow] motion-safe:duration-300 motion-safe:ease-(--motion-ease-out)"
+			className="relative aspect-[4/3] w-full [perspective:1000px]"
 		>
-			{children(inView)}
-			<span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-border/70 ring-inset" />
-		</span>
+			<div
+				className={cn(
+					"relative size-full transform-3d motion-safe:transition-transform motion-safe:duration-[380ms] motion-safe:ease-in-out",
+					flipped && "rotate-y-180",
+				)}
+			>
+				<div
+					aria-hidden
+					className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-xl bg-muted/40 backface-hidden group-hover:shadow-raised"
+				>
+					{children(inView)}
+					<span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-border/70 ring-inset" />
+				</div>
+				{backValue && (
+					<div
+						data-card-back
+						inert={!flipped}
+						className="absolute inset-0 flex rotate-y-180 flex-col rounded-xl border bg-card text-card-foreground backface-hidden"
+					>
+						<div
+							key={fieldId}
+							data-card-back-scroll
+							tabIndex={flipped ? 0 : -1}
+							className="agentero-scroll mt-11 min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 pb-2 text-xs leading-relaxed whitespace-pre-wrap break-words select-text"
+						>
+							{backValue}
+						</div>
+					</div>
+				)}
+			</div>
+		</div>
 	);
 }
 
@@ -361,27 +392,55 @@ const PaperCard = memo(function PaperCard({
 			}
 			onDragEnd={cardDrag?.onPaperDragEnd}
 		>
+			{backValue && (
+				<Button
+					type="button"
+					variant="ghost"
+					size="sm"
+					data-card-flip
+					aria-label={flipLabel}
+					title={flipLabel}
+					aria-pressed={flipped}
+					className={cn(
+						cardControlClass,
+						"left-1/2 max-w-[calc(100%-5.5rem)] -translate-x-1/2 border aria-pressed:pointer-events-auto aria-pressed:opacity-100",
+					)}
+					onClick={() => setFlipped(!flipped)}
+				>
+					<RotateCw aria-hidden />
+					<span className="truncate">{backLabel}</span>
+				</Button>
+			)}
+			<CoverFrame
+				flipped={flipped}
+				backValue={backValue}
+				fieldId={backProp?.id}
+			>
+				{(inView) =>
+					inView && path ? (
+						<PdfThumbnail
+							key={paper.updated_at}
+							path={path}
+							className="inset-0 size-full"
+							fallback={fallback}
+						/>
+					) : (
+						fallback
+					)
+				}
+			</CoverFrame>
+			{/* Extend the title button over the front only. The back owns scrolling and text selection. */}
 			<button
 				type="button"
 				data-hint
 				data-hint-priority="1"
-				className={cardClass}
+				className={cn(
+					"block w-full min-w-0 cursor-pointer select-none rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+					!flipped &&
+						"before:absolute before:inset-0 before:z-1 before:rounded-xl",
+				)}
 				onClick={(event) => onPaperClick(event, paper)}
 			>
-				<CoverFrame>
-					{(inView) =>
-						inView && path ? (
-							<PdfThumbnail
-								key={paper.updated_at}
-								path={path}
-								className="inset-0 size-full"
-								fallback={fallback}
-							/>
-						) : (
-							fallback
-						)
-					}
-				</CoverFrame>
 				<PaperTitle
 					text={title}
 					className={cn(cardTitleClass, "line-clamp-2")}
@@ -392,43 +451,6 @@ const PaperCard = memo(function PaperCard({
 					</time>
 				) : null}
 			</button>
-			{backValue && (
-				<div className="pointer-events-none absolute inset-x-0 top-0 aspect-[4/3]">
-					<div
-						data-card-back
-						inert={!flipped}
-						className="flex size-full rotate-y-180 flex-col rounded-xl border bg-card text-card-foreground backface-hidden group-data-[flipped]:pointer-events-auto group-data-[flipped]:rotate-y-0 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-(--motion-ease-out)"
-					>
-						<span className="truncate px-10 py-2 text-center text-xs text-muted-foreground">
-							{backLabel}
-						</span>
-						<div
-							key={backProp?.id}
-							data-card-back-scroll
-							tabIndex={flipped ? 0 : -1}
-							className="agentero-scroll mb-10 min-h-0 flex-1 cursor-text overflow-y-auto overscroll-contain px-3 text-xs leading-relaxed whitespace-pre-wrap break-words select-text"
-						>
-							{backValue}
-						</div>
-					</div>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-sm"
-						data-card-flip
-						aria-label={flipLabel}
-						title={flipLabel}
-						aria-pressed={flipped}
-						className={cn(
-							cardIconClass,
-							"pointer-events-auto absolute bottom-2 left-2 z-10 border",
-						)}
-						onClick={() => setFlipped(!flipped)}
-					>
-						<RotateCw aria-hidden />
-					</Button>
-				</div>
-			)}
 			<CardControls
 				title={title}
 				selected={selected}
