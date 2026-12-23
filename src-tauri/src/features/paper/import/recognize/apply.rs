@@ -517,6 +517,118 @@ mod tests {
         let _ = std::fs::remove_dir_all(&vault);
     }
 
+    /// Existing canonical entry (no local PDF) the placeholder merges into.
+    fn commit_canonical(vault: &Path) -> PathBuf {
+        let dir = vault.join("papers/1706.03762");
+        std::fs::create_dir_all(&dir).expect("canonical dir");
+        std::fs::write(dir.join("NOTES.md"), "# Canonical\n").expect("notes");
+        let mut meta =
+            PaperRecord::local_pdf("1706.03762".into(), "Attention Is All You Need".into());
+        meta.arxiv_id = Some("1706.03762".into());
+        papers::upsert_paper(vault, &meta.at_path("papers/1706.03762")).expect("upsert canonical");
+        dir
+    }
+
+    async fn merge_attention_placeholder(vault: &Path) -> RecognizeApply {
+        apply_probe_result(
+            None,
+            vault,
+            vault,
+            None,
+            Arc::new(Mutex::new(WikiIndex::default())),
+            "papers/attention-paper",
+            &probe("ok", Some("1706.03762"), Some("Attention Is All You Need")),
+        )
+        .await
+        .expect("apply")
+    }
+
+    #[tokio::test]
+    async fn merge_keeps_placeholder_attachments() {
+        let vault = temp_vault();
+        commit_placeholder(&vault, "attention-paper");
+        let placeholder_attachments = vault.join("papers/attention-paper/attachments");
+        std::fs::create_dir_all(&placeholder_attachments).expect("attachments dir");
+        std::fs::write(
+            placeholder_attachments.join("supplement.pdf"),
+            b"supplement",
+        )
+        .expect("write attachment");
+        let canonical = commit_canonical(&vault);
+
+        let outcome = merge_attention_placeholder(&vault).await;
+
+        assert!(
+            matches!(outcome, RecognizeApply::Merged { .. }),
+            "{outcome:?}"
+        );
+        assert!(!vault.join("papers/attention-paper").exists());
+        assert_eq!(
+            std::fs::read(canonical.join("attachments/supplement.pdf")).expect("moved attachment"),
+            b"supplement"
+        );
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[tokio::test]
+    async fn merge_renames_attachment_that_clashes_with_target() {
+        let vault = temp_vault();
+        commit_placeholder(&vault, "attention-paper");
+        let placeholder_attachments = vault.join("papers/attention-paper/attachments");
+        std::fs::create_dir_all(&placeholder_attachments).expect("attachments dir");
+        std::fs::write(placeholder_attachments.join("supplement.pdf"), b"incoming")
+            .expect("write attachment");
+        let canonical = commit_canonical(&vault);
+        std::fs::create_dir_all(canonical.join("attachments")).expect("target attachments");
+        std::fs::write(canonical.join("attachments/supplement.pdf"), b"existing")
+            .expect("write target attachment");
+
+        let outcome = merge_attention_placeholder(&vault).await;
+
+        assert!(
+            matches!(outcome, RecognizeApply::Merged { .. }),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            std::fs::read(canonical.join("attachments/supplement.pdf")).expect("existing"),
+            b"existing"
+        );
+        assert_eq!(
+            std::fs::read(canonical.join("attachments/supplement-2.pdf")).expect("incoming"),
+            b"incoming"
+        );
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[tokio::test]
+    async fn merge_keeps_placeholder_folder_when_attachment_move_fails() {
+        let vault = temp_vault();
+        commit_placeholder(&vault, "attention-paper");
+        let placeholder_attachments = vault.join("papers/attention-paper/attachments");
+        std::fs::create_dir_all(&placeholder_attachments).expect("attachments dir");
+        std::fs::write(
+            placeholder_attachments.join("supplement.pdf"),
+            b"supplement",
+        )
+        .expect("write attachment");
+        let canonical = commit_canonical(&vault);
+        // A file squatting on `attachments` makes every move into it fail.
+        std::fs::write(canonical.join("attachments"), b"not a dir").expect("squat");
+
+        let outcome = merge_attention_placeholder(&vault).await;
+
+        assert!(
+            matches!(outcome, RecognizeApply::Merged { .. }),
+            "{outcome:?}"
+        );
+        assert!(canonical.join("1706.03762.pdf").is_file());
+        assert_eq!(
+            std::fs::read(placeholder_attachments.join("supplement.pdf")).expect("kept"),
+            b"supplement"
+        );
+        let _ = std::fs::remove_dir_all(&vault);
+    }
+
     #[tokio::test]
     async fn title_only_updates_metadata_in_place() {
         let vault = temp_vault();
