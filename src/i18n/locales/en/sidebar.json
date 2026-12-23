@@ -199,6 +199,8 @@
 		"reanalyzeLayoutQueued": "Layout analysis queued",
 		"reanalyzeLayoutQueuedBatch": "Queued layout analysis for {{count}} papers",
 		"reanalyzeLayoutMissingPdf": "No local PDF available to analyze",
+		"reanalyzeLayoutSkipped_one": "Skipped {{count}} paper without a local PDF",
+		"reanalyzeLayoutSkipped_other": "Skipped {{count}} papers without a local PDF",
 		"reanalyzeLayoutFailed": "Failed to re-analyze layout",
 		"rowDownloadPdf": "Download PDF from source",
 		"rowRecaptureWebpage": "Refresh webpage snapshot",

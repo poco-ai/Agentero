@@ -45,6 +45,7 @@ import {
 	libraryBreadcrumbs,
 	libraryChildFolders,
 	paperIsInLibraryFolder,
+	papersUnderLibraryFolders,
 } from "@/components/library/library-folders";
 import { LibraryPaperRow } from "@/components/library/library-paper-row";
 import { LibraryPdfDropSurface } from "@/components/library/library-pdf-drop-surface";
@@ -840,6 +841,23 @@ export function PapersLibrary({
 		[],
 	);
 
+	/** Papers for a batch action, including those under selected folder cards. */
+	const collectActionPapers = useCallback(() => {
+		const selected = collectSelectedPapers();
+		const selectedFolders = folders.filter((folder) =>
+			selectedKeysRef.current.has(folderSelectionKey(folder.path)),
+		);
+		if (selectedFolders.length === 0) return selected;
+		const seen = new Set(selected);
+		for (const paper of papersUnderLibraryFolders(
+			scopedPapers,
+			selectedFolders.map((folder) => folder.path),
+		)) {
+			seen.add(paper);
+		}
+		return [...seen];
+	}, [collectSelectedPapers, folders, scopedPapers]);
+
 	const updateSelectedFinished = useCallback(
 		(finished: boolean) => {
 			const paths = collectSelectedPapers()
@@ -1029,18 +1047,21 @@ export function PapersLibrary({
 	const reanalyzePapersLayout = useCallback(
 		async (papers: PaperLibraryRow[]) => {
 			if (!vaultPath) return;
-			const targets = papers.filter(
-				(paper) =>
-					Boolean(paper.path) &&
-					!isMissingLocalPdf(paper) &&
-					paper.type !== "html",
-			);
+			const targets: PaperLibraryRow[] = [];
+			let missingPdf = 0;
+			for (const paper of papers) {
+				if (!paper.path) continue;
+				if (isMissingLocalPdf(paper) || paper.type === "html") {
+					missingPdf += 1;
+					continue;
+				}
+				targets.push(paper);
+			}
 			if (targets.length === 0) {
 				notifyError(t("papersLibrary.reanalyzeLayoutMissingPdf"));
 				return;
 			}
 			let queued = 0;
-			let missingPdf = 0;
 			let lastError: unknown = null;
 			for (const paper of targets) {
 				if (!paper.path) continue;
@@ -1061,11 +1082,18 @@ export function PapersLibrary({
 					}
 				}
 			}
+			const skipped =
+				missingPdf > 0
+					? t("papersLibrary.reanalyzeLayoutSkipped", { count: missingPdf })
+					: undefined;
 			if (queued === 1 && targets.length === 1) {
-				notifySuccess(t("papersLibrary.reanalyzeLayoutQueued"));
+				notifySuccess(t("papersLibrary.reanalyzeLayoutQueued"), {
+					description: skipped,
+				});
 			} else if (queued > 0) {
 				notifySuccess(
 					t("papersLibrary.reanalyzeLayoutQueuedBatch", { count: queued }),
+					{ description: skipped },
 				);
 			}
 			if (lastError !== null) {
@@ -1664,7 +1692,7 @@ export function PapersLibrary({
 						onReanalyzeLayout={
 							canEditMeta
 								? () => {
-										const selected = collectSelectedPapers();
+										const selected = collectActionPapers();
 										if (!selected.length) return;
 										void reanalyzePapersLayout(selected);
 										clearSelection();

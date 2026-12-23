@@ -2,6 +2,7 @@ import { basenameOf, dirnameOf, normalizeRelPath } from "@/lib/core/path";
 import { compareNaturalName } from "@/lib/core/sort";
 import type { PaperLibraryRow } from "@/lib/paper";
 import {
+	filterPapersByScope,
 	normalizeLibraryScope,
 	resolveLibraryScopePath,
 } from "@/lib/paper/api";
@@ -39,6 +40,20 @@ export function paperIsInLibraryFolder(
 		dirnameOf(normalizeLibraryScope(path)) ===
 		normalizeLibraryScope(scopePath ?? "papers")
 	);
+}
+
+/** Papers covered by selected folder cards (recursive), for batch actions. */
+export function papersUnderLibraryFolders<T extends PaperLibraryRow>(
+	papers: readonly T[],
+	folderPaths: readonly string[],
+): T[] {
+	const seen = new Set<T>();
+	for (const folderPath of folderPaths) {
+		for (const paper of filterPapersByScope([...papers], folderPath)) {
+			seen.add(paper);
+		}
+	}
+	return [...seen];
 }
 
 export function libraryChildFolders(

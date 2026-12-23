@@ -193,6 +193,7 @@
 		"reanalyzeLayoutQueued": "已加入版面解析队列",
 		"reanalyzeLayoutQueuedBatch": "已将 {{count}} 篇论文加入版面解析队列",
 		"reanalyzeLayoutMissingPdf": "本地无可用 PDF，无法解析",
+		"reanalyzeLayoutSkipped": "已跳过 {{count}} 篇无本地 PDF 的论文",
 		"reanalyzeLayoutFailed": "重新解析版面失败",
 		"rowDownloadPdf": "从来源下载 PDF",
 		"rowRecaptureWebpage": "刷新网页快照",
