@@ -15,7 +15,8 @@ import * as library from "@/lib/paper/library-store";
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({ t: (k: string) => k, i18n: { language: "en" } }),
 }));
-vi.mock("@/hooks/use-in-view", () => ({ useInView: () => false }));
+const inView = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/hooks/use-in-view", () => ({ useInView: inView }));
 
 const mk = (
 	id: string,
@@ -91,6 +92,7 @@ describe("LibraryCardView flip", () => {
 	let el: HTMLDivElement;
 	let root: Root;
 	beforeEach(() => {
+		inView.mockReturnValue(true);
 		localStorage.clear();
 		customPropertiesStore.setState({ properties: [stage, note] });
 		saveRemark.mockReset().mockResolvedValue(undefined);
@@ -118,6 +120,7 @@ describe("LibraryCardView flip", () => {
 	const showCard = async (
 		extra?: string,
 		vaultPath: string | null = "/test",
+		showBacks = false,
 	) => {
 		const rows = [mk("id", extra, { p_stage: "o1" }), mk("empty")];
 		await act(async () =>
@@ -127,6 +130,7 @@ describe("LibraryCardView flip", () => {
 					rows,
 					vaultPath,
 					visible: true,
+					showBacks,
 					selectedKeys: new Set(),
 					drag,
 					onSelect: vi.fn(),
@@ -136,6 +140,34 @@ describe("LibraryCardView flip", () => {
 		);
 		return find(el, "[data-library-paper]");
 	};
+	it("keeps the side and an active editor when scrolling away", async () => {
+		const card = await showCard("remark: note");
+		await click(card, flipButton);
+		inView.mockReturnValue(false);
+		await showCard("remark: note");
+		expect(card.querySelector(flipButton)).toBeNull();
+		inView.mockReturnValue(true);
+		await showCard("remark: note");
+		expect(card.hasAttribute("data-flipped")).toBe(true);
+		await click(card, edit);
+		const input = find<HTMLInputElement>(card, "input");
+		input.value = "updated";
+		inView.mockReturnValue(false);
+		await showCard("remark: note");
+		expect(input.isConnected).toBe(true);
+		await act(async () => input.blur());
+		expect(saveRemark).toHaveBeenCalledWith("papers/id", "updated", "note");
+	});
+	it("applies the next group action even to manually flipped cards", async () => {
+		const card = await showCard();
+		await click(card, flipButton);
+		await showCard(undefined, "/test", true);
+		expect(el.querySelectorAll("[data-flipped]")).toHaveLength(2);
+		await click(card, flipButton);
+		expect(el.querySelectorAll("[data-flipped]")).toHaveLength(1);
+		await showCard();
+		expect(el.querySelectorAll("[data-flipped]")).toHaveLength(0);
+	});
 	it("flips without opening or dragging and edits the selected option", async () => {
 		await showCard("remark: hello: world");
 		const cards = el.querySelectorAll<HTMLLIElement>("li[data-library-paper]");

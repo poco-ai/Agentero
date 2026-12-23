@@ -223,6 +223,8 @@
 		"colRemark": "简记",
 		"cardBackField": "背面字段（所有卡片）",
 		"cardShowBack": "翻转查看{{field}}",
+		"showAllBacks": "全部翻至背面",
+		"showAllCovers": "全部翻回封面",
 		"cardShowFront": "翻回封面",
 		"remark_duplicate": "Extra 中存在多个 remark 字段，已拒绝覆盖。",
 		"remark_multiline": "请输入单行文本。",

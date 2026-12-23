@@ -17,6 +17,7 @@ import {
 	FolderPlus,
 	ListFilter,
 	RefreshCw,
+	RotateCw,
 	Upload,
 	WandSparkles,
 } from "lucide-react";
@@ -303,6 +304,10 @@ export function PapersLibrary({
 		}
 	});
 	const showCards = mode === "cards";
+	const [showBacks, setShowBacks] = useState(false);
+	const flipLabel = t(
+		showBacks ? "papersLibrary.showAllCovers" : "papersLibrary.showAllBacks",
+	);
 	const [graphSeed, setGraphSeed] = useState<string | null>(null);
 	const graphMode = mode === "graph";
 	const graphRequest = useLibraryStore((s) => s.graphRequest);
@@ -1405,6 +1410,7 @@ export function PapersLibrary({
 					</div>
 				) : !empty ? (
 					<LibraryCardView
+						showBacks={showBacks}
 						folders={folders}
 						rows={rows}
 						vaultPath={vaultPath}
@@ -1753,6 +1759,22 @@ export function PapersLibrary({
 				query={inputValue}
 				onSearch={onQueryChange ? onSearchInputChange : undefined}
 			>
+				{showCards && rows.length > 0 && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						title={flipLabel}
+						aria-pressed={showBacks}
+						aria-label={flipLabel}
+						onClick={() => setShowBacks(!showBacks)}
+					>
+						<RotateCw
+							aria-hidden
+							className={cn("size-4", showBacks && "text-primary")}
+						/>
+					</Button>
+				)}
 				{!showTable && (availableTags.length > 0 || tagFilterActive) ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>

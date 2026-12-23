@@ -101,18 +101,13 @@ function CoverFrame({
 	backValue,
 	fieldId,
 }: {
-	children: (inView: boolean) => ReactNode;
+	children: ReactNode;
 	flipped: boolean;
 	backValue: ReactNode;
 	fieldId?: string;
 }) {
-	const ref = useRef<HTMLDivElement>(null);
-	const inView = useInView(ref, { rootMargin: "160px 0px", keepAlive: false });
 	return (
-		<div
-			ref={ref}
-			className="relative aspect-[4/3] w-full [perspective:1000px]"
-		>
+		<div className="relative aspect-[4/3] w-full [perspective:1000px]">
 			<div
 				className={cn(
 					"relative size-full transform-3d motion-safe:transition-transform motion-safe:duration-[420ms] motion-safe:ease-[cubic-bezier(.38,0,.22,1)] rounded-xl",
@@ -142,7 +137,7 @@ function CoverFrame({
 					aria-hidden
 					className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-xl bg-muted/40 backface-hidden group-hover:shadow-raised"
 				>
-					{children(inView)}
+					{children}
 					<span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-border/70 ring-inset" />
 				</div>
 				{backValue && (
@@ -400,7 +395,7 @@ function FieldMenu({ fields }: { fields: CardFields }) {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="center"
-				className="max-h-64 max-w-64 overflow-y-auto"
+				className="max-h-64 w-max max-w-64 overflow-y-auto"
 			>
 				<DropdownMenuLabel>{label}</DropdownMenuLabel>
 				<DropdownMenuRadioGroup
@@ -427,6 +422,7 @@ const PaperCard = memo(function PaperCard({
 	vaultPath,
 	selected,
 	dateFormat,
+	showBacks,
 	fields,
 	drag,
 	onSelect,
@@ -438,6 +434,7 @@ const PaperCard = memo(function PaperCard({
 	selected: boolean;
 	dateFormat: Intl.DateTimeFormat;
 	fields: CardFields;
+	showBacks: boolean;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onPaperClick: (
@@ -453,19 +450,29 @@ const PaperCard = memo(function PaperCard({
 		vaultPath && paper.path && paper.has_pdf !== false
 			? joinVaultPath(vaultPath, paper.path)
 			: null;
+	const ref = useRef<HTMLLIElement>(null);
+	const inView = useInView(ref, { rootMargin: "160px 0px", keepAlive: false });
 	const backProp = fields.property;
 	const backLabel = backProp ? backProp.name : t("papersLibrary.colRemark");
-	const backValue = backProp
-		? propertyLabel(paper, backProp)
-		: extractPaperRemark(paper.extra);
-	const [flipped, setFlipped] = useState(false);
-	const cardDrag = flipped ? undefined : drag;
+	// A manual flip lasts until the next group action matches it.
+	const [override, setOverride] = useState<boolean>();
+	if (override === showBacks) setOverride(undefined);
 	const [editingField, setEditingField] = useState<string | null>(null);
 	const field = backProp?.id ?? "";
 	const editing = editingField === field;
 	if (editingField !== null && !editing) setEditingField(null);
 	const select = backProp && propertyType(backProp) === "select";
 
+	// Keep focused controls and editors mounted even when scrolled out of view.
+	const [focused, setFocused] = useState(false);
+	const mounted = inView || editing || focused;
+	const backValue = !mounted
+		? ""
+		: backProp
+			? propertyLabel(paper, backProp)
+			: extractPaperRemark(paper.extra);
+	const flipped = mounted && (override ?? showBacks);
+	const cardDrag = flipped ? undefined : drag;
 	const editButton =
 		flipped && vaultPath && paper.path ? (
 			<Button
@@ -487,6 +494,9 @@ const PaperCard = memo(function PaperCard({
 	const fallback = <FileText className="size-8 text-muted-foreground/65" />;
 	return (
 		<li
+			ref={ref}
+			onFocus={() => setFocused(true)}
+			onBlur={() => setFocused(false)}
 			className={cn(
 				cardSurfaceClass,
 				"before:pointer-events-none before:absolute before:-inset-1.5 before:-z-1 before:rounded-2xl data-selected:before:bg-primary/15 motion-safe:before:transition-colors motion-safe:before:duration-(--motion-duration-fast)",
@@ -504,75 +514,84 @@ const PaperCard = memo(function PaperCard({
 			}
 			onDragEnd={cardDrag?.onPaperDragEnd}
 		>
-			<div
-				className={cn(
-					flipped ? cn(cardIconClass, "absolute top-2 z-10") : cardControlClass,
-					"left-1/2 flex w-max max-w-[calc(100%-5.5rem)] -translate-x-1/2 divide-x overflow-hidden border has-data-[state=open]:pointer-events-auto has-data-[state=open]:opacity-100",
-				)}
-			>
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					data-card-flip
-					aria-label={flipLabel}
-					title={flipLabel}
-					aria-pressed={flipped}
-					className={cn(segmentClass, "min-w-0 shrink pl-2")}
-					onClick={() => setFlipped(!flipped)}
-				>
-					<RotateCw
-						aria-hidden
+			{mounted ? (
+				<>
+					<div
 						className={cn(
-							"motion-safe:transition-transform motion-safe:duration-[420ms]",
-							flipped && "rotate-180",
+							flipped
+								? cn(cardIconClass, "absolute top-2 z-10")
+								: cardControlClass,
+							"left-1/2 flex w-max max-w-[calc(100%-5.5rem)] -translate-x-1/2 divide-x overflow-hidden border has-data-[state=open]:pointer-events-auto has-data-[state=open]:opacity-100",
 						)}
-					/>
-					<span className="truncate">{backLabel}</span>
-				</Button>
-				{fields.properties.length > 0 && <FieldMenu fields={fields} />}
-				{editButton &&
-					(select ? (
-						<SelectCell
-							paperPath={paper.path}
-							property={backProp}
-							selectedOptionId={paper.custom_props?.[backProp.id]}
-							trigger={editButton}
-						/>
-					) : (
-						editButton
-					))}
-			</div>
-			<CoverFrame
-				flipped={flipped}
-				fieldId={backProp?.id}
-				backValue={
-					editing ? (
-						<TextCellEditor
-							paperPath={paper.path}
-							property={backProp ?? null}
-							value={backValue}
-							multiline={!!backProp}
-							onClose={() => setEditingField(null)}
-						/>
-					) : (
-						backValue || "—"
-					)
-				}
-			>
-				{(inView) =>
-					inView && path ? (
-						<PdfThumbnail
-							key={paper.updated_at}
-							path={path}
-							className="inset-0 size-full"
-							fallback={fallback}
-						/>
-					) : (
-						fallback
-					)
-				}
-			</CoverFrame>
+					>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							data-card-flip
+							aria-label={flipLabel}
+							title={flipLabel}
+							aria-pressed={flipped}
+							className={cn(segmentClass, "min-w-0 shrink pl-2")}
+							onClick={() => setOverride(!flipped)}
+						>
+							<RotateCw
+								aria-hidden
+								className={cn(
+									"motion-safe:transition-transform motion-safe:duration-[420ms]",
+									flipped && "rotate-180",
+								)}
+							/>
+							<span className="truncate">{backLabel}</span>
+						</Button>
+						{fields.properties.length > 0 && <FieldMenu fields={fields} />}
+						{editButton &&
+							(select ? (
+								<SelectCell
+									paperPath={paper.path}
+									property={backProp}
+									selectedOptionId={paper.custom_props?.[backProp.id]}
+									trigger={editButton}
+								/>
+							) : (
+								editButton
+							))}
+					</div>
+					<CoverFrame
+						flipped={flipped}
+						fieldId={backProp?.id}
+						backValue={
+							editing ? (
+								<TextCellEditor
+									paperPath={paper.path}
+									property={backProp ?? null}
+									value={backValue}
+									multiline={!!backProp}
+									onClose={() => setEditingField(null)}
+								/>
+							) : (
+								backValue || "—"
+							)
+						}
+					>
+						{path ? (
+							<PdfThumbnail
+								key={paper.updated_at}
+								path={path}
+								className="inset-0 size-full"
+								fallback={fallback}
+							/>
+						) : (
+							fallback
+						)}
+					</CoverFrame>
+				</>
+			) : (
+				<div
+					aria-hidden
+					className="aspect-[4/3] w-full rounded-xl bg-muted/40"
+				/>
+			)}
 			{/* Extend the title button over the front only. The back owns scrolling and text selection. */}
 			<button
 				type="button"
@@ -595,15 +614,17 @@ const PaperCard = memo(function PaperCard({
 					</time>
 				) : null}
 			</button>
-			<CardControls
-				title={title}
-				selected={selected}
-				onToggle={(event) =>
-					onSelect(paperSelectionKey(paper), { shift: event.shiftKey })
-				}
-			>
-				<LibraryPaperMenuItems row={row} mode="dropdown" />
-			</CardControls>
+			{mounted && (
+				<CardControls
+					title={title}
+					selected={selected}
+					onToggle={(event) =>
+						onSelect(paperSelectionKey(paper), { shift: event.shiftKey })
+					}
+				>
+					<LibraryPaperMenuItems row={row} mode="dropdown" />
+				</CardControls>
+			)}
 		</li>
 	);
 });
@@ -614,7 +635,7 @@ export function LibraryCardView({
 	vaultPath,
 	visible,
 	selectedKeys,
-
+	showBacks = false,
 	drag,
 	onSelect,
 	onNavigateFolder,
@@ -627,7 +648,7 @@ export function LibraryCardView({
 	vaultPath: string | null;
 	visible: boolean;
 	selectedKeys: ReadonlySet<string>;
-
+	showBacks?: boolean;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
 	onNavigateFolder?: (path: string) => void;
@@ -805,6 +826,7 @@ export function LibraryCardView({
 								vaultPath={localVaultPath}
 								selected={selectedKeys.has(paperSelectionKey(row.paper))}
 								fields={fields}
+								showBacks={showBacks}
 								drag={drag}
 								onSelect={onSelect}
 								dateFormat={dateFormat}

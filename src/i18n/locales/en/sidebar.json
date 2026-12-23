@@ -231,6 +231,8 @@
 		"colRemark": "Remark",
 		"cardBackField": "Card back field (all cards)",
 		"cardShowBack": "Flip to view {{field}}",
+		"showAllBacks": "Show all card backs",
+		"showAllCovers": "Show all covers",
 		"cardShowFront": "Flip to cover",
 		"remark_duplicate": "Extra contains multiple remark lines; overwrite refused.",
 		"remark_multiline": "Enter a single line of text.",
