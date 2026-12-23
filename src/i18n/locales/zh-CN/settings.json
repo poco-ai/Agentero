@@ -99,8 +99,9 @@
 		"start": "开启移动端访问",
 		"stop": "关闭移动端访问",
 		"qrAlt": "配对二维码",
+		"enlargeQr": "点击放大二维码",
 		"pairing": {
-			"title": "配对 iPhone 或 iPad"
+			"title": "配对手机或平板电脑"
 		},
 		"copyLink": "复制配对链接",
 		"copied": "已复制配对链接",

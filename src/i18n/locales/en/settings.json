@@ -99,8 +99,9 @@
 		"start": "Enable mobile access",
 		"stop": "Disable mobile access",
 		"qrAlt": "Pairing QR code",
+		"enlargeQr": "Enlarge QR code",
 		"pairing": {
-			"title": "Pair an iPhone or iPad"
+			"title": "Pair a phone or tablet"
 		},
 		"copyLink": "Copy pairing link",
 		"copied": "Pairing link copied",
