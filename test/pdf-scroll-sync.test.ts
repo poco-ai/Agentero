@@ -22,6 +22,7 @@ import {
 	registerScrollSyncPeer,
 	type ScrollSyncPeer,
 	type SyncScrollMetrics,
+	scrollSyncViewportReady,
 	unregisterScrollSyncPair,
 } from "@/lib/pdf/scroll-sync";
 
@@ -266,6 +267,47 @@ describe("mergeSyncedScrollPosition", () => {
 				{ x: true, y: false },
 			),
 		).toEqual({ x: 120, y: 300 });
+	});
+});
+
+describe("scrollSyncViewportReady", () => {
+	function viewport(options: {
+		clientHeight?: number;
+		scrollHeight?: number;
+		pageRect?: { width: number; height: number } | null;
+	}) {
+		const selector = vi.fn(() => {
+			if (!options.pageRect) return null;
+			return {
+				getBoundingClientRect: () => options.pageRect as DOMRect,
+			};
+		});
+		const element = {
+			clientHeight: options.clientHeight ?? 528,
+			scrollHeight: options.scrollHeight ?? 8612,
+			querySelector: selector,
+		} as unknown as HTMLElement;
+		return { element, selector };
+	}
+
+	it("waits for the first laid-out page instead of accepting the placeholder box", () => {
+		const empty = viewport({
+			clientHeight: 528,
+			scrollHeight: 528,
+			pageRect: null,
+		});
+		expect(scrollSyncViewportReady(empty.element)).toBe(false);
+		expect(empty.selector).toHaveBeenCalledWith("[data-embed-pdf-page]");
+
+		const unmeasured = viewport({
+			pageRect: { width: 0, height: 0 },
+		});
+		expect(scrollSyncViewportReady(unmeasured.element)).toBe(false);
+
+		const laidOut = viewport({
+			pageRect: { width: 730, height: 944 },
+		});
+		expect(scrollSyncViewportReady(laidOut.element)).toBe(true);
 	});
 });
 
