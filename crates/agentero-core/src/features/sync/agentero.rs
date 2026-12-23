@@ -5,8 +5,9 @@ use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::local;
 use crate::features::sync::store::{
-    check, etag_of, file_body, response_to_file_with_progress, send_once_with_progress,
-    send_with_retries, ByteProgress, PutCondition, PutOutcome, RemoteStore,
+    bulk_client, check, etag_of, file_body, response_to_file_with_progress,
+    send_once_with_progress, send_with_retries, ByteProgress, PutCondition, PutOutcome,
+    RemoteStore,
 };
 use crate::http;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,9 @@ pub struct CloudVaultRef {
 
 pub struct AgenteroClient {
     http: reqwest::Client,
+    /// Streamed blob transfers run on this client; the byte-progress
+    /// watchdog in `store.rs` is the real stall detector (see `bulk_client`).
+    bulk: reqwest::Client,
     api: String,
     token: String,
     subject: String,
@@ -149,11 +153,12 @@ impl AgenteroClient {
             http: http::client_builder()
                 // Fail fast on a dead endpoint instead of hanging a sync
                 // pass; read-timeout only trips on a byte-free window, so
-                // slow-but-alive transfers are unaffected.
+                // slow-but-alive metadata requests are unaffected.
                 .connect_timeout(std::time::Duration::from_secs(15))
                 .read_timeout(std::time::Duration::from_secs(60))
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
+            bulk: bulk_client(http::client_builder())?,
             api: cfg.agentero_api.trim().trim_end_matches('/').to_string(),
             token: cfg.agentero_token.clone(),
             subject: cfg.agentero_subject.clone(),
@@ -256,7 +261,7 @@ impl RemoteStore for AgenteroClient {
         let id = self.server_id().await?;
         let url = self.object_url(&id, key);
         let resp = send_with_retries(&reqwest::Method::GET, &url, || {
-            self.auth(self.http.get(&url))
+            self.auth(self.bulk.get(&url))
         })
         .await?;
         let status = resp.status().as_u16();
@@ -315,7 +320,7 @@ impl RemoteStore for AgenteroClient {
         let counter = Arc::new(AtomicU64::new(0));
         let body = file_body(file, counter.clone()).await?;
         let mut req = self
-            .http
+            .bulk
             .put(&url)
             .header(reqwest::header::CONTENT_LENGTH, len)
             .body(body);
@@ -323,8 +328,16 @@ impl RemoteStore for AgenteroClient {
             req = req.header(*header, value);
         }
         let req = self.auth(req);
-        let resp = send_once_with_progress(reqwest::Method::PUT, &url, req, counter, len, on_bytes)
-            .await?;
+        let resp = send_once_with_progress(
+            reqwest::Method::PUT,
+            &url,
+            req,
+            counter,
+            len,
+            super::store::stall_window(len),
+            on_bytes,
+        )
+        .await?;
         let status = resp.status().as_u16();
         if status == 412 || status == 409 {
             return Ok(PutOutcome::PreconditionFailed);

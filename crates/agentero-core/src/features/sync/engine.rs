@@ -1118,10 +1118,26 @@ impl MergePlan {
             Ok::<_, AppError>((hash, outcome))
         }))
         .buffer_unordered(UPLOAD_CONCURRENCY);
+        // One failed blob must not abandon the rest of the pass: every blob
+        // that still lands is recorded as pushed, so the next pass resumes
+        // with only the failures left to send (issue #1433).
+        let mut first_err: Option<AppError> = None;
         while let Some(result) = pending.next().await {
-            let (hash, _) = result?;
-            local::record_pushed(vault, store_id, &hash);
-            uploaded += 1;
+            match result {
+                Ok((hash, _)) => {
+                    local::record_pushed(vault, store_id, &hash);
+                    uploaded += 1;
+                }
+                Err(e) => {
+                    log::warn!(target: "agentero::sync", "blob upload failed: {e}");
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+        }
+        if let Some(e) = first_err {
+            return Err(e);
         }
         Ok(uploaded)
     }
@@ -1204,7 +1220,15 @@ async fn upload_one<S: RemoteStore>(
             condition,
             &on_bytes,
         )
-        .await?;
+        .await
+        // Name the file behind the blob so a failed transfer is actionable
+        // ("which PDF got stuck?") instead of an opaque content hash.
+        .map_err(|e| {
+            AppError::message(format!(
+                "upload {source_rel} ({} bytes, blob {}): {e}",
+                entry.size, entry.hash
+            ))
+        })?;
     let previous = file_reported.swap(entry.size, Ordering::Relaxed);
     if entry.size > previous {
         shared
@@ -1581,12 +1605,24 @@ async fn run_mirror<S: RemoteStore>(
                 .await
             }))
             .buffer_unordered(UPLOAD_CONCURRENCY);
+            // Same resilience as the primary pass: a failed blob does not
+            // abandon its siblings; the first error fails the pass at the end.
+            let mut first_err: Option<AppError> = None;
             while let Some(result) = pending.next().await {
-                match result? {
-                    PutOutcome::Ok => uploaded += 1,
+                match result {
+                    Ok(PutOutcome::Ok) => uploaded += 1,
                     // Already present (a previous pass uploaded it before publishing).
-                    PutOutcome::PreconditionFailed => {}
+                    Ok(PutOutcome::PreconditionFailed) => {}
+                    Err(e) => {
+                        log::warn!(target: "agentero::sync", "mirror blob upload failed: {e}");
+                        if first_err.is_none() {
+                            first_err = Some(e);
+                        }
+                    }
                 }
+            }
+            if let Some(e) = first_err {
+                return Err(e);
             }
         }
         outcome.uploaded += uploaded;

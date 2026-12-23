@@ -19,8 +19,9 @@
 use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::store::{
-    check, etag_of, file_body, lock_key, response_to_file_with_progress, send_once_with_progress,
-    send_with_retries, ByteProgress, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
+    bulk_client, check, counted_bytes_body, etag_of, file_body, lock_key,
+    response_to_file_with_progress, send_once_with_progress, send_with_retries, stall_window,
+    ByteProgress, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
     PUBLISH_LOCK_PREFIX, PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
@@ -28,9 +29,10 @@ use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::AsyncReadExt;
 use tokio::sync::{watch, Semaphore, SemaphorePermit};
 
 /// Maximum polite retries on HTTP `429` / `503` per S3 request (3 attempts total).
@@ -45,6 +47,36 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 /// Consecutive `429` / `503` responses across this `S3Client` that trip the circuit breaker.
 const CIRCUIT_BREAKER_THRESHOLD: u32 = 3;
+
+/// Encoded blobs larger than this upload via S3 multipart upload instead of
+/// one PUT (issue #1433): a single giant request over a slow or
+/// proxy-buffered uplink cannot resume and used to trip the 60s read window.
+const MULTIPART_THRESHOLD: u64 = 16 * 1024 * 1024;
+
+/// Uniform part size. At least 5 MiB (the R2 / B2 minimum), and every part
+/// except the last has exactly this size — R2 and B2 reject multipart
+/// uploads whose non-final parts differ in size.
+const PART_SIZE: u64 = 8 * 1024 * 1024;
+
+/// Transport-level retries for one UploadPart. Re-sending a part is
+/// idempotent (same uploadId + partNumber overwrites), so unlike a whole
+/// conditional PUT, timeouts and disconnects can be retried in place — a
+/// failure costs at most one part, not the whole object.
+const MAX_PART_TRANSPORT_RETRIES: usize = 2;
+
+/// Why a multipart attempt ended before producing a [`PutOutcome`].
+enum MultipartFailure {
+    /// The store refused to initiate multipart (unimplemented API, or
+    /// credentials scoped to plain PUT); the caller falls back to one PUT.
+    Unsupported,
+    Failed(AppError),
+}
+
+impl From<AppError> for MultipartFailure {
+    fn from(error: AppError) -> Self {
+        Self::Failed(error)
+    }
+}
 
 #[derive(Default)]
 struct RateLimitState {
@@ -263,6 +295,11 @@ type TestClock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
 pub struct S3Client {
     http: reqwest::Client,
+    /// Streamed blob transfers run on this client: its generous read timeout
+    /// is only a backstop for the byte-progress watchdog in `store.rs`, so a
+    /// large PUT waiting on a slow (possibly proxy-buffered) uplink is not
+    /// killed by the control plane's 60s byte-free window.
+    bulk: reqwest::Client,
     /// `scheme://host[:port]` after bucket placement (virtual-host or path style).
     base_url: String,
     host: String,
@@ -275,6 +312,9 @@ pub struct S3Client {
     secret_key: String,
     session_token: Option<String>,
     rate_limit: RateLimitController,
+    /// Set when the store rejects CreateMultipartUpload; later large blobs
+    /// then skip straight to the single-PUT fallback.
+    multipart_unsupported: AtomicBool,
     #[cfg(test)]
     test_clock: Option<TestClock>,
 }
@@ -311,16 +351,19 @@ impl S3Client {
         let mut builder = http::client_builder()
             // Fail fast on a dead endpoint instead of hanging a sync
             // pass; read-timeout only trips on a byte-free window, so
-            // slow-but-alive transfers are unaffected.
+            // slow-but-alive metadata requests are unaffected.
             .connect_timeout(std::time::Duration::from_secs(15))
             .read_timeout(std::time::Duration::from_secs(60));
+        let mut bulk_builder = http::client_builder();
         if let Some(ua) = user_agent {
-            builder = builder.user_agent(ua);
+            builder = builder.user_agent(ua.clone());
+            bulk_builder = bulk_builder.user_agent(ua);
         }
         Ok(Self {
             http: builder
                 .build()
                 .map_err(|e| AppError::message(e.to_string()))?,
+            bulk: bulk_client(bulk_builder)?,
             base_url: format!("{scheme}://{host}"),
             host,
             base_path,
@@ -330,6 +373,7 @@ impl S3Client {
             secret_key: cfg.secret_key.clone(),
             session_token: cfg.session_token.clone(),
             rate_limit: RateLimitController::new(cfg.min_request_interval_ms),
+            multipart_unsupported: AtomicBool::new(false),
             #[cfg(test)]
             test_clock: None,
         })
@@ -532,12 +576,26 @@ impl S3Client {
         })
     }
 
+    /// Sign and send one buffered request on the control-plane client.
+    async fn send(
+        &self,
+        method: &str,
+        key: &str,
+        query: &[(String, String)],
+        extra_header: Option<(&str, String)>,
+        body: Vec<u8>,
+    ) -> Result<(reqwest::Response, Option<SemaphorePermit<'_>>), AppError> {
+        self.send_via(&self.http, method, key, query, extra_header, body)
+            .await
+    }
+
     /// Sign and send one buffered request, applying optional pacing, polite
     /// `429`/`503` backoff with fresh SigV4 signatures, and the circuit breaker.
     /// Returns the response alongside the optional pacing permit so callers hold
     /// single-concurrency serialization until response body reads finish.
-    async fn send(
+    async fn send_via(
         &self,
+        http: &reqwest::Client,
         method: &str,
         key: &str,
         query: &[(String, String)],
@@ -555,7 +613,7 @@ impl S3Client {
             // Transport-level retries live in `send_with_retries`; every sync
             // operation is idempotent (see its doc comment).
             let resp = send_with_retries(&signed.method, &signed.url, || {
-                let mut req = self.http.request(signed.method.clone(), signed.url.clone());
+                let mut req = http.request(signed.method.clone(), signed.url.clone());
                 for (name, value) in &signed.headers {
                     req = req.header(*name, value.clone());
                 }
@@ -591,12 +649,289 @@ impl S3Client {
 
         unreachable!("rate-limit loop either returns or trips circuit breaker on final attempt")
     }
+
+    /// Multipart upload for a large blob. Only create-only / unconditional
+    /// puts reach here (see `put_file_with_progress`), so the create-only
+    /// condition on Complete is best-effort: content-addressed keys make an
+    /// ignored `If-None-Match` an idempotent rewrite — the same rule the
+    /// degraded single-PUT path already relies on.
+    async fn put_file_multipart(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        condition: &PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<PutOutcome, MultipartFailure> {
+        let (resp, _permit) = self
+            .send(
+                "POST",
+                key,
+                &[("uploads".to_string(), String::new())],
+                None,
+                Vec::new(),
+            )
+            .await?;
+        let status = resp.status();
+        if matches!(
+            status,
+            reqwest::StatusCode::BAD_REQUEST
+                | reqwest::StatusCode::FORBIDDEN
+                | reqwest::StatusCode::METHOD_NOT_ALLOWED
+                | reqwest::StatusCode::NOT_IMPLEMENTED
+        ) {
+            // Some gateways do not implement multipart at all; 403 can also
+            // mean credentials scoped to plain PutObject. Either way the
+            // single PUT is the compatibility path.
+            return Err(MultipartFailure::Unsupported);
+        }
+        let xml = check(resp, "CreateMultipartUpload", key)
+            .await?
+            .text()
+            .await
+            .map_err(|e| AppError::message(format!("CreateMultipartUpload {key}: {e}")))?;
+        let upload_id = parse_upload_id(&xml).ok_or_else(|| {
+            AppError::message(format!("CreateMultipartUpload {key}: missing UploadId"))
+        })?;
+
+        let result = self
+            .upload_parts(key, file, len, &upload_id, condition, on_bytes)
+            .await;
+        if !matches!(result, Ok(PutOutcome::Ok)) {
+            // Best effort: orphaned parts otherwise accrue storage charges
+            // until the bucket's lifecycle rules clean them up.
+            let _ = self
+                .send(
+                    "DELETE",
+                    key,
+                    &[("uploadId".to_string(), upload_id.clone())],
+                    None,
+                    Vec::new(),
+                )
+                .await;
+        }
+        result
+    }
+
+    /// Upload every part in order (blob lanes already run concurrently),
+    /// then complete the upload.
+    async fn upload_parts(
+        &self,
+        key: &str,
+        file: &Path,
+        len: u64,
+        upload_id: &str,
+        condition: &PutCondition,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<PutOutcome, MultipartFailure> {
+        let mut reader = tokio::fs::File::open(file).await.map_err(AppError::from)?;
+        let part_count = len.div_ceil(PART_SIZE);
+        let mut parts = Vec::new();
+        let mut base = 0_u64;
+        for number in 1..=part_count {
+            let part_len = PART_SIZE.min(len - base);
+            let mut buf = vec![0u8; part_len as usize];
+            reader.read_exact(&mut buf).await.map_err(AppError::from)?;
+            let etag = self
+                .upload_part(
+                    key,
+                    upload_id,
+                    number,
+                    bytes::Bytes::from(buf),
+                    base,
+                    len,
+                    on_bytes,
+                )
+                .await?;
+            parts.push((number, etag));
+            base += part_len;
+            on_bytes(base, Some(len));
+        }
+
+        // CompleteMultipartUpload XML; quoted part ETags need `"` escaped.
+        let mut xml = String::from("<CompleteMultipartUpload>");
+        for (number, etag) in &parts {
+            let escaped = etag
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;");
+            xml.push_str(&format!(
+                "<Part><PartNumber>{number}</PartNumber><ETag>{escaped}</ETag></Part>"
+            ));
+        }
+        xml.push_str("</CompleteMultipartUpload>");
+
+        let query = [("uploadId".to_string(), upload_id.to_string())];
+        let condition_header = match condition {
+            PutCondition::IfNoneMatch => Some(("If-None-Match", "*".to_string())),
+            _ => None,
+        };
+        // The server assembles the parts before answering; give Complete the
+        // bulk client's timeout headroom, not the control plane's 60s.
+        let (resp, _permit) = self
+            .send_via(
+                &self.bulk,
+                "POST",
+                key,
+                &query,
+                condition_header.clone(),
+                xml.clone().into_bytes(),
+            )
+            .await?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::PRECONDITION_FAILED {
+            return Ok(PutOutcome::PreconditionFailed);
+        }
+        // AWS honors If-None-Match on Complete; R2 and some gateways reject
+        // the header itself. Retrying without it is safe for the
+        // content-addressed blobs that reach this path.
+        if condition_header.is_some()
+            && matches!(
+                status,
+                reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::NOT_IMPLEMENTED
+            )
+        {
+            let (resp, _permit) = self
+                .send_via(&self.bulk, "POST", key, &query, None, xml.into_bytes())
+                .await?;
+            if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+                return Ok(PutOutcome::PreconditionFailed);
+            }
+            check_complete(resp, key).await?;
+            return Ok(PutOutcome::Ok);
+        }
+        check_complete(resp, key).await?;
+        Ok(PutOutcome::Ok)
+    }
+
+    /// PUT one part, retrying transport failures in place (idempotent) and
+    /// riding the shared `429`/`503` backoff / circuit-breaker machinery.
+    #[allow(clippy::too_many_arguments)]
+    async fn upload_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        number: u64,
+        bytes: bytes::Bytes,
+        base: u64,
+        total: u64,
+        on_bytes: ByteProgress<'_>,
+    ) -> Result<String, AppError> {
+        let payload_hash = hex::encode(Sha256::digest(&bytes));
+        let query = [
+            ("partNumber".to_string(), number.to_string()),
+            ("uploadId".to_string(), upload_id.to_string()),
+        ];
+        let part_len = bytes.len() as u64;
+        let mut transport_retries = 0_usize;
+        let mut rate_attempt = 0_usize;
+        loop {
+            let _permit = self.rate_limit.acquire_pacing_permit().await?;
+            let dispatched_epoch = self.rate_limit.wait_before_attempt().await?;
+            // A retry rewinds to this part's start; the engine refunds the
+            // file-level progress between `base` and the previous sample.
+            on_bytes(base, Some(total));
+            let signed = self.sign("PUT", key, &query, &payload_hash)?;
+            let counter = Arc::new(AtomicU64::new(0));
+            let body = counted_bytes_body(bytes.clone(), counter.clone());
+            let mut request = self
+                .bulk
+                .request(signed.method.clone(), signed.url.clone())
+                .header(reqwest::header::CONTENT_LENGTH, part_len)
+                .body(body);
+            for (name, value) in &signed.headers {
+                request = request.header(*name, value.clone());
+            }
+            let part_progress =
+                |done: u64, _total: Option<u64>| on_bytes((base + done).min(total), Some(total));
+            let resp = match send_once_with_progress(
+                signed.method,
+                &signed.url,
+                request,
+                counter,
+                part_len,
+                stall_window(part_len),
+                &part_progress,
+            )
+            .await
+            {
+                Ok(resp) => resp,
+                Err(e) => {
+                    if transport_retries >= MAX_PART_TRANSPORT_RETRIES {
+                        return Err(e);
+                    }
+                    transport_retries += 1;
+                    log::warn!(
+                        target: "agentero::sync",
+                        "S3 UploadPart {key} #{number} attempt {transport_retries}: {e}; retrying part"
+                    );
+                    tokio::time::sleep(Duration::from_millis(500 * transport_retries as u64)).await;
+                    continue;
+                }
+            };
+
+            if is_rate_limited_status(resp.status()) {
+                let status = resp.status();
+                let retry_after =
+                    parse_retry_after(resp.headers(), self.rate_limit.max_retry_after);
+                drop(resp);
+                self.rate_limit.on_rate_limited(
+                    rate_attempt,
+                    dispatched_epoch,
+                    "PUT",
+                    key,
+                    status,
+                    retry_after,
+                )?;
+                rate_attempt += 1;
+                continue;
+            }
+
+            self.rate_limit.on_non_rate_limit_response();
+            let resp = check(resp, "UploadPart", key).await?;
+            let etag = etag_of(&resp);
+            if etag.is_empty() {
+                return Err(AppError::message(format!(
+                    "UploadPart {key} #{number}: missing ETag"
+                )));
+            }
+            return Ok(etag);
+        }
+    }
 }
 
 struct SignedRequest {
     method: reqwest::Method,
     url: String,
     headers: Vec<(&'static str, String)>,
+}
+
+/// Extract `UploadId` from an InitiateMultipartUploadResult document.
+fn parse_upload_id(xml: &str) -> Option<String> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    doc.descendants()
+        .find(|n| n.has_tag_name("UploadId"))
+        .and_then(|n| n.text())
+        .map(str::to_owned)
+}
+
+/// Complete can fail inside a `200 OK` body (S3 defers the error into the
+/// payload to keep the connection alive); treat that as a failure too.
+async fn check_complete(resp: reqwest::Response, key: &str) -> Result<(), AppError> {
+    let resp = check(resp, "CompleteMultipartUpload", key).await?;
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppError::message(format!("CompleteMultipartUpload {key}: {e}")))?;
+    if let Ok(doc) = roxmltree::Document::parse(&body) {
+        if doc.root_element().has_tag_name("Error") {
+            let detail: String = body.chars().take(300).collect();
+            return Err(AppError::message(format!(
+                "CompleteMultipartUpload {key}: {detail}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Hash an upload file on the blocking pool when a caller did not already
@@ -647,7 +982,9 @@ impl RemoteStore for S3Client {
         dest: &Path,
         on_bytes: ByteProgress<'_>,
     ) -> Result<Option<String>, AppError> {
-        let (resp, _permit) = self.send("GET", key, &[], None, Vec::new()).await?;
+        let (resp, _permit) = self
+            .send_via(&self.bulk, "GET", key, &[], None, Vec::new())
+            .await?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -682,6 +1019,28 @@ impl RemoteStore for S3Client {
         condition: PutCondition,
         on_bytes: ByteProgress<'_>,
     ) -> Result<PutOutcome, AppError> {
+        // Large content-addressed blobs go multipart. `If-Match` replaces
+        // (HEAD / manifests) are small and stay on the single-PUT CAS path —
+        // CompleteMultipartUpload cannot express If-Match.
+        if len > MULTIPART_THRESHOLD
+            && !matches!(condition, PutCondition::IfMatch(_))
+            && !self.multipart_unsupported.load(Ordering::Relaxed)
+        {
+            match self
+                .put_file_multipart(key, file, len, &condition, on_bytes)
+                .await
+            {
+                Ok(outcome) => return Ok(outcome),
+                Err(MultipartFailure::Unsupported) => {
+                    self.multipart_unsupported.store(true, Ordering::Relaxed);
+                    log::warn!(
+                        target: "agentero::sync",
+                        "S3 store rejected multipart upload; falling back to single PUT for {key}"
+                    );
+                }
+                Err(MultipartFailure::Failed(e)) => return Err(e),
+            }
+        }
         // S3 signs the encoded payload, so it must be known before the body
         // is streamed. Callers that compressed the blob already have it.
         let payload_hash = match sha256 {
@@ -700,7 +1059,7 @@ impl RemoteStore for S3Client {
             let counter = Arc::new(AtomicU64::new(0));
             let body = file_body(file, counter.clone()).await?;
             let mut request = self
-                .http
+                .bulk
                 .request(signed.method.clone(), signed.url.clone())
                 .header(reqwest::header::CONTENT_LENGTH, len)
                 .body(body);
@@ -716,6 +1075,7 @@ impl RemoteStore for S3Client {
                 request,
                 counter,
                 len,
+                stall_window(len),
                 on_bytes,
             )
             .await?;
@@ -915,6 +1275,8 @@ mod tests {
     #[derive(Debug)]
     struct CapturedRequest {
         method: String,
+        /// Raw request target (`/bucket/key?query`) as sent on the wire.
+        target: String,
         headers: HashMap<String, String>,
         body: Vec<u8>,
         started_at: Instant,
@@ -1084,6 +1446,7 @@ mod tests {
         let first = lines.next().unwrap_or("");
         let mut parts = first.split_whitespace();
         let method = parts.next().unwrap_or("").to_string();
+        let target = parts.next().unwrap_or("").to_string();
         let mut headers = HashMap::new();
         for line in lines {
             if let Some((k, v)) = line.split_once(':') {
@@ -1101,6 +1464,7 @@ mod tests {
         }
         CapturedRequest {
             method,
+            target,
             headers,
             body: raw[header_end..header_end + content_len].to_vec(),
             started_at: started_at.unwrap_or_else(Instant::now),
@@ -1567,5 +1931,309 @@ mod tests {
                 "expected consecutive request starts spaced by ~65ms, got {delta:?}"
             );
         }
+    }
+
+    fn http_response(status: &str, headers: &[(&str, &str)], body: &str) -> Vec<u8> {
+        let mut head = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len()
+        );
+        for (name, value) in headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head.push_str("\r\n");
+        let mut out = head.into_bytes();
+        out.extend_from_slice(body.as_bytes());
+        out
+    }
+
+    fn initiate_ok() -> Vec<u8> {
+        http_response(
+            "200 OK",
+            &[("Content-Type", "application/xml")],
+            "<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>",
+        )
+    }
+
+    fn part_ok(etag: &str) -> Vec<u8> {
+        http_response("200 OK", &[("ETag", etag)], "")
+    }
+
+    fn complete_ok() -> Vec<u8> {
+        http_response(
+            "200 OK",
+            &[],
+            "<CompleteMultipartUploadResult><ETag>\"final-3\"</ETag></CompleteMultipartUploadResult>",
+        )
+    }
+
+    /// 18 MiB payload → parts of 8 + 8 + 2 MiB under `PART_SIZE`.
+    fn large_tmp_file() -> (tempfile::NamedTempFile, Vec<u8>) {
+        let payload: Vec<u8> = (0..18 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(tmp.path(), &payload).unwrap();
+        (tmp, payload)
+    }
+
+    const PART_SIZES: [usize; 3] = [8 * 1024 * 1024, 8 * 1024 * 1024, 2 * 1024 * 1024];
+
+    #[tokio::test]
+    async fn large_blob_uploads_via_multipart_with_uniform_parts_and_signed_queries() {
+        let (tmp, payload) = large_tmp_file();
+        let len = payload.len() as u64;
+        let responses = vec![
+            initiate_ok(),
+            part_ok("\"p1\""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            complete_ok(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, None)).unwrap();
+        let samples = Mutex::new(Vec::<(u64, Option<u64>)>::new());
+        let outcome = client
+            .put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                len,
+                None,
+                PutCondition::IfNoneMatch,
+                &|done, total| samples.lock().unwrap().push((done, total)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome, PutOutcome::Ok);
+
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 5);
+        assert_eq!(captured[0].method, "POST");
+        assert!(
+            captured[0].target.ends_with("?uploads="),
+            "initiate must sign the uploads subresource: {}",
+            captured[0].target
+        );
+        let mut off = 0;
+        for (i, size) in PART_SIZES.iter().enumerate() {
+            let req = &captured[i + 1];
+            assert_eq!(req.method, "PUT");
+            assert!(req.target.contains(&format!("partNumber={}", i + 1)));
+            assert!(req.target.contains("uploadId=up-1"));
+            assert_eq!(req.body, payload[off..off + size], "part {} bytes", i + 1);
+            assert_eq!(
+                req.headers["x-amz-content-sha256"],
+                hex::encode(Sha256::digest(&payload[off..off + size])),
+                "each part signs its own payload hash"
+            );
+            off += size;
+        }
+        let complete = &captured[4];
+        assert_eq!(complete.method, "POST");
+        assert!(complete.target.contains("uploadId=up-1"));
+        assert_eq!(complete.headers["if-none-match"], "*");
+        let xml = String::from_utf8(complete.body.clone()).unwrap();
+        assert!(xml.contains("<ETag>&quot;p1&quot;</ETag>"), "got {xml}");
+        assert!(xml.contains("<PartNumber>3</PartNumber>"));
+
+        let samples = samples.lock().unwrap();
+        assert_eq!(samples.last().copied(), Some((len, Some(len))));
+        assert!(
+            samples.windows(2).all(|w| w[1].0 >= w[0].0),
+            "happy-path progress must be monotonic: {samples:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_part_retries_in_place_without_resending_other_parts() {
+        let (tmp, payload) = large_tmp_file();
+        let len = payload.len() as u64;
+        let responses = vec![
+            initiate_ok(),
+            // Part 1: connection dropped before any response byte.
+            Vec::new(),
+            part_ok("\"p1\""),
+            // Part 2: rate limited once, then accepted.
+            http_response("429 Too Many Requests", &[], ""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            complete_ok(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, None))
+            .unwrap()
+            .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(20)]);
+        let outcome = client
+            .put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                len,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome, PutOutcome::Ok);
+
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 7);
+        let p1 = &payload[..PART_SIZES[0]];
+        assert_eq!(captured[1].body, p1, "part 1 first attempt");
+        assert_eq!(captured[2].body, p1, "part 1 must be re-sent in place");
+        let p2 = &payload[PART_SIZES[0]..PART_SIZES[0] + PART_SIZES[1]];
+        assert_eq!(captured[3].body, p2);
+        assert_eq!(captured[4].body, p2);
+        assert_eq!(
+            captured[5].body,
+            payload[PART_SIZES[0] + PART_SIZES[1]..],
+            "part 3 sent exactly once"
+        );
+        assert_eq!(captured[6].method, "POST");
+    }
+
+    #[tokio::test]
+    async fn multipart_rejection_falls_back_to_single_put_and_caches_the_verdict() {
+        let (tmp, payload) = large_tmp_file();
+        let len = payload.len() as u64;
+        let digest = hex::encode(Sha256::digest(&payload));
+        let responses = vec![
+            http_response(
+                "501 Not Implemented",
+                &[],
+                "<Error><Code>NotImplemented</Code></Error>",
+            ),
+            part_ok("\"blob\""),
+            part_ok("\"blob\""),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, None)).unwrap();
+        for _ in 0..2 {
+            let outcome = client
+                .put_file_with_progress(
+                    "blobs/aa/big",
+                    tmp.path(),
+                    len,
+                    Some(&digest),
+                    PutCondition::IfNoneMatch,
+                    &|_, _| {},
+                )
+                .await
+                .unwrap();
+            assert_eq!(outcome, PutOutcome::Ok);
+        }
+        let captured = server.join().unwrap();
+        assert_eq!(
+            captured.len(),
+            3,
+            "second upload must skip the multipart probe entirely"
+        );
+        for req in &captured[1..] {
+            assert_eq!(req.method, "PUT");
+            assert!(!req.target.contains('?'), "single PUT has no subresource");
+            assert_eq!(req.body, payload);
+            assert_eq!(req.headers["x-amz-content-sha256"], digest);
+            assert_eq!(req.headers["if-none-match"], "*");
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_retries_without_if_none_match_when_the_store_rejects_the_header() {
+        let (tmp, payload) = large_tmp_file();
+        let responses = vec![
+            initiate_ok(),
+            part_ok("\"p1\""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            http_response(
+                "400 Bad Request",
+                &[],
+                "<Error><Code>NotImplemented</Code></Error>",
+            ),
+            complete_ok(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, None)).unwrap();
+        let outcome = client
+            .put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                payload.len() as u64,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome, PutOutcome::Ok);
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 6);
+        assert_eq!(captured[4].headers["if-none-match"], "*");
+        assert!(
+            !captured[5].headers.contains_key("if-none-match"),
+            "retry must drop the rejected conditional header"
+        );
+        assert_eq!(captured[5].body, captured[4].body, "same Complete payload");
+    }
+
+    #[tokio::test]
+    async fn complete_precondition_failure_aborts_the_upload() {
+        let (tmp, payload) = large_tmp_file();
+        let responses = vec![
+            initiate_ok(),
+            part_ok("\"p1\""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            http_response("412 Precondition Failed", &[], ""),
+            http_response("204 No Content", &[], ""),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, None)).unwrap();
+        let outcome = client
+            .put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                payload.len() as u64,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(outcome, PutOutcome::PreconditionFailed);
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 6);
+        assert_eq!(captured[5].method, "DELETE");
+        assert!(captured[5].target.contains("uploadId=up-1"));
+    }
+
+    #[tokio::test]
+    async fn complete_error_inside_200_body_fails_and_aborts() {
+        let (tmp, payload) = large_tmp_file();
+        let responses = vec![
+            initiate_ok(),
+            part_ok("\"p1\""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            http_response("200 OK", &[], "<Error><Code>InternalError</Code></Error>"),
+            http_response("204 No Content", &[], ""),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, None)).unwrap();
+        let err = client
+            .put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                payload.len() as u64,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("CompleteMultipartUpload"), "got {err}");
+        assert!(err.contains("InternalError"), "got {err}");
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 6);
+        assert_eq!(captured[5].method, "DELETE");
     }
 }
