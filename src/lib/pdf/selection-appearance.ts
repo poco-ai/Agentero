@@ -8,6 +8,7 @@ import type {
 	FormattedSelection,
 	SelectionRangeX,
 } from "@embedpdf/plugin-selection";
+import { LAYOUT_SIDEBAR_MIN_SCORE } from "@/lib/pdf/layout/constants";
 import {
 	isDisplayFormulaLabel,
 	isInlineFormulaLabel,
@@ -315,12 +316,18 @@ type SelectionInsertionRegion = Pick<
 	PdfLayoutRegion,
 	"pageIndex" | "kind" | "rect"
 > &
-	Partial<Pick<PdfLayoutRegion, "label" | "captionRole" | "text" | "title">>;
+	Partial<
+		Pick<PdfLayoutRegion, "label" | "score" | "captionRole" | "text" | "title">
+	>;
 
 /** Standalone inserted blocks do not interrupt body selections. */
 export function isSelectionInsertionRegion(
 	region: SelectionInsertionRegion,
 ): boolean {
+	// Raw regions keep local detections down to ~0.02, so body text and inline
+	// math often sit under a weak box of another kind as well.
+	if (region.score != null && region.score < LAYOUT_SIDEBAR_MIN_SCORE)
+		return false;
 	// Inline math belongs to the body sentence (it is selectable); display
 	// equations stay out of the body flow.
 	if (region.kind === "formula" && isInlineFormulaLabel(region.label))
@@ -375,7 +382,9 @@ function formulaIsInteriorOfProseLine(
 	const numbers = regions
 		.filter(
 			(other) =>
-				other.pageIndex === region.pageIndex && other.kind === "formula_number",
+				other.pageIndex === region.pageIndex &&
+				other.kind === "formula_number" &&
+				isSelectionInsertionRegion(other),
 		)
 		.map(({ rect }) => ({
 			origin: { x: rect.x, y: rect.y },
@@ -442,7 +451,9 @@ function formulaHasInlineNeighbours(
 	const numbers = regions
 		.filter(
 			(other) =>
-				other.pageIndex === region.pageIndex && other.kind === "formula_number",
+				other.pageIndex === region.pageIndex &&
+				other.kind === "formula_number" &&
+				isSelectionInsertionRegion(other),
 		)
 		.map(({ rect }) => ({
 			origin: { x: rect.x, y: rect.y },
