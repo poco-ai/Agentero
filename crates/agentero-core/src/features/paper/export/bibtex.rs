@@ -211,17 +211,27 @@ pub(super) fn escape_value(raw: &str) -> String {
 }
 
 /// BibTeX author list: `Last, First and Last, First`; literal names are
-/// brace-protected (`{{Zhang San}}`).
+/// brace-protected (`{Zhang San}`). Braces around `Last, First` would make
+/// BibTeX read the whole name as a surname, so they stay only where a part
+/// holds a comma or an "and" that BibTeX would split on.
 pub(super) fn bibtex_authors(authors: &[AuthorName]) -> String {
+    let splits = |part: &str| {
+        part.is_empty()
+            || part.contains(',')
+            || part
+                .split_whitespace()
+                .any(|word| word.eq_ignore_ascii_case("and"))
+    };
     authors
         .iter()
         .map(|a| {
-            let one = if a.literal || a.given.is_empty() {
-                a.family.clone()
+            if a.literal || a.given.is_empty() {
+                format!("{{{}}}", a.family)
+            } else if splits(&a.family) || splits(&a.given) {
+                format!("{{{}, {}}}", a.family, a.given)
             } else {
                 format!("{}, {}", a.family, a.given)
-            };
-            format!("{{{one}}}")
+            }
         })
         .collect::<Vec<_>>()
         .join(" and ")
@@ -531,7 +541,7 @@ mod tests {
     fn renders_article_entry() {
         let out = generate_local(&[article_record()], LocalFormat::BibTex);
         let expected = "@article{devlin2019bert,
-  author = {{Devlin, Jacob} and {Chang, Ming-Wei}},
+  author = {Devlin, Jacob and Chang, Ming-Wei},
   title = {{BERT: Pre-training of Deep Bidirectional Transformers}},
   journal = {NAACL-HLT},
   year = {2019},
@@ -682,6 +692,40 @@ mod tests {
         r.year = Some(2026);
         let out = generate_local(&[r], LocalFormat::BibTex);
         assert!(out.content.contains("author = {{张三} and {李四}},"));
+    }
+
+    #[test]
+    fn braces_only_names_bibtex_would_misread() {
+        let mut r = article_record();
+        r.creators = Some(serde_json::json!([
+            {"creatorType": "author", "firstName": "Ludwig", "lastName": "van Beethoven"},
+            {"creatorType": "author", "firstName": "Martin Luther, Jr.", "lastName": "King"},
+            {"creatorType": "author", "name": "Barnes and Noble"},
+        ]));
+        let out = generate_local(&[r], LocalFormat::BibTex);
+        assert!(
+            out.content.contains(
+                "author = {van Beethoven, Ludwig and {King, Martin Luther, Jr.} and {Barnes and Noble}},"
+            ),
+            "{}",
+            out.content
+        );
+
+        let mut r = article_record();
+        r.creators = None;
+        r.authors = vec![
+            "Centers for Disease Control and Prevention".into(),
+            "OpenAI".into(),
+            "Ashish Vaswani".into(),
+        ];
+        let out = generate_local(&[r], LocalFormat::BibTex);
+        assert!(
+            out.content.contains(
+                "author = {{Prevention, Centers for Disease Control and} and {OpenAI} and Vaswani, Ashish},"
+            ),
+            "{}",
+            out.content
+        );
     }
 
     #[test]
