@@ -399,6 +399,37 @@ pub(crate) fn stall_window(len: u64) -> Duration {
     Duration::from_secs(60 + len / (32 * 1024)).min(Duration::from_secs(600))
 }
 
+/// Encoded blobs larger than this upload via multipart upload instead of
+/// one PUT (issue #1433): a single giant request over a slow or
+/// proxy-buffered uplink cannot resume and used to trip the 60s read window.
+/// Shared by the S3 and Agentero cloud clients.
+pub(crate) const MULTIPART_THRESHOLD: u64 = 16 * 1024 * 1024;
+
+/// Uniform part size. At least 5 MiB (the R2 / B2 minimum), and every part
+/// except the last has exactly this size — R2 and B2 reject multipart
+/// uploads whose non-final parts differ in size.
+pub(crate) const PART_SIZE: u64 = 8 * 1024 * 1024;
+
+/// Transport-level retries for one part upload. Re-sending a part is
+/// idempotent (same uploadId + partNumber overwrites), so unlike a whole
+/// conditional PUT, timeouts and disconnects can be retried in place — a
+/// failure costs at most one part, not the whole object.
+pub(crate) const MAX_PART_TRANSPORT_RETRIES: usize = 2;
+
+/// Why a multipart attempt ended before producing a [`PutOutcome`].
+pub(crate) enum MultipartFailure {
+    /// The store refused to initiate multipart (unimplemented API, an old
+    /// server, or credentials scoped to plain PUT); fall back to one PUT.
+    Unsupported,
+    Failed(AppError),
+}
+
+impl From<AppError> for MultipartFailure {
+    fn from(error: AppError) -> Self {
+        Self::Failed(error)
+    }
+}
+
 /// Never replay a conditional PUT after a mid-request transport error: a lost
 /// success response followed by a 412 is not evidence that another writer won.
 /// Connection-establishment failures are the exception — no request bytes ever
