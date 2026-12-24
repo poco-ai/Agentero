@@ -576,6 +576,11 @@ export async function openAgentCliTerminal(templateId: string): Promise<void> {
 	);
 }
 
+/** Open Dsh's ACP profile patch (`profiles/acp/cordis.patch.yml`). */
+export async function openDshAcpConfig(): Promise<void> {
+	await callCommand(() => commands.doctorOpenDshAcpConfig(), AGENT_CALL_OPTS);
+}
+
 export type ToolLifecycleAction = "install" | "update" | "uninstall";
 
 /**

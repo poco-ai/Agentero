@@ -1,6 +1,7 @@
 import {
 	ArrowUpCircle,
 	CircleAlert,
+	FileCog,
 	Loader2,
 	Pencil,
 	Terminal,
@@ -59,6 +60,7 @@ export function AgentCatalogRows({
 	openUninstallDialog,
 	onLogin,
 	onOpenCli,
+	onOpenDshConfig,
 	onEditCustom,
 }: {
 	catalog: CatalogScanResponse | null;
@@ -69,6 +71,7 @@ export function AgentCatalogRows({
 	openUninstallDialog: (target: UninstallTarget) => void;
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
+	onOpenDshConfig: () => void;
 	onEditCustom: (draft: CustomAgentFormDraft) => Promise<boolean>;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
@@ -95,6 +98,7 @@ export function AgentCatalogRows({
 					openUninstallDialog={openUninstallDialog}
 					onLogin={onLogin}
 					onOpenCli={onOpenCli}
+					onOpenDshConfig={onOpenDshConfig}
 				/>
 			))}
 			{customAgents.map((agent) => (
@@ -120,6 +124,7 @@ function AgentCatalogEntryRow({
 	openUninstallDialog,
 	onLogin,
 	onOpenCli,
+	onOpenDshConfig,
 }: {
 	entry: CatalogEntry;
 	probing: boolean;
@@ -128,6 +133,7 @@ function AgentCatalogEntryRow({
 	openUninstallDialog: (target: UninstallTarget) => void;
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
+	onOpenDshConfig: () => void;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const {
@@ -146,6 +152,8 @@ function AgentCatalogEntryRow({
 		Boolean(entry.loginCommand?.trim());
 	// Installed host CLI with a user-facing entrypoint → offer it in a terminal.
 	const openCli = entry.binaryAvailable && Boolean(entry.cliCommand);
+	// Dsh alone keeps its ACP models in a profile apart from its desktop app.
+	const openDshConfig = entry.binaryAvailable && entry.templateId === "dsh";
 	// Install/ACP-only gaps gate “Use default”; Update/CLI/Uninstall can sit beside it.
 	const needsInstall = installAgent || installAcp;
 	const hasLifecycleAction =
@@ -344,6 +352,20 @@ function AgentCatalogEntryRow({
 								<ArrowUpCircle className="size-3" />
 							)}
 							{t("agent.updateAgent")}
+						</Button>
+					) : null}
+					{openDshConfig ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							className="size-7"
+							aria-label={t("agent.openDshConfigTitle")}
+							title={t("agent.openDshConfigTitle")}
+							disabled={rowInstalling || !isTauri()}
+							onClick={onOpenDshConfig}
+						>
+							<FileCog className="size-3.5" aria-hidden />
 						</Button>
 					) : null}
 					{openCli ? (

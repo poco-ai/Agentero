@@ -648,6 +648,8 @@
 		"updateAgentTitle": "更新 Agent CLI",
 		"openCliAria": "在终端打开 {{name}} CLI",
 		"openCliTitle": "打开终端执行 {{command}}",
+		"openDshConfigTitle": "打开 ACP 配置文件（profiles/acp/cordis.patch.yml）",
+		"openDshConfigFailed": "无法打开 Dsh 的 ACP 配置文件。",
 		"updateSuccess": "已更新 {{name}}",
 		"lifecycleWaiting": "正在等待安装器…",
 		"lifecycleInstalling": "正在运行安装器…",

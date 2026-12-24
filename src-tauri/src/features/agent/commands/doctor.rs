@@ -145,6 +145,22 @@ pub fn doctor_open_agent_cli_terminal(
     }
 }
 
+/// Open Dsh's ACP profile patch with the system default app. It holds the
+/// models Agentero's Dsh sessions use, apart from the desktop app's profile.
+#[cfg(not(target_os = "ios"))]
+#[tauri::command]
+pub fn doctor_open_dsh_acp_config(registry: State<'_, AgentRegistry>) -> Result<(), CommandError> {
+    use crate::core::error::AppError;
+    let environment = login_command_environment(registry.inner(), "dsh");
+    let path = crate::features::agent::registry::templates::dsh_acp_patch_path(&environment)
+        .map_err(AppError::message)?;
+    if !path.is_file() {
+        return Err(AppError::message(format!("{} does not exist", path.display())).into());
+    }
+    tauri_plugin_opener::open_path(&path, None::<&str>)
+        .map_err(|error| AppError::message(format!("failed to open path: {error}")).into())
+}
+
 /// Settings `terminalApp` used by both Agent terminal buttons. A poisoned lock or
 /// redacted settings fall back to the system default instead of blocking the
 /// action.
