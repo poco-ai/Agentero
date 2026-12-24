@@ -204,13 +204,12 @@ pub(crate) fn map_zotero_item(item: &Value) -> Option<ApiPaper> {
         .get("date")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
+    // Crossref gives `06/2016` when the day is unknown, other sites `16 March 2020`.
     let year = date.as_ref().and_then(|d| {
-        d.chars()
-            .take(4)
-            .collect::<String>()
-            .parse::<i32>()
-            .ok()
-            .filter(|&y| (1000..=2100).contains(&y))
+        d.split(|c: char| !c.is_ascii_digit())
+            .find_map(|run| run.get(..4))
+            .and_then(|y| y.parse::<i32>().ok())
+            .filter(|y| (1000..=2100).contains(y))
     });
 
     let doi = str_field(item, "DOI").or_else(|| str_field(item, "doi"));
@@ -397,6 +396,25 @@ mod tests {
         assert_eq!(paper.year, Some(2017));
         assert_eq!(paper.venue.as_deref(), Some("NeurIPS"));
         assert_eq!(paper.authors, vec!["Ashish Vaswani"]);
+    }
+
+    #[test]
+    fn reads_the_year_wherever_the_date_puts_it() {
+        for (date, year) in [
+            ("1859-11-24", Some(1859)),
+            ("20160612", Some(2016)),
+            ("06/2016", Some(2016)),
+            ("03/1899", Some(1899)),
+            ("June 2016", Some(2016)),
+            ("06/12/2016", Some(2016)),
+            ("16 March 2020", Some(2020)),
+            ("7 Dec 2020, 4:40 p.m.", Some(2020)),
+            ("2016年6月", Some(2016)),
+            ("in press", None),
+        ] {
+            let paper = map_zotero_item(&json!({ "title": "A Paper", "date": date }));
+            assert_eq!(paper.expect("mapped").year, year, "{date}");
+        }
     }
 
     #[test]
