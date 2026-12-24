@@ -496,7 +496,14 @@ function runTaskExecutor(
 		params: offer.params,
 		signal: controller.signal,
 		report: (args) => {
+			// The Host may have already settled this job (progress timeout,
+			// cancellation, dependency failure). A late report would only bounce
+			// with "job not running or owned by another renderer".
 			if (settled) return Promise.resolve();
+			const current = jobSnapshot(offer.jobId);
+			if (current && isTerminalJobState(current.state)) {
+				return Promise.resolve();
+			}
 			// Acknowledge cancellation only after the executor exits its work.
 			if (controller.signal.aborted && args.state !== "cancelled") {
 				if (!args.state || args.state === "running") return Promise.resolve();

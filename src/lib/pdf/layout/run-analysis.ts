@@ -61,6 +61,7 @@ import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings/store";
 
+/** Progress forwarded to a JobCenter executor; `progress: null` is a keepalive. */
 export type LayoutJobProgress = { phase: string; progress?: number | null };
 
 export type RunLayoutAnalysisOptions = {
@@ -87,11 +88,18 @@ export type RunLayoutAnalysisOptions = {
 	 */
 	pageSizeAt?: (pageIndex: number) => { width: number; height: number } | null;
 	onProgress?: (messageStage: DocumentAnalysisProgress) => void;
-	/** Report activity for this run, independently of the shared viewer UI. */
+	/**
+	 * Report activity for this run, independently of the shared viewer UI.
+	 * Fires for every running stage, numeric or not, so the Host job lease
+	 * keeps renewing while local ONNX pages, the text-layer walk, or model
+	 * prep are still working.
+	 */
 	onJobProgress?: (progress: LayoutJobProgress) => void;
 	onDone?: (summary: string, total: number) => void;
 	onError?: (message: string, aborted: boolean) => void;
 };
+
+const MERGING_MESSAGE = "Merging figures & captions…";
 
 /** Structural task shape shared by the local plugin task and the remote task. */
 export type LayoutTaskLike = {
@@ -402,9 +410,11 @@ export async function runDocumentLayoutAnalysis(
 	const paperKey = options.paperAbsPath ?? null;
 	const setUi = (ui: LayoutAnalysisUiStatus, jobPhase?: string) => {
 		if (ui.stage === "running") {
+			// The Host renews the renderer lease on any non-terminal report, so
+			// indeterminate stages (progress: null) must reach it too.
 			options.onJobProgress?.({
 				phase: jobPhase ?? ui.message,
-				progress: ui.progress,
+				progress: typeof ui.progress === "number" ? ui.progress : null,
 			});
 		}
 		setLayoutAnalysisUi(ui, documentId, paperKey);
@@ -687,7 +697,7 @@ export async function runDocumentLayoutAnalysis(
 			}
 			setUi({
 				stage: "running",
-				message: "Merging figures & captions…",
+				message: MERGING_MESSAGE,
 				progress: 99,
 				page: knownTotal ?? completedPages,
 				completed: knownTotal ?? completedPages,
@@ -870,7 +880,7 @@ async function finalizeRemoteLayoutRegions(args: {
 	assertDocumentOpen(options.isDocumentOpen);
 	setUi({
 		stage: "running",
-		message: "Merging figures & captions…",
+		message: MERGING_MESSAGE,
 		progress: 99,
 		page: totalPages,
 		completed: totalPages,

@@ -7,11 +7,13 @@
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
+import { createTaskProgressReporter } from "@/lib/jobs/task-progress";
 import {
 	awaitTaskSettled,
 	type JobSnapshot,
 	registerTaskHandler,
 	type TaskExecutorContext,
+	type TaskReportArgs,
 } from "@/lib/jobs/tasks";
 import { findCanonicalPaperPdfPath } from "@/lib/paper/media";
 import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
@@ -56,23 +58,39 @@ async function runLayoutAnalyzeExecutor(
 		paperPath?.split("/").filter(Boolean).pop() || paperAbsPath;
 	const documentId = `headless-layout-${jobId}`;
 
-	const result = await analyzePaperLayoutHeadless({
-		jobId,
-		paperAbsPath,
-		paperLabel,
-		documentId,
-		signal,
-		force: ctx.force,
-		onJobProgress: (report) => {
-			void ctx.report(report).catch((error) => {
-				logger.warn("layout analyze job report failed", {
-					jobId,
-					error: errorText(error),
-				});
+	const report = (args: TaskReportArgs) =>
+		ctx.report(args).catch((error) => {
+			logger.warn("layout analyze job report failed", {
+				jobId,
+				error: errorText(error),
 			});
-		},
+		});
+
+	// Progress comes from this analysis run itself. The global
+	// layoutAnalysisStore is shared by every viewer tab and background job, so
+	// its activeDocumentId can be overwritten mid-run and starve the Host lease.
+	// Indeterminate stages still renew that lease, and the keep-alive covers
+	// stretches where the run emits nothing at all.
+	const progress = createTaskProgressReporter(report, {
+		initialPhase: i18n.t("viewer:figures.analyzing"),
+		signal,
 	});
-	if (result.skipped) return { skipped: result.skipped };
+
+	try {
+		const result = await analyzePaperLayoutHeadless({
+			jobId,
+			paperAbsPath,
+			paperLabel,
+			documentId,
+			signal,
+			force: ctx.force,
+			onJobProgress: progress.update,
+		});
+		if (result.skipped) return { skipped: result.skipped };
+	} finally {
+		// Drain queued reports before the handler reports the terminal state.
+		await progress.dispose();
+	}
 }
 
 /**

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 	analyze: vi.fn(),
 	cancel: vi.fn().mockResolvedValue(undefined),
 	ui: vi.fn(),
+	progress: vi.fn(),
 	writeSidecar: vi.fn().mockResolvedValue(undefined),
 	layout: { backend: "mineru" } as Record<string, unknown>,
 }));
@@ -92,6 +93,7 @@ it("isolates retries from cancelled and unrelated remote progress", async () => 
 			paperAbsPath: "/vault/papers/a",
 			totalPages: 12,
 			force: true,
+			onJobProgress: mocks.progress,
 		});
 		expect(task).not.toBeNull();
 		tasks.push(task as LayoutTaskLike);
@@ -115,10 +117,12 @@ it("isolates retries from cancelled and unrelated remote progress", async () => 
 	);
 
 	mocks.ui.mockClear();
+	mocks.progress.mockClear();
 	firstProgress({ payload: { requestId: firstId, phase: "pending" } });
 	secondProgress({ payload: { requestId: firstId, phase: "pending" } });
 	secondProgress({ payload: { phase: "pending" } });
 	expect(mocks.ui).not.toHaveBeenCalled();
+	expect(mocks.progress).not.toHaveBeenCalled();
 
 	secondProgress({
 		payload: {
@@ -133,6 +137,11 @@ it("isolates retries from cancelled and unrelated remote progress", async () => 
 		"same-document",
 		"/vault/papers/a",
 	);
+	// The same progress renews the JobCenter lease, not only the UI.
+	expect(mocks.progress).toHaveBeenCalledWith({
+		progress: 50,
+		phase: "Analyzing layout…",
+	});
 });
 
 const readyCfg = (apiKey: string) => ({
