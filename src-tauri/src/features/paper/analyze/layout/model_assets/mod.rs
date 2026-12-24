@@ -1,4 +1,4 @@
-//! PP-DocLayoutV3 ONNX model — XDG cache, background download, ModelScope first.
+//! PP-DocLayoutV3 ONNX model — XDG cache, background download.
 
 pub mod commands;
 
@@ -23,17 +23,10 @@ const MIN_MODEL_BYTES: u64 = 50 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const PROGRESS_PHASE: &str = "layout-model";
 
-/// Prefer 魔搭 (ModelScope) for CN networks; fall back to EmbedPDF’s HF FP16.
-const MODEL_SOURCES: &[ModelSource] = &[
-    ModelSource {
-        id: "modelscope",
-        url: "https://www.modelscope.cn/models/greatv/oar-ocr/resolve/master/pp-doclayoutv3.onnx",
-    },
-    ModelSource {
-        id: "huggingface",
-        url: "https://huggingface.co/datasets/embedpdf/embed-pdf-viewer/resolve/main/models/PP-DocLayoutV3-ONNX/model_fp16.onnx",
-    },
-];
+const MODEL_SOURCE: ModelSource = ModelSource {
+    id: "huggingface",
+    url: "https://huggingface.co/datasets/embedpdf/embed-pdf-viewer/resolve/main/models/PP-DocLayoutV3-ONNX/model_fp16.onnx",
+};
 
 struct ModelSource {
     id: &'static str,
@@ -114,7 +107,7 @@ fn read_source_marker(model: &Path) -> Option<String> {
     fs::read_to_string(source_marker_path(model))
         .ok()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .filter(|s| s == MODEL_SOURCE.id)
 }
 
 fn model_ready(path: &Path) -> bool {
@@ -148,7 +141,7 @@ pub fn status() -> LayoutModelStatus {
 /// Ensure the layout model exists under XDG cache.
 ///
 /// Process-wide lock so concurrent jobs / analyze paths do not double-download.
-/// Tries ModelScope first, then HuggingFace. `task_id` is the JobCenter job id:
+/// Downloads from Hugging Face. `task_id` is the JobCenter job id:
 /// byte progress is emitted as `job:progress` under it and cancellation is
 /// polled through the JobCenter task-id registry.
 pub async fn ensure(
@@ -176,59 +169,55 @@ pub async fn ensure(
 
     let client =
         crate::core::http::client_with(DOWNLOAD_TIMEOUT, 10, crate::core::http::USER_AGENT)?;
-    let mut last_err = String::new();
+    let source = &MODEL_SOURCE;
+    progress.check_cancelled()?;
+    log::info!(
+        target: TARGET,
+        "downloading layout model from {} ({})",
+        source.id,
+        source.url
+    );
+    progress.emit_bytes(0, None);
 
-    for source in MODEL_SOURCES {
-        progress.check_cancelled()?;
-        log::info!(
-            target: TARGET,
-            "downloading layout model from {} ({})",
-            source.id,
-            source.url
-        );
-        progress.emit_bytes(0, None);
-
-        let mut last_emit = 0;
-        let download = download_verified(
-            &client,
-            source.url,
-            &path,
-            Verification::MinimumSize(MIN_MODEL_BYTES),
-            |bytes, total| {
-                progress.check_cancelled()?;
-                if bytes.saturating_sub(last_emit) >= 256 * 1024 || total == Some(bytes) {
-                    progress.emit_bytes(bytes, total);
-                    last_emit = bytes;
-                }
-                Ok(())
-            },
-        );
-        match download.await {
-            Ok(bytes) => {
-                let _ = fs::write(source_marker_path(&path), source.id);
-                log::info!(
-                    target: TARGET,
-                    "layout model ready path={} source={} size={bytes}",
-                    path.display(),
-                    source.id
-                );
-                progress.emit_bytes(bytes, Some(bytes));
-                return Ok(status());
+    let mut last_emit = 0;
+    let download = download_verified(
+        &client,
+        source.url,
+        &path,
+        Verification::MinimumSize(MIN_MODEL_BYTES),
+        |bytes, total| {
+            progress.check_cancelled()?;
+            if bytes.saturating_sub(last_emit) >= 256 * 1024 || total == Some(bytes) {
+                progress.emit_bytes(bytes, total);
+                last_emit = bytes;
             }
-            Err(e) => {
-                progress.check_cancelled()?;
-                if matches!(e, AppError::Io(_)) {
-                    return Err(e);
-                }
-                last_err = format!("{}: {e}", source.id);
-                log::warn!(target: TARGET, "layout model source failed: {last_err}");
+            Ok(())
+        },
+    );
+    match download.await {
+        Ok(bytes) => {
+            let _ = fs::write(source_marker_path(&path), source.id);
+            log::info!(
+                target: TARGET,
+                "layout model ready path={} source={} size={bytes}",
+                path.display(),
+                source.id
+            );
+            progress.emit_bytes(bytes, Some(bytes));
+            Ok(status())
+        }
+        Err(e) => {
+            progress.check_cancelled()?;
+            if matches!(e, AppError::Io(_)) {
+                return Err(e);
             }
+            let last_err = format!("{}: {e}", source.id);
+            log::warn!(target: TARGET, "layout model source failed: {last_err}");
+            Err(AppError::message(format!(
+                "failed to download layout model: {last_err}"
+            )))
         }
     }
-
-    let msg =
-        format!("failed to download layout model (tried ModelScope, HuggingFace): {last_err}");
-    Err(AppError::message(msg))
 }
 
 /// Register the `ModelDownload` runner with the JobCenter (app assembly).
@@ -382,9 +371,8 @@ mod tests {
     }
 
     #[test]
-    fn sources_prefer_modelscope() {
-        assert_eq!(MODEL_SOURCES[0].id, "modelscope");
-        assert!(MODEL_SOURCES[0].url.contains("modelscope.cn"));
-        assert_eq!(MODEL_SOURCES[1].id, "huggingface");
+    fn layout_model_source() {
+        assert_eq!(MODEL_SOURCE.id, "huggingface");
+        assert!(MODEL_SOURCE.url.starts_with("https://huggingface.co/"));
     }
 }

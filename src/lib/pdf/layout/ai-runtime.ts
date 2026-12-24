@@ -15,7 +15,7 @@ import { isTauri, isWindows } from "@/lib/platform/tauri";
  *
  * In Tauri, the ONNX file lives under XDG cache
  * (`$XDG_CACHE_HOME/agentero/models/pp-doclayoutv3.onnx`), prefetched at
- * app startup (ModelScope first, HuggingFace fallback) and served via the
+ * app startup (HuggingFace) and served via the
  * `agentero-model` custom protocol. Browser Cache API is disabled so we do
  * not double-cache the Host-managed file.
  */

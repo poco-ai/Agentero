@@ -144,52 +144,41 @@ async fn install_font(
     font: &Font,
 ) -> Result<(), FontFailure> {
     let dest = dir.join(font.name);
-    let mut failures = Vec::new();
-    let mut code = "reflow_font_download";
-    for (source, base) in [
-        (
-            "ModelScope",
-            format!(
-                "https://www.modelscope.cn/datasets/awwaawwa/BabelDOCAssets/resolve/{REVISION}"
-            ),
-        ),
-        (
-            "GitHub",
-            format!("https://raw.githubusercontent.com/funstory-ai/BabelDOC-Assets/{UPSTREAM}"),
-        ),
-    ] {
-        let url = format!("{base}/fonts/{}", font.name);
-        match download_verified(
-            client,
-            &url,
-            &dest,
-            Verification::Pinned {
-                bytes: font.bytes,
-                sha256: font.sha256,
-            },
-            |_, _| Ok(()),
-        )
-        .await
-        {
-            Ok(_) => {
-                log::debug!("pdf.reflow.fonts installed {} from {source}", font.name);
-                return Ok(());
-            }
-            Err(AppError::Io(e)) => return Err(FontFailure::cache(Some(font.name), e)),
-            Err(e) => {
-                log::warn!("pdf.reflow.fonts {} from {source}: {e}", font.name);
-                if e.code() == "integrity" {
-                    code = "reflow_font_integrity";
-                }
-                failures.push(format!("{source}: {e}"));
-            }
+    let source = "GitHub";
+    let url = format!(
+        "https://raw.githubusercontent.com/funstory-ai/BabelDOC-Assets/{UPSTREAM}/fonts/{}",
+        font.name
+    );
+    match download_verified(
+        client,
+        &url,
+        &dest,
+        Verification::Pinned {
+            bytes: font.bytes,
+            sha256: font.sha256,
+        },
+        |_, _| Ok(()),
+    )
+    .await
+    {
+        Ok(_) => {
+            log::debug!("pdf.reflow.fonts installed {} from {source}", font.name);
+            Ok(())
+        }
+        Err(AppError::Io(e)) => Err(FontFailure::cache(Some(font.name), e)),
+        Err(e) => {
+            log::warn!("pdf.reflow.fonts {} from {source}: {e}", font.name);
+            Err(FontFailure {
+                code: if e.code() == "integrity" {
+                    "reflow_font_integrity"
+                } else {
+                    "reflow_font_download"
+                },
+                file: Some(font.name),
+                message: format!("{}: {source}: {e}", font.name),
+            })
         }
     }
-    Err(FontFailure {
-        code,
-        file: Some(font.name),
-        message: format!("{}: {}", font.name, failures.join(", ")),
-    })
 }
 
 async fn prepare(root: PathBuf) -> Result<ReflowFontFiles, FontFailure> {
@@ -203,7 +192,7 @@ async fn prepare(root: PathBuf) -> Result<ReflowFontFiles, FontFailure> {
             file: None,
             message: e.to_string(),
         })?;
-        // Let successful siblings finish even when one mirror pair fails.
+        // Let successful siblings finish even when one font download fails.
         let installs: Vec<_> = missing
             .into_iter()
             .map(|font| install_font(&client, &dir, font))
