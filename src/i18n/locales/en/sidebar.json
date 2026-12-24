@@ -791,6 +791,7 @@
 		"arxiv": "arXiv",
 		"doi": "DOI",
 		"alphaXiv": "alphaXiv",
+		"modelscopeInterpretation": "ModelScope explainer",
 		"codeRepo": "GitHub",
 		"huggingface": "Hugging Face",
 		"zhihu": "Zhihu",

@@ -748,6 +748,7 @@
 		"arxiv": "arXiv",
 		"doi": "DOI",
 		"alphaXiv": "alphaXiv",
+		"modelscopeInterpretation": "魔搭解读",
 		"codeRepo": "GitHub",
 		"huggingface": "Hugging Face",
 		"zhihu": "知乎",
