@@ -595,23 +595,6 @@ export const commands = {
 	 * managed dirs); null when the template has no managed uninstall.
 	 */
 	agentToolUninstallInfo: (templateId: string, options?: InvokeOptions) => typedError<UninstallInfo | null, ErrorBody_Serialize>(__TAURI_INVOKE("agent_tool_uninstall_info", { templateId }, options)),
-	/**
-	 * 探测已配置的知乎 Access Secret：发起一次最小检索，成功即视为可用。
-	 * 未配置或请求失败返回 false。
-	 */
-	zhihuProbe: (options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("zhihu_probe", undefined, options)),
-	/**
-	 * 按标题 / 关键词检索知乎内容，供知乎 Agent 空态的推荐卡片使用。
-	 * 只返回相关度达标的条目（`RankingScore ≥ SEARCH_SCORE_FLOOR`）；未配置凭证返回
-	 * `zhihuNoSecret` 域错误，其余失败原样透传。
-	 */
-	zhihuSearch: (query: string, count: number | null, options?: InvokeOptions) => typedError<ZhihuSearchItem[], ErrorBody_Serialize>(__TAURI_INVOKE("zhihu_search", { query, count }, options)),
-	/**
-	 * 生成知乎提问草稿：标题优先用直答译成中文（未配凭证/失败时回退原标题），
-	 * 正文为论文信息 + 摘要。桌面端无法像扩展那样直接填知乎提问弹窗，前端拿到草稿后
-	 * 复制到剪贴板并打开知乎。
-	 */
-	zhihuQuestionDraft: (input: QuestionDraftInput_Deserialize, options?: InvokeOptions) => typedError<ZhihuQuestionDraft, ErrorBody_Serialize>(__TAURI_INVOKE("zhihu_question_draft", { input }, options)),
 	agentRunOnce: (request: RunOnceRequest_Deserialize, options?: InvokeOptions) => typedError<RunOnceAccepted, ErrorBody_Serialize>(__TAURI_INVOKE("agent_run_once", { request }, options)),
 	/** List ACP sessions for an agent via `session/list`. */
 	agentListSessions: (agentId: string | null, vaultPath: string | null, cursor: string | null, options?: InvokeOptions) => typedError<AcpListSessionsResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_list_sessions", { agentId, vaultPath, cursor }, options)),
@@ -1779,17 +1762,7 @@ export type AgentSwarmUpdatedEvt_Deserialize = SwarmUpdatedEvent_Deserialize;
 
 export type AgentSwarmUpdatedEvt_Serialize = SwarmUpdatedEvent_Serialize;
 
-export type AgentTemplate = "opencode" |
-/**
- *  Hermes Agent native ACP (`hermes acp`).
- *  Docs: https://github.com/NousResearch/hermes-agent
- */
-"hermes" | "claude-acp" | "codex-acp" |
-/**
- *  Cursor Agent CLI with native ACP (`cursor-agent acp`).
- *  Docs: https://cursor.com/docs/cli
- */
-"cursor-agent" |
+export type AgentTemplate = "opencode" | "claude-acp" | "codex-acp" |
 /**  Google Antigravity CLI with native ACP (`agy acp`). */
 "antigravity-acp" |
 /**
@@ -1843,12 +1816,7 @@ export type AgentTemplate = "opencode" |
  *  Tencent CodeBuddy Code CLI with native ACP (`codebuddy --acp`).
  *  Docs: https://www.codebuddy.ai/docs/cli/acp · npm package `@tencent-ai/codebuddy-code`
  */
-"codebuddy" |
-/**
- *  内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
- *  （直答 + 标题检索）。凭证来自 App settings。
- */
-"zhihu" | "custom";
+"codebuddy" | "custom";
 
 /**  ACP tool call create/update for UI (`Tool` element). */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
@@ -2113,8 +2081,6 @@ export type AppSettings_Deserialize = {
 	 *  list hides the metrics without clearing the stored `#easyscholar:` tags.
 	 */
 	easyScholarRanks?: string[],
-	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
-	zhihuAccessSecret?: string,
 	networkProxyEnabled?: boolean,
 	networkProxyUrl?: string,
 	/**
@@ -2304,8 +2270,6 @@ export type AppSettings_Serialize = {
 	 *  list hides the metrics without clearing the stored `#easyscholar:` tags.
 	 */
 	easyScholarRanks: string[],
-	/**  知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
-	zhihuAccessSecret: string,
 	networkProxyEnabled: boolean,
 	networkProxyUrl: string,
 	/**
@@ -7561,35 +7525,6 @@ export type PwcImportArgs_Serialize = {
 	taskId: string | null,
 };
 
-/**  生成提问草稿所需的论文信息（均为公开元数据，前端从 catalog 取）。 */
-export type QuestionDraftInput = QuestionDraftInput_Serialize | QuestionDraftInput_Deserialize;
-
-/**  生成提问草稿所需的论文信息（均为公开元数据，前端从 catalog 取）。 */
-export type QuestionDraftInput_Deserialize = {
-	title: string,
-	authors?: string[],
-	venue?: string,
-	year?: string,
-	doi?: string,
-	arxivId?: string,
-	/**  论文主页链接；为空时按 DOI / arXiv 推导。 */
-	url?: string,
-	abstractText?: string,
-};
-
-/**  生成提问草稿所需的论文信息（均为公开元数据，前端从 catalog 取）。 */
-export type QuestionDraftInput_Serialize = {
-	title: string,
-	authors: string[],
-	venue: string,
-	year: string,
-	doi: string,
-	arxivId: string,
-	/**  论文主页链接；为空时按 DOI / arXiv 推导。 */
-	url: string,
-	abstractText: string,
-};
-
 export type RailLayout = RailLayout_Serialize | RailLayout_Deserialize;
 
 export type RailLayoutPatch = RailLayoutPatch_Serialize | RailLayoutPatch_Deserialize;
@@ -9733,8 +9668,7 @@ export type UiRequestPayload_Serialize = {
  *  What a silent uninstall would remove for a catalog template.
  *
  *  `agent` covers the host CLI / main binary; `acp` covers the ACP adapter.
- *  `None` means the template has no managed uninstall (e.g. hermes installs
- *  via an official script we cannot reverse).
+ *  `None` means the template has no managed uninstall.
  */
 export type UninstallInfo = {
 	agent: UninstallScopeInfo,
@@ -10691,25 +10625,6 @@ export type WritingSyncReport = {
 	remote: boolean,
 	code: string,
 	detail: string,
-};
-
-/**  交给用户发布（或复制到剪贴板）的知乎提问草稿。 */
-export type ZhihuQuestionDraft = {
-	title: string,
-	body: string,
-};
-
-/**  检索结果条目（对齐开放平台 `zhihu_search` 的字段）。 */
-export type ZhihuSearchItem = {
-	/**  `answer` | `article` */
-	kind: string,
-	title: string,
-	url: string,
-	excerpt: string,
-	author: string,
-	votes: number,
-	/**  开放平台的 `RankingScore`。 */
-	score: number | null,
 };
 
 /**  A Zotero collection surfaced in the scan preview (for the folder picker). */

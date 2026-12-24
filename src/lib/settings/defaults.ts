@@ -169,7 +169,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	shortcutOverrides: {},
 	easyScholarKey: "",
 	easyScholarRanks: [...DEFAULT_EASY_SCHOLAR_RANKS],
-	zhihuAccessSecret: "",
 	institutionProxyPrefix: "",
 	institutionProxyCookie: "",
 	institutionProxyCookies: {},

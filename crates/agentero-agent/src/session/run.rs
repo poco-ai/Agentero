@@ -18,9 +18,9 @@ use crate::budget::ACP_TIMEOUT;
 use crate::context_turn::{insert_context_block, insert_resume_transcript, prepare_context};
 use crate::hosted_turn::{HostedTurn, TurnLease};
 use crate::models::{
-    is_builtin_template, AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload,
-    AgentStatusEvent, AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate,
-    AgentTurnFileChange, AgentTurnTelemetry, PromptImage,
+    AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent,
+    AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate, AgentTurnFileChange,
+    AgentTurnTelemetry, PromptImage,
 };
 use crate::prompt::envelope::{
     acp_system_prompt, build_prompt, build_slim_user_prompt, build_static_system_prompt,
@@ -131,7 +131,6 @@ pub(crate) fn resolve_turn_cli(
     if remote.is_none()
         && !is_acp_command
         && vault_path.is_some()
-        && !is_builtin_template(&desc.template)
         && (desc.template != AgentTemplate::Custom || desc.supports_shell)
     {
         crate::install::turn_cli(host)

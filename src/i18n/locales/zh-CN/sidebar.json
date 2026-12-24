@@ -713,13 +713,7 @@
 	},
 	"paperInfo": {
 		"info": "信息",
-		"zhihuAsk": "去知乎提问",
-		"zhihuAskHint": "根据这篇论文生成提问草稿并复制，然后打开知乎",
-		"zhihuAskCopied": "提问草稿已复制，去知乎粘贴即可发布",
 
-		"zhihuDraftHeading": "提问草稿",
-
-		"zhihuDraftCopy": "再次复制",
 		"resize": "调整信息面板高度",
 		"selectPrompt": "选择一篇论文以查看元数据。",
 		"title": "标题",
@@ -751,7 +745,7 @@
 		"modelscopeInterpretation": "魔搭解读",
 		"codeRepo": "GitHub",
 		"huggingface": "Hugging Face",
-		"zhihu": "知乎",
+
 		"openreview": "OpenReview",
 		"arxivId": "arXiv 编号",
 		"copyHint": "单击复制 {{label}}",

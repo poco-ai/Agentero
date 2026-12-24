@@ -133,8 +133,6 @@ export type UseAgentComposerOptions = {
 	skills: AgentSkill[];
 	acpCommandsByAgent: Record<string, AcpCommand[]>;
 	selectedAgentId: string | null;
-	/** Chat-only built-in agents (e.g. Zhihu) exclude local orchestration commands like `/swarm`. */
-	chatOnlyAgent?: boolean;
 	/** Active composer session. Visual markers are diffed inside this identity. */
 	sessionId: string;
 	lines: ChatLine[];
@@ -266,7 +264,6 @@ export function useAgentComposer({
 	skills,
 	acpCommandsByAgent,
 	selectedAgentId,
-	chatOnlyAgent = false,
 	sessionId,
 	lines,
 	activeTabIsRunning,
@@ -653,14 +650,13 @@ export function useAgentComposer({
 	const slashQuery = slashMatch?.[2]?.toLocaleLowerCase() ?? "";
 	const slashCommands = acpCommandsByAgent[selectedAgentId ?? ""] ?? [];
 	const builtInSlashCommands = useMemo<AcpCommand[]>(() => {
-		if (chatOnlyAgent) return [];
 		return [
 			createSwarmSlashCommand({
 				description: t("swarm.slashDescription"),
 				inputHint: t("swarm.slashHint"),
 			}),
 		];
-	}, [chatOnlyAgent, t]);
+	}, [t]);
 	const slashOptions = useMemo(() => {
 		if (!slashMatch) return [];
 		return buildSlashOptions(slashCommands, skills, slashQuery, {

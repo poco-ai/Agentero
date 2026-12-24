@@ -3058,7 +3058,6 @@ mod tests {
         .unwrap();
     }
 
-
     #[test]
     fn find_by_identifier_returns_zotero_fields() {
         let dir = env::temp_dir().join(format!("agentero-find-id-{}", std::process::id()));
@@ -3250,7 +3249,6 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
-
 
     /// Quantifies the persistent-connection win: 200 `list_all` calls must
     /// reuse one cached connection instead of paying open + PRAGMAs +

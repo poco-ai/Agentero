@@ -12,10 +12,8 @@ import {
 	type AgentResultPayload,
 	type AgentStreamEvent,
 	type AgentToolEvent,
-	agentTemplateById,
 	cancelAgentRun,
 	ensureCatalogAgent,
-	isChatOnlyAgentTemplate,
 	loadModelPref,
 	loadReasoningEffortPref,
 	markModelPicked,
@@ -814,24 +812,14 @@ export async function executeSendTurn(
 			activeConversationId: refs.activeConversationRef.current,
 			lines,
 		});
-		// Chat-only built-in agents (e.g. the Zhihu agent) cannot read Vault
-		// files; injecting the read-instruction block would leak local paths to
-		// a third-party service, so drop the auto-added context entirely and
-		// send only public paper metadata instead.
-		const chatOnly = isChatOnlyAgentTemplate(
-			agentTemplateById(turnConfig.registry, agent.agentId),
-		);
-		const turnContextPaths = chatOnly ? [] : resolvedContextPaths;
-		const turnPaper = chatOnly ? (selectedPaperMeta ?? null) : null;
 		const plazaScratchByPath = await preparePlazaScratchFor(
-			turnContextPaths,
+			resolvedContextPaths,
 			isAcpCommand,
 		);
 		const { prompt, images, visualAnnotations, historyTitle } =
 			assembleTurnPrompt({
 				text: isAcpCommand ? turnText : textRaw,
-				contextPaths: turnContextPaths,
-				paper: turnPaper,
+				contextPaths: resolvedContextPaths,
 				visualDrafts: resolvedVisualDrafts,
 				attachedImages,
 				isAcpCommand,
@@ -887,7 +875,7 @@ export async function executeSendTurn(
 			images,
 			workflow,
 			workflowTarget: resolveWorkflowTarget(
-				turnContextPaths,
+				resolvedContextPaths,
 				workflow,
 				selectedVaultPath,
 			),
@@ -897,7 +885,7 @@ export async function executeSendTurn(
 			context: isAcpCommand
 				? null
 				: sidebarContextRequest({
-						contextPaths: turnContextPaths,
+						contextPaths: resolvedContextPaths,
 						selections: resolvedSelections,
 						selectionAnnotations: new Map(
 							annotationRefs.flatMap((ref) =>

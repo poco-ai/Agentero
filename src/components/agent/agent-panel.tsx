@@ -877,8 +877,6 @@ export const AgentPanel = memo(function AgentPanel({
 							onEnterSelectMode={actions.handleEnterSelectMode}
 							onOpenChildSession={actions.handleOpenChildSession}
 							selectionScopeKey={actions.selectionScopeKey}
-							agentTemplate={selected?.template ?? null}
-							paper={selectedPaperMeta}
 							transcriptFooter={swarmTranscriptFooter}
 						/>
 

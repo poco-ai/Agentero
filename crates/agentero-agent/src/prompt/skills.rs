@@ -34,14 +34,12 @@ pub fn skill_mention_style(template: &AgentTemplate) -> SkillMentionStyle {
     match template {
         AgentTemplate::CodexAcp => SkillMentionStyle::Dollar,
         // pi-acp exposes skills as `/skill:<name>`, so a bare `/<name>` would name a
-        // command that does not exist; built-in Zhihu has no skill mechanism at all.
-        AgentTemplate::Pi | AgentTemplate::Zhihu => SkillMentionStyle::InjectedOnly,
+        // command that does not exist.
+        AgentTemplate::Pi => SkillMentionStyle::InjectedOnly,
         // All other agents use slash-style skill mentions when advertised natively.
         AgentTemplate::ClaudeAcp
         | AgentTemplate::AntigravityAcp
         | AgentTemplate::Opencode
-        | AgentTemplate::Hermes
-        | AgentTemplate::CursorAgent
         | AgentTemplate::QoderCli
         | AgentTemplate::QoderCn
         | AgentTemplate::GrokBuild
@@ -408,13 +406,9 @@ mod tests {
     }
 
     #[test]
-    fn pi_and_zhihu_are_injected_only() {
+    fn pi_is_injected_only() {
         assert_eq!(
             skill_mention_style(&AgentTemplate::Pi),
-            SkillMentionStyle::InjectedOnly
-        );
-        assert_eq!(
-            skill_mention_style(&AgentTemplate::Zhihu),
             SkillMentionStyle::InjectedOnly
         );
     }
@@ -458,7 +452,7 @@ mod tests {
             vec!["paper-reader", "global-helper", "Paper-Reader"]
         );
 
-        // InjectedOnly agents (Pi / Zhihu) never emit native triggers even if advertised.
+        // InjectedOnly agents (Pi) never emit native triggers even if advertised.
         let injected_only =
             plan_skill_dispatch(&selected, SkillMentionStyle::InjectedOnly, &available)
                 .expect("injected-only plan");

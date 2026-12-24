@@ -1,9 +1,9 @@
 use crate::acp::client::resolve_acp_entry;
 use crate::env::{build_child_env, effective_local_agent_env, resolve_command_in_agent_env};
 use crate::models::{
-    default_agent_proxy_url, is_builtin_template, merge_no_proxy, AgentDescriptor,
-    AgentRegistryState, AgentTelemetrySummary, AgentTemplate, CatalogAcpStatus, CatalogEntry,
-    CatalogScanResponse, ProbeResult, UpsertAgentRequest, ZHIHU_AGENT_ID,
+    default_agent_proxy_url, merge_no_proxy, AgentDescriptor, AgentRegistryState,
+    AgentTelemetrySummary, AgentTemplate, CatalogAcpStatus, CatalogEntry, CatalogScanResponse,
+    ProbeResult, UpsertAgentRequest,
 };
 use crate::registry::bundled;
 use crate::registry::discovery::probe_command;
@@ -32,15 +32,8 @@ impl AgentRegistry {
         let migrated_grok = migrate_legacy_grok_agents(&mut state);
         let migrated_zcode = migrate_legacy_zcode_agents(&mut state);
         let migrated_env = migrate_catalog_env_defaults(&mut state);
-        let added_builtin = ensure_builtin_agents(&mut state);
         state.enabled = true;
-        if migrated_codex
-            || migrated_grok
-            || migrated_zcode
-            || removed_templates
-            || migrated_env
-            || added_builtin
-        {
+        if migrated_codex || migrated_grok || migrated_zcode || removed_templates || migrated_env {
             if let Err(error) = persist(&path, &state) {
                 log::error!(
                     target: "agentero::agent",
@@ -60,6 +53,14 @@ impl AgentRegistry {
             .lock()
             .map_err(|_| AppError::message("agent registry lock poisoned"))?
             .clone();
+        // Hide retired custom ACP entries without rewriting user-authored commands.
+        state.agents.retain(|agent| {
+            !matches!(agent.template, AgentTemplate::Custom)
+                || !is_retired_acp_command(&agent.command)
+        });
+        state.default_id = state
+            .default_id
+            .filter(|id| state.agents.iter().any(|a| &a.id == id));
         refresh_availability(&mut state);
         apply_proxy_settings(&mut state);
         apply_user_agent_settings(&mut state);
@@ -154,6 +155,9 @@ impl AgentRegistry {
             .map_err(|_| AppError::message("agent registry lock poisoned"))?;
 
         let template = req.template.unwrap_or_else(|| template_from_id("custom"));
+        if matches!(template, AgentTemplate::Custom) && is_retired_acp_command(&req.command) {
+            return Err(AppError::message("unsupported ACP command"));
+        }
         let id = req
             .id
             .filter(|s| !s.is_empty())
@@ -571,11 +575,7 @@ impl AgentRegistry {
         let mut templates: Vec<String> = guard
             .agents
             .iter()
-            // Built-in agents are not user-registered backends; keep telemetry
-            // limited to real ACP templates + a custom count.
-            .filter(|a| {
-                !matches!(a.template, AgentTemplate::Custom) && !is_builtin_template(&a.template)
-            })
+            .filter(|a| !matches!(a.template, AgentTemplate::Custom))
             .map(|a| a.template.as_str().to_string())
             .collect();
         templates.sort();
@@ -651,49 +651,6 @@ fn migrate_catalog_env_defaults(state: &mut AgentRegistryState) -> bool {
     changed
 }
 
-/// 内置「知乎」Agent 的 descriptor：Host 内建，无外部命令，始终可用。
-fn builtin_agent_descriptor() -> AgentDescriptor {
-    AgentDescriptor {
-        supports_shell: false,
-        supports_steering: false,
-        id: ZHIHU_AGENT_ID.to_string(),
-        name: "知乎".to_string(),
-        template: AgentTemplate::Zhihu,
-        command: String::new(),
-        args: Vec::new(),
-        env: HashMap::new(),
-        available: true,
-        last_error: None,
-        last_probe_ok: Some(true),
-        last_probe_agent_name: Some("知乎".to_string()),
-        last_probe_error: None,
-        last_probed_at: None,
-    }
-}
-
-/// 确保内置 Agent 已注册，使其无需安装/探测即可出现在切换器。返回是否有变更。
-fn ensure_builtin_agents(state: &mut AgentRegistryState) -> bool {
-    match state.agents.iter_mut().find(|a| a.id == ZHIHU_AGENT_ID) {
-        Some(existing) => {
-            let mut changed = false;
-            if existing.template != AgentTemplate::Zhihu {
-                existing.template = AgentTemplate::Zhihu;
-                changed = true;
-            }
-            if !existing.available {
-                existing.available = true;
-                existing.last_error = None;
-                changed = true;
-            }
-            changed
-        }
-        None => {
-            state.agents.push(builtin_agent_descriptor());
-            true
-        }
-    }
-}
-
 /// Grok Build used to launch as `npx @xai-official/grok@<pinned> agent stdio`,
 /// which downloaded the agent on first spawn. Repoint stale rows at the real CLI.
 fn migrate_legacy_grok_agents(state: &mut AgentRegistryState) -> bool {
@@ -762,7 +719,32 @@ fn migrate_legacy_zcode_agents(state: &mut AgentRegistryState) -> bool {
 /// Old registrations may still be on disk; an unknown template fails the whole parse
 /// (`read_state` would fall back to an empty registry, dropping every other
 /// agent), so stale rows are stripped from the raw JSON before deserialization.
-const REMOVED_TEMPLATE_IDS: &[&str] = &["agentero", "antigravity", "gemini"];
+const REMOVED_TEMPLATE_IDS: &[&str] = &[
+    "agentero",
+    "antigravity",
+    "cursor-agent",
+    "gemini",
+    "hermes",
+    "zhihu",
+];
+
+fn is_retired_acp_command(command: &str) -> bool {
+    let executable = command
+        .trim()
+        .trim_matches('"')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    let name = executable.to_ascii_lowercase();
+    let stem = name
+        .strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".cmd"))
+        .unwrap_or(&name);
+    matches!(
+        stem,
+        "cursor-agent" | "cursor-acp" | "hermes" | "hermes-agent" | "hermes-acp"
+    )
+}
 
 fn is_removed_template(agent: &serde_json::Value) -> bool {
     agent
@@ -772,8 +754,13 @@ fn is_removed_template(agent: &serde_json::Value) -> bool {
 }
 
 fn strip_removed_templates(value: &mut serde_json::Value) -> bool {
+    let default_key = if value.get("defaultId").is_some() {
+        "defaultId"
+    } else {
+        "default_id"
+    };
     let default_id = value
-        .get("default_id")
+        .get(default_key)
         .and_then(|value| value.as_str())
         .map(str::to_string);
     let Some(object) = value.as_object_mut() else {
@@ -801,7 +788,7 @@ fn strip_removed_templates(value: &mut serde_json::Value) -> bool {
     });
     let changed = agents.len() != before;
     if changed && removed_default {
-        object.insert("default_id".to_string(), serde_json::Value::Null);
+        object.insert(default_key.to_string(), serde_json::Value::Null);
     }
     changed
 }
@@ -938,15 +925,12 @@ fn apply_user_agent_to_agent(agent: &mut AgentDescriptor, user_agent: &str, prov
         | AgentTemplate::QoderCn
         | AgentTemplate::GrokBuild
         | AgentTemplate::Pi
-        | AgentTemplate::Hermes
-        | AgentTemplate::CursorAgent
         | AgentTemplate::Dsh
         | AgentTemplate::KimiCode
         | AgentTemplate::Zcode
         | AgentTemplate::MinimaxCode
         | AgentTemplate::MimoCode
-        | AgentTemplate::Codebuddy
-        | AgentTemplate::Zhihu => {}
+        | AgentTemplate::Codebuddy => {}
     }
 }
 
@@ -1086,12 +1070,6 @@ fn local_command_availability(
 }
 
 fn probe_or_bundled(agent: &mut AgentDescriptor) {
-    // Built-in agents have no binary to probe — they are always available.
-    if is_builtin_template(&agent.template) {
-        agent.available = true;
-        agent.last_error = None;
-        return;
-    }
     let environment = effective_local_agent_env(agent);
     let availability = local_command_availability(
         &agent.command,
@@ -1107,35 +1085,13 @@ fn probe_or_bundled(agent: &mut AgentDescriptor) {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_proxy_to_agent, apply_user_agent_to_agent, ensure_builtin_agents,
-        merge_anthropic_custom_headers_user_agent, merge_codex_config_user_agent,
-        migrate_legacy_codex_agents, migrate_legacy_grok_agents, migrate_legacy_zcode_agents,
-        strip_removed_templates, AGENTERO_USER_AGENT_ENV, ANTHROPIC_CUSTOM_HEADERS_ENV,
+        apply_proxy_to_agent, apply_user_agent_to_agent, merge_anthropic_custom_headers_user_agent,
+        merge_codex_config_user_agent, migrate_legacy_codex_agents, migrate_legacy_grok_agents,
+        migrate_legacy_zcode_agents, strip_removed_templates, AGENTERO_USER_AGENT_ENV,
+        ANTHROPIC_CUSTOM_HEADERS_ENV,
     };
-    use crate::models::{
-        merge_no_proxy, AgentDescriptor, AgentRegistryState, AgentTemplate, ZHIHU_AGENT_ID,
-    };
+    use crate::models::{merge_no_proxy, AgentDescriptor, AgentRegistryState, AgentTemplate};
     use std::collections::HashMap;
-
-    #[test]
-    fn ensure_builtin_agents_injects_and_repairs_idempotently() {
-        let mut state = AgentRegistryState::default();
-        assert!(ensure_builtin_agents(&mut state));
-        assert_eq!(state.agents.len(), 1);
-        assert_eq!(state.agents[0].id, ZHIHU_AGENT_ID);
-        assert_eq!(state.agents[0].template, AgentTemplate::Zhihu);
-        assert!(state.agents[0].available);
-        // Already present and correct → no change.
-        assert!(!ensure_builtin_agents(&mut state));
-        // Drifted row is repaired in place.
-        state.agents[0].template = AgentTemplate::Custom;
-        state.agents[0].available = false;
-        state.agents[0].last_error = Some("stale".to_string());
-        assert!(ensure_builtin_agents(&mut state));
-        assert_eq!(state.agents[0].template, AgentTemplate::Zhihu);
-        assert!(state.agents[0].available);
-        assert!(state.agents[0].last_error.is_none());
-    }
 
     fn legacy_codex_app_server() -> AgentDescriptor {
         let mut env = HashMap::new();
@@ -1244,8 +1200,9 @@ mod tests {
     fn strips_removed_templates_without_dropping_other_agents() {
         let mut value = serde_json::json!({
             "enabled": true,
-            "default_id": "builtin-agentero",
+            "defaultId": "builtin-zhihu",
             "agents": [
+                { "id": "builtin-zhihu", "template": "zhihu" },
                 { "id": "builtin-agentero", "template": "agentero" },
                 {
                     "id": "catalog-antigravity",
@@ -1291,16 +1248,17 @@ mod tests {
         assert_eq!(agents.len(), 2);
         assert_eq!(agents[0]["template"], "pi");
         assert_eq!(agents[1]["template"], "antigravity-acp");
-        assert!(value["default_id"].is_null());
+        assert!(value["defaultId"].is_null());
         // Registry still deserializes after the strip.
         let state: AgentRegistryState =
             serde_json::from_value(value.clone()).expect("parse cleaned state");
+        assert!(state.default_id.is_none());
         assert_eq!(state.agents.len(), 2);
         assert_eq!(state.agents[0].template, AgentTemplate::Pi);
         assert_eq!(state.agents[1].template, AgentTemplate::AntigravityAcp);
 
         // Idempotent when nothing else references a removed template.
-        value["default_id"] = serde_json::json!("catalog-pi");
+        value["defaultId"] = serde_json::json!("catalog-pi");
         assert!(!strip_removed_templates(&mut value));
     }
 

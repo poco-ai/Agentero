@@ -500,11 +500,6 @@ function normalizePartial(
 	merged.easyScholarRanks = Array.isArray(parsed.easyScholarRanks)
 		? normalizeEasyScholarRanks(parsed.easyScholarRanks)
 		: [...DEFAULT_EASY_SCHOLAR_RANKS];
-	if (typeof parsed.zhihuAccessSecret !== "string") {
-		merged.zhihuAccessSecret = DEFAULT_SETTINGS.zhihuAccessSecret;
-	} else {
-		merged.zhihuAccessSecret = parsed.zhihuAccessSecret.trim();
-	}
 	if (typeof parsed.networkProxyEnabled !== "boolean") {
 		merged.networkProxyEnabled = DEFAULT_SETTINGS.networkProxyEnabled;
 	}

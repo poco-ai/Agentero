@@ -34,4 +34,3 @@ pub mod translate;
 pub mod vault;
 pub mod web;
 pub mod writing;
-pub mod zhihu;

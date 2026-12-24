@@ -482,24 +482,6 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
             login_command: Some("codex login".to_string()),
         },
         AgentTemplateInfo {
-            id: AgentTemplate::CursorAgent.as_str().to_string(),
-            name: "Cursor".to_string(),
-            description:
-                "Cursor Agent CLI with native ACP (`cursor-agent acp`). Reuses the local Cursor login."
-                    .to_string(),
-            command: "cursor-agent".to_string(),
-            args: vec!["acp".to_string()],
-            detect_command: Some("cursor-agent".to_string()),
-            install_hint: if cfg!(windows) {
-                "irm 'https://cursor.com/install?win32=true' | iex  ·  then `cursor-agent login`  ·  https://cursor.com/docs/cli"
-            } else {
-                "curl https://cursor.com/install -fsS | bash  ·  then `cursor-agent login`  ·  https://cursor.com/docs/cli"
-            }
-            .to_string(),
-            install_command: None,
-            login_command: Some("cursor-agent login".to_string()),
-        },
-        AgentTemplateInfo {
             id: AgentTemplate::AntigravityAcp.as_str().to_string(),
             name: "Antigravity".to_string(),
             description: "Google Antigravity with native ACP (`agy acp`).".to_string(),
@@ -514,19 +496,6 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
             .to_string(),
             install_command: None,
             login_command: Some("agy acp --login".to_string()),
-        },
-        AgentTemplateInfo {
-            id: AgentTemplate::Hermes.as_str().to_string(),
-            name: "Hermes Agent".to_string(),
-            description: "Hermes Agent with native ACP (`hermes acp`).".to_string(),
-            command: "hermes".to_string(),
-            args: vec!["acp".to_string()],
-            detect_command: Some("hermes".to_string()),
-            install_hint:
-                "Install Hermes Agent, then run `hermes acp`  ·  https://github.com/NousResearch/hermes-agent"
-                    .to_string(),
-            install_command: None,
-            login_command: None,
         },
         AgentTemplateInfo {
             id: AgentTemplate::QoderCli.as_str().to_string(),
@@ -709,10 +678,8 @@ pub fn template_from_id(id: &str) -> AgentTemplate {
     match id {
         "opencode" => AgentTemplate::Opencode,
         "openclaw" => AgentTemplate::Custom,
-        "hermes" => AgentTemplate::Hermes,
         "claude-acp" => AgentTemplate::ClaudeAcp,
         "codex-acp" => AgentTemplate::CodexAcp,
-        "cursor-agent" => AgentTemplate::CursorAgent,
         "antigravity-acp" => AgentTemplate::AntigravityAcp,
         "qodercli" => AgentTemplate::QoderCli,
         "qoder-cn" => AgentTemplate::QoderCn,
@@ -762,7 +729,7 @@ pub struct AgentPolicy {
     /// agent, the desktop app and the local history reader share one root
     /// instead of each `dsh` installation deriving its own default.
     pub dsh_home_env: bool,
-    /// Send `session/new` as an untyped message: Hermes, Opencode and MimoCode
+    /// Send `session/new` as an untyped message: Opencode and MimoCode
     /// still put the model catalog in legacy top-level `models` fields that
     /// the strict v1 schema drops; Custom keeps the path for unregistered
     /// agents cut from the same cloth.
@@ -812,7 +779,7 @@ pub fn agent_policy(template: &AgentTemplate) -> AgentPolicy {
             dsh_account_model_fallback: true,
             ..AgentPolicy::default()
         },
-        Hermes | Opencode | MimoCode => AgentPolicy {
+        Opencode | MimoCode => AgentPolicy {
             legacy_session_new_models: true,
             ..AgentPolicy::default()
         },

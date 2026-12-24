@@ -352,7 +352,6 @@ mod tests {
         assert_eq!(p.parent(), Some(agentero_data_dir().as_path()));
     }
 
-
     #[test]
     fn layout_paths_under_data_dir() {
         let dir = layout_dir();

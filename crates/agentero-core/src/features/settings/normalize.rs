@@ -141,9 +141,6 @@ pub(super) fn redact_secrets(mut settings: AppSettings) -> AppSettings {
     if !settings.easy_scholar_key.trim().is_empty() {
         settings.easy_scholar_key = mask_translate_api_key(&settings.easy_scholar_key);
     }
-    if !settings.zhihu_access_secret.trim().is_empty() {
-        settings.zhihu_access_secret = mask_translate_api_key(&settings.zhihu_access_secret);
-    }
     if !settings.decision.api_key.trim().is_empty() {
         settings.decision.api_key = mask_translate_api_key(&settings.decision.api_key);
     }
@@ -258,9 +255,6 @@ pub(super) fn merge_secrets(incoming: &mut AppSettings, previous: &AppSettings) 
     if is_translate_api_key_mask(&incoming.easy_scholar_key) {
         incoming.easy_scholar_key = previous.easy_scholar_key.clone();
     }
-    if is_translate_api_key_mask(&incoming.zhihu_access_secret) {
-        incoming.zhihu_access_secret = previous.zhihu_access_secret.clone();
-    }
     if is_translate_api_key_mask(&incoming.decision.api_key) {
         incoming.decision.api_key = previous.decision.api_key.clone();
     }
@@ -315,7 +309,6 @@ pub(super) fn normalize(s: &mut AppSettings) {
     s.mcp_tunnel_api_key = s.mcp_tunnel_api_key.trim().to_string();
     s.easy_scholar_key = s.easy_scholar_key.trim().to_string();
     s.easy_scholar_ranks = normalize_easy_scholar_ranks(&s.easy_scholar_ranks);
-    s.zhihu_access_secret = s.zhihu_access_secret.trim().to_string();
     s.decision.api_key = s.decision.api_key.trim().to_string();
     let provider = s.decision.provider.trim().to_ascii_lowercase();
     s.decision.provider = if provider.is_empty() {

@@ -676,8 +676,7 @@ pub(crate) fn store_richer_models(slot: &mut Option<AgentModelsEvent>, event: Ag
 }
 
 /// Fallback model selector extraction for agents that still expose the
-/// pre-stabilization top-level `models` field on `session/new` (e.g. hermes-agent
-/// before it migrated to `configOptions`, see NousResearch/hermes-agent#81067).
+/// pre-stabilization top-level `models` field on `session/new`.
 ///
 /// The official ACP Rust schema drops the field on deserialize, so the caller
 /// passes the raw `session/new` response `serde_json::Value` (obtained via an
@@ -2121,7 +2120,7 @@ mod session_models_fallback_tests {
             }
         });
 
-        let ev = models_from_session_models_value("sess-1", "hermes", &value)
+        let ev = models_from_session_models_value("sess-1", "test-agent", &value)
             .expect("legacy models field should be parsed");
         assert_eq!(ev.config_id, "model");
         assert_eq!(ev.current_id, "opencode-zen:claude-fable-5-1");
@@ -2227,7 +2226,7 @@ mod session_models_fallback_tests {
     #[test]
     fn returns_none_when_models_field_missing() {
         let value = serde_json::json!({ "sessionId": "sess-1" });
-        assert!(models_from_session_models_value("sess-1", "hermes", &value).is_none());
+        assert!(models_from_session_models_value("sess-1", "test-agent", &value).is_none());
     }
 
     #[test]
@@ -2236,7 +2235,7 @@ mod session_models_fallback_tests {
             "sessionId": "sess-1",
             "models": { "availableModels": [], "currentModelId": "x" }
         });
-        assert!(models_from_session_models_value("sess-1", "hermes", &value).is_none());
+        assert!(models_from_session_models_value("sess-1", "test-agent", &value).is_none());
     }
 
     #[test]
@@ -2251,7 +2250,7 @@ mod session_models_fallback_tests {
             }
         });
 
-        let ev = models_from_session_models_value("sess-1", "hermes", &value).expect("models");
+        let ev = models_from_session_models_value("sess-1", "test-agent", &value).expect("models");
         assert_eq!(ev.current_id, "gateway:custom-model");
         assert_eq!(ev.models[0].id, "gateway:custom-model");
         assert!(ev.models.iter().any(|m| m.id == "moa:default"));
@@ -2268,7 +2267,7 @@ mod session_models_fallback_tests {
             }
         });
 
-        let ev = models_from_session_models_value("sess-1", "hermes", &value).expect("models");
+        let ev = models_from_session_models_value("sess-1", "test-agent", &value).expect("models");
         // Never borrow models[0]: a fabricated current makes the switch a no-op.
         assert_eq!(ev.current_id, "");
     }

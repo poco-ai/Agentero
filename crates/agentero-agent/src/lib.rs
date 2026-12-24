@@ -3,8 +3,8 @@
 //!
 //! Nothing in this crate may depend on `tauri` / `wry` / `tao`. All host-side
 //! effects (typed event emission, packaged resource dir, desktop usage
-//! telemetry, desktop-app CLI resolution, and built-in providers such as Zhihu)
-//! cross the [`host::AgentHost`] / [`host::ExternalAgentProvider`] /
+//! telemetry, and desktop-app CLI resolution)
+//! cross the [`host::AgentHost`] /
 //! [`host::DesktopAppCliResolver`] traits.
 
 pub mod acp;
@@ -31,8 +31,8 @@ pub mod swarm;
 
 pub use acp::{probe_agent, PermissionPolicy};
 pub use host::{
-    AgentGlobalEvent, AgentHost, AgentWindowEvent, DesktopAppCliResolver, ExternalAgentProvider,
-    ExternalAgentRunRequest, LifecycleProgressPayload, NoopAgentHost,
+    AgentGlobalEvent, AgentHost, AgentWindowEvent, DesktopAppCliResolver, LifecycleProgressPayload,
+    NoopAgentHost,
 };
 pub use models::AgentTelemetrySummary;
 pub use prompt::skills::list_agent_skills;

@@ -109,14 +109,6 @@
 		"queueRemove": "从队列移除",
 		"steerNow": "立即发送",
 		"steerFailed": "立即发送失败，已保留草稿。",
-		"paperContext": {
-			"heading": "当前论文（供参考）：",
-			"title": "标题",
-			"authors": "作者",
-			"venue": "期刊/来源",
-			"year": "年份",
-			"abstract": "摘要"
-		},
 		"plazaContextInstruction": "以下是通过 @ 引用的广场条目（尚未入库）：",
 		"plazaEntryUnavailable": "条目元数据不可用（已不在广场缓存中），可请用户从广场重新引用。",
 		"plazaScratchInstruction": "请直接读取上面列出的全文副本。这些临时文件位于知识库外，只能读取。除非用户明确要求导入论文，否则不要下载论文或向知识库写入任何内容。",
@@ -256,18 +248,6 @@
 		"description": "消息会发送给你的 Agent。点击上方的名称可切换。",
 		"writingDescription": "当前稿件已经附上。在源码或 PDF 里选中一段，就可以针对它提问。",
 		"waiting": "正在等待 Agent…"
-	},
-	"zhihuDiscussions": {
-		"noPaper": "打开一篇论文后，这里会显示知乎上的相关讨论。",
-		"noSecret": "尚未配置知乎 Access Secret，请在 设置 → Agent → 知乎 中填入。",
-		"loading": "正在检索知乎…",
-		"empty": "知乎上暂无与本文相关的讨论。",
-		"note": "按论文标题检索知乎，结果可能与本文无关。",
-		"retry": "重试",
-		"refresh": "刷新",
-		"answer": "回答",
-		"article": "文章",
-		"votes": "{{votes}} 赞同"
 	},
 	"thinking": "思考中…",
 	"working": "执行中…",

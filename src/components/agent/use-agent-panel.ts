@@ -32,7 +32,6 @@ import {
 	cancelAgentRun,
 	createSwarmSlashCommand,
 	ensureCatalogAgent,
-	isChatOnlyAgentTemplate,
 	mergeBuiltInSlashCommands,
 	openAgentLoginTerminal,
 	setDefaultAgent,
@@ -312,18 +311,14 @@ export function useAgentPanel({
 	// made selectedLogin → onAgentLogin unstable and defeated
 	// memo(ChatTranscript).
 	const selectedTemplateId = selected?.templateId ?? selected?.template ?? null;
-	// Chat-only built-in agents (Zhihu) cannot read Vault files: keep no auto
-	// context so the UI matches what is actually sent (no path leakage).
-	const chatOnlyAgent = isChatOnlyAgentTemplate(selected?.template);
 	const contextPaths = useMemo(() => {
-		if (chatOnlyAgent) return [];
 		const paths = [
 			...(includeSelectedFile && selectedVaultPath ? [selectedVaultPath] : []),
 			...mentionedPaths,
 		];
 		return [...new Set(paths)];
-	}, [chatOnlyAgent, includeSelectedFile, mentionedPaths, selectedVaultPath]);
-	const currentFilePath = chatOnlyAgent ? null : selectedFileIncluded;
+	}, [includeSelectedFile, mentionedPaths, selectedVaultPath]);
+	const currentFilePath = selectedFileIncluded;
 	const selectedLogin = useMemo(() => {
 		const templateId = selectedTemplateId;
 		if (!templateId || templateId === "custom") return null;
@@ -530,7 +525,6 @@ export function useAgentPanel({
 		skills,
 		acpCommandsByAgent,
 		selectedAgentId,
-		chatOnlyAgent,
 		sessionId: activeTabId,
 		lines,
 		activeTabIsRunning,
@@ -868,14 +862,13 @@ export function useAgentPanel({
 
 	const selectedSlashCommands = useMemo(() => {
 		const acp = acpCommandsByAgent[selectedAgentId ?? ""] ?? [];
-		if (chatOnlyAgent) return acp;
 		return mergeBuiltInSlashCommands(acp, [
 			createSwarmSlashCommand({
 				description: t("swarm.slashDescription"),
 				inputHint: t("swarm.slashHint"),
 			}),
 		]);
-	}, [acpCommandsByAgent, chatOnlyAgent, selectedAgentId, t]);
+	}, [acpCommandsByAgent, selectedAgentId, t]);
 
 	return {
 		t,

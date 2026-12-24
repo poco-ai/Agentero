@@ -8,8 +8,8 @@ pub mod sources;
 // `parse` (liteparse worker) is excluded on mobile targets, gate the alias too.
 pub use crate::features::paper::analyze::parse as pdf_parse;
 
-pub mod api_mapper;
 mod alias;
+pub mod api_mapper;
 pub(crate) mod article;
 pub mod page_snapshot;
 pub mod webpage;
@@ -1445,9 +1445,7 @@ pub fn seed_notes_template(vault_root: &Path) -> Result<bool, AppError> {
 /// Title + deterministic short alias for the NOTES frontmatter.
 fn paper_shell_aliases(meta: &PaperRecord) -> Vec<String> {
     let mut aliases = vec![meta.title.clone()];
-    if let Some(short) =
-        alias::suggest_short_alias(&meta.title, &meta.authors, meta.year)
-    {
+    if let Some(short) = alias::suggest_short_alias(&meta.title, &meta.authors, meta.year) {
         aliases.push(short);
     }
     aliases

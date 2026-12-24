@@ -137,9 +137,6 @@ pub struct AppSettings {
     /// list hides the metrics without clearing the stored `#easyscholar:` tags.
     #[serde(default = "default_easy_scholar_ranks")]
     pub easy_scholar_ranks: Vec<String>,
-    /// 知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。
-    #[serde(default)]
-    pub zhihu_access_secret: String,
     #[serde(default)]
     pub network_proxy_enabled: bool,
     #[serde(default = "default_network_proxy_url")]
@@ -673,7 +670,6 @@ impl Default for AppSettings {
             shortcut_overrides: HashMap::new(),
             easy_scholar_key: String::new(),
             easy_scholar_ranks: default_easy_scholar_ranks(),
-            zhihu_access_secret: String::new(),
             network_proxy_enabled: false,
             network_proxy_url: default_network_proxy_url(),
             institution_proxy_prefix: String::new(),

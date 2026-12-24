@@ -6,13 +6,13 @@
 //! `features::agent::commands::*` for `app/handlers.rs`.
 
 use crate::acp::client::agent_spawn_cwd;
-use crate::host::{AgentGlobalEvent, AgentHost, AgentWindowEvent, ExternalAgentRunRequest};
+use crate::host::{AgentGlobalEvent, AgentHost, AgentWindowEvent};
 use crate::models::{
     AcpDeleteSessionResult, AcpForkSessionResult, AcpListSessionsResult, AcpLoadSessionResult,
-    AgentFailedEvent, AgentListResponse, AgentOnly, AgentRegistryState, AgentStatusEvent,
-    AgentSteerOutcome, AskUserResponseRequest, CatalogScanResponse, ElicitationResponseRequest,
-    PermissionResponded, PermissionResponseRequest, ProbeResult, RunOnceAccepted, RunOnceRequest,
-    WarmRequest, WarmResult,
+    AgentListResponse, AgentOnly, AgentRegistryState, AgentStatusEvent, AgentSteerOutcome,
+    AskUserResponseRequest, CatalogScanResponse, ElicitationResponseRequest, PermissionResponded,
+    PermissionResponseRequest, ProbeResult, RunOnceAccepted, RunOnceRequest, WarmRequest,
+    WarmResult,
 };
 use crate::remote_host::RemoteAgentHosts;
 use crate::runtime::gates::{
@@ -190,22 +190,14 @@ pub async fn accept_run_once(
         }
     };
 
-    // Built-in agents are Host-internal (no external ACP process, no remote
-    // host). Skip remote resolution entirely so a local-only agent never fails
-    // on a remote-vault target.
-    let builtin = crate::models::is_builtin_template(&desc.template);
-    let remote_target_early = if builtin {
-        None
-    } else {
-        match remote_hosts
-            .resolve_target(request.vault_path.as_deref())
-            .await
-        {
-            Ok(t) => t,
-            Err(e) => {
-                op.finish_err(&e);
-                return Err(e);
-            }
+    let remote_target_early = match remote_hosts
+        .resolve_target(request.vault_path.as_deref())
+        .await
+    {
+        Ok(t) => t,
+        Err(e) => {
+            op.finish_err(&e);
+            return Err(e);
         }
     };
     let (session_id, message_id) = new_ids();
@@ -229,65 +221,6 @@ pub async fn accept_run_once(
     events.emit(AgentWindowEvent::Status(AgentStatusEvent::starting(
         session_id.as_str(),
     )));
-    // Built-in agents bypass the ACP spawn/stream chain entirely: the Host
-    // runs them itself through `ExternalAgentProvider` and emits the same
-    // `agent:*` events the panel consumes.
-    if builtin {
-        let provider = host.builtin_provider(&desc.template);
-        let run_controller = runs.clone();
-        let log_session_id = session_id.clone();
-        let log_agent_id = desc.id.clone();
-        let finish_id = session_id.clone();
-        let session_for_log = log_session_id.clone();
-        let agent_for_log = log_agent_id.clone();
-        tokio::spawn(async move {
-            if let Some(provider) = provider {
-                let context = super::context_turn::prepare_context(
-                    &session_id,
-                    request.vault_path.as_deref(),
-                    None,
-                    request.context.as_ref(),
-                    request.session_id.clone(),
-                );
-                provider
-                    .run_once(ExternalAgentRunRequest {
-                        events,
-                        session_id,
-                        message_id,
-                        agent_id: desc.id,
-                        prompt: super::context_turn::insert_context_block(
-                            &request.prompt,
-                            &context.block,
-                        ),
-                        prompt_only: context.fingerprint.is_some(),
-                        sources: context.prefetched_sources,
-                        resume_session_id: request.session_id,
-                        model_id: request.model_id,
-                        cancellation,
-                    })
-                    .await;
-            } else {
-                events.emit(AgentWindowEvent::Failed(AgentFailedEvent {
-                    session_id,
-                    error: format!("built-in agent provider unavailable for `{}`", desc.id),
-                }));
-            }
-            let _ = run_controller.finish(&finish_id);
-            log::info!(
-                target: "agentero::op",
-                "op end agent_run_session session_id={} agent_id={}",
-                trunc(&session_for_log, 48),
-                trunc(&agent_for_log, 48)
-            );
-        });
-        op.finish_ok_extra(format!(
-            "session_id={} agent_id={} accepted=true builtin=true",
-            trunc(&log_session_id, 48),
-            trunc(&log_agent_id, 48)
-        ));
-        return Ok(accepted);
-    }
-
     let permission_gate = gate.clone();
     let elicitation_gate = elicitation_gate.clone();
     let ask_user_gate = ask_user_gate.clone();
@@ -382,15 +315,6 @@ pub async fn list_sessions(
             return Err(error);
         }
     };
-    // Built-in agents keep no server-side session list.
-    if crate::models::is_builtin_template(&desc.template) {
-        op.finish_ok_extra(format!("agent_id={} builtin=true sessions=0", desc.id));
-        return Ok(AcpListSessionsResult {
-            sessions: Vec::new(),
-            next_cursor: None,
-            supported: false,
-        });
-    }
     if let Some(error) = warm_gate.blocked(&desc.id) {
         let error = AppError::message(error);
         op.finish_err(&error);
@@ -450,14 +374,6 @@ pub async fn load_session(
     vault_path: Option<String>,
 ) -> Result<AcpLoadSessionResult, AppError> {
     let desc = registry.resolve_default(agent_id.as_deref())?;
-    // Built-in agents have no ACP history to replay.
-    if crate::models::is_builtin_template(&desc.template) {
-        return Ok(AcpLoadSessionResult {
-            session_id,
-            title: None,
-            lines: Vec::new(),
-        });
-    }
     pool.release_idle_session(&desc.id, &session_id).await;
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
@@ -500,12 +416,6 @@ pub async fn fork_session(
         });
     }
     let desc = registry.resolve_default(agent_id.as_deref())?;
-    if crate::models::is_builtin_template(&desc.template) {
-        return Ok(AcpForkSessionResult {
-            session_id: None,
-            native: false,
-        });
-    }
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
     let cli = super::session::run::resolve_turn_cli(
@@ -577,14 +487,6 @@ pub async fn delete_session(
     pool.dismiss_session(&session_id);
     pool.drop_session(&desc.id, &session_id);
 
-    if crate::models::is_builtin_template(&desc.template) {
-        return Ok(AcpDeleteSessionResult {
-            session_id,
-            deleted_on_agent: false,
-            agent_error: None,
-        });
-    }
-
     let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
     let cwd = agent_spawn_cwd(remote_target.as_deref(), vault_path.as_deref())?;
     if let Some(vault) = vault_path.as_deref().filter(|_| remote_target.is_none()) {
@@ -635,28 +537,6 @@ pub async fn warm_session(
             };
         }
     };
-
-    // Built-in agents have nothing to spawn; delegate warm-up to the host's
-    // `ExternalAgentProvider` so the config bar / composer render without a run.
-    if crate::models::is_builtin_template(&desc.template) {
-        let events = AgentEventEmitter::new(host.clone(), window_label);
-        if let Some(provider) = host.builtin_provider(&desc.template) {
-            return provider.warm(&events, &desc.id, request.model_id.as_deref());
-        }
-        return WarmResult {
-            agent_id: desc.id.clone(),
-            ok: false,
-            models: None,
-            collaboration: None,
-            commands: None,
-            usage_used: None,
-            usage_size: None,
-            error: Some(format!(
-                "built-in agent provider unavailable for `{}`",
-                desc.id
-            )),
-        };
-    }
 
     if let Some(error) = warm_gate.blocked(&desc.id) {
         return WarmResult {

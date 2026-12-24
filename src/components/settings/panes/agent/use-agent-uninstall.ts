@@ -95,7 +95,7 @@ export function useAgentUninstall({
 				}
 				return;
 			}
-			// Registry-only removal (e.g. hermes has no managed uninstall).
+			// Registry-only removal.
 			setUninstallBusy(true);
 			try {
 				if (target.entry.registeredId) {

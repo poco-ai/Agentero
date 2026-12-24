@@ -494,17 +494,6 @@
 	},
 	"agent": {
 		"title": "Agent",
-		"zhihu": {
-			"section": "Zhihu",
-			"keyLabel": "Access Secret",
-			"placeholder": "Paste the Zhihu Access Secret",
-			"confirm": "Save",
-			"openKeyPage": "Open Zhihu developer console",
-			"probeIdle": "Not configured",
-			"probeProbing": "Testing…",
-			"probeOk": "Available",
-			"probeFail": "Unavailable"
-		},
 		"userAgent": {
 			"section": "Relay compatibility",
 			"label": "User-Agent",
