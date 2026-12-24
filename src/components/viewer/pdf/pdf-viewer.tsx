@@ -2404,7 +2404,16 @@ function PdfViewerInner({
 					selectionMenu={
 						renderReadingControls
 							? { ...cardSelectionMenu, state: null }
-							: cardSelectionMenu
+							: syncTexScope === "writing"
+								? {
+										...cardSelectionMenu,
+										onAsk: undefined,
+										onBookmark: undefined,
+										showHighlight: false,
+										showTranslate: true,
+										contributionContext: undefined,
+									}
+								: cardSelectionMenu
 					}
 					citationPreview={cardCitationPreview}
 					crossrefPreview={cardCrossrefPreview}

@@ -83,6 +83,7 @@ import { usePdfLeftPanels } from "./hooks/use-pdf-left-panels";
 import { usePdfPaperTone } from "./hooks/use-pdf-paper-tone";
 import { usePdfSyncTex } from "./hooks/use-pdf-synctex";
 import { usePdfVimKeys } from "./hooks/use-pdf-vim-keys";
+import { usePlainPdfWritingSelection } from "./hooks/use-plain-pdf-writing-selection";
 import type { PdfViewerProps } from "./types";
 
 const plugins = [
@@ -392,6 +393,13 @@ function Reader({
 
 	const search = useSearch();
 	const selection = useSelection();
+	usePlainPdfWritingSelection({
+		enabled: syncTexScope === "writing" && isActive !== false,
+		path: pdfPath,
+		host,
+		stage,
+		selection,
+	});
 	usePdfVimKeys({
 		documentId: docId,
 		active: isActive ?? true,
