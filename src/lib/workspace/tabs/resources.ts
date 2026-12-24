@@ -4,12 +4,6 @@ import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
 import { matchesVault, normalizePath, toVaultRelative } from "@/lib/core/path";
-import {
-	campaignIdFromVirtualPath,
-	isAnyLabVirtualPath,
-	isCampaignVirtualPath,
-} from "@/lib/experiments/path";
-import { campaignTitleFor } from "@/lib/experiments/titles";
 import { enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
 	canAttemptPdfDownload,
@@ -228,26 +222,6 @@ export async function loadTabResources(
 		return {
 			kind: "library",
 			title: "Library",
-			mode: "markdown",
-			paperMeta: null,
-			pdfUrl: null,
-			htmlUrl: null,
-			imageUrl: null,
-			notesPath: null,
-			notesSeed: "",
-			markdownSeed: "",
-			loaded: true,
-		};
-	}
-	// The experiments board is a virtual vault surface, not the `experiments/`
-	// mirror folder on disk.
-	if (isAnyLabVirtualPath(path)) {
-		return {
-			kind: "experiments",
-			title: isCampaignVirtualPath(path)
-				? (campaignTitleFor(campaignIdFromVirtualPath(path)) ??
-					i18n.t("experiments:title"))
-				: i18n.t("experiments:title"),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,

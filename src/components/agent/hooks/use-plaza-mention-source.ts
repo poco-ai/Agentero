@@ -1,6 +1,6 @@
 /**
  * Background `@` mention source for Plaza entries: the stored same-day
- * arXiv Daily run plus the newest feed items. Loads once per vault and
+ * arXiv Daily run. Loads once per vault and
  * registers everything into the plaza-mention store for send-time
  * expansion. Failures are silent — the `@` menu just stays vault-only.
  */
@@ -15,12 +15,8 @@ import {
 	registerPlazaMentionEntries,
 } from "@/lib/agent/plaza-mention";
 import { isTauri } from "@/lib/platform/tauri";
-import { feedMentionEntry } from "@/lib/plaza/feed-mention";
-import { feedsItems } from "@/lib/plaza/feeds";
 import { PLAZA_SOURCES, plazaSourceLabel } from "@/lib/plaza/sources";
 import { recommendArxivLast } from "@/lib/recommend";
-
-const FEED_MENTION_LIMIT = 60;
 
 const ARXIV_REC_SOURCE = PLAZA_SOURCES.find((s) => s.id === "arxiv-rec");
 
@@ -59,10 +55,7 @@ export function usePlazaMentionSource(
 		}
 		let cancelled = false;
 		void (async () => {
-			const [rec, feedItems] = await Promise.all([
-				recommendArxivLast(vaultPath).catch(() => null),
-				feedsItems({ limit: FEED_MENTION_LIMIT }).catch(() => []),
-			]);
+			const rec = await recommendArxivLast(vaultPath).catch(() => null);
 			if (cancelled) return;
 			const recEntries = (rec?.items ?? []).map(entryFromRecommend);
 			// Whole-list entry: `@arxiv-daily` filters today's papers in one
@@ -82,11 +75,7 @@ export function usePlazaMentionSource(
 						},
 					]
 				: [];
-			const next: PlazaMentionEntry[] = [
-				...collection,
-				...recEntries,
-				...(feedItems ?? []).map(feedMentionEntry),
-			];
+			const next: PlazaMentionEntry[] = [...collection, ...recEntries];
 			registerPlazaMentionEntries(next);
 			setEntries(next);
 		})();

@@ -23,7 +23,6 @@ import {
 	paragraphMarkdownRule,
 	texDelimiterMarkdownRules,
 } from "@/lib/markdown/serialize";
-import { researchTableRules } from "@/lib/research-table/markdown";
 import { wikiLinkRules } from "@/lib/wiki/wikilink-model";
 
 /**
@@ -90,7 +89,6 @@ export const MarkdownKit = [
 			rules: {
 				p: paragraphMarkdownRule,
 				...texDelimiterMarkdownRules,
-				...researchTableRules,
 				...wikiLinkRules,
 				...obsidianCalloutRules,
 				...imageGroupRules,

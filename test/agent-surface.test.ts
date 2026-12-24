@@ -37,8 +37,8 @@ describe("agent surfaces", () => {
 
 	it("keeps embedded Plaza pages and session slots in their own docks", () => {
 		// Embedded sources need a real browser pane, which the Agent dock lacks.
-		expect(isAgentSurfacePath("agentero:plaza/feeds")).toBe(false);
-		expect(isAgentSurfacePath("agentero:plaza/modelscope")).toBe(false);
+		expect(isAgentSurfacePath("agentero:plaza/arxiv-rec")).toBe(false);
+		expect(isAgentSurfacePath("agentero:plaza/cool-papers")).toBe(false);
 		expect(isAgentSurfacePath("agentero:plaza")).toBe(false);
 		expect(isAgentSurfacePath("4f1c1a2e-slot-id")).toBe(false);
 		expect(isAgentSurfacePath(null)).toBe(false);
@@ -71,7 +71,7 @@ describe("agent surfaces", () => {
 	it("ignores paths the Agent dock cannot render", () => {
 		const { dock, addPanel } = fakeDock();
 
-		expect(openAgentSurfacePanel(dock, "agentero:plaza/feeds")).toBe(false);
+		expect(openAgentSurfacePanel(dock, "agentero:plaza/arxiv-rec")).toBe(false);
 		expect(addPanel).not.toHaveBeenCalled();
 	});
 });

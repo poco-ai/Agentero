@@ -12,7 +12,6 @@ import {
 } from "vitest";
 import { initNotifySink } from "@/app/bootstrap/notify-sink";
 import { BackfillPrompt } from "@/components/paper/backfill-prompt";
-import { DoctorBackfillSection } from "@/components/settings/panes/doctor-backfill-section";
 import type { BackfillPreview } from "@/generated/bindings";
 import { showBackfillPromptToast } from "@/hooks/use-paper-backfill-prompt";
 import {
@@ -163,46 +162,6 @@ describe("paper backfill consent", () => {
 		expect(button("start").disabled).toBe(false);
 		await act(async () => button("start").click());
 		expect(onStart).toHaveBeenCalledExactlyOnceWith(["papers/pdf"]);
-		await act(async () => root.unmount());
-	});
-});
-
-describe("Doctor paper backfill", () => {
-	it("checks into an inline list and enqueues only checked papers without opening a toast prompt", async () => {
-		mocks.preview.mockResolvedValue(preview);
-		mocks.enqueue.mockResolvedValue(1);
-		const host = document.createElement("div");
-		document.body.append(host);
-		const root = createRoot(host);
-		await act(async () =>
-			root.render(
-				createElement(DoctorBackfillSection, { vaultPath: "/doctor" }),
-			),
-		);
-		const button = (key: string) => {
-			const found = [...host.querySelectorAll("button")].find((node) =>
-				node.textContent?.includes(key),
-			);
-			if (!found) throw new Error(`Missing button: ${key}`);
-			return found;
-		};
-		expect(host.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
-		await act(async () => button("backfill.check").click());
-		expect(mocks.custom).not.toHaveBeenCalled();
-		expect(host.querySelector('[role="dialog"]')).toBeNull();
-		const checks = () => [
-			...host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]'),
-		];
-		expect(checks()).toHaveLength(3);
-		await act(async () => checks()[0].click());
-		expect(button("backfill.start").disabled).toBe(true);
-		await act(async () => checks()[2].click());
-		await act(async () => button("backfill.start").click());
-		expect(mocks.enqueue).toHaveBeenCalledExactlyOnceWith({
-			vaultPath: "/doctor",
-			paths: ["papers/pdf"],
-		});
-		expect(mocks.custom).not.toHaveBeenCalled();
 		await act(async () => root.unmount());
 	});
 });

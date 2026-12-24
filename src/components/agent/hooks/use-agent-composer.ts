@@ -92,7 +92,6 @@ import {
 	type VisualMarkerBaseline,
 } from "@/lib/agent/visual-marker-sync";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
-import { draggedFeedMentionPath, isFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	collectUserPromptTexts,
 	nextHistoryIndexOnDown,
@@ -108,10 +107,6 @@ import {
 } from "@/lib/vault/file-accept";
 import { toVaultRelative } from "@/lib/wiki";
 import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
-import {
-	subscribePendingAgentComposerPrompt,
-	takePendingAgentComposerPrompt,
-} from "@/lib/workspace/agent/composer-seed";
 import { subscribeComposerAttachments } from "@/lib/workspace/agent/context-attach";
 
 export type UseAgentComposerOptions = {
@@ -286,20 +281,6 @@ export function useAgentComposer({
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
 	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
-
-	// Doctor / Settings may seed the composer via a cross-window event.
-	useEffect(() => {
-		if (!inputTarget) return;
-		const apply = (text: string) => {
-			const next = text.trim();
-			if (!next) return;
-			setComposerText(next);
-			setComposerMenuDismissed(true);
-		};
-		const pending = takePendingAgentComposerPrompt();
-		if (pending) apply(pending);
-		return subscribePendingAgentComposerPrompt(apply);
-	}, [inputTarget, setComposerText]);
 
 	/** Same paper label mode as the file tree (settings); title fallback if meta missing. */
 	const currentFileLabel = useMemo(() => {
@@ -553,7 +534,7 @@ export function useAgentComposer({
 			directoryPaths: vaultDirectoryPaths,
 			paperPaths: vaultPaperPaths,
 		});
-		// Plaza entries are virtual leaves (arXiv Daily / Feeds); they surface
+		// Plaza entries are virtual leaves (arXiv Daily); they surface
 		// on typed title queries or as recents, never in the shallow tree.
 		return [...vaultPaths, ...plazaMentionEntries.map((entry) => entry.path)];
 	}, [
@@ -834,13 +815,6 @@ export function useAgentComposer({
 	 * (those are FileUIPart blobs; ACP context is path-based).
 	 */
 	const handleComposerDragOver = useCallback((e: ReactDragEvent) => {
-		// Plaza feed cards carry a mention path, never a Vault path; taking the
-		// drop here turns the card into the same chip "add to chat" produces.
-		if (isFeedItemDrag(e.dataTransfer)) {
-			e.preventDefault();
-			e.dataTransfer.dropEffect = "copy";
-			return;
-		}
 		const types = dataTransferTypes(e.dataTransfer);
 		if (!types.length) return;
 		const hasText = types.includes("text/plain") || types.includes("Text");
@@ -858,13 +832,6 @@ export function useAgentComposer({
 
 	const handleComposerDrop = useCallback(
 		(e: ReactDragEvent) => {
-			const feedPath = draggedFeedMentionPath(e.dataTransfer);
-			if (feedPath) {
-				e.preventDefault();
-				e.stopPropagation();
-				attachContextPaths([feedPath]);
-				return;
-			}
 			// PDF drops belong to the app-wide importer, even when the composer
 			// receives a text/plain path alongside the file payload.
 			if (

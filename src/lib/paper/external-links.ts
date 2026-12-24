@@ -66,7 +66,6 @@ export type PaperLinkTargets = {
 	doiUrl: string | null;
 	pdfUrl: string | null;
 	alphaXivUrl: string | null;
-	modelScopeUrl: string | null;
 	huggingFaceUrl: string | null;
 	codeRepoUrl: string | null;
 	openreviewUrl: string | null;
@@ -95,9 +94,6 @@ export function paperLinkTargets(
 		doiUrl: doi ? `https://doi.org/${doi}` : null,
 		pdfUrl,
 		alphaXivUrl: arxivId ? `https://www.alphaxiv.org/abs/${arxivId}` : null,
-		modelScopeUrl: arxivId
-			? `https://modelscope.cn/papers/${arxivId}/overview`
-			: null,
 		huggingFaceUrl: arxivId ? `https://huggingface.co/papers/${arxivId}` : null,
 		codeRepoUrl: codeRepo ? repoHref(codeRepo) : null,
 		openreviewUrl:

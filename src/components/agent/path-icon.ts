@@ -7,10 +7,8 @@ import {
 	FileType2,
 	Folder,
 	type LucideIcon,
-	Rss,
 	ScrollText,
 	Sigma,
-	Table,
 	Telescope,
 } from "lucide-react";
 import {
@@ -27,10 +25,8 @@ const CONTEXT_PATH_ICONS: Record<ContextPathIconName, LucideIcon> = {
 	"file-text": FileText,
 	"file-type-2": FileType2,
 	folder: Folder,
-	rss: Rss,
 	"scroll-text": ScrollText,
 	sigma: Sigma,
-	table: Table,
 	telescope: Telescope,
 };
 

@@ -34,7 +34,6 @@ export function BackfillSummary({ preview }: { preview: BackfillPreview }) {
 	);
 }
 
-/** Shared review list for the startup reminder and the inline Doctor section. */
 export function BackfillReview({
 	preview,
 	onStart,

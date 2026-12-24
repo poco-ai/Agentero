@@ -3,7 +3,6 @@ import {
 	Bot,
 	Database,
 	Download,
-	FlaskConical,
 	Globe,
 	Library,
 	Link2,
@@ -127,7 +126,6 @@ export function PaperTreeRow({
 		<FileTreeFile
 			path={node.path}
 			name={label}
-			data-hint
 			toggleOnReselect={expandable}
 			className={cn(isCut && "opacity-50")}
 			style={treeRowIndentStyle(depth)}
@@ -449,13 +447,7 @@ function SkillTreeRow({
 
 function VaultRootIcon({ face }: { face: VaultRootFace }) {
 	const Icon =
-		face === "notes"
-			? Notebook
-			: face === "thesis"
-				? ScrollText
-				: face === "experiments"
-					? FlaskConical
-					: Database;
+		face === "notes" ? Notebook : face === "thesis" ? ScrollText : Database;
 	return <Icon className="size-4 text-muted-foreground" aria-hidden />;
 }
 
@@ -476,7 +468,7 @@ export function EmptyCreateRow({
 	if (context === "papers") {
 		return <EmptyAddPaperRow parentPath={parentPath} depth={depth} />;
 	}
-	const kind = context === "data" ? "table" : kinds[0];
+	const kind = kinds[0];
 	if (!kind || !onStart) return null;
 	const { label, Icon } = TREE_CREATE_ACTIONS[kind];
 	return (

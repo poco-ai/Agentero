@@ -13,11 +13,6 @@ import { useSharedWritingEditor } from "@/components/writing/writing-cloud-conte
 import type { HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { boardVaultPath } from "@/lib/experiments/board-vault";
-import {
-	campaignIdFromVirtualPath,
-	isCampaignVirtualPath,
-} from "@/lib/experiments/path";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
@@ -62,11 +57,6 @@ const MarkdownEditor = lazy(() =>
 	})),
 );
 
-const TableViewer = lazy(() =>
-	import("@/components/research-table/table-viewer").then((m) => ({
-		default: m.TableViewer,
-	})),
-);
 const TextEditor = lazy(() =>
 	import("@/components/viewer/text-editor").then((m) => ({
 		default: m.TextEditor,
@@ -89,17 +79,6 @@ const ZenView = lazy(() =>
 const AgentDockView = lazy(() =>
 	import("@/components/workspace/agent-dock-view").then((m) => ({
 		default: m.AgentDockView,
-	})),
-);
-
-const ExperimentsPanel = lazy(() =>
-	import("@/components/experiments/experiments-panel").then((m) => ({
-		default: m.ExperimentsPanel,
-	})),
-);
-const CampaignView = lazy(() =>
-	import("@/components/experiments/campaign-view").then((m) => ({
-		default: m.CampaignView,
 	})),
 );
 
@@ -200,12 +179,7 @@ export type DocViewProps = DocumentContentProps &
 type TabSkeletonShape = "article" | "page" | "table";
 
 function tabSkeletonShape(tab: DocTab): TabSkeletonShape {
-	if (
-		tab.kind === "library" ||
-		tab.kind === "trash" ||
-		tab.kind === "experiments" ||
-		tab.mode === "research-table"
-	) {
+	if (tab.kind === "library" || tab.kind === "trash") {
 		return "table";
 	}
 	if (
@@ -336,7 +310,6 @@ function docViewPropsEqual(
 	}
 	if (tab.kind === "plaza") return true;
 	if (tab.kind === "zen") return true;
-	if (tab.kind === "experiments") return true;
 	// The Agent panel reads its title and session ref straight from the tab.
 	if (tab.kind === "agent") return prev.tab === next.tab;
 	switch (viewerModeSpec(tab.mode).props) {
@@ -496,25 +469,6 @@ export const DocumentContent = memo(function DocumentContent({
 		return (
 			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
 				<ZenView active={active} />
-			</Suspense>
-		);
-	}
-	if (tab.kind === "experiments") {
-		const campaignId = isCampaignVirtualPath(tab.path)
-			? campaignIdFromVirtualPath(tab.path)
-			: null;
-		return (
-			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
-				{campaignId ? (
-					<CampaignView
-						key={campaignId}
-						panelId={tab.id}
-						vaultPath={boardVaultPath(vaultPath)}
-						campaignId={campaignId}
-					/>
-				) : (
-					<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
-				)}
 			</Suspense>
 		);
 	}
@@ -683,34 +637,6 @@ export const DocumentContent = memo(function DocumentContent({
 					alt={tab.title}
 					className="h-full w-full"
 				/>
-			</div>
-		);
-	}
-	if (tab.mode === "research-table") {
-		if (!text) return null;
-		if (!active && !keepMounted && !tab.textDirty)
-			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
-		return (
-			<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-				<Suspense
-					fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}
-				>
-					<TableViewer
-						key={tab.id}
-						panelId={tab.id}
-						path={tab.path}
-						seed={tab.textSeed}
-						reloadKey={tab.textKey}
-						vaultPath={vaultPath}
-						onReload={(textSeed) =>
-							text.onTabPatch(tab.id, { textSeed, textKey: tab.textKey + 1 })
-						}
-						onPersist={text.onPersistFile}
-						onDirtyChange={(dirty) =>
-							text.onTabPatch(tab.id, { textDirty: dirty })
-						}
-					/>
-				</Suspense>
 			</div>
 		);
 	}

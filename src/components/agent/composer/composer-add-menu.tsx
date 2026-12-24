@@ -16,7 +16,7 @@ import {
 	MessageSquareText,
 	Pin,
 	Plus,
-	Rss,
+	Telescope,
 	ScrollText,
 	Search,
 	SlidersHorizontal,
@@ -72,7 +72,7 @@ type AddMenuBuiltinLabelKey =
 	| "composer.addMenu.importPdf"
 	| "composer.addMenu.papers"
 	| "composer.addMenu.files"
-	| "composer.addMenu.rss"
+	| "composer.addMenu.arxiv"
 	| "composer.addMenu.skills"
 	| "composer.addMenu.commands";
 
@@ -84,7 +84,7 @@ export const COMPOSER_ADD_BUILTIN_META: Record<
 	importPdf: { icon: FileUp, labelKey: "composer.addMenu.importPdf" },
 	papers: { icon: ScrollText, labelKey: "composer.addMenu.papers" },
 	files: { icon: FileText, labelKey: "composer.addMenu.files" },
-	rss: { icon: Rss, labelKey: "composer.addMenu.rss" },
+	arxiv: { icon: Telescope, labelKey: "composer.addMenu.arxiv" },
 	skills: { icon: Sparkles, labelKey: "composer.addMenu.skills" },
 	commands: { icon: SquareTerminal, labelKey: "composer.addMenu.commands" },
 };
@@ -214,9 +214,9 @@ function useFilteredAddSectionData(
 		() => filterComposerAddMenuItems(data.files, query),
 		[data.files, query],
 	);
-	const rss = useMemo(
-		() => filterComposerAddMenuItems(data.rss, query),
-		[data.rss, query],
+	const arxiv = useMemo(
+		() => filterComposerAddMenuItems(data.arxiv, query),
+		[data.arxiv, query],
 	);
 	const skills = useMemo(
 		() => filterComposerAddMenuItems(data.skills, query),
@@ -244,7 +244,7 @@ function useFilteredAddSectionData(
 		return filterComposerAddMenuItems(mapped, query);
 	}, [formatPrompt, query, quickActions]);
 
-	return { papers, files, rss, skills, commands, quickActionItems };
+	return { papers, files, arxiv, skills, commands, quickActionItems };
 }
 
 function ComposerAddSectionList({
@@ -276,8 +276,8 @@ function ComposerAddSectionList({
 			? filtered.papers
 			: section === "files"
 				? filtered.files
-				: section === "rss"
-					? filtered.rss
+				: section === "arxiv"
+					? filtered.arxiv
 					: null;
 	const visibleCount = pathItems
 		? pathItems.length
@@ -401,8 +401,8 @@ export function ComposerAddSectionPopover({
 			? filtered.papers
 			: section === "files"
 				? filtered.files
-				: section === "rss"
-					? filtered.rss
+				: section === "arxiv"
+					? filtered.arxiv
 					: null;
 	const visibleCount = pathItems
 		? pathItems.length
@@ -660,8 +660,8 @@ export function ComposerAddMenu({
 			? filtered.papers
 			: section === "files"
 				? filtered.files
-				: section === "rss"
-					? filtered.rss
+				: section === "arxiv"
+					? filtered.arxiv
 					: null;
 	const visibleCount = pathItems
 		? pathItems.length

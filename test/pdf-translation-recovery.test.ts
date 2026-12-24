@@ -24,8 +24,6 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({
-	// The vim key handler pulls in the settings store, which imports `@/i18n`;
-	// keep that module's bootstrap working without loading real resources.
 	initReactI18next: { type: "3rdParty", init() {} },
 	useTranslation: () => ({
 		t: (key: string) => key,

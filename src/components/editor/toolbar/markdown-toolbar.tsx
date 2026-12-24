@@ -246,7 +246,6 @@ export function MarkdownExportButton({
 	const { t } = useTranslation("editor");
 	return (
 		<ToolbarButton
-			data-hint-ignore
 			tooltip={t("export.toolbar")}
 			aria-label={t("export.toolbar")}
 			onMouseDown={onMouseDown}
@@ -268,7 +267,6 @@ export function MarkdownFindButton({
 	const { t } = useTranslation("editor");
 	return (
 		<ToolbarButton
-			data-hint-ignore
 			tooltip={`${t("findReplace.title")} (${formatModShortcut("f")})`}
 			aria-label={t("findReplace.title")}
 			onMouseDown={onMouseDown}
@@ -290,7 +288,6 @@ export function MarkdownPropertiesButton({
 		<Popover>
 			<PopoverTrigger asChild>
 				<ToolbarButton
-					data-hint-ignore
 					tooltip={t("toolbar.properties")}
 					aria-label={t("toolbar.properties")}
 				>

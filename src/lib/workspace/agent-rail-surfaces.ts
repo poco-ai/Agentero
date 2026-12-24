@@ -6,8 +6,7 @@
  * the Agent workspace dock, next to the conversations, so a running turn stays
  * on screen. The list is curated rather than derived from the whole tree — only
  * the always-on research surfaces belong next to the conversation rail. Today
- * that is the Plaza's CCF deadlines panel; the experiments board
- * (`agentero:experiments`) joins it once that surface lands.
+ * that is the Plaza's CCF deadlines panel.
  */
 
 import {

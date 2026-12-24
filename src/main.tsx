@@ -8,7 +8,6 @@ import {
 	ChangelogHost,
 	openChangelog,
 } from "@/components/shell/changelog-host";
-import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { WindowChromeSync } from "@/components/shell/window-chrome-sync";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -234,22 +233,13 @@ async function boot() {
 	}
 
 	const root = document.getElementById("root") as HTMLElement;
-	// Every Tauri window is its own webview with its own document, so window
-	// level keyboard handling (F hint mode) only exists where it is mounted.
-	// The main window mounts `HintModeProvider` inside App.tsx; settings,
-	// feature, and doc roots wrap theirs here via `runtime.needsHintMode`.
-	let content: React.ReactNode = <RootComponent />;
-	if (runtime.needsHintMode) {
-		content = <HintModeProvider>{content}</HintModeProvider>;
-	}
-
 	let tree: React.ReactNode = (
 		<React.StrictMode>
 			<I18nextProvider i18n={i18n}>
 				<ThemeProvider attribute="class" defaultTheme="system" enableSystem>
 					<WindowChromeSync />
 					<TooltipProvider delayDuration={300}>
-						{content}
+						<RootComponent />
 						{runtime.needsChangelog ? <ChangelogHost /> : null}
 						{SelectionChatPopover ? <SelectionChatPopover /> : null}
 						{/* Global error / notice stack (top-right); use notifyError from @/lib/notify */}

@@ -267,15 +267,6 @@ export type AppSettings = {
 	 * one page at a time (`paginated`).
 	 */
 	pdfScrollStrategy: PdfScrollStrategy;
-	/** Enable Vim-style single-key navigation on the PDF reading surface. */
-	pdfVimKeys: boolean;
-	/**
-	 * Master switch for Vim-style single-key navigation: `j/k/h/l` in the
-	 * file tree, dropdown lists and the PDF reader. Off keeps plain typing.
-	 */
-	vimMode: boolean;
-	/** Enable the ephemeral F-key global element hint overlay. */
-	hintModeEnabled: boolean;
 	/** Subtle in-app sound cues for agent attention / turn done / failure. */
 	soundEnabled: boolean;
 	/**
@@ -378,7 +369,7 @@ export type AppSettings = {
 	 */
 	telemetryEnabled: boolean;
 	/**
-	 * Plaza discovery sources (Cool Papers, feeds, arXiv Daily) in the sidebar.
+	 * Plaza discovery sources (Cool Papers, arXiv Daily) in the sidebar.
 	 * Default **on**. Off hides the node and does not mount Plaza panels.
 	 */
 	plazaEnabled: boolean;

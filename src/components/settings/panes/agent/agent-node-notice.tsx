@@ -1,18 +1,7 @@
-import { Download, Loader2, Stethoscope, TriangleAlert } from "lucide-react";
+import { Download, Loader2, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
-/**
- * Compact Node.js / npm reminder at the top of Settings → Agent.
- *
- * Bundled ACP adapters and npm-installed Agents cannot run without Node.js, and
- * the actionable install buttons below would otherwise start a background
- * lifecycle that fails straight away. The notice offers the same one-click
- * install as Environment diagnostics plus a shortcut to that section for the
- * full tool report. Rendered while the host check says something is missing
- * (installable) or present but unable to run (e.g. a loader conflict, #1002);
- * the latter offers diagnostics instead of an install that cannot help.
- */
 export function AgentNodeNotice({
 	nodeMissing,
 	npmMissing,
@@ -20,7 +9,6 @@ export function AgentNodeNotice({
 	npmUnusable,
 	installing,
 	onInstall,
-	onOpenDiagnostics,
 }: {
 	nodeMissing: boolean;
 	npmMissing: boolean;
@@ -28,7 +16,6 @@ export function AgentNodeNotice({
 	npmUnusable: boolean;
 	installing: boolean;
 	onInstall: () => void;
-	onOpenDiagnostics: () => void;
 }) {
 	const { t } = useTranslation("settings");
 	const missing = nodeMissing || npmMissing;
@@ -74,16 +61,6 @@ export function AgentNodeNotice({
 							: t("doctor.host.install.button")}
 					</Button>
 				) : null}
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					className="h-7 gap-1 px-2 text-xs"
-					onClick={onOpenDiagnostics}
-				>
-					<Stethoscope className="size-3" aria-hidden />
-					{t("agent.nodeNotice.diagnostics")}
-				</Button>
 			</div>
 		</div>
 	);

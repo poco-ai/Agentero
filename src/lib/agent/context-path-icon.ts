@@ -174,9 +174,7 @@ export function contextPathIconName(
 ): ContextPathIconName {
 	const opts = options ?? {};
 
-	// Virtual plaza mentions mirror the plaza source icons (telescope / rss).
 	const plazaSource = plazaMentionSource(path);
-	if (plazaSource === "feed") return "rss";
 	if (plazaSource === "arxiv-rec") return "telescope";
 
 	if (isPaperContextPath(path, opts.paperPaths)) {
@@ -186,7 +184,6 @@ export function contextPathIconName(
 		return "folder";
 	}
 	const base = normalizeContextPath(path).split("/").pop()?.toLowerCase() ?? "";
-	if (base.endsWith(".table.json")) return "table";
 	if (/\.pdf$/i.test(base)) return "file-type-2";
 	if (/\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(base)) {
 		return "file-image";

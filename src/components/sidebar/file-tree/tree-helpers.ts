@@ -1,9 +1,5 @@
 import { toVaultRelative } from "@/lib/core/path";
 import {
-	EXPERIMENTS_VIRTUAL_PATH,
-	isCampaignVirtualPath,
-} from "@/lib/experiments/path";
-import {
 	isPaperDirectory,
 	isPapersRoot,
 	paperHasVisibleChildren,
@@ -13,10 +9,6 @@ import {
 import { LIBRARY_VIRTUAL_PATH, TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import { getPlatformOS } from "@/lib/platform/tauri";
 import { isPlazaVirtualPath, PLAZA_VIRTUAL_PATH } from "@/lib/plaza";
-import {
-	isResearchTablePath,
-	researchTableStem,
-} from "@/lib/research-table/model";
 import type { FileNode } from "@/lib/vault";
 import { isMarkdownPath } from "@/lib/vault/fs";
 import { normalizePathKey } from "@/lib/vault/path";
@@ -46,12 +38,7 @@ export function isMacCtrlClick(event: { ctrlKey: boolean }): boolean {
  * translated label; the directory name on disk stays `notes` / `thesis` /
  * `data`. A same-named folder anywhere deeper keeps its real name.
  */
-export const VAULT_ROOT_FACES = [
-	"notes",
-	"thesis",
-	"data",
-	"experiments",
-] as const;
+export const VAULT_ROOT_FACES = ["notes", "thesis", "data"] as const;
 export type VaultRootFace = (typeof VAULT_ROOT_FACES)[number];
 
 const VAULT_ROOT_FACE_SET = new Set<string>(VAULT_ROOT_FACES);
@@ -60,7 +47,6 @@ export const VAULT_ROOT_LABEL_KEY = {
 	notes: "fileTree.vaultRoot.notes",
 	thesis: "fileTree.vaultRoot.thesis",
 	data: "fileTree.vaultRoot.data",
-	experiments: "fileTree.vaultRoot.experiments",
 } as const;
 
 export function vaultRootFace(
@@ -100,8 +86,6 @@ export function isVirtualTreePath(path: string): boolean {
 	return (
 		path === LIBRARY_VIRTUAL_PATH ||
 		path === TRASH_VIRTUAL_PATH ||
-		path === EXPERIMENTS_VIRTUAL_PATH ||
-		isCampaignVirtualPath(path) ||
 		isPlazaVirtualPath(path) ||
 		isZoteroCollectionReferencePath(path)
 	);
@@ -191,11 +175,10 @@ export function isTreeExpandableDirectory(node: FileNode): boolean {
 }
 
 /**
- * Sidebar label for a file. Markdown and research tables hide the suffix;
- * the row icon shows the type. The disk name is unchanged.
+ * Sidebar label for a file. Markdown files hide their suffix.
+ * The row icon shows the type. The disk name is unchanged.
  */
 export function fileTreeDisplayName(name: string): string {
-	if (isResearchTablePath(name)) return researchTableStem(name) || name;
 	if (isMarkdownPath(name)) {
 		return name.replace(/\.(md|mdx|markdown)$/i, "") || name;
 	}

@@ -345,8 +345,6 @@ const PaperCard = memo(function PaperCard({
 		>
 			<button
 				type="button"
-				data-hint
-				data-hint-priority="1"
 				className={cardClass}
 				onClick={(event) => onPaperClick(event, paper)}
 			>

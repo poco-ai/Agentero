@@ -244,7 +244,7 @@ export function serializePdfVisualSessionTrace(
 
 /**
  * True when on-disk JSON is legacy v1 agent-trace (or flat agent fields)
- * and should be rewritten to nested visual v2 by Doctor / migrate.
+ * and should be rewritten to nested visual v2 during migration.
  */
 export function isLegacyVisualMarkRaw(raw: unknown): boolean {
 	if (!isRecord(raw)) return false;

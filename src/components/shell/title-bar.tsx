@@ -114,8 +114,6 @@ export const TitleBar = memo(function TitleBar({
 								variant="ghost"
 								size="icon-sm"
 								data-tb-sidebar
-								data-hint
-								data-hint-priority="1"
 								data-shortcut="toggleSidebar"
 								aria-label={
 									sidebarCollapsed
@@ -268,8 +266,6 @@ export const TitleBar = memo(function TitleBar({
 												variant="ghost"
 												size="icon-sm"
 												data-tb-agent
-												data-hint
-												data-hint-priority="1"
 												data-shortcut="toggleChat"
 												data-shortcut-side="below"
 												aria-label={

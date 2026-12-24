@@ -162,13 +162,9 @@ export function TreeCreateInput({
 	return (
 		<TreeNameInput
 			initialName={
-				kind === "table"
-					? t("fileTree.untitledTable")
-					: kind === "experiment"
-						? t("fileTree.untitledExperiment")
-						: kind === "folder"
-							? t("fileTree.newFolder")
-							: `${t("fileTree.untitledNote")}${extension}`
+				kind === "folder"
+					? t("fileTree.newFolder")
+					: `${t("fileTree.untitledNote")}${extension}`
 			}
 			icon={<Icon className="size-4 shrink-0 text-muted-foreground" />}
 			label={t(label)}
@@ -176,13 +172,9 @@ export function TreeCreateInput({
 			selectBasename={kind === "note"}
 			onConfirm={(name) =>
 				onConfirm(
-					kind === "table"
-						? name.toLowerCase().endsWith(".table.json")
-							? name
-							: `${name.replace(/\.json$/i, "")}.table.json`
-						: extension && !hasVaultFileExtension(name) && !name.startsWith(".")
-							? `${name}${extension}`
-							: name,
+					extension && !hasVaultFileExtension(name) && !name.startsWith(".")
+						? `${name}${extension}`
+						: name,
 				)
 			}
 			onCancel={onCancel}

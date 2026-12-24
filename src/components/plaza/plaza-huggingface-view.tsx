@@ -617,10 +617,10 @@ function PaperCard({
 	}
 
 	const importLabel = isImported
-		? t("plaza.feeds.imported")
+		? t("plaza.paperActions.imported")
 		: importState === "pending"
 			? t("plaza.huggingfacePage.importing")
-			: t("plaza.feeds.import");
+			: t("plaza.paperActions.import");
 	const importDisabled = isImported || importState === "pending" || !vaultPath;
 	const { upvotes, numComments, githubRepo, githubStars, projectPage } = paper;
 	const displayKeywords = paper.aiKeywords.slice(0, 4);

@@ -65,7 +65,6 @@ import { KeyboardScrollHandler } from "@/components/viewer/pdf/viewport/keyboard
 import { PanDragHandler } from "@/components/viewer/pdf/viewport/pan-handler";
 import { PdfHistoryKeyHandler } from "@/components/viewer/pdf/viewport/pdf-history-key-handler";
 import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
-import { PdfVimKeyHandler } from "@/components/viewer/pdf/viewport/pdf-vim-key-handler";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
 import { useSettings } from "@/hooks/use-app-stores";
 import { usePdfTranslationSourceId } from "@/hooks/use-pdf-document-surface";
@@ -643,11 +642,6 @@ export function PdfTranslationViewerInner({
 				/>
 				<WheelZoomHandler docId={docId} />
 				<KeyboardScrollHandler
-					documentId={docId}
-					active={isActive}
-					hostRef={hostRef}
-				/>
-				<PdfVimKeyHandler
 					documentId={docId}
 					active={isActive}
 					hostRef={hostRef}

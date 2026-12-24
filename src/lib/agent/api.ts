@@ -50,7 +50,6 @@ export type AgentTemplate =
 	| "codebuddy"
 	| "qoder-cn"
 	| "zhihu"
-	| "agentero"
 	| "custom";
 
 /**
@@ -1414,16 +1413,6 @@ export function saveModelCatalog(
 		{},
 	);
 	map[agentId] = catalog;
-	writeJsonStorage(MODEL_CATALOG_KEY, map);
-}
-
-export function clearModelCatalog(agentId: string): void {
-	const map = readJsonStorage<Record<string, CachedModelCatalog>>(
-		MODEL_CATALOG_KEY,
-		{},
-	);
-	if (!(agentId in map)) return;
-	delete map[agentId];
 	writeJsonStorage(MODEL_CATALOG_KEY, map);
 }
 

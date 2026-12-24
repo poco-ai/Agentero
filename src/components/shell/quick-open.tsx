@@ -5,7 +5,6 @@ import {
 	Search,
 	Settings2,
 	SquareTerminal,
-	Table,
 } from "lucide-react";
 import {
 	useCallback,
@@ -33,7 +32,6 @@ import { useShortcutLabel } from "@/hooks/use-shortcut-label";
 import { track } from "@/lib/activity";
 import type { PaperMetadata } from "@/lib/paper";
 import { editablePaperTags } from "@/lib/paper/tags";
-import { isResearchTablePath } from "@/lib/research-table/model";
 import { filterByFuzzy } from "@/lib/shell/commands/match";
 import {
 	commandRegistryRevision,
@@ -443,11 +441,7 @@ export function QuickOpen() {
 														value={`hit:${hit.path}`}
 														onSelect={() => chooseHit(hit)}
 													>
-														{isResearchTablePath(hit.path) ? (
-															<Table className="text-muted-foreground" />
-														) : (
-															<FileText className="text-muted-foreground" />
-														)}
+														<FileText className="text-muted-foreground" />
 														<div className="flex min-w-0 flex-col">
 															<span className="truncate">{hit.title}</span>
 															<span className="truncate text-muted-foreground text-xs">

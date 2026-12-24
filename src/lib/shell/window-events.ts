@@ -31,7 +31,6 @@ export const WINDOW_EVENTS = {
 	workspaceActiveChanged: "workspace:active-changed",
 	agentSessionHandoff: "agent:session-handoff",
 	agentComposerReceipt: "agent:composer-receipt",
-	agentOpenWithPrompt: "agent:open-with-prompt",
 	agentFeatureComposerInput: "agent:feature-composer-input",
 	onboardingRequest: "onboarding:request",
 	tourRequest: "tour:request",
@@ -101,10 +100,6 @@ export type AgentSessionHandoffMessage =
 	| AgentSessionHandoffAck
 	| AgentSessionHandoffReady;
 
-export type AgentOpenWithPromptPayload = {
-	text: string;
-};
-
 export type ComposerAttachment = {
 	paths?: string[];
 	selections: SelectionContext[];
@@ -144,7 +139,6 @@ export type WindowEventMap = {
 	"workspace:active-changed": WorkspaceActiveChangedPayload;
 	"agent:session-handoff": AgentSessionHandoffMessage;
 	"agent:composer-receipt": ComposerReceipt;
-	"agent:open-with-prompt": AgentOpenWithPromptPayload;
 	"agent:feature-composer-input": FeatureComposerInput;
 	"onboarding:request": undefined;
 	"tour:request": undefined;

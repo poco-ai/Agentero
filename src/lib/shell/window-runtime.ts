@@ -28,8 +28,6 @@ export type WindowRuntime = {
 	readonly needsPdfEngine: boolean;
 	/** Mount EditorDndProvider outside StrictMode (desktop editor DnD). */
 	readonly needsEditorDnd: boolean;
-	/** Wrap root in HintModeProvider at the main.tsx boundary (App.tsx mounts its own). */
-	readonly needsHintMode: boolean;
 	/** Run desktop-main startup services (updater, CLI sync). */
 	readonly needsStartupServices: boolean;
 	/** Mount SelectionChatPopover for text-selection ask actions. */
@@ -46,7 +44,6 @@ const WINDOW_RUNTIMES: Record<WindowKind, WindowRuntime> = {
 		needsWorkspaceLayout: true,
 		needsPdfEngine: true,
 		needsEditorDnd: true,
-		needsHintMode: false,
 		needsStartupServices: true,
 		needsSelectionChat: true,
 		needsChangelog: true,
@@ -58,7 +55,6 @@ const WINDOW_RUNTIMES: Record<WindowKind, WindowRuntime> = {
 		needsWorkspaceLayout: false,
 		needsPdfEngine: true,
 		needsEditorDnd: false,
-		needsHintMode: false,
 		needsStartupServices: false,
 		needsSelectionChat: false,
 		needsChangelog: false,
@@ -70,7 +66,6 @@ const WINDOW_RUNTIMES: Record<WindowKind, WindowRuntime> = {
 		needsWorkspaceLayout: false,
 		needsPdfEngine: false,
 		needsEditorDnd: false,
-		needsHintMode: true,
 		needsStartupServices: false,
 		needsSelectionChat: false,
 		needsChangelog: true,
@@ -82,7 +77,6 @@ const WINDOW_RUNTIMES: Record<WindowKind, WindowRuntime> = {
 		needsWorkspaceLayout: false,
 		needsPdfEngine: false,
 		needsEditorDnd: false,
-		needsHintMode: true,
 		needsStartupServices: false,
 		needsSelectionChat: true,
 		needsChangelog: false,
@@ -94,7 +88,6 @@ const WINDOW_RUNTIMES: Record<WindowKind, WindowRuntime> = {
 		needsWorkspaceLayout: false,
 		needsPdfEngine: true,
 		needsEditorDnd: true,
-		needsHintMode: true,
 		needsStartupServices: false,
 		needsSelectionChat: true,
 		needsChangelog: false,

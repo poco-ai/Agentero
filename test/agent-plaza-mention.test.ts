@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { filterMentionOptions } from "@/lib/agent/mention";
 import {
 	arxivRecMentionPath,
-	feedMentionPath,
 	isPlazaMentionPath,
 	lookupPlazaMention,
 	PLAZA_ARXIV_REC_COLLECTION_PATH,
@@ -30,9 +29,9 @@ const recEntry: PlazaMentionEntry = {
 	sourceLabel: "arXiv Daily",
 };
 
-const feedEntry: PlazaMentionEntry = {
-	path: feedMentionPath("feed-1"),
-	source: "feed",
+const otherEntry: PlazaMentionEntry = {
+	path: arxivRecMentionPath("2501.00003"),
+	source: "arxiv-rec",
 	title: "Weekly GPU Review",
 	url: "https://example.com/gpu",
 	abstract: null,
@@ -43,21 +42,18 @@ const feedEntry: PlazaMentionEntry = {
 describe("plaza mention paths", () => {
 	it("builds and classifies virtual paths", () => {
 		const rec = arxivRecMentionPath("2409.12345");
-		const feed = feedMentionPath("feed-1");
 		expect(isPlazaMentionPath(rec)).toBe(true);
-		expect(isPlazaMentionPath(feed)).toBe(true);
 		expect(isPlazaMentionPath("papers/notes/todo.md")).toBe(false);
 		expect(plazaMentionSource(rec)).toBe("arxiv-rec");
-		expect(plazaMentionSource(feed)).toBe("feed");
 		expect(plazaMentionSource("papers/notes/todo.md")).toBeNull();
 	});
 
 	it("registering replaces the whole registry", () => {
-		registerPlazaMentionEntries([recEntry, feedEntry]);
+		registerPlazaMentionEntries([recEntry, otherEntry]);
 		expect(lookupPlazaMention(recEntry.path)?.title).toBe(recEntry.title);
-		registerPlazaMentionEntries([feedEntry]);
+		registerPlazaMentionEntries([otherEntry]);
 		expect(lookupPlazaMention(recEntry.path)).toBeNull();
-		expect(lookupPlazaMention(feedEntry.path)?.source).toBe("feed");
+		expect(lookupPlazaMention(otherEntry.path)?.source).toBe("arxiv-rec");
 		registerPlazaMentionEntries([]);
 	});
 
@@ -66,18 +62,18 @@ describe("plaza mention paths", () => {
 			"papers/a",
 			recEntry.path,
 			"notes/todo.md",
-			feedEntry.path,
+			otherEntry.path,
 		]);
 		expect(vaultPaths).toEqual(["papers/a", "notes/todo.md"]);
-		expect(plazaPaths).toEqual([recEntry.path, feedEntry.path]);
+		expect(plazaPaths).toEqual([recEntry.path, otherEntry.path]);
 	});
 });
 
 describe("filterMentionOptions with plaza candidates", () => {
-	const candidates = ["notes", "papers/a", recEntry.path, feedEntry.path];
+	const candidates = ["notes", "papers/a", recEntry.path, otherEntry.path];
 	const labels = new Map([
 		[recEntry.path, `${recEntry.title} ${recEntry.sourceLabel}`],
-		[feedEntry.path, `${feedEntry.title} ${feedEntry.sourceLabel}`],
+		[otherEntry.path, `${otherEntry.title} ${otherEntry.sourceLabel}`],
 	]);
 
 	it("hides plaza entries on empty query unless they are recents", () => {
@@ -88,9 +84,9 @@ describe("filterMentionOptions with plaza candidates", () => {
 			candidates,
 			query: "",
 			labelsByPath: labels,
-			recent: [feedEntry.path],
+			recent: [otherEntry.path],
 		});
-		expect(withRecent).toContain(feedEntry.path);
+		expect(withRecent).toContain(otherEntry.path);
 		expect(withRecent).not.toContain(recEntry.path);
 	});
 
@@ -101,7 +97,7 @@ describe("filterMentionOptions with plaza candidates", () => {
 			labelsByPath: labels,
 		});
 		expect(hit).toContain(recEntry.path);
-		expect(hit).not.toContain(feedEntry.path);
+		expect(hit).not.toContain(otherEntry.path);
 	});
 
 	it("never lists plaza entries inside a folder drill-down", () => {
@@ -119,7 +115,7 @@ describe("plaza mention prompt expansion", () => {
 	it("expands registered entries and degrades stale ones", () => {
 		registerPlazaMentionEntries([recEntry]);
 		const block = plazaMentionPromptBlock({
-			plazaPaths: [recEntry.path, feedEntry.path],
+			plazaPaths: [recEntry.path, otherEntry.path],
 			t,
 		});
 		expect(block).toContain("composer.plazaContextInstruction");
@@ -127,7 +123,7 @@ describe("plaza mention prompt expansion", () => {
 		expect(block).toContain(`- Source: ${recEntry.sourceLabel}`);
 		expect(block).toContain(`- URL: ${recEntry.url}`);
 		expect(block).toContain(recEntry.abstract ?? "");
-		expect(block).toContain(`### ${feedEntry.path}`);
+		expect(block).toContain(`### ${otherEntry.path}`);
 		expect(block).toContain("composer.plazaEntryUnavailable");
 		registerPlazaMentionEntries([]);
 	});
@@ -137,12 +133,12 @@ describe("plaza mention prompt expansion", () => {
 	});
 
 	it("appends scratch full-text paths with the no-import instruction", () => {
-		registerPlazaMentionEntries([recEntry, feedEntry]);
+		registerPlazaMentionEntries([recEntry, otherEntry]);
 		const scratch = new Map([
 			[recEntry.path, "/cache/agentero/plaza-scratch/2409.12345/PAPER.md"],
 		]);
 		const block = plazaMentionPromptBlock({
-			plazaPaths: [recEntry.path, feedEntry.path],
+			plazaPaths: [recEntry.path, otherEntry.path],
 			scratchByPath: scratch,
 			t,
 		});
@@ -166,39 +162,21 @@ describe("plaza mention prompt expansion", () => {
 });
 
 describe("plaza mention arxiv ids", () => {
-	it("reads the id from a rec path and from feed entry urls", () => {
-		registerPlazaMentionEntries([
-			recEntry,
-			{
-				...feedEntry,
-				url: "https://arxiv.org/abs/2501.00003",
-			},
-		]);
+	it("reads the id from a rec path", () => {
 		expect(plazaMentionArxivId(recEntry.path)).toBe("2409.12345");
-		expect(plazaMentionArxivId(feedEntry.path)).toBe("2501.00003");
+		expect(plazaMentionArxivId(otherEntry.path)).toBe("2501.00003");
 		registerPlazaMentionEntries([]);
 	});
 
-	it("strips version suffixes so rec and feed refs share one cache id", () => {
-		registerPlazaMentionEntries([
-			{ ...recEntry, path: arxivRecMentionPath("2409.12345v1") },
-			{
-				...feedEntry,
-				url: "https://arxiv.org/pdf/2409.12345v2",
-			},
-		]);
+	it("strips version suffixes for cache ids", () => {
 		expect(plazaMentionArxivId(arxivRecMentionPath("2409.12345v1"))).toBe(
 			"2409.12345",
 		);
-		expect(plazaMentionArxivId(feedEntry.path)).toBe("2409.12345");
 		registerPlazaMentionEntries([]);
 	});
 
-	it("returns null for non-arxiv urls and vault paths", () => {
-		registerPlazaMentionEntries([
-			{ ...feedEntry, url: "https://blog.example.com/posts/gpu" },
-		]);
-		expect(plazaMentionArxivId(feedEntry.path)).toBeNull();
+	it("returns null for collections and vault paths", () => {
+		expect(plazaMentionArxivId(PLAZA_ARXIV_REC_COLLECTION_PATH)).toBeNull();
 		expect(plazaMentionArxivId("papers/a")).toBeNull();
 		registerPlazaMentionEntries([]);
 	});
@@ -302,10 +280,10 @@ describe("arXiv Daily collection mention", () => {
 		registerPlazaMentionEntries([
 			collectionEntry,
 			rec2,
-			{ ...feedEntry, url: "https://arxiv.org/abs/2501.00003" },
+			{ ...otherEntry, url: "https://arxiv.org/abs/2501.00003" },
 		]);
 		expect(plazaMentionPathForArxivId("2409.54321v2")).toBe(rec2.path);
-		expect(plazaMentionPathForArxivId("2501.00003")).toBe(feedEntry.path);
+		expect(plazaMentionPathForArxivId("2501.00003")).toBe(otherEntry.path);
 		expect(plazaMentionPathForArxivId("1907.00000")).toBeNull();
 		registerPlazaMentionEntries([]);
 	});

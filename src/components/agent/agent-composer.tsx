@@ -41,7 +41,6 @@ import {
 	ComposerSlashMenu,
 } from "@/components/agent/composer/composer-quick-menus";
 import { ComposerToolbar } from "@/components/agent/composer/composer-toolbar";
-import { FeedReferenceCard } from "@/components/agent/composer/feed-reference-card";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -60,7 +59,6 @@ import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
-	extractMentionPaths,
 	extractVisualIds,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
@@ -219,7 +217,7 @@ export type AgentComposerProps = {
 };
 
 type ReferenceHover = {
-	kind: "selection" | "visual" | "plaza";
+	kind: "selection" | "visual";
 	id: string;
 	anchor: HTMLElement;
 };
@@ -462,20 +460,12 @@ export function AgentComposer(props: AgentComposerProps) {
 	const selectionHover: SelectionHoverAnchor | null =
 		referenceHover?.kind === "selection" ? referenceHover : null;
 	const visualHover = referenceHover?.kind === "visual" ? referenceHover : null;
-	const plazaHover = referenceHover?.kind === "plaza" ? referenceHover : null;
 	const hoveredVisual = visualHover
 		? (visualDrafts.find((draft) => draft.id === visualHover.id) ?? null)
 		: null;
 	useEffect(() => {
 		if (visualHover && !hoveredVisual) releaseReferenceHover();
 	}, [hoveredVisual, releaseReferenceHover, visualHover]);
-	// Backspace / drafting can drop the chip without a pointer leave.
-	const plazaPathAlive = plazaHover
-		? extractMentionPaths(composerText).includes(plazaHover.id)
-		: true;
-	useEffect(() => {
-		if (!plazaPathAlive) releaseReferenceHover();
-	}, [plazaPathAlive, releaseReferenceHover]);
 	const {
 		shellRef,
 		isFileDragOver,
@@ -564,15 +554,6 @@ export function AgentComposer(props: AgentComposerProps) {
 						onHoverRelease={releaseReferenceHover}
 						onRemove={props.onRemoveVisualDraft}
 						onUpdateComment={props.onUpdateVisualDraftComment}
-					/>
-				) : null}
-				{plazaHover ? (
-					<FeedReferenceCard
-						path={plazaHover.id}
-						anchor={plazaHover.anchor}
-						onHoverHold={holdReferenceHover}
-						onHoverRelease={releaseReferenceHover}
-						onRemove={props.onRemoveContextPath}
 					/>
 				) : null}
 				<div
@@ -712,9 +693,6 @@ export function AgentComposer(props: AgentComposerProps) {
 												onReferencePointer("visual", phase, id, anchor)
 											}
 											onOpenMention={openMentionTarget}
-											onPlazaFeedPointer={(phase, path, anchor) =>
-												onReferencePointer("plaza", phase, path, anchor)
-											}
 											skillLabel={(skillId) =>
 												skillInfo(skillId)?.name ?? skillId
 											}

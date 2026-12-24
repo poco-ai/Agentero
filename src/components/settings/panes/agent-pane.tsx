@@ -50,13 +50,10 @@ export function AgentPane({
 	vaultPath,
 	settings,
 	patch,
-	onOpenDiagnostics,
 }: {
 	vaultPath?: string | null;
 	settings: AppSettings;
 	patch: (p: Partial<AppSettings>) => void;
-	/** Switch the settings window to Environment diagnostics. */
-	onOpenDiagnostics: () => void;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const {
@@ -181,7 +178,6 @@ export function AgentPane({
 				npmUnusable={lifecycle.hostNode.npmUnusable}
 				installing={lifecycle.hostNode.installing}
 				onInstall={() => void lifecycle.hostNode.installNode()}
-				onOpenDiagnostics={onOpenDiagnostics}
 			/>
 			<SettingsGroup>
 				<AgentCommonRows settings={settings} patch={patch} />

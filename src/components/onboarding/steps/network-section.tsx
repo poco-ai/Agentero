@@ -7,7 +7,6 @@ import type {
 	NetworkEndpointDiagnostic,
 	NetworkStatus,
 } from "@/lib/doctor/api";
-import { DoctorSection } from "./doctor-sections";
 
 function StatusDot({ status }: { status: NetworkStatus }) {
 	return (
@@ -81,7 +80,7 @@ function EndpointRow({ endpoint }: { endpoint: NetworkEndpointDiagnostic }) {
 	);
 }
 
-export function DoctorNetworkSection({
+export function NetworkSection({
 	report,
 	loading,
 	error,
@@ -93,65 +92,58 @@ export function DoctorNetworkSection({
 	const { t } = useTranslation("settings");
 	const endpoints = report?.endpoints ?? [];
 	const proxy = report?.proxy;
-	const issues = error
-		? 1
-		: endpoints.filter((endpoint) => endpoint.status !== "reachable").length;
 	const showShimmer = loading && !error && endpoints.length === 0;
 	return (
-		<DoctorSection
-			title={t("doctor.sections.network")}
-			description={t("doctor.sectionHints.network")}
-			ok={issues === 0}
-			issueCount={issues}
-			action={
-				loading && endpoints.length > 0 ? (
-					<Loader2
-						className="size-3.5 animate-spin text-muted-foreground"
-						aria-hidden
-					/>
-				) : undefined
-			}
-		>
-			{error ? (
-				<div className="flex items-start gap-2.5 px-3.5 py-2.5">
-					<TriangleAlert
-						className="mt-0.5 size-3.5 shrink-0 text-amber-600"
-						aria-hidden
-					/>
-					<p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs">
-						{error}
-					</p>
-				</div>
-			) : showShimmer ? (
-				<div
-					role="status"
-					aria-busy="true"
-					aria-label={t("doctor.network.probing")}
-				>
-					<EndpointRowShimmer />
-					<EndpointRowShimmer />
-					<EndpointRowShimmer />
-				</div>
-			) : endpoints.length > 0 ? (
-				<>
-					{endpoints.map((endpoint) => (
-						<EndpointRow key={endpoint.id} endpoint={endpoint} />
-					))}
-					{proxy ? (
-						<div className="px-3.5 py-2.5">
-							<p className="text-muted-foreground text-xs">
-								{t("doctor.network.proxy", { proxy })}
-							</p>
-						</div>
-					) : null}
-				</>
-			) : (
-				<div className="px-3.5 py-2.5">
-					<p className="text-muted-foreground text-xs">
-						{t("doctor.network.none")}
-					</p>
-				</div>
-			)}
-		</DoctorSection>
+		<section>
+			<h3 className="flex items-center gap-2 font-medium text-sm">
+				{t("doctor.networkTitle")}
+				{loading && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+			</h3>
+			<p className="mb-3 text-xs text-muted-foreground">
+				{t("doctor.networkHint")}
+			</p>
+			<div className="rounded-lg border">
+				{error ? (
+					<div className="flex items-start gap-2.5 px-3.5 py-2.5">
+						<TriangleAlert
+							className="mt-0.5 size-3.5 shrink-0 text-amber-600"
+							aria-hidden
+						/>
+						<p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs">
+							{error}
+						</p>
+					</div>
+				) : showShimmer ? (
+					<div
+						role="status"
+						aria-busy="true"
+						aria-label={t("doctor.network.probing")}
+					>
+						<EndpointRowShimmer />
+						<EndpointRowShimmer />
+						<EndpointRowShimmer />
+					</div>
+				) : endpoints.length > 0 ? (
+					<>
+						{endpoints.map((endpoint) => (
+							<EndpointRow key={endpoint.id} endpoint={endpoint} />
+						))}
+						{proxy ? (
+							<div className="px-3.5 py-2.5">
+								<p className="text-muted-foreground text-xs">
+									{t("doctor.network.proxy", { proxy })}
+								</p>
+							</div>
+						) : null}
+					</>
+				) : (
+					<div className="px-3.5 py-2.5">
+						<p className="text-muted-foreground text-xs">
+							{t("doctor.network.none")}
+						</p>
+					</div>
+				)}
+			</div>
+		</section>
 	);
 }

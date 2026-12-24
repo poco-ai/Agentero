@@ -67,10 +67,13 @@ function withPersistedPane(tab: DocTab, pane: DocTab["pane"]): DocTab {
 }
 
 function tabsFromPersisted(persisted: PersistedTabs): DocTab[] {
-	// The Zen tab was replaced by the title-bar Agent workspace; drop stale
-	// entries from layouts saved by older builds.
 	return persisted.tabs
-		.filter((pt) => !isZenVirtualPath(pt.path))
+		.filter(
+			(pt) =>
+				!isZenVirtualPath(pt.path) &&
+				pt.path !== "agentero:experiments" &&
+				!pt.path.startsWith("agentero:campaign:"),
+		)
 		.map((pt) => {
 			const tab = createPlaceholderTab(pt.path, pt.mode, pt.id);
 			if (isAgentDockPath(pt.path)) {

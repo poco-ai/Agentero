@@ -151,7 +151,7 @@
 			"importPdf": "导入 PDF",
 			"papers": "论文",
 			"files": "文件",
-			"rss": "RSS",
+			"arxiv": "arXiv",
 			"skills": "Skill",
 			"commands": "命令",
 			"search": "搜索{{section}}",

@@ -29,7 +29,6 @@ export type SelectionContext = {
 	sourceUrl?: string;
 	/** Rendering surface, independent of the anchor/storage origin. */
 	surface?:
-		| "feed"
 		| "web"
 		| "abstract"
 		| "text"

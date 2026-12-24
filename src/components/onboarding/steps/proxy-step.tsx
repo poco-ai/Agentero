@@ -1,7 +1,7 @@
 import { Loader2, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DoctorNetworkSection } from "@/components/settings/panes/doctor-network-section";
+import { NetworkSection } from "./network-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -168,7 +168,7 @@ export function ProxyStep({
 				</p>
 			</div>
 
-			<DoctorNetworkSection report={report} loading={loading} error={error} />
+			<NetworkSection report={report} loading={loading} error={error} />
 		</div>
 	);
 }

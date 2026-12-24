@@ -51,7 +51,7 @@ import { lookupSubmit } from "@/lib/paper/import-actions";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
-import { ARXIV_ALL_CATEGORIES, ARXIV_FEED_CHIPS } from "@/lib/plaza/feeds";
+import { ARXIV_ALL_CATEGORIES, ARXIV_CATEGORY_CHIPS } from "@/lib/plaza/arxiv-categories";
 import {
 	isEmptyCorpusError,
 	isNoCandidatesError,
@@ -74,7 +74,7 @@ const CATEGORIES_STORAGE_KEY = "plaza:arxiv-rec:categories";
 function loadCategories(): string[] {
 	const parsed = readJsonStorage<unknown>(CATEGORIES_STORAGE_KEY, null);
 	if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-	return [...ARXIV_FEED_CHIPS];
+	return [...ARXIV_CATEGORY_CHIPS];
 }
 
 function persistCategories(categories: string[]) {
@@ -576,18 +576,18 @@ function RecommendCard({
 							type="button"
 							variant="ghost"
 							size="icon-sm"
-							aria-label={t("plaza.feeds.openOriginal")}
+							aria-label={t("plaza.paperActions.openOriginal")}
 							onClick={() => openExternalUrl(item.url)}
 						>
 							<ExternalLink className="size-3.5" aria-hidden />
 						</Button>
 					</TooltipTrigger>
-					<TooltipContent>{t("plaza.feeds.openOriginal")}</TooltipContent>
+					<TooltipContent>{t("plaza.paperActions.openOriginal")}</TooltipContent>
 				</Tooltip>
 				{imported ? (
 					<Check
 						className="size-3.5 text-muted-foreground"
-						aria-label={t("plaza.feeds.imported")}
+						aria-label={t("plaza.paperActions.imported")}
 					/>
 				) : (
 					<Tooltip>
@@ -597,7 +597,7 @@ function RecommendCard({
 								variant="ghost"
 								size="icon-sm"
 								disabled={busy}
-								aria-label={t("plaza.feeds.import")}
+								aria-label={t("plaza.paperActions.import")}
 								onClick={() => void importPaper()}
 							>
 								{busy ? (
@@ -607,7 +607,7 @@ function RecommendCard({
 								)}
 							</Button>
 						</TooltipTrigger>
-						<TooltipContent>{t("plaza.feeds.import")}</TooltipContent>
+						<TooltipContent>{t("plaza.paperActions.import")}</TooltipContent>
 					</Tooltip>
 				)}
 			</div>

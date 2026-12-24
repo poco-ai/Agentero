@@ -8,7 +8,6 @@ import {
 	Bot,
 	FileCode2,
 	FileType2,
-	FlaskConical,
 	FolderOpen,
 	Globe,
 	Languages,
@@ -41,8 +40,6 @@ export function workspaceTabIcon(tab: DocTab): TabIcon {
 			return Sparkles;
 		case "agent":
 			return Bot;
-		case "experiments":
-			return FlaskConical;
 		case "plaza":
 			return plazaIconForPath(tab.path);
 		case "paper":

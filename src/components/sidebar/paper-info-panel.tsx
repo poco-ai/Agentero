@@ -29,7 +29,6 @@ import {
 	SiDoi,
 	SiGithub,
 	SiHuggingface,
-	SiModelscope,
 	SiZhihu,
 } from "react-icons/si";
 import {
@@ -629,7 +628,6 @@ export function PaperInfoPanel({
 	/** Identifier shown next to the panel heading. */
 	const paperId = arxivId ?? doi;
 	const paperIdLabel = arxivId ? t("paperInfo.arxivId") : t("paperInfo.doi");
-	const modelScopeUrl = targets.modelScopeUrl;
 	const alphaXivUrl = targets.alphaXivUrl;
 	const huggingFaceUrl = targets.huggingFaceUrl;
 	const codeRepoUrl = targets.codeRepoUrl;
@@ -891,18 +889,6 @@ export function PaperInfoPanel({
 											label={t("paperInfo.alphaXiv")}
 											icon={
 												<AlphaXivIcon className="size-3.5 shrink-0 text-[#B33131]" />
-											}
-										/>
-									) : null}
-									{modelScopeUrl ? (
-										<ServiceLinkChip
-											href={modelScopeUrl}
-											label={t("paperInfo.modelscopeInterpretation")}
-											icon={
-												<SiModelscope
-													className="size-3.5 shrink-0 text-[#624AFF]"
-													aria-hidden
-												/>
 											}
 										/>
 									) : null}

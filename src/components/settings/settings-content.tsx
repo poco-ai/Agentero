@@ -12,7 +12,6 @@ import {
 	Search,
 	SlidersHorizontal,
 	Smartphone,
-	Stethoscope,
 	UserRound,
 	Wand2,
 	X,
@@ -73,7 +72,6 @@ const PANE_LOADERS = {
 	translate: () => import("@/components/settings/panes/translate-pane"),
 	layout: () => import("@/components/settings/panes/layout-pane"),
 	experimental: () => import("@/components/settings/panes/experimental-pane"),
-	doctor: () => import("@/components/settings/panes/doctor-pane"),
 	keyboard: () => import("@/components/settings/panes/keyboard-pane"),
 	"remote-access": () =>
 		import("@/components/settings/panes/remote-access-pane"),
@@ -140,9 +138,6 @@ const ExperimentalPane = memo(
 		})),
 	),
 );
-const DoctorPane = memo(
-	lazy(() => PANE_LOADERS.doctor().then((m) => ({ default: m.DoctorPane }))),
-);
 const KeyboardPane = memo(
 	lazy(() =>
 		PANE_LOADERS.keyboard().then((m) => ({ default: m.KeyboardPane })),
@@ -177,7 +172,6 @@ const NAV: {
 	{ id: "remote-access", icon: Smartphone },
 	{ id: "sync", icon: CloudUpload },
 	{ id: "experimental", icon: FlaskConical },
-	{ id: "doctor", icon: Stethoscope, dividerBefore: true },
 	{ id: "keyboard", icon: Keyboard },
 	{ id: "about", icon: Info },
 ];
@@ -714,13 +708,11 @@ export function SettingsContent({
 									markdownMaxWidth={settings.markdownMaxWidth}
 									plazaEnabled={settings.plazaEnabled}
 									pdfScrollStrategy={settings.pdfScrollStrategy}
-									pdfVimKeys={settings.pdfVimKeys}
 									pdfSpreadMode={settings.pdfSpreadMode}
 									pdfTranslateTab={settings.pdfTranslateTab}
 									pdfSentenceHover={settings.pdfSentenceHover}
 									pdfCommentDisplay={settings.pdfCommentDisplay}
 									pdfHighlightPalette={settings.pdfHighlightPalette}
-									vimMode={settings.vimMode}
 									patch={patch}
 								/>
 							</Suspense>
@@ -744,7 +736,6 @@ export function SettingsContent({
 										vaultPath={vaultPath}
 										settings={settings}
 										patch={patch}
-										onOpenDiagnostics={() => onSectionChange("doctor")}
 									/>
 								)}
 							</Suspense>
@@ -782,17 +773,6 @@ export function SettingsContent({
 							</Suspense>
 						</div>
 					)}
-					{visitedSections.includes("doctor") && (
-						<div
-							data-settings-pane
-							data-active={activeSection === "doctor" ? "true" : "false"}
-							hidden={activeSection !== "doctor"}
-						>
-							<Suspense fallback={<PaneFallback />}>
-								<DoctorPane vaultPath={vaultPath} hostContext={hostContext} />
-							</Suspense>
-						</div>
-					)}
 					{visitedSections.includes("keyboard") && (
 						<div
 							data-settings-pane
@@ -801,7 +781,6 @@ export function SettingsContent({
 						>
 							<Suspense fallback={<PaneFallback />}>
 								<KeyboardPane
-									settings={settings}
 									shortcutOverrides={settings.shortcutOverrides}
 									patch={patch}
 								/>

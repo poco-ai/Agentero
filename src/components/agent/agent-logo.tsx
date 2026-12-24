@@ -9,7 +9,6 @@ import {
 	SiXiaomi,
 	SiZhihu,
 } from "react-icons/si";
-import agenteroLogo from "@/assets/agentero-logo.svg";
 import type { AgentTemplate } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 
@@ -31,7 +30,6 @@ export type AgentLogoKey =
 	| "codebuddy"
 	| "qoder-cn"
 	| "zhihu"
-	| "agentero"
 	| "custom";
 
 export function agentLogoKeyForTemplate(
@@ -55,7 +53,6 @@ export function agentLogoKeyForTemplate(
 		case "codebuddy":
 		case "qoder-cn":
 		case "zhihu":
-		case "agentero":
 			return template;
 		// Older Host builds serialized the enum variant kebab-case.
 		case "qoder-cli":
@@ -147,16 +144,6 @@ export function AgentLogo({
 			break;
 		case "zhihu":
 			icon = <SiZhihu className={cn(iconClass, "!text-[#0084FF]")} />;
-			break;
-		case "agentero":
-			icon = (
-				<img
-					src={agenteroLogo}
-					alt=""
-					className={iconClass}
-					draggable={false}
-				/>
-			);
 			break;
 		case "qodercli":
 		case "qoder-cn":

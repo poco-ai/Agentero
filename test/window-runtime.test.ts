@@ -26,7 +26,6 @@ describe("window runtime resolution", () => {
 			needsWorkspaceLayout: false,
 			needsPdfEngine: true,
 			needsEditorDnd: false,
-			needsHintMode: false,
 			needsStartupServices: false,
 			needsSelectionChat: false,
 			needsChangelog: false,
@@ -40,7 +39,6 @@ describe("window runtime resolution", () => {
 		expect(doc.needsWorkspaceLayout).toBe(false);
 		expect(doc.needsPdfEngine).toBe(true);
 		expect(doc.needsEditorDnd).toBe(true);
-		expect(doc.needsHintMode).toBe(true);
 		expect(doc.needsSelectionChat).toBe(true);
 		expect(doc.needsStartupServices).toBe(false);
 
@@ -49,7 +47,6 @@ describe("window runtime resolution", () => {
 		expect(feature.needsWorkspaceLayout).toBe(false);
 		expect(feature.needsPdfEngine).toBe(false);
 		expect(feature.needsEditorDnd).toBe(false);
-		expect(feature.needsHintMode).toBe(true);
 		expect(feature.needsSelectionChat).toBe(true);
 	});
 
@@ -63,7 +60,5 @@ describe("window runtime resolution", () => {
 		expect(main.needsStartupServices).toBe(true);
 		expect(main.needsSelectionChat).toBe(true);
 		expect(main.needsChangelog).toBe(true);
-		// App.tsx mounts HintModeProvider internally.
-		expect(main.needsHintMode).toBe(false);
 	});
 });

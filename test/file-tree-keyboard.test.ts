@@ -8,19 +8,10 @@ import {
 	FileTreeFile,
 	FileTreeFolderRow,
 } from "@/components/sidebar/file-tree/file-tree-primitives";
-import { forwardListVimKey } from "@/lib/keyboard/list-vim-keys";
 
 (
 	globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const press = (key: string) => ({
-	key,
-	metaKey: false,
-	ctrlKey: false,
-	altKey: false,
-	shiftKey: false,
-});
 
 let container: HTMLDivElement;
 let root: Root;
@@ -31,21 +22,15 @@ function rows(): HTMLElement[] {
 	return Array.from(container.querySelectorAll<HTMLElement>("[role=treeitem]"));
 }
 
-function stubRects() {
-	for (const row of rows()) {
-		const rect = new DOMRect(0, 0, 200, 28);
-		row.getBoundingClientRect = () => rect;
-		Object.defineProperty(row, "getClientRects", { value: () => [rect] });
-	}
-}
-
-function pressVim(key: string) {
+function press(key: string) {
 	act(() => {
-		forwardListVimKey(press(key), document);
+		document.activeElement?.dispatchEvent(
+			new KeyboardEvent("keydown", { key, bubbles: true }),
+		);
 	});
 }
 
-describe("file tree vim keys", () => {
+describe("file tree arrow keys", () => {
 	beforeEach(() => {
 		container = document.createElement("div");
 		document.body.appendChild(container);
@@ -76,7 +61,6 @@ describe("file tree vim keys", () => {
 				),
 			);
 		});
-		stubRects();
 	});
 
 	afterEach(() => {
@@ -84,12 +68,12 @@ describe("file tree vim keys", () => {
 		container.remove();
 	});
 
-	it("moves the cursor with j/k without opening the row", () => {
+	it("moves the cursor with Up and Down without opening the row", () => {
 		const [docs, file] = rows();
 		docs.focus();
-		pressVim("j");
+		press("ArrowDown");
 		expect(document.activeElement).toBe(file);
-		pressVim("k");
+		press("ArrowUp");
 		expect(document.activeElement).toBe(docs);
 		// Navigation is focus-only: selecting would open the file and recentre
 		// the sidebar under the cursor.
@@ -99,30 +83,30 @@ describe("file tree vim keys", () => {
 		expect(file.hasAttribute("data-cursor")).toBe(false);
 	});
 
-	it("enters the first child with l and returns to the parent with h", () => {
+	it("enters the first child with ArrowRight and returns to the parent with ArrowLeft", () => {
 		const [docs, file] = rows();
 		docs.focus();
-		pressVim("l");
+		press("ArrowRight");
 		expect(document.activeElement).toBe(file);
-		pressVim("h");
+		press("ArrowLeft");
 		expect(document.activeElement).toBe(docs);
 	});
 
-	it("opens a leaf row with l, like a single click", () => {
+	it("opens a leaf row with ArrowRight, like a single click", () => {
 		const [, file] = rows();
 		file.focus();
-		pressVim("l");
+		press("ArrowRight");
 		expect(selected).toEqual(["docs/a.md"]);
 	});
 
-	it("collapses with h and expands with l instead of jumping rows", () => {
+	it("collapses with ArrowLeft and expands with ArrowRight instead of jumping rows", () => {
 		const [docs] = rows();
 		docs.focus();
-		pressVim("h");
+		press("ArrowLeft");
 		expect(expandedChanges).toEqual([[]]);
 		expect(document.activeElement).toBe(docs);
 
-		pressVim("l");
+		press("ArrowRight");
 		expect(expandedChanges).toEqual([[], ["docs"]]);
 		expect(document.activeElement).toBe(docs);
 	});

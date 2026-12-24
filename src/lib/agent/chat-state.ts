@@ -442,7 +442,6 @@ function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
 		case "codebuddy":
 		case "qoder-cn":
 		case "zhihu":
-		case "agentero":
 		case "custom":
 			return templateId;
 		default:

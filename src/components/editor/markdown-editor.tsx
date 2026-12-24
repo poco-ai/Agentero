@@ -1106,7 +1106,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 						)}
 					>
 						{toolbarVisible ? (
-							<div data-hint-ignore>
+							<div>
 								{source ? (
 									<MarkdownSourceToolbar viewRef={sourceViewRef} />
 								) : (

@@ -8,10 +8,8 @@ export type ContextPathIconName =
 	| "file-text"
 	| "file-type-2"
 	| "folder"
-	| "rss"
 	| "scroll-text"
 	| "sigma"
-	| "table"
 	| "telescope";
 
 /**
@@ -113,11 +111,6 @@ export const CONTEXT_PATH_ICON_NODES: Record<ContextPathIconName, IconNode> = {
 			},
 		],
 	],
-	rss: [
-		["path", { d: "M4 11a9 9 0 0 1 9 9" }],
-		["path", { d: "M4 4a16 16 0 0 1 16 16" }],
-		["circle", { cx: "5", cy: "19", r: "1" }],
-	],
 	"scroll-text": [
 		["path", { d: "M15 12h-5" }],
 		["path", { d: "M15 8h-5" }],
@@ -136,12 +129,6 @@ export const CONTEXT_PATH_ICON_NODES: Record<ContextPathIconName, IconNode> = {
 				d: "M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2",
 			},
 		],
-	],
-	table: [
-		["path", { d: "M12 3v18" }],
-		["rect", { width: "18", height: "18", x: "3", y: "3", rx: "2" }],
-		["path", { d: "M3 9h18" }],
-		["path", { d: "M3 15h18" }],
 	],
 	telescope: [
 		[

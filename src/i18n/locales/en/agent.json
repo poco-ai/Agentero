@@ -151,7 +151,7 @@
 			"importPdf": "Import PDF",
 			"papers": "Papers",
 			"files": "Files",
-			"rss": "RSS",
+			"arxiv": "arXiv",
 			"skills": "Skills",
 			"commands": "Commands",
 			"search": "Search {{section}}",

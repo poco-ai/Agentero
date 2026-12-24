@@ -72,7 +72,7 @@ beforeEach(() => {
 
 describe("openMentionTarget", () => {
 	it("opens plaza references in the Plaza tab", () => {
-		openMentionTarget("agentero:plaza/feeds/feed-1");
+		openMentionTarget("agentero:plaza/arxiv-rec/2409.12345");
 		openMentionTarget("agentero:plaza/arxiv-rec/2409.12345");
 
 		expect(mocks.openPlazaMentionPath).toHaveBeenCalledTimes(2);

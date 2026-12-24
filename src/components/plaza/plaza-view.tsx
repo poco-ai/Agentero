@@ -6,7 +6,6 @@
 import { useTranslation } from "react-i18next";
 import { PlazaArxivRecView } from "@/components/plaza/plaza-arxiv-rec-view";
 import { PlazaCcfDeadlinesView } from "@/components/plaza/plaza-ccf-deadlines-view";
-import { PlazaFeedsView } from "@/components/plaza/plaza-feeds-view";
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
 import { PlazaWebFrame } from "@/components/plaza/plaza-web-frame";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -21,10 +20,6 @@ export function PlazaView({
 }) {
 	const { t } = useTranslation("sidebar");
 	const source = plazaSourceForPath(path);
-
-	if (source?.panel === "feeds") {
-		return <PlazaFeedsView className={className} />;
-	}
 
 	if (source?.panel === "arxivRec") {
 		return <PlazaArxivRecView className={className} />;

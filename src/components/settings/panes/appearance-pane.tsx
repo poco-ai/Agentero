@@ -74,13 +74,11 @@ export type AppearancePaneProps = {
 	markdownMaxWidth: number;
 	plazaEnabled: boolean;
 	pdfScrollStrategy: PdfScrollStrategy;
-	pdfVimKeys: boolean;
 	pdfSpreadMode: PdfSpreadMode;
 	pdfTranslateTab: PdfTranslateTabMode;
 	pdfSentenceHover: boolean;
 	pdfCommentDisplay: PdfCommentDisplay;
 	pdfHighlightPalette: HighlightPaletteId;
-	vimMode: boolean;
 	patch: (p: Partial<AppSettings>) => void;
 };
 
@@ -100,13 +98,11 @@ function AppearancePaneInner({
 	markdownMaxWidth,
 	plazaEnabled,
 	pdfScrollStrategy,
-	pdfVimKeys,
 	pdfSpreadMode,
 	pdfTranslateTab,
 	pdfSentenceHover,
 	pdfCommentDisplay,
 	pdfHighlightPalette,
-	vimMode,
 	patch,
 }: AppearancePaneProps) {
 	const { t } = useTranslation("settings");
@@ -578,20 +574,6 @@ function AppearancePaneInner({
 							))}
 						</SelectContent>
 					</Select>
-				</SettingsRow>
-				<SettingsRow
-					label={t("appearance.pdfVimKeys.label")}
-					htmlFor="pdf-vim-keys"
-					description={
-						vimMode ? undefined : t("appearance.pdfVimKeys.requiresVimMode")
-					}
-				>
-					<Switch
-						id="pdf-vim-keys"
-						disabled={!vimMode}
-						checked={pdfVimKeys}
-						onCheckedChange={(checked) => patch({ pdfVimKeys: checked })}
-					/>
 				</SettingsRow>
 				<SettingsRow label={t("appearance.pdfSpreadMode.label")}>
 					<Select

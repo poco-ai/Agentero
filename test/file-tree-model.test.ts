@@ -116,9 +116,8 @@ describe("Zotero collection references", () => {
 });
 
 describe("fileTreeDisplayName", () => {
-	it("hides markdown and research-table suffixes", () => {
+	it("hides markdown suffixes", () => {
 		expect(fileTreeDisplayName("注意力消融.md")).toBe("注意力消融");
-		expect(fileTreeDisplayName("注意力消融.table.json")).toBe("注意力消融");
 		expect(fileTreeDisplayName("README.MDX")).toBe("README");
 	});
 
@@ -163,7 +162,7 @@ describe("vaultRootFace", () => {
 		expect(vaultRootFace(vault, `${vault}/notes`)).toBe("notes");
 		expect(vaultRootFace(vault, `${vault}/thesis`)).toBe("thesis");
 		expect(vaultRootFace(vault, `${vault}/data`)).toBe("data");
-		expect(vaultRootFace(vault, `${vault}/experiments`)).toBe("experiments");
+		expect(vaultRootFace(vault, `${vault}/experiments`)).toBeNull();
 		expect(vaultRootFace(vault, `${vault}/Notes`)).toBe("notes");
 		expect(vaultRootFace(vault, `${vault}/papers/notes`)).toBeNull();
 		expect(vaultRootFace(vault, `${vault}/my-notes`)).toBeNull();

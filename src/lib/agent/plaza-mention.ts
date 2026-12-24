@@ -1,8 +1,7 @@
 /**
- * Plaza entries (arXiv Daily / Feeds) as Agent `@` mention targets.
+ * Plaza entries (arXiv Daily) as Agent `@` mention targets.
  *
- * These items live in Host-side stores (catalog recommend cache /
- * feeds.sqlite), never on the Vault filesystem, so their mention chips carry
+ * These items live in the recommendation cache, never on the Vault filesystem, so their mention chips carry
  * a virtual `agentero:plaza/...` path and the send pipeline expands the
  * registered metadata (title / source / URL / abstract) into the prompt text
  * instead of listing a file for the agent to read.
@@ -12,9 +11,8 @@ import type { TFunction } from "i18next";
 
 export const PLAZA_MENTION_PREFIX = "agentero:plaza/";
 const ARXIV_REC_SEGMENT = "arxiv-rec";
-const FEEDS_SEGMENT = "feeds";
 
-export type PlazaMentionSource = "arxiv-rec" | "feed";
+export type PlazaMentionSource = "arxiv-rec";
 
 export type PlazaMentionEntry = {
 	/** Virtual path used as the `{{m:…}}` mention identity. */
@@ -24,10 +22,8 @@ export type PlazaMentionEntry = {
 	url: string | null;
 	abstract: string | null;
 	publishedAt: string | null;
-	/** "arXiv Daily" (localized) or the feed subscription title. */
+	/** "arXiv Daily" (localized). */
 	sourceLabel: string;
-	/** `abstract` was cut at the excerpt cap; the URL has the rest. */
-	abstractTruncated?: boolean;
 };
 
 export function arxivRecMentionPath(arxivId: string): string {
@@ -43,49 +39,30 @@ export function isPlazaCollectionPath(
 	return path === PLAZA_ARXIV_REC_COLLECTION_PATH;
 }
 
-export function feedMentionPath(feedItemId: string): string {
-	return `${PLAZA_MENTION_PREFIX}${FEEDS_SEGMENT}/${feedItemId.trim()}`;
-}
-
 export function isPlazaMentionPath(path: string | null | undefined): boolean {
+	// Legacy virtual references must never be granted Vault file access.
 	return Boolean(path?.startsWith(PLAZA_MENTION_PREFIX));
 }
 
-/** Which plaza source a virtual mention path points at (null for vault paths). */
 export function plazaMentionSource(
 	path: string | null | undefined,
 ): PlazaMentionSource | null {
-	if (!isPlazaMentionPath(path)) return null;
-	return path?.startsWith(`${PLAZA_MENTION_PREFIX}${FEEDS_SEGMENT}/`)
-		? "feed"
-		: "arxiv-rec";
+	return isPlazaCollectionPath(path) ||
+		path?.startsWith(PLAZA_ARXIV_REC_COLLECTION_PATH + "/")
+		? "arxiv-rec"
+		: null;
 }
 
-/**
- * arXiv id behind a plaza mention: taken from the rec path itself, or parsed
- * from the feed entry's paper URL (`https://arxiv.org/abs/2409.12345`).
- * Version suffixes are stripped so the same paper referenced from different
- * plaza sections (rec ids keep `v1`, feed urls don't) shares one scratch
- * cache entry; `arxiv.org/pdf/{bare-id}` always serves the latest version.
- * Null when the entry has no arXiv full text (non-paper feed articles).
- */
 export function plazaMentionArxivId(
 	path: string | null | undefined,
 ): string | null {
-	if (!isPlazaMentionPath(path)) return null;
-	const p = path as string;
-	const raw = p.startsWith(`${PLAZA_MENTION_PREFIX}${ARXIV_REC_SEGMENT}/`)
-		? p.slice(`${PLAZA_MENTION_PREFIX}${ARXIV_REC_SEGMENT}/`.length).trim()
-		: (() => {
-				const url = lookupPlazaMention(p)?.url;
-				if (!url) return "";
-				return (
-					url.match(
-						/arxiv\.org\/(?:abs|pdf)\/([0-9]{4}\.[0-9]{4,5}(?:v[0-9]+)?)/i,
-					)?.[1] ?? ""
-				);
-			})();
-	return raw.replace(/v[0-9]+$/, "") || null;
+	if (!path?.startsWith(PLAZA_ARXIV_REC_COLLECTION_PATH + "/")) return null;
+	return (
+		path
+			.slice(PLAZA_ARXIV_REC_COLLECTION_PATH.length + 1)
+			.trim()
+			.replace(/v[0-9]+$/, "") || null
+	);
 }
 
 /**
@@ -105,12 +82,7 @@ export function registerPlazaMentionEntries(
 	for (const entry of entries) registerPlazaMentionEntry(entry);
 }
 
-/**
- * Add one entry without dropping the loaded set. Drag and "add to chat" hand
- * the composer a path for an item that may sit outside the newest-N window,
- * so the send-time expansion needs it registered before the drop.
- */
-export function registerPlazaMentionEntry(entry: PlazaMentionEntry): void {
+function registerPlazaMentionEntry(entry: PlazaMentionEntry): void {
 	if (!entry.path) return;
 	entryByPath.set(entry.path, entry);
 	if (isPlazaCollectionPath(entry.path)) return;
@@ -171,9 +143,6 @@ function entryBlock(
 	}
 	if (entry.abstract) {
 		lines.push("Abstract:", entry.abstract);
-		if (entry.abstractTruncated) {
-			lines.push("(Excerpt truncated; open the URL above for the rest.)");
-		}
 	}
 	return lines.join("\n");
 }
