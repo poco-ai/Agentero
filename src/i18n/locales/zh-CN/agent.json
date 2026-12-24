@@ -367,7 +367,8 @@
 		"algorithmNotFound": "找不到算法：{{source}}",
 		"formulaNotFound": "找不到公式：{{source}}",
 		"pageNotFound": "找不到页码：{{source}}",
-		"regionNotFound": "找不到区域：{{source}}"
+		"regionNotFound": "找不到区域：{{source}}",
+		"attachmentPageOnly": "附件 PDF 只支持 #page= 链接：{{source}}"
 	},
 	"models": {
 		"currentSelection": "当前选择",

@@ -367,7 +367,8 @@
 		"algorithmNotFound": "Algorithm not found: {{source}}",
 		"formulaNotFound": "Formula not found: {{source}}",
 		"pageNotFound": "Page not found: {{source}}",
-		"regionNotFound": "Region not found: {{source}}"
+		"regionNotFound": "Region not found: {{source}}",
+		"attachmentPageOnly": "Attachment PDFs only support #page= links: {{source}}"
 	},
 	"models": {
 		"currentSelection": "Current selection",

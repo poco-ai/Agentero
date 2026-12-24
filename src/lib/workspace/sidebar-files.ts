@@ -359,14 +359,8 @@ export async function sidebarPaperPdf(
 export async function sidebarPdfPageCount(
 	content: ArrayBuffer,
 ): Promise<number> {
-	const { withBackgroundPdfDocument } = await import(
-		"@/lib/pdf/background-engine"
-	);
-	return withBackgroundPdfDocument(
-		{ id: crypto.randomUUID(), content: content.slice(0) },
-		undefined,
-		async (_engine, document) => document.pageCount,
-	);
+	const { pdfPageCountFromBytes } = await import("@/lib/pdf/background-engine");
+	return pdfPageCountFromBytes(content);
 }
 
 export async function restoreSidebarFile(

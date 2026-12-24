@@ -14,6 +14,7 @@ import {
 	isPaperDirectory,
 	isPaperNoteDocPath,
 	isRemoteArxivPath,
+	isUnderPaperAttachments,
 	isUnderPapers,
 	loadPaperMetadata,
 	loadPaperOpenBundle,
@@ -575,6 +576,15 @@ export async function loadTabResources(
 					sourcePdfKey = fileKey;
 					pdfBytes = exact;
 					pdfUrl = null;
+					break;
+				}
+				// An appendix is a different document: showing the main PDF in
+				// its place would put citations on the wrong pages.
+				if (isUnderPaperAttachments(path, paperDir)) {
+					sourcePdfKey = fileKey;
+					error = i18n.t("app:errors.pdfReadFailed", {
+						name: basenameOf(path),
+					});
 					break;
 				}
 				if (fileKey !== MAIN_ASK_PDF_KEY) requestedPdfKey = fileKey;
