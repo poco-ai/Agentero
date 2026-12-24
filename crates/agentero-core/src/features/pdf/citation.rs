@@ -6,6 +6,7 @@
 //!   `papers/<id>/<id>.pdf#formula=3`
 //!   `papers/<id>/<id>.pdf#region=figure-1`
 //!   `papers/<id>/<id>.pdf#page=3`
+//!   `papers/<id>/attachments/<file>.pdf#page=3` (attachments support only `page`)
 //!
 //! The resolver maps those fragments to a page index and normalized bbox so the
 //! PDF viewer can jump directly to the cited location.
@@ -76,16 +77,36 @@ pub fn resolve_citation(vault: &Path, source: &str) -> Result<CitationTarget, Ap
     let decoded = urlencoding::decode(&fragment).map_err(|_| {
         AppError::domain("citation_malformed_fragment", "invalid fragment encoding")
     })?;
-    let target = if !decoded.contains('=') && path.to_ascii_lowercase().ends_with(".pdf") {
-        let requested_pdf = vault.join(sanitize_vault_rel(&path).map_err(AppError::message)?);
-        if !requested_pdf.is_file() {
-            return Err(AppError::domain(
+    let pdf = if path.to_ascii_lowercase().ends_with(".pdf") {
+        Some(vault.join(sanitize_vault_rel(&path).map_err(AppError::message)?))
+    } else {
+        None
+    };
+    let existing_pdf = |requested: &Path| {
+        if requested.is_file() {
+            Ok(())
+        } else {
+            Err(AppError::domain(
                 "citation_target_missing",
                 format!("PDF target `{path}` not found"),
-            ));
+            ))
         }
+    };
+    let target = if let Some(attachment) = pdf.as_deref().filter(|p| in_attachments(&paper_dir, p))
+    {
+        // The layout index covers only the main PDF; an appendix supports pages.
+        existing_pdf(attachment)?;
+        let page = decoded.strip_prefix("page=").ok_or_else(|| {
+            AppError::domain(
+                "citation_attachment_page_only",
+                format!("attachment PDFs only support `page=` fragments, got `{fragment}`"),
+            )
+        })?;
+        resolve_page(page)?
+    } else if let Some(requested_pdf) = pdf.as_ref().filter(|_| !decoded.contains('=')) {
+        existing_pdf(requested_pdf)?;
         if crate::features::paper::capabilities::find_local_pdf(&paper_dir).as_ref()
-            != Some(&requested_pdf)
+            != Some(requested_pdf)
         {
             return Err(AppError::domain(
                 "citation_layout_missing",
@@ -151,6 +172,14 @@ fn resolve_paper_dir(vault: &Path, path: &str) -> Result<PathBuf, AppError> {
         "citation_paper_not_found",
         format!("cannot locate paper folder for `{path}`"),
     ))
+}
+
+/// `pdf` lies under `{paper}/attachments/` (an appendix or supplement).
+fn in_attachments(paper_dir: &Path, pdf: &Path) -> bool {
+    pdf.strip_prefix(paper_dir)
+        .ok()
+        .and_then(|rel| rel.components().next())
+        .is_some_and(|first| first.as_os_str().eq_ignore_ascii_case("attachments"))
 }
 
 fn is_paper_folder(dir: &Path) -> bool {
