@@ -37,6 +37,7 @@ import {
 	type AgentTemplate,
 	type CatalogEntry,
 	openAgentCliTerminal,
+	openDshAcpConfig,
 	upsertAgent,
 } from "@/lib/agent";
 import { remoteAgentOpenInstallTerminal } from "@/lib/agent/remote-catalog";
@@ -163,6 +164,14 @@ export function AgentPane({
 		[t],
 	);
 
+	const onOpenDshConfig = useCallback(() => {
+		void openDshAcpConfig().catch((e) =>
+			notifyError(t("agent.openDshConfigFailed"), {
+				description: errorText(e),
+			}),
+		);
+	}, [t]);
+
 	return (
 		<>
 			<PageTitle title={t("agent.title")} />
@@ -229,6 +238,7 @@ export function AgentPane({
 					openUninstallDialog={openUninstallDialog}
 					onLogin={openLoginTerminal}
 					onOpenCli={onOpenCli}
+					onOpenDshConfig={onOpenDshConfig}
 					onEditCustom={handleAddCustom}
 				/>
 				<ZhihuAgentRow

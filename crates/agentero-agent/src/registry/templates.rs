@@ -406,6 +406,19 @@ pub(crate) fn dsh_home(
     })
 }
 
+/// The patch file `dsh --profile acp` reads its models and providers from; the
+/// desktop app writes its own profile beside it (#1429). A relative `DSH_HOME`
+/// resolves against the scratch directory the settings probe runs in.
+pub fn dsh_acp_patch_path(
+    env: &std::collections::HashMap<String, String>,
+) -> Result<std::path::PathBuf, String> {
+    let cwd = agentero_core::paths::agent_scratch_dir().map_err(|error| error.to_string())?;
+    Ok(dsh_home(env, &cwd)?
+        .join("profiles")
+        .join("acp")
+        .join("cordis.patch.yml"))
+}
+
 pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
     vec![
         AgentTemplateInfo {

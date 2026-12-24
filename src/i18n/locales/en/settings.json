@@ -649,6 +649,8 @@
 		"updateAgentTitle": "Update agent CLI",
 		"openCliAria": "Open {{name}} CLI in terminal",
 		"openCliTitle": "Open terminal for {{command}}",
+		"openDshConfigTitle": "Open ACP config (profiles/acp/cordis.patch.yml)",
+		"openDshConfigFailed": "Couldn't open the Dsh ACP config.",
 		"updateSuccess": "Updated {{name}}",
 		"lifecycleWaiting": "Waiting for installer…",
 		"lifecycleInstalling": "Running installer…",

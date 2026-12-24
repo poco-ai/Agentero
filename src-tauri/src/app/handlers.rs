@@ -47,6 +47,8 @@ macro_rules! command_list {
             crate::features::agent::commands::doctor_open_agent_login_terminal,
             $($desktop_only)*
             crate::features::agent::commands::doctor_open_agent_cli_terminal,
+            $($desktop_only)*
+            crate::features::agent::commands::doctor_open_dsh_acp_config,
             crate::features::system::network::commands::doctor_check_network,
             crate::features::system::desktop_apps::commands::desktop_apps_probe,
             crate::features::system::desktop_apps::commands::desktop_app_open,

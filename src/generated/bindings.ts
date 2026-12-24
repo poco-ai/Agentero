@@ -135,6 +135,11 @@ export const commands = {
 	 * [`doctor_open_agent_login_terminal`].
 	 */
 	doctorOpenAgentCliTerminal: (templateId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_open_agent_cli_terminal", { templateId }, options)),
+	/**
+	 * Open Dsh's ACP profile patch with the system default app. It holds the
+	 * models Agentero's Dsh sessions use, apart from the desktop app's profile.
+	 */
+	doctorOpenDshAcpConfig: (options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_open_dsh_acp_config", undefined, options)),
 	doctorCheckNetwork: (options?: InvokeOptions) => typedError<NetworkDoctorReport_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check_network", undefined, options)),
 	/** List which known desktop apps are installed on this machine. */
 	desktopAppsProbe: (options?: InvokeOptions) => typedError<DesktopAppStatus_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("desktop_apps_probe", undefined, options)),
