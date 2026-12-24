@@ -16,6 +16,7 @@ pub mod features;
 pub mod frontmatter;
 pub mod fs;
 pub mod http;
+pub mod network;
 pub mod install_dirs;
 pub mod json;
 pub mod log_util;
