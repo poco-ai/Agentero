@@ -36,7 +36,7 @@ pub use download::{
 // commit pipeline entry point + policies. Consumers must not reach into the
 // `paper_import` internals.
 pub use paper_import::{
-    paper_commit, AssetsPolicy, CommitStatus, DedupePolicy, PaperCommitOptions,
+    paper_commit, separate_shared_id, AssetsPolicy, CommitStatus, DedupePolicy, PaperCommitOptions,
 };
 pub use preparation::{
     plan_after_assets, plan_after_merged_pdf, skipped_preparation_line, PreparationPlan,

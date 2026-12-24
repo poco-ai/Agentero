@@ -6,6 +6,7 @@
 use crate::app_handle::AppHandle;
 use crate::error::AppError;
 use crate::features::catalog::{papers, probe_paper_caps, CapsCache};
+use crate::features::import::api_mapper::citekey_fallback;
 use crate::features::import::preparation::{
     plan_after_assets, plan_after_merged_pdf, PreparationPlan,
 };
@@ -13,6 +14,7 @@ use crate::features::import::{
     create_paper_folder, normalize_parent_dir, write_paper_shell_to_target, AssetDownloadResult,
     AssetProgressContext, NoteShellMode, OpenReviewPdfIssue,
 };
+use crate::features::scholar_api::scoring::title_similarity_key;
 use serde::Serialize;
 use std::fs;
 use std::path::Path;
@@ -33,9 +35,9 @@ pub enum DedupePolicy {
     /// Catalog has a row with the same `id` → `Deduped` (single-item entries).
     ByCatalogId,
     /// Catalog row shares a canonical id or identifier (arXiv ID, DOI, PMID,
-    /// ISBN), or — for a webpage entry — the canonical page URL → `Deduped`.
-    /// With `CopyPdf`, the local PDF is merged into the existing folder instead
-    /// of being discarded (Fix #406).
+    /// ISBN with the same title), or — for a webpage entry — the canonical page
+    /// URL → `Deduped`. With `CopyPdf`, the local PDF is merged into the
+    /// existing folder instead of being discarded (Fix #406).
     ByIdentifiers,
     /// `{parent}/{id}` exists with NOTES.md, or catalog has that path →
     /// `Skipped` (batch Bib/RIS compatibility).
@@ -108,6 +110,33 @@ pub struct PaperCommitResult {
     pub preparation: PreparationPlan,
 }
 
+/// Papers of one proceedings share an ISBN, and a derived citekey repeats
+/// (`wang2021deep`, `paper2021` for Chinese names), so such an id alone does
+/// not mean the same paper. When only other titles hold it, append the title:
+/// importing the same paper again still finds its entry, even after the first
+/// holder was deleted.
+pub fn separate_shared_id(vault: &Path, meta: &mut papers::PaperRecord) -> Result<(), AppError> {
+    if meta.isbn.as_ref() != Some(&meta.id)
+        && meta.id != citekey_fallback(&meta.authors, meta.year, &meta.title)
+    {
+        return Ok(());
+    }
+    let holders = papers::list_by_id(vault, &meta.id)?;
+    if holders.iter().any(|p| same_title(p, meta)) {
+        return Ok(());
+    }
+    let title = super::slug_from_stem(&title_similarity_key(&meta.title));
+    let own_id = format!("{}-{title}", meta.id);
+    if !holders.is_empty() || papers::get_by_id(vault, &own_id)?.is_some() {
+        meta.id = own_id;
+    }
+    Ok(())
+}
+
+fn same_title(a: &papers::PaperRecord, b: &papers::PaperRecord) -> bool {
+    title_similarity_key(&a.title) == title_similarity_key(&b.title)
+}
+
 /// Commit one paper draft to the vault. Fixed step order:
 /// normalize parent → id check → dedupe early-return → allocate path
 /// (adopting the possibly suffixed folder id into `meta.id`) → shell →
@@ -122,6 +151,7 @@ pub async fn paper_commit(
     if meta.id.is_empty() {
         return Err(AppError::message("resolved metadata has empty id"));
     }
+    separate_shared_id(vault, &mut meta)?;
 
     match opts.dedupe {
         DedupePolicy::ByCatalogId => {
@@ -507,7 +537,7 @@ fn backfill_existing_metadata(
 }
 
 /// First catalog row matching a canonical id or shared identifier of `meta`
-/// (arXiv ID, DOI, PMID, ISBN) — the cross-identifier lookup behind
+/// (arXiv ID, DOI, PMID, ISBN with the same title) — the cross-identifier lookup behind
 /// [`DedupePolicy::ByIdentifiers`].
 fn find_existing_by_identifiers(
     vault: &Path,
@@ -536,17 +566,24 @@ fn find_existing_by_identifiers(
             }
         }
     }
-    let lookups: [(&str, Option<&str>); 4] = [
+    let lookups: [(&str, Option<&str>); 3] = [
         ("arxiv_id", meta.arxiv_id.as_deref()),
         ("doi", meta.doi.as_deref()),
         ("pmid", meta.pmid.as_deref()),
-        ("isbn", meta.isbn.as_deref()),
     ];
     for (column, value) in lookups {
         let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
             continue;
         };
         if let Some(existing) = papers::find_by_identifier(vault, column, value)? {
+            return Ok(Some(existing));
+        }
+    }
+    if meta.isbn.is_some() {
+        let same_work = |p: &papers::PaperRecord| {
+            p.isbn == meta.isbn && same_title(p, meta) && identities_agree(p, meta)
+        };
+        if let Some(existing) = papers::list_all(vault)?.into_iter().find(same_work) {
             return Ok(Some(existing));
         }
     }
@@ -1103,6 +1140,113 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(created.status, CommitStatus::Created);
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    async fn commit_item(
+        vault: &Path,
+        dedupe: DedupePolicy,
+        item: &serde_json::Value,
+    ) -> PaperCommitResult {
+        paper_commit(
+            crate::features::import::map_zotero_item_to_record(item).unwrap(),
+            PaperCommitOptions {
+                vault,
+                parent_dir: "papers",
+                dedupe,
+                assets: AssetsPolicy::Deferred,
+                translate_abstract: false,
+                note_mode: NoteShellMode::TitleOnly,
+                fresh_timestamps: false,
+                cache: None,
+                app: None,
+                defer_parse_jobs: false,
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Two papers of one proceedings without DOIs, two with DOIs, and pairs
+    /// whose author, year and first title word give the same citekey.
+    fn items_with_shared_ids() -> Vec<serde_json::Value> {
+        [
+            ("Paper on Serverless Computing", "Liu", "9781939133410", ""),
+            ("Paper on File Systems", "Chen", "9781939133410", ""),
+            ("Paper on Caching", "Ng", "9781450304641", "10.1145/1.1"),
+            ("Paper on Queries", "Roy", "9781450304641", "10.1145/1.2"),
+            ("Deep Learning for Traffic Forecasting", "Wang", "", ""),
+            ("Deep Hashing for Image Retrieval", "Wang", "", ""),
+            ("基于深度学习的图像识别研究", "张伟", "", ""),
+            ("知识图谱构建技术综述", "李娜", "", ""),
+        ]
+        .map(|(title, author, isbn, doi)| {
+            serde_json::json!({
+                "itemType": "conferencePaper",
+                "title": title,
+                "creators": [{"creatorType": "author", "lastName": author}],
+                "date": "2021",
+                "ISBN": isbn,
+                "DOI": doi,
+            })
+        })
+        .into()
+    }
+
+    /// Titles that got a new entry.
+    async fn created_titles<'a>(
+        vault: &Path,
+        dedupe: fn() -> DedupePolicy,
+        items: &'a [serde_json::Value],
+    ) -> Vec<&'a str> {
+        let mut created = Vec::new();
+        for item in items {
+            let title = item["title"].as_str().unwrap();
+            let res = commit_item(vault, dedupe(), item).await;
+            if res.status == CommitStatus::Created {
+                created.push(title);
+            }
+        }
+        created
+    }
+
+    #[tokio::test]
+    async fn papers_sharing_an_isbn_or_citekey_are_all_kept() {
+        let items = items_with_shared_ids();
+        let titles: Vec<_> = items.iter().map(|i| i["title"].as_str().unwrap()).collect();
+        let policies: [fn() -> DedupePolicy; 2] =
+            [|| DedupePolicy::ByPathOrNotes, || DedupePolicy::ByCatalogId];
+        for dedupe in policies {
+            let vault = tmp_vault("shared-id");
+            assert_eq!(created_titles(&vault, dedupe, &items).await, titles);
+            // The same file imported again adds nothing, nor does a title
+            // written with other case and punctuation.
+            assert!(created_titles(&vault, dedupe, &items).await.is_empty());
+            let mut recased = items[1].clone();
+            recased["title"] = "Paper on file systems.".into();
+            assert!(created_titles(&vault, dedupe, &[recased]).await.is_empty());
+            // Deleting the paper that holds the bare ISBN frees that id only.
+            let first = papers::get_by_id(&vault, "9781939133410").unwrap().unwrap();
+            papers::delete_under_path(&vault, &first.path).unwrap();
+            fs::remove_dir_all(vault.join(&first.path)).unwrap();
+            assert!(created_titles(&vault, dedupe, &items[1..]).await.is_empty());
+
+            let _ = fs::remove_dir_all(&vault);
+        }
+    }
+
+    #[tokio::test]
+    async fn by_identifiers_keeps_papers_of_one_proceedings_apart() {
+        let vault = tmp_vault("shared-isbn");
+        let items = &items_with_shared_ids()[..4];
+        for expected in [CommitStatus::Created, CommitStatus::Deduped] {
+            for item in items {
+                let res = commit_item(&vault, DedupePolicy::ByIdentifiers, item).await;
+                assert_eq!(res.status, expected, "{item}");
+                assert_eq!(res.title, item["title"].as_str().unwrap());
+            }
+        }
 
         let _ = fs::remove_dir_all(&vault);
     }

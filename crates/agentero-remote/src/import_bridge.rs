@@ -11,10 +11,10 @@ use agentero_core::features::paper::import::{
 };
 use agentero_core::features::paper::import::{
     map_zotero_item_to_record, normalize_parent_dir, preflight_identifier_batch, resolve_metadata,
-    translator_import_items, ImportLocalPdfArgs, ImportLocalPdfResult, LocalPdfImportEntry,
-    LookupImportArgs, LookupImportBatchArgs, LookupImportBatchResult, LookupImportResult,
-    NoteShellMode, PaperImportArgs, PaperImportResult, PreparationPlan, SkillBatchMode,
-    DEFAULT_TRANSLATOR_BASE_URL,
+    separate_shared_id, translator_import_items, ImportLocalPdfArgs, ImportLocalPdfResult,
+    LocalPdfImportEntry, LookupImportArgs, LookupImportBatchArgs, LookupImportBatchResult,
+    LookupImportResult, NoteShellMode, PaperImportArgs, PaperImportResult, PreparationPlan,
+    SkillBatchMode, DEFAULT_TRANSLATOR_BASE_URL,
 };
 use agentero_core::fs::{VaultFs, WriteOpts};
 use async_trait::async_trait;
@@ -370,7 +370,8 @@ async fn import_one_zotero_item_remote(
     item: &serde_json::Value,
     note_mode: NoteShellMode,
 ) -> Result<Option<(String, String)>, AppError> {
-    let meta = map_zotero_item_to_record(item)?;
+    let mut meta = map_zotero_item_to_record(item)?;
+    separate_shared_id(&session.work_root, &mut meta)?;
     let base_id = meta.id.clone();
     if base_id.is_empty() {
         return Err(AppError::message("imported item has empty id"));
@@ -506,5 +507,37 @@ impl RemoteImportOps for RemoteRegistry {
     ) -> Result<PaperImportResult, AppError> {
         let session = self.get(session_id).await?;
         import_catalog_remote(session, args, note_mode).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RemoteRegistry, LOCAL_SIM_HOST};
+
+    #[tokio::test]
+    async fn remote_import_keeps_papers_sharing_an_isbn() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = RemoteRegistry::new();
+        let info = registry
+            .connect(LOCAL_SIM_HOST, None, &root.path().to_string_lossy())
+            .await
+            .unwrap();
+        let session = registry.get(&info.session_id).await.unwrap();
+        for created in [true, false] {
+            for title in ["Paper on Serverless Computing", "Paper on File Systems"] {
+                let item = serde_json::json!({ "title": title, "ISBN": "9781939133410" });
+                let imported = import_one_zotero_item_remote(
+                    session.clone(),
+                    "papers",
+                    &item,
+                    NoteShellMode::TitleOnly,
+                )
+                .await
+                .unwrap();
+                assert_eq!(imported.is_some(), created, "{title}");
+            }
+        }
+        registry.disconnect(&info.session_id).await.unwrap();
     }
 }

@@ -7,7 +7,7 @@ use crate::features::paper::catalog::papers;
 use crate::features::paper::catalog::papers::is_internal_tag_name;
 use crate::features::paper::import::{
     ensure_paper_assets_with_cookies, has_local_pdf, map_zotero_item_to_record,
-    normalize_parent_dir, write_paper_shell_opts, NoteShellMode,
+    normalize_parent_dir, separate_shared_id, write_paper_shell_opts, NoteShellMode,
 };
 use crate::features::paper::zotero::ZOTERO_INTERNAL_TAG_PREFIX;
 use crate::features::translate::{free_mt_to_zh, looks_mostly_cjk};
@@ -172,6 +172,7 @@ pub async fn import_connector_item_remote_with_cookies(
         .to_string();
 
     let mut meta = connector_paper_meta(item, page_uri)?;
+    separate_shared_id(&session.work_root, &mut meta)?;
 
     let id = meta.id.clone();
     if id.is_empty() {
@@ -784,6 +785,7 @@ async fn import_standalone_remote(
     note_mode: NoteShellMode,
 ) -> Result<ConnectorImportResult, AppError> {
     let parent_rel = normalize_parent_dir(parent_dir)?;
+    separate_shared_id(&session.work_root, &mut meta)?;
     let id = meta.id.clone();
     if id.is_empty() {
         return Err(AppError::message("resolved metadata has empty id"));
