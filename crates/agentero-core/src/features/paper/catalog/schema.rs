@@ -33,6 +33,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Current catalog schema version written to `schema_meta`.
 pub const SCHEMA_VERSION: i32 = 15;
+// Raise only when older clients can no longer safely read AND write.
+const MIN_COMPATIBLE_VERSION: i32 = 15;
 
 const DDL_V1: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -332,7 +334,7 @@ pub fn with_catalog<T>(
 }
 
 /// Migration ladder, applied by [`crate::sqlite::run_migrations`] (per-step
-/// version re-read, stamping, `newer than app` guard).
+/// version re-read, stamping, compatibility check).
 const MIGRATION_STEPS: [MigrationStep; SCHEMA_VERSION as usize] = [
     MigrationStep::batch(1, DDL_V1),
     // SQLite ADD COLUMN is not fully batch-safe across existing cols; the
@@ -412,7 +414,12 @@ pub fn schema_version(conn: &Connection) -> Result<i32, AppError> {
 }
 
 fn set_schema_version(conn: &Connection, version: i32) -> Result<(), AppError> {
-    crate::sqlite::write_schema_version(conn, version, crate::sqlite::DbMsgs::CATALOG)?;
+    crate::sqlite::write_schema_version(
+        conn,
+        version,
+        MIN_COMPATIBLE_VERSION,
+        crate::sqlite::DbMsgs::CATALOG,
+    )?;
     conn.execute(
         "INSERT INTO schema_meta(key, value) VALUES('agentero_app', 'agentero')
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",

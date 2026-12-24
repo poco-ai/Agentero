@@ -119,11 +119,12 @@ impl CatalogMirror {
         let source =
             Connection::open_with_flags(snapshot.path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let version = schema_version(&source)?;
-        if version > SCHEMA_VERSION {
-            return Err(AppError::message(format!(
-                "catalog schema version {version} is newer than this app supports ({SCHEMA_VERSION})"
-            )));
-        }
+        agentero_core::sqlite::check_schema_compatibility(
+            &source,
+            agentero_core::sqlite::DbMsgs::CATALOG,
+            version,
+            SCHEMA_VERSION,
+        )?;
         // Serialize the dirty check and restore with existing catalog readers/writers.
         self.local_digest = with_catalog(root, |_| {
             if Sha256::digest(snapshot_catalog(&self.work_db)?).as_slice() != self.local_digest {
