@@ -488,7 +488,7 @@
 		"downloadPhaseLatexRuntime": "TinyTeX",
 		"downloadPhaseLatexExtract": "Extracting TinyTeX…",
 		"layoutModelDownload": "Download layout model",
-		"layoutModelDetail": "HuggingFace · PP-DocLayoutV3",
+		"layoutModelDetail": "ModelScope → HuggingFace · PP-DocLayoutV3",
 		"layoutAnalysis": "Parse figures, tables, and text",
 		"layoutTranslate": "Translate full text",
 		"layoutTranslateComplete": "Complete missing translations",

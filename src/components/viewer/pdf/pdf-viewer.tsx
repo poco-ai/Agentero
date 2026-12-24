@@ -429,7 +429,7 @@ const PaperPdfViewer = memo(function PaperPdfViewer(props: PdfViewerProps) {
 			...interactive,
 			createPluginRegistration(BookmarkPluginPackage),
 			// Experimental: on-device layout (image/table/formula) via ONNX.
-			// Model lives under XDG cache (startup prefetch: HF).
+			// Model lives under XDG cache (startup prefetch: ModelScope → HF).
 			createPluginRegistration(AiManagerPluginPackage, {
 				runtime: getPdfAiRuntime(),
 			}),

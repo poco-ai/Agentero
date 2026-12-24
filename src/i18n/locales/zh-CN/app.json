@@ -483,7 +483,7 @@
 		"downloadPhaseLatexRuntime": "TinyTeX",
 		"downloadPhaseLatexExtract": "正在解压 TinyTeX…",
 		"layoutModelDownload": "下载版面模型",
-		"layoutModelDetail": "HuggingFace · PP-DocLayoutV3",
+		"layoutModelDetail": "魔搭 → HuggingFace · PP-DocLayoutV3",
 		"layoutAnalysis": "解析插图、表格、文字",
 		"layoutTranslate": "翻译全文",
 		"layoutTranslateComplete": "补全译文",

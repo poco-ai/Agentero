@@ -508,14 +508,14 @@ describe("job task projection", () => {
 		expect(task("job-model-1")?.kind).toBe("modelDownload");
 		expect(task("job-model-1")?.title).toBe("Download layout model");
 		expect(task("job-model-1")?.detail).toBe(
-			"HuggingFace · PP-DocLayoutV3",
+			"ModelScope → HuggingFace · PP-DocLayoutV3",
 		);
 
 		projectJobToBackgroundTask(
-			modelJob({ state: "succeeded", phase: "huggingface · 130 bytes" }),
+			modelJob({ state: "succeeded", phase: "modelscope · 130 bytes" }),
 		);
 		expect(task("job-model-1")?.status).toBe("completed");
-		expect(task("job-model-1")?.detail).toBe("huggingface · 130 bytes");
+		expect(task("job-model-1")?.detail).toBe("modelscope · 130 bytes");
 	});
 
 	it("projects the library-scope kinds onto their legacy rows", () => {

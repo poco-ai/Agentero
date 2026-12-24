@@ -385,7 +385,7 @@ async function buildTextAwareResult(
 
 /**
  * Shared analyze-all-pages runner for toolbar + PdfViewerHandle + figures panel.
- * Awaits Host XDG model ensure (HuggingFace) before analysis.
+ * Awaits Host XDG model ensure (ModelScope → HuggingFace) before analysis.
  */
 export async function runDocumentLayoutAnalysis(
 	scope: LayoutAnalysisScope,
