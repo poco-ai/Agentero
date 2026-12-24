@@ -1,7 +1,7 @@
 ---
 name: agentero-cli
-version: 26
-description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注、笔记与表格。桌面已提供的首条读取命令可直接执行。
+version: 28
+description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注与笔记。桌面已提供的首条读取命令可直接执行。
 ---
 
 # Agentero CLI
@@ -24,7 +24,7 @@ paper relations "<paper>" --direction cited-by --json
 - Use returned `coverage` (including `notes`, `page_count`) and `outline`. Abstract-only evidence supports a limited summary. `--section` accepts exact titles, unique prefixes, and multiple repeated flags in one call. A `section_start` locates the heading only.
 - When supported and granted, use `paper regions "<paper>" --kind table --page 8 --json` or `--kind paragraph`, then verify the region's `read_ref` or `cite`. Without verified layout, use a real passage and skip speculative PDF links.
 - For stale citations, repeat the original search. Use the same arguments and returned cursor to continue. Stop at zero remaining or `budget_exhausted`. On scope errors stay within `details.allowed_commands`. Use `help <cmd> --json` for compact leaf/group discovery (`--full` for the full tree) and `--fields a,b,c` to trim large lists.
-- Use local `search` for evidence. `paper search` goes online. A question about experiment results only needs evidence. For authorized machine and run operations load agentero-experiments, or check leaf help if unavailable.
+- Use local `search` for evidence. `paper search` goes online.
 
 ## Independent use
 
@@ -39,10 +39,9 @@ agentero paper import id 1706.03762 --json
 agentero paper get papers/atlas --json
 agentero read papers/atlas --part notes --json
 agentero paper note append papers/atlas --content "- Key takeaway" --request-id note-atlas-1 --json
-agentero table upsert experiments/results.table.json --json-input '[{"id":"run-0001","fields":{"acc":0.91}}]' --if-revision 4 --dry-run --json
 agentero file remove drafts/obsolete.md --dry-run --json
 ```
 
-Write commands accept either `--input FILE` (`-` for stdin) or inline `--content TEXT` / `--json-input JSON`. Use `--dry-run` to preview destructive changes before applying. For a replacement, pass `--if-revision` from the prior read. Keep the same `--request-id` when retrying an append or row change after a lost response. Result JSON goes to stdout, diagnostics to stderr. Check the exit status before using a result.
+Write commands accept either `--input FILE` (`-` for stdin) or inline `--content TEXT` / `--json-input JSON`. Use `--dry-run` to preview destructive changes before applying. For a replacement, pass `--if-revision` from the prior read. Keep the same `--request-id` when retrying an append after a lost response. Result JSON goes to stdout, diagnostics to stderr. Check the exit status before using a result.
 
 Inside the desktop chat, `agentero app present outputs/comparison.md` publishes an existing file to the current turn. External MCP clients can discover their available operations via `tools/list`; the local CLI works independently.

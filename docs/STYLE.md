@@ -114,7 +114,7 @@ description: 一句话说清这页教什么，命中用户会搜的词
 | `read-and-organize/` | 阅读与批注 | 已完成 |
 | `translate/` | 翻译 | 已完成 |
 | `agents/` | 和 Agent 做研究 | 已完成 |
-| `notes-and-tables/` | 笔记与实验记录 | 已完成 |
+| `notes-and-tables/` | 笔记 | 已完成 |
 | `writing/` | 写作与引用 | 已完成 |
 | `workspace/` | 工作区与效率 | 已完成 |
 | `vault/` | 同步与多设备 | 已完成 |

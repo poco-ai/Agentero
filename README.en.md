@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Read papers, compare evidence, run experiments, and write with your favorite agent. Keep your research files on your own machine.
+  Read papers, compare evidence, and write with your favorite agent. Keep your research files on your own machine.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ### Find papers and compare them with your agent
 
-Discover papers through daily arXiv recommendations, RSS feeds, and citation graphs, or import your Zotero library. Mention [ViT](https://arxiv.org/abs/2010.11929) and [MAE](https://arxiv.org/abs/2111.06377) with `@` in the same prompt. Ask your agent to compare Figure 1 in each paper and identify where mask tokens enter the model.
+Discover papers through daily arXiv recommendations and citation graphs, or import your Zotero library. Mention [ViT](https://arxiv.org/abs/2010.11929) and [MAE](https://arxiv.org/abs/2111.06377) with `@` in the same prompt. Ask your agent to compare Figure 1 in each paper and identify where mask tokens enter the model.
 
 ![The paper library, the MAE paper, and an agent prompt referencing ViT and MAE](.github/readme/workspace.webp)
 
@@ -43,14 +43,6 @@ Embed figures and annotations in your notes. Click an annotation to return to th
 ![A paper alongside notes comparing the two encoders](.github/readme/notes.webp)
 
 </details>
-
-### Compare experimental results
-
-Run experiments locally or over SSH, inspect logs and metrics, and compare runs in a results table.
-
-The dashboard below tracks nine CPU runs. Reducing the patch count from 196 to 49 cut the time for the attention score matrix product from 6.12 to 1.40 µs in this test.
-
-![Local CPU measurements across different sequence lengths](.github/readme/experiment.webp)
 
 ### Write up the results
 

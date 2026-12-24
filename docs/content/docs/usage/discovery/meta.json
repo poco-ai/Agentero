@@ -2,5 +2,5 @@
 	"title": "发现新论文",
 	"collapsible": true,
 	"defaultOpen": false,
-	"pages": ["subscriptions", "ccf-deadlines", "new-citations"]
+	"pages": ["arxiv-daily", "ccf-deadlines", "new-citations"]
 }

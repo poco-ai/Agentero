@@ -12,6 +12,12 @@ brew tap poco-ai/agentero
 brew install agentero
 ```
 
+在任意目录运行 `agentero doctor` 即可检查 Node.js 和 npm 环境、网络连通性及 Agent 的 ACP 连接，无需指定知识库。
+
+桌面端升级文献库后，只要 CLI 支持库里记录的最低兼容版本，就能继续读写。这个版本号指的是数据库结构版本，和 `agentero --version` 显示的软件版本不同。
+
+如果提示数据库版本过高，请更新 CLI。早期 CLI 不识别最低兼容版本，遇到更高版本的库仍会拒绝打开。使用未发布的桌面开发版时，可以在同一份源码的根目录运行 `cargo run -p agentero-cli -- vault info --vault ./research-vault`。
+
 下面三条命令依次查看版本、列出知识库、查看指定知识库的信息（目录换成你自己的）：
 
 ```sh
@@ -49,18 +55,5 @@ agentero paper search "retrieval augmented generation" --plain | head -3 |
 `paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果里附核查报告（`report`），其余格式走联网转换。
 
 `paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时会给出具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试。
-
-## 在终端里用内置 Agent
-
-`agentero agent` 直接跑内置 Agent，模型和密钥沿用桌面端 **设置 → Agent** 里那份。
-
-```sh
-agentero agent -p "这篇论文要解决什么问题？"
-agentero agent sessions
-agentero agent models
-agentero agent config
-```
-
-`-p` 跑一轮就打印答案，加 `--json` 改成逐行事件；`sessions` 列出当前知识库的会话，`models` 列出这家供应商可用的模型，`config` 查看生效的模型配置（不含密钥）。`--acp` 供桌面端和编辑器接入，一般不用自己敲。
 
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。
