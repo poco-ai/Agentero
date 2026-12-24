@@ -647,7 +647,13 @@ export function ZoteroCollectionReferenceRow({
 	depth: number;
 }) {
 	return (
-		<FileTreeFile path={path} name={label} style={treeRowIndentStyle(depth)}>
+		<FileTreeFile
+			path={path}
+			name={label}
+			style={treeRowIndentStyle(depth)}
+			draggable={false}
+			data-tree-reference=""
+		>
 			<FileTreeIcon>
 				<Link2 className="size-4 text-muted-foreground" aria-hidden />
 			</FileTreeIcon>

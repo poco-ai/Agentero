@@ -267,6 +267,7 @@ export function useTreeRows({
 		},
 		[vaultPath],
 	);
+	// Virtual links are never part of a Shift-range file operation.
 	const selectableOrder = useMemo(() => {
 		const out: string[] = [];
 		const walk = (list: FileNode[]) => {
@@ -275,16 +276,12 @@ export function useTreeRows({
 				if (n.kind === "directory" && expanded.has(n.path)) {
 					const kids = visibleChildren(n);
 					if (kids.length) walk(kids);
-					for (const reference of zoteroCollectionReferences.get(n.path) ??
-						[]) {
-						out.push(reference.path);
-					}
 				}
 			}
 		};
 		walk(displayNodes);
 		return out;
-	}, [displayNodes, expanded, zoteroCollectionReferences, visibleChildren]);
+	}, [displayNodes, expanded, visibleChildren]);
 
 	const flatRows = useMemo<FlatRow[]>(() => {
 		// Virtual rows sit at the top: Recycle Bin, then 广场 + its sources.

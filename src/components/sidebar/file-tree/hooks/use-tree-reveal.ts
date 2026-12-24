@@ -3,7 +3,14 @@
  * document and scroll the matching row into view after tree refreshes.
  */
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useReducer,
+	useRef,
+} from "react";
 import { useUiScale } from "@/hooks/use-ui-scale";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
 import { scrollBehavior } from "@/lib/platform/motion";
@@ -14,6 +21,7 @@ import type { FlatRow } from "../types";
 export type TreeReveal = {
 	treeScrollRef: RefObject<HTMLDivElement | null>;
 	rowVirtualizer: Virtualizer<HTMLDivElement, Element>;
+	requestReveal: () => void;
 };
 
 /** Index of the row matching `target`, or -1. */
@@ -150,8 +158,9 @@ export function useTreeReveal({
 	}, [rowVirtualizer, resyncIfEmpty]);
 
 	const pendingRevealPathRef = useRef<string | null>(null);
-	/** Target that armed the current reveal; guards against effect-identity churn. */
-	const armedTargetRef = useRef<string | null>(null);
+	// An explicit "Locate" should work again after collapsing the selected row's parent.
+	const [request, requestReveal] = useReducer((n: number) => n + 1, 0);
+	const armedTargetRef = useRef<{ path: string; request: number } | null>(null);
 	/** Target already scrolled into view; a reveal is spent once it lands. */
 	const revealedTargetRef = useRef<string | null>(null);
 
@@ -160,14 +169,15 @@ export function useTreeReveal({
 	// change arms a reveal, otherwise background import stages would each scroll.
 	useEffect(() => {
 		if (!treeSelectedPath) return;
-		if (armedTargetRef.current === treeSelectedPath) return;
-		armedTargetRef.current = treeSelectedPath;
+		const armed = armedTargetRef.current;
+		if (armed?.path === treeSelectedPath && armed.request === request) return;
+		armedTargetRef.current = { path: treeSelectedPath, request };
 		revealedTargetRef.current = null;
 		// New selection always re-enables auto-reveal (e.g. open paper).
 		suppressAutoRevealRef.current = false;
 		pendingRevealPathRef.current = treeSelectedPath;
 		expandAncestorsOf(treeSelectedPath);
-	}, [treeSelectedPath, expandAncestorsOf, suppressAutoRevealRef]);
+	}, [treeSelectedPath, request, expandAncestorsOf, suppressAutoRevealRef]);
 
 	// After tree refresh (import / rescan), re-queue reveal only when the
 	// selected path is not yet a visible flat row (parents collapsed, or the
@@ -212,7 +222,7 @@ export function useTreeReveal({
 				resyncIfEmpty();
 			});
 		});
-	}, [flatRows, rowVirtualizer, treeSelectedPath, resyncIfEmpty]);
+	}, [flatRows, rowVirtualizer, treeSelectedPath, request, resyncIfEmpty]);
 
-	return { treeScrollRef, rowVirtualizer };
+	return { treeScrollRef, rowVirtualizer, requestReveal };
 }

@@ -2,9 +2,11 @@ import {
 	ArrowDownToLine,
 	Download,
 	Loader2,
+	LocateFixed,
 	Radar,
 	RefreshCw,
 	Trash2,
+	Unlink2,
 } from "lucide-react";
 import { type RefObject, useEffect } from "react";
 import { useTranslation } from "react-i18next";
@@ -86,6 +88,7 @@ export type TreeContextMenuPortalProps = {
 	citingScanBusy: boolean;
 	libraryRescanning?: boolean;
 	canPasteAtTarget: boolean;
+	zoteroReference?: { locate: () => void; remove: () => void };
 	/** Plaza root menu: every source with its current hidden state. */
 	plazaSources?: { source: PlazaSource; hidden: boolean }[];
 	/** Toggle one Plaza source; menu stays open for multi-toggle. */
@@ -132,6 +135,7 @@ export function TreeContextMenuPortal({
 	citingScanBusy,
 	libraryRescanning,
 	canPasteAtTarget,
+	zoteroReference,
 	plazaSources,
 	onTogglePlazaSource,
 	onClose,
@@ -193,6 +197,25 @@ export function TreeContextMenuPortal({
 			window.removeEventListener("resize", close);
 		};
 	}, [menu]);
+
+	if (zoteroReference) {
+		return (
+			<FloatingMenu
+				floatingRef={menuRef}
+				point={{ x: menu.x, y: menu.y }}
+				className="z-50 min-w-48"
+			>
+				<FloatingMenuItem onClick={zoteroReference.locate}>
+					<LocateFixed className="size-3.5 shrink-0" aria-hidden />
+					<span>{t("fileTree.locateOriginalPaper")}</span>
+				</FloatingMenuItem>
+				<FloatingMenuItem onClick={zoteroReference.remove}>
+					<Unlink2 className="size-3.5 shrink-0" aria-hidden />
+					<span>{t("fileTree.removeZoteroReference")}</span>
+				</FloatingMenuItem>
+			</FloatingMenu>
+		);
+	}
 
 	const isTrashMenu = menu.path === TRASH_VIRTUAL_PATH;
 	const isPlazaMenu = menu.path === PLAZA_VIRTUAL_PATH;
