@@ -1,7 +1,7 @@
 /**
- * Readable text for an outline title. Formatting commands unwrap, accents
- * become characters, and every other command stays so icon macros in a
- * heading are not eaten.
+ * Readable text for an outline title or BibTeX field. Formatting commands
+ * unwrap, accents become characters, and every other command stays so icon
+ * macros in a heading are not eaten.
  */
 
 const FORMATTING = new Set([
@@ -141,7 +141,8 @@ function commandName(
 }
 
 function compose(mark: string, base: string): string {
-	const trimmed = base.trim();
+	// TeX puts accents on the dotless letters: \'\i is í.
+	const trimmed = base.trim().replace(/^ı/, "i").replace(/^ȷ/, "j");
 	if (!trimmed) return "";
 	return `${trimmed[0]}${mark}${trimmed.slice(1)}`;
 }
@@ -183,6 +184,12 @@ function readPlain(text: string, stop: number): { value: string; end: number } {
 				}
 			}
 			const base = text[cursor];
+			const dotless = base === "\\" ? commandName(text, cursor + 1) : undefined;
+			if (dotless?.name === "i" || dotless?.name === "j") {
+				value += compose(accent, dotless.name);
+				index = dotless.end;
+				continue;
+			}
 			if (base && !/\s/.test(base)) {
 				value += compose(accent, base);
 				index = cursor + 1;

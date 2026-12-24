@@ -1,7 +1,10 @@
 /**
  * Minimal brace-aware BibTeX parser for editor affordances.
  * Mirrors `crates/agentero-core/.../refs/bib.rs` and adds source ranges.
+ * Field text keeps accents and math, which the Rust side drops.
  */
+
+import { plainTexTitle } from "@/lib/core/plain-title";
 
 export type BibFields = Record<string, string>;
 
@@ -131,7 +134,7 @@ function parseValue(
 		if (c === 0x7b /* { */) {
 			const innerStart = i + 1;
 			const end = skipBalanced(input, innerStart, 0x7d);
-			parts.push(plainFieldText(input.slice(innerStart, end - 1)));
+			parts.push(input.slice(innerStart, end - 1));
 			i = end;
 		} else if (c === 0x22 /* " */) {
 			const innerStart = i + 1;
@@ -139,12 +142,16 @@ function parseValue(
 			let j = innerStart;
 			while (j < n) {
 				const cj = input.charCodeAt(j);
+				if (cj === 0x5c /* \ */) {
+					j += 2;
+					continue;
+				}
 				if (cj === 0x7b) depth += 1;
 				else if (cj === 0x7d) depth = Math.max(0, depth - 1);
 				else if (cj === 0x22 && depth === 0) break;
 				j += 1;
 			}
-			parts.push(plainFieldText(input.slice(innerStart, j)));
+			parts.push(input.slice(innerStart, j));
 			i = Math.min(j + 1, n);
 		} else {
 			const bareStart = i;
@@ -167,16 +174,16 @@ function parseValue(
 
 	// Join first, then fold whitespace the way Rust `parse_value` does via
 	// `strip_tex` → `collapse_ws`: edge spaces on adjacent pieces become one.
-	return [parts.join("").replace(/\s+/g, " ").trim(), i];
+	return [plainFieldText(parts.join("")), i];
 }
 
-/** Drop protection braces and light TeX noise for search queries. */
+/** Resolve LaTeX markup, unescape literals and drop protection braces. */
 function plainFieldText(raw: string): string {
-	return raw
-		.replace(/\{\s*([^{}]*)\s*\}/g, "$1")
-		.replace(/[{}]/g, "")
+	return plainTexTitle(raw)
+		.replace(/\\([%&_$#{} ])|[{}]/g, "$1")
 		.replace(/~/g, " ")
-		.replace(/\s+/g, " ");
+		.replace(/\s+/g, " ")
+		.trim();
 }
 
 /** `i` starts just after the opener; returns index just after the matching closer. */

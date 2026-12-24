@@ -7,7 +7,7 @@
  */
 
 import { joinPath } from "@/lib/core/path";
-import { plainTexTitle } from "@/lib/tex/plain-title";
+import { plainTexTitle } from "@/lib/core/plain-title";
 import { customTexSections } from "@/lib/tex/section-defs";
 
 /**
