@@ -634,9 +634,6 @@
 				"label": "Auto-approve"
 			}
 		},
-		"autoPaperReader": {
-			"label": "Auto paper-reader after import"
-		},
 		"responseLanguage": {
 			"label": "Response language",
 			"auto": "Auto (follow content)",

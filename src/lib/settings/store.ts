@@ -589,9 +589,6 @@ function normalizePartial(
 		merged.pdfHighlightPalette = DEFAULT_SETTINGS.pdfHighlightPalette;
 	}
 	merged.libraryColumns = normalizeLibraryColumns(merged.libraryColumns);
-	if (typeof parsed.autoPaperReader !== "boolean") {
-		merged.autoPaperReader = DEFAULT_SETTINGS.autoPaperReader;
-	}
 	if (typeof parsed.agentPersonalPrompt !== "string") {
 		merged.agentPersonalPrompt = DEFAULT_SETTINGS.agentPersonalPrompt;
 	} else {

@@ -321,7 +321,7 @@ export function InstitutionProxyRow({
 }
 
 /**
- * Shared app-level agent prefs: permission mode, auto paper-reader, response language.
+ * Shared app-level agent prefs: permission mode and response language.
  * Id suffixes keep local vs remote panes unique when both could mount.
  */
 export function AgentCommonRows({
@@ -336,7 +336,6 @@ export function AgentCommonRows({
 }) {
 	const { t } = useTranslation("settings");
 	const permId = `agent-perm${idSuffix}`;
-	const autoId = `agent-auto-paper-reader${idSuffix}`;
 	const langId = `agent-response-language${idSuffix}`;
 
 	return (
@@ -363,13 +362,6 @@ export function AgentCommonRows({
 						</SelectItem>
 					</SelectContent>
 				</Select>
-			</SettingsRow>
-			<SettingsRow label={t("agent.autoPaperReader.label")} htmlFor={autoId}>
-				<Switch
-					id={autoId}
-					checked={settings.autoPaperReader}
-					onCheckedChange={(v) => patch({ autoPaperReader: v })}
-				/>
 			</SettingsRow>
 			<SettingsRow label={t("agent.responseLanguage.label")} htmlFor={langId}>
 				<Select

@@ -230,7 +230,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	wikiEmbedFontSize: DEFAULT_WIKI_EMBED_FONT_SIZE,
 	markdownMaxWidth: DEFAULT_MARKDOWN_MAX_WIDTH,
 	agentPermissionMode: "restricted",
-	autoPaperReader: false,
 	aiResponseLanguage: "auto",
 	agentPersonalPrompt: "",
 	pdfAsk: { ...DEFAULT_PDF_ASK_SETTINGS },

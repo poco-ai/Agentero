@@ -19,7 +19,6 @@ import {
 import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
 import { runLocalActivity } from "@/lib/jobs/tasks";
 import { setLibraryPaperIsRead } from "@/lib/paper/library-store";
-import { loadPaperMetadata } from "@/lib/paper/load-meta";
 import { paperTaskLabel } from "@/lib/paper/task-label";
 import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -62,7 +61,7 @@ export function paperReaderNotesProblem(input: {
 	return null;
 }
 
-/** Prevent concurrent reads of the same paper (auto + manual). */
+/** Prevent concurrent reads of the same paper. */
 const inflightReads = new Set<string>();
 
 /**
@@ -251,52 +250,4 @@ export async function runPaperReaderWorkflow(opts: {
 	} finally {
 		inflightReads.delete(paperRel);
 	}
-}
-
-/**
- * Whether local assets are enough to start paper-reader
- * (TeX, PAPER.md, or PDF — matching skill read order).
- */
-export function paperAssetsReadyForReader(flags: {
-	pdf?: boolean | null;
-	tex?: boolean | null;
-	paperMd?: boolean | null;
-}): boolean {
-	return Boolean(flags.tex || flags.paperMd || flags.pdf);
-}
-
-/**
- * After import / download: if Settings → Agent → auto paper-reader is on,
- * assets are ready, and catalog `is_read` is false, start paper-reader
- * (shows left-bottom progress). Returns true when a run started.
- *
- * Default setting is **off**. Does not throw on skip; rethrows agent/workflow
- * failures so callers can surface errors. Manual runs always use
- * {@link runPaperReaderWorkflow} directly.
- */
-export async function maybeAutoRunPaperReader(opts: {
-	vaultRoot: string;
-	/** Vault-relative paper folder */
-	paperPath: string;
-	/** Caller-known asset flags after ingest */
-	assetsReady: boolean;
-}): Promise<boolean> {
-	if (!opts.assetsReady || !isTauri()) return false;
-	if (!loadSettings().autoPaperReader) return false;
-	const paperRel = opts.paperPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-	if (!paperRel || inflightReads.has(paperRel)) return false;
-
-	const abs = joinVaultPath(opts.vaultRoot, paperRel);
-	try {
-		const meta = await loadPaperMetadata(abs, opts.vaultRoot);
-		if (meta?.is_read === true) return false;
-	} catch {
-		// No catalog row / unreadable — still try (workflow may work; mark may fail)
-	}
-
-	await runPaperReaderWorkflow({
-		vaultRoot: opts.vaultRoot,
-		paperPath: paperRel,
-	});
-	return true;
 }

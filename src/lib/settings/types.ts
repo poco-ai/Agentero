@@ -443,12 +443,6 @@ export type AppSettings = {
 	// Agent (local UI prefs; registry lives in Host agents.json)
 	/** Global permission handling applied to every agent run. */
 	agentPermissionMode: AgentPermissionMode;
-	/**
-	 * After magic-wand import / single-paper Download, auto-run paper-reader
-	 * when assets are ready and catalog `is_read` is false.
-	 * Default **off**; manual runs from the file tree still work.
-	 */
-	autoPaperReader: boolean;
 	/** Language forced onto every agent response and generated notes. */
 	aiResponseLanguage: AiResponseLanguage;
 	/**

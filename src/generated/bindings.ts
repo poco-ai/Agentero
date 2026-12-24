@@ -2252,7 +2252,6 @@ export type AppSettings_Deserialize = {
 	/**  Markdown column max width in CSS px. 0 = full pane. Presets only. */
 	markdownMaxWidth?: number,
 	agentPermissionMode?: string,
-	autoPaperReader?: boolean,
 	aiResponseLanguage?: string,
 	agentPersonalPrompt?: string,
 	pdfAsk?: PdfAskSettings_Deserialize,
@@ -2442,7 +2441,6 @@ export type AppSettings_Serialize = {
 	/**  Markdown column max width in CSS px. 0 = full pane. Presets only. */
 	markdownMaxWidth: number,
 	agentPermissionMode: string,
-	autoPaperReader: boolean,
 	aiResponseLanguage: string,
 	agentPersonalPrompt: string,
 	pdfAsk: PdfAskSettings_Serialize,

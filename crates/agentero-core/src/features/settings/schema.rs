@@ -297,8 +297,6 @@ pub struct AppSettings {
     pub markdown_max_width: u32,
     #[serde(default = "default_permission_mode")]
     pub agent_permission_mode: String,
-    #[serde(default)]
-    pub auto_paper_reader: bool,
     #[serde(default = "default_ai_response_language")]
     pub ai_response_language: String,
     #[serde(default)]
@@ -726,7 +724,6 @@ impl Default for AppSettings {
             wiki_embed_font_size: default_wiki_embed_font_size(),
             markdown_max_width: default_markdown_max_width(),
             agent_permission_mode: default_permission_mode(),
-            auto_paper_reader: false,
             ai_response_language: default_ai_response_language(),
             agent_personal_prompt: String::new(),
             pdf_ask: PdfAskSettings::default(),

@@ -128,7 +128,6 @@ const CATALOG = {
 		{
 			labels: [
 				"agent.permission.label",
-				"agent.autoPaperReader.label",
 				"agent.responseLanguage.label",
 				"agent.personalPrompt.label",
 			],
