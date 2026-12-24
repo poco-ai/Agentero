@@ -805,6 +805,7 @@ export function TextEditor({
 	// PDF card stack); inactive keep-alive panes render no chrome.
 	return (
 		<div
+			data-writing-source={writingSelectionGroup ? "" : undefined}
 			className={`relative flex h-full w-full flex-col overflow-hidden ${className ?? ""}`}
 		>
 			{isTexPath(path) ? (
