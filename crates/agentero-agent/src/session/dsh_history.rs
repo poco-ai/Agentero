@@ -3,35 +3,11 @@
 use super::ReplayBuilder;
 use crate::models::AcpLoadSessionResult;
 use serde_json::Value;
-use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MAX_LOG_BYTES: u64 = 64 * 1024 * 1024;
-
-pub(super) fn home(env: &HashMap<String, String>, cwd: &Path) -> Result<PathBuf, String> {
-    let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    let user_home = env
-        .get(home_key)
-        .filter(|value| !value.trim().is_empty())
-        .map(PathBuf::from)
-        .or_else(dirs::home_dir)
-        .ok_or("Dsh history: cannot locate the user home")?;
-    let root = match env.get("DSH_HOME").filter(|s| !s.trim().is_empty()) {
-        Some(value) if value == "~" => user_home,
-        Some(value) if value.starts_with("~/") || value.starts_with("~\\") => {
-            user_home.join(&value[2..])
-        }
-        Some(value) => PathBuf::from(value),
-        None => user_home.join(".dsh"),
-    };
-    Ok(if root.is_absolute() {
-        root
-    } else {
-        cwd.join(root)
-    })
-}
 
 /// Session roots to search, in order: the released default plus any root
 /// relocation declared by a `session-persistence-jsonl` entry in a home or
@@ -415,18 +391,6 @@ mod tests {
         fs::remove_file(newer).unwrap();
         fs::write(&path, "corrupt").unwrap();
         assert!(load(dir.path(), SID, dir.path()).is_err());
-    }
-
-    #[test]
-    fn home_respects_agent_override_and_node_tilde_and_relative_rules() {
-        let dir = tempfile::tempdir().unwrap();
-        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        let mut env = HashMap::from([(key.to_string(), dir.path().display().to_string())]);
-        assert_eq!(home(&env, dir.path()).unwrap(), dir.path().join(".dsh"));
-        env.insert("DSH_HOME".into(), "~/other".into());
-        assert_eq!(home(&env, dir.path()).unwrap(), dir.path().join("other"));
-        env.insert("DSH_HOME".into(), "relative".into());
-        assert_eq!(home(&env, dir.path()).unwrap(), dir.path().join("relative"));
     }
 
     #[test]

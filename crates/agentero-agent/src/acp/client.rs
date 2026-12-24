@@ -226,6 +226,20 @@ pub(crate) fn to_acp_agent_local(
     if desc.template == crate::models::AgentTemplate::Agentero {
         crate::harness::inject_harness_runtime_env(&mut child_env);
     }
+    // Dsh derives its config root from whatever environment it inherits, so a
+    // GUI launch (Windows has no login shell to fill in a user's export) or a
+    // second CLI installation can read a different root than the desktop app
+    // and than the local history reader (#1429). Pin the root the merged
+    // environment resolves to; an explicit `DSH_HOME` still decides which.
+    if agent_policy(&desc.template).dsh_home_env {
+        if let Some(home) = cwd
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::current_dir().ok())
+            .and_then(|cwd| crate::registry::templates::dsh_home(&child_env, &cwd).ok())
+        {
+            child_env.insert("DSH_HOME".to_string(), home.display().to_string());
+        }
+    }
     let (launch_desc, command) = plan_local_launch(desc, &mut child_env)?;
 
     // Unix agents must not inherit `/` from a Finder-launched app (#570).
@@ -849,6 +863,42 @@ mod launch_planning_tests {
         assert_eq!(command, PathBuf::from(&raw));
         assert_eq!(launch_desc.args, desc.args);
         assert!(!env.contains_key("CODEX_PATH"));
+    }
+
+    /// Dsh derives its config root from the inherited environment, so a
+    /// GUI-launched Agentero (or a second CLI installation) can read a
+    /// different root than the desktop app and than the local history reader
+    /// (#1429). The launch must hand the child one explicit, resolved root.
+    #[test]
+    fn dsh_launch_pins_the_config_root_the_history_reader_resolves() {
+        let vault = tempfile::tempdir().unwrap();
+        let mut desc = descriptor(AgentTemplate::Dsh);
+        let agent = to_acp_agent_local(&desc, Some(vault.path())).unwrap();
+        let resolved =
+            crate::registry::templates::dsh_home(&effective_local_agent_env(&desc), vault.path())
+                .expect("the ambient environment resolves a config root");
+        assert_eq!(
+            agent.config().environment().get("DSH_HOME"),
+            Some(&resolved.display().to_string())
+        );
+
+        // A relative or `~`-prefixed root reaches the child resolved, so the
+        // CLI cannot re-resolve it against a cwd of its own.
+        desc.env
+            .insert("DSH_HOME".to_string(), "relative-root".to_string());
+        let agent = to_acp_agent_local(&desc, Some(vault.path())).unwrap();
+        assert_eq!(
+            agent.config().environment().get("DSH_HOME"),
+            Some(&vault.path().join("relative-root").display().to_string())
+        );
+
+        // Other templates keep the inherited environment untouched.
+        let desc = descriptor(AgentTemplate::Opencode);
+        let agent = to_acp_agent_local(&desc, Some(vault.path())).unwrap();
+        assert_eq!(
+            agent.config().environment().get("DSH_HOME"),
+            effective_local_agent_env(&desc).get("DSH_HOME")
+        );
     }
 
     #[test]
