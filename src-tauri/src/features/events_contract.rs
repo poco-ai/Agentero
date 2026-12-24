@@ -9,16 +9,6 @@ pub struct JobOfferEvent(pub crate::features::jobs::JobOfferPayload);
 #[tauri_specta(event_name = "job:changed")]
 pub struct JobChangedEvent(pub crate::features::jobs::JobChangedPayload);
 
-/// One lab run updated (new metrics or terminal status).
-#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "lab:run-updated")]
-pub struct LabRunUpdatedEvent(pub crate::features::experiments::service::LabRunUpdatedPayload);
-
-/// Terminal run wakeup briefing for Copilot / AutoResearch loops.
-#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "lab:wakeup")]
-pub struct LabWakeupEvent(pub crate::features::experiments::service::LabWakeupPayload);
-
 /// Shared payload for `job:completed` and `job:failed`.
 #[derive(Clone, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

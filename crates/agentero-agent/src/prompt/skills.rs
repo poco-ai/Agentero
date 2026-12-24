@@ -35,10 +35,7 @@ pub fn skill_mention_style(template: &AgentTemplate) -> SkillMentionStyle {
         AgentTemplate::CodexAcp => SkillMentionStyle::Dollar,
         // pi-acp exposes skills as `/skill:<name>`, so a bare `/<name>` would name a
         // command that does not exist; built-in Zhihu has no skill mechanism at all.
-        // The Agentero harness indexes Vault skills itself and reads them on demand.
-        AgentTemplate::Pi | AgentTemplate::Zhihu | AgentTemplate::Agentero => {
-            SkillMentionStyle::InjectedOnly
-        }
+        AgentTemplate::Pi | AgentTemplate::Zhihu => SkillMentionStyle::InjectedOnly,
         // All other agents use slash-style skill mentions when advertised natively.
         AgentTemplate::ClaudeAcp
         | AgentTemplate::AntigravityAcp

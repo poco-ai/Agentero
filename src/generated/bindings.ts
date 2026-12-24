@@ -119,11 +119,6 @@ export const commands = {
 	 * cooperative cancel via `agent_lifecycle_cancel`.
 	 */
 	doctorInstallNode: (taskId: string | null, options?: InvokeOptions) => typedError<NodeInstallResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_install_node", { taskId }, options)),
-	/**
-	 * Re-probe every registered Agent over ACP and return classified failures.
-	 * Can take up to ~30s per slow agent (probes run with limited concurrency).
-	 */
-	doctorCheckAgents: (options?: InvokeOptions) => typedError<AgentAcpDiagnostic_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check_agents", undefined, options)),
 	/** Open the template-owned CLI login command in a confirm-to-run terminal. */
 	doctorOpenAgentLoginTerminal: (templateId: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_open_agent_login_terminal", { templateId }, options)),
 	/**
@@ -209,26 +204,6 @@ export const commands = {
 	jobActiveSnapshot: (options?: InvokeOptions) => typedError<ActiveJobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_active_snapshot", undefined, options)),
 	jobList: (args: JobListArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("job_list", { args }, options)),
 	jobReadResult: (jobId: string, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_read_result", { jobId }, options)),
-	labMachinesList: (vault: string | null, options?: InvokeOptions) => typedError<MachineConfig_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_machines_list", { vault }, options)),
-	labMachineSave: (machine: MachineConfig_Deserialize, options?: InvokeOptions) => typedError<MachineConfig_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_save", { machine }, options)),
-	labMachineRemove: (id: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_remove", { id }, options)),
-	labMachineProbe: (vault: string | null, machineId: string, options?: InvokeOptions) => typedError<MachineProbe_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_probe", { vault, machineId }, options)),
-	labMachineExec: (args: LabMachineExecArgs_Deserialize, options?: InvokeOptions) => typedError<ExecOutput, ErrorBody_Serialize>(__TAURI_INVOKE("lab_machine_exec", { args }, options)),
-	labCampaignsList: (vault: string, options?: InvokeOptions) => typedError<CampaignRecord_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaigns_list", { vault }, options)),
-	labCampaignGet: (vault: string, campaignId: string, options?: InvokeOptions) => typedError<LabCampaignDetail_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_get", { vault, campaignId }, options)),
-	labCampaignCreate: (args: LabCreateCampaignArgs_Deserialize, options?: InvokeOptions) => typedError<CampaignRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_create", { args }, options)),
-	labCampaignUpdate: (args: LabUpdateCampaignArgs_Deserialize, options?: InvokeOptions) => typedError<CampaignRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_update", { args }, options)),
-	labCampaignDelete: (vault: string, campaignId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("lab_campaign_delete", { vault, campaignId }, options)),
-	labRunPropose: (args: LabProposeRunArgs_Deserialize, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_propose", { args }, options)),
-	labRunStart: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_start", { args }, options)),
-	labRunList: (vault: string, campaignId: string | null, options?: InvokeOptions) => typedError<RunRecord_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_list", { vault, campaignId }, options)),
-	labRunMetrics: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<MetricPoint_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_metrics", { args }, options)),
-	labRunLogs: (args: LabRunLogsArgs_Deserialize, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_logs", { args }, options)),
-	labRunCancel: (args: LabRunKeyArgs, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_cancel", { args }, options)),
-	labRunDecide: (args: LabRunDecideArgs_Deserialize, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_run_decide", { args }, options)),
-	labMetricLog: (args: LabMetricLogArgs, options?: InvokeOptions) => typedError<RunRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("lab_metric_log", { args }, options)),
-	labStartPolling: (vault: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("lab_start_polling", { vault }, options)),
-	labStopPolling: (vault: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("lab_stop_polling", { vault }, options)),
 	/** Delete generated layout/paper parse artifacts for every paper in the vault. */
 	clearParseResults: (args: ClearParseResultsArgs, options?: InvokeOptions) => typedError<ClearParseResultsResult, ErrorBody_Serialize>(__TAURI_INVOKE("clear_parse_results", { args }, options)),
 	/**
@@ -275,14 +250,6 @@ export const commands = {
 	 * library papers, paper-attached notes, and co-cited unimported ghost papers).
 	 */
 	vaultGraphSnapshot: (args: VaultGraphSnapshotArgs_Deserialize, options?: InvokeOptions) => typedError<VaultGraphSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_graph_snapshot", { args }, options)),
-	doctorCheck: (args: DoctorCheckArgs, options?: InvokeOptions) => typedError<DoctorReport_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_check", { args }, options)),
-	doctorApplyAliases: (args: DoctorApplyAliasesArgs_Deserialize, options?: InvokeOptions) => typedError<AliasRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_apply_aliases", { args }, options)),
-	doctorIgnoreAliases: (args: DoctorIgnoreAliasesArgs_Deserialize, options?: InvokeOptions) => typedError<DoctorVaultState_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_ignore_aliases", { args }, options)),
-	doctorSetDirtyPaths: (args: DoctorSetDirtyPathsArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_set_dirty_paths", { args }, options)),
-	doctorPlanWikilinks: (args: DoctorPlanWikilinksArgs, options?: InvokeOptions) => typedError<WikilinkRepairPlan_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_plan_wikilinks", { args }, options)),
-	doctorApplyWikilinks: (args: DoctorApplyWikilinksArgs_Deserialize, options?: InvokeOptions) => typedError<WikilinkRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_apply_wikilinks", { args }, options)),
-	doctorApplyVisualMarks: (args: DoctorApplyVisualMarksArgs_Deserialize, options?: InvokeOptions) => typedError<VisualMarkRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_apply_visual_marks", { args }, options)),
-	doctorFixCatalogDuplicates: (args: DoctorFixCatalogDuplicatesArgs, options?: InvokeOptions) => typedError<DuplicateRepairResult, ErrorBody_Serialize>(__TAURI_INVOKE("doctor_fix_catalog_duplicates", { args }, options)),
 	/** Create / scaffold a Agentero vault at the given absolute path. */
 	vaultCreate: (path: string, locale: string | null, options?: InvokeOptions) => typedError<CreateVaultResult, ErrorBody_Serialize>(__TAURI_INVOKE("vault_create", { path, locale }, options)),
 	vaultCommitText: (path: string, expected: string | null, content: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("vault_commit_text", { path, expected, content }, options)),
@@ -559,38 +526,15 @@ export const commands = {
 	 * run on the main thread (Windows UI message pump).
 	 */
 	vaultSearch: (args: VaultSearchArgs_Deserialize, options?: InvokeOptions) => typedError<VaultSearchResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_search", { args }, options)),
-	/**
-	 * Walk the vault for research tables. See `research_table::lookup`.
-	 *
-	 * Async + `run_blocking`: the walk reads table files and must not run on the
-	 * main thread (Windows UI message pump).
-	 */
-	researchTableList: (args: ResearchTableListArgs, options?: InvokeOptions) => typedError<ResearchTableListResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("research_table_list", { args }, options)),
-	/** Notes that embed a research table by path or id. */
-	researchTableBacklinks: (args: ResearchTableBacklinkArgs_Deserialize, options?: InvokeOptions) => typedError<ResearchTableBacklinkResult, ErrorBody_Serialize>(__TAURI_INVOKE("research_table_backlinks", { args }, options)),
-	/** Run one read-only DuckDB SQL statement over the vault's research tables. */
-	analyticsQuery: (args: AnalyticsQueryArgs_Deserialize, options?: InvokeOptions) => typedError<AnalyticsQueryResult, ErrorBody_Serialize>(__TAURI_INVOKE("analytics_query", { args }, options)),
-	/** Export one research table to a new vault-relative Parquet file. */
-	analyticsExport: (args: AnalyticsExportArgs, options?: InvokeOptions) => typedError<AnalyticsExportResult, ErrorBody_Serialize>(__TAURI_INVOKE("analytics_export", { args }, options)),
 	activityRecordEvents: (args: ActivityRecordArgs_Deserialize, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("activity_record_events", { args }, options)),
 	usageClear: (args: UsageClearArgs_Deserialize, options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("usage_clear", { args }, options)),
 	usageBoardQuery: (args: UsageBoardArgs, options?: InvokeOptions) => typedError<UsageBoard_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("usage_board_query", { args }, options)),
 	feedbackSubmit: (args: FeedbackSubmitArgs_Deserialize, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("feedback_submit", { args }, options)),
 	logsClear: (options?: InvokeOptions) => typedError<number, ErrorBody_Serialize>(__TAURI_INVOKE("logs_clear", undefined, options)),
-	feedsList: (options?: InvokeOptions) => typedError<FeedList_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_list", undefined, options)),
-	feedsAdd: (args: FeedsAddArgs_Deserialize, options?: InvokeOptions) => typedError<FeedSub_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_add", { args }, options)),
-	feedsRemove: (args: FeedsIdArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_remove", { args }, options)),
-	feedsRename: (args: FeedsRenameArgs, options?: InvokeOptions) => typedError<FeedSub_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_rename", { args }, options)),
-	feedsRefresh: (args: FeedsRefreshArgs_Deserialize, options?: InvokeOptions) => typedError<FeedRefreshResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_refresh", { args }, options)),
-	feedsItems: (args: FeedsItemsArgs_Deserialize, options?: InvokeOptions) => typedError<FeedItemsPage_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_items", { args }, options)),
-	feedsSetRead: (args: FeedsSetReadArgs, options?: InvokeOptions) => typedError<FeedItem_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_set_read", { args }, options)),
-	feedsMarkImported: (args: FeedsIdArgs, options?: InvokeOptions) => typedError<FeedItem_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_mark_imported", { args }, options)),
 	paperPwcImport: (args: PwcImportArgs_Deserialize, options?: InvokeOptions) => typedError<PaperCommitResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_pwc_import", { args }, options)),
 	plazaScratchPrepare: (args: PlazaScratchPrepareArgs, options?: InvokeOptions) => typedError<PlazaScratchEntry_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("plaza_scratch_prepare", { args }, options)),
 	plazaScratchStats: (options?: InvokeOptions) => typedError<ScratchStats, ErrorBody_Serialize>(__TAURI_INVOKE("plaza_scratch_stats", undefined, options)),
 	plazaScratchClear: (options?: InvokeOptions) => typedError<ScratchClearResult, ErrorBody_Serialize>(__TAURI_INVOKE("plaza_scratch_clear", undefined, options)),
-	feedsSetPinned: (args: FeedsSetPinnedArgs, options?: InvokeOptions) => typedError<FeedSub_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_set_pinned", { args }, options)),
-	feedsResolveBody: (args: FeedsIdArgs, options?: InvokeOptions) => typedError<FeedItem_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("feeds_resolve_body", { args }, options)),
 	/**
 	 * Rank today's arXiv papers against the Vault library.
 	 *
@@ -713,11 +657,6 @@ export const commands = {
 	 * them on the next turn too.
 	 */
 	agentPiProjectTrustGrant: (agentId: string, vaultPath: string, options?: InvokeOptions) => typedError<PiProjectTrustStatus, ErrorBody_Serialize>(__TAURI_INVOKE("agent_pi_project_trust_grant", { agentId, vaultPath }, options)),
-	agentHarnessSettingsGet: (options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_settings_get", undefined, options)),
-	agentHarnessSettingsSet: (patch: HarnessSettingsPatch_Deserialize, options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_settings_set", { patch }, options)),
-	agentHarnessRefreshCredits: (options?: InvokeOptions) => typedError<HarnessSettingsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_refresh_credits", undefined, options)),
-	agentHarnessListModels: (options?: InvokeOptions) => typedError<string[], ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_list_models", undefined, options)),
-	agentHarnessMemoryPaths: (vaultPath: string | null, ensureUserProfile: boolean | null, options?: InvokeOptions) => typedError<HarnessMemoryPathsDto_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("agent_harness_memory_paths", { vaultPath, ensureUserProfile }, options)),
 	remoteConnect: (args: RemoteConnectArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteSessionInfo, ErrorBody_Serialize>(__TAURI_INVOKE("remote_connect", { args }, options)),
 	/** Detect the remote OS, CLI/agent runtimes and the login home. */
 	remoteProbe: (args: RemoteProbeArgs_Deserialize, options?: InvokeOptions) => typedError<RemoteProbeResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("remote_probe", { args }, options)),
@@ -1050,8 +989,6 @@ export const events = {
 	jobFailed: makeEvent<JobFailedEvent_Serialize, JobFailedEvent_Deserialize>("job:failed"),
 	jobOffer: makeEvent<JobOfferEvent_Serialize, JobOfferEvent_Deserialize>("job:offer"),
 	jobProgress: makeEvent<JobProgressEvent_Serialize, JobProgressEvent_Deserialize>("job:progress"),
-	labRunUpdated: makeEvent<LabRunUpdatedEvent_Serialize, LabRunUpdatedEvent_Deserialize>("lab:run-updated"),
-	labWakeup: makeEvent<LabWakeupEvent_Serialize, LabWakeupEvent_Deserialize>("lab:wakeup"),
 	layoutRemoteProgress: makeEvent<LayoutRemoteProgressEvent_Serialize, LayoutRemoteProgressEvent_Deserialize>("layout-remote:progress"),
 	layoutChromeChanged: makeEvent<LayoutChromeChangedEvent_Serialize, LayoutChromeChangedEvent_Deserialize>("layout:chrome-changed"),
 	mcpStatus: makeEvent<McpStatusEvent_Serialize, McpStatusEvent_Deserialize>("mcp:status"),
@@ -1147,8 +1084,6 @@ export type AcpDeleteSessionResult_Serialize = {
 	deletedOnAgent: boolean,
 	agentError?: string,
 };
-
-export type AcpFailureCategory = "command-missing" | "not-logged-in" | "timeout" | "spawn-failed" | "protocol-failed" | "unknown";
 
 /**  Response for `agent_fork_session`. */
 export type AcpForkSessionResult = AcpForkSessionResult_Serialize | AcpForkSessionResult_Deserialize;
@@ -1335,59 +1270,6 @@ export type ActivityRecordArgs_Deserialize = {
 export type ActivityRecordArgs_Serialize = {
 	events: UsageRecord_Serialize[],
 };
-
-export type AgentAcpDiagnostic = AgentAcpDiagnostic_Serialize | AgentAcpDiagnostic_Deserialize;
-
-export type AgentAcpDiagnostic_Deserialize = {
-	agentId: string,
-	name: string,
-	template: AgentTemplate,
-	command: string,
-	/**  Agent host CLI (`detect_command`), when distinct from the ACP entrypoint. */
-	agentCommand?: string | null,
-	/**  Host CLI OAuth/login command from the built-in template. */
-	loginCommand?: string | null,
-	agentPath?: string | null,
-	agentVersion?: string | null,
-	/**  ACP entrypoint resolved path (`command`). */
-	resolvedPath?: string | null,
-	/**  ACP entrypoint `--version` output (not the ACP protocol version). */
-	acpVersion?: string | null,
-	ok: boolean,
-	failureCategory?: AcpFailureCategory | null,
-	error?: string | null,
-	authStatus: AgentAuthStatus,
-	agentName?: string | null,
-	protocolVersion?: string | null,
-	probedAt?: string | null,
-};
-
-export type AgentAcpDiagnostic_Serialize = {
-	agentId: string,
-	name: string,
-	template: AgentTemplate,
-	command: string,
-	/**  Agent host CLI (`detect_command`), when distinct from the ACP entrypoint. */
-	agentCommand?: string,
-	/**  Host CLI OAuth/login command from the built-in template. */
-	loginCommand?: string,
-	agentPath?: string,
-	agentVersion?: string,
-	/**  ACP entrypoint resolved path (`command`). */
-	resolvedPath?: string,
-	/**  ACP entrypoint `--version` output (not the ACP protocol version). */
-	acpVersion?: string,
-	ok: boolean,
-	failureCategory?: AcpFailureCategory,
-	error?: string,
-	authStatus: AgentAuthStatus,
-	agentName?: string,
-	protocolVersion?: string,
-	probedAt?: string,
-};
-
-/**  Login / auth state shown on each Agent Doctor card. */
-export type AgentAuthStatus = "authenticated" | "unauthenticated" | "not-applicable" | "unknown";
 
 /**  Collaboration mode selector (Codex `collaboration_mode`: Default / Plan). */
 export type AgentCollaborationEvent = AgentCollaborationEvent_Serialize | AgentCollaborationEvent_Deserialize;
@@ -1966,13 +1848,7 @@ export type AgentTemplate = "opencode" |
  *  内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
  *  （直答 + 标题检索）。凭证来自 App settings。
  */
-"zhihu" |
-/**
- *  Built-in Agentero Harness: the Rust-native engine shipped inside the
- *  bundled `agentero-cli` sidecar (`agentero-cli agent --acp`). Zero
- *  install; speaks ACP like every other local agent.
- */
-"agentero" | "custom";
+"zhihu" | "custom";
 
 /**  ACP tool call create/update for UI (`Tool` element). */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
@@ -2119,65 +1995,6 @@ export type AgentUserAgentResponse = {
 	userAgentProviderIds: string,
 };
 
-export type AliasDoctorSection = AliasDoctorSection_Serialize | AliasDoctorSection_Deserialize;
-
-export type AliasDoctorSection_Deserialize = {
-	ok: boolean,
-	checkedPapers: number,
-	completePapers: number,
-	candidates: AliasRepairCandidate_Deserialize[],
-	/**  Incomplete paper NOTES paths the user chose to ignore (persisted). */
-	ignoredPaths?: string[],
-	issues: DoctorIssue_Deserialize[],
-};
-
-export type AliasDoctorSection_Serialize = {
-	ok: boolean,
-	checkedPapers: number,
-	completePapers: number,
-	candidates: AliasRepairCandidate_Serialize[],
-	/**  Incomplete paper NOTES paths the user chose to ignore (persisted). */
-	ignoredPaths: string[],
-	issues: DoctorIssue_Serialize[],
-};
-
-export type AliasRepairCandidate = AliasRepairCandidate_Serialize | AliasRepairCandidate_Deserialize;
-
-export type AliasRepairCandidate_Deserialize = {
-	path: string,
-	paperTitle: string,
-	currentAliases: string[],
-	titleAlias: string,
-	shortAlias: string,
-	expectedHash: string,
-	fixable: boolean,
-	selectedByDefault: boolean,
-	reason?: string | null,
-};
-
-export type AliasRepairCandidate_Serialize = {
-	path: string,
-	paperTitle: string,
-	currentAliases: string[],
-	titleAlias: string,
-	shortAlias: string,
-	expectedHash: string,
-	fixable: boolean,
-	selectedByDefault: boolean,
-	reason?: string,
-};
-
-export type AliasRepairChange = {
-	path: string,
-	titleAlias: string,
-	shortAlias: string,
-	expectedHash: string,
-};
-
-export type AliasRepairResult = {
-	updatedPaths: string[],
-};
-
 /**  Account fields safe to show in Settings. No credential. */
 export type AlphaXivAccount = {
 	username: string,
@@ -2282,46 +2099,6 @@ export type AlphaXivSettings_Serialize = {
 	realName: string,
 };
 
-export type AnalyticsExportArgs = {
-	vaultPath: string,
-	path: string,
-	dest: string,
-};
-
-export type AnalyticsExportResult = {
-	path: string,
-	rows: number,
-	revision: string,
-};
-
-export type AnalyticsQueryArgs = AnalyticsQueryArgs_Serialize | AnalyticsQueryArgs_Deserialize;
-
-export type AnalyticsQueryArgs_Deserialize = {
-	vaultPath: string,
-	sql: string,
-	limit?: number | null,
-};
-
-export type AnalyticsQueryArgs_Serialize = {
-	vaultPath: string,
-	sql: string,
-	limit: number | null,
-};
-
-export type AnalyticsQueryResult = {
-	columns: string[],
-	items: { [key in string]: Json }[],
-	truncated: boolean,
-	tables: AnalyticsTableInfo[],
-	loadedRows: number,
-};
-
-export type AnalyticsTableInfo = {
-	table: string,
-	path: string,
-	rows: number,
-};
-
 export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
 
 export type AppSettings_Deserialize = {
@@ -2413,15 +2190,6 @@ export type AppSettings_Deserialize = {
 	terminalApp?: string,
 	/**  PDF navigation: `vertical` | `horizontal` | `paginated`. */
 	pdfScrollStrategy?: string,
-	/**  Enable single-key Vim navigation on PDF reading surfaces. */
-	pdfVimKeys?: boolean,
-	/**
-	 *  Master switch for Vim-style single-key navigation (PDF + list surfaces).
-	 *  Off keeps plain typing and arrow keys only.
-	 */
-	vimMode?: boolean,
-	/**  Enable the ephemeral F-key global element hint overlay. */
-	hintModeEnabled?: boolean,
 	/**  Subtle in-app sound cues (agent attention / turn done / failure). */
 	soundEnabled?: boolean,
 	/**
@@ -2614,15 +2382,6 @@ export type AppSettings_Serialize = {
 	terminalApp: string,
 	/**  PDF navigation: `vertical` | `horizontal` | `paginated`. */
 	pdfScrollStrategy: string,
-	/**  Enable single-key Vim navigation on PDF reading surfaces. */
-	pdfVimKeys: boolean,
-	/**
-	 *  Master switch for Vim-style single-key navigation (PDF + list surfaces).
-	 *  Off keeps plain typing and arrow keys only.
-	 */
-	vimMode: boolean,
-	/**  Enable the ephemeral F-key global element hint overlay. */
-	hintModeEnabled: boolean,
 	/**  Subtle in-app sound cues (agent attention / turn done / failure). */
 	soundEnabled: boolean,
 	/**
@@ -2839,8 +2598,6 @@ export type AssetDownloadProgress_Serialize = {
 	currentCount?: number,
 	totalCount?: number,
 };
-
-export type AutonomyMode = "eln" | "copilot" | "autoResearch";
 
 export type BackfillPaper = {
 	path: string,
@@ -3102,64 +2859,6 @@ export type BuiltinProviderStatus = {
 	ocrModel: string,
 };
 
-export type CampaignBudget = CampaignBudget_Serialize | CampaignBudget_Deserialize;
-
-export type CampaignBudget_Deserialize = {
-	maxRuns?: number | null,
-	maxDurationMins?: number | null,
-};
-
-export type CampaignBudget_Serialize = {
-	maxRuns?: number,
-	maxDurationMins?: number,
-};
-
-export type CampaignKind = "ml" | "eln";
-
-export type CampaignRecord = CampaignRecord_Serialize | CampaignRecord_Deserialize;
-
-export type CampaignRecord_Deserialize = {
-	id: string,
-	title: string,
-	goal?: string | null,
-	kind: CampaignKind,
-	autonomy: AutonomyMode,
-	primaryMetric?: PrimaryMetric_Deserialize | null,
-	defaultMachine?: string | null,
-	allowedMachines?: string[],
-	repoPath?: string | null,
-	baseBranch?: string | null,
-	frontierBranch?: string | null,
-	envCmd?: string | null,
-	linkedPapers?: string[],
-	linkedNotes?: string[],
-	budget?: CampaignBudget_Deserialize,
-	agentSessionId?: string | null,
-	createdAt: string,
-	updatedAt: string,
-};
-
-export type CampaignRecord_Serialize = {
-	id: string,
-	title: string,
-	goal?: string,
-	kind: CampaignKind,
-	autonomy: AutonomyMode,
-	primaryMetric?: PrimaryMetric_Serialize,
-	defaultMachine?: string,
-	allowedMachines: string[],
-	repoPath?: string,
-	baseBranch?: string,
-	frontierBranch?: string,
-	envCmd?: string,
-	linkedPapers: string[],
-	linkedNotes: string[],
-	budget: CampaignBudget_Serialize,
-	agentSessionId?: string,
-	createdAt: string,
-	updatedAt: string,
-};
-
 /**  Status for a common agent row in Settings. */
 export type CatalogAcpStatus =
 /**  Detect binary missing. */
@@ -3250,24 +2949,6 @@ export type CatalogDeletePropertyOptionArgs = {
 	vaultPath: string,
 	propertyId: string,
 	optionId: string,
-};
-
-export type CatalogDoctorSection = CatalogDoctorSection_Serialize | CatalogDoctorSection_Deserialize;
-
-export type CatalogDoctorSection_Deserialize = {
-	ok: boolean,
-	schemaVersion?: number | null,
-	expectedSchemaVersion: number,
-	issues: DoctorIssue_Deserialize[],
-	duplicateReport?: DuplicateReport | null,
-};
-
-export type CatalogDoctorSection_Serialize = {
-	ok: boolean,
-	schemaVersion?: number,
-	expectedSchemaVersion: number,
-	issues: DoctorIssue_Serialize[],
-	duplicateReport?: DuplicateReport,
 };
 
 export type CatalogEntry = CatalogEntry_Serialize | CatalogEntry_Deserialize;
@@ -4592,196 +4273,6 @@ export type DictionarySettings_Serialize = {
 	mode: string,
 };
 
-export type DoctorApplyAliasesArgs = DoctorApplyAliasesArgs_Serialize | DoctorApplyAliasesArgs_Deserialize;
-
-export type DoctorApplyAliasesArgs_Deserialize = {
-	vaultPath: string,
-	changes: AliasRepairChange[],
-	dirtyPaths?: string[],
-};
-
-export type DoctorApplyAliasesArgs_Serialize = {
-	vaultPath: string,
-	changes: AliasRepairChange[],
-	dirtyPaths: string[],
-};
-
-export type DoctorApplyVisualMarksArgs = DoctorApplyVisualMarksArgs_Serialize | DoctorApplyVisualMarksArgs_Deserialize;
-
-export type DoctorApplyVisualMarksArgs_Deserialize = {
-	vaultPath: string,
-	changes: VisualMarkRepairChange[],
-	dirtyPaths?: string[],
-};
-
-export type DoctorApplyVisualMarksArgs_Serialize = {
-	vaultPath: string,
-	changes: VisualMarkRepairChange[],
-	dirtyPaths: string[],
-};
-
-export type DoctorApplyWikilinksArgs = DoctorApplyWikilinksArgs_Serialize | DoctorApplyWikilinksArgs_Deserialize;
-
-export type DoctorApplyWikilinksArgs_Deserialize = {
-	vaultPath: string,
-	changes: WikilinkRepairChange[],
-	dirtyPaths?: string[],
-};
-
-export type DoctorApplyWikilinksArgs_Serialize = {
-	vaultPath: string,
-	changes: WikilinkRepairChange[],
-	dirtyPaths: string[],
-};
-
-export type DoctorCheckArgs = {
-	vaultPath: string,
-};
-
-export type DoctorFixCatalogDuplicatesArgs = {
-	vaultPath: string,
-};
-
-export type DoctorIgnoreAliasesArgs = DoctorIgnoreAliasesArgs_Serialize | DoctorIgnoreAliasesArgs_Deserialize;
-
-export type DoctorIgnoreAliasesArgs_Deserialize = {
-	vaultPath: string,
-	paths?: string[],
-	/**  `true` = add to ignore list; `false` = restore (remove from list). */
-	ignore: boolean,
-};
-
-export type DoctorIgnoreAliasesArgs_Serialize = {
-	vaultPath: string,
-	paths: string[],
-	/**  `true` = add to ignore list; `false` = restore (remove from list). */
-	ignore: boolean,
-};
-
-export type DoctorIssue = DoctorIssue_Serialize | DoctorIssue_Deserialize;
-
-export type DoctorIssue_Deserialize = {
-	code: string,
-	message: string,
-	severity: DoctorSeverity,
-	path?: string | null,
-};
-
-export type DoctorIssue_Serialize = {
-	code: string,
-	message: string,
-	severity: DoctorSeverity,
-	path?: string,
-};
-
-export type DoctorPlanWikilinksArgs = {
-	vaultPath: string,
-};
-
-export type DoctorReport = DoctorReport_Serialize | DoctorReport_Deserialize;
-
-export type DoctorReport_Deserialize = {
-	ok: boolean,
-	vault: DoctorSection_Deserialize,
-	catalog: CatalogDoctorSection_Deserialize,
-	wikilinks: WikiCheckResult_Deserialize,
-	aliases: AliasDoctorSection_Deserialize,
-	visualMarks?: VisualMarksDoctorSection_Deserialize,
-};
-
-export type DoctorReport_Serialize = {
-	ok: boolean,
-	vault: DoctorSection_Serialize,
-	catalog: CatalogDoctorSection_Serialize,
-	wikilinks: WikiCheckResult_Serialize,
-	aliases: AliasDoctorSection_Serialize,
-	visualMarks: VisualMarksDoctorSection_Serialize,
-};
-
-export type DoctorSection = DoctorSection_Serialize | DoctorSection_Deserialize;
-
-export type DoctorSection_Deserialize = {
-	ok: boolean,
-	issues: DoctorIssue_Deserialize[],
-};
-
-export type DoctorSection_Serialize = {
-	ok: boolean,
-	issues: DoctorIssue_Serialize[],
-};
-
-export type DoctorSetDirtyPathsArgs = DoctorSetDirtyPathsArgs_Serialize | DoctorSetDirtyPathsArgs_Deserialize;
-
-export type DoctorSetDirtyPathsArgs_Deserialize = {
-	vaultPath: string,
-	dirtyPaths?: string[],
-};
-
-export type DoctorSetDirtyPathsArgs_Serialize = {
-	vaultPath: string,
-	dirtyPaths: string[],
-};
-
-export type DoctorSeverity = "error" | "warning";
-
-/**  Vault-local Doctor preferences (`.agentero/doctor.json`). */
-export type DoctorVaultState = DoctorVaultState_Serialize | DoctorVaultState_Deserialize;
-
-/**  Vault-local Doctor preferences (`.agentero/doctor.json`). */
-export type DoctorVaultState_Deserialize = {
-	/**  Relative `papers/**\/NOTES.md` paths skipped by paper-alias checks. */
-	ignoredAliasPaths?: string[],
-};
-
-/**  Vault-local Doctor preferences (`.agentero/doctor.json`). */
-export type DoctorVaultState_Serialize = {
-	/**  Relative `papers/**\/NOTES.md` paths skipped by paper-alias checks. */
-	ignoredAliasPaths: string[],
-};
-
-/**  A set of catalog rows sharing the same `id` or `path`. */
-export type DuplicateGroup = {
-	kind: DuplicateKind,
-	key: string,
-	rows: DuplicateRow[],
-};
-
-/**  What kind of duplicate was detected. */
-export type DuplicateKind = "id" | "path";
-
-/**
- *  Repair duplicate catalog rows.
- *
- *  For each duplicate `id` group, keeps the canonical row using the same rule
- *  as `list_all_unique_by_id` and deletes the rest. `path` duplicates are
- *  repaired by keeping the row with the newest `updated_at`.
- *
- *  Returns the number of rows removed. Deleted rows whose paper folders still
- *  exist on disk are reported in `removed_paths` so the caller can follow up
- *  manually.
- */
-export type DuplicateRepairResult = {
-	removedRows: number,
-	removedPaths: string[],
-	keptPaths: string[],
-};
-
-/**  Report of duplicate rows in the catalog. */
-export type DuplicateReport = {
-	duplicateIds: DuplicateGroup[],
-	duplicatePaths: DuplicateGroup[],
-	totalDuplicateRows: number,
-};
-
-/**  One row in a duplicate group (lightweight, for diagnostics / repair). */
-export type DuplicateRow = {
-	path: string,
-	id: string,
-	title: string,
-	updatedAt: string,
-	pathExists: boolean,
-};
-
 /**  Form field response: a scalar selection/text or multiple selected values. */
 export type ElicitationFieldValue = string | string[];
 
@@ -4937,15 +4428,6 @@ export type ErrorBody_Serialize = {
  */
 export type ExecHost = "host" | "renderer";
 
-export type ExecOutput = {
-	machineId: string,
-	workdir: string,
-	exitCode: number,
-	stdout: string,
-	stderr: string,
-	locationHeader: string,
-};
-
 export type ExportFontPayload = {
 	path: string,
 	/**  Standard base64 of font bytes (JSON-safe; avoid megabyte number arrays). */
@@ -5053,98 +4535,6 @@ export type ExportSelection_Serialize =
 /**  Explicit vault-relative paper folder paths, in the given order. */
 { kind: "paths"; paths: string[] };
 
-export type FeedItem = FeedItem_Serialize | FeedItem_Deserialize;
-
-export type FeedItem_Deserialize = {
-	id: string,
-	subscriptionId: string,
-	subscriptionTitle: string,
-	title: string,
-	url?: string | null,
-	publishedAt?: string | null,
-	summaryText: string,
-	contentHtml?: string | null,
-	paperUrl?: string | null,
-	importedAt?: string | null,
-	readAt?: string | null,
-	bodyMarkdown?: string | null,
-};
-
-export type FeedItem_Serialize = {
-	id: string,
-	subscriptionId: string,
-	subscriptionTitle: string,
-	title: string,
-	url: string | null,
-	publishedAt: string | null,
-	summaryText: string,
-	contentHtml: string | null,
-	paperUrl: string | null,
-	importedAt: string | null,
-	readAt: string | null,
-	bodyMarkdown: string | null,
-};
-
-export type FeedItemsPage = FeedItemsPage_Serialize | FeedItemsPage_Deserialize;
-
-export type FeedItemsPage_Deserialize = {
-	items: FeedItem_Deserialize[],
-};
-
-export type FeedItemsPage_Serialize = {
-	items: FeedItem_Serialize[],
-};
-
-export type FeedList = FeedList_Serialize | FeedList_Deserialize;
-
-export type FeedList_Deserialize = {
-	subscriptions: FeedSub_Deserialize[],
-};
-
-export type FeedList_Serialize = {
-	subscriptions: FeedSub_Serialize[],
-};
-
-export type FeedRefreshResult = FeedRefreshResult_Serialize | FeedRefreshResult_Deserialize;
-
-export type FeedRefreshResult_Deserialize = {
-	subscriptions: FeedSub_Deserialize[],
-	fetched: number,
-	failed: number,
-};
-
-export type FeedRefreshResult_Serialize = {
-	subscriptions: FeedSub_Serialize[],
-	fetched: number,
-	failed: number,
-};
-
-export type FeedSub = FeedSub_Serialize | FeedSub_Deserialize;
-
-export type FeedSub_Deserialize = {
-	id: string,
-	url: string,
-	title: string,
-	addedAt: string,
-	lastFetchedAt?: string | null,
-	lastError?: string | null,
-	itemCount: number,
-	pinned: boolean,
-	pinnedAt?: string | null,
-};
-
-export type FeedSub_Serialize = {
-	id: string,
-	url: string,
-	title: string,
-	addedAt: string,
-	lastFetchedAt: string | null,
-	lastError: string | null,
-	itemCount: number,
-	pinned: boolean,
-	pinnedAt: string | null,
-};
-
 export type FeedbackSubmitArgs = FeedbackSubmitArgs_Serialize | FeedbackSubmitArgs_Deserialize;
 
 export type FeedbackSubmitArgs_Deserialize = {
@@ -5159,67 +4549,6 @@ export type FeedbackSubmitArgs_Serialize = {
 	message: string,
 	contact: string | null,
 	locale: string,
-};
-
-export type FeedsAddArgs = FeedsAddArgs_Serialize | FeedsAddArgs_Deserialize;
-
-export type FeedsAddArgs_Deserialize = {
-	url: string,
-	title?: string | null,
-};
-
-export type FeedsAddArgs_Serialize = {
-	url: string,
-	title: string | null,
-};
-
-export type FeedsIdArgs = {
-	id: string,
-};
-
-export type FeedsItemsArgs = FeedsItemsArgs_Serialize | FeedsItemsArgs_Deserialize;
-
-export type FeedsItemsArgs_Deserialize = {
-	subscriptionId?: string | null,
-	filter?: string | null,
-	limit?: number | null,
-	beforePublishedAt?: string | null,
-	beforeId?: string | null,
-};
-
-export type FeedsItemsArgs_Serialize = {
-	subscriptionId: string | null,
-	filter: string | null,
-	limit: number | null,
-	beforePublishedAt: string | null,
-	beforeId: string | null,
-};
-
-export type FeedsRefreshArgs = FeedsRefreshArgs_Serialize | FeedsRefreshArgs_Deserialize;
-
-export type FeedsRefreshArgs_Deserialize = {
-	id?: string | null,
-	staleOnly?: boolean,
-};
-
-export type FeedsRefreshArgs_Serialize = {
-	id: string | null,
-	staleOnly: boolean,
-};
-
-export type FeedsRenameArgs = {
-	id: string,
-	title: string,
-};
-
-export type FeedsSetPinnedArgs = {
-	id: string,
-	pinned: boolean,
-};
-
-export type FeedsSetReadArgs = {
-	id: string,
-	read: boolean,
 };
 
 /**  Payload for the `vault:file-changed` event (consumed by the renderer). */
@@ -5302,129 +4631,10 @@ export type FsDirEntry = {
 	path: string,
 };
 
-export type GpuInfo = {
-	index: number,
-	name: string,
-	memTotalMb: number,
-	memUsedMb: number,
-	utilPct: number,
-};
-
 export type GraphApplyPathsArgs = {
 	vaultPath: string,
 	/**  Absolute or vault-relative files and paper folders to fold into the index. */
 	paths: string[],
-};
-
-export type HarnessMemoryPathsDto = HarnessMemoryPathsDto_Serialize | HarnessMemoryPathsDto_Deserialize;
-
-export type HarnessMemoryPathsDto_Deserialize = {
-	userProfile: string,
-	userProfileExists: boolean,
-	workspaceMemory?: string | null,
-	workspaceMemoryExists: boolean,
-	memoryDir?: string | null,
-};
-
-export type HarnessMemoryPathsDto_Serialize = {
-	userProfile: string,
-	userProfileExists: boolean,
-	workspaceMemory: string | null,
-	workspaceMemoryExists: boolean,
-	memoryDir: string | null,
-};
-
-export type HarnessPresetDto = {
-	id: string,
-	name: string,
-	/**  UI category: `cloud` | `international` | `china` | `local` | `custom`. */
-	category: string,
-	protocol: string,
-	defaultBaseUrl: string,
-	defaultModel: string,
-	requiresApiKey: boolean,
-	isCustom: boolean,
-	hasApiKey: boolean,
-};
-
-export type HarnessProviderConfigDto = {
-	/**  Redacted (`*`-mask) over IPC when non-empty. */
-	apiKey: string,
-	baseUrl: string,
-	model: string,
-	protocol: string,
-	displayName: string,
-	isCustom: boolean,
-};
-
-export type HarnessSettingsDto = HarnessSettingsDto_Serialize | HarnessSettingsDto_Deserialize;
-
-export type HarnessSettingsDto_Deserialize = {
-	provider: string,
-	model: string,
-	fastModel: string,
-	visionModel: string,
-	approvalMode: string,
-	providers: { [key in string]: HarnessProviderConfigDto },
-	presets: HarnessPresetDto[],
-	accountSignedIn: boolean,
-	creditsProvisioned: boolean,
-	creditsDefaultModel?: string | null,
-};
-
-export type HarnessSettingsDto_Serialize = {
-	provider: string,
-	model: string,
-	fastModel: string,
-	visionModel: string,
-	approvalMode: string,
-	providers: { [key in string]: HarnessProviderConfigDto },
-	presets: HarnessPresetDto[],
-	accountSignedIn: boolean,
-	creditsProvisioned: boolean,
-	creditsDefaultModel: string | null,
-};
-
-export type HarnessSettingsPatch = HarnessSettingsPatch_Serialize | HarnessSettingsPatch_Deserialize;
-
-export type HarnessSettingsPatch_Deserialize = {
-	provider?: string | null,
-	model?: string | null,
-	fastModel?: string | null,
-	visionModel?: string | null,
-	approvalMode?: string | null,
-	/**  Target provider entry under `providers` when patching credentials/URL. */
-	providerId?: string | null,
-	/**  Plaintext secret, `*`-mask (unchanged), or `""` (clear). */
-	apiKey?: string | null,
-	baseUrl?: string | null,
-	providerModel?: string | null,
-	/**  Wire protocol override (`openai-chat` | `openai-responses` | `anthropic` | `gemini`). */
-	protocol?: string | null,
-	/**  Friendly display name for custom providers. */
-	displayName?: string | null,
-	/**  Remove a user-defined custom provider by ID. */
-	deleteProvider?: string | null,
-};
-
-export type HarnessSettingsPatch_Serialize = {
-	provider: string | null,
-	model: string | null,
-	fastModel: string | null,
-	visionModel: string | null,
-	approvalMode: string | null,
-	/**  Target provider entry under `providers` when patching credentials/URL. */
-	providerId: string | null,
-	/**  Plaintext secret, `*`-mask (unchanged), or `""` (clear). */
-	apiKey: string | null,
-	baseUrl: string | null,
-	providerModel: string | null,
-	/**  Wire protocol override (`openai-chat` | `openai-responses` | `anthropic` | `gemini`). */
-	protocol: string | null,
-	/**  Friendly display name for custom providers. */
-	displayName: string | null,
-	/**  Remove a user-defined custom provider by ID. */
-	deleteProvider: string | null,
 };
 
 export type HostDoctorReport = HostDoctorReport_Serialize | HostDoctorReport_Deserialize;
@@ -6180,260 +5390,6 @@ Json[] |
 /**  JSON object. */
 { [key in string]: Json };
 
-export type LabCampaignDetail = LabCampaignDetail_Serialize | LabCampaignDetail_Deserialize;
-
-export type LabCampaignDetail_Deserialize = {
-	campaign: CampaignRecord_Deserialize,
-	runs: RunRecord_Deserialize[],
-	resultsTableRel: string,
-	studyNoteRel: string,
-};
-
-export type LabCampaignDetail_Serialize = {
-	campaign: CampaignRecord_Serialize,
-	runs: RunRecord_Serialize[],
-	resultsTableRel: string,
-	studyNoteRel: string,
-};
-
-export type LabCreateCampaignArgs = LabCreateCampaignArgs_Serialize | LabCreateCampaignArgs_Deserialize;
-
-export type LabCreateCampaignArgs_Deserialize = {
-	vault: string,
-	id?: string | null,
-	title: string,
-	goal?: string | null,
-	kind: CampaignKind,
-	autonomy: AutonomyMode,
-	metricName?: string | null,
-	metricDirection?: MetricDirection | null,
-	metricBaseline?: number | null,
-	metricTarget?: number | null,
-	defaultMachine?: string | null,
-	allowedMachines?: string[],
-	repoPath?: string | null,
-	baseBranch?: string | null,
-	envCmd?: string | null,
-	linkedPapers?: string[],
-	linkedNotes?: string[],
-	maxRuns?: number | null,
-	maxDurationMins?: number | null,
-	/**  App locale, used for generated note headings and table titles. */
-	locale?: string | null,
-};
-
-export type LabCreateCampaignArgs_Serialize = {
-	vault: string,
-	id: string | null,
-	title: string,
-	goal: string | null,
-	kind: CampaignKind,
-	autonomy: AutonomyMode,
-	metricName: string | null,
-	metricDirection: MetricDirection | null,
-	metricBaseline: number | null,
-	metricTarget: number | null,
-	defaultMachine: string | null,
-	allowedMachines: string[],
-	repoPath: string | null,
-	baseBranch: string | null,
-	envCmd: string | null,
-	linkedPapers: string[],
-	linkedNotes: string[],
-	maxRuns: number | null,
-	maxDurationMins: number | null,
-	/**  App locale, used for generated note headings and table titles. */
-	locale: string | null,
-};
-
-export type LabMachineExecArgs = LabMachineExecArgs_Serialize | LabMachineExecArgs_Deserialize;
-
-export type LabMachineExecArgs_Deserialize = {
-	vault?: string | null,
-	machine: string,
-	workdir?: string | null,
-	env?: string | null,
-	command: string,
-	timeout?: number | null,
-};
-
-export type LabMachineExecArgs_Serialize = {
-	vault: string | null,
-	machine: string,
-	workdir: string | null,
-	env: string | null,
-	command: string,
-	timeout: number | null,
-};
-
-export type LabMetricLogArgs = {
-	vault: string,
-	campaignId: string,
-	runId: string,
-	step: number | null,
-	values: { [key in string]: number | null },
-};
-
-export type LabProposeRunArgs = LabProposeRunArgs_Serialize | LabProposeRunArgs_Deserialize;
-
-export type LabProposeRunArgs_Deserialize = {
-	vault: string,
-	campaignId: string,
-	title: string,
-	hypothesis?: string | null,
-	machineId?: string | null,
-	workdir?: string | null,
-	command?: string | null,
-	gpus?: number,
-	useWorktree?: boolean,
-	params?: { [key in string]: Json },
-};
-
-export type LabProposeRunArgs_Serialize = {
-	vault: string,
-	campaignId: string,
-	title: string,
-	hypothesis: string | null,
-	machineId: string | null,
-	workdir: string | null,
-	command: string | null,
-	gpus: number,
-	useWorktree: boolean,
-	params: { [key in string]: Json },
-};
-
-export type LabRunDecideArgs = LabRunDecideArgs_Serialize | LabRunDecideArgs_Deserialize;
-
-export type LabRunDecideArgs_Deserialize = {
-	vault: string,
-	campaignId: string,
-	runId: string,
-	decision: RunDecision,
-	summary?: string | null,
-};
-
-export type LabRunDecideArgs_Serialize = {
-	vault: string,
-	campaignId: string,
-	runId: string,
-	decision: RunDecision,
-	summary: string | null,
-};
-
-export type LabRunKeyArgs = {
-	vault: string,
-	campaignId: string,
-	runId: string,
-};
-
-export type LabRunLogsArgs = LabRunLogsArgs_Serialize | LabRunLogsArgs_Deserialize;
-
-export type LabRunLogsArgs_Deserialize = {
-	vault: string,
-	campaignId: string,
-	runId: string,
-	lines?: number | null,
-};
-
-export type LabRunLogsArgs_Serialize = {
-	vault: string,
-	campaignId: string,
-	runId: string,
-	lines: number | null,
-};
-
-/**  One lab run updated (new metrics or terminal status). */
-export type LabRunUpdatedEvent = LabRunUpdatedEvent_Serialize | LabRunUpdatedEvent_Deserialize;
-
-/**  One lab run updated (new metrics or terminal status). */
-export type LabRunUpdatedEvent_Deserialize = LabRunUpdatedPayload_Deserialize;
-
-/**  One lab run updated (new metrics or terminal status). */
-export type LabRunUpdatedEvent_Serialize = LabRunUpdatedPayload_Serialize;
-
-export type LabRunUpdatedPayload = LabRunUpdatedPayload_Serialize | LabRunUpdatedPayload_Deserialize;
-
-export type LabRunUpdatedPayload_Deserialize = {
-	vault: string,
-	run: RunRecord_Deserialize,
-	newMetricsCount: number,
-};
-
-export type LabRunUpdatedPayload_Serialize = {
-	vault: string,
-	run: RunRecord_Serialize,
-	newMetricsCount: number,
-};
-
-export type LabUpdateCampaignArgs = LabUpdateCampaignArgs_Serialize | LabUpdateCampaignArgs_Deserialize;
-
-export type LabUpdateCampaignArgs_Deserialize = {
-	vault: string,
-	campaignId: string,
-	title?: string | null,
-	goal?: string | null,
-	autonomy?: AutonomyMode | null,
-	defaultMachine?: string | null,
-	allowedMachines?: string[] | null,
-	repoPath?: string | null,
-	baseBranch?: string | null,
-	envCmd?: string | null,
-	linkedPapers?: string[] | null,
-	linkedNotes?: string[] | null,
-	maxRuns?: number | null,
-	agentSessionId?: string | null,
-};
-
-export type LabUpdateCampaignArgs_Serialize = {
-	vault: string,
-	campaignId: string,
-	title: string | null,
-	goal: string | null,
-	autonomy: AutonomyMode | null,
-	defaultMachine: string | null,
-	allowedMachines: string[] | null,
-	repoPath: string | null,
-	baseBranch: string | null,
-	envCmd: string | null,
-	linkedPapers: string[] | null,
-	linkedNotes: string[] | null,
-	maxRuns: number | null,
-	agentSessionId: string | null,
-};
-
-/**  Terminal run wakeup briefing for Copilot / AutoResearch loops. */
-export type LabWakeupEvent = LabWakeupEvent_Serialize | LabWakeupEvent_Deserialize;
-
-/**  Terminal run wakeup briefing for Copilot / AutoResearch loops. */
-export type LabWakeupEvent_Deserialize = LabWakeupPayload_Deserialize;
-
-/**  Terminal run wakeup briefing for Copilot / AutoResearch loops. */
-export type LabWakeupEvent_Serialize = LabWakeupPayload_Serialize;
-
-export type LabWakeupPayload = LabWakeupPayload_Serialize | LabWakeupPayload_Deserialize;
-
-export type LabWakeupPayload_Deserialize = {
-	vault: string,
-	campaignId: string,
-	campaignTitle: string,
-	runId: string,
-	autonomy: AutonomyMode,
-	status: RunStatus,
-	agentSessionId?: string | null,
-	briefing: string,
-};
-
-export type LabWakeupPayload_Serialize = {
-	vault: string,
-	campaignId: string,
-	campaignTitle: string,
-	runId: string,
-	autonomy: AutonomyMode,
-	status: RunStatus,
-	agentSessionId: string | null,
-	briefing: string,
-};
-
 export type LatexArtifacts = {
 	pdfPath: string,
 	logPath: string,
@@ -7165,74 +6121,6 @@ export type LookupImportResult_Serialize = {
 	recognizePending: boolean,
 };
 
-export type MachineConfig = MachineConfig_Serialize | MachineConfig_Deserialize;
-
-export type MachineConfig_Deserialize = {
-	id: string,
-	label?: string | null,
-	kind: MachineKind,
-	sshHost?: string | null,
-	port?: number | null,
-	identityFile?: string | null,
-	proxyJump?: string | null,
-	tags?: string[],
-	datasets?: string[],
-	defaultWorkdir?: string | null,
-	envCmd?: string | null,
-	note?: string | null,
-	color?: string | null,
-	hardware?: string | null,
-};
-
-export type MachineConfig_Serialize = {
-	id: string,
-	label?: string,
-	kind: MachineKind,
-	sshHost?: string,
-	port?: number,
-	identityFile?: string,
-	proxyJump?: string,
-	tags: string[],
-	datasets: string[],
-	defaultWorkdir?: string,
-	envCmd?: string,
-	note?: string,
-	color?: string,
-	hardware?: string,
-};
-
-export type MachineKind = "local" | "ssh";
-
-export type MachineProbe = MachineProbe_Serialize | MachineProbe_Deserialize;
-
-export type MachineProbe_Deserialize = {
-	machineId: string,
-	online: boolean,
-	at: string,
-	gpus?: GpuInfo[],
-	load1?: number | null,
-	cpus?: number | null,
-	memTotalMb?: number | null,
-	memAvailableMb?: number | null,
-	diskFreeGb?: number | null,
-	diskTotalGb?: number | null,
-	error?: string | null,
-};
-
-export type MachineProbe_Serialize = {
-	machineId: string,
-	online: boolean,
-	at: string,
-	gpus: GpuInfo[],
-	load1?: number | null,
-	cpus?: number,
-	memTotalMb?: number,
-	memAvailableMb?: number,
-	diskFreeGb?: number | null,
-	diskTotalGb?: number | null,
-	error?: string,
-};
-
 /**
  *  The authoritative record a reference matched, for "use the correct
  *  reference" fixes, deep links and (tier 2) evidence full texts.
@@ -7374,22 +6262,6 @@ export type McpTunnelStatus_Serialize = {
 export type MenuInvokedEvent = {
 	action: string,
 	browserFocused: boolean,
-};
-
-export type MetricDirection = "higher" | "lower";
-
-export type MetricPoint = MetricPoint_Serialize | MetricPoint_Deserialize;
-
-export type MetricPoint_Deserialize = {
-	step: number | null,
-	at: string,
-	metrics?: { [key in string]: number | null },
-};
-
-export type MetricPoint_Serialize = {
-	step: number | null,
-	at: string,
-	metrics: { [key in string]: number | null },
 };
 
 /**  Progress event streamed to the UI while a migration runs. */
@@ -8595,22 +7467,6 @@ export type PresentedFile_Serialize = {
 	title: string | null,
 };
 
-export type PrimaryMetric = PrimaryMetric_Serialize | PrimaryMetric_Deserialize;
-
-export type PrimaryMetric_Deserialize = {
-	name: string,
-	direction: MetricDirection,
-	baseline?: number | null,
-	target?: number | null,
-};
-
-export type PrimaryMetric_Serialize = {
-	name: string,
-	direction: MetricDirection,
-	baseline?: number | null,
-	target?: number | null,
-};
-
 export type ProbeEmbeddingArgs = ProbeEmbeddingArgs_Serialize | ProbeEmbeddingArgs_Deserialize;
 
 export type ProbeEmbeddingArgs_Deserialize = {
@@ -9066,10 +7922,10 @@ export type RemoteProbeArgs_Serialize = {
 	proxyJump: string | null,
 };
 
-/**  What one SSH host offers for running experiments. */
+/**  Environment and tools available on an SSH host. */
 export type RemoteProbeResult = RemoteProbeResult_Serialize | RemoteProbeResult_Deserialize;
 
-/**  What one SSH host offers for running experiments. */
+/**  Environment and tools available on an SSH host. */
 export type RemoteProbeResult_Deserialize = {
 	home: string,
 	os: string,
@@ -9081,7 +7937,7 @@ export type RemoteProbeResult_Deserialize = {
 	gitVersion?: string | null,
 };
 
-/**  What one SSH host offers for running experiments. */
+/**  Environment and tools available on an SSH host. */
 export type RemoteProbeResult_Serialize = {
 	home: string,
 	os: string,
@@ -9143,60 +7999,6 @@ export type RemoteWriteTextArgs = {
 };
 
 export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
-
-export type ResearchTableBacklink = {
-	path: string,
-};
-
-export type ResearchTableBacklinkArgs = ResearchTableBacklinkArgs_Serialize | ResearchTableBacklinkArgs_Deserialize;
-
-export type ResearchTableBacklinkArgs_Deserialize = {
-	vaultPath: string,
-	path: string,
-	id?: string | null,
-};
-
-export type ResearchTableBacklinkArgs_Serialize = {
-	vaultPath: string,
-	path: string,
-	id: string | null,
-};
-
-export type ResearchTableBacklinkResult = {
-	notes: ResearchTableBacklink[],
-};
-
-export type ResearchTableListArgs = {
-	vaultPath: string,
-};
-
-export type ResearchTableListResult = ResearchTableListResult_Serialize | ResearchTableListResult_Deserialize;
-
-export type ResearchTableListResult_Deserialize = {
-	tables: ResearchTableSummary_Deserialize[],
-	truncated: boolean,
-};
-
-export type ResearchTableListResult_Serialize = {
-	tables: ResearchTableSummary_Serialize[],
-	truncated: boolean,
-};
-
-export type ResearchTableSummary = ResearchTableSummary_Serialize | ResearchTableSummary_Deserialize;
-
-export type ResearchTableSummary_Deserialize = {
-	path: string,
-	id: string,
-	name: string,
-	idPrefix?: string | null,
-};
-
-export type ResearchTableSummary_Serialize = {
-	path: string,
-	id: string,
-	name: string,
-	idPrefix?: string,
-};
 
 /**  A parsed occurrence enriched with one deterministic resolution result. */
 export type ResolvedLink = ResolvedLink_Serialize | ResolvedLink_Deserialize;
@@ -9302,8 +8104,6 @@ export type RtexStatus_Serialize = {
 	texdir: string | null,
 	error: string | null,
 };
-
-export type RunDecision = "pending" | "keep" | "discard";
 
 export type RunOnceAccepted = {
 	sessionId: string,
@@ -9456,70 +8256,6 @@ export type RunOnceRequest_Serialize = {
 	 */
 	resumeTranscript?: string,
 };
-
-export type RunRecord = RunRecord_Serialize | RunRecord_Deserialize;
-
-export type RunRecord_Deserialize = {
-	id: string,
-	campaignId: string,
-	registryId?: string | null,
-	title: string,
-	hypothesis?: string | null,
-	machineId: string,
-	workdir?: string | null,
-	command?: string | null,
-	gpus?: number,
-	useWorktree?: boolean,
-	branch?: string | null,
-	baseCommit?: string | null,
-	finalCommit?: string | null,
-	remoteRunDir?: string | null,
-	pid?: number | null,
-	tmuxSession?: string | null,
-	status: RunStatus,
-	decision: RunDecision,
-	statusReason?: string | null,
-	params?: { [key in string]: Json },
-	latestMetrics?: { [key in string]: number | null },
-	summary?: string | null,
-	exitCode?: number | null,
-	metricsOffset?: number,
-	createdAt: string,
-	startedAt?: string | null,
-	endedAt?: string | null,
-};
-
-export type RunRecord_Serialize = {
-	id: string,
-	campaignId: string,
-	registryId?: string,
-	title: string,
-	hypothesis?: string,
-	machineId: string,
-	workdir?: string,
-	command?: string,
-	gpus: number,
-	useWorktree: boolean,
-	branch?: string,
-	baseCommit?: string,
-	finalCommit?: string,
-	remoteRunDir?: string,
-	pid?: number,
-	tmuxSession?: string,
-	status: RunStatus,
-	decision: RunDecision,
-	statusReason?: string,
-	params: { [key in string]: Json },
-	latestMetrics: { [key in string]: number | null },
-	summary?: string,
-	exitCode?: number,
-	metricsOffset: number,
-	createdAt: string,
-	startedAt?: string,
-	endedAt?: string,
-};
-
-export type RunStatus = "proposed" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export type ScratchClearResult = {
 	freedBytes: number,
@@ -11469,39 +10205,6 @@ export type VenueSyncReport = {
 	metricsFailed: number,
 };
 
-export type VisualMarkCandidate = {
-	/**  Vault-relative path e.g. `papers/foo/marks/abc.json` */
-	path: string,
-	markId: string,
-	reason: string,
-	fixable: boolean,
-	selectedByDefault: boolean,
-};
-
-export type VisualMarkRepairChange = {
-	path: string,
-};
-
-export type VisualMarkRepairResult = {
-	updatedPaths: string[],
-};
-
-export type VisualMarksDoctorSection = VisualMarksDoctorSection_Serialize | VisualMarksDoctorSection_Deserialize;
-
-export type VisualMarksDoctorSection_Deserialize = {
-	ok: boolean,
-	checkedFiles: number,
-	candidates: VisualMarkCandidate[],
-	issues: DoctorIssue_Deserialize[],
-};
-
-export type VisualMarksDoctorSection_Serialize = {
-	ok: boolean,
-	checkedFiles: number,
-	candidates: VisualMarkCandidate[],
-	issues: DoctorIssue_Serialize[],
-};
-
 /**  Background ACP warm-up (no user prompt) so Chat can show models/context early. */
 export type WarmRequest = WarmRequest_Serialize | WarmRequest_Deserialize;
 
@@ -11608,76 +10311,6 @@ export type WikiApplyExternalRenameArgs_Serialize = {
 	candidateId: string,
 	/**  Rechecked immediately before any Vault write. */
 	dirtyPaths: string[],
-};
-
-export type WikiCheckCounts = {
-	resolved: number,
-	missing: number,
-	ambiguous: number,
-	invalidFragment: number,
-};
-
-export type WikiCheckIssue = WikiCheckIssue_Serialize | WikiCheckIssue_Deserialize;
-
-export type WikiCheckIssue_Deserialize = {
-	status: LinkResolutionStatus,
-	source: string,
-	line: number,
-	targetRaw: string,
-	syntax: InternalLinkSyntax,
-	embed: boolean,
-	targetPath?: string | null,
-	candidates?: string[],
-	context?: string | null,
-};
-
-export type WikiCheckIssue_Serialize = {
-	status: LinkResolutionStatus,
-	source: string,
-	line: number,
-	targetRaw: string,
-	syntax: InternalLinkSyntax,
-	embed: boolean,
-	targetPath?: string,
-	candidates?: string[],
-	context?: string,
-};
-
-/**
- *  Read-only semantic validation of explicit Vault-local links.
- *
- *  `scope` is a normalized Vault-relative Markdown file or directory. `None`
- *  means the complete Vault. Only non-resolved occurrences appear in `issues`;
- *  `counts` still includes resolved links for an auditable total.
- */
-export type WikiCheckResult = WikiCheckResult_Serialize | WikiCheckResult_Deserialize;
-
-/**
- *  Read-only semantic validation of explicit Vault-local links.
- *
- *  `scope` is a normalized Vault-relative Markdown file or directory. `None`
- *  means the complete Vault. Only non-resolved occurrences appear in `issues`;
- *  `counts` still includes resolved links for an auditable total.
- */
-export type WikiCheckResult_Deserialize = {
-	scope?: string | null,
-	checkedFiles: number,
-	counts: WikiCheckCounts,
-	issues: WikiCheckIssue_Deserialize[],
-};
-
-/**
- *  Read-only semantic validation of explicit Vault-local links.
- *
- *  `scope` is a normalized Vault-relative Markdown file or directory. `None`
- *  means the complete Vault. Only non-resolved occurrences appear in `issues`;
- *  `counts` still includes resolved links for an auditable total.
- */
-export type WikiCheckResult_Serialize = {
-	scope?: string,
-	checkedFiles: number,
-	counts: WikiCheckCounts,
-	issues: WikiCheckIssue_Serialize[],
 };
 
 export type WikiEmbedContentKind = "markdown" | "image" | "pdf" |
@@ -11859,135 +10492,6 @@ export type WikiSearchCandidate_Serialize = {
 	 */
 	alias?: string,
 	fragment?: LinkFragment,
-};
-
-export type WikilinkEditKind = "target" | "fragment";
-
-export type WikilinkRepairChange = {
-	source: string,
-	rangeStart: number,
-	rangeEnd: number,
-	expected: string,
-	replacement: string,
-	expectedHash: string,
-};
-
-export type WikilinkRepairLayer = "deterministic" |
-/**  Probe located the edit span but has no safe auto fix — user can type one. */
-"manual";
-
-export type WikilinkRepairPlan = WikilinkRepairPlan_Serialize | WikilinkRepairPlan_Deserialize;
-
-export type WikilinkRepairPlan_Deserialize = {
-	suggestions: WikilinkRepairSuggestion_Deserialize[],
-	residuals: WikilinkRepairResidual_Deserialize[],
-};
-
-export type WikilinkRepairPlan_Serialize = {
-	suggestions: WikilinkRepairSuggestion_Serialize[],
-	residuals: WikilinkRepairResidual_Serialize[],
-};
-
-export type WikilinkRepairResidual = WikilinkRepairResidual_Serialize | WikilinkRepairResidual_Deserialize;
-
-export type WikilinkRepairResidual_Deserialize = {
-	id: string,
-	source: string,
-	line: number,
-	status: LinkResolutionStatus,
-	syntax: InternalLinkSyntax,
-	embed: boolean,
-	targetRaw: string,
-	editKind: WikilinkEditKind,
-	rangeStart: number,
-	rangeEnd: number,
-	expected: string,
-	expectedHash: string,
-	linePrefix?: string,
-	lineSuffix?: string,
-	candidates?: string[],
-	context?: string | null,
-	targetPath?: string | null,
-	/**  Compact document index for agent prompts (path + aliases + headings). */
-	vaultHints?: string[],
-};
-
-export type WikilinkRepairResidual_Serialize = {
-	id: string,
-	source: string,
-	line: number,
-	status: LinkResolutionStatus,
-	syntax: InternalLinkSyntax,
-	embed: boolean,
-	targetRaw: string,
-	editKind: WikilinkEditKind,
-	rangeStart: number,
-	rangeEnd: number,
-	expected: string,
-	expectedHash: string,
-	linePrefix: string,
-	lineSuffix: string,
-	candidates?: string[],
-	context?: string,
-	targetPath?: string,
-	/**  Compact document index for agent prompts (path + aliases + headings). */
-	vaultHints?: string[],
-};
-
-export type WikilinkRepairResult = {
-	updatedPaths: string[],
-};
-
-export type WikilinkRepairSuggestion = WikilinkRepairSuggestion_Serialize | WikilinkRepairSuggestion_Deserialize;
-
-export type WikilinkRepairSuggestion_Deserialize = {
-	id: string,
-	source: string,
-	line: number,
-	status: LinkResolutionStatus,
-	syntax: InternalLinkSyntax,
-	embed: boolean,
-	targetRaw: string,
-	suggestedReplacement: string,
-	editKind: WikilinkEditKind,
-	rangeStart: number,
-	rangeEnd: number,
-	expected: string,
-	expectedHash: string,
-	/**  Text on the same source line before the edit span (for git-style display). */
-	linePrefix?: string,
-	/**  Text on the same source line after the edit span. */
-	lineSuffix?: string,
-	layer: WikilinkRepairLayer,
-	reason: string,
-	selectedByDefault: boolean,
-	candidates?: string[],
-	context?: string | null,
-};
-
-export type WikilinkRepairSuggestion_Serialize = {
-	id: string,
-	source: string,
-	line: number,
-	status: LinkResolutionStatus,
-	syntax: InternalLinkSyntax,
-	embed: boolean,
-	targetRaw: string,
-	suggestedReplacement: string,
-	editKind: WikilinkEditKind,
-	rangeStart: number,
-	rangeEnd: number,
-	expected: string,
-	expectedHash: string,
-	/**  Text on the same source line before the edit span (for git-style display). */
-	linePrefix: string,
-	/**  Text on the same source line after the edit span. */
-	lineSuffix: string,
-	layer: WikilinkRepairLayer,
-	reason: string,
-	selectedByDefault: boolean,
-	candidates?: string[],
-	context?: string,
 };
 
 export type WindowClosedEvent = WindowClosedEvent_Serialize | WindowClosedEvent_Deserialize;

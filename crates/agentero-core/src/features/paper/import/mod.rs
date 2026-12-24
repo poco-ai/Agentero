@@ -9,6 +9,8 @@ pub mod sources;
 pub use crate::features::paper::analyze::parse as pdf_parse;
 
 pub mod api_mapper;
+mod alias;
+pub(crate) mod article;
 pub mod page_snapshot;
 pub mod webpage;
 pub use crate::features::scholar_api::identifiers::doi_slug;
@@ -1444,7 +1446,7 @@ pub fn seed_notes_template(vault_root: &Path) -> Result<bool, AppError> {
 fn paper_shell_aliases(meta: &PaperRecord) -> Vec<String> {
     let mut aliases = vec![meta.title.clone()];
     if let Some(short) =
-        crate::features::doctor::suggest_short_alias(&meta.title, &meta.authors, meta.year)
+        alias::suggest_short_alias(&meta.title, &meta.authors, meta.year)
     {
         aliases.push(short);
     }
@@ -1644,7 +1646,7 @@ fn ensure_note_aliases(notes: &str, aliases: &[String]) -> String {
     if matches!(inspection.edit, AliasEdit::Unsupported { .. }) {
         // Intentional exception: the frontmatter cannot be edited safely
         // (e.g. a missing closing fence), so the rendered note is kept
-        // verbatim. Doctor diagnoses and repairs such notes; rewriting the
+        // verbatim. Rewriting the
         // YAML here could corrupt user-authored templates.
         return notes.to_string();
     }
@@ -1668,7 +1670,7 @@ fn ensure_note_aliases(notes: &str, aliases: &[String]) -> String {
         insert_single_alias(notes, offset, &merged[0])
     } else {
         // An existing (empty) aliases property could not be replaced with a
-        // single entry — leave the note for Doctor to surface.
+        // single entry — leave the note unchanged.
         return notes.to_string();
     };
     next.unwrap_or_else(|_| notes.to_string())
@@ -2164,7 +2166,7 @@ mod tests {
         let templates = vault.join(".agentero").join("templates");
         fs::create_dir_all(&templates).unwrap();
         // Unterminated frontmatter fence → AliasEdit::Unsupported: the
-        // rendered note must be kept verbatim (Doctor surfaces it later).
+        // rendered note must be kept verbatim.
         fs::write(
             templates.join("NOTES.md"),
             "---\naliases:\n  - Old\n# {{title}}\n",

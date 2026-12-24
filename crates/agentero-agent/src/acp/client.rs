@@ -166,12 +166,6 @@ fn plan_local_launch_with(
     child_env: &mut HashMap<String, String>,
     bundled_spawn: BundledSpawnFn,
 ) -> Result<(AgentDescriptor, PathBuf), AppError> {
-    // The built-in harness always runs from the app's own CLI sidecar.
-    if desc.template == crate::models::AgentTemplate::Agentero {
-        return crate::install::harness_cli()
-            .map(|cli| (desc.clone(), cli))
-            .ok_or_else(|| AppError::message("bundled agentero-cli sidecar not found"));
-    }
     if let Some(path) = resolve_acp_entry(&desc.command, child_env) {
         #[cfg(windows)]
         if agent_policy(&desc.template).windows_npm_shim {
@@ -223,9 +217,6 @@ pub(crate) fn to_acp_agent_local(
             child_env.entry(key).or_insert(value);
         }
     }
-    if desc.template == crate::models::AgentTemplate::Agentero {
-        crate::harness::inject_harness_runtime_env(&mut child_env);
-    }
     // Dsh derives its config root from whatever environment it inherits, so a
     // GUI launch (Windows has no login shell to fill in a user's export) or a
     // second CLI installation can read a different root than the desktop app
@@ -261,15 +252,7 @@ pub(crate) fn to_acp_agent(
 ) -> Result<AcpAgent, AppError> {
     if let Some(r) = remote {
         if r.is_ssh() {
-            let (command, env) = if desc.template == crate::models::AgentTemplate::Agentero {
-                let mut env = desc.env.clone();
-                crate::harness::inject_remote_harness_env(&mut env);
-                // `remote_install_cli` installs `$HOME/.local/bin/agentero`.
-                ("agentero", env)
-            } else {
-                (desc.command.as_str(), desc.env.clone())
-            };
-            let (program, args) = r.ssh_stdio(command, &desc.args, &env)?;
+            let (program, args) = r.ssh_stdio(&desc.command, &desc.args, &desc.env)?;
             let config = AcpAgentConfig::new(program).args(args);
             return Ok(acp_agent_with_debug(AcpAgent::new(config), &desc.name));
         }

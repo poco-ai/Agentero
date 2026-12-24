@@ -255,67 +255,6 @@ async fn evidence_and_paper_updates_round_trip_over_the_protocol() {
     server.close().await.unwrap();
 }
 
-#[tokio::test]
-async fn row_operations_are_the_only_path_for_existing_research_tables() {
-    let table = r#"{
-  "format": "agentero-table",
-  "version": 1,
-  "id": "t1",
-  "name": "Measurements",
-  "kind": "result",
-  "revision": 3,
-  "idPrefix": "EXP",
-  "nextSequence": 3,
-  "fields": [
-    {"id":"sample","name":"Sample","type":"text","unit":"","options":[]},
-    {"id":"capacity","name":"Capacity","type":"number","unit":"mAh","options":[]}
-  ],
-  "rows": [
-    {"id":"r1","registryId":"EXP-0001","actor":"human","createdAt":"2026-11-07T00:00:00.000Z","updatedAt":"2026-11-07T00:00:00.000Z","values":{"sample":"A","capacity":1}},
-    {"id":"r2","registryId":"EXP-0002","archivedAt":"2026-11-07T01:00:00.000Z","values":{"sample":"old"}}
-  ]
-}"#;
-
-    let tmp = tempfile::tempdir().unwrap();
-    let vault = tmp.path();
-    let path = "lab/results.table.json";
-    let create = json!({"path":path,"content":table});
-    let initial = run_local(vault, "file_write", create, None).await.unwrap();
-    let replace = run_local(
-        vault,
-        "file_write",
-        json!({"path":path,"content":table,"mode":"replace","if_revision":initial["revision"]}),
-        None,
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(replace.code(), "use_table_ops");
-    let rows = run_local(vault, "table_query", json!({"path":path}), None)
-        .await
-        .unwrap();
-    assert_eq!(rows["items"].as_array().unwrap().len(), 1);
-    let op = json!({"path":path,"if_revision":rows["revision"],"request_id":"update-1","cells":[{"id":"EXP-0001","field":"Capacity","value":5}]});
-    let changed = run_local(vault, "table_patch", op.clone(), None)
-        .await
-        .unwrap();
-    assert_eq!(changed["changed_rows"], json!(["EXP-0001"]));
-    assert_eq!(
-        run_local(vault, "table_patch", op.clone(), None)
-            .await
-            .unwrap(),
-        changed
-    );
-    let mut conflict = op;
-    conflict["cells"][0]["value"] = json!(6);
-    assert_eq!(
-        run_local(vault, "table_patch", conflict, None)
-            .await
-            .unwrap_err()
-            .code(),
-        "idempotency_conflict"
-    );
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn search_stays_inside_the_selected_vault() {

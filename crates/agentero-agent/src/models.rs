@@ -54,10 +54,6 @@ pub enum AgentTemplate {
     /// 内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
     /// （直答 + 标题检索）。凭证来自 App settings。
     Zhihu,
-    /// Built-in Agentero Harness: the Rust-native engine shipped inside the
-    /// bundled `agentero-cli` sidecar (`agentero-cli agent --acp`). Zero
-    /// install; speaks ACP like every other local agent.
-    Agentero,
     Custom,
 }
 
@@ -84,14 +80,6 @@ pub fn builtin_probe_result(desc: &AgentDescriptor) -> ProbeResult {
 
 /// 内置「知乎」Agent 的稳定 registry id。
 pub const ZHIHU_AGENT_ID: &str = "builtin-zhihu";
-
-/// Built-in Agentero Harness registry id.
-pub const AGENTERO_AGENT_ID: &str = "builtin-agentero";
-/// Placeholder command persisted for the harness row; launch substitutes the
-/// resolved sidecar path.
-pub const AGENTERO_HARNESS_COMMAND: &str = "agentero-cli";
-/// `agentero-cli agent --acp`.
-pub const AGENTERO_HARNESS_ARGS: [&str; 2] = ["agent", "--acp"];
 
 impl<'de> serde::Deserialize<'de> for AgentTemplate {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -122,7 +110,6 @@ impl<'de> serde::Deserialize<'de> for AgentTemplate {
             "mimo-code" => Self::MimoCode,
             "codebuddy" => Self::Codebuddy,
             "zhihu" => Self::Zhihu,
-            "agentero" => Self::Agentero,
             "custom" => Self::Custom,
             other => {
                 return Err(serde::de::Error::custom(format!(
@@ -153,7 +140,6 @@ impl AgentTemplate {
             Self::MimoCode => "mimo-code",
             Self::Codebuddy => "codebuddy",
             Self::Zhihu => "zhihu",
-            Self::Agentero => "agentero",
             Self::Custom => "custom",
         }
     }

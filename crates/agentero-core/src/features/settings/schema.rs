@@ -209,16 +209,6 @@ pub struct AppSettings {
     /// PDF navigation: `vertical` | `horizontal` | `paginated`.
     #[serde(default = "default_pdf_scroll_strategy")]
     pub pdf_scroll_strategy: String,
-    /// Enable single-key Vim navigation on PDF reading surfaces.
-    #[serde(default = "default_true")]
-    pub pdf_vim_keys: bool,
-    /// Master switch for Vim-style single-key navigation (PDF + list surfaces).
-    /// Off keeps plain typing and arrow keys only.
-    #[serde(default = "default_true")]
-    pub vim_mode: bool,
-    /// Enable the ephemeral F-key global element hint overlay.
-    #[serde(default = "default_true")]
-    pub hint_mode_enabled: bool,
     /// Subtle in-app sound cues (agent attention / turn done / failure).
     #[serde(default = "default_true")]
     pub sound_enabled: bool,
@@ -704,9 +694,6 @@ impl Default for AppSettings {
             auto_update_internal_links: default_auto_update_internal_links(),
             terminal_app: String::new(),
             pdf_scroll_strategy: default_pdf_scroll_strategy(),
-            pdf_vim_keys: true,
-            vim_mode: false,
-            hint_mode_enabled: true,
             sound_enabled: true,
             system_notifications_enabled: false,
             pdf_spread_mode: default_pdf_spread_mode(),

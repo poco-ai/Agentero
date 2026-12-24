@@ -10,7 +10,6 @@ pub mod agent;
 pub mod compile;
 pub mod decision;
 pub mod events_contract;
-pub mod experiments;
 pub mod host_hooks;
 pub mod jobs;
 

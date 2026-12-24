@@ -16,7 +16,6 @@ mod context_turn;
 pub mod doctor;
 pub mod doctor_agents;
 pub mod env;
-pub mod harness;
 pub mod host;
 pub mod hosted_turn;
 pub mod install;

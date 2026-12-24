@@ -4,22 +4,15 @@
 //! like jobs/agent/watcher). The flat aliases below are kept for the headless
 //! CLI and migrated code; the desktop Host calls the semantic paths directly.
 
-#[cfg(all(
-    feature = "analytics",
-    not(any(target_os = "ios", target_os = "android"))
-))]
-pub mod analytics;
 pub mod builtin;
 pub mod compile;
 pub mod context;
 pub mod evidence;
-pub mod lab;
 pub mod lifecycle;
 pub mod markdown;
 pub mod open_request;
 pub mod paper;
 pub mod pdf;
-pub mod research_table;
 pub mod settings;
 pub mod sync;
 pub mod translate;
@@ -33,7 +26,6 @@ pub use paper::analyze::refs;
 pub use paper::catalog;
 pub use paper::import;
 pub use paper::scholar_api;
-pub use vault::doctor;
 pub use vault::rename;
 pub use vault::trash;
 
@@ -42,5 +34,4 @@ pub use pdf::layout_index;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use pdf::locate as pdf_locate;
 
-pub use paper::discovery::feeds;
 pub use paper::import::sources::zotero;

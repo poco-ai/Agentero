@@ -1,8 +1,4 @@
-//! Turn RSS excerpts / article HTML into Markdown for the plaza detail page.
-
-use super::parse::strip_html;
 use dom_smoothie::{Config, Readability};
-use url::Url;
 
 pub fn html_to_markdown(html: &str) -> String {
     let (processed, math_blocks) = extract_latex_math(html);
@@ -195,66 +191,6 @@ fn restore_latex_math(md: &str, blocks: &[(String, String)]) -> String {
     result
 }
 
-/// DOI scraped from an article page's `<meta>` tags: Highwire `citation_doi`
-/// first, then `prism.doi` / `dc.identifier` (both tolerate a `doi:` prefix).
-/// Used to backfill `items.paper_url` for feeds that never expose a DOI.
-pub fn extract_paper_doi(html: &str) -> Option<String> {
-    for name in ["citation_doi", "prism.doi", "dc.identifier"] {
-        let Some(content) = meta_named(html, name) else {
-            continue;
-        };
-        let doi = content
-            .trim()
-            .strip_prefix("doi:")
-            .map(str::trim)
-            .unwrap_or(content.trim());
-        if looks_like_doi(doi) {
-            return Some(doi.to_string());
-        }
-    }
-    None
-}
-
-fn looks_like_doi(s: &str) -> bool {
-    !s.is_empty() && s.starts_with("10.") && s.contains('/') && !s.contains(char::is_whitespace)
-}
-
-fn meta_named(html: &str, name: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(rel) = lower[from..].find("<meta") {
-        let start = from + rel;
-        let Some(gt) = lower[start..].find('>') else {
-            break;
-        };
-        let end = start + gt + 1;
-        let tag_l = &lower[start..end];
-        if attr_value(tag_l, "name").as_deref() == Some(name) {
-            // Read the content from the original slice: DOIs are
-            // case-insensitive but some contain uppercase characters.
-            if let Some(content) = attr_value(&html[start..end], "content") {
-                if !content.trim().is_empty() {
-                    return Some(content);
-                }
-            }
-        }
-        from = end;
-    }
-    None
-}
-
-pub fn is_fetchable_http_url(url: &str) -> bool {
-    let Ok(parsed) = Url::parse(url.trim()) else {
-        return false;
-    };
-    matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some()
-}
-
-/// Find the main article content using dom_smoothie, a full port of Mozilla
-/// Readability.  It keeps only the readable article, dropping comment sections,
-/// sidebars and navigation.  Returns an empty string when Readability cannot
-/// identify a readable article; callers treat empty Markdown as a fetch failure
-/// and fall back to the RSS excerpt.
 pub fn extract_article_html(html: &str, url: Option<&str>) -> String {
     let Ok(mut readability) = Readability::new(html.to_string(), url, Some(Config::default()))
     else {
@@ -266,7 +202,7 @@ pub fn extract_article_html(html: &str, url: Option<&str>) -> String {
     article.content.to_string()
 }
 
-/// Drop RSS “read more” tails (`[...]`, `…`) so the detail page is not a teaser.
+/// Drop “read more” tails (`[...]`, `…`) so the detail page is not a teaser.
 pub fn strip_trailing_ellipsis(text: &str) -> String {
     let mut t = text.trim().to_string();
     loop {
@@ -321,53 +257,10 @@ pub fn ensure_heading(md: &str, title: &str) -> String {
     format!("{heading}\n\n{md}")
 }
 
-fn attr_value(open_lower: &str, name: &str) -> Option<String> {
-    let needle = format!("{name}=");
-    let idx = open_lower.find(&needle)?;
-    let rest = &open_lower[idx + needle.len()..];
-    let quote = rest.as_bytes().first().copied();
-    if quote == Some(b'"') || quote == Some(b'\'') {
-        let q = quote? as char;
-        let end = rest[1..].find(q)?;
-        Some(rest[1..1 + end].to_string())
-    } else {
-        let end = rest
-            .find(|c: char| c.is_whitespace() || c == '/' || c == '>')
-            .unwrap_or(rest.len());
-        Some(rest[..end].to_string())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn extracts_doi_from_article_metadata() {
-        // Shape of a nature.com article page (truncated to the metas that matter).
-        let nature = r#"<html><head>
-<meta name="citation_doi" content="10.1038/s41467-026-76837-1">
-<meta name="prism.doi" content="doi:10.1038/s41467-026-76837-1">
-<meta name="dc.identifier" content="doi:10.1038/s41467-026-76837-1">
-</head><body><article><p>Body text long enough to matter.</p></article></body></html>"#;
-        assert_eq!(
-            extract_paper_doi(nature).as_deref(),
-            Some("10.1038/s41467-026-76837-1")
-        );
-        // prism.doi / dc.identifier carry a `doi:` prefix that gets stripped.
-        let prism_only = r#"<meta name="prism.doi" content="doi:10.1038/s41592-026-03201-y">"#;
-        assert_eq!(
-            extract_paper_doi(prism_only).as_deref(),
-            Some("10.1038/s41592-026-03201-y")
-        );
-        // Blog pages without paper metadata stay non-papers.
-        assert_eq!(extract_paper_doi("<html><head></head></html>"), None);
-        // Garbage content that is not a DOI is ignored.
-        let junk = r#"<meta name="citation_doi" content="not-a-doi">"#;
-        assert_eq!(extract_paper_doi(junk), None);
-    }
-
-    /// Enough real-looking paragraphs for Readability to accept the page.
     fn article_paragraphs(n: usize) -> String {
         (0..n)
             .map(|i| {
@@ -533,4 +426,31 @@ mod tests {
         assert!(md.contains("\\begin{array}"), "{md}");
         assert!(!md.contains("\\\\rule"), "{md}");
     }
+}
+pub fn strip_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = decode_entities(&out);
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn decode_entities(s: &str) -> String {
+    s.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
 }

@@ -33,7 +33,6 @@ also needs the planned release date (`YYYY-MM-DD`).
    - package `version` in `cli/Cargo.toml`.
    - package `version` in `crates/agentero-agent/Cargo.toml` (the installer
      matches the CLI version against this crate's `CARGO_PKG_VERSION`).
-   - package `version` in `crates/agentero-harness/Cargo.toml`.
    - package `version` in `crates/agentero-remote/Cargo.toml`.
    - package `version` in `crates/agentero-mcp/Cargo.toml` (the MCP
      `Implementation` reports the service version from `CARGO_PKG_VERSION`, so it

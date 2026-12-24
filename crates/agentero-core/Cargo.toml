@@ -9,10 +9,6 @@ authors = ["you"]
 license = "MIT"
 publish = false
 
-[features]
-default = ["analytics"]
-analytics = ["dep:duckdb"]
-
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -43,7 +39,7 @@ specta = { workspace = true, features = ["chrono04"] }
 schemars = "1.2.3"
 jsonschema = { version = "0.65.0", default-features = false }
 which = { workspace = true }
-# Migrated domain features (import asset unpack, feeds body extraction,
+# Migrated domain features (import asset unpack, arXiv recommendations,
 # wiki/vault walks, citation fingerprints, scholar API queries, …).
 feed-rs = "3.1.0"
 flate2 = { workspace = true }
@@ -93,9 +89,6 @@ tesseract-rs = { version = "0.5.2", features = ["build-tesseract"] }
 # `features::pdf_locate` uses the text engine directly for quote → page rects,
 # bypassing liteparse's layout pass.
 liteparse-pdfium = "1.17.0"
-# DuckDB analytics engine (bundled, Parquet). Mobile uses the paired desktop
-# Host for analytics, matching the PDFium gate above.
-duckdb = { version = "1.20001.0", features = ["parquet"], optional = true }
 
 # `http::system_proxy_url` reads the WinINET proxy config (HKCU) on Windows;
 # target deps do not transfer from the `agentero` crate, so declare it here too.

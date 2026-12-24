@@ -42,8 +42,6 @@ struct Holders {
 struct Holder {
     generation: u64,
     lease: u64,
-    /// Raw root spelling used by the workspace after both Lab listeners attach.
-    lab_root: Option<String>,
 }
 
 pub(crate) struct VaultSession<'a> {
@@ -170,42 +168,6 @@ impl VaultHolders {
         }
     }
 
-    pub fn register_lab(&self, key: &str, label: &str, root: String) -> bool {
-        let mut state = self.lock();
-        let Some(holder) = state
-            .active
-            .get_mut(key)
-            .and_then(|windows| windows.get_mut(label))
-        else {
-            return false;
-        };
-        holder.lab_root = Some(root);
-        true
-    }
-
-    pub fn unregister_lab(&self, key: &str, label: &str) {
-        let mut state = self.lock();
-        if let Some(holder) = state
-            .active
-            .get_mut(key)
-            .and_then(|windows| windows.get_mut(label))
-        {
-            holder.lab_root = None;
-        }
-    }
-
-    /// Only workspaces with active listeners may receive Lab wakeups.
-    pub fn workspaces_for(&self, key: &str) -> Vec<(String, String)> {
-        let state = self.lock();
-        let Some(holders) = state.active.get(key) else {
-            return Vec::new();
-        };
-        holders
-            .iter()
-            .filter_map(|(label, holder)| Some((label.clone(), holder.lab_root.clone()?)))
-            .collect()
-    }
-
     // Reserve before asynchronous canonicalization. Destroy or a newer hold
     // invalidates the reservation, including when a popout label is reused.
     pub(crate) fn reserve(&self, label: &str) -> u64 {
@@ -237,14 +199,7 @@ impl VaultHolders {
             state.next_generation
         };
         let windows = state.active.entry(key.to_owned()).or_default();
-        windows.insert(
-            label.to_owned(),
-            Holder {
-                generation,
-                lease,
-                lab_root: None,
-            },
-        );
+        windows.insert(label.to_owned(), Holder { generation, lease });
         true
     }
 
@@ -340,10 +295,7 @@ mod tests {
         let holders = VaultHolders::new();
         let old = hold(&holders, "/vault-a", "main");
         let other = hold(&holders, "/vault-a", "agentero-2");
-        assert!(holders.register_lab("/vault-a", "main", "/vault-a".to_string()));
-        assert_eq!(holders.workspaces_for("/vault-a").len(), 1);
         let current = hold(&holders, "/vault-a", "main");
-        assert!(holders.workspaces_for("/vault-a").is_empty());
         assert_eq!(holders.release("/vault-a", "main", old), None);
         assert_eq!(holders.release("/vault-a", "main", current), Some(false));
         assert_eq!(holders.release("/vault-a", "agentero-2", other), Some(true));
@@ -417,16 +369,5 @@ mod tests {
             holders.primary_workspace_for("/vault-a").as_deref(),
             Some("main")
         );
-    }
-
-    #[test]
-    fn unregister_lab_detaches_without_releasing_vault_hold() {
-        let holders = VaultHolders::new();
-        hold(&holders, "/vault-a", "main");
-        assert!(holders.register_lab("/vault-a", "main", "/vault-a".to_string()));
-        assert_eq!(holders.workspaces_for("/vault-a").len(), 1);
-        holders.unregister_lab("/vault-a", "main");
-        assert!(holders.workspaces_for("/vault-a").is_empty());
-        assert!(holders.is_held("/vault-a"));
     }
 }

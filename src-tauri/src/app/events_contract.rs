@@ -133,8 +133,6 @@ macro_rules! desktop_events {
         $collect![
             crate::app::events_contract::JobOfferEvent,
             crate::app::events_contract::JobChangedEvent,
-            crate::app::events_contract::LabRunUpdatedEvent,
-            crate::app::events_contract::LabWakeupEvent,
             crate::app::events_contract::JobCompletedEvent,
             crate::app::events_contract::JobFailedEvent,
             crate::app::events_contract::MenuInvokedEvent,

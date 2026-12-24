@@ -1,4 +1,4 @@
-//! Wiki link index, resolution, rename transactions, and vault doctor checks.
+//! Wiki link index, resolution, rename transactions and vault checks.
 //!
 //! The tauri-free body lives in `agentero_core::features::markdown::wiki`;
 //! this module bridges it and keeps the desktop-only command shells.

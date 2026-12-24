@@ -1,5 +1,5 @@
 use crate::commands::{
-    desktop, doctor, export, feed, import, layout, mcp, paper, sync, translate, vault,
+    desktop, doctor, export, import, layout, mcp, paper, sync, translate, vault,
 };
 use crate::error::{CliError, ExitCode};
 use crate::interface::{Decode, Operation};
@@ -154,27 +154,8 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
             "provide --input FILE (or -) or --content TEXT",
         ));
     }
-    if op == "table_upsert" && !values.contains_key("rows") {
-        return Err(CliError::usage(
-            "provide --input FILE (or -) or --json-input JSON",
-        ));
-    }
-    if op == "table_patch" && !values.contains_key("cells") {
-        return Err(CliError::usage(
-            "provide --input FILE (or -) or --json-input JSON",
-        ));
-    }
-    if matches!(
-        op,
-        "table_upsert"
-            | "table_patch"
-            | "paper_note_append"
-            | "annotation_add"
-            | "campaign_create"
-            | "run_propose"
-            | "run_start"
-            | "metric_log"
-    ) || (op == "file_write" && values.get("mode") == Some(&json!("append")))
+    if matches!(op, "paper_note_append" | "annotation_add")
+        || (op == "file_write" && values.get("mode") == Some(&json!("append")))
     {
         values
             .entry("request_id")
@@ -193,13 +174,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             let name = op.tool.unwrap();
             return desktop::run_granted(name, normalize(op, a)?, g).await;
         }
-        if op.path != "app present"
-            && !op.path.starts_with("app ")
-            && !op.path.starts_with("machine ")
-            && !op.path.starts_with("campaign ")
-            && !op.path.starts_with("run ")
-            && !op.path.starts_with("metric ")
-        {
+        if op.path != "app present" && !op.path.starts_with("app ") {
             let mut allowed_commands: Vec<&str> = evidence::SCOPED_OPERATIONS
                 .iter()
                 .map(|(_, cli)| *cli)
@@ -224,10 +199,8 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         return vault::inventory(g);
     }
     if let Some(tool) = op.tool {
-        let vault = if matches!(
-            tool,
-            "paper_discover" | "paper_search" | "machine_list" | "machine_probe" | "machine_exec"
-        ) && g.vault_flag.is_none()
+        let vault = if matches!(tool, "paper_discover" | "paper_search")
+            && g.vault_flag.is_none()
             && std::env::var_os("AGENTERO_VAULT").is_none()
         {
             resolve_vault(g).unwrap_or_default()
@@ -254,12 +227,6 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
     let p = || required(&a, "paper").map(str::to_owned);
     match op.native.expect("local command was validated at startup") {
         NativeCommand::McpServe | NativeCommand::McpTools => mcp::run(op.path, a, g).await,
-        NativeCommand::FeedList
-        | NativeCommand::FeedAdd
-        | NativeCommand::FeedRefresh
-        | NativeCommand::FeedItemList
-        | NativeCommand::FeedItemMark
-        | NativeCommand::FeedRemove => feed::dispatch(op.path, &a, g).await,
         NativeCommand::SyncStatus
         | NativeCommand::SyncConnectS3
         | NativeCommand::SyncConnectWebdav
@@ -278,7 +245,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             vault::create_new(Path::new(required(&a, "directory")?), string(&a, "name"), g)
         }
         NativeCommand::VaultInfo => vault::info(g),
-        NativeCommand::VaultCheck | NativeCommand::VaultRepair => doctor::dispatch(op.path, &a, g),
+        NativeCommand::Doctor => doctor::run().await,
         NativeCommand::FileTrashPurge => purge(&a, g),
         NativeCommand::Translate => {
             let body = match (string(&a, "text"), string(&a, "input")) {

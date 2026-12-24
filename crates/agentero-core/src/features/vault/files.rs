@@ -2,7 +2,6 @@
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers;
-use crate::features::research_table;
 use crate::features::vault::rename::{run_local_rename_transaction, WikiIndex, WikiRenameResult};
 use crate::features::vault::trash::{self, DeleteResult};
 use crate::features::vault::tree::should_ignore;
@@ -161,9 +160,6 @@ fn prepare_bytes(
     reject_segments(&rel)?;
     reject_managed(&rel)?;
     reject_notes(&rel)?;
-    if is_research_table(&rel) && matches!(mode, WriteMode::Append) {
-        return Err(AppError::domain("use_table_ops", "use_table_ops"));
-    }
     if content.len() > MAX_TEXT_BYTES {
         return Err(AppError::message(format!(
             "content is {} bytes; MCP writes at most {MAX_TEXT_BYTES} bytes",
@@ -177,13 +173,6 @@ fn prepare_bytes(
     let path = contained_write_target(&root, &rel)?;
     if path.is_dir() {
         return Err(AppError::message("path is a directory"));
-    }
-    if is_research_table(&rel) {
-        if path.is_file() {
-            return Err(AppError::domain("use_table_ops", "use_table_ops"));
-        }
-        research_table::validate_table_json(&decode_text(content)?)
-            .map_err(|err| AppError::domain(err.stable_code(), err.stable_code()))?;
     }
     if path.is_file() && is_markdown(&rel) && markdown_experiment_locked(&path)? {
         return Err(AppError::domain("experiment_locked", "experiment_locked"));
@@ -311,10 +300,6 @@ pub fn delete_candidates(vault: &Path, rels: &[String]) -> Result<Vec<String>, A
             .any(|parent| rel.starts_with(&format!("{parent}/")))
     });
     Ok(clean)
-}
-
-fn is_research_table(rel: &str) -> bool {
-    rel.to_ascii_lowercase().ends_with(".table.json")
 }
 
 fn is_markdown(rel: &str) -> bool {
@@ -775,22 +760,6 @@ mod tests {
             locked
         );
         assert!(write_base64(dir.path(), "note.md", "/wA=", WriteMode::Replace).is_err());
-        let err =
-            write_base64(dir.path(), "data.table.json", "eA==", WriteMode::Replace).unwrap_err();
-        assert_eq!(err.code(), "invalid_table");
-        fs::write(dir.path().join("existing.table.json"), "{}").unwrap();
-        let err = write_base64(
-            dir.path(),
-            "existing.table.json",
-            "e30=",
-            WriteMode::Replace,
-        )
-        .unwrap_err();
-        assert_eq!(err.code(), "use_table_ops");
-        assert_eq!(
-            fs::read_to_string(dir.path().join("existing.table.json")).unwrap(),
-            "{}"
-        );
     }
 
     #[cfg(unix)]

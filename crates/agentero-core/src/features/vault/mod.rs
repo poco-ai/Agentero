@@ -167,7 +167,7 @@ pub fn ensure_vault(path: &Path, locale: &str) -> Result<CreateVaultResult, AppE
         && !path.join("AGENTS.md").try_exists()?
         && !path.join("papers").try_exists()?
         && !path.join("notes").try_exists()?;
-    for dir in ["papers", "notes", "experiments", ".agentero"] {
+    for dir in ["papers", "notes", ".agentero"] {
         let p = join_rel(path, dir);
         if !p.exists() {
             fs::create_dir_all(&p)?;
@@ -267,7 +267,6 @@ mod tests {
         assert!(!r.path.starts_with(r"\\?\"));
         assert!(dir.join("papers").is_dir());
         assert!(dir.join("notes").is_dir());
-        assert!(dir.join("experiments").is_dir());
         assert!(!dir.join("data").exists());
         assert!(!dir.join("thesis").exists());
         assert!(!dir.join("plans").exists());
@@ -610,7 +609,6 @@ mod tests {
         assert!(dir.join(".agentero/catalog.sqlite").is_file());
         assert!(dir.join("AGENTS.md").is_file());
         assert!(dir.join("papers").is_dir());
-        assert!(dir.join("experiments").is_dir());
         assert!(!dir.join("data").exists());
         assert!(!dir.join("thesis").exists());
         assert!(!dir.join("PAPERS.md").exists());
@@ -623,7 +621,6 @@ mod tests {
 }
 
 pub mod agent_links;
-pub mod doctor;
 pub mod files;
 pub mod rename;
 pub mod review;

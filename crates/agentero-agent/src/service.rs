@@ -306,9 +306,6 @@ pub async fn accept_run_once(
     let run_controller = runs.clone();
     let finish_controller = runs.clone();
     tokio::spawn(async move {
-        if desc.template == crate::models::AgentTemplate::Agentero {
-            crate::harness::ensure_credits_for_turn(&warm_pool).await;
-        }
         let run_result = run_once(RunOnceParams {
             app: events.clone(),
             desc,
@@ -694,9 +691,6 @@ pub async fn warm_session(
     };
 
     let events = AgentEventEmitter::new(host, window_label);
-    if desc.template == crate::models::AgentTemplate::Agentero {
-        crate::harness::ensure_credits_for_turn(pool.as_ref()).await;
-    }
     let agent_id = desc.id.clone();
     let result = warm_agent(
         events,
