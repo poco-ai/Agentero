@@ -1,0 +1,72 @@
+name: Merge conflict reminders
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 * * * *'
+
+permissions:
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: merge-conflicts-${{ github.event.pull_request.number || 'sweep' }}
+      cancel-in-progress: false
+    steps:
+      # Never check out or execute PR code with the write token.
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const repo = context.repo
+            const marker = '<!-- merge-conflict-reminder -->'
+            const event = context.payload.pull_request
+            const numbers = event ? [event.number] : await github.paginate(
+              github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 },
+              response => response.data.map(pr => pr.number)
+            )
+
+            async function check(number) {
+              const params = { ...repo, pull_number: number }
+              let pr
+              for (const delay of [0, 2000, 5000, 10000]) {
+                if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+                pr = (await github.rest.pulls.get(params)).data
+                if (pr.state !== 'open' || pr.draft) return
+                if (pr.mergeable !== null) break
+              }
+              if (pr.mergeable === null) {
+                core.warning(`#${number} mergeability pending, will retry on next sweep`)
+                return
+              }
+
+              const issue = { ...repo, issue_number: number }
+              const comments = await github.paginate(github.rest.issues.listComments,
+                { ...issue, per_page: 100 })
+              const reminder = comments.find(c =>
+                c.user?.login === 'github-actions[bot]' && c.body.startsWith(marker))
+              if (pr.mergeable) {
+                if (reminder) await github.rest.issues.deleteComment({
+                  ...repo, comment_id: reminder.id
+                })
+              } else if (!reminder) {
+                const author = pr.user.login
+                const base = pr.base.ref
+                await github.rest.issues.createComment({
+                  ...issue,
+                  body: `${marker}\n@${author} 此 PR 与目标分支 \`${base}\` 存在合并冲突，请同步目标分支并解决冲突后推送。\n\nThis PR conflicts with \`${base}\`. Please update your branch, resolve the conflicts and push the changes.`
+                })
+              }
+            }
+
+            for (const number of numbers) {
+              try {
+                await check(number)
+              } catch (error) {
+                core.setFailed(`#${number}: ${error.message}`)
+              }
+            }
