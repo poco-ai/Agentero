@@ -7,7 +7,7 @@ import {
 	X,
 } from "lucide-react";
 import type { RefObject } from "react";
-import { memo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SiArxiv } from "react-icons/si";
 import { LayoutElementSelectIcon } from "@/components/icons/layout-element-select-icon";
@@ -36,6 +36,7 @@ import {
 	formatPdfZoomPercentage,
 	PDF_ZOOM_MAX,
 	PDF_ZOOM_MIN,
+	stepPdfZoom,
 } from "@/lib/pdf/zoom";
 
 type PdfBottomBarProps = {
@@ -101,12 +102,38 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 	const paginated = useSettings((s) => s.pdfScrollStrategy === "paginated");
 	const [tonePickerOpen, setTonePickerOpen] = useState(false);
 
-	if (totalPages <= 0) return null;
-
-	const pageDigits = Math.max(2, String(totalPages).length, pageField.length);
 	const zoomPercent = Math.round(zoomLevel * 100);
 	const zoomMinPercent = reader ? 75 : Math.round(PDF_ZOOM_MIN * 100);
 	const zoomMaxPercent = reader ? 200 : Math.round(PDF_ZOOM_MAX * 100);
+	const attachZoomSlider = useCallback(
+		(slider: HTMLInputElement | null) => {
+			if (!slider) return;
+
+			const handleWheel = (event: WheelEvent) => {
+				if (event.deltaY === 0) return;
+
+				event.preventDefault();
+				event.stopPropagation();
+				const zoom = slider.valueAsNumber / 100;
+				const next = Math.min(
+					zoomMaxPercent / 100,
+					Math.max(
+						zoomMinPercent / 100,
+						stepPdfZoom(zoom, event.deltaY < 0 ? 1 : -1),
+					),
+				);
+				if (next !== zoom) onZoomChange(next);
+			};
+
+			slider.addEventListener("wheel", handleWheel, { passive: false });
+			return () => slider.removeEventListener("wheel", handleWheel);
+		},
+		[onZoomChange, zoomMinPercent, zoomMaxPercent],
+	);
+
+	if (totalPages <= 0) return null;
+
+	const pageDigits = Math.max(2, String(totalPages).length, pageField.length);
 
 	const pageFieldNode = (
 		<div className="flex min-w-0 shrink items-center">
@@ -214,6 +241,7 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 				<span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
 				<div className="flex shrink-0 items-center gap-1.5 pl-1">
 					<input
+						ref={attachZoomSlider}
 						type="range"
 						min={zoomMinPercent}
 						max={zoomMaxPercent}
