@@ -40,7 +40,6 @@ import {
 	resolveReasoningEffort,
 	saveCachedAcpCommands,
 	saveCollaborationCatalog,
-	saveCollaborationPref,
 	saveModelCatalog,
 	saveModelFavorites,
 	saveModelPref,
@@ -149,8 +148,6 @@ export type AgentConfig = {
 		isFavorites: boolean;
 		items: AgentModelChoice[];
 	}[];
-	selectedCollaborationName: string | null;
-	pickCollaborationMode: (id: string) => void;
 	pickModel: (id: string) => void;
 	toggleFavorite: (id: string) => void;
 };
@@ -600,26 +597,6 @@ export function useAgentConfig({
 		return result;
 	}, [models, favoriteIds, t]);
 
-	const selectedCollaborationName = useMemo(() => {
-		if (!collaborationModeId) return null;
-		return (
-			collaborationOptions.find((mode) => mode.id === collaborationModeId)
-				?.name ?? collaborationModeId
-		);
-	}, [collaborationModeId, collaborationOptions]);
-
-	const pickCollaborationMode = useCallback(
-		(id: string) => {
-			const next = id.trim();
-			if (!next || !collaborationOptions.some((mode) => mode.id === next))
-				return;
-			setCollaborationModeId(next);
-			if (!selectedAgentId) return;
-			saveCollaborationPref(selectedAgentId, next);
-		},
-		[collaborationOptions, selectedAgentId],
-	);
-
 	const pickModel = (id: string) => {
 		const next = id.trim();
 		if (!next) return;
@@ -717,8 +694,6 @@ export function useAgentConfig({
 		refresh,
 		selectedModelName,
 		groupedModels,
-		selectedCollaborationName,
-		pickCollaborationMode,
 		pickModel,
 		toggleFavorite,
 	};

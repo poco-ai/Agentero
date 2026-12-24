@@ -247,9 +247,6 @@
 		"mentionFileHint": "Tab 或 Enter 引用",
 		"mentionBackHint": "Shift+Tab 返回上级",
 		"fastToggle": "切换快速模式",
-		"collaboration": {
-			"label": "模式"
-		},
 		"effort": {
 			"label": "推理强度"
 		}

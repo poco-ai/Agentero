@@ -247,9 +247,6 @@
 		"mentionFileHint": "Tab or Enter to attach",
 		"mentionBackHint": "Shift+Tab to go up",
 		"fastToggle": "Toggle Fast mode",
-		"collaboration": {
-			"label": "Mode"
-		},
 		"effort": {
 			"label": "Reasoning effort"
 		}

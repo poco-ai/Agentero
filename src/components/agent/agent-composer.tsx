@@ -152,8 +152,6 @@ export type AgentComposerProps = {
 	compact?: boolean;
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
-	/** Workspace tab: mode picker at the composer foot's leading edge. */
-	footerStart?: ReactNode;
 	/** Workspace tab: model / fast controls just before the send button. */
 	footerEnd?: ReactNode;
 	/** Workspace tab: drop the outer tinted band / top rule; only the input card remains. */
@@ -269,7 +267,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const canSubmitBase = hasComposerText || hasVisualDrafts;
 	const composerMenuOpen = showMentionMenu || showSkillMenu || showSlashMenu;
 	const hasQueuedMessages = props.messageQueue.length > 0;
-	const workspaceFooter = Boolean(props.footerStart || props.footerEnd);
+	const workspaceFooter = Boolean(props.footerEnd);
 	const isAcpCommand = useMemo(
 		() =>
 			matchAcpCommandText(
@@ -733,12 +731,11 @@ export function AgentComposer(props: AgentComposerProps) {
 						</PromptInputBody>
 						{compact ? (
 							workspaceFooter ? (
-								// Workspace tabs keep the model/mode reachable even when the
+								// Workspace tabs keep the model reachable even when the
 								// composer is dragged down to the compact single-line shape.
 								<PromptInputFooter className="flex-nowrap items-center gap-1 overflow-hidden px-3 pb-2">
 									<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1 overflow-hidden">
 										<ComposerToolbar addButton={addMenu} />
-										{props.footerStart}
 									</PromptInputTools>
 									{props.footerEnd}
 								</PromptInputFooter>
@@ -759,7 +756,6 @@ export function AgentComposer(props: AgentComposerProps) {
 									)}
 								>
 									<ComposerToolbar addButton={addMenu} />
-									{props.footerStart}
 								</PromptInputTools>
 								{props.footerEnd}
 								{renderSubmitControls(false)}
