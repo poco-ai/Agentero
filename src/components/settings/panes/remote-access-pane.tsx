@@ -5,6 +5,7 @@ import {
 	ShieldCheck,
 	Smartphone,
 	Trash2,
+	ZoomIn,
 } from "lucide-react";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
@@ -15,6 +16,13 @@ import {
 	SettingsRow,
 } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
+import {
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogTitle,
+	DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
 	type BridgeDevice,
@@ -52,6 +60,7 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 	const [pending, setPending] = useState<PairingRequest[]>([]);
 	const [offerUrl, setOfferUrl] = useState("");
 	const [qrUrl, setQrUrl] = useState("");
+	const [qrExpanded, setQrExpanded] = useState(false);
 	const [hostName, setHostName] = useState(
 		() => window.location.hostname || "Agentero",
 	);
@@ -61,6 +70,7 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 		const next = await bridgeHostStatus();
 		setStatus(next);
 		setPending(next.pendingPairings);
+		if (!next.enabled || next.pendingPairings.length > 0) setQrExpanded(false);
 		if (!next.enabled) {
 			setOfferUrl("");
 			setQrUrl("");
@@ -72,13 +82,13 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 			bridgeDevices(),
 		]);
 		setOfferUrl(offer.url);
-		setQrUrl(
-			await QRCode.toDataURL(offer.url, {
-				errorCorrectionLevel: "M",
-				margin: 1,
-				width: 240,
-			}),
-		);
+		// Keep the module edges sharp at both sizes and the quiet zone white in dark mode.
+		const svg = await QRCode.toString(offer.url, {
+			type: "svg",
+			errorCorrectionLevel: "M",
+			margin: 4,
+		});
+		setQrUrl(`data:image/svg+xml,${encodeURIComponent(svg)}`);
 		setDevices(savedDevices.filter((device) => !device.revoked));
 	}, []);
 
@@ -87,6 +97,7 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 		void refresh().catch((error) => notifyError(errorText(error)));
 		const disposePairing = toSafeDisposer(
 			listenPairingRequest((request) => {
+				setQrExpanded(false);
 				setPending((current) => [
 					...current.filter((item) => item.requestId !== request.requestId),
 					request,
@@ -214,42 +225,6 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 					{status?.lastError ? (
 						<p className="mb-5 text-destructive text-xs">{status.lastError}</p>
 					) : null}
-					{status?.enabled && offerUrl ? (
-						<SettingsGroup>
-							<div className="flex items-center gap-5 px-3.5 py-4">
-								{qrUrl ? (
-									<img
-										src={qrUrl}
-										alt={t("remoteAccess.qrAlt")}
-										className="size-32 shrink-0 border"
-									/>
-								) : (
-									<div className="grid size-32 place-items-center border">
-										<Smartphone className="size-5 text-muted-foreground" />
-									</div>
-								)}
-								<div className="min-w-0 space-y-3">
-									<p className="font-medium text-sm">
-										{t("remoteAccess.pairing.title")}
-									</p>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() =>
-											void copyTextToClipboard(offerUrl, {
-												successMessage: t("remoteAccess.copied"),
-												errorMessage: t("remoteAccess.copyFailed"),
-											})
-										}
-									>
-										<Copy className="size-3.5" />
-										{t("remoteAccess.copyLink")}
-									</Button>
-								</div>
-							</div>
-						</SettingsGroup>
-					) : null}
 					{pending.length > 0 ? (
 						<SettingsGroup>
 							{pending.map((request) => (
@@ -323,6 +298,42 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 							))}
 						</SettingsGroup>
 					) : null}
+					{status?.enabled && offerUrl ? (
+						<SettingsGroup>
+							<div className="flex flex-wrap items-center gap-5 px-3.5 py-4">
+								{qrUrl ? (
+									<PairingQrCode
+										src={qrUrl}
+										open={qrExpanded}
+										onOpenChange={setQrExpanded}
+									/>
+								) : (
+									<div className="grid aspect-square w-32 max-w-full place-items-center rounded-lg border">
+										<Smartphone className="size-5 text-muted-foreground" />
+									</div>
+								)}
+								<div className="min-w-0 space-y-3">
+									<p className="font-medium text-sm">
+										{t("remoteAccess.pairing.title")}
+									</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() =>
+											void copyTextToClipboard(offerUrl, {
+												successMessage: t("remoteAccess.copied"),
+												errorMessage: t("remoteAccess.copyFailed"),
+											})
+										}
+									>
+										<Copy className="size-3.5" />
+										{t("remoteAccess.copyLink")}
+									</Button>
+								</div>
+							</div>
+						</SettingsGroup>
+					) : null}
 					{status?.enabled && devices.length > 0 ? (
 						<SettingsGroup>
 							{devices.map((device) => (
@@ -355,6 +366,53 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 			)}
 			<RemoteCacheSettingsBlock />
 		</>
+	);
+}
+
+function PairingQrCode({
+	src,
+	open,
+	onOpenChange,
+}: {
+	src: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const { t } = useTranslation(["settings", "common"]);
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogTrigger className="group flex w-32 max-w-full cursor-zoom-in flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+				<img
+					src={src}
+					alt=""
+					draggable={false}
+					className="aspect-square w-full rounded-lg bg-white ring-1 ring-foreground/10 group-hover:ring-foreground/30"
+				/>
+				<span className="flex items-center gap-1 text-muted-foreground text-xs group-hover:text-foreground">
+					<ZoomIn className="size-3.5" aria-hidden />
+					{t("remoteAccess.enlargeQr")}
+				</span>
+			</DialogTrigger>
+			<DialogContent
+				aria-describedby={undefined}
+				className="w-[min(34rem,calc(100dvh-5rem))] gap-3 p-4 sm:max-w-[calc(100%-2rem)]"
+			>
+				<DialogTitle className="pr-8 leading-5">
+					{t("remoteAccess.qrAlt")}
+				</DialogTitle>
+				<DialogClose
+					aria-label={t("common:close")}
+					className="cursor-zoom-out rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+				>
+					<img
+						src={src}
+						alt={t("remoteAccess.qrAlt")}
+						draggable={false}
+						className="aspect-square w-full rounded-lg bg-white"
+					/>
+				</DialogClose>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
