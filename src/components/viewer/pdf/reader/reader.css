@@ -7,12 +7,6 @@
 	container-type: size;
 	user-select: text;
 	-webkit-user-select: text;
-	--reader-ink: #222326;
-	--reader-muted: #656970;
-	--reader-line: rgb(30 35 45 / 13%);
-	--reader-accent: #2967ad;
-	--reader-hover-alpha: 8%;
-	--reader-selection-alpha: 28%;
 	--reader-serif-box: 1.365;
 	--reader-sans-box: 1.18;
 	color: var(--reader-ink);
@@ -21,17 +15,7 @@
 	padding-block: 60px 110px;
 }
 .bilingual-reader[data-tone="dark"] {
-	--reader-ink: #edecef;
-	--reader-muted: #b0b1b7;
-	--reader-line: rgb(255 255 255 / 16%);
-	--reader-accent: #9ec6ff;
 	color-scheme: dark;
-}
-@media (prefers-contrast: more) {
-	.bilingual-reader {
-		--reader-hover-alpha: 14%;
-		--reader-selection-alpha: 38%;
-	}
 }
 /*
  * Bilingual reader renders onto paper-toned surfaces rather than app chrome.
