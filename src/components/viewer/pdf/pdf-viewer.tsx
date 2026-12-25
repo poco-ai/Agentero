@@ -1406,6 +1406,8 @@ function PdfViewerInner({
 		layoutTranslateItemsByPage,
 		layoutTranslatePageStateByPage,
 		layoutTranslateRunning,
+		layoutTranslateRetranslating,
+		retranslateWithCurrent,
 		layoutTranslatePreparing,
 		layoutTranslateWaiting,
 		layoutTranslateQueued,
@@ -2201,6 +2203,8 @@ function PdfViewerInner({
 					onExportTranslatedPdf={reflowReady ? exportTranslatedPdf : undefined}
 					engine={engine}
 					layoutTranslateRunning={layoutTranslateRunning}
+					layoutTranslateRetranslating={layoutTranslateRetranslating}
+					onRetranslateWithCurrent={retranslateWithCurrent}
 					layoutTranslatePreparing={layoutTranslatePreparing}
 					layoutTranslateWaiting={layoutTranslateWaiting}
 					layoutTranslateQueued={layoutTranslateQueued}

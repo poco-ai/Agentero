@@ -124,6 +124,7 @@
 			"openLayoutSettings": "打开版面解析设置",
 			"completeMissing": "补全 {{count}} 段",
 			"retranslateAll": "重译整篇",
+			"retranslateWithCurrent": "使用当前服务重翻",
 			"close": "关闭",
 			"cancel": "取消",
 			"retranslateConfirmTitle": "重译整篇？",

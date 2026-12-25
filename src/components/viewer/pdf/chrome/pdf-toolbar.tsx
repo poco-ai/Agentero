@@ -19,12 +19,17 @@ import { useTranslateMeter } from "@/components/viewer/pdf/hooks/use-translate-m
 import { cn } from "@/lib/core/utils";
 import type { PdfViewMode } from "@/lib/pdf/view-mode";
 import { PdfReflowRetryButton } from "./pdf-reflow-retry-button";
+import { PdfTranslateStaleButton } from "./pdf-translate-stale-button";
 
 type PdfToolbarProps = {
 	onExportTranslatedPdf?: (dual?: boolean) => void;
 	engine: PdfEngine | null;
 	onRetryReflow?: () => void;
 	layoutTranslateRunning: boolean;
+	/** True while a full retranslation runs in the background over retained text. */
+	layoutTranslateRetranslating?: boolean;
+	/** Non-destructive retranslate trigger shown when provider/service changed. */
+	onRetranslateWithCurrent?: () => void;
 	/** Final corrected preview is still building after items settled. */
 	layoutTranslatePreparing?: boolean;
 	/** Queued behind layout analysis; plain click cancels the wait. */
@@ -62,6 +67,8 @@ export const PdfToolbar = memo(function PdfToolbar({
 	onExportTranslatedPdf,
 	engine,
 	layoutTranslateRunning,
+	layoutTranslateRetranslating = false,
+	onRetranslateWithCurrent,
 	layoutTranslatePreparing = false,
 	layoutTranslateWaiting = false,
 	layoutTranslateQueued = false,
@@ -148,6 +155,13 @@ export const PdfToolbar = memo(function PdfToolbar({
 							<PdfTranslatePartialButton partial={layoutTranslatePartial} />
 						</div>
 					) : null}
+					{jobChrome && !isRemotePaper && onRetranslateWithCurrent ? (
+						<div className={asideClass} inert={meterActive}>
+							<div className="min-w-0 overflow-hidden">
+								<PdfTranslateStaleButton onClick={onRetranslateWithCurrent} />
+							</div>
+						</div>
+					) : null}
 					{jobChrome && onRetryReflow ? (
 						<PdfReflowRetryButton onClick={onRetryReflow} />
 					) : null}
@@ -211,6 +225,7 @@ export const PdfToolbar = memo(function PdfToolbar({
 									retracting={meterRetracting}
 									lingerFull={lingerFull}
 									showStop
+									spinner={layoutTranslateRetranslating}
 									stopLabel={translateAriaLabel}
 									onStop={onToggleLayoutTranslate}
 									stopDisabled={!engine}
