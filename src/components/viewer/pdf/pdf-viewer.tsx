@@ -1,6 +1,6 @@
 import { createPluginRegistration, refreshPages } from "@embedpdf/core";
 import { EmbedPDF, useCapability, useRegistry } from "@embedpdf/core/react";
-import type { PdfEngine } from "@embedpdf/models";
+import type { PageTextSlice, PdfEngine } from "@embedpdf/models";
 import { AiManagerPluginPackage } from "@embedpdf/plugin-ai-manager/react";
 import {
 	BookmarkPluginPackage,
@@ -697,6 +697,25 @@ function PdfViewerInner({
 			});
 		},
 		[docId, t],
+	);
+
+	const pageGeometry = useCallback(
+		(pageIndex: number) => ({
+			geometry: selectionCap?.getState(docId).geometry[pageIndex],
+			size:
+				docCapRef.current?.getDocument(docId)?.pages[pageIndex]?.size ?? null,
+		}),
+		[docId, selectionCap],
+	);
+
+	const readText = useCallback(
+		async (slices: PageTextSlice[]) => {
+			const engine = engineRef.current;
+			const document = docCapRef.current?.getDocument(docId);
+			if (!engine || !document) throw new Error("PDF closed");
+			return engine.getTextSlices(document, slices).toPromise();
+		},
+		[docId],
 	);
 
 	const pdfPage = scrollState.currentPage || 1;
@@ -1653,6 +1672,9 @@ function PdfViewerInner({
 		paperRelPath,
 		paperAbsPath,
 		sourcePdfKey,
+		captureRegion,
+		pageGeometry,
+		readText,
 	});
 
 	const {
