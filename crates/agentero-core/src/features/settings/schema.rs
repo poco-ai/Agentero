@@ -744,14 +744,41 @@ pub(super) fn default_true() -> bool {
 pub(super) fn default_network_proxy_url() -> String {
     DEFAULT_NETWORK_PROXY_URL.to_string()
 }
-/// Selectable EasyScholar rank-system ids. Keep in sync with the renderer
-/// registry (`src/lib/paper/easy-scholar-ranks.ts`) and the Host tag projection
-/// in `features/paper/scholar_api/sources/easy_scholar.rs`.
-pub const EASY_SCHOLAR_RANK_IDS: &[&str] = &[
+/// Default EasyScholar rank systems shown in the Library and Paper Info.
+/// Additional built-in systems in `EASY_SCHOLAR_RANK_IDS` start disabled so
+/// existing libraries keep a compact badge set until the user enables them.
+pub const DEFAULT_EASY_SCHOLAR_RANK_IDS: &[&str] = &[
     "if", "if5", "jci", "sci", "ssci", "eii", "cssci", "pku", "ccf", "fms", "utd24",
 ];
+/// Selectable EasyScholar rank-system ids. Keep in sync with the renderer
+/// registry (`src/lib/settings/easy-scholar-ranks.ts`) and the Host tag
+/// projection in `features/paper/scholar_api/sources/easy_scholar.rs`.
+pub const EASY_SCHOLAR_RANK_IDS: &[&str] = &[
+    "if",
+    "if5",
+    "jci",
+    "sci",
+    "ssci",
+    "eii",
+    "cssci",
+    "pku",
+    "ccf",
+    "fms",
+    "utd24",
+    "sciup",
+    "sciupsmall",
+    "sciuptop",
+    "scibase",
+    "sciwarn",
+    "ahci",
+    "esci",
+    "cscd",
+    "ft50",
+    "ajg",
+    "abdc",
+];
 pub(super) fn default_easy_scholar_ranks() -> Vec<String> {
-    EASY_SCHOLAR_RANK_IDS
+    DEFAULT_EASY_SCHOLAR_RANK_IDS
         .iter()
         .map(|id| (*id).to_string())
         .collect()

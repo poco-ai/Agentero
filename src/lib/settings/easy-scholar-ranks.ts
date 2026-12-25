@@ -23,13 +23,35 @@ export const EASY_SCHOLAR_RANK_IDS = [
 	"ccf",
 	"fms",
 	"utd24",
+	"sciup",
+	"sciupsmall",
+	"sciuptop",
+	"scibase",
+	"sciwarn",
+	"ahci",
+	"esci",
+	"cscd",
+	"ft50",
+	"ajg",
+	"abdc",
 ] as const;
 
 export type EasyScholarRankId = (typeof EASY_SCHOLAR_RANK_IDS)[number];
 
-/** Every supported system is visible until the user narrows the selection. */
-export const DEFAULT_EASY_SCHOLAR_RANKS: readonly EasyScholarRankId[] =
-	EASY_SCHOLAR_RANK_IDS;
+/** Core systems enabled by default; additional systems stay off until chosen. */
+export const DEFAULT_EASY_SCHOLAR_RANKS: readonly EasyScholarRankId[] = [
+	"if",
+	"if5",
+	"jci",
+	"sci",
+	"ssci",
+	"eii",
+	"cssci",
+	"pku",
+	"ccf",
+	"fms",
+	"utd24",
+];
 
 export function isEasyScholarRankId(v: unknown): v is EasyScholarRankId {
 	return (
@@ -47,9 +69,11 @@ export function normalizeEasyScholarRanks(raw: unknown): EasyScholarRankId[] {
 	const out: EasyScholarRankId[] = [];
 	const seen = new Set<EasyScholarRankId>();
 	for (const entry of raw) {
-		if (!isEasyScholarRankId(entry) || seen.has(entry)) continue;
-		seen.add(entry);
-		out.push(entry);
+		if (typeof entry !== "string") continue;
+		const normalized = entry.trim().toLowerCase();
+		if (!isEasyScholarRankId(normalized) || seen.has(normalized)) continue;
+		seen.add(normalized);
+		out.push(normalized);
 	}
 	return out;
 }

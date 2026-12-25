@@ -325,7 +325,18 @@
 				"pku": "PKU Core",
 				"ccf": "CCF",
 				"fms": "FMS",
-				"utd24": "UTD24"
+				"utd24": "UTD24",
+				"sciup": "CAS Upgraded",
+				"sciupsmall": "CAS Sub-category",
+				"sciuptop": "CAS Top",
+				"scibase": "CAS Base",
+				"sciwarn": "CAS Warning",
+				"ahci": "A&HCI",
+				"esci": "ESCI",
+				"cscd": "CSCD",
+				"ft50": "FT50",
+				"ajg": "AJG",
+				"abdc": "ABDC"
 			}
 		},
 		"connector": {

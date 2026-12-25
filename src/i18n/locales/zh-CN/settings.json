@@ -324,7 +324,18 @@
 				"pku": "北大中文核心",
 				"ccf": "CCF",
 				"fms": "FMS",
-				"utd24": "UTD24"
+				"utd24": "UTD24",
+				"sciup": "中科院升级版",
+				"sciupsmall": "中科院小类",
+				"sciuptop": "中科院 Top",
+				"scibase": "中科院基础版",
+				"sciwarn": "中科院预警",
+				"ahci": "A&HCI",
+				"esci": "ESCI",
+				"cscd": "CSCD",
+				"ft50": "FT50",
+				"ajg": "AJG",
+				"abdc": "ABDC"
 			}
 		},
 		"connector": {

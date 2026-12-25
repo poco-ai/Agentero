@@ -125,6 +125,9 @@ function venueMetrics(
 	const rankOrder = ranks
 		? new Map<EasyScholarRankId, number>(ranks.map((id, index) => [id, index]))
 		: null;
+	// An empty configured rank list hides every metric, including dynamic
+	// pass-through tags from EasyScholar's `officialRank.select`.
+	if (rankOrder && rankOrder.size === 0) return [];
 	const byLabel = new Map<string, EasyScholarRankId | null>();
 	for (const tag of tags) {
 		const name = tagName(tag);
