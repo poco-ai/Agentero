@@ -20,10 +20,14 @@ export {
 	hydrateLayoutTranslateItems,
 	type LayoutTranslateCacheHydration,
 	type LayoutTranslateCacheKey,
+	type LayoutTranslateSidecarReadOptions,
 	layoutTranslatePendingPageRange,
+	layoutTranslateSidecarCacheKey,
 	listTranslatableLayoutRegions,
 	persistLayoutTranslateSidecarBestEffort,
 	readLayoutTranslateSidecar,
+	sameLayoutTranslateCacheKey,
+	sameLayoutTranslateLanguage,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout/layout-translate";
 export type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
