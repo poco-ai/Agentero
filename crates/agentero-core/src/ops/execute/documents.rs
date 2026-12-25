@@ -52,17 +52,6 @@ pub(super) fn execute(
             let target = files::contained_write_target(&root, &rel)?;
             files::reject_segments(&rel)?;
             files::require_canonical(&root, &rel, &target)?;
-            if target.is_file()
-                && target
-                    .extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
-                && files::markdown_experiment_locked(&target)?
-            {
-                return Err(AppError::domain(
-                    "experiment_locked",
-                    "Experiment is locked",
-                ));
-            }
             let before = revision(&target)?;
             match_revision(&before, a)?;
             let bytes = if name == "file_write" {

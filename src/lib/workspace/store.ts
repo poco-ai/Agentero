@@ -68,12 +68,7 @@ function withPersistedPane(tab: DocTab, pane: DocTab["pane"]): DocTab {
 
 function tabsFromPersisted(persisted: PersistedTabs): DocTab[] {
 	return persisted.tabs
-		.filter(
-			(pt) =>
-				!isZenVirtualPath(pt.path) &&
-				pt.path !== "agentero:experiments" &&
-				!pt.path.startsWith("agentero:campaign:"),
-		)
+		.filter((pt) => !isZenVirtualPath(pt.path))
 		.map((pt) => {
 			const tab = createPlaceholderTab(pt.path, pt.mode, pt.id);
 			if (isAgentDockPath(pt.path)) {

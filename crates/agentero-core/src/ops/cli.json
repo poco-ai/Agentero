@@ -946,7 +946,7 @@
 			}
 		],
 		"about_en": "Replace a paper’s notes at a known revision",
-		"behavior": "revision 来自 read --part notes；首次创建传 missing。保留锁定实验记录策略。",
+		"behavior": "revision 来自 read --part notes；首次创建传 missing。",
 		"returns": "DocChange · path, revision, bytes"
 	},
 	{
@@ -1379,7 +1379,7 @@
 			}
 		],
 		"about_en": "Create, replace or append to a vault file",
-		"behavior": "create 遇已有文件报冲突；replace 必需 if-revision；append 仅限 UTF-8，CLI 可自动生成 request-id。Markdown 只接受 UTF-8。论文笔记、批注、版面索引与锁定实验记录依各自规则写入。创建缺失父目录。",
+		"behavior": "create 遇已有文件报冲突；replace 必需 if-revision；append 仅限 UTF-8，CLI 可自动生成 request-id。Markdown 只接受 UTF-8。论文笔记、批注与版面索引依各自规则写入。创建缺失父目录。",
 		"returns": "DocChange · path, revision, bytes"
 	},
 	{

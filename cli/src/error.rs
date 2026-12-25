@@ -70,10 +70,8 @@ impl CliError {
             | "ambiguous_quote"
             | "paper_ambiguous"
             | "idempotency_conflict" => ExitCode::Conflict,
-            "scope_denied" | "permission_denied" | "context_scope" | "experiment_locked"
-            | "forbidden" | "full_text_required" | "full_text_disabled" => {
-                ExitCode::NeedsConfirmation
-            }
+            "scope_denied" | "permission_denied" | "context_scope" | "forbidden"
+            | "full_text_required" | "full_text_disabled" => ExitCode::NeedsConfirmation,
             "host_unavailable"
             | "busy"
             | "rate_limited"
