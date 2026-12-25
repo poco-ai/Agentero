@@ -21,6 +21,7 @@ pub fn paper_detail(vault: &Path, r: &PaperRecord, internal: bool) -> Result<Val
             ("body", "PAPER.md"),
             ("notes", "NOTES.md"),
             ("marks", "marks"),
+            ("images", "images"),
         ] {
             let path = format!("{}/{filename}", r.path);
             if existing(vault, &path).is_ok() {

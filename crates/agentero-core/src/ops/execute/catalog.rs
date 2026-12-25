@@ -140,6 +140,7 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
             detail(vault, &row, internal)
         }
         "paper_regions" => regions(vault, &r.path, a),
+        "paper_render" => render(vault, &r.path, a),
         _ => Err(usage("Unknown paper operation")),
     }
 }
@@ -153,6 +154,21 @@ pub(crate) fn regions(vault: &Path, path: &str, a: &Value) -> Result<Value> {
                 "permission_denied",
                 "Layout outside vault",
             ));
+        }
+    }
+    let paper_abs = vault.join(path);
+    if paper_abs.join("source/layout-index.json").is_file() {
+        // Automatically backfill missing region PNGs (e.g. legacy papers or devices
+        // that excluded region images from sync). Degrades gracefully on warning.
+        match crate::features::pdf::layout_images::sync_layout_index_images(&paper_abs, false) {
+            Ok(report) => {
+                for warning in report.warnings {
+                    log::warn!(target: "agentero::layout", "{warning}");
+                }
+            }
+            Err(err) => {
+                log::warn!(target: "agentero::layout", "layout image backfill failed: {err}");
+            }
         }
     }
     let out = layout_index::list_regions(
@@ -183,20 +199,144 @@ pub(crate) fn regions(vault: &Path, path: &str, a: &Value) -> Result<Value> {
             "score": round4(region.score),
             "cite": cite
         });
-        let title = region.title.or(if region.kind == "section" {
-            region.text
-        } else {
-            None
-        });
-        if let Some(title) = title {
+        let is_section = region.kind == "section";
+        let full_title = region.title.or(if is_section { region.text } else { None });
+        if let Some(title) = full_title {
             item["title"] = json!(title.chars().take(96).collect::<String>());
+            if !is_section {
+                item["caption"] = json!(title.chars().take(1000).collect::<String>());
+            }
         }
         if let Some(anchor) = region.anchor {
             item["anchor"] = json!(anchor);
         }
+        if let Some(img_rel) = region.image.as_deref() {
+            if crate::features::pdf::layout_images::existing_region_image_file(&paper_abs, img_rel)
+            {
+                item["image"] = json!(format!("{path}/{img_rel}"));
+            }
+        }
         items.push(item);
     }
     paginate(vault, a, items)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(crate) fn render(vault: &Path, path: &str, a: &Value) -> Result<Value> {
+    let root = vault.canonicalize()?;
+    let paper_abs = vault.join(path);
+    let caps = crate::features::paper::capabilities::probe_paper_caps(&paper_abs);
+    let Some(pdf_abs) = caps.pdf_path else {
+        return Err(AppError::domain(
+            "asset_missing",
+            format!("no local PDF found for {path}"),
+        ));
+    };
+    let canonical_pdf = pdf_abs.canonicalize()?;
+    if !canonical_pdf.starts_with(&root) {
+        return Err(AppError::domain("permission_denied", "PDF outside vault"));
+    }
+    let pdf_rel = canonical_pdf
+        .strip_prefix(&root)
+        .map_err(|_| AppError::domain("permission_denied", "PDF outside vault"))?
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    let padding = a["padding"].as_f64().unwrap_or(0.0) as f32;
+    let max_px = a["max_px"].as_u64().map(|v| v as u32);
+
+    let (page, crop, meta_region, meta_kind, meta_title) =
+        if let Some(region_id) = a["region"].as_str() {
+            for suffix in ["source/layout.json", "source/layout-index.json"] {
+                let asset = paper_abs.join(suffix);
+                if asset.exists() && !asset.canonicalize()?.starts_with(&root) {
+                    return Err(AppError::domain(
+                        "permission_denied",
+                        "Layout outside vault",
+                    ));
+                }
+            }
+            let found = layout_index::get_region(vault, path, region_id)?.item;
+            let raw_box = [
+                found.bbox.x as f32,
+                found.bbox.y as f32,
+                found.bbox.w as f32,
+                found.bbox.h as f32,
+            ];
+            let padded = crate::features::pdf::render::validate_and_pad_crop(raw_box, padding)?;
+            (
+                found.page,
+                Some(padded),
+                Some(found.id),
+                Some(found.kind),
+                found.title,
+            )
+        } else {
+            let page = a["page"]
+                .as_u64()
+                .ok_or_else(|| usage("Provide either region or page"))? as u32;
+            let crop = if let Some(arr) = a["box"].as_array() {
+                if arr.len() != 4 {
+                    return Err(usage("box must be [x, y, w, h]"));
+                }
+                let coords = [
+                    arr[0].as_f64().ok_or_else(|| usage("invalid box x"))? as f32,
+                    arr[1].as_f64().ok_or_else(|| usage("invalid box y"))? as f32,
+                    arr[2].as_f64().ok_or_else(|| usage("invalid box w"))? as f32,
+                    arr[3].as_f64().ok_or_else(|| usage("invalid box h"))? as f32,
+                ];
+                Some(crate::features::pdf::render::validate_and_pad_crop(
+                    coords, padding,
+                )?)
+            } else {
+                None
+            };
+            (page, crop, None, None, None)
+        };
+
+    let pdf_bytes = std::fs::read(&canonical_pdf)?;
+    let rendered = crate::features::pdf::render::render_page_png(&pdf_bytes, page, crop, max_px)?;
+    let rev = evidence::page_revision(vault, path)?;
+    let locator = match &meta_region {
+        Some(region_id) => json!({"page": rendered.page, "region": region_id}),
+        None => json!({"page": rendered.page}),
+    };
+    let cite = evidence::make_citation(vault, path, &rev, "body", &locator)?;
+    let round4 = |v: f32| ((v as f64) * 10_000.0).round() / 10_000.0;
+    let mut out = json!({
+        "paper": path,
+        "pdf": pdf_rel,
+        "page": rendered.page,
+        "page_count": rendered.page_count,
+        "width": rendered.width,
+        "height": rendered.height,
+        "bytes": rendered.png.len(),
+        "mime_type": "image/png",
+        "cite": cite,
+        "pdf_link": format!("{pdf_rel}#page={}", rendered.page),
+        "data_base64": rendered.to_base64(),
+    });
+    if let Some([x, y, w, h]) = crop {
+        out["box"] = json!([round4(x), round4(y), round4(w), round4(h)]);
+    }
+    if let Some(region_id) = meta_region {
+        out["region"] = json!(region_id);
+    }
+    if let Some(kind) = meta_kind {
+        out["kind"] = json!(kind);
+    }
+    if let Some(title) = meta_title {
+        out["title"] = json!(title);
+    }
+    Ok(out)
+}
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) fn render(_vault: &Path, _path: &str, _a: &Value) -> Result<Value> {
+    Err(AppError::domain(
+        "host_unavailable",
+        "PDF rendering requires a desktop host",
+    ))
 }
 
 pub(super) async fn export(host: &dyn OperationHost, vault: &Path, a: &Value) -> Result<Value> {

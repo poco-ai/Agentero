@@ -253,7 +253,7 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
         ContextExpansion::Cli => {
             lines.push(format!(
                 "Research context for this turn. Answer from supplied passages when sufficient. \
-                 For more evidence use only bound read, search, paper relations or paper regions (layout required). \
+                 For more evidence use only bound read, search, paper relations, paper regions (layout required) or paper render. \
                  No --vault, paper get, downloads or unbound retries. Pass read_ref to read this turn only. \
                  Cite the full cite or verified location. Limits: {} characters per read, {} hits per search.",
                 plan.budget.read_chars, plan.budget.search_limit

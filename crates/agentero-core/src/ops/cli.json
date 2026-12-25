@@ -1095,8 +1095,78 @@
 			}
 		],
 		"about_en": "List figures, tables, sections and other layout regions",
-		"behavior": "kind 可重复，按物理页与阅读顺序排列；条目提供 region、cite 与坐标。版面缺失返回 missing_layout。",
+		"behavior": "kind 可重复，按物理页与阅读顺序排列；条目提供 region、cite 与坐标；若已生成或可自动补齐切片，同时返回 Vault 相对的 image 路径及完整 caption。版面缺失返回 missing_layout。",
 		"returns": "Regions · items, next_cursor"
+	},
+	{
+		"path": "paper render",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "stable",
+		"about": "按区域 ID 或页码与归一化坐标把 PDF 渲染为 PNG",
+		"example": "agentero paper render papers/atlas --region figure-1 --output notes/assets/atlas-fig1.png\nagentero paper render papers/atlas --page 3 --box 0.08,0.12,0.84,0.36 --output notes/assets/atlas-p3.png",
+		"tool": "paper_render",
+		"result": "RenderedPage",
+		"args": [
+			{
+				"name": "paper",
+				"help": "论文 ID 或论文在知识库中的目录",
+				"positional": true,
+				"required": true,
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "region",
+				"help": "版面区域 ID（来自 paper regions）；与 --page 互斥",
+				"help_en": "Region ID from paper regions (mutually exclusive with --page)"
+			},
+			{
+				"name": "page",
+				"help": "物理页码，从 1 开始；与 --region 互斥",
+				"kind": "integer",
+				"min": 1,
+				"max": 2147483647,
+				"help_en": "One-based physical page (mutually exclusive with --region)"
+			},
+			{
+				"name": "box",
+				"binding": {
+					"field": "box",
+					"decode": "box"
+				},
+				"help": "归一化裁剪框 x,y,w,h（0..1，左上原点，需配合 --page）",
+				"help_en": "Normalized crop box x,y,w,h (0..1 top-left origin, with --page)"
+			},
+			{
+				"name": "padding",
+				"help": "在裁剪框四周增加的归一化留白（0..0.25）",
+				"kind": "number",
+				"default": "0",
+				"min": 0.0,
+				"max": 0.25,
+				"help_en": "Normalized padding added around the crop box (0..0.25)"
+			},
+			{
+				"name": "max-px",
+				"help": "输出 PNG 长边目标像素（256..2400）",
+				"kind": "integer",
+				"default": "1568",
+				"min": 256,
+				"max": 2400,
+				"help_en": "Target max side length in pixels (256..2400)"
+			},
+			{
+				"name": "output",
+				"binding": {
+					"decode": "omit"
+				},
+				"help": "可选：将 PNG 写入指定本地路径（同时从输出 JSON 省略 data_base64）",
+				"help_en": "Optional local path to write the PNG (omits data_base64 from JSON)"
+			}
+		],
+		"about_en": "Render a PDF page or normalized region to PNG",
+		"behavior": "用于无切片旧论文、裁框偏移重切或无版面分析的整页预览。--region 与 --page 互斥且必选其一；--box 需与 --page 同用。MCP 直接返回 image/png ContentBlock 与元数据。",
+		"returns": "RenderedPage · paper, pdf, page, page_count, width, height, bytes, mime_type, cite, pdf_link, box, region, kind, title, output"
 	},
 	{
 		"path": "paper download",

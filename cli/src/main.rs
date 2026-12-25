@@ -441,6 +441,9 @@ fn print_result(
                     write!(stdout, "  {detail}")?;
                 }
                 writeln!(stdout)?;
+                if let Some(image) = item["image"].as_str() {
+                    writeln!(stdout, "  {}", style.dim(image))?;
+                }
                 if let Some(cite) = item["cite"].as_str() {
                     writeln!(stdout, "  {}", style.dim(cite))?;
                 }
@@ -451,7 +454,7 @@ fn print_result(
         Ok(())
     } else if let Some(obj) = data.as_object() {
         for (key, value) in obj {
-            if value.is_null() {
+            if value.is_null() || key == "data_base64" {
                 continue;
             }
             write!(stdout, "{}  ", style.bold(key))?;

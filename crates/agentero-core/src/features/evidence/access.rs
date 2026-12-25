@@ -17,6 +17,7 @@ pub const SCOPED_OPERATIONS: &[(&str, &str)] = &[
     ("evidence_read", "read"),
     ("paper_relations", "paper relations"),
     ("paper_regions", "paper regions"),
+    ("paper_render", "paper render"),
 ];
 
 /// Keep dispatch and discovery aligned with the host grant.
@@ -171,6 +172,19 @@ fn run(grant: &ContextGrant, name: &str, mut args: Value) -> Result<(Value, Vec<
                 .unwrap_or(max_regions as u64)
                 .min(max_regions as u64));
             crate::ops::execute::regions(vault, &path, &args)?
+        }
+        "paper_render" => {
+            use crate::ops::execute::{operation, Permissions};
+            operation(name, Permissions::default())?.validate_input(&args)?;
+            let path = scope(
+                args["paper"]
+                    .as_str()
+                    .ok_or_else(|| usage("paper is required"))?,
+            )?;
+            if papers::get_by_path(vault, &path)?.is_none() {
+                return Err(missing("select a paper folder"));
+            }
+            crate::ops::execute::render(vault, &path, &args)?
         }
         _ => {
             let raw = args["paper"]

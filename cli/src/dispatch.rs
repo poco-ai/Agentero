@@ -83,6 +83,22 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
             Some(Decode::Omit) => continue,
             Some(Decode::SourceOrStdin) if value == "-" => source_from_stdin()?,
             Some(Decode::Pages) => json!(evidence::parse_pages(text()?)?),
+            Some(Decode::Box) => {
+                let parts: Vec<f64> = text()?
+                    .split(',')
+                    .map(|part| {
+                        part.trim()
+                            .parse::<f64>()
+                            .map_err(|_| CliError::usage("box must be four comma-separated numbers: x,y,w,h"))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if parts.len() != 4 || !parts.iter().all(|v| v.is_finite()) {
+                    return Err(CliError::usage(
+                        "box must be four finite comma-separated numbers: x,y,w,h",
+                    ));
+                }
+                json!(parts)
+            }
             Some(Decode::SectionOrSections) => {
                 if let Some(items) = value.as_array() {
                     if items.len() == 1 {
@@ -165,6 +181,11 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
 }
 
 pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliError> {
+    let render_output = if op.tool == Some("paper_render") {
+        string(&a, "output").map(str::to_owned)
+    } else {
+        None
+    };
     if std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some() {
         if op
             .tool
@@ -172,7 +193,8 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         {
             desktop::validate_hosted_vault(g)?;
             let name = op.tool.unwrap();
-            return desktop::run_granted(name, normalize(op, a)?, g).await;
+            let result = desktop::run_granted(name, normalize(op, a)?, g).await?;
+            return write_render_output(result, render_output.as_deref());
         }
         if op.path != "app present" && !op.path.starts_with("app ") {
             let mut allowed_commands: Vec<&str> = evidence::SCOPED_OPERATIONS
@@ -215,13 +237,16 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         if let Some(target) = string(&normalized, "to_vault") {
             normalized["to_vault"] = json!(crate::resolve::named_vault(Path::new(target))?);
         }
-        return Ok(agentero_core::ops::execute::run_local(
-            &vault,
-            tool,
-            normalized,
-            g.translator_base_url(),
-        )
-        .await?);
+        return write_render_output(
+            agentero_core::ops::execute::run_local(
+                &vault,
+                tool,
+                normalized,
+                g.translator_base_url(),
+            )
+            .await?,
+            render_output.as_deref(),
+        );
     }
     use crate::interface::NativeCommand;
     let p = || required(&a, "paper").map(str::to_owned);
@@ -301,6 +326,32 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         }
         NativeCommand::Help => unreachable!("help is handled before dispatch"),
     }
+}
+
+fn write_render_output(mut result: Value, output_path: Option<&str>) -> Result<Value, CliError> {
+    let Some(path) = output_path else {
+        return Ok(result);
+    };
+    let Some(b64) = result
+        .as_object_mut()
+        .and_then(|obj| obj.remove("data_base64"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+    else {
+        return Ok(result);
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| CliError::message(format!("invalid rendered PNG data: {e}")))?;
+    let dest = Path::new(path);
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    agentero_core::fs::atomic_write(dest, &bytes)
+        .map_err(|e| CliError::message(format!("write rendered PNG to {path}: {e}")))?;
+    if let Some(obj) = result.as_object_mut() {
+        obj.insert("output".into(), json!(path));
+    }
+    Ok(result)
 }
 
 fn purge(a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {

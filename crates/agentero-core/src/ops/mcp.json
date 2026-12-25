@@ -612,6 +612,9 @@
 									"marks": {
 										"type": "string"
 									},
+									"images": {
+										"type": "string"
+									},
 									"folder": {
 										"type": "string"
 									}
@@ -857,6 +860,9 @@
 							"marks": {
 								"type": "string"
 							},
+							"images": {
+								"type": "string"
+							},
 							"folder": {
 								"type": "string"
 							}
@@ -1068,6 +1074,9 @@
 								"type": "string"
 							},
 							"marks": {
+								"type": "string"
+							},
+							"images": {
 								"type": "string"
 							},
 							"folder": {
@@ -1656,7 +1665,13 @@
 								"title": {
 									"type": "string"
 								},
+								"caption": {
+									"type": "string"
+								},
 								"anchor": {
+									"type": "string"
+								},
+								"image": {
 									"type": "string"
 								},
 								"cite": {
@@ -1672,6 +1687,155 @@
 					}
 				},
 				"required": ["items", "next_cursor"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "paper_render",
+			"title": "Render a PDF page or region",
+			"description": "Render a PDF page, normalized [x, y, w, h] crop, or layout region ID to PNG. Use as a fallback when pre-extracted region images are unavailable, clipped, or when no layout exists yet.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Unique paper ID or Vault-relative paper directory."
+					},
+					"region": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Region ID from paper_regions (mutually exclusive with page)."
+					},
+					"page": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 2147483647,
+						"description": "One-based physical page number (mutually exclusive with region)."
+					},
+					"box": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 4,
+						"maxItems": 4,
+						"description": "Normalized [x, y, w, h] crop box (top-left origin, 0..1; use with page)."
+					},
+					"padding": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 0.25,
+						"default": 0,
+						"description": "Normalized margin added around the crop box."
+					},
+					"max_px": {
+						"type": "integer",
+						"minimum": 256,
+						"maximum": 2400,
+						"default": 1568,
+						"description": "Target maximum output side length in pixels."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["paper"],
+				"additionalProperties": false,
+				"allOf": [
+					{
+						"anyOf": [
+							{
+								"required": ["region"]
+							},
+							{
+								"required": ["page"]
+							}
+						]
+					},
+					{
+						"not": {
+							"required": ["region", "page"]
+						}
+					},
+					{
+						"not": {
+							"required": ["region", "box"]
+						}
+					}
+				]
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string"
+					},
+					"pdf": {
+						"type": "string"
+					},
+					"page": {
+						"type": "integer"
+					},
+					"page_count": {
+						"type": "integer"
+					},
+					"width": {
+						"type": "integer"
+					},
+					"height": {
+						"type": "integer"
+					},
+					"bytes": {
+						"type": "integer"
+					},
+					"mime_type": {
+						"type": "string",
+						"enum": ["image/png"]
+					},
+					"cite": {
+						"type": "string"
+					},
+					"pdf_link": {
+						"type": "string"
+					},
+					"box": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						}
+					},
+					"region": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"data_base64": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"paper",
+					"pdf",
+					"page",
+					"page_count",
+					"width",
+					"height",
+					"bytes",
+					"mime_type",
+					"cite",
+					"pdf_link"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -1934,6 +2098,9 @@
 							"marks": {
 								"type": "string"
 							},
+							"images": {
+								"type": "string"
+							},
 							"folder": {
 								"type": "string"
 							}
@@ -2060,6 +2227,9 @@
 								"type": "string"
 							},
 							"marks": {
+								"type": "string"
+							},
+							"images": {
 								"type": "string"
 							},
 							"folder": {
@@ -2222,6 +2392,9 @@
 								"type": "string"
 							},
 							"marks": {
+								"type": "string"
+							},
+							"images": {
 								"type": "string"
 							},
 							"folder": {

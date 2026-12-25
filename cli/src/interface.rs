@@ -59,6 +59,7 @@ pub enum Decode {
     Omit,
     SourceOrStdin,
     Pages,
+    Box,
     SectionOrSections,
     FileContent,
     TextFile,
