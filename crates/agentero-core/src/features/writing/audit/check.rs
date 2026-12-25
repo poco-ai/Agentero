@@ -1,9 +1,9 @@
-//! Citation existence checking (#1366, tier 1 of the Antigravity-style
-//! two-tier audit): every reference in the cite sidecar is resolved against
-//! Crossref / OpenAlex / arXiv / Semantic Scholar and compared field by field,
-//! flagging likely hallucinated references and minor attribute drift.
-//! Results persist to the rebuildable sidecar
-//! `{paper}/source/agentero-citation-check.json`.
+//! Citation existence checking (#1366, tier 1 of the two-tier writing audit):
+//! every reference in the writing project's `.bib` (or inline `thebibliography`)
+//! is resolved against Crossref / OpenAlex / arXiv / Semantic Scholar / web URL
+//! checks and compared field by field, flagging likely hallucinated references
+//! and minor attribute drift. Results persist under
+//! `{vault}/.agentero/writing-audit/<target-key>/citation-audit.json`.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -22,7 +22,6 @@ use crate::features::paper::scholar_api::sources::semantic_scholar::SemanticScho
 use crate::features::paper::scholar_api::traits::AcademicApi;
 use crate::features::paper::scholar_api::{ApiError, ApiPaper, ApiQuery};
 
-pub const CHECK_SIDECAR_FILE: &str = "agentero-citation-check.json";
 pub const CHECK_SCHEMA_VERSION: u32 = 1;
 
 /// How many references are resolved concurrently. The scholar_api client
@@ -102,6 +101,10 @@ pub struct CitationCheckEntry {
     pub issues: Vec<CitationCheckIssue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched: Option<MatchedRecord>,
+    /// Metadata fingerprint at check time so incremental runs re-verify edited
+    /// `.bib` entries while preserving untouched verdicts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -141,6 +144,16 @@ pub struct ClaimCheckEntry {
     /// user attached one; the panel opens it at the quoted passage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence_path: Option<String>,
+    /// Fingerprint of the attached evidence file at verification time so
+    /// replacing an attachment with the same extension triggers re-verification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_fingerprint: Option<String>,
+    /// Vault-relative `.tex` file holding the in-text claim.
+    #[serde(default)]
+    pub path: String,
+    /// 1-based line number of the `\cite` command in `path`.
+    #[serde(default)]
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -204,12 +217,95 @@ fn write_check_sidecar(path: &Path, sidecar: &CitationCheckSidecar) -> Result<()
         sidecar,
         &crate::fs::AtomicOpts {
             temp_name: Some(format!(
-                ".{CHECK_SIDECAR_FILE}.agentero-rename-{}.tmp",
+                ".{}.agentero-rename-{}.tmp",
+                super::AUDIT_SIDECAR_FILE,
                 uuid::Uuid::new_v4()
             )),
             ..Default::default()
         },
     )
+}
+
+/// Remove a single bibliography entry's cached tier-1 verdict after the user
+/// edits or applies a correction to that `.bib` entry.
+pub(crate) fn invalidate_entry_verdict(path: &Path, citation_id: &str) -> Result<(), AppError> {
+    let Some(mut sidecar) = load_check_sidecar(path)? else {
+        return Ok(());
+    };
+    let before = sidecar.entries.len();
+    sidecar.entries.retain(|e| e.citation_id != citation_id);
+    if sidecar.entries.len() == before {
+        return Ok(());
+    }
+    sidecar.summary = summarize(&sidecar.entries);
+    write_check_sidecar(path, &sidecar)?;
+    Ok(())
+}
+
+/// Remove cached tier-2 claim verdicts for one `citation_id` after the user
+/// attaches or replaces its full-text evidence file.
+pub(crate) fn invalidate_claims_for_citation(
+    path: &Path,
+    citation_id: &str,
+) -> Result<(), AppError> {
+    let Some(mut sidecar) = load_check_sidecar(path)? else {
+        return Ok(());
+    };
+    let before = sidecar.claims.len();
+    sidecar.claims.retain(|c| c.citation_id != citation_id);
+    if sidecar.claims.len() == before {
+        return Ok(());
+    }
+    sidecar.claim_summary = if sidecar.claims.is_empty() {
+        None
+    } else {
+        Some(summarize_claim_entries(&sidecar.claims))
+    };
+    write_check_sidecar(path, &sidecar)?;
+    Ok(())
+}
+
+fn summarize_claim_entries(entries: &[ClaimCheckEntry]) -> ClaimCheckSummary {
+    let mut summary = ClaimCheckSummary {
+        total: entries.len(),
+        ..Default::default()
+    };
+    for e in entries {
+        match e.verdict.as_str() {
+            "supported" => summary.supported += 1,
+            "contradicted" => summary.contradicted += 1,
+            "inconclusive" => summary.inconclusive += 1,
+            "no-text" => summary.no_text += 1,
+            "paywalled" => summary.paywalled += 1,
+            _ => summary.failed += 1,
+        }
+    }
+    summary
+}
+
+/// Stable fingerprint of a bibliography entry's verifiable metadata so
+/// incremental runs automatically re-check entries the user edited while
+/// preserving untouched verdicts.
+pub fn citation_fingerprint(citation: &super::Citation) -> String {
+    use sha2::{Digest, Sha256};
+    let m = &citation.metadata;
+    let mut h = Sha256::new();
+    let authors = m.authors.join("\x1f");
+    let year = m.year.map(|y| y.to_string()).unwrap_or_default();
+    for field in [
+        m.title.as_deref().unwrap_or(""),
+        authors.as_str(),
+        year.as_str(),
+        m.venue.as_deref().unwrap_or(""),
+        m.doi.as_deref().unwrap_or(""),
+        m.arxiv_id.as_deref().unwrap_or(""),
+        m.url.as_deref().unwrap_or(""),
+        citation.raw.as_deref().unwrap_or(""),
+    ] {
+        h.update(field.trim().as_bytes());
+        h.update(b"\0");
+    }
+    hex::encode(&h.finalize()[..12])
 }
 
 /// Merge tier-2 claim verdicts into the check sidecar, creating an empty
@@ -1392,6 +1488,7 @@ async fn verify_web_reference(
                 ),
             }],
             matched: None,
+            entry_fingerprint: None,
         };
     };
 
@@ -1411,6 +1508,7 @@ async fn verify_web_reference(
                     message: format!("identified as a {label}; could not check URL ({err})"),
                 }],
                 matched: None,
+                entry_fingerprint: None,
             };
         }
     };
@@ -1438,6 +1536,7 @@ async fn verify_web_reference(
                     ),
                 }],
                 matched: None,
+                entry_fingerprint: None,
             };
         }
     };
@@ -1468,6 +1567,7 @@ async fn verify_web_reference(
                     message: format!("linked {label} URL resolved to a “not found” page"),
                 }],
                 matched: None,
+                entry_fingerprint: None,
             };
         }
 
@@ -1491,6 +1591,7 @@ async fn verify_web_reference(
                 pdf_url: None,
                 source: "web".into(),
             }),
+            entry_fingerprint: None,
         };
     }
 
@@ -1507,6 +1608,7 @@ async fn verify_web_reference(
                 ),
             }],
             matched: None,
+            entry_fingerprint: None,
         };
     }
 
@@ -1524,6 +1626,7 @@ async fn verify_web_reference(
             ),
         }],
         matched: None,
+        entry_fingerprint: None,
     }
 }
 
@@ -2035,6 +2138,7 @@ fn compare_citation(
         ref_kind: Some(ref_kind.to_string()),
         issues,
         matched: Some(matched_record),
+        entry_fingerprint: None,
     }
 }
 
@@ -2067,6 +2171,7 @@ fn not_found_entry(citation: &super::Citation) -> CitationCheckEntry {
                     .into(),
         }],
         matched: None,
+        entry_fingerprint: None,
     }
 }
 
@@ -2082,6 +2187,7 @@ fn failure_entry(citation: &super::Citation, failure: ResolveFailure) -> Citatio
                 message: note,
             }],
             matched: None,
+            entry_fingerprint: None,
         },
         ResolveFailure::Transient(err) | ResolveFailure::Other(err) => {
             error_entry(citation, err.to_string())
@@ -2100,6 +2206,7 @@ fn error_entry(citation: &super::Citation, message: String) -> CitationCheckEntr
             message,
         }],
         matched: None,
+        entry_fingerprint: None,
     }
 }
 
@@ -2120,7 +2227,8 @@ fn summarize(entries: &[CitationCheckEntry]) -> CitationCheckSummary {
 }
 
 /// Ids of the references this run has to look up. A full run takes every
-/// reference; a retry run only the ones an earlier run could not settle.
+/// reference; an incremental run skips settled entries whose `.bib` metadata
+/// fingerprint has not changed since they were verified.
 fn resolve_targets(
     citations: &[super::Citation],
     previous: Option<&CitationCheckSidecar>,
@@ -2135,42 +2243,45 @@ fn resolve_targets(
     let Some(previous) = previous else {
         return all();
     };
-    let settled: std::collections::HashSet<&str> = previous
+    let prev_by_id: std::collections::HashMap<&str, &CitationCheckEntry> = previous
         .entries
         .iter()
-        .filter(|entry| entry.status != "error")
-        .map(|entry| entry.citation_id.as_str())
+        .map(|entry| (entry.citation_id.as_str(), entry))
         .collect();
     citations
         .iter()
-        .filter(|citation| !settled.contains(citation.id.as_str()))
+        .filter(|citation| {
+            let Some(prev) = prev_by_id.get(citation.id.as_str()) else {
+                return true;
+            };
+            if prev.status == "error" {
+                return true;
+            }
+            if let Some(prev_fp) = prev.entry_fingerprint.as_deref() {
+                return prev_fp != citation_fingerprint(citation);
+            }
+            false
+        })
         .map(|citation| citation.id.clone())
         .collect()
 }
 
-/// Check every reference of one paper against the scholarly databases and
-/// persist the sidecar. Requires the cite sidecar to exist (the panel only
-/// offers the check once references are parsed). Cancellation aborts
-/// without writing a sidecar. With `retry_failed_only`, references an
-/// earlier run already settled keep their verdicts and only the failed or
-/// missing ones are looked up again.
+/// Check every reference of a writing target (`.tex` project or standalone `.bib`)
+/// against scholarly databases and web URLs, persisting verdicts under
+/// `{vault}/.agentero/writing-audit/<key>/citation-audit.json`.
+///
+/// Unrelated `.tex` edits during the run never discard tier-1 results; at merge
+/// time we re-read the current bibliography under the per-target lock and keep
+/// every verdict whose entry fingerprint still matches disk.
 pub async fn check_citations(
     vault: &Path,
-    paper_path: &str,
+    target_rel: &str,
     hooks: CheckHooks,
     retry_failed_only: bool,
 ) -> Result<CitationCheckSidecar, AppError> {
-    let target =
-        crate::features::paper::publication::PaperTarget::capture(&vault.join(paper_path))?;
-    let sidecar_path = vault
-        .join(paper_path)
-        .join("source")
-        .join(super::SIDECAR_FILE);
-    let (cite, revision) = super::check_input(&sidecar_path)?;
-    let out_path = vault
-        .join(paper_path)
-        .join("source")
-        .join(CHECK_SIDECAR_FILE);
+    let project = super::source::AuditProject::resolve(vault, target_rel)?;
+    let cite = project.cite_sidecar();
+    let out_path = project.sidecar_path();
     let previous = read_check_sidecar(&out_path);
     let targets = resolve_targets(&cite.citations, previous.as_ref(), retry_failed_only);
     let previous_by_id: std::collections::HashMap<&str, &CitationCheckEntry> = previous
@@ -2195,7 +2306,7 @@ pub async fn check_citations(
         .map(|citation| {
             let cancelled_hook = cancelled_hook.clone();
             let progress_hook = progress_hook.clone();
-            // A retry run keeps what an earlier run already settled.
+            let fp = citation_fingerprint(&citation);
             let reused = if targets.contains(&citation.id) {
                 None
             } else {
@@ -2206,14 +2317,10 @@ pub async fn check_citations(
                     cancelled_flag.store(true, Ordering::Relaxed);
                     return error_entry(&citation, "cancelled".into());
                 }
-                let entry = match reused {
+                let mut entry = match reused {
                     Some(entry) => entry,
                     None => {
                         let initial_kind = classify_reference_kind(&citation, None);
-                        // Verify web citations with an explicit URL directly;
-                        // web-labeled entries *without* a URL (e.g. GPT-2 with
-                        // `journal={OpenAI Blog}`) still try scholarly DBs
-                        // first before falling back to an unconfirmed blog note.
                         if is_web_resource_kind(initial_kind) && citation_url(&citation).is_some() {
                             verify_web_reference(&citation, initial_kind).await
                         } else {
@@ -2241,6 +2348,9 @@ pub async fn check_citations(
                         }
                     }
                 };
+                if entry.entry_fingerprint.is_none() {
+                    entry.entry_fingerprint = Some(fp);
+                }
                 let done_now = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(progress) = progress_hook.as_ref() {
                     progress(done_now, total);
@@ -2253,28 +2363,45 @@ pub async fn check_citations(
         .await;
     drop(previous_by_id);
 
-    let _commit = target.begin(None)?;
     if cancelled_seen.load(Ordering::Relaxed) || cancelled_hook.as_ref().is_some_and(|f| f()) {
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
-    let summary = summarize(&entries);
-    // Re-running tier 1 must not discard tier-2 verdicts the user already
-    // reviewed: keep the ones whose reference still exists.
-    let _lock = super::lock_for_check(vault, &sidecar_path, revision)?;
+
+    // Lock only around the fast read-merge-write so tier 1 and tier 2 never
+    // overwrite each other, and drop any entry whose `.bib` metadata changed
+    // mid-run without discarding the rest of the bibliography.
+    let _lock = project.lock()?;
+    let latest_project = super::source::AuditProject::resolve(vault, target_rel).unwrap_or(project);
+    let latest_cite = latest_project.cite_sidecar();
+    let latest_fps: std::collections::HashMap<String, String> = latest_cite
+        .citations
+        .iter()
+        .map(|c| (c.id.clone(), citation_fingerprint(c)))
+        .collect();
+    let merged_entries: Vec<CitationCheckEntry> = entries
+        .into_iter()
+        .filter(|entry| {
+            latest_fps
+                .get(&entry.citation_id)
+                .is_some_and(|cur_fp| entry.entry_fingerprint.as_deref() == Some(cur_fp.as_str()))
+        })
+        .collect();
+    let summary = summarize(&merged_entries);
+
     let (claims, claim_summary) = match load_check_sidecar(&out_path)? {
         Some(previous) => {
-            let ids: std::collections::HashSet<&str> =
-                cite.citations.iter().map(|c| c.id.as_str()).collect();
             let kept: Vec<ClaimCheckEntry> = previous
                 .claims
                 .iter()
-                .filter(|claim| ids.contains(claim.citation_id.as_str()))
+                .filter(|claim| latest_fps.contains_key(&claim.citation_id))
                 .cloned()
                 .collect();
             let claim_summary = if kept.len() == previous.claims.len() {
                 previous.claim_summary.clone()
-            } else {
+            } else if kept.is_empty() {
                 None
+            } else {
+                Some(summarize_claim_entries(&kept))
             };
             (kept, claim_summary)
         }
@@ -2284,7 +2411,7 @@ pub async fn check_citations(
         schema_version: CHECK_SCHEMA_VERSION,
         generated_at: crate::time::now_rfc3339_millis(),
         summary,
-        entries,
+        entries: merged_entries,
         claims,
         claim_summary,
     };
@@ -2330,9 +2457,10 @@ mod tests {
     #[ignore = "scratch: live network calibration (82 real references)"]
     async fn scratch_check_real_vault() {
         let vault = std::path::Path::new(r"C:\Users\chenjiahe\OneDrive\文档\Agentero-cjh");
-        let cite =
-            super::super::read_sidecar(&vault.join("papers/2603.21528/source").join(SIDECAR_FILE))
-                .unwrap();
+        let cite = crate::features::paper::analyze::refs::read_sidecar(
+            &vault.join("papers/2603.21528/source").join(SIDECAR_FILE),
+        )
+        .unwrap();
         let titles: std::collections::HashMap<String, String> = cite
             .citations
             .iter()
@@ -2676,6 +2804,7 @@ mod tests {
                 ref_kind: None,
                 issues: vec![],
                 matched: None,
+                entry_fingerprint: None,
             },
             CitationCheckEntry {
                 citation_id: "2".into(),
@@ -2683,6 +2812,7 @@ mod tests {
                 ref_kind: None,
                 issues: vec![],
                 matched: None,
+                entry_fingerprint: None,
             },
             CitationCheckEntry {
                 citation_id: "3".into(),
@@ -2690,6 +2820,7 @@ mod tests {
                 ref_kind: None,
                 issues: vec![],
                 matched: None,
+                entry_fingerprint: None,
             },
             CitationCheckEntry {
                 citation_id: "4".into(),
@@ -2697,6 +2828,7 @@ mod tests {
                 ref_kind: None,
                 issues: vec![],
                 matched: None,
+                entry_fingerprint: None,
             },
         ];
         let s = summarize(&entries);
@@ -2710,7 +2842,7 @@ mod tests {
     #[test]
     fn merge_claims_creates_a_sidecar_and_keeps_tier1_entries() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join(CHECK_SIDECAR_FILE);
+        let path = dir.path().join(super::super::AUDIT_SIDECAR_FILE);
         let claim = ClaimCheckEntry {
             claim_id: "claim-1".into(),
             sentence: "X improves Y [doe2020].".into(),
@@ -2720,6 +2852,9 @@ mod tests {
             evidence: Some("verbatim passage".into()),
             evidence_source: Some("library".into()),
             evidence_path: None,
+            evidence_fingerprint: None,
+            path: "thesis/demo/main.tex".into(),
+            line: 12,
         };
         let summary = ClaimCheckSummary {
             total: 1,
@@ -2742,6 +2877,7 @@ mod tests {
             ref_kind: None,
             issues: Vec::new(),
             matched: None,
+            entry_fingerprint: None,
         }];
         write_check_sidecar(&path, &tier1).expect("write tier 1");
         let merged =
@@ -2751,12 +2887,14 @@ mod tests {
     }
 
     #[test]
-    fn retry_targets_only_unsettled_references() {
+    fn retry_targets_unsettled_and_edited_references() {
         let citations = vec![
             citation("a", "A", Some(2020), None, None),
             citation("b", "B", Some(2021), None, None),
             citation("c", "C", None, None, None),
+            citation("d", "D Updated", Some(2024), None, None),
         ];
+        let old_d = citation("d", "D Old", Some(2023), None, None);
         let previous = CitationCheckSidecar {
             schema_version: CHECK_SCHEMA_VERSION,
             generated_at: String::new(),
@@ -2768,6 +2906,7 @@ mod tests {
                     ref_kind: None,
                     issues: Vec::new(),
                     matched: None,
+                    entry_fingerprint: Some(citation_fingerprint(&citations[0])),
                 },
                 CitationCheckEntry {
                     citation_id: "b".into(),
@@ -2775,6 +2914,15 @@ mod tests {
                     ref_kind: None,
                     issues: Vec::new(),
                     matched: None,
+                    entry_fingerprint: Some(citation_fingerprint(&citations[1])),
+                },
+                CitationCheckEntry {
+                    citation_id: "d".into(),
+                    status: "minor".into(),
+                    ref_kind: None,
+                    issues: Vec::new(),
+                    matched: None,
+                    entry_fingerprint: Some(citation_fingerprint(&old_d)),
                 },
             ],
             claims: Vec::new(),
@@ -2782,16 +2930,17 @@ mod tests {
         };
 
         // A full run resolves everything.
-        assert_eq!(resolve_targets(&citations, Some(&previous), false).len(), 3);
-        // A retry run keeps the settled one and re-resolves the failed and
-        // the never-checked one.
+        assert_eq!(resolve_targets(&citations, Some(&previous), false).len(), 4);
+        // A retry run keeps untouched settled entries (`a`), and re-checks failed (`b`),
+        // missing (`c`), AND metadata-edited (`d`) entries.
         let retry = resolve_targets(&citations, Some(&previous), true);
-        assert_eq!(retry.len(), 2);
+        assert_eq!(retry.len(), 3);
         assert!(retry.contains("b"));
         assert!(retry.contains("c"));
+        assert!(retry.contains("d"));
         assert!(!retry.contains("a"));
         // Without an earlier run there is nothing to keep.
-        assert_eq!(resolve_targets(&citations, None, true).len(), 3);
+        assert_eq!(resolve_targets(&citations, None, true).len(), 4);
     }
 
     #[tokio::test]

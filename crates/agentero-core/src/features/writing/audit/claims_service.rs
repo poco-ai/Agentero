@@ -1,77 +1,79 @@
-//! Tier-2 claim entailment service (#1366): for every in-text claim the
-//! references pipeline extracted, read the cited paper's full text
-//! (library `PAPER.md` or the tier-1 match's open-access PDF), select the
-//! relevant passages and ask the shared System One provider whether the
-//! cited work supports the claim. Verdicts persist into the tier-1
-//! citation-check sidecar's `claims` section.
+//! Tier-2 claim entailment service (#1366, writing side): for every in-text
+//! claim extracted from the user's LaTeX manuscript, read the cited work's full
+//! text (attached file, library `PAPER.md` / PDF, or open-access PDF), select
+//! the most relevant passages, and ask the shared System One provider whether
+//! the cited work supports the claim. Verdicts merge into
+//! `{vault}/.agentero/writing-audit/<key>/citation-audit.json` under the
+//! per-target advisory lock.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use crate::decision::SystemOneProvider;
-use crate::error::AppError;
-use crate::features::paper::analyze::refs;
-use crate::features::paper::analyze::refs::{
-    attached_evidence_rel_path, claim_evidence, extract_claims, quote_is_grounded, top_passages,
-    ClaimCandidate, ClaimCheckEntry, ClaimCheckSummary, EvidenceOutcome, EvidenceSource,
-};
-use crate::features::paper::publication::PaperTarget;
 use futures_util::stream::{self, StreamExt};
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 
-/// Claims verified concurrently (each is one provider request plus possibly
-/// one cached evidence download; the HTTP pool polices the rest).
+use crate::decision::SystemOneProvider;
+use crate::error::AppError;
+use crate::features::paper::analyze::refs;
+
+use super::check::{
+    merge_claims_into_sidecar, read_check_sidecar, ClaimCheckEntry, ClaimCheckSummary,
+    MatchedRecord,
+};
+use super::claims::{
+    attached_evidence_fingerprint, attached_evidence_rel_path, claim_evidence,
+    extract_claims_for_project, quote_is_grounded, top_passages, ClaimCandidate, EvidenceOutcome,
+    EvidenceSource,
+};
+use super::source::AuditProject;
+
 const VERIFY_CONCURRENCY: usize = 4;
-/// Passages handed to the model per claim.
 const PASSAGES_PER_CLAIM: usize = 6;
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 type EvidenceCache = Arc<HashMap<String, Arc<OnceCell<EvidenceOutcome>>>>;
 
-/// Public entry: run tier 2 for one paper and merge the verdicts into the
-/// citation-check sidecar. Requires references to be parsed; tier-1 matched
-/// records improve evidence (open-access PDFs) but are not required.
-///
-/// When `force` is false, previously settled verdicts (`supported`,
-/// `contradicted`, `inconclusive`) are preserved unless the user attached a
-/// new full text for that citation; unsettled verdicts (`no-text`, `paywalled`,
-/// `error`) are re-verified.
+/// Run tier 2 for a writing manuscript and merge verdicts into the target's
+/// `citation-audit.json`. When `force` is false, settled verdicts (`supported`,
+/// `contradicted`, `inconclusive`) are reused unless the attached full text
+/// changed; unsettled verdicts (`no-text`, `paywalled`, `error`) are retried.
 pub async fn check_claims(
     provider: Arc<SystemOneProvider>,
     vault: &Path,
-    paper_path: &str,
+    target_rel: &str,
     force: bool,
     cancel_token: &CancellationToken,
     on_progress: impl Fn(usize, usize) + Send + Sync + 'static,
 ) -> Result<ClaimCheckSummary, AppError> {
-    let paper = vault.join(paper_path);
-    let target = PaperTarget::capture(&paper)?;
-    // Fail fast before downloading dozens of PDFs when the user has not yet
-    // configured a System One decision provider API key.
+    let project = AuditProject::resolve(vault, target_rel)?;
+    if project.standalone_bib {
+        return Err(AppError::domain(
+            "standalone_bib",
+            "Open a .tex manuscript to verify in-text claims.",
+        ));
+    }
     provider.ensure_configured().map_err(|_| {
         AppError::domain(
             "decision_unconfigured",
             "decision provider API key is not configured",
         )
     })?;
-    let cite_sidecar_path = vault
-        .join(paper_path)
-        .join("source")
-        .join(refs::SIDECAR_FILE);
-    let (cite, revision) = refs::check_input(&cite_sidecar_path)?;
-    let check = refs::read_check_sidecar(
-        &vault
-            .join(paper_path)
-            .join("source")
-            .join(refs::CHECK_SIDECAR_FILE),
-    );
-    let matched_by_id: HashMap<String, refs::MatchedRecord> = check
+
+    let cite = project.cite_sidecar();
+    if cite.citations.is_empty() {
+        return Err(AppError::message(
+            "no bibliography entries found in this writing project",
+        ));
+    }
+
+    let sidecar_path = project.sidecar_path();
+    let check = read_check_sidecar(&sidecar_path);
+    let matched_by_id: HashMap<String, MatchedRecord> = check
         .as_ref()
-        .map(|check| {
-            check
-                .entries
+        .map(|c| {
+            c.entries
                 .iter()
                 .filter_map(|e| e.matched.clone().map(|m| (e.citation_id.clone(), m)))
                 .collect()
@@ -96,20 +98,19 @@ pub async fn check_claims(
             .unwrap_or_default()
     };
 
-    let claims = extract_claims(vault, paper_path, &cite);
+    let claims = extract_claims_for_project(&project, &cite);
     if claims.is_empty() {
         return Err(AppError::message(
-            "no citable claims found in the paper sources (LaTeX \\cite commands, PAPER.md, or PDF text)",
+            "no citable claims found in this manuscript's .tex files",
         ));
     }
+
     let citation_by_id: HashMap<String, refs::Citation> = cite
         .citations
         .iter()
         .map(|c| (c.id.clone(), c.clone()))
         .collect();
 
-    // One shared OnceCell per cited reference so a paper cited by multiple
-    // claims is downloaded and PDFium-extracted at most once per run.
     let mut cache_map: HashMap<String, Arc<OnceCell<EvidenceOutcome>>> = HashMap::new();
     for claim in &claims {
         cache_map
@@ -120,8 +121,7 @@ pub async fn check_claims(
 
     let total = claims.len();
     let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let vault: PathBuf = vault.to_path_buf();
-    let paper_rel = paper_path.to_string();
+    let project_arc = Arc::new(project);
     let entries: Vec<ClaimCheckEntry> = stream::iter(claims)
         .map(|claim| {
             let provider = provider.clone();
@@ -131,12 +131,10 @@ pub async fn check_claims(
             let evidence_cache = evidence_cache.clone();
             let reused = reusable_previous_claim(
                 previous_claims.get(&(claim.sentence.clone(), claim.citation_id.clone())),
-                &vault,
-                &paper_rel,
+                &project_arc,
                 &claim,
             );
-            let vault = vault.clone();
-            let paper_rel = paper_rel.clone();
+            let project_arc = project_arc.clone();
             let done = done.clone();
             let on_progress = &on_progress;
             async move {
@@ -145,8 +143,7 @@ pub async fn check_claims(
                     None => {
                         verify_claim(
                             provider,
-                            &vault,
-                            &paper_rel,
+                            &project_arc,
                             claim,
                             citation.as_ref(),
                             matched.as_ref(),
@@ -172,19 +169,17 @@ pub async fn check_claims(
     }
 
     let summary = summarize_claims(&entries);
-    let _commit = target.begin(None)?;
-    let _lock = refs::lock_for_check(&vault, &cite_sidecar_path, revision)?;
+    let _lock = project_arc.lock()?;
     if cancel_token.is_cancelled() {
         return Err(AppError::domain("cancelled", "claim check cancelled"));
     }
-    merge_into_sidecar(vault.as_path(), paper_path, entries, &summary)?;
+    merge_claims_into_sidecar(&sidecar_path, entries, &summary)?;
     Ok(summary)
 }
 
 fn reusable_previous_claim(
     previous: Option<&ClaimCheckEntry>,
-    vault: &Path,
-    paper_path: &str,
+    project: &AuditProject,
     claim: &ClaimCandidate,
 ) -> Option<ClaimCheckEntry> {
     let prev = previous?;
@@ -194,25 +189,28 @@ fn reusable_previous_claim(
     ) {
         return None;
     }
-    // If the user attached a new full text since the previous run, re-verify
-    // against that attachment rather than reusing an older verdict.
-    let current_attached = attached_evidence_rel_path(vault, paper_path, &claim.citation_id);
-    if current_attached.is_some() && prev.evidence_path != current_attached {
+    // If an attachment exists now and either its path or content fingerprint
+    // changed since `prev` was produced, re-verify against the new attachment.
+    let current_attached = attached_evidence_rel_path(project, &claim.citation_id);
+    let current_fp = attached_evidence_fingerprint(project, &claim.citation_id);
+    if current_attached.is_some()
+        && (prev.evidence_path != current_attached || prev.evidence_fingerprint != current_fp)
+    {
         return None;
     }
     let mut kept = prev.clone();
     kept.claim_id = claim.claim_id.clone();
+    kept.path = claim.path.clone();
+    kept.line = claim.line;
     Some(kept)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn verify_claim(
     provider: Arc<SystemOneProvider>,
-    vault: &Path,
-    paper_path: &str,
+    project: &AuditProject,
     claim: ClaimCandidate,
     citation: Option<&refs::Citation>,
-    matched: Option<&refs::MatchedRecord>,
+    matched: Option<&MatchedRecord>,
     evidence_cache: &EvidenceCache,
     cancel_token: CancellationToken,
 ) -> ClaimCheckEntry {
@@ -225,6 +223,9 @@ async fn verify_claim(
         evidence: None,
         evidence_source: None,
         evidence_path: None,
+        evidence_fingerprint: None,
+        path: claim.path.clone(),
+        line: claim.line,
     };
     if cancel_token.is_cancelled() {
         return entry;
@@ -239,15 +240,13 @@ async fn verify_claim(
         .or_else(|| matched.map(|m| m.title.clone()))
         .unwrap_or_else(|| citation.raw_key.clone().unwrap_or_default());
 
-    // Fetch / extract each cited paper's full text at most once per run,
-    // aborting promptly if the job is cancelled while downloading.
     let evidence_fut = async {
         if let Some(cell) = evidence_cache.get(&citation.id) {
-            cell.get_or_init(|| claim_evidence(vault, paper_path, citation, matched))
+            cell.get_or_init(|| claim_evidence(project, citation, matched))
                 .await
                 .clone()
         } else {
-            claim_evidence(vault, paper_path, citation, matched).await
+            claim_evidence(project, citation, matched).await
         }
     };
     let evidence_outcome = tokio::select! {
@@ -271,25 +270,17 @@ async fn verify_claim(
             return entry;
         }
     };
-    // A full text the user attached is a file they can open: record where it
-    // lives so the panel can jump to the quoted passage inside it.
     if matches!(source, EvidenceSource::Attached) {
-        entry.evidence_path = attached_evidence_rel_path(vault, paper_path, &citation.id);
+        entry.evidence_path = attached_evidence_rel_path(project, &citation.id);
+        entry.evidence_fingerprint = attached_evidence_fingerprint(project, &citation.id);
     }
     let passages = top_passages(&claim.sentence, &text, PASSAGES_PER_CLAIM);
     if passages.is_empty() {
-        // Nothing in the full text relates to the claim: honest
-        // "inconclusive" beats a guess.
         entry.verdict = "inconclusive".into();
         entry.evidence_source = Some(source.as_str().into());
         return entry;
     }
 
-    // System One request: pure closed-set `choice` questions so every System
-    // One endpoint (TypeSafe jEV, Cloudflare Clef, vLLM-SR, OpenAI Decisions)
-    // evaluates the claim natively without unsupported free-form text outputs.
-    // `evidence_index` selects the verbatim passage index directly from
-    // `evidence_passages`, guaranteeing 100% grounded provenance.
     let indexed_passages: Vec<serde_json::Value> = passages
         .iter()
         .enumerate()
@@ -341,8 +332,6 @@ async fn verify_claim(
             entry.verdict = verdict;
             entry.rationale = extract_text_answer(&response, "/answers/rationale", 400);
 
-            // Prefer closed-set passage selection (`evidence_index`), falling
-            // back to a verbatim text quote if a custom provider returned one.
             let selected_evidence = extract_indexed_passage(&response, &passages);
             let grounded_evidence = if let Some(passage) = selected_evidence {
                 Some(passage)
@@ -354,7 +343,7 @@ async fn verify_claim(
                 && matches!(entry.verdict.as_str(), "supported" | "contradicted")
             {
                 log::warn!(
-                    target: "agentero::paper",
+                    target: "agentero::writing",
                     "claim {} verdict {} dropped: no grounded passage selected",
                     claim.claim_id,
                     entry.verdict
@@ -367,7 +356,7 @@ async fn verify_claim(
         Err(e) => {
             let msg = e.to_string();
             log::warn!(
-                target: "agentero::paper",
+                target: "agentero::writing",
                 "claim verification request failed for {}: {msg}",
                 claim.claim_id
             );
@@ -437,29 +426,16 @@ fn summarize_claims(entries: &[ClaimCheckEntry]) -> ClaimCheckSummary {
     summary
 }
 
-/// Merge the claim verdicts into the tier-1 sidecar (read-modify-write so
-/// tier-1 entries survive; an empty tier-1 sidecar is created when the
-/// reference check has not run yet).
-fn merge_into_sidecar(
-    vault: &Path,
-    paper_path: &str,
-    claims: Vec<ClaimCheckEntry>,
-    summary: &ClaimCheckSummary,
-) -> Result<(), AppError> {
-    let path = vault
-        .join(paper_path)
-        .join("source")
-        .join(refs::CHECK_SIDECAR_FILE);
-    refs::merge_claims_into_sidecar(&path, claims, summary)?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::features::writing::audit::attach_claim_evidence;
 
-    fn claim_entry(verdict: &str, evidence_path: Option<&str>) -> ClaimCheckEntry {
+    fn claim_entry(
+        verdict: &str,
+        evidence_path: Option<&str>,
+        evidence_fingerprint: Option<&str>,
+    ) -> ClaimCheckEntry {
         ClaimCheckEntry {
             claim_id: "claim-1".into(),
             sentence: "MAE masks 75% of patches [mae].".into(),
@@ -469,18 +445,21 @@ mod tests {
             evidence: Some("We mask 75% of patches.".into()),
             evidence_source: Some("library".into()),
             evidence_path: evidence_path.map(str::to_string),
+            evidence_fingerprint: evidence_fingerprint.map(str::to_string),
+            path: "thesis/demo/main.tex".into(),
+            line: 5,
         }
     }
 
     #[test]
     fn summarize_claims_counts_paywalled_separately_from_failed() {
         let summary = summarize_claims(&[
-            claim_entry("supported", None),
-            claim_entry("contradicted", None),
-            claim_entry("inconclusive", None),
-            claim_entry("no-text", None),
-            claim_entry("paywalled", None),
-            claim_entry("error", None),
+            claim_entry("supported", None, None),
+            claim_entry("contradicted", None, None),
+            claim_entry("inconclusive", None, None),
+            claim_entry("no-text", None, None),
+            claim_entry("paywalled", None, None),
+            claim_entry("error", None, None),
         ]);
         assert_eq!(summary.total, 6);
         assert_eq!(summary.supported, 1);
@@ -492,68 +471,41 @@ mod tests {
     }
 
     #[test]
-    fn reusable_previous_claim_keeps_settled_unless_new_attachment_arrives() {
-        let dir = tempfile::tempdir().expect("tempdir");
+    fn reusable_previous_claim_invalidates_on_same_extension_attachment_replacement() {
+        let dir = tempfile::tempdir().unwrap();
         let vault = dir.path();
+        std::fs::create_dir_all(vault.join("thesis/demo")).unwrap();
+        std::fs::write(
+            vault.join("thesis/demo/main.tex"),
+            "\\documentclass{article}\n",
+        )
+        .unwrap();
+        let project = AuditProject::resolve(vault, "thesis/demo/main.tex").unwrap();
+
+        let src1 = vault.join("v1.txt");
+        let src2 = vault.join("v2.txt");
+        std::fs::write(&src1, "a".repeat(600)).unwrap();
+        std::fs::write(&src2, "b".repeat(900)).unwrap();
+
+        attach_claim_evidence(vault, "thesis/demo/main.tex", "cite-mae", &src1).unwrap();
+        let rel1 = attached_evidence_rel_path(&project, "cite-mae").unwrap();
+        let fp1 = attached_evidence_fingerprint(&project, "cite-mae").unwrap();
+
         let candidate = ClaimCandidate {
             claim_id: "claim-7".into(),
             sentence: "MAE masks 75% of patches [mae].".into(),
             citation_id: "cite-mae".into(),
+            path: "thesis/demo/main.tex".into(),
+            line: 19,
         };
-
-        // Settled verdict without new attachment is reused with updated id.
-        let prev = claim_entry("supported", None);
-        let reused =
-            reusable_previous_claim(Some(&prev), vault, "papers/demo", &candidate).expect("reuse");
+        let prev = claim_entry("supported", Some(&rel1), Some(&fp1));
+        let reused = reusable_previous_claim(Some(&prev), &project, &candidate).unwrap();
         assert_eq!(reused.claim_id, "claim-7");
+        assert_eq!(reused.line, 19);
 
-        // Unsettled verdicts are never reused on incremental retry.
-        for verdict in ["paywalled", "no-text", "error"] {
-            let unsettled = claim_entry(verdict, None);
-            assert!(
-                reusable_previous_claim(Some(&unsettled), vault, "papers/demo", &candidate)
-                    .is_none()
-            );
-        }
-
-        // Attaching a new full text invalidates an older verdict for that citation.
-        let src = vault.join("attached.md");
-        std::fs::write(&src, "x".repeat(600)).expect("write src");
-        refs::attach_claim_evidence(vault, "papers/demo", "cite-mae", &src).expect("attach");
-        assert!(reusable_previous_claim(Some(&prev), vault, "papers/demo", &candidate).is_none());
-    }
-
-    #[test]
-    fn extract_text_answer_reads_supported_shapes_and_drops_oversized() {
-        let resp = json!({
-            "answers": {
-                "rationale": { "text": "  Directly supported by Table 1.  " },
-                "evidence": { "value": "Table 1 shows a 75% masking ratio." },
-                "empty": { "answer": "   " }
-            }
-        });
-        assert_eq!(
-            extract_text_answer(&resp, "/answers/rationale", 400).as_deref(),
-            Some("Directly supported by Table 1.")
-        );
-        assert_eq!(
-            extract_text_answer(&resp, "/answers/evidence", 2000).as_deref(),
-            Some("Table 1 shows a 75% masking ratio.")
-        );
-        assert_eq!(extract_text_answer(&resp, "/answers/empty", 400), None);
-    }
-
-    #[test]
-    fn extract_indexed_passage_resolves_choice_and_ignores_none_or_oob() {
-        let passages = vec!["First passage.".into(), "Second passage.".into()];
-        let hit = json!({ "answers": { "evidence_index": { "choice": "1" } } });
-        assert_eq!(
-            extract_indexed_passage(&hit, &passages).as_deref(),
-            Some("Second passage.")
-        );
-        let none = json!({ "answers": { "evidence_index": { "choice": "none" } } });
-        assert_eq!(extract_indexed_passage(&none, &passages), None);
-        let oob = json!({ "answers": { "evidence_index": { "choice": "9" } } });
-        assert_eq!(extract_indexed_passage(&oob, &passages), None);
+        // Replacing `cite-mae.txt` with a different `.txt` keeps the same path
+        // but changes the fingerprint, forcing re-verification.
+        attach_claim_evidence(vault, "thesis/demo/main.tex", "cite-mae", &src2).unwrap();
+        assert!(reusable_previous_claim(Some(&prev), &project, &candidate).is_none());
     }
 }

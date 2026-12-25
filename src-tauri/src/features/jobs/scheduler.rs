@@ -337,7 +337,7 @@ impl JobCenter {
             .await
     }
 
-    /// Enqueue a citation existence check (`agentero-citation-check.json`).
+    /// Enqueue a Tier-1 writing citation audit (`citation-audit.json`).
     pub async fn enqueue_citation_check(
         &self,
         vault: impl Into<PathBuf>,
@@ -349,7 +349,7 @@ impl JobCenter {
             .await
     }
 
-    /// Enqueue a tier-2 claim entailment check (same sidecar, `claims`).
+    /// Enqueue a Tier-2 writing claim entailment audit (`citation-audit.json`).
     pub async fn enqueue_claim_check(
         &self,
         vault: impl Into<PathBuf>,

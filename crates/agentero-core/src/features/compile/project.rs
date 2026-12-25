@@ -9,7 +9,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeSet, HashSet, VecDeque},
     path::{Path, PathBuf},
 };
 
@@ -66,15 +66,19 @@ pub(super) fn subfile_parent(tex: &Path, content: &str) -> Option<PathBuf> {
     root::resolve_input(tex.parent()?, parent).map(|p| root::normalize_lexical(&p))
 }
 
-fn project_files(root_file: &Path, project_dir: &Path) -> (BTreeSet<String>, BTreeSet<String>) {
-    let mut tex = BTreeSet::new();
-    let mut bib = BTreeSet::new();
+pub(crate) fn project_files(root_file: &Path, project_dir: &Path) -> (Vec<String>, Vec<String>) {
+    let mut tex = Vec::new();
+    let mut seen_tex = HashSet::new();
+    let mut bib = Vec::new();
+    let mut seen_bib = HashSet::new();
     let mut queue = VecDeque::from([root_file.to_path_buf()]);
     while let Some(path) = queue.pop_front() {
         let path = root::normalize_lexical(&path);
-        if tex.len() >= 5000 || !tex.insert(path.to_string_lossy().into_owned()) {
+        let key = path.to_string_lossy().into_owned();
+        if tex.len() >= 5000 || !seen_tex.insert(key.clone()) {
             continue;
         }
+        tex.push(key);
         let Some(content) = root::read_lossy(&path) else {
             continue;
         };
@@ -99,33 +103,52 @@ fn project_files(root_file: &Path, project_dir: &Path) -> (BTreeSet<String>, BTr
                 }
             }
         }
-        for name in ["bibliography", "addbibresource"] {
+        for name in [
+            "bibliography",
+            "nobibliography",
+            "addbibresource",
+            "addglobalbib",
+            "addsectionbib",
+        ] {
             for args in command_arguments(&content, name, 1) {
-                for value in args[0].split(',') {
-                    let value = value.trim();
-                    let value = if Path::new(value).extension().is_some() {
-                        value.to_string()
-                    } else {
-                        format!("{value}.bib")
-                    };
-                    let path = project_dir.join(&value);
-                    let path = if path.is_file() {
-                        path
-                    } else {
-                        declaring.join(value)
-                    };
-                    if path.is_file() {
-                        bib.insert(
-                            root::normalize_lexical(&path)
-                                .to_string_lossy()
-                                .into_owned(),
-                        );
+                for raw in args[0].split(',') {
+                    let value = raw.trim();
+                    if value.is_empty() {
+                        continue;
+                    }
+                    let candidate = resolve_bib_candidate(project_dir, declaring, value);
+                    if let Some(found) = candidate {
+                        let bib_key = root::normalize_lexical(&found)
+                            .to_string_lossy()
+                            .into_owned();
+                        if seen_bib.insert(bib_key.clone()) {
+                            bib.push(bib_key);
+                        }
                     }
                 }
             }
         }
     }
     (tex, bib)
+}
+
+fn resolve_bib_candidate(project_dir: &Path, declaring: &Path, value: &str) -> Option<PathBuf> {
+    let mut candidates = Vec::with_capacity(4);
+    let has_bib_ext = value.to_ascii_lowercase().ends_with(".bib");
+    if has_bib_ext {
+        candidates.push(project_dir.join(value));
+        candidates.push(declaring.join(value));
+    } else {
+        let with_ext = format!("{value}.bib");
+        // Prefer `.bib`-appended path when `value` contains dots (e.g.
+        // `\bibliography{icml.2026}` -> `icml.2026.bib`), falling back to the
+        // exact literal path for non-`.bib` extensions.
+        candidates.push(project_dir.join(&with_ext));
+        candidates.push(declaring.join(&with_ext));
+        candidates.push(project_dir.join(value));
+        candidates.push(declaring.join(value));
+    }
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 pub async fn latex_project_inspect(
@@ -150,7 +173,9 @@ pub async fn latex_project_inspect(
         }
         let declared = crate::features::writing::project_directory_for_main(&vault, &root_file);
         let scan_dir = declared.unwrap_or_else(|| root_file.parent().unwrap_or(Path::new(".")));
-        let (mut tex_files, mut bib_files) = project_files(&root_file, scan_dir);
+        let (tex_ordered, bib_ordered) = project_files(&root_file, scan_dir);
+        let mut tex_files: BTreeSet<String> = tex_ordered.into_iter().collect();
+        let mut bib_files: BTreeSet<String> = bib_ordered.into_iter().collect();
         let mut candidates = BTreeSet::from([root_file.to_string_lossy().into_owned()]);
         let mut scanned = Vec::new();
         if declared.is_none() {
@@ -161,7 +186,8 @@ pub async fn latex_project_inspect(
                 .is_some_and(|text| root::has_indicator(&root::strip_comments(&text)))
             {
                 let (files, _) = project_files(&path, path.parent().unwrap_or(scan_dir));
-                if files.contains(&root::normalize_lexical(&tex).to_string_lossy().into_owned()) {
+                let target = root::normalize_lexical(&tex).to_string_lossy().into_owned();
+                if files.iter().any(|f| f == &target) {
                     candidates.insert(path.to_string_lossy().into_owned());
                 }
             }
@@ -210,6 +236,25 @@ mod tests {
         let (tex, bib) = project_files(&dir.path().join("main.tex"), dir.path());
         assert_eq!(tex.len(), 3);
         assert_eq!(bib.len(), 2);
+    }
+    #[test]
+    fn project_files_resolves_dotted_bib_stems_and_preserves_input_order() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sections")).unwrap();
+        std::fs::write(
+            dir.path().join("main.tex"),
+            "\\documentclass{article}\n\\input{sections/zeta}\n\\input{sections/alpha}\n\\bibliography{icml.2026}\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("sections/zeta.tex"), "intro").unwrap();
+        std::fs::write(dir.path().join("sections/alpha.tex"), "appendix").unwrap();
+        std::fs::write(dir.path().join("icml.2026.bib"), "@article{k}").unwrap();
+        let (tex, bib) = project_files(&dir.path().join("main.tex"), dir.path());
+        assert!(tex[0].ends_with("main.tex"));
+        assert!(tex[1].ends_with("zeta.tex"));
+        assert!(tex[2].ends_with("alpha.tex"));
+        assert_eq!(bib.len(), 1);
+        assert!(bib[0].ends_with("icml.2026.bib"));
     }
     #[test]
     fn finds_subfiles_declared_parent() {

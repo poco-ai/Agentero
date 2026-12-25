@@ -26,9 +26,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use agentero_core::features::paper::analyze::refs::{
-    check_citations, CheckHooks, Citation, CitationMeta, CiteSidecar, CiteSource, SIDECAR_FILE,
-};
+use agentero_core::features::writing::audit::{check_citations, CheckHooks};
 
 struct Sample {
     id: &'static str,
@@ -320,48 +318,39 @@ fn samples() -> Vec<&'static Sample> {
 
 fn temp_vault() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("agentero-citation-eval-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(dir.join("papers/eval/source")).expect("create eval vault");
+    std::fs::create_dir_all(dir.join("thesis/eval")).expect("create eval vault");
     dir
 }
 
-fn write_cite_sidecar(vault: &Path, samples: &[&'static Sample]) {
-    let citations: Vec<Citation> = samples
-        .iter()
-        .map(|sample| Citation {
-            id: sample.id.to_string(),
-            raw_key: Some(sample.id.to_string()),
-            display: None,
-            raw: None,
-            metadata: CitationMeta {
-                title: Some(sample.title.to_string()),
-                authors: sample.authors.iter().map(|a| a.to_string()).collect(),
-                year: Some(sample.year),
-                venue: Some(sample.venue.to_string()),
-                doi: None,
-                arxiv_id: sample.arxiv.map(str::to_string),
-                url: None,
-            },
-            local_match: None,
-            source: "eval".to_string(),
-            status: "resolved".to_string(),
-        })
-        .collect();
-    let sidecar = CiteSidecar {
-        schema_version: 1,
-        source: CiteSource {
-            mode: "eval".into(),
-            generated_at: String::new(),
-            fingerprint: String::new(),
-        },
-        citations,
-        messages: Vec::new(),
-    };
-    let path = vault.join("papers/eval/source").join(SIDECAR_FILE);
-    std::fs::write(
-        &path,
-        serde_json::to_string_pretty(&sidecar).expect("serialize sidecar"),
-    )
-    .expect("write cite sidecar");
+fn citation_id(sample: &Sample) -> String {
+    format!("cite-{}", sample.id)
+}
+
+fn write_eval_project(vault: &Path, samples: &[&'static Sample]) {
+    let mut bib = String::new();
+    for sample in samples {
+        bib.push_str(&format!("@article{{{},\n", sample.id));
+        bib.push_str(&format!("  title = {{{}}},\n", sample.title));
+        bib.push_str(&format!(
+            "  author = {{{}}},\n",
+            sample.authors.join(" and ")
+        ));
+        bib.push_str(&format!("  year = {{{}}},\n", sample.year));
+        bib.push_str(&format!("  journal = {{{}}},\n", sample.venue));
+        if let Some(arxiv) = sample.arxiv {
+            bib.push_str(&format!("  eprint = {{{arxiv}}},\n"));
+            bib.push_str("  archivePrefix = {arXiv},\n");
+        }
+        bib.push_str("}\n\n");
+    }
+    let dir = vault.join("thesis/eval");
+    std::fs::write(dir.join("refs.bib"), bib).expect("write eval bib");
+    let cites: Vec<&str> = samples.iter().map(|s| s.id).collect();
+    let tex = format!(
+        "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{}}}\n\\bibliography{{refs}}\n\\end{{document}}\n",
+        cites.join(",")
+    );
+    std::fs::write(dir.join("main.tex"), tex).expect("write eval tex");
 }
 
 /// Precision and recall of one binary question about the verdicts.
@@ -397,11 +386,11 @@ fn score(predicted: &[bool], truth: &[bool]) -> Score {
 async fn citation_verdicts_match_the_labeled_sample() {
     let vault = temp_vault();
     let samples = samples();
-    write_cite_sidecar(&vault, &samples);
+    write_eval_project(&vault, &samples);
 
     let sidecar = check_citations(
         &vault,
-        "papers/eval",
+        "thesis/eval/main.tex",
         CheckHooks {
             cancelled: None,
             progress: None,
@@ -426,7 +415,8 @@ async fn citation_verdicts_match_the_labeled_sample() {
     println!("\n{:<24} {:<10} {:<10}", "sample", "expected", "predicted");
     let mut mismatches = Vec::new();
     for sample in &samples {
-        let predicted = status_by_id.get(sample.id).copied().unwrap_or("missing");
+        let id = citation_id(sample);
+        let predicted = status_by_id.get(id.as_str()).copied().unwrap_or("missing");
         println!(
             "{:<24} {:<10} {:<10}",
             sample.id, sample.expected, predicted
@@ -436,7 +426,7 @@ async fn citation_verdicts_match_the_labeled_sample() {
                 "{}: expected {}, got {}",
                 sample.id, sample.expected, predicted
             );
-            if let Some(entry) = entry_by_id.get(sample.id) {
+            if let Some(entry) = entry_by_id.get(id.as_str()) {
                 for issue in &entry.issues {
                     line.push_str(&format!("\n      ! [{}] {}", issue.field, issue.message));
                 }
@@ -459,8 +449,9 @@ async fn citation_verdicts_match_the_labeled_sample() {
     // between "the checker is wrong" and "the databases were throttling".
     let settled: Vec<usize> = (0..samples.len())
         .filter(|i| {
+            let id = citation_id(samples[*i]);
             matches!(
-                status_by_id.get(samples[*i].id).copied(),
+                status_by_id.get(id.as_str()).copied(),
                 Some("verified") | Some("minor") | Some("major")
             )
         })
@@ -470,10 +461,8 @@ async fn citation_verdicts_match_the_labeled_sample() {
     let predicted: Vec<&str> = settled
         .iter()
         .map(|i| {
-            status_by_id
-                .get(samples[*i].id)
-                .copied()
-                .unwrap_or("missing")
+            let id = citation_id(samples[*i]);
+            status_by_id.get(id.as_str()).copied().unwrap_or("missing")
         })
         .collect();
     let exact = expected

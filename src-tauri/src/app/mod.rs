@@ -197,6 +197,7 @@ pub fn run() {
             crate::features::paper::import::job_runners::register_job_runners(&center);
             crate::features::paper::analyze::layout::model_assets::register_job_runners(&center);
             crate::features::compile::register_job_runners(&center);
+            crate::features::writing::citation_audit::register_job_runners(&center);
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::jev::register_job_runners(&center);
             center.validate_runners();

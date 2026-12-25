@@ -1,5 +1,7 @@
-//! Writing-project sync — Tauri shell over `agentero_core::features::writing`.
+//! Writing-project sync and citation audit — Tauri shell over
+//! `agentero_core::features::writing`.
 
 pub use agentero_core::features::writing::*;
 
+pub mod citation_audit;
 pub mod commands;

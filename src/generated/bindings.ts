@@ -152,17 +152,16 @@ export const commands = {
 	agentSteerRun: (sessionId: string, prompt: string, options?: InvokeOptions) => typedError<AgentSteerOutcome, ErrorBody_Serialize>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt }, options)),
 	jobParseRefsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_parse_refs_enqueue", { args }, options)),
 	/**
-	 * Enqueue a citation existence check: every parsed reference is resolved
-	 * against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
-	 * to `source/agentero-citation-check.json`.
+	 * Enqueue Tier 1 for a writing project or standalone `.bib`: resolve every
+	 * bibliography entry against Semantic Scholar / Crossref / OpenAlex / arXiv.
 	 */
-	jobCitationCheckEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_citation_check_enqueue", { args }, options)),
+	jobCitationCheckEnqueue: (args: JobWritingAuditEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_citation_check_enqueue", { args }, options)),
 	/**
-	 * Enqueue a tier-2 claim entailment check: every in-text claim is verified
-	 * against the cited paper's full text through the configured decision
-	 * provider; verdicts merge into the citation-check sidecar.
+	 * Enqueue Tier 2 for a writing project: verify every cited claim in the
+	 * manuscript against the cited work's full text through the configured
+	 * decision provider.
 	 */
-	jobClaimCheckEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_claim_check_enqueue", { args }, options)),
+	jobClaimCheckEnqueue: (args: JobWritingAuditEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_claim_check_enqueue", { args }, options)),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_parse_body_enqueue", { args }, options)),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
@@ -394,15 +393,21 @@ export const commands = {
 	/** Read the existing reference sidecar; `None` when it has not been parsed yet. */
 	paperRefsList: (args: PaperRefsListArgs, options?: InvokeOptions) => typedError<CiteSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_list", { args }, options)),
 	/**
-	 * Read the persisted citation-check sidecar; `null` when the check has not
-	 * run for this paper yet.
+	 * Complete snapshot for the writing citation-audit panel: bibliography
+	 * entries, persisted Tier-1/Tier-2 verdicts, local hygiene findings, and
+	 * `.bib` entry line locations.
 	 */
-	paperCitationCheckList: (args: PaperCitationCheckListArgs, options?: InvokeOptions) => typedError<CitationCheckSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_citation_check_list", { args }, options)),
+	writingCitationAuditList: (args: WritingAuditArgs, options?: InvokeOptions) => typedError<WritingAudit_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("writing_citation_audit_list", { args }, options)),
 	/**
-	 * Store a full text the user supplies for one cited reference, so the claim
-	 * check can read it when the open-access copy sits behind a login wall.
+	 * Patch one bibliography entry in its `.bib` file and invalidate its stale
+	 * Tier-1 verdict so it can be re-checked cleanly.
 	 */
-	paperClaimEvidenceAttach: (args: PaperClaimEvidenceAttachArgs, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("paper_claim_evidence_attach", { args }, options)),
+	writingCitationApply: (args: WritingCitationApplyArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("writing_citation_apply", { args }, options)),
+	/**
+	 * Store a user-supplied full text for one cited reference under vault-level
+	 * audit storage so Tier-2 claim checking can read it.
+	 */
+	writingClaimEvidenceAttach: (args: WritingClaimEvidenceAttachArgs, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("writing_claim_evidence_attach", { args }, options)),
 	/**
 	 * Which other papers in the vault also cite one reference. Reads every
 	 * reference sidecar (same matching rules as the reference panel's
@@ -2598,6 +2603,13 @@ export type Bbox = {
 	h: number | null,
 };
 
+/**  Location of a bibliography entry in its `.bib` file, for jump-to-source. */
+export type BibEntrySite = {
+	key: string,
+	path: string,
+	line: number,
+};
+
 export type BridgeAccess = {
 	vaultId: string,
 	write: boolean,
@@ -3219,6 +3231,11 @@ export type CitationCheckEntry_Deserialize = {
 	refKind?: string | null,
 	issues?: CitationCheckIssue[],
 	matched?: MatchedRecord_Deserialize | null,
+	/**
+	 *  Metadata fingerprint at check time so incremental runs re-verify edited
+	 *  `.bib` entries while preserving untouched verdicts.
+	 */
+	entryFingerprint?: string | null,
 };
 
 /**
@@ -3237,6 +3254,11 @@ export type CitationCheckEntry_Serialize = {
 	refKind?: string,
 	issues?: CitationCheckIssue[],
 	matched?: MatchedRecord_Serialize,
+	/**
+	 *  Metadata fingerprint at check time so incremental runs re-verify edited
+	 *  `.bib` entries while preserving untouched verdicts.
+	 */
+	entryFingerprint?: string,
 };
 
 /**
@@ -3550,6 +3572,15 @@ export type ClaimCheckEntry_Deserialize = {
 	 *  user attached one; the panel opens it at the quoted passage.
 	 */
 	evidencePath?: string | null,
+	/**
+	 *  Fingerprint of the attached evidence file at verification time so
+	 *  replacing an attachment with the same extension triggers re-verification.
+	 */
+	evidenceFingerprint?: string | null,
+	/**  Vault-relative `.tex` file holding the in-text claim. */
+	path?: string,
+	/**  1-based line number of the `\cite` command in `path`. */
+	line?: number,
 };
 
 /**
@@ -3580,6 +3611,15 @@ export type ClaimCheckEntry_Serialize = {
 	 *  user attached one; the panel opens it at the quoted passage.
 	 */
 	evidencePath?: string,
+	/**
+	 *  Fingerprint of the attached evidence file at verification time so
+	 *  replacing an attachment with the same extension triggers re-verification.
+	 */
+	evidenceFingerprint?: string,
+	/**  Vault-relative `.tex` file holding the in-text claim. */
+	path: string,
+	/**  1-based line number of the `\cite` command in `path`. */
+	line: number,
 };
 
 export type ClaimCheckSummary = ClaimCheckSummary_Serialize | ClaimCheckSummary_Deserialize;
@@ -5342,6 +5382,22 @@ export type JobWindowEnqueueArgs_Serialize = {
 	params: Json | null,
 };
 
+export type JobWritingAuditEnqueueArgs = JobWritingAuditEnqueueArgs_Serialize | JobWritingAuditEnqueueArgs_Deserialize;
+
+export type JobWritingAuditEnqueueArgs_Deserialize = {
+	vaultPath: string,
+	texPath: string,
+	lane?: JobLane | null,
+	force?: boolean,
+};
+
+export type JobWritingAuditEnqueueArgs_Serialize = {
+	vaultPath: string,
+	texPath: string,
+	lane: JobLane | null,
+	force: boolean,
+};
+
 /**  TypeScript-side representation of arbitrary JSON values. */
 export type Json =
 /**  JSON `null`. */
@@ -6428,19 +6484,6 @@ export type PaperAssetsStatus = {
 	pdf: boolean,
 	tex: boolean,
 	paperMd: boolean,
-};
-
-export type PaperCitationCheckListArgs = {
-	vaultPath: string,
-	path: string,
-};
-
-export type PaperClaimEvidenceAttachArgs = {
-	vaultPath: string,
-	path: string,
-	citationId: string,
-	/**  Local file the user picked (PDF, TXT or Markdown). */
-	sourcePath: string,
 };
 
 /**  Uniform result shape for every entry (camelCase matches the frontend). */
@@ -8470,6 +8513,20 @@ export type StageImportFileArgs = {
 export type StageImportFileResult = {
 	/**  Absolute path written on disk. */
 	path: string,
+};
+
+/**  One local bibliography hygiene issue (no network needed). */
+export type StructureFinding = {
+	/**  `"missing-key"` | `"duplicate-key"` | `"unused-entry"`. */
+	kind: string,
+	/**  `"error"` | `"warning"` | `"info"`. */
+	severity: string,
+	key: string,
+	/**  Vault-relative path of the `.tex` or `.bib` file holding the site. */
+	path: string,
+	/**  1-based line number. */
+	line: number,
+	message: string,
 };
 
 export type SubPanelLayouts = SubPanelLayouts_Serialize | SubPanelLayouts_Deserialize;
@@ -10598,6 +10655,60 @@ export type WorkspaceRequest_Serialize = {
 	/**  Turn token authorizing vault-mailbox requests; absent for user-shell calls. */
 	token: string | null,
 	args: Json,
+};
+
+/**  Complete writing-audit snapshot for one manuscript or standalone `.bib`. */
+export type WritingAudit = WritingAudit_Serialize | WritingAudit_Deserialize;
+
+export type WritingAuditArgs = {
+	vaultPath: string,
+	/**  Vault-relative `.tex` file (root or chapter) or standalone `.bib` file. */
+	texPath: string,
+};
+
+/**  Complete writing-audit snapshot for one manuscript or standalone `.bib`. */
+export type WritingAudit_Deserialize = {
+	/**  Vault-relative path of the resolved root `.tex` or standalone `.bib`. */
+	texPath: string,
+	projectPath: string,
+	standaloneBib: boolean,
+	citations: Citation_Deserialize[],
+	sidecar?: CitationCheckSidecar_Deserialize | null,
+	structure: StructureFinding[],
+	/**  Where each entry sits in its `.bib` file, for jump-to-source. */
+	entrySites: BibEntrySite[],
+};
+
+/**  Complete writing-audit snapshot for one manuscript or standalone `.bib`. */
+export type WritingAudit_Serialize = {
+	/**  Vault-relative path of the resolved root `.tex` or standalone `.bib`. */
+	texPath: string,
+	projectPath: string,
+	standaloneBib: boolean,
+	citations: Citation_Serialize[],
+	sidecar?: CitationCheckSidecar_Serialize,
+	structure: StructureFinding[],
+	/**  Where each entry sits in its `.bib` file, for jump-to-source. */
+	entrySites: BibEntrySite[],
+};
+
+export type WritingCitationApplyArgs = {
+	vaultPath: string,
+	texPath: string,
+	citationId: string,
+	/**
+	 *  Corrected BibTeX entry keeping the original citation key; extra fields
+	 *  already authored in `.bib` are preserved.
+	 */
+	content: string,
+};
+
+export type WritingClaimEvidenceAttachArgs = {
+	vaultPath: string,
+	texPath: string,
+	citationId: string,
+	/**  Local file the user picked (PDF, TXT, or Markdown). */
+	sourcePath: string,
 };
 
 export type WritingGitCommit = {
