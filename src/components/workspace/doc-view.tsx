@@ -21,6 +21,7 @@ import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { notifyError } from "@/lib/platform/notify";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
+import { isVaultAgentFile } from "@/lib/vault/agent-tree";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
 import type { SaveTarget } from "@/lib/workspace/autosave";
 import {
@@ -485,6 +486,11 @@ export const DocumentContent = memo(function DocumentContent({
 			!(isNotes ? tab.notesDirty : tab.markdownDirty)
 		)
 			return null;
+		const markdownPath = isNotes
+			? tab.notesPath
+			: isMarkdownPath(tab.path)
+				? tab.path
+				: null;
 		return (
 			<div
 				data-paper-notes={isNotes || undefined}
@@ -508,18 +514,13 @@ export const DocumentContent = memo(function DocumentContent({
 						active={active}
 						initialMarkdown={isNotes ? tab.notesSeed : tab.markdownSeed}
 						reloadKey={isNotes ? tab.notesKey : tab.seedKey}
-						filePath={
-							isNotes
-								? tab.notesPath
-								: isMarkdownPath(tab.path)
-									? tab.path
-									: null
-						}
+						filePath={markdownPath}
 						navigationIntent={tab.navigationIntent}
 						fontSize={editor.fontSize}
 						fontFamily={editor.fontFamily}
 						lineHeight={editor.lineHeight}
 						showToolbar={editor.showToolbar}
+						hideFormattingToolbar={isVaultAgentFile(vaultPath, markdownPath)}
 						placeholder={
 							isNotes ? editor.notesPlaceholder : editor.markdownPlaceholder
 						}
