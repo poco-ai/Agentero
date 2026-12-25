@@ -432,7 +432,13 @@ export async function resolveTexPdfPath(rootPath: string): Promise<string> {
 	try {
 		return (await getLatexArtifacts(rootPath, build)).pdfPath;
 	} catch (error) {
-		if (build.outDir || build.auxDir || build.jobname || build.recipe)
+		if (
+			build.outDir ||
+			build.auxDir ||
+			build.jobname ||
+			build.recipe ||
+			!/\.tex$/i.test(rootPath)
+		)
 			throw error;
 		return rootPath.replace(/\.tex$/i, ".pdf");
 	}

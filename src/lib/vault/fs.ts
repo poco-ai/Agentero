@@ -17,6 +17,73 @@ import {
 
 export { isMarkdownPath, isTextOpenable } from "./path-kinds";
 
+const DIRECTORY_ERROR_RE =
+	/\bEISDIR\b|os error 21\b|is a directory|是一个目录|cannot read directory as file/i;
+
+export function isDirectoryReadError(error: unknown): boolean {
+	const text =
+		error instanceof Error
+			? error.message
+			: typeof error === "string"
+				? error
+				: String(error ?? "");
+	return DIRECTORY_ERROR_RE.test(text);
+}
+
+async function probeLocalFileKind(
+	localPath: string,
+): Promise<"file" | "directory" | "missing" | "unknown"> {
+	try {
+		const fs = await import("@tauri-apps/plugin-fs");
+		if (typeof fs.stat !== "function") return "unknown";
+		const info = await fs.stat(localPath);
+		if (!info) return "unknown";
+		if (info.isDirectory || info.isFile === false) return "directory";
+		if (info.isFile) return "file";
+		return "unknown";
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : String(error ?? "");
+		if (
+			(error instanceof TypeError &&
+				/__TAURI_INTERNALS__|__TAURI_IPC__|invoke/i.test(msg)) ||
+			/No "stat" export is defined/i.test(msg)
+		) {
+			return "unknown";
+		}
+		return "missing";
+	}
+}
+
+/**
+ * Probe whether a local or remote vault path points to a regular file, a
+ * directory, or a missing entry without opening directory descriptors.
+ */
+export async function probeVaultFileKind(
+	path: string,
+): Promise<"file" | "directory" | "missing" | "unknown"> {
+	if (!isTauri()) {
+		throw new Error(i18n.t("app:vault.readDesktopOnly"));
+	}
+	const trimmed = path?.trim();
+	if (!trimmed) return "missing";
+
+	const remote = parseRemoteJoinedPath(trimmed);
+	if (remote) {
+		const parts = splitVaultRel(remote.rel);
+		if (!parts) return "directory";
+		try {
+			const entries = await remoteList(remote.sessionId, parts.parent);
+			const hit = entries.find((e) => e.name === parts.name);
+			if (!hit) return "missing";
+			return hit.isFile ? "file" : "directory";
+		} catch {
+			return "missing";
+		}
+	}
+
+	return probeLocalFileKind(normalizeLocalPath(trimmed));
+}
+
 export async function readVaultFile(path: string): Promise<string> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.readDesktopOnly"));
@@ -25,10 +92,17 @@ export async function readVaultFile(path: string): Promise<string> {
 	const remoteRead = parseRemoteJoinedPath(path);
 	if (remoteRead) {
 		if (!remoteRead.rel) throw new Error("invalid remote path");
+		if ((await probeVaultFileKind(path)) === "directory") {
+			throw new Error(`Cannot read directory as file: ${path}`);
+		}
 		return remoteReadText(remoteRead.sessionId, remoteRead.rel);
 	}
 
-	return readTextFile(normalizeLocalPath(path));
+	const localPath = normalizeLocalPath(path);
+	if ((await probeLocalFileKind(localPath)) === "directory") {
+		throw new Error(`Cannot read directory as file: ${path}`);
+	}
+	return readTextFile(localPath);
 }
 
 /**
@@ -49,13 +123,20 @@ export async function readVaultBytes(
 	const remoteRead = parseRemoteJoinedPath(path);
 	if (remoteRead) {
 		if (!remoteRead.rel) throw new Error("invalid remote path");
+		if ((await probeVaultFileKind(path)) === "directory") {
+			throw new Error(`Cannot read directory as file: ${path}`);
+		}
 		const localPath = await remoteCacheFile(
 			remoteRead.sessionId,
 			remoteRead.rel,
 		);
 		return readFile(localPath);
 	}
-	return readFile(normalizeLocalPath(path));
+	const localPath = normalizeLocalPath(path);
+	if ((await probeLocalFileKind(localPath)) === "directory") {
+		throw new Error(`Cannot read directory as file: ${path}`);
+	}
+	return readFile(localPath);
 }
 
 /** Write text file (creates parent dirs when possible). */
@@ -206,6 +287,25 @@ export async function vaultPathExists(path: string): Promise<boolean> {
 
 	const { exists } = await import("@tauri-apps/plugin-fs");
 	return exists(normalizeLocalPath(path));
+}
+
+/**
+ * Whether a local or remote vault path exists as a regular file (never true
+ * for directories).
+ */
+export async function vaultPathIsFile(path: string): Promise<boolean> {
+	const kind = await probeVaultFileKind(path);
+	if (kind === "file") return true;
+	if (kind === "directory" || kind === "missing") return false;
+	try {
+		const fs = await import("@tauri-apps/plugin-fs");
+		if (typeof fs.exists === "function") {
+			return fs.exists(normalizeLocalPath(path));
+		}
+	} catch {
+		// Partial plugin-fs mock without `exists`.
+	}
+	return false;
 }
 
 /** Create a directory (and parents) under the vault. */

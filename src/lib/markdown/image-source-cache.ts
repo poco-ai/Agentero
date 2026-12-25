@@ -13,11 +13,13 @@ import {
  * (revoking) only unreferenced entries. Bounded memory, one read per path.
  */
 const CACHE_LIMIT = 48;
+const FAILED_SOURCE_COOLDOWN_MS = 5_000;
 
 type CacheEntry = {
 	url: string;
 	refs: number;
 	loading: Promise<string | null> | null;
+	failedUntil: number;
 };
 
 const cache = new Map<string, CacheEntry>();
@@ -47,7 +49,7 @@ export function acquireImageSource(
 	const key = cacheKey(absPath, mime);
 	let entry = cache.get(key);
 	if (!entry) {
-		entry = { refs: 0, url: "", loading: null };
+		entry = { refs: 0, url: "", loading: null, failedUntil: 0 };
 		cache.set(key, entry);
 	}
 	// Refresh LRU order.
@@ -56,12 +58,21 @@ export function acquireImageSource(
 	entry.refs += 1;
 
 	if (entry.url) return Promise.resolve(entry.url);
+	if (!entry.loading && Date.now() < entry.failedUntil) {
+		return Promise.resolve(null);
+	}
 	if (!entry.loading) {
 		const current = entry;
 		current.loading = localImageToViewerSource(absPath, mime)
 			.then((url) => {
 				current.url = url ?? "";
+				current.failedUntil = url ? 0 : Date.now() + FAILED_SOURCE_COOLDOWN_MS;
 				return current.url || null;
+			})
+			.catch(() => {
+				current.url = "";
+				current.failedUntil = Date.now() + FAILED_SOURCE_COOLDOWN_MS;
+				return null;
 			})
 			.finally(() => {
 				current.loading = null;

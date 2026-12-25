@@ -1,17 +1,58 @@
 import { readDir } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
+import { LruCache } from "@/lib/core/lru-cache";
 import { basenameOf, joinPath } from "@/lib/core/path";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
-import { readVaultBytes, vaultPathExists } from "@/lib/vault";
+import {
+	isDirectoryReadError,
+	normalizePathKey,
+	probeVaultFileKind,
+	readVaultBytes,
+	vaultPathIsFile,
+} from "@/lib/vault";
 import {
 	parseRemoteJoinedPath,
 	remoteList,
 } from "@/lib/vault/remote/remote-vault";
 
 const PDF_NAME_RE = /\.pdf$/i;
+const READ_FAILURE_BACKOFF_BASE_MS = 2_000;
+const READ_FAILURE_BACKOFF_MAX_MS = 60_000;
+
+type ReadFailureEntry = {
+	count: number;
+	retryAt: number;
+};
+
+const failedByteReads = new LruCache<string, ReadFailureEntry>(256);
+const inFlightByteReads = new Map<
+	string,
+	{
+		promise: Promise<Uint8Array<ArrayBuffer> | null>;
+		consumers: number;
+	}
+>();
+
+function recordReadFailure(key: string): void {
+	const prev = failedByteReads.get(key);
+	const count = (prev?.count ?? 0) + 1;
+	const delay = Math.min(
+		READ_FAILURE_BACKOFF_MAX_MS,
+		READ_FAILURE_BACKOFF_BASE_MS * 2 ** Math.min(count - 1, 5),
+	);
+	failedByteReads.set(key, {
+		count,
+		retryAt: Date.now() + delay,
+	});
+}
+
+export function resetMediaReadStateForTests(): void {
+	failedByteReads.clear();
+	inFlightByteReads.clear();
+}
 
 /**
  * In-process leases for `blob:` viewer URLs.
@@ -52,17 +93,59 @@ async function tryReadVaultBytes(
 	absPath: string,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
 	if (!isTauri() || !absPath?.trim()) return null;
-	try {
-		return await readVaultBytes(absPath);
-	} catch (e) {
-		// Read failed (fs scope / OneDrive placeholder / missing file). Log so the
-		// silent fall back to a remote URL (which can fail CORS) is diagnosable.
-		logger.warn("pdf: read local bytes failed", {
-			path: absPath,
-			error: errorText(e),
-		});
+	const key = normalizePathKey(absPath);
+	const failure = failedByteReads.get(key);
+	if (failure && Date.now() < failure.retryAt) {
 		return null;
 	}
+
+	const existing = inFlightByteReads.get(key);
+	if (existing) {
+		existing.consumers += 1;
+		const shared = await existing.promise;
+		return shared ? shared.slice() : null;
+	}
+
+	const task = {
+		consumers: 1,
+		promise: (async (): Promise<Uint8Array<ArrayBuffer> | null> => {
+			try {
+				const kind = await probeVaultFileKind(absPath);
+				if (kind === "directory") {
+					recordReadFailure(key);
+					logger.warn("pdf: skipped directory path", {
+						path: absPath,
+					});
+					return null;
+				}
+				const bytes = await readVaultBytes(absPath);
+				failedByteReads.delete(key);
+				return bytes;
+			} catch (e) {
+				recordReadFailure(key);
+				if (isDirectoryReadError(e)) {
+					logger.warn("pdf: skipped directory path", {
+						path: absPath,
+						error: errorText(e),
+					});
+					return null;
+				}
+				// Read failed (fs scope / OneDrive placeholder / missing file). Log so the
+				// silent fall back to a remote URL (which can fail CORS) is diagnosable.
+				logger.warn("pdf: read local bytes failed", {
+					path: absPath,
+					error: errorText(e),
+				});
+				return null;
+			} finally {
+				inFlightByteReads.delete(key);
+			}
+		})(),
+	};
+	inFlightByteReads.set(key, task);
+	const result = await task.promise;
+	if (!result) return null;
+	return task.consumers > 1 ? result.slice() : result;
 }
 
 /**
@@ -179,7 +262,7 @@ export async function findCanonicalPaperPdfPath(
 	const path = canonicalPaperPdfPath(paperDir);
 	if (!path || !isTauri()) return null;
 	try {
-		if (await vaultPathExists(path)) return path;
+		if (await vaultPathIsFile(path)) return path;
 	} catch (e) {
 		logger.warn("pdf: canonical paper pdf check failed", {
 			path,
