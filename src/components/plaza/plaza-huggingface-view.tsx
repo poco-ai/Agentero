@@ -13,7 +13,6 @@ import {
 	Globe,
 	Languages,
 	LoaderCircle,
-	MessageSquare,
 	Search,
 	X,
 } from "lucide-react";
@@ -32,7 +31,6 @@ import { SelectionSurface } from "@/components/selection/selection-surface";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SegmentedControl } from "@/components/shared/segmented-control";
 import { MoveDestinationPicker } from "@/components/sidebar/file-tree/move-destination-picker";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
@@ -379,14 +377,6 @@ export function PlazaHuggingFaceView({
 													new Map(prev).set(vaultPath, folder),
 												);
 										}}
-										activeKeyword={query.trim().toLowerCase()}
-										onKeywordClick={(keyword) =>
-											setQuery(
-												query.trim().toLowerCase() === keyword.toLowerCase()
-													? ""
-													: keyword,
-											)
-										}
 									/>
 								))}
 							</div>
@@ -540,16 +530,12 @@ function PaperCard({
 	vaultPath,
 	lastFolder,
 	rememberFolder,
-	activeKeyword,
-	onKeywordClick,
 }: {
 	paper: HuggingFacePaper;
 	imported: boolean;
 	vaultPath: string | null;
 	lastFolder: string | null;
 	rememberFolder: (folder: string) => void;
-	activeKeyword: string;
-	onKeywordClick: (keyword: string) => void;
 }) {
 	const { t } = useTranslation("sidebar");
 	const { t: tApp } = useTranslation("app");
@@ -628,48 +614,126 @@ function PaperCard({
 			? t("plaza.huggingfacePage.importing")
 			: t("plaza.paperActions.import");
 	const importDisabled = isImported || importState === "pending" || !vaultPath;
-	const { upvotes, numComments, githubRepo, githubStars, projectPage } = paper;
-	const displayKeywords = paper.aiKeywords.slice(0, 4);
-	const visibleKeywords = expanded
-		? displayKeywords
-		: displayKeywords.slice(0, 2);
-	const hiddenKeywordCount = expanded
-		? 0
-		: Math.max(0, displayKeywords.length - visibleKeywords.length);
+	const { upvotes, githubRepo, githubStars, projectPage } = paper;
+
+	const coverIconBtnClass =
+		"size-7 shrink-0 rounded-full border-0 bg-black/55 p-0 text-white/95 backdrop-blur-md hover:bg-black/75 hover:text-white dark:hover:bg-black/75";
 
 	return (
 		<article className="group relative flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card shadow-raised transition-[box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:shadow-overlay motion-reduce:transition-none">
 			<PaperCover key={paper.thumbnail} thumbnail={paper.thumbnail}>
-				{upvotes !== undefined && (
-					<div className="absolute top-2.5 left-2.5 z-10 flex items-center rounded-full bg-black/55 px-2.5 py-0.5 font-medium text-micro text-white/95 tabular-nums backdrop-blur-md">
-						<PaperMetric
-							label={t("plaza.huggingfacePage.metricCount", {
-								metric: t("plaza.huggingfacePage.sorts.upvotes"),
-								count: upvotes,
-							})}
-						>
-							<ArrowUp aria-hidden className="size-3 shrink-0" />
-							{formatCompactCount(upvotes)}
-						</PaperMetric>
-					</div>
-				)}
-				<div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1">
-					{projectPage && (
-						<ActionButton
-							label={t("plaza.huggingfacePage.projectPage")}
-							className="size-7 rounded-full border-0 bg-black/55 text-white/95 backdrop-blur-md hover:bg-black/75 hover:text-white dark:hover:bg-black/75"
-							onClick={() => openExternalUrl(projectPage)}
-						>
-							<Globe aria-hidden className="size-3.5" />
-						</ActionButton>
+				<div className="absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-2">
+					{upvotes !== undefined ? (
+						<div className="flex shrink-0 items-center rounded-full bg-black/55 px-2.5 py-0.5 font-medium text-micro text-white/95 tabular-nums backdrop-blur-md">
+							<PaperMetric
+								label={t("plaza.huggingfacePage.metricCount", {
+									metric: t("plaza.huggingfacePage.sorts.upvotes"),
+									count: upvotes,
+								})}
+							>
+								<ArrowUp aria-hidden className="size-3 shrink-0" />
+								{formatCompactCount(upvotes)}
+							</PaperMetric>
+						</div>
+					) : (
+						<span aria-hidden />
 					)}
-					<ActionButton
-						label={t("plaza.huggingfacePage.openHuggingFace")}
-						className="size-7 rounded-full border-0 bg-black/55 text-white/95 backdrop-blur-md hover:bg-black/75 hover:text-white dark:hover:bg-black/75"
-						onClick={() => openExternalUrl(url)}
-					>
-						<ExternalLink aria-hidden className="size-3.5" />
-					</ActionButton>
+					<div className="flex shrink-0 items-center gap-1">
+						{projectPage && (
+							<ActionButton
+								label={t("plaza.huggingfacePage.projectPage")}
+								className={coverIconBtnClass}
+								onClick={() => openExternalUrl(projectPage)}
+							>
+								<Globe aria-hidden className="size-3.5" />
+							</ActionButton>
+						)}
+						{githubRepo && (
+							<ActionButton
+								label={
+									githubStars === undefined
+										? t("plaza.huggingfacePage.repository")
+										: t("plaza.huggingfacePage.repositoryStars", {
+												count: githubStars,
+											})
+								}
+								className={coverIconBtnClass}
+								onClick={() => openExternalUrl(githubRepo)}
+							>
+								<SiGithub aria-hidden className="size-3.5" />
+							</ActionButton>
+						)}
+						<ActionButton
+							label={t("plaza.huggingfacePage.openHuggingFace")}
+							className={coverIconBtnClass}
+							onClick={() => openExternalUrl(url)}
+						>
+							<ExternalLink aria-hidden className="size-3.5" />
+						</ActionButton>
+						<ActionButton
+							label={t("plaza.arxivRec.read")}
+							className={coverIconBtnClass}
+							onClick={() =>
+								openRemoteArxivPaper({
+									arxivId: paper.arxivId,
+									title: paper.title,
+									abstract: fullText || undefined,
+									url: arxivUrl,
+								})
+							}
+						>
+							<BookOpen aria-hidden className="size-3.5" />
+						</ActionButton>
+						<Popover
+							open={pickerOpen}
+							onOpenChange={(open) => {
+								setPickerOpen(open);
+								if (!open) setNewFolder("");
+							}}
+						>
+							<Tooltip>
+								<TooltipTrigger asChild>
+									<PopoverTrigger asChild>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-sm"
+											aria-label={importLabel}
+											disabled={importDisabled}
+											className={coverIconBtnClass}
+										>
+											{isImported ? (
+												<Check aria-hidden className="size-3.5" />
+											) : importState === "pending" ? (
+												<LoaderCircle
+													aria-hidden
+													className="size-3.5 motion-safe:animate-spin"
+												/>
+											) : (
+												<FolderInput aria-hidden className="size-3.5" />
+											)}
+										</Button>
+									</PopoverTrigger>
+								</TooltipTrigger>
+								<TooltipContent>{importLabel}</TooltipContent>
+							</Tooltip>
+							{pickerOpen && (
+								<MoveDestinationPicker
+									vaultPath={vaultPath}
+									nodes={tree}
+									sourcePaths={[]}
+									selectedFolder={lastFolder ?? currentLookupParentDir()}
+									newFolder={newFolder}
+									busy={false}
+									onNewFolderChange={setNewFolder}
+									onConfirm={importTo}
+									title={t("plaza.importToFolder")}
+									idPrefix={popupId}
+									side="bottom"
+								/>
+							)}
+						</Popover>
+					</div>
 				</div>
 				<div className="absolute inset-x-0 bottom-0 z-10 px-3.5 pt-8 pb-3">
 					<h2
@@ -698,91 +762,12 @@ function PaperCard({
 						{authors}
 					</p>
 				)}
-				{(githubRepo ||
-					(numComments !== undefined && numComments > 0) ||
-					displayDate) && (
-					<div className="flex h-5 items-center gap-x-2.5 overflow-hidden text-caption text-muted-foreground tabular-nums">
-						{githubRepo && (
-							<ActionButton
-								label={
-									githubStars === undefined
-										? t("plaza.huggingfacePage.repository")
-										: t("plaza.huggingfacePage.repositoryStars", {
-												count: githubStars,
-											})
-								}
-								size="sm"
-								className="h-5 shrink-0 gap-1 rounded-md px-1 text-caption text-muted-foreground hover:text-foreground"
-								onClick={() => openExternalUrl(githubRepo)}
-							>
-								<SiGithub aria-hidden className="size-3.5 shrink-0" />
-								{githubStars !== undefined && formatCompactCount(githubStars)}
-							</ActionButton>
-						)}
-						{numComments !== undefined && numComments > 0 && (
-							<PaperMetric
-								label={t("plaza.huggingfacePage.metricCount", {
-									metric: t("plaza.huggingfacePage.sorts.comments"),
-									count: numComments,
-								})}
-							>
-								<MessageSquare aria-hidden className="size-3.5 shrink-0" />
-								{formatCompactCount(numComments)}
-							</PaperMetric>
-						)}
-						{displayDate && (
-							<span className="ml-auto shrink-0">
-								{paper.edition &&
-								paper.publishedDate &&
-								paper.edition !== paper.publishedDate ? (
-									<Tooltip>
-										<TooltipTrigger asChild>
-											{/* biome-ignore lint/a11y/noNoninteractiveTabindex: Focus opens the publication date tooltip. */}
-											<time dateTime={displayDate} tabIndex={0}>
-												{displayDate}
-											</time>
-										</TooltipTrigger>
-										<TooltipContent>
-											{t("plaza.huggingfacePage.publishedDate", {
-												date: paper.publishedDate,
-											})}
-										</TooltipContent>
-									</Tooltip>
-								) : (
-									<time dateTime={displayDate}>{displayDate}</time>
-								)}
-							</span>
-						)}
-					</div>
-				)}
 				{fullText ? (
 					<div className="space-y-1.5">
 						<div className="flex items-center justify-between gap-2">
-							<button
-								type="button"
-								aria-expanded={expanded}
-								aria-label={t(
-									expanded
-										? "plaza.huggingfacePage.collapseAbstract"
-										: "plaza.huggingfacePage.expandAbstract",
-								)}
-								onClick={() => {
-									if (expanded) {
-										if (translating)
-											collapsedWhileTranslatingRef.current = true;
-										setShowTranslation(false);
-									}
-									setExpanded(!expanded);
-								}}
-								className="apple-press inline-flex cursor-pointer items-center gap-1 rounded-md py-0.5 font-semibold text-caption text-muted-foreground tracking-label transition-colors hover:text-foreground"
-							>
-								<span>{tApp("sidebarGraph.abstract")}</span>
-								{expanded ? (
-									<ChevronUp className="size-3.5" aria-hidden />
-								) : (
-									<ChevronDown className="size-3.5" aria-hidden />
-								)}
-							</button>
+							<h4 className="font-semibold text-caption text-muted-foreground tracking-label">
+								{tApp("sidebarGraph.abstract")}
+							</h4>
 							<button
 								type="button"
 								disabled={translating}
@@ -841,104 +826,60 @@ function PaperCard({
 				) : (
 					!expanded && <div className="h-[3.75rem]" aria-hidden />
 				)}
-				{(!expanded || visibleKeywords.length > 0) && (
-					<div
-						className={cn(
-							"flex items-center gap-1.5",
-							expanded ? "flex-wrap" : "h-5 overflow-hidden",
-						)}
-					>
-						{visibleKeywords.map((keyword) => (
-							<Badge
-								key={keyword}
-								variant="secondary"
-								asChild
-								className={cn(
-									"min-w-0 hover:bg-accent focus-visible:outline-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground",
-									expanded ? "max-w-full" : "max-w-[10.5rem] shrink",
+				{(fullText || displayDate) && (
+					<div className="mt-auto flex items-center justify-between gap-2">
+						{fullText ? (
+							<ActionButton
+								label={t(
+									expanded
+										? "plaza.huggingfacePage.collapseAbstract"
+										: "plaza.huggingfacePage.expandAbstract",
 								)}
+								aria-expanded={expanded}
+								className="-ml-1.5 text-muted-foreground hover:text-foreground"
+								onClick={() => {
+									if (expanded) {
+										if (translating)
+											collapsedWhileTranslatingRef.current = true;
+										setShowTranslation(false);
+									}
+									setExpanded(!expanded);
+								}}
 							>
-								<button
-									type="button"
-									aria-pressed={activeKeyword === keyword.toLowerCase()}
-									onClick={() => onKeywordClick(keyword)}
-								>
-									<span className="truncate" title={keyword}>
-										{keyword}
-									</span>
-								</button>
-							</Badge>
-						))}
-						{hiddenKeywordCount > 0 && (
-							<span className="shrink-0 text-caption text-muted-foreground tabular-nums">
-								+{hiddenKeywordCount}
-							</span>
+								{expanded ? (
+									<ChevronUp aria-hidden />
+								) : (
+									<ChevronDown aria-hidden />
+								)}
+							</ActionButton>
+						) : (
+							<span aria-hidden />
 						)}
+						{displayDate ? (
+							<span className="text-caption text-muted-foreground tabular-nums">
+								{paper.edition &&
+								paper.publishedDate &&
+								paper.edition !== paper.publishedDate ? (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											{/* biome-ignore lint/a11y/noNoninteractiveTabindex: Focus opens the publication date tooltip. */}
+											<time dateTime={displayDate} tabIndex={0}>
+												{displayDate}
+											</time>
+										</TooltipTrigger>
+										<TooltipContent>
+											{t("plaza.huggingfacePage.publishedDate", {
+												date: paper.publishedDate,
+											})}
+										</TooltipContent>
+									</Tooltip>
+								) : (
+									<time dateTime={displayDate}>{displayDate}</time>
+								)}
+							</span>
+						) : null}
 					</div>
 				)}
-				<div className="mt-auto flex items-center justify-end gap-1.5 pt-1">
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						className="h-7 gap-1 px-2 text-xs"
-						onClick={() =>
-							openRemoteArxivPaper({
-								arxivId: paper.arxivId,
-								title: paper.title,
-								abstract: fullText || undefined,
-								url: arxivUrl,
-							})
-						}
-					>
-						<BookOpen aria-hidden className="size-3.5" />
-						{t("plaza.arxivRec.read")}
-					</Button>
-					<Popover
-						open={pickerOpen}
-						onOpenChange={(open) => {
-							setPickerOpen(open);
-							if (!open) setNewFolder("");
-						}}
-					>
-						<PopoverTrigger asChild>
-							<Button
-								type="button"
-								size="sm"
-								variant={isImported ? "ghost" : "secondary"}
-								className="h-7 gap-1 px-2.5 text-xs"
-								disabled={importDisabled}
-							>
-								{isImported ? (
-									<Check aria-hidden className="size-3.5" />
-								) : importState === "pending" ? (
-									<LoaderCircle
-										aria-hidden
-										className="size-3.5 motion-safe:animate-spin"
-									/>
-								) : (
-									<FolderInput aria-hidden className="size-3.5" />
-								)}
-								{importLabel}
-							</Button>
-						</PopoverTrigger>
-						{pickerOpen && (
-							<MoveDestinationPicker
-								vaultPath={vaultPath}
-								nodes={tree}
-								sourcePaths={[]}
-								selectedFolder={lastFolder ?? currentLookupParentDir()}
-								newFolder={newFolder}
-								busy={false}
-								onNewFolderChange={setNewFolder}
-								onConfirm={importTo}
-								title={t("plaza.importToFolder")}
-								idPrefix={popupId}
-								side="bottom"
-							/>
-						)}
-					</Popover>
-				</div>
 			</div>
 		</article>
 	);
@@ -975,7 +916,7 @@ function PaperCover({
 }) {
 	const [failed, setFailed] = useState(false);
 	return (
-		<div className="relative h-48 w-full shrink-0 select-none overflow-hidden bg-linear-to-br from-slate-800 via-slate-900 to-zinc-950">
+		<div className="relative h-64 w-full shrink-0 select-none overflow-hidden bg-linear-to-br from-slate-800 via-slate-900 to-zinc-950">
 			{(!thumbnail || failed) && (
 				<div
 					aria-hidden

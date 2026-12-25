@@ -678,7 +678,7 @@ describe("Hugging Face Papers Plaza", () => {
 		expect(notifyError).not.toHaveBeenCalled();
 	});
 
-	it("toggles the keyword filter and opens a paper in the workspace", async () => {
+	it("opens a paper in the workspace from the cover action button", async () => {
 		fetchMock.mockResolvedValueOnce(
 			response([
 				row(1, { ai_keywords: ["Vision"], ai_summary: "A summary" }),
@@ -686,9 +686,6 @@ describe("Hugging Face Papers Plaza", () => {
 			]),
 		);
 		await render();
-		await click("Vision");
-		expect(titles()).toEqual(["Paper 1"]);
-		expect(button("Vision")?.getAttribute("aria-pressed")).toBe("true");
 		await click("Read");
 		expect(openRemoteArxivPaper).toHaveBeenCalledWith({
 			arxivId: "2611.00001",
@@ -696,7 +693,6 @@ describe("Hugging Face Papers Plaza", () => {
 			abstract: "A summary",
 			url: "https://arxiv.org/abs/2611.00001",
 		});
-		await click("Vision");
 		expect(titles()).toEqual(["Paper 1", "Paper 2"]);
 	});
 
@@ -803,7 +799,7 @@ describe("Hugging Face Papers Plaza", () => {
 		expect(tooltip?.textContent).toBe("Published 2026-11-20");
 	});
 
-	it("caps collapsed keyword badges to one row and reveals full tags on expand", async () => {
+	it("renders cover action links without keyword tag badges", async () => {
 		fetchMock.mockResolvedValueOnce(
 			response([
 				row(1, {
@@ -814,15 +810,9 @@ describe("Hugging Face Papers Plaza", () => {
 			]),
 		);
 		await render();
-		expect(button("Vision")).toBeDefined();
-		expect(button("Robotics")).toBeDefined();
-		expect(button("Planning")).toBeUndefined();
-		expect(view.container.textContent).toContain("+2");
+		expect(button("Vision")).toBeUndefined();
+		expect(button("Robotics")).toBeUndefined();
 		expect(button("Open on Hugging Face")).toBeDefined();
 		expect(button("Open project page")).toBeDefined();
-
-		await click("Expand abstract");
-		expect(button("Planning")).toBeDefined();
-		expect(button("Diffusion")).toBeDefined();
 	});
 });
