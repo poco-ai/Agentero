@@ -20,6 +20,7 @@ import {
 	PageTitle,
 	SettingsGroup,
 	SettingsRow,
+	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
 import type { SettingsHostContext } from "@/components/settings/types";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,12 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import {
 	Select,
@@ -229,7 +236,7 @@ export function LayoutPane({
 			: t("layout.clearResults.confirmReparse");
 
 	return (
-		<div className="space-y-6">
+		<>
 			<PageTitle title={t("layout.title")} />
 
 			<SettingsGroup>
@@ -371,16 +378,16 @@ export function LayoutPane({
 			</SettingsGroup>
 
 			{noProviderReady ? (
-				<p className="mt-3 px-0.5 text-muted-foreground text-xs">
+				<p className="-mt-3 mb-4 px-1 text-muted-foreground text-xs">
 					{t("layout.menusHint")}
 				</p>
 			) : null}
 
 			<div className="mb-5">
-				<h3 className="mb-2 px-0.5 font-medium text-sm">
+				<SettingsSectionLabel className="mb-1">
 					{t("layout.providerConfig.section")}
-				</h3>
-				<p className="mb-2 px-0.5 text-muted-foreground text-xs">
+				</SettingsSectionLabel>
+				<p className="mb-2 px-1 text-muted-foreground text-xs">
 					{t("layout.providerConfig.sectionHint")}
 				</p>
 				<div className="grid gap-2">
@@ -503,7 +510,7 @@ export function LayoutPane({
 						) : null}
 					</div>
 
-					<DialogFooter className="gap-2 sm:gap-0">
+					<DialogFooter>
 						<Button
 							type="button"
 							variant="outline"
@@ -529,7 +536,7 @@ export function LayoutPane({
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-		</div>
+		</>
 	);
 }
 
@@ -839,73 +846,72 @@ function ProviderConfigCard({
 					>
 						{availableModels.length > 0 ? (
 							<div className="flex min-w-0 flex-1 items-center gap-1">
-								<div className="relative min-w-0 flex-1">
-									<Input
+								<InputGroup className="h-8 min-w-0 flex-1">
+									<InputGroupInput
 										id={`layout-provider-${provider.id}-model`}
 										type="text"
 										value={displayModel}
 										placeholder={availableModels[0]}
-										className={cn(PROVIDER_INPUT_CLASS, "w-full pr-7")}
+										className="font-mono text-xs placeholder:text-muted-foreground/50"
 										spellCheck={false}
 										autoComplete="off"
 										onChange={(e) =>
 											setDraft((prev) => ({ ...prev, model: e.target.value }))
 										}
 									/>
-									<DropdownMenu>
-										<DropdownMenuTrigger asChild>
-											<Button
-												type="button"
-												variant="ghost"
-												size="icon-xs"
-												className="absolute top-1/2 right-1 size-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-												aria-label={t(
-													provider.id === "llamaparse"
-														? "layout.providerConfig.tier.presetsAria"
-														: "layout.providerConfig.model.presetsAria",
-												)}
-												title={t(
-													provider.id === "llamaparse"
-														? "layout.providerConfig.tier.presetsAria"
-														: "layout.providerConfig.model.presetsAria",
-												)}
+									<InputGroupAddon align="inline-end">
+										<DropdownMenu>
+											<DropdownMenuTrigger asChild>
+												<InputGroupButton
+													size="icon-xs"
+													aria-label={t(
+														provider.id === "llamaparse"
+															? "layout.providerConfig.tier.presetsAria"
+															: "layout.providerConfig.model.presetsAria",
+													)}
+													title={t(
+														provider.id === "llamaparse"
+															? "layout.providerConfig.tier.presetsAria"
+															: "layout.providerConfig.model.presetsAria",
+													)}
+												>
+													<ChevronDown aria-hidden />
+												</InputGroupButton>
+											</DropdownMenuTrigger>
+											<DropdownMenuContent
+												align="end"
+												className="w-auto min-w-52 max-w-72"
 											>
-												<ChevronDown className="size-3.5" aria-hidden />
-											</Button>
-										</DropdownMenuTrigger>
-										<DropdownMenuContent
-											align="end"
-											className="w-auto min-w-52 max-w-72"
-										>
-											{availableModels.map((preset) => {
-												const selected = displayModel.trim() === preset;
-												return (
-													<DropdownMenuItem
-														key={preset}
-														className="flex items-center justify-between gap-2 font-mono text-xs"
-														onSelect={() =>
-															setDraft((prev) => ({ ...prev, model: preset }))
-														}
-													>
-														<span className="truncate">{preset}</span>
-														{selected ? (
-															<Check
-																className="size-3.5 shrink-0 text-primary"
-																aria-hidden
-															/>
-														) : null}
-													</DropdownMenuItem>
-												);
-											})}
-										</DropdownMenuContent>
-									</DropdownMenu>
-								</div>
+												{availableModels.map((preset) => {
+													const selected = displayModel.trim() === preset;
+													return (
+														<DropdownMenuItem
+															key={preset}
+															className="flex items-center justify-between gap-2 font-mono text-xs"
+															onSelect={() =>
+																setDraft((prev) => ({ ...prev, model: preset }))
+															}
+														>
+															<span className="truncate">{preset}</span>
+															{selected ? (
+																<Check
+																	className="size-3.5 shrink-0 text-primary"
+																	aria-hidden
+																/>
+															) : null}
+														</DropdownMenuItem>
+													);
+												})}
+											</DropdownMenuContent>
+										</DropdownMenu>
+									</InputGroupAddon>
+								</InputGroup>
 								{canFetchModels ? (
 									<Button
 										type="button"
 										variant="ghost"
-										size="icon-xs"
-										className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+										size="icon-sm"
+										className="shrink-0 text-muted-foreground hover:text-foreground"
 										disabled={!canRefreshModels}
 										aria-label={t("layout.providerConfig.model.refreshAria")}
 										title={t("layout.providerConfig.model.refreshAria")}
@@ -994,7 +1000,7 @@ function ProviderConfigCard({
 										<SelectTrigger
 											id={`layout-provider-${provider.id}-language`}
 											size="sm"
-											className="h-8 min-w-32 max-w-44 text-xs"
+											className="min-w-32 max-w-44 text-xs"
 										>
 											<SelectValue />
 										</SelectTrigger>

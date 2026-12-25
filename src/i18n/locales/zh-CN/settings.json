@@ -145,7 +145,6 @@
 		},
 		"systemNotifications": {
 			"label": "系统通知",
-			"description": "当后台任务或 Agent 回复完成时，如果 Agentero 不在前台，就发送系统通知。",
 			"denied": "未获得系统通知权限。"
 		},
 		"sections": {
@@ -169,8 +168,6 @@
 			"install": "安装",
 			"update": "更新",
 			"uninstall": "移除",
-			"installSuccess": "已安装 Finder 快捷操作",
-			"uninstallSuccess": "已移除 Finder 快捷操作",
 			"installFailed": "无法安装 Finder 快捷操作",
 			"uninstallFailed": "无法移除 Finder 快捷操作"
 		},
@@ -547,7 +544,6 @@
 		"nodeUnusable": "该 Agent 操作需要可运行的 Node.js。请在终端运行 `agentero doctor` 查看错误详情后重试。",
 		"desktopApps": {
 			"section": "本地桌面应用",
-			"hint": "这些桌面应用本身不支持 ACP；Agentero 会用它们自带的 CLI（ChatGPT 的 Codex、WorkBuddy 的 CodeBuddy 等）作为 Agent 接入。",
 			"scanning": "检测中…",
 			"open": "打开 {{name}}",
 			"chatgpt": "ChatGPT",
@@ -760,12 +756,6 @@
 		"autoSelection": {
 			"label": "PDF 划词后自动翻译"
 		},
-		"reader": {
-			"section": "双语阅读",
-			"color": "译文背景色",
-			"auto": "跟随纸色",
-			"reset": "恢复默认"
-		},
 		"alwaysShowCard": {
 			"label": "始终显示翻译卡片"
 		},
@@ -802,7 +792,7 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL（可选）",
+				"label": "Base URL",
 				"presetsAria": "Base URL 预设",
 				"presets": {
 					"openai": "OpenAI",

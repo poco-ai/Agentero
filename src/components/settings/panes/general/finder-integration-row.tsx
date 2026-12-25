@@ -1,8 +1,9 @@
-import { Download, LoaderCircle, MousePointerClick } from "lucide-react";
+import { LoaderCircle, MousePointerClick } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsRow } from "@/components/settings/settings-layout";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { lifecycleErrorMessage } from "@/lib/agent/lifecycle-error";
 import {
 	type FinderServiceStatus,
@@ -11,7 +12,7 @@ import {
 	uninstallFinderService,
 } from "@/lib/cli/api";
 import { errorText } from "@/lib/core/error";
-import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { notifyError } from "@/lib/platform/notify";
 import { isMacOS, isTauri } from "@/lib/platform/tauri";
 
 /**
@@ -55,7 +56,6 @@ export function FinderIntegrationRow() {
 			.then(async (next) => {
 				setStatus(next);
 				await refresh();
-				notifySuccess(t("general.finder.installSuccess"));
 			})
 			.catch((err) =>
 				notifyError(t("general.finder.installFailed"), {
@@ -72,7 +72,6 @@ export function FinderIntegrationRow() {
 			.then(async (next) => {
 				setStatus(next);
 				await refresh();
-				notifySuccess(t("general.finder.uninstallSuccess"));
 			})
 			.catch((err) =>
 				notifyError(t("general.finder.uninstallFailed"), {
@@ -84,6 +83,7 @@ export function FinderIntegrationRow() {
 
 	return (
 		<SettingsRow
+			htmlFor="finder-integration-enabled"
 			label={
 				<span className="inline-flex items-center gap-1.5">
 					<MousePointerClick
@@ -95,32 +95,36 @@ export function FinderIntegrationRow() {
 			}
 			description={description}
 		>
-			<div className="flex flex-wrap items-center justify-end gap-2">
-				{status?.installed ? (
+			<div className="flex items-center gap-2">
+				{busy ? (
+					<LoaderCircle
+						className="size-3.5 animate-spin text-muted-foreground"
+						aria-hidden
+					/>
+				) : null}
+				{needsUpdate ? (
 					<Button
+						type="button"
 						variant="outline"
 						size="sm"
 						disabled={busy}
-						onClick={onUninstall}
+						onClick={onInstall}
 					>
-						{busy ? (
-							<LoaderCircle data-icon="inline-start" className="animate-spin" />
-						) : null}
-						{t("general.finder.uninstall")}
+						{t("general.finder.update")}
 					</Button>
 				) : null}
-				{!status?.installed || needsUpdate ? (
-					<Button size="sm" disabled={busy || !status} onClick={onInstall}>
-						{busy ? (
-							<LoaderCircle data-icon="inline-start" className="animate-spin" />
-						) : (
-							<Download data-icon="inline-start" />
-						)}
-						{needsUpdate
-							? t("general.finder.update")
-							: t("general.finder.install")}
-					</Button>
-				) : null}
+				<Switch
+					id="finder-integration-enabled"
+					checked={Boolean(status?.installed)}
+					disabled={busy || !status}
+					onCheckedChange={(checked) => {
+						if (checked) {
+							onInstall();
+						} else {
+							onUninstall();
+						}
+					}}
+				/>
 			</div>
 		</SettingsRow>
 	);

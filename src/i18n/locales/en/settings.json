@@ -146,7 +146,6 @@
 		},
 		"systemNotifications": {
 			"label": "System notifications",
-			"description": "Alert from the system when background work or an Agent turn finishes while Agentero is in the background.",
 			"denied": "Notification permission was not granted."
 		},
 		"sections": {
@@ -170,8 +169,6 @@
 			"install": "Install",
 			"update": "Update",
 			"uninstall": "Remove",
-			"installSuccess": "Finder Quick Action installed",
-			"uninstallSuccess": "Finder Quick Action removed",
 			"installFailed": "Could not install the Finder Quick Action",
 			"uninstallFailed": "Could not remove the Finder Quick Action"
 		},
@@ -548,7 +545,6 @@
 		"nodeUnusable": "This Agent action needs a working Node.js. Run `agentero doctor` for the error details, then retry.",
 		"desktopApps": {
 			"section": "Local desktop apps",
-			"hint": "These desktop apps don't speak ACP themselves — Agentero connects through the CLI they bundle (Codex in ChatGPT, CodeBuddy in WorkBuddy, …).",
 			"scanning": "Detecting…",
 			"open": "Open {{name}}",
 			"chatgpt": "ChatGPT",
@@ -763,12 +759,6 @@
 		"autoSelection": {
 			"label": "Auto-translate PDF selection"
 		},
-		"reader": {
-			"section": "Bilingual reading",
-			"color": "Translation background",
-			"auto": "Match paper",
-			"reset": "Reset"
-		},
 		"alwaysShowCard": {
 			"label": "Keep the translation card visible"
 		},
@@ -805,7 +795,7 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL (optional)",
+				"label": "Base URL",
 				"presetsAria": "Base URL presets",
 				"presets": {
 					"openai": "OpenAI",

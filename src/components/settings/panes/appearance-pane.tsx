@@ -9,6 +9,7 @@ import {
 	SettingsRow,
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
+import { RangeSlider } from "@/components/shared/range-slider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -206,7 +207,7 @@ function AppearancePaneInner({
 				</SettingsRow>
 				<div
 					data-settings-row=""
-					className="border-b border-border/50 px-3.5 py-3.5"
+					className="border-b border-(--hairline) px-3.5 py-3.5"
 				>
 					<div className="mb-2.5 flex items-center justify-between gap-3">
 						<span
@@ -220,7 +221,7 @@ function AppearancePaneInner({
 								uiTheme}
 						</span>
 					</div>
-					<div className="agentero-scroll grid max-h-[15rem] grid-cols-2 auto-rows-[7.25rem] gap-2 overflow-y-auto overscroll-y-contain pr-1 sm:grid-cols-3">
+					<div className="agentero-scroll -my-1 -ml-1 grid max-h-[15.5rem] grid-cols-2 auto-rows-[7.25rem] gap-2 overflow-y-auto overscroll-y-contain p-1 sm:grid-cols-3">
 						{previewThemes.map((item) => {
 							const colors = isDark ? item.dark : item.light;
 							const selected = item.name === uiTheme;
@@ -237,17 +238,15 @@ function AppearancePaneInner({
 										void applyUiTheme(item.name);
 									}}
 									className={cn(
-										"group h-[7.25rem] min-w-0 rounded-lg border p-1 text-left outline-none",
-										"transition-[border-color,box-shadow,transform,background-color] duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)]",
-										"hover:border-primary/55 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring",
+										"group h-[7.25rem] min-w-0 rounded-lg bg-card p-1 text-left outline-none ring-1 ring-(--hairline-ring)",
+										"transition-[box-shadow,transform,background-color] duration-(--motion-duration-micro) ease-(--motion-ease-out)",
+										"hover:ring-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/45",
 										"active:scale-[0.98]",
-										selected
-											? "border-primary/80 bg-primary/5 ring-1 ring-primary/35"
-											: "border-border/70",
+										selected && "bg-muted/40 ring-2 ring-ring",
 									)}
 								>
 									<div
-										className="overflow-hidden rounded-md border border-black/10 p-1.5 dark:border-white/10"
+										className="overflow-hidden rounded-(--radius-item) ring-1 ring-black/10 p-1.5 dark:ring-white/10"
 										style={{ backgroundColor: colors.background }}
 									>
 										<div className="mb-1 flex items-center gap-1">
@@ -261,7 +260,7 @@ function AppearancePaneInner({
 											/>
 										</div>
 										<div
-											className="rounded border p-1.5"
+											className="rounded-(--radius-chip) border p-1.5"
 											style={{
 												backgroundColor: colors.card,
 												borderColor: colors.border,
@@ -273,11 +272,11 @@ function AppearancePaneInner({
 											/>
 											<div className="flex gap-1">
 												<span
-													className="h-2.5 flex-1 rounded-sm"
+													className="h-2.5 flex-1 rounded-(--radius-mark)"
 													style={{ backgroundColor: colors.secondary }}
 												/>
 												<span
-													className="h-2.5 w-1/3 rounded-sm"
+													className="h-2.5 w-1/3 rounded-(--radius-mark)"
 													style={{ backgroundColor: colors.accent }}
 												/>
 											</div>
@@ -289,7 +288,7 @@ function AppearancePaneInner({
 										</span>
 										{selected ? (
 											<Check
-												className="ml-auto size-3.5 shrink-0 text-primary"
+												className="ml-auto size-3.5 shrink-0 text-foreground"
 												aria-hidden
 											/>
 										) : null}
@@ -327,14 +326,14 @@ function AppearancePaneInner({
 							<Button
 								type="button"
 								variant="ghost"
-								size="icon"
+								size="icon-sm"
 								aria-label={t("appearance.uiScale.reset")}
 								onMouseDown={(event) => {
 									if (scaleDraft !== null) event.preventDefault();
 								}}
 								onClick={() => applyScale(DEFAULT_UI_SCALE)}
 							>
-								<RotateCcw aria-hidden />
+								<RotateCcw className="size-3.5" aria-hidden />
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent>{t("appearance.uiScale.reset")}</TooltipContent>
@@ -371,12 +370,12 @@ function AppearancePaneInner({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("appearance.sound.preview")}
 							disabled={!soundEnabled}
 							onClick={() => playCue("done")}
 						>
-							<Volume2 />
+							<Volume2 className="size-3.5" aria-hidden />
 						</Button>
 						<Switch
 							id="sound-enabled"
@@ -436,21 +435,20 @@ function AppearancePaneInner({
 			<SettingsGroup>
 				<SettingsRow label={t("appearance.fontSize.label")} htmlFor={fontId}>
 					<div className="flex items-center gap-2">
-						<input
+						<RangeSlider
 							id={fontId}
-							type="range"
 							min={12}
 							max={20}
 							step={1}
 							value={fontSize}
-							onChange={(e) => setFontSize(Number(e.target.value))}
+							onValueChange={setFontSize}
 							aria-valuemin={12}
 							aria-valuemax={20}
 							aria-valuenow={fontSize}
 							aria-valuetext={t("appearance.fontSize.value", {
 								size: fontSize,
 							})}
-							className="w-28 accent-primary"
+							className="w-28"
 						/>
 						<span className="w-12 text-right text-muted-foreground text-xs tabular-nums">
 							{t("appearance.fontSize.value", { size: fontSize })}
@@ -462,21 +460,20 @@ function AppearancePaneInner({
 					htmlFor={lineHeightId}
 				>
 					<div className="flex items-center gap-2">
-						<input
+						<RangeSlider
 							id={lineHeightId}
-							type="range"
 							min={EDITOR_LINE_HEIGHT_MIN}
 							max={EDITOR_LINE_HEIGHT_MAX}
 							step={EDITOR_LINE_HEIGHT_STEP}
 							value={lineHeight}
-							onChange={(e) => setLineHeight(Number(e.target.value))}
+							onValueChange={setLineHeight}
 							aria-valuemin={EDITOR_LINE_HEIGHT_MIN}
 							aria-valuemax={EDITOR_LINE_HEIGHT_MAX}
 							aria-valuenow={lineHeight}
 							aria-valuetext={t("appearance.lineHeight.value", {
 								value: lineHeight.toFixed(1),
 							})}
-							className="w-28 accent-primary"
+							className="w-28"
 						/>
 						<span className="w-12 text-right text-muted-foreground text-xs tabular-nums">
 							{t("appearance.lineHeight.value", {
@@ -490,21 +487,20 @@ function AppearancePaneInner({
 					htmlFor={wikiEmbedFontId}
 				>
 					<div className="flex items-center gap-2">
-						<input
+						<RangeSlider
 							id={wikiEmbedFontId}
-							type="range"
 							min={WIKI_EMBED_FONT_SIZE_MIN}
 							max={WIKI_EMBED_FONT_SIZE_MAX}
 							step={1}
 							value={embedFontSize}
-							onChange={(e) => setEmbedFontSize(Number(e.target.value))}
+							onValueChange={setEmbedFontSize}
 							aria-valuemin={WIKI_EMBED_FONT_SIZE_MIN}
 							aria-valuemax={WIKI_EMBED_FONT_SIZE_MAX}
 							aria-valuenow={embedFontSize}
 							aria-valuetext={t("appearance.wikiEmbedFontSize.value", {
 								size: embedFontSize,
 							})}
-							className="w-28 accent-primary"
+							className="w-28"
 						/>
 						<span className="w-12 text-right text-muted-foreground text-xs tabular-nums">
 							{t("appearance.wikiEmbedFontSize.value", { size: embedFontSize })}

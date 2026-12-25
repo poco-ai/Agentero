@@ -14,8 +14,11 @@ import {
 	PageTitle,
 	SettingsGroup,
 	SettingsRow,
+	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
+import { StatusDot } from "@/components/settings/status-dot";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Dialog,
 	DialogClose,
@@ -175,14 +178,14 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 				actions={
 					unavailable ? undefined : (
 						<div className="flex items-center gap-3">
-							<span className="flex items-center gap-2 text-muted-foreground text-xs">
-								<span
-									className={`size-2 rounded-full ${status?.online ? "bg-emerald-500" : "bg-muted-foreground/50"}`}
-								/>
-								{status?.online
-									? t("remoteAccess.status.online")
-									: t("remoteAccess.status.offline")}
-							</span>
+							<StatusDot
+								tone={status?.online ? "ok" : "idle"}
+								label={
+									status?.online
+										? t("remoteAccess.status.online")
+										: t("remoteAccess.status.offline")
+								}
+							/>
 							<Button
 								type="button"
 								size="sm"
@@ -223,14 +226,16 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 						</SettingsRow>
 					</SettingsGroup>
 					{status?.lastError ? (
-						<p className="mb-5 text-destructive text-xs">{status.lastError}</p>
+						<p className="mb-5 text-destructive-ink text-xs">
+							{status.lastError}
+						</p>
 					) : null}
 					{pending.length > 0 ? (
 						<SettingsGroup>
 							{pending.map((request) => (
 								<div
 									key={request.requestId}
-									className="flex items-center justify-between gap-4 border-b px-3.5 py-3 last:border-b-0"
+									className="flex items-center justify-between gap-4 border-b border-(--hairline) px-3.5 py-3 last:border-b-0"
 								>
 									<div className="min-w-0">
 										<p className="font-medium text-sm">
@@ -246,35 +251,38 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 										<p className="mt-2 text-xs">
 											{t("remoteAccess.readAccess")}
 										</p>
-										{(["write", "agent"] as const).map((key) => (
-											<label
-												key={key}
-												className="mt-1 flex items-center gap-2 text-xs"
-											>
-												<input
-													type="checkbox"
-													checked={grants[request.requestId]?.[key] ?? false}
-													onChange={(e) => {
-														const checked = e.currentTarget.checked;
-														setGrants((old) => ({
-															...old,
-															[request.requestId]: {
-																...(old[request.requestId] ?? {
-																	write: false,
-																	agent: false,
-																}),
-																[key]: checked,
-															},
-														}));
-													}}
-												/>
-												{t(
-													key === "agent"
-														? "remoteAccess.runAgent"
-														: "remoteAccess.writeAccess",
-												)}
-											</label>
-										))}
+										{(["write", "agent"] as const).map((key) => {
+											const grantId = `remote-grant-${request.requestId}-${key}`;
+											return (
+												<label
+													key={key}
+													htmlFor={grantId}
+													className="mt-1.5 flex cursor-pointer items-center gap-2 text-xs"
+												>
+													<Checkbox
+														id={grantId}
+														checked={grants[request.requestId]?.[key] ?? false}
+														onCheckedChange={(checked) => {
+															setGrants((old) => ({
+																...old,
+																[request.requestId]: {
+																	...(old[request.requestId] ?? {
+																		write: false,
+																		agent: false,
+																	}),
+																	[key]: checked === true,
+																},
+															}));
+														}}
+													/>
+													{t(
+														key === "agent"
+															? "remoteAccess.runAgent"
+															: "remoteAccess.writeAccess",
+													)}
+												</label>
+											);
+										})}
 									</div>
 									<div className="flex shrink-0 gap-2">
 										<Button
@@ -339,7 +347,7 @@ export function RemoteAccessPane({ vaultPath }: { vaultPath: string | null }) {
 							{devices.map((device) => (
 								<div
 									key={device.deviceId}
-									className="flex items-center justify-between gap-3 border-b px-3.5 py-2.5 last:border-b-0"
+									className="flex items-center justify-between gap-3 border-b border-(--hairline) px-3.5 py-2.5 last:border-b-0"
 								>
 									<div className="min-w-0">
 										<p className="truncate text-sm">{device.name}</p>
@@ -381,7 +389,7 @@ function PairingQrCode({
 	const { t } = useTranslation(["settings", "common"]);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogTrigger className="group flex w-32 max-w-full cursor-zoom-in flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+			<DialogTrigger className="group flex w-32 max-w-full cursor-zoom-in flex-col items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/45">
 				<img
 					src={src}
 					alt=""
@@ -402,7 +410,7 @@ function PairingQrCode({
 				</DialogTitle>
 				<DialogClose
 					aria-label={t("common:close")}
-					className="cursor-zoom-out rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+					className="cursor-zoom-out rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
 				>
 					<img
 						src={src}
@@ -436,16 +444,15 @@ function RemoteCacheSettingsBlock() {
 
 	return (
 		<div className="mt-4">
-			<p className="mb-2 px-0.5 font-medium text-sm">
+			<SettingsSectionLabel>
 				{t("remoteAccess.cache.section")}
-			</p>
+			</SettingsSectionLabel>
 			<SettingsGroup>
 				<SettingsRow label={t("remoteAccess.cache.label")}>
 					<Button
 						type="button"
 						variant="outline"
 						size="sm"
-						className="h-8"
 						disabled={busy || !isTauri()}
 						onClick={() => void onClear()}
 					>
