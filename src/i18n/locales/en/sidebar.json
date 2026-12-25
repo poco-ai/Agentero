@@ -449,7 +449,7 @@
 			"noOptions": "No options",
 			"extraSourceLabel": "Initial content from Extra (optional)",
 			"extraSourceEmpty": "Leave empty",
-			"extraSourceSample": "Example:",
+			"extraSourceSample": "Preview:",
 			"extraSourceOption": "{{key}} ({{count}} papers)",
 			"extraSourceHint": "Copies “{{key}}” once into this property across all {{count}} matching papers in this library (ignoring current filters). Original Extra text stays unchanged, and later edits or new imports will not sync.",
 			"extraSourceDuplicates": "{{count}} paper(s) have duplicate entries for this key and will be skipped.",

@@ -330,6 +330,12 @@ mod tests {
     }
 
     #[test]
+    fn stepcode_has_no_npm_target() {
+        assert_eq!(npm_package_for_template("stepcode"), None);
+        assert!(latest_version_for_template("stepcode", false, "").is_none());
+    }
+
+    #[test]
     fn extract_version_from_common_banners() {
         assert_eq!(
             extract_version_token("opencode 1.2.3").as_deref(),

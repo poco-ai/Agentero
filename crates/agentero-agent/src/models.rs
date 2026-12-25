@@ -45,6 +45,9 @@ pub enum AgentTemplate {
     /// Tencent CodeBuddy Code CLI with native ACP (`codebuddy --acp`).
     /// Docs: https://www.codebuddy.ai/docs/cli/acp · npm package `@tencent-ai/codebuddy-code`
     Codebuddy,
+    /// StepFun Step Code CLI with native ACP (`step --mode acp`).
+    /// Docs: https://github.com/stepfun-ai/Step-Code
+    Stepcode,
     Custom,
 }
 
@@ -74,6 +77,7 @@ impl<'de> serde::Deserialize<'de> for AgentTemplate {
             "minimax-code" => Self::MinimaxCode,
             "mimo-code" => Self::MimoCode,
             "codebuddy" => Self::Codebuddy,
+            "stepcode" => Self::Stepcode,
             "custom" => Self::Custom,
             other => {
                 return Err(serde::de::Error::custom(format!(
@@ -101,6 +105,7 @@ impl AgentTemplate {
             Self::MinimaxCode => "minimax-code",
             Self::MimoCode => "mimo-code",
             Self::Codebuddy => "codebuddy",
+            Self::Stepcode => "stepcode",
             Self::Custom => "custom",
         }
     }

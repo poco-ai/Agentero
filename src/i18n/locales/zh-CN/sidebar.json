@@ -428,7 +428,7 @@
 			"noOptions": "暂无选项",
 			"extraSourceLabel": "初始内容来源（可选，来自 Extra）",
 			"extraSourceEmpty": "留空",
-			"extraSourceSample": "示例：",
+			"extraSourceSample": "预览：",
 			"extraSourceOption": "{{key}}（{{count}} 篇）",
 			"extraSourceHint": "将一次性把当前文库中 {{count}} 篇论文的「{{key}}」复制到此属性（不受当前筛选影响）。Extra 原文保持不变，后续编辑或新导入论文不会自动同步。",
 			"extraSourceDuplicates": "另有 {{count}} 篇论文包含重复键，将自动跳过。",

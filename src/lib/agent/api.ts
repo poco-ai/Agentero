@@ -46,6 +46,7 @@ export type AgentTemplate =
 	| "minimax-code"
 	| "mimo-code"
 	| "codebuddy"
+	| "stepcode"
 	| "qoder-cn"
 	| "custom";
 

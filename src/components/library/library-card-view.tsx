@@ -3,6 +3,7 @@ import {
 	Ellipsis,
 	FileText,
 	FolderOpen,
+	GripVertical,
 	MessageSquarePlus,
 	Pencil,
 	RotateCw,
@@ -147,9 +148,16 @@ export function useCardBackFields(vaultPath: string | null) {
 	}, [loading, loadedVault, vaultPath, properties, storageKey]);
 
 	const selectedIdSet = useMemo(() => new Set(storedIds), [storedIds]);
-	const selectedProperties = useMemo(
-		() => properties.filter((p) => selectedIdSet.has(p.id)),
-		[properties, selectedIdSet],
+	const selectedProperties = useMemo(() => {
+		const byId = new Map(properties.map((p) => [p.id, p]));
+		return Array.from(selectedIdSet).flatMap((id) => byId.get(id) ?? []);
+	}, [properties, selectedIdSet]);
+	const ordered = useMemo(
+		() => [
+			...selectedProperties,
+			...properties.filter((p) => !selectedIdSet.has(p.id)),
+		],
+		[properties, selectedProperties, selectedIdSet],
 	);
 
 	const updateIds = useCallback(
@@ -172,8 +180,19 @@ export function useCardBackFields(vaultPath: string | null) {
 	);
 
 	const selectAll = useCallback(() => {
-		updateIds(properties.map((p) => p.id));
-	}, [properties, updateIds]);
+		updateIds(ordered.map((p) => p.id));
+	}, [ordered, updateIds]);
+
+	const move = useCallback(
+		(from: number, to: number) => {
+			const ids = selectedProperties.map((p) => p.id);
+			if (from === to || !ids[from] || !ids[to]) return;
+			const [id] = ids.splice(from, 1);
+			ids.splice(to, 0, id);
+			updateIds(ids);
+		},
+		[selectedProperties, updateIds],
+	);
 
 	const clear = useCallback(() => {
 		updateIds([]);
@@ -181,16 +200,16 @@ export function useCardBackFields(vaultPath: string | null) {
 
 	return useMemo(
 		() => ({
-			properties,
+			properties: ordered,
+			move,
 			selectedProperties,
-			selectedIdSet,
-			hasAvailable: properties.length > 0,
+			hasAvailable: ordered.length > 0,
 			enabled: selectedProperties.length > 0,
 			toggle,
 			selectAll,
 			clear,
 		}),
-		[properties, selectedProperties, selectedIdSet, toggle, selectAll, clear],
+		[ordered, move, selectedProperties, toggle, selectAll, clear],
 	);
 }
 
@@ -201,6 +220,8 @@ export function CardFieldsConfigurator({ fields }: { fields: CardBackFields }) {
 	const { t } = useTranslation("sidebar");
 	const total = fields.properties.length;
 	const selected = fields.selectedProperties.length;
+	const [dragIndex, setDragIndex] = useState<number | null>(null);
+	const [overIndex, setOverIndex] = useState<number | null>(null);
 	const allSelected = total > 0 && selected === total;
 
 	if (total === 0) return null;
@@ -254,18 +275,66 @@ export function CardFieldsConfigurator({ fields }: { fields: CardBackFields }) {
 					</div>
 				</div>
 				<div className="agentero-scroll max-h-60 space-y-0.5 overflow-y-auto">
-					{fields.properties.map((prop) => {
-						const checked = fields.selectedIdSet.has(prop.id);
+					{fields.properties.map((prop, index) => {
+						const checked = index < selected;
+						const movable = checked && selected > 1;
 						return (
 							<button
 								key={prop.id}
 								type="button"
 								data-card-field-option
 								aria-pressed={checked}
+								draggable={movable}
+								onDragStart={(e) => {
+									setDragIndex(index);
+									setOverIndex(null);
+									e.dataTransfer.effectAllowed = "move";
+									e.dataTransfer.setData("text/plain", prop.id);
+								}}
+								onDragOver={(e) => {
+									if (!movable || dragIndex === null) return;
+									e.preventDefault();
+									setOverIndex(index);
+								}}
+								onDrop={(e) => {
+									if (!movable || dragIndex === null) return;
+									e.preventDefault();
+									fields.move(dragIndex, index);
+									setDragIndex(null);
+								}}
+								onDragEnd={() => setDragIndex(null)}
+								aria-keyshortcuts={
+									movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined
+								}
+								onKeyDown={(e) => {
+									if (
+										!movable ||
+										!e.altKey ||
+										!["ArrowUp", "ArrowDown"].includes(e.key)
+									)
+										return;
+									e.preventDefault();
+									fields.move(index, index + (e.key === "ArrowUp" ? -1 : 1));
+								}}
 								onClick={() => fields.toggle(prop.id)}
-								className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-[13px] transition-colors hover:bg-accent"
+								className={cn(
+									"flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-[13px] transition-colors hover:bg-accent",
+									dragIndex === index && "opacity-50",
+									dragIndex !== null &&
+										overIndex === index &&
+										dragIndex !== index &&
+										(dragIndex < index
+											? "shadow-[inset_0_-2px_var(--primary)]"
+											: "shadow-[inset_0_2px_var(--primary)]"),
+								)}
 							>
-								<span className="min-w-0 truncate">{prop.name}</span>
+								{movable && (
+									<GripVertical
+										aria-hidden
+										className="size-3.5 shrink-0 cursor-grab text-muted-foreground"
+									/>
+								)}
+								<span className="min-w-0 flex-1 truncate">{prop.name}</span>
 								<span
 									className={cn(
 										"flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors",
@@ -730,7 +799,7 @@ const PaperCard = memo(function PaperCard({
 								aria-hidden={!flipped}
 								onClick={(e) => e.stopPropagation()}
 								className={cn(
-									"absolute inset-0 flex flex-col overflow-hidden rounded-[inherit] border border-border/60 bg-muted/30 text-card-foreground shadow-[0_4px_16px_rgb(0_0_0/0.05)] dark:bg-card dark:shadow-raised [backface-visibility:hidden] [-webkit-backface-visibility:hidden] [transform:rotateY(180deg)_translateZ(1px)]",
+									"absolute inset-0 flex flex-col overflow-hidden rounded-[inherit] border border-border bg-card text-card-foreground shadow-raised inset-shadow-[0_1px_0_rgb(255_255_255/0.07)] transition-shadow group-hover:shadow-overlay [backface-visibility:hidden] [-webkit-backface-visibility:hidden] [transform:rotateY(180deg)_translateZ(1px)]",
 									!flipped && "pointer-events-none",
 								)}
 							>

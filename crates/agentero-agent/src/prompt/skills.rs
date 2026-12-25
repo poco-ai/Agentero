@@ -34,8 +34,9 @@ pub fn skill_mention_style(template: &AgentTemplate) -> SkillMentionStyle {
     match template {
         AgentTemplate::CodexAcp => SkillMentionStyle::Dollar,
         // pi-acp exposes skills as `/skill:<name>`, so a bare `/<name>` would name a
-        // command that does not exist.
-        AgentTemplate::Pi => SkillMentionStyle::InjectedOnly,
+        // command that does not exist. Step Code ACP v1 runs with
+        // `expandPromptTemplates: false` and advertises no slash commands.
+        AgentTemplate::Pi | AgentTemplate::Stepcode => SkillMentionStyle::InjectedOnly,
         // All other agents use slash-style skill mentions when advertised natively.
         AgentTemplate::ClaudeAcp
         | AgentTemplate::AntigravityAcp

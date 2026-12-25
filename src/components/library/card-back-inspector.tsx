@@ -1,7 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/core/utils";
 import type { PaperMetadata } from "@/lib/paper";
 import {
 	type CustomProperty,
@@ -63,11 +62,7 @@ function TextFieldDisplay({ value }: { value: string }) {
 			</button>
 		);
 	}
-	return (
-		<p className="text-foreground/90 text-[14px] leading-[22px] whitespace-pre-wrap break-words">
-			{value}
-		</p>
-	);
+	return <span className="whitespace-pre-wrap">{value}</span>;
 }
 
 export function CardBackInspector({
@@ -81,22 +76,26 @@ export function CardBackInspector({
 }) {
 	const { t } = useTranslation("sidebar");
 
-	const { compactProps, blockProps } = useMemo(() => {
-		const compact: { prop: CustomProperty; option: PropertyOption }[] = [];
-		const block: { prop: CustomProperty; value: string }[] = [];
+	const rows = useMemo(() => {
+		type Badge = { prop: CustomProperty; option: PropertyOption };
+		const rows: ({ prop: CustomProperty; value: string } | Badge[])[] = [];
 		for (const prop of selectedProperties) {
 			const value = paper.custom_props?.[prop.id];
 			if (!value?.trim()) continue;
-			if (propertyType(prop) === "text") block.push({ prop, value });
+			if (propertyType(prop) === "text") rows.push({ prop, value });
 			else {
 				const option = prop.options.find((o) => o.id === value);
-				if (option) compact.push({ prop, option });
+				if (!option) continue;
+				// Keep adjacent badges together without moving them past text fields.
+				const last = rows.at(-1);
+				if (Array.isArray(last)) last.push({ prop, option });
+				else rows.push([{ prop, option }]);
 			}
 		}
-		return { compactProps: compact, blockProps: block };
+		return rows;
 	}, [selectedProperties, paper]);
 
-	if (compactProps.length === 0 && blockProps.length === 0) {
+	if (rows.length === 0) {
 		return (
 			<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 pb-6 text-center">
 				<span className="text-muted-foreground text-xs">
@@ -110,50 +109,39 @@ export function CardBackInspector({
 		<div
 			data-card-back-scroll
 			tabIndex={flipped ? 0 : -1}
-			className="agentero-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain mb-11 px-4 pt-3.5 pb-5 select-text [mask-image:linear-gradient(to_bottom,black_calc(100%_-_1rem),transparent)]"
+			className="agentero-scroll flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain px-5 pt-5 pb-12 select-text [mask-image:linear-gradient(to_bottom,black_calc(100%_-_2.625rem),transparent_calc(100%_-_0.375rem))]"
 		>
-			{compactProps.length > 0 ? (
-				<dl className="divide-y divide-border/50">
-					{compactProps.map(({ prop, option }) => (
-						<div
-							key={prop.id}
-							className="flex items-center justify-between gap-3 py-1.5 first:pt-0"
-						>
-							<dt
-								className="max-w-[46%] shrink-0 truncate font-medium text-xs text-muted-foreground"
-								title={prop.name}
-							>
-								{prop.name}
-							</dt>
-							<dd className="min-w-0 text-right">
-								<SelectOptionBadge option={option} />
-							</dd>
-						</div>
-					))}
-				</dl>
-			) : null}
-
-			{blockProps.length > 0 ? (
-				<div
-					className={cn(
-						"space-y-2.5",
-						compactProps.length > 0 &&
-							"mt-2.5 border-t border-border/50 pt-2.5",
-					)}
-				>
-					{blockProps.map(({ prop, value }) => (
-						<div key={prop.id}>
+			{rows.map((row) =>
+				Array.isArray(row) ? (
+					<dl
+						key={row[0].prop.id}
+						className="flex shrink-0 flex-wrap gap-2 last:mt-auto"
+					>
+						{row.map(({ prop, option }) => (
 							<div
-								className="mb-1 truncate font-medium text-xs text-muted-foreground"
-								title={prop.name}
+								key={prop.id}
+								className="min-w-0 max-w-full"
+								title={`${prop.name} · ${option.name}`}
 							>
-								{prop.name}
+								<dt className="sr-only">{prop.name}</dt>
+								<dd className="flex">
+									<SelectOptionBadge option={option} />
+								</dd>
 							</div>
-							<TextFieldDisplay value={value} />
-						</div>
-					))}
-				</div>
-			) : null}
+						))}
+					</dl>
+				) : (
+					<p
+						key={row.prop.id}
+						className="group/field shrink-0 text-[15px] leading-[1.7] wrap-anywhere"
+					>
+						<span className="mr-2 rounded-md bg-brand/10 px-1.5 py-0.5 align-[1px] font-semibold text-[13px] text-brand-ink group-even/field:bg-success/10 group-even/field:text-success-ink">
+							{row.prop.name}
+						</span>
+						<TextFieldDisplay value={row.value} />
+					</p>
+				),
+			)}
 		</div>
 	);
 }

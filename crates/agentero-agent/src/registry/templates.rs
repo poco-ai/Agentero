@@ -653,6 +653,25 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
             login_command: None,
         },
         AgentTemplateInfo {
+            id: AgentTemplate::Stepcode.as_str().to_string(),
+            name: "Step Code".to_string(),
+            description:
+                "StepFun Step Code CLI with native ACP (`step --mode acp`). \
+                 Log in once with `step login` (Step Plan OAuth or API key)."
+                    .to_string(),
+            command: "step".to_string(),
+            args: vec!["--mode".to_string(), "acp".to_string()],
+            detect_command: Some("step".to_string()),
+            install_hint: if cfg!(windows) {
+                "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex  ·  then `step login`  ·  https://github.com/stepfun-ai/Step-Code"
+            } else {
+                "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash  ·  then `step login`  ·  https://github.com/stepfun-ai/Step-Code"
+            }
+            .to_string(),
+            install_command: None,
+            login_command: Some("step login".to_string()),
+        },
+        AgentTemplateInfo {
             id: AgentTemplate::Custom.as_str().to_string(),
             name: "Custom".to_string(),
             description: "Any ACP-compatible command + args.".to_string(),
@@ -691,6 +710,7 @@ pub fn template_from_id(id: &str) -> AgentTemplate {
         "minimax-code" => AgentTemplate::MinimaxCode,
         "mimo-code" => AgentTemplate::MimoCode,
         "codebuddy" => AgentTemplate::Codebuddy,
+        "stepcode" => AgentTemplate::Stepcode,
         _ => AgentTemplate::Custom,
     }
 }

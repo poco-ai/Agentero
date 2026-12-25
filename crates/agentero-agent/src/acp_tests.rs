@@ -73,6 +73,7 @@ mod acp_live {
         assert!(ids.contains(&"kimi-code"));
         assert!(ids.contains(&"zcode"));
         assert!(ids.contains(&"minimax-code"));
+        assert!(ids.contains(&"stepcode"));
         assert!(!ids.contains(&"custom"));
     }
 
@@ -176,6 +177,19 @@ mod acp_live {
         assert_eq!(minimax.args, vec!["acp".to_string()]);
         assert_eq!(minimax.detect_command.as_deref(), Some("mcode"));
         assert_eq!(minimax.login_command.as_deref(), Some("mcode login"));
+    }
+
+    #[test]
+    fn stepcode_template_uses_native_acp() {
+        let stepcode = catalog_templates()
+            .into_iter()
+            .find(|entry| entry.id == "stepcode")
+            .expect("Step Code template");
+        assert_eq!(stepcode.command, "step");
+        assert_eq!(stepcode.args, vec!["--mode".to_string(), "acp".to_string()]);
+        assert_eq!(stepcode.detect_command.as_deref(), Some("step"));
+        assert_eq!(stepcode.login_command.as_deref(), Some("step login"));
+        assert!(stepcode.install_command.is_none());
     }
 
     /// grok-build must not detect or launch through `npx`: `npx` resolves on any

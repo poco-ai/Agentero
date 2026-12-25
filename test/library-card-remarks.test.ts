@@ -219,7 +219,7 @@ describe("LibraryCardView multi-column 3D flip", () => {
 		expect(el.querySelector("[data-card-fields-trigger]")).toBeNull();
 	});
 
-	it("persists per-vault multi-column selection, splits compact/block layout, hides empty fields, and prunes deleted properties", async () => {
+	it("persists per-vault multi-column selection, hides empty fields, and prunes deleted properties", async () => {
 		await renderHarness();
 		await openConfigurator();
 		await toggleField("Stage");
@@ -298,6 +298,57 @@ describe("LibraryCardView multi-column 3D flip", () => {
 			}),
 		);
 		expect(restoredCards[0].querySelector("[data-card-flip]")).toBeNull();
+	});
+
+	it("preserves mixed field order across drops, select-all and vault switches", async () => {
+		const [card] = await renderHarness();
+		await openConfigurator();
+		await toggleField("Stage");
+		await toggleField("Note");
+		const options = () => [
+			...document.querySelectorAll<HTMLButtonElement>(
+				"[data-card-field-option]",
+			),
+		];
+		const [first, second] = options();
+		const dataTransfer = new DataTransfer();
+		const send = (element: HTMLElement, type: string) =>
+			act(async () => {
+				const event = new DragEvent(type, {
+					bubbles: true,
+					cancelable: true,
+					dataTransfer,
+				});
+				element.dispatchEvent(event);
+				if (type === "dragover") expect(event.defaultPrevented).toBe(true);
+			});
+		await send(first, "dragstart");
+		await send(second, "dragover");
+		await send(second, "drop");
+		await send(first, "dragend");
+		expect(options()[0]).toBe(second);
+		const selectAll = [...document.querySelectorAll("button")].find((b) =>
+			b.textContent?.endsWith("cardFieldsSelectAll"),
+		);
+		if (!selectAll) throw Error("Missing select all");
+		await act(async () => selectAll.click());
+		const order = (card: HTMLElement) =>
+			find(card, "[data-card-back-scroll]").textContent;
+		expect(order(card)).toMatch(/Note.*Core Read.*Repo/s);
+		const saved = order(card);
+		await renderHarness({ vaultPath: "/other" });
+		const [restored] = await renderHarness();
+		expect(order(restored)).toBe(saved);
+		await act(async () => {
+			options()[1].dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: "ArrowUp",
+					altKey: true,
+					bubbles: true,
+				}),
+			);
+		});
+		expect(order(restored)).toMatch(/Core Read.*Note.*Repo/s);
 	});
 
 	it("clearing the last field resets a manually flipped card", async () => {

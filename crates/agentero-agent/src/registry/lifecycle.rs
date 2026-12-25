@@ -92,6 +92,7 @@ pub const LIFECYCLE_TEMPLATES: &[&str] = &[
     "minimax-code",
     "mimo-code",
     "codebuddy",
+    "stepcode",
 ];
 
 /// Launcher directory of the retired dsh ACP-demo scheme (managed `npm i` of
@@ -211,6 +212,16 @@ const CODEBUDDY_INSTALL_SCRIPT: &str = "irm https://copilot.tencent.com/cli/inst
 const ANTIGRAVITY_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 #[cfg(target_os = "windows")]
 const ANTIGRAVITY_INSTALL_SCRIPT: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
+
+/// Step Code official installer. Downloads a standalone release binary (plus
+/// runtime assets) into `~/.stepcode/bin` (Windows: `%USERPROFILE%\.stepcode\bin`),
+/// verifies its SHA-256, and updates itself through `step update`. Same
+/// download-then-exec shape as the other official installers, never `curl | bash`.
+#[cfg(not(target_os = "windows"))]
+const STEPCODE_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+#[cfg(target_os = "windows")]
+const STEPCODE_INSTALL_SCRIPT: &str =
+    "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolLifecycleAction {
@@ -370,6 +381,7 @@ pub fn uninstall_info(template_id: &str) -> Option<UninstallInfo> {
         // Official installer only: there is no npm package (and no managed
         // adapter directory) to reverse; the binary lives in `agent_dirs`.
         "antigravity-acp" => (Vec::new(), Vec::new()),
+        "stepcode" => (Vec::new(), Vec::new()),
         _ => return None,
     };
     let (agent_dirs, acp_dirs): (Vec<String>, Vec<String>) = match template_id {
@@ -401,6 +413,13 @@ pub fn uninstall_info(template_id: &str) -> Option<UninstallInfo> {
         ),
         "codebuddy" => (
             codebuddy_managed_install_paths()
+                .into_iter()
+                .map(|path| path.display().to_string())
+                .collect(),
+            Vec::new(),
+        ),
+        "stepcode" => (
+            stepcode_managed_install_paths()
                 .into_iter()
                 .map(|path| path.display().to_string())
                 .collect(),
@@ -500,6 +519,21 @@ fn codebuddy_managed_install_paths() -> Vec<std::path::PathBuf> {
         .join("codebuddy")
         .join("bin")];
     paths
+}
+
+/// Official Step Code installer layout: standalone binary and runtime assets
+/// live in `~/.stepcode/bin` (Windows: `%USERPROFILE%\.stepcode\bin`).
+/// `~/.stepcode` itself holds auth, config, models, plugins and sessions, so it
+/// is never removed.
+fn stepcode_managed_install_paths() -> Vec<std::path::PathBuf> {
+    #[cfg(target_os = "windows")]
+    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+    #[cfg(not(target_os = "windows"))]
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let Some(home) = home.filter(|path| !path.as_os_str().is_empty()) else {
+        return Vec::new();
+    };
+    vec![home.join(".stepcode").join("bin")]
 }
 
 /// Official Antigravity CLI layout: a single flat `agy` binary in
@@ -832,6 +866,7 @@ fn host_install_command(template_id: &str) -> Result<String, String> {
         #[cfg(not(target_os = "windows"))]
         "opencode" => chain_or(OPENCODE_INSTALL_UNIX, OPENCODE_NPM_INSTALL_COMMAND),
         "antigravity-acp" => installer_command(ANTIGRAVITY_INSTALL_SCRIPT),
+        "stepcode" => installer_command(STEPCODE_INSTALL_SCRIPT),
         "qodercli" => chain_or(
             &installer_command(QODER_INSTALL_SCRIPT),
             QODER_NPM_INSTALL_COMMAND,
@@ -863,6 +898,7 @@ fn host_update_command(template_id: &str) -> Result<String, String> {
         "claude-acp" => "claude update",
         // The installer is a no-op while agy exists.
         "antigravity-acp" => "agy update",
+        "stepcode" => "step update",
         "codebuddy" => "codebuddy update",
         "grok-build" => "grok update",
         "qodercli" => "qodercli update",
@@ -985,6 +1021,8 @@ pub fn manual_install_commands_text() -> String {
 # CodeBuddy Code
 {codebuddy}
 # (or) {codebuddy_npm}
+# Step Code
+{stepcode}
 # Dsh (DeepSeek Harness, ACP via dsh --profile acp)
 {dsh}"#,
             claude_npm = CLAUDE_NPM_INSTALL_COMMAND,
@@ -1005,6 +1043,7 @@ pub fn manual_install_commands_text() -> String {
             minimax = MINIMAX_CODE_INSTALL_COMMAND,
             codebuddy = installer_command(CODEBUDDY_INSTALL_SCRIPT),
             codebuddy_npm = CODEBUDDY_NPM_INSTALL_COMMAND,
+            stepcode = installer_command(STEPCODE_INSTALL_SCRIPT),
             dsh = DSH_INSTALL_COMMAND,
         )
     }
@@ -1034,6 +1073,8 @@ pub fn manual_install_commands_text() -> String {
 {minimax}
 # CodeBuddy Code
 {codebuddy} || {codebuddy_npm}
+# Step Code
+{stepcode}
 # Dsh (DeepSeek Harness, ACP via dsh --profile acp)
 {dsh}"#,
             claude_host = CLAUDE_INSTALL_UNIX,
@@ -1056,6 +1097,7 @@ pub fn manual_install_commands_text() -> String {
             minimax = MINIMAX_CODE_INSTALL_COMMAND,
             codebuddy = CODEBUDDY_INSTALL_SCRIPT,
             codebuddy_npm = CODEBUDDY_NPM_INSTALL_COMMAND,
+            stepcode = STEPCODE_INSTALL_SCRIPT,
             dsh = DSH_INSTALL_COMMAND,
         )
     }
@@ -1528,6 +1570,50 @@ mod tests {
         assert!(
             all.dirs.iter().any(|dir| dir.contains("agy")),
             "uninstall must remove the agy binary: {:?}",
+            all.dirs
+        );
+    }
+
+    #[test]
+    fn stepcode_install_uses_the_official_cli_installer() {
+        assert!(supports_lifecycle("stepcode"));
+        let template = template_info("stepcode").expect("stepcode template");
+        assert_eq!(template.command, "step");
+        assert_eq!(template.args, vec!["--mode", "acp"]);
+        assert_eq!(template.detect_command.as_deref(), Some("step"));
+        assert_eq!(template.login_command.as_deref(), Some("step login"));
+        assert!(template.install_command.is_none());
+        let install = host_install_command("stepcode").expect("stepcode install");
+        let install_script = if cfg!(target_os = "windows") {
+            decode_encoded_commands(&install)
+        } else {
+            install.clone()
+        };
+        assert!(
+            install_script.contains("static-openapi.stepfun.com/stepcode/install"),
+            "install must fetch the official Step Code installer: {install_script}"
+        );
+        let update = host_update_command("stepcode").expect("stepcode update");
+        assert!(
+            update.contains("step update"),
+            "update must use the built-in self-update: {update}"
+        );
+        let uninstall = uninstall_info("stepcode").expect("stepcode uninstall");
+        let all = uninstall.for_scope(UninstallScope::All);
+        assert!(all.npm_commands.is_empty(), "no npm package to uninstall");
+        assert!(
+            all.dirs
+                .iter()
+                .any(|dir| dir.replace('\\', "/").ends_with(".stepcode/bin")),
+            "uninstall must remove only .stepcode/bin: {:?}",
+            all.dirs
+        );
+        assert!(
+            all.dirs.iter().all(|dir| std::path::Path::new(dir)
+                .file_name()
+                .and_then(|n| n.to_str())
+                != Some(".stepcode")),
+            "uninstall must preserve ~/.stepcode auth/config/sessions: {:?}",
             all.dirs
         );
     }

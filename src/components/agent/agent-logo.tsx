@@ -18,6 +18,7 @@ export type AgentLogoKey =
 	| "minimax-code"
 	| "mimo-code"
 	| "codebuddy"
+	| "stepcode"
 	| "qoder-cn"
 	| "custom";
 
@@ -38,6 +39,7 @@ export function agentLogoKeyForTemplate(
 		case "minimax-code":
 		case "mimo-code":
 		case "codebuddy":
+		case "stepcode":
 		case "qoder-cn":
 			return template;
 		// Older Host builds serialized the enum variant kebab-case.
@@ -117,6 +119,9 @@ export function AgentLogo({
 			break;
 		case "codebuddy":
 			icon = <CodeBuddyMark className={iconClass} />;
+			break;
+		case "stepcode":
+			icon = <StepCodeMark className={iconClass} />;
 			break;
 		case "qodercli":
 		case "qoder-cn":
@@ -347,6 +352,33 @@ function MiniMaxMark(props: ComponentProps<"svg">) {
 				stroke="#26C6DA"
 				strokeWidth="2.1"
 				strokeLinecap="round"
+			/>
+		</svg>
+	);
+}
+
+/** StepFun Step Code brand mark (from @lobehub/icons-static-svg stepfun-color). */
+function StepCodeMark(props: ComponentProps<"svg">) {
+	return (
+		<svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
+			<title>Step Code</title>
+			<defs>
+				<linearGradient
+					id="stepcode-mark"
+					x1="1.646"
+					x2="18.342"
+					y1="1.916"
+					y2="22.091"
+					gradientUnits="userSpaceOnUse"
+				>
+					<stop stopColor="#01A9FF" />
+					<stop offset="1" stopColor="#0160FF" />
+				</linearGradient>
+			</defs>
+			<path
+				d="M22.012 0h1.032v.927H24v.968h-.956V3.78h-1.032V1.896h-1.878v-.97h1.878V0zM2.6 12.371V1.87h.969v10.502h-.97zm10.423.66h10.95v.918h-6.208v9.579h-4.742V13.03zM5.629 3.333v12.356H0v4.51h10.386V8L20.859 8l-.003-4.668-15.227.001z"
+				fill="url(#stepcode-mark)"
+				fillRule="evenodd"
 			/>
 		</svg>
 	);

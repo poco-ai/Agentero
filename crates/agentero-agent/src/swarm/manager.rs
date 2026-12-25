@@ -1622,6 +1622,7 @@ fn template_alias(raw: &str) -> Option<AgentTemplate> {
         "minimax" | "minimax-code" | "mcode" => Some(AgentTemplate::MinimaxCode),
         "mimo" | "mimo-code" => Some(AgentTemplate::MimoCode),
         "codebuddy" => Some(AgentTemplate::Codebuddy),
+        "step" | "stepcode" | "step-code" => Some(AgentTemplate::Stepcode),
         _ => None,
     }
 }
