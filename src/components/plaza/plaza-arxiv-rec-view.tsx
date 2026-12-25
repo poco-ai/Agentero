@@ -17,14 +17,14 @@ import {
 	Download,
 	ExternalLink,
 	Languages,
-	Loader2,
+	LoaderCircle,
 	Plus,
 	RefreshCw,
-	RotateCw,
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import {
 	Command,
@@ -51,7 +51,10 @@ import { lookupSubmit } from "@/lib/paper/import-actions";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
-import { ARXIV_ALL_CATEGORIES, ARXIV_CATEGORY_CHIPS } from "@/lib/plaza/arxiv-categories";
+import {
+	ARXIV_ALL_CATEGORIES,
+	ARXIV_CATEGORY_CHIPS,
+} from "@/lib/plaza/arxiv-categories";
 import {
 	isEmptyCorpusError,
 	isNoCandidatesError,
@@ -308,12 +311,12 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 
 	return (
 		<div className={cn("flex h-full min-h-0 flex-col", className)}>
-			<div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2.5 py-2">
+			<div className="flex shrink-0 flex-wrap items-center gap-1.5 border-(--hairline) border-b bg-(--surface-header) px-2.5 py-2 backdrop-blur-xl">
 				{categories.map((category) => (
 					<span
 						key={category}
 						className={cn(
-							"group inline-flex items-center gap-0.5 rounded-full border border-primary/40 bg-primary/10 py-0.5 pl-2 pr-0.5 font-mono text-caption text-foreground",
+							"group inline-flex items-center gap-0.5 rounded-full bg-muted/80 py-0.5 pr-0.5 pl-2 font-mono text-caption text-foreground ring-1 ring-(--hairline-ring)",
 							(busy || !probeOk) && "opacity-60",
 						)}
 					>
@@ -358,9 +361,9 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 								onClick={() => void translateAll()}
 							>
 								{translating ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+									<LoaderCircle className="animate-spin" aria-hidden />
 								) : (
-									<Languages className="size-3.5" aria-hidden />
+									<Languages aria-hidden />
 								)}
 							</Button>
 						</TooltipTrigger>
@@ -381,9 +384,9 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 								onClick={() => void run(categories)}
 							>
 								{busy ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+									<LoaderCircle className="animate-spin" aria-hidden />
 								) : (
-									<RefreshCw className="size-3.5" aria-hidden />
+									<RefreshCw aria-hidden />
 								)}
 							</Button>
 						</TooltipTrigger>
@@ -394,7 +397,7 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 
 			<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto p-2.5">
 				{showEmpty ? (
-					<EmptyState
+					<ArxivEmptyState
 						reason={emptyReason}
 						busy={busy}
 						probePending={probePending}
@@ -417,7 +420,7 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 	);
 }
 
-function EmptyState({
+function ArxivEmptyState({
 	reason,
 	busy,
 	probePending,
@@ -433,69 +436,83 @@ function EmptyState({
 	const { t } = useTranslation("sidebar");
 	if (busy || probePending) {
 		return (
-			<div className="flex items-center justify-center gap-2 py-10 text-muted-foreground text-xs">
-				<Loader2 className="size-3.5 animate-spin" aria-hidden />
-				{reason === "probeFailed" || reason === "noEmbedding"
-					? t("plaza.arxivRec.probing")
-					: t("plaza.arxivRec.computing")}
-			</div>
+			<EmptyState
+				compact
+				className="py-10"
+				icon={<LoaderCircle className="animate-spin" aria-hidden />}
+				description={
+					reason === "probeFailed" || reason === "noEmbedding"
+						? t("plaza.arxivRec.probing")
+						: t("plaza.arxivRec.computing")
+				}
+			/>
 		);
 	}
 	if (reason === "noEmbedding") {
 		return (
-			<div className="flex flex-col items-center gap-2 py-10 text-center">
-				<p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
-					{t("plaza.arxivRec.needsEmbedding")}
-				</p>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={() => openSettingsWindow("agent")}
-				>
-					{t("plaza.arxivRec.openSettings")}
-				</Button>
-			</div>
-		);
-	}
-	if (reason === "probeFailed") {
-		return (
-			<div className="flex flex-col items-center gap-2 py-10 text-center">
-				<p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
-					{t("plaza.arxivRec.probeFailed")}
-				</p>
-				{probeError ? (
-					<p className="max-w-sm text-muted-foreground/70 text-caption leading-relaxed">
-						{probeError}
-					</p>
-				) : null}
-				<div className="flex items-center gap-2">
-					<Button type="button" variant="outline" size="sm" onClick={onRetry}>
-						<RotateCw className="size-3.5" aria-hidden />
-						{t("plaza.arxivRec.retry")}
-					</Button>
+			<EmptyState
+				compact
+				className="py-10"
+				description={t("plaza.arxivRec.needsEmbedding")}
+				action={
 					<Button
 						type="button"
-						variant="ghost"
+						variant="outline"
 						size="sm"
 						onClick={() => openSettingsWindow("agent")}
 					>
 						{t("plaza.arxivRec.openSettings")}
 					</Button>
-				</div>
-			</div>
+				}
+			/>
+		);
+	}
+	if (reason === "probeFailed") {
+		return (
+			<EmptyState
+				compact
+				className="py-10"
+				description={
+					<>
+						<span>{t("plaza.arxivRec.probeFailed")}</span>
+						{probeError ? (
+							<span className="mt-1 block text-muted-foreground/75">
+								{probeError}
+							</span>
+						) : null}
+					</>
+				}
+				action={
+					<div className="flex items-center gap-2">
+						<Button type="button" variant="outline" size="sm" onClick={onRetry}>
+							<RefreshCw aria-hidden />
+							{t("plaza.arxivRec.retry")}
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={() => openSettingsWindow("agent")}
+						>
+							{t("plaza.arxivRec.openSettings")}
+						</Button>
+					</div>
+				}
+			/>
 		);
 	}
 	return (
-		<div className="flex flex-col items-center gap-2 py-10 text-center">
-			<p className="max-w-sm text-muted-foreground text-xs leading-relaxed">
-				{reason === "emptyCorpus"
+		<EmptyState
+			compact
+			className="py-10"
+			description={
+				reason === "emptyCorpus"
 					? t("plaza.arxivRec.needsCorpus")
 					: reason === "noCandidates"
 						? t("plaza.arxivRec.noCandidates")
-						: t("plaza.arxivRec.idle")}
-			</p>
-		</div>
+						: t("plaza.arxivRec.idle")
+			}
+		/>
 	);
 }
 
@@ -534,14 +551,75 @@ function RecommendCard({
 	}, [busy, imported, item.url]);
 
 	return (
-		<div className="group relative rounded-lg border bg-background p-2.5 pr-16 transition-colors hover:border-foreground/20 hover:bg-muted/50">
-			<div className="flex items-baseline gap-2">
+		<div className="group rounded-(--radius-card) bg-card p-3 shadow-raised ring-1 ring-(--hairline-ring) transition-[background-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/25 hover:shadow-overlay">
+			<div className="flex items-start gap-2">
 				<span
-					className="line-clamp-2 min-w-0 flex-1 font-medium text-sm leading-snug"
+					className="line-clamp-2 min-w-0 flex-1 pt-0.5 font-medium text-sm leading-snug"
 					title={item.title}
 				>
 					{item.title}
 				</span>
+				<div className="flex shrink-0 items-center gap-0.5">
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								aria-label={t("plaza.arxivRec.read")}
+								onClick={() => openRemoteArxivPaper(item)}
+							>
+								<BookOpen aria-hidden />
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent>{t("plaza.arxivRec.read")}</TooltipContent>
+					</Tooltip>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								aria-label={t("plaza.paperActions.openOriginal")}
+								onClick={() => openExternalUrl(item.url)}
+							>
+								<ExternalLink aria-hidden />
+							</Button>
+						</TooltipTrigger>
+						<TooltipContent>
+							{t("plaza.paperActions.openOriginal")}
+						</TooltipContent>
+					</Tooltip>
+					{imported ? (
+						<span
+							role="img"
+							className="inline-flex size-7 items-center justify-center text-muted-foreground"
+							aria-label={t("plaza.paperActions.imported")}
+						>
+							<Check className="size-3.5" aria-hidden />
+						</span>
+					) : (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon-sm"
+									disabled={busy}
+									aria-label={t("plaza.paperActions.import")}
+									onClick={() => void importPaper()}
+								>
+									{busy ? (
+										<LoaderCircle className="animate-spin" aria-hidden />
+									) : (
+										<Download aria-hidden />
+									)}
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent>{t("plaza.paperActions.import")}</TooltipContent>
+						</Tooltip>
+					)}
+				</div>
 			</div>
 			<SelectionSurface
 				source={{
@@ -551,66 +629,10 @@ function RecommendCard({
 					origin: "markdown",
 					surface: "abstract",
 				}}
-				className="mt-1 line-clamp-3 select-text text-muted-foreground text-xs leading-snug"
+				className="mt-1.5 line-clamp-3 select-text text-muted-foreground text-xs leading-snug"
 			>
 				{translation ?? item.abstract}
 			</SelectionSurface>
-			<div className="absolute top-2 right-2 flex items-center gap-0.5">
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-sm"
-							aria-label={t("plaza.arxivRec.read")}
-							onClick={() => openRemoteArxivPaper(item)}
-						>
-							<BookOpen className="size-3.5" aria-hidden />
-						</Button>
-					</TooltipTrigger>
-					<TooltipContent>{t("plaza.arxivRec.read")}</TooltipContent>
-				</Tooltip>
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-sm"
-							aria-label={t("plaza.paperActions.openOriginal")}
-							onClick={() => openExternalUrl(item.url)}
-						>
-							<ExternalLink className="size-3.5" aria-hidden />
-						</Button>
-					</TooltipTrigger>
-					<TooltipContent>{t("plaza.paperActions.openOriginal")}</TooltipContent>
-				</Tooltip>
-				{imported ? (
-					<Check
-						className="size-3.5 text-muted-foreground"
-						aria-label={t("plaza.paperActions.imported")}
-					/>
-				) : (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon-sm"
-								disabled={busy}
-								aria-label={t("plaza.paperActions.import")}
-								onClick={() => void importPaper()}
-							>
-								{busy ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
-								) : (
-									<Download className="size-3.5" aria-hidden />
-								)}
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent>{t("plaza.paperActions.import")}</TooltipContent>
-					</Tooltip>
-				)}
-			</div>
 		</div>
 	);
 }
@@ -641,9 +663,9 @@ function CategoryPicker({
 							type="button"
 							disabled={disabled}
 							className={cn(
-								"inline-flex size-5 items-center justify-center rounded-full border border-dashed border-muted-foreground/40 text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground",
+								"apple-press inline-flex size-5 items-center justify-center rounded-full border border-dashed border-muted-foreground/40 text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground",
 								disabled && "cursor-not-allowed opacity-60",
-								"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+								"focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
 							)}
 							aria-label={t("plaza.arxivRec.addCategory")}
 						>

@@ -5,16 +5,17 @@
  * ccf-deadlines dataset (see `lib/plaza/ccf-deadlines.ts`). Each row keeps only
  * the CCF rank, the submission deadline and the official site link.
  */
-import { ExternalLink, Loader2, Search, Settings2, Star } from "lucide-react";
 import {
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+	ExternalLink,
+	LoaderCircle,
+	Search,
+	Settings2,
+	Star,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { EmptyState } from "@/components/shared/empty-state";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -49,6 +50,7 @@ import {
 } from "@/lib/plaza/ccf-deadlines";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
+type RankFilterValue = "all" | CcfRank;
 
 /** Select value for "no category filter" (Radix forbids an empty value). */
 const CATEGORY_ALL = "all";
@@ -78,15 +80,12 @@ const RANK_CLASS: Record<CcfRank, string> = {
 	N: "text-muted-foreground/70",
 };
 
-const SEGMENT_CLASS =
-	"inline-flex h-6 min-w-6 items-center justify-center rounded-md px-2 font-medium text-caption tabular-nums transition-[color,background-color,transform] duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)] active:scale-[0.96] motion-reduce:transition-none";
-
 export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 	const { t } = useTranslation("sidebar");
 	const [items, setItems] = useState<CcfDeadlineItem[]>([]);
 	const [busy, setBusy] = useState(true);
 	const [error, setError] = useState(false);
-	const [rankFilter, setRankFilter] = useState<CcfRank[]>([]);
+	const [rankFilter, setRankFilter] = useState<RankFilterValue>("all");
 	const [searchQuery, setSearchQuery] = useState("");
 	const [starredOnly, setStarredOnly] = useState(false);
 	const starredKeys = useCcfStarredStore((state) => state.starredKeys);
@@ -103,7 +102,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 		if (starredViewRequest === 0) return;
 
 		setStarredOnly(true);
-		setRankFilter([]);
+		setRankFilter("all");
 		setCategory(null);
 		setSearchQuery("");
 	}, [starredViewRequest]);
@@ -138,16 +137,11 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 
 	const visible = items.filter(
 		(item) =>
-			(rankFilter.length === 0 || rankFilter.includes(item.rank)) &&
+			(rankFilter === "all" || item.rank === rankFilter) &&
 			(category === null || item.sub === category) &&
 			(!starredOnly || starredKeys.includes(item.key)) &&
 			item.title.toLowerCase().includes(normalizedQuery),
 	);
-
-	const toggleRank = (rank: CcfRank) =>
-		setRankFilter((prev) =>
-			prev.includes(rank) ? prev.filter((r) => r !== rank) : [...prev, rank],
-		);
 
 	const categoryLabel = (code: string) =>
 		code in CATEGORY_LABEL_KEY
@@ -160,12 +154,17 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 				{/* Translucent chrome: rows scroll under it (Apple material). */}
 				<div
 					data-plaza-header
-					className="sticky top-0 z-10 flex flex-wrap items-center gap-x-2 gap-y-1.5 bg-background/72 px-2.5 py-2 shadow-[0_1px_0_0_color-mix(in_oklch,var(--border)_55%,transparent)] backdrop-blur-xl backdrop-saturate-150 supports-backdrop-blur:bg-background/60 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-gradient-to-b after:from-background/80 after:to-transparent after:content-['']"
+					className="sticky top-0 z-(--z-sticky) flex flex-wrap items-center gap-x-2 gap-y-1.5 bg-(--surface-header) px-2.5 py-2 shadow-scroll-edge backdrop-blur-xl backdrop-saturate-150 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-gradient-to-b after:from-background/80 after:to-transparent after:content-['']"
 				>
-					<RankFilter
-						selected={rankFilter}
-						onToggle={toggleRank}
-						onClear={() => setRankFilter([])}
+					<SegmentedControl<RankFilterValue>
+						size="xs"
+						ariaLabel={t("plaza.ccfDeadlines.filterLabel")}
+						value={rankFilter}
+						onChange={setRankFilter}
+						options={[
+							{ value: "all", label: t("plaza.ccfDeadlines.rankAll") },
+							...RANKS.map((rank) => ({ value: rank, label: rank })),
+						]}
 					/>
 					<Button
 						type="button"
@@ -180,17 +179,13 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 						)}
 						onClick={() => setStarredOnly((previous) => !previous)}
 						className={cn(
-							"h-6 w-6 rounded-md",
+							"rounded-md",
 							starredOnly
-								? "bg-foreground/15 text-foreground"
-								: "bg-foreground/5 text-muted-foreground",
+								? "bg-card text-foreground shadow-raised ring-1 ring-(--hairline-ring)"
+								: "bg-muted/70 text-muted-foreground hover:text-foreground",
 						)}
 					>
-						<Star
-							aria-hidden
-							className="size-3.5"
-							fill={starredOnly ? "currentColor" : "none"}
-						/>
+						<Star aria-hidden fill={starredOnly ? "currentColor" : "none"} />
 					</Button>
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
@@ -198,11 +193,11 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 								type="button"
 								variant="ghost"
 								size="icon-sm"
-								className="h-6 w-6 text-muted-foreground"
+								className="text-muted-foreground"
 								aria-label={t("plaza.ccfDeadlines.displayOptions")}
 								title={t("plaza.ccfDeadlines.displayOptions")}
 							>
-								<Settings2 aria-hidden className="size-3.5" />
+								<Settings2 aria-hidden />
 							</Button>
 						</DropdownMenuTrigger>
 
@@ -219,7 +214,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 							</DropdownMenuCheckboxItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
-					<div className="relative w-22 max-w-full shrink-0">
+					<div className="relative w-24 max-w-full shrink-0">
 						<Search
 							aria-hidden="true"
 							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -230,7 +225,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 							onChange={(event) => setSearchQuery(event.target.value)}
 							placeholder={t("plaza.ccfDeadlines.searchPlaceholder")}
 							aria-label={t("plaza.ccfDeadlines.searchLabel")}
-							className="h-7 w-full border-border/40 bg-foreground/5 pl-7 pr-2 shadow-none focus:border-ring focus:ring-2 focus:ring-ring/10 dark:bg-foreground/2 [&::-webkit-search-cancel-button]:grayscale [&::-webkit-search-cancel-button]:opacity-50"
+							className="h-7 w-full border-transparent bg-muted/70 pr-2 pl-7 shadow-none [&::-webkit-search-cancel-button]:grayscale [&::-webkit-search-cancel-button]:opacity-50"
 						/>
 					</div>
 					{categories.length > 0 ? (
@@ -244,7 +239,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 								size="sm"
 								aria-label={t("plaza.ccfDeadlines.categoryLabel")}
 								className={cn(
-									"ml-auto h-6 max-w-44 min-w-0 gap-1 rounded-md border-0 bg-foreground/5 py-0 pr-1.5 pl-2 text-caption",
+									"ml-auto h-7 max-w-44 min-w-0 gap-1 rounded-md border-0 bg-muted/70 py-0 pr-1.5 pl-2 text-caption",
 									category === null && "text-muted-foreground",
 								)}
 							>
@@ -266,19 +261,25 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 
 				<div className="p-1.5">
 					{busy && items.length === 0 ? (
-						<div className="flex items-center justify-center py-10 text-muted-foreground text-xs">
-							<Loader2 className="size-3.5 animate-spin" aria-hidden />
-						</div>
+						<EmptyState
+							compact
+							className="py-10"
+							icon={<LoaderCircle className="animate-spin" aria-hidden />}
+						/>
 					) : visible.length === 0 ? (
-						<p className="py-10 text-center text-muted-foreground text-xs">
-							{items.length === 0
-								? t(
-										error
-											? "plaza.ccfDeadlines.loadFailed"
-											: "plaza.ccfDeadlines.empty",
-									)
-								: t("plaza.ccfDeadlines.emptyFiltered")}
-						</p>
+						<EmptyState
+							compact
+							className="py-10"
+							description={
+								items.length === 0
+									? t(
+											error
+												? "plaza.ccfDeadlines.loadFailed"
+												: "plaza.ccfDeadlines.empty",
+										)
+									: t("plaza.ccfDeadlines.emptyFiltered")
+							}
+						/>
 					) : (
 						visible.map((item) => (
 							<DeadlineRow
@@ -322,7 +323,7 @@ function DeadlineRow({
 				: t("plaza.ccfDeadlines.daysLeft", { days });
 
 	return (
-		<div className="group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors duration-[var(--motion-duration-micro)] hover:bg-muted/60 motion-reduce:transition-none">
+		<div className="group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors duration-(--motion-duration-micro) hover:bg-muted/60 motion-reduce:transition-none">
 			<span
 				className={cn(
 					"inline-flex size-5 shrink-0 items-center justify-center rounded-md font-semibold text-caption tabular-nums",
@@ -411,70 +412,9 @@ function DeadlineRow({
 						</TooltipContent>
 					</Tooltip>
 				) : (
-					<span className="size-6" aria-hidden />
+					<span className="size-7 shrink-0" aria-hidden />
 				)}
 			</span>
 		</div>
-	);
-}
-
-/**
- * Segmented control for the rank filter. Multi-select: tapping a rank toggles
- * it; the leading "all" segment clears the selection. The selected segment uses
- * a foreground-alpha fill so it contrasts with the track in both themes.
- */
-function RankFilter({
-	selected,
-	onToggle,
-	onClear,
-}: {
-	selected: readonly CcfRank[];
-	onToggle: (rank: CcfRank) => void;
-	onClear: () => void;
-}) {
-	const { t } = useTranslation("sidebar");
-	const allActive = selected.length === 0;
-	return (
-		<fieldset className="m-0 flex items-center gap-0.5 rounded-lg bg-foreground/5 p-0.5">
-			<legend className="sr-only">{t("plaza.ccfDeadlines.filterLabel")}</legend>
-			<Segment active={allActive} onClick={onClear}>
-				{t("plaza.ccfDeadlines.rankAll")}
-			</Segment>
-			{RANKS.map((rank) => (
-				<Segment
-					key={rank}
-					active={selected.includes(rank)}
-					onClick={() => onToggle(rank)}
-				>
-					{rank}
-				</Segment>
-			))}
-		</fieldset>
-	);
-}
-
-function Segment({
-	active,
-	onClick,
-	children,
-}: {
-	active: boolean;
-	onClick: () => void;
-	children: ReactNode;
-}) {
-	return (
-		<button
-			type="button"
-			aria-pressed={active}
-			onClick={onClick}
-			className={cn(
-				SEGMENT_CLASS,
-				active
-					? "bg-foreground/15 text-foreground"
-					: "text-muted-foreground hover:text-foreground",
-			)}
-		>
-			{children}
-		</button>
 	);
 }

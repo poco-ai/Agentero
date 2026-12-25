@@ -527,7 +527,7 @@ describe("Hugging Face Papers Plaza", () => {
 			.mockResolvedValueOnce(response([]))
 			.mockImplementation(async () => response([row(2)]));
 		await render();
-		expect(button("Trending")?.getAttribute("aria-pressed")).toBe("true");
+		expect(button("Trending")?.getAttribute("aria-checked")).toBe("true");
 		expect(titles()).toEqual(["Paper 1"]);
 		expect(queryParams().get("sort")).toBe("trending");
 

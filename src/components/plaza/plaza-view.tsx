@@ -14,9 +14,11 @@ import { plazaSourceForPath, plazaSourceLabel } from "@/lib/plaza";
 export function PlazaView({
 	path,
 	className,
+	active = true,
 }: {
 	path: string;
 	className?: string;
+	active?: boolean;
 }) {
 	const { t } = useTranslation("sidebar");
 	const source = plazaSourceForPath(path);
@@ -26,7 +28,7 @@ export function PlazaView({
 	}
 
 	if (source?.panel === "huggingface") {
-		return <PlazaHuggingFaceView className={className} />;
+		return <PlazaHuggingFaceView className={className} active={active} />;
 	}
 
 	if (source?.panel === "ccfDeadlines") {
