@@ -322,16 +322,20 @@ async fn enrich_arxiv_published_venue(
         return;
     }
     // 1. OpenAlex DOI lookup (`10.48550/arXiv.<id>`) uses the unthrottled DOI
-    //    endpoint and often carries the published venue + OA PDF in one call.
+    //    endpoint and often carries the published venue + `locations[]` editions
+    //    + OA PDF in one call.
+    let mut oa_snapshot: Option<(ApiPaper, Vec<OpenAlexEdition>)> = None;
     if !client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
         let arxiv_doi = format!("10.48550/arXiv.{bare_arxiv}");
-        if let Ok(rows) = OpenAlexApi.fetch(&ApiQuery::Doi(arxiv_doi)).await {
-            if let Some(cand) = rows.into_iter().next() {
-                if arxiv_openalex_title_agrees(citation, &cand) {
-                    merge_published_details(paper, &cand);
-                    if !paper_has_preprint_only_venue(paper) {
-                        return;
-                    }
+        if let Ok((cand, editions)) = OpenAlexApi.fetch_doi_with_editions(&arxiv_doi).await {
+            if openalex_confirms_arxiv_work(Some(bare_arxiv), Some(paper), citation, &cand) {
+                merge_published_details(paper, &cand);
+                if !editions.is_empty() {
+                    apply_openalex_alt_edition(citation, paper, &cand, &editions);
+                }
+                oa_snapshot = Some((cand, editions));
+                if !paper_has_preprint_only_venue(paper) {
+                    return;
                 }
             }
         }
@@ -374,6 +378,11 @@ async fn enrich_arxiv_published_venue(
                 });
             if let Some(published) = best {
                 merge_published_details(paper, &published);
+                if let Some((ref oa_paper, ref editions)) = oa_snapshot {
+                    if !editions.is_empty() {
+                        apply_openalex_alt_edition(citation, paper, oa_paper, editions);
+                    }
+                }
                 if !paper_has_preprint_only_venue(paper) {
                     return;
                 }
@@ -1013,7 +1022,8 @@ async fn resolve_reference(
                         Ok(rows) => {
                             report.note_clean("openalex");
                             if let Some(mut paper) = rows.into_iter().next() {
-                                if arxiv_openalex_title_agrees(citation, &paper) {
+                                if openalex_confirms_arxiv_work(Some(bare), None, citation, &paper)
+                                {
                                     if paper.identifiers.arxiv_id.is_none() {
                                         paper.identifiers.arxiv_id = Some(bare.to_string());
                                     }
@@ -1296,6 +1306,45 @@ async fn resolve_reference(
         return ResolveOutcome::Unconfirmed(issue);
     }
     classify_unresolved(&report)
+}
+
+/// Verify that an OpenAlex candidate belongs to the cited arXiv work without
+/// being fooled by a mistyped title in the user's `.bib`.
+///
+/// Accepts the OpenAlex record when:
+/// 1. Its own arXiv ID or arXiv DataCite DOI explicitly matches `bare`, OR
+/// 2. An authoritative arXiv Atom record (`arxiv_anchor`) agrees on the work, OR
+/// 3. No arXiv anchor exists and the local citation title agrees.
+fn openalex_confirms_arxiv_work(
+    bare: Option<&str>,
+    arxiv_anchor: Option<&ApiPaper>,
+    citation: &super::Citation,
+    cand: &ApiPaper,
+) -> bool {
+    if let Some(bare_id) = bare {
+        let bare_lower = bare_id.to_ascii_lowercase();
+        if cand
+            .identifiers
+            .arxiv_id
+            .as_deref()
+            .is_some_and(|id| latex::strip_arxiv_version(id).eq_ignore_ascii_case(&bare_lower))
+        {
+            return true;
+        }
+        let expected_doi = format!("10.48550/arxiv.{bare_lower}");
+        if cand
+            .identifiers
+            .doi
+            .as_deref()
+            .is_some_and(|d| normalize_doi(d) == expected_doi)
+        {
+            return true;
+        }
+    }
+    if let Some(anchor) = arxiv_anchor {
+        return papers_refer_to_same_work(anchor, cand);
+    }
+    arxiv_openalex_title_agrees(citation, cand)
 }
 
 /// Sanity-check an OpenAlex record retrieved via an arXiv DataCite DOI
@@ -2729,13 +2778,18 @@ fn resolve_from_cloud(
                 .map(str::trim)
                 .map(latex::strip_arxiv_version)
                 .filter(|s| !s.is_empty());
+            let arxiv_anchor = item
+                .candidates
+                .iter()
+                .find(|c| c.source == "arxiv")
+                .map(|c| &c.paper);
             let mut primary_pairs: Vec<(ApiPaper, &'static str)> = Vec::new();
             let mut crossref_rows: Vec<ApiPaper> = Vec::new();
             for cand in &item.candidates {
                 match cand.source {
                     "arxiv" | "s2" => primary_pairs.push((cand.paper.clone(), cand.source)),
                     "openalex" => {
-                        if arxiv_openalex_title_agrees(citation, &cand.paper) {
+                        if openalex_confirms_arxiv_work(bare, arxiv_anchor, citation, &cand.paper) {
                             primary_pairs.push((cand.paper.clone(), cand.source));
                         }
                     }
@@ -2750,14 +2804,6 @@ fn resolve_from_cloud(
                 }
                 if fused.urls.pdf.is_none() {
                     fused.urls.pdf = Some(format!("https://arxiv.org/pdf/{bare_id}"));
-                }
-            }
-            for cand in &item.candidates {
-                if cand.source == "openalex"
-                    && !cand.editions.is_empty()
-                    && arxiv_openalex_title_agrees(citation, &cand.paper)
-                {
-                    apply_openalex_alt_edition(citation, &mut fused, &cand.paper, &cand.editions);
                 }
             }
             if citation_has_real_venue(citation) && paper_has_preprint_only_venue(&fused) {
@@ -2782,6 +2828,18 @@ fn resolve_from_cloud(
                     {
                         merge_published_details(&mut fused, &published);
                     }
+                }
+            }
+            // Reconcile alternate conference/journal editions against the
+            // authoritative fused work (even when the user mistyped the local
+            // title in `.bib`).
+            for cand in &item.candidates {
+                if cand.source == "openalex"
+                    && !cand.editions.is_empty()
+                    && (openalex_confirms_arxiv_work(bare, Some(&fused), citation, &cand.paper)
+                        || papers_refer_to_same_work(&fused, &cand.paper))
+                {
+                    apply_openalex_alt_edition(citation, &mut fused, &cand.paper, &cand.editions);
                 }
             }
             if citation_has_real_venue(citation)
@@ -4153,5 +4211,84 @@ mod tests {
             throttled: vec!["openalex"],
         };
         assert!(resolve_from_cloud(&fake, &throttled_miss).is_none());
+    }
+
+    #[test]
+    fn arxiv_cloud_match_with_mistyped_title_still_reconciles_openalex_conference_venue() {
+        use super::super::cloud::{CloudItemResponse, CloudMatchBasis, CloudResolvedCandidate};
+
+        let mut gan_wrong_title = citation(
+            "goodfellow2014_wrong_title",
+            "Generative Adversarial Diffusion Networks for Image Synthesis",
+            Some(2014),
+            Some("NeurIPS"),
+            None,
+        );
+        gan_wrong_title.metadata.arxiv_id = Some("1406.2661".into());
+        gan_wrong_title.metadata.authors = vec!["Ian J. Goodfellow".into()];
+
+        let mut arxiv_paper = api_paper("Generative Adversarial Networks", Some(2014), None, None);
+        arxiv_paper.authors = vec!["Ian J. Goodfellow".into()];
+        arxiv_paper.identifiers.arxiv_id = Some("1406.2661".into());
+
+        let mut oa_paper = api_paper(
+            "Generative Adversarial Networks",
+            Some(2014),
+            Some("neural information processing systems"),
+            Some("10.48550/arxiv.1406.2661"),
+        );
+        oa_paper.authors = vec!["Ian J. Goodfellow".into()];
+        oa_paper.identifiers.arxiv_id = Some("1406.2661".into());
+
+        let mut cacm_reprint = api_paper(
+            "Generative Adversarial Networks",
+            Some(2020),
+            Some("Communications of the ACM"),
+            Some("10.1145/3422622"),
+        );
+        cacm_reprint.authors = vec!["Ian J. Goodfellow".into()];
+
+        let cloud_resp = CloudItemResponse {
+            cached: true,
+            match_basis: Some(CloudMatchBasis::Arxiv),
+            candidates: vec![
+                CloudResolvedCandidate {
+                    paper: arxiv_paper,
+                    source: "arxiv",
+                    editions: vec![],
+                },
+                CloudResolvedCandidate {
+                    paper: oa_paper,
+                    source: "openalex",
+                    editions: vec![OpenAlexEdition {
+                        venue: "neural information processing systems".into(),
+                        source_type: Some("conference".into()),
+                        year_hint: Some(2014),
+                        landing_url: None,
+                        pdf_url: None,
+                    }],
+                },
+                CloudResolvedCandidate {
+                    paper: cacm_reprint,
+                    source: "crossref",
+                    editions: vec![],
+                },
+            ],
+            checked: vec!["arxiv", "openalex", "crossref"],
+            throttled: vec![],
+        };
+
+        let outcome =
+            resolve_from_cloud(&gan_wrong_title, &cloud_resp).expect("cloud arXiv should settle");
+        match outcome {
+            ResolveOutcome::Matched(paper, source, MatchBasis::Arxiv) => {
+                let entry = compare_citation(&gan_wrong_title, &paper, source, MatchBasis::Arxiv);
+                assert_eq!(entry.status, "minor");
+                // Only `title` should be flagged — NOT a false CACM `venue` mismatch!
+                let fields: Vec<&str> = entry.issues.iter().map(|i| i.field.as_str()).collect();
+                assert_eq!(fields, vec!["title"]);
+            }
+            _ => panic!("expected Matched arXiv outcome"),
+        }
     }
 }

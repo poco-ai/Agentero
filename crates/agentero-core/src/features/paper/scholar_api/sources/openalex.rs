@@ -265,13 +265,41 @@ fn is_repository_location(loc: &Value) -> bool {
         .is_some_and(|t| t.eq_ignore_ascii_case("repository"))
 }
 
+/// Clean noisy OpenAlex venue labels such as
+/// `"IEEE Computer Society Conference on CVPR/Proceedings - IEEE Computer Society Conference on CVPR/Proceedings"`
+/// and reject raw URL strings occasionally stored in `raw_source_name`.
+pub(crate) fn clean_venue_name(raw: &str) -> Option<String> {
+    let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return None;
+    }
+    for sep in [" - ", " / "] {
+        if let Some((left, right)) = text.split_once(sep) {
+            let l = left.trim();
+            let r = right.trim();
+            if !l.is_empty() && l.eq_ignore_ascii_case(r) {
+                text = l.to_string();
+                break;
+            }
+        }
+    }
+    if text.len() > "/proceedings".len()
+        && text[text.len() - "/proceedings".len()..].eq_ignore_ascii_case("/proceedings")
+    {
+        text = text[..text.len() - "/proceedings".len()].trim().to_string();
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 fn location_venue_name(loc: &Value) -> Option<String> {
     loc.pointer("/source/display_name")
         .or_else(|| loc.get("raw_source_name"))
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
+        .and_then(clean_venue_name)
 }
 
 fn extract_year_hint_from_text(text: &str) -> Option<i32> {
@@ -384,9 +412,7 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
     let primary_venue = work
         .pointer("/primary_location/source/display_name")
         .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from);
+        .and_then(clean_venue_name);
     let venue = if primary_is_repo {
         formal_from_locations.or(primary_venue)
     } else {
@@ -395,9 +421,7 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
     .or_else(|| {
         work.pointer("/biblio/venue")
             .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from)
+            .and_then(clean_venue_name)
     });
 
     let volume = work
@@ -735,5 +759,21 @@ mod tests {
         let editions = extract_alt_editions(&work);
         assert_eq!(editions.len(), 1);
         assert_eq!(editions[0].year_hint, Some(2016));
+    }
+
+    #[test]
+    fn cleans_duplicated_proceedings_and_url_venues() {
+        assert_eq!(
+            clean_venue_name(
+                "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings"
+            )
+            .as_deref(),
+            Some("IEEE Computer Society Conference on Computer Vision and Pattern Recognition")
+        );
+        assert_eq!(
+            clean_venue_name("http://www.cs.toronto.edu/~hinton/absps/imagenet.pdf"),
+            None
+        );
+        assert_eq!(clean_venue_name("NAACL-HLT").as_deref(), Some("NAACL-HLT"));
     }
 }

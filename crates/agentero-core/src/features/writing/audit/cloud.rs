@@ -17,7 +17,7 @@ use std::time::Duration;
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 
-use crate::features::paper::scholar_api::sources::openalex::OpenAlexEdition;
+use crate::features::paper::scholar_api::sources::openalex::{clean_venue_name, OpenAlexEdition};
 use crate::features::paper::scholar_api::{ApiPaper, PaperIdentifiers, PaperUrls};
 
 /// Production cloud citation proxy endpoint on `api.agentero.app`.
@@ -209,7 +209,7 @@ fn parse_cloud_response(body: &str) -> Option<HashMap<String, CloudItemResponse>
                 authors: cand.authors,
                 year: cand.year,
                 date: cand.year.map(|y| y.to_string()),
-                venue: cand.venue.filter(|s| !s.trim().is_empty()),
+                venue: cand.venue.as_deref().and_then(clean_venue_name),
                 volume: None,
                 issue: None,
                 pages: None,
@@ -228,13 +228,15 @@ fn parse_cloud_response(body: &str) -> Option<HashMap<String, CloudItemResponse>
             let editions = cand
                 .editions
                 .into_iter()
-                .filter(|ed| !ed.venue.trim().is_empty())
-                .map(|ed| OpenAlexEdition {
-                    venue: ed.venue,
-                    source_type: ed.source_type,
-                    year_hint: ed.year_hint,
-                    landing_url: ed.landing_url,
-                    pdf_url: ed.pdf_url,
+                .filter_map(|ed| {
+                    let venue = clean_venue_name(&ed.venue)?;
+                    Some(OpenAlexEdition {
+                        venue,
+                        source_type: ed.source_type,
+                        year_hint: ed.year_hint,
+                        landing_url: ed.landing_url,
+                        pdf_url: ed.pdf_url,
+                    })
                 })
                 .collect();
             candidates.push(CloudResolvedCandidate {
