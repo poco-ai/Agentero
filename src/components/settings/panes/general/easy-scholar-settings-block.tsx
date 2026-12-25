@@ -1,5 +1,12 @@
-import { ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { EasyScholarRanksPicker } from "@/components/settings/panes/general/easy-scholar-ranks-picker";
 import {
@@ -16,11 +23,13 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { errorText } from "@/lib/core/error";
 import { hasSecret, isSecretMask, maskSecret } from "@/lib/core/secret-mask";
 import {
 	type EasyScholarProbeStatus,
 	probeEasyScholarKey,
 } from "@/lib/easyscholar";
+import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
@@ -41,7 +50,9 @@ export function EasyScholarSettingsBlock({
 	onRanksChange: (next: EasyScholarRankId[]) => void | Promise<void>;
 }) {
 	const { t } = useTranslation("settings");
+	const ranksLabelId = useId();
 	const [status, setStatus] = useState<EasyScholarProbeStatus>("idle");
+	const [saving, setSaving] = useState(false);
 	const abortRef = useRef<AbortController | null>(null);
 
 	const runProbe = useCallback(async () => {
@@ -74,7 +85,15 @@ export function EasyScholarSettingsBlock({
 	}, [savedKey, keyDraft]);
 
 	const handleConfirm = async () => {
-		await onCommitKey(keyDraft.trim());
+		if (!changed || saving) return;
+		setSaving(true);
+		try {
+			await onCommitKey(keyDraft.trim());
+		} catch (error) {
+			notifyError(errorText(error));
+		} finally {
+			setSaving(false);
+		}
 	};
 
 	const statusLabel = t(
@@ -127,14 +146,21 @@ export function EasyScholarSettingsBlock({
 							type="button"
 							variant="outline"
 							size="xs"
-							disabled={!changed || status === "probing"}
+							disabled={!changed || saving}
 							onClick={() => void handleConfirm()}
 						>
+							{saving ? (
+								<LoaderCircle
+									data-icon="inline-start"
+									className="animate-spin"
+									aria-hidden
+								/>
+							) : null}
 							{t("general.easyScholar.confirm")}
 						</Button>
 					}
 				/>
-				<div className="grid gap-1.5">
+				<div className="grid gap-2.5">
 					<ProviderFieldRow
 						label={t("general.easyScholar.keyLabel")}
 						htmlFor="easy-scholar-key"
@@ -163,18 +189,20 @@ export function EasyScholarSettingsBlock({
 								}
 							}}
 							onKeyDown={(e) => {
-								if (e.key === "Enter") {
+								if (e.key === "Enter" && changed && !saving) {
 									void handleConfirm();
 								}
 							}}
 						/>
 					</ProviderFieldRow>
 					<ProviderFieldRow
+						align="start"
 						label={t("general.easyScholar.ranksLabel")}
-						htmlFor="easy-scholar-ranks"
+						labelId={ranksLabelId}
 					>
 						<EasyScholarRanksPicker
 							ranks={ranks}
+							labelledBy={ranksLabelId}
 							onChange={(next) => void onRanksChange(next)}
 						/>
 					</ProviderFieldRow>

@@ -79,18 +79,32 @@ export function ProviderCardHeader({
 export function ProviderFieldRow({
 	label,
 	htmlFor,
+	labelId,
+	align = "center",
 	children,
 }: {
 	label: ReactNode;
-	htmlFor: string;
+	htmlFor?: string;
+	labelId?: string;
+	align?: "center" | "start";
 	children: ReactNode;
 }) {
 	return (
-		<div data-settings-row="" className="flex items-center gap-2">
+		<div
+			data-settings-row=""
+			className={cn(
+				"flex gap-2",
+				align === "start" ? "items-start" : "items-center",
+			)}
+		>
 			<Label
+				id={labelId}
 				data-settings-label=""
 				htmlFor={htmlFor}
-				className="w-24 shrink-0 font-normal text-muted-foreground text-xs leading-snug"
+				className={cn(
+					"w-24 shrink-0 font-normal text-muted-foreground text-xs leading-snug",
+					align === "start" && "pt-1",
+				)}
 			>
 				{label}
 			</Label>
