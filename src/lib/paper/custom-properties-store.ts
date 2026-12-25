@@ -2,34 +2,44 @@ import { createStore } from "zustand/vanilla";
 import {
 	type CustomProperty_Serialize,
 	commands,
+	type ExtraFieldSummary,
 	type PropertyOption_Serialize,
 } from "@/generated/bindings";
+import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { callCommand } from "@/lib/platform/ipc";
-import { notifyError } from "@/lib/platform/notify";
+import {
+	notifyError,
+	notifySuccess,
+	notifyWarning,
+} from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { patchSettings, settingsStore } from "@/lib/settings/store";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { currentVaultSession } from "@/lib/vault/store";
-import { setLibraryPapers } from "./library-store";
+import { refreshLibrary, setLibraryPapers } from "./library-store";
 
 export type CustomProperty = CustomProperty_Serialize;
 export type PropertyOption = PropertyOption_Serialize;
 export type PropertyType = "select" | "text";
+
+export type { ExtraFieldSummary };
+
+type CustomPropertiesState = {
+	properties: CustomProperty[];
+	loading: boolean;
+	loadedVault: string | null;
+};
 
 /** Read a property's type, defaulting legacy rows (no type) to `select`. */
 export function propertyType(prop: CustomProperty): PropertyType {
 	return prop.type === "text" ? "text" : "select";
 }
 
-type CustomPropertiesState = {
-	properties: CustomProperty[];
-	loading: boolean;
-};
-
 export const customPropertiesStore = createStore<CustomPropertiesState>(() => ({
 	properties: [],
 	loading: false,
+	loadedVault: null,
 }));
 
 let latestRead = 0;
@@ -44,7 +54,11 @@ export async function loadCustomProperties(
 	const request = ++latestRead;
 	const currentRead = () => session.isActive() && request === latestRead;
 	if (!vaultPath || !isTauri() || isRemoteVaultHandle(vaultPath)) {
-		customPropertiesStore.setState({ properties: [], loading: false });
+		customPropertiesStore.setState({
+			properties: [],
+			loading: false,
+			loadedVault: null,
+		});
 		return;
 	}
 	if (loadedScope !== session.signal) {
@@ -52,7 +66,11 @@ export async function loadCustomProperties(
 		session.onDispose(() => {
 			if (loadedScope === session.signal) {
 				loadedScope = undefined;
-				customPropertiesStore.setState({ properties: [], loading: false });
+				customPropertiesStore.setState({
+					properties: [],
+					loading: false,
+					loadedVault: null,
+				});
 			}
 		});
 	}
@@ -62,7 +80,11 @@ export async function loadCustomProperties(
 			commands.catalogListProperties({ vaultPath }),
 		);
 		if (!currentRead()) return;
-		customPropertiesStore.setState({ properties: data, loading: false });
+		customPropertiesStore.setState({
+			properties: data,
+			loading: false,
+			loadedVault: vaultPath,
+		});
 		const current = settingsStore.getState().libraryColumns;
 		const missing = data
 			.filter((p) => !current.some((c) => c.key === `prop:${p.id}`))
@@ -89,18 +111,39 @@ function refreshAfterMutation() {
 	if (customPropertiesStore.getState().loading) void loadCustomProperties();
 }
 
+export async function listVaultExtraFields(
+	vaultPathOverride?: string | null,
+): Promise<ExtraFieldSummary[]> {
+	const session = currentVaultSession();
+	const { vaultPath } = session;
+	if (vaultPathOverride && vaultPathOverride !== vaultPath) return [];
+	if (!vaultPath || !isTauri() || isRemoteVaultHandle(vaultPath)) return [];
+	try {
+		const fields = await callCommand(() =>
+			commands.catalogListExtraFields({ vaultPath }),
+		);
+		return session.isActive() ? fields : [];
+	} catch (e) {
+		if (session.isActive()) notifyError(errorText(e));
+		return [];
+	}
+}
+
 export async function createCustomProperty(
 	name: string,
 	type: PropertyType = "select",
 	options: PropertyOption[] = [],
 	vaultPathOverride?: string | null,
+	importExtraKey?: string | null,
 ): Promise<CustomProperty | null> {
 	const session = currentVaultSession();
 	const { vaultPath } = session;
 	if (vaultPathOverride && vaultPathOverride !== vaultPath) return null;
 	if (!vaultPath || !isTauri()) return null;
+	const extraKey =
+		type === "text" && importExtraKey?.trim() ? importExtraKey.trim() : null;
 	try {
-		const prop = await callCommand(() =>
+		const result = await callCommand(() =>
 			commands.catalogCreateProperty({
 				vaultPath,
 				name,
@@ -110,9 +153,11 @@ export async function createCustomProperty(
 					name: o.name,
 					color: o.color ?? null,
 				})),
+				importExtraKey: extraKey,
 			}),
 		);
 		if (!session.isActive()) return null;
+		const prop = result.property;
 		customPropertiesStore.setState((s) => ({
 			properties: s.properties.some((p) => p.id === prop.id)
 				? s.properties
@@ -127,6 +172,34 @@ export async function createCustomProperty(
 			});
 		}
 		refreshAfterMutation();
+		if (result.fileWriteFailed) {
+			notifyWarning(
+				i18n.t("sidebar:papersLibrary.customProperties.fileWriteFailed", {
+					name: prop.name,
+				}),
+			);
+		}
+		if (extraKey) {
+			const skipped = result.skippedDuplicateCount + result.skippedTooLongCount;
+			if (skipped) {
+				notifyWarning(
+					i18n.t("sidebar:papersLibrary.customProperties.extraImportPartial", {
+						name: prop.name,
+						imported: result.importedCount,
+						skipped,
+						duplicates: result.skippedDuplicateCount,
+					}),
+				);
+			} else if (!result.fileWriteFailed) {
+				notifySuccess(
+					i18n.t("sidebar:papersLibrary.customProperties.extraImportDone", {
+						name: prop.name,
+						imported: result.importedCount,
+					}),
+				);
+			}
+			await refreshLibrary();
+		}
 		return prop;
 	} catch (e) {
 		if (session.isActive()) notifyError(errorText(e));

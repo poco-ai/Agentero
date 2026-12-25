@@ -148,6 +148,7 @@ macro_rules! command_list {
             crate::features::paper::discovery::coolpapers::commands::paper_coolpapers_notes,
             crate::features::paper::discovery::coolpapers::commands::paper_coolpapers_import,
             crate::features::paper::catalog::commands::catalog_list_properties,
+            crate::features::paper::catalog::commands::catalog_list_extra_fields,
             crate::features::paper::catalog::commands::catalog_create_property,
             crate::features::paper::catalog::commands::catalog_update_property,
             crate::features::paper::catalog::commands::catalog_delete_property,

@@ -607,7 +607,7 @@ async fn migrate_one(
                 changed |= pdfs.bindings_changed || pdfs.preference_changed;
             }
             if changed {
-                papers::upsert_paper(vault, &rec)?;
+                save_existing(vault, rec)?;
             }
         }
         if relocated {
@@ -698,12 +698,26 @@ fn plan_relocation(existing: &str, base_parent: &str) -> Option<String> {
     Some(format!("{base_parent}/{folder_id}"))
 }
 
+// Zotero snapshots predate the write lock. Keep local custom properties, including clears.
+pub(super) fn save_existing(vault: &Path, mut record: papers::PaperRecord) -> Result<(), AppError> {
+    let path = record.path.clone();
+    papers::mutate_paper(vault, &path, |row| {
+        record.custom_props = std::mem::take(&mut row.custom_props);
+        *row = record;
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Move a paper folder to a new vault-relative path and rewrite its catalog
 /// row (keyed by path). Refuses to overwrite anything on disk or in the
 /// catalog; rolls the folder back when the catalog rewrite fails.
 fn relocate_paper(vault: &Path, existing: &str, new_rel: &str) -> Result<(), AppError> {
-    let record = papers::get_by_path(vault, existing)?
-        .ok_or_else(|| AppError::message(format!("catalog row missing for {existing}")))?;
+    if papers::get_by_path(vault, existing)?.is_none() {
+        return Err(AppError::message(format!(
+            "catalog row missing for {existing}"
+        )));
+    }
     if papers::get_by_path(vault, new_rel)?.is_some() {
         return Err(AppError::message(format!(
             "target already cataloged: {new_rel}"
@@ -725,18 +739,12 @@ fn relocate_paper(vault: &Path, existing: &str, new_rel: &str) -> Result<(), App
         fs::create_dir_all(parent)?;
     }
     fs::rename(&src, &dst)?;
-    let rewrite = (|| -> Result<(), AppError> {
-        papers::delete_under_path(vault, existing)?;
-        let mut moved = record;
-        moved.path = new_rel.replace('\\', "/");
-        papers::upsert_paper(vault, &moved)?;
-        Ok(())
-    })();
-    if rewrite.is_err() {
+    if let Err(error) = papers::move_under_path(vault, existing, new_rel) {
         // Best-effort rollback so disk and catalog agree again.
         let _ = fs::rename(&dst, &src);
-        return rewrite;
+        return Err(error);
     }
+    let _ = crate::features::paper::catalog::sidecar::flush_pending(vault);
     Ok(())
 }
 
@@ -2567,19 +2575,22 @@ mod tests {
             .at_path(flat_rel);
         papers::upsert_paper(&vault, &record).unwrap();
 
+        let prop = crate::features::paper::catalog::properties::create_property(
+            &vault,
+            "Note",
+            "text",
+            vec![],
+        )
+        .unwrap();
+        let edited = crate::features::paper::catalog::properties::set_paper_property(
+            &vault,
+            flat_rel,
+            &prop.id,
+            Some("local"),
+        )
+        .unwrap();
         let out = migrate_zotero(
-            ZoteroMigrateArgs {
-                vault_path: vault.to_string_lossy().to_string(),
-                zotero_dir: zdir.to_string_lossy().to_string(),
-                parent_dir: Some("papers".into()),
-                copy_pdfs: false,
-                preserve_collections: true,
-                include_collections: None,
-                include_items: None,
-                prefer_collection: None,
-                migrate_notes: false,
-                migrate_annotations: false,
-            },
+            zotero_migrate_args(&vault, &zdir, true, false),
             |_c, _t, _p| {},
             None,
             NoteShellMode::Standard,
@@ -2594,8 +2605,9 @@ mod tests {
         // Folder + user content moved; old location gone.
         assert!(vault.join(new_rel).join("NOTES.md").is_file());
         assert!(!vault.join(flat_rel).exists());
-        // Catalog row rewritten to the new path.
-        assert!(papers::get_by_path(&vault, new_rel).unwrap().is_some());
+        // Catalog row rewritten to the new path with custom properties intact.
+        let moved = papers::get_by_path(&vault, new_rel).unwrap().unwrap();
+        assert_eq!(moved.custom_props, edited.custom_props);
         assert!(papers::get_by_path(&vault, flat_rel).unwrap().is_none());
 
         let _ = fs::remove_dir_all(&base);
