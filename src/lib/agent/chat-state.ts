@@ -438,6 +438,7 @@ function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
 		case "minimax-code":
 		case "mimo-code":
 		case "codebuddy":
+		case "stepcode":
 		case "qoder-cn":
 		case "custom":
 			return templateId;

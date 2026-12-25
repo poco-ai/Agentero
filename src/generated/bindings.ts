@@ -1816,7 +1816,12 @@ export type AgentTemplate = "opencode" | "claude-acp" | "codex-acp" |
  *  Tencent CodeBuddy Code CLI with native ACP (`codebuddy --acp`).
  *  Docs: https://www.codebuddy.ai/docs/cli/acp · npm package `@tencent-ai/codebuddy-code`
  */
-"codebuddy" | "custom";
+"codebuddy" |
+/**
+ *  StepFun Step Code CLI with native ACP (`step --mode acp`).
+ *  Docs: https://github.com/stepfun-ai/Step-Code
+ */
+"stepcode" | "custom";
 
 /**  ACP tool call create/update for UI (`Tool` element). */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
