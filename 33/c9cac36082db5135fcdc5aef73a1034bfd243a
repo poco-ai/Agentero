@@ -1,0 +1,41 @@
+crates/agentero-core/src/ops/cli.json
+  s_54e71c3c1b218b::t_a2e488c69daf64 949,1382
+crates/agentero-core/src/features/sync/engine.rs
+  s_54e71c3c1b218b::t_3610adfaeff668 1329
+crates/agentero-core/src/features/vault/files.rs
+  s_54e71c3c1b218b::t_d7fc6f79b53286 567,630
+crates/agentero-core/src/ops/mcp.json
+  s_54e71c3c1b218b::t_3608f56c125cf5 2315
+src/lib/workspace/store.ts
+  s_54e71c3c1b218b::t_5a24a4663f8265 71
+cli/src/error.rs
+  s_54e71c3c1b218b::t_36dce4f6f31868 73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "33c9cac36082db5135fcdc5aef73a1034bfd243a",
+  "prompts": {},
+  "sessions": {
+    "s_54e71c3c1b218b": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "a6b997b4-4957-402c-a373-201c3eab3a6a",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3608f56c125cf5": 2,
+    "t_3610adfaeff668": 2,
+    "t_36dce4f6f31868": 2,
+    "t_5a24a4663f8265": 2,
+    "t_7bbf3df0548418": 2,
+    "t_9a045c23274aa4": 2,
+    "t_a2e488c69daf64": 2,
+    "t_d7fc6f79b53286": 2,
+    "t_de076f2b172dba": 2,
+    "t_f82676d0883365": 2
+  }
+}
