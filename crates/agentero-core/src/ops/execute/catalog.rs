@@ -245,54 +245,55 @@ pub(crate) fn render(vault: &Path, path: &str, a: &Value) -> Result<Value> {
     let padding = a["padding"].as_f64().unwrap_or(0.0) as f32;
     let max_px = a["max_px"].as_u64().map(|v| v as u32);
 
-    let (page, crop, meta_region, meta_kind, meta_title) =
-        if let Some(region_id) = a["region"].as_str() {
-            for suffix in ["source/layout.json", "source/layout-index.json"] {
-                let asset = paper_abs.join(suffix);
-                if asset.exists() && !asset.canonicalize()?.starts_with(&root) {
-                    return Err(AppError::domain(
-                        "permission_denied",
-                        "Layout outside vault",
-                    ));
-                }
+    let (page, crop, meta_region, meta_kind, meta_title) = if let Some(region_id) =
+        a["region"].as_str()
+    {
+        for suffix in ["source/layout.json", "source/layout-index.json"] {
+            let asset = paper_abs.join(suffix);
+            if asset.exists() && !asset.canonicalize()?.starts_with(&root) {
+                return Err(AppError::domain(
+                    "permission_denied",
+                    "Layout outside vault",
+                ));
             }
-            let found = layout_index::get_region(vault, path, region_id)?.item;
-            let raw_box = [
-                found.bbox.x as f32,
-                found.bbox.y as f32,
-                found.bbox.w as f32,
-                found.bbox.h as f32,
+        }
+        let found = layout_index::get_region(vault, path, region_id)?.item;
+        let raw_box = [
+            found.bbox.x as f32,
+            found.bbox.y as f32,
+            found.bbox.w as f32,
+            found.bbox.h as f32,
+        ];
+        let padded = crate::features::pdf::render::validate_and_pad_crop(raw_box, padding)?;
+        (
+            found.page,
+            Some(padded),
+            Some(found.id),
+            Some(found.kind),
+            found.title,
+        )
+    } else {
+        let page = a["page"]
+            .as_u64()
+            .ok_or_else(|| usage("Provide either region or page"))? as u32;
+        let crop = if let Some(arr) = a["box"].as_array() {
+            if arr.len() != 4 {
+                return Err(usage("box must be [x, y, w, h]"));
+            }
+            let coords = [
+                arr[0].as_f64().ok_or_else(|| usage("invalid box x"))? as f32,
+                arr[1].as_f64().ok_or_else(|| usage("invalid box y"))? as f32,
+                arr[2].as_f64().ok_or_else(|| usage("invalid box w"))? as f32,
+                arr[3].as_f64().ok_or_else(|| usage("invalid box h"))? as f32,
             ];
-            let padded = crate::features::pdf::render::validate_and_pad_crop(raw_box, padding)?;
-            (
-                found.page,
-                Some(padded),
-                Some(found.id),
-                Some(found.kind),
-                found.title,
-            )
+            Some(crate::features::pdf::render::validate_and_pad_crop(
+                coords, padding,
+            )?)
         } else {
-            let page = a["page"]
-                .as_u64()
-                .ok_or_else(|| usage("Provide either region or page"))? as u32;
-            let crop = if let Some(arr) = a["box"].as_array() {
-                if arr.len() != 4 {
-                    return Err(usage("box must be [x, y, w, h]"));
-                }
-                let coords = [
-                    arr[0].as_f64().ok_or_else(|| usage("invalid box x"))? as f32,
-                    arr[1].as_f64().ok_or_else(|| usage("invalid box y"))? as f32,
-                    arr[2].as_f64().ok_or_else(|| usage("invalid box w"))? as f32,
-                    arr[3].as_f64().ok_or_else(|| usage("invalid box h"))? as f32,
-                ];
-                Some(crate::features::pdf::render::validate_and_pad_crop(
-                    coords, padding,
-                )?)
-            } else {
-                None
-            };
-            (page, crop, None, None, None)
+            None
         };
+        (page, crop, None, None, None)
+    };
 
     let pdf_bytes = std::fs::read(&canonical_pdf)?;
     let rendered = crate::features::pdf::render::render_page_png(&pdf_bytes, page, crop, max_px)?;

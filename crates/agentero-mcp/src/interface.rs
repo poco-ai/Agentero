@@ -218,7 +218,9 @@ impl ServerHandler for ResearchServer {
                         .and_then(|v| v.as_str().map(str::to_owned));
                     let mut tool_result = CallToolResult::structured(value);
                     if let Some(data) = b64 {
-                        tool_result.content.push(ContentBlock::image(data, "image/png"));
+                        tool_result
+                            .content
+                            .push(ContentBlock::image(data, "image/png"));
                     }
                     Ok(tool_result.into())
                 } else {

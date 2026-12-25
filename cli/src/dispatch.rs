@@ -87,9 +87,9 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
                 let parts: Vec<f64> = text()?
                     .split(',')
                     .map(|part| {
-                        part.trim()
-                            .parse::<f64>()
-                            .map_err(|_| CliError::usage("box must be four comma-separated numbers: x,y,w,h"))
+                        part.trim().parse::<f64>().map_err(|_| {
+                            CliError::usage("box must be four comma-separated numbers: x,y,w,h")
+                        })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 if parts.len() != 4 || !parts.iter().all(|v| v.is_finite()) {

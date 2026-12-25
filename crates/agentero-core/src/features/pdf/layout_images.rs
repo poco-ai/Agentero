@@ -113,7 +113,10 @@ fn ensure_safe_subdir(paper_dir: &Path, rel: &str) -> Result<std::path::PathBuf,
         if fs::symlink_metadata(&cur).is_ok_and(|m| m.is_symlink()) {
             return Err(AppError::domain(
                 "permission_denied",
-                format!("refusing to write layout images through symlink: {}", cur.display()),
+                format!(
+                    "refusing to write layout images through symlink: {}",
+                    cur.display()
+                ),
             ));
         }
     }
@@ -250,7 +253,7 @@ pub fn materialize_index_items(
         }
     };
 
-    for ((idx, rel, _), outcome) in targets.into_iter().zip(rendered.into_iter()) {
+    for ((idx, rel, _), outcome) in targets.into_iter().zip(rendered) {
         match outcome {
             Ok(page) => match ensure_safe_subdir(paper_dir, &rel)
                 .and_then(|dest| crate::fs::atomic_write(&dest, &page.png).map_err(Into::into))
@@ -375,26 +378,27 @@ pub fn sync_layout_index_images(
                     Ok(rendered) => {
                         for ((idx, rel, _), outcome) in targets.into_iter().zip(rendered) {
                             match outcome {
-                                Ok(page) => match ensure_safe_subdir(paper_dir, &rel).and_then(
-                                    |dest| {
-                                        crate::fs::atomic_write(&dest, &page.png).map_err(Into::into)
-                                    },
-                                ) {
-                                    Ok(()) => {
-                                        if items[idx].get("image").and_then(Value::as_str)
-                                            != Some(rel.as_str())
-                                        {
-                                            items[idx]["image"] = json!(rel);
-                                            dirty = true;
+                                Ok(page) => {
+                                    match ensure_safe_subdir(paper_dir, &rel).and_then(|dest| {
+                                        crate::fs::atomic_write(&dest, &page.png)
+                                            .map_err(Into::into)
+                                    }) {
+                                        Ok(()) => {
+                                            if items[idx].get("image").and_then(Value::as_str)
+                                                != Some(rel.as_str())
+                                            {
+                                                items[idx]["image"] = json!(rel);
+                                                dirty = true;
+                                            }
+                                            report.written += 1;
                                         }
-                                        report.written += 1;
+                                        Err(err) => {
+                                            report
+                                                .warnings
+                                                .push(format!("write layout image {rel}: {err}"));
+                                        }
                                     }
-                                    Err(err) => {
-                                        report
-                                            .warnings
-                                            .push(format!("write layout image {rel}: {err}"));
-                                    }
-                                },
+                                }
                                 Err(err) => {
                                     report
                                         .warnings
@@ -445,7 +449,9 @@ mod tests {
     fn validates_region_image_paths_strictly() {
         assert!(is_valid_region_image_rel("images/figures/figure-1.png"));
         assert!(is_valid_region_image_rel("images/tables/table-2.png"));
-        assert!(is_valid_region_image_rel("images/algorithms/algorithm-1.png"));
+        assert!(is_valid_region_image_rel(
+            "images/algorithms/algorithm-1.png"
+        ));
         assert!(is_valid_region_image_rel("images/formulas/formula-3.png"));
         assert!(!is_valid_region_image_rel("images/hash.png"));
         assert!(!is_valid_region_image_rel("images/figures/../secret.png"));
@@ -514,7 +520,10 @@ mod tests {
         assert!(paper.join("images/figures/figure-1.png").is_file());
         assert!(paper.join("images/formulas/formula-1.png").is_file());
         assert!(!paper.join("images/figures/stale.png").exists());
-        assert_eq!(fs::read(paper.join("images/mineru-raw.jpg")).unwrap(), b"keep-me");
+        assert_eq!(
+            fs::read(paper.join("images/mineru-raw.jpg")).unwrap(),
+            b"keep-me"
+        );
 
         // Second call with rebuild=false is a fast no-op.
         let r2 = sync_layout_index_images(paper, false).unwrap();
@@ -528,9 +537,10 @@ mod tests {
         assert_eq!(r3.written, 1);
         assert_eq!(r3.skipped, 1);
         assert!(paper.join("images/formulas/formula-1.png").is_file());
-        let saved: Value =
-            serde_json::from_str(&fs::read_to_string(paper.join("source/layout-index.json")).unwrap())
-                .unwrap();
+        let saved: Value = serde_json::from_str(
+            &fs::read_to_string(paper.join("source/layout-index.json")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             saved["items"][0]["image"].as_str(),
             Some("images/figures/figure-1.png")

@@ -93,8 +93,8 @@ pub fn render_regions_png(
     if requests.is_empty() {
         return Ok(Vec::new());
     }
-    let mut prepared: Vec<Result<(u32, Option<[f32; 4]>, f32), AppError>> =
-        Vec::with_capacity(requests.len());
+    type PreparedRequest = (u32, Option<[f32; 4]>, f32);
+    let mut prepared: Vec<Result<PreparedRequest, AppError>> = Vec::with_capacity(requests.len());
     let mut by_page: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
     for (idx, req) in requests.iter().enumerate() {
         if req.page_1based == 0 {
@@ -227,15 +227,14 @@ pub fn render_regions_png(
                 }
                 None => (0, 0, full_w, full_h),
             };
-            let rendered = encode_rgb_png(&rgb, full_w, x0, y0, out_w, out_h).map(|png| {
-                RenderedPdfPage {
+            let rendered =
+                encode_rgb_png(&rgb, full_w, x0, y0, out_w, out_h).map(|png| RenderedPdfPage {
                     page: page_1based,
                     page_count,
                     width: out_w as u32,
                     height: out_h as u32,
                     png,
-                }
-            });
+                });
             out[idx] = Some(rendered);
         }
     }
@@ -351,9 +350,6 @@ mod tests {
         assert!(cropped
             .png
             .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
-        assert_eq!(
-            batch[1].as_ref().unwrap_err().code(),
-            "page_out_of_range"
-        );
+        assert_eq!(batch[1].as_ref().unwrap_err().code(), "page_out_of_range");
     }
 }
