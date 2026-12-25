@@ -35,6 +35,9 @@ pub struct LayoutIndexItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub layout_region_id: String,
+    /// Paper-relative PNG crop path under `images/{figures,tables,algorithms,formulas}/`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// Copy this fragment verbatim onto the paper PDF path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
@@ -622,6 +625,11 @@ fn parse_item(v: &Value) -> Option<LayoutIndexItem> {
         .and_then(|x| x.as_str())
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty());
+    let image = v
+        .get("image")
+        .and_then(|x| x.as_str())
+        .map(|s| s.to_string())
+        .filter(|s| super::layout_images::is_valid_region_image_rel(s));
     if id.is_empty() || kind.is_empty() || section.is_empty() {
         return None;
     }
@@ -636,6 +644,7 @@ fn parse_item(v: &Value) -> Option<LayoutIndexItem> {
         score,
         title,
         layout_region_id,
+        image,
         anchor: None,
         section_anchor: None,
         paragraph_index: None,
@@ -778,6 +787,7 @@ fn enumerate_document_anchors(layout: &RawLayout) -> Vec<LayoutIndexItem> {
             score: region.score,
             title: region.title.clone(),
             layout_region_id: region.id.clone(),
+            image: None,
             anchor: anchor.map(|s| format!("#{s}")),
             section_anchor: section_anchor.as_ref().map(|s| format!("#{s}")),
             paragraph_index: ordinal,

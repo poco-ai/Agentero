@@ -16,6 +16,8 @@ mod document_reading_order;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod layout_analyze;
 pub mod layout_index;
+/// Per-category PNG crop materialization under `{paper}/images/{figures,tables,algorithms,formulas}/`.
+pub mod layout_images;
 /// Sidecar / index region model shared by headless analysis and the sidebar.
 pub mod layout_region;
 /// Sidebar index builder (caption merge + NMS + ids).
@@ -62,5 +64,7 @@ pub mod github_repo;
 pub mod locate;
 pub mod marks;
 pub mod ocr_index;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub mod render;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod text;
