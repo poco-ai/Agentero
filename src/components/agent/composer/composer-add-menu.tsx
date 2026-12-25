@@ -16,12 +16,12 @@ import {
 	MessageSquareText,
 	Pin,
 	Plus,
-	Telescope,
 	ScrollText,
 	Search,
 	SlidersHorizontal,
 	Sparkles,
 	SquareTerminal,
+	Telescope,
 	Zap,
 } from "lucide-react";
 import type {

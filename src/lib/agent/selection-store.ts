@@ -28,13 +28,7 @@ export type SelectionContext = {
 	sourceTitle?: string;
 	sourceUrl?: string;
 	/** Rendering surface, independent of the anchor/storage origin. */
-	surface?:
-		| "web"
-		| "abstract"
-		| "text"
-		| "markdown"
-		| "chat"
-		| "build-log";
+	surface?: "web" | "abstract" | "text" | "markdown" | "chat" | "build-log";
 	origin: SelectionOrigin;
 	/** 1-based PDF page number. */
 	page?: number;
