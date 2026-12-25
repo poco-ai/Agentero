@@ -419,7 +419,7 @@ function formulaIsInteriorOfProseLine(
 }
 
 /** Adjacent prose on the same line keeps a detected formula in the body flow. */
-function isInlineSelectionFormula(
+export function isInlineSelectionFormula(
 	region: SelectionInsertionRegion,
 	geometry: PdfPageGeometry | undefined,
 	regions: readonly SelectionInsertionRegion[],
@@ -859,7 +859,9 @@ const displayFormulaRectCache = new WeakMap<PdfPageGeometry, Rect[]>();
  * Page geometry is stable, and this runs on every drag move for every mounted
  * page, so the line scan is cached.
  */
-function displayFormulaExclusionRects(geometry: PdfPageGeometry): Rect[] {
+export function displayFormulaExclusionRects(
+	geometry: PdfPageGeometry,
+): Rect[] {
 	const cached = displayFormulaRectCache.get(geometry);
 	if (cached) return cached;
 	const rects = findDisplayFormulaExclusionRects(geometry);
