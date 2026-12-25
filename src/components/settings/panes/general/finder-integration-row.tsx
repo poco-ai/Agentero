@@ -43,12 +43,7 @@ export function FinderIntegrationRow() {
 	if (!isTauri() || !isMac || status?.supported === false) return null;
 
 	const needsUpdate = Boolean(status?.installed && !status.current);
-	const description = (() => {
-		if (!status) return "…";
-		if (status.installed && !status.current) return t("general.finder.stale");
-		if (status.installed) return t("general.finder.descriptionInstalled");
-		return t("general.finder.description");
-	})();
+	const description = needsUpdate ? t("general.finder.stale") : undefined;
 
 	const onInstall = () => {
 		setBusy(true);

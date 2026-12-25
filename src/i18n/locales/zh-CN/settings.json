@@ -162,8 +162,6 @@
 		},
 		"finder": {
 			"label": "Finder 集成",
-			"description": "在 Finder 文件夹右键菜单中添加“用 Agentero 打开”",
-			"descriptionInstalled": "在 Finder 中右键文件夹即可作为知识库打开",
 			"stale": "Agentero 位置已变化，更新以修复菜单项",
 			"install": "安装",
 			"update": "更新",

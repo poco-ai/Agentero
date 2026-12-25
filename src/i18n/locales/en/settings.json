@@ -163,8 +163,6 @@
 		},
 		"finder": {
 			"label": "Finder integration",
-			"description": "Adds \"Open with Agentero\" to the right-click menu for folders in Finder",
-			"descriptionInstalled": "Right-click a folder in Finder to open it as a Vault",
 			"stale": "Agentero was moved — update to fix the menu entry",
 			"install": "Install",
 			"update": "Update",
