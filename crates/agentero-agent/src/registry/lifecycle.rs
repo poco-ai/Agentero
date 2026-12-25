@@ -1609,10 +1609,10 @@ mod tests {
             all.dirs
         );
         assert!(
-            all.dirs
-                .iter()
-                .all(|dir| std::path::Path::new(dir).file_name().and_then(|n| n.to_str())
-                    != Some(".stepcode")),
+            all.dirs.iter().all(|dir| std::path::Path::new(dir)
+                .file_name()
+                .and_then(|n| n.to_str())
+                != Some(".stepcode")),
             "uninstall must preserve ~/.stepcode auth/config/sessions: {:?}",
             all.dirs
         );
