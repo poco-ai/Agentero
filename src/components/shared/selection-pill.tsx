@@ -1,4 +1,4 @@
-import { XIcon } from "lucide-react";
+import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { PILL_SURFACE, PillDivider, PillLabel } from "@/components/shared/pill";
 import { Button } from "@/components/ui/button";
@@ -74,7 +74,7 @@ export function SelectionPill({
 			))}
 			<PillAction
 				label={dismissLabel}
-				icon={dismissIcon ?? <XIcon className="size-3.5" />}
+				icon={dismissIcon ?? <X className="size-3.5" />}
 				onSelect={onDismiss}
 				buttonSize={buttonSize}
 			/>
@@ -101,9 +101,10 @@ function PillAction({
 					size={buttonSize}
 					aria-label={label}
 					disabled={disabled}
-					className={
-						destructive ? "text-destructive hover:text-destructive" : undefined
-					}
+					className={cn(
+						"rounded-full",
+						destructive && "text-destructive hover:text-destructive",
+					)}
 					onClick={onSelect}
 				>
 					{icon}

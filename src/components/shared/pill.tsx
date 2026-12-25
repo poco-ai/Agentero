@@ -1,15 +1,14 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/core/utils";
-import { MOTION_MS } from "@/lib/platform/motion";
 
 /**
  * The floating capsule under the selection bars and the PDF mode hint: one
- * material, one height. Horizontal padding is the caller's — a pill that ends
- * on a button keeps that edge tight, a text-only one stays even.
+ * glass dock material, one height. Horizontal padding is the caller's — a pill
+ * that ends on a button keeps that edge tight, a text-only one stays even.
  */
 export const PILL_SURFACE =
-	"flex min-h-9.5 items-center gap-0.5 rounded-full border border-border/60 bg-popover/95 shadow-raised backdrop-blur";
+	"apple-glass-dock flex min-h-9.5 items-center gap-0.5 rounded-full";
 
 /** Muted caption inside a pill: a count, or one line of a hint. */
 export function PillLabel({ className, ...props }: ComponentProps<"span">) {
@@ -26,7 +25,7 @@ export function PillDivider({ className, ...props }: ComponentProps<"span">) {
 	return (
 		<span
 			aria-hidden
-			className={cn("h-4 w-px shrink-0 bg-border/60", className)}
+			className={cn("h-4 w-px shrink-0 bg-(--hairline)", className)}
 			{...props}
 		/>
 	);
@@ -65,15 +64,16 @@ export function FloatingPill({
 					<motion.div
 						key="pill"
 						className="pointer-events-none"
-						initial={{ opacity: 0, y: edge }}
+						initial={{ opacity: 0, y: reduceMotion ? 0 : edge }}
 						animate={{ opacity: 1, y: 0 }}
-						exit={{ opacity: 0, y: edge }}
+						exit={{ opacity: 0, y: reduceMotion ? 0 : edge }}
 						transition={
 							reduceMotion
-								? { duration: 0 }
+								? { duration: 0.1 }
 								: {
-										duration: MOTION_MS.normal / 1000,
-										ease: "easeOut",
+										type: "spring",
+										bounce: 0,
+										duration: 0.25,
 									}
 						}
 					>
