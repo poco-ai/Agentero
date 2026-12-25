@@ -1,19 +1,22 @@
-//! Citation existence checking (#1366, tier 1 of the two-tier writing audit):
-//! every reference in the writing project's `.bib` (or inline `thebibliography`)
-//! is resolved against Crossref / OpenAlex / arXiv / Semantic Scholar / web URL
-//! checks and compared field by field, flagging likely hallucinated references
-//! and minor attribute drift. Results persist under
+//! Bibliography citation checking: every reference in the writing project's
+//! `.bib` (or inline `thebibliography`) is resolved against Crossref /
+//! OpenAlex / arXiv / Semantic Scholar / web URL checks and compared field by
+//! field, flagging likely hallucinated references and minor attribute drift.
+//! Results persist incrementally under
 //! `{vault}/.agentero/writing-audit/<target-key>/citation-audit.json`.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 use crate::features::paper::analyze::refs::latex;
+use crate::features::paper::scholar_api::client::{self, SourceBucket};
 use crate::features::paper::scholar_api::scoring::{title_similarity, title_similarity_key};
 use crate::features::paper::scholar_api::sources::arxiv::ArxivApi;
 use crate::features::paper::scholar_api::sources::crossref::CrossrefApi;
@@ -24,34 +27,24 @@ use crate::features::paper::scholar_api::{ApiError, ApiPaper, ApiQuery};
 
 pub const CHECK_SCHEMA_VERSION: u32 = 1;
 
-/// How many references are resolved concurrently. The scholar_api client
-/// already polices total HTTP concurrency (global semaphore of 4); this only
-/// keeps the pipeline moving while one lookup waits on the network.
-const RESOLVE_CONCURRENCY: usize = 3;
+/// How many references are resolved concurrently. Crossref handles concurrent
+/// polite-pool traffic comfortably, arXiv is serialized/paced inside
+/// `scholar_api::client`, and cooled-down sources short-circuit in 0 ms.
+const RESOLVE_CONCURRENCY: usize = 4;
 
-/// When Semantic Scholar answers 429, pause hitting it for a short cooldown
-/// window so remaining references settle quickly through Crossref / OpenAlex /
-/// arXiv instead of burning 15s of backoff retries each.
-const S2_COOLDOWN_SECS: u64 = 45;
-static S2_COOLDOWN_UNTIL_SECS: AtomicU64 = AtomicU64::new(0);
+/// Flush partial verdicts to `citation-audit.json` every N settled entries or
+/// every `INCREMENTAL_FLUSH_INTERVAL` so long runs show live progress and
+/// cancelling never discards completed checks.
+const INCREMENTAL_FLUSH_EVERY: usize = 3;
+const INCREMENTAL_FLUSH_INTERVAL: Duration = Duration::from_secs(2);
 
-fn unix_now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
+/// Short bounded backoff when retrying a transient Crossref 429/503/network
+/// glitch (Crossref's polite-pool window is 1 second).
+const CROSSREF_MICRO_RETRY_DELAYS: [Duration; 2] =
+    [Duration::from_millis(1400), Duration::from_millis(3000)];
 
-fn s2_cooled_down() -> bool {
-    unix_now_secs() < S2_COOLDOWN_UNTIL_SECS.load(Ordering::Relaxed)
-}
-
-fn note_s2_rate_limited() {
-    S2_COOLDOWN_UNTIL_SECS.store(unix_now_secs() + S2_COOLDOWN_SECS, Ordering::Relaxed);
-}
-
-/// The authoritative record a reference matched, for "use the correct
-/// reference" fixes, deep links and (tier 2) evidence full texts.
+/// The authoritative record a reference matched, for "write back to .bib"
+/// fixes and deep links.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MatchedRecord {
@@ -66,22 +59,43 @@ pub struct MatchedRecord {
     pub doi: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arxiv_id: Option<String>,
-    /// Open-access PDF, when the source knows one; tier-2 claim checks
-    /// download it as evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf_url: Option<String>,
-    /// `s2` | `crossref` | `openalex` | `arxiv` | `web`.
+    /// `crossref` | `openalex` | `arxiv` | `s2` | `web`.
     pub source: String,
 }
 
 /// One finding on a reference: a machine field code (`title`, `year`,
-/// `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`) plus
-/// a human sentence.
+/// `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`),
+/// a human fallback sentence, and optional structured localization key/params
+/// so the UI can render localized copy.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CitationCheckIssue {
     pub field: String,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
+}
+
+fn make_issue(
+    field: &str,
+    code: &str,
+    params: &[(&str, String)],
+    message: String,
+) -> CitationCheckIssue {
+    let mut map = BTreeMap::new();
+    for (k, v) in params {
+        map.insert((*k).to_string(), v.clone());
+    }
+    CitationCheckIssue {
+        field: field.to_string(),
+        message,
+        code: Some(code.to_string()),
+        params: map,
+    }
 }
 
 /// Verdict for one reference: `verified` (matched, fields agree),
@@ -114,62 +128,7 @@ pub struct CitationCheckSummary {
     pub verified: usize,
     pub minor: usize,
     pub major: usize,
-    /// References whose lookups failed (network / rate limit); retryable.
-    pub failed: usize,
-}
-
-/// Verdict for one in-text claim's attribution to a reference (tier 2):
-/// `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaimCheckEntry {
-    pub claim_id: String,
-    /// The in-text claim sentence, cite markers rendered as `[key]`.
-    pub sentence: String,
-    /// Sidecar citation id the claim is attributed to.
-    pub citation_id: String,
-    pub verdict: String,
-    /// One concise sentence explaining why the evidence settles or cannot
-    /// settle the claim.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rationale: Option<String>,
-    /// Verbatim passage from the cited paper that settles the verdict.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence: Option<String>,
-    /// `library` (the matched paper's PAPER.md), `open-access-pdf` or
-    /// `attached` (a full text the user supplied for this reference).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence_source: Option<String>,
-    /// Vault-relative path of the full text the evidence came from, when the
-    /// user attached one; the panel opens it at the quoted passage.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence_path: Option<String>,
-    /// Fingerprint of the attached evidence file at verification time so
-    /// replacing an attachment with the same extension triggers re-verification.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence_fingerprint: Option<String>,
-    /// Vault-relative `.tex` file holding the in-text claim.
-    #[serde(default)]
-    pub path: String,
-    /// 1-based line number of the `\cite` command in `path`.
-    #[serde(default)]
-    pub line: usize,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaimCheckSummary {
-    pub total: usize,
-    pub supported: usize,
-    pub contradicted: usize,
-    /// The model could not tell from the available text.
-    pub inconclusive: usize,
-    /// No full text was available for the cited reference.
-    pub no_text: usize,
-    /// The cited full text sits behind a paywall or login wall.
-    #[serde(default)]
-    pub paywalled: usize,
-    /// Verification requests that failed (network / provider).
+    /// References whose lookups failed (network / upstream outage); retryable.
     pub failed: usize,
 }
 
@@ -181,19 +140,14 @@ pub struct CitationCheckSidecar {
     pub summary: CitationCheckSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<CitationCheckEntry>,
-    /// Tier-2 claim verdicts, filled by the claim-check job.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub claims: Vec<ClaimCheckEntry>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claim_summary: Option<ClaimCheckSummary>,
 }
 
 /// Cancellation + progress hooks for the job runner. Owned (`Arc`) so the
 /// checking future can be `'static`.
 pub struct CheckHooks {
-    pub cancelled: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    pub cancelled: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// `(done, total)` after each settled reference.
-    pub progress: Option<std::sync::Arc<dyn Fn(usize, usize) + Send + Sync>>,
+    pub progress: Option<Arc<dyn Fn(usize, usize) + Send + Sync>>,
 }
 
 /// Read the persisted check sidecar; `None` when the check has not run yet.
@@ -201,7 +155,6 @@ pub fn read_check_sidecar(path: &Path) -> Option<CitationCheckSidecar> {
     load_check_sidecar(path).ok().flatten()
 }
 
-// A failed read must never turn into permission to overwrite the other tier.
 fn load_check_sidecar(path: &Path) -> Result<Option<CitationCheckSidecar>, AppError> {
     match std::fs::read(path) {
         Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
@@ -226,8 +179,8 @@ fn write_check_sidecar(path: &Path, sidecar: &CitationCheckSidecar) -> Result<()
     )
 }
 
-/// Remove a single bibliography entry's cached tier-1 verdict after the user
-/// edits or applies a correction to that `.bib` entry.
+/// Remove a single bibliography entry's cached verdict after the user edits or
+/// applies a correction to that `.bib` entry.
 pub(crate) fn invalidate_entry_verdict(path: &Path, citation_id: &str) -> Result<(), AppError> {
     let Some(mut sidecar) = load_check_sidecar(path)? else {
         return Ok(());
@@ -240,47 +193,6 @@ pub(crate) fn invalidate_entry_verdict(path: &Path, citation_id: &str) -> Result
     sidecar.summary = summarize(&sidecar.entries);
     write_check_sidecar(path, &sidecar)?;
     Ok(())
-}
-
-/// Remove cached tier-2 claim verdicts for one `citation_id` after the user
-/// attaches or replaces its full-text evidence file.
-pub(crate) fn invalidate_claims_for_citation(
-    path: &Path,
-    citation_id: &str,
-) -> Result<(), AppError> {
-    let Some(mut sidecar) = load_check_sidecar(path)? else {
-        return Ok(());
-    };
-    let before = sidecar.claims.len();
-    sidecar.claims.retain(|c| c.citation_id != citation_id);
-    if sidecar.claims.len() == before {
-        return Ok(());
-    }
-    sidecar.claim_summary = if sidecar.claims.is_empty() {
-        None
-    } else {
-        Some(summarize_claim_entries(&sidecar.claims))
-    };
-    write_check_sidecar(path, &sidecar)?;
-    Ok(())
-}
-
-fn summarize_claim_entries(entries: &[ClaimCheckEntry]) -> ClaimCheckSummary {
-    let mut summary = ClaimCheckSummary {
-        total: entries.len(),
-        ..Default::default()
-    };
-    for e in entries {
-        match e.verdict.as_str() {
-            "supported" => summary.supported += 1,
-            "contradicted" => summary.contradicted += 1,
-            "inconclusive" => summary.inconclusive += 1,
-            "no-text" => summary.no_text += 1,
-            "paywalled" => summary.paywalled += 1,
-            _ => summary.failed += 1,
-        }
-    }
-    summary
 }
 
 /// Stable fingerprint of a bibliography entry's verifiable metadata so
@@ -306,27 +218,6 @@ pub fn citation_fingerprint(citation: &super::Citation) -> String {
         h.update(b"\0");
     }
     hex::encode(&h.finalize()[..12])
-}
-
-/// Merge tier-2 claim verdicts into the check sidecar, creating an empty
-/// tier-1 sidecar when the reference check has not run yet.
-pub fn merge_claims_into_sidecar(
-    path: &Path,
-    claims: Vec<ClaimCheckEntry>,
-    summary: &ClaimCheckSummary,
-) -> Result<CitationCheckSidecar, AppError> {
-    let mut sidecar = load_check_sidecar(path)?.unwrap_or_else(|| CitationCheckSidecar {
-        schema_version: CHECK_SCHEMA_VERSION,
-        generated_at: crate::time::now_rfc3339_millis(),
-        summary: CitationCheckSummary::default(),
-        entries: Vec::new(),
-        claims: Vec::new(),
-        claim_summary: None,
-    });
-    sidecar.claims = claims;
-    sidecar.claim_summary = Some(summary.clone());
-    write_check_sidecar(path, &sidecar)?;
-    Ok(sidecar)
 }
 
 /// Which identifier produced the authoritative match. DOI / arXiv matches
@@ -419,9 +310,9 @@ fn paper_has_preprint_only_venue(paper: &ApiPaper) -> bool {
 }
 
 /// Try to enrich an arXiv-matched record that has no published venue (or only
-/// "arXiv") when the citation itself names a published venue. Uses OpenAlex
-/// and Crossref first (polite quotas), falling back to S2 only when needed so
-/// S2's tight unauthenticated quota stays available for title-only matches.
+/// "arXiv") when the citation itself names a published venue. Prefers fast,
+/// non-throttled paths (OpenAlex DOI lookup, Crossref title+author), skipping
+/// cooled-down search pools so enrichment never stalls a run.
 async fn enrich_arxiv_published_venue(
     paper: &mut ApiPaper,
     bare_arxiv: &str,
@@ -430,15 +321,42 @@ async fn enrich_arxiv_published_venue(
     if !citation_has_real_venue(citation) || !paper_has_preprint_only_venue(paper) {
         return;
     }
+    // 1. OpenAlex DOI lookup (`10.48550/arXiv.<id>`) uses the unthrottled DOI
+    //    endpoint and often carries the published venue + OA PDF in one call.
+    if !client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
+        let arxiv_doi = format!("10.48550/arXiv.{bare_arxiv}");
+        if let Ok(rows) = OpenAlexApi.fetch(&ApiQuery::Doi(arxiv_doi)).await {
+            if let Some(cand) = rows.into_iter().next() {
+                if arxiv_openalex_title_agrees(citation, &cand) {
+                    merge_published_details(paper, &cand);
+                    if !paper_has_preprint_only_venue(paper) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Crossref polite-pool title+author search.
     let title_key = title_similarity_key(&paper.title);
-    if !title_key.is_empty() {
-        for api in [
-            &OpenAlexApi as &dyn AcademicApi,
-            &CrossrefApi as &dyn AcademicApi,
-        ] {
-            let Ok(rows) = api.fetch(&ApiQuery::Title(paper.title.clone())).await else {
-                continue;
-            };
+    if !title_key.is_empty() && !client::bucket_cooled_down(SourceBucket::Crossref) {
+        let author_hint = paper
+            .authors
+            .first()
+            .and_then(|a| first_author_family(a))
+            .or_else(|| {
+                citation
+                    .metadata
+                    .authors
+                    .first()
+                    .and_then(|a| first_author_family(a))
+            });
+        if let Ok(rows) = crossref_with_micro_retry(
+            || CrossrefApi.search_by_title_and_author(&paper.title, author_hint.as_deref(), 5),
+            &None,
+        )
+        .await
+        {
             let best = rows
                 .into_iter()
                 .filter(|cand| {
@@ -462,18 +380,16 @@ async fn enrich_arxiv_published_venue(
             }
         }
     }
-    if !s2_cooled_down() {
-        match SemanticScholarApi
+
+    // 3. Semantic Scholar only when healthy (not cooled down).
+    if !client::bucket_cooled_down(SourceBucket::SemanticScholar) {
+        if let Ok(rows) = SemanticScholarApi
             .fetch(&ApiQuery::ArxivId(bare_arxiv.to_string()))
             .await
         {
-            Ok(rows) => {
-                if let Some(s2_paper) = rows.into_iter().next() {
-                    merge_published_details(paper, &s2_paper);
-                }
+            if let Some(s2_paper) = rows.into_iter().next() {
+                merge_published_details(paper, &s2_paper);
             }
-            Err(ApiError::RateLimited) => note_s2_rate_limited(),
-            Err(_) => {}
         }
     }
 }
@@ -512,7 +428,7 @@ fn merge_published_details(target: &mut ApiPaper, published: &ApiPaper) {
 /// work) the strongest unconfirmed explanation.
 enum CandidatePick {
     Confirmed(Box<ApiPaper>),
-    Unconfirmed(String),
+    Unconfirmed(CitationCheckIssue),
     None,
 }
 
@@ -522,7 +438,7 @@ fn pick_best_candidate(
     local_key: &str,
 ) -> CandidatePick {
     let mut confirmed: Vec<(i32, ApiPaper)> = Vec::new();
-    let mut unconfirmed: Option<String> = None;
+    let mut unconfirmed: Option<CitationCheckIssue> = None;
 
     for paper in rows {
         let remote_key = title_similarity_key(&paper.title);
@@ -535,10 +451,10 @@ fn pick_best_candidate(
         if !title_ok {
             continue;
         }
-        match unconfirmed_reason(citation, &paper, sim) {
+        match unconfirmed_issue(citation, &paper, sim) {
             None => confirmed.push((sim, paper)),
-            Some(reason) => {
-                unconfirmed.get_or_insert_with(|| unconfirmed_note(&paper, reason));
+            Some(issue) => {
+                unconfirmed.get_or_insert(issue);
             }
         }
     }
@@ -556,7 +472,7 @@ fn pick_best_candidate(
         return CandidatePick::Confirmed(Box::new(best));
     }
     match unconfirmed {
-        Some(note) => CandidatePick::Unconfirmed(note),
+        Some(issue) => CandidatePick::Unconfirmed(issue),
         None => CandidatePick::None,
     }
 }
@@ -569,13 +485,244 @@ fn is_subtitle_prefix(a: &str, b: &str) -> bool {
     words >= 4 && long.starts_with(short) && long.as_bytes().get(short.len()) == Some(&b' ')
 }
 
-/// Resolve one reference against Crossref / OpenAlex / arXiv / Semantic Scholar.
-/// Polite high-quota sources (Crossref, OpenAlex, arXiv) run first so S2's
-/// tight unauthenticated rate limit never stalls a check or turns clean
-/// not-found verdicts into rate-limit errors.
+/// Batch-prefetched arXiv records for one audit run so `.bib` files with many
+/// arXiv entries resolve in 1–2 Atom calls instead of N serial requests.
+#[derive(Default)]
+struct ArxivBatchCache {
+    papers: HashMap<String, ApiPaper>,
+    queried_cleanly: HashSet<String>,
+}
+
+async fn prefetch_arxiv_ids(
+    citations: &[super::Citation],
+    targets: &HashSet<String>,
+    cancelled: &Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+) -> ArxivBatchCache {
+    let mut ids: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for citation in citations {
+        if !targets.contains(&citation.id) {
+            continue;
+        }
+        if let Some(raw) = citation.metadata.arxiv_id.as_deref() {
+            let bare = latex::strip_arxiv_version(raw.trim());
+            if !bare.is_empty() && seen.insert(bare.to_ascii_lowercase()) {
+                ids.push(bare.to_string());
+            }
+        }
+        if let Some(raw_doi) = citation.metadata.doi.as_deref() {
+            let norm = normalize_doi(raw_doi);
+            if let Some(rest) = norm.strip_prefix("10.48550/arxiv.") {
+                let bare = latex::strip_arxiv_version(rest);
+                if !bare.is_empty() && seen.insert(bare.to_ascii_lowercase()) {
+                    ids.push(bare.to_string());
+                }
+            }
+        }
+    }
+
+    let mut cache = ArxivBatchCache::default();
+    if ids.is_empty() {
+        return cache;
+    }
+
+    for chunk in ids.chunks(ArxivApi::BATCH_MAX) {
+        if cancelled.as_ref().is_some_and(|f| f()) {
+            break;
+        }
+        if client::bucket_cooled_down(SourceBucket::Arxiv) {
+            break;
+        }
+        if let Ok(papers) = ArxivApi.fetch_by_ids(chunk).await {
+            for id in chunk {
+                cache.queried_cleanly.insert(id.to_ascii_lowercase());
+            }
+            for paper in papers {
+                if let Some(id) = paper.identifiers.arxiv_id.as_deref() {
+                    cache
+                        .papers
+                        .insert(latex::strip_arxiv_version(id).to_ascii_lowercase(), paper);
+                }
+            }
+        }
+    }
+    cache
+}
+
+/// Per-reference audit trail across upstream scholarly sources so we can tell
+/// a clean cross-index miss apart from rate-limiting or a network outage.
+#[derive(Debug, Default)]
+struct SourceReport {
+    checked: Vec<&'static str>,
+    throttled: Vec<&'static str>,
+    unavailable: Vec<(&'static str, String)>,
+    network_errors: Vec<(&'static str, String)>,
+}
+
+impl SourceReport {
+    fn note_clean(&mut self, source: &'static str) {
+        if !self.checked.contains(&source) {
+            self.checked.push(source);
+        }
+    }
+
+    fn note_throttled(&mut self, source: &'static str) {
+        if !self.throttled.contains(&source) {
+            self.throttled.push(source);
+        }
+    }
+
+    fn note_error(&mut self, source: &'static str, err: ApiError) {
+        match err {
+            ApiError::NotFound => self.note_clean(source),
+            ApiError::RateLimited => self.note_throttled(source),
+            ApiError::Unavailable(u) => {
+                if !self.unavailable.iter().any(|(s, _)| *s == source) {
+                    self.unavailable.push((source, u.to_string()));
+                }
+            }
+            other => {
+                if !self.network_errors.iter().any(|(s, _)| *s == source) {
+                    self.network_errors.push((source, other.to_string()));
+                }
+            }
+        }
+    }
+}
+
+fn source_display_name(source: &str) -> &'static str {
+    match source {
+        "crossref" => "Crossref",
+        "openalex" => "OpenAlex",
+        "arxiv" => "arXiv",
+        "s2" => "Semantic Scholar",
+        "web" => "Web",
+        _ => "Unknown",
+    }
+}
+
+fn join_source_names(sources: &[&str]) -> String {
+    sources
+        .iter()
+        .map(|s| source_display_name(s))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+enum ResolveOutcome {
+    Matched(Box<ApiPaper>, &'static str, MatchBasis),
+    NotFound {
+        checked: Vec<&'static str>,
+        throttled: Vec<&'static str>,
+    },
+    Unconfirmed(CitationCheckIssue),
+    Failed(CitationCheckIssue),
+}
+
+/// Pure verdict classifier when no source confirmed a match.
+///
+/// - Two+ comprehensive indexes (`crossref`, `openalex`, `s2`), OR Crossref
+///   cleanly checked alongside arXiv (the zero-key reliable pair when OpenAlex
+///   and S2 anonymous pools are throttling), OR at least one comprehensive
+///   index with zero throttled/failed peers ⇒ `NotFound` (`major`).
+/// - Otherwise ⇒ `Failed` (`error`, retryable) with the exact upstream cause.
+fn classify_unresolved(report: &SourceReport) -> ResolveOutcome {
+    let crossref_clean = report.checked.contains(&"crossref");
+    let openalex_clean = report.checked.contains(&"openalex");
+    let s2_clean = report.checked.contains(&"s2");
+    let arxiv_clean = report.checked.contains(&"arxiv");
+    let comprehensive_clean =
+        usize::from(crossref_clean) + usize::from(openalex_clean) + usize::from(s2_clean);
+
+    let sufficient_negative = comprehensive_clean >= 2
+        || (comprehensive_clean >= 1
+            && report.throttled.is_empty()
+            && report.unavailable.is_empty()
+            && report.network_errors.is_empty())
+        || (crossref_clean && arxiv_clean);
+
+    if sufficient_negative {
+        return ResolveOutcome::NotFound {
+            checked: report.checked.clone(),
+            throttled: report.throttled.clone(),
+        };
+    }
+
+    if !report.unavailable.is_empty() {
+        let sources: Vec<&str> = report.unavailable.iter().map(|(s, _)| *s).collect();
+        let detail = report.unavailable[0].1.clone();
+        let names = join_source_names(&sources);
+        return ResolveOutcome::Failed(make_issue(
+            "error",
+            "lookup_unavailable",
+            &[("sources", names.clone()), ("detail", detail.clone())],
+            format!("{names} temporarily unavailable ({detail})"),
+        ));
+    }
+
+    if !report.network_errors.is_empty() {
+        let detail = report.network_errors[0].1.clone();
+        return ResolveOutcome::Failed(make_issue(
+            "error",
+            "lookup_network",
+            &[("detail", detail.clone())],
+            format!("lookup failed ({detail})"),
+        ));
+    }
+
+    if !report.throttled.is_empty() {
+        let names = join_source_names(&report.throttled);
+        return ResolveOutcome::Failed(make_issue(
+            "error",
+            "lookup_rate_limited",
+            &[("sources", names.clone())],
+            format!("rate limited by {names} — retry shortly"),
+        ));
+    }
+
+    ResolveOutcome::NotFound {
+        checked: report.checked.clone(),
+        throttled: Vec::new(),
+    }
+}
+
+/// Retry one Crossref request up to twice with brief bounded backoff when
+/// Crossref returns a transient 1-second-window 429, 503, or transport hiccup.
+async fn crossref_with_micro_retry<T, F, Fut>(
+    mut call: F,
+    cancelled: &Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+) -> Result<T, ApiError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ApiError>>,
+{
+    let mut attempt = 0;
+    loop {
+        match call().await {
+            Err(ApiError::RateLimited | ApiError::Unavailable(_) | ApiError::Network(_))
+                if attempt < CROSSREF_MICRO_RETRY_DELAYS.len() =>
+            {
+                if cancelled.as_ref().is_some_and(|f| f()) {
+                    return Err(ApiError::Cancelled);
+                }
+                tokio::time::sleep(CROSSREF_MICRO_RETRY_DELAYS[attempt]).await;
+                if cancelled.as_ref().is_some_and(|f| f()) {
+                    return Err(ApiError::Cancelled);
+                }
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Resolve one reference against Crossref / OpenAlex / arXiv / Semantic Scholar
+/// using per-source cooldowns and zero full-pipeline retry storms.
 async fn resolve_reference(
     citation: &super::Citation,
-) -> Result<Option<(ApiPaper, &'static str, MatchBasis)>, ResolveFailure> {
+    arxiv_cache: &ArxivBatchCache,
+    cancelled: &Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+) -> ResolveOutcome {
     let m = &citation.metadata;
     let doi = m.doi.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let arxiv = m
@@ -583,153 +730,184 @@ async fn resolve_reference(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let s2 = SemanticScholarApi;
-    // Track two distinct signals:
-    // - `any_clean_source`: at least one source answered cleanly (prevents a
-    //   stale network error from overriding clean negative answers).
-    // - `comprehensive_title_clean`: number of *comprehensive* scholarly title
-    //   indexes (OpenAlex, Crossref, Semantic Scholar — excluding arXiv and
-    //   synthetic DOI misses) that cleanly reported no match. Requiring >= 2
-    //   comprehensive title misses before overriding a transient rate limit
-    //   prevents a bursty OpenAlex 429 from turning classic non-Crossref /
-    //   non-arXiv papers (JMLR Dropout, pre-2014 ACL) into false "not-found"
-    //   hallucination alerts.
-    let mut any_clean_source = false;
-    let mut comprehensive_title_clean: u8 = 0;
-    let mut last_transient: Option<ApiError> = None;
-    let mut last_other: Option<ApiError> = None;
+    let mut report = SourceReport::default();
 
+    // 1. Authoritative DOI lookup: Crossref → OpenAlex DOI (not search-throttled)
+    //    → DataCite arXiv DOI → S2 (if healthy).
     if let Some(doi) = doi {
-        let mut doi_apis: Vec<(&dyn AcademicApi, &'static str)> =
-            vec![(&CrossrefApi, "crossref"), (&OpenAlexApi, "openalex")];
-        if !s2_cooled_down() {
-            doi_apis.push((&s2, "s2"));
-        }
-        for (api, source) in doi_apis {
-            match api.fetch(&ApiQuery::Doi(doi.to_string())).await {
+        if client::bucket_cooled_down(SourceBucket::Crossref) {
+            report.note_throttled("crossref");
+        } else {
+            let doi_query = ApiQuery::Doi(doi.to_string());
+            match crossref_with_micro_retry(|| CrossrefApi.fetch(&doi_query), cancelled).await {
                 Ok(rows) => {
-                    any_clean_source = true;
+                    report.note_clean("crossref");
                     if let Some(first) = rows.into_iter().next() {
-                        return Ok(Some((first, source, MatchBasis::Doi)));
+                        return ResolveOutcome::Matched(
+                            Box::new(first),
+                            "crossref",
+                            MatchBasis::Doi,
+                        );
                     }
                 }
-                Err(ApiError::NotFound) => {
-                    any_clean_source = true;
-                }
-                Err(ApiError::RateLimited) => {
-                    if source == "s2" {
-                        note_s2_rate_limited();
-                    }
-                    last_transient = Some(ApiError::RateLimited);
-                }
-                Err(e) if is_transient(&e) => last_transient = Some(e),
-                Err(e) => last_other = Some(e),
+                Err(e) => report.note_error("crossref", e),
             }
         }
-        // DataCite arXiv DOIs (`10.48550/arXiv.xxxx`) may miss Crossref; fall
-        // back to the arXiv Atom API directly.
+
+        if client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
+            report.note_throttled("openalex");
+        } else {
+            match OpenAlexApi.fetch(&ApiQuery::Doi(doi.to_string())).await {
+                Ok(rows) => {
+                    report.note_clean("openalex");
+                    if let Some(first) = rows.into_iter().next() {
+                        return ResolveOutcome::Matched(
+                            Box::new(first),
+                            "openalex",
+                            MatchBasis::Doi,
+                        );
+                    }
+                }
+                Err(e) => report.note_error("openalex", e),
+            }
+        }
+
         let norm_doi = normalize_doi(doi);
         if let Some(bare) = norm_doi.strip_prefix("10.48550/arxiv.") {
             let bare = latex::strip_arxiv_version(bare);
             if !bare.is_empty() {
-                match ArxivApi.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
-                    Ok(rows) => {
-                        any_clean_source = true;
-                        if let Some(mut paper) = rows.into_iter().next() {
-                            enrich_arxiv_published_venue(&mut paper, bare, citation).await;
-                            return Ok(Some((paper, "arxiv", MatchBasis::Doi)));
+                let lower = bare.to_ascii_lowercase();
+                if let Some(mut paper) = arxiv_cache.papers.get(&lower).cloned() {
+                    report.note_clean("arxiv");
+                    enrich_arxiv_published_venue(&mut paper, bare, citation).await;
+                    return ResolveOutcome::Matched(Box::new(paper), "arxiv", MatchBasis::Doi);
+                } else if arxiv_cache.queried_cleanly.contains(&lower) {
+                    report.note_clean("arxiv");
+                } else if client::bucket_cooled_down(SourceBucket::Arxiv) {
+                    report.note_throttled("arxiv");
+                } else {
+                    match ArxivApi.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
+                        Ok(rows) => {
+                            report.note_clean("arxiv");
+                            if let Some(mut paper) = rows.into_iter().next() {
+                                enrich_arxiv_published_venue(&mut paper, bare, citation).await;
+                                return ResolveOutcome::Matched(
+                                    Box::new(paper),
+                                    "arxiv",
+                                    MatchBasis::Doi,
+                                );
+                            }
                         }
+                        Err(e) => report.note_error("arxiv", e),
                     }
-                    Err(ApiError::NotFound) => {
-                        any_clean_source = true;
-                    }
-                    Err(e) if is_transient(&e) => last_transient = Some(e),
-                    Err(e) => last_other = Some(e),
                 }
+            }
+        }
+
+        if client::bucket_cooled_down(SourceBucket::SemanticScholar) {
+            report.note_throttled("s2");
+        } else {
+            match SemanticScholarApi
+                .fetch(&ApiQuery::Doi(doi.to_string()))
+                .await
+            {
+                Ok(rows) => {
+                    report.note_clean("s2");
+                    if let Some(first) = rows.into_iter().next() {
+                        return ResolveOutcome::Matched(Box::new(first), "s2", MatchBasis::Doi);
+                    }
+                }
+                Err(e) => report.note_error("s2", e),
             }
         }
     }
 
+    // 2. Authoritative arXiv ID lookup: batch cache → OpenAlex DOI → arXiv single
+    //    → S2 (if healthy).
     if let Some(arxiv) = arxiv {
         let bare = latex::strip_arxiv_version(arxiv);
         if !bare.is_empty() {
-            let arxiv_doi = format!("10.48550/arXiv.{bare}");
+            let lower = bare.to_ascii_lowercase();
             let mut matched_arxiv: Option<(ApiPaper, &'static str)> = None;
 
-            // OpenAlex indexes arXiv preprints by DataCite DOI and often
-            // carries the published venue and OA PDF url in one polite call.
-            // Guard against occasional corrupted OpenAlex DataCite merges
-            // (e.g. `10.48550/arXiv.2110.14168` returning an unrelated work):
-            // if OpenAlex's title does not match the cited title, defer to the
-            // authoritative arXiv Atom API below.
-            match OpenAlexApi.fetch(&ApiQuery::Doi(arxiv_doi)).await {
-                Ok(rows) => {
-                    any_clean_source = true;
-                    if let Some(mut paper) = rows.into_iter().next() {
-                        if arxiv_openalex_title_agrees(citation, &paper) {
-                            if paper.identifiers.arxiv_id.is_none() {
-                                paper.identifiers.arxiv_id = Some(bare.to_string());
-                            }
-                            if paper.urls.pdf.is_none() {
-                                paper.urls.pdf = Some(format!("https://arxiv.org/pdf/{bare}"));
-                            }
-                            matched_arxiv = Some((paper, "openalex"));
-                        }
-                    }
-                }
-                Err(ApiError::NotFound) => {
-                    any_clean_source = true;
-                }
-                Err(e) if is_transient(&e) => last_transient = Some(e),
-                Err(e) => last_other = Some(e),
+            if let Some(paper) = arxiv_cache.papers.get(&lower).cloned() {
+                report.note_clean("arxiv");
+                matched_arxiv = Some((paper, "arxiv"));
             }
 
             if matched_arxiv.is_none() {
-                match ArxivApi.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
-                    Ok(rows) => {
-                        any_clean_source = true;
-                        if let Some(paper) = rows.into_iter().next() {
-                            matched_arxiv = Some((paper, "arxiv"));
+                if client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
+                    report.note_throttled("openalex");
+                } else {
+                    let arxiv_doi = format!("10.48550/arXiv.{bare}");
+                    match OpenAlexApi.fetch(&ApiQuery::Doi(arxiv_doi)).await {
+                        Ok(rows) => {
+                            report.note_clean("openalex");
+                            if let Some(mut paper) = rows.into_iter().next() {
+                                if arxiv_openalex_title_agrees(citation, &paper) {
+                                    if paper.identifiers.arxiv_id.is_none() {
+                                        paper.identifiers.arxiv_id = Some(bare.to_string());
+                                    }
+                                    if paper.urls.pdf.is_none() {
+                                        paper.urls.pdf =
+                                            Some(format!("https://arxiv.org/pdf/{bare}"));
+                                    }
+                                    matched_arxiv = Some((paper, "openalex"));
+                                }
+                            }
                         }
+                        Err(e) => report.note_error("openalex", e),
                     }
-                    Err(ApiError::NotFound) => {
-                        any_clean_source = true;
-                    }
-                    Err(e) if is_transient(&e) => last_transient = Some(e),
-                    Err(e) => last_other = Some(e),
                 }
             }
 
-            if matched_arxiv.is_none() && !s2_cooled_down() {
-                match s2.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
-                    Ok(rows) => {
-                        any_clean_source = true;
-                        if let Some(paper) = rows.into_iter().next() {
-                            matched_arxiv = Some((paper, "s2"));
+            if matched_arxiv.is_none() {
+                if arxiv_cache.queried_cleanly.contains(&lower) {
+                    report.note_clean("arxiv");
+                } else if client::bucket_cooled_down(SourceBucket::Arxiv) {
+                    report.note_throttled("arxiv");
+                } else {
+                    match ArxivApi.fetch(&ApiQuery::ArxivId(bare.to_string())).await {
+                        Ok(rows) => {
+                            report.note_clean("arxiv");
+                            if let Some(paper) = rows.into_iter().next() {
+                                matched_arxiv = Some((paper, "arxiv"));
+                            }
                         }
+                        Err(e) => report.note_error("arxiv", e),
                     }
-                    Err(ApiError::NotFound) => {
-                        any_clean_source = true;
+                }
+            }
+
+            if matched_arxiv.is_none() {
+                if client::bucket_cooled_down(SourceBucket::SemanticScholar) {
+                    report.note_throttled("s2");
+                } else {
+                    match SemanticScholarApi
+                        .fetch(&ApiQuery::ArxivId(bare.to_string()))
+                        .await
+                    {
+                        Ok(rows) => {
+                            report.note_clean("s2");
+                            if let Some(paper) = rows.into_iter().next() {
+                                matched_arxiv = Some((paper, "s2"));
+                            }
+                        }
+                        Err(e) => report.note_error("s2", e),
                     }
-                    Err(ApiError::RateLimited) => {
-                        note_s2_rate_limited();
-                        last_transient = Some(ApiError::RateLimited);
-                    }
-                    Err(e) if is_transient(&e) => last_transient = Some(e),
-                    Err(e) => last_other = Some(e),
                 }
             }
 
             if let Some((mut paper, source)) = matched_arxiv {
                 enrich_arxiv_published_venue(&mut paper, bare, citation).await;
-                return Ok(Some((paper, source, MatchBasis::Arxiv)));
+                return ResolveOutcome::Matched(Box::new(paper), source, MatchBasis::Arxiv);
             }
         }
     }
 
-    // Title match. The verification title is the metadata title, or the
-    // extracted title of a raw bibliography entry; without one, search results
-    // cannot be verified and only an identifier-backed S2 match is trustworthy.
+    // 3. Title search: Crossref polite pool (with first-author boost) first,
+    //    then OpenAlex (when not cooled down), arXiv (paced), and S2 (when not
+    //    cooled down).
     let comparison_title: Option<String> = m
         .title
         .as_deref()
@@ -745,27 +923,29 @@ async fn resolve_reference(
             .filter(|s| !s.is_empty())
     });
     let Some(query) = query else {
-        return Ok(None);
+        return classify_unresolved(&report);
     };
 
-    let mut unconfirmed: Option<String> = None;
-    // Keep a confirmed match whose venue disagrees (or is preprint-only when
-    // the citation names a published venue) while letting a second source look
-    // for the published record.
+    let mut unconfirmed: Option<CitationCheckIssue> = None;
     let mut fallback_match: Option<(ApiPaper, &'static str)> = None;
     let citation_wants_venue = citation_has_real_venue(citation);
+    let author_hint = m.authors.first().and_then(|a| first_author_family(a));
 
-    // Search OpenAlex and Crossref first (fast, polite, generous quotas).
     if let Some(title) = comparison_title.as_deref() {
         let local_key = title_similarity_key(title);
-        for (api, source) in [
-            (&OpenAlexApi as &dyn AcademicApi, "openalex"),
-            (&CrossrefApi as &dyn AcademicApi, "crossref"),
-        ] {
-            match api.fetch(&ApiQuery::Title(query.clone())).await {
+
+        // 3a. Crossref (reliable zero-key backbone, polite pool + author boost).
+        if client::bucket_cooled_down(SourceBucket::Crossref) {
+            report.note_throttled("crossref");
+        } else {
+            match crossref_with_micro_retry(
+                || CrossrefApi.search_by_title_and_author(&query, author_hint.as_deref(), 5),
+                cancelled,
+            )
+            .await
+            {
                 Ok(rows) => {
-                    any_clean_source = true;
-                    comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
+                    report.note_clean("crossref");
                     match pick_best_candidate(rows, citation, &local_key) {
                         CandidatePick::Confirmed(paper) => {
                             let paper = *paper;
@@ -774,12 +954,12 @@ async fn resolve_reference(
                                 && (!citation_wants_venue
                                     || !paper_has_preprint_only_venue(&paper));
                             if ideal {
-                                return Ok(Some((paper, source, MatchBasis::Title)));
+                                return ResolveOutcome::Matched(
+                                    Box::new(paper),
+                                    "crossref",
+                                    MatchBasis::Title,
+                                );
                             }
-                            // Keep the highest-scoring non-ideal candidate
-                            // (e.g. a later journal reprint or preprint copy)
-                            // while letting other sources look for the exact
-                            // year + venue edition the author cited.
                             let replace = match &fallback_match {
                                 None => true,
                                 Some((prev, _)) => {
@@ -788,126 +968,152 @@ async fn resolve_reference(
                                 }
                             };
                             if replace {
-                                fallback_match = Some((paper, source));
+                                fallback_match = Some((paper, "crossref"));
                             }
                         }
-                        CandidatePick::Unconfirmed(note) => {
-                            unconfirmed.get_or_insert(note);
+                        CandidatePick::Unconfirmed(issue) => {
+                            unconfirmed.get_or_insert(issue);
                         }
                         CandidatePick::None => {}
                     }
                 }
-                Err(ApiError::NotFound) => {
-                    any_clean_source = true;
-                    comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
-                }
-                Err(e) if is_transient(&e) => last_transient = Some(e),
-                Err(e) => last_other = Some(e),
+                Err(e) => report.note_error("crossref", e),
             }
         }
-    }
 
-    // If neither OpenAlex nor Crossref settled an ideal match (for instance,
-    // Crossref only knows a later journal reprint such as CACM 2017 for
-    // NeurIPS 2012 AlexNet), check Semantic Scholar (when not cooled down).
-    if !s2_cooled_down() {
-        match SemanticScholarApi.search_match(&query).await {
-            Ok(Some(paper)) => {
-                any_clean_source = true;
-                comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
-                let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
-                let sim = comparison_title.as_deref().map_or(100, |title| {
-                    title_similarity(
-                        &title_similarity_key(title),
-                        &title_similarity_key(&paper.title),
-                    )
-                });
-                let accept = match comparison_title.as_deref() {
-                    Some(_) => sim >= 70,
-                    None => solid,
-                };
-                if accept {
-                    match unconfirmed_reason(citation, &paper, sim) {
-                        None if same_year(citation, &paper) && venue_agrees(citation, &paper) => {
-                            return Ok(Some((paper, "s2", MatchBasis::Title)));
-                        }
-                        None => {
-                            let replace = match &fallback_match {
-                                None => true,
-                                Some((prev, _)) => {
-                                    candidate_rank(citation, &paper)
-                                        > candidate_rank(citation, prev)
-                                }
-                            };
-                            if replace {
-                                fallback_match = Some((paper, "s2"));
-                            }
-                        }
-                        Some(reason) => {
-                            unconfirmed.get_or_insert_with(|| unconfirmed_note(&paper, reason));
-                        }
-                    }
-                }
-            }
-            Ok(None) | Err(ApiError::NotFound) => {
-                any_clean_source = true;
-                comprehensive_title_clean = comprehensive_title_clean.saturating_add(1);
-            }
-            Err(ApiError::RateLimited) => {
-                note_s2_rate_limited();
-                last_transient = Some(ApiError::RateLimited);
-            }
-            Err(e) if is_transient(&e) => last_transient = Some(e),
-            Err(e) => last_other = Some(e),
-        }
-    }
-
-    if fallback_match.is_none() {
-        if let Some(title) = comparison_title.as_deref() {
-            let local_key = title_similarity_key(title);
-            match ArxivApi.fetch(&ApiQuery::Title(query.clone())).await {
+        // 3b. OpenAlex search (skipped in 0 ms while its anonymous search
+        //     cluster is in Retry-After cooldown; full speed when healthy or
+        //     OPENALEX_API_KEY is set).
+        if client::bucket_cooled_down(SourceBucket::OpenAlexSearch) {
+            report.note_throttled("openalex");
+        } else {
+            match OpenAlexApi.fetch(&ApiQuery::Title(query.clone())).await {
                 Ok(rows) => {
-                    any_clean_source = true;
+                    report.note_clean("openalex");
                     match pick_best_candidate(rows, citation, &local_key) {
                         CandidatePick::Confirmed(paper) => {
-                            return Ok(Some((*paper, "arxiv", MatchBasis::Title)));
+                            let paper = *paper;
+                            let ideal = same_year(citation, &paper)
+                                && venue_agrees(citation, &paper)
+                                && (!citation_wants_venue
+                                    || !paper_has_preprint_only_venue(&paper));
+                            if ideal {
+                                return ResolveOutcome::Matched(
+                                    Box::new(paper),
+                                    "openalex",
+                                    MatchBasis::Title,
+                                );
+                            }
+                            let replace = match &fallback_match {
+                                None => true,
+                                Some((prev, _)) => {
+                                    candidate_rank(citation, &paper)
+                                        > candidate_rank(citation, prev)
+                                }
+                            };
+                            if replace {
+                                fallback_match = Some((paper, "openalex"));
+                            }
                         }
-                        CandidatePick::Unconfirmed(note) => {
-                            unconfirmed.get_or_insert(note);
+                        CandidatePick::Unconfirmed(issue) => {
+                            unconfirmed.get_or_insert(issue);
                         }
                         CandidatePick::None => {}
                     }
                 }
-                Err(ApiError::NotFound) => {
-                    any_clean_source = true;
+                Err(e) => report.note_error("openalex", e),
+            }
+        }
+
+        // 3c. arXiv title search (automatically serialized & paced in
+        //     scholar_api::client so it never bursts into HTTP 503).
+        if fallback_match.is_none() {
+            if client::bucket_cooled_down(SourceBucket::Arxiv) {
+                report.note_throttled("arxiv");
+            } else {
+                match ArxivApi.fetch(&ApiQuery::Title(query.clone())).await {
+                    Ok(rows) => {
+                        report.note_clean("arxiv");
+                        match pick_best_candidate(rows, citation, &local_key) {
+                            CandidatePick::Confirmed(paper) => {
+                                return ResolveOutcome::Matched(paper, "arxiv", MatchBasis::Title);
+                            }
+                            CandidatePick::Unconfirmed(issue) => {
+                                unconfirmed.get_or_insert(issue);
+                            }
+                            CandidatePick::None => {}
+                        }
+                    }
+                    Err(e) => report.note_error("arxiv", e),
                 }
-                Err(e) if is_transient(&e) => last_transient = Some(e),
-                Err(e) => last_other = Some(e),
+            }
+        }
+    }
+
+    // 3d. Semantic Scholar fallback (only when healthy / not cooled down).
+    if fallback_match.is_none() {
+        if client::bucket_cooled_down(SourceBucket::SemanticScholar) {
+            report.note_throttled("s2");
+        } else {
+            match SemanticScholarApi.search_match(&query).await {
+                Ok(Some(paper)) => {
+                    report.note_clean("s2");
+                    let solid =
+                        paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
+                    let sim = comparison_title.as_deref().map_or(100, |title| {
+                        title_similarity(
+                            &title_similarity_key(title),
+                            &title_similarity_key(&paper.title),
+                        )
+                    });
+                    let accept = match comparison_title.as_deref() {
+                        Some(_) => sim >= 70,
+                        None => solid,
+                    };
+                    if accept {
+                        match unconfirmed_issue(citation, &paper, sim) {
+                            None if same_year(citation, &paper)
+                                && venue_agrees(citation, &paper) =>
+                            {
+                                return ResolveOutcome::Matched(
+                                    Box::new(paper),
+                                    "s2",
+                                    MatchBasis::Title,
+                                );
+                            }
+                            None => {
+                                let replace = match &fallback_match {
+                                    None => true,
+                                    Some((prev, _)) => {
+                                        candidate_rank(citation, &paper)
+                                            > candidate_rank(citation, prev)
+                                    }
+                                };
+                                if replace {
+                                    fallback_match = Some((paper, "s2"));
+                                }
+                            }
+                            Some(issue) => {
+                                unconfirmed.get_or_insert(issue);
+                            }
+                        }
+                    }
+                }
+                Ok(None) | Err(ApiError::NotFound) => {
+                    report.note_clean("s2");
+                }
+                Err(e) => report.note_error("s2", e),
             }
         }
     }
 
     if let Some((paper, source)) = fallback_match {
-        return Ok(Some((paper, source, MatchBasis::Title)));
+        return ResolveOutcome::Matched(Box::new(paper), source, MatchBasis::Title);
     }
-    if let Some(note) = unconfirmed {
-        return Err(ResolveFailure::Unconfirmed(note));
+    if let Some(issue) = unconfirmed {
+        return ResolveOutcome::Unconfirmed(issue);
     }
-    // Two independent comprehensive scholarly indexes (e.g. OpenAlex + Crossref)
-    // cleanly reported no match: do not let a rate-limited third source
-    // (typically S2) mask a likely hallucinated reference as a transient error.
-    if comprehensive_title_clean >= 2 {
-        return Ok(None);
-    }
-    if let Some(error) = last_transient {
-        return Err(ResolveFailure::Transient(error.into()));
-    }
-    if !any_clean_source {
-        if let Some(error) = last_other {
-            return Err(ResolveFailure::Other(error.into()));
-        }
-    }
-    Ok(None)
+    classify_unresolved(&report)
 }
 
 /// Sanity-check an OpenAlex record retrieved via an arXiv DataCite DOI
@@ -937,11 +1143,6 @@ fn candidate_rank(citation: &super::Citation, paper: &ApiPaper) -> (bool, bool, 
         venue_agrees(citation, paper),
         !paper_has_preprint_only_venue(paper),
     )
-}
-
-/// True when a source asked us to come back later instead of answering.
-fn is_transient(error: &ApiError) -> bool {
-    matches!(error, ApiError::RateLimited | ApiError::Unavailable(_))
 }
 
 /// A title match only counts when the first author is the cited one. Either
@@ -991,89 +1192,50 @@ fn same_year(citation: &super::Citation, paper: &ApiPaper) -> bool {
     }
 }
 
-/// Why a record that matched the title is not the cited work, in the reader's
-/// words; `None` when nothing speaks against it.
+/// Why a record that matched the title is not the cited work; `None` when
+/// nothing speaks against it.
 ///
 /// When both sides carry authors, the first author matches, and the title is
 /// nearly identical (`>= 92`), a year gap is attributed to a typo in the
 /// citation (minor year drift) rather than a different work.
-fn unconfirmed_reason(
+fn unconfirmed_issue(
     citation: &super::Citation,
     paper: &ApiPaper,
     title_sim: i32,
-) -> Option<String> {
+) -> Option<CitationCheckIssue> {
     if !same_first_author(citation, paper) {
-        return Some(format!(
-            "its first author is {}",
-            paper
-                .authors
-                .first()
-                .map(String::as_str)
-                .unwrap_or("unknown")
+        let author = paper
+            .authors
+            .first()
+            .map(String::as_str)
+            .unwrap_or("unknown");
+        return Some(make_issue(
+            "unconfirmed",
+            "unconfirmed_author",
+            &[
+                ("title", paper.title.clone()),
+                ("author", author.to_string()),
+            ],
+            format!(
+                "a record titled \u{201c}{}\u{201d} exists, but its first author is {author} \u{2014} the reference could not be confirmed",
+                paper.title,
+            ),
         ));
     }
     let both_have_authors = !citation.metadata.authors.is_empty() && !paper.authors.is_empty();
     if !same_year(citation, paper) && !(both_have_authors && title_sim >= 92) {
-        return Some(format!(
-            "it was published in {}",
-            paper.year.unwrap_or_default()
+        let year = paper.year.unwrap_or_default().to_string();
+        return Some(make_issue(
+            "unconfirmed",
+            "unconfirmed_year",
+            &[("title", paper.title.clone()), ("year", year.clone())],
+            format!(
+                "a record titled \u{201c}{}\u{201d} exists, but it was published in {year} \u{2014} the reference could not be confirmed",
+                paper.title,
+            ),
         ));
     }
     None
-}
-
-fn unconfirmed_note(paper: &ApiPaper, reason: String) -> String {
-    format!(
-        "a record titled \u{201c}{}\u{201d} exists, but {reason} \u{2014} the reference could not be confirmed",
-        paper.title,
-    )
-}
-
-/// Why one reference could not be resolved. A source that asked us to come
-/// back later is worth another attempt; anything else is final.
-enum ResolveFailure {
-    Transient(AppError),
-    /// A same-titled record exists, but it is not the cited work.
-    Unconfirmed(String),
-    Other(AppError),
-}
-
-/// Wait before each in-run retry of a lookup the source asked us to repeat.
-const RATE_LIMIT_BACKOFF: [std::time::Duration; 3] = [
-    std::time::Duration::from_millis(1500),
-    std::time::Duration::from_millis(4000),
-    std::time::Duration::from_millis(10_000),
-];
-
-/// Retry a throttled lookup inside the run. Filing it as a failed reference
-/// would hand the user a red "lookup failed" they can only clear by re-running
-/// the check a minute later — which is what the databases ask for anyway.
-/// Cancelling ends the retries immediately.
-async fn with_rate_limit_retry<T, F, Fut>(
-    mut lookup: F,
-    cancelled: &Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
-    backoff: &[std::time::Duration],
-) -> Result<T, ResolveFailure>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, ResolveFailure>>,
-{
-    let mut attempt = 0;
-    loop {
-        match lookup().await {
-            Err(ResolveFailure::Transient(error)) if attempt < backoff.len() => {
-                if cancelled
-                    .as_ref()
-                    .is_some_and(|is_cancelled| is_cancelled())
-                {
-                    return Err(ResolveFailure::Transient(error));
-                }
-                tokio::time::sleep(backoff[attempt]).await;
-                attempt += 1;
-            }
-            other => return other,
-        }
-    }
 }
 
 /// Fold common Latin diacritics to ASCII so "Müller" and "Muller" or
@@ -1481,32 +1643,32 @@ async fn verify_web_reference(
             citation_id: citation.id.clone(),
             status: "error".into(),
             ref_kind: Some(kind.into()),
-            issues: vec![CitationCheckIssue {
-                field: "unconfirmed".into(),
-                message: format!(
+            issues: vec![make_issue(
+                "unconfirmed",
+                "web_no_url",
+                &[("kind", kind.to_string())],
+                format!(
                     "identified as a {label} without a URL — not indexed in scholarly databases"
                 ),
-            }],
+            )],
             matched: None,
             entry_fingerprint: None,
         };
     };
 
-    let client = match crate::http::client_with(
-        std::time::Duration::from_secs(12),
-        5,
-        "Mozilla/5.0 (compatible; Agentero/1.0; +https://agentero.app)",
-    ) {
+    let client = match crate::http::shared_client() {
         Ok(c) => c,
         Err(err) => {
             return CitationCheckEntry {
                 citation_id: citation.id.clone(),
                 status: "error".into(),
                 ref_kind: Some(kind.into()),
-                issues: vec![CitationCheckIssue {
-                    field: "unconfirmed".into(),
-                    message: format!("identified as a {label}; could not check URL ({err})"),
-                }],
+                issues: vec![make_issue(
+                    "unconfirmed",
+                    "web_unreachable",
+                    &[("kind", kind.to_string()), ("detail", err.to_string())],
+                    format!("identified as a {label}; could not check URL ({err})"),
+                )],
                 matched: None,
                 entry_fingerprint: None,
             };
@@ -1516,10 +1678,14 @@ async fn verify_web_reference(
     let resp = match client
         .get(&url)
         .header(
+            reqwest::header::USER_AGENT,
+            "Mozilla/5.0 (compatible; Agentero/1.0; +https://agentero.app)",
+        )
+        .header(
             reqwest::header::ACCEPT,
             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         )
-        .timeout(std::time::Duration::from_secs(12))
+        .timeout(Duration::from_secs(12))
         .send()
         .await
     {
@@ -1529,12 +1695,14 @@ async fn verify_web_reference(
                 citation_id: citation.id.clone(),
                 status: "error".into(),
                 ref_kind: Some(kind.into()),
-                issues: vec![CitationCheckIssue {
-                    field: "unconfirmed".into(),
-                    message: format!(
+                issues: vec![make_issue(
+                    "unconfirmed",
+                    "web_unreachable",
+                    &[("kind", kind.to_string()), ("detail", err.to_string())],
+                    format!(
                         "identified as a {label}; link could not be reached automatically ({err}) — open the URL to confirm"
                     ),
-                }],
+                )],
                 matched: None,
                 entry_fingerprint: None,
             };
@@ -1562,10 +1730,12 @@ async fn verify_web_reference(
                 citation_id: citation.id.clone(),
                 status: "major".into(),
                 ref_kind: Some(kind.into()),
-                issues: vec![CitationCheckIssue {
-                    field: "url".into(),
-                    message: format!("linked {label} URL resolved to a “not found” page"),
-                }],
+                issues: vec![make_issue(
+                    "url",
+                    "web_not_found_page",
+                    &[("kind", kind.to_string())],
+                    format!("linked {label} URL resolved to a “not found” page"),
+                )],
                 matched: None,
                 entry_fingerprint: None,
             };
@@ -1600,13 +1770,18 @@ async fn verify_web_reference(
             citation_id: citation.id.clone(),
             status: "major".into(),
             ref_kind: Some(kind.into()),
-            issues: vec![CitationCheckIssue {
-                field: "url".into(),
-                message: format!(
+            issues: vec![make_issue(
+                "url",
+                "web_http_not_found",
+                &[
+                    ("kind", kind.to_string()),
+                    ("status", status.as_u16().to_string()),
+                ],
+                format!(
                     "linked {label} URL returned HTTP {} — page does not exist",
                     status.as_u16()
                 ),
-            }],
+            )],
             matched: None,
             entry_fingerprint: None,
         };
@@ -1618,13 +1793,18 @@ async fn verify_web_reference(
         citation_id: citation.id.clone(),
         status: "error".into(),
         ref_kind: Some(kind.into()),
-        issues: vec![CitationCheckIssue {
-            field: "unconfirmed".into(),
-            message: format!(
+        issues: vec![make_issue(
+            "unconfirmed",
+            "web_http_blocked",
+            &[
+                ("kind", kind.to_string()),
+                ("status", status.as_u16().to_string()),
+            ],
+            format!(
                 "identified as a {label}; link returned HTTP {} (may block automated checks) — open the URL to confirm",
                 status.as_u16()
             ),
-        }],
+        )],
         matched: None,
         entry_fingerprint: None,
     }
@@ -1973,13 +2153,18 @@ fn compare_citation(
         let prefix_match = is_subtitle_prefix(&local_key, &remote_key)
             || (basis == MatchBasis::Doi && is_record_truncated_subtitle(local, &paper.title));
         if sim < threshold && !prefix_match {
-            issues.push(CitationCheckIssue {
-                field: "title".into(),
-                message: format!(
+            issues.push(make_issue(
+                "title",
+                "title_mismatch",
+                &[
+                    ("local", local.to_string()),
+                    ("record", paper.title.clone()),
+                ],
+                format!(
                     "cited title “{local}” differs from the record “{}”",
                     paper.title
                 ),
-            });
+            ));
         }
     }
 
@@ -1989,10 +2174,12 @@ fn compare_citation(
     let remote_year = paper.year.filter(|y| (1900..=2100).contains(y));
     if let (Some(local), Some(remote)) = (m.year, remote_year) {
         if (local - remote).abs() >= 2 {
-            issues.push(CitationCheckIssue {
-                field: "year".into(),
-                message: format!("cited year {local}, record year {remote}"),
-            });
+            issues.push(make_issue(
+                "year",
+                "year_mismatch",
+                &[("local", local.to_string()), ("record", remote.to_string())],
+                format!("cited year {local}, record year {remote}"),
+            ));
         }
     }
 
@@ -2006,10 +2193,12 @@ fn compare_citation(
             .filter(|s| !s.is_empty()),
     ) {
         if !same_venue(local, remote) {
-            issues.push(CitationCheckIssue {
-                field: "venue".into(),
-                message: format!("cited venue “{local}”, record venue “{remote}”"),
-            });
+            issues.push(make_issue(
+                "venue",
+                "venue_mismatch",
+                &[("local", local.to_string()), ("record", remote.to_string())],
+                format!("cited venue “{local}”, record venue “{remote}”"),
+            ));
         }
     }
 
@@ -2029,10 +2218,12 @@ fn compare_citation(
                 .is_some_and(|raw| raw_leads_with_author(raw, remote));
             if !raw_confirms_remote {
                 first_author_ok = false;
-                issues.push(CitationCheckIssue {
-                    field: "authors".into(),
-                    message: format!("cited first author “{local}”, record “{remote}”"),
-                });
+                issues.push(make_issue(
+                    "authors",
+                    "first_author_mismatch",
+                    &[("local", local.to_string()), ("record", remote.to_string())],
+                    format!("cited first author “{local}”, record “{remote}”"),
+                ));
             }
         }
     }
@@ -2055,10 +2246,12 @@ fn compare_citation(
                     .any(|remote| authors_match_person(cited, remote))
             })
         {
-            issues.push(CitationCheckIssue {
-                field: "authors".into(),
-                message: "cited co-authors do not match the authoritative author list".into(),
-            });
+            issues.push(make_issue(
+                "authors",
+                "coauthors_mismatch",
+                &[],
+                "cited co-authors do not match the authoritative author list".into(),
+            ));
         }
     }
 
@@ -2086,19 +2279,21 @@ fn compare_citation(
         if local != remote {
             if basis != MatchBasis::Doi && !is_version_doi_pair(&local, &remote) {
                 major = true;
-                issues.push(CitationCheckIssue {
-                    field: "doi".into(),
-                    message: format!(
+                issues.push(make_issue(
+                    "doi",
+                    "doi_conflict",
+                    &[("local", local.clone()), ("record", remote.clone())],
+                    format!(
                         "cited DOI {local}, but the matched record has {remote} — likely a different paper"
                     ),
-                });
+                ));
             } else if doi_explicitly_cited {
-                issues.push(CitationCheckIssue {
-                    field: "doi".into(),
-                    message: format!(
-                        "cited DOI {local}, record DOI {remote} (arXiv vs published version)"
-                    ),
-                });
+                issues.push(make_issue(
+                    "doi",
+                    "doi_version",
+                    &[("local", local.clone()), ("record", remote.clone())],
+                    format!("cited DOI {local}, record DOI {remote} (arXiv vs published version)"),
+                ));
             }
         }
     }
@@ -2158,53 +2353,57 @@ fn is_record_truncated_subtitle(local: &str, remote: &str) -> bool {
     !head_key.is_empty() && head_key == remote_key
 }
 
-fn not_found_entry(citation: &super::Citation) -> CitationCheckEntry {
+fn not_found_entry(
+    citation: &super::Citation,
+    checked: &[&str],
+    throttled: &[&str],
+) -> CitationCheckEntry {
     let ref_kind = classify_reference_kind(citation, None);
+    let checked_names = if checked.is_empty() {
+        "Crossref, OpenAlex, arXiv, Semantic Scholar".to_string()
+    } else {
+        join_source_names(checked)
+    };
+    let issue = if throttled.is_empty() {
+        make_issue(
+            "not-found",
+            "not_found",
+            &[("checked", checked_names.clone())],
+            format!(
+                "no matching record found in {checked_names} — possibly a hallucinated or misspelled reference"
+            ),
+        )
+    } else {
+        let throttled_names = join_source_names(throttled);
+        make_issue(
+            "not-found",
+            "not_found_partial",
+            &[
+                ("checked", checked_names.clone()),
+                ("throttled", throttled_names.clone()),
+            ],
+            format!(
+                "no matching record found in {checked_names} ({throttled_names} temporarily rate-limited) — verify this reference"
+            ),
+        )
+    };
     CitationCheckEntry {
         citation_id: citation.id.clone(),
         status: "major".to_string(),
         ref_kind: Some(ref_kind.to_string()),
-        issues: vec![CitationCheckIssue {
-            field: "not-found".into(),
-            message:
-                "no matching record found in OpenAlex, Crossref, arXiv or Semantic Scholar — possibly a hallucinated reference"
-                    .into(),
-        }],
+        issues: vec![issue],
         matched: None,
         entry_fingerprint: None,
     }
 }
 
-fn failure_entry(citation: &super::Citation, failure: ResolveFailure) -> CitationCheckEntry {
-    let ref_kind = classify_reference_kind(citation, None);
-    match failure {
-        ResolveFailure::Unconfirmed(note) => CitationCheckEntry {
-            citation_id: citation.id.clone(),
-            status: "error".to_string(),
-            ref_kind: Some(ref_kind.to_string()),
-            issues: vec![CitationCheckIssue {
-                field: "unconfirmed".into(),
-                message: note,
-            }],
-            matched: None,
-            entry_fingerprint: None,
-        },
-        ResolveFailure::Transient(err) | ResolveFailure::Other(err) => {
-            error_entry(citation, err.to_string())
-        }
-    }
-}
-
-fn error_entry(citation: &super::Citation, message: String) -> CitationCheckEntry {
+fn issue_error_entry(citation: &super::Citation, issue: CitationCheckIssue) -> CitationCheckEntry {
     let ref_kind = classify_reference_kind(citation, None);
     CitationCheckEntry {
         citation_id: citation.id.clone(),
         status: "error".to_string(),
         ref_kind: Some(ref_kind.to_string()),
-        issues: vec![CitationCheckIssue {
-            field: "error".into(),
-            message,
-        }],
+        issues: vec![issue],
         matched: None,
         entry_fingerprint: None,
     }
@@ -2233,17 +2432,15 @@ fn resolve_targets(
     citations: &[super::Citation],
     previous: Option<&CitationCheckSidecar>,
     retry_failed_only: bool,
-) -> std::collections::HashSet<String> {
-    let all = || -> std::collections::HashSet<String> {
-        citations.iter().map(|c| c.id.clone()).collect()
-    };
+) -> HashSet<String> {
+    let all = || -> HashSet<String> { citations.iter().map(|c| c.id.clone()).collect() };
     if !retry_failed_only {
         return all();
     }
     let Some(previous) = previous else {
         return all();
     };
-    let prev_by_id: std::collections::HashMap<&str, &CitationCheckEntry> = previous
+    let prev_by_id: HashMap<&str, &CitationCheckEntry> = previous
         .entries
         .iter()
         .map(|entry| (entry.citation_id.as_str(), entry))
@@ -2266,13 +2463,57 @@ fn resolve_targets(
         .collect()
 }
 
+struct IncrementalBuffer {
+    by_id: HashMap<String, CitationCheckEntry>,
+    unsaved: usize,
+    last_flush: Instant,
+}
+
+fn persist_snapshot(
+    project: &super::source::AuditProject,
+    vault: &Path,
+    target_rel: &str,
+    ordered_ids: &[String],
+    by_id: &HashMap<String, CitationCheckEntry>,
+) -> Result<CitationCheckSidecar, AppError> {
+    let _lock = project.lock()?;
+    let latest_project =
+        super::source::AuditProject::resolve(vault, target_rel).unwrap_or_else(|_| project.clone());
+    let latest_cite = latest_project.cite_sidecar();
+    let latest_fps: HashMap<String, String> = latest_cite
+        .citations
+        .iter()
+        .map(|c| (c.id.clone(), citation_fingerprint(c)))
+        .collect();
+
+    let mut merged_entries: Vec<CitationCheckEntry> = Vec::with_capacity(by_id.len());
+    for id in ordered_ids {
+        if let Some(entry) = by_id.get(id) {
+            if latest_fps
+                .get(&entry.citation_id)
+                .is_some_and(|cur_fp| entry.entry_fingerprint.as_deref() == Some(cur_fp.as_str()))
+            {
+                merged_entries.push(entry.clone());
+            }
+        }
+    }
+    let summary = summarize(&merged_entries);
+    let sidecar = CitationCheckSidecar {
+        schema_version: CHECK_SCHEMA_VERSION,
+        generated_at: crate::time::now_rfc3339_millis(),
+        summary,
+        entries: merged_entries,
+    };
+    write_check_sidecar(&project.sidecar_path(), &sidecar)?;
+    Ok(sidecar)
+}
+
 /// Check every reference of a writing target (`.tex` project or standalone `.bib`)
-/// against scholarly databases and web URLs, persisting verdicts under
-/// `{vault}/.agentero/writing-audit/<key>/citation-audit.json`.
+/// against scholarly databases and web URLs, persisting verdicts incrementally
+/// under `{vault}/.agentero/writing-audit/<key>/citation-audit.json`.
 ///
-/// Unrelated `.tex` edits during the run never discard tier-1 results; at merge
-/// time we re-read the current bibliography under the per-target lock and keep
-/// every verdict whose entry fingerprint still matches disk.
+/// Unrelated `.tex` edits during the run never discard results, and cancelling
+/// mid-run preserves every entry already verified on disk.
 pub async fn check_citations(
     vault: &Path,
     target_rel: &str,
@@ -2284,38 +2525,73 @@ pub async fn check_citations(
     let out_path = project.sidecar_path();
     let previous = read_check_sidecar(&out_path);
     let targets = resolve_targets(&cite.citations, previous.as_ref(), retry_failed_only);
-    let previous_by_id: std::collections::HashMap<&str, &CitationCheckEntry> = previous
-        .as_ref()
+    let previous_by_id: HashMap<String, CitationCheckEntry> = previous
         .map(|sidecar| {
             sidecar
                 .entries
-                .iter()
-                .map(|entry| (entry.citation_id.as_str(), entry))
+                .into_iter()
+                .map(|entry| (entry.citation_id.clone(), entry))
                 .collect()
         })
         .unwrap_or_default();
-    let total = cite.citations.len();
-    let done = AtomicUsize::new(0);
-    let done_counter = &done;
-    let cancelled_seen = std::sync::atomic::AtomicBool::new(false);
-    let cancelled_flag = &cancelled_seen;
+
+    let citations = cite.citations;
+    let total = citations.len();
+    let ordered_ids: Vec<String> = citations.iter().map(|c| c.id.clone()).collect();
+
     let cancelled_hook = hooks.cancelled.clone();
     let progress_hook = hooks.progress.clone();
-    let citations = cite.citations.clone();
-    let entries: Vec<CitationCheckEntry> = stream::iter(citations)
+
+    // Seed incremental persistence with untouched reused entries so partial
+    // flushes never erase previously verified citations.
+    let mut initial_map: HashMap<String, CitationCheckEntry> = HashMap::new();
+    for citation in &citations {
+        if !targets.contains(&citation.id) {
+            if let Some(prev) = previous_by_id.get(&citation.id) {
+                let mut entry = prev.clone();
+                if entry.entry_fingerprint.is_none() {
+                    entry.entry_fingerprint = Some(citation_fingerprint(citation));
+                }
+                initial_map.insert(citation.id.clone(), entry);
+            }
+        }
+    }
+
+    // Batch-prefetch all target arXiv IDs in 1–2 Atom calls before streaming.
+    let arxiv_cache = Arc::new(prefetch_arxiv_ids(&citations, &targets, &cancelled_hook).await);
+
+    let buffer = Arc::new(Mutex::new(IncrementalBuffer {
+        by_id: initial_map,
+        unsaved: 0,
+        last_flush: Instant::now(),
+    }));
+    let done = AtomicUsize::new(0);
+    let done_counter = &done;
+    let cancelled_seen = AtomicBool::new(false);
+    let cancelled_flag = &cancelled_seen;
+    let vault_buf = vault.to_path_buf();
+    let target_owned = target_rel.to_string();
+
+    let _entries: Vec<()> = stream::iter(citations)
         .map(|citation| {
             let cancelled_hook = cancelled_hook.clone();
             let progress_hook = progress_hook.clone();
+            let arxiv_cache = arxiv_cache.clone();
+            let buffer = buffer.clone();
+            let project_ref = &project;
+            let vault_ref = &vault_buf;
+            let target_ref = &target_owned;
+            let ordered_ref = &ordered_ids;
             let fp = citation_fingerprint(&citation);
             let reused = if targets.contains(&citation.id) {
                 None
             } else {
-                previous_by_id.get(citation.id.as_str()).copied().cloned()
+                previous_by_id.get(&citation.id).cloned()
             };
             async move {
                 if cancelled_hook.as_ref().is_some_and(|cancelled| cancelled()) {
                     cancelled_flag.store(true, Ordering::Relaxed);
-                    return error_entry(&citation, "cancelled".into());
+                    return;
                 }
                 let mut entry = match reused {
                     Some(entry) => entry,
@@ -2324,98 +2600,82 @@ pub async fn check_citations(
                         if is_web_resource_kind(initial_kind) && citation_url(&citation).is_some() {
                             verify_web_reference(&citation, initial_kind).await
                         } else {
-                            match with_rate_limit_retry(
-                                || resolve_reference(&citation),
-                                &cancelled_hook,
-                                &RATE_LIMIT_BACKOFF,
-                            )
-                            .await
+                            match resolve_reference(&citation, &arxiv_cache, &cancelled_hook).await
                             {
-                                Ok(Some((paper, source, basis))) => {
+                                ResolveOutcome::Matched(paper, source, basis) => {
                                     compare_citation(&citation, &paper, source, basis)
                                 }
-                                Ok(None) => {
+                                ResolveOutcome::NotFound { checked, throttled } => {
                                     if is_web_resource_kind(initial_kind) {
                                         verify_web_reference(&citation, initial_kind).await
                                     } else if let Some(url_kind) = web_kind_from_url(&citation) {
                                         verify_web_reference(&citation, url_kind).await
                                     } else {
-                                        not_found_entry(&citation)
+                                        not_found_entry(&citation, &checked, &throttled)
                                     }
                                 }
-                                Err(failure) => failure_entry(&citation, failure),
+                                ResolveOutcome::Unconfirmed(issue)
+                                | ResolveOutcome::Failed(issue) => {
+                                    issue_error_entry(&citation, issue)
+                                }
                             }
                         }
                     }
                 };
+                if cancelled_hook.as_ref().is_some_and(|cancelled| cancelled()) {
+                    cancelled_flag.store(true, Ordering::Relaxed);
+                }
                 if entry.entry_fingerprint.is_none() {
                     entry.entry_fingerprint = Some(fp);
                 }
+
+                let snapshot_to_flush = {
+                    let mut guard = buffer.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.by_id.insert(entry.citation_id.clone(), entry);
+                    guard.unsaved += 1;
+                    if guard.unsaved >= INCREMENTAL_FLUSH_EVERY
+                        || guard.last_flush.elapsed() >= INCREMENTAL_FLUSH_INTERVAL
+                    {
+                        guard.unsaved = 0;
+                        guard.last_flush = Instant::now();
+                        Some(guard.by_id.clone())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(snapshot) = snapshot_to_flush {
+                    let _ = persist_snapshot(
+                        project_ref,
+                        vault_ref,
+                        target_ref,
+                        ordered_ref,
+                        &snapshot,
+                    );
+                }
+
                 let done_now = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(progress) = progress_hook.as_ref() {
                     progress(done_now, total);
                 }
-                entry
             }
         })
         .buffer_unordered(RESOLVE_CONCURRENCY)
         .collect()
         .await;
-    drop(previous_by_id);
+
+    // Always persist whatever completed before checking cancellation so partial
+    // runs resume cleanly instead of throwing away verified entries.
+    let final_map = buffer
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .by_id
+        .clone();
+    let sidecar = persist_snapshot(&project, vault, target_rel, &ordered_ids, &final_map)?;
 
     if cancelled_seen.load(Ordering::Relaxed) || cancelled_hook.as_ref().is_some_and(|f| f()) {
         return Err(AppError::domain("cancelled", "citation check cancelled"));
     }
 
-    // Lock only around the fast read-merge-write so tier 1 and tier 2 never
-    // overwrite each other, and drop any entry whose `.bib` metadata changed
-    // mid-run without discarding the rest of the bibliography.
-    let _lock = project.lock()?;
-    let latest_project = super::source::AuditProject::resolve(vault, target_rel).unwrap_or(project);
-    let latest_cite = latest_project.cite_sidecar();
-    let latest_fps: std::collections::HashMap<String, String> = latest_cite
-        .citations
-        .iter()
-        .map(|c| (c.id.clone(), citation_fingerprint(c)))
-        .collect();
-    let merged_entries: Vec<CitationCheckEntry> = entries
-        .into_iter()
-        .filter(|entry| {
-            latest_fps
-                .get(&entry.citation_id)
-                .is_some_and(|cur_fp| entry.entry_fingerprint.as_deref() == Some(cur_fp.as_str()))
-        })
-        .collect();
-    let summary = summarize(&merged_entries);
-
-    let (claims, claim_summary) = match load_check_sidecar(&out_path)? {
-        Some(previous) => {
-            let kept: Vec<ClaimCheckEntry> = previous
-                .claims
-                .iter()
-                .filter(|claim| latest_fps.contains_key(&claim.citation_id))
-                .cloned()
-                .collect();
-            let claim_summary = if kept.len() == previous.claims.len() {
-                previous.claim_summary.clone()
-            } else if kept.is_empty() {
-                None
-            } else {
-                Some(summarize_claim_entries(&kept))
-            };
-            (kept, claim_summary)
-        }
-        None => (Vec::new(), None),
-    };
-    let sidecar = CitationCheckSidecar {
-        schema_version: CHECK_SCHEMA_VERSION,
-        generated_at: crate::time::now_rfc3339_millis(),
-        summary,
-        entries: merged_entries,
-        claims,
-        claim_summary,
-    };
-    write_check_sidecar(&out_path, &sidecar)?;
     Ok(sidecar)
 }
 
@@ -2840,53 +3100,6 @@ mod tests {
     }
 
     #[test]
-    fn merge_claims_creates_a_sidecar_and_keeps_tier1_entries() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join(super::super::AUDIT_SIDECAR_FILE);
-        let claim = ClaimCheckEntry {
-            claim_id: "claim-1".into(),
-            sentence: "X improves Y [doe2020].".into(),
-            citation_id: "cite-doe2020".into(),
-            verdict: "supported".into(),
-            rationale: Some("The cited paper directly reports the gain.".into()),
-            evidence: Some("verbatim passage".into()),
-            evidence_source: Some("library".into()),
-            evidence_path: None,
-            evidence_fingerprint: None,
-            path: "thesis/demo/main.tex".into(),
-            line: 12,
-        };
-        let summary = ClaimCheckSummary {
-            total: 1,
-            supported: 1,
-            ..Default::default()
-        };
-
-        // Tier 1 never ran: the verdicts must still persist.
-        let created =
-            merge_claims_into_sidecar(&path, vec![claim.clone()], &summary).expect("create");
-        assert!(created.entries.is_empty());
-        assert_eq!(created.claims, vec![claim.clone()]);
-        assert_eq!(created.claim_summary, Some(summary.clone()));
-
-        // A tier-1 sidecar written afterwards keeps its entries.
-        let mut tier1 = created.clone();
-        tier1.entries = vec![CitationCheckEntry {
-            citation_id: "cite-doe2020".into(),
-            status: "verified".into(),
-            ref_kind: None,
-            issues: Vec::new(),
-            matched: None,
-            entry_fingerprint: None,
-        }];
-        write_check_sidecar(&path, &tier1).expect("write tier 1");
-        let merged =
-            merge_claims_into_sidecar(&path, vec![claim.clone()], &summary).expect("merge");
-        assert_eq!(merged.entries.len(), 1);
-        assert_eq!(merged.claims, vec![claim]);
-    }
-
-    #[test]
     fn retry_targets_unsettled_and_edited_references() {
         let citations = vec![
             citation("a", "A", Some(2020), None, None),
@@ -2925,8 +3138,6 @@ mod tests {
                     entry_fingerprint: Some(citation_fingerprint(&old_d)),
                 },
             ],
-            claims: Vec::new(),
-            claim_summary: None,
         };
 
         // A full run resolves everything.
@@ -2943,66 +3154,82 @@ mod tests {
         assert_eq!(resolve_targets(&citations, None, true).len(), 4);
     }
 
+    #[test]
+    fn classify_unresolved_settles_crossref_plus_arxiv_under_anonymous_throttling() {
+        let mut report = SourceReport::default();
+        report.note_clean("crossref");
+        report.note_clean("arxiv");
+        report.note_throttled("openalex");
+        report.note_throttled("s2");
+
+        match classify_unresolved(&report) {
+            ResolveOutcome::NotFound { checked, throttled } => {
+                assert_eq!(checked, vec!["crossref", "arxiv"]);
+                assert_eq!(throttled, vec!["openalex", "s2"]);
+            }
+            _ => panic!("expected NotFound when Crossref and arXiv both answered cleanly"),
+        }
+
+        // If Crossref itself failed and only arXiv answered, keep it retryable.
+        let mut outage = SourceReport::default();
+        outage.note_error("crossref", ApiError::Network("connection timed out".into()));
+        outage.note_clean("arxiv");
+        outage.note_throttled("openalex");
+        match classify_unresolved(&outage) {
+            ResolveOutcome::Failed(issue) => {
+                assert_eq!(issue.code.as_deref(), Some("lookup_network"));
+            }
+            _ => panic!("expected retryable network failure when Crossref failed"),
+        }
+
+        // If every source was rate-limited, report rate_limited.
+        let mut all_429 = SourceReport::default();
+        all_429.note_throttled("crossref");
+        all_429.note_throttled("openalex");
+        all_429.note_throttled("s2");
+        match classify_unresolved(&all_429) {
+            ResolveOutcome::Failed(issue) => {
+                assert_eq!(issue.code.as_deref(), Some("lookup_rate_limited"));
+                assert_eq!(
+                    issue.params.get("sources").map(String::as_str),
+                    Some("Crossref, OpenAlex, Semantic Scholar")
+                );
+            }
+            _ => panic!("expected rate-limited error"),
+        }
+    }
+
     #[tokio::test]
-    async fn rate_limited_lookups_are_retried_before_they_fail() {
+    async fn crossref_micro_retry_recovers_single_glitch_without_retrying_404() {
         let calls = AtomicUsize::new(0);
-        let backoff = [
-            std::time::Duration::from_millis(1),
-            std::time::Duration::from_millis(1),
-        ];
-        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+        let ok = crossref_with_micro_retry(
             || {
-                let attempt = calls.fetch_add(1, Ordering::Relaxed);
+                let n = calls.fetch_add(1, Ordering::Relaxed);
                 async move {
-                    if attempt < 2 {
-                        Err(ResolveFailure::Transient(AppError::message("429")))
+                    if n == 0 {
+                        Err(ApiError::RateLimited)
                     } else {
-                        Ok(())
+                        Ok(42)
                     }
                 }
             },
             &None,
-            &backoff,
         )
         .await;
-        assert!(result.is_ok());
-        assert_eq!(calls.load(Ordering::Relaxed), 3);
-    }
+        assert_eq!(ok.unwrap(), 42);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
 
-    #[tokio::test]
-    async fn a_cancelled_run_stops_retrying() {
-        let calls = AtomicUsize::new(0);
-        let cancelled: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>> =
-            Some(std::sync::Arc::new(|| true));
-        let backoff = [std::time::Duration::from_millis(1)];
-        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
+        let calls_404 = AtomicUsize::new(0);
+        let err = crossref_with_micro_retry(
             || {
-                calls.fetch_add(1, Ordering::Relaxed);
-                async { Err(ResolveFailure::Transient(AppError::message("429"))) }
-            },
-            &cancelled,
-            &backoff,
-        )
-        .await;
-        assert!(result.is_err());
-        assert_eq!(calls.load(Ordering::Relaxed), 1);
-    }
-
-    #[tokio::test]
-    async fn a_final_failure_is_not_retried() {
-        let calls = AtomicUsize::new(0);
-        let backoff = [std::time::Duration::from_millis(1)];
-        let result: Result<(), ResolveFailure> = with_rate_limit_retry(
-            || {
-                calls.fetch_add(1, Ordering::Relaxed);
-                async { Err(ResolveFailure::Other(AppError::message("network"))) }
+                calls_404.fetch_add(1, Ordering::Relaxed);
+                async { Err::<i32, _>(ApiError::NotFound) }
             },
             &None,
-            &backoff,
         )
         .await;
-        assert!(result.is_err());
-        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert!(matches!(err, Err(ApiError::NotFound)));
+        assert_eq!(calls_404.load(Ordering::Relaxed), 1);
     }
 
     #[test]

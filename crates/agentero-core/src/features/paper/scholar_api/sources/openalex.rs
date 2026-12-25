@@ -70,7 +70,7 @@ impl OpenAlexApi {
 
     /// Lightweight singleton citation lookup by DOI (free tier on OpenAlex).
     pub async fn fetch_citation_count_by_doi(&self, doi: &str) -> Result<Option<i64>, ApiError> {
-        let doi = doi.trim();
+        let doi = strip_doi_url(doi);
         if doi.is_empty() {
             return Ok(None);
         }
@@ -117,12 +117,18 @@ impl OpenAlexApi {
 
 fn strip_doi_url(raw: &str) -> &str {
     let s = raw.trim();
-    s.strip_prefix("https://doi.org/")
-        .or_else(|| s.strip_prefix("http://doi.org/"))
-        .or_else(|| s.strip_prefix("https://dx.doi.org/"))
-        .or_else(|| s.strip_prefix("http://dx.doi.org/"))
-        .unwrap_or(s)
-        .trim()
+    for prefix in [
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ] {
+        if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            return s[prefix.len()..].trim();
+        }
+    }
+    s
 }
 
 fn parse_batch_citation_counts(value: &Value) -> HashMap<String, i64> {
@@ -177,9 +183,13 @@ impl AcademicApi for OpenAlexApi {
 }
 
 async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
+    let bare = strip_doi_url(doi);
+    if bare.is_empty() {
+        return Err(ApiError::NotFound);
+    }
     let url = format!(
         "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
-        urlencoding::encode(doi.trim()),
+        urlencoding::encode(bare),
         env_mailto(),
         env_api_key_suffix()
     );

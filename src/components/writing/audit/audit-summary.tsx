@@ -3,14 +3,9 @@ import {
 	CircleAlert,
 	CircleCheck,
 	CircleDashed,
-	CircleHelp,
 	CircleSlash,
-	CircleX,
 	Copy,
-	FileQuestion,
 	LoaderCircle,
-	Lock,
-	MessageSquareCheck,
 	RotateCcw,
 	ShieldCheck,
 	TriangleAlert,
@@ -30,10 +25,7 @@ import {
 import type { JobSnapshot } from "@/generated/bindings";
 import { cn } from "@/lib/core/utils";
 import { requestJobCancel } from "@/lib/jobs/job-center";
-import type {
-	CitationCheckSidecar,
-	CitationClaimEntry,
-} from "@/lib/writing/citation-audit";
+import type { CitationCheckSidecar } from "@/lib/writing/citation-audit";
 
 /** Keyboard focus ring for bare interactive controls inside the audit pane. */
 export const AUDIT_FOCUS_RING =
@@ -46,18 +38,6 @@ export type CheckStatusFilter =
 	| "major"
 	| "error"
 	| "unchecked";
-
-export type ClaimVerdict = CitationClaimEntry["verdict"];
-
-/** Verdict filter chips ordered to surface actionable issues first. */
-export const CLAIM_VERDICT_ORDER: readonly ClaimVerdict[] = [
-	"contradicted",
-	"inconclusive",
-	"paywalled",
-	"no-text",
-	"error",
-	"supported",
-] as const;
 
 type BarSegment = {
 	key: string;
@@ -114,19 +94,15 @@ function useFlashFlag(durationMs: number): [boolean, () => void] {
 	return [active, trigger];
 }
 
-/** Compact launcher shown when bibliography entries have not been checked yet. */
+/** Compact launcher shown before the bibliography has been checked. */
 export function AuditLauncherCard({
 	checking,
-	claimChecking,
 	standaloneBib = false,
 	onRunCheck,
-	onRunClaims,
 }: {
 	checking: boolean;
-	claimChecking: boolean;
 	standaloneBib?: boolean;
 	onRunCheck: () => void;
-	onRunClaims: () => void;
 }) {
 	const { t } = useTranslation("citationAudit");
 	return (
@@ -144,12 +120,12 @@ export function AuditLauncherCard({
 					</p>
 				</div>
 			</div>
-			<div className="mt-2 flex items-center gap-1.5">
+			<div className="mt-2">
 				<Button
 					type="button"
 					size="sm"
 					variant="secondary"
-					className="h-7 flex-1 gap-1.5 text-xs"
+					className="h-7 w-full gap-1.5 text-xs"
 					disabled={checking}
 					onClick={onRunCheck}
 				>
@@ -160,25 +136,12 @@ export function AuditLauncherCard({
 					)}
 					{t("auditStart")}
 				</Button>
-				{!standaloneBib ? (
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-						disabled={claimChecking}
-						onClick={onRunClaims}
-					>
-						<MessageSquareCheck className="size-3.5" aria-hidden />
-						{t("claims")}
-					</Button>
-				) : null}
 			</div>
 		</div>
 	);
 }
 
-/** Progress and cancel strip for an active Tier-1 or Tier-2 audit job. */
+/** Progress and cancel strip for an active bibliography check job. */
 export function AuditProgressStrip({
 	job,
 	label,
@@ -233,9 +196,10 @@ export function AuditProgressStrip({
 	);
 }
 
-/** Tier-1 bibliography health dashboard + verdict filter pills. */
+/** Bibliography health dashboard + verdict filter pills. */
 export function ReferenceAuditSummaryCard({
 	summary,
+	totalCitations,
 	visibleCount,
 	active,
 	checkedAt,
@@ -247,10 +211,11 @@ export function ReferenceAuditSummaryCard({
 	onExportReport,
 }: {
 	summary: CitationCheckSidecar["summary"];
+	totalCitations: number;
 	visibleCount: number;
 	active: CheckStatusFilter;
 	checkedAt: string;
-	/** Count of actual retryable lookup failures (excludes unconfirmed author mismatches). */
+	/** Count of actual retryable lookup failures (excludes unconfirmed author/year mismatches). */
 	retryableFailedCount: number;
 	running: boolean;
 	onSelect: (next: CheckStatusFilter) => void;
@@ -261,15 +226,12 @@ export function ReferenceAuditSummaryCard({
 	const { t } = useTranslation("citationAudit");
 	const [exported, flashExported] = useFlashFlag(1600);
 
+	const total = Math.max(totalCitations, summary.total);
 	const unchecked = Math.max(
 		0,
-		summary.total -
-			summary.verified -
-			summary.minor -
-			summary.major -
-			summary.failed,
+		total - summary.verified - summary.minor - summary.major - summary.failed,
 	);
-	const allVerified = summary.total > 0 && summary.verified === summary.total;
+	const allVerified = total > 0 && summary.verified === total;
 
 	const chips: {
 		id: Exclude<CheckStatusFilter, "all">;
@@ -344,10 +306,10 @@ export function ReferenceAuditSummaryCard({
 				)}
 				<span className="truncate font-medium text-xs tabular-nums text-foreground">
 					{allVerified
-						? t("checkAllVerified", { count: summary.total })
+						? t("checkAllVerified", { count: total })
 						: t("checkVerifiedRatio", {
 								verified: summary.verified,
-								total: summary.total,
+								total,
 							})}
 				</span>
 				{checkedAt ? (
@@ -401,7 +363,7 @@ export function ReferenceAuditSummaryCard({
 
 			<div className="mt-2">
 				<SegmentedHealthBar
-					total={summary.total}
+					total={total}
 					segments={[
 						{
 							key: "verified",
@@ -464,7 +426,7 @@ export function ReferenceAuditSummaryCard({
 						<span className="tabular-nums">
 							{t("checkVisible", {
 								count: visibleCount,
-								total: summary.total,
+								total,
 							})}
 						</span>
 						<X className="size-3" aria-hidden />
@@ -488,269 +450,6 @@ export function ReferenceAuditSummaryCard({
 						{t("checkRetryFailed")}
 					</button>
 				</div>
-			) : null}
-		</div>
-	);
-}
-
-const CLAIM_PILL_STYLE: Record<
-	ClaimVerdict,
-	{ icon: typeof CircleCheck; iconClass: string; activeClass: string }
-> = {
-	supported: {
-		icon: CircleCheck,
-		iconClass: "text-success-ink",
-		activeClass: "border-success-border bg-success-surface text-success-ink",
-	},
-	contradicted: {
-		icon: CircleX,
-		iconClass: "text-destructive-ink",
-		activeClass:
-			"border-destructive-border bg-destructive-surface text-destructive-ink",
-	},
-	inconclusive: {
-		icon: CircleHelp,
-		iconClass: "text-warning-ink",
-		activeClass: "border-warning-border bg-warning-surface text-warning-ink",
-	},
-	paywalled: {
-		icon: Lock,
-		iconClass: "text-warning-ink",
-		activeClass: "border-warning-border bg-warning-surface text-warning-ink",
-	},
-	"no-text": {
-		icon: FileQuestion,
-		iconClass: "text-muted-foreground",
-		activeClass: "border-(--hairline-strong) bg-muted text-foreground",
-	},
-	error: {
-		icon: CircleAlert,
-		iconClass: "text-muted-foreground",
-		activeClass: "border-(--hairline-strong) bg-muted text-foreground",
-	},
-};
-
-/** Tier-2 claim entailment health card + interactive verdict filters. */
-export function ClaimAuditSummaryCard({
-	total,
-	counts,
-	active,
-	scopedTitle,
-	running,
-	onSelect,
-	onClearScope,
-	onRetryUnsettled,
-	onRecheckAll,
-	onExportReport,
-}: {
-	total: number;
-	counts: Map<string, number>;
-	active: string;
-	scopedTitle?: string;
-	running: boolean;
-	onSelect: (verdict: string) => void;
-	onClearScope: () => void;
-	onRetryUnsettled: () => void;
-	onRecheckAll: () => void;
-	onExportReport: () => Promise<boolean>;
-}) {
-	const { t } = useTranslation("citationAudit");
-	const [exported, flashExported] = useFlashFlag(1600);
-
-	const supported = counts.get("supported") ?? 0;
-	const contradicted = counts.get("contradicted") ?? 0;
-	const inconclusive = counts.get("inconclusive") ?? 0;
-	const paywalled = counts.get("paywalled") ?? 0;
-	const noText = counts.get("no-text") ?? 0;
-	const failed = counts.get("error") ?? 0;
-	const unsettledCount = paywalled + noText + failed;
-
-	return (
-		<div className="apple-card-surface mb-2 p-2.5">
-			{scopedTitle ? (
-				<div className="mb-2 flex items-center gap-1.5 rounded-lg border border-brand-border bg-brand-surface px-2 py-1 text-caption leading-4">
-					<span className="truncate font-medium text-foreground">
-						{t("claimsOnlyCitation", { title: scopedTitle })}
-					</span>
-					<button
-						type="button"
-						className={cn(
-							AUDIT_FOCUS_RING,
-							"ml-auto inline-flex shrink-0 items-center gap-0.5 text-brand-ink hover:underline",
-						)}
-						onClick={onClearScope}
-					>
-						{t("checkShowAll")}
-						<X className="size-3" aria-hidden />
-					</button>
-				</div>
-			) : null}
-
-			<div className="flex items-center gap-1.5">
-				{contradicted > 0 ? (
-					<CircleX
-						className="size-3.5 shrink-0 text-destructive-ink"
-						aria-hidden
-					/>
-				) : supported === total && total > 0 ? (
-					<CircleCheck
-						className="size-3.5 shrink-0 text-success-ink"
-						aria-hidden
-					/>
-				) : (
-					<MessageSquareCheck
-						className="size-3.5 shrink-0 text-brand-ink"
-						aria-hidden
-					/>
-				)}
-				<span className="truncate font-medium text-xs tabular-nums text-foreground">
-					{t("claimsSupportedRatio", { supported, total })}
-				</span>
-				<span className="ml-auto flex shrink-0 items-center gap-0.5">
-					{unsettledCount > 0 ? (
-						<button
-							type="button"
-							disabled={running}
-							className={cn(
-								AUDIT_FOCUS_RING,
-								"mr-0.5 rounded-md border border-(--hairline) bg-muted/50 px-1.5 py-0.5 text-micro font-medium text-foreground transition-colors duration-(--motion-duration-micro) hover:bg-muted disabled:opacity-50",
-							)}
-							onClick={onRetryUnsettled}
-						>
-							{t("claimsRetryMissing")}
-						</button>
-					) : null}
-					<TooltipProvider delayDuration={250}>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<QuietIconButton
-									aria-label={t("auditExport")}
-									onClick={() => {
-										void onExportReport().then((ok) => {
-											if (ok) flashExported();
-										});
-									}}
-								>
-									{exported ? (
-										<Check className="size-3 text-success-ink" aria-hidden />
-									) : (
-										<Copy className="size-3" aria-hidden />
-									)}
-								</QuietIconButton>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								{exported ? t("auditExportDone") : t("auditExport")}
-							</TooltipContent>
-						</Tooltip>
-					</TooltipProvider>
-					<TooltipProvider delayDuration={250}>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<QuietIconButton
-									aria-label={t("claimsRecheckAll")}
-									disabled={running}
-									onClick={onRecheckAll}
-								>
-									<RotateCcw
-										className={cn("size-3", running && "animate-spin")}
-										aria-hidden
-									/>
-								</QuietIconButton>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								{t("claimsRecheckAll")}
-							</TooltipContent>
-						</Tooltip>
-					</TooltipProvider>
-				</span>
-			</div>
-
-			<div className="mt-2">
-				<SegmentedHealthBar
-					total={total}
-					segments={[
-						{
-							key: "supported",
-							count: supported,
-							colorClass: "bg-success",
-						},
-						{
-							key: "contradicted",
-							count: contradicted,
-							colorClass: "bg-destructive",
-						},
-						{
-							key: "inconclusive",
-							count: inconclusive,
-							colorClass: "bg-warning",
-						},
-						{
-							key: "paywalled",
-							count: paywalled,
-							colorClass: "bg-warning/45",
-						},
-						{
-							key: "unsettled",
-							count: noText + failed,
-							colorClass: "bg-muted-foreground/35",
-						},
-					]}
-				/>
-			</div>
-
-			<div className="mt-2 flex flex-wrap items-center gap-1 text-caption leading-4">
-				<button
-					type="button"
-					aria-pressed={active === "all"}
-					className={cn(
-						AUDIT_FOCUS_RING,
-						"rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors duration-(--motion-duration-micro)",
-						active === "all"
-							? "border-brand-border bg-brand-surface text-foreground"
-							: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
-					)}
-					onClick={() => onSelect("all")}
-				>
-					{t("claimsFilterAll")} · {total}
-				</button>
-				{CLAIM_VERDICT_ORDER.filter((verdict) => counts.get(verdict)).map(
-					(verdict) => {
-						const {
-							icon: Icon,
-							iconClass,
-							activeClass,
-						} = CLAIM_PILL_STYLE[verdict];
-						const isActive = active === verdict;
-						return (
-							<button
-								key={verdict}
-								type="button"
-								aria-pressed={isActive}
-								className={cn(
-									AUDIT_FOCUS_RING,
-									"inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors duration-(--motion-duration-micro)",
-									isActive
-										? activeClass
-										: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
-								)}
-								onClick={() => onSelect(isActive ? "all" : verdict)}
-							>
-								<Icon
-									className={cn("size-3 shrink-0", !isActive && iconClass)}
-									aria-hidden
-								/>
-								{t(`claimVerdict.${verdict}`)} · {counts.get(verdict)}
-							</button>
-						);
-					},
-				)}
-			</div>
-
-			{inconclusive > 0 && active !== "inconclusive" ? (
-				<p className="mt-2 flex items-start gap-1.5 rounded-lg bg-warning-surface px-2 py-1.5 text-caption leading-4 text-warning-ink">
-					<CircleHelp className="mt-0.5 size-3 shrink-0" aria-hidden />
-					<span>{t("claimsReviewHint", { count: inconclusive })}</span>
-				</p>
 			) : null}
 		</div>
 	);

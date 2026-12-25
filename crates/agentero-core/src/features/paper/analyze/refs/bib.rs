@@ -216,10 +216,29 @@ fn balanced_end(input: &str, start: usize, closer: char) -> usize {
     input.len()
 }
 
-/// Split a BibTeX author field on `and`, normalizing "Last, First" → "First Last".
+/// Split a BibTeX author field on `and` (case-insensitive), normalizing
+/// `"Last, First"` → `"First Last"`.
 pub fn split_authors(field: &str) -> Vec<String> {
-    field
-        .split(" and ")
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let bytes = field.as_bytes();
+    let mut i = 0usize;
+    while i + 5 <= bytes.len() {
+        if bytes[i].is_ascii_whitespace()
+            && bytes[i + 1..i + 4].eq_ignore_ascii_case(b"and")
+            && bytes[i + 4].is_ascii_whitespace()
+        {
+            parts.push(&field[start..i]);
+            i += 5;
+            start = i;
+            continue;
+        }
+        i += 1;
+    }
+    parts.push(&field[start..]);
+
+    parts
+        .into_iter()
         .map(|a| {
             let a = a.trim();
             match a.split_once(',') {
@@ -235,7 +254,7 @@ pub fn split_authors(field: &str) -> Vec<String> {
                 None => a.to_string(),
             }
         })
-        .filter(|a| !a.is_empty() && a != "others")
+        .filter(|a| !a.is_empty() && !a.eq_ignore_ascii_case("others"))
         .collect()
 }
 

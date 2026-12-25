@@ -491,22 +491,6 @@ function useAuditRows(rootFile: string): Row[] {
 				jump: () => navigateTexSource(absolute(site.path), site.line),
 			});
 		}
-
-		for (const claim of audit.sidecar?.claims ?? []) {
-			if (claim.verdict !== "contradicted" || !claim.path) continue;
-			const path = absolute(claim.path);
-			const line = claim.line ?? 1;
-			rows.push({
-				key: `audit:claim:${claim.claimId}`,
-				severity: "error",
-				message: `${t("claimVerdict.contradicted")} · ${claim.rationale ?? claim.sentence}`,
-				where: `${basenameOf(claim.path)}:${line}`,
-				logLine: null,
-				sourcePath: path,
-				line,
-				jump: () => navigateTexSource(path, line),
-			});
-		}
 		return rows;
 	}, [audit, t, vaultPath]);
 }

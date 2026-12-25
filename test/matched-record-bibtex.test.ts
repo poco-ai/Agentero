@@ -13,7 +13,7 @@ describe("matchedRecordBibtex", () => {
 			year: 2022,
 			venue: "CVPR",
 			doi: "10.1109/CVPR52688.2022.01234",
-			source: "s2",
+			source: "crossref",
 		});
 		expect(bib.startsWith("@inproceedings{shin2022,")).toBe(true);
 		expect(bib).toContain("author = {Gyungin Shin and Weidi Xie}");
@@ -21,7 +21,7 @@ describe("matchedRecordBibtex", () => {
 		expect(bib).toContain("doi = {10.1109/CVPR52688.2022.01234}");
 	});
 
-	it("preserves preferred bib key and handles Last, First authors", () => {
+	it("preserves preferred bib key, adds archivePrefix for arXiv, and uses @misc for preprint-only records", () => {
 		const bib = matchedRecordBibtex(
 			{
 				title: "Attention Is All You Need",
@@ -35,15 +35,19 @@ describe("matchedRecordBibtex", () => {
 		);
 		expect(bib.startsWith("@article{vaswani2017attention,")).toBe(true);
 		expect(bib).toContain("journal = {Journal of Machine Learning Research}");
+		expect(bib).toContain("eprint = {1706.03762}");
+		expect(bib).toContain("archivePrefix = {arXiv}");
 		expect(bib).toContain("url = {https://arxiv.org/abs/1706.03762}");
 
-		const autoKey = matchedRecordBibtex({
+		const preprint = matchedRecordBibtex({
 			title: "Attention Is All You Need",
 			authors: ["Vaswani, Ashish"],
 			year: 2017,
-			source: "openalex",
+			arxivId: "1706.03762",
+			source: "arxiv",
 		});
-		expect(autoKey.startsWith("@article{vaswani2017,")).toBe(true);
+		expect(preprint.startsWith("@misc{vaswani2017,")).toBe(true);
+		expect(preprint).toContain("archivePrefix = {arXiv}");
 	});
 
 	it("escapes BibTeX special characters in text fields without mangling URLs or DOIs", () => {
@@ -73,7 +77,7 @@ describe("matchedRecordBibtex", () => {
 });
 
 describe("citationImportIdentifier & formatCitationAuditMarkdown", () => {
-	it("falls back to tier-1 matched identifiers for import", () => {
+	it("falls back to matched identifiers for import", () => {
 		const citation = {
 			id: "c1",
 			metadata: { title: "Attention Is All You Need" },
@@ -85,12 +89,12 @@ describe("citationImportIdentifier & formatCitationAuditMarkdown", () => {
 			citationImportIdentifier(citation, {
 				title: "Attention Is All You Need",
 				arxivId: "1706.03762",
-				source: "openalex",
+				source: "arxiv",
 			}),
 		).toBe("arXiv:1706.03762");
 	});
 
-	it("renders a concise Markdown audit report including hygiene findings", () => {
+	it("renders a concise Markdown audit report including actionable key issues", () => {
 		const report = formatCitationAuditMarkdown({
 			texPath: "thesis/demo/main.tex",
 			projectPath: "thesis/demo",
@@ -117,18 +121,6 @@ describe("citationImportIdentifier & formatCitationAuditMarkdown", () => {
 						],
 					},
 				],
-				claims: [
-					{
-						claimId: "claim-1",
-						sentence: "Models double accuracy [1].",
-						citationId: "c1",
-						verdict: "contradicted",
-						rationale: "The cited work reports a decrease.",
-						evidence: "Accuracy decreased by 3%.",
-						path: "thesis/demo/sections/intro.tex",
-						line: 14,
-					},
-				],
 			},
 			structure: [
 				{
@@ -146,11 +138,7 @@ describe("citationImportIdentifier & formatCitationAuditMarkdown", () => {
 		});
 		expect(report).toContain("# Citation Audit Report");
 		expect(report).toContain("**[MAJOR] hallucinated2025** Hallucinated Paper");
-		expect(report).toContain(
-			"**[CONTRADICTED]** Models double accuracy [1]. *(thesis/demo/sections/intro.tex:14)*",
-		);
-		expect(report).toContain("Rationale: The cited work reports a decrease.");
-		expect(report).toContain("## Bibliography Hygiene");
+		expect(report).toContain("## Citation Key Issues");
 		expect(report).toContain("ghost2026");
 	});
 });

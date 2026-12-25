@@ -649,6 +649,33 @@ pub(crate) fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
         .get("year")
         .or_else(|| f.get("date"))
         .and_then(|y| latex::extract_year(y));
+    let doi = f
+        .get("doi")
+        .filter(|s| nonempty(s))
+        .map(|raw| {
+            latex::extract_doi(raw).unwrap_or_else(|| {
+                let trimmed = raw.trim();
+                for prefix in [
+                    "https://doi.org/",
+                    "http://doi.org/",
+                    "https://dx.doi.org/",
+                    "http://dx.doi.org/",
+                    "doi:",
+                ] {
+                    if trimmed.len() >= prefix.len()
+                        && trimmed[..prefix.len()].eq_ignore_ascii_case(prefix)
+                    {
+                        return trimmed[prefix.len()..].trim().to_string();
+                    }
+                }
+                trimmed.to_string()
+            })
+        })
+        .or_else(|| {
+            ["url", "howpublished", "note"]
+                .iter()
+                .find_map(|field| f.get(*field).and_then(|v| latex::extract_doi(v)))
+        });
     RefDraft {
         key: Some(e.key.clone()),
         raw: None,
@@ -656,7 +683,7 @@ pub(crate) fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
         authors,
         year,
         venue,
-        doi: f.get("doi").filter(|s| nonempty(s)).cloned(),
+        doi,
         arxiv_id: arxiv_from_bib(f),
         url,
         source: "bib",

@@ -16,7 +16,6 @@ import {
 	Globe,
 	Import,
 	LoaderCircle,
-	MessageSquareCheck,
 	Rss,
 	TriangleAlert,
 	WandSparkles,
@@ -45,9 +44,9 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type BibEntrySite,
 	type CitationCheckEntry,
-	type CitationClaimEntry,
 	citationExternalUrl,
 	citationImportIdentifier,
+	formatCheckIssueMessage,
 	isUnconfirmedEntry,
 	matchedRecordBibtex,
 	matchedRecordUrl,
@@ -214,20 +213,16 @@ function ReferenceCardBody({
 	citation,
 	ordinal,
 	entry,
-	claims,
 	canApply,
 	applying,
 	onApply,
-	onShowClaims,
 }: {
 	citation: Citation;
 	ordinal: number;
 	entry: CitationCheckEntry | null;
-	claims: CitationClaimEntry[];
 	canApply: boolean;
 	applying: boolean;
 	onApply?: (citation: Citation, content: string) => void;
-	onShowClaims: (citationId: string) => void;
 }) {
 	const { t } = useTranslation("citationAudit");
 	const m = citation.metadata;
@@ -255,16 +250,6 @@ function ReferenceCardBody({
 		m.year != null ? String(m.year) : null,
 		m.venue || null,
 	].filter(Boolean) as string[];
-
-	const contradictedClaims = claims.filter(
-		(c) => c.verdict === "contradicted",
-	).length;
-	const inconclusiveClaims = claims.filter(
-		(c) => c.verdict === "inconclusive",
-	).length;
-	const supportedClaims = claims.filter(
-		(c) => c.verdict === "supported",
-	).length;
 
 	const recordLink = matchedRecord ? matchedRecordUrl(matchedRecord) : null;
 	const sourceLabel = matchedRecord
@@ -314,41 +299,6 @@ function ReferenceCardBody({
 				</p>
 			) : null}
 
-			{claims.length > 0 ? (
-				<button
-					type="button"
-					className={cn(
-						AUDIT_FOCUS_RING,
-						"mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-micro leading-4 font-medium transition-colors duration-(--motion-duration-micro)",
-						contradictedClaims > 0
-							? "border-destructive-border bg-destructive-surface text-destructive-ink hover:bg-destructive/15"
-							: inconclusiveClaims > 0
-								? "border-warning-border bg-warning-surface text-warning-ink hover:bg-warning/15"
-								: "border-(--hairline) bg-muted/40 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
-					)}
-					onClick={(event) => {
-						event.stopPropagation();
-						onShowClaims(citation.id);
-					}}
-				>
-					<MessageSquareCheck className="size-3 shrink-0" aria-hidden />
-					<span className="tabular-nums">
-						{t("claimsCitedCount", { count: claims.length })}
-					</span>
-					<span className="flex items-center gap-0.5" aria-hidden>
-						{supportedClaims > 0 ? (
-							<span className="size-1.5 rounded-full bg-success" />
-						) : null}
-						{inconclusiveClaims > 0 ? (
-							<span className="size-1.5 rounded-full bg-warning" />
-						) : null}
-						{contradictedClaims > 0 ? (
-							<span className="size-1.5 rounded-full bg-destructive" />
-						) : null}
-					</span>
-				</button>
-			) : null}
-
 			{issues.length > 0 || (matchedRecord && status !== "verified") ? (
 				<div
 					className={cn(
@@ -366,9 +316,10 @@ function ReferenceCardBody({
 								const fieldLabel = isKnownIssueField(issue.field)
 									? t(`checkField.${issue.field}`)
 									: issue.field;
+								const text = formatCheckIssueMessage(t, issue);
 								return (
 									<li
-										key={`${issue.field}-${issue.message}`}
+										key={`${issue.field}-${issue.code ?? issue.message}`}
 										className="flex items-start gap-1.5 text-caption leading-4"
 									>
 										<span
@@ -393,7 +344,7 @@ function ReferenceCardBody({
 														: "text-muted-foreground",
 											)}
 										>
-											{issue.message}
+											{text}
 										</span>
 									</li>
 								);
@@ -535,7 +486,6 @@ export function CitationCard({
 	citation,
 	ordinal,
 	entry,
-	claims,
 	site,
 	importing,
 	applying,
@@ -545,12 +495,10 @@ export function CitationCard({
 	onLocateBib,
 	onImport,
 	onApply,
-	onShowClaims,
 }: {
 	citation: Citation;
 	ordinal: number;
 	entry: CitationCheckEntry | null;
-	claims: CitationClaimEntry[];
 	site: BibEntrySite | null;
 	importing: boolean;
 	applying: boolean;
@@ -560,7 +508,6 @@ export function CitationCard({
 	onLocateBib: (site: BibEntrySite) => void;
 	onImport: (citation: Citation, parentDir: string) => void;
 	onApply: (citation: Citation, content: string) => void;
-	onShowClaims: (citationId: string) => void;
 }) {
 	const { t } = useTranslation("citationAudit");
 	const matched = Boolean(citation.localMatch);
@@ -598,11 +545,9 @@ export function CitationCard({
 			citation={citation}
 			ordinal={ordinal}
 			entry={entry}
-			claims={claims}
 			canApply={canApply}
 			applying={applying}
 			onApply={onApply}
-			onShowClaims={onShowClaims}
 		/>
 	);
 

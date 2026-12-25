@@ -1,11 +1,12 @@
 /**
- * Citation audit for the user's own writing workspace (LaTeX projects and
- * standalone `.bib` files).
+ * Bibliography citation audit for the user's writing workspace (LaTeX projects
+ * and standalone `.bib` files).
  *
+ * - Verify every bibliography entry against Crossref / OpenAlex / arXiv /
+ *   Semantic Scholar / web checks
  * - Local hygiene: missing `\cite` keys, duplicate `.bib` keys, uncited entries
- * - Tier 1: verify every bibliography entry against OpenAlex / Crossref /
- *   arXiv / Semantic Scholar / web checks
- * - Tier 2: verify in-text manuscript claims against cited full texts
+ *   surfaced in editor diagnostics, the Problems popover, and a lightweight
+ *   panel banner
  *
  * Shared state is keyed by `(vaultPath, texPath)` so the panel, CodeMirror
  * lint squiggles, and the Problems popover stay in sync without cross-project
@@ -20,7 +21,7 @@ import { enqueueTask } from "@/lib/jobs/tasks";
 import type { Citation } from "@/lib/paper/refs";
 import { callCommand } from "@/lib/platform/ipc";
 
-/** Detected reference category from Tier-1 checking. */
+/** Detected reference category from bibliography checking. */
 export type ReferenceKind =
 	| "paper"
 	| "preprint"
@@ -42,52 +43,24 @@ export type MatchedRecord = {
 	source: string;
 };
 
-/** Tier-1 verdict for one bibliography entry. */
+export type CitationCheckIssue = {
+	field: string;
+	message: string;
+	code?: string | null;
+	params?: Record<string, string>;
+};
+
+/** Verdict for one bibliography entry. */
 export type CitationCheckEntry = {
 	citationId: string;
 	status: "verified" | "minor" | "major" | "error";
 	refKind?: ReferenceKind | string;
 	/** Omitted on the wire when empty. */
-	issues?: { field: string; message: string }[];
+	issues?: CitationCheckIssue[];
 	/** Omitted on the wire when `None`. */
 	matched?: MatchedRecord | null;
 	/** Fingerprint of the `.bib` metadata at verification time. */
 	entryFingerprint?: string;
-};
-
-/** Tier-2 verdict for one in-text claim's attribution to a reference. */
-export type CitationClaimEntry = {
-	claimId: string;
-	sentence: string;
-	citationId: string;
-	verdict:
-		| "supported"
-		| "contradicted"
-		| "inconclusive"
-		| "no-text"
-		| "paywalled"
-		| "error";
-	/** One concise sentence explaining why the evidence settles or cannot settle the claim. */
-	rationale?: string;
-	/** Verbatim passage from the cited work that settles the verdict. */
-	evidence?: string;
-	/** library | open-access-pdf | attached. */
-	evidenceSource?: string;
-	/** Vault-relative path of the attached full text, when there is one. */
-	evidencePath?: string;
-	/** Vault-relative `.tex` file where the claim was written, and its cite line. */
-	path?: string;
-	line?: number;
-};
-
-export type CitationClaimSummary = {
-	total: number;
-	supported: number;
-	contradicted: number;
-	inconclusive: number;
-	noText: number;
-	paywalled?: number;
-	failed: number;
 };
 
 export type CitationCheckSidecar = {
@@ -102,9 +75,6 @@ export type CitationCheckSidecar = {
 	};
 	/** Omitted on the wire when empty. */
 	entries?: CitationCheckEntry[];
-	/** Tier-2 claim verdicts (omitted until the claim check runs). */
-	claims?: CitationClaimEntry[];
-	claimSummary?: CitationClaimSummary;
 };
 
 /** Local bibliography hygiene finding (no network, no model call). */
@@ -147,22 +117,13 @@ export async function readWritingAudit(
 	)) as WritingAudit;
 }
 
-/** Enqueue Tier 1: verify every bibliography entry against scholarly APIs. */
+/** Enqueue a bibliography check against scholarly APIs. */
 export async function enqueueCitationCheck(
 	vaultPath: string,
 	texPath: string,
 	force = false,
 ): Promise<void> {
 	await enqueueTask({ kind: "citationCheck", vaultPath, texPath, force });
-}
-
-/** Enqueue Tier 2: verify every cited manuscript claim against cited full texts. */
-export async function enqueueClaimCheck(
-	vaultPath: string,
-	texPath: string,
-	force = false,
-): Promise<void> {
-	await enqueueTask({ kind: "claimCheck", vaultPath, texPath, force });
 }
 
 /**
@@ -188,30 +149,8 @@ export async function applyCitationCorrection(
 }
 
 /**
- * Store a full text the user supplies for one cited reference under vault-level
- * audit storage so Tier-2 claim checking can read it.
- */
-export async function attachClaimEvidence(
-	vaultPath: string,
-	texPath: string,
-	citationId: string,
-	sourcePath: string,
-): Promise<string> {
-	return callCommand(
-		() =>
-			commands.writingClaimEvidenceAttach({
-				vaultPath,
-				texPath,
-				citationId,
-				sourcePath,
-			}),
-		{ fallback: "writing_claim_evidence_attach failed" },
-	);
-}
-
-/**
  * Identifier usable by library import for an unmatched bibliography entry.
- * Falls back to the Tier-1 matched record when the `.bib` entry lacked one.
+ * Falls back to the matched record when the `.bib` entry lacked one.
  */
 export function citationImportIdentifier(
 	citation: Citation,
@@ -241,7 +180,7 @@ export function citationExternalUrl(
 	return null;
 }
 
-/** Best external URL for a Tier-1 matched record itself. */
+/** Best external URL for a matched scholarly record itself. */
 export function matchedRecordUrl(record: MatchedRecord): string | null {
 	if (record.doi?.trim()) return `https://doi.org/${record.doi.trim()}`;
 	if (record.arxivId?.trim())
@@ -300,15 +239,21 @@ function sanitizeBibtexVerbatim(value: string): string {
 }
 
 /**
- * BibTeX entry for a Tier-1 matched record, keeping `preferredKey` so
- * existing `\cite{key}` references stay valid when written back or copied.
+ * BibTeX entry for a matched record, keeping `preferredKey` so existing
+ * `\cite{key}` references stay valid when written back or copied.
  */
 export function matchedRecordBibtex(
 	record: MatchedRecord,
 	preferredKey?: string | null,
 ): string {
+	const hasVenue = Boolean(record.venue?.trim());
 	const isConference = looksLikeConferenceVenue(record.venue);
-	const entryType = isConference ? "inproceedings" : "article";
+	const isPreprintOnly = !hasVenue && Boolean(record.arxivId?.trim());
+	const entryType = isConference
+		? "inproceedings"
+		: isPreprintOnly
+			? "misc"
+			: "article";
 	const venueField = isConference ? "booktitle" : "journal";
 	const fields: Array<{
 		name: string;
@@ -328,6 +273,11 @@ export function matchedRecordBibtex(
 		{ name: venueField, value: record.venue },
 		{ name: "doi", value: record.doi, verbatim: true },
 		{ name: "eprint", value: record.arxivId, verbatim: true },
+		{
+			name: "archivePrefix",
+			value: record.arxivId?.trim() ? "arXiv" : undefined,
+			verbatim: true,
+		},
 		{
 			name: "url",
 			value: record.doi
@@ -350,7 +300,7 @@ export function matchedRecordBibtex(
 	return `@${entryType}{${bibtexKey(record, preferredKey)},\n${body}\n}`;
 }
 
-/** True when a Tier-1 error entry is an unconfirmed different-author match. */
+/** True when an error entry is an unconfirmed different-author/year match. */
 export function isUnconfirmedEntry(entry: CitationCheckEntry): boolean {
 	if (entry.status !== "error") return false;
 	const issues = entry.issues ?? [];
@@ -359,7 +309,7 @@ export function isUnconfirmedEntry(entry: CitationCheckEntry): boolean {
 	);
 }
 
-/** True when a Tier-1 error entry is a retryable lookup failure (not unconfirmed). */
+/** True when an error entry is a retryable lookup failure (not unconfirmed). */
 export function isRetryableCheckEntry(entry: CitationCheckEntry): boolean {
 	return entry.status === "error" && !isUnconfirmedEntry(entry);
 }
@@ -367,8 +317,7 @@ export function isRetryableCheckEntry(entry: CitationCheckEntry): boolean {
 /**
  * Count actionable issues for the toolbar alert badge:
  * - Local hygiene errors/warnings (`missing-key`, `duplicate-key`; excludes benign `unused-entry`)
- * - Tier-1 `major` + `minor` findings
- * - Tier-2 `contradicted` claims
+ * - Reference `major` + `minor` findings
  */
 export function auditAlertCount(audit: WritingAudit | null): number {
 	if (!audit) return 0;
@@ -380,11 +329,89 @@ export function auditAlertCount(audit: WritingAudit | null): number {
 	}
 	if (audit.sidecar) {
 		count += audit.sidecar.summary.major + audit.sidecar.summary.minor;
-		for (const claim of audit.sidecar.claims ?? []) {
-			if (claim.verdict === "contradicted") count += 1;
-		}
 	}
 	return count;
+}
+
+type KnownIssueCode =
+	| "title_mismatch"
+	| "year_mismatch"
+	| "venue_mismatch"
+	| "first_author_mismatch"
+	| "coauthors_mismatch"
+	| "doi_conflict"
+	| "doi_version"
+	| "not_found"
+	| "not_found_partial"
+	| "unconfirmed_author"
+	| "unconfirmed_year"
+	| "lookup_rate_limited"
+	| "lookup_unavailable"
+	| "lookup_network"
+	| "web_no_url"
+	| "web_not_found_page"
+	| "web_http_not_found"
+	| "web_http_blocked"
+	| "web_unreachable";
+
+const KNOWN_ISSUE_CODES: ReadonlySet<string> = new Set<KnownIssueCode>([
+	"title_mismatch",
+	"year_mismatch",
+	"venue_mismatch",
+	"first_author_mismatch",
+	"coauthors_mismatch",
+	"doi_conflict",
+	"doi_version",
+	"not_found",
+	"not_found_partial",
+	"unconfirmed_author",
+	"unconfirmed_year",
+	"lookup_rate_limited",
+	"lookup_unavailable",
+	"lookup_network",
+	"web_no_url",
+	"web_not_found_page",
+	"web_http_not_found",
+	"web_http_blocked",
+	"web_unreachable",
+]);
+
+function isKnownIssueCode(code: string): code is KnownIssueCode {
+	return KNOWN_ISSUE_CODES.has(code);
+}
+
+const KNOWN_REF_KINDS: ReadonlySet<string> = new Set<ReferenceKind>([
+	"blog",
+	"code",
+	"dataset",
+	"docs",
+	"webpage",
+	"tech-report",
+	"preprint",
+	"paper",
+]);
+
+function isKnownRefKind(kind: string): kind is ReferenceKind {
+	return KNOWN_REF_KINDS.has(kind);
+}
+
+/** Localized message for one reference check issue, falling back to `issue.message`. */
+export function formatCheckIssueMessage(
+	t: TFunction<"citationAudit">,
+	issue: CitationCheckIssue,
+): string {
+	const code = issue.code?.trim();
+	if (!code || !isKnownIssueCode(code)) {
+		return issue.message;
+	}
+	const params: Record<string, string> = { ...(issue.params ?? {}) };
+	if (params.kind && isKnownRefKind(params.kind)) {
+		params.kind = t(`refKind.${params.kind}`);
+	}
+	return t(`checkIssue.${code}`, {
+		...params,
+		defaultValue: issue.message,
+	});
 }
 
 /** Localized message for one local structure finding. */
@@ -421,23 +448,11 @@ export function formatCitationAuditMarkdown(audit: WritingAudit): string {
 			`- **References checked**: ${summary.total} (${summary.verified} verified, ${summary.minor} minor drift, ${summary.major} major/not found, ${summary.failed} unsettled)`,
 		);
 	}
-	const claims = sidecar?.claims ?? [];
-	if (claims.length > 0) {
-		const counts = new Map<string, number>();
-		for (const claim of claims) {
-			counts.set(claim.verdict, (counts.get(claim.verdict) ?? 0) + 1);
-		}
-		const parts = [
-			`${counts.get("supported") ?? 0} supported`,
-			`${counts.get("contradicted") ?? 0} contradicted`,
-			`${counts.get("inconclusive") ?? 0} inconclusive`,
-			`${counts.get("paywalled") ?? 0} paywalled`,
-			`${counts.get("no-text") ?? 0} no full text`,
-		];
-		lines.push(`- **Claims verified**: ${claims.length} (${parts.join(", ")})`);
-	}
-	if (audit.structure.length > 0) {
-		lines.push(`- **Key issues**: ${audit.structure.length}`);
+	const keyErrors = audit.structure.filter(
+		(f) => f.severity === "error" || f.severity === "warning",
+	);
+	if (keyErrors.length > 0) {
+		lines.push(`- **Key issues**: ${keyErrors.length}`);
 	}
 
 	const flaggedRefs = (sidecar?.entries ?? []).filter(
@@ -482,43 +497,9 @@ export function formatCitationAuditMarkdown(audit: WritingAudit): string {
 		}
 	}
 
-	const flaggedClaims = claims.filter(
-		(c) =>
-			c.verdict === "contradicted" ||
-			c.verdict === "inconclusive" ||
-			c.verdict === "paywalled" ||
-			c.verdict === "no-text",
-	);
-	if (flaggedClaims.length > 0) {
-		lines.push("", "## Claims Needing Review", "");
-		const rank: Record<string, number> = {
-			contradicted: 0,
-			inconclusive: 1,
-			paywalled: 2,
-			"no-text": 3,
-		};
-		flaggedClaims.sort(
-			(a, b) => (rank[a.verdict] ?? 9) - (rank[b.verdict] ?? 9),
-		);
-		for (const claim of flaggedClaims) {
-			const hit = byId.get(claim.citationId);
-			const refTitle = hit?.c.metadata.title ?? claim.citationId;
-			const at = claim.path ? ` *(${claim.path}:${claim.line ?? 1})*` : "";
-			lines.push(
-				`- **[${claim.verdict.toUpperCase()}]** ${claim.sentence}${at} *(cites: ${refTitle})*`,
-			);
-			if (claim.rationale) {
-				lines.push(`  - Rationale: ${claim.rationale}`);
-			}
-			if (claim.evidence) {
-				lines.push(`  - Evidence: "${claim.evidence}"`);
-			}
-		}
-	}
-
-	if (audit.structure.length > 0) {
-		lines.push("", "## Bibliography Hygiene", "");
-		for (const finding of audit.structure) {
+	if (keyErrors.length > 0) {
+		lines.push("", "## Citation Key Issues", "");
+		for (const finding of keyErrors) {
 			lines.push(
 				`- **[${finding.severity.toUpperCase()}] ${finding.key}** ${finding.message} *(${finding.path}:${finding.line})*`,
 			);
@@ -533,10 +514,8 @@ type CitationAuditState = {
 	texPath: string | null;
 	audit: WritingAudit | null;
 	loading: boolean;
-	/** Running Tier-1 job snapshot (progress, phase, id to cancel); null when idle. */
+	/** Running bibliography check job snapshot (progress, phase, id to cancel); null when idle. */
 	checkJob: JobSnapshot | null;
-	/** Running Tier-2 job snapshot; null when idle. */
-	claimJob: JobSnapshot | null;
 };
 
 const EMPTY: CitationAuditState = {
@@ -545,7 +524,6 @@ const EMPTY: CitationAuditState = {
 	audit: null,
 	loading: false,
 	checkJob: null,
-	claimJob: null,
 };
 
 /**
@@ -566,17 +544,15 @@ let pendingRefreshKey: string | null = null;
 function syncRunningJobsForTarget(
 	vaultPath: string,
 	texPath: string,
-): { checkJob: JobSnapshot | null; claimJob: JobSnapshot | null } {
+): { checkJob: JobSnapshot | null } {
 	let checkJob: JobSnapshot | null = null;
-	let claimJob: JobSnapshot | null = null;
 	for (const job of activeJobs()) {
 		if (job.state !== "queued" && job.state !== "running") continue;
 		if (!matchesVault(vaultPath, job.vaultId, job.vaultPath)) continue;
 		if (!sameRelPaperPath(job.paperPath, texPath)) continue;
 		if (job.kind === "citationCheck") checkJob = job;
-		else if (job.kind === "claimCheck") claimJob = job;
 	}
-	return { checkJob, claimJob };
+	return { checkJob };
 }
 
 /** Reset the shared audit store (used on vault close / unit tests). */
@@ -671,13 +647,9 @@ export function trackCitationAuditJob(job: JobSnapshot): boolean {
 	const { vaultPath, texPath } = citationAuditStore.getState();
 	if (!vaultPath || !texPath) return false;
 	if (!matchesVault(vaultPath, job.vaultId, job.vaultPath)) return false;
-	if (job.kind !== "citationCheck" && job.kind !== "claimCheck") return false;
+	if (job.kind !== "citationCheck") return false;
 	if (!sameRelPaperPath(job.paperPath, texPath)) return false;
 	const busy = job.state === "queued" || job.state === "running";
-	const patch =
-		job.kind === "claimCheck"
-			? { claimJob: busy ? job : null }
-			: { checkJob: busy ? job : null };
-	citationAuditStore.setState(patch);
+	citationAuditStore.setState({ checkJob: busy ? job : null });
 	return !busy;
 }

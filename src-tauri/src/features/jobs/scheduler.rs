@@ -337,7 +337,7 @@ impl JobCenter {
             .await
     }
 
-    /// Enqueue a Tier-1 writing citation audit (`citation-audit.json`).
+    /// Enqueue a writing bibliography citation audit (`citation-audit.json`).
     pub async fn enqueue_citation_check(
         &self,
         vault: impl Into<PathBuf>,
@@ -346,18 +346,6 @@ impl JobCenter {
         force: bool,
     ) -> JobSnapshot {
         self.enqueue_core(JobKind::CitationCheck, vault, path, lane, force, None, None)
-            .await
-    }
-
-    /// Enqueue a Tier-2 writing claim entailment audit (`citation-audit.json`).
-    pub async fn enqueue_claim_check(
-        &self,
-        vault: impl Into<PathBuf>,
-        path: impl Into<String>,
-        lane: JobLane,
-        force: bool,
-    ) -> JobSnapshot {
-        self.enqueue_core(JobKind::ClaimCheck, vault, path, lane, force, None, None)
             .await
     }
 

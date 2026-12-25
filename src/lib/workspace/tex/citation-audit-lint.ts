@@ -1,7 +1,8 @@
 /**
  * Citation-audit squiggles for the manuscript being written:
- * - `.bib` entries underline on Tier-1 drift/major findings and duplicate/uncited keys
- * - `\cite{key}` arguments underline on missing keys and contradicted claims
+ * - `.bib` entries underline on reference drift/not-found findings and
+ *   duplicate/uncited keys
+ * - `\cite{key}` arguments underline on missing bibliography keys
  *
  * Findings come from the shared audit snapshot, while spans are recomputed from
  * the live buffer so underlines track typing cleanly.
@@ -15,6 +16,7 @@ import { normalizeRelPath, toVaultRelative } from "@/lib/core/path";
 import { texCiteKeys, texSourceCode } from "@/lib/tex/source";
 import {
 	citationAuditStore,
+	formatCheckIssueMessage,
 	structureFindingMessage,
 	type WritingAudit,
 } from "@/lib/writing/citation-audit";
@@ -93,8 +95,6 @@ function bibDiagnostics(
 			continue;
 		const occurrences = entriesByKey.get(finding.key.toLowerCase());
 		if (!occurrences?.length) continue;
-		// For duplicate keys, prefer the occurrence on the reported line so the
-		// exact duplicate definition gets underlined instead of the first entry.
 		const target =
 			finding.kind === "duplicate-key"
 				? (occurrences.find(
@@ -123,7 +123,7 @@ function bibDiagnostics(
 		const bib = key ? entriesByKey.get(key)?.[0] : undefined;
 		if (!bib) continue;
 		const issues = (entry.issues ?? [])
-			.map((issue) => issue.message)
+			.map((issue) => formatCheckIssueMessage(t, issue))
 			.join("\n");
 		out.push({
 			...bibEntryKeySpan(view.state.doc, source, bib),
@@ -135,65 +135,22 @@ function bibDiagnostics(
 	return out;
 }
 
-function texDiagnostics(
-	view: EditorView,
-	audit: WritingAudit,
-	rel: string,
-): Diagnostic[] {
+function texDiagnostics(view: EditorView, audit: WritingAudit): Diagnostic[] {
 	const source = view.state.doc.toString();
-	const rawKeyById = new Map(
-		audit.citations.map((citation) => [
-			citation.id,
-			citation.rawKey?.toLowerCase() ?? "",
-		]),
-	);
 	const known = new Set(
 		audit.citations
 			.map((citation) => citation.rawKey?.toLowerCase())
 			.filter((key): key is string => Boolean(key)),
 	);
-	const relLower = rel.toLowerCase();
-	// Scope contradicted claims by `(line, citationKey)` so an innocent sibling
-	// citation on the same line is never underlined.
-	const contradictedByLine = new Map<number, Set<string>>();
-	for (const claim of audit.sidecar?.claims ?? []) {
-		if (
-			claim.verdict !== "contradicted" ||
-			!claim.path ||
-			!claim.line ||
-			normalizeRelPath(claim.path).toLowerCase() !== relLower
-		) {
-			continue;
-		}
-		const citedKey = rawKeyById.get(claim.citationId);
-		if (!citedKey) continue;
-		let keys = contradictedByLine.get(claim.line);
-		if (!keys) {
-			keys = new Set();
-			contradictedByLine.set(claim.line, keys);
-		}
-		keys.add(citedKey);
-	}
 
 	const out: Diagnostic[] = [];
 	for (const key of texCiteKeys(texSourceCode(source))) {
-		const at = span(view.state.doc, key.from, key.to);
 		const keyLower = key.key.toLowerCase();
 		if (!known.has(keyLower)) {
 			out.push({
-				...at,
+				...span(view.state.doc, key.from, key.to),
 				severity: "error",
 				message: i18n.t("citationAudit:lintMissingKey", { key: key.key }),
-				source: "citation-audit",
-			});
-			continue;
-		}
-		const lineNum = view.state.doc.lineAt(key.from).number;
-		if (contradictedByLine.get(lineNum)?.has(keyLower)) {
-			out.push({
-				...at,
-				severity: "error",
-				message: i18n.t("citationAudit:lintContradicted"),
 				source: "citation-audit",
 			});
 		}
@@ -213,6 +170,6 @@ export function citationAuditLintSource(
 		if (!scoped) return [];
 		return /\.bib$/i.test(scoped.rel)
 			? bibDiagnostics(view, scoped.audit, scoped.rel)
-			: texDiagnostics(view, scoped.audit, scoped.rel);
+			: texDiagnostics(view, scoped.audit);
 	};
 }

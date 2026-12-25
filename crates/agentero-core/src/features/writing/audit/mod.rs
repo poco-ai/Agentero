@@ -1,30 +1,21 @@
-//! Citation audit for the user's own writing workspace:
-//! - Local bibliography hygiene (`missing-key`, `duplicate-key`, `unused-entry`)
-//! - Tier 1: verify every `.bib` (or inline `thebibliography`) entry against
+//! Bibliography citation audit for the user's writing workspace:
+//! - Verify every `.bib` (or inline `thebibliography`) entry against
 //!   Crossref / OpenAlex / arXiv / Semantic Scholar / web URL checks
-//! - Tier 2: verify in-text manuscript claims against cited full texts
-//!   (attached files, library `PAPER.md` / PDF, or open-access PDF fallback)
+//! - Local bibliography hygiene (`missing-key`, `duplicate-key`, `unused-entry`)
+//!   surfaced in editor diagnostics, the Problems popover, and a lightweight
+//!   alert banner
 //!
 //! All derived audit artifacts live under `{vault}/.agentero/writing-audit/<key>/`
 //! so manuscript repositories and GitHub/Overleaf sync remain untouched.
 
 pub mod check;
-pub mod claims;
-pub mod claims_service;
 pub mod source;
 pub mod structure;
 
 pub use check::{
-    check_citations, citation_fingerprint, merge_claims_into_sidecar, read_check_sidecar,
-    CheckHooks, CitationCheckEntry, CitationCheckIssue, CitationCheckSidecar, CitationCheckSummary,
-    ClaimCheckEntry, ClaimCheckSummary, MatchedRecord,
+    check_citations, citation_fingerprint, read_check_sidecar, CheckHooks, CitationCheckEntry,
+    CitationCheckIssue, CitationCheckSidecar, CitationCheckSummary, MatchedRecord,
 };
-pub use claims::{
-    attach_claim_evidence, attached_evidence_fingerprint, attached_evidence_rel_path,
-    claim_evidence, extract_claims, extract_claims_for_project, quote_is_grounded, top_passages,
-    ClaimCandidate, EvidenceOutcome, EvidenceSource, MAX_CLAIMS,
-};
-pub use claims_service::check_claims;
 pub use source::AuditProject;
 pub use structure::{BibEntrySite, StructureFinding};
 
@@ -35,7 +26,6 @@ use crate::error::AppError;
 pub use crate::features::paper::analyze::refs::Citation;
 
 pub const AUDIT_SIDECAR_FILE: &str = "citation-audit.json";
-pub const EVIDENCE_DIR: &str = "claim-evidence";
 
 /// Complete writing-audit snapshot for one manuscript or standalone `.bib`.
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]

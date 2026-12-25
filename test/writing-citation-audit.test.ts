@@ -1,6 +1,7 @@
 import { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
+import i18n from "@/i18n";
 import { parseBibEntries } from "@/lib/bibtex/parse";
 import { paperTaskLabel } from "@/lib/jobs/task-label";
 import { texCiteKeys } from "@/lib/tex/source";
@@ -11,6 +12,7 @@ import {
 import {
 	auditAlertCount,
 	citationAuditStore,
+	formatCheckIssueMessage,
 	isRetryableCheckEntry,
 	isUnconfirmedEntry,
 	resetCitationAuditStore,
@@ -59,7 +61,7 @@ describe("bibEntryKeySpan & citationAuditLintSource", () => {
 		expect(span.from).toBe(doc.indexOf("{") + 1);
 	});
 
-	it("preserves warning severity and exact line for duplicate keys, and scopes contradicted claims to the cited key", () => {
+	it("preserves warning severity and exact line for duplicate keys, and underlines missing cite keys in .tex", () => {
 		const audit: WritingAudit = {
 			texPath: "thesis/demo/main.tex",
 			projectPath: "thesis/demo",
@@ -92,16 +94,6 @@ describe("bibEntryKeySpan & citationAuditLintSource", () => {
 						issues: [{ field: "year", message: "year mismatch" }],
 					},
 				],
-				claims: [
-					{
-						claimId: "claim-1",
-						sentence: "Both dup and good agree.",
-						citationId: "cite-dup",
-						verdict: "contradicted",
-						path: "thesis/demo/main.tex",
-						line: 1,
-					},
-				],
 			},
 			structure: [
 				{
@@ -125,7 +117,6 @@ describe("bibEntryKeySpan & citationAuditLintSource", () => {
 			audit,
 			loading: false,
 			checkJob: null,
-			claimJob: null,
 		});
 
 		const bibText = [
@@ -147,7 +138,7 @@ describe("bibEntryKeySpan & citationAuditLintSource", () => {
 			fakeView(texText),
 		);
 		const underlined = texDiags.map((d) => texText.slice(d.from, d.to));
-		expect(underlined).toEqual(["dup", "missing"]);
+		expect(underlined).toEqual(["missing"]);
 	});
 
 	it("supports standalone .bib linting without matching sibling files", () => {
@@ -186,7 +177,6 @@ describe("bibEntryKeySpan & citationAuditLintSource", () => {
 			audit,
 			loading: false,
 			checkJob: null,
-			claimJob: null,
 		});
 
 		const bibDiags = citationAuditLintSource("/vault/notes/refs.bib")(
@@ -203,7 +193,7 @@ describe("bibEntryKeySpan & citationAuditLintSource", () => {
 });
 
 describe("auditAlertCount, entry helpers & paperTaskLabel for writing targets", () => {
-	it("counts errors/warnings, tier-1 drift/major, and contradicted claims while excluding unused entries", () => {
+	it("counts key errors/warnings and reference drift/major while excluding unused entries", () => {
 		const audit: WritingAudit = {
 			texPath: "thesis/icml/main.tex",
 			projectPath: "thesis/icml",
@@ -213,20 +203,6 @@ describe("auditAlertCount, entry helpers & paperTaskLabel for writing targets", 
 				schemaVersion: 1,
 				generatedAt: "2026-12-25T00:00:00Z",
 				summary: { total: 4, verified: 1, minor: 1, major: 1, failed: 1 },
-				claims: [
-					{
-						claimId: "1",
-						sentence: "s",
-						citationId: "c1",
-						verdict: "contradicted",
-					},
-					{
-						claimId: "2",
-						sentence: "s",
-						citationId: "c2",
-						verdict: "supported",
-					},
-				],
 			},
 			structure: [
 				{
@@ -256,7 +232,7 @@ describe("auditAlertCount, entry helpers & paperTaskLabel for writing targets", 
 			],
 			entrySites: [],
 		};
-		expect(auditAlertCount(audit)).toBe(5);
+		expect(auditAlertCount(audit)).toBe(4);
 	});
 
 	it("distinguishes unconfirmed author mismatches from retryable lookup errors", () => {
@@ -281,5 +257,31 @@ describe("auditAlertCount, entry helpers & paperTaskLabel for writing targets", 
 		expect(paperTaskLabel("thesis/draft.tex")).toBe("draft.tex");
 		expect(paperTaskLabel("notes/refs.bib")).toBe("refs.bib");
 		expect(paperTaskLabel("thesis")).toBeUndefined();
+	});
+
+	it("localizes structured check issues and falls back to raw message when uncoded", () => {
+		const tZh = i18n.getFixedT("zh-CN", "citationAudit");
+		expect(
+			formatCheckIssueMessage(tZh, {
+				field: "not-found",
+				code: "not_found_partial",
+				params: { checked: "Crossref, arXiv", throttled: "OpenAlex" },
+				message: "fallback message",
+			}),
+		).toContain("Crossref, arXiv");
+		expect(
+			formatCheckIssueMessage(tZh, {
+				field: "url",
+				code: "web_http_not_found",
+				params: { kind: "blog", status: "404" },
+				message: "fallback",
+			}),
+		).toContain("博客");
+		expect(
+			formatCheckIssueMessage(tZh, {
+				field: "error",
+				message: "legacy raw message",
+			}),
+		).toBe("legacy raw message");
 	});
 });

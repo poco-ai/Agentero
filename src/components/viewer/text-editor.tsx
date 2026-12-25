@@ -322,7 +322,7 @@ export function TextEditor({
 		? auditAlertCount(auditState.audit)
 		: 0;
 	const standaloneAuditRunning =
-		isStandaloneBib && Boolean(auditState.checkJob || auditState.claimJob);
+		isStandaloneBib && Boolean(auditState.checkJob);
 	useEffect(() => {
 		if (!isStandaloneBib) setAuditOpen(false);
 	}, [isStandaloneBib]);

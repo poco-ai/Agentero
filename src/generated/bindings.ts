@@ -152,16 +152,11 @@ export const commands = {
 	agentSteerRun: (sessionId: string, prompt: string, options?: InvokeOptions) => typedError<AgentSteerOutcome, ErrorBody_Serialize>(__TAURI_INVOKE("agent_steer_run", { sessionId, prompt }, options)),
 	jobParseRefsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_parse_refs_enqueue", { args }, options)),
 	/**
-	 * Enqueue Tier 1 for a writing project or standalone `.bib`: resolve every
-	 * bibliography entry against Semantic Scholar / Crossref / OpenAlex / arXiv.
+	 * Enqueue a bibliography check for a writing project or standalone `.bib`:
+	 * resolve every bibliography entry against Crossref / OpenAlex / arXiv /
+	 * Semantic Scholar / web URLs.
 	 */
 	jobCitationCheckEnqueue: (args: JobWritingAuditEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_citation_check_enqueue", { args }, options)),
-	/**
-	 * Enqueue Tier 2 for a writing project: verify every cited claim in the
-	 * manuscript against the cited work's full text through the configured
-	 * decision provider.
-	 */
-	jobClaimCheckEnqueue: (args: JobWritingAuditEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_claim_check_enqueue", { args }, options)),
 	jobParseBodyEnqueue: (args: JobParseBodyEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_parse_body_enqueue", { args }, options)),
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
@@ -394,8 +389,8 @@ export const commands = {
 	paperRefsList: (args: PaperRefsListArgs, options?: InvokeOptions) => typedError<CiteSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_list", { args }, options)),
 	/**
 	 * Complete snapshot for the writing citation-audit panel: bibliography
-	 * entries, persisted Tier-1/Tier-2 verdicts, local hygiene findings, and
-	 * `.bib` entry line locations.
+	 * entries, persisted verdicts, local hygiene findings, and `.bib` entry line
+	 * locations.
 	 */
 	writingCitationAuditList: (args: WritingAuditArgs, options?: InvokeOptions) => typedError<WritingAudit_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("writing_citation_audit_list", { args }, options)),
 	/**
@@ -403,11 +398,6 @@ export const commands = {
 	 * Tier-1 verdict so it can be re-checked cleanly.
 	 */
 	writingCitationApply: (args: WritingCitationApplyArgs, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("writing_citation_apply", { args }, options)),
-	/**
-	 * Store a user-supplied full text for one cited reference under vault-level
-	 * audit storage so Tier-2 claim checking can read it.
-	 */
-	writingClaimEvidenceAttach: (args: WritingClaimEvidenceAttachArgs, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("writing_claim_evidence_attach", { args }, options)),
 	/**
 	 * Which other papers in the vault also cite one reference. Reads every
 	 * reference sidecar (same matching rules as the reference panel's
@@ -3229,7 +3219,7 @@ export type CitationCheckEntry_Deserialize = {
 	 *  `code` | `dataset` | `docs` | `webpage`.
 	 */
 	refKind?: string | null,
-	issues?: CitationCheckIssue[],
+	issues?: CitationCheckIssue_Deserialize[],
 	matched?: MatchedRecord_Deserialize | null,
 	/**
 	 *  Metadata fingerprint at check time so incremental runs re-verify edited
@@ -3252,7 +3242,7 @@ export type CitationCheckEntry_Serialize = {
 	 *  `code` | `dataset` | `docs` | `webpage`.
 	 */
 	refKind?: string,
-	issues?: CitationCheckIssue[],
+	issues?: CitationCheckIssue_Serialize[],
 	matched?: MatchedRecord_Serialize,
 	/**
 	 *  Metadata fingerprint at check time so incremental runs re-verify edited
@@ -3263,12 +3253,36 @@ export type CitationCheckEntry_Serialize = {
 
 /**
  *  One finding on a reference: a machine field code (`title`, `year`,
- *  `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`) plus
- *  a human sentence.
+ *  `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`),
+ *  a human fallback sentence, and optional structured localization key/params
+ *  so the UI can render localized copy.
  */
-export type CitationCheckIssue = {
+export type CitationCheckIssue = CitationCheckIssue_Serialize | CitationCheckIssue_Deserialize;
+
+/**
+ *  One finding on a reference: a machine field code (`title`, `year`,
+ *  `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`),
+ *  a human fallback sentence, and optional structured localization key/params
+ *  so the UI can render localized copy.
+ */
+export type CitationCheckIssue_Deserialize = {
 	field: string,
 	message: string,
+	code?: string | null,
+	params?: { [key in string]: string },
+};
+
+/**
+ *  One finding on a reference: a machine field code (`title`, `year`,
+ *  `venue`, `authors`, `doi`, `url`, `not-found`, `unconfirmed`, `error`),
+ *  a human fallback sentence, and optional structured localization key/params
+ *  so the UI can render localized copy.
+ */
+export type CitationCheckIssue_Serialize = {
+	field: string,
+	message: string,
+	code?: string,
+	params?: { [key in string]: string },
 };
 
 export type CitationCheckSidecar = CitationCheckSidecar_Serialize | CitationCheckSidecar_Deserialize;
@@ -3278,9 +3292,6 @@ export type CitationCheckSidecar_Deserialize = {
 	generatedAt: string,
 	summary: CitationCheckSummary,
 	entries?: CitationCheckEntry_Deserialize[],
-	/**  Tier-2 claim verdicts, filled by the claim-check job. */
-	claims?: ClaimCheckEntry_Deserialize[],
-	claimSummary?: ClaimCheckSummary_Deserialize | null,
 };
 
 export type CitationCheckSidecar_Serialize = {
@@ -3288,9 +3299,6 @@ export type CitationCheckSidecar_Serialize = {
 	generatedAt: string,
 	summary: CitationCheckSummary,
 	entries?: CitationCheckEntry_Serialize[],
-	/**  Tier-2 claim verdicts, filled by the claim-check job. */
-	claims?: ClaimCheckEntry_Serialize[],
-	claimSummary?: ClaimCheckSummary_Serialize,
 };
 
 export type CitationCheckSummary = {
@@ -3298,7 +3306,7 @@ export type CitationCheckSummary = {
 	verified: number,
 	minor: number,
 	major: number,
-	/**  References whose lookups failed (network / rate limit); retryable. */
+	/**  References whose lookups failed (network / upstream outage); retryable. */
 	failed: number,
 };
 
@@ -3536,120 +3544,6 @@ export type CitingScanResult_Serialize = {
 	candidates: CitingCandidate_Serialize[],
 	cancelled: boolean,
 	messages: string[],
-};
-
-/**
- *  Verdict for one in-text claim's attribution to a reference (tier 2):
- *  `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
- */
-export type ClaimCheckEntry = ClaimCheckEntry_Serialize | ClaimCheckEntry_Deserialize;
-
-/**
- *  Verdict for one in-text claim's attribution to a reference (tier 2):
- *  `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
- */
-export type ClaimCheckEntry_Deserialize = {
-	claimId: string,
-	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
-	sentence: string,
-	/**  Sidecar citation id the claim is attributed to. */
-	citationId: string,
-	verdict: string,
-	/**
-	 *  One concise sentence explaining why the evidence settles or cannot
-	 *  settle the claim.
-	 */
-	rationale?: string | null,
-	/**  Verbatim passage from the cited paper that settles the verdict. */
-	evidence?: string | null,
-	/**
-	 *  `library` (the matched paper's PAPER.md), `open-access-pdf` or
-	 *  `attached` (a full text the user supplied for this reference).
-	 */
-	evidenceSource?: string | null,
-	/**
-	 *  Vault-relative path of the full text the evidence came from, when the
-	 *  user attached one; the panel opens it at the quoted passage.
-	 */
-	evidencePath?: string | null,
-	/**
-	 *  Fingerprint of the attached evidence file at verification time so
-	 *  replacing an attachment with the same extension triggers re-verification.
-	 */
-	evidenceFingerprint?: string | null,
-	/**  Vault-relative `.tex` file holding the in-text claim. */
-	path?: string,
-	/**  1-based line number of the `\cite` command in `path`. */
-	line?: number,
-};
-
-/**
- *  Verdict for one in-text claim's attribution to a reference (tier 2):
- *  `supported` | `contradicted` | `inconclusive` | `no-text` | `paywalled` | `error`.
- */
-export type ClaimCheckEntry_Serialize = {
-	claimId: string,
-	/**  The in-text claim sentence, cite markers rendered as `[key]`. */
-	sentence: string,
-	/**  Sidecar citation id the claim is attributed to. */
-	citationId: string,
-	verdict: string,
-	/**
-	 *  One concise sentence explaining why the evidence settles or cannot
-	 *  settle the claim.
-	 */
-	rationale?: string,
-	/**  Verbatim passage from the cited paper that settles the verdict. */
-	evidence?: string,
-	/**
-	 *  `library` (the matched paper's PAPER.md), `open-access-pdf` or
-	 *  `attached` (a full text the user supplied for this reference).
-	 */
-	evidenceSource?: string,
-	/**
-	 *  Vault-relative path of the full text the evidence came from, when the
-	 *  user attached one; the panel opens it at the quoted passage.
-	 */
-	evidencePath?: string,
-	/**
-	 *  Fingerprint of the attached evidence file at verification time so
-	 *  replacing an attachment with the same extension triggers re-verification.
-	 */
-	evidenceFingerprint?: string,
-	/**  Vault-relative `.tex` file holding the in-text claim. */
-	path: string,
-	/**  1-based line number of the `\cite` command in `path`. */
-	line: number,
-};
-
-export type ClaimCheckSummary = ClaimCheckSummary_Serialize | ClaimCheckSummary_Deserialize;
-
-export type ClaimCheckSummary_Deserialize = {
-	total: number,
-	supported: number,
-	contradicted: number,
-	/**  The model could not tell from the available text. */
-	inconclusive: number,
-	/**  No full text was available for the cited reference. */
-	noText: number,
-	/**  The cited full text sits behind a paywall or login wall. */
-	paywalled?: number,
-	/**  Verification requests that failed (network / provider). */
-	failed: number,
-};
-
-export type ClaimCheckSummary_Serialize = {
-	total: number,
-	supported: number,
-	contradicted: number,
-	/**  The model could not tell from the available text. */
-	inconclusive: number,
-	/**  No full text was available for the cited reference. */
-	noText: number,
-	/**  The cited full text sits behind a paywall or login wall. */
-	paywalled: number,
-	/**  Verification requests that failed (network / provider). */
-	failed: number,
 };
 
 export type ClearAndReparseResult = {
@@ -5004,7 +4898,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "claimCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -6145,14 +6039,14 @@ export type LookupImportResult_Serialize = {
 };
 
 /**
- *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes, deep links and (tier 2) evidence full texts.
+ *  The authoritative record a reference matched, for "write back to .bib"
+ *  fixes and deep links.
  */
 export type MatchedRecord = MatchedRecord_Serialize | MatchedRecord_Deserialize;
 
 /**
- *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes, deep links and (tier 2) evidence full texts.
+ *  The authoritative record a reference matched, for "write back to .bib"
+ *  fixes and deep links.
  */
 export type MatchedRecord_Deserialize = {
 	title: string,
@@ -6161,18 +6055,14 @@ export type MatchedRecord_Deserialize = {
 	venue?: string | null,
 	doi?: string | null,
 	arxivId?: string | null,
-	/**
-	 *  Open-access PDF, when the source knows one; tier-2 claim checks
-	 *  download it as evidence.
-	 */
 	pdfUrl?: string | null,
-	/**  `s2` | `crossref` | `openalex` | `arxiv` | `web`. */
+	/**  `crossref` | `openalex` | `arxiv` | `s2` | `web`. */
 	source: string,
 };
 
 /**
- *  The authoritative record a reference matched, for "use the correct
- *  reference" fixes, deep links and (tier 2) evidence full texts.
+ *  The authoritative record a reference matched, for "write back to .bib"
+ *  fixes and deep links.
  */
 export type MatchedRecord_Serialize = {
 	title: string,
@@ -6181,12 +6071,8 @@ export type MatchedRecord_Serialize = {
 	venue?: string,
 	doi?: string,
 	arxivId?: string,
-	/**
-	 *  Open-access PDF, when the source knows one; tier-2 claim checks
-	 *  download it as evidence.
-	 */
 	pdfUrl?: string,
-	/**  `s2` | `crossref` | `openalex` | `arxiv` | `web`. */
+	/**  `crossref` | `openalex` | `arxiv` | `s2` | `web`. */
 	source: string,
 };
 
@@ -10701,14 +10587,6 @@ export type WritingCitationApplyArgs = {
 	 *  already authored in `.bib` are preserved.
 	 */
 	content: string,
-};
-
-export type WritingClaimEvidenceAttachArgs = {
-	vaultPath: string,
-	texPath: string,
-	citationId: string,
-	/**  Local file the user picked (PDF, TXT, or Markdown). */
-	sourcePath: string,
 };
 
 export type WritingGitCommit = {

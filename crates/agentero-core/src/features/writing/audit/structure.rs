@@ -16,7 +16,6 @@ use serde::Serialize;
 use crate::error::AppError;
 use crate::features::paper::analyze::refs::Citation;
 
-use super::claims;
 use super::source::{blank_comments, blank_span, line_at, AuditProject};
 
 /// One local bibliography hygiene issue (no network needed).
@@ -464,7 +463,7 @@ pub fn scan(project: &AuditProject, citations: &[Citation]) -> Vec<StructureFind
         let cleaned = clean_tex_for_structure(&raw);
         let rel = project.rel(file);
 
-        for occ in claims::find_cite_commands(&cleaned) {
+        for occ in find_cite_commands(&cleaned) {
             let line = line_at(&raw, occ.at);
             for key in occ.keys {
                 let lower = key.to_ascii_lowercase();
@@ -529,7 +528,7 @@ fn clean_tex_for_structure(raw: &str) -> String {
     if let Some(doc_pos) = text.find("\\begin{document}") {
         let end = doc_pos + "\\begin{document}".len();
         let mut out = String::with_capacity(text.len());
-        blank_span(&mut out, &text[..end], false);
+        blank_span(&mut out, &text[..end]);
         out.push_str(&text[end..]);
         text = out;
     }
@@ -537,14 +536,255 @@ fn clean_tex_for_structure(raw: &str) -> String {
     if let Some(pos) = text.find("\\begin{thebibliography}") {
         let mut out = String::with_capacity(text.len());
         out.push_str(&text[..pos]);
-        blank_span(&mut out, &text[pos..], false);
+        blank_span(&mut out, &text[pos..]);
         text = out;
     }
-    claims::blank_tex_environments(
+    blank_tex_environments(
         &text,
         &["verbatim", "verbatim*", "lstlisting", "minted", "comment"],
-        false,
     )
+}
+
+/// Cite commands whose `{…}` holds bibliography keys (standard LaTeX, natbib,
+/// and BibLaTeX including capitalized and plural multi-cite variants).
+const CITE_COMMANDS: &[&str] = &[
+    "citeyearpar",
+    "citeauthor",
+    "Citeauthor",
+    "parencites",
+    "Parencites",
+    "textcites",
+    "Textcites",
+    "autocites",
+    "Autocites",
+    "footcites",
+    "Footcites",
+    "supercite",
+    "smartcite",
+    "parencite",
+    "Parencite",
+    "citeonline",
+    "citetitle",
+    "textcite",
+    "Textcite",
+    "autocite",
+    "Autocite",
+    "fullcite",
+    "Fullcite",
+    "footcite",
+    "Footcite",
+    "citeyear",
+    "Citeyear",
+    "citenum",
+    "citealt",
+    "Citealt",
+    "citealp",
+    "Citealp",
+    "citen",
+    "citep",
+    "Citep",
+    "citet",
+    "Citet",
+    "cites",
+    "Cites",
+    "cite",
+    "Cite",
+];
+
+fn is_multi_cite_command(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "cites"
+            | "Cites"
+            | "parencites"
+            | "Parencites"
+            | "textcites"
+            | "Textcites"
+            | "autocites"
+            | "Autocites"
+            | "footcites"
+            | "Footcites"
+    )
+}
+
+fn blank_tex_environments(text: &str, envs: &[&str]) -> String {
+    let mut current = text.to_string();
+    for env in envs {
+        let begin_pat = format!("\\begin{{{env}}}");
+        let end_pat = format!("\\end{{{env}}}");
+        let mut search_from = 0usize;
+        while let Some(rel_start) = current[search_from..].find(&begin_pat) {
+            let start = search_from + rel_start;
+            let end = current[start..]
+                .find(&end_pat)
+                .map(|rel| start + rel + end_pat.len())
+                .unwrap_or(current.len());
+            let mut replacement = String::with_capacity(end - start);
+            blank_span(&mut replacement, &current[start..end]);
+            current.replace_range(start..end, &replacement);
+            search_from = end;
+        }
+    }
+    current
+}
+
+fn is_escaped_bs(bytes: &[u8], pos: usize) -> bool {
+    let mut count = 0usize;
+    let mut p = pos;
+    while p > 0 && bytes[p - 1] == b'\\' {
+        count += 1;
+        p -= 1;
+    }
+    count % 2 == 1
+}
+
+fn skip_ws(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    i
+}
+
+fn skip_balanced_brackets(text: &str, open: usize) -> Option<usize> {
+    let mut bracket_depth = 1usize;
+    let mut brace_depth = 0usize;
+    let mut chars = text[open + 1..].char_indices();
+    while let Some((off, ch)) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+            continue;
+        }
+        match ch {
+            '{' => brace_depth += 1,
+            '}' => brace_depth = brace_depth.saturating_sub(1),
+            '[' if brace_depth == 0 => bracket_depth += 1,
+            ']' if brace_depth == 0 => {
+                bracket_depth -= 1;
+                if bracket_depth == 0 {
+                    return Some(open + 1 + off + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn skip_balanced_braces(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut chars = text[open + 1..].char_indices();
+    while let Some((off, ch)) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+            continue;
+        }
+        if ch == '{' {
+            depth += 1;
+        } else if ch == '}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(open + 1 + off + 1);
+            }
+        }
+    }
+    None
+}
+
+fn match_cite_command(rest: &str) -> Option<&'static str> {
+    CITE_COMMANDS
+        .iter()
+        .filter(|cmd| {
+            rest.starts_with(**cmd)
+                && !rest
+                    .as_bytes()
+                    .get(cmd.len())
+                    .is_some_and(u8::is_ascii_alphabetic)
+        })
+        .max_by_key(|cmd| cmd.len())
+        .copied()
+}
+
+struct CiteOccurrence {
+    keys: Vec<String>,
+    at: usize,
+}
+
+fn parse_cite_at(text: &str, i: usize) -> Option<(Vec<String>, usize)> {
+    let bytes = text.as_bytes();
+    if i + 1 >= bytes.len() || bytes[i] != b'\\' || is_escaped_bs(bytes, i) {
+        return None;
+    }
+    let command = match_cite_command(&text[i + 1..])?;
+    let mut j = i + 1 + command.len();
+    if j < bytes.len() && bytes[j] == b'*' {
+        j += 1;
+    }
+    let multi = is_multi_cite_command(command);
+    let mut keys = Vec::new();
+    let mut final_end = None;
+
+    if multi {
+        for _ in 0..2 {
+            let k = skip_ws(bytes, j);
+            if k < bytes.len() && bytes[k] == b'(' {
+                if let Some(close) = text[k + 1..].find(')') {
+                    j = k + 1 + close + 1;
+                    continue;
+                }
+            }
+            break;
+        }
+    }
+
+    loop {
+        let mut cursor = skip_ws(bytes, j);
+        for _ in 0..2 {
+            if cursor < bytes.len() && bytes[cursor] == b'[' {
+                let Some(next) = skip_balanced_brackets(text, cursor) else {
+                    break;
+                };
+                cursor = skip_ws(bytes, next);
+            } else {
+                break;
+            }
+        }
+        if cursor >= bytes.len() || bytes[cursor] != b'{' {
+            break;
+        }
+        let Some(end) = skip_balanced_braces(text, cursor) else {
+            break;
+        };
+        for raw in text[cursor + 1..end - 1].split(',') {
+            let key = raw.trim();
+            if !key.is_empty() {
+                keys.push(key.to_string());
+            }
+        }
+        final_end = Some(end);
+        j = end;
+        if !multi {
+            break;
+        }
+    }
+
+    final_end.map(|end| (keys, end))
+}
+
+fn find_cite_commands(text: &str) -> Vec<CiteOccurrence> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'\\' {
+            if let Some((keys, end)) = parse_cite_at(text, i) {
+                out.push(CiteOccurrence { keys, at: i });
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Extract keys inside `\nocite{k1, k2}` or `\nocite{*}`.

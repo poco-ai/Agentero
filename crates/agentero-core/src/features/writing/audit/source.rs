@@ -1,11 +1,10 @@
 //! Writing project resolution, vault-level audit storage, and BibTeX/TeX
 //! source discovery for manuscript citation auditing.
 //!
-//! All persisted audit state (`citation-audit.json`, attached `claim-evidence/`,
-//! and the advisory `.lock`) lives under `{vault}/.agentero/writing-audit/<key>/`,
-//! completely outside the user's manuscript directory so Git/Overleaf sync never
-//! commits derived audit files and multiple `.tex` roots in one folder never
-//! collide.
+//! All persisted audit state (`citation-audit.json` and the advisory `.lock`)
+//! lives under `{vault}/.agentero/writing-audit/<key>/`, completely outside the
+//! user's manuscript directory so Git/Overleaf sync never commits derived audit
+//! files and multiple `.tex` roots in one folder never collide.
 
 use std::collections::HashSet;
 use std::fs;
@@ -20,12 +19,7 @@ use crate::features::compile;
 use crate::features::paper::analyze::refs::{self, bbl, bib, CiteSidecar, CiteSource, RefDraft};
 use crate::features::writing;
 
-use super::{AUDIT_SIDECAR_FILE, EVIDENCE_DIR};
-
-/// Single-byte ASCII record separator placed by [`blank_span`] so structural
-/// boundaries (`\section`, `\begin{table}`, preamble, …) always terminate a
-/// claim sentence without shifting byte offsets or line numbers.
-pub(crate) const BOUNDARY_SENTINEL: u8 = 0x1e;
+use super::AUDIT_SIDECAR_FILE;
 
 const WRITING_AUDIT_ROOT: &str = "writing-audit";
 const LOCK_FILE: &str = ".lock";
@@ -192,13 +186,9 @@ impl AuditProject {
         self.storage_dir().join(AUDIT_SIDECAR_FILE)
     }
 
-    pub fn evidence_dir(&self) -> PathBuf {
-        self.storage_dir().join(EVIDENCE_DIR)
-    }
-
-    /// Acquire an exclusive advisory file lock for this target's sidecar and
-    /// evidence directory so concurrent Tier-1, Tier-2, correction, and
-    /// attachment writes never clobber one another.
+    /// Acquire an exclusive advisory file lock for this target's sidecar so
+    /// concurrent audit runs and `.bib` correction writes never clobber one
+    /// another.
     pub fn lock(&self) -> Result<fs::File, AppError> {
         let dir = self.storage_dir();
         fs::create_dir_all(&dir)?;
@@ -349,16 +339,10 @@ pub(crate) fn blank_comments(text: &str) -> String {
 }
 
 /// Blank `span` into `out` while preserving exact byte length and every `\n`.
-/// When `boundary` is true, writes [`BOUNDARY_SENTINEL`] at the first
-/// non-newline byte so sentence scanning stops cleanly across removed blocks.
-pub(crate) fn blank_span(out: &mut String, span: &str, boundary: bool) {
-    let mut marked = !boundary;
+pub(crate) fn blank_span(out: &mut String, span: &str) {
     for &b in span.as_bytes() {
         if b == b'\n' || b == b'\r' {
             out.push(b as char);
-        } else if !marked {
-            out.push(BOUNDARY_SENTINEL as char);
-            marked = true;
         } else {
             out.push(' ');
         }
@@ -519,7 +503,6 @@ mod tests {
         let p1 = AuditProject::resolve(vault, "thesis/paper/main.tex").unwrap();
         let p2 = AuditProject::resolve(vault, "thesis/paper/supplement.tex").unwrap();
         assert_ne!(p1.sidecar_path(), p2.sidecar_path());
-        assert_ne!(p1.evidence_dir(), p2.evidence_dir());
     }
 
     #[test]

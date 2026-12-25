@@ -115,12 +115,29 @@ export function useWritingCitationAudit(
 		bindCitationAudit(vaultPath, resolved.texPath);
 	}, [vaultPath, resolvedRoot, directRel, resolved, active, source]);
 
-	// Replaying subscription: a remount mid-run still shows the running job, and
-	// a settle re-reads the sidecar the runner just wrote.
+	// Replaying subscription: a remount mid-run still shows the running job,
+	// periodic progress updates pull incrementally flushed verdicts live, and
+	// a settle performs the final refresh.
 	useEffect(() => {
 		if (!active || !texPath) return;
+		let lastLiveRefreshAt = 0;
 		return subscribeJobs((job) => {
-			if (trackCitationAuditJob(job)) void refreshCitationAudit();
+			const settled = trackCitationAuditJob(job);
+			if (settled) {
+				lastLiveRefreshAt = Date.now();
+				void refreshCitationAudit();
+				return;
+			}
+			if (
+				job.kind === "citationCheck" &&
+				job.state === "running" &&
+				typeof job.progress === "number" &&
+				job.progress > 0 &&
+				Date.now() - lastLiveRefreshAt >= 1800
+			) {
+				lastLiveRefreshAt = Date.now();
+				void refreshCitationAudit();
+			}
 		});
 	}, [active, texPath]);
 
@@ -161,7 +178,7 @@ export function useCitationAuditState(rootFile: string): {
 	const texPath = useStore(citationAuditStore, (state) => state.texPath);
 	const audit = useStore(citationAuditStore, (state) => state.audit);
 	const running = useStore(citationAuditStore, (state) =>
-		Boolean(state.checkJob || state.claimJob),
+		Boolean(state.checkJob),
 	);
 	if (!vaultPath || !texPath) return { audit: null, running: false };
 	const root = vaultRelativePath(vaultPath, rootFile);

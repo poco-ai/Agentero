@@ -267,7 +267,7 @@ export type TaskSpec =
 			kind: "parseRefs" | "downloadAssets" | "jevSmartHighlights";
 	  } & JobEnqueueArgs)
 	| ({
-			kind: "citationCheck" | "claimCheck";
+			kind: "citationCheck";
 	  } & JobWritingAuditEnqueueArgs)
 	| ({ kind: "layoutAnalyze" } & JobLayoutAnalyzeEnqueueArgs)
 	| ({ kind: "layoutTranslate" } & JobLayoutTranslateEnqueueArgs)
@@ -312,10 +312,6 @@ export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 				case "citationCheck": {
 					const { kind: _, ...args } = spec;
 					return commands.jobCitationCheckEnqueue(args);
-				}
-				case "claimCheck": {
-					const { kind: _, ...args } = spec;
-					return commands.jobClaimCheckEnqueue(args);
 				}
 				case "layoutAnalyze": {
 					const { kind: _, ...args } = spec;

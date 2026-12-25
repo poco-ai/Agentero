@@ -123,7 +123,6 @@ define_job_kinds!(
         (LatexCompile, "latexCompile", 1, false),
         (JevSmartHighlights, "jevSmartHighlights", 1, false),
         (CitationCheck, "citationCheck", 1, false),
-        (ClaimCheck, "claimCheck", 1, false),
     ],
     // Typed IPC commands own their work closure and result channel.
     command: [
