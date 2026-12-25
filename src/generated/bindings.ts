@@ -9162,6 +9162,7 @@ export type SyncScopeSizes = {
 	source: number,
 	attachments: number,
 	translation: number,
+	images: number,
 };
 
 /**
@@ -9181,6 +9182,11 @@ export type SyncScope_Deserialize = {
 	 *  Missing on older configs. Off — not `Default::all()`.
 	 */
 	translation?: boolean,
+	/**
+	 *  Layout-extracted region PNGs: `papers/<id>/images/{figures,tables,algorithms,formulas}/`.
+	 *  Body-parse embedded images at the root of `images/` always sync.
+	 */
+	images?: boolean,
 };
 
 /**
@@ -9200,6 +9206,11 @@ export type SyncScope_Serialize = {
 	 *  Missing on older configs. Off — not `Default::all()`.
 	 */
 	translation: boolean,
+	/**
+	 *  Layout-extracted region PNGs: `papers/<id>/images/{figures,tables,algorithms,formulas}/`.
+	 *  Body-parse embedded images at the root of `images/` always sync.
+	 */
+	images: boolean,
 };
 
 export type SyncStateEvent = SyncStateEvent_Serialize | SyncStateEvent_Deserialize;

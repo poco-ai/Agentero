@@ -1248,6 +1248,7 @@
 		"scopeSource": "LaTeX 源码",
 		"scopeAttachments": "附件",
 		"scopeTranslation": "译文",
+		"scopeImages": "图表与公式切片",
 		"cloudVaults": "云端知识库",
 		"cloudVaultsRefresh": "刷新云端知识库",
 		"cloudVaultsEmpty": "云端还没有知识库。",

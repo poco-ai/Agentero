@@ -2082,7 +2082,7 @@
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,
-				"choices": ["pdf", "source", "attachments"],
+				"choices": ["pdf", "source", "attachments", "images", "translation"],
 				"help_en": "Asset category to exclude from sync"
 			},
 			{
@@ -2133,7 +2133,7 @@
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,
-				"choices": ["pdf", "source", "attachments"],
+				"choices": ["pdf", "source", "attachments", "images", "translation"],
 				"help_en": "Asset category to exclude from sync"
 			},
 			{
@@ -2184,7 +2184,7 @@
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,
-				"choices": ["pdf", "source", "attachments"],
+				"choices": ["pdf", "source", "attachments", "images", "translation"],
 				"help_en": "Asset category to exclude from sync"
 			}
 		],

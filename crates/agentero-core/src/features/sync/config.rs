@@ -1119,6 +1119,7 @@ mod tests {
             source: true,
             attachments: false,
             translation: false,
+            images: false,
         };
         let scope = cfg.scope;
         assert_eq!(cfg.normalized().scope, scope);

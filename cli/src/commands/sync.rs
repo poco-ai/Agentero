@@ -446,9 +446,10 @@ fn scope_from_excludes(exclude: &[String]) -> Result<SyncScope, CliError> {
             "source" => scope.source = false,
             "attachments" => scope.attachments = false,
             "translation" => scope.translation = false,
+            "images" => scope.images = false,
             other => {
                 return Err(CliError::usage(format!(
-                    "unknown scope category '{other}' (expected pdf | source | attachments | translation)"
+                    "unknown scope category '{other}' (expected pdf | source | attachments | translation | images)"
                 )))
             }
         }

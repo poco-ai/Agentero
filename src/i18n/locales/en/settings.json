@@ -1252,6 +1252,7 @@
 		"scopeSource": "LaTeX sources",
 		"scopeAttachments": "Attachments",
 		"scopeTranslation": "Translations",
+		"scopeImages": "Region images",
 		"cloudVaults": "Cloud Vaults",
 		"cloudVaultsRefresh": "Refresh cloud Vaults",
 		"cloudVaultsEmpty": "No cloud Vaults yet.",
