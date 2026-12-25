@@ -49,7 +49,7 @@ async fn call(client: &RunningService<RoleClient, ()>, name: &str, args: Value) 
 #[test]
 fn tool_schemas_match_the_grants_and_annotate_read_effects() {
     let basic = tools_list(Permissions::default()).tools;
-    assert_eq!(basic.len(), 18);
+    assert_eq!(basic.len(), 12);
     assert!(basic
         .iter()
         .all(|t| t.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true)));
@@ -58,7 +58,7 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
         ..Default::default()
     })
     .tools;
-    assert_eq!(online.len(), 24);
+    assert_eq!(online.len(), 15);
     assert!(online.iter().any(|tool| tool.name == "paper_discover"));
     assert!(online.iter().any(|tool| tool.name == "paper_search"));
     let writes = tools_list(Permissions {
@@ -66,10 +66,10 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
         ..Default::default()
     })
     .tools;
-    assert_eq!(writes.len(), 38);
+    assert_eq!(writes.len(), 25);
     assert!(!writes.iter().any(|tool| tool.name == "paper_import"));
     let all = tools_list(Permissions::all()).tools;
-    assert_eq!(all.len(), 49);
+    assert_eq!(all.len(), 29);
     for t in all {
         assert!(t.output_schema.is_some());
         assert_eq!(t.input_schema.get("type"), Some(&json!("object")));
