@@ -14,8 +14,9 @@ use crate::acp::terminal::AcpTerminalManager;
 use crate::budget::POOL_TAKE_WAIT;
 use crate::models::{AgentCollaborationEvent, AgentModelsEvent};
 use crate::remote_host::RemoteAgentLaunch;
+use crate::session::config::SessionConfigCache;
 use crate::session::handlers::TurnRegistry;
-use agent_client_protocol::v1::schema::{SessionConfigOption, SessionId};
+use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -102,7 +103,7 @@ pub(crate) struct PooledSlot {
     /// Fresh session created during warm setup; a turn without a resume id
     /// prompts directly on it.
     pub acp_session_id: SessionId,
-    pub config_options: Vec<SessionConfigOption>,
+    pub config: Arc<SessionConfigCache>,
     pub can_resume: bool,
     pub can_load: bool,
     /// Shared with the connection's terminal handler and the run context.
@@ -126,7 +127,6 @@ pub(crate) struct PooledSlot {
     pub supports_steering: bool,
     /// Cached setup results for `snapshot_warm_result`.
     pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
-    pub collaboration: Arc<Mutex<Option<AgentCollaborationEvent>>>,
     pub usage: Arc<Mutex<Option<(u64, u64)>>>,
 }
 
@@ -611,16 +611,19 @@ impl AgentWarmPool {
         slot.stop();
     }
 
-    /// Cached `(models, usage)` from a healthy matching slot — lets a Chat
-    /// reopen skip a fresh warm spawn entirely.
-    pub(crate) fn snapshot_warm_result(&self, key: &PoolKey) -> Option<WarmSnapshot> {
+    /// Cached configuration and usage from a healthy matching slot.
+    pub(crate) fn snapshot_warm_result(
+        &self,
+        key: &PoolKey,
+        runtime_session_id: &str,
+    ) -> Option<WarmSnapshot> {
         let slots = self.slots.lock().ok()?;
         let slot = slots.get_matching(key)?;
         if !slot.is_alive() {
             return None;
         }
         let models = slot.models.lock().ok()?.clone();
-        let collaboration = slot.collaboration.lock().ok()?.clone();
+        let collaboration = slot.config.collaboration(runtime_session_id, &key.agent_id);
         let usage = *slot.usage.lock().ok()?;
         Some((models, collaboration, usage))
     }
@@ -839,7 +842,7 @@ mod slot_map_tests {
                     key: wanted,
                     connection,
                     acp_session_id: "warm-session".into(),
-                    config_options: Vec::new(),
+                    config: Default::default(),
                     can_resume: false,
                     can_load: false,
                     terminals: std::sync::Arc::new(tokio::sync::Mutex::new(
@@ -854,7 +857,6 @@ mod slot_map_tests {
                     supports_system_prompt: false,
                     supports_steering: false,
                     models: Default::default(),
-                    collaboration: Default::default(),
                     usage: Default::default(),
                 });
                 let mut claims = 0;
@@ -904,7 +906,7 @@ mod slot_map_tests {
                         key: wanted.clone(),
                         connection: connection.clone(),
                         acp_session_id: super::SessionId::new(session_id),
-                        config_options: Vec::new(),
+                        config: Default::default(),
                         can_resume: true,
                         can_load: true,
                         terminals: Arc::new(tokio::sync::Mutex::new(
@@ -919,7 +921,6 @@ mod slot_map_tests {
                         supports_system_prompt: false,
                         supports_steering: false,
                         models: Default::default(),
-                        collaboration: Default::default(),
                         usage: Default::default(),
                     };
                     (warm, wanted, slot)

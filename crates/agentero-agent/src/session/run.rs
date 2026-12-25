@@ -34,7 +34,7 @@ use crate::runtime::events::AgentEventEmitter;
 use crate::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
 use crate::runtime::{AgentRunController, SteerRequest};
-use crate::session::config::RunPreferences;
+use crate::session::config::{RunPreferences, SessionConfigCache};
 use crate::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn,
 };
@@ -1251,6 +1251,7 @@ impl RunOnceContext {
             &mut cancellation,
             session,
             &preferences,
+            None,
             full_prompt,
             prompt_images,
         )
@@ -1269,23 +1270,30 @@ impl RunOnceContext {
         cancellation: &mut watch::Receiver<bool>,
         session: ConnectedSession,
         preferences: &RunPreferences,
+        pooled_config: Option<&SessionConfigCache>,
         full_prompt: String,
         prompt_images: Vec<PromptImage>,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
-        let Some(config_options) = preferences
+        let mut config_options = session.config_options;
+        let applied = preferences
             .apply(
                 connection,
                 &self.session_id,
                 &self.agent_id,
                 &session.acp_session_id,
-                session.config_options,
+                &mut config_options,
                 self.policy.dsh_account_model_fallback,
                 Some(cancellation),
             )
-            .await
-        else {
+            .await;
+        // Publish before prompting: subsequent config pushes must win, including
+        // when a slash command changes modes or the user cancels mid-turn.
+        if let Some(cache) = pooled_config {
+            cache.bind(&session.acp_session_id, config_options.clone());
+        }
+        if applied.is_none() {
             return Ok(self.cancel_completed(Some(session.acp_session_id.to_string())));
-        };
+        }
         emit_session_config_options(&self.app, &self.session_id, &self.agent_id, &config_options);
 
         if *cancellation.borrow() {
@@ -1881,11 +1889,9 @@ async fn run_on_pooled(
     //   via `session/new` so conversations never cross-contaminate.
     // - A different resume id continues via `session/resume|load` on the same
     //   connection.
-    let session = match choose_pooled_session_action(
-        prep.resume_session_id.as_deref(),
-        &warm_id_str,
-        warm_unused,
-    ) {
+    let action =
+        choose_pooled_session_action(prep.resume_session_id.as_deref(), &warm_id_str, warm_unused);
+    let session = match action {
         PooledSessionAction::Resume(rid) => {
             if !slot.can_resume && !slot.can_load {
                 // Neither continue capability: hand off so the cold path raises
@@ -1935,7 +1941,6 @@ async fn run_on_pooled(
                     }
                     slot.mark_used();
                     slot.acp_session_id = session.acp_session_id.clone();
-                    slot.config_options = session.config_options.clone();
                     session
                 }
                 Ok(TurnPhase::Cancelled(payload)) => {
@@ -1980,7 +1985,6 @@ async fn run_on_pooled(
             {
                 Ok(TurnPhase::Ready(session)) => {
                     slot.acp_session_id = session.acp_session_id.clone();
-                    slot.config_options = session.config_options.clone();
                     slot.mark_used();
                     session
                 }
@@ -2003,7 +2007,7 @@ async fn run_on_pooled(
         }
         PooledSessionAction::ReuseWarm => ConnectedSession {
             acp_session_id: slot.acp_session_id.clone(),
-            config_options: slot.config_options.clone(),
+            config_options: slot.config.options(),
             resume_id: None,
             supports_steering: slot.supports_steering,
             supports_system_prompt: slot.supports_system_prompt,
@@ -2011,7 +2015,7 @@ async fn run_on_pooled(
     };
     let used_session_id = session.acp_session_id.clone();
 
-    let preferences = RunPreferences::for_workflow(
+    let mut preferences = RunPreferences::for_workflow(
         params.workflow.as_deref(),
         params.preferred_model_id.clone(),
         params.force_model,
@@ -2020,6 +2024,7 @@ async fn run_on_pooled(
         params.prefer_highest_reasoning_effort,
         params.fast_mode,
     );
+    preferences.force_collaboration = warm_unused || action != PooledSessionAction::ReuseWarm;
     let full_prompt = prep
         .prompts
         .select_user_prompt(session.supports_system_prompt);
@@ -2029,6 +2034,7 @@ async fn run_on_pooled(
             &mut cancellation,
             session,
             &preferences,
+            Some(&slot.config),
             full_prompt,
             prep.prompt_images.clone(),
         )

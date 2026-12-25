@@ -573,6 +573,7 @@ async function dispatchTurnRunOnce(
 			modelId: turn.modelId,
 			forceModel,
 			collaborationModeId:
+				turn.agentId === selected?.id &&
 				collaborationModeId &&
 				collaborationOptions.some((mode) => mode.id === collaborationModeId)
 					? collaborationModeId

@@ -91,6 +91,7 @@ pub(crate) struct WarmIdleHooks {
     /// setup end keeps the warm result from clobbering a richer
     /// `config_option_update` that arrived after `session/new` (#638).
     pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
+    pub config: Arc<crate::session::config::SessionConfigCache>,
     /// Latest slash commands pushed while warming, returned in `WarmResult`.
     pub commands: Arc<Mutex<Option<Vec<crate::models::AgentCommand>>>>,
 }
@@ -206,6 +207,12 @@ macro_rules! agentero_turn_builder {
                         }
                         if children.contains(&notification.session_id) {
                             return Ok(());
+                        }
+                        // The slot owns the socket both during a prompt and while idle.
+                        if let (Some(hooks), agent_client_protocol::v1::schema::SessionUpdate::ConfigOptionUpdate(update)) =
+                            (idle.as_ref(), &notification.update)
+                        {
+                            hooks.config.update(&notification.session_id, &update.config_options);
                         }
                         match $crate::session::handlers::snapshot_turn(&registry)
                         {

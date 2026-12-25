@@ -40,6 +40,7 @@ import {
 	resolveReasoningEffort,
 	saveCachedAcpCommands,
 	saveCollaborationCatalog,
+	saveCollaborationPref,
 	saveModelCatalog,
 	saveModelFavorites,
 	saveModelPref,
@@ -74,6 +75,15 @@ import { isTauri } from "@/lib/platform/tauri";
  * to completion as an orphan; settling the switch first avoids that (Fix #274).
  */
 const WARM_SPAWN_DEBOUNCE_MS = 300;
+
+// Mode switches happen inside ACP, not in a local picker. Never replay a
+// legacy picker preference (or guess the first option) over the agent's mode.
+function currentCollaborationMode(
+	catalog: { currentId: string; modes: AgentModeChoice[] } | null,
+): string | null {
+	const id = catalog?.currentId?.trim();
+	return id && catalog?.modes?.some((mode) => mode.id === id) ? id : null;
+}
 
 /** Model picker grouping produced by `groupedModels` below. */
 export type GroupedModel = {
@@ -189,6 +199,7 @@ export function useAgentConfig({
 	const [fastAvailable, setFastAvailable] = useState(false);
 	const [fastEnabled, setFastEnabled] = useState(false);
 	const warmGenRef = useRef(0);
+	const collaborationRevision = useRef(0);
 	/**
 	 * Richest model catalog seen for each agent in this panel session. ACP
 	 * agents (opencode 2.x) report a partial catalog first and push the complete
@@ -265,26 +276,16 @@ export function useAgentConfig({
 		}) => {
 			const cur = selectedAgentIdRef.current;
 			if (cur && cur !== ev.agentId) return;
-			if (!ev.modes.length) {
-				setCollaborationOptions([]);
-				setCollaborationModeId(null);
-				return;
-			}
-			const pref = loadCollaborationPref(ev.agentId)?.trim() || null;
-			const current = ev.currentId?.trim() || null;
-			const validPref =
-				pref && ev.modes.some((mode) => mode.id === pref) ? pref : null;
+			collaborationRevision.current += 1;
+			const current = currentCollaborationMode(ev);
 			setCollaborationOptions(ev.modes);
-			setCollaborationModeId((prev) => {
-				const prevId = prev?.trim() || null;
-				if (prevId && ev.modes.some((mode) => mode.id === prevId)) {
-					return prevId;
-				}
-				return validPref || current || ev.modes[0]?.id || null;
-			});
+			setCollaborationModeId(current);
+			if (current && loadCollaborationPref(ev.agentId) !== current) {
+				saveCollaborationPref(ev.agentId, current);
+			}
 			saveCollaborationCatalog(ev.agentId, {
 				configId: ev.configId ?? "collaboration_mode",
-				currentId: ev.currentId,
+				currentId: current ?? "",
 				modes: ev.modes,
 			});
 		},
@@ -394,23 +395,8 @@ export function useAgentConfig({
 			);
 		}
 		const collabCatalog = loadCollaborationCatalog(selectedAgentId);
-		const collabPref = loadCollaborationPref(selectedAgentId);
-		if (collabCatalog?.modes?.length) {
-			setCollaborationOptions(collabCatalog.modes);
-			const validPref =
-				collabPref && collabCatalog.modes.some((mode) => mode.id === collabPref)
-					? collabPref
-					: null;
-			setCollaborationModeId(
-				validPref ||
-					collabCatalog.currentId ||
-					collabCatalog.modes[0]?.id ||
-					null,
-			);
-		} else {
-			setCollaborationOptions([]);
-			setCollaborationModeId(collabPref);
-		}
+		setCollaborationOptions(collabCatalog?.modes ?? []);
+		setCollaborationModeId(currentCollaborationMode(collabCatalog));
 		setEffortOptions([]);
 		setReasoningEffort(loadReasoningEffortPref(selectedAgentId));
 		setFastAvailable(false);
@@ -459,7 +445,6 @@ export function useAgentConfig({
 			modelId?: string;
 			/** Re-apply `modelId` even when ACP reports it as the current model. */
 			forceModel?: boolean;
-			collaborationModeId?: string;
 			generation: number;
 			/** Apply models/usage only when still the intended warm target. */
 			stillValid: () => boolean;
@@ -471,19 +456,28 @@ export function useAgentConfig({
 			stillWarming?: () => boolean;
 		}): Promise<{ ok: true } | { ok: false; error: string }> => {
 			setWarming(true);
+			const revision = collaborationRevision.current;
 			try {
 				const result = await warmAgent({
 					agentId: args.agentId,
 					vaultPath: args.vaultPath ?? undefined,
 					modelId: args.modelId,
 					forceModel: args.forceModel,
-					collaborationModeId: args.collaborationModeId,
+					collaborationModeId:
+						currentCollaborationMode(loadCollaborationCatalog(args.agentId)) ??
+						undefined,
 				});
 				if (args.generation !== warmGenRef.current || !args.stillValid()) {
 					return { ok: true };
 				}
 				if (result.models) applyModelsEvent(result.models);
-				if (result.collaboration) applyCollaborationEvent(result.collaboration);
+				// A live config update can arrive while the warm IPC response is pending.
+				if (
+					result.collaboration &&
+					revision === collaborationRevision.current
+				) {
+					applyCollaborationEvent(result.collaboration);
+				}
 				if (result.commands?.length) {
 					const mapped = mapAcpCommands(result.commands);
 					if (mapped.length > 0) {
@@ -537,7 +531,6 @@ export function useAgentConfig({
 				agentId,
 				vaultPath: requestVaultPath,
 				modelId: loadModelPref(agentId) ?? undefined,
-				collaborationModeId: loadCollaborationPref(agentId) ?? undefined,
 				generation: gen,
 				stillValid: () =>
 					!cancelled &&
@@ -624,8 +617,6 @@ export function useAgentConfig({
 			vaultPath: requestVaultPath,
 			modelId: next,
 			forceModel: true,
-			collaborationModeId:
-				loadCollaborationPref(agentId) ?? collaborationModeId ?? undefined,
 			generation,
 			stillValid: () =>
 				selectedAgentIdRef.current === agentId &&

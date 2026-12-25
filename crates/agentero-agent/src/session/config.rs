@@ -6,13 +6,57 @@ use crate::acp::updates::{
     collaboration_from_config_options, effort_from_config_options, fast_mode_value_to_set,
     is_fast_option, models_from_config_options, resolve_dsh_model_preference,
 };
-use crate::models::AgentModelsEvent;
+use crate::models::{AgentCollaborationEvent, AgentModelsEvent};
 use agent_client_protocol::v1::schema::{
     SessionConfigId, SessionConfigOption, SessionConfigOptionValue, SessionId,
     SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
 };
 use agent_client_protocol::{v1::ConnectionTo, Agent};
+use std::sync::Mutex;
 use tokio::sync::watch;
+
+// The slot and its notification handlers must read the same snapshot, including
+// changes made by the agent during a prompt (e.g. a native slash command).
+#[derive(Default)]
+pub(crate) struct SessionConfigCache {
+    current: Mutex<Option<(SessionId, Vec<SessionConfigOption>)>>,
+}
+
+impl SessionConfigCache {
+    pub fn bind(&self, session_id: &SessionId, options: Vec<SessionConfigOption>) {
+        if let Ok(mut current) = self.current.lock() {
+            *current = Some((session_id.clone(), options));
+        }
+    }
+
+    pub fn update(&self, session_id: &SessionId, options: &[SessionConfigOption]) {
+        if let Ok(mut current) = self.current.lock() {
+            if let Some((id, cached)) = current.as_mut() {
+                if id == session_id {
+                    options.clone_into(cached);
+                }
+            }
+        }
+    }
+
+    pub fn options(&self) -> Vec<SessionConfigOption> {
+        self.current
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|(_, options)| options.clone()))
+            .unwrap_or_default()
+    }
+
+    pub fn collaboration(
+        &self,
+        runtime_session_id: &str,
+        agent_id: &str,
+    ) -> Option<AgentCollaborationEvent> {
+        let current = self.current.lock().ok()?;
+        let (_, options) = current.as_ref()?;
+        collaboration_from_config_options(runtime_session_id, agent_id, options)
+    }
+}
 
 /// User-selected session preferences applied after the session opens.
 #[derive(Debug, Clone, Default)]
@@ -22,6 +66,8 @@ pub(crate) struct RunPreferences {
     /// when the agent reports the same model as current (Fix #1087).
     pub force_model: bool,
     pub collaboration_mode_id: Option<String>,
+    // An opening snapshot may not reflect the actual execution mode (#1477).
+    pub force_collaboration: bool,
     pub reasoning_effort: Option<String>,
     pub prefer_highest_reasoning_effort: bool,
     /// Translation turns pick the lowest advertised effort (`none` / `off` /
@@ -48,6 +94,7 @@ impl RunPreferences {
             model_id,
             force_model,
             collaboration_mode_id,
+            force_collaboration: true,
             reasoning_effort,
             prefer_highest_reasoning_effort: prefer_highest_reasoning_effort && !prefer_lowest,
             prefer_lowest_reasoning_effort: prefer_lowest,
@@ -201,17 +248,17 @@ impl RunPreferences {
         runtime_session_id: &str,
         agent_id: &str,
         session_id: &SessionId,
-        mut options: Vec<SessionConfigOption>,
+        options: &mut Vec<SessionConfigOption>,
         dsh_account_model_fallback: bool,
         mut cancellation: Option<&mut watch::Receiver<bool>>,
-    ) -> Option<Vec<SessionConfigOption>> {
+    ) -> Option<()> {
         let (effective_model, effective_force) = if dsh_account_model_fallback {
-            resolve_dsh_model_preference(&options, self.model_id.as_deref(), self.force_model)
+            resolve_dsh_model_preference(options, self.model_id.as_deref(), self.force_model)
         } else {
             (self.model_id.clone(), self.force_model)
         };
         if let Some(model) = effective_model.as_deref() {
-            if let Some(models) = models_from_config_options(runtime_session_id, agent_id, &options)
+            if let Some(models) = models_from_config_options(runtime_session_id, agent_id, options)
             {
                 match apply_model_preference(
                     connection,
@@ -224,39 +271,52 @@ impl RunPreferences {
                 )
                 .await
                 {
-                    ModelApply::Updated(next) => options = next,
+                    ModelApply::Updated(next) => *options = next,
                     ModelApply::Unchanged => {}
                     ModelApply::Cancelled => return None,
                 }
             }
         }
         let collaboration = self.collaboration_mode_id.as_deref().and_then(|pref| {
-            let ev = collaboration_from_config_options(runtime_session_id, agent_id, &options)?;
-            (pref != ev.current_id && ev.modes.iter().any(|mode| mode.id == pref))
-                .then_some((ev.config_id, pref))
+            let ev = collaboration_from_config_options(runtime_session_id, agent_id, options)?;
+            ((self.force_collaboration || pref != ev.current_id)
+                && ev.modes.iter().any(|mode| mode.id == pref))
+            .then_some((ev, pref))
         });
-        if let Some((id, pref)) = collaboration {
+        if let Some((ev, pref)) = collaboration {
             match set_option(
                 connection,
                 session_id,
                 "set collaboration mode",
-                SessionConfigId::new(id),
+                SessionConfigId::new(ev.config_id),
                 SessionConfigOptionValue::value_id(pref.to_owned()),
                 cancellation.as_deref_mut(),
             )
             .await?
             {
-                Ok(response) => options = response.config_options,
-                Err(error) if cancellation.is_none() => log::debug!(
+                Ok(response) => {
+                    *options = response.config_options;
+                    let current =
+                        collaboration_from_config_options(runtime_session_id, agent_id, options)
+                            .map(|ev| ev.current_id);
+                    if current.as_deref() == Some(pref) {
+                        log::debug!(target: "agentero::agent", "agent={agent_id} set collaboration mode: {pref}");
+                    } else {
+                        log::warn!(
+                            target: "agentero::agent",
+                            "agent={agent_id} collaboration mode not confirmed: pref={pref} current={current:?}"
+                        );
+                    }
+                }
+                Err(error) => log::warn!(
                     target: "agentero::agent",
-                    "agent={} warm set collaboration mode failed: pref={} err={}",
-                    agent_id, pref, error
+                    "agent={agent_id} set collaboration mode failed: pref={pref} last_reported={} err={error}",
+                    ev.current_id
                 ),
-                Err(_) => {}
             }
         }
         let effort =
-            effort_from_config_options(runtime_session_id, agent_id, &options).and_then(|ev| {
+            effort_from_config_options(runtime_session_id, agent_id, options).and_then(|ev| {
                 let pref = self.resolve_reasoning_effort(&ev.efforts)?;
                 (pref != ev.current_id && ev.efforts.iter().any(|effort| effort.id == pref))
                     .then_some((ev.config_id, pref))
@@ -272,7 +332,7 @@ impl RunPreferences {
             )
             .await?
             {
-                options = response.config_options;
+                *options = response.config_options;
             }
         }
         let fast = self.fast_mode.and_then(|enabled| {
@@ -290,10 +350,10 @@ impl RunPreferences {
             )
             .await?
             {
-                options = response.config_options;
+                *options = response.config_options;
             }
         }
-        Some(options)
+        Some(())
     }
 }
 
@@ -304,7 +364,7 @@ pub(crate) async fn apply_model_and_collaboration_prefs(
     runtime_session_id: &str,
     agent_id: &str,
     acp_session_id: &SessionId,
-    config_options: Vec<SessionConfigOption>,
+    mut config_options: Vec<SessionConfigOption>,
     preferred_model: Option<String>,
     force_model: bool,
     preferred_collab: Option<String>,
@@ -314,6 +374,7 @@ pub(crate) async fn apply_model_and_collaboration_prefs(
         model_id: preferred_model,
         force_model,
         collaboration_mode_id: preferred_collab,
+        force_collaboration: true,
         ..Default::default()
     }
     .apply(
@@ -321,12 +382,13 @@ pub(crate) async fn apply_model_and_collaboration_prefs(
         runtime_session_id,
         agent_id,
         acp_session_id,
-        config_options,
+        &mut config_options,
         dsh_account_model_fallback,
         None,
     )
     .await
-    .expect("warm preferences have no cancellation receiver")
+    .expect("warm preferences have no cancellation receiver");
+    config_options
 }
 
 #[cfg(test)]
