@@ -1,6 +1,6 @@
 ---
 name: agentero-cli
-version: 28
+version: 29
 description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注与笔记。桌面已提供的首条读取命令可直接执行。
 ---
 
@@ -22,7 +22,8 @@ paper relations "<paper>" --direction cited-by --json
 ```
 
 - Use returned `coverage` (including `notes`, `page_count`) and `outline`. Abstract-only evidence supports a limited summary. `--section` accepts exact titles, unique prefixes, and multiple repeated flags in one call. A `section_start` locates the heading only.
-- When supported and granted, use `paper regions "<paper>" --kind table --page 8 --json` or `--kind paragraph`, then verify the region's `read_ref` or `cite`. Without verified layout, use a real passage and skip speculative PDF links.
+- When supported and granted, use `paper regions "<paper>" --kind figure|table|algorithm|formula|paragraph --page 8 --json`, then verify the region's `read_ref` or `cite`. For figures, tables, algorithms, and numbered formulas, `paper regions` automatically backfills missing PNG crops under `{paper}/images/{figures,tables,algorithms,formulas}/<id>.png` and returns the Vault-relative `image` path plus full `caption`.
+- When embedding paper visuals in Markdown notes, prefer the verified `image` path returned by `paper regions` (already PNG with merged subpanels and captions), then raster/SVG files in `source/figures/` if layout analysis has not been run, and finally fall back to `paper render "<paper>" --page <n> [--box x,y,w,h] [--padding 0.01] --output <path>` (or `--region <id>` for a fresh crop). For cross-paper notes (e.g. `notes/survey.md`), copy selected images into `{mdDir}/assets/` and link relatively (`./assets/...`), keeping source paper, figure/table number, and page provenance. For LaTeX manuscripts (`thesis/`), keep original vector files from `source/`.
 - For stale citations, repeat the original search. Use the same arguments and returned cursor to continue. Stop at zero remaining or `budget_exhausted`. On scope errors stay within `details.allowed_commands`. Use `help <cmd> --json` for compact leaf/group discovery (`--full` for the full tree) and `--fields a,b,c` to trim large lists.
 - Use local `search` for evidence. `paper search` goes online.
 
