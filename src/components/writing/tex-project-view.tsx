@@ -5,12 +5,15 @@ import {
 	ResizableHandle,
 	ResizablePanel,
 } from "@/components/ui/resizable";
+import { CitationAuditPanel } from "@/components/writing/audit/citation-audit-panel";
 import {
 	createWritingSelectionGroup,
 	WritingSelectionGroupContext,
 } from "@/components/writing/writing-selection-group";
 import { usePersistedSplit } from "@/hooks/use-persisted-layout";
 import { useTexRoot } from "@/hooks/use-tex-root";
+import { useWritingCitationAudit } from "@/hooks/use-writing-citation-audit";
+import { cn } from "@/lib/core/utils";
 import { ProjectPdf } from "./project-pdf";
 import { WritingCloudBuildPreview } from "./writing-cloud-build";
 import {
@@ -38,6 +41,13 @@ export function TexProjectView({
 	const root = useTexRoot(projectRoot) ?? projectRoot;
 	const [live, setLive] = useState(false);
 	const [cloud, setCloud] = useState(false);
+	const [rightPane, setRightPane] = useState<"pdf" | "audit">("pdf");
+	const [auditMounted, setAuditMounted] = useState(false);
+	useWritingCitationAudit(root, active);
+	const toggleAudit = () => {
+		setAuditMounted(true);
+		setRightPane((mode) => (mode === "audit" ? "pdf" : "audit"));
+	};
 	const { initialPrimaryPct, initialSecondaryPct, handleLayoutChanged } =
 		usePersistedSplit("texSplitRatio", "project-source", 58);
 	const [splitPosition, setSplitPosition] = useState(initialPrimaryPct);
@@ -84,25 +94,44 @@ export function TexProjectView({
 												rootFile={root}
 												livePreview={live}
 												onLivePreviewChange={setLive}
+												auditOpen={rightPane === "audit"}
+												onToggleAudit={toggleAudit}
 												manageSync={active}
 											/>
 										</div>
-										<div className="min-h-0 flex-1">
+										<div
+											className={cn(
+												"min-h-0 flex-1",
+												rightPane === "audit" && "hidden",
+											)}
+										>
 											<ProjectPdf
 												key={root}
 												rootFile={root}
 												vaultPath={vaultPath}
 												livePreview={live}
-												active={active}
+												active={active && rightPane === "pdf"}
 												instanceId={panelId}
 											/>
 										</div>
+										{auditMounted ? (
+											<div
+												className={cn(
+													"min-h-0 flex-1",
+													rightPane !== "audit" && "hidden",
+												)}
+											>
+												<CitationAuditPanel
+													onClose={() => setRightPane("pdf")}
+												/>
+											</div>
+										) : null}
 									</>
 								}
 							/>
 						</ResizablePanel>
 					</ResizableGroup>
-					{!live && (
+					{!live && rightPane === "pdf" && (
 						<LocalSyncButtons
 							cloud={cloud}
 							activeFile={sourcePath}

@@ -168,3 +168,163 @@ export function parseTexBibitems(source: string): BibEntry[] {
 	}
 	return entries;
 }
+
+export type TexCiteKeySpan = {
+	key: string;
+	from: number;
+	to: number;
+};
+
+const CITE_COMMANDS = new Set([
+	"cite",
+	"citep",
+	"citet",
+	"citealp",
+	"citealt",
+	"citeauthor",
+	"citeyear",
+	"citeyearpar",
+	"citenum",
+	"citeonline",
+	"citetext",
+	"parencite",
+	"textcite",
+	"autocite",
+	"footcite",
+	"footcitetext",
+	"fullcite",
+	"footfullcite",
+	"supercite",
+	"smartcite",
+	"nocite",
+	"cites",
+	"parencites",
+	"textcites",
+	"autocites",
+	"footcites",
+	"supercites",
+	"smartcites",
+]);
+
+const MULTI_CITE_COMMANDS = new Set([
+	"cites",
+	"parencites",
+	"textcites",
+	"autocites",
+	"footcites",
+	"supercites",
+	"smartcites",
+]);
+
+function isAsciiLetter(code: number): boolean {
+	return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isEscapedBackslash(code: string, index: number): boolean {
+	let slashes = 0;
+	let i = index;
+	while (i > 0 && code.charCodeAt(i - 1) === 0x5c /* \ */) {
+		slashes += 1;
+		i -= 1;
+	}
+	return slashes % 2 === 1;
+}
+
+function skipWs(code: string, pos: number): number {
+	while (pos < code.length && /\s/.test(code[pos] ?? "")) pos += 1;
+	return pos;
+}
+
+/**
+ * Scan every `\cite*{k1, k2}` (including natbib, BibLaTeX, capitalized,
+ * optional-arg, and multi-group `\cites[p.1]{k1}[p.2]{k2}`) key span in O(N)
+ * time over comment/verbatim-blanked TeX source (`texSourceCode(source)`).
+ */
+export function texCiteKeys(code: string): TexCiteKeySpan[] {
+	const out: TexCiteKeySpan[] = [];
+	const len = code.length;
+	let i = 0;
+
+	while (i < len) {
+		if (code.charCodeAt(i) !== 0x5c /* \ */ || isEscapedBackslash(code, i)) {
+			i += 1;
+			continue;
+		}
+		const nameStart = i + 1;
+		let nameEnd = nameStart;
+		while (nameEnd < len && isAsciiLetter(code.charCodeAt(nameEnd))) {
+			nameEnd += 1;
+		}
+		if (nameEnd === nameStart) {
+			i += 1;
+			continue;
+		}
+		const cmdLower = code.slice(nameStart, nameEnd).toLowerCase();
+		if (!CITE_COMMANDS.has(cmdLower)) {
+			i = nameEnd;
+			continue;
+		}
+		let pos = nameEnd;
+		if (pos < len && code[pos] === "*") pos += 1;
+		const multi = MULTI_CITE_COMMANDS.has(cmdLower);
+		const isNocite = cmdLower === "nocite";
+
+		let groups = 0;
+		for (;;) {
+			const groupStart = pos;
+			pos = skipWs(code, pos);
+			// BibLaTeX multi-cite accepts up to two global `(pre)(post)` args before the first group.
+			if (multi && groups === 0) {
+				for (let p = 0; p < 2; p += 1) {
+					if (code[pos] !== "(") break;
+					const paren = texGroup(code, pos, "(", ")");
+					if (!paren) break;
+					pos = skipWs(code, paren.end);
+				}
+			}
+			// Up to two optional `[pre][post]` arguments.
+			let optFailed = false;
+			for (let o = 0; o < 2; o += 1) {
+				if (code[pos] !== "[") break;
+				const bracket = texGroup(code, pos, "[", "]");
+				if (!bracket) {
+					optFailed = true;
+					break;
+				}
+				pos = skipWs(code, bracket.end);
+			}
+			if (optFailed || code[pos] !== "{") {
+				pos = groupStart;
+				break;
+			}
+			const brace = texGroup(code, pos, "{", "}");
+			if (!brace) {
+				pos = groupStart;
+				break;
+			}
+			const innerStart = pos + 1;
+			const innerEnd = brace.end - 1;
+			let segStart = innerStart;
+			for (let k = innerStart; k <= innerEnd; k += 1) {
+				if (k < innerEnd && code[k] !== ",") continue;
+				let from = segStart;
+				let to = k;
+				while (from < to && /\s/.test(code[from] ?? "")) from += 1;
+				while (to > from && /\s/.test(code[to - 1] ?? "")) to -= 1;
+				if (to > from) {
+					const key = code.slice(from, to);
+					if (!(isNocite && key === "*")) {
+						out.push({ key, from, to });
+					}
+				}
+				segStart = k + 1;
+			}
+			groups += 1;
+			pos = brace.end;
+			if (!multi) break;
+		}
+		i = Math.max(pos, nameEnd);
+	}
+
+	return out;
+}

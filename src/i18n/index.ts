@@ -4,6 +4,7 @@ import enAccount from "./locales/en/account.json";
 import enAgent from "./locales/en/agent.json";
 import enAiElements from "./locales/en/aiElements.json";
 import enApp from "./locales/en/app.json";
+import enCitationAudit from "./locales/en/citationAudit.json";
 import enCommon from "./locales/en/common.json";
 import enEditor from "./locales/en/editor.json";
 import enLatexBuild from "./locales/en/latexBuild.json";
@@ -19,6 +20,7 @@ import zhAccount from "./locales/zh-CN/account.json";
 import zhAgent from "./locales/zh-CN/agent.json";
 import zhAiElements from "./locales/zh-CN/aiElements.json";
 import zhApp from "./locales/zh-CN/app.json";
+import zhCitationAudit from "./locales/zh-CN/citationAudit.json";
 import zhCommon from "./locales/zh-CN/common.json";
 import zhEditor from "./locales/zh-CN/editor.json";
 import zhLatexBuild from "./locales/zh-CN/latexBuild.json";
@@ -39,6 +41,7 @@ export const DEFAULT_NS = "common";
 export const resources = {
 	en: {
 		account: enAccount,
+		citationAudit: enCitationAudit,
 		common: enCommon,
 		app: enApp,
 		settings: enSettings,
@@ -56,6 +59,7 @@ export const resources = {
 	},
 	"zh-CN": {
 		account: zhAccount,
+		citationAudit: zhCitationAudit,
 		common: zhCommon,
 		app: zhApp,
 		settings: zhSettings,

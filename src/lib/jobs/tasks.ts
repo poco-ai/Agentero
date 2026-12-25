@@ -20,6 +20,7 @@ import {
 	type JobSnapshot,
 	type JobState,
 	type JobWindowEnqueueArgs,
+	type JobWritingAuditEnqueueArgs_Deserialize as JobWritingAuditEnqueueArgs,
 	type Json,
 } from "@/generated/bindings";
 import i18n from "@/i18n";
@@ -263,13 +264,11 @@ export type HostOnlyJobKind =
 
 export type TaskSpec =
 	| ({
-			kind:
-				| "parseRefs"
-				| "downloadAssets"
-				| "jevSmartHighlights"
-				| "citationCheck"
-				| "claimCheck";
+			kind: "parseRefs" | "downloadAssets" | "jevSmartHighlights";
 	  } & JobEnqueueArgs)
+	| ({
+			kind: "citationCheck" | "claimCheck";
+	  } & JobWritingAuditEnqueueArgs)
 	| ({ kind: "layoutAnalyze" } & JobLayoutAnalyzeEnqueueArgs)
 	| ({ kind: "layoutTranslate" } & JobLayoutTranslateEnqueueArgs)
 	| ({ kind: "parseBody" } & JobParseBodyEnqueueArgs)
@@ -302,17 +301,21 @@ export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 					});
 				case "parseRefs":
 				case "downloadAssets":
-				case "jevSmartHighlights":
-				case "citationCheck":
-				case "claimCheck": {
+				case "jevSmartHighlights": {
 					const { kind, ...args } = spec;
 					return {
 						parseRefs: commands.jobParseRefsEnqueue,
 						downloadAssets: commands.jobDownloadAssetsEnqueue,
 						jevSmartHighlights: commands.jobJevSmartHighlightsEnqueue,
-						citationCheck: commands.jobCitationCheckEnqueue,
-						claimCheck: commands.jobClaimCheckEnqueue,
 					}[kind](args);
+				}
+				case "citationCheck": {
+					const { kind: _, ...args } = spec;
+					return commands.jobCitationCheckEnqueue(args);
+				}
+				case "claimCheck": {
+					const { kind: _, ...args } = spec;
+					return commands.jobClaimCheckEnqueue(args);
 				}
 				case "layoutAnalyze": {
 					const { kind: _, ...args } = spec;

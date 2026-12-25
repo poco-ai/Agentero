@@ -29,6 +29,8 @@ import {
 	type EditorDiagnostic,
 	SEVERITY_META,
 } from "@/components/viewer/text-editor-lint-footer";
+import { useVaultStore } from "@/hooks/use-app-stores";
+import { useCitationAuditSnapshot } from "@/hooks/use-writing-citation-audit";
 import {
 	createSelectionContext,
 	pinSelection,
@@ -54,8 +56,13 @@ import {
 	texBufferVersion,
 } from "@/lib/tex/project-index";
 import { type TexRequirement, texRequirements } from "@/lib/tex/requirements";
+import { joinVaultPath } from "@/lib/vault/path";
 import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
 import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
+import {
+	isUnconfirmedEntry,
+	structureFindingMessage,
+} from "@/lib/writing/citation-audit";
 import { manuscriptDir } from "@/lib/writing/session";
 
 type Row = {
@@ -106,14 +113,16 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 		}
 		return rows;
 	}, [bufferVersion, rootFile, t]);
+	const auditRows = useAuditRows(rootFile);
 	const rows = useMemo(() => {
 		const collected: Row[] = [
 			...(lint && normalizePath(lint.path) === key
-				? lint.diagnostics.map((diagnostic) =>
-						editorRow(diagnostic, lint.path, lint.jump),
-					)
+				? lint.diagnostics
+						.filter((diagnostic) => diagnostic.source !== "citation-audit")
+						.map((diagnostic) => editorRow(diagnostic, lint.path, lint.jump))
 				: []),
 			...requirementRows,
+			...auditRows,
 			...compileProblems.map((problem) => compileRow(problem, rootFile)),
 			...(snapshot?.status === "failed" &&
 			!compileProblems.some((problem) => problem.severity === "error")
@@ -129,7 +138,16 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 		// Errors (red) lead the card and the build-log list; the sort is stable,
 		// so each severity keeps its original order.
 		return sortBySeverity(collected);
-	}, [compileProblems, key, lint, requirementRows, rootFile, snapshot, t]);
+	}, [
+		auditRows,
+		compileProblems,
+		key,
+		lint,
+		requirementRows,
+		rootFile,
+		snapshot,
+		t,
+	]);
 	const counts = { error: 0, warning: 0, info: 0 };
 	for (const row of rows) counts[row.severity] += 1;
 	const shown = (["error", "warning", "info"] as const).filter(
@@ -414,6 +432,83 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 			</Dialog>
 		</>
 	);
+}
+
+function useAuditRows(rootFile: string): Row[] {
+	const { t } = useTranslation("citationAudit");
+	const vaultPath = useVaultStore((state) => state.vaultPath);
+	const audit = useCitationAuditSnapshot(rootFile);
+
+	return useMemo(() => {
+		if (!vaultPath || !audit) return [];
+		const absolute = (rel: string) => joinVaultPath(vaultPath, rel);
+		const siteByKey = new Map<string, { path: string; line: number }>();
+		for (const site of audit.entrySites) {
+			const lower = site.key.toLowerCase();
+			if (!siteByKey.has(lower)) siteByKey.set(lower, site);
+		}
+		const citationById = new Map(
+			audit.citations.map((citation) => [citation.id, citation]),
+		);
+
+		const rows: Row[] = audit.structure.map((finding, index) => ({
+			key: `audit:${finding.kind}:${finding.path}:${finding.line}:${finding.key}:${index}`,
+			severity:
+				finding.severity === "error" || finding.severity === "warning"
+					? finding.severity
+					: "info",
+			message: structureFindingMessage(t, finding),
+			where: `${basenameOf(finding.path)}:${finding.line}`,
+			logLine: null,
+			sourcePath: absolute(finding.path),
+			line: finding.line,
+			jump: () => navigateTexSource(absolute(finding.path), finding.line),
+		}));
+
+		for (const entry of audit.sidecar?.entries ?? []) {
+			if (entry.status === "verified") continue;
+			const citation = citationById.get(entry.citationId);
+			const site = citation?.rawKey
+				? siteByKey.get(citation.rawKey.toLowerCase())
+				: undefined;
+			if (!site) continue;
+			const title =
+				citation?.metadata.title ??
+				citation?.rawKey ??
+				citation?.display ??
+				entry.citationId;
+			const flagLabel = isUnconfirmedEntry(entry)
+				? t("checkFlag.unconfirmed")
+				: t(`checkFlag.${entry.status}`);
+			rows.push({
+				key: `audit:ref:${entry.citationId}`,
+				severity: entry.status === "major" ? "error" : "warning",
+				message: `${flagLabel} · ${title}`,
+				where: `${basenameOf(site.path)}:${site.line}`,
+				logLine: null,
+				sourcePath: absolute(site.path),
+				line: site.line,
+				jump: () => navigateTexSource(absolute(site.path), site.line),
+			});
+		}
+
+		for (const claim of audit.sidecar?.claims ?? []) {
+			if (claim.verdict !== "contradicted" || !claim.path) continue;
+			const path = absolute(claim.path);
+			const line = claim.line ?? 1;
+			rows.push({
+				key: `audit:claim:${claim.claimId}`,
+				severity: "error",
+				message: `${t("claimVerdict.contradicted")} · ${claim.rationale ?? claim.sentence}`,
+				where: `${basenameOf(claim.path)}:${line}`,
+				logLine: null,
+				sourcePath: path,
+				line,
+				jump: () => navigateTexSource(path, line),
+			});
+		}
+		return rows;
+	}, [audit, t, vaultPath]);
 }
 
 function editorRow(

@@ -19,6 +19,7 @@ import { texCommentEnter } from "@/lib/tex/comment-continuation";
 import { type TexItemTiming, texItemEnter } from "@/lib/tex/item-continuation";
 import { type FileNode, listVaultDirChildren } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
+import { citationAuditLintSource } from "@/lib/workspace/tex/citation-audit-lint";
 import {
 	texIntelligenceExtensions,
 	texProjectCompletionSource,
@@ -449,12 +450,14 @@ export function textLanguageExtensions(path: string): Extension[] {
 				}),
 				...texIntelligenceExtensions(path),
 				linter(texChktexLintSource(path), { delay: 1000 }),
+				linter(citationAuditLintSource(path), { delay: 300 }),
 			];
 		case "bib":
 			return [
 				bibtexLanguage,
 				bibtexLanguage.data.of({ autocomplete: bibtexCompletion }),
 				bibtexScholarExtension(),
+				linter(citationAuditLintSource(path), { delay: 300 }),
 			];
 		default:
 			return [];

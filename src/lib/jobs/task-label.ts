@@ -26,8 +26,8 @@ export function clearPaperTitleLookup(): void {
 }
 
 /**
- * Display label for a paper-scoped background task.
- * Returns `undefined` when there is no paper target (vault-scope jobs).
+ * Display label for a paper- or writing-scoped background task.
+ * Returns `undefined` when there is no scoped target (vault-scope jobs).
  */
 export function paperTaskLabel(
 	paperPath: string | null | undefined,
@@ -36,15 +36,31 @@ export function paperTaskLabel(
 	if (!norm) return undefined;
 
 	const parts = norm.split("/").filter(Boolean);
-	// Paper units live under `papers/…/<id>`; bare `papers` / empty are not.
-	if (parts[0] !== "papers" || parts.length < 2) return undefined;
+	if (parts.length === 0) return undefined;
 
-	const folder = parts[parts.length - 1] ?? "";
-	if (!folder) return undefined;
+	// Paper units live under `papers/…/<id>`; bare `papers` is not a paper.
+	if (parts[0] === "papers") {
+		if (parts.length < 2) return undefined;
+		const folder = parts[parts.length - 1] ?? "";
+		if (!folder) return undefined;
+		const title = paperTitleLookup?.(norm)?.trim();
+		if (title) return title.slice(0, 80);
+		return folder.slice(0, 80);
+	}
 
-	const title = paperTitleLookup?.(norm)?.trim();
-	if (title) return title.slice(0, 80);
-	return folder.slice(0, 80);
+	// Writing projects live under `thesis/<project>/…` or `thesis/<file>`.
+	if (parts[0]?.toLowerCase() === "thesis") {
+		if (parts.length < 2) return undefined;
+		return (parts[1] ?? "").slice(0, 80) || undefined;
+	}
+
+	// Standalone `.bib` / `.tex` files outside `thesis/` use their filename.
+	const last = parts[parts.length - 1] ?? "";
+	if (/\.(?:tex|ltx|bib)$/i.test(last)) {
+		return last.slice(0, 80);
+	}
+
+	return undefined;
 }
 
 /** Join a stable paper subject with a transient status / progress line. */

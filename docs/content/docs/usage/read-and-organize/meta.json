@@ -2,5 +2,5 @@
 	"title": "阅读与批注",
 	"collapsible": true,
 	"defaultOpen": false,
-	"pages": ["navigation", "citation-audit", "figures", "annotations"]
+	"pages": ["navigation", "figures", "annotations"]
 }
