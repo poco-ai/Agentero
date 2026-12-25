@@ -29,6 +29,7 @@ import type { PdfReadingControls } from "@/components/viewer/pdf/types";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN, stepPdfZoom } from "@/lib/pdf/zoom";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { useAndroidBack } from "./hooks/use-android-back";
 import { useReaderPosition } from "./mobile-reader-position";
 import {
 	type MobileReaderSource,
@@ -218,6 +219,8 @@ export function MobileReaderControls({
 		setCopied(false);
 		closeSelection();
 	};
+	useAndroidBack(!!(finding || quote || passage), end);
+	useAndroidBack(more, () => setMore(false));
 	const ask = (translate = false) => {
 		const body = (passage || quote ? text : controls.pageText()).trim();
 		savePosition.current();

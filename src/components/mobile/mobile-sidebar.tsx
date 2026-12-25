@@ -13,6 +13,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { notifyError } from "@/lib/platform/notify";
+import { useAndroidBack } from "./hooks/use-android-back";
 import type { useBridgeStatus } from "./hooks/use-bridge-status";
 import { MobileWorkspace, type WorkspaceLocation } from "./mobile-workspace";
 
@@ -44,6 +45,12 @@ export function MobileSidebar({
 		if (stack.length > 1) setStack(stack.slice(0, -1));
 		else setView(null);
 	}
+
+	useAndroidBack(open, () => {
+		if (busy) return;
+		if (view) back();
+		else onOpenChange(false);
+	});
 
 	async function disconnect(forget: boolean) {
 		setBusy(true);

@@ -1,6 +1,7 @@
 import { ChevronLeft, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAndroidBack } from "@/components/mobile/hooks/use-android-back";
 import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
 import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
@@ -185,6 +186,10 @@ function MobileAppContent({
 	}, []);
 
 	const inReader = tab === "library" && selectedPaper !== null;
+	useAndroidBack(!!libraryQuery, () => setLibraryQuery(""));
+	useAndroidBack(!!selectedPaper, closeReader);
+	// Asking about a paper leaves the reader mounted beneath the Agent tab.
+	useAndroidBack(tab === "agent", () => setTab("library"));
 	const canWrite = status.canWrite !== false;
 	const canAgent = status.canAgent !== false;
 	const showMenu = () => setSidebarOpen(true);

@@ -6,6 +6,7 @@ import agenteroLogo from "@/assets/agentero-logo.svg";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { notifyError } from "@/lib/platform/notify";
+import { useAndroidBack } from "./hooks/use-android-back";
 import type { useBridgeStatus } from "./hooks/use-bridge-status";
 import { isPairOfferUrl } from "./hooks/use-pair-offer-links";
 import { MobileSheet } from "./mobile-sheet";
@@ -87,6 +88,10 @@ export function MobilePairing({
 			setBusy(false);
 		}
 	}
+
+	useAndroidBack(!!(verifying || pairing || waiting), () => {
+		if (!busy) void cancel();
+	});
 
 	return (
 		<main className="flex h-full flex-col overflow-y-auto px-6 pt-[max(1.25rem,var(--mobile-safe-top))] pb-[max(1.25rem,var(--mobile-safe-bottom))]">

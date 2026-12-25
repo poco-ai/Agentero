@@ -7,6 +7,7 @@ import {
 	History,
 	SquarePen,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { AgentDescriptor } from "@/lib/agent/api";
 import { cn } from "@/lib/core/utils";
+import { useAndroidBack } from "./hooks/use-android-back";
 
 export function MobileReaderModeToggle({
 	mode,
@@ -87,9 +89,11 @@ export function MobileAgentToolbar({
 }) {
 	const { t } = useTranslation("mobile");
 	const selectedAgent = agents.find((agent) => agent.id === selectedAgentId);
+	const [open, setOpen] = useState(false);
+	useAndroidBack(open, () => setOpen(false));
 	return (
 		<div className="mobile-agent-tools flex items-center">
-			<DropdownMenu>
+			<DropdownMenu open={open} onOpenChange={setOpen}>
 				<DropdownMenuTrigger asChild disabled={loading || agents.length === 0}>
 					<Button
 						type="button"

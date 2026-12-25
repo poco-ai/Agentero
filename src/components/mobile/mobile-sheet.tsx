@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/core/utils";
+import { useAndroidBack } from "./hooks/use-android-back";
 import "./mobile.css";
 
 type SheetProps = {
@@ -25,6 +26,7 @@ export function MobileSheet({
 	fullScreen,
 }: SheetProps) {
 	const { t } = useTranslation("mobile");
+	useAndroidBack(open, () => onOpenChange(false));
 	return (
 		<Drawer.Root open={open} onOpenChange={onOpenChange}>
 			<Drawer.Portal>
