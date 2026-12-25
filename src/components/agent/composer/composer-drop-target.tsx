@@ -21,16 +21,21 @@ import {
 	isPhysicalPointInRect,
 	subscribeTauriFileDrop,
 } from "@/lib/agent/tauri-file-drop";
+import { normalizePath } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
 import {
 	dataTransferLooksLikeImages,
 	dataTransferLooksLikeVaultMove,
+	dataTransferTypes,
 	filesFromDataTransfer,
 	hasImageExtension,
 } from "@/lib/vault/file-accept";
 import {
+	clearVaultFileDragPaths,
 	isVaultFileDragActive,
 	isVaultFileDragRecent,
+	VAULT_FILE_DRAG_TYPE,
+	vaultFileDragPaths,
 } from "@/lib/vault/vault-file-drag";
 
 export const ComposerDropTarget = forwardRef<
@@ -112,7 +117,36 @@ export const ComposerDropTarget = forwardRef<
 	useEffect(() => {
 		return subscribeTauriFileDrop((payload) => {
 			if (payload.type !== "drop") return;
-			if (isVaultFileDragRecent()) return;
+			if (isVaultFileDragRecent()) {
+				// macOS wry can swallow DOM `drop` for internal multi-select drags
+				// and only emit the native drop after `dragend`. Claim retained
+				// session paths once (and only when the native payload matches) so
+				// they attach without double-firing or stealing unrelated OS drops.
+				const dragged = vaultFileDragPaths();
+				if (dragged && dragged.length > 0 && overOwnPanel(payload.position)) {
+					const draggedSet = new Set(dragged.map((p) => normalizePath(p)));
+					const overlaps =
+						payload.paths.length === 0 ||
+						payload.paths.some((p) => draggedSet.has(normalizePath(p)));
+					if (overlaps) {
+						clearVaultFileDragPaths();
+						const joined = dragged.join("\n");
+						const fakeDt = {
+							types: [VAULT_FILE_DRAG_TYPE, "text/plain"],
+							getData: (type: string) =>
+								type === VAULT_FILE_DRAG_TYPE || type === "text/plain"
+									? joined
+									: "",
+						} as unknown as DataTransfer;
+						onVaultPathDrop({
+							dataTransfer: fakeDt,
+							preventDefault: () => {},
+							stopPropagation: () => {},
+						} as unknown as ReactDragEvent);
+					}
+				}
+				return;
+			}
 			const imagePaths = payload.paths.filter((path) =>
 				hasImageExtension(path),
 			);
@@ -120,13 +154,20 @@ export const ComposerDropTarget = forwardRef<
 			if (!overOwnPanel(payload.position)) return;
 			attachFromPaths(imagePaths);
 		});
-	}, [attachFromPaths, overOwnPanel]);
+	}, [attachFromPaths, onVaultPathDrop, overOwnPanel]);
 
 	const onDropCapture = (event: ReactDragEvent) => {
 		const dt =
 			(event.nativeEvent as DragEvent | undefined)?.dataTransfer ??
 			event.dataTransfer;
-		if (dataTransferLooksLikeVaultMove(dt) || isVaultFileDragActive()) {
+		const hasFiles = dataTransferTypes(dt).includes("Files");
+		if (
+			dataTransferLooksLikeVaultMove(dt) ||
+			isVaultFileDragActive() ||
+			(isVaultFileDragRecent() &&
+				!hasFiles &&
+				Boolean(vaultFileDragPaths()?.length))
+		) {
 			onVaultPathDrop(event);
 			return;
 		}
