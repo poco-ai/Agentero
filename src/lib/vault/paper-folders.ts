@@ -7,6 +7,7 @@ import {
 	notesPathForPaper,
 } from "@/lib/vault/paper-paths";
 import { treeFindNode } from "@/lib/vault/path";
+import { isPdfPath } from "@/lib/vault/path-kinds";
 import type { FileNode } from "@/lib/vault/types";
 
 type NameKind = {
@@ -279,6 +280,39 @@ export function collectPaperFoldersFromTree(
 			name?: string;
 		}>,
 	);
+	return out;
+}
+
+/**
+ * Papers and loose PDFs below a folder under `papers/`, in tree order. A paper
+ * folder is one entry; its own PDFs, `source/` and attachments are not listed.
+ * Returns nothing when `node` is itself a paper or lies inside one.
+ */
+export function papersAndPdfsInFolder(
+	node: FileNode,
+	paperFolders: readonly string[],
+): string[] {
+	if (node.kind !== "directory") return [];
+	if (!isPapersRoot(node.path) && !isUnderPapers(node.path)) return [];
+	const self = normalizePath(node.path);
+	const insidePaper = paperFolders.some((folder) => {
+		const root = normalizePath(folder);
+		return self === root || self.startsWith(`${root}/`);
+	});
+	if (insidePaper || directoryHasPaperMarkers(node.children)) return [];
+	const out: string[] = [];
+	const walk = (children: readonly FileNode[] | undefined) => {
+		for (const child of children ?? []) {
+			if (child.kind === "file") {
+				if (isPdfPath(child.name)) out.push(child.path);
+			} else if (directoryHasPaperMarkers(child.children)) {
+				out.push(child.path);
+			} else if (!isPaperInternalDirName(child.name)) {
+				walk(child.children);
+			}
+		}
+	};
+	walk(node.children);
 	return out;
 }
 

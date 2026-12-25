@@ -12,6 +12,8 @@
 		"referenceChanged": "Could not verify this reference. Refresh the library and try again.",
 		"referenceRemoved": "Removed the reference from “{{collection}}”. The original paper was kept.",
 		"addToChat": "Add to chat",
+		"addFolderPapersToChat": "“{{name}}” contains {{count}} papers and PDFs. Only the folder was added.",
+		"addAllToChat": "Add all",
 		"newFolder": "New folder",
 		"invalidName": "Invalid name. Do not use path separators.",
 		"needsVault": "Open a vault before creating files.",
