@@ -43,7 +43,9 @@ const ADAPTERS = [
 		id: "codex-acp",
 		package: "@agentclientprotocol/codex-acp",
 		entry: "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
-		nodeMajor: null,
+		// codex-acp declares no engines, but its bundle imports
+		// zlib.createZstdDecompress (Node 22.15+)
+		nodeMajor: 22,
 	},
 ].map((adapter) => ({ ...adapter, version: dependencies[adapter.package] }));
 
@@ -101,6 +103,7 @@ function isCurrent() {
 	for (const adapter of ADAPTERS) {
 		const entry = manifest?.adapters?.[adapter.id];
 		if (entry?.version !== adapter.version) return false;
+		if (entry?.nodeMajor !== adapter.nodeMajor) return false;
 		const staged = path.join(outDir, adapter.entry);
 		if (!fs.existsSync(staged)) return false;
 	}
