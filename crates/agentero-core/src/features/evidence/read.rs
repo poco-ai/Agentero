@@ -21,6 +21,44 @@ pub fn page_revision(vault: &Path, paper: &str) -> Result<String> {
     };
     file_revision(&path)
 }
+/// Page text comes from the PDF text layer with layout regions as the
+/// fallback, so its revision covers both files. Region and layout-section
+/// locators keep [`page_revision`].
+pub fn page_text_revision(vault: &Path, paper: &str) -> Result<String> {
+    if cfg!(any(target_os = "ios", target_os = "android"))
+        || !vault.join(paper).join("source/layout.json").exists()
+    {
+        return page_revision(vault, paper);
+    }
+    let Ok(pdf) = pdf_file(vault, paper) else {
+        return page_revision(vault, paper);
+    };
+    let layout = file_revision(&layout_file(vault, paper)?)?;
+    Ok(content_revision(
+        format!("pdf-text:{}:{layout}", file_revision(&pdf)?).as_bytes(),
+    ))
+}
+/// Text-layer text by physical page; empty when the PDF is missing or unreadable.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn pdf_page_text(
+    vault: &Path,
+    paper: &str,
+    pages: &[u32],
+) -> std::collections::HashMap<u32, String> {
+    let Some(pdf) = pdf_file(vault, paper)
+        .ok()
+        .and_then(|path| std::fs::read(path).ok())
+    else {
+        return Default::default();
+    };
+    crate::features::pdf::text::extract_text(&pdf, Some(pages), usize::MAX)
+        .map(|result| result.pages.into_iter().map(|p| (p.page, p.text)).collect())
+        .unwrap_or_default()
+}
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn pdf_page_text(_: &Path, _: &str, _: &[u32]) -> std::collections::HashMap<u32, String> {
+    Default::default()
+}
 fn directory_entries(vault: &Path, rel: &str) -> Result<Vec<Value>> {
     let mut entries = Vec::new();
     for e in std::fs::read_dir(existing(vault, rel)?)? {
@@ -457,16 +495,23 @@ fn physical(
         } else {
             let count = layout_index::page_count(&layout);
             let pages = input.pages.clone().unwrap_or_else(|| (1..=count).collect());
+            if pages.iter().any(|page| *page > count) {
+                return Err(missing("page outside source"));
+            }
+            // Table, figure and formula regions carry no text, so the
+            // layout alone would drop their contents from the page.
+            let mut text_layer = pdf_page_text(vault, paper, &pages);
             for page in pages {
-                if page > count {
-                    return Err(missing("page outside source"));
-                }
                 let rows = layout_index::deduped_page_regions(&layout, page - 1);
-                let body = rows
-                    .iter()
-                    .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let body = text_layer
+                    .remove(&page)
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        rows.iter()
+                            .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    });
                 fragments.push(Fragment::new(body, json!({"page":page})));
                 if layout_only {
                     regions.extend(rows.into_iter().map(raw_region));
@@ -1127,7 +1172,12 @@ pub(super) fn read_bounded(
                         "No local layout for this paper",
                     ));
                 }
-                let rev = page_revision(vault, &source)?;
+                let layout_rev = page_revision(vault, &source)?;
+                let rev = if input.region.is_some() {
+                    layout_rev.clone()
+                } else {
+                    page_text_revision(vault, &source)?
+                };
                 let (mut fragments, mut regions) =
                     physical(vault, &source, &input, part == "layout")?;
                 if input.region.is_some()
@@ -1152,7 +1202,7 @@ pub(super) fn read_bounded(
                         r["cite"] = json!(make_citation(
                             vault,
                             &source,
-                            &rev,
+                            &layout_rev,
                             "body",
                             &json!({"region":r["region"],"page":r["page"]})
                         )?)
@@ -1244,7 +1294,7 @@ pub(super) fn read_bounded(
                     return Ok(result);
                 }
             } else {
-                let rev = page_revision(vault, &source)?;
+                let rev = page_text_revision(vault, &source)?;
                 let (fragments, _) = physical(vault, &source, &input, false)?;
                 if !requested_sections.is_empty() {
                     let combined = fragments

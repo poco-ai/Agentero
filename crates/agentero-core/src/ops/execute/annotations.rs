@@ -160,7 +160,7 @@ pub(crate) async fn execute(
         }
         return add(vault, &dir, &paper, &args, &all, full_text).await;
     }
-    let page_revision = evidence::page_revision(vault, &paper.path).ok();
+    let page_revision = evidence::page_text_revision(vault, &paper.path).ok();
     if name == "annotation_list" {
         let mut items = all
             .iter()
@@ -445,7 +445,7 @@ async fn add(
     if !new_highlights.is_empty() {
         annotations::append(dir, new_highlights)?;
     }
-    let page_revision = evidence::page_revision(vault, &paper.path).ok();
+    let page_revision = evidence::page_text_revision(vault, &paper.path).ok();
     // Hash persisted geometry so revisions match a subsequent annotation_get.
     let saved = records(dir)?;
     let saved: std::collections::HashMap<_, _> = saved

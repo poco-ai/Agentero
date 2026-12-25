@@ -7,7 +7,7 @@ mod relations;
 mod search;
 
 pub use access::{execute_scoped, scoped_operation, SCOPED_OPERATIONS};
-pub use read::{page_revision, read};
+pub use read::{page_revision, page_text_revision, read};
 pub use relations::{relations, relations_page};
 pub use search::{search, source_kind};
 
@@ -207,13 +207,18 @@ fn current_revision(vault: &Path, rel: &str, kind: &str, locator: &Value) -> Res
     let path = existing(vault, rel)?;
     Ok(if path.is_file() {
         file_revision(&path)?
-    } else if kind == "body" && (locator.get("page").is_some() || locator.get("region").is_some()) {
+    } else if kind == "body"
+        && (locator.get("region").is_some()
+            || (locator.get("page").is_some() && locator.get("section").is_some()))
+    {
         read::page_revision(vault, rel)?
+    } else if kind == "body" && locator.get("page").is_some() {
+        page_text_revision(vault, rel)?
     } else if kind == "body" {
         if let Some(tex) = crate::features::paper::source::read_tex(&path) {
             content_revision(tex.text.as_bytes())
         } else {
-            page_revision(vault, rel)?
+            page_text_revision(vault, rel)?
         }
     } else if let Some(p) = paper(vault, rel)? {
         content_revision(&serde_json::to_vec(&p)?)
