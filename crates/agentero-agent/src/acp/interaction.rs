@@ -37,70 +37,6 @@ pub(crate) fn permission_response(
     RequestPermissionResponse::new(outcome)
 }
 
-#[cfg(test)]
-mod elicitation_tests {
-    use super::*;
-    use crate::models::ElicitationResponseRequest;
-    use serde_json::json;
-
-    #[test]
-    fn array_elicitation_preserves_options_and_multiple_wire_answers() {
-        let request: CreateElicitationRequest = serde_json::from_value(json!({
-            "sessionId": "session", "mode": "form", "message": "Choose features",
-            "requestedSchema": { "type": "object", "required": ["features"], "properties": {
-                "features": { "type": "array", "title": "Features", "items": {
-                    "type": "string", "enum": ["trace", "citations"]
-                }}
-            }}
-        }))
-        .unwrap();
-        let fields = elicitation_fields_from_request(&request);
-        assert_eq!(fields.len(), 1);
-        assert_eq!(fields[0].kind, "multiselect");
-        assert!(fields[0].required);
-        assert_eq!(
-            fields[0]
-                .options
-                .iter()
-                .map(|option| option.value.as_str())
-                .collect::<Vec<_>>(),
-            vec!["trace", "citations"]
-        );
-
-        let answer: ElicitationResponseRequest = serde_json::from_value(json!({
-            "requestId": "request", "action": "accept", "content": {
-                "features": ["trace", "citations"], "comment": "both"
-            }
-        }))
-        .unwrap();
-        let response =
-            elicitation_response_from_answer(ElicitationAnswer::Accept(answer.content.unwrap()));
-        let wire = serde_json::to_value(response).unwrap();
-        assert_eq!(wire["content"]["features"], json!(["trace", "citations"]));
-        assert_eq!(wire["content"]["comment"], "both");
-    }
-
-    #[test]
-    fn titled_array_options_keep_labels_and_descriptions() {
-        let request: CreateElicitationRequest = serde_json::from_value(json!({
-            "sessionId": "session", "mode": "form", "message": "Choose features",
-            "requestedSchema": { "type": "object", "properties": {
-                "features": { "type": "array", "items": { "anyOf": [
-                    { "const": "trace", "title": "Execution trace", "description": "Show commands" }
-                ]}}
-            }}
-        }))
-        .unwrap();
-        let fields = elicitation_fields_from_request(&request);
-        assert_eq!(fields[0].kind, "multiselect");
-        assert_eq!(fields[0].options[0].title, "Execution trace");
-        assert_eq!(
-            fields[0].options[0].description.as_deref(),
-            Some("Show commands")
-        );
-    }
-}
-
 /// How ACP permission requests are handled for a run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PermissionPolicy {
@@ -558,4 +494,68 @@ pub(crate) async fn await_user_permission(
         _ => RequestPermissionOutcome::Cancelled,
     };
     RequestPermissionResponse::new(outcome)
+}
+
+#[cfg(test)]
+mod elicitation_tests {
+    use super::*;
+    use crate::models::ElicitationResponseRequest;
+    use serde_json::json;
+
+    #[test]
+    fn array_elicitation_preserves_options_and_multiple_wire_answers() {
+        let request: CreateElicitationRequest = serde_json::from_value(json!({
+            "sessionId": "session", "mode": "form", "message": "Choose features",
+            "requestedSchema": { "type": "object", "required": ["features"], "properties": {
+                "features": { "type": "array", "title": "Features", "items": {
+                    "type": "string", "enum": ["trace", "citations"]
+                }}
+            }}
+        }))
+        .unwrap();
+        let fields = elicitation_fields_from_request(&request);
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].kind, "multiselect");
+        assert!(fields[0].required);
+        assert_eq!(
+            fields[0]
+                .options
+                .iter()
+                .map(|option| option.value.as_str())
+                .collect::<Vec<_>>(),
+            vec!["trace", "citations"]
+        );
+
+        let answer: ElicitationResponseRequest = serde_json::from_value(json!({
+            "requestId": "request", "action": "accept", "content": {
+                "features": ["trace", "citations"], "comment": "both"
+            }
+        }))
+        .unwrap();
+        let response =
+            elicitation_response_from_answer(ElicitationAnswer::Accept(answer.content.unwrap()));
+        let wire = serde_json::to_value(response).unwrap();
+        assert_eq!(wire["content"]["features"], json!(["trace", "citations"]));
+        assert_eq!(wire["content"]["comment"], "both");
+    }
+
+    #[test]
+    fn titled_array_options_keep_labels_and_descriptions() {
+        let request: CreateElicitationRequest = serde_json::from_value(json!({
+            "sessionId": "session", "mode": "form", "message": "Choose features",
+            "requestedSchema": { "type": "object", "properties": {
+                "features": { "type": "array", "items": { "anyOf": [
+                    { "const": "trace", "title": "Execution trace", "description": "Show commands" }
+                ]}}
+            }}
+        }))
+        .unwrap();
+        let fields = elicitation_fields_from_request(&request);
+        assert_eq!(fields[0].kind, "multiselect");
+        assert_eq!(fields[0].options[0].title, "Execution trace");
+        assert_eq!(
+            fields[0].options[0].description.as_deref(),
+            Some("Show commands")
+        );
+    }
 }
