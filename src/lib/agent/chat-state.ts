@@ -426,10 +426,8 @@ export type AgentOption = {
 function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
 	switch (templateId) {
 		case "opencode":
-		case "hermes":
 		case "claude-acp":
 		case "codex-acp":
-		case "cursor-agent":
 		case "antigravity-acp":
 		case "qodercli":
 		case "grok-build":
@@ -441,8 +439,6 @@ function catalogTemplateFromId(templateId: string): AgentTemplate | undefined {
 		case "mimo-code":
 		case "codebuddy":
 		case "qoder-cn":
-		case "zhihu":
-		case "agentero":
 		case "custom":
 			return templateId;
 		default:

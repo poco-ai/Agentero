@@ -31,7 +31,7 @@ export function CloudVaultSection({
 }) {
 	const { t } = useTranslation("settings");
 	return (
-		<div className="border-t px-3 py-2.5">
+		<div className="border-t border-(--hairline) px-3.5 py-2.5">
 			<div className="mb-1.5 flex items-center justify-between gap-2">
 				<span className="text-muted-foreground text-xs">
 					{t("sync.cloudVaults")}
@@ -55,12 +55,9 @@ export function CloudVaultSection({
 					{t("sync.cloudVaultsEmpty")}
 				</p>
 			) : (
-				<ul className="space-y-1">
+				<ul className="-mx-3.5 divide-y divide-(--hairline)">
 					{(vaults ?? []).map((vault) => (
-						<li
-							key={vault.id}
-							className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
-						>
+						<li key={vault.id} className="flex items-center gap-2 px-3.5 py-2">
 							<span className="min-w-0 flex-1">
 								<span className="block truncate text-sm">{vault.name}</span>
 								<span className="block truncate text-muted-foreground text-xs">
@@ -101,7 +98,7 @@ export function CloudVaultSection({
 											aria-label={t("sync.downloadVault")}
 											onClick={() => onDownload(vault)}
 										>
-											<CloudDownload className="size-4" aria-hidden />
+											<CloudDownload className="size-3.5" aria-hidden />
 										</Button>
 									</TooltipTrigger>
 									<TooltipContent side="bottom">

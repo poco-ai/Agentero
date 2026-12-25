@@ -82,7 +82,6 @@ import {
 import { usePdfLeftPanels } from "./hooks/use-pdf-left-panels";
 import { usePdfPaperTone } from "./hooks/use-pdf-paper-tone";
 import { usePdfSyncTex } from "./hooks/use-pdf-synctex";
-import { usePdfVimKeys } from "./hooks/use-pdf-vim-keys";
 import { usePlainPdfWritingSelection } from "./hooks/use-plain-pdf-writing-selection";
 import type { PdfViewerProps } from "./types";
 
@@ -399,23 +398,6 @@ function Reader({
 		host,
 		stage,
 		selection,
-	});
-	usePdfVimKeys({
-		documentId: docId,
-		active: isActive ?? true,
-		hostRef: host,
-		totalPages: pageCount,
-		onFindNext: () => search.nextHit(),
-		onFindPrev: () => search.previousHit(),
-		navigation: () => ({
-			height: stage.getViewportSize().height,
-			goToPage: (page) => stage.goToPage(page - 1, { behavior: "instant" }),
-			stepPage: (direction) =>
-				direction > 0
-					? stage.nextPage({ behavior: "instant" })
-					: stage.previousPage({ behavior: "instant" }),
-			scrollBy: (left, top) => stage.scrollBy({ left, top }),
-		}),
 	});
 
 	const { activeHitIndex, hitCount } = useSearchState();

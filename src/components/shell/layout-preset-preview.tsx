@@ -639,7 +639,7 @@ export function LayoutPresetPreview({
 	active?: boolean;
 }) {
 	return (
-		<div className="relative h-[56px] w-full overflow-hidden rounded-[6px] border border-border/60 bg-sidebar">
+		<div className="relative h-14 w-full overflow-hidden rounded-(--radius-item) border border-(--hairline) bg-sidebar">
 			{preset === "agent" ? (
 				<AgentPreviewSvg active={active} />
 			) : preset === "notes" ? (

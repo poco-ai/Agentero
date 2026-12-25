@@ -313,13 +313,17 @@ mod tests {
     }
 
     #[test]
-    fn pull_preserves_local_remark_edit_and_clear() {
+    fn pull_preserves_local_custom_property_edit_and_clear() {
+        use crate::features::paper::catalog::properties;
+
         let dir = tempfile::tempdir().unwrap();
         let (v, p) = (dir.path(), "papers/z");
         fs::create_dir_all(v.join(p)).unwrap();
+        let prop = properties::create_property(v, "Note", "text", vec![]).unwrap();
         let mut rec = papers::PaperRecord::local_pdf("z".into(), "T".into()).at_path(p);
         rec.zotero_item_id = Some(4);
-        rec.extra = Some("remark: local".into());
+        rec.extra = Some("remark: origin".into());
+        rec.custom_props.insert(prop.id.clone(), "local".into());
         papers::upsert_paper(v, &rec).unwrap();
 
         let item = SyncItem {
@@ -334,18 +338,22 @@ mod tests {
             notes: false,
             annotations: false,
         };
-        let run = |next: Option<&str>, exp: Option<&str>| {
+        let run = |next: Option<&str>| {
             pull(v, std::slice::from_ref(&item), &opts, |i, _| {
                 if i == 0 {
-                    papers::set_remark(v, p, next, exp).unwrap();
+                    properties::set_paper_property(v, p, &prop.id, next).unwrap();
                 }
             })
             .unwrap();
             papers::get_by_path(v, p).unwrap().unwrap()
         };
-        let after_edit = run(Some("edited"), Some("local"));
-        assert_eq!(after_edit.extra.as_deref(), Some("remark: edited"));
+        let after_edit = run(Some("edited"));
+        assert_eq!(
+            after_edit.custom_props.get(&prop.id).map(String::as_str),
+            Some("edited")
+        );
         assert_eq!(after_edit.doi.as_deref(), Some("10.1/z"));
-        assert_eq!(run(None, Some("edited")).extra, None);
+        assert_eq!(after_edit.extra.as_deref(), Some("remark: origin"));
+        assert!(run(None).custom_props.is_empty());
     }
 }

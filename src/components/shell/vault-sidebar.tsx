@@ -167,8 +167,7 @@ export function VaultSidebar() {
 		const dataRoot = joinVaultPath(vaultPath, "data")
 			.replaceAll("\\", "/")
 			.toLowerCase();
-		// Legacy `data/` folders stay visible only while they hold content. New
-		// vaults never scaffold one, and new work belongs in `experiments/`.
+		// Legacy `data/` folders stay visible only while they hold content.
 		const withoutEmptyData = tree.filter((node) => {
 			if (node.kind !== "directory") return true;
 			if (node.path.replaceAll("\\", "/").toLowerCase() !== dataRoot)
@@ -199,7 +198,7 @@ export function VaultSidebar() {
 						},
 					];
 		};
-		return withRoot(withRoot(withoutEmptyData, "thesis"), "experiments");
+		return withRoot(withoutEmptyData, "thesis");
 	}, [tree, vaultPath]);
 	const treeLoading = useVaultStore((s) => s.treeLoading);
 	const treeSelectedPath = useVaultStore((s) => s.treeSelectedPath);

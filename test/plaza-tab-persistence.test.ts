@@ -49,7 +49,7 @@ vi.mock("@/components/plaza/plaza-view", () => ({
 
 let container: HTMLDivElement;
 let root: Root;
-function tab(active: boolean, path = "modelscope") {
+function tab(active: boolean, path = "cool-papers") {
 	return createElement(
 		Suspense,
 		{ fallback: null },
@@ -63,7 +63,7 @@ function tab(active: boolean, path = "modelscope") {
 		} as DocViewProps),
 	);
 }
-async function render(active: boolean, path = "modelscope") {
+async function render(active: boolean, path = "cool-papers") {
 	await act(async () => {
 		root.render(tab(active, path));
 	});

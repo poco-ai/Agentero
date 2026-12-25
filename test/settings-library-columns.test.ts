@@ -56,15 +56,13 @@ describe("library column settings migration", () => {
 			"id",
 			"citations",
 			"addedAt",
-			"remark",
 		]);
 		// The reading-progress column arrives visible and leading, icon-only.
 		expect(migrated.find((c) => c.key === "progress")).toEqual({
 			key: "progress",
 			visible: true,
 		});
-		expect(migrated.at(-2)).toEqual({ key: "addedAt", visible: false });
-		expect(migrated.at(-1)).toEqual({ key: "remark", visible: false });
+		expect(migrated.at(-1)).toEqual({ key: "addedAt", visible: false });
 		migrated[migrated.length - 1].visible = true;
 		expect(normalize(migrated)).toEqual(migrated);
 	});

@@ -13,14 +13,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { onAuthenticated, onSignedOut } from "tauri-plugin-better-auth/client";
 import type {
 	AgentPanelRefs,
 	AgentPanelT,
 } from "@/components/agent/hooks/use-agent-panel-context";
-import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import {
 	type AgentEffortChoice,
 	type AgentListResponse,
@@ -43,7 +40,6 @@ import {
 	resolveReasoningEffort,
 	saveCachedAcpCommands,
 	saveCollaborationCatalog,
-	saveCollaborationPref,
 	saveModelCatalog,
 	saveModelFavorites,
 	saveModelPref,
@@ -70,7 +66,6 @@ import {
 	startBackgroundTask,
 } from "@/lib/jobs/background-tasks";
 import { lifecycle } from "@/lib/lifecycle";
-import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 
 /**
@@ -153,8 +148,6 @@ export type AgentConfig = {
 		isFavorites: boolean;
 		items: AgentModelChoice[];
 	}[];
-	selectedCollaborationName: string | null;
-	pickCollaborationMode: (id: string) => void;
 	pickModel: (id: string) => void;
 	toggleFavorite: (id: string) => void;
 };
@@ -221,24 +214,15 @@ export function useAgentConfig({
 				incoming.every((m) => parseDshModelRoute(m.id) !== null) &&
 				!incoming.some((m) => isDshOfficialModelId(m.id));
 			let pref = rawPref;
-			const isStaleBuiltinPref =
-				ev.agentId === "builtin-agentero" &&
-				Boolean(pref) &&
-				incoming.length > 0 &&
-				!incoming.some((m) => m.id === pref) &&
-				Boolean(current) &&
-				incoming.some((m) => m.id === current);
-			if (isStaleDshOfficialPref(rawPref, incoming) || isStaleBuiltinPref) {
+			if (isStaleDshOfficialPref(rawPref, incoming)) {
 				clearModelPref(ev.agentId);
 				pref = null;
 			}
 			const rawSeen = modelsSeenRef.current.get(ev.agentId);
 			const seen =
-				ev.agentId === "builtin-agentero" && incoming.length > 0
-					? undefined
-					: rawSeen && isDshAccountOnly
-						? rawSeen.filter((m) => !isDshOfficialModelId(m.id))
-						: rawSeen;
+				rawSeen && isDshAccountOnly
+					? rawSeen.filter((m) => !isDshOfficialModelId(m.id))
+					: rawSeen;
 			const base =
 				seen && seen.length > incoming.length
 					? mergeModelChoices(seen, incoming)
@@ -577,42 +561,6 @@ export function useAgentConfig({
 		vaultPathRef,
 	]);
 
-	// Re-sync Credits key and re-warm the built-in Agentero harness immediately
-	// when the user signs in or out, so Chat gets the account key and model list
-	// without requiring a restart or agent switch.
-	useEffect(() => {
-		if (!accountSurfaceEnabled || !isTauri() || !agentListenersReady) return;
-		const refreshBuiltinHarness = () => {
-			void callCommand(() => commands.agentHarnessSettingsGet())
-				.catch(() => {})
-				.finally(() => {
-					const agentId = selectedAgentIdRef.current;
-					if (agentId !== "builtin-agentero") return;
-					const requestVaultPath = vaultPathRef.current;
-					const gen = ++warmGenRef.current;
-					void runWarmAgent({
-						agentId,
-						vaultPath: requestVaultPath,
-						modelId: loadModelPref(agentId) ?? undefined,
-						collaborationModeId: loadCollaborationPref(agentId) ?? undefined,
-						generation: gen,
-						stillValid: () =>
-							selectedAgentIdRef.current === agentId &&
-							vaultPathRef.current === requestVaultPath,
-					});
-				});
-		};
-		const stops = [
-			onAuthenticated(refreshBuiltinHarness),
-			onSignedOut(refreshBuiltinHarness),
-		];
-		return () => {
-			for (const stop of stops) {
-				void stop.then((unlisten) => unlisten()).catch(() => {});
-			}
-		};
-	}, [agentListenersReady, runWarmAgent, selectedAgentIdRef, vaultPathRef]);
-
 	const selectedModelName = useMemo(() => {
 		if (!modelId) return null;
 		return models.find((m) => m.id === modelId)?.name ?? modelId;
@@ -648,26 +596,6 @@ export function useAgentConfig({
 		}
 		return result;
 	}, [models, favoriteIds, t]);
-
-	const selectedCollaborationName = useMemo(() => {
-		if (!collaborationModeId) return null;
-		return (
-			collaborationOptions.find((mode) => mode.id === collaborationModeId)
-				?.name ?? collaborationModeId
-		);
-	}, [collaborationModeId, collaborationOptions]);
-
-	const pickCollaborationMode = useCallback(
-		(id: string) => {
-			const next = id.trim();
-			if (!next || !collaborationOptions.some((mode) => mode.id === next))
-				return;
-			setCollaborationModeId(next);
-			if (!selectedAgentId) return;
-			saveCollaborationPref(selectedAgentId, next);
-		},
-		[collaborationOptions, selectedAgentId],
-	);
 
 	const pickModel = (id: string) => {
 		const next = id.trim();
@@ -766,8 +694,6 @@ export function useAgentConfig({
 		refresh,
 		selectedModelName,
 		groupedModels,
-		selectedCollaborationName,
-		pickCollaborationMode,
 		pickModel,
 		toggleFavorite,
 	};

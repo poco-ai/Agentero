@@ -103,7 +103,7 @@ export type UseAgentSendOptions = {
 	setHistoryOpen: Dispatch<SetStateAction<boolean>>;
 	setSelectedAgentId: Dispatch<SetStateAction<string | null>>;
 	selectedVaultPath: string | null;
-	/** Catalog metadata for the focused paper (chat-only agent context). */
+	/** Catalog metadata for the focused paper. */
 	selectedPaperMeta: PaperMetadata | null;
 	contextPaths: string[];
 	/** Live composer state plus the session-scoped persistence API. */

@@ -108,7 +108,7 @@ function DraftComposer({
 	const [body, setBody] = useState("");
 	return (
 		<form
-			className="flex flex-col gap-2 rounded-md border border-border p-2"
+			className="apple-card-surface flex flex-col gap-2 p-2"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!body.trim()) return;
@@ -174,8 +174,8 @@ function ThreadCard({
 	};
 	return (
 		<article
-			className={`flex min-w-0 flex-col gap-2 rounded-md border p-2 ${
-				active ? "border-primary/50 bg-accent/40" : "border-border"
+			className={`flex min-w-0 flex-col gap-2 rounded-card p-2 shadow-raised ring-1 transition-colors ${
+				active ? "bg-accent/45 ring-ring/45" : "bg-card ring-(--hairline-ring)"
 			}`}
 		>
 			<button
@@ -363,7 +363,7 @@ function MessageRow({
 					<p className="whitespace-pre-wrap text-xs leading-5">{body}</p>
 				</button>
 			)}
-			<span className="text-[10px] leading-none text-muted-foreground">
+			<span className="text-micro leading-none text-muted-foreground">
 				{time}
 			</span>
 		</div>

@@ -1,6 +1,6 @@
 ---
 name: vault-normalizer
-version: 4
+version: 5
 description: Normalize an existing research directory into an Agentero vault layout. Use when reorganizing files, papers, notes, PDFs, TeX sources, marks, assets, attachments, or legacy Zotero/Obsidian-style folders to match Agentero directory and catalog conventions.
 ---
 
@@ -72,7 +72,7 @@ agentero-vault/
 2. Inventory the existing directory:
    - Identify PDFs, paper folders, TeX/source folders, Markdown notes, images/assets, BibTeX files, exported `PAPERS.md`, Zotero exports, and loose attachments.
    - Separate user-authored files from generated files.
-   - Use `vault check --area links --json` when available. Record the baseline. Use `--under PATH` to limit the check to a staged subset.
+   - Record unresolved links in the staged files before moving them.
 3. Propose a migration table before editing:
    - Current path → target Vault-relative path
    - Operation: keep, copy, move, merge, import, or ignore

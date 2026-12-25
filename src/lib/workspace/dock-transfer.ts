@@ -52,15 +52,14 @@ type Placement = {
 };
 
 const MODE_BY_TARGET: Record<
-	"pdf" | "notes" | "html" | "image" | "text" | "research-table",
-	"pdf" | "markdown" | "html" | "image" | "text" | "research-table"
+	"pdf" | "notes" | "html" | "image" | "text",
+	"pdf" | "markdown" | "html" | "image" | "text"
 > = {
 	pdf: "pdf",
 	notes: "markdown",
 	html: "html",
 	image: "image",
 	text: "text",
-	"research-table": "research-table",
 };
 
 function placementFor(
@@ -129,8 +128,7 @@ export function sidebarTargetForTab(
 		tab.mode !== "markdown" &&
 		tab.mode !== "html" &&
 		tab.mode !== "image" &&
-		tab.mode !== "text" &&
-		tab.mode !== "research-table"
+		tab.mode !== "text"
 	) {
 		return null;
 	}
@@ -377,8 +375,7 @@ export async function moveMainPanelToSidebar(viewId: string): Promise<void> {
 			target.kind === "notes" ||
 			target.kind === "html" ||
 			target.kind === "image" ||
-			target.kind === "text" ||
-			target.kind === "research-table"
+			target.kind === "text"
 		) {
 			file = await sidebarFileData(vault, target);
 			if (!file) return;

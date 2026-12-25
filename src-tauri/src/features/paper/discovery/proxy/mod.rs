@@ -10,7 +10,6 @@
 //! become an open relay.
 
 pub mod arxiv;
-pub mod modelscope;
 pub mod pwc;
 
 use crate::features::web::proxy_util::{is_forwardable, looks_like_document};

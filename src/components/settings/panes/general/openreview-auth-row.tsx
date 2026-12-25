@@ -90,7 +90,6 @@ export function OpenReviewAuthRow({
 
 	return (
 		<SettingsRow
-			className="px-3"
 			label={
 				<span className="inline-flex items-center gap-1.5">
 					<Tooltip>

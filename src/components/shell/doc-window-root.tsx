@@ -17,7 +17,6 @@ import {
 	type DocViewTextProps,
 } from "@/components/workspace/doc-view";
 import { useSettings, useVaultStore } from "@/hooks/use-app-stores";
-import { useDoctorDirtyPaths } from "@/hooks/use-doctor-dirty-paths";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
@@ -144,7 +143,6 @@ export function DocWindowRoot() {
 	const fontFamily = resolveFontFamilyCss(textFontFamily, "text");
 	useExternalFileDrop({ allowImport: false });
 	const vaultHold = useWindowVaultHold();
-	useDoctorDirtyPaths(vaultPath, tab);
 
 	useEffect(() => {
 		if (!isTauri()) return;

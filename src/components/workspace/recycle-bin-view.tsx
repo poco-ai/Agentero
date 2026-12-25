@@ -1,4 +1,4 @@
-import { FileIcon, FolderIcon, RotateCcw, Trash2 } from "lucide-react";
+import { File, Folder, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PaperTitle } from "@/components/paper/paper-title";
@@ -148,7 +148,7 @@ export function RecycleBinView({
 					<TooltipProvider delayDuration={300}>
 						<ul className="divide-y">
 							{items.map((item) => {
-								const Icon = item.isDir ? FolderIcon : FileIcon;
+								const Icon = item.isDir ? Folder : File;
 								return (
 									<li
 										key={item.id}

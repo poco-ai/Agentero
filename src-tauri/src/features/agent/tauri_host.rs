@@ -2,16 +2,13 @@
 //!
 //! Maps `agentero_agent::host::{AgentHost, AgentWindowEvent, AgentGlobalEvent,
 //! DesktopAppCliResolver}` onto Tauri's `AppHandle`, `events_contract` typed
-//! emitters, desktop telemetry, `AgentRegistry`, `desktop_apps`, and built-in
-//! providers (Zhihu).
+//! emitters, desktop telemetry, `AgentRegistry`, and `desktop_apps`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use agentero_agent::host::{
-    AgentGlobalEvent, AgentHost, AgentWindowEvent, DesktopAppCliResolver, ExternalAgentProvider,
-};
-use agentero_agent::models::{AgentRegistryState, AgentTemplate};
+use agentero_agent::host::{AgentGlobalEvent, AgentHost, AgentWindowEvent, DesktopAppCliResolver};
+use agentero_agent::models::AgentRegistryState;
 use agentero_agent::AgentRegistry;
 use tauri::{AppHandle, Manager};
 
@@ -242,15 +239,6 @@ impl AgentHost for TauriAgentHost {
         self.app
             .try_state::<AgentRegistry>()
             .and_then(|reg| reg.snapshot().ok())
-    }
-
-    fn builtin_provider(&self, template: &AgentTemplate) -> Option<Arc<dyn ExternalAgentProvider>> {
-        match template {
-            AgentTemplate::Zhihu => Some(Arc::new(
-                crate::features::zhihu::ZhihuAgentProvider::new(self.app.clone()),
-            )),
-            _ => None,
-        }
     }
 }
 

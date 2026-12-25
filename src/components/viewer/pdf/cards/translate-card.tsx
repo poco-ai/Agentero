@@ -5,7 +5,7 @@ import {
 	Languages,
 	Pin,
 	PinOff,
-	Settings2Icon,
+	Settings2,
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -365,7 +365,7 @@ export function TranslateCard({
 							className="gap-1 px-1.5"
 							onClick={onOpenSettings}
 						>
-							<Settings2Icon className="size-3" />
+							<Settings2 className="size-3" />
 							{t("selection.translateOpenSettings")}
 						</Button>
 					</div>

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  为研究者与 AI Agent 打造的一站式科研工作台。论文、笔记、实验记录和稿件都保存在本地。
+  为研究者与 AI Agent 打造的一站式科研工作台。论文、笔记和稿件都保存在本地。
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 
 ### 找到相关论文，和 Agent 对照阅读
 
-从 arXiv 每日推荐、RSS 或引用图谱发现论文，也可以导入 Zotero 文献库。用 `@` 把 [ViT](https://arxiv.org/abs/2010.11929) 和 [MAE](https://arxiv.org/abs/2111.06377) 放进同一条消息，请 Agent 对照两篇论文的图 1，找出掩码标记在哪一步加入。
+从 arXiv 每日推荐 或引用图谱发现论文，也可以导入 Zotero 文献库。用 `@` 把 [ViT](https://arxiv.org/abs/2010.11929) 和 [MAE](https://arxiv.org/abs/2111.06377) 放进同一条消息，请 Agent 对照两篇论文的图 1，找出掩码标记在哪一步加入。
 
 ![左侧是文献库，中间是 MAE 原文，右侧是引用 ViT 和 MAE 的 Agent 提问草稿](.github/readme/workspace.webp)
 
@@ -43,14 +43,6 @@
 ![论文原图与研究笔记并排显示](.github/readme/notes.webp)
 
 </details>
-
-### 比较不同设置下的实验结果
-
-在本机或通过 SSH 提交实验，查看日志和指标，在结果表里比较每次运行。
-
-下图记录了 9 组 CPU 测量。图块从 196 个减少到 49 个时，计算注意力分数的矩阵乘法耗时从 6.12 降到 1.40 微秒。
-
-![不同序列长度下的本机 CPU 实测记录](.github/readme/experiment.webp)
 
 ### 把结果写进论文
 

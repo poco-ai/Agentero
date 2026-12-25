@@ -12,12 +12,12 @@
  */
 
 import {
-	AlertCircle,
-	CheckCircle2,
 	ChevronDown,
 	ChevronRight,
 	Circle,
-	Loader2,
+	CircleAlert,
+	CircleCheck,
+	LoaderCircle,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -124,9 +124,7 @@ function TaskProgressRing({
 		);
 	}
 	if (done >= total) {
-		return (
-			<CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
-		);
+		return <CircleCheck className="size-4 shrink-0 text-success" aria-hidden />;
 	}
 
 	const donePct = (done / total) * 100;
@@ -352,12 +350,12 @@ export const SwarmOverviewTab = memo(function SwarmOverviewTab({
 										<div className="flex w-full min-w-0 items-center justify-between gap-2">
 											<div className="flex min-w-0 flex-1 items-center gap-2">
 												{isAwaitingPermission ? (
-													<AlertCircle
+													<CircleAlert
 														className="size-3.5 shrink-0 text-warning"
 														aria-hidden
 													/>
 												) : (
-													<Loader2
+													<LoaderCircle
 														className="size-3.5 shrink-0 animate-spin text-muted-foreground"
 														aria-hidden
 													/>
@@ -415,7 +413,7 @@ export const SwarmOverviewTab = memo(function SwarmOverviewTab({
 					>
 						<div className="flex min-w-0 flex-1 items-center gap-2">
 							{totalCount === 0 && isLive ? (
-								<Loader2
+								<LoaderCircle
 									className="size-3.5 shrink-0 animate-spin text-muted-foreground"
 									aria-hidden
 								/>
@@ -485,17 +483,17 @@ export const SwarmOverviewTab = memo(function SwarmOverviewTab({
 												className="flex w-full min-w-0 items-center gap-2 px-3.5 py-2 text-left text-xs transition-colors hover:bg-foreground/[0.03] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 											>
 												{thread.state === "done" ? (
-													<CheckCircle2
+													<CircleCheck
 														className="size-3.5 shrink-0 text-success"
 														aria-hidden
 													/>
 												) : thread.state === "failing" ? (
-													<AlertCircle
+													<CircleAlert
 														className="size-3.5 shrink-0 text-destructive"
 														aria-hidden
 													/>
 												) : thread.state === "working" ? (
-													<Loader2
+													<LoaderCircle
 														className="size-3.5 shrink-0 animate-spin text-muted-foreground"
 														aria-hidden
 													/>

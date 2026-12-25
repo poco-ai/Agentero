@@ -97,7 +97,7 @@ pub struct RemoteProbeArgs {
     pub proxy_jump: Option<String>,
 }
 
-/// What one SSH host offers for running experiments.
+/// Environment and tools available on an SSH host.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteProbeResult {
@@ -439,7 +439,7 @@ printf 'arch=%s
         match run_ssh_script(
             &destination,
             &options,
-            "chmod +x \"$HOME/.local/bin/agentero\" && ln -sf \"$HOME/.local/bin/agentero\" \"$HOME/.local/bin/agentero-cli\" && \"$HOME/.local/bin/agentero\" --version",
+            "chmod +x \"$HOME/.local/bin/agentero\" && \"$HOME/.local/bin/agentero\" --version",
         )
         .await
         {

@@ -12,7 +12,7 @@ use crate::error::AppError;
 use crate::features::paper::catalog::papers;
 use crate::features::paper::catalog::with_catalog;
 use crate::features::paper::discovery::embeddings;
-use crate::features::paper::discovery::feeds::parse::parse_feed_bytes;
+mod parse;
 use crate::http;
 use chrono::Utc;
 use rusqlite::{Connection, OptionalExtension};
@@ -246,7 +246,7 @@ async fn fetch_candidates(categories: &[String]) -> Result<Vec<Candidate>, AppEr
 
     for category in categories {
         let url = format!("https://rss.arxiv.org/rss/{category}");
-        let parsed = match fetch_feed(&client, &url, category).await {
+        let parsed = match fetch_feed(&client, &url).await {
             Ok(feed) => feed,
             Err(e) => {
                 log::warn!(target: "agentero::recommend", "feed {category} failed: {e}");
@@ -290,8 +290,7 @@ async fn fetch_candidates(categories: &[String]) -> Result<Vec<Candidate>, AppEr
 async fn fetch_feed(
     client: &reqwest::Client,
     url: &str,
-    fallback_title: &str,
-) -> Result<Vec<crate::features::paper::discovery::feeds::parse::ParsedItem>, AppError> {
+) -> Result<Vec<parse::ParsedItem>, AppError> {
     let resp = client
         .get(url)
         .header("User-Agent", "Agentero/1.0 (+https://github.com/Phil-Fan)")
@@ -308,7 +307,7 @@ async fn fetch_feed(
             "recommend feed {url} returned {status}"
         )));
     }
-    Ok(parse_feed_bytes(&bytes, fallback_title)?.items)
+    parse::parse_feed_bytes(&bytes)
 }
 
 fn embed_text(title: &str, abstract_text: &str) -> String {

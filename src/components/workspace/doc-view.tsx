@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { PapersLibrary } from "@/components/library/papers-library";
@@ -13,11 +13,6 @@ import { useSharedWritingEditor } from "@/components/writing/writing-cloud-conte
 import type { HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
-import { boardVaultPath } from "@/lib/experiments/board-vault";
-import {
-	campaignIdFromVirtualPath,
-	isCampaignVirtualPath,
-} from "@/lib/experiments/path";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import { isRemoteArxivPath } from "@/lib/paper";
 import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
@@ -26,6 +21,7 @@ import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { notifyError } from "@/lib/platform/notify";
 import type { LibraryColumnPref } from "@/lib/settings";
 import { isMarkdownPath, paperRelFromNotes } from "@/lib/vault";
+import { isVaultAgentFile } from "@/lib/vault/agent-tree";
 import type { WikiRenameHeadingRequest } from "@/lib/wiki";
 import type { SaveTarget } from "@/lib/workspace/autosave";
 import {
@@ -62,11 +58,6 @@ const MarkdownEditor = lazy(() =>
 	})),
 );
 
-const TableViewer = lazy(() =>
-	import("@/components/research-table/table-viewer").then((m) => ({
-		default: m.TableViewer,
-	})),
-);
 const TextEditor = lazy(() =>
 	import("@/components/viewer/text-editor").then((m) => ({
 		default: m.TextEditor,
@@ -89,17 +80,6 @@ const ZenView = lazy(() =>
 const AgentDockView = lazy(() =>
 	import("@/components/workspace/agent-dock-view").then((m) => ({
 		default: m.AgentDockView,
-	})),
-);
-
-const ExperimentsPanel = lazy(() =>
-	import("@/components/experiments/experiments-panel").then((m) => ({
-		default: m.ExperimentsPanel,
-	})),
-);
-const CampaignView = lazy(() =>
-	import("@/components/experiments/campaign-view").then((m) => ({
-		default: m.CampaignView,
 	})),
 );
 
@@ -200,12 +180,7 @@ export type DocViewProps = DocumentContentProps &
 type TabSkeletonShape = "article" | "page" | "table";
 
 function tabSkeletonShape(tab: DocTab): TabSkeletonShape {
-	if (
-		tab.kind === "library" ||
-		tab.kind === "trash" ||
-		tab.kind === "experiments" ||
-		tab.mode === "research-table"
-	) {
+	if (tab.kind === "library" || tab.kind === "trash") {
 		return "table";
 	}
 	if (
@@ -294,7 +269,7 @@ function TexCompilingIndicator() {
 			aria-live="polite"
 			className="pointer-events-none absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-raised"
 		>
-			<Loader2
+			<LoaderCircle
 				className="size-3.5 animate-spin motion-reduce:animate-none"
 				aria-hidden
 			/>
@@ -336,7 +311,6 @@ function docViewPropsEqual(
 	}
 	if (tab.kind === "plaza") return true;
 	if (tab.kind === "zen") return true;
-	if (tab.kind === "experiments") return true;
 	// The Agent panel reads its title and session ref straight from the tab.
 	if (tab.kind === "agent") return prev.tab === next.tab;
 	switch (viewerModeSpec(tab.mode).props) {
@@ -499,25 +473,6 @@ export const DocumentContent = memo(function DocumentContent({
 			</Suspense>
 		);
 	}
-	if (tab.kind === "experiments") {
-		const campaignId = isCampaignVirtualPath(tab.path)
-			? campaignIdFromVirtualPath(tab.path)
-			: null;
-		return (
-			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
-				{campaignId ? (
-					<CampaignView
-						key={campaignId}
-						panelId={tab.id}
-						vaultPath={boardVaultPath(vaultPath)}
-						campaignId={campaignId}
-					/>
-				) : (
-					<ExperimentsPanel vaultPath={boardVaultPath(vaultPath)} />
-				)}
-			</Suspense>
-		);
-	}
 	if (tab.mode === "markdown") {
 		if (!editor) return null;
 		// PERF: same keep-alive gate as PDF. Dockview keeps the panel shell
@@ -531,6 +486,11 @@ export const DocumentContent = memo(function DocumentContent({
 			!(isNotes ? tab.notesDirty : tab.markdownDirty)
 		)
 			return null;
+		const markdownPath = isNotes
+			? tab.notesPath
+			: isMarkdownPath(tab.path)
+				? tab.path
+				: null;
 		return (
 			<div
 				data-paper-notes={isNotes || undefined}
@@ -554,18 +514,13 @@ export const DocumentContent = memo(function DocumentContent({
 						active={active}
 						initialMarkdown={isNotes ? tab.notesSeed : tab.markdownSeed}
 						reloadKey={isNotes ? tab.notesKey : tab.seedKey}
-						filePath={
-							isNotes
-								? tab.notesPath
-								: isMarkdownPath(tab.path)
-									? tab.path
-									: null
-						}
+						filePath={markdownPath}
 						navigationIntent={tab.navigationIntent}
 						fontSize={editor.fontSize}
 						fontFamily={editor.fontFamily}
 						lineHeight={editor.lineHeight}
 						showToolbar={editor.showToolbar}
+						hideFormattingToolbar={isVaultAgentFile(vaultPath, markdownPath)}
 						placeholder={
 							isNotes ? editor.notesPlaceholder : editor.markdownPlaceholder
 						}
@@ -683,34 +638,6 @@ export const DocumentContent = memo(function DocumentContent({
 					alt={tab.title}
 					className="h-full w-full"
 				/>
-			</div>
-		);
-	}
-	if (tab.mode === "research-table") {
-		if (!text) return null;
-		if (!active && !keepMounted && !tab.textDirty)
-			return <TabLoadingSkeleton shape={tabSkeletonShape(tab)} />;
-		return (
-			<div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-				<Suspense
-					fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}
-				>
-					<TableViewer
-						key={tab.id}
-						panelId={tab.id}
-						path={tab.path}
-						seed={tab.textSeed}
-						reloadKey={tab.textKey}
-						vaultPath={vaultPath}
-						onReload={(textSeed) =>
-							text.onTabPatch(tab.id, { textSeed, textKey: tab.textKey + 1 })
-						}
-						onPersist={text.onPersistFile}
-						onDirtyChange={(dirty) =>
-							text.onTabPatch(tab.id, { textDirty: dirty })
-						}
-					/>
-				</Suspense>
 			</div>
 		);
 	}

@@ -49,7 +49,7 @@ async fn call(client: &RunningService<RoleClient, ()>, name: &str, args: Value) 
 #[test]
 fn tool_schemas_match_the_grants_and_annotate_read_effects() {
     let basic = tools_list(Permissions::default()).tools;
-    assert_eq!(basic.len(), 18);
+    assert_eq!(basic.len(), 12);
     assert!(basic
         .iter()
         .all(|t| t.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true)));
@@ -58,7 +58,7 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
         ..Default::default()
     })
     .tools;
-    assert_eq!(online.len(), 24);
+    assert_eq!(online.len(), 15);
     assert!(online.iter().any(|tool| tool.name == "paper_discover"));
     assert!(online.iter().any(|tool| tool.name == "paper_search"));
     let writes = tools_list(Permissions {
@@ -66,10 +66,10 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
         ..Default::default()
     })
     .tools;
-    assert_eq!(writes.len(), 38);
+    assert_eq!(writes.len(), 25);
     assert!(!writes.iter().any(|tool| tool.name == "paper_import"));
     let all = tools_list(Permissions::all()).tools;
-    assert_eq!(all.len(), 49);
+    assert_eq!(all.len(), 29);
     for t in all {
         assert!(t.output_schema.is_some());
         assert_eq!(t.input_schema.get("type"), Some(&json!("object")));
@@ -253,67 +253,6 @@ async fn evidence_and_paper_updates_round_trip_over_the_protocol() {
     assert_eq!(file["title"], "Updated title");
     client.close().await.unwrap();
     server.close().await.unwrap();
-}
-
-#[tokio::test]
-async fn row_operations_are_the_only_path_for_existing_research_tables() {
-    let table = r#"{
-  "format": "agentero-table",
-  "version": 1,
-  "id": "t1",
-  "name": "Measurements",
-  "kind": "result",
-  "revision": 3,
-  "idPrefix": "EXP",
-  "nextSequence": 3,
-  "fields": [
-    {"id":"sample","name":"Sample","type":"text","unit":"","options":[]},
-    {"id":"capacity","name":"Capacity","type":"number","unit":"mAh","options":[]}
-  ],
-  "rows": [
-    {"id":"r1","registryId":"EXP-0001","actor":"human","createdAt":"2026-11-07T00:00:00.000Z","updatedAt":"2026-11-07T00:00:00.000Z","values":{"sample":"A","capacity":1}},
-    {"id":"r2","registryId":"EXP-0002","archivedAt":"2026-11-07T01:00:00.000Z","values":{"sample":"old"}}
-  ]
-}"#;
-
-    let tmp = tempfile::tempdir().unwrap();
-    let vault = tmp.path();
-    let path = "lab/results.table.json";
-    let create = json!({"path":path,"content":table});
-    let initial = run_local(vault, "file_write", create, None).await.unwrap();
-    let replace = run_local(
-        vault,
-        "file_write",
-        json!({"path":path,"content":table,"mode":"replace","if_revision":initial["revision"]}),
-        None,
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(replace.code(), "use_table_ops");
-    let rows = run_local(vault, "table_query", json!({"path":path}), None)
-        .await
-        .unwrap();
-    assert_eq!(rows["items"].as_array().unwrap().len(), 1);
-    let op = json!({"path":path,"if_revision":rows["revision"],"request_id":"update-1","cells":[{"id":"EXP-0001","field":"Capacity","value":5}]});
-    let changed = run_local(vault, "table_patch", op.clone(), None)
-        .await
-        .unwrap();
-    assert_eq!(changed["changed_rows"], json!(["EXP-0001"]));
-    assert_eq!(
-        run_local(vault, "table_patch", op.clone(), None)
-            .await
-            .unwrap(),
-        changed
-    );
-    let mut conflict = op;
-    conflict["cells"][0]["value"] = json!(6);
-    assert_eq!(
-        run_local(vault, "table_patch", conflict, None)
-            .await
-            .unwrap_err()
-            .code(),
-        "idempotency_conflict"
-    );
 }
 
 #[cfg(unix)]

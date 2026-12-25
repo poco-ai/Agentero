@@ -38,7 +38,7 @@ export function prefetchAgentCatalog(): void {
 			// mount reuse pre-probe statuses.
 			invalidateCatalogScan();
 		} catch {
-			// Background warm-up; Settings / Doctor / panel scan remain authoritative.
+			// Background warm-up; Settings / panel scan remain authoritative.
 		}
 	})();
 }

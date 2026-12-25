@@ -4,7 +4,7 @@ import {
 	ArrowRight,
 	ExternalLink,
 	Globe,
-	RotateCw,
+	RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -324,7 +324,7 @@ export function SidebarBrowserPanel({
 								} else send({ kind: "reload" });
 							}}
 						>
-							<RotateCw aria-hidden />
+							<RefreshCw aria-hidden />
 						</Button>
 					</>
 				)}

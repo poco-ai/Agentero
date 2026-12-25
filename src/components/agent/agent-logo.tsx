@@ -1,15 +1,6 @@
 import { Terminal } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import {
-	SiClaude,
-	SiCursor,
-	SiDeepseek,
-	SiHermes,
-	SiOpencode,
-	SiXiaomi,
-	SiZhihu,
-} from "react-icons/si";
-import agenteroLogo from "@/assets/agentero-logo.svg";
+import { SiClaude, SiDeepseek, SiOpencode, SiXiaomi } from "react-icons/si";
 import type { AgentTemplate } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 
@@ -17,8 +8,6 @@ export type AgentLogoKey =
 	| "opencode"
 	| "claude-acp"
 	| "codex-acp"
-	| "cursor-agent"
-	| "hermes"
 	| "qodercli"
 	| "antigravity-acp"
 	| "grok-build"
@@ -30,8 +19,6 @@ export type AgentLogoKey =
 	| "mimo-code"
 	| "codebuddy"
 	| "qoder-cn"
-	| "zhihu"
-	| "agentero"
 	| "custom";
 
 export function agentLogoKeyForTemplate(
@@ -41,8 +28,6 @@ export function agentLogoKeyForTemplate(
 		case "opencode":
 		case "claude-acp":
 		case "codex-acp":
-		case "cursor-agent":
-		case "hermes":
 		case "qodercli":
 		case "antigravity-acp":
 		case "grok-build":
@@ -54,8 +39,6 @@ export function agentLogoKeyForTemplate(
 		case "mimo-code":
 		case "codebuddy":
 		case "qoder-cn":
-		case "zhihu":
-		case "agentero":
 			return template;
 		// Older Host builds serialized the enum variant kebab-case.
 		case "qoder-cli":
@@ -107,16 +90,6 @@ export function AgentLogo({
 		case "codex-acp":
 			icon = <OpenAiMark className={neutralIconClass} />;
 			break;
-		case "cursor-agent":
-			icon = <SiCursor className={neutralIconClass} />;
-			break;
-		case "hermes":
-			icon = (
-				<SiHermes
-					className={cn(iconClass, "!text-[#8B5E3C] dark:!text-[#D3A47A]")}
-				/>
-			);
-			break;
 		case "grok-build":
 			icon = <GrokMark className={neutralIconClass} />;
 			break;
@@ -144,19 +117,6 @@ export function AgentLogo({
 			break;
 		case "codebuddy":
 			icon = <CodeBuddyMark className={iconClass} />;
-			break;
-		case "zhihu":
-			icon = <SiZhihu className={cn(iconClass, "!text-[#0084FF]")} />;
-			break;
-		case "agentero":
-			icon = (
-				<img
-					src={agenteroLogo}
-					alt=""
-					className={iconClass}
-					draggable={false}
-				/>
-			);
 			break;
 		case "qodercli":
 		case "qoder-cn":

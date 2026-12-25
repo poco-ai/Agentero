@@ -161,6 +161,8 @@ export type MarkdownEditorProps = {
 	lineHeight?: number;
 	/** Show the WYSIWYG formatting toolbar above the editor. */
 	showToolbar?: boolean;
+	/** Hide the top formatting toolbar while keeping the bottom status bar actions. */
+	hideFormattingToolbar?: boolean;
 	/**
 	 * Persist serialized Markdown (frontmatter re-attached) to `path`.
 	 * `lastSaved` is the content currently believed to be on disk (the previous
@@ -267,6 +269,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 	fontFamily,
 	lineHeight,
 	showToolbar,
+	hideFormattingToolbar = false,
 	onPersist,
 	onDirtyChange,
 	saveConflict = false,
@@ -1014,6 +1017,7 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 	) : null;
 	/** Formatting chrome: the toolbar setting or a read-only pane hides it. */
 	const toolbarVisible = Boolean(showToolbar && !bodyReadOnly);
+	const headerToolbarVisible = toolbarVisible && !hideFormattingToolbar;
 	/**
 	 * Source and rendered modes share one bar, so the actions must not move
 	 * when the mode switches. Only the formatting commands behind them differ.
@@ -1105,8 +1109,8 @@ export const MarkdownEditor = memo(function MarkdownEditor({
 							className,
 						)}
 					>
-						{toolbarVisible ? (
-							<div data-hint-ignore>
+						{headerToolbarVisible ? (
+							<div>
 								{source ? (
 									<MarkdownSourceToolbar viewRef={sourceViewRef} />
 								) : (

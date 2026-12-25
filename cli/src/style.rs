@@ -59,18 +59,9 @@ impl Style {
         self.paint("36", s)
     }
 
-    pub fn bright_green(self, s: &str) -> String {
-        self.paint("92", s)
-    }
-
     /// Vault-relative path (secondary).
     pub fn path(self, s: &str) -> String {
         self.cyan(s)
-    }
-
-    /// Success / ok line.
-    pub fn ok(self, s: &str) -> String {
-        self.bright_green(s)
     }
 
     /// Key in `key=value` style lines.

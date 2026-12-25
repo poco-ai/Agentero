@@ -193,9 +193,9 @@ describe("annotation markers in the turn prompt", () => {
 		},
 	);
 
-	it("preserves RSS provenance and quotes through composer serialization", () => {
+	it("preserves web provenance and quotes through composer serialization", () => {
 		const { prompt } = assembleTurnPrompt({
-			text: `Explain ${encodeSelectionToken({ ...selection, sourcePath: "https://example.org/paper", sourceUrl: "https://example.org/paper", sourceTitle: "Research digest", surface: "feed", lineFrom: undefined, lineTo: undefined })}`,
+			text: `Explain ${encodeSelectionToken({ ...selection, sourcePath: "https://example.org/paper", sourceUrl: "https://example.org/paper", sourceTitle: "Research digest", surface: "web", lineFrom: undefined, lineTo: undefined })}`,
 			contextPaths: [],
 			visualDrafts: [],
 			attachedImages: [],
@@ -245,7 +245,7 @@ describe("annotation markers in the turn prompt", () => {
 			sourcePath: "https://example.org/paper",
 			sourceUrl: "https://example.org/paper",
 			sourceTitle: "Research digest",
-			surface: "feed" as const,
+			surface: "web" as const,
 			lineFrom: undefined,
 			lineTo: undefined,
 			context: { status: "available" as const, translation: "协议译文" },

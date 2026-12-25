@@ -21,7 +21,6 @@ import { AppDialogs } from "@/components/shell/app-dialogs";
 import { BackgroundTasksPanel } from "@/components/shell/background-tasks-panel";
 import { ErrorBoundary } from "@/components/shell/error-boundary";
 import { fileTreeHandle } from "@/components/shell/file-tree-registry";
-import { HintModeProvider } from "@/components/shell/hint-mode-provider";
 import { RightSidebar } from "@/components/shell/right-sidebar";
 import { ShortcutPeekProvider } from "@/components/shell/shortcut-peek-provider";
 import { TitleBar } from "@/components/shell/title-bar";
@@ -42,7 +41,6 @@ import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
 import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
 import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
-import { useDoctorDirtyPaths } from "@/hooks/use-doctor-dirty-paths";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFeatureTour } from "@/hooks/use-feature-tour";
 import { useLayoutModelPrefetch } from "@/hooks/use-layout-model-prefetch";
@@ -101,10 +99,6 @@ import {
 	toggleAgentWindow,
 } from "@/lib/workspace/agent/agent-window";
 import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
-import {
-	listenOpenAgentWithPrompt,
-	setPendingAgentComposerPrompt,
-} from "@/lib/workspace/agent/composer-seed";
 import { runChatShortcut } from "@/lib/workspace/agent/selection-chat-shortcut";
 import { toggleActiveMarkdownSource } from "@/lib/workspace/markdown-source-toggle";
 import {
@@ -113,7 +107,7 @@ import {
 	newSidebarTab,
 	trackSidebarTabInteraction,
 } from "@/lib/workspace/sidebar-tab-actions";
-import { openRightTab, toggleChat } from "@/lib/workspace/ui-window-actions";
+import { toggleChat } from "@/lib/workspace/ui-window-actions";
 import {
 	createNewVault,
 	deleteSelectedPath,
@@ -301,36 +295,6 @@ export default function App() {
 		if (agentWindowOpen) setAgentWindowMounted(true);
 	}, [agentWindowOpen]);
 
-	useDoctorDirtyPaths(vaultPath);
-
-	// Settings Doctor → main: open Agent rail with a prefilled composer prompt.
-	useEffect(() => {
-		if (!isTauri()) return;
-		let cancelled = false;
-		let unlisten: (() => void) | undefined;
-		void listenOpenAgentWithPrompt((payload) => {
-			const text = payload.text.trim();
-			if (!text) return;
-			setPendingAgentComposerPrompt(text);
-			openRightTab("agent");
-			void (async () => {
-				try {
-					const { getCurrentWindow } = await import("@tauri-apps/api/window");
-					await getCurrentWindow().setFocus();
-				} catch {
-					// ignore
-				}
-			})();
-		}).then((off) => {
-			if (cancelled) off();
-			else unlisten = off;
-		});
-		return () => {
-			cancelled = true;
-			unlisten?.();
-		};
-	}, []);
-
 	// Host Vault filesystem watcher → editor reseed, tree refresh, wiki rebuild.
 	useVaultFileEvents({
 		vaultPath,
@@ -504,7 +468,7 @@ export default function App() {
 	});
 
 	return (
-		<HintModeProvider>
+		<>
 			<ShortcutPeekProvider />
 			<WikiNavProvider>
 				<div className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -682,6 +646,6 @@ export default function App() {
 					<OnboardingRoot />
 				</div>
 			</WikiNavProvider>
-		</HintModeProvider>
+		</>
 	);
 }

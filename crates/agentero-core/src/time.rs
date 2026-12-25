@@ -1,6 +1,6 @@
 //! Canonical timestamp formatting.
 //!
-//! Persisted timestamps (catalog, feeds, usage, sidecars) are compared as
+//! Persisted timestamps (catalog, usage, sidecars) are compared as
 //! strings (`ORDER BY updated_at`), so every writer MUST emit the same
 //! fixed-width RFC 3339 form. Mixed variants — second precision
 //! (`…:00Z`), bare `to_rfc3339()` (`…:00.123+00:00` with 0/3/6/9 fractional

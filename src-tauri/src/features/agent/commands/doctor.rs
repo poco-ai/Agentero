@@ -2,7 +2,6 @@ use crate::core::error::CommandError;
 use crate::features::agent::doctor::{
     diagnose_host, install_node, HostDoctorReport, NodeInstallResult,
 };
-use crate::features::agent::doctor_agents::{diagnose_agents, AgentAcpDiagnostic};
 #[cfg(not(target_os = "ios"))]
 use crate::features::agent::env::{
     effective_local_agent_env, local_login_shell_env, resolve_command_in_agent_env,
@@ -10,7 +9,7 @@ use crate::features::agent::env::{
 #[cfg(not(target_os = "ios"))]
 use crate::features::agent::registry::{interactive_cli, template_info};
 use crate::features::agent::tauri_host::TauriAgentHost;
-use crate::features::agent::{AgentRegistry, AgentWarmGate};
+use crate::features::agent::AgentRegistry;
 #[cfg(not(target_os = "ios"))]
 use crate::features::system::settings::AppSettingsStore;
 #[cfg(not(target_os = "ios"))]
@@ -67,20 +66,6 @@ pub async fn doctor_install_node(
         },
     )
     .await
-}
-
-/// Re-probe every registered Agent over ACP and return classified failures.
-/// Can take up to ~30s per slow agent (probes run with limited concurrency).
-#[tauri::command]
-pub async fn doctor_check_agents(
-    app: AppHandle,
-    registry: State<'_, AgentRegistry>,
-    warm_gate: State<'_, AgentWarmGate>,
-) -> Result<Vec<AgentAcpDiagnostic>, CommandError> {
-    let host = TauriAgentHost::new(app);
-    diagnose_agents(registry.inner(), warm_gate.inner(), &host)
-        .await
-        .map_err(CommandError::from)
 }
 
 /// Open the template-owned CLI login command in a confirm-to-run terminal.
@@ -143,6 +128,22 @@ pub fn doctor_open_agent_cli_terminal(
         Ok(()) => Ok(()),
         Err(error) => Err(CommandError::from(error)),
     }
+}
+
+/// Open Dsh's ACP profile patch with the system default app. It holds the
+/// models Agentero's Dsh sessions use, apart from the desktop app's profile.
+#[cfg(not(target_os = "ios"))]
+#[tauri::command]
+pub fn doctor_open_dsh_acp_config(registry: State<'_, AgentRegistry>) -> Result<(), CommandError> {
+    use crate::core::error::AppError;
+    let environment = login_command_environment(registry.inner(), "dsh");
+    let path = crate::features::agent::registry::templates::dsh_acp_patch_path(&environment)
+        .map_err(AppError::message)?;
+    if !path.is_file() {
+        return Err(AppError::message(format!("{} does not exist", path.display())).into());
+    }
+    tauri_plugin_opener::open_path(&path, None::<&str>)
+        .map_err(|error| AppError::message(format!("failed to open path: {error}")).into())
 }
 
 /// Settings `terminalApp` used by both Agent terminal buttons. A poisoned lock or

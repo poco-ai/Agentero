@@ -10,7 +10,7 @@ import {
 	Download,
 	FolderInput,
 	FolderOpen,
-	Loader2,
+	LoaderCircle,
 	MessageSquarePlus,
 	Pencil,
 	Quote,
@@ -338,7 +338,7 @@ export function LibraryPaperMenuItems({
 				) : null}
 				<Separator />
 				<Item
-					className="text-destructive focus:text-destructive"
+					variant="destructive"
 					onSelect={() => onDeletePapers(selectedPapers)}
 				>
 					<Trash2 className="size-3.5" />
@@ -395,9 +395,9 @@ export function LibraryPaperMenuItems({
 			{canEditMeta && p.type === "html" ? (
 				<Item disabled={recapturing} onSelect={() => onRecaptureWebpage(p)}>
 					{recapturing ? (
-						<Loader2 className="size-3.5 animate-spin" />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					) : (
-						<RefreshCw className="size-3.5" />
+						<RefreshCw className="size-3.5" aria-hidden />
 					)}
 					{t("papersLibrary.rowRecaptureWebpage")}
 				</Item>

@@ -48,6 +48,7 @@ import {
 	SwarmHiveIcon,
 	SwarmSemanticTagBadge,
 } from "@/components/agent/swarm/swarm-primitives";
+import { attachWheelStepListener } from "@/components/shared/range-slider";
 import type { SwarmGraphMode } from "@/lib/agent/swarm-store";
 import {
 	extractPostHeadline,
@@ -794,6 +795,26 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 		[clampedStep, handleScrub, totalPosts],
 	);
 
+	const canScrub = totalPosts > 1;
+	const scrubWheelRef = useRef({ clampedStep, totalPosts, handleScrub });
+	scrubWheelRef.current = { clampedStep, totalPosts, handleScrub };
+
+	useEffect(() => {
+		const el = trackRef.current;
+		if (!el || !canScrub) return;
+
+		return attachWheelStepListener(el, (direction) => {
+			const latest = scrubWheelRef.current;
+			const next = Math.min(
+				latest.totalPosts,
+				Math.max(1, latest.clampedStep + direction),
+			);
+			if (next === latest.clampedStep) return;
+			latest.clampedStep = next;
+			latest.handleScrub(next);
+		});
+	}, [canScrub]);
+
 	const handleReset = () => {
 		if (totalPosts === 0) return;
 		setPlaying(false);
@@ -924,7 +945,12 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							draggingScrub && "bg-foreground/[0.05] ring-1 ring-foreground/20",
 						)}
 					>
-						<div className="pointer-events-none relative h-1 w-full rounded-full bg-foreground/[0.14]">
+						<div
+							className={cn(
+								"pointer-events-none relative h-1 w-full rounded-full bg-foreground/[0.14] transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) group-hover/scrub:bg-foreground/[0.20]",
+								draggingScrub && "bg-foreground/[0.20]",
+							)}
+						>
 							<div
 								className="h-full rounded-full bg-foreground/85"
 								style={{ width: `${progressPct}%` }}
@@ -932,10 +958,9 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							<span
 								aria-hidden
 								className={cn(
-									"absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground shadow-xs ring-2 ring-sidebar transition-transform duration-100 motion-reduce:transition-none",
-									draggingScrub
-										? "size-3 scale-110"
-										: "size-2.5 group-hover/scrub:scale-110",
+									"absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-card shadow-raised ring-[0.5px] ring-(--hairline-ring) transition-[transform,box-shadow] duration-(--motion-duration-micro) ease-(--motion-ease-out) group-hover/scrub:shadow-overlay group-hover/scrub:ring-foreground/[0.18] dark:bg-foreground motion-reduce:transition-none",
+									draggingScrub &&
+										"scale-[0.94] shadow-overlay ring-foreground/[0.18]",
 								)}
 								style={{ left: `${progressPct}%` }}
 							/>
@@ -1655,7 +1680,7 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 									) : null}
 								</div>
 
-								<span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground/75">
+								<span className="shrink-0 whitespace-nowrap font-mono text-caption tabular-nums text-muted-foreground/75">
 									{activePostClock || `#${activePostParsed.post.id}`}
 								</span>
 							</div>

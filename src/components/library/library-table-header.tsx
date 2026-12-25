@@ -12,8 +12,8 @@
  */
 import {
 	Check,
+	Ellipsis,
 	ListFilter,
-	MoreHorizontal,
 	Plus,
 	RefreshCw,
 	Search,
@@ -201,7 +201,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 			<ContextMenuTrigger asChild>
 				<thead
 					data-library-header
-					className="sticky top-0 z-[1] select-none border-b border-transparent bg-background/72 shadow-[0_1px_0_0_color-mix(in_oklch,var(--border)_55%,transparent)] backdrop-blur-xl backdrop-saturate-150 supports-backdrop-blur:bg-background/60"
+					className="sticky top-0 z-(--z-sticky) select-none border-transparent border-b bg-(--surface-header) shadow-scroll-edge backdrop-blur-xl backdrop-saturate-150"
 				>
 					<tr className="text-muted-foreground text-xs tracking-wide">
 						{showSelection ? (
@@ -385,7 +385,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 													onChange={(e) => onInputChange(e.target.value)}
 													aria-label={t("papersLibrary.search")}
 													tabIndex={showActions ? undefined : -1}
-													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus:border-primary focus-visible:bg-card"
+													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus-visible:bg-card"
 													onMouseDown={(e) => e.stopPropagation()}
 													onClick={(e) => e.stopPropagation()}
 													onKeyDown={(e) => e.stopPropagation()}
@@ -485,9 +485,9 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 																	>
 																		<span
 																			className={cn(
-																				"flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+																				"flex size-4 shrink-0 items-center justify-center rounded-chip border",
 																				selected
-																					? "border-primary bg-primary text-primary-foreground"
+																					? "border-foreground bg-foreground text-background"
 																					: "border-muted-foreground/40",
 																			)}
 																			aria-hidden
@@ -579,9 +579,9 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 																>
 																	<span
 																		className={cn(
-																			"flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+																			"flex size-4 shrink-0 items-center justify-center rounded-chip border",
 																			selected
-																				? "border-primary bg-primary text-primary-foreground"
+																				? "border-foreground bg-foreground text-background"
 																				: "border-muted-foreground/40",
 																		)}
 																		aria-hidden
@@ -623,10 +623,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 																	onClick={(e) => e.stopPropagation()}
 																	onMouseDown={(e) => e.stopPropagation()}
 																>
-																	<MoreHorizontal
-																		className="size-3.5"
-																		aria-hidden
-																	/>
+																	<Ellipsis className="size-3.5" aria-hidden />
 																</button>
 															</PopoverTrigger>
 															<PopoverContent

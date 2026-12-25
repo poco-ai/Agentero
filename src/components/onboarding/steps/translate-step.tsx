@@ -247,7 +247,7 @@ export function TranslateStep({
 							)}
 						</p>
 						{tr.provider === "openaiCompatible" ? (
-							<p className="mt-1 break-all font-mono text-[11px] opacity-80">
+							<p className="mt-1 break-all font-mono text-caption opacity-80">
 								{docsUrl}
 							</p>
 						) : null}

@@ -5,14 +5,8 @@ use std::collections::HashMap;
 #[serde(rename_all = "kebab-case")]
 pub enum AgentTemplate {
     Opencode,
-    /// Hermes Agent native ACP (`hermes acp`).
-    /// Docs: https://github.com/NousResearch/hermes-agent
-    Hermes,
     ClaudeAcp,
     CodexAcp,
-    /// Cursor Agent CLI with native ACP (`cursor-agent acp`).
-    /// Docs: https://cursor.com/docs/cli
-    CursorAgent,
     /// Google Antigravity CLI with native ACP (`agy acp`).
     AntigravityAcp,
     /// Qoder CLI native ACP (`qodercli --acp`).
@@ -51,47 +45,8 @@ pub enum AgentTemplate {
     /// Tencent CodeBuddy Code CLI with native ACP (`codebuddy --acp`).
     /// Docs: https://www.codebuddy.ai/docs/cli/acp · npm package `@tencent-ai/codebuddy-code`
     Codebuddy,
-    /// 内置「知乎」Agent：Host 内建，不 spawn 外部进程，直连知乎开放平台
-    /// （直答 + 标题检索）。凭证来自 App settings。
-    Zhihu,
-    /// Built-in Agentero Harness: the Rust-native engine shipped inside the
-    /// bundled `agentero-cli` sidecar (`agentero-cli agent --acp`). Zero
-    /// install; speaks ACP like every other local agent.
-    Agentero,
     Custom,
 }
-
-/// 内建 Agent（Host 内建适配器，无外部 ACP 进程）。前端聊天气泡、Settings
-/// 卡片等按此区分：这些 Agent 不经 ACP spawn / probe / session list。
-pub fn is_builtin_template(template: &AgentTemplate) -> bool {
-    matches!(template, AgentTemplate::Zhihu)
-}
-
-/// 内建 Agent 的探测结果：Host 自己实现适配器，没有 ACP 进程可 spawn，
-/// 因此无需探测、直接视为可用。Doctor 与单 Agent 探测共用，避免两条路径
-/// 对空 `command` 发起 spawn 并把失败写回 registry。
-pub fn builtin_probe_result(desc: &AgentDescriptor) -> ProbeResult {
-    ProbeResult {
-        agent_id: desc.id.clone(),
-        available: true,
-        steering_supported: false,
-        agent_name: Some(desc.name.clone()),
-        protocol_version: None,
-        error: None,
-        session_capabilities: None,
-    }
-}
-
-/// 内置「知乎」Agent 的稳定 registry id。
-pub const ZHIHU_AGENT_ID: &str = "builtin-zhihu";
-
-/// Built-in Agentero Harness registry id.
-pub const AGENTERO_AGENT_ID: &str = "builtin-agentero";
-/// Placeholder command persisted for the harness row; launch substitutes the
-/// resolved sidecar path.
-pub const AGENTERO_HARNESS_COMMAND: &str = "agentero-cli";
-/// `agentero-cli agent --acp`.
-pub const AGENTERO_HARNESS_ARGS: [&str; 2] = ["agent", "--acp"];
 
 impl<'de> serde::Deserialize<'de> for AgentTemplate {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -104,10 +59,8 @@ impl<'de> serde::Deserialize<'de> for AgentTemplate {
             // Legacy OpenClaw preset (removed): keep old registries loading as
             // a custom agent instead of failing the whole registry parse.
             "openclaw" => Self::Custom,
-            "hermes" => Self::Hermes,
             "claude-acp" => Self::ClaudeAcp,
             "codex-acp" => Self::CodexAcp,
-            "cursor-agent" => Self::CursorAgent,
             "antigravity-acp" => Self::AntigravityAcp,
             "qodercli" => Self::QoderCli,
             // Registries written while serde spelled the variant kebab-case.
@@ -121,8 +74,6 @@ impl<'de> serde::Deserialize<'de> for AgentTemplate {
             "minimax-code" => Self::MinimaxCode,
             "mimo-code" => Self::MimoCode,
             "codebuddy" => Self::Codebuddy,
-            "zhihu" => Self::Zhihu,
-            "agentero" => Self::Agentero,
             "custom" => Self::Custom,
             other => {
                 return Err(serde::de::Error::custom(format!(
@@ -137,10 +88,8 @@ impl AgentTemplate {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Opencode => "opencode",
-            Self::Hermes => "hermes",
             Self::ClaudeAcp => "claude-acp",
             Self::CodexAcp => "codex-acp",
-            Self::CursorAgent => "cursor-agent",
             Self::AntigravityAcp => "antigravity-acp",
             Self::QoderCli => "qodercli",
             Self::QoderCn => "qoder-cn",
@@ -152,8 +101,6 @@ impl AgentTemplate {
             Self::MinimaxCode => "minimax-code",
             Self::MimoCode => "mimo-code",
             Self::Codebuddy => "codebuddy",
-            Self::Zhihu => "zhihu",
-            Self::Agentero => "agentero",
             Self::Custom => "custom",
         }
     }

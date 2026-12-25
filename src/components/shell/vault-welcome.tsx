@@ -51,7 +51,7 @@ function RecentRow({
 				type="button"
 				disabled={disabled}
 				onClick={onOpen}
-				className="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 disabled:opacity-50"
+				className="apple-press flex min-w-0 flex-1 flex-col items-start gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 disabled:opacity-50"
 			>
 				<span className="flex w-full items-center gap-1.5 truncate font-medium text-sm">
 					{leading}
@@ -152,7 +152,7 @@ export function VaultWelcome({
 						{t("settings:nav.account")}
 					</Button>
 				) : null}
-				<div className="mx-auto flex size-12 items-center justify-center rounded-xl border bg-background shadow-raised">
+				<div className="mx-auto flex size-12 items-center justify-center rounded-(--radius-card) bg-card shadow-raised ring-1 ring-(--hairline-ring)">
 					<FolderOpen className="size-6 text-muted-foreground" />
 				</div>
 
@@ -200,13 +200,13 @@ export function VaultWelcome({
 				</div>
 
 				{hasRecent ? (
-					<div className="overflow-hidden rounded-lg border bg-background shadow-raised">
-						<div className="border-b px-3 py-2">
+					<div className="overflow-hidden rounded-(--radius-card) bg-card shadow-raised ring-1 ring-(--hairline-ring)">
+						<div className="border-(--hairline) border-b px-3.5 py-2">
 							<p className="font-medium text-muted-foreground text-xs">
 								{t("vault.recentTitle")}
 							</p>
 						</div>
-						<ul className="max-h-56 divide-y overflow-y-auto">
+						<ul className="max-h-56 divide-y divide-(--hairline) overflow-y-auto">
 							{recentRemotes.map((entry) => {
 								const key = `${entry.host}\0${entry.user ?? ""}\0${entry.remotePath}`;
 								const name = entry.label || entry.remotePath;
@@ -219,7 +219,7 @@ export function VaultWelcome({
 											<Server className="size-3 shrink-0 text-muted-foreground" />
 										}
 										badge={
-											<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
+											<span className="shrink-0 rounded-(--radius-chip) bg-muted px-1.5 py-0.5 font-medium text-micro text-muted-foreground">
 												{t("app:vault.remoteBadge")}
 											</span>
 										}

@@ -21,13 +21,12 @@ pub(crate) const ACP_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Initialize gets a longer budget: BYOA agents bootstrap heavy runtimes
 /// (python venvs, plugin and MCP discovery) before answering, and cold
-/// starts routinely exceed a 15s window — two cold spawns racing after an
-/// app start made Hermes miss it repeatedly. A hard 15s turns slow-but-
+/// starts routinely exceed a 15s window. A hard 15s turns slow-but-
 /// working agents into hard "agent unavailable" failures.
 pub(crate) const ACP_INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `session/new` gets the same allowance as `initialize`: heavy BYOA agents
-/// (Hermes profiles) build the full agent — provider inventory, tools, MCP — on
+/// build the full agent — provider inventory, tools, MCP — on
 /// session create, and a cold spawn racing other warm-ups blows the shared 15s
 /// budget even though the agent is healthy. Codex measured ~23s for an empty
 /// session (#1378), so cold turns wait just as long: failing a healthy agent at

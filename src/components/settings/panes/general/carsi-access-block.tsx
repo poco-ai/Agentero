@@ -1,4 +1,4 @@
-import { Loader2, LogIn, RefreshCw } from "lucide-react";
+import { LoaderCircle, LogIn, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
@@ -209,7 +209,7 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 
 	return (
 		<>
-			<p className="border-b border-border/50 px-3.5 py-2.5 text-muted-foreground text-xs leading-relaxed">
+			<p className="border-b border-(--hairline) px-3.5 py-2.5 text-muted-foreground text-xs leading-relaxed">
 				{t("general.institutionProxy.carsiIntro")}
 			</p>
 			{CARSI_PUBLISHER_PRESETS.map((preset) => {
@@ -256,25 +256,25 @@ export function CarsiAccessBlock({ settings }: { settings: AppSettings }) {
 							</span>
 							<Button
 								variant="ghost"
-								size="icon"
-								className="size-8"
+								size="icon-sm"
 								title={t("general.institutionProxy.test")}
 								aria-label={t("general.institutionProxy.test")}
 								disabled={!isTauri() || busy}
 								onClick={() => void probePublisher(preset)}
 							>
-								<RefreshCw className="size-3.5" />
+								<RefreshCw className="size-3.5" aria-hidden />
 							</Button>
 							<Button
+								variant="outline"
 								size="sm"
-								className="h-8 gap-1.5 text-xs"
+								className="gap-1.5"
 								disabled={!isTauri() || busy}
 								onClick={() => void loginPublisher(preset)}
 							>
 								{busyId === preset.id ? (
-									<Loader2 className="size-3.5 animate-spin" />
+									<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 								) : (
-									<LogIn className="size-3.5" />
+									<LogIn className="size-3.5" aria-hidden />
 								)}
 								{busyId === preset.id
 									? t("general.institutionProxy.testing")

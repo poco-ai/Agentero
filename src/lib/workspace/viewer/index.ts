@@ -2,7 +2,6 @@ export { isTexPath } from "@/lib/tex/project";
 
 import { isUnderPapers } from "@/lib/paper/paths";
 import { isRemoteArxivPath } from "@/lib/paper/remote-paper";
-import { isResearchTablePath } from "@/lib/research-table/model";
 import {
 	isHtmlPath,
 	isImagePath,
@@ -98,14 +97,6 @@ export type ViewerModeSpec = {
 };
 
 export const VIEWER_MODE_TABLE = [
-	{
-		mode: "research-table",
-		matchesPath: isResearchTablePath,
-		renderer: "always",
-		keepAlive: "editor",
-		props: "text",
-		resource: "text",
-	},
 	{
 		mode: "pdf",
 		matchesPath: isPdfPath,

@@ -7,7 +7,6 @@ export type DocTabKind =
 	| "library"
 	| "trash"
 	| "plaza"
-	| "experiments"
 	| "zen"
 	| "agent"
 	| "paper"

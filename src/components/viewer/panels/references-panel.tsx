@@ -1,17 +1,17 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-	AlertTriangle,
 	ArrowUpDown,
 	BookMarked,
 	BookOpen,
-	CheckCircle2,
+	CircleCheck,
 	FileText,
-	Loader2,
+	LoaderCircle,
 	MessageSquareCheck,
 	RefreshCw,
 	Search,
 	Settings,
 	ShieldCheck,
+	TriangleAlert,
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -521,7 +521,7 @@ export function ReferencesPanel({
 		/>
 	) : loading ? (
 		<div className="flex min-h-0 flex-1 items-center justify-center">
-			<Loader2
+			<LoaderCircle
 				className="size-4 animate-spin text-muted-foreground"
 				aria-hidden
 			/>
@@ -539,7 +539,7 @@ export function ReferencesPanel({
 				onClick={() => void runParse(Boolean(sidecar))}
 			>
 				{parsing ? (
-					<Loader2 className="size-3.5 animate-spin" aria-hidden />
+					<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 				) : null}
 				{t("references.parse")}
 			</Button>
@@ -626,7 +626,7 @@ export function ReferencesPanel({
 					role="status"
 					aria-live="polite"
 				>
-					<Loader2
+					<LoaderCircle
 						className="size-3 shrink-0 animate-spin text-primary"
 						aria-hidden
 					/>
@@ -812,9 +812,9 @@ function AuditTabs({
 							<span className="truncate">{item.label}</span>
 							<span
 								className={cn(
-									"inline-flex items-center gap-1 text-[11px] tabular-nums",
+									"inline-flex items-center gap-1 text-caption tabular-nums",
 									item.alert === "destructive"
-										? "font-semibold text-destructive"
+										? "font-semibold text-destructive-ink"
 										: "opacity-75",
 								)}
 							>
@@ -825,7 +825,7 @@ function AuditTabs({
 											"size-1.5 rounded-full",
 											item.alert === "destructive"
 												? "bg-destructive"
-												: "bg-amber-500",
+												: "bg-warning",
 										)}
 										aria-hidden
 									/>
@@ -927,17 +927,17 @@ function ClaimCheckSection({
 		: undefined;
 
 	const missingModelBanner = !decisionConfigured ? (
-		<div className="mb-2.5 rounded-xl border border-amber-500/35 bg-amber-500/[0.06] p-2.5 text-left">
+		<div className="mb-2.5 rounded-card border border-warning-border bg-warning-surface p-2.5 text-left">
 			<div className="flex items-start gap-2">
-				<AlertTriangle
-					className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+				<TriangleAlert
+					className="mt-0.5 size-3.5 shrink-0 text-warning-ink"
 					aria-hidden
 				/>
 				<div className="min-w-0 flex-1">
 					<p className="font-medium text-xs text-foreground">
 						{t("references.claimsNeedModelTitle")}
 					</p>
-					<p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+					<p className="mt-0.5 text-caption leading-relaxed text-muted-foreground">
 						{t("references.claimsNeedModelBody")}
 					</p>
 					<Button
@@ -972,31 +972,31 @@ function ClaimCheckSection({
 						? t("references.claimsRunning")
 						: t("references.claimsEmpty")}
 				</p>
-				<ol className="mt-4 w-full space-y-2 rounded-xl border border-border/60 bg-muted/30 p-3 text-left text-[11px] leading-4 text-muted-foreground">
+				<ol className="mt-4 w-full space-y-2 rounded-card border border-(--hairline) bg-muted/30 p-3 text-left text-caption leading-4 text-muted-foreground">
 					<li className="flex items-start gap-2">
 						<FileText
-							className="mt-0.5 size-3.5 shrink-0 text-primary/80"
+							className="mt-0.5 size-3.5 shrink-0 text-brand-ink"
 							aria-hidden
 						/>
 						<span>{t("references.claimsStep1")}</span>
 					</li>
 					<li className="flex items-start gap-2">
 						<BookOpen
-							className="mt-0.5 size-3.5 shrink-0 text-primary/80"
+							className="mt-0.5 size-3.5 shrink-0 text-brand-ink"
 							aria-hidden
 						/>
 						<span>{t("references.claimsStep2")}</span>
 					</li>
 					<li className="flex items-start gap-2">
-						<CheckCircle2
-							className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
+						<CircleCheck
+							className="mt-0.5 size-3.5 shrink-0 text-success-ink"
 							aria-hidden
 						/>
 						<span>{t("references.claimsStep3")}</span>
 					</li>
 				</ol>
 				{!hasTier1 && !running ? (
-					<p className="mt-2.5 text-[11px] leading-4 text-muted-foreground">
+					<p className="mt-2.5 text-caption leading-4 text-muted-foreground">
 						{t("references.claimsTier1Tip")}
 					</p>
 				) : null}

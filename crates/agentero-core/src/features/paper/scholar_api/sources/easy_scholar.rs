@@ -15,6 +15,9 @@ pub const EASY_SCHOLAR_TAG_PREFIX: &str = "#easyscholar:";
 const EASY_SCHOLAR_JOURNAL_PREFIX: &str = "#easyscholar:journal=";
 const EASY_SCHOLAR_IF_COLOR: &str = "green";
 const EASY_SCHOLAR_OTHER_COLOR: &str = "blue";
+/// Marker stored in `VenueRank.category` for entries selected in the user's
+/// EasyScholar console (`data.officialRank.select`).
+const EASY_SCHOLAR_SELECT_CATEGORY: &str = "select";
 
 /// EasyScholar metrics source.
 #[derive(Debug, Clone)]
@@ -79,41 +82,69 @@ fn parse_response(
 
     let all = value
         .pointer("/data/officialRank/all")
-        .and_then(|v| v.as_object())
-        .ok_or_else(|| ApiError::Parse("missing officialRank.all".to_string()))?;
-
-    let mut ranks = Vec::new();
-    for (system, value) in all {
-        let value_str = match value {
-            Value::String(s) => s.clone(),
-            Value::Number(n) => n.to_string(),
-            _ => continue,
-        };
-        // Numeric metrics live in the same object; skip them here.
-        if matches!(system.as_str(), "sciif" | "sciif5" | "jci") {
-            continue;
-        }
-        ranks.push(VenueRank {
-            system: system.clone(),
-            value: value_str,
-            category: None,
-        });
+        .and_then(|v| v.as_object());
+    let select = value
+        .pointer("/data/officialRank/select")
+        .and_then(|v| v.as_object());
+    if all.is_none() && select.is_none() {
+        return Err(ApiError::Parse("missing officialRank.all".to_string()));
     }
-    // `serde_json::Map` iteration order flips between BTreeMap and IndexMap
-    // depending on the `preserve_order` feature (workspace feature
-    // unification via tauri enables it), so sort by system for a stable tag
-    // projection independent of how the workspace was built.
-    ranks.sort_by(|a, b| a.system.cmp(&b.system));
 
-    // Keep generated tags stable regardless of JSON field order.
-    ranks.sort_unstable_by(|a, b| a.system.cmp(&b.system));
+    let mut by_key: HashMap<String, VenueRank> = HashMap::new();
+    if let Some(map) = all {
+        for (system, value) in map {
+            let key = system.trim();
+            if key.is_empty() || is_numeric_metric(key) {
+                continue;
+            }
+            let Some(value_str) = parse_rank_value(value) else {
+                continue;
+            };
+            by_key.insert(
+                key.to_ascii_lowercase(),
+                VenueRank {
+                    system: key.to_string(),
+                    value: value_str,
+                    category: None,
+                },
+            );
+        }
+    }
+    if let Some(map) = select {
+        for (system, value) in map {
+            let key = system.trim();
+            if key.is_empty() || is_numeric_metric(key) {
+                continue;
+            }
+            let Some(value_str) = parse_rank_value(value).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let lookup = key.to_ascii_lowercase();
+            by_key
+                .entry(lookup)
+                .and_modify(|entry| {
+                    entry.value = value_str.clone();
+                    entry.category = Some(EASY_SCHOLAR_SELECT_CATEGORY.to_string());
+                })
+                .or_insert_with(|| VenueRank {
+                    system: key.to_string(),
+                    value: value_str,
+                    category: Some(EASY_SCHOLAR_SELECT_CATEGORY.to_string()),
+                });
+        }
+    }
+
+    let mut ranks: Vec<VenueRank> = by_key.into_values().collect();
+    // Sort by system so tag projection is stable regardless of JSON key order
+    // or serde_json's `preserve_order` feature unification.
+    ranks.sort_by(|a, b| a.system.cmp(&b.system));
 
     Ok(VenueMetrics {
         venue_name: venue.to_string(),
         identifiers: VenueIdentifiers::default(),
-        impact_factor: all.get("sciif").and_then(parse_f64),
-        impact_factor_5yr: all.get("sciif5").and_then(parse_f64),
-        jci: all.get("jci").and_then(parse_f64),
+        impact_factor: find_numeric_metric(all, select, "sciif"),
+        impact_factor_5yr: find_numeric_metric(all, select, "sciif5"),
+        jci: find_numeric_metric(all, select, "jci"),
         h_index: None,
         i10_index: None,
         two_year_mean_citedness: None,
@@ -125,12 +156,41 @@ fn parse_response(
     })
 }
 
-fn parse_f64(value: &Value) -> Option<f64> {
+fn is_numeric_metric(system: &str) -> bool {
+    matches!(
+        system.to_ascii_lowercase().as_str(),
+        "sciif" | "sciif5" | "jci"
+    )
+}
+
+fn find_numeric_metric(
+    all: Option<&serde_json::Map<String, Value>>,
+    select: Option<&serde_json::Map<String, Value>>,
+    target: &str,
+) -> Option<f64> {
+    let from_map = |map: Option<&serde_json::Map<String, Value>>| {
+        map?.iter()
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case(target))
+            .and_then(|(_, v)| parse_f64(v))
+    };
+    from_map(all).or_else(|| from_map(select))
+}
+
+fn parse_rank_value(value: &Value) -> Option<String> {
     match value {
-        Value::String(s) => s.parse().ok(),
-        Value::Number(n) => n.as_f64(),
+        Value::String(s) => Some(s.trim().to_string()),
+        Value::Number(n) => Some(n.to_string()),
         _ => None,
     }
+}
+
+fn parse_f64(value: &Value) -> Option<f64> {
+    let parsed = match value {
+        Value::String(s) => s.trim().parse::<f64>().ok()?,
+        Value::Number(n) => n.as_f64()?,
+        _ => return None,
+    };
+    parsed.is_finite().then_some(parsed)
 }
 
 pub fn is_easyscholar_tag(name: &str) -> bool {
@@ -161,8 +221,8 @@ pub fn strip_easyscholar_tags(tags: &[PaperTag]) -> Vec<PaperTag> {
         .collect()
 }
 
-fn rank_label(system: &str) -> Option<&'static str> {
-    match system {
+fn core_rank_label(system: &str) -> Option<&'static str> {
+    match system.to_ascii_lowercase().as_str() {
         "sci" => Some("SCI"),
         "ssci" => Some("SSCI"),
         "eii" => Some("EI检索"),
@@ -171,8 +231,34 @@ fn rank_label(system: &str) -> Option<&'static str> {
         "ccf" => Some("CCF"),
         "fms" => Some("FMS"),
         "utd24" => Some("UTD24"),
+        "sciup" => Some("中科院升级版"),
+        "sciupsmall" => Some("中科院小类"),
+        "sciuptop" => Some("中科院Top"),
+        "scibase" => Some("中科院基础版"),
+        "sciwarn" => Some("中科院预警"),
+        "ahci" => Some("A&HCI"),
+        "esci" => Some("ESCI"),
+        "cscd" => Some("CSCD"),
+        "ft50" => Some("FT50"),
+        "ajg" => Some("AJG"),
+        "abdc" => Some("ABDC"),
         _ => None,
     }
+}
+
+fn sanitize_label(raw: &str) -> Option<String> {
+    let cleaned = raw.trim().replace('=', "-");
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+fn rank_label(rank: &VenueRank) -> Option<String> {
+    if let Some(core) = core_rank_label(&rank.system) {
+        return Some(core.to_string());
+    }
+    if rank.category.as_deref() == Some(EASY_SCHOLAR_SELECT_CATEGORY) {
+        return sanitize_label(&rank.system);
+    }
+    None
 }
 
 fn number_text(value: f64) -> String {
@@ -219,11 +305,11 @@ pub fn tags_from_metrics(metrics: &VenueMetrics) -> Vec<PaperTag> {
         );
     }
     for rank in &metrics.ranks {
-        let Some(label) = rank_label(&rank.system) else {
+        let Some(label) = rank_label(rank) else {
             continue;
         };
         let value = rank.value.trim();
-        let name = if value.is_empty() || value.eq_ignore_ascii_case(label) {
+        let name = if value.is_empty() || value.eq_ignore_ascii_case(&label) {
             format!("{EASY_SCHOLAR_TAG_PREFIX}rank={label}")
         } else {
             format!("{EASY_SCHOLAR_TAG_PREFIX}rank={label}={value}")
@@ -371,6 +457,107 @@ mod tests {
         assert_eq!(
             strip_easyscholar_journal_tags(&tags),
             vec![PaperTag::new("#easyscholar:if=25.6"), PaperTag::new("nlp")]
+        );
+    }
+
+    #[test]
+    fn official_rank_select_passes_through_extra_fields_and_keeps_core_deduped() {
+        let response = serde_json::json!({
+            "code": 200,
+            "data": { "officialRank": {
+                "all": {
+                    "sciif": "4.2",
+                    "ccf": "A",
+                    "sciUp": "旧值",
+                    "unrecognized": "A"
+                },
+                "select": {
+                    "sciif": "4.2",
+                    "sciif5": "5.1",
+                    "ccf": "A",
+                    "sciUp": "计算机科学1区",
+                    "ft50": "FT50",
+                    "swjtu": "A++",
+                    "weird=key": "T1",
+                    "empty": "   ",
+                    "nullish": null,
+                    "  ": "ignored"
+                }
+            } }
+        });
+        let metrics = parse_response(
+            "Management Science",
+            &VenueIdentifiers::default(),
+            &response,
+        )
+        .unwrap();
+        let tags = tags_from_metrics(&metrics);
+        assert_eq!(
+            tags.iter().map(|tag| tag.name.as_str()).collect::<Vec<_>>(),
+            vec![
+                "#easyscholar:if=4.2",
+                "#easyscholar:if5=5.1",
+                "#easyscholar:rank=CCF=A",
+                "#easyscholar:rank=FT50",
+                "#easyscholar:rank=中科院升级版=计算机科学1区",
+                "#easyscholar:rank=swjtu=A++",
+                "#easyscholar:rank=weird-key=T1",
+            ]
+        );
+    }
+
+    #[test]
+    fn extended_builtin_rankings_survive_from_all_without_select() {
+        let response = serde_json::json!({
+            "code": 200,
+            "data": { "officialRank": { "all": {
+                "sciUp": "计算机科学1区",
+                "sciUpTop": "TOP",
+                "sciwarn": "低",
+                "ahci": "A&HCI",
+                "esci": "ESCI",
+                "cscd": "CSCD",
+                "ft50": "FT50",
+                "ajg": "4*",
+                "abdc": "A*",
+                "unrecognized": "X"
+            } } }
+        });
+        let metrics =
+            parse_response("Example Journal", &VenueIdentifiers::default(), &response).unwrap();
+        let tags = tags_from_metrics(&metrics);
+        assert_eq!(
+            tags.iter().map(|tag| tag.name.as_str()).collect::<Vec<_>>(),
+            vec![
+                "#easyscholar:rank=ABDC=A*",
+                "#easyscholar:rank=A&HCI",
+                "#easyscholar:rank=AJG=4*",
+                "#easyscholar:rank=CSCD",
+                "#easyscholar:rank=ESCI",
+                "#easyscholar:rank=FT50",
+                "#easyscholar:rank=中科院升级版=计算机科学1区",
+                "#easyscholar:rank=中科院Top=TOP",
+                "#easyscholar:rank=中科院预警=低",
+            ]
+        );
+    }
+
+    #[test]
+    fn select_only_payload_is_accepted() {
+        let response = serde_json::json!({
+            "code": 200,
+            "data": { "officialRank": {
+                "select": {
+                    "jci": "1.8",
+                    "ajg": "4*"
+                }
+            } }
+        });
+        let metrics = parse_response("Academy", &VenueIdentifiers::default(), &response).unwrap();
+        let tags = tags_from_metrics(&metrics);
+        assert_eq!(
+            tags.iter().map(|tag| tag.name.as_str()).collect::<Vec<_>>(),
+            vec!["#easyscholar:jci=1.8", "#easyscholar:rank=AJG=4*"]
         );
     }
 }

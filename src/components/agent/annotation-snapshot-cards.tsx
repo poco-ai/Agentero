@@ -27,7 +27,7 @@ export function AnnotationSnapshotCards({
 					<article
 						key={snapshot.n}
 						data-annotation-snapshot={snapshot.n}
-						className="w-full rounded-lg border border-border/80 bg-background/80 px-3 py-2 text-sm"
+						className="apple-card-surface w-full px-3 py-2 text-sm"
 					>
 						<div className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
 							<Icon className="size-3.5 shrink-0" aria-hidden />

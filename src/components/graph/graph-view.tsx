@@ -427,7 +427,7 @@ export function GraphView({
 				<EmptyState className="flex-col gap-2">
 					<Share2
 						className="size-8 text-muted-foreground/55"
-						strokeWidth={1.35}
+						strokeWidth={1.5}
 						aria-hidden
 					/>
 					<p className="text-muted-foreground text-xs">
@@ -532,7 +532,7 @@ export function GraphView({
 				<EmptyState className="flex-col gap-2">
 					<Share2
 						className="size-9 text-muted-foreground/50"
-						strokeWidth={1.3}
+						strokeWidth={1.5}
 						aria-hidden
 					/>
 					<p className="font-medium text-foreground text-sm">

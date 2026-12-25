@@ -20,15 +20,9 @@ Skill 是给 Agent 的操作说明，让它按固定套路做研究任务。
 
 你会看到候选列表弹出，选中后变成输入框里的标签。
 
-常用 Skill：`paper-html-explainer` 生成离线 HTML 讲解页，`deep-research` 梳理主题，`idea-evaluator` 评估选题，`research-paper-writing` 辅助写作，`paper-reader` 保存中文精读讲义，`agentero-experiments` 跑实验。
+常用 Skill：`paper-html-explainer` 生成离线 HTML 讲解页，`deep-research` 梳理主题，`idea-evaluator` 评估选题，`research-paper-writing` 辅助写作，`paper-reader` 保存中文精读讲义。
 
 内置快捷操作也各对应一个 Skill：**论文精读** 用 `paper-reader`，**HTML 讲解页** 用 `paper-html-explainer`，**想法评估** 用 `idea-evaluator`，见[用快捷操作开始提问](/usage/agents/quick-actions/)。
-
-内置 Agentero 还自带一组命令：
-
-- 看状态：`/status` 模型与用量、`/tree` 会话树、`/diff` 这轮改了哪些文件。
-- 理上下文：`/compact` 压缩前文、`/clear` 清空当前对话、`/init` 生成知识库指令。
-- 记忆与回退：`/remember` 存偏好、`/memory` 查看、`/undo` 撤销上一轮改动、`/receipt` 导出研究回执。
 
 <Callout type="warn">
   安装前先看它来自哪里、会执行哪些操作。可执行步骤取决于所选 Agent、材料和权限。

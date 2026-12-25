@@ -1,7 +1,7 @@
 "use client";
 
 import { useEquationInput } from "@platejs/math/react";
-import { CornerDownLeftIcon, RadicalIcon } from "lucide-react";
+import { CornerDownLeft, Radical } from "lucide-react";
 import type { TEquationElement } from "platejs";
 import {
 	createPrimitiveComponent,
@@ -318,7 +318,7 @@ function EquationPopoverContent({
 								onClick={onClose}
 								className="text-muted-foreground"
 							>
-								<CornerDownLeftIcon className="size-3.5" aria-hidden />
+								<CornerDownLeft className="size-3.5" aria-hidden />
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent sideOffset={4}>
@@ -409,7 +409,7 @@ export const EquationElement = memo(function EquationElement(
 									formula
 								) : (
 									<span className="flex h-7 items-center gap-2 text-muted-foreground text-sm">
-										<RadicalIcon className="size-5 text-muted-foreground/80" />
+										<Radical className="size-5 text-muted-foreground/80" />
 										<span>Add a TeX equation</span>
 									</span>
 								)}
@@ -502,7 +502,7 @@ export const InlineEquationElement = memo(function InlineEquationElement(
 								{formula}
 								{props.element.texExpression.length === 0 && (
 									<span className="inline-flex items-center gap-1">
-										<RadicalIcon className="size-4" />
+										<Radical className="size-4" />
 										equation
 									</span>
 								)}

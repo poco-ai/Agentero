@@ -213,7 +213,7 @@ function AlphaXivImportSkeleton({ label }: { label: string }) {
 								aria-hidden="true"
 								className="flex items-start gap-2 px-1.5 py-1"
 							>
-								<Skeleton className="library-shimmer mt-0.5 size-4 shrink-0 rounded-[4px]" />
+								<Skeleton className="library-shimmer mt-0.5 size-4 shrink-0 rounded-(--radius-chip)" />
 								<div className="min-w-0 flex-1 space-y-1.5">
 									<Skeleton
 										className="library-shimmer h-3.5"
@@ -467,8 +467,8 @@ export function AlphaXivImportDialog({
 							{t("alphaxivImport.emptyFolders")}
 						</p>
 					) : (
-						<div className="grid min-h-0 animate-in gap-3 fade-in-0 duration-200 sm:grid-cols-[12rem_minmax(0,1fr)]">
-							<ScrollArea className="h-80 rounded-md border">
+						<div className="grid min-h-0 animate-in gap-3 fade-in-0 duration-(--motion-duration-normal) sm:grid-cols-[12rem_minmax(0,1fr)]">
+							<ScrollArea className="h-80 rounded-lg border border-(--hairline)">
 								<div className="space-y-0.5 p-1">
 									{nodes.map((node) => (
 										<button
@@ -476,8 +476,8 @@ export function AlphaXivImportDialog({
 											type="button"
 											className={
 												node.folder.id === active?.id
-													? "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm bg-accent"
-													: "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-accent/60"
+													? "flex w-full items-center gap-2 rounded-(--radius-item) bg-accent px-2 py-1.5 text-left text-sm"
+													: "flex w-full items-center gap-2 rounded-(--radius-item) px-2 py-1.5 text-left text-sm hover:bg-accent/60"
 											}
 											style={{ paddingLeft: `${8 + node.depth * 12}px` }}
 											onClick={() => setActiveFolderId(node.folder.id)}
@@ -524,7 +524,7 @@ export function AlphaXivImportDialog({
 										{t("alphaxivImport.selectNone")}
 									</Button>
 								</div>
-								<ScrollArea className="h-72 rounded-md border [&_[data-slot=scroll-area-viewport]>div]:block!">
+								<ScrollArea className="h-72 rounded-lg border border-(--hairline) [&_[data-slot=scroll-area-viewport]>div]:block!">
 									<div className="w-full min-w-0 space-y-0.5 p-1.5">
 										{visiblePapers.length === 0 ? (
 											<p className="px-1.5 py-2 text-muted-foreground text-xs">
@@ -547,9 +547,9 @@ export function AlphaXivImportDialog({
 														key={key}
 														aria-pressed={selectable ? checked : undefined}
 														className={cn(
-															"flex w-full min-w-0 items-start gap-2 rounded px-1.5 py-1 text-left font-normal outline-none disabled:opacity-100",
+															"flex w-full min-w-0 items-start gap-2 rounded-(--radius-item) px-1.5 py-1 text-left font-normal outline-none disabled:opacity-100",
 															selectable
-																? "cursor-pointer hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+																? "cursor-pointer hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/45"
 																: "cursor-default",
 														)}
 														disabled={!selectable}
@@ -561,7 +561,7 @@ export function AlphaXivImportDialog({
 															<span
 																aria-hidden="true"
 																className={cn(
-																	"mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border",
+																	"mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-(--radius-chip) border",
 																	checked
 																		? "border-primary bg-primary text-primary-foreground"
 																		: "border-input bg-background",
@@ -572,14 +572,14 @@ export function AlphaXivImportDialog({
 														) : paper.importable ? (
 															<span
 																aria-disabled="true"
-																className="mt-0.5 flex size-4 shrink-0 cursor-not-allowed items-center justify-center rounded-[4px] border border-input text-blue-700 opacity-50 dark:text-blue-400"
+																className="mt-0.5 flex size-4 shrink-0 cursor-not-allowed items-center justify-center rounded-(--radius-chip) border border-input text-brand-ink opacity-50"
 															>
 																<Check className="size-3" />
 															</span>
 														) : (
 															<span
 																aria-disabled="true"
-																className="mt-0.5 flex size-4 shrink-0 cursor-not-allowed items-center justify-center rounded-[4px] border border-input text-muted-foreground opacity-50"
+																className="mt-0.5 flex size-4 shrink-0 cursor-not-allowed items-center justify-center rounded-(--radius-chip) border border-input text-muted-foreground opacity-50"
 															>
 																<X className="size-3" />
 															</span>
@@ -590,7 +590,7 @@ export function AlphaXivImportDialog({
 																	{paper.title || paper.arxivId || key}
 																</span>
 																{inLibrary ? (
-																	<span className="shrink-0 whitespace-nowrap rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
+																	<span className="shrink-0 whitespace-nowrap rounded-(--radius-chip) bg-muted px-1 py-0.5 text-caption text-muted-foreground">
 																		{t("alphaxivImport.alreadyInVault")}
 																	</span>
 																) : null}

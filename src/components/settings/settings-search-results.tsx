@@ -5,6 +5,7 @@ import {
 	settingsCardClassName,
 } from "@/components/settings/settings-layout";
 import type { SettingsSearchHit } from "@/components/settings/settings-search";
+import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/core/utils";
 
 export function SettingsSearchResults({
@@ -22,9 +23,12 @@ export function SettingsSearchResults({
 		<div>
 			<PageTitle title={t("search.resultsTitle", { query })} />
 			{hits.length === 0 ? (
-				<p className="rounded-xl border border-border/70 border-dashed px-3.5 py-6 text-center text-muted-foreground text-sm">
+				<EmptyState
+					compact
+					className="rounded-card ring-1 ring-(--hairline-ring)"
+				>
 					{t("search.empty")}
-				</p>
+				</EmptyState>
 			) : (
 				<div className={settingsCardClassName}>
 					{hits.map((hit, index) => (
@@ -35,8 +39,8 @@ export function SettingsSearchResults({
 							className={cn(
 								"group flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left outline-none",
 								"transition-colors duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)]",
-								"hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
-								index > 0 && "border-border/50 border-t",
+								"hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-inset",
+								index > 0 && "border-(--hairline) border-t",
 							)}
 						>
 							<span className="min-w-0">

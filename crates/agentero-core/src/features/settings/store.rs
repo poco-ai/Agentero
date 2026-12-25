@@ -762,17 +762,6 @@ impl AppSettingsStore {
             Some(key.to_string())
         }
     }
-
-    /// 解析已配置的知乎 Access Secret。未配置或仍是 UI 掩码时返回 None。
-    pub fn zhihu_access_secret(&self) -> Option<String> {
-        let guard = self.inner.lock().ok()?;
-        let key = guard.zhihu_access_secret.trim();
-        if key.is_empty() || is_translate_api_key_mask(key) {
-            None
-        } else {
-            Some(key.to_string())
-        }
-    }
 }
 
 pub(super) fn read_file(path: &PathBuf) -> (AppSettings, bool) {

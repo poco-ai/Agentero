@@ -18,10 +18,8 @@ export const PLAZA_VIRTUAL_PATH = "agentero:plaza";
  */
 export type PlazaSourceIcon =
 	| "coolPapers"
-	| "modelScope"
 	| "huggingFace"
 	| "conference"
-	| "rss"
 	| "telescope"
 	| "calendarClock";
 
@@ -38,7 +36,7 @@ export type PlazaSource = {
 	/** Minimum virtual viewport for a fixed desktop layout; other sites reflow normally. */
 	desktopWidth?: number;
 	/** Native plaza panel (not an iframe). */
-	panel?: "feeds" | "arxivRec" | "ccfDeadlines" | "huggingface";
+	panel?: "arxivRec" | "ccfDeadlines" | "huggingface";
 	/**
 	 * Host proxy scheme origin used for embedding. A cross-origin frame cannot
 	 * retarget the site's `target="_blank"` links or report its navigations, so
@@ -73,15 +71,6 @@ export const PLAZA_SOURCES: readonly PlazaSource[] = [
 		icon: "coolPapers",
 	},
 	{
-		id: "modelscope",
-		path: sourcePath("modelscope"),
-		label: "ModelScope Papers",
-		url: "https://modelscope.cn/papers",
-		desktopWidth: 1280,
-		embedOrigin: () => schemeOrigin("agentero-modelscope"),
-		icon: "modelScope",
-	},
-	{
 		id: "huggingface",
 		path: sourcePath("huggingface"),
 		label: "Hugging Face Daily Papers",
@@ -97,15 +86,6 @@ export const PLAZA_SOURCES: readonly PlazaSource[] = [
 		url: "https://paperswithcode.co/conferences",
 		embedOrigin: () => schemeOrigin("agentero-pwc"),
 		icon: "conference",
-	},
-	{
-		id: "feeds",
-		path: sourcePath("feeds"),
-		label: "Feeds",
-		url: null,
-		embedOrigin: null,
-		panel: "feeds",
-		icon: "rss",
 	},
 	{
 		id: "arxiv-rec",
@@ -155,14 +135,10 @@ export function visiblePlazaSources(
 /** Tab title for any Plaza path. */
 export function plazaSourceLabel(source: PlazaSource): string {
 	switch (source.id) {
-		case "modelscope":
-			return i18n.t("sidebar:plaza.modelscope");
 		case "huggingface":
 			return i18n.t("sidebar:plaza.huggingface");
 		case "papers-with-code":
 			return i18n.t("sidebar:plaza.pwc.label");
-		case "feeds":
-			return i18n.t("sidebar:plaza.feeds.label");
 		case "arxiv-rec":
 			return i18n.t("sidebar:plaza.arxivRec.label");
 		case "ccf-deadlines":

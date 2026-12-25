@@ -1,5 +1,4 @@
 mod cache;
-pub mod doctor;
 mod edit_txn;
 pub mod embed;
 pub mod extract;

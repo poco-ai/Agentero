@@ -13,7 +13,7 @@ import {
 	Check,
 	ChevronDown,
 	ListFilter,
-	Loader2,
+	LoaderCircle,
 	Search,
 	X,
 } from "lucide-react";
@@ -526,7 +526,7 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 							className="apple-press flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground outline-none transition-opacity hover:bg-primary/90 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							{sending ? (
-								<Loader2 className="size-3 animate-spin" aria-hidden />
+								<LoaderCircle className="size-3 animate-spin" aria-hidden />
 							) : (
 								<ArrowUp className="size-3.5" aria-hidden />
 							)}

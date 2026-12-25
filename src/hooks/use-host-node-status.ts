@@ -6,7 +6,7 @@
  * `HOST_NODE_INSTALLED_EVENT` (see `lib/doctor/install-node`), so every pane
  * that mounted earlier re-probes and can rescan the Agent catalog; that keeps
  * the bundled-adapter badges and the Agent notice in sync no matter where the
- * install was started (Agent pane or Environment diagnostics).
+ * install was started.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -76,8 +76,6 @@ export function useHostNodeStatus(
 			setReport(next);
 			return next;
 		} catch {
-			// Environment diagnostics surfaces this failure in its own section;
-			// the Agent pane stays quiet instead of adding a second error banner.
 			reportRef.current = null;
 			setReport(null);
 			return null;

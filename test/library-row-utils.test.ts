@@ -6,7 +6,6 @@ import {
 	isMissingLocalPdf,
 } from "@/components/library/library-row-utils";
 import type { PaperLibraryRow } from "@/lib/paper";
-import { extractPaperRemark } from "@/lib/paper/library-store";
 
 function row(has_pdf: boolean | undefined): PaperLibraryRow {
 	return {
@@ -80,10 +79,4 @@ describe("added-date sorting", () => {
 		a.paper.title = b.paper.title = "Same title";
 		expect(comparePaperRows(a, b, "addedAt", "asc")).toBeLessThan(0);
 	});
-});
-
-it("sorts by remark and preserves colons inside values", () => {
-	const extra = "Key: k\r\nRemark: 中文: a:b\r\n";
-	expect(extractPaperRemark(extra)).toBe("中文: a:b");
-	expect(buildPaperRow({ ...row(true), extra }).sort.remark).toBe("中文: a:b");
 });

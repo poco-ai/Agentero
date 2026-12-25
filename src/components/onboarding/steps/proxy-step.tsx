@@ -1,7 +1,6 @@
-import { Loader2, RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DoctorNetworkSection } from "@/components/settings/panes/doctor-network-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -13,6 +12,7 @@ import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
 import { DEFAULT_NETWORK_PROXY_URL } from "@/lib/settings/defaults";
+import { NetworkSection } from "./network-section";
 
 export function ProxyStep({
 	settings,
@@ -156,7 +156,7 @@ export function ProxyStep({
 						aria-label={t("proxy.probe")}
 					>
 						{loading || saving ? (
-							<Loader2 className="animate-spin" aria-hidden />
+							<LoaderCircle className="animate-spin" aria-hidden />
 						) : (
 							<RefreshCw aria-hidden />
 						)}
@@ -168,7 +168,7 @@ export function ProxyStep({
 				</p>
 			</div>
 
-			<DoctorNetworkSection report={report} loading={loading} error={error} />
+			<NetworkSection report={report} loading={loading} error={error} />
 		</div>
 	);
 }

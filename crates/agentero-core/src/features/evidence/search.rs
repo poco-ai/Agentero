@@ -1,5 +1,5 @@
 use super::*;
-use crate::features::{pdf::layout_index, research_table};
+use crate::features::pdf::layout_index;
 use walkdir::WalkDir;
 
 pub(super) fn kind_for(path: &str, parent: Option<&PaperRecord>) -> &'static str {
@@ -9,9 +9,7 @@ pub(super) fn kind_for(path: &str, parent: Option<&PaperRecord>) -> &'static str
         }
         return "body";
     }
-    if path.ends_with(".table.json") {
-        "table"
-    } else if path.ends_with("/NOTES.md") || path.starts_with("notes/") {
+    if path.ends_with("/NOTES.md") || path.starts_with("notes/") {
         "note"
     } else if path.starts_with("papers/") {
         "body"
@@ -162,7 +160,7 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
     if input
         .kind
         .iter()
-        .any(|s| !["metadata", "body", "note", "file", "table"].contains(&s.as_str()))
+        .any(|s| !["metadata", "body", "note", "file"].contains(&s.as_str()))
     {
         return Err(usage("unknown evidence kind"));
     }
@@ -344,39 +342,6 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
             || (!input.tag.is_empty()
                 && !parent.is_some_and(|p| papers::paper_has_all_tags(p, &input.tag)))
         {
-            continue;
-        }
-        if kind == "table" {
-            let Ok(source) = std::fs::read_to_string(entry.path()) else {
-                continue;
-            };
-            let Ok(rows) = research_table::evidence_rows(&source) else {
-                continue;
-            };
-            let revision = content_revision(source.as_bytes());
-            for row in rows {
-                for (field, value) in row.values {
-                    let text = value
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| value.to_string());
-                    let score = matcher.score(&text);
-                    if score > 0 {
-                        let locator = json!({"row":row.public_id,"field":field});
-                        hits.push((
-                            score,
-                            card(
-                                &vault,
-                                &rel,
-                                kind,
-                                locator,
-                                &revision,
-                                &matcher.excerpt(&text),
-                            )?,
-                        ));
-                    }
-                }
-            }
             continue;
         }
         if entry.metadata().is_err() || entry.path().metadata()?.len() > 2 * 1024 * 1024 {

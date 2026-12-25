@@ -13,8 +13,8 @@ import {
 	Bot,
 	Check,
 	ChevronDown,
-	Code2,
-	PenLine,
+	CodeXml,
+	Pencil,
 	Plus,
 	Search,
 	Settings2,
@@ -57,11 +57,11 @@ export function RoleIcon({
 }) {
 	switch (icon) {
 		case "pen-line":
-			return <PenLine className={className} />;
+			return <Pencil className={className} />;
 		case "book-open":
 			return <BookOpen className={className} />;
 		case "code":
-			return <Code2 className={className} />;
+			return <CodeXml className={className} />;
 		case "search":
 			return <Search className={className} />;
 		case "bot":
@@ -193,7 +193,7 @@ export const ComposerRolePicker = memo(function ComposerRolePicker({
 				align="start"
 				side="top"
 				sideOffset={8}
-				className="apple-glass-popover w-84 rounded-2xl border-foreground/[0.08] p-3"
+				className="apple-glass-popover w-84 rounded-2xl border-(--hairline) p-3"
 			>
 				{editingRole ? (
 					<div className="content-arrive space-y-2.5">
@@ -244,7 +244,7 @@ export const ComposerRolePicker = memo(function ComposerRolePicker({
 							))}
 						</div>
 						<div className="space-y-1.5">
-							<div className="text-caption font-medium tracking-[0.01em] text-muted-foreground">
+							<div className="text-caption font-medium tracking-label text-muted-foreground">
 								{t("roles.bindAgent")}
 							</div>
 							<div className="flex flex-wrap gap-1">
@@ -341,7 +341,7 @@ export const ComposerRolePicker = memo(function ComposerRolePicker({
 						{/* Role Presets */}
 						<div className="space-y-1">
 							<div className="flex items-center justify-between px-1.5">
-								<span className="text-caption font-medium tracking-[0.015em] text-muted-foreground">
+								<span className="text-caption font-medium tracking-label text-muted-foreground">
 									{t("roles.sectionTitle")}
 								</span>
 								<div className="flex items-center gap-1">
@@ -441,7 +441,7 @@ export const ComposerRolePicker = memo(function ComposerRolePicker({
 						{/* Harnesses / Agents */}
 						<div className="space-y-1 border-t border-foreground/[0.07] pt-2.5">
 							<div className="flex items-center justify-between px-1.5">
-								<span className="text-caption font-medium tracking-[0.015em] text-muted-foreground">
+								<span className="text-caption font-medium tracking-label text-muted-foreground">
 									{t("agentMenu.title")}
 								</span>
 								{onOpenAgentSettings ? (

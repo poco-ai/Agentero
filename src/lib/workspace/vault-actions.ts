@@ -62,7 +62,6 @@ import {
 	pickVaultDirectory,
 	planVaultRename,
 	readVaultBytes,
-	readVaultFile,
 	removeRecentVault,
 	removeTreeNode,
 	removeVaultPath,
@@ -113,10 +112,7 @@ import {
 } from "@/lib/workspace/actions";
 import { syncMovedPaths } from "@/lib/workspace/actions/wiki-rename";
 import { dockHandle } from "@/lib/workspace/dock-registry";
-import {
-	openWritingSourceAt,
-	selectCampaign,
-} from "@/lib/workspace/navigation";
+import { openWritingSourceAt } from "@/lib/workspace/navigation";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	clearClosedTabs,
@@ -582,11 +578,7 @@ export async function trashPathsAndNotify(absPaths: string[]): Promise<void> {
 				p.startsWith(`${rootNorm}/`),
 		);
 	if (valid.length === 0) return;
-	if (
-		!(await confirmEmbeddedTableDelete(vaultPath, valid)) ||
-		!session.isActive()
-	)
-		return;
+	if (!session.isActive()) return;
 	setVaultBusy(true);
 	trackInternalRenamePaths(valid, Number.POSITIVE_INFINITY);
 	let forgetPlan: { paperKeys: string[]; pdfSha256s: string[] } = {
@@ -1157,84 +1149,6 @@ export async function confirmRenamePath(
 	}
 }
 
-async function tableIdOf(absPath: string): Promise<string | null> {
-	try {
-		const text = await readVaultFile(absPath);
-		const id = (JSON.parse(text) as { id?: unknown }).id;
-		return typeof id === "string" && id.trim() ? id : null;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * Confirm before deleting a research table that notes embed.
- * A failed lookup reports the error and still allows the delete.
- */
-async function confirmEmbeddedTableDelete(
-	vaultPath: string,
-	absPaths: string[],
-): Promise<boolean> {
-	const { isResearchTablePath } = await import("@/lib/research-table/model");
-	const tables = absPaths.filter((path) => isResearchTablePath(path));
-	if (tables.length === 0) return true;
-	const { researchTableBacklinks } = await import(
-		"@/lib/research-table/catalog"
-	);
-	let count = 0;
-	for (const abs of tables) {
-		const rel = vaultRelativePath(vaultPath, abs);
-		if (!rel) continue;
-		try {
-			const id = await tableIdOf(abs);
-			const notes = await researchTableBacklinks({
-				vaultPath,
-				path: rel,
-				id: id ?? undefined,
-			});
-			count += notes.length;
-		} catch (error) {
-			notifyError(errorText(error));
-		}
-	}
-	if (count < 1) return true;
-	return window.confirm(
-		i18n.t("sidebar:fileTree.deleteTableConfirm", { count }),
-	);
-}
-
-/** Create a campaign from the tree and open its workbench. */
-async function createExperimentCampaign(
-	vaultPath: string,
-	title: string,
-): Promise<void> {
-	const { labStore } = await import("@/lib/experiments/lab-store");
-	const created = await labStore.getState().createCampaign({
-		vault: vaultPath,
-		id: null,
-		title,
-		goal: null,
-		kind: "eln",
-		autonomy: "eln",
-		metricName: null,
-		metricDirection: null,
-		metricBaseline: null,
-		metricTarget: null,
-		defaultMachine: null,
-		allowedMachines: [],
-		repoPath: null,
-		baseBranch: null,
-		envCmd: null,
-		linkedPapers: [],
-		linkedNotes: [],
-		maxRuns: null,
-		maxDurationMins: null,
-		locale: i18n.language,
-	});
-	await refreshTree(vaultPath);
-	selectCampaign(created.id);
-}
-
 export function startCreate(
 	kind: TreeCreateKind,
 	parentPath: string,
@@ -1304,10 +1218,6 @@ export async function confirmCreate(name: string): Promise<void> {
 			notifyError(i18n.t("sidebar:writing.invalidProjectConfig"));
 			return;
 		}
-		if (kind === "experiment") {
-			await createExperimentCampaign(vaultPath, trimmed);
-			return;
-		}
 		if (kind === "folder") {
 			// Paper folders write under `attachments/`; create that bucket first
 			// for remote vaults, where mkdir is not recursive.
@@ -1321,14 +1231,7 @@ export async function confirmCreate(name: string): Promise<void> {
 			setTreeSelectedPath(path);
 			return;
 		}
-		const { createResearchTable, isResearchTablePath, researchTableStem } =
-			await import("@/lib/research-table/model");
-		const table = isResearchTablePath(trimmed)
-			? createResearchTable(researchTableStem(trimmed))
-			: null;
-		if (table) table.fields[0].name = i18n.t("editor:researchTable.name");
-		const initialContent = table ? `${JSON.stringify(table, null, 2)}\n` : "";
-		if (!(await createVaultFile(full, initialContent))) {
+		if (!(await createVaultFile(full, ""))) {
 			notifyError(i18n.t("sidebar:fileTree.alreadyExists", { name: trimmed }));
 			return;
 		}

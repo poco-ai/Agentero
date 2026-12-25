@@ -2,12 +2,12 @@ import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 import {
 	CircleAlert,
-	CircleHelp,
+	CircleQuestionMark,
 	Clock,
+	Ellipsis,
 	FileUp,
 	Globe,
-	Loader2,
-	MoreHorizontal,
+	LoaderCircle,
 	Trash2,
 } from "lucide-react";
 import {
@@ -324,13 +324,13 @@ export function SidebarBrowserCookies({
 						}
 					}}
 				>
-					<MoreHorizontal aria-hidden />
+					<Ellipsis aria-hidden />
 				</Button>
 			) : (
 				<div aria-busy={busy || listing}>
 					<div
 						data-settings-row
-						className="flex items-center justify-between gap-4 border-b border-border/50 px-3.5 py-2.5 min-h-10"
+						className="flex items-center justify-between gap-4 border-(--hairline) border-b px-3.5 py-2.5 min-h-10"
 					>
 						<span
 							data-settings-label
@@ -345,7 +345,7 @@ export function SidebarBrowserCookies({
 										className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 										aria-label={t("settings:general.browser.importHelp")}
 									>
-										<CircleHelp className="size-3.5" aria-hidden />
+										<CircleQuestionMark className="size-3.5" aria-hidden />
 									</button>
 								</HoverCardTrigger>
 								<HoverCardContent className="w-80 select-text text-xs">
@@ -362,7 +362,7 @@ export function SidebarBrowserCookies({
 													id: (
 														<button
 															type="button"
-															className="cursor-pointer break-all rounded-md bg-muted/60 px-[0.3em] py-[0.2em] font-mono select-text outline-none transition-colors duration-100 hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+															className="cursor-pointer break-all rounded-md bg-muted/60 px-[0.3em] py-[0.2em] font-mono select-text outline-none transition-colors duration-(--motion-duration-micro) hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 															title={t(
 																"settings:general.browser.importHelpCopyId",
 															)}
@@ -399,7 +399,7 @@ export function SidebarBrowserCookies({
 								onClick={() => void pick()}
 							>
 								{importing ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+									<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 								) : (
 									<FileUp className="size-3.5" aria-hidden />
 								)}
@@ -421,10 +421,10 @@ export function SidebarBrowserCookies({
 						{t("settings:general.browser.persistence")}
 					</p>
 					{sites?.length ? (
-						<ScrollArea className="max-h-60 border-t border-border/50 [&_[data-slot=scroll-area-viewport]]:max-h-60">
+						<ScrollArea className="max-h-60 border-(--hairline) border-t [&_[data-slot=scroll-area-viewport]]:max-h-60">
 							<ul
 								aria-label={t("settings:general.browser.sites")}
-								className="divide-y divide-border/50"
+								className="divide-y divide-(--hairline)"
 							>
 								{sites.map((site) => (
 									<li
@@ -460,12 +460,12 @@ export function SidebarBrowserCookies({
 							</ul>
 						</ScrollArea>
 					) : sites !== null ? (
-						<p className="border-t border-border/50 px-3.5 py-4 text-sm text-muted-foreground">
+						<p className="border-(--hairline) border-t px-3.5 py-4 text-sm text-muted-foreground">
 							{t("settings:general.browser.empty")}
 						</p>
 					) : listing ? (
-						<div className="flex justify-center border-t border-border/50 p-4">
-							<Loader2
+						<div className="flex justify-center border-(--hairline) border-t p-4">
+							<LoaderCircle
 								className="size-4 animate-spin text-muted-foreground"
 								aria-label={t("common:loading")}
 							/>
@@ -563,7 +563,7 @@ export function SidebarBrowserCookies({
 							onClick={() => void importCookies()}
 						>
 							{busy ? (
-								<Loader2 className="size-4 animate-spin" aria-hidden />
+								<LoaderCircle className="size-4 animate-spin" aria-hidden />
 							) : (
 								<FileUp className="size-4" aria-hidden />
 							)}
@@ -615,7 +615,7 @@ export function SidebarBrowserCookies({
 							onClick={() => void clearCookies()}
 						>
 							{busy ? (
-								<Loader2 className="size-4 animate-spin" aria-hidden />
+								<LoaderCircle className="size-4 animate-spin" aria-hidden />
 							) : null}
 							{t("sidebarBrowser.confirmClear")}
 						</Button>

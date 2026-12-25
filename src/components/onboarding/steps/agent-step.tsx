@@ -41,7 +41,7 @@ export type AgentStepHandle = {
 function statusDotClass(status: CatalogEntry["acpStatus"]): string {
 	switch (status) {
 		case "ready":
-			return "bg-emerald-500";
+			return "bg-success";
 		case "failed":
 			return "bg-destructive";
 		case "not-probed":
@@ -242,8 +242,8 @@ export const AgentStep = forwardRef<AgentStepHandle>(
 								const busy = settingDefault || installing;
 								const rowLifecycle = lifecycleProgress[entry.templateId];
 								const cardClassName = cn(
-									"group relative flex h-full w-full flex-col items-center gap-2 rounded-xl border bg-background p-3 text-center outline-none transition-colors hover:border-primary/60 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring",
-									isDefault && "border-primary bg-primary/5",
+									"group relative flex h-full w-full flex-col items-center gap-2 rounded-card bg-card p-3 text-center outline-none ring-1 ring-(--hairline-ring) shadow-raised transition-[box-shadow,background-color,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:ring-foreground/20 focus-visible:ring-2 focus-visible:ring-ring/45 active:scale-[0.98]",
+									isDefault && "ring-2 ring-ring bg-muted/40",
 									!available && "opacity-60",
 								);
 								const cardContent = (
@@ -284,7 +284,7 @@ export const AgentStep = forwardRef<AgentStepHandle>(
 													e.stopPropagation();
 													void onInstall(entry);
 												}}
-												className="absolute top-1.5 right-1.5 rounded p-0.5 text-muted-foreground transition-colors opacity-80 hover:bg-background hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100"
+												className="absolute top-1.5 right-1.5 rounded p-0.5 text-muted-foreground transition-colors opacity-80 hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45 group-hover:opacity-100"
 											>
 												{busy ? (
 													<LoaderCircle className="size-3.5 animate-spin" />
@@ -351,7 +351,7 @@ export const AgentStep = forwardRef<AgentStepHandle>(
 															e.stopPropagation();
 															cancelToolLifecycle(entry.templateId);
 														}}
-														className="flex size-4 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+														className="flex size-4 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45"
 													>
 														<X className="size-3" aria-hidden />
 													</button>
@@ -390,10 +390,7 @@ export const AgentStep = forwardRef<AgentStepHandle>(
 				</div>
 				<div className="space-y-2">
 					<p className="px-0.5 text-muted-foreground text-xs">
-						{t("agent.desktopApps.title")}{" "}
-						<span className="text-muted-foreground/70">
-							{t("agent.desktopApps.hint")}
-						</span>
+						{t("agent.desktopApps.title")}
 					</p>
 					<ul className="grid grid-cols-4 auto-rows-fr gap-3">
 						{DESKTOP_APP_IDS.map((id) => {
@@ -403,7 +400,7 @@ export const AgentStep = forwardRef<AgentStepHandle>(
 								<li key={id}>
 									<div
 										className={cn(
-											"flex h-full w-full flex-col items-center gap-2 rounded-xl border bg-background p-3 text-center",
+											"flex h-full w-full flex-col items-center gap-2 rounded-card bg-card p-3 text-center ring-1 ring-(--hairline-ring) shadow-raised",
 											!installed && "opacity-60",
 										)}
 									>

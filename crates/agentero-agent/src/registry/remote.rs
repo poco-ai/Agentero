@@ -27,51 +27,6 @@ pub async fn scan_remote_agents(
     let destination = session_destination(session.as_ref());
     let mut entries = Vec::new();
 
-    // Built-in Agentero Harness on the remote server (`agentero` installed by
-    // `remote_install_cli`, or `agentero-cli` on PATH).
-    {
-        let remote_cli = match session.which("agentero").await? {
-            Some(p) => Some(p),
-            None => session.which("agentero-cli").await?,
-        };
-        let available = remote_cli.is_some();
-        entries.push(CatalogEntry {
-            template_id: "agentero".to_string(),
-            name: "Agentero".to_string(),
-            description: "Agentero built-in research harness (remote CLI)".to_string(),
-            command: "agentero".to_string(),
-            args: crate::models::AGENTERO_HARNESS_ARGS
-                .iter()
-                .map(|a| a.to_string())
-                .collect(),
-            install_hint: "Install Remote CLI in Remote Vault settings".to_string(),
-            install_command: None,
-            login_command: None,
-            cli_command: None,
-            offer_install: false,
-            can_install: false,
-            adapter_distinct: false,
-            binary_available: available,
-            resolved_path: remote_cli,
-            acp_command_available: available,
-            acp_bundled: false,
-            acp_bundled_version: None,
-            acp_status: if available {
-                CatalogAcpStatus::NotProbed
-            } else {
-                CatalogAcpStatus::Missing
-            },
-            registered_id: None,
-            is_default: false,
-            acp_agent_name: None,
-            last_probe_error: None,
-            last_probed_at: None,
-            installed_version: None,
-            latest_version: None,
-            update_available: None,
-        });
-    }
-
     // Antigravity's command and arguments vary by platform. This catalog uses
     // local templates without detecting the remote OS; use a custom agent there.
     for tmpl in catalog_templates()
@@ -159,36 +114,6 @@ pub async fn probe_remote_template(
     proxy_enabled: bool,
     proxy_url: &str,
 ) -> Result<ProbeResult, AppError> {
-    if template_id == "agentero" {
-        let remote = registry.get_session(session_id).await?;
-        let resolved = match remote.which("agentero").await? {
-            Some(p) => Some(p),
-            None => remote.which("agentero-cli").await?,
-        };
-        let mut desc = descriptor_from_template(
-            "agentero",
-            "Agentero",
-            "agentero",
-            &crate::models::AGENTERO_HARNESS_ARGS
-                .iter()
-                .map(|a| a.to_string())
-                .collect::<Vec<_>>(),
-        );
-        apply_proxy_env(&mut desc, proxy_enabled, proxy_url);
-        if resolved.is_none() {
-            return Ok(ProbeResult {
-                agent_id: desc.id,
-                available: false,
-                steering_supported: false,
-                agent_name: None,
-                protocol_version: None,
-                error: Some("`agentero` CLI is not installed on the remote host".into()),
-                session_capabilities: None,
-            });
-        }
-        return Ok(probe_agent(&desc, Some(remote.as_ref())).await);
-    }
-
     let info = template_info(template_id)
         .ok_or_else(|| AppError::message(format!("unknown catalog template: {template_id}")))?;
 

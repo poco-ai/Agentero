@@ -1,7 +1,7 @@
 import { normalizeArxivId } from "@/lib/paper/arxiv";
 import { libraryStore, refreshLibrary } from "@/lib/paper/library-store";
 
-/** Bare arXiv id, without a version suffix. ModelScope and the catalog disagree on `vN`. */
+/** Bare arXiv id, without a version suffix. Paper sources and the catalog disagree on `vN`. */
 export function bareArxivId(raw: string): string | null {
 	const id = normalizeArxivId(raw);
 	if (!id) return null;
@@ -50,7 +50,7 @@ function waitUntilLibraryIdle(): Promise<void> {
 	});
 }
 
-/** Answer a ModelScope frame that wants to label rows already in the library. */
+/** Answer a plaza frame that wants to label rows already in the library. */
 export async function importedIdsInLibrary(ids: string[]): Promise<string[]> {
 	const queried = ids
 		.filter((id) => typeof id === "string" && id.trim())

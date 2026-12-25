@@ -8,10 +8,18 @@ import {
 } from "@/lib/settings/easy-scholar-ranks";
 
 describe("easy-scholar-ranks", () => {
-	it("preserves user order while deduping and dropping unknown ids", () => {
+	it("preserves user order while deduping, lowercasing, and dropping unknown ids", () => {
 		expect(
-			normalizeEasyScholarRanks(["sci", "if", "bogus", "if5", "sci", 123]),
-		).toEqual(["sci", "if", "if5"]);
+			normalizeEasyScholarRanks([
+				"sci",
+				"if",
+				"bogus",
+				"sciUp",
+				"if5",
+				"sci",
+				123,
+			]),
+		).toEqual(["sci", "if", "sciup", "if5"]);
 		expect(normalizeEasyScholarRanks([])).toEqual([]);
 		expect(normalizeEasyScholarRanks(null)).toEqual([]);
 	});

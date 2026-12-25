@@ -16,7 +16,7 @@ import {
 	ArrowLeft,
 	ArrowRight,
 	ExternalLink,
-	RotateCw,
+	RefreshCw,
 	ZoomIn,
 	ZoomOut,
 } from "lucide-react";
@@ -385,18 +385,18 @@ export function PlazaWebFrame({
 				className,
 			)}
 		>
-			<div className="flex min-h-8 shrink-0 flex-wrap select-none items-center gap-0.5 border-b px-1.5">
+			<div className="flex min-h-8 shrink-0 flex-wrap select-none items-center gap-0.5 border-(--hairline) border-b bg-(--surface-header) px-1.5 backdrop-blur-xl">
 				<Tooltip>
 					<TooltipTrigger asChild>
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("plaza.back")}
 							disabled={!canGoBack}
 							onClick={() => jump(-1)}
 						>
-							<ArrowLeft className="size-3.5" />
+							<ArrowLeft aria-hidden />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">{t("plaza.back")}</TooltipContent>
@@ -406,12 +406,12 @@ export function PlazaWebFrame({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("plaza.forward")}
 							disabled={!canGoForward}
 							onClick={() => jump(1)}
 						>
-							<ArrowRight className="size-3.5" />
+							<ArrowRight aria-hidden />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">{t("plaza.forward")}</TooltipContent>
@@ -421,13 +421,13 @@ export function PlazaWebFrame({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("plaza.reload")}
 							onClick={() =>
 								setFrame((f) => ({ path: currentPath, epoch: f.epoch + 1 }))
 							}
 						>
-							<RotateCw className="size-3.5" />
+							<RefreshCw aria-hidden />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">{t("plaza.reload")}</TooltipContent>
@@ -443,12 +443,12 @@ export function PlazaWebFrame({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("plaza.zoomOut")}
 							disabled={!zoom.canZoomOut}
 							onClick={zoom.zoomOut}
 						>
-							<ZoomOut className="size-3.5" />
+							<ZoomOut aria-hidden />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent>{t("plaza.zoomOut")}</TooltipContent>
@@ -459,7 +459,7 @@ export function PlazaWebFrame({
 							type="button"
 							variant="ghost"
 							size="sm"
-							className="h-6 shrink-0 px-1 text-caption tabular-nums"
+							className="h-7 shrink-0 px-1.5 text-caption tabular-nums"
 							aria-label={t("plaza.fitWidth")}
 							aria-pressed={zoom.automatic}
 							onClick={zoom.fit}
@@ -474,12 +474,12 @@ export function PlazaWebFrame({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("plaza.zoomIn")}
 							disabled={!zoom.canZoomIn}
 							onClick={zoom.zoomIn}
 						>
-							<ZoomIn className="size-3.5" />
+							<ZoomIn aria-hidden />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent>{t("plaza.zoomIn")}</TooltipContent>
@@ -489,13 +489,13 @@ export function PlazaWebFrame({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							aria-label={t("plaza.openInSystemBrowser")}
 							onClick={() =>
 								openExternalUrl(new URL(currentPath, homeUrl).href)
 							}
 						>
-							<ExternalLink className="size-3.5" />
+							<ExternalLink aria-hidden />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">

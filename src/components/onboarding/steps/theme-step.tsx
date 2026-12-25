@@ -38,12 +38,15 @@ export function ThemeStep({
 								void applyUiTheme(item.name);
 							}}
 							className={cn(
-								"group relative h-12 min-w-0 rounded-lg border p-1 text-left outline-none transition-colors hover:border-primary/60 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring",
-								selected ? "border-primary/70" : "border-border/70",
+								"group relative h-12 min-w-0 rounded-lg bg-card p-1 text-left outline-none ring-1 ring-(--hairline-ring)",
+								"transition-[box-shadow,transform,background-color] duration-(--motion-duration-micro) ease-(--motion-ease-out)",
+								"hover:ring-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/45",
+								"active:scale-[0.98]",
+								selected && "bg-muted/40 ring-2 ring-ring",
 							)}
 						>
 							<div
-								className="h-full overflow-hidden rounded-md border border-black/10 p-1 dark:border-white/10"
+								className="h-full overflow-hidden rounded-(--radius-item) ring-1 ring-black/10 p-1 dark:ring-white/10"
 								style={{ backgroundColor: colors.background }}
 							>
 								<div className="mb-0.5 flex items-center gap-1">
@@ -57,7 +60,7 @@ export function ThemeStep({
 									/>
 								</div>
 								<div
-									className="rounded border p-0.5"
+									className="rounded-(--radius-chip) border p-0.5"
 									style={{
 										backgroundColor: colors.card,
 										borderColor: colors.border,
@@ -65,18 +68,21 @@ export function ThemeStep({
 								>
 									<div className="flex gap-1">
 										<span
-											className="h-1.5 flex-1 rounded-sm"
+											className="h-1.5 flex-1 rounded-(--radius-mark)"
 											style={{ backgroundColor: colors.secondary }}
 										/>
 										<span
-											className="h-1.5 w-1/3 rounded-sm"
+											className="h-1.5 w-1/3 rounded-(--radius-mark)"
 											style={{ backgroundColor: colors.accent }}
 										/>
 									</div>
 								</div>
 							</div>
 							{selected ? (
-								<Check className="absolute top-1 right-1 size-3 text-primary" />
+								<Check
+									className="absolute top-1.5 right-1.5 size-3 text-foreground"
+									aria-hidden
+								/>
 							) : null}
 						</button>
 					);

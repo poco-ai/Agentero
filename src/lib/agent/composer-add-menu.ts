@@ -15,7 +15,7 @@ import type { AcpCommand } from "@/lib/agent/slash-commands";
 export const COMPOSER_ADD_SECTIONS = [
 	"papers",
 	"files",
-	"rss",
+	"arxiv",
 	"skills",
 	"commands",
 ] as const;
@@ -71,7 +71,7 @@ export type ComposerAddCommandItem = {
 export type ComposerAddMenuData = {
 	papers: ComposerAddPathItem[];
 	files: ComposerAddPathItem[];
-	rss: ComposerAddPathItem[];
+	arxiv: ComposerAddPathItem[];
 	skills: ComposerAddSkillItem[];
 	commands: ComposerAddCommandItem[];
 };
@@ -153,12 +153,12 @@ export function buildComposerAddMenuData(options: {
 	papers.sort(ranked);
 	files.sort(ranked);
 
-	const rss: ComposerAddPathItem[] = [];
+	const arxiv: ComposerAddPathItem[] = [];
 	for (const entry of options.plazaEntries ?? []) {
 		const path = normalizeContextPath(entry.path);
 		if (!path) continue;
 		const title = entry.title.trim() || path;
-		rss.push({
+		arxiv.push({
 			path,
 			label: title,
 			hint: entry.sourceLabel || null,
@@ -196,7 +196,7 @@ export function buildComposerAddMenuData(options: {
 			}),
 		);
 
-	return { papers, files, rss, skills, commands };
+	return { papers, files, arxiv, skills, commands };
 }
 
 /** Case-insensitive substring filter shared by every section list. */

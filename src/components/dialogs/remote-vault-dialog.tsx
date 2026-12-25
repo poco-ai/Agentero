@@ -1,4 +1,4 @@
-import { ChevronsUpDownIcon, ServerIcon } from "lucide-react";
+import { ChevronsUpDown, Server } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -166,7 +166,7 @@ export function RemoteVaultDialog({
 								className={cn(sshHosts.length > 0 && "pr-8")}
 							/>
 							{sshHosts.length > 0 && (
-								<ChevronsUpDownIcon
+								<ChevronsUpDown
 									aria-hidden
 									className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
 								/>
@@ -175,7 +175,7 @@ export function RemoteVaultDialog({
 								<div
 									id="remote-host-suggestions"
 									role="listbox"
-									className="absolute top-full right-0 left-0 z-50 mt-1 max-h-56 overflow-y-auto rounded-lg border bg-popover p-1.5 shadow-overlay ring-1 ring-foreground/10"
+									className="apple-glass-popover absolute top-full right-0 left-0 z-(--z-popover) mt-1 max-h-56 overflow-y-auto rounded-(--radius-menu) p-1"
 								>
 									{filtered.map((h, i) => (
 										<button
@@ -185,7 +185,7 @@ export function RemoteVaultDialog({
 											aria-selected={i === activeIdx}
 											tabIndex={-1}
 											className={cn(
-												"flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none",
+												"flex w-full items-center justify-between gap-2 rounded-(--radius-item) px-2 py-1.5 text-left text-sm outline-none",
 												i === activeIdx
 													? "bg-muted text-foreground"
 													: "text-popover-foreground",
@@ -195,7 +195,7 @@ export function RemoteVaultDialog({
 											onClick={() => pickHost(h)}
 										>
 											<span className="flex min-w-0 items-center gap-2">
-												<ServerIcon
+												<Server
 													aria-hidden
 													className="size-3.5 shrink-0 opacity-60"
 												/>

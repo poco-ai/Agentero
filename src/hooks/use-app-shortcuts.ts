@@ -59,7 +59,11 @@ export function useAppShortcuts(
 	const treeSurfaceActiveRef = useRef(false);
 	useEffect(() => {
 		const withinTree = (target: EventTarget | null) =>
-			target instanceof Element && target.closest("[data-file-tree]") != null;
+			target instanceof Element &&
+			target.closest("[data-file-tree]") != null &&
+			// A reference opens a paper without selecting a file. Never apply
+			// file shortcuts to the previous selection while the link has focus.
+			!target.closest("[data-tree-reference]");
 		const onPointerDown = (event: PointerEvent) => {
 			treeSurfaceActiveRef.current = withinTree(event.target);
 		};

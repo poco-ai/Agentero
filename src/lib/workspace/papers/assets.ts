@@ -10,11 +10,7 @@ import { notesPathForPaper, type PaperMetadata } from "@/lib/paper";
 import { runPaperAssetsDownload } from "@/lib/paper/library-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { isOpenReviewDownloadFailure } from "@/lib/paper/openreview-download";
-import {
-	maybeAutoRunPaperReader,
-	paperAssetsReadyForReader,
-	runPaperReaderWorkflow,
-} from "@/lib/paper/reader";
+import { runPaperReaderWorkflow } from "@/lib/paper/reader";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import type { FileNode } from "@/lib/vault";
@@ -43,29 +39,14 @@ async function refreshPaperNotes(path: string, isActive: () => boolean) {
 
 /**
  * On-demand assets: missing local PDF, and/or arXiv TeX when fetchable but
- * absent. Auto-runs the paper reader afterwards when everything is ready.
+ * absent.
  */
 export async function downloadPaperAssetsAction(node: FileNode): Promise<void> {
-	const { vaultPath, isActive } = currentVaultSession();
+	const { vaultPath } = currentVaultSession();
 	if (!vaultPath) return;
 	const rel = normalizeRelPaperPath(toVaultRelative(vaultPath, node.path));
 	try {
-		const assets = await runPaperAssetsDownload(vaultPath, rel);
-		if (isActive() && paperAssetsReadyForReader(assets)) {
-			// Fire-and-forget: reader progress shows in the task bar. Do NOT
-			// await — awaiting keeps every paper row busy during reading.
-			void maybeAutoRunPaperReader({
-				vaultRoot: vaultPath,
-				paperPath: rel,
-				assetsReady: true,
-			})
-				.then((started) =>
-					started ? refreshPaperNotes(node.path, isActive) : undefined,
-				)
-				.catch((e) => {
-					notifyError(errorText(e));
-				});
-		}
+		await runPaperAssetsDownload(vaultPath, rel);
 	} catch (e) {
 		if (!isOpenReviewDownloadFailure(e)) notifyError(errorText(e));
 	}

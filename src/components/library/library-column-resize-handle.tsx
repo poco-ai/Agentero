@@ -30,7 +30,7 @@ export function LibraryColumnResizeHandle({
 			data-library-resize
 			aria-label={label}
 			title={label}
-			className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none border-r border-border/50 hover:border-primary hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+			className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none border-(--hairline) border-r hover:border-foreground/40 hover:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 			onClick={(e) => e.stopPropagation()}
 			onDragStart={(e) => {
 				e.preventDefault();

@@ -82,13 +82,13 @@ describe("buildDefaultAgentChoices", () => {
 		const choices = buildDefaultAgentChoices(
 			scan({
 				defaultId: "custom-1",
-				entries: [entry({ templateId: "hermes", name: "Hermes Agent" })],
+				entries: [entry({ templateId: "opencode", name: "OpenCode" })],
 				customAgents: [custom({})],
 			}),
 		);
 
 		expect(choices.map((choice) => choice.value)).toEqual([
-			"catalog:hermes",
+			"catalog:opencode",
 			"custom:custom-1",
 		]);
 		expect(
@@ -304,7 +304,7 @@ describe("showUninstallAgent", () => {
 		expect(
 			showUninstallAgent(
 				entry({
-					registeredId: "catalog-hermes",
+					registeredId: "catalog-opencode",
 					binaryAvailable: false,
 					acpCommandAvailable: false,
 					canInstall: false,

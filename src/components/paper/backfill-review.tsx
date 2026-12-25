@@ -1,4 +1,4 @@
-import { ChevronDown, Download, FileText, Loader2 } from "lucide-react";
+import { ChevronDown, Download, FileText, LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,6 @@ export function BackfillSummary({ preview }: { preview: BackfillPreview }) {
 	);
 }
 
-/** Shared review list for the startup reminder and the inline Doctor section. */
 export function BackfillReview({
 	preview,
 	onStart,
@@ -186,7 +185,7 @@ export function BackfillReview({
 						}
 					}}
 				>
-					{busy && <Loader2 className="animate-spin" />}
+					{busy && <LoaderCircle className="animate-spin" />}
 					{t("doctor.backfill.start")}
 				</Button>
 			</div>

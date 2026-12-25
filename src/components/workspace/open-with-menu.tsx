@@ -8,13 +8,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-	SiArxiv,
-	SiDoi,
-	SiGithub,
-	SiHuggingface,
-	SiZhihu,
-} from "react-icons/si";
+import { SiArxiv, SiDoi, SiGithub, SiHuggingface } from "react-icons/si";
 import { ModelScopeIcon } from "@/components/icons/modelscope-icon";
 import {
 	AlphaXivIcon,
@@ -35,7 +29,6 @@ import {
 	openReviewSourceHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
-import { askPaperOnZhihu } from "@/lib/paper/zhihu-ask";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS } from "@/lib/platform/tauri";
@@ -114,7 +107,7 @@ function AppIcon({ app }: { app: OpenWithApp }) {
  * half opens the paper folder, the chevron lists the file manager (reveal in
  * Finder / Explorer, ⌥⌘R), installed editors, the preferred terminal (⌥⌘T),
  * and every external link card the Paper Info sidebar shows (arXiv, DOI,
- * alphaXiv, ModelScope, 知乎, GitHub, Hugging Face, OpenReview, PDF). The file
+ * alphaXiv, ModelScope, GitHub, Hugging Face, OpenReview, PDF). The file
  * tree's right-click menu no longer repeats the Finder/Terminal rows, so this
  * menu shows their shortcuts. Icons are the real application icons extracted
  * by the Host; hand-drawn brand marks are intentionally avoided.
@@ -220,18 +213,6 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		<ModelScopeIcon className="size-4 shrink-0" />,
 		targets.modelScopeUrl,
 	);
-	const paper = meta;
-	if (paper) {
-		links.push({
-			id: "zhihu",
-			label: tSidebar("paperInfo.zhihu"),
-			icon: <SiZhihu className="size-4 shrink-0 text-[#0084FF]" aria-hidden />,
-			onSelect: () =>
-				run(async () => {
-					await askPaperOnZhihu(paper);
-				}),
-		});
-	}
 	pushLink(
 		"github",
 		tSidebar("paperInfo.codeRepo"),

@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
@@ -150,7 +150,7 @@ export function AgentUninstallDialog({
 						)}
 					</DialogDescription>
 				</DialogHeader>
-				<DialogFooter className="gap-2 sm:gap-0">
+				<DialogFooter>
 					<Button
 						type="button"
 						variant="outline"
@@ -166,7 +166,7 @@ export function AgentUninstallDialog({
 						disabled={busy || (hasPayload && !scope)}
 					>
 						{busy ? (
-							<Loader2 className="size-3.5 animate-spin" aria-hidden />
+							<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 						) : null}
 						{t("agent.uninstallDialog.confirm")}
 					</Button>

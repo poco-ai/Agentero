@@ -116,7 +116,6 @@ const CATALOG = {
 			group: "appearance.sections.pdf",
 			labels: [
 				"appearance.pdfScrollStrategy.label",
-				"appearance.pdfVimKeys.label",
 				"appearance.pdfSpreadMode.label",
 				"appearance.pdfTranslateTab.label",
 				"appearance.pdfSentenceHover.label",
@@ -129,7 +128,6 @@ const CATALOG = {
 		{
 			labels: [
 				"agent.permission.label",
-				"agent.autoPaperReader.label",
 				"agent.responseLanguage.label",
 				"agent.personalPrompt.label",
 			],
@@ -261,11 +259,6 @@ const CATALOG = {
 		{
 			group: "remoteAccess.cache.section",
 			labels: ["remoteAccess.cache.label"],
-		},
-	],
-	keyboard: [
-		{
-			labels: ["keyboard.vimMode", "shortcuts:hintModeEnabled"],
 		},
 	],
 	about: [

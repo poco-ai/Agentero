@@ -36,7 +36,7 @@ const PROTECTED =
 const TEX_DISPLAY = /\\\[([\s\S]*?)\\\]/g;
 const TEX_INLINE = /\\\(([\s\S]*?)\\\)/g;
 
-/** `\begin{env}...\end{env}` block environments (blogs, RSS excerpts). */
+/** `\begin{env}...\end{env}` block environments (web articles). */
 const TEX_ENV =
 	/\\begin\{(equation\*?|multline\*?|flalign\*?|align\*?|alignat\*?|gather\*?|aligned|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g;
 

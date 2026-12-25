@@ -25,7 +25,6 @@ import { decideComposerExternalValueSync } from "@/lib/agent/composer-sync";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { cn } from "@/lib/core/utils";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
-import { isFeedMentionPath } from "@/lib/plaza/feed-mention";
 import { filesFromDataTransfer } from "@/lib/vault/file-accept";
 import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/workspace/agent/composer-focus";
 
@@ -107,12 +106,6 @@ export type ComposerInlineInputProps = {
 	) => void;
 	/** Click any mention chip: open its file / Plaza entry, never delete it. */
 	onOpenMention?: (path: string) => void;
-	/** Hover a Plaza feed reference. `leave` starts the card's close delay. */
-	onPlazaFeedPointer?: (
-		phase: "enter" | "leave",
-		path: string,
-		anchor: HTMLElement,
-	) => void;
 	"aria-labelledby"?: string | undefined;
 	"aria-label"?: string | undefined;
 	"aria-expanded"?: boolean | undefined;
@@ -149,7 +142,6 @@ export const ComposerInlineInput = forwardRef<
 			onSelectionPointer,
 			onVisualPointer,
 			onOpenMention,
-			onPlazaFeedPointer,
 			className,
 			...aria
 		},
@@ -578,7 +570,6 @@ export const ComposerInlineInput = forwardRef<
 			if (!chip || !editorRef.current?.contains(chip)) return;
 			const kind = chip.getAttribute(CHIP_ATTR);
 			// Mention chips navigate: a stray click must not drop the reference.
-			// Feed references also own a hover card; removal is card / Backspace.
 			if (kind === "mention") {
 				event.preventDefault();
 				event.stopPropagation();
@@ -594,7 +585,7 @@ export const ComposerInlineInput = forwardRef<
 		) => {
 			const target = event.target as HTMLElement | null;
 			const chip = target?.closest?.(
-				`[${CHIP_ATTR}="selection"], [${CHIP_ATTR}="visual"], [${CHIP_ATTR}="mention"]`,
+				`[${CHIP_ATTR}="selection"], [${CHIP_ATTR}="visual"]`,
 			) as HTMLElement | null;
 			if (!chip || !editorRef.current?.contains(chip)) return;
 			const kind = chip.getAttribute(CHIP_ATTR);
@@ -609,11 +600,6 @@ export const ComposerInlineInput = forwardRef<
 				) {
 					return;
 				}
-			}
-			if (kind === "mention") {
-				const path = chip.dataset.path ?? "";
-				if (isFeedMentionPath(path)) onPlazaFeedPointer?.(phase, path, chip);
-				return;
 			}
 			if (kind === "selection") {
 				const id = chip.dataset.selectionId;

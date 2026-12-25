@@ -1,4 +1,4 @@
-import { Loader2, LogOut } from "lucide-react";
+import { LoaderCircle, LogOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -370,7 +370,7 @@ export function GeneralPane({
 					<SelectTrigger
 						id="institution-proxy-type"
 						size="sm"
-						className="h-8 w-44 text-xs"
+						className="w-44 text-xs"
 						disabled={!isTauri()}
 					>
 						<SelectValue />
@@ -399,13 +399,13 @@ export function GeneralPane({
 							<Button
 								type="button"
 								variant="ghost"
-								size="icon-xs"
+								size="icon-sm"
 								disabled={!isTauri() || institutionProxyClearing}
 								aria-label={t("general.institutionProxy.clearLogin")}
 								onClick={() => void clearInstitutionLogin()}
 							>
 								{institutionProxyClearing ? (
-									<Loader2 className="animate-spin" />
+									<LoaderCircle className="animate-spin" />
 								) : (
 									<LogOut />
 								)}
@@ -469,7 +469,7 @@ export function GeneralPane({
 		<>
 			<PageTitle title={t("general.title")} />
 			{hostContext.kind === "remote" ? (
-				<p className="mb-3 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-muted-foreground text-xs leading-relaxed">
+				<p className="mb-3 rounded-lg border border-brand-border bg-brand-surface px-3.5 py-2.5 text-foreground/90 text-xs leading-relaxed">
 					{t("host.remoteContextHint", {
 						host: hostContext.label,
 						path: hostContext.remotePath || "—",
@@ -766,7 +766,6 @@ export function GeneralPane({
 				<FinderIntegrationRow />
 				<SettingsRow
 					label={t("general.systemNotifications.label")}
-					description={t("general.systemNotifications.description")}
 					htmlFor="system-notifications-enabled"
 				>
 					<Switch

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-	Code2,
+	CodeXml,
 	Columns3,
 	ExternalLink,
 	Heading1,
@@ -13,7 +13,6 @@ import {
 	ListTodo,
 	type LucideIcon,
 	MessageSquareWarning,
-	Table2,
 	Workflow,
 } from "lucide-react";
 import { useEditorRef } from "platejs/react";
@@ -60,7 +59,6 @@ type SlashCommandMenuProps = {
 };
 
 const COMMAND_ICONS: Record<SlashCommandId, LucideIcon> = {
-	researchTable: Table2,
 	heading1: Heading1,
 	heading2: Heading2,
 	heading3: Heading3,
@@ -68,7 +66,7 @@ const COMMAND_ICONS: Record<SlashCommandId, LucideIcon> = {
 	numberedList: ListOrdered,
 	todoList: ListTodo,
 	quote: QuoteIcon,
-	codeBlock: Code2,
+	codeBlock: CodeXml,
 	mermaid: Workflow,
 	internalLink: Link2,
 	externalLink: ExternalLink,

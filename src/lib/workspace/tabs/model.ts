@@ -3,21 +3,12 @@ import { agentDockPath, isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath, ZEN_VIRTUAL_PATH } from "@/lib/agent/zen-path";
 import { normalizePath } from "@/lib/core/path";
 import {
-	campaignIdFromVirtualPath,
-	EXPERIMENTS_VIRTUAL_PATH,
-	isAnyLabVirtualPath,
-	isCampaignVirtualPath,
-	isExperimentsVirtualPath,
-} from "@/lib/experiments/path";
-import { campaignTitleFor } from "@/lib/experiments/titles";
-import {
 	isLibraryVirtualPath,
 	isTrashVirtualPath,
 	LIBRARY_VIRTUAL_PATH,
 	TRASH_VIRTUAL_PATH,
 } from "@/lib/paper/api";
 import { isPlazaVirtualPath, plazaTitleForPath } from "@/lib/plaza";
-import { isResearchTablePath, TABLE_SUFFIX } from "@/lib/research-table/model";
 import { basenameOf, joinVaultPath, normalizePathKey } from "@/lib/vault/path";
 import type {
 	DocTab,
@@ -32,12 +23,8 @@ export const SPLIT_PANE_ID_MARKER = "::pane-";
 export const TRANSLATION_PANE_ID_MARKER = "::translation";
 const VIEW_ID_PREFIX = "view-";
 
-/** Tab label for a file path. Research tables hide the `.table.json` suffix. */
 export function tabTitleForPath(path: string): string {
-	const base = basenameOf(path);
-	if (!isResearchTablePath(base)) return base;
-	const stem = base.slice(0, -TABLE_SUFFIX.length);
-	return stem || base;
+	return basenameOf(path);
 }
 
 /**
@@ -48,8 +35,6 @@ export function tabIdForPath(path: string): string {
 	if (isLibraryVirtualPath(path)) return LIBRARY_VIRTUAL_PATH;
 	if (isTrashVirtualPath(path)) return TRASH_VIRTUAL_PATH;
 	if (isZenVirtualPath(path)) return ZEN_VIRTUAL_PATH;
-	if (isExperimentsVirtualPath(path)) return EXPERIMENTS_VIRTUAL_PATH;
-	if (isCampaignVirtualPath(path)) return path;
 	if (isPlazaVirtualPath(path)) return path;
 	return normalizePathKey(path);
 }
@@ -59,7 +44,6 @@ function isStableVirtualPath(path: string): boolean {
 		isLibraryVirtualPath(path) ||
 		isTrashVirtualPath(path) ||
 		isZenVirtualPath(path) ||
-		isAnyLabVirtualPath(path) ||
 		isPlazaVirtualPath(path)
 	);
 }
@@ -145,7 +129,6 @@ export function splitPaneIdForPath(
 export function remapPathUnder(path: string, from: string, to: string): string {
 	if (isLibraryVirtualPath(path) || isTrashVirtualPath(path)) return path;
 	if (isZenVirtualPath(path)) return path;
-	if (isAnyLabVirtualPath(path)) return path;
 	if (isPlazaVirtualPath(path)) return path;
 	const current = normalizePath(path);
 	const oldRoot = normalizePath(from);
@@ -218,9 +201,6 @@ export function createPlaceholderTab(
 	const isZen = isZenVirtualPath(path);
 	const isAgent = isAgentDockPath(path);
 	const isPlaza = isPlazaVirtualPath(path);
-	const isExperiments = isExperimentsVirtualPath(path);
-	const isCampaign = isCampaignVirtualPath(path);
-	const isLab = isExperiments || isCampaign;
 	const resolvedId =
 		id ?? (isStableVirtualPath(path) ? tabIdForPath(path) : createViewId());
 	const legacyPane = legacyPaneKindFromId(resolvedId);
@@ -233,9 +213,7 @@ export function createPlaceholderTab(
 				? TRASH_VIRTUAL_PATH
 				: isZen
 					? ZEN_VIRTUAL_PATH
-					: isExperiments
-						? EXPERIMENTS_VIRTUAL_PATH
-						: path,
+					: path,
 		kind: isLibrary
 			? "library"
 			: isTrash
@@ -246,9 +224,7 @@ export function createPlaceholderTab(
 						? "agent"
 						: isPlaza
 							? "plaza"
-							: isLab
-								? "experiments"
-								: "file",
+							: "file",
 		title: isLibrary
 			? "Library"
 			: isTrash
@@ -259,12 +235,7 @@ export function createPlaceholderTab(
 						? i18n.t("app:labels.agent")
 						: isPlaza
 							? plazaTitleForPath(path)
-							: isCampaign
-								? (campaignTitleFor(campaignIdFromVirtualPath(path)) ??
-									i18n.t("experiments:title"))
-								: isExperiments
-									? i18n.t("experiments:title")
-									: tabTitleForPath(path),
+							: tabTitleForPath(path),
 		mode: preferMode,
 		paperMeta: null,
 		pdfUrl: null,
@@ -285,9 +256,8 @@ export function createPlaceholderTab(
 		textEpoch: 0,
 		htmlKey: 0,
 		// An Agent panel has no file resources to hydrate; the session ref comes
-		// from the persisted params / the rail target that created it. The
-		// experiments board reads its own vault mirror.
-		loaded: isAgent || isLab,
+		// from the persisted params / the rail target that created it.
+		loaded: isAgent,
 	};
 }
 

@@ -2,8 +2,9 @@
 
 import {
 	Bug,
-	CheckCircle2,
+	CircleCheck,
 	CircleHelp,
+	CircleX,
 	ClipboardList,
 	Flame,
 	Info,
@@ -13,7 +14,6 @@ import {
 	MessageSquareQuote,
 	Pencil,
 	TriangleAlert,
-	XCircle,
 	Zap,
 } from "lucide-react";
 import {
@@ -71,7 +71,7 @@ const CALLOUT_THEMES: Record<string, CalloutTheme> = {
 		iconClassName: "text-cyan-600 dark:text-cyan-400",
 	},
 	success: {
-		Icon: CheckCircle2,
+		Icon: CircleCheck,
 		className: "border-emerald-500/60 bg-emerald-500/10",
 		iconClassName: "text-emerald-600 dark:text-emerald-400",
 	},
@@ -86,7 +86,7 @@ const CALLOUT_THEMES: Record<string, CalloutTheme> = {
 		iconClassName: "text-amber-600 dark:text-amber-400",
 	},
 	failure: {
-		Icon: XCircle,
+		Icon: CircleX,
 		className: "border-red-500/60 bg-red-500/10",
 		iconClassName: "text-red-600 dark:text-red-400",
 	},

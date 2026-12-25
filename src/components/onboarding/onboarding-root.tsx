@@ -5,7 +5,7 @@ import {
 	FileInput,
 	RefreshCw,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -158,6 +158,7 @@ export function OnboardingRoot() {
 
 function OnboardingDialog({ onVaultCreated }: { onVaultCreated: () => void }) {
 	const { t } = useTranslation("onboarding");
+	const reduceMotion = useReducedMotion();
 	const stepper = useOnboardingStepper();
 	const settings = useSettings((s) => s);
 	const patch = patchSettings;
@@ -292,7 +293,7 @@ function OnboardingDialog({ onVaultCreated }: { onVaultCreated: () => void }) {
 				<div className="absolute -right-24 -bottom-32 size-96 rounded-full bg-primary/10 blur-3xl" />
 			</div>
 
-			<div className="relative flex w-full max-w-xl flex-col overflow-hidden rounded-2xl border bg-card shadow-dialog">
+			<div className="relative flex w-full max-w-xl flex-col overflow-hidden rounded-(--radius-dialog) bg-card shadow-dialog ring-1 ring-(--hairline-ring)">
 				{/* Header: current step title + per-step action */}
 				<div className="flex items-start justify-between gap-3 px-6 pt-5">
 					<div className="min-w-0 max-w-md">
@@ -330,10 +331,13 @@ function OnboardingDialog({ onVaultCreated }: { onVaultCreated: () => void }) {
 					<AnimatePresence mode="wait" initial={false}>
 						<motion.div
 							key={stepper.current.id}
-							initial={{ opacity: 0, y: 10 }}
+							initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
 							animate={{ opacity: 1, y: 0 }}
-							exit={{ opacity: 0, y: -10 }}
-							transition={{ duration: 0.16, ease: "easeOut" }}
+							exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
+							transition={{
+								duration: reduceMotion ? 0.12 : 0.16,
+								ease: "easeOut",
+							}}
 						>
 							{renderStep()}
 						</motion.div>
@@ -341,7 +345,7 @@ function OnboardingDialog({ onVaultCreated }: { onVaultCreated: () => void }) {
 				</div>
 
 				{/* Footer: back + progress + next */}
-				<div className="relative flex items-center justify-between gap-3 border-t px-6 py-4">
+				<div className="relative flex items-center justify-between gap-3 border-(--hairline) border-t px-6 py-4">
 					{stepper.isFirst ? (
 						<div className="w-20" aria-hidden />
 					) : (

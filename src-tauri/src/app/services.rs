@@ -113,9 +113,6 @@ fn build_shutdown_registry() -> ShutdownRegistry {
         app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
             .shutdown();
     });
-    registry.register("experiments_pollers", |_app| {
-        crate::features::experiments::service::shutdown_all();
-    });
 
     #[cfg(not(target_os = "ios"))]
     registry.register("connector", |app| {
@@ -238,7 +235,6 @@ pub fn register_services(
         .manage(crate::features::paper::ingest::IngestQueue::default())
         .manage(VaultHolders::new())
         .manage(WikiIndexState::new())
-        .manage(crate::features::vault::doctor::DoctorDirtyPathsState::default())
         .manage(ExternalRenameRepairStore::new())
         .manage(crate::integration::sync::SyncService::default())
         .manage(crate::app::open_request::PendingVaultOpen::new())

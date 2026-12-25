@@ -309,38 +309,6 @@ pub struct PaperSetTagsArgs {
     pub tags: Vec<papers::PaperTag>,
 }
 
-#[derive(Debug, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct PaperSetRemarkArgs {
-    pub vault_path: String,
-    pub path: String,
-    pub value: Option<String>,
-    pub expected: Option<String>,
-}
-
-/// Update or clear the `remark:` line in a paper's `extra` field.
-#[tauri::command]
-pub async fn paper_set_remark(
-    window: tauri::WebviewWindow,
-    args: PaperSetRemarkArgs,
-) -> Result<PaperRecord, CommandError> {
-    mutate_properties(
-        window,
-        args.vault_path,
-        CatalogChangeKind::Papers,
-        move |vault| {
-            let path = service::normalize_paper_path(&args.path)?;
-            papers::set_remark(
-                vault,
-                &path,
-                args.value.as_deref(),
-                args.expected.as_deref(),
-            )
-        },
-    )
-    .await
-}
-
 /// Replace catalog tags for a paper (syncs metadata.json projection).
 #[tauri::command]
 pub async fn paper_set_tags(
@@ -934,6 +902,27 @@ pub async fn catalog_list_properties(
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct CatalogListExtraFieldsArgs {
+    pub vault_path: String,
+}
+
+/// List extractable single-line `Key: Value` fields found in papers' `extra` text.
+#[tauri::command]
+pub async fn catalog_list_extra_fields(
+    args: CatalogListExtraFieldsArgs,
+) -> Result<Vec<properties::ExtraFieldSummary>, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match properties::list_extra_fields(&vault) {
+            Ok(v) => Ok(v),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct CatalogCreatePropertyArgs {
     pub vault_path: String,
     pub name: String,
@@ -942,26 +931,34 @@ pub struct CatalogCreatePropertyArgs {
     pub property_type: Option<String>,
     #[serde(default)]
     pub options: Vec<properties::PropertyOption>,
+    /// Optional Extra key to copy once into existing papers (text properties only).
+    #[serde(default)]
+    pub import_extra_key: Option<String>,
 }
 
 #[tauri::command]
 pub async fn catalog_create_property(
     window: tauri::WebviewWindow,
     args: CatalogCreatePropertyArgs,
-) -> Result<properties::CustomProperty, CommandError> {
-    mutate_properties(
-        window,
-        args.vault_path,
-        CatalogChangeKind::Properties,
-        move |vault| {
-            properties::create_property(
-                vault,
-                &args.name,
-                args.property_type.as_deref().unwrap_or("select"),
-                args.options,
-            )
-        },
-    )
+) -> Result<properties::CreatePropertyResult, CommandError> {
+    let has_import = args
+        .import_extra_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty());
+    let change_kind = if has_import {
+        CatalogChangeKind::PropertiesAndPapers
+    } else {
+        CatalogChangeKind::Properties
+    };
+    mutate_properties(window, args.vault_path, change_kind, move |vault| {
+        properties::create_property_with_extra(
+            vault,
+            &args.name,
+            args.property_type.as_deref().unwrap_or("select"),
+            args.options,
+            args.import_extra_key.as_deref(),
+        )
+    })
     .await
 }
 

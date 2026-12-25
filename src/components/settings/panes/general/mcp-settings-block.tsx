@@ -159,8 +159,7 @@ export function McpSettingsBlock({
 									<Button
 										type="button"
 										variant="ghost"
-										size="icon"
-										className="size-8"
+										size="icon-sm"
 										aria-label={t("general.mcp.copyUrl")}
 										onClick={() => {
 											void copyTextToClipboard(url).then((ok) => {
@@ -170,7 +169,7 @@ export function McpSettingsBlock({
 											});
 										}}
 									>
-										<Copy className="size-4" />
+										<Copy className="size-3.5" aria-hidden />
 									</Button>
 								</TooltipTrigger>
 								<TooltipContent>
@@ -373,7 +372,7 @@ function McpTunnelRows({
 							<Button
 								type="button"
 								variant="ghost"
-								size="icon"
+								size="icon-sm"
 								aria-label={t("general.mcp.tunnel.openApiKeys")}
 								onClick={() =>
 									void openExternalUrl(
@@ -381,7 +380,7 @@ function McpTunnelRows({
 									)
 								}
 							>
-								<ExternalLink className="size-4" />
+								<ExternalLink className="size-3.5" aria-hidden />
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent>
@@ -413,7 +412,7 @@ function McpTunnelRows({
 							<Button
 								type="button"
 								variant="ghost"
-								size="icon"
+								size="icon-sm"
 								aria-label={t("general.mcp.tunnel.openTunnels")}
 								onClick={() =>
 									void openExternalUrl(
@@ -421,7 +420,7 @@ function McpTunnelRows({
 									)
 								}
 							>
-								<ExternalLink className="size-4" />
+								<ExternalLink className="size-3.5" aria-hidden />
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent>
@@ -431,7 +430,7 @@ function McpTunnelRows({
 				</div>
 			</SettingsRow>
 			{binaryMissing && (
-				<div className="px-3 pb-2 text-muted-foreground text-xs">
+				<div className="px-3.5 pb-2.5 text-muted-foreground text-xs">
 					<p className="mb-1.5">{t("general.mcp.tunnel.installHint")}</p>
 					<div className="flex items-center gap-2">
 						<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-caption">
@@ -442,8 +441,7 @@ function McpTunnelRows({
 								<Button
 									type="button"
 									variant="ghost"
-									size="icon"
-									className="size-7"
+									size="icon-sm"
 									aria-label={t("general.mcp.tunnel.copyCommand")}
 									onClick={() => {
 										void copyTextToClipboard(installCommand).then((ok) => {

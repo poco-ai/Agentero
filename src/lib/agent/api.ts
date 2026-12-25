@@ -34,10 +34,8 @@ export type { AgentTurnFileChange };
 
 export type AgentTemplate =
 	| "opencode"
-	| "hermes"
 	| "claude-acp"
 	| "codex-acp"
-	| "cursor-agent"
 	| "antigravity-acp"
 	| "qodercli"
 	| "grok-build"
@@ -49,31 +47,7 @@ export type AgentTemplate =
 	| "mimo-code"
 	| "codebuddy"
 	| "qoder-cn"
-	| "zhihu"
-	| "agentero"
 	| "custom";
-
-/**
- * Built-in agents that are chat-only: no Vault access, no ACP process. The
- * composer must not inject Vault read-instructions for them (the prompt would
- * otherwise leak local paths to a third-party service).
- */
-const CHAT_ONLY_TEMPLATES = new Set<AgentTemplate>(["zhihu"]);
-
-export function isChatOnlyAgentTemplate(
-	template: AgentTemplate | string | null | undefined,
-): boolean {
-	return !!template && CHAT_ONLY_TEMPLATES.has(template as AgentTemplate);
-}
-
-/** Template for a registry agent id, for availability / chat-only checks. */
-export function agentTemplateById(
-	registry: { agents: AgentDescriptor[] } | null | undefined,
-	agentId: string | null | undefined,
-): AgentTemplate | undefined {
-	if (!registry || !agentId) return undefined;
-	return registry.agents.find((a) => a.id === agentId)?.template;
-}
 
 export type AgentDescriptor = {
 	supportsShell?: boolean;
@@ -574,6 +548,11 @@ export async function openAgentCliTerminal(templateId: string): Promise<void> {
 		() => commands.doctorOpenAgentCliTerminal(templateId),
 		AGENT_CALL_OPTS,
 	);
+}
+
+/** Open Dsh's ACP profile patch (`profiles/acp/cordis.patch.yml`). */
+export async function openDshAcpConfig(): Promise<void> {
+	await callCommand(() => commands.doctorOpenDshAcpConfig(), AGENT_CALL_OPTS);
 }
 
 export type ToolLifecycleAction = "install" | "update" | "uninstall";
@@ -1409,16 +1388,6 @@ export function saveModelCatalog(
 		{},
 	);
 	map[agentId] = catalog;
-	writeJsonStorage(MODEL_CATALOG_KEY, map);
-}
-
-export function clearModelCatalog(agentId: string): void {
-	const map = readJsonStorage<Record<string, CachedModelCatalog>>(
-		MODEL_CATALOG_KEY,
-		{},
-	);
-	if (!(agentId in map)) return;
-	delete map[agentId];
 	writeJsonStorage(MODEL_CATALOG_KEY, map);
 }
 

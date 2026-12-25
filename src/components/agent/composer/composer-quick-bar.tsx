@@ -8,13 +8,20 @@ import { useComposerQuickActions } from "@/hooks/use-app-stores";
 import {
 	ArrowLeft,
 	ArrowRight,
+	BookOpenText,
+	ClipboardCheck,
 	EyeOff,
-	MessageSquareText,
+	FileCodeCorner,
+	Lightbulb,
+	type LucideIcon,
 	Pencil,
+	PenLine,
 	PinOff,
 	Plus,
 	RotateCcw,
 	SlidersHorizontal,
+	Sparkles,
+	Telescope,
 	Trash2,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -37,14 +44,40 @@ import {
 	isComposerAddSection,
 } from "@/lib/agent/composer-add-menu";
 import {
+	type BuiltinQuickActionId,
 	builtinQuickActionDef,
 	type ComposerPromptQuickAction,
+	type ComposerQuickAction,
 	isBuiltinQuickAction,
 	isBuiltinQuickActionModified,
 } from "@/lib/agent/composer-quick-actions";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { cn } from "@/lib/core/utils";
 import { importLocalPdf } from "@/lib/paper/import-actions";
+
+const BUILTIN_QUICK_ACTION_ICONS: Record<BuiltinQuickActionId, LucideIcon> = {
+	paperRead: BookOpenText,
+	paperHtmlExplainer: FileCodeCorner,
+	ideaEvaluation: Lightbulb,
+	evidenceCheck: ClipboardCheck,
+	literatureReview: Telescope,
+	writingPolish: PenLine,
+};
+
+/** Resolve a distinct Lucide icon for built-in "+" tools, shipped prompt actions, or custom prompts. */
+export function quickActionIcon(action: ComposerQuickAction): LucideIcon {
+	if (action.kind === "builtin") {
+		return COMPOSER_ADD_BUILTIN_META[action.builtinId].icon;
+	}
+	if (isBuiltinQuickAction(action)) {
+		return BUILTIN_QUICK_ACTION_ICONS[action.builtinId];
+	}
+	return Sparkles;
+}
+
+export function builtinQuickActionIcon(id: BuiltinQuickActionId): LucideIcon {
+	return BUILTIN_QUICK_ACTION_ICONS[id];
+}
 
 export type ComposerQuickBarProps = {
 	disabled?: boolean;
@@ -111,7 +144,7 @@ export function ComposerQuickBar({
 	if (!quickBarVisible) return null;
 
 	const chipClassName = cn(
-		"inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border/60 bg-card/75 text-muted-foreground text-xs transition-colors hover:border-border hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+		"apple-press inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-card/80 text-muted-foreground text-xs ring-1 ring-(--hairline-ring) transition-[background-color,color,box-shadow,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/75 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50",
 		compact ? "max-w-[8.5rem] px-2" : "max-w-[11.5rem] px-2.5",
 	);
 
@@ -143,7 +176,7 @@ export function ComposerQuickBar({
 							onClick={() => onOpenCustomize("quickActions", "new")}
 							aria-label={t("composer.quickBar.add")}
 							className={cn(
-								"inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-transparent text-muted-foreground/65 text-xs transition-colors hover:border-border/60 hover:bg-muted/50 hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+								"apple-press inline-flex h-6 shrink-0 items-center gap-1 rounded-full text-muted-foreground/75 text-xs transition-[background-color,color,box-shadow,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/60 hover:text-foreground hover:ring-1 hover:ring-(--hairline-ring) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50",
 								compact ? "size-6 justify-center p-0" : "px-2",
 							)}
 						>
@@ -183,15 +216,11 @@ export function ComposerQuickBar({
 							: action.label;
 
 					const icon = (() => {
-						if (isBuiltin) {
-							if (action.builtinId === "image" && imagePicking) {
-								return <Spinner className="size-3 shrink-0" />;
-							}
-							const BuiltinIcon =
-								COMPOSER_ADD_BUILTIN_META[action.builtinId].icon;
-							return <BuiltinIcon className="size-3 shrink-0" />;
+						if (isBuiltin && action.builtinId === "image" && imagePicking) {
+							return <Spinner className="size-3 shrink-0" />;
 						}
-						return <MessageSquareText className="size-3 shrink-0" />;
+						const ActionIcon = quickActionIcon(action);
+						return <ActionIcon className="size-3 shrink-0" aria-hidden />;
 					})();
 
 					const contextMenuContent = (
@@ -321,7 +350,7 @@ export function ComposerQuickBar({
 							disabled={disabled}
 							onClick={() => onOpenCustomize("quickActions", "new")}
 							aria-label={t("composer.quickBar.add")}
-							className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+							className="apple-press flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-[background-color,color,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50"
 						>
 							<Plus className="size-3.5" />
 						</button>
@@ -336,7 +365,7 @@ export function ComposerQuickBar({
 							disabled={disabled}
 							onClick={() => onOpenCustomize("quickActions", null)}
 							aria-label={t("composer.quickBar.customize")}
-							className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+							className="apple-press flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-[background-color,color,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50"
 						>
 							<SlidersHorizontal className="size-3" />
 						</button>

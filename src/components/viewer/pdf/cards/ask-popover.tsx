@@ -1,14 +1,14 @@
 import {
 	Copy,
 	FilePlus2,
-	Maximize2Icon,
-	MessageSquareIcon,
-	Minimize2Icon,
-	MinusIcon,
+	Maximize2,
+	MessageSquare,
+	Minimize2,
+	Minus,
 	Pencil,
 	RotateCcw,
 	Settings,
-	Trash2Icon,
+	Trash2,
 } from "lucide-react";
 import {
 	type ReactNode,
@@ -353,7 +353,7 @@ export function AskPopover({
 				showDragHandle={false}
 				preferRight={preferRight}
 				title={title}
-				icon={<MessageSquareIcon />}
+				icon={<MessageSquare />}
 				ariaLabel={t("pdfAsk.dialogLabel")}
 				onPointerEnter={onPointerEnter}
 				onPointerLeave={onPointerLeave}
@@ -395,9 +395,9 @@ export function AskPopover({
 						label: t(expanded ? "pdfAsk.restoreSize" : "pdfAsk.expand"),
 						onClick: () => setExpanded((value) => !value),
 						icon: expanded ? (
-							<Minimize2Icon className="size-3.5" />
+							<Minimize2 className="size-3.5" />
 						) : (
-							<Maximize2Icon className="size-3.5" />
+							<Maximize2 className="size-3.5" />
 						),
 					},
 					{
@@ -413,13 +413,13 @@ export function AskPopover({
 					{
 						label: t("pdfAsk.delete"),
 						onClick: onDelete,
-						icon: <Trash2Icon className="size-3.5" />,
+						icon: <Trash2 className="size-3.5" />,
 						destructive: true,
 					},
 					{
 						label: t("pdfAsk.hide"),
 						onClick: dismiss,
-						icon: <MinusIcon className="size-3.5" />,
+						icon: <Minus className="size-3.5" />,
 						shortcut: "Escape",
 					},
 				]}

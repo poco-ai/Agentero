@@ -44,7 +44,7 @@ beforeEach(async () => {
 							sourcePath: "https://example.org/paper",
 							sourceUrl: "https://example.org/paper",
 							sourceTitle: "Research digest",
-							surface: "feed",
+							surface: "web",
 							origin: "markdown",
 						},
 					},
@@ -98,7 +98,7 @@ it("captures one source with quote context and clears its menu on Escape", async
 			text: "First sentence",
 			sourceTitle: "Research digest",
 			sourceUrl: "https://example.org/paper",
-			surface: "feed",
+			surface: "web",
 		},
 	});
 	await act(() =>

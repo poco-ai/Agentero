@@ -92,7 +92,6 @@ import {
 	type VisualMarkerBaseline,
 } from "@/lib/agent/visual-marker-sync";
 import { isImeKeyboardEvent } from "@/lib/platform/ime";
-import { draggedFeedMentionPath, isFeedItemDrag } from "@/lib/plaza/feed-drag";
 import {
 	collectUserPromptTexts,
 	nextHistoryIndexOnDown,
@@ -106,12 +105,15 @@ import {
 	dataTransferLooksLikeVaultMove,
 	dataTransferTypes,
 } from "@/lib/vault/file-accept";
+import {
+	clearVaultFileDragPaths,
+	isVaultFileDragActive,
+	isVaultFileDragRecent,
+	VAULT_FILE_DRAG_TYPE,
+	vaultFileDragPaths,
+} from "@/lib/vault/vault-file-drag";
 import { toVaultRelative } from "@/lib/wiki";
 import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
-import {
-	subscribePendingAgentComposerPrompt,
-	takePendingAgentComposerPrompt,
-} from "@/lib/workspace/agent/composer-seed";
 import { subscribeComposerAttachments } from "@/lib/workspace/agent/context-attach";
 
 export type UseAgentComposerOptions = {
@@ -138,8 +140,6 @@ export type UseAgentComposerOptions = {
 	skills: AgentSkill[];
 	acpCommandsByAgent: Record<string, AcpCommand[]>;
 	selectedAgentId: string | null;
-	/** Chat-only built-in agents (e.g. Zhihu) exclude local orchestration commands like `/swarm`. */
-	chatOnlyAgent?: boolean;
 	/** Active composer session. Visual markers are diffed inside this identity. */
 	sessionId: string;
 	lines: ChatLine[];
@@ -271,7 +271,6 @@ export function useAgentComposer({
 	skills,
 	acpCommandsByAgent,
 	selectedAgentId,
-	chatOnlyAgent = false,
 	sessionId,
 	lines,
 	activeTabIsRunning,
@@ -286,20 +285,6 @@ export function useAgentComposer({
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
 	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
-
-	// Doctor / Settings may seed the composer via a cross-window event.
-	useEffect(() => {
-		if (!inputTarget) return;
-		const apply = (text: string) => {
-			const next = text.trim();
-			if (!next) return;
-			setComposerText(next);
-			setComposerMenuDismissed(true);
-		};
-		const pending = takePendingAgentComposerPrompt();
-		if (pending) apply(pending);
-		return subscribePendingAgentComposerPrompt(apply);
-	}, [inputTarget, setComposerText]);
 
 	/** Same paper label mode as the file tree (settings); title fallback if meta missing. */
 	const currentFileLabel = useMemo(() => {
@@ -553,7 +538,7 @@ export function useAgentComposer({
 			directoryPaths: vaultDirectoryPaths,
 			paperPaths: vaultPaperPaths,
 		});
-		// Plaza entries are virtual leaves (arXiv Daily / Feeds); they surface
+		// Plaza entries are virtual leaves (arXiv Daily); they surface
 		// on typed title queries or as recents, never in the shallow tree.
 		return [...vaultPaths, ...plazaMentionEntries.map((entry) => entry.path)];
 	}, [
@@ -672,14 +657,13 @@ export function useAgentComposer({
 	const slashQuery = slashMatch?.[2]?.toLocaleLowerCase() ?? "";
 	const slashCommands = acpCommandsByAgent[selectedAgentId ?? ""] ?? [];
 	const builtInSlashCommands = useMemo<AcpCommand[]>(() => {
-		if (chatOnlyAgent) return [];
 		return [
 			createSwarmSlashCommand({
 				description: t("swarm.slashDescription"),
 				inputHint: t("swarm.slashHint"),
 			}),
 		];
-	}, [chatOnlyAgent, t]);
+	}, [t]);
 	const slashOptions = useMemo(() => {
 		if (!slashMatch) return [];
 		return buildSlashOptions(slashCommands, skills, slashQuery, {
@@ -834,23 +818,15 @@ export function useAgentComposer({
 	 * (those are FileUIPart blobs; ACP context is path-based).
 	 */
 	const handleComposerDragOver = useCallback((e: ReactDragEvent) => {
-		// Plaza feed cards carry a mention path, never a Vault path; taking the
-		// drop here turns the card into the same chip "add to chat" produces.
-		if (isFeedItemDrag(e.dataTransfer)) {
-			e.preventDefault();
-			e.dataTransfer.dropEffect = "copy";
-			return;
-		}
+		const isVaultMove =
+			dataTransferLooksLikeVaultMove(e.dataTransfer) || isVaultFileDragActive();
 		const types = dataTransferTypes(e.dataTransfer);
-		if (!types.length) return;
+		if (!types.length && !isVaultMove) return;
 		const hasText = types.includes("text/plain") || types.includes("Text");
 		const hasFiles = types.includes("Files");
 		// In-app file-tree drags stay path chips. OS file drops (often
 		// text/plain path + Files) belong to PromptInput / image attach.
-		if (
-			dataTransferLooksLikeVaultMove(e.dataTransfer) ||
-			(hasText && !hasFiles)
-		) {
+		if (isVaultMove || (hasText && !hasFiles)) {
 			e.preventDefault();
 			e.dataTransfer.dropEffect = "copy";
 		}
@@ -858,45 +834,56 @@ export function useAgentComposer({
 
 	const handleComposerDrop = useCallback(
 		(e: ReactDragEvent) => {
-			const feedPath = draggedFeedMentionPath(e.dataTransfer);
-			if (feedPath) {
-				e.preventDefault();
-				e.stopPropagation();
-				attachContextPaths([feedPath]);
-				return;
-			}
+			const hasFiles = dataTransferTypes(e.dataTransfer).includes("Files");
+			const hasVaultMime = dataTransferLooksLikeVaultMove(e.dataTransfer);
+			const sessionPaths =
+				hasVaultMime || (isVaultFileDragRecent() && !hasFiles)
+					? vaultFileDragPaths()
+					: null;
+			const isVaultMove = hasVaultMime || Boolean(sessionPaths?.length);
 			// PDF drops belong to the app-wide importer, even when the composer
 			// receives a text/plain path alongside the file payload.
-			if (
-				!dataTransferLooksLikeVaultMove(e.dataTransfer) &&
-				dataTransferLooksLikePdfs(e.dataTransfer)
-			) {
+			if (!isVaultMove && dataTransferLooksLikePdfs(e.dataTransfer)) {
 				return;
 			}
 			// Finder / Preview / other-app image drops include text/plain paths
 			// AND Files. Those belong to PromptInput, not @ context chips.
 			// In-app tree moves always stay path chips.
-			if (
-				!dataTransferLooksLikeVaultMove(e.dataTransfer) &&
-				dataTransferLooksLikeImages(e.dataTransfer)
-			) {
+			if (!isVaultMove && dataTransferLooksLikeImages(e.dataTransfer)) {
 				return;
 			}
-			const text = e.dataTransfer?.getData("text/plain")?.trim();
-			if (!text) return;
-			// Ignore non-path payloads (e.g. plain prose selection).
-			const lines = text
-				.split(/\r?\n/)
+			const vaultMimeText = e.dataTransfer
+				?.getData(VAULT_FILE_DRAG_TYPE)
+				?.trim();
+			const rawText =
+				vaultMimeText || e.dataTransfer?.getData("text/plain")?.trim() || "";
+			const lines = (
+				sessionPaths && sessionPaths.length > 0
+					? sessionPaths
+					: rawText.split(/\r?\n/)
+			)
 				.map((line) => line.trim())
 				.filter(Boolean);
-			const pathLike = lines.filter(
-				(line) =>
-					!line.includes("://") &&
-					(line.includes("/") ||
+			if (!lines.length) return;
+			// Ignore non-path payloads (e.g. plain prose selection) and deduplicate.
+			const seen = new Set<string>();
+			const pathLike = lines.filter((line) => {
+				if (
+					line.includes("://") ||
+					!(
+						line.includes("/") ||
 						line.includes("\\") ||
-						/\.(md|pdf|tex|bib|json|txt|html?)$/i.test(line)),
-			);
+						/\.(md|pdf|tex|bib|json|txt|html?)$/i.test(line)
+					)
+				) {
+					return false;
+				}
+				if (seen.has(line)) return false;
+				seen.add(line);
+				return true;
+			});
 			if (!pathLike.length) return;
+			if (sessionPaths?.length) clearVaultFileDragPaths();
 			e.preventDefault();
 			e.stopPropagation();
 			attachContextPaths(pathLike);

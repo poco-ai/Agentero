@@ -41,7 +41,6 @@ import {
 	ComposerSlashMenu,
 } from "@/components/agent/composer/composer-quick-menus";
 import { ComposerToolbar } from "@/components/agent/composer/composer-toolbar";
-import { FeedReferenceCard } from "@/components/agent/composer/feed-reference-card";
 import {
 	PromptInput,
 	PromptInputBody,
@@ -60,7 +59,6 @@ import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
-	extractMentionPaths,
 	extractVisualIds,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
@@ -154,8 +152,6 @@ export type AgentComposerProps = {
 	compact?: boolean;
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
-	/** Workspace tab: mode picker at the composer foot's leading edge. */
-	footerStart?: ReactNode;
 	/** Workspace tab: model / fast controls just before the send button. */
 	footerEnd?: ReactNode;
 	/** Workspace tab: drop the outer tinted band / top rule; only the input card remains. */
@@ -219,7 +215,7 @@ export type AgentComposerProps = {
 };
 
 type ReferenceHover = {
-	kind: "selection" | "visual" | "plaza";
+	kind: "selection" | "visual";
 	id: string;
 	anchor: HTMLElement;
 };
@@ -271,7 +267,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const canSubmitBase = hasComposerText || hasVisualDrafts;
 	const composerMenuOpen = showMentionMenu || showSkillMenu || showSlashMenu;
 	const hasQueuedMessages = props.messageQueue.length > 0;
-	const workspaceFooter = Boolean(props.footerStart || props.footerEnd);
+	const workspaceFooter = Boolean(props.footerEnd);
 	const isAcpCommand = useMemo(
 		() =>
 			matchAcpCommandText(
@@ -462,20 +458,12 @@ export function AgentComposer(props: AgentComposerProps) {
 	const selectionHover: SelectionHoverAnchor | null =
 		referenceHover?.kind === "selection" ? referenceHover : null;
 	const visualHover = referenceHover?.kind === "visual" ? referenceHover : null;
-	const plazaHover = referenceHover?.kind === "plaza" ? referenceHover : null;
 	const hoveredVisual = visualHover
 		? (visualDrafts.find((draft) => draft.id === visualHover.id) ?? null)
 		: null;
 	useEffect(() => {
 		if (visualHover && !hoveredVisual) releaseReferenceHover();
 	}, [hoveredVisual, releaseReferenceHover, visualHover]);
-	// Backspace / drafting can drop the chip without a pointer leave.
-	const plazaPathAlive = plazaHover
-		? extractMentionPaths(composerText).includes(plazaHover.id)
-		: true;
-	useEffect(() => {
-		if (!plazaPathAlive) releaseReferenceHover();
-	}, [plazaPathAlive, releaseReferenceHover]);
 	const {
 		shellRef,
 		isFileDragOver,
@@ -566,15 +554,6 @@ export function AgentComposer(props: AgentComposerProps) {
 						onUpdateComment={props.onUpdateVisualDraftComment}
 					/>
 				) : null}
-				{plazaHover ? (
-					<FeedReferenceCard
-						path={plazaHover.id}
-						anchor={plazaHover.anchor}
-						onHoverHold={holdReferenceHover}
-						onHoverRelease={releaseReferenceHover}
-						onRemove={props.onRemoveContextPath}
-					/>
-				) : null}
 				<div
 					className={cn(
 						"relative min-h-0",
@@ -584,16 +563,16 @@ export function AgentComposer(props: AgentComposerProps) {
 					<PromptInput
 						className={cn("w-full", compact ? "flex items-end" : "h-full")}
 						inputGroupClassName={cn(
-							"!flex min-h-0 !flex-col overflow-hidden border border-border shadow-none transition-[background-color,box-shadow,border-color] duration-150 [--composer-surface:var(--card)]",
+							"!flex min-h-0 !flex-col overflow-hidden border border-border shadow-none transition-[background-color,box-shadow,border-color] duration-(--motion-duration-fast)",
 							shellRadiusClass,
 							compact ? "h-auto" : "!h-full",
 							// Keep the same surface while any child is disabled or a run is
 							// in progress — never dim / recolor the composer for "processing".
-							"bg-(--composer-surface) has-disabled:bg-(--composer-surface) has-disabled:opacity-100 dark:bg-(--composer-surface) dark:has-disabled:bg-(--composer-surface)",
+							"bg-card has-disabled:bg-card has-disabled:opacity-100",
 							// No focus ring / border flash while typing.
 							"has-[[data-slot=input-group-control]:focus-visible]:border-input has-[[data-slot=input-group-control]:focus-visible]:ring-0",
 							isFileDragOver &&
-								"border-primary/55 shadow-[inset_0_0_0_1px] shadow-primary/25 ring-2 ring-primary/35 [--composer-surface:color-mix(in_oklab,var(--primary)_5%,transparent)]",
+								"border-transparent bg-accent/40 ring-1 ring-ring/50",
 						)}
 						accept={COMPOSER_IMAGE_ACCEPT}
 						multiple
@@ -712,9 +691,6 @@ export function AgentComposer(props: AgentComposerProps) {
 												onReferencePointer("visual", phase, id, anchor)
 											}
 											onOpenMention={openMentionTarget}
-											onPlazaFeedPointer={(phase, path, anchor) =>
-												onReferencePointer("plaza", phase, path, anchor)
-											}
 											skillLabel={(skillId) =>
 												skillInfo(skillId)?.name ?? skillId
 											}
@@ -755,12 +731,11 @@ export function AgentComposer(props: AgentComposerProps) {
 						</PromptInputBody>
 						{compact ? (
 							workspaceFooter ? (
-								// Workspace tabs keep the model/mode reachable even when the
+								// Workspace tabs keep the model reachable even when the
 								// composer is dragged down to the compact single-line shape.
 								<PromptInputFooter className="flex-nowrap items-center gap-1 overflow-hidden px-3 pb-2">
 									<PromptInputTools className="min-w-0 flex-1 flex-nowrap gap-1 overflow-hidden">
 										<ComposerToolbar addButton={addMenu} />
-										{props.footerStart}
 									</PromptInputTools>
 									{props.footerEnd}
 								</PromptInputFooter>
@@ -781,7 +756,6 @@ export function AgentComposer(props: AgentComposerProps) {
 									)}
 								>
 									<ComposerToolbar addButton={addMenu} />
-									{props.footerStart}
 								</PromptInputTools>
 								{props.footerEnd}
 								{renderSubmitControls(false)}
@@ -793,11 +767,11 @@ export function AgentComposer(props: AgentComposerProps) {
 							className={cn(
 								"pointer-events-none absolute inset-0 z-20 flex items-center justify-center",
 								shellRadiusClass,
-								"border-2 border-primary/50 border-dashed bg-primary/10 backdrop-blur-[1px]",
+								"border border-ring/50 border-dashed bg-accent/40 backdrop-blur-[1px]",
 							)}
 							aria-hidden
 						>
-							<div className="flex items-center gap-2 rounded-full border border-primary/25 bg-background/90 px-3 py-1.5 text-primary text-xs font-medium shadow-raised">
+							<div className="flex items-center gap-2 rounded-full bg-card/95 px-3 py-1.5 font-medium text-foreground text-xs shadow-raised ring-1 ring-(--hairline-ring)">
 								<ImageIcon className="size-3.5 shrink-0" />
 								<span>{t("composer.dropImageHint")}</span>
 							</div>

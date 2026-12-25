@@ -1,4 +1,4 @@
-import { MessagesSquare, MinusIcon, Trash2Icon } from "lucide-react";
+import { MessagesSquare, Minus, Trash2 } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -59,13 +59,13 @@ export function VisualTraceCard({
 				{
 					label: t("pdfExplain.traceDelete"),
 					onClick: onDelete,
-					icon: <Trash2Icon className="size-3.5" />,
+					icon: <Trash2 className="size-3.5" />,
 					destructive: true,
 				},
 				{
 					label: t("pdfExplain.traceHide"),
 					onClick: onHide,
-					icon: <MinusIcon className="size-3.5" />,
+					icon: <Minus className="size-3.5" />,
 				},
 			]}
 		>

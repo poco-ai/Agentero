@@ -278,7 +278,7 @@ export function WorkspacePaperDrag({
 					ref={ghostRef}
 					hidden
 					aria-hidden
-					className="group pointer-events-none fixed left-(--paper-drag-x) z-[1100] h-(--paper-drag-height) w-(--paper-drag-width) translate-x-(--paper-drag-grab-x) translate-y-(--paper-drag-grab-y) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-raised data-[compact]:left-[min(var(--paper-drag-x),calc(100vw-13rem))] data-[compact]:h-7 data-[compact]:w-48 data-[compact]:translate-x-3 data-[compact]:-translate-y-1/2 data-[in-folder]:absolute data-[in-folder]:z-auto motion-safe:transition-[width,height] motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out)"
+					className="group pointer-events-none fixed left-(--paper-drag-x) z-(--z-drag) h-(--paper-drag-height) w-(--paper-drag-width) translate-x-(--paper-drag-grab-x) translate-y-(--paper-drag-grab-y) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-raised data-[compact]:left-[min(var(--paper-drag-x),calc(100vw-13rem))] data-[compact]:h-7 data-[compact]:w-48 data-[compact]:translate-x-3 data-[compact]:-translate-y-1/2 data-[in-folder]:absolute data-[in-folder]:z-auto motion-safe:transition-[width,height] motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out)"
 				>
 					{preview ? (
 						<>

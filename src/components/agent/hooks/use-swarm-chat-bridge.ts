@@ -18,7 +18,6 @@ import { useSwarmStore, useUiStore } from "@/hooks/use-app-stores";
 import { agentRolesStore } from "@/lib/agent/agent-roles";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import {
-	isChatOnlyAgentTemplate,
 	listAgents,
 	loadModelPref,
 	type PermissionRequest,
@@ -559,10 +558,7 @@ export function useSwarmChatBridge({
 			startingRef.current = true;
 			try {
 				const res = await listAgents();
-				const usable = res.agents.filter(
-					(agent) =>
-						agent.available && !isChatOnlyAgentTemplate(agent.template),
-				);
+				const usable = res.agents.filter((agent) => agent.available);
 				if (usable.length === 0) {
 					notifyError(t("swarm.errors.noAgent"));
 					return false;

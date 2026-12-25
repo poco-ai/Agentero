@@ -5,12 +5,12 @@
  * expanded), best-effort and cached per identifier for the session.
  */
 import {
-	AlertCircle,
-	CheckCircle2,
+	CircleAlert,
+	CircleCheck,
+	CircleX,
 	Library,
 	OctagonAlert,
 	TriangleAlert,
-	XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -179,16 +179,16 @@ export function CitationCheckChip({
 	if (entry?.status === "verified") {
 		refBadge = (
 			<span
-				className="inline-flex items-center text-emerald-600 dark:text-emerald-500"
+				className="inline-flex items-center text-success-ink"
 				title={t("references.checkFlag.verified")}
 			>
-				<CheckCircle2 className="size-3.5" aria-hidden />
+				<CircleCheck className="size-3.5" aria-hidden />
 			</span>
 		);
 	} else if (entry?.status === "minor") {
 		refBadge = (
 			<span
-				className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-amber-700 dark:text-amber-400"
+				className="inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-micro leading-none font-medium text-warning-ink"
 				title={issueTitle}
 			>
 				<TriangleAlert className="size-3" aria-hidden />
@@ -198,7 +198,7 @@ export function CitationCheckChip({
 	} else if (entry?.status === "major") {
 		refBadge = (
 			<span
-				className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-destructive"
+				className="inline-flex items-center gap-1 rounded-full border border-destructive-border bg-destructive-surface px-1.5 py-0.5 text-micro leading-none font-medium text-destructive-ink"
 				title={issueTitle}
 			>
 				<OctagonAlert className="size-3" aria-hidden />
@@ -211,10 +211,10 @@ export function CitationCheckChip({
 			(entry.issues ?? []).every((issue) => issue.field === "unconfirmed");
 		refBadge = (
 			<span
-				className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-muted-foreground"
+				className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-micro leading-none font-medium text-muted-foreground"
 				title={issueTitle}
 			>
-				<AlertCircle className="size-3 text-amber-500" aria-hidden />
+				<CircleAlert className="size-3 text-warning-ink" aria-hidden />
 				{isUnconfirmed
 					? t("references.checkFlag.unconfirmed")
 					: t("references.checkFlag.error")}
@@ -239,7 +239,7 @@ export function CitationCheckChip({
 	const claimBadge =
 		contradictedClaims > 0 ? (
 			<span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-destructive">
-				<XCircle className="size-3" aria-hidden />
+				<CircleX className="size-3" aria-hidden />
 				{t("references.claimsContradictedBadge", {
 					count: contradictedClaims,
 				})}

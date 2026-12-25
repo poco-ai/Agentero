@@ -9,7 +9,7 @@
  * the Agent pane guides the user to install Node.js first instead of starting
  * a doomed background install (Fix #786).
  *
- * Native ACP CLIs with a platform installer (Hermes, Qoder, Kimi, Grok,
+ * Native ACP CLIs with a platform installer (Qoder, Kimi, Grok,
  * Antigravity, ...) are left alone: their catalog wire format does not say
  * whether a given platform falls back to npm, so their actions keep today's
  * behavior (the failure toast already offers the same one-click Node install).

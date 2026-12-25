@@ -1,7 +1,7 @@
 /** biome-ignore-all lint/suspicious/noArrayIndexKey: code lines and tokens are stateless and identified by their source position. */
 "use client";
 
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import type { ComponentProps, HTMLAttributes } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -124,7 +124,12 @@ export function CodeBlockCopyButton({
 			}}
 			{...props}
 		>
-			{children ?? (copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />)}
+			{children ??
+				(copied ? (
+					<Check className="size-3.5" />
+				) : (
+					<Copy className="size-3.5" />
+				))}
 		</Button>
 	);
 }

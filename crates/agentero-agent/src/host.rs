@@ -1,9 +1,8 @@
-//! Host and external-provider inversion traits for `agentero-agent`.
+//! Host inversion traits for `agentero-agent`.
 //!
 //! `agentero-agent` is 100% free of `tauri`/`wry`/`tao`. Every shell capability
 //! (window/global event emission, packaged resource dir, desktop usage
-//! telemetry, registry steering updates, desktop-app CLI discovery, and
-//! built-in providers such as Zhihu) crosses this boundary.
+//! telemetry, registry steering updates, and desktop-app CLI discovery) crosses this boundary.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -13,10 +12,8 @@ use crate::acp::interaction::{ElicitationRequestEvent, PermissionRequestEvent};
 use crate::models::{
     AgentCollaborationEvent, AgentCommandsEvent, AgentEffortEvent, AgentFailedEvent,
     AgentFastModeEvent, AgentModelsEvent, AgentPlanEvent, AgentRegistryState, AgentResultPayload,
-    AgentSessionInfoEvent, AgentStatusEvent, AgentStreamEvent, AgentTemplate, AgentToolEvent,
-    AgentUsageEvent, WarmResult,
+    AgentSessionInfoEvent, AgentStatusEvent, AgentStreamEvent, AgentToolEvent, AgentUsageEvent,
 };
-use crate::runtime::AgentEventEmitter;
 use crate::swarm::{SwarmPostEvent, SwarmStreamEvent, SwarmUpdatedEvent};
 
 /// Typed window-scoped events emitted during an agent turn or warm-up.
@@ -76,38 +73,6 @@ pub enum AgentGlobalEvent {
     },
 }
 
-/// Parameters for running a turn on a Host-internal / built-in agent provider
-/// (e.g. Zhihu), decoupled from `agentero-agent` via dependency inversion.
-pub struct ExternalAgentRunRequest {
-    pub events: AgentEventEmitter,
-    pub session_id: String,
-    pub message_id: String,
-    pub agent_id: String,
-    pub prompt: String,
-    pub sources: Vec<String>,
-    pub prompt_only: bool,
-    pub resume_session_id: Option<String>,
-    pub model_id: Option<String>,
-    pub cancellation: tokio::sync::watch::Receiver<bool>,
-}
-
-/// Host-internal agent provider (e.g. Zhihu) that handles turns and warm-up
-/// without spawning an external ACP process.
-#[async_trait::async_trait]
-pub trait ExternalAgentProvider: Send + Sync + 'static {
-    /// Publish initial model catalog / commands and return the `WarmResult`.
-    fn warm(
-        &self,
-        events: &AgentEventEmitter,
-        agent_id: &str,
-        model_id: Option<&str>,
-    ) -> WarmResult;
-
-    /// Execute one streaming turn, emitting [`AgentWindowEvent`]s through
-    /// `request.events`.
-    async fn run_once(&self, request: ExternalAgentRunRequest);
-}
-
 /// Host-side effects required by the agent runtime, swarm manager, lifecycle
 /// installer, and doctor.
 pub trait AgentHost: Send + Sync + 'static {
@@ -134,15 +99,6 @@ pub trait AgentHost: Send + Sync + 'static {
     /// Snapshot the current `AgentRegistry` state (used by `SwarmManager` to
     /// refresh allowed agent descriptors between turns).
     fn snapshot_registry(&self) -> Option<AgentRegistryState> {
-        None
-    }
-
-    /// Resolve a Host-internal / built-in agent provider (e.g. Zhihu) for a
-    /// built-in template.
-    fn builtin_provider(
-        &self,
-        _template: &AgentTemplate,
-    ) -> Option<Arc<dyn ExternalAgentProvider>> {
         None
     }
 }

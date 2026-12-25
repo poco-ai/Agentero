@@ -66,7 +66,7 @@ export function FormulaContextMenu({
 		<FloatingMenu
 			floatingRef={menuRef}
 			point={{ x: menu.x, y: menu.y }}
-			className="z-[2000] min-w-44"
+			className="z-(--z-peek) min-w-44"
 		>
 			<FloatingMenuItem onClick={copyFormula}>
 				<Copy className="size-3.5" aria-hidden />

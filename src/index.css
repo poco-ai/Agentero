@@ -156,12 +156,12 @@
 @keyframes star-twinkle {
 	0%,
 	100% {
-		color: oklch(0.88 0.14 95);
-		fill: oklch(0.88 0.14 95 / 0.2);
+		color: color-mix(in oklch, var(--highlight) 88%, var(--foreground));
+		fill: color-mix(in oklch, var(--highlight) 20%, transparent);
 	}
 	50% {
-		color: oklch(0.82 0.19 95);
-		fill: oklch(0.82 0.19 95);
+		color: var(--highlight);
+		fill: var(--highlight);
 	}
 }
 
@@ -224,20 +224,17 @@
 	0% {
 		box-shadow:
 			0 1px 2px 0 rgb(0 0 0 / 0.05),
-			0 0 0 0
-			color-mix(in oklab, var(--color-emerald-500, #10b981) 0%, transparent);
+			0 0 0 0 color-mix(in oklab, var(--success) 0%, transparent);
 	}
 	40% {
 		box-shadow:
 			0 1px 2px 0 rgb(0 0 0 / 0.05),
-			0 0 0 6px
-			color-mix(in oklab, var(--color-emerald-500, #10b981) 28%, transparent);
+			0 0 0 6px color-mix(in oklab, var(--success) 28%, transparent);
 	}
 	100% {
 		box-shadow:
 			0 1px 2px 0 rgb(0 0 0 / 0.05),
-			0 0 0 0
-			color-mix(in oklab, var(--color-emerald-500, #10b981) 0%, transparent);
+			0 0 0 0 color-mix(in oklab, var(--success) 0%, transparent);
 	}
 }
 
@@ -290,8 +287,8 @@
 	}
 	.star-twinkle {
 		animation: none;
-		color: oklch(0.82 0.19 95);
-		fill: oklch(0.82 0.19 95);
+		color: var(--highlight);
+		fill: var(--highlight);
 	}
 	.pdf-translate-wave {
 		animation: none;
@@ -310,55 +307,6 @@
 	.task-ring-success-pulse,
 	.task-ring-success-stroke {
 		animation: none;
-	}
-}
-
-/* Frost translucent chrome when the OS asks for reduced transparency. */
-@media (prefers-reduced-transparency: reduce) {
-	[data-titlebar],
-	[data-pdf-chrome],
-	[data-settings-titlebar] {
-		background-color: var(--background);
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
-	}
-	[data-settings-titlebar],
-	[data-settings-sidebar] {
-		background-color: var(--sidebar);
-	}
-	[data-library-header] {
-		background-color: var(--background);
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
-		box-shadow: none;
-		border-bottom-width: 1px;
-	}
-	[data-plaza-header] {
-		background-color: var(--background);
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
-		box-shadow: none;
-		border-bottom: 1px solid var(--border);
-	}
-}
-
-@media (prefers-contrast: more) {
-	[data-settings-sidebar] {
-		border-right-color: var(--sidebar-border);
-	}
-}
-
-/* Stronger structural edges when the user asks for more contrast. */
-@media (prefers-contrast: more) {
-	:root {
-		--border: oklch(0.78 0.012 260);
-		--sidebar-border: oklch(0.78 0.012 260);
-		--input: oklch(0.78 0.012 260);
-	}
-	.dark {
-		--border: oklch(0.98 0.004 260 / 28%);
-		--sidebar-border: oklch(0.98 0.004 260 / 28%);
-		--input: oklch(0.98 0.004 260 / 32%);
 	}
 }
 
@@ -385,15 +333,42 @@
 
 	/*
 	 * Motion tokens — single source of truth for custom CSS + JS (see
-	 * lib/core/motion.ts).
+	 * lib/platform/motion.ts).
 	 *   micro  100ms — press / hover feedback (Button, tabs, rings)
 	 *   fast   150ms — overlay enter/exit, chrome color fades
 	 *   normal 200ms — task HUD timeout / larger choreography
+	 *   slow   300ms — drawers / sheets / panels
 	 */
 	--motion-duration-micro: 100ms;
 	--motion-duration-fast: 150ms;
 	--motion-duration-normal: 200ms;
+	--motion-duration-slow: 300ms;
 	--motion-ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+	--motion-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+	--motion-ease-sheet: cubic-bezier(0.2, 0.83, 0.26, 1);
+
+	/*
+	 * Semantic radius tokens (concentric rule: outer = inner + padding).
+	 * Exposed as runtime CSS variables and mirrored in @theme below.
+	 */
+	--radius-mark: 2px;
+	--radius-chip: 4px;
+	--radius-item: 6px;
+	--radius-menu: 10px;
+	--radius-card: calc(var(--radius) * 1.4);
+	--radius-dialog: calc(var(--radius) * 1.8);
+	--radius-sheet: 1.5rem;
+
+	/* Layering scale (PDF page-local layers stay isolated at 1–8). */
+	--z-sticky: 10;
+	--z-panel: 20;
+	--z-header: 30;
+	--z-scrim: 40;
+	--z-popover: 50;
+	--z-modal: 60;
+	--z-toast: 1000;
+	--z-drag: 1100;
+	--z-peek: 1200;
 
 	/*
 	 * Elevation ladder. Light mode keeps shadows cool and barely visible at
@@ -409,6 +384,22 @@
 	--agentero-shadow-dialog:
 		0 2px 4px oklch(0 0 0 / 0.04), 0 24px 64px -16px oklch(0 0 0 / 0.28),
 		0 8px 24px -8px oklch(0 0 0 / 0.1);
+	--agentero-shadow-scroll-edge: 0 1px 0 0
+		color-mix(in oklch, var(--border) 55%, transparent);
+	--shadow-raised: var(--agentero-shadow-raised);
+	--shadow-overlay: var(--agentero-shadow-overlay);
+	--shadow-dialog: var(--agentero-shadow-dialog);
+	--shadow-scroll-edge: var(--agentero-shadow-scroll-edge);
+}
+
+@theme {
+	--radius-mark: 2px;
+	--radius-chip: 4px;
+	--radius-item: 6px;
+	--radius-menu: 10px;
+	--radius-card: calc(var(--radius) * 1.4);
+	--radius-dialog: calc(var(--radius) * 1.8);
+	--radius-sheet: 1.5rem;
 }
 
 @theme inline {
@@ -418,6 +409,7 @@
 	/*
 	 * Apple UI type scale at 16px rem root (Windows-safe rem, not px).
 	 * Hierarchy is size + leading + tracking as a set (WWDC typography):
+	 *   micro   10 → tight badge/kbd caps, +tracking
 	 *   caption 11 → slight +tracking, open leading
 	 *   callout 12 → slight +tracking
 	 *   body    13 → tracking ~0, comfortable leading
@@ -426,6 +418,9 @@
 	 * Weight stays on utilities (medium/semibold) — do not bake weight into
 	 * size tokens or every `text-base` cell becomes bold.
 	 */
+	--text-micro: 0.625rem;
+	--text-micro--line-height: 1.25;
+	--text-micro--letter-spacing: 0.02em;
 	--text-caption: 0.6875rem;
 	--text-caption--line-height: 1.35;
 	--text-caption--letter-spacing: 0.012em;
@@ -448,6 +443,9 @@
 	--tracking-wide: 0.012em;
 	--tracking-wider: 0.03em;
 	--tracking-widest: 0.08em;
+	--tracking-label: 0.012em;
+	--tracking-caps: 0.04em;
+	--tracking-shortcut: 0.025em;
 	/* Emphasize with medium/semibold; avoid bold 700 in chrome. */
 	--font-weight-medium: 510;
 	--font-weight-semibold: 590;
@@ -469,13 +467,23 @@
 	--color-input: var(--input);
 	--color-border: var(--border);
 	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
 	/*
 	 * Semantic status colors. UI theme presets only carry the shadcn token set,
 	 * so success / warning stay app-level and keep their meaning across presets
 	 * instead of being frozen emerald / amber utilities.
 	 */
 	--color-success: var(--success);
+	--color-success-surface: var(--success-surface);
+	--color-success-border: var(--success-border);
+	--color-success-ink: var(--success-ink);
 	--color-warning: var(--warning);
+	--color-warning-surface: var(--warning-surface);
+	--color-warning-border: var(--warning-border);
+	--color-warning-ink: var(--warning-ink);
+	--color-destructive-surface: var(--destructive-surface);
+	--color-destructive-border: var(--destructive-border);
+	--color-destructive-ink: var(--destructive-ink);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);
@@ -500,7 +508,11 @@
 	--shadow-raised: var(--agentero-shadow-raised);
 	--shadow-overlay: var(--agentero-shadow-overlay);
 	--shadow-dialog: var(--agentero-shadow-dialog);
+	--shadow-scroll-edge: var(--agentero-shadow-scroll-edge);
 	--color-brand: var(--brand);
+	--color-brand-surface: var(--brand-surface);
+	--color-brand-border: var(--brand-border);
+	--color-brand-ink: var(--brand-ink);
 	--color-highlight: var(--highlight);
 	/*
 	 * Built-in neutral ink. tweakcn themes restyle --primary / --ring; image
@@ -534,6 +546,7 @@
 	--accent: oklch(0.952 0.008 260);
 	--accent-foreground: oklch(0.25 0.012 260);
 	--destructive: oklch(0.577 0.245 27.325);
+	--destructive-foreground: oklch(0.99 0.001 260);
 	--success: oklch(0.58 0.14 158);
 	--warning: oklch(0.6 0.15 68);
 	/* Hairlines clear the near-white canvas without becoming ink lines. */
@@ -557,6 +570,42 @@
 	--sidebar-ring: oklch(0.62 0.02 260);
 	--brand: oklch(0.623 0.214 259.815);
 	--highlight: oklch(0.852 0.199 91.936);
+	/* App-level semantic status helpers (derived from base vars, tweakcn-safe). */
+	--success-surface: color-mix(in oklch, var(--success) 12%, transparent);
+	--success-border: color-mix(in oklch, var(--success) 28%, transparent);
+	--success-ink: color-mix(in oklch, var(--success) 82%, var(--foreground));
+	--warning-surface: color-mix(in oklch, var(--warning) 12%, transparent);
+	--warning-border: color-mix(in oklch, var(--warning) 28%, transparent);
+	--warning-ink: color-mix(in oklch, var(--warning) 82%, var(--foreground));
+	--destructive-surface: color-mix(
+		in oklch,
+		var(--destructive) 12%,
+		transparent
+	);
+	--destructive-border: color-mix(
+		in oklch,
+		var(--destructive) 28%,
+		transparent
+	);
+	--destructive-ink: color-mix(
+		in oklch,
+		var(--destructive) 82%,
+		var(--foreground)
+	);
+	--brand-surface: color-mix(in oklch, var(--brand) 12%, transparent);
+	--brand-border: color-mix(in oklch, var(--brand) 28%, transparent);
+	--brand-ink: color-mix(in oklch, var(--brand) 82%, var(--foreground));
+	/* App-level translucent surfaces, hairlines, specular edges, and scrim. */
+	--surface-header: color-mix(in oklch, var(--background) 78%, transparent);
+	--surface-sidebar-glass: color-mix(in oklch, var(--sidebar) 80%, transparent);
+	--surface-card-inset: color-mix(in oklch, var(--card) 82%, transparent);
+	--surface-popover-glass: color-mix(in oklch, var(--popover) 88%, transparent);
+	--surface-dock-glass: color-mix(in oklch, var(--popover) 84%, transparent);
+	--surface-scrim: oklch(0 0 0 / 0.2);
+	--hairline: color-mix(in oklch, var(--border) 60%, transparent);
+	--hairline-strong: color-mix(in oklch, var(--border) 80%, transparent);
+	--hairline-ring: color-mix(in oklch, var(--foreground) 9%, transparent);
+	--specular-edge: oklch(1 0 0 / 0.55);
 	/* User messages need one material step over the canvas: at muted (0.962)
 	   the bubble dissolves into the near-white page. */
 	--bubble-user-bg: oklch(0.925 0.006 260);
@@ -588,6 +637,7 @@
 	--accent: oklch(0.27 0.01 260);
 	--accent-foreground: oklch(0.98 0.004 260);
 	--destructive: oklch(0.704 0.191 22.216);
+	--destructive-foreground: oklch(0.99 0.001 260);
 	--success: oklch(0.8 0.14 158);
 	--warning: oklch(0.82 0.13 76);
 	--border: oklch(0.98 0.004 260 / 12%);
@@ -608,6 +658,16 @@
 	--sidebar-ring: oklch(0.58 0.02 260);
 	--brand: oklch(0.707 0.165 254.624);
 	--highlight: oklch(0.852 0.199 91.936);
+	--success-ink: var(--success);
+	--warning-ink: var(--warning);
+	--destructive-ink: var(--destructive);
+	--brand-ink: var(--brand);
+	--surface-card-inset: color-mix(in oklch, var(--card) 72%, transparent);
+	--surface-popover-glass: color-mix(in oklch, var(--popover) 82%, transparent);
+	--surface-dock-glass: color-mix(in oklch, var(--popover) 80%, transparent);
+	--surface-scrim: oklch(0 0 0 / 0.42);
+	--hairline-ring: oklch(1 0 0 / 0.1);
+	--specular-edge: oklch(1 0 0 / 0.12);
 	--bubble-user-bg: oklch(0.255 0.008 260);
 	--bubble-user-border: oklch(0.98 0.004 260 / 12%);
 	--composer-token-ink: color-mix(
@@ -795,28 +855,6 @@
 [data-paper="dark"] {
 	--pdf-paper-ink: oklch(0.94 0.006 260);
 	--pdf-mark-blend: screen;
-}
-/* A high-contrast preference raises mark weight; it never adds a second hue. */
-@media (prefers-contrast: more) {
-	[data-paper] {
-		--pdf-mark-hover-fill: color-mix(
-			in oklch,
-			var(--pdf-paper-ink) 14%,
-			transparent
-		);
-		--pdf-mark-hover-alpha: 14%;
-		--pdf-mark-selection-alpha: 38%;
-		--pdf-mark-frame-edge: color-mix(
-			in oklch,
-			var(--pdf-paper-ink) 70%,
-			transparent
-		);
-		--pdf-mark-pinned-edge: color-mix(
-			in oklch,
-			var(--pdf-paper-ink) 88%,
-			transparent
-		);
-	}
 }
 /* Blend one translucent layer, even where saved translation spans overlap. */
 .pdf-translation-source-tint {
@@ -1020,20 +1058,20 @@
  * of the UI theme, so the same mark reads on white and on inverted dark paper.
  */
 .pdf-mark-citation-region {
-	border: 1px solid color-mix(in oklch, #fbbf24 45%, transparent);
-	background: color-mix(in oklch, #fde68a 20%, transparent);
+	border: 1px solid color-mix(in oklch, var(--warning) 45%, transparent);
+	background: color-mix(in oklch, var(--warning) 16%, transparent);
 }
 [data-paper="dark"] .pdf-mark-citation-region {
-	border-color: color-mix(in oklch, #fbbf24 55%, transparent);
-	background: color-mix(in oklch, #fde68a 14%, transparent);
+	border-color: color-mix(in oklch, var(--warning) 55%, transparent);
+	background: color-mix(in oklch, var(--warning) 14%, transparent);
 }
 .pdf-mark-citation-flash {
-	border: 1px solid color-mix(in oklch, #fbbf24 90%, transparent);
-	background: color-mix(in oklch, #fde68a 55%, transparent);
-	box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
+	border: 1px solid color-mix(in oklch, var(--warning) 90%, transparent);
+	background: color-mix(in oklch, var(--warning) 42%, transparent);
+	box-shadow: 0 0 0 1px color-mix(in oklch, var(--warning) 55%, transparent);
 }
 [data-paper="dark"] .pdf-mark-citation-flash {
-	background: color-mix(in oklch, #fde68a 40%, transparent);
+	background: color-mix(in oklch, var(--warning) 36%, transparent);
 }
 /* Hairline around a focused layout region; the colour that separates it from
  * paper depends on the paper, not on `.dark`. */
@@ -1072,10 +1110,10 @@
 	color: color-mix(in oklch, var(--pdf-paper-ink) 70%, transparent);
 }
 .pdf-translation-retry {
-	color: #d97706;
+	color: color-mix(in oklch, var(--warning) 75%, var(--pdf-paper-ink));
 }
 [data-paper="dark"] .pdf-translation-retry {
-	color: #fbbf24;
+	color: color-mix(in oklch, var(--warning) 78%, var(--pdf-paper-ink));
 }
 .pdf-translation-retry:hover {
 	background: color-mix(in oklch, var(--pdf-paper-ink) 10%, transparent);
@@ -1173,103 +1211,6 @@
 }
 
 /*
- * PDF bottom-bar zoom slider: muted gray at rest, brand accent on hover /
- * focus / drag so the control stays quiet until the pointer engages it.
- * Use --brand (chromatic) rather than --primary (near black/white neutrals).
- */
-.pdf-zoom-slider {
-	-webkit-appearance: none;
-	appearance: none;
-	width: 4.25rem;
-	height: 1.25rem;
-	margin: 0;
-	background: transparent;
-	cursor: default;
-	accent-color: var(--muted-foreground);
-}
-
-.pdf-zoom-slider:hover,
-.pdf-zoom-slider:focus-visible,
-.pdf-zoom-slider:active {
-	accent-color: var(--brand);
-}
-
-.pdf-zoom-slider:focus {
-	outline: none;
-}
-
-.pdf-zoom-slider:focus-visible {
-	outline: 1px solid var(--brand);
-	outline-offset: 2px;
-	border-radius: 999px;
-}
-
-.pdf-zoom-slider::-webkit-slider-runnable-track {
-	height: 0.2rem;
-	border-radius: 999px;
-	background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
-}
-
-.pdf-zoom-slider:hover::-webkit-slider-runnable-track,
-.pdf-zoom-slider:focus-visible::-webkit-slider-runnable-track,
-.pdf-zoom-slider:active::-webkit-slider-runnable-track {
-	background: color-mix(in oklch, var(--brand) 45%, transparent);
-}
-
-.pdf-zoom-slider::-webkit-slider-thumb {
-	-webkit-appearance: none;
-	appearance: none;
-	width: 0.75rem;
-	height: 0.75rem;
-	margin-top: -0.275rem;
-	border-radius: 999px;
-	border: none;
-	background: var(--muted-foreground);
-	box-shadow: 0 0 0 1px color-mix(in oklch, var(--background) 70%, transparent);
-	transition:
-		background-color 120ms ease,
-		box-shadow 120ms ease;
-}
-
-.pdf-zoom-slider:hover::-webkit-slider-thumb,
-.pdf-zoom-slider:focus-visible::-webkit-slider-thumb,
-.pdf-zoom-slider:active::-webkit-slider-thumb {
-	background: var(--brand);
-	box-shadow: 0 0 0 1px color-mix(in oklch, var(--brand) 35%, transparent);
-}
-
-.pdf-zoom-slider::-moz-range-track {
-	height: 0.2rem;
-	border-radius: 999px;
-	background: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
-}
-
-.pdf-zoom-slider:hover::-moz-range-track,
-.pdf-zoom-slider:focus-visible::-moz-range-track,
-.pdf-zoom-slider:active::-moz-range-track {
-	background: color-mix(in oklch, var(--brand) 45%, transparent);
-}
-
-.pdf-zoom-slider::-moz-range-thumb {
-	width: 0.75rem;
-	height: 0.75rem;
-	border: none;
-	border-radius: 999px;
-	background: var(--muted-foreground);
-	box-shadow: 0 0 0 1px color-mix(in oklch, var(--background) 70%, transparent);
-	transition:
-		background-color 120ms ease,
-		box-shadow 120ms ease;
-}
-
-.pdf-zoom-slider:hover::-moz-range-thumb,
-.pdf-zoom-slider:focus-visible::-moz-range-thumb,
-.pdf-zoom-slider:active::-moz-range-thumb {
-	background: var(--brand);
-	box-shadow: 0 0 0 1px color-mix(in oklch, var(--brand) 35%, transparent);
-}
-
-/*
  * Auto-hiding pane scrollbars: hidden by default, shown while scrolling or on
  * hover so content bounds stay clean when idle.
  */
@@ -1279,20 +1220,33 @@
 	overscroll-behavior: contain;
 }
 
-.mobile-shell {
+:is(.mobile-shell, .mobile-viewport) {
 	--mobile-safe-top: env(safe-area-inset-top, 0px);
 	--mobile-safe-right: env(safe-area-inset-right, 0px);
 	--mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
 	--mobile-safe-left: env(safe-area-inset-left, 0px);
+}
+
+.mobile-shell {
 	--mobile-header-height: calc(var(--spacing) * 16 + var(--mobile-safe-top));
 }
 
 /* MainActivity already insets the Android Tauri WebView. */
-.mobile-shell[data-native-safe-area] {
+.mobile-shell[data-native-safe-area],
+body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
 	--mobile-safe-top: 0px;
 	--mobile-safe-right: 0px;
 	--mobile-safe-bottom: 0px;
 	--mobile-safe-left: 0px;
+}
+
+/* Mobile typography scale overrides (moved from mobile/mobile.css). */
+:is(.mobile-shell, .mobile-panel) {
+	--text-sm: 0.875rem;
+	--text-base: 1rem;
+	--text-base--line-height: 1.4;
+	font-optical-sizing: auto;
+	-webkit-tap-highlight-color: transparent;
 }
 
 @media (max-width: 767px) {
@@ -2014,7 +1968,7 @@ body.agentero-dockview-dragging * {
 ::highlight(agentero-context-selection),
 ::highlight(agentero-annotation-selection),
 ::highlight(agentero-annotation-navigation) {
-	background-color: #3b82f650;
+	background-color: color-mix(in oklch, var(--brand) 31%, transparent);
 }
 
 /*
@@ -2049,73 +2003,248 @@ body.agentero-dockview-dragging * {
 }
 
 /*
- * Apple-design translucent materials, tactile press response, and optical
- * helpers for Agent surfaces (respecting reduced-motion / reduced-transparency
- * / high-contrast system preferences).
+ * Feature design-language tokens consolidated from lazy stylesheets.
+ *
+ * 1. Citation / paper graph year scale (moved from graph/graph.css).
+ * 2. Bilingual reader paper-ink palette (moved from viewer/pdf/reader/reader.css);
+ *    kept independent of UI theme presets because paper tone is per-paper.
  */
-.apple-glass-bar {
-	background-color: color-mix(in oklch, var(--sidebar) 78%, transparent);
-	backdrop-filter: blur(20px) saturate(180%);
-	-webkit-backdrop-filter: blur(20px) saturate(180%);
-	box-shadow: inset 0 -0.5px 0
-		color-mix(in oklch, var(--foreground) 8%, transparent);
+.paper-graph {
+	--map-new: color-mix(in oklab, var(--primary) 65%, var(--foreground));
+	--map-old: color-mix(in oklab, var(--map-new) 38%, var(--background));
+	--map-path: var(--foreground);
+	--map-origin: var(--map-new);
 }
 
-.apple-glass-footer {
-	background-color: color-mix(in oklch, var(--sidebar) 80%, transparent);
-	backdrop-filter: blur(20px) saturate(180%);
-	-webkit-backdrop-filter: blur(20px) saturate(180%);
-	box-shadow: inset 0 0.5px 0
-		color-mix(in oklch, var(--foreground) 8%, transparent);
+/* Keep the year scale readable even with pastel or very dark theme colors. */
+@supports (color: oklch(from red l c h)) {
+	.paper-graph {
+		--map-tone: 0.44;
+		--map-new: oklch(from var(--primary) var(--map-tone) min(0.15, c * 8) h);
+		--map-origin: oklch(from var(--primary) var(--map-tone) 0.15 calc(h + 90));
+	}
+
+	.dark .paper-graph {
+		--map-tone: 0.84;
+	}
 }
 
-.apple-glass-popover {
-	background-color: color-mix(in oklch, var(--popover) 86%, transparent);
-	backdrop-filter: blur(24px) saturate(185%);
-	-webkit-backdrop-filter: blur(24px) saturate(185%);
-	box-shadow:
-		inset 0 0.5px 0 oklch(1 0 0 / 0.55),
-		var(--agentero-shadow-overlay);
+.bilingual-reader {
+	--reader-ink: #222326;
+	--reader-muted: #656970;
+	--reader-line: rgb(30 35 45 / 13%);
+	--reader-accent: #2967ad;
+	--reader-hover-alpha: 8%;
+	--reader-selection-alpha: 28%;
 }
 
-.dark .apple-glass-popover {
-	background-color: color-mix(in oklch, var(--popover) 82%, transparent);
-	box-shadow:
-		inset 0 0.5px 0 oklch(1 0 0 / 0.12),
-		var(--agentero-shadow-overlay);
+.bilingual-reader[data-tone="dark"] {
+	--reader-ink: #edecef;
+	--reader-muted: #b0b1b7;
+	--reader-line: rgb(255 255 255 / 16%);
+	--reader-accent: #9ec6ff;
 }
 
-.apple-glass-dock {
-	background-color: color-mix(in oklch, var(--popover) 84%, transparent);
-	backdrop-filter: blur(28px) saturate(190%);
-	-webkit-backdrop-filter: blur(28px) saturate(190%);
-	box-shadow:
-		inset 0 0.5px 0 oklch(1 0 0 / 0.6),
-		0 0 0 0.5px color-mix(in oklch, var(--foreground) 10%, transparent),
-		var(--agentero-shadow-overlay);
-}
+/*
+ * Apple-design translucent materials, card surfaces, controls, and tactile
+ * press helpers. Placed in @layer components so Tailwind utilities can still
+ * override spacing, radius, ring, or background when explicitly requested.
+ */
+@layer components {
+	.apple-glass-bar {
+		background-color: var(--surface-sidebar-glass);
+		backdrop-filter: blur(20px) saturate(180%);
+		-webkit-backdrop-filter: blur(20px) saturate(180%);
+		box-shadow: inset 0 -0.5px 0 var(--hairline-ring);
+	}
 
-.dark .apple-glass-dock {
-	background-color: color-mix(in oklch, var(--popover) 80%, transparent);
-	box-shadow:
-		inset 0 0.5px 0 oklch(1 0 0 / 0.14),
-		0 0 0 0.5px oklch(1 0 0 / 0.1),
-		var(--agentero-shadow-overlay);
-}
+	.apple-glass-footer {
+		background-color: var(--surface-sidebar-glass);
+		backdrop-filter: blur(20px) saturate(180%);
+		-webkit-backdrop-filter: blur(20px) saturate(180%);
+		box-shadow: inset 0 0.5px 0 var(--hairline-ring);
+	}
 
-.apple-surface-card {
-	background-color: color-mix(in oklch, var(--card) 82%, transparent);
-	box-shadow:
-		inset 0 0 0 0.5px color-mix(in oklch, var(--foreground) 9%, transparent),
-		var(--agentero-shadow-raised);
-}
+	.apple-glass-popover {
+		background-color: var(--surface-popover-glass);
+		backdrop-filter: blur(24px) saturate(185%);
+		-webkit-backdrop-filter: blur(24px) saturate(185%);
+		box-shadow:
+			inset 0 0.5px 0 var(--specular-edge),
+			0 0 0 0.5px var(--hairline-ring),
+			var(--agentero-shadow-overlay);
+	}
 
-.dark .apple-surface-card {
-	background-color: color-mix(in oklch, var(--card) 72%, transparent);
-	box-shadow:
-		inset 0 0.5px 0 oklch(1 0 0 / 0.08),
-		inset 0 0 0 0.5px oklch(1 0 0 / 0.09),
-		var(--agentero-shadow-raised);
+	.apple-glass-dock {
+		background-color: var(--surface-dock-glass);
+		backdrop-filter: blur(28px) saturate(190%);
+		-webkit-backdrop-filter: blur(28px) saturate(190%);
+		box-shadow:
+			inset 0 0.5px 0 var(--specular-edge),
+			0 0 0 0.5px var(--hairline-ring),
+			var(--agentero-shadow-overlay);
+	}
+
+	.apple-surface-card {
+		background-color: var(--surface-card-inset);
+		box-shadow:
+			inset 0 0.5px 0 var(--specular-edge),
+			inset 0 0 0 0.5px var(--hairline-ring),
+			var(--agentero-shadow-raised);
+	}
+
+	.apple-card-surface {
+		background-color: var(--card);
+		border-radius: var(--radius-card);
+		box-shadow:
+			0 0 0 1px var(--hairline-ring),
+			var(--agentero-shadow-raised);
+	}
+
+	.apple-card-interactive {
+		background-color: var(--card);
+		border-radius: var(--radius-card);
+		box-shadow:
+			0 0 0 1px var(--hairline-ring),
+			var(--agentero-shadow-raised);
+		transition:
+			transform var(--motion-duration-micro) var(--motion-ease-out),
+			box-shadow var(--motion-duration-fast) var(--motion-ease-out),
+			background-color var(--motion-duration-fast) var(--motion-ease-out);
+	}
+
+	.apple-card-interactive:hover {
+		box-shadow:
+			0 0 0 1px color-mix(in oklch, var(--foreground) 14%, transparent),
+			var(--agentero-shadow-overlay);
+	}
+
+	.apple-card-interactive:focus-visible {
+		outline: none;
+		box-shadow:
+			0 0 0 2px color-mix(in oklch, var(--ring) 45%, transparent),
+			var(--agentero-shadow-raised);
+	}
+
+	.apple-card-interactive:active:not(:disabled):not([aria-disabled="true"]) {
+		transform: scale(0.985);
+	}
+
+	/*
+	 * Quiet neutral Apple-style range slider (Settings appearance & similar
+	 * controls). Avoids jarring OS-default blue tracks and thumbs.
+	 */
+	.apple-range {
+		-webkit-appearance: none;
+		appearance: none;
+		height: 1.25rem;
+		margin: 0;
+		background: transparent;
+		cursor: default;
+		accent-color: var(--foreground);
+	}
+
+	.apple-range:focus {
+		outline: none;
+	}
+
+	.apple-range:focus-visible {
+		outline: 2px solid color-mix(in oklch, var(--ring) 45%, transparent);
+		outline-offset: 2px;
+		border-radius: 999px;
+	}
+
+	.apple-range::-webkit-slider-runnable-track {
+		height: 0.25rem;
+		border-radius: 999px;
+		background: color-mix(in oklch, var(--foreground) 14%, transparent);
+		transition: background-color var(--motion-duration-fast)
+			var(--motion-ease-out);
+	}
+
+	.apple-range:hover::-webkit-slider-runnable-track,
+	.apple-range:active::-webkit-slider-runnable-track {
+		background: color-mix(in oklch, var(--foreground) 20%, transparent);
+	}
+
+	.apple-range::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		appearance: none;
+		width: 0.875rem;
+		height: 0.875rem;
+		margin-top: -0.3125rem;
+		border-radius: 999px;
+		border: none;
+		background: var(--card);
+		box-shadow:
+			0 0 0 0.5px var(--hairline-ring),
+			var(--agentero-shadow-raised);
+		transition:
+			transform var(--motion-duration-micro) var(--motion-ease-out),
+			box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+	}
+
+	.dark .apple-range::-webkit-slider-thumb {
+		background: var(--foreground);
+	}
+
+	.apple-range:hover::-webkit-slider-thumb,
+	.apple-range:active::-webkit-slider-thumb {
+		box-shadow:
+			0 0 0 0.5px color-mix(in oklch, var(--foreground) 18%, transparent),
+			var(--agentero-shadow-overlay);
+	}
+
+	.apple-range:active::-webkit-slider-thumb {
+		transform: scale(0.94);
+	}
+
+	.apple-range::-moz-range-track {
+		height: 0.25rem;
+		border-radius: 999px;
+		background: color-mix(in oklch, var(--foreground) 14%, transparent);
+		transition: background-color var(--motion-duration-fast)
+			var(--motion-ease-out);
+	}
+
+	.apple-range:hover::-moz-range-track,
+	.apple-range:active::-moz-range-track {
+		background: color-mix(in oklch, var(--foreground) 20%, transparent);
+	}
+
+	.apple-range::-moz-range-thumb {
+		width: 0.875rem;
+		height: 0.875rem;
+		border: none;
+		border-radius: 999px;
+		background: var(--card);
+		box-shadow:
+			0 0 0 0.5px var(--hairline-ring),
+			var(--agentero-shadow-raised);
+		transition:
+			transform var(--motion-duration-micro) var(--motion-ease-out),
+			box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+	}
+
+	.dark .apple-range::-moz-range-thumb {
+		background: var(--foreground);
+	}
+
+	.apple-range:hover::-moz-range-thumb,
+	.apple-range:active::-moz-range-thumb {
+		box-shadow:
+			0 0 0 0.5px color-mix(in oklch, var(--foreground) 18%, transparent),
+			var(--agentero-shadow-overlay);
+	}
+
+	.apple-range:active::-moz-range-thumb {
+		transform: scale(0.94);
+	}
+
+	.apple-range:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
 }
 
 .apple-press {
@@ -2180,13 +2309,56 @@ body.agentero-dockview-dragging * {
 @media (prefers-reduced-motion: reduce) {
 	.apple-press,
 	.apple-press:active:not(:disabled),
-	.apple-press.apple-press-soft:active:not(:disabled) {
+	.apple-press.apple-press-soft:active:not(:disabled),
+	.apple-card-interactive,
+	.apple-card-interactive:active:not(:disabled):not([aria-disabled="true"]),
+	.apple-range::-webkit-slider-thumb,
+	.apple-range::-moz-range-thumb {
 		transition: none;
 		transform: none;
 	}
 }
 
+/*
+ * Consolidated reduced-transparency fallback: freeze translucent surfaces to
+ * solid theme colors and drop backdrop blur across chrome, popovers, dialogs,
+ * docks, pills, and floating menus.
+ */
 @media (prefers-reduced-transparency: reduce) {
+	:root {
+		--surface-header: var(--background);
+		--surface-sidebar-glass: var(--sidebar);
+		--surface-card-inset: var(--card);
+		--surface-popover-glass: var(--popover);
+		--surface-dock-glass: var(--popover);
+		--surface-scrim: oklch(0 0 0 / 0.55);
+	}
+	[data-titlebar],
+	[data-pdf-chrome] {
+		background-color: var(--background);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	[data-settings-titlebar],
+	[data-settings-sidebar] {
+		background-color: var(--sidebar);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	[data-library-header] {
+		background-color: var(--background);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		box-shadow: none;
+		border-bottom-width: 1px;
+	}
+	[data-plaza-header] {
+		background-color: var(--background);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		box-shadow: none;
+		border-bottom: 1px solid var(--border);
+	}
 	.apple-glass-bar,
 	.apple-glass-footer {
 		background-color: var(--sidebar);
@@ -2194,22 +2366,110 @@ body.agentero-dockview-dragging * {
 		-webkit-backdrop-filter: none;
 	}
 	.apple-glass-popover,
-	.apple-glass-dock {
+	.apple-glass-dock,
+	[data-viewport-floating],
+	[data-slot="selection-pill"] {
+		background-color: var(--popover);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	.apple-surface-card,
+	.apple-card-surface,
+	.apple-card-interactive {
+		background-color: var(--card);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	[data-slot="dialog-overlay"] {
+		background-color: var(--surface-scrim);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	[data-slot="dialog-content"] {
 		background-color: var(--popover);
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;
 	}
 }
 
+/*
+ * Consolidated high-contrast fallback: strengthen structural edges, hairline
+ * rings, paper mark weights, mobile controls, and floating surfaces.
+ */
 @media (prefers-contrast: more) {
+	:root {
+		--border: oklch(0.78 0.012 260);
+		--sidebar-border: oklch(0.78 0.012 260);
+		--input: oklch(0.78 0.012 260);
+		--hairline-ring: var(--border);
+		--surface-scrim: oklch(0 0 0 / 0.55);
+	}
+	.dark {
+		--border: oklch(0.98 0.004 260 / 28%);
+		--sidebar-border: oklch(0.98 0.004 260 / 28%);
+		--input: oklch(0.98 0.004 260 / 32%);
+		--hairline-ring: var(--border);
+	}
+	[data-settings-sidebar] {
+		border-right-color: var(--sidebar-border);
+	}
+	/* A high-contrast preference raises mark weight; it never adds a second hue. */
+	[data-paper] {
+		--pdf-mark-hover-fill: color-mix(
+			in oklch,
+			var(--pdf-paper-ink) 14%,
+			transparent
+		);
+		--pdf-mark-hover-alpha: 14%;
+		--pdf-mark-selection-alpha: 38%;
+		--pdf-mark-frame-edge: color-mix(
+			in oklch,
+			var(--pdf-paper-ink) 70%,
+			transparent
+		);
+		--pdf-mark-pinned-edge: color-mix(
+			in oklch,
+			var(--pdf-paper-ink) 88%,
+			transparent
+		);
+	}
+	.bilingual-reader {
+		--reader-hover-alpha: 14%;
+		--reader-selection-alpha: 38%;
+	}
+	:is(.mobile-shell, .mobile-panel) {
+		--muted-foreground: var(--foreground);
+		--border: var(--foreground);
+	}
+	.mobile-panel {
+		outline: 1px solid var(--foreground);
+	}
 	.apple-glass-bar,
 	.apple-glass-footer,
 	.apple-glass-popover,
-	.apple-glass-dock {
+	.apple-glass-dock,
+	.apple-surface-card,
+	.apple-card-surface,
+	.apple-card-interactive,
+	[data-viewport-floating],
+	[data-slot="selection-pill"] {
 		background-color: var(--popover);
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;
 		box-shadow: inset 0 0 0 1px var(--border);
+	}
+	.apple-surface-card,
+	.apple-card-surface,
+	.apple-card-interactive {
+		background-color: var(--card);
+	}
+	[data-slot="dialog-content"] {
+		background-color: var(--popover);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		box-shadow:
+			0 0 0 1px var(--border),
+			var(--agentero-shadow-dialog);
 	}
 }
 

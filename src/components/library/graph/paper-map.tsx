@@ -117,7 +117,7 @@ export function PaperMap({
 					orientation={showMinimap ? "vertical" : "horizontal"}
 				/>
 			</div>
-			<div className="pointer-events-none absolute bottom-3 left-2 hidden items-center gap-1 text-[10px] text-muted-foreground @min-[480px]:flex">
+			<div className="pointer-events-none absolute bottom-3 left-2 hidden items-center gap-1 text-micro text-muted-foreground @min-[480px]:flex">
 				<span className="hidden @min-[440px]:inline">● {t("cited")}</span>
 				{years.length > 1 && (
 					<>

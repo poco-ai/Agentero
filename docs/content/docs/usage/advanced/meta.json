@@ -2,5 +2,5 @@
 	"title": "进阶与外部工具",
 	"collapsible": true,
 	"defaultOpen": false,
-	"pages": ["campus-access", "remote-experiments", "cli", "mcp", "word"]
+	"pages": ["campus-access", "cli", "mcp", "word"]
 }

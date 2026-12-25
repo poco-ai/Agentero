@@ -1,30 +1,11 @@
-/* Drawers are portaled outside the mobile shell. Keep safe areas and
-   interaction styles local to these two surfaces. */
+/* Drawers are portaled outside the mobile shell. Safe areas and token
+   overrides live in src/index.css; keep only drawer layout and motion here. */
 .mobile-viewport {
-	--mobile-safe-top: env(safe-area-inset-top, 0px);
-	--mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
-	--mobile-safe-left: env(safe-area-inset-left, 0px);
-	--mobile-safe-right: env(safe-area-inset-right, 0px);
 	position: fixed;
 	inset: 0;
 	z-index: 51;
 	display: flex;
 	justify-content: center;
-}
-
-body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
-	--mobile-safe-top: 0px;
-	--mobile-safe-bottom: 0px;
-	--mobile-safe-left: 0px;
-	--mobile-safe-right: 0px;
-}
-
-:is(.mobile-shell, .mobile-panel) {
-	--text-sm: 0.875rem;
-	--text-base: 1rem;
-	--text-base--line-height: 1.4;
-	font-optical-sizing: auto;
-	-webkit-tap-highlight-color: transparent;
 }
 
 :is(.mobile-shell, .mobile-panel) :is(input, textarea, select) {
@@ -47,7 +28,7 @@ body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
 	position: fixed;
 	inset: 0;
 	z-index: 50;
-	background: rgb(4 10 22 / 34%);
+	background: var(--surface-scrim);
 	opacity: calc(1 - var(--drawer-swipe-progress, 0));
 	transition: opacity 180ms ease-out;
 }
@@ -67,8 +48,9 @@ body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
 		var(--drawer-swipe-movement-y, 0px),
 		0
 	);
-	transition: transform calc(310ms * var(--drawer-swipe-strength, 1))
-		cubic-bezier(0.2, 0.83, 0.26, 1);
+	transition: transform
+		calc(var(--motion-duration-slow) * var(--drawer-swipe-strength, 1))
+		var(--motion-ease-sheet);
 }
 
 .mobile-sheet {
@@ -76,7 +58,7 @@ body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
 	width: min(100%, 32rem);
 	padding-inline: var(--mobile-safe-left) var(--mobile-safe-right);
 	max-height: calc(94dvh - var(--mobile-safe-top));
-	border-radius: 1.5rem 1.5rem 0 0;
+	border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
 }
 
 .mobile-sheet-full {
@@ -87,7 +69,7 @@ body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
 @media (min-width: 40rem) {
 	.mobile-sheet {
 		max-height: calc(100dvh - var(--mobile-safe-top) - 2.5rem);
-		border-radius: 1.5rem;
+		border-radius: var(--radius-sheet);
 	}
 	.mobile-sheet-full {
 		width: min(100%, 42rem);
@@ -111,7 +93,7 @@ body:has(.mobile-shell[data-native-safe-area]) .mobile-viewport {
 	width: min(24rem, 92vw);
 	padding-top: var(--mobile-safe-top);
 	padding-left: var(--mobile-safe-left);
-	border-radius: 0 1.5rem 1.5rem 0;
+	border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
 }
 
 .mobile-scrim:is([data-starting-style], [data-ending-style]) {
@@ -141,22 +123,6 @@ body:has(.mobile-shell) [data-sonner-toaster][data-y-position="top"] {
 	:is(.mobile-shell, .mobile-panel) button:active {
 		scale: none;
 		translate: none;
-	}
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-	.mobile-scrim {
-		background: rgb(4 10 22 / 55%);
-	}
-}
-
-@media (prefers-contrast: more) {
-	.mobile-panel {
-		outline: 1px solid var(--foreground);
-	}
-	:is(.mobile-shell, .mobile-panel) {
-		--muted-foreground: var(--foreground);
-		--border: var(--foreground);
 	}
 }
 

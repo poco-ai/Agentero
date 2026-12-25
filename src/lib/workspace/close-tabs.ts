@@ -2,7 +2,6 @@ import { notePaperFocus } from "@/lib/activity";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { closeZenWorkspace } from "@/lib/agent/zen-store";
-import { isAnyLabVirtualPath } from "@/lib/experiments/path";
 import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
@@ -175,7 +174,6 @@ function rememberClosedTabs(idsToClose: readonly string[]): void {
 					!isLibraryVirtualPath(tab.path) &&
 					!isTrashVirtualPath(tab.path) &&
 					!isZenVirtualPath(tab.path) &&
-					!isAnyLabVirtualPath(tab.path) &&
 					!isAgentDockPath(tab.path),
 			)
 			.map((tab) => ({

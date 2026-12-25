@@ -7,7 +7,6 @@ export type SettingsSection =
 	| "translate"
 	| "layout"
 	| "experimental"
-	| "doctor"
 	| "keyboard"
 	| "remote-access"
 	| "sync"

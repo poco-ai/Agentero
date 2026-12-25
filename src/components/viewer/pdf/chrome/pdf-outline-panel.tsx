@@ -1,5 +1,5 @@
 import type { PdfBookmarkObject } from "@embedpdf/models";
-import { Loader2, RotateCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -80,7 +80,7 @@ export function PdfOutlinePanel({
 				{canEdit && (
 					<div className="absolute top-2 right-2 z-10 flex items-center gap-0.5">
 						{draft?.saving ? (
-							<Loader2
+							<LoaderCircle
 								className="m-1.5 size-3.5 animate-spin motion-reduce:animate-none"
 								aria-label={t("pdf.bookmarks.saving")}
 							/>
@@ -92,7 +92,7 @@ export function PdfOutlinePanel({
 								aria-label={t("pdf.bookmarks.retry")}
 								onClick={() => void save()}
 							>
-								<RotateCw className="size-3.5" />
+								<RefreshCw className="size-3.5" />
 							</Button>
 						) : null}
 					</div>

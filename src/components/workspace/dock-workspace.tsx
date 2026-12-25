@@ -154,8 +154,7 @@ function tabPathCopyable(tab: DocTab | null): tab is DocTab {
 		tab.kind === "library" ||
 		tab.kind === "trash" ||
 		tab.kind === "plaza" ||
-		tab.kind === "zen" ||
-		tab.kind === "experiments"
+		tab.kind === "zen"
 	) {
 		return false;
 	}
@@ -1248,7 +1247,6 @@ export const DockWorkspace = memo(
 					tab.kind !== "trash" &&
 					tab.kind !== "zen" &&
 					tab.kind !== "agent" &&
-					tab.kind !== "experiments" &&
 					!isLibraryVirtualPath(tab.path) &&
 					!isTrashVirtualPath(tab.path);
 				let moveToMain: TabContextMenuOptions["moveToMain"];

@@ -7,7 +7,6 @@
 
 mod citation;
 mod doctor;
-mod harness;
 pub mod install;
 mod interaction;
 mod pi;
@@ -27,7 +26,6 @@ pub struct AgentUserAgentResponse {
 
 pub use citation::*;
 pub use doctor::*;
-pub use harness::*;
 pub use interaction::*;
 pub use pi::*;
 pub use registry::*;

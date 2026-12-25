@@ -698,11 +698,10 @@ fn plan_relocation(existing: &str, base_parent: &str) -> Option<String> {
     Some(format!("{base_parent}/{folder_id}"))
 }
 
-// Zotero snapshots predate the write lock. Keep local edits, including clears.
+// Zotero snapshots predate the write lock. Keep local custom properties, including clears.
 pub(super) fn save_existing(vault: &Path, mut record: papers::PaperRecord) -> Result<(), AppError> {
     let path = record.path.clone();
     papers::mutate_paper(vault, &path, |row| {
-        record.extra = row.extra.take();
         record.custom_props = std::mem::take(&mut row.custom_props);
         *row = record;
         Ok(())
@@ -2576,7 +2575,20 @@ mod tests {
             .at_path(flat_rel);
         papers::upsert_paper(&vault, &record).unwrap();
 
-        let edited = papers::set_remark(&vault, flat_rel, Some("local"), None).unwrap();
+        let prop = crate::features::paper::catalog::properties::create_property(
+            &vault,
+            "Note",
+            "text",
+            vec![],
+        )
+        .unwrap();
+        let edited = crate::features::paper::catalog::properties::set_paper_property(
+            &vault,
+            flat_rel,
+            &prop.id,
+            Some("local"),
+        )
+        .unwrap();
         let out = migrate_zotero(
             zotero_migrate_args(&vault, &zdir, true, false),
             |_c, _t, _p| {},
@@ -2593,9 +2605,9 @@ mod tests {
         // Folder + user content moved; old location gone.
         assert!(vault.join(new_rel).join("NOTES.md").is_file());
         assert!(!vault.join(flat_rel).exists());
-        // Catalog row rewritten to the new path.
+        // Catalog row rewritten to the new path with custom properties intact.
         let moved = papers::get_by_path(&vault, new_rel).unwrap().unwrap();
-        assert_eq!(moved.extra, edited.extra);
+        assert_eq!(moved.custom_props, edited.custom_props);
         assert!(papers::get_by_path(&vault, flat_rel).unwrap().is_none());
 
         let _ = fs::remove_dir_all(&base);

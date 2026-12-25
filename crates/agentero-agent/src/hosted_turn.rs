@@ -258,18 +258,7 @@ impl HostedTurn {
         answer: &str,
         changed_files: &[AgentTurnFileChange],
     ) -> (Vec<String>, Vec<PresentedFile>) {
-        let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
-        // The built-in Agentero Harness executes `agentero_core::ops` research
-        // tools in-process rather than over the CLI mailbox, so harvest any
-        // vault-verified `agentero://cite/…` URIs directly from the final prose.
-        for uri in agentero_harness::agent::citations::extract_prose_citations(answer) {
-            let base = uri.split_once("#excerpt=").map_or(uri.as_str(), |(b, _)| b);
-            if !usage.sources.iter().any(|s| s == base)
-                && agentero_core::features::evidence::resolve_citation(&self.vault, base).is_ok()
-            {
-                usage.sources.push(base.to_owned());
-            }
-        }
+        let usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(file) = &usage.history {
             if let Err(error) = file.write(answer, &usage.sources, &usage.artifacts, changed_files)
             {
@@ -290,46 +279,5 @@ pub fn revoke_window(label: &str, vault: Option<&Path>) {
         if turn.window_label() == label && vault.is_none_or(|v| v == turn.vault) {
             turn.revoked.store(true, Ordering::Release);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use agentero_core::features::evidence::{read as evidence_read, ReadInput};
-
-    #[test]
-    fn receipt_harvests_verified_prose_citations_and_ignores_forged() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join(".agentero")).unwrap();
-        std::fs::write(
-            dir.path().join("note.md"),
-            "# Findings\nMasked autoencoders reconstruct patches.\n",
-        )
-        .unwrap();
-
-        let ev = evidence_read(
-            dir.path(),
-            ReadInput {
-                source: "note.md".into(),
-                ..Default::default()
-            },
-            true,
-        )
-        .unwrap();
-        let real_cite = ev["evidence"][0]["cite"].as_str().unwrap().to_string();
-        let expected_base = real_cite
-            .split_once("#excerpt=")
-            .map_or(real_cite.as_str(), |(b, _)| b)
-            .to_string();
-
-        let (_tx, rx) = watch::channel(false);
-        let lease = HostedTurn::begin(dir.path(), Arc::new(RwLock::new("main".into())), rx, None);
-        let answer = format!(
-            "As shown in [note]({real_cite}), while [fake](agentero://cite/fake/forged_payload) is ignored."
-        );
-        let (sources, artifacts) = lease.0.receipt(&answer, &[]);
-        assert!(artifacts.is_empty());
-        assert_eq!(sources, vec![expected_base]);
     }
 }

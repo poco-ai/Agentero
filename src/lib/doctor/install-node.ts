@@ -1,4 +1,4 @@
-/** The Host owns the task row and cancellation. The initiating Doctor view
+/** The Host owns the task row and cancellation. The initiating Agent pane
  * also consumes package-manager progress for its inline indicator. */
 import { events } from "@/generated/bindings";
 import { doctorInstallNode, type NodeInstallResult } from "@/lib/doctor/api";
@@ -36,8 +36,7 @@ function nodeInstallActive(): boolean {
  *
  * Resolves with the Host result, or `null` when the environment is not desktop,
  * an install is already running, or the user cancelled. Callers own any
- * success / failure toast so the Doctor panel (which shows its own inline
- * notice) can stay silent.
+ * success / failure toast.
  */
 export async function installNodeInBackground(
 	onProgress?: (progress: number | null) => void,

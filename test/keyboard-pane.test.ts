@@ -73,7 +73,6 @@ function Fixture() {
 		setSettings(next);
 	};
 	return createElement(KeyboardPane, {
-		settings,
 		shortcutOverrides: settings.shortcutOverrides,
 		patch: patchSettings,
 	});
@@ -155,29 +154,6 @@ describe("editable keyboard settings", () => {
 		).toBeNull();
 		await click(button("Unbind Settings…"));
 		expect(button("Restore default for Settings…")).toBeTruthy();
-	});
-
-	it("toggles element hints without touching shortcut overrides", async () => {
-		const vim = container.querySelector(
-			"#vim-mode",
-		) as HTMLButtonElement | null;
-		if (!vim) throw new Error("Missing Vim mode switch");
-		expect(vim.getAttribute("aria-checked")).toBe("false");
-		await click(vim);
-		expect(saveSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ vimMode: true }),
-		);
-		const hint = container.querySelector(
-			"#hint-mode-enabled",
-		) as HTMLButtonElement | null;
-		if (!hint) throw new Error("Missing element hint switch");
-		expect(hint.getAttribute("aria-checked")).toBe("true");
-		await click(hint);
-		expect(saveSettings).toHaveBeenLastCalledWith(
-			expect.objectContaining({ hintModeEnabled: false }),
-		);
-		expect(storage.overrides).toEqual({});
-		expect(hint.getAttribute("aria-checked")).toBe("false");
 	});
 
 	it("filters rows by command text or a typed or pressed chord", async () => {

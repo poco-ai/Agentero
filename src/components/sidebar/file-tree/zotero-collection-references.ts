@@ -9,6 +9,8 @@ const ZOTERO_REFERENCE_PREFIX = "agentero:zotero-reference/";
 export type ZoteroCollectionReference = {
 	/** Virtual row path; never passed to filesystem operations. */
 	path: string;
+	/** Full collection path, not the visible (possibly ambiguous) leaf tag. */
+	collection: string;
 	paper: PaperLibraryRow;
 };
 
@@ -20,16 +22,34 @@ export function zoteroCollectionReferencePath(
 	return `${ZOTERO_REFERENCE_PREFIX}${encodeURIComponent(folderPath)}/${encodeURIComponent(paperPath)}`;
 }
 
-/** Resolve the real vault-relative paper path from a virtual reference row. */
-export function zoteroCollectionReferenceRelPath(path: string): string | null {
+function referenceParts(path: string) {
 	if (!path.startsWith(ZOTERO_REFERENCE_PREFIX)) return null;
-	const encoded = path.slice(ZOTERO_REFERENCE_PREFIX.length).split("/")[1];
-	if (!encoded) return null;
+	const parts = path.slice(ZOTERO_REFERENCE_PREFIX.length).split("/");
+	if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
 	try {
-		return decodeURIComponent(encoded) || null;
+		return {
+			folder: decodeURIComponent(parts[0]),
+			paper: decodeURIComponent(parts[1]),
+		};
 	} catch {
 		return null;
 	}
+}
+
+/** Resolve the real vault-relative paper path from a virtual reference row. */
+export function zoteroCollectionReferenceRelPath(path: string): string | null {
+	return referenceParts(path)?.paper ?? null;
+}
+
+/** Only offer actions on a reference still present in the current Vault. */
+export function findZoteroCollectionReference(
+	path: string,
+	references: ReadonlyMap<string, ZoteroCollectionReference[]>,
+) {
+	const parts = referenceParts(path);
+	return (
+		parts && references.get(parts.folder)?.find((ref) => ref.path === path)
+	);
 }
 
 export function isZoteroCollectionReferencePath(path: string): boolean {
@@ -96,6 +116,7 @@ export function buildZoteroCollectionReferences({
 			if (!refs.some((reference) => reference.paper.path === paper.path)) {
 				refs.push({
 					path: zoteroCollectionReferencePath(physicalFolder.path, paper.path),
+					collection,
 					paper,
 				});
 			}

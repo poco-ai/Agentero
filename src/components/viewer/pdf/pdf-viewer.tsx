@@ -155,7 +155,6 @@ import { KeyboardScrollHandler } from "@/components/viewer/pdf/viewport/keyboard
 import { PanDragHandler } from "@/components/viewer/pdf/viewport/pan-handler";
 import { PdfHistoryKeyHandler } from "@/components/viewer/pdf/viewport/pdf-history-key-handler";
 import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
-import { PdfVimKeyHandler } from "@/components/viewer/pdf/viewport/pdf-vim-key-handler";
 import { RailPeek } from "@/components/viewer/pdf/viewport/rail-peek";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
 import {
@@ -2254,14 +2253,6 @@ function PdfViewerInner({
 							hostRef={hostRef}
 						/>
 
-						<PdfVimKeyHandler
-							documentId={docId}
-							active={isActive}
-							hostRef={hostRef}
-							totalPages={totalPages}
-							onFindNext={handleFindNext}
-							onFindPrev={handleFindPrev}
-						/>
 						<PanDragHandler
 							active={isActive}
 							hostRef={hostRef}

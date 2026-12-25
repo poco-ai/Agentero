@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
-import { motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import {
 	Tooltip,
 	TooltipContent,
@@ -128,7 +128,7 @@ export function ActivityHeatmap({
 				<div className={cn("flex w-max gap-2.5", scaleClass)}>
 					<div
 						className={cn(
-							"grid grid-rows-7 text-[10px] text-muted-foreground",
+							"grid grid-rows-7 text-micro text-muted-foreground",
 							fill && FILL_RAIL_WIDTH_CLASS,
 						)}
 						style={{ paddingTop: MONTH_ROW_HEIGHT, gap: CELL_GAP }}
@@ -141,7 +141,7 @@ export function ActivityHeatmap({
 					</div>
 					<div>
 						<div
-							className="mb-1.5 grid h-4 text-[11px] text-muted-foreground"
+							className="mb-1.5 grid h-4 text-caption text-muted-foreground"
 							style={{
 								gridTemplateColumns: `repeat(${weeks}, ${CELL})`,
 								columnGap: CELL_GAP,
@@ -179,7 +179,7 @@ export function ActivityHeatmap({
 									<span
 										key={cell.date}
 										aria-hidden
-										className="rounded-[3px] bg-muted/40"
+										className="rounded-(--radius-chip) bg-muted/40"
 									/>
 								) : (
 									<Tooltip key={cell.date}>
@@ -187,7 +187,7 @@ export function ActivityHeatmap({
 											<span
 												role="img"
 												className={cn(
-													"rounded-[3px] transition-colors duration-200",
+													"rounded-(--radius-chip) transition-colors duration-200",
 													LEVEL_CLASS[cell.level],
 												)}
 												aria-label={t("activity.heatmap.cell", {
@@ -214,8 +214,7 @@ export function ActivityHeatmap({
 }
 
 /**
- * Reading / token switch as an Apple-style segmented control: one sliding
- * indicator, interruptible, and reduced-motion friendly.
+ * Reading / token switch built on the shared Apple-style SegmentedControl.
  */
 export function MetricSwitch({
 	value,
@@ -225,45 +224,17 @@ export function MetricSwitch({
 	onChange: (next: ActivityMetric) => void;
 }) {
 	const { t } = useTranslation("settings");
-	const reduceMotion = useReducedMotion();
-	const options: { value: ActivityMetric; label: string }[] = [
-		{ value: "reading", label: t("activity.metric.reading") },
-		{ value: "tokens", label: t("activity.metric.tokens") },
-	];
 	return (
-		<div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5">
-			{options.map((option) => {
-				const selected = value === option.value;
-				return (
-					<button
-						key={option.value}
-						type="button"
-						aria-pressed={selected}
-						onClick={() => onChange(option.value)}
-						className={cn(
-							"relative rounded-[7px] px-2.5 py-1 font-medium text-xs outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-							selected
-								? "text-foreground"
-								: "text-muted-foreground hover:text-foreground",
-						)}
-					>
-						{selected ? (
-							<motion.span
-								layoutId="activity-metric-indicator"
-								aria-hidden
-								className="absolute inset-0 rounded-[7px] bg-background shadow-raised"
-								transition={
-									reduceMotion
-										? { duration: 0 }
-										: { type: "spring", bounce: 0.15, duration: 0.3 }
-								}
-							/>
-						) : null}
-						<span className="relative">{option.label}</span>
-					</button>
-				);
-			})}
-		</div>
+		<SegmentedControl
+			value={value}
+			onChange={onChange}
+			size="sm"
+			layoutId="activity-metric-indicator"
+			options={[
+				{ value: "reading", label: t("activity.metric.reading") },
+				{ value: "tokens", label: t("activity.metric.tokens") },
+			]}
+		/>
 	);
 }
 
@@ -299,7 +270,7 @@ function WeekBar({
 		<div className="group flex h-full min-w-0 flex-1 items-end justify-center">
 			<div
 				className={cn(
-					"w-full max-w-7 rounded-t-[3px] transition-colors",
+					"w-full max-w-7 rounded-t-(--radius-chip) transition-colors",
 					cell.date === todayKey
 						? "bg-primary"
 						: "bg-primary/55 group-hover:bg-primary/80",
@@ -335,7 +306,7 @@ export function ActivityWeekBars({
 
 	return (
 		<div className="flex flex-col gap-2">
-			<div className="flex h-16 items-end gap-2 border-b border-border/50">
+			<div className="flex h-16 items-end gap-2 border-b border-(--hairline)">
 				{cells.map((cell, index) =>
 					cell.future ? (
 						<div key={cell.date} className="flex h-full min-w-0 flex-1" />
@@ -356,7 +327,7 @@ export function ActivityWeekBars({
 					<span
 						key={cell.date}
 						className={cn(
-							"min-w-0 flex-1 text-center text-[10px]",
+							"min-w-0 flex-1 text-center text-micro",
 							cell.date === todayKey
 								? "text-foreground"
 								: "text-muted-foreground",
@@ -423,7 +394,7 @@ export function ActivityWorkflows({ board }: { board: UsageBoard }) {
 								}}
 							/>
 						</div>
-						<span className="text-right text-[11px] text-muted-foreground tabular-nums">
+						<span className="text-right text-caption text-muted-foreground tabular-nums">
 							{row.count}
 						</span>
 					</div>

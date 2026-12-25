@@ -3,6 +3,7 @@
 import {
 	CornerDownLeft,
 	FileText,
+	FileTypeCorner,
 	Hash,
 	Highlighter,
 	ScanSearch,
@@ -13,7 +14,6 @@ import { useEditorRef } from "platejs/react";
 import type { MutableRefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FaRegFilePdf } from "react-icons/fa6";
 import { useMarkdownDoc } from "@/components/editor/context/markdown-doc-context";
 import {
 	type CompletionMenuController,
@@ -121,7 +121,7 @@ function CandidateIcon({ candidate }: { candidate: WikiSearchCandidate }) {
 	const Icon =
 		kind === "file"
 			? isPdf
-				? FaRegFilePdf
+				? FileTypeCorner
 				: FileText
 			: kind === "heading"
 				? Hash

@@ -159,7 +159,7 @@ export function SaveToNoteDialog({
 					<span
 						aria-hidden
 						className={cn(
-							"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+							"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
 							mode === "append" && "translate-x-full",
 						)}
 					/>

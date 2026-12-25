@@ -1,7 +1,8 @@
-import { LayoutGrid, LibraryBig, Search, Share2, Table2 } from "lucide-react";
+import { LayoutGrid, LibraryBig, Share2, Table2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { LibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import {
 	Breadcrumb,
 	BreadcrumbItem,
@@ -10,7 +11,6 @@ import {
 	BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/core/utils";
 
 export type LibraryViewMode = "table" | "cards" | "graph";
@@ -30,8 +30,6 @@ export function LibraryViewToolbar({
 	crumbs,
 	onNavigateFolder,
 	drag,
-	query,
-	onSearch,
 	children,
 }: {
 	mode: LibraryViewMode;
@@ -39,8 +37,6 @@ export function LibraryViewToolbar({
 	crumbs: { name: string; path: string | null }[];
 	onNavigateFolder?: (path: string | null) => void;
 	drag?: LibraryCardDrag;
-	query: string;
-	onSearch?: (query: string) => void;
 	children?: ReactNode;
 }) {
 	const { t } = useTranslation("sidebar");
@@ -53,32 +49,25 @@ export function LibraryViewToolbar({
 	}));
 	const rootCrumb = targets[0];
 	const subfolderCrumbs = targets.slice(1);
+	const viewOptions = viewModes.map(({ mode: value, icon: Icon, label }) => ({
+		value,
+		icon: <Icon aria-hidden />,
+		label: t(label),
+	}));
 	return (
 		<div
 			data-library-toolbar
-			className="flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-border/50 border-b px-3 py-0"
+			className="flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-(--hairline) border-b px-3 py-1"
 		>
 			<div className="flex min-w-0 items-center gap-2">
-				<div className="flex shrink-0 items-center rounded-lg border border-border/60 bg-muted/50 p-0.5">
-					{viewModes.map(({ mode: value, icon: Icon, label }) => (
-						<Button
-							key={value}
-							type="button"
-							variant="ghost"
-							size="xs"
-							aria-pressed={value === mode}
-							className={cn(
-								value === mode
-									? "bg-background shadow-xs hover:bg-background"
-									: "text-muted-foreground",
-							)}
-							onClick={() => onModeChange(value)}
-						>
-							<Icon className="size-3.5" aria-hidden />
-							{t(label)}
-						</Button>
-					))}
-				</div>
+				<SegmentedControl
+					role="tablist"
+					size="sm"
+					options={viewOptions}
+					value={mode}
+					onChange={onModeChange}
+					ariaLabel={t("papersLibrary.title")}
+				/>
 				{subfolderCrumbs.length > 0 && rootCrumb ? (
 					<Breadcrumb
 						aria-label={t("papersLibrary.folderPath")}
@@ -92,7 +81,7 @@ export function LibraryViewToolbar({
 									size="icon-xs"
 									className={cn(
 										"size-7 text-muted-foreground hover:text-foreground",
-										"data-[drop-ready]:bg-primary/12 data-[drop-active]:bg-primary data-[drop-active]:text-primary-foreground data-[drop-active]:shadow-xs motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out) motion-reduce:transition-none",
+										"data-[drop-ready]:bg-foreground/[0.06] data-[drop-active]:bg-foreground data-[drop-active]:text-background data-[drop-active]:shadow-raised motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out) motion-reduce:transition-none",
 									)}
 									aria-label={rootCrumb.name}
 									title={rootCrumb.name}
@@ -124,7 +113,7 @@ export function LibraryViewToolbar({
 												size="sm"
 												className={cn(
 													crumbClass,
-													"data-[drop-ready]:bg-primary/12 data-[drop-active]:bg-primary data-[drop-active]:text-primary-foreground data-[drop-active]:shadow-xs motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out) motion-reduce:transition-none",
+													"data-[drop-ready]:bg-foreground/[0.06] data-[drop-active]:bg-foreground data-[drop-active]:text-background data-[drop-active]:shadow-raised motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out) motion-reduce:transition-none",
 												)}
 												title={name}
 												onClick={() => onNavigateFolder?.(path)}
@@ -145,24 +134,11 @@ export function LibraryViewToolbar({
 					</Breadcrumb>
 				) : null}
 			</div>
-			<div className="ml-auto flex min-w-0 items-center gap-1.5">
-				{mode !== "table" && onSearch ? (
-					<div className="relative min-w-0 w-48">
-						<Search
-							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-							aria-hidden
-						/>
-						<Input
-							type="search"
-							className="h-7 bg-muted/60 pl-7 text-xs"
-							aria-label={t("papersLibrary.search")}
-							value={query}
-							onChange={(event) => onSearch(event.target.value)}
-						/>
-					</div>
-				) : null}
-				{children}
-			</div>
+			{children ? (
+				<div className="ml-auto flex min-w-0 items-center gap-1.5">
+					{children}
+				</div>
+			) : null}
 		</div>
 	);
 }

@@ -3,7 +3,7 @@
  * to its renderer (virtual rows, inline drafts, paper leaves, files/folders).
  */
 import type { Virtualizer } from "@tanstack/react-virtual";
-import { Bot, FolderIcon, ScrollText, Sparkles } from "lucide-react";
+import { Bot, Folder, ScrollText, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { contextPathIcon } from "@/components/agent/path-icon";
 import { TREE_ROW_INDENT_STEP_PX } from "@/components/sidebar/tree-row-styles";
@@ -142,7 +142,7 @@ function RenameRow({
 	} else if (isVaultSkillDirectory(ctx.vaultPath, node.path)) {
 		icon = <Sparkles className="size-4 shrink-0 text-muted-foreground" />;
 	} else if (node.kind === "directory") {
-		icon = <FolderIcon className="size-4 text-blue-500" />;
+		icon = <Folder className="size-4 text-blue-500" />;
 	} else {
 		const Icon = contextPathIcon(node.name);
 		icon = <Icon className="size-4 text-muted-foreground" />;

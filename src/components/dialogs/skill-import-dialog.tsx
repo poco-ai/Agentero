@@ -1,4 +1,4 @@
-import { Download, Loader2 } from "lucide-react";
+import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -148,10 +148,10 @@ export function SkillImportDialog({
 													key={key}
 													htmlFor={checkboxId}
 													className={cn(
-														"flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
+														"apple-press flex cursor-pointer items-start gap-3 rounded-(--radius-card) p-3 ring-1 transition-[background-color,box-shadow,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out)",
 														checked
-															? "border-primary/50 bg-accent/50"
-															: "bg-card hover:bg-accent/40",
+															? "bg-accent/55 ring-ring/55"
+															: "bg-muted/40 ring-(--hairline-ring) hover:bg-muted/70",
 														busy && "pointer-events-none opacity-60",
 													)}
 												>
@@ -170,7 +170,7 @@ export function SkillImportDialog({
 																{candidate.name}
 															</span>
 															{candidate.alreadyInstalled ? (
-																<span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
+																<span className="shrink-0 rounded-(--radius-chip) bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
 																	{t("lookup.skillImportInstalled")}
 																</span>
 															) : null}
@@ -195,7 +195,7 @@ export function SkillImportDialog({
 						disabled={busy || selectedCount === 0}
 					>
 						{busy ? (
-							<Loader2 className="size-4 animate-spin" />
+							<LoaderCircle className="size-4 animate-spin" />
 						) : (
 							<Download className="size-4" />
 						)}

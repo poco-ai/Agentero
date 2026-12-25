@@ -1,5 +1,5 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
-import { Loader2, ScanLine } from "lucide-react";
+import { LoaderCircle, ScanLine } from "lucide-react";
 import {
 	type CSSProperties,
 	memo,
@@ -170,7 +170,7 @@ const ReaderPage = memo(function ReaderPage({
 									})
 								}
 							>
-								<ScanLine size={16} aria-hidden />
+								<ScanLine className="size-4" aria-hidden />
 							</button>
 							{text ? (
 								<>
@@ -579,9 +579,8 @@ export function BilingualReader({
 				{parsing ? (
 					<div className="reader-parsing" role="status" aria-live="polite">
 						<div className="reader-parsing-title">
-							<Loader2
-								size={16}
-								className="shrink-0 animate-spin motion-reduce:animate-none"
+							<LoaderCircle
+								className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
 								aria-hidden
 							/>
 							<span>{t("pdf.reader.parsing")}</span>

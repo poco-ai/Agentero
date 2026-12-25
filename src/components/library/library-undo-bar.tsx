@@ -3,7 +3,7 @@
  * delete). Mirrors the selection pill's position; shows a countdown ring,
  * an Undo button (⌘/Ctrl+Z), and a dismiss button.
  */
-import { Undo2, XIcon } from "lucide-react";
+import { Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -40,7 +40,6 @@ function CountdownRing({
 		return () => clearInterval(timer);
 	}, [createdAt, durationMs]);
 	return (
-		// biome-ignore lint/a11y/noSvgWithoutTitle: decorative countdown; the pill's status text carries the meaning
 		<svg
 			viewBox="0 0 18 18"
 			className="size-4.5 shrink-0 -rotate-90"
@@ -76,11 +75,11 @@ export function LibraryUndoBar() {
 	if (!entry) return null;
 	const undoLabel = t("papersLibrary.undo.action");
 	return (
-		<div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-3">
+		<div className="pointer-events-none absolute inset-x-0 bottom-4 z-(--z-header) flex justify-center px-3">
 			<div
 				role="status"
 				aria-live="polite"
-				className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/60 bg-popover/95 py-1 pr-1 pl-3 shadow-raised backdrop-blur"
+				className="apple-glass-dock pointer-events-auto flex items-center gap-1.5 rounded-full py-1 pr-1 pl-3"
 			>
 				<CountdownRing
 					key={entry.id}
@@ -100,7 +99,7 @@ export function LibraryUndoBar() {
 				>
 					<Undo2 className="size-3.5" aria-hidden />
 					{undoLabel}
-					<kbd className="ml-0.5 text-[0.625rem] text-muted-foreground/80">
+					<kbd className="ml-0.5 text-micro text-muted-foreground/80">
 						{t("papersLibrary.undo.shortcut")}
 					</kbd>
 				</Button>
@@ -113,7 +112,7 @@ export function LibraryUndoBar() {
 							aria-label={t("papersLibrary.undo.dismiss")}
 							onClick={dismissVaultUndo}
 						>
-							<XIcon className="size-3.5" />
+							<X className="size-3.5" />
 						</Button>
 					</TooltipTrigger>
 					<TooltipContent side="top">

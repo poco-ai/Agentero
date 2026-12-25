@@ -1,8 +1,8 @@
 import {
 	AppWindow,
 	Copy,
+	Ellipsis,
 	FolderOpen,
-	MoreHorizontal,
 	PanelRightOpen,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -53,22 +53,19 @@ function extensionOf(path: string): string {
 function toneForPath(path: string): string {
 	const ext = extensionOf(path);
 	if (ext === "pdf") {
-		return "bg-rose-500/10 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400";
+		return "bg-destructive-surface text-destructive-ink";
 	}
 	if (IMAGE_EXTENSIONS.test(path)) {
-		return "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400";
+		return "bg-success-surface text-success-ink";
 	}
-	if (HTML_EXTENSIONS.test(path)) {
-		return "bg-orange-500/10 text-orange-600 dark:bg-orange-500/15 dark:text-orange-400";
+	if (HTML_EXTENSIONS.test(path) || REFERENCE_EXTENSIONS.test(path)) {
+		return "bg-warning-surface text-warning-ink";
 	}
 	if (MARKDOWN_EXTENSIONS.test(path)) {
-		return "bg-sky-500/10 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400";
+		return "bg-brand-surface text-brand-ink";
 	}
 	if (ext === "json" || CODE_EXTENSIONS.test(path)) {
-		return "bg-violet-500/10 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400";
-	}
-	if (REFERENCE_EXTENSIONS.test(path)) {
-		return "bg-amber-500/10 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400";
+		return "bg-muted text-foreground/80";
 	}
 	return "bg-muted text-muted-foreground";
 }
@@ -120,16 +117,16 @@ export function ArtifactCard({ file, onOpen }: ArtifactCardProps) {
 	};
 
 	return (
-		<div className="group/artifact relative flex min-h-16 w-full items-center rounded-xl border border-border/70 bg-card shadow-xs transition-[box-shadow,background-color,border-color] duration-150 ease-out hover:border-border hover:bg-muted/20 hover:shadow-raised focus-within:ring-2 focus-within:ring-ring/40">
+		<div className="group/artifact relative flex min-h-16 w-full items-center rounded-(--radius-card) bg-card shadow-raised ring-1 ring-(--hairline-ring) transition-[box-shadow,background-color] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/20 hover:shadow-overlay focus-within:ring-2 focus-within:ring-ring/45">
 			<button
 				type="button"
-				className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2.5 pr-1 pl-3 text-left outline-none"
+				className="flex min-w-0 flex-1 items-center gap-3 rounded-(--radius-card) py-2.5 pr-1 pl-3 text-left outline-none"
 				title={file.path}
 				onClick={openFromCard}
 			>
 				<span
 					className={cn(
-						"flex size-10 shrink-0 items-center justify-center rounded-[10px]",
+						"flex size-10 shrink-0 items-center justify-center rounded-lg",
 						toneForPath(file.path),
 					)}
 				>
@@ -153,7 +150,7 @@ export function ArtifactCard({ file, onOpen }: ArtifactCardProps) {
 						className="mr-1.5 shrink-0 text-muted-foreground opacity-70 transition-opacity group-hover/artifact:opacity-100 data-[state=open]:bg-muted data-[state=open]:opacity-100"
 						aria-label={t("artifacts.actions")}
 					>
-						<MoreHorizontal className="size-4" />
+						<Ellipsis />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" sideOffset={6} className="w-52">
