@@ -1,5 +1,7 @@
 /** Shared Agent catalog and prompt types without the runtime API. */
 
+import type { FormulaPassage } from "@/lib/agent/formula-passage";
+
 export type PromptImage = { data: string; mimeType: string };
 
 export type BrowserVisualDraft = {
@@ -27,6 +29,8 @@ export type ChatVisualAnnotation =
 			comment: string;
 			image: PromptImage;
 			paperPath?: string;
+			visualKind?: "formula";
+			passage?: FormulaPassage;
 	  }
 	| BrowserVisualDraft;
 

@@ -5,7 +5,16 @@ import { useTranslation } from "react-i18next";
 import { defaultRemarkPlugins } from "streamdown";
 import { AnnotationSnapshotCards } from "@/components/agent/annotation-snapshot-cards";
 import { MessageResponse } from "@/components/agent/message";
-import { REFERENCE_CHIP_CLASS } from "@/components/agent/reference-chip-style";
+import {
+	formulaReferenceLabel,
+	quoteChipLabel,
+} from "@/components/agent/quote-chip-label";
+import {
+	FORMULA_CROP_CLASS,
+	REFERENCE_LABEL_CLASS,
+	REFERENCE_ROW_CLASS,
+	SENT_REFERENCE_CHIP_CLASS,
+} from "@/components/agent/reference-chip-style";
 import { AgentCitationLink } from "@/components/agent/rendering/agent-citation-link";
 import { QuoteIcon } from "@/components/icons/quote-icon";
 import { SelectionSourceButton } from "@/components/selection/selection-source-button";
@@ -14,8 +23,12 @@ import {
 	HoverCardContent,
 	HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import type { AnnotationSnapshot } from "@/lib/agent/annotation-snapshot";
+import {
+	type AnnotationSnapshot,
+	snapshotQuotesSourceText,
+} from "@/lib/agent/annotation-snapshot";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
+import { quotesSourceText } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import { cn } from "@/lib/core/utils";
 import { remarkHighlightToHtml } from "@/lib/markdown/highlight-to-html";
@@ -31,17 +44,33 @@ export function SentAnnotationChip({
 }) {
 	const { t } = useTranslation("agent");
 	const [open, setOpen] = useState(false);
+	const visual = snapshot.kind === "visual";
+	const formulaCrop = visual && snapshot.visualKind === "formula";
+	const comment = snapshot.comment?.replace(/\s+/g, " ").trim();
+	const fallback = snapshot.page
+		? t("composer.visualAnnotationPage", { page: snapshot.page })
+		: t("transcript.annotationLabel", { n: snapshot.n });
 	const label = snapshot.browserSource
 		? snapshot.browserSource.title ||
 			snapshot.browserSource.url ||
 			t("composer.browserAnnotation")
-		: (snapshot.quote || snapshot.comment)?.replace(/\s+/g, " ").trim() ||
-			(snapshot.page
-				? t("composer.visualAnnotationPage", { page: snapshot.page })
-				: t("transcript.annotationLabel", { n: snapshot.n }));
-	const visual = snapshot.kind === "visual";
+		: formulaCrop
+			? comment ||
+				(snapshot.page
+					? formulaReferenceLabel(t, snapshot.page, snapshot.passage)
+					: fallback)
+			: quoteChipLabel(
+					snapshot.quote ?? "",
+					snapshotQuotesSourceText(snapshot),
+				) ||
+				comment ||
+				fallback;
 	const buildLog = selection?.surface === "build-log";
-	const Icon = buildLog ? TriangleAlert : visual ? ImageIcon : QuoteIcon;
+	const Icon = buildLog
+		? TriangleAlert
+		: visual && !formulaCrop
+			? ImageIcon
+			: QuoteIcon;
 	return (
 		<HoverCard
 			open={open}
@@ -57,22 +86,19 @@ export function SentAnnotationChip({
 					aria-label={
 						snapshot.browserSource
 							? `${t("composer.browserAnnotation")} · ${label} · ${snapshot.browserSource.url}`
-							: undefined
+							: label
 					}
-					className={REFERENCE_CHIP_CLASS}
+					className={SENT_REFERENCE_CHIP_CLASS}
 					onFocus={() => setOpen(true)}
 					onBlur={() => setOpen(false)}
 					onClick={() => setOpen(true)}
 				>
-					<span className="flex max-w-full items-center gap-0.5">
+					<span className={REFERENCE_ROW_CLASS}>
 						<Icon
-							className={cn(
-								"size-3 shrink-0",
-								buildLog ? "text-destructive" : "text-muted-foreground",
-							)}
+							className={cn("size-3 shrink-0", buildLog && "text-destructive")}
 							aria-hidden
 						/>
-						<span className="min-w-0 truncate">{label}</span>
+						<span className={REFERENCE_LABEL_CLASS}>{label}</span>
 					</span>
 				</button>
 			</HoverCardTrigger>
@@ -83,6 +109,9 @@ export function SentAnnotationChip({
 				className="max-h-[min(24rem,var(--radix-hover-card-content-available-height))] w-[min(28rem,calc(100vw-1rem))] overflow-y-auto"
 			>
 				{selection ? <SelectionSourceButton selection={selection} /> : null}
+				{image?.data && snapshot.passage?.before ? (
+					<p className="mb-2 break-words">{snapshot.passage.before}</p>
+				) : null}
 				{image?.data ? (
 					<img
 						src={`data:${image.mimeType || "image/png"};base64,${image.data}`}
@@ -93,10 +122,21 @@ export function SentAnnotationChip({
 										page: snapshot.page,
 									})
 						}
-						className="mb-2 max-h-48 w-full rounded-md object-contain"
+						className={cn(
+							"mb-2 max-h-48 w-full rounded-md object-contain",
+							formulaCrop && FORMULA_CROP_CLASS,
+						)}
 					/>
 				) : null}
-				<AnnotationSnapshotCards snapshots={[snapshot]} />
+				{image?.data && snapshot.passage?.after ? (
+					<p className="mb-2 break-words">{snapshot.passage.after}</p>
+				) : null}
+				<AnnotationSnapshotCards
+					// The passage is above, with the crop in place of its raw text.
+					snapshots={[
+						image?.data ? { ...snapshot, passage: undefined } : snapshot,
+					]}
+				/>
 			</HoverCardContent>
 		</HoverCard>
 	);
@@ -109,7 +149,10 @@ export function selectionSnapshot(
 	return {
 		n,
 		kind: "text",
-		quote: selection.text,
+		quote: selection.quoteMarkdown ?? selection.text,
+		...(quotesSourceText(selection.surface, selection.sourcePath)
+			? { sourceText: true }
+			: {}),
 		comment: selection.comment,
 		source: selection.sourceTitle || selection.sourcePath,
 		page: selection.page,

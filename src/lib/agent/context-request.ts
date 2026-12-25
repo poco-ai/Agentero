@@ -43,7 +43,7 @@ function selectionAnchor(
 		filePath: selection.sourcePath,
 		page: selection.page,
 		section: selection.context?.heading,
-		quote: selection.text,
+		quote: selection.quoteMarkdown ?? selection.text,
 		comment: selection.comment,
 		lineFrom: selection.lineFrom,
 		lineTo: selection.lineTo,
@@ -53,6 +53,13 @@ function selectionAnchor(
 		annotation,
 	};
 }
+
+/** A PDF formula sent as a crop. The appendix already carries its raw text. */
+export type FormulaCropAnchor = {
+	paperPath: string;
+	page: number;
+	annotation?: number;
+};
 
 /** Vault text Quick Chat. Web and plaza items are not vault sources. */
 export function textAskContextRequest(
@@ -83,12 +90,22 @@ export function sidebarContextRequest(input: {
 	contextPaths: string[];
 	selections: SelectionContext[];
 	selectionAnnotations?: ReadonlyMap<string, number>;
+	formulaCrops?: readonly FormulaCropAnchor[];
 }): ContextRequest | null {
 	const anchors: ContextAnchor[] = input.selections
 		.filter(isVaultSelection)
 		.map((selection) =>
 			selectionAnchor(selection, input.selectionAnnotations?.get(selection.id)),
 		);
+	for (const crop of input.formulaCrops ?? []) {
+		if (!crop.paperPath.trim()) continue;
+		anchors.push({
+			kind: "selection",
+			filePath: crop.paperPath,
+			page: crop.page,
+			annotation: crop.annotation,
+		});
+	}
 	for (const path of input.contextPaths) {
 		if (!path.trim() || isPlazaMentionPath(path)) continue;
 		anchors.push({ kind: "mention", filePath: path });

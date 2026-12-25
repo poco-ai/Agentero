@@ -13,6 +13,8 @@
 import { createStore } from "zustand/vanilla";
 import { stripSystemReminder } from "@/lib/agent/prompt-display";
 import { toVaultRelative } from "@/lib/core/path";
+import { cleanPdfText } from "@/lib/core/pdf-text";
+import { capQuoteMath } from "@/lib/math/quote-math";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
 import { vaultStore } from "@/lib/vault/store";
 import { normalizeQuoteContext, type QuoteContext } from "./selection-context";
@@ -22,6 +24,12 @@ export type SelectionOrigin = "pdf" | "markdown" | "chat";
 export type SelectionContext = {
 	id: string;
 	text: string;
+	/**
+	 * Readable form of the quote, shown and sent instead of `text`: Markdown with
+	 * LaTeX, or PDF text without its unmapped glyphs. `text` stays the source
+	 * anchor for navigation, translation lookup and dedupe.
+	 */
+	quoteMarkdown?: string;
 	/** Vault-relative source path when the file lives inside the Vault. */
 	sourcePath: string;
 	/** Display provenance for reading surfaces without a Vault file. */
@@ -81,14 +89,23 @@ export type PublishSelectionInput = SelectionInput;
 export function createSelectionContext(
 	input: SelectionInput,
 ): SelectionContext | null {
-	const text = stripSystemReminder(input.text.trim())
-		.trim()
-		.slice(0, MAX_SELECTION_CHARS);
+	const full = stripSystemReminder(input.text.trim()).trim();
+	// Text can carry math too (rendered Markdown, the bilingual reader).
+	const text =
+		capQuoteMath(full, MAX_SELECTION_CHARS) ||
+		full.slice(0, MAX_SELECTION_CHARS);
 	if (!text) return null;
+	const quoteMarkdown =
+		capQuoteMath(
+			stripSystemReminder(input.quoteMarkdown?.trim() ?? "").trim(),
+			MAX_SELECTION_CHARS,
+		) || (input.origin === "pdf" ? cleanPdfText(text) : text);
 	return {
 		...input,
 		id: `sel-${crypto.randomUUID()}`,
 		text,
+		quoteMarkdown:
+			quoteMarkdown && quoteMarkdown !== text ? quoteMarkdown : undefined,
 		sourcePath:
 			input.origin === "chat"
 				? input.sourcePath

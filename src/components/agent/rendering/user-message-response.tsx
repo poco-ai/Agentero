@@ -44,10 +44,7 @@ export function UserMessageResponse({
 											"max-w-[min(12rem,calc(100%-0.25rem))] focus-visible:outline-ring",
 										)}
 									>
-										<FileText
-											aria-hidden
-											className="size-3 shrink-0 text-muted-foreground"
-										/>
+										<FileText aria-hidden className="size-3 shrink-0" />
 										<span className="min-w-0 truncate">{name}</span>
 									</span>
 								</TooltipTrigger>

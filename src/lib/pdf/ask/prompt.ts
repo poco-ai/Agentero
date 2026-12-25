@@ -1,4 +1,5 @@
 import type { ContextRequest } from "@/lib/agent/context-request";
+import { cleanPdfText } from "@/lib/core/pdf-text";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 
 const pairedAskTranslations = new Map<string, string>();
@@ -71,7 +72,7 @@ export function pdfAskContextRequest(thread: PdfAskThread): ContextRequest {
 				kind: "selection",
 				paperPath: thread.paperPath || undefined,
 				page: thread.anchor.page,
-				quote: thread.anchor.quote,
+				quote: thread.anchor.quote && cleanPdfText(thread.anchor.quote),
 				translation,
 			},
 		],

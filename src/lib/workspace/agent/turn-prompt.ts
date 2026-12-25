@@ -166,7 +166,13 @@ export function assembleTurnPrompt({
 							kind: "browser",
 							source: structuredClone(draft.source),
 						}
-					: { ...common, page: draft.page, paperPath: draft.paperPath };
+					: {
+							...common,
+							page: draft.page,
+							paperPath: draft.paperPath,
+							...(draft.visualKind ? { visualKind: draft.visualKind } : {}),
+							...(draft.passage ? { passage: draft.passage } : {}),
+						};
 			})
 		: undefined;
 
