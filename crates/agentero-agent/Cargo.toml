@@ -2,7 +2,7 @@
 name = "agentero-agent"
 # Keep in lockstep with `agentero`: `install::app_version()` reads
 # `CARGO_PKG_VERSION` to match managed/bundled CLI binaries against the app.
-version = "0.20.5"
+version = "0.21.0"
 edition = "2021"
 description = "Tauri-independent BYOA ACP agent engine, registry, session pool, swarm manager, and CLI installer"
 authors = ["you"]

@@ -1,6 +1,6 @@
 [package]
 name = "agentero-remote"
-version = "0.20.5"
+version = "0.21.0"
 edition = "2021"
 description = "Tauri-independent SSH/SFTP remote vault session, catalog mirror, and BYOA launch helpers"
 authors = ["you"]
