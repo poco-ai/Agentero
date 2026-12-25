@@ -12,6 +12,7 @@ import {
 	refreshCitationAudit,
 	resetCitationAuditStore,
 	trackCitationAuditJob,
+	type WritingAudit,
 } from "@/lib/writing/citation-audit";
 import { resolveWritingTarget } from "@/lib/writing/project-target";
 
@@ -38,19 +39,26 @@ function pathTouchesAuditTarget(
  * that owns `path`, so the panel, CodeMirror lint squiggles, and Problems
  * popover read one snapshot across file switches.
  *
- * `path` is absolute (typically the project root `.tex` in `TexProjectView`,
- * or a standalone `.bib` in `TextEditor`).
+ * `path` is absolute. Pass `{ resolvedRoot: true }` when the caller (e.g.
+ * `TexProjectView`) already holds the resolved root `.tex` path so binding
+ * happens synchronously with zero flicker.
  */
 export function useWritingCitationAudit(
 	path: string,
 	active: boolean,
+	options?: { resolvedRoot?: boolean },
 ): string | null {
 	const vaultPath = useVaultStore((state) => state.vaultPath);
+	const resolvedRoot = Boolean(options?.resolvedRoot);
 	const [resolved, setResolved] = useState<{
 		vaultPath: string;
 		texPath: string | null;
 	} | null>(null);
 	const source = isTexPath(path) || /\.bib$/i.test(path);
+	const directRel =
+		resolvedRoot && vaultPath && source
+			? vaultRelativePath(vaultPath, path)
+			: null;
 
 	useEffect(() => {
 		if (!vaultPath) {
@@ -58,7 +66,7 @@ export function useWritingCitationAudit(
 			setResolved(null);
 			return;
 		}
-		if (!source || !active) return;
+		if (resolvedRoot || !source || !active) return;
 
 		let cancelled = false;
 		void resolveWritingTarget(vaultPath, path)
@@ -71,7 +79,6 @@ export function useWritingCitationAudit(
 					});
 					return;
 				}
-				// Standalone `.bib` (or `.tex` outside `thesis/` opened directly).
 				const rel = /\.bib$/i.test(path)
 					? vaultRelativePath(vaultPath, path)
 					: null;
@@ -87,20 +94,26 @@ export function useWritingCitationAudit(
 		return () => {
 			cancelled = true;
 		};
-	}, [vaultPath, path, source, active]);
+	}, [vaultPath, path, source, active, resolvedRoot]);
 
 	const texPath =
-		active && source && resolved && resolved.vaultPath === vaultPath
-			? resolved.texPath
+		active && source
+			? resolvedRoot
+				? directRel
+				: resolved && resolved.vaultPath === vaultPath
+					? resolved.texPath
+					: null
 			: null;
 
 	useEffect(() => {
 		if (!active || !source || !vaultPath) return;
-		// Wait until resolution settles for the active vault instead of wiping
-		// the store synchronously on every file switch inside the same project.
+		if (resolvedRoot) {
+			bindCitationAudit(vaultPath, directRel);
+			return;
+		}
 		if (!resolved || resolved.vaultPath !== vaultPath) return;
 		bindCitationAudit(vaultPath, resolved.texPath);
-	}, [vaultPath, resolved, active, source]);
+	}, [vaultPath, resolvedRoot, directRel, resolved, active, source]);
 
 	// Replaying subscription: a remount mid-run still shows the running job, and
 	// a settle re-reads the sidecar the runner just wrote.
@@ -139,15 +152,33 @@ export function useWritingCitationAudit(
 	return texPath;
 }
 
+/** Read the shared audit snapshot + running flag strictly for `rootFile`. */
+export function useCitationAuditState(rootFile: string): {
+	audit: WritingAudit | null;
+	running: boolean;
+} {
+	const vaultPath = useVaultStore((state) => state.vaultPath);
+	const texPath = useStore(citationAuditStore, (state) => state.texPath);
+	const audit = useStore(citationAuditStore, (state) => state.audit);
+	const running = useStore(citationAuditStore, (state) =>
+		Boolean(state.checkJob || state.claimJob),
+	);
+	if (!vaultPath || !texPath) return { audit: null, running: false };
+	const root = vaultRelativePath(vaultPath, rootFile);
+	if (!root) return { audit: null, running: false };
+	const rootKey = normalizePath(root).toLowerCase();
+	const matchesTarget = normalizePath(texPath).toLowerCase() === rootKey;
+	const matchesAudit =
+		audit && normalizePath(audit.texPath).toLowerCase() === rootKey
+			? audit
+			: null;
+	return {
+		audit: matchesAudit,
+		running: matchesTarget && running,
+	};
+}
+
 /** Read the shared audit snapshot when it matches `rootFile` (absolute path). */
 export function useCitationAuditSnapshot(rootFile: string) {
-	const vaultPath = useVaultStore((state) => state.vaultPath);
-	const audit = useStore(citationAuditStore, (state) => state.audit);
-	if (!vaultPath || !audit) return null;
-	const root = vaultRelativePath(vaultPath, rootFile);
-	return root &&
-		normalizePath(root).toLowerCase() ===
-			normalizePath(audit.texPath).toLowerCase()
-		? audit
-		: null;
+	return useCitationAuditState(rootFile).audit;
 }

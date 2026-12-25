@@ -62,6 +62,7 @@ import {
 } from "@/lib/tex/project-index";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper, openPath } from "@/lib/workspace/actions";
+import { applyDiskChange } from "@/lib/workspace/persistence";
 import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";
 import {
@@ -277,14 +278,20 @@ export function CitationAuditPanel({
 			if (!vaultPath || !texPath) return;
 			setApplyingId(citation.id);
 			try {
-				await flushAllTextEditors();
+				const flushed = await flushAllTextEditors();
+				if (!flushed) {
+					notifyError(t("applyFailed"));
+					return;
+				}
 				await applyCitationCorrection(vaultPath, texPath, citation.id, content);
 				const site = citation.rawKey
 					? siteByKey.get(citation.rawKey.toLowerCase())
 					: undefined;
 				invalidateTexProjectIndex();
 				if (site) {
-					notifyTexProjectFilesChanged([joinVaultPath(vaultPath, site.path)]);
+					const absBib = joinVaultPath(vaultPath, site.path);
+					await applyDiskChange(absBib);
+					notifyTexProjectFilesChanged([absBib]);
 				}
 				await refreshCitationAudit();
 				notifySuccess(t("applyDone"));

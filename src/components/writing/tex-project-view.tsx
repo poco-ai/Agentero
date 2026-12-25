@@ -43,7 +43,7 @@ export function TexProjectView({
 	const [cloud, setCloud] = useState(false);
 	const [rightPane, setRightPane] = useState<"pdf" | "audit">("pdf");
 	const [auditMounted, setAuditMounted] = useState(false);
-	useWritingCitationAudit(root, active);
+	useWritingCitationAudit(root, active, { resolvedRoot: true });
 	const toggleAudit = () => {
 		setAuditMounted(true);
 		setRightPane((mode) => (mode === "audit" ? "pdf" : "audit"));

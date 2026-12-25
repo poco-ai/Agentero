@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WritingProblems } from "@/components/writing/writing-problems";
 import { commands } from "@/generated/bindings";
-import { useCitationAuditSnapshot } from "@/hooks/use-writing-citation-audit";
+import { useCitationAuditState } from "@/hooks/use-writing-citation-audit";
 import {
 	useWritingProject,
 	useWritingProjectRelative,
@@ -62,10 +62,7 @@ import {
 	setWritingProjectCompiler,
 } from "@/lib/vault/writing-manifest";
 import { compileTexProject } from "@/lib/workspace/actions";
-import {
-	auditAlertCount,
-	citationAuditStore,
-} from "@/lib/writing/citation-audit";
+import { auditAlertCount } from "@/lib/writing/citation-audit";
 import {
 	COMPILE_SUCCESS_FLASH_MS,
 	compileButtonDisplay,
@@ -110,10 +107,7 @@ export function WritingPdfBar({
 	manageSync?: boolean;
 }) {
 	const { t } = useTranslation(["sidebar", "latexBuild", "citationAudit"]);
-	const audit = useCitationAuditSnapshot(rootFile);
-	const auditRunning = useStore(citationAuditStore, (state) =>
-		Boolean(state.checkJob || state.claimJob),
-	);
+	const { audit, running: auditRunning } = useCitationAuditState(rootFile);
 	const auditAlerts = auditAlertCount(audit);
 	const cloud = useWritingCloudContext();
 	manageSync = manageSync && !cloud.session;
@@ -477,12 +471,13 @@ export function WritingPdfBar({
 				<Button
 					type="button"
 					variant={auditOpen ? "secondary" : "ghost"}
-					size="sm"
+					size={auditAlerts > 0 ? "sm" : "icon-sm"}
 					aria-pressed={auditOpen}
 					aria-label={t("citationAudit:auditTitle")}
 					title={t("citationAudit:auditTitle")}
 					className={cn(
-						"shrink-0 gap-1 px-2 text-muted-foreground",
+						"shrink-0 text-muted-foreground",
+						auditAlerts > 0 && "gap-1 px-1.5",
 						auditOpen && "text-foreground",
 					)}
 					onClick={onToggleAudit}
