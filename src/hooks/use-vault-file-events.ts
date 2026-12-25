@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { matchesVault } from "@/lib/core/path";
-import { isPaperAssetPath, isUnderPapers } from "@/lib/paper/paths";
+import { payloadAffectsLibrary } from "@/lib/paper/file-change";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import {
@@ -99,7 +99,10 @@ export function useVaultFileEvents({
 				if (!session.isActive() || session.vaultPath !== vaultPath) return;
 				const h = handlersRef.current;
 
-				if (h.onLibraryChange && payloadAffectsLibrary(payload)) {
+				if (
+					h.onLibraryChange &&
+					payloadAffectsLibrary(payload.kind, payload.paths)
+				) {
 					h.onLibraryChange(payload.paths);
 				}
 				if (payload.rename) {
@@ -129,14 +132,4 @@ export function useVaultFileEvents({
 				!handlersRef.current.shouldIgnoreEvent?.(payload),
 		);
 	}, [vaultPath, generation]);
-}
-
-function payloadAffectsLibrary(payload: VaultFileChangedPayload): boolean {
-	// CLI/import tools materialize paper folders and metadata under papers/.
-	// Plain content edits to NOTES.md should not hit the catalog path, and
-	// asset writes (marks/source/assets) never change catalog rows at all.
-	return (
-		payload.kind !== "modify" &&
-		payload.paths.some((p) => isUnderPapers(p) && !isPaperAssetPath(p))
-	);
 }
