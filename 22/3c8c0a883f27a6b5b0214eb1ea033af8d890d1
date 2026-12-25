@@ -1,0 +1,21 @@
+docs/mobile-review/README.md
+  s_54e71c3c1b218b::t_de076f2b172dba 90,127
+docs/content/docs/usage/workspace/tabs.mdx
+  s_54e71c3c1b218b::t_7bbf3df0548418 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "223c8c0a883f27a6b5b0214eb1ea033af8d890d1",
+  "prompts": {},
+  "sessions": {
+    "s_54e71c3c1b218b": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "a6b997b4-4957-402c-a373-201c3eab3a6a",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
