@@ -248,26 +248,33 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
     if plan.immediate.is_empty() && plan.allowed.is_empty() {
         return String::new();
     }
-    let mut lines = Vec::new();
+    let mut lines = vec![
+        "Research context for this turn. These limits apply only to local vault and library access. \
+         Never read unauthorized vault files or use --vault, paper get, downloads or unbound retries. \
+         If the user requests external research, you may use available web search tools. \
+         Cite external sources separately from vault evidence."
+            .to_string(),
+    ];
     match plan.expansion {
         ContextExpansion::Cli => {
             lines.push(format!(
-                "Research context for this turn. Answer from supplied passages when sufficient. \
-                 For more evidence use only bound read, search, paper relations, paper regions (layout required) or paper render. \
-                 No --vault, paper get, downloads or unbound retries. Pass read_ref to read this turn only. \
+                "Use supplied passages when sufficient for vault questions. For additional vault evidence, \
+                 use only bound read, search, paper relations, paper regions (layout required) or paper render. \
+                 Pass read_ref to read this turn only. \
                  Cite the full cite or verified location. Limits: {} characters per read, {} hits per search.",
                 plan.budget.read_chars, plan.budget.search_limit
             ));
         }
         ContextExpansion::PromptOnly => {
             lines.push(
-                "Research context for this turn. Context expansion is unavailable: this agent has no turn-bound CLI and must not assume it can read the vault. Answer only from the evidence below. If it is not enough, say so."
+                "Context expansion is unavailable: there is no turn-bound CLI. Do not access the vault. \
+                 Use only the supplied passages as vault evidence and say if they are insufficient."
                     .to_string(),
             );
         }
     }
     if !plan.allowed.is_empty() {
-        lines.push("Sources authorized for this turn:".to_string());
+        lines.push("Local vault sources for this turn:".to_string());
         for source in &plan.allowed {
             let kind = match source.kind {
                 AllowedSourceKind::Paper => "paper",
