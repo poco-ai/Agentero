@@ -20,7 +20,7 @@ use crate::features::paper::scholar_api::client::{self, SourceBucket};
 use crate::features::paper::scholar_api::scoring::{title_similarity, title_similarity_key};
 use crate::features::paper::scholar_api::sources::arxiv::ArxivApi;
 use crate::features::paper::scholar_api::sources::crossref::CrossrefApi;
-use crate::features::paper::scholar_api::sources::openalex::OpenAlexApi;
+use crate::features::paper::scholar_api::sources::openalex::{OpenAlexApi, OpenAlexEdition};
 use crate::features::paper::scholar_api::sources::semantic_scholar::SemanticScholarApi;
 use crate::features::paper::scholar_api::traits::AcademicApi;
 use crate::features::paper::scholar_api::{ApiError, ApiPaper, ApiQuery};
@@ -402,24 +402,181 @@ fn same_first_author_papers(a: &ApiPaper, b: &ApiPaper) -> bool {
 }
 
 fn merge_published_details(target: &mut ApiPaper, published: &ApiPaper) {
-    if !paper_has_preprint_only_venue(published) {
-        target.venue = published.venue.clone();
+    fuse_complementary_fields(target, published);
+}
+
+/// Enrich `target` with stronger/missing fields from another confirmed record
+/// of the same work without clobbering already-authoritative values.
+fn fuse_complementary_fields(target: &mut ApiPaper, other: &ApiPaper) {
+    // Prefer a fuller subtitle over a truncated record title (e.g. ACM Crossref
+    // storing `"Singe"` while arXiv/OpenAlex carries `"Singe: leveraging..."`).
+    if is_record_truncated_subtitle(&other.title, &target.title) {
+        target.title = other.title.clone();
     }
-    if target.urls.pdf.is_none() && published.urls.pdf.is_some() {
-        target.urls.pdf = published.urls.pdf.clone();
+    if paper_has_preprint_only_venue(target) && !paper_has_preprint_only_venue(other) {
+        target.venue = other.venue.clone();
+    }
+    if target.year.is_none_or(|y| !(1900..=2100).contains(&y))
+        && other.year.is_some_and(|y| (1900..=2100).contains(&y))
+    {
+        target.year = other.year;
+    }
+    if target.urls.pdf.is_none() && other.urls.pdf.is_some() {
+        target.urls.pdf = other.urls.pdf.clone();
+    }
+    if target.identifiers.arxiv_id.is_none() && other.identifiers.arxiv_id.is_some() {
+        target.identifiers.arxiv_id = other.identifiers.arxiv_id.clone();
     }
     let target_is_arxiv_doi = target
         .identifiers
         .doi
         .as_deref()
         .is_some_and(|d| normalize_doi(d).starts_with("10.48550/arxiv."));
-    if (target.identifiers.doi.is_none() || target_is_arxiv_doi)
-        && published.identifiers.doi.is_some()
+    let other_is_published_doi = other.identifiers.doi.as_deref().is_some_and(|d| {
+        let n = normalize_doi(d);
+        !n.is_empty() && !n.starts_with("10.48550/arxiv.")
+    });
+    if (target.identifiers.doi.is_none() && other.identifiers.doi.is_some())
+        || (target_is_arxiv_doi && other_is_published_doi)
     {
-        target.identifiers.doi = published.identifiers.doi.clone();
+        target.identifiers.doi = other.identifiers.doi.clone();
     }
-    if target.authors.is_empty() && !published.authors.is_empty() {
-        target.authors = published.authors.clone();
+    if (target.authors.is_empty() || (target.authors.len() == 1 && other.authors.len() > 1))
+        && !other.authors.is_empty()
+    {
+        target.authors = other.authors.clone();
+    }
+}
+
+fn is_ideal_title_match(
+    citation: &super::Citation,
+    paper: &ApiPaper,
+    citation_wants_venue: bool,
+) -> bool {
+    same_year(citation, paper)
+        && venue_agrees(citation, paper)
+        && (!citation_wants_venue || !paper_has_preprint_only_venue(paper))
+}
+
+fn candidate_quality(
+    citation: &super::Citation,
+    paper: &ApiPaper,
+) -> (bool, bool, bool, bool, bool, usize) {
+    let has_published_doi = paper.identifiers.doi.as_deref().is_some_and(|d| {
+        let n = normalize_doi(d);
+        !n.is_empty() && !n.starts_with("10.48550/arxiv.")
+    });
+    let has_venue = paper.venue.as_deref().is_some_and(|v| !v.trim().is_empty());
+    (
+        same_year(citation, paper),
+        venue_agrees(citation, paper),
+        !paper_has_preprint_only_venue(paper),
+        has_published_doi,
+        has_venue,
+        paper.authors.len(),
+    )
+}
+
+fn papers_refer_to_same_work(a: &ApiPaper, b: &ApiPaper) -> bool {
+    if !same_first_author_papers(a, b) {
+        return false;
+    }
+    let ka = title_similarity_key(&a.title);
+    let kb = title_similarity_key(&b.title);
+    title_similarity(&ka, &kb) >= 75
+        || is_subtitle_prefix(&ka, &kb)
+        || is_record_truncated_subtitle(&a.title, &b.title)
+        || is_record_truncated_subtitle(&b.title, &a.title)
+}
+
+/// Select the best-matching edition among confirmed candidates across multiple
+/// scholarly sources and fuse complementary fields (`doi`, `arxiv_id`,
+/// `pdf_url`, `venue`, full `authors`, full subtitle) from every peer record
+/// of the same work.
+fn fuse_candidates(
+    citation: &super::Citation,
+    mut candidates: Vec<(ApiPaper, &'static str)>,
+) -> Option<(ApiPaper, &'static str)> {
+    if candidates.is_empty() {
+        return None;
+    }
+    let best_idx = candidates
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, (paper, _))| candidate_quality(citation, paper))
+        .map(|(idx, _)| idx)?;
+    let (mut best, source) = candidates.swap_remove(best_idx);
+    for (other, _) in candidates {
+        if papers_refer_to_same_work(&best, &other) {
+            fuse_complementary_fields(&mut best, &other);
+        }
+    }
+    Some((best, source))
+}
+
+/// Reconcile a later journal reprint (e.g. Crossref returning CACM 2017 for a
+/// NeurIPS 2012 citation) using OpenAlex's zero-cost DOI `locations[]`.
+///
+/// Only adopts an alternate edition when OpenAlex explicitly lists a *distinct*
+/// formal venue matching the author's cited venue AND the cited year is either
+/// confirmed by that location's year hint or falls within a plausible
+/// conference-to-journal reprint lag (`1..=6` years earlier than the journal
+/// reprint). Genuinely wrong years on the same venue or unlisted venues stay
+/// flagged as `minor`.
+fn apply_openalex_alt_edition(
+    citation: &super::Citation,
+    base: &mut ApiPaper,
+    openalex_paper: &ApiPaper,
+    editions: &[OpenAlexEdition],
+) {
+    if papers_refer_to_same_work(base, openalex_paper) {
+        fuse_complementary_fields(base, openalex_paper);
+    }
+    if same_year(citation, base) && venue_agrees(citation, base) {
+        return;
+    }
+    let Some(cited_venue) = citation
+        .metadata
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return;
+    };
+    if is_non_venue(&venue_key(&decode_entities(cited_venue))) {
+        return;
+    }
+    let base_venue = base.venue.as_deref().unwrap_or("");
+    let matching_alt = editions.iter().find(|ed| {
+        !is_non_venue(&venue_key(&decode_entities(&ed.venue)))
+            && same_venue(cited_venue, &ed.venue)
+            && (base_venue.trim().is_empty() || !same_venue(base_venue, &ed.venue))
+    });
+    let Some(alt) = matching_alt else {
+        return;
+    };
+
+    let year_ok = match (citation.metadata.year, alt.year_hint, base.year) {
+        (Some(cited), Some(hint), _) => (cited - hint).abs() <= 1,
+        (Some(cited), None, Some(reprint_year)) => {
+            cited <= reprint_year && (reprint_year - cited) <= 6
+        }
+        (None, _, _) => true,
+        _ => false,
+    };
+    if !year_ok {
+        return;
+    }
+
+    base.venue = Some(alt.venue.clone());
+    if let Some(hint) = alt.year_hint {
+        base.year = Some(hint);
+    } else if let Some(cited) = citation.metadata.year {
+        base.year = Some(cited);
+    }
+    if base.urls.pdf.is_none() && alt.pdf_url.is_some() {
+        base.urls.pdf = alt.pdf_url.clone();
     }
 }
 
@@ -732,8 +889,10 @@ async fn resolve_reference(
         .filter(|s| !s.is_empty());
     let mut report = SourceReport::default();
 
-    // 1. Authoritative DOI lookup: Crossref → OpenAlex DOI (not search-throttled)
-    //    → DataCite arXiv DOI → S2 (if healthy).
+    // 1. Authoritative DOI lookup: Crossref → OpenAlex DOI (zero-cost entity
+    //    lookup) → DataCite arXiv DOI → S2 (if healthy). When Crossref matches
+    //    but lacks fields or points to a journal reprint, fuse with OpenAlex's
+    //    zero-cost DOI record + `locations[]`.
     if let Some(doi) = doi {
         if client::bucket_cooled_down(SourceBucket::Crossref) {
             report.note_throttled("crossref");
@@ -742,7 +901,21 @@ async fn resolve_reference(
             match crossref_with_micro_retry(|| CrossrefApi.fetch(&doi_query), cancelled).await {
                 Ok(rows) => {
                     report.note_clean("crossref");
-                    if let Some(first) = rows.into_iter().next() {
+                    if let Some(mut first) = rows.into_iter().next() {
+                        let wants_fusion = !is_ideal_title_match(
+                            citation,
+                            &first,
+                            citation_has_real_venue(citation),
+                        ) || first.authors.is_empty();
+                        if wants_fusion && !client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
+                            if let Ok((oa_paper, editions)) =
+                                OpenAlexApi.fetch_doi_with_editions(doi).await
+                            {
+                                apply_openalex_alt_edition(
+                                    citation, &mut first, &oa_paper, &editions,
+                                );
+                            }
+                        }
                         return ResolveOutcome::Matched(
                             Box::new(first),
                             "crossref",
@@ -757,16 +930,12 @@ async fn resolve_reference(
         if client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
             report.note_throttled("openalex");
         } else {
-            match OpenAlexApi.fetch(&ApiQuery::Doi(doi.to_string())).await {
-                Ok(rows) => {
+            match OpenAlexApi.fetch_doi_with_editions(doi).await {
+                Ok((mut paper, editions)) => {
                     report.note_clean("openalex");
-                    if let Some(first) = rows.into_iter().next() {
-                        return ResolveOutcome::Matched(
-                            Box::new(first),
-                            "openalex",
-                            MatchBasis::Doi,
-                        );
-                    }
+                    let snapshot = paper.clone();
+                    apply_openalex_alt_edition(citation, &mut paper, &snapshot, &editions);
+                    return ResolveOutcome::Matched(Box::new(paper), "openalex", MatchBasis::Doi);
                 }
                 Err(e) => report.note_error("openalex", e),
             }
@@ -905,9 +1074,16 @@ async fn resolve_reference(
         }
     }
 
-    // 3. Title search: Crossref polite pool (with first-author boost) first,
-    //    then OpenAlex (when not cooled down), arXiv (paced), and S2 (when not
-    //    cooled down).
+    // 3. Title search with parallel multi-source fusion:
+    //    - When `OPENALEX_API_KEY` is configured, Crossref and OpenAlex run
+    //      concurrently right away and fuse immediately.
+    //    - Without an API key, Crossref (polite pool + author boost) runs first;
+    //      if it settles an ideal match we finish in 1 call.
+    //    - If Crossref returns no match OR a non-ideal match (e.g. a later
+    //      journal reprint or preprint copy), fan out concurrently to all
+    //      remaining healthy sources (OpenAlex search, arXiv, Semantic Scholar,
+    //      and zero-cost OpenAlex DOI edition lookup) and fuse every confirmed
+    //      record into the best edition.
     let comparison_title: Option<String> = m
         .title
         .as_deref()
@@ -927,50 +1103,53 @@ async fn resolve_reference(
     };
 
     let mut unconfirmed: Option<CitationCheckIssue> = None;
-    let mut fallback_match: Option<(ApiPaper, &'static str)> = None;
+    let mut candidates: Vec<(ApiPaper, &'static str)> = Vec::new();
     let citation_wants_venue = citation_has_real_venue(citation);
     let author_hint = m.authors.first().and_then(|a| first_author_family(a));
+    let mut openalex_title_queried = false;
 
     if let Some(title) = comparison_title.as_deref() {
         let local_key = title_similarity_key(title);
 
-        // 3a. Crossref (reliable zero-key backbone, polite pool + author boost).
-        if client::bucket_cooled_down(SourceBucket::Crossref) {
-            report.note_throttled("crossref");
+        let run_crossref = async {
+            if client::bucket_cooled_down(SourceBucket::Crossref) {
+                Err(ApiError::RateLimited)
+            } else {
+                crossref_with_micro_retry(
+                    || CrossrefApi.search_by_title_and_author(&query, author_hint.as_deref(), 5),
+                    cancelled,
+                )
+                .await
+            }
+        };
+
+        // 3a. Primary pass: Crossref (or Crossref + OpenAlex in parallel when an
+        //     OpenAlex API key is present).
+        if OpenAlexApi::has_api_key() && !client::bucket_cooled_down(SourceBucket::OpenAlexSearch) {
+            openalex_title_queried = true;
+            let oa_query = ApiQuery::Title(query.clone());
+            let (cr_res, oa_res) = tokio::join!(run_crossref, OpenAlexApi.fetch(&oa_query));
+            for (source, res) in [("crossref", cr_res), ("openalex", oa_res)] {
+                match res {
+                    Ok(rows) => {
+                        report.note_clean(source);
+                        match pick_best_candidate(rows, citation, &local_key) {
+                            CandidatePick::Confirmed(paper) => candidates.push((*paper, source)),
+                            CandidatePick::Unconfirmed(issue) => {
+                                unconfirmed.get_or_insert(issue);
+                            }
+                            CandidatePick::None => {}
+                        }
+                    }
+                    Err(e) => report.note_error(source, e),
+                }
+            }
         } else {
-            match crossref_with_micro_retry(
-                || CrossrefApi.search_by_title_and_author(&query, author_hint.as_deref(), 5),
-                cancelled,
-            )
-            .await
-            {
+            match run_crossref.await {
                 Ok(rows) => {
                     report.note_clean("crossref");
                     match pick_best_candidate(rows, citation, &local_key) {
-                        CandidatePick::Confirmed(paper) => {
-                            let paper = *paper;
-                            let ideal = same_year(citation, &paper)
-                                && venue_agrees(citation, &paper)
-                                && (!citation_wants_venue
-                                    || !paper_has_preprint_only_venue(&paper));
-                            if ideal {
-                                return ResolveOutcome::Matched(
-                                    Box::new(paper),
-                                    "crossref",
-                                    MatchBasis::Title,
-                                );
-                            }
-                            let replace = match &fallback_match {
-                                None => true,
-                                Some((prev, _)) => {
-                                    candidate_rank(citation, &paper)
-                                        > candidate_rank(citation, prev)
-                                }
-                            };
-                            if replace {
-                                fallback_match = Some((paper, "crossref"));
-                            }
-                        }
+                        CandidatePick::Confirmed(paper) => candidates.push((*paper, "crossref")),
                         CandidatePick::Unconfirmed(issue) => {
                             unconfirmed.get_or_insert(issue);
                         }
@@ -981,40 +1160,62 @@ async fn resolve_reference(
             }
         }
 
-        // 3b. OpenAlex search (skipped in 0 ms while its anonymous search
-        //     cluster is in Retry-After cooldown; full speed when healthy or
-        //     OPENALEX_API_KEY is set).
-        if client::bucket_cooled_down(SourceBucket::OpenAlexSearch) {
-            report.note_throttled("openalex");
-        } else {
-            match OpenAlexApi.fetch(&ApiQuery::Title(query.clone())).await {
+        if let Some((best, source)) = candidates
+            .iter()
+            .any(|(p, _)| is_ideal_title_match(citation, p, citation_wants_venue))
+            .then(|| fuse_candidates(citation, std::mem::take(&mut candidates)))
+            .flatten()
+        {
+            return ResolveOutcome::Matched(Box::new(best), source, MatchBasis::Title);
+        }
+
+        // 3b. Parallel multi-source fan-out for remaining healthy sources AND
+        //     zero-cost OpenAlex DOI edition reconciliation when Crossref only
+        //     matched a non-ideal reprint/preprint.
+        let candidate_doi: Option<String> = candidates
+            .iter()
+            .find_map(|(p, _)| p.identifiers.doi.clone());
+
+        let oa_search_fut = async {
+            if openalex_title_queried {
+                None
+            } else if client::bucket_cooled_down(SourceBucket::OpenAlexSearch) {
+                Some(Err(ApiError::RateLimited))
+            } else {
+                Some(OpenAlexApi.fetch(&ApiQuery::Title(query.clone())).await)
+            }
+        };
+        let arxiv_fut = async {
+            if client::bucket_cooled_down(SourceBucket::Arxiv) {
+                Err(ApiError::RateLimited)
+            } else {
+                ArxivApi.fetch(&ApiQuery::Title(query.clone())).await
+            }
+        };
+        let s2_fut = async {
+            if client::bucket_cooled_down(SourceBucket::SemanticScholar) {
+                Err(ApiError::RateLimited)
+            } else {
+                SemanticScholarApi.search_match(&query).await
+            }
+        };
+        let oa_doi_edition_fut = async {
+            let doi = candidate_doi.as_deref()?;
+            if client::bucket_cooled_down(SourceBucket::OpenAlexDoi) {
+                return None;
+            }
+            OpenAlexApi.fetch_doi_with_editions(doi).await.ok()
+        };
+
+        let (oa_search_res, arxiv_res, s2_res, oa_doi_editions) =
+            tokio::join!(oa_search_fut, arxiv_fut, s2_fut, oa_doi_edition_fut);
+
+        if let Some(res) = oa_search_res {
+            match res {
                 Ok(rows) => {
                     report.note_clean("openalex");
                     match pick_best_candidate(rows, citation, &local_key) {
-                        CandidatePick::Confirmed(paper) => {
-                            let paper = *paper;
-                            let ideal = same_year(citation, &paper)
-                                && venue_agrees(citation, &paper)
-                                && (!citation_wants_venue
-                                    || !paper_has_preprint_only_venue(&paper));
-                            if ideal {
-                                return ResolveOutcome::Matched(
-                                    Box::new(paper),
-                                    "openalex",
-                                    MatchBasis::Title,
-                                );
-                            }
-                            let replace = match &fallback_match {
-                                None => true,
-                                Some((prev, _)) => {
-                                    candidate_rank(citation, &paper)
-                                        > candidate_rank(citation, prev)
-                                }
-                            };
-                            if replace {
-                                fallback_match = Some((paper, "openalex"));
-                            }
-                        }
+                        CandidatePick::Confirmed(paper) => candidates.push((*paper, "openalex")),
                         CandidatePick::Unconfirmed(issue) => {
                             unconfirmed.get_or_insert(issue);
                         }
@@ -1025,91 +1226,72 @@ async fn resolve_reference(
             }
         }
 
-        // 3c. arXiv title search (automatically serialized & paced in
-        //     scholar_api::client so it never bursts into HTTP 503).
-        if fallback_match.is_none() {
-            if client::bucket_cooled_down(SourceBucket::Arxiv) {
-                report.note_throttled("arxiv");
-            } else {
-                match ArxivApi.fetch(&ApiQuery::Title(query.clone())).await {
-                    Ok(rows) => {
-                        report.note_clean("arxiv");
-                        match pick_best_candidate(rows, citation, &local_key) {
-                            CandidatePick::Confirmed(paper) => {
-                                return ResolveOutcome::Matched(paper, "arxiv", MatchBasis::Title);
-                            }
-                            CandidatePick::Unconfirmed(issue) => {
-                                unconfirmed.get_or_insert(issue);
-                            }
-                            CandidatePick::None => {}
-                        }
+        match arxiv_res {
+            Ok(rows) => {
+                report.note_clean("arxiv");
+                match pick_best_candidate(rows, citation, &local_key) {
+                    CandidatePick::Confirmed(paper) => candidates.push((*paper, "arxiv")),
+                    CandidatePick::Unconfirmed(issue) => {
+                        unconfirmed.get_or_insert(issue);
                     }
-                    Err(e) => report.note_error("arxiv", e),
+                    CandidatePick::None => {}
                 }
             }
+            Err(e) => report.note_error("arxiv", e),
         }
-    }
 
-    // 3d. Semantic Scholar fallback (only when healthy / not cooled down).
-    if fallback_match.is_none() {
-        if client::bucket_cooled_down(SourceBucket::SemanticScholar) {
-            report.note_throttled("s2");
-        } else {
-            match SemanticScholarApi.search_match(&query).await {
-                Ok(Some(paper)) => {
-                    report.note_clean("s2");
-                    let solid =
-                        paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
-                    let sim = comparison_title.as_deref().map_or(100, |title| {
-                        title_similarity(
-                            &title_similarity_key(title),
-                            &title_similarity_key(&paper.title),
-                        )
-                    });
-                    let accept = match comparison_title.as_deref() {
-                        Some(_) => sim >= 70,
-                        None => solid,
-                    };
-                    if accept {
-                        match unconfirmed_issue(citation, &paper, sim) {
-                            None if same_year(citation, &paper)
-                                && venue_agrees(citation, &paper) =>
-                            {
-                                return ResolveOutcome::Matched(
-                                    Box::new(paper),
-                                    "s2",
-                                    MatchBasis::Title,
-                                );
-                            }
-                            None => {
-                                let replace = match &fallback_match {
-                                    None => true,
-                                    Some((prev, _)) => {
-                                        candidate_rank(citation, &paper)
-                                            > candidate_rank(citation, prev)
-                                    }
-                                };
-                                if replace {
-                                    fallback_match = Some((paper, "s2"));
-                                }
-                            }
-                            Some(issue) => {
-                                unconfirmed.get_or_insert(issue);
-                            }
+        match s2_res {
+            Ok(Some(paper)) => {
+                report.note_clean("s2");
+                let sim = title_similarity(&local_key, &title_similarity_key(&paper.title));
+                if sim >= 70 {
+                    match unconfirmed_issue(citation, &paper, sim) {
+                        None => candidates.push((paper, "s2")),
+                        Some(issue) => {
+                            unconfirmed.get_or_insert(issue);
                         }
                     }
                 }
-                Ok(None) | Err(ApiError::NotFound) => {
-                    report.note_clean("s2");
-                }
-                Err(e) => report.note_error("s2", e),
             }
+            Ok(None) | Err(ApiError::NotFound) => report.note_clean("s2"),
+            Err(e) => report.note_error("s2", e),
         }
+
+        if let Some((mut fused, source)) = fuse_candidates(citation, candidates) {
+            if let Some((oa_paper, editions)) = oa_doi_editions {
+                apply_openalex_alt_edition(citation, &mut fused, &oa_paper, &editions);
+            }
+            return ResolveOutcome::Matched(Box::new(fused), source, MatchBasis::Title);
+        }
+    } else if !client::bucket_cooled_down(SourceBucket::SemanticScholar) {
+        // Raw citation without an extractable title: only an identifier-backed
+        // Semantic Scholar match is safe to trust.
+        match SemanticScholarApi.search_match(&query).await {
+            Ok(Some(paper)) => {
+                report.note_clean("s2");
+                let solid = paper.identifiers.doi.is_some() || paper.identifiers.arxiv_id.is_some();
+                if solid {
+                    match unconfirmed_issue(citation, &paper, 100) {
+                        None => {
+                            return ResolveOutcome::Matched(
+                                Box::new(paper),
+                                "s2",
+                                MatchBasis::Title,
+                            );
+                        }
+                        Some(issue) => {
+                            unconfirmed.get_or_insert(issue);
+                        }
+                    }
+                }
+            }
+            Ok(None) | Err(ApiError::NotFound) => report.note_clean("s2"),
+            Err(e) => report.note_error("s2", e),
+        }
+    } else {
+        report.note_throttled("s2");
     }
 
-    if let Some((paper, source)) = fallback_match {
-        return ResolveOutcome::Matched(Box::new(paper), source, MatchBasis::Title);
-    }
     if let Some(issue) = unconfirmed {
         return ResolveOutcome::Unconfirmed(issue);
     }
@@ -1132,17 +1314,6 @@ fn arxiv_openalex_title_agrees(citation: &super::Citation, paper: &ApiPaper) -> 
     let local_key = title_similarity_key(local);
     let remote_key = title_similarity_key(&paper.title);
     title_similarity(&local_key, &remote_key) >= 55 || is_subtitle_prefix(&local_key, &remote_key)
-}
-
-/// Preference score for comparing two confirmed candidates for the same work:
-/// prefers the edition whose year and venue agree with the citation over a
-/// later journal reprint or preprint mirror.
-fn candidate_rank(citation: &super::Citation, paper: &ApiPaper) -> (bool, bool, bool) {
-    (
-        same_year(citation, paper),
-        venue_agrees(citation, paper),
-        !paper_has_preprint_only_venue(paper),
-    )
 }
 
 /// A title match only counts when the first author is the cited one. Either
@@ -3532,5 +3703,132 @@ mod tests {
             None,
         );
         assert!(arxiv_openalex_title_agrees(&gsm8k, &real_gsm8k));
+    }
+
+    #[test]
+    fn fuse_candidates_merges_complementary_fields_across_sources() {
+        let mut c = citation(
+            "singe",
+            "Singe: leveraging warp specialization for high performance on GPUs",
+            Some(2014),
+            Some("PPoPP"),
+            None,
+        );
+        c.metadata.authors = vec!["Michael Bauer".into(), "Sean Treichler".into()];
+
+        let crossref = ApiPaper {
+            identifiers: PaperIdentifiers {
+                doi: Some("10.1145/2555243.2555258".into()),
+                arxiv_id: None,
+                isbn: None,
+                pmid: None,
+            },
+            title: "Singe".into(),
+            authors: vec!["Michael Bauer".into()],
+            year: Some(2014),
+            venue: Some("PPoPP".into()),
+            urls: PaperUrls::default(),
+            source: "crossref",
+            ..ApiPaper::default()
+        };
+        let arxiv = ApiPaper {
+            identifiers: PaperIdentifiers {
+                doi: Some("10.48550/arXiv.1401.1234".into()),
+                arxiv_id: Some("1401.1234".into()),
+                isbn: None,
+                pmid: None,
+            },
+            title: "Singe: leveraging warp specialization for high performance on GPUs".into(),
+            authors: vec!["Michael Bauer".into(), "Sean Treichler".into()],
+            year: Some(2014),
+            venue: Some("arXiv".into()),
+            urls: PaperUrls {
+                pdf: Some("https://arxiv.org/pdf/1401.1234".into()),
+                html: None,
+                landing: None,
+            },
+            source: "arxiv",
+            ..ApiPaper::default()
+        };
+
+        let (fused, source) = fuse_candidates(&c, vec![(crossref, "crossref"), (arxiv, "arxiv")])
+            .expect("fused record");
+        assert_eq!(source, "crossref");
+        assert_eq!(
+            fused.title,
+            "Singe: leveraging warp specialization for high performance on GPUs"
+        );
+        assert_eq!(
+            fused.identifiers.doi.as_deref(),
+            Some("10.1145/2555243.2555258")
+        );
+        assert_eq!(fused.identifiers.arxiv_id.as_deref(), Some("1401.1234"));
+        assert_eq!(
+            fused.urls.pdf.as_deref(),
+            Some("https://arxiv.org/pdf/1401.1234")
+        );
+        assert_eq!(fused.authors.len(), 2);
+        assert_eq!(fused.venue.as_deref(), Some("PPoPP"));
+    }
+
+    #[test]
+    fn openalex_alt_edition_reconciles_conference_reprint_without_masking_drifts() {
+        let mut alexnet = citation(
+            "krizhevsky2012",
+            "ImageNet Classification with Deep Convolutional Neural Networks",
+            Some(2012),
+            Some("NeurIPS"),
+            None,
+        );
+        alexnet.metadata.authors = vec!["Alex Krizhevsky".into(), "Ilya Sutskever".into()];
+
+        let mut cacm_reprint = api_paper(
+            "ImageNet classification with deep convolutional neural networks",
+            Some(2017),
+            Some("Communications of the ACM"),
+            Some("10.1145/3065386"),
+        );
+        cacm_reprint.authors = vec!["Alex Krizhevsky".into(), "Ilya Sutskever".into()];
+        let editions = vec![
+            OpenAlexEdition {
+                venue: "Communications of the ACM".into(),
+                source_type: Some("journal".into()),
+                year_hint: None,
+                landing_url: Some("https://doi.org/10.1145/3065386".into()),
+                pdf_url: None,
+            },
+            OpenAlexEdition {
+                venue: "neural information processing systems".into(),
+                source_type: Some("conference".into()),
+                year_hint: None,
+                landing_url: None,
+                pdf_url: Some("https://proceedings.neurips.cc/paper/4824.pdf".into()),
+            },
+        ];
+
+        let oa_snap = cacm_reprint.clone();
+        apply_openalex_alt_edition(&alexnet, &mut cacm_reprint, &oa_snap, &editions);
+        let verdict = compare_citation(&alexnet, &cacm_reprint, "crossref", MatchBasis::Title);
+        assert_eq!(verdict.status, "verified");
+
+        // Negative control 1: wrong venue (JMLR) must NOT be excused.
+        let mut wrong_venue = alexnet.clone();
+        wrong_venue.metadata.venue = Some("Journal of Machine Learning Research".into());
+        let mut base_wv = oa_snap.clone();
+        apply_openalex_alt_edition(&wrong_venue, &mut base_wv, &oa_snap, &editions);
+        assert_eq!(
+            compare_citation(&wrong_venue, &base_wv, "crossref", MatchBasis::Title).status,
+            "minor"
+        );
+
+        // Negative control 2: future year on the same venue must NOT be excused.
+        let mut future_year = alexnet.clone();
+        future_year.metadata.year = Some(2020);
+        let mut base_fy = oa_snap.clone();
+        apply_openalex_alt_edition(&future_year, &mut base_fy, &oa_snap, &editions);
+        assert_eq!(
+            compare_citation(&future_year, &base_fy, "crossref", MatchBasis::Title).status,
+            "minor"
+        );
     }
 }
