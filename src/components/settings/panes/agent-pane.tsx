@@ -1,4 +1,4 @@
-import { Loader2, RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentCommonRows } from "@/components/settings/agent-common-rows";
@@ -8,7 +8,6 @@ import {
 	AgentCatalogRows,
 	RemoteAgentCatalogRow,
 } from "@/components/settings/panes/agent/agent-catalog-rows";
-import { AgentComposerQuickActionsBlock } from "@/components/settings/panes/agent/agent-composer-quick-actions-block";
 import {
 	AgentCustomForm,
 	type CustomAgentFormDraft,
@@ -202,7 +201,7 @@ export function AgentPane({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-xs"
+					size="icon-sm"
 					aria-label={t("agent.probe")}
 					title={t("agent.probe")}
 					disabled={busy || !isTauri()}
@@ -213,9 +212,9 @@ export function AgentPane({
 						void rescanAndProbe(true);
 					}}
 				>
-					{/* Loader2 while busy — avoid RefreshCw+spin (looks like two arrows, one stuck). */}
+					{/* LoaderCircle while busy — avoid RefreshCw+spin (looks like two arrows, one stuck). */}
 					{busy ? (
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					) : (
 						<RefreshCw className="size-3.5" aria-hidden />
 					)}
@@ -245,8 +244,6 @@ export function AgentPane({
 			<AgentPersonalPromptBlock settings={settings} patch={patch} />
 			{vaultPath && <InstructionsBlock key={vaultPath} path={vaultPath} />}
 
-			<AgentComposerQuickActionsBlock />
-
 			<SettingsSectionLabel className="mt-4">
 				{t("agent.pdfAsk.section")}
 			</SettingsSectionLabel>
@@ -263,7 +260,7 @@ export function AgentPane({
 					}
 					followModelLabel={t("agent.pdfAsk.modelId.followAgent")}
 					emptyState={
-						<p className="px-3 py-2 text-muted-foreground text-xs">
+						<p className="px-3.5 py-3 text-muted-foreground text-xs">
 							{t("agent.pdfAsk.agentId.empty")}
 						</p>
 					}
@@ -286,7 +283,7 @@ export function AgentPane({
 					}
 					followModelLabel={t("agent.pdfAsk.modelId.followAgent")}
 					emptyState={
-						<p className="px-3 py-2 text-muted-foreground text-xs">
+						<p className="px-3.5 py-3 text-muted-foreground text-xs">
 							{t("agent.pdfAsk.agentId.empty")}
 						</p>
 					}
@@ -365,7 +362,7 @@ export function RemoteAgentPane({
 				path={`remote:${sessionId}`}
 				label={`${hostContext.label} · ${hostContext.remotePath}`}
 			/>
-			<p className="mb-3 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-muted-foreground text-xs leading-relaxed">
+			<p className="mb-3 rounded-lg border border-brand-border bg-brand-surface px-3.5 py-2.5 text-foreground/90 text-xs leading-relaxed">
 				{t("agent.remote.banner", {
 					host: hostContext.label,
 					path: hostContext.remotePath || "—",
@@ -389,14 +386,14 @@ export function RemoteAgentPane({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-xs"
+					size="icon-sm"
 					aria-label={t("agent.probe")}
 					title={t("agent.remote.probeTitle")}
 					disabled={busy || !isTauri()}
 					onClick={() => void rescanAndProbe(true)}
 				>
 					{busy ? (
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					) : (
 						<RefreshCw className="size-3.5" aria-hidden />
 					)}
@@ -406,7 +403,7 @@ export function RemoteAgentPane({
 			<SettingsGroup>
 				{entries.length === 0 && busy ? (
 					<div className="flex items-center gap-2 px-3.5 py-4 text-muted-foreground text-xs">
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 						{t("agent.scanning")}
 					</div>
 				) : null}

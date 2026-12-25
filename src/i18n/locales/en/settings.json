@@ -676,16 +676,6 @@
 			"label": "Personal preference prompt",
 			"placeholder": "e.g. Prefer concise bullet points; always keep [[wikilinks]]; cite Vault paths."
 		},
-		"composerQuickActions": {
-			"section": "Composer & Quick Actions",
-			"showBarLabel": "Show quick actions bar",
-			"showBarDescription": "Display pinned shortcuts below the chat composer.",
-			"manageLabel": "Quick actions & + menu",
-			"summaryNone": "No quick actions · {{visible}}/{{total}} + menu items",
-			"summaryOne": "1 quick action · {{visible}}/{{total}} + menu items",
-			"summaryMany": "{{count}} quick actions · {{visible}}/{{total}} + menu items",
-			"manageButton": "Manage…"
-		},
 		"pdfAsk": {
 			"section": "PDF selection Ask",
 			"agentId": {

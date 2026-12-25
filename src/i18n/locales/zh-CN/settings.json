@@ -673,16 +673,6 @@
 			"label": "个人偏好提示词",
 			"placeholder": "例如：优先简洁要点列表；始终保留 [[双链]]；引用知识库路径。"
 		},
-		"composerQuickActions": {
-			"section": "输入框与快捷操作",
-			"showBarLabel": "显示快捷操作栏",
-			"showBarDescription": "在对话输入框下方显示固定的快捷操作。",
-			"manageLabel": "快捷操作与 + 菜单",
-			"summaryNone": "暂无快捷操作 · {{visible}}/{{total}} 项 + 菜单",
-			"summaryOne": "1 项快捷操作 · {{visible}}/{{total}} 项 + 菜单",
-			"summaryMany": "{{count}} 项快捷操作 · {{visible}}/{{total}} 项 + 菜单",
-			"manageButton": "管理…"
-		},
 		"pdfAsk": {
 			"section": "PDF 划词提问",
 			"agentId": {
