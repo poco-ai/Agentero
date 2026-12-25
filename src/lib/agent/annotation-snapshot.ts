@@ -10,17 +10,34 @@
  * - Host context blocks before `User request:` (`Annotation N` + `Quoted text:`)
  *   for vault quotes, which are not repeated in the appendix
  */
-import { ANNOTATION_APPENDIX_LEAD } from "@/lib/agent/annotation-prompt";
+import {
+	ANNOTATION_APPENDIX_LEAD,
+	FORMULA_MARK,
+	VISUAL_FORMULA_LINE,
+	VISUAL_RAW_TEXT_LABEL,
+	VISUAL_SELECTED_TEXT_LABEL,
+} from "@/lib/agent/annotation-prompt";
 import type { BrowserVisualDraft } from "@/lib/agent/api-types";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
+import {
+	type FormulaPassage,
+	formulaPassageText,
+} from "@/lib/agent/formula-passage";
 import {
 	stripAgenteroSkillBlocks,
 	stripAgenteroTurnBlocks,
 } from "@/lib/agent/prompt-display";
+import { quotesSourceText } from "@/lib/agent/selection-source-kind";
 
 export type AnnotationSnapshot = {
 	n: number;
 	kind: "text" | "visual";
+	/** The visual crop is a display formula. */
+	visualKind?: "formula";
+	/** Text layer of a formula crop, and the prose selected with it. */
+	passage?: FormulaPassage;
+	/** The quote was taken from a source editor; show its text verbatim. */
+	sourceText?: boolean;
 	/** Quoted passage, without `>` prefixes. */
 	quote?: string;
 	/** User comment, without the prompt label. `(no comment)` is omitted. */
@@ -36,6 +53,13 @@ export type AnnotationSnapshot = {
 	/** Paired translation captured with the quote. */
 	translation?: string;
 };
+
+/** Reloaded snapshots keep the path but not the surface they came from. */
+export function snapshotQuotesSourceText(
+	snapshot: AnnotationSnapshot,
+): boolean {
+	return snapshot.sourceText ?? quotesSourceText(undefined, snapshot.source);
+}
 
 const USER_REQUEST_MARKER = "User request:\n";
 const SKILL_TAILS = [
@@ -162,6 +186,7 @@ export function formatAnnotationSnapshotsForCopy(
 			if (snapshot.source) lines.push(snapshot.source);
 			if (snapshot.page) lines.push(`page ${snapshot.page}`);
 			if (snapshot.quote) lines.push(snapshot.quote);
+			if (snapshot.passage) lines.push(formulaPassageText(snapshot.passage));
 			if (snapshot.translation) lines.push(snapshot.translation);
 			if (snapshot.comment) lines.push(snapshot.comment);
 			return lines.join("\n");
@@ -249,8 +274,25 @@ function parseVisualBody(n: number, body: string): AnnotationSnapshot {
 		pageMatch && Number(pageMatch[1]) >= 1 ? Number(pageMatch[1]) : undefined;
 	const commentLines: string[] = [];
 	let inComment = false;
+	let formula = false;
+	let passage: FormulaPassage | undefined;
 	for (const line of lines) {
 		if (!inComment) {
+			if (line === VISUAL_FORMULA_LINE) formula = true;
+			if (line.startsWith(VISUAL_SELECTED_TEXT_LABEL)) {
+				const [before, ...after] = line
+					.slice(VISUAL_SELECTED_TEXT_LABEL.length)
+					.split(FORMULA_MARK);
+				passage = {
+					before: before.trim() || undefined,
+					formula: "",
+					after: after.join(FORMULA_MARK).trim() || undefined,
+				};
+			}
+			if (line.startsWith(VISUAL_RAW_TEXT_LABEL)) {
+				const text = line.slice(VISUAL_RAW_TEXT_LABEL.length).trim();
+				passage = { ...passage, formula: text };
+			}
 			if (line.startsWith("User comment:")) {
 				inComment = true;
 				const first = line.slice("User comment:".length).trim();
@@ -264,7 +306,9 @@ function parseVisualBody(n: number, body: string): AnnotationSnapshot {
 	return {
 		n,
 		kind: "visual",
+		...(formula ? { visualKind: "formula" as const } : {}),
 		page,
+		...(passage ? { passage } : {}),
 		comment: cleanComment(commentLines.join("\n")),
 	};
 }

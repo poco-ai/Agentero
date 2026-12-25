@@ -36,13 +36,13 @@ import {
 	findChipAfter,
 	findChipBefore,
 	hideChipTooltip,
+	paintVisualChip,
 	placeCaretAfter,
 	placeCaretAtEnd,
 	placeCaretAtSerializedOffset,
 	renderChip,
 	serializedOffset,
 	serializeEditor,
-	visualReferenceSnippet,
 } from "./composer-inline-dom";
 
 export type ComposerInlineInputHandle = {
@@ -544,22 +544,10 @@ export const ComposerInlineInput = forwardRef<
 			for (const node of root.querySelectorAll<HTMLElement>(
 				`[${CHIP_ATTR}="visual"]`,
 			)) {
-				const draft = visualDrafts.find(
-					(item) => item.id === node.dataset.visualId,
-				);
-				const label = node.querySelector("[data-chip-label]");
-				if (!label) continue;
-				const pageLabel =
-					draft?.kind === "browser"
-						? t("composer.browserAnnotation")
-						: t("composer.visualAnnotationPage", { page: draft?.page ?? 1 });
-				const snippet = visualReferenceSnippet(draft, pageLabel);
-				if (label.textContent !== snippet) label.textContent = snippet;
-				node.setAttribute(
-					"aria-label",
-					draft?.kind === "browser"
-						? `${snippet} · ${draft.source.url}`
-						: snippet,
+				paintVisualChip(
+					node,
+					visualDrafts.find((item) => item.id === node.dataset.visualId),
+					t,
 				);
 			}
 		}, [t, visualDrafts]);
@@ -644,7 +632,7 @@ export const ComposerInlineInput = forwardRef<
 								"pointer-events-none absolute inset-0 px-0 text-muted-foreground/80",
 								compact
 									? "py-0 text-sm leading-5"
-									: "py-1 text-[15px] leading-5",
+									: "py-1 text-[15px] leading-6",
 								placeholderClassName,
 							)}
 						>
@@ -670,7 +658,7 @@ export const ComposerInlineInput = forwardRef<
 							"agentero-scroll relative min-h-0 overflow-y-auto px-0 text-foreground outline-none",
 							compact
 								? "h-6 max-h-none min-w-0 flex-1 py-0 text-sm leading-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-								: "min-h-0 flex-1 py-1 text-[15px] leading-5",
+								: "min-h-0 flex-1 py-1 text-[15px] leading-6",
 							disabled && "opacity-60",
 							className,
 						)}

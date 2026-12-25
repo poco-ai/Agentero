@@ -110,6 +110,11 @@ export function decodeSelectionTokenPayload(
 		return {
 			id: candidate.id,
 			text: candidate.text,
+			quoteMarkdown:
+				typeof candidate.quoteMarkdown === "string" &&
+				candidate.quoteMarkdown.trim()
+					? candidate.quoteMarkdown
+					: undefined,
 			sourcePath: candidate.sourcePath,
 			sourceTitle:
 				typeof candidate.sourceTitle === "string"

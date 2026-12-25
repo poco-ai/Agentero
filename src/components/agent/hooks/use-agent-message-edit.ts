@@ -140,7 +140,11 @@ export function useAgentMessageEdit({
 						.map((visual) =>
 							visual.kind === "browser"
 								? visual
-								: { ...visual, paperPath: visual.paperPath ?? "", rects: [] },
+								: {
+										...visual,
+										paperPath: visual.paperPath ?? "",
+										rects: visual.rects ?? [],
+									},
 						)
 				: [];
 		const visualAsImages =

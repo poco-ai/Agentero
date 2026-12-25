@@ -6,6 +6,7 @@ import {
 	placeAnchoredPopover,
 	remToPx,
 } from "@/components/agent/composer/anchored-popover";
+import { QuoteBody } from "@/components/shared/quote-body";
 import { extractSelectionTokens } from "@/lib/agent/composer-inline-tokens";
 import {
 	normalizeContextPath,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/agent/context-path-icon";
 import { releaseAnnotationAnchor } from "@/lib/agent/selection-annotations";
 import { selectionLineLabel } from "@/lib/agent/selection-line-label";
+import { quotesSourceText } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import { cn } from "@/lib/core/utils";
 import { readAnnotationTranslation } from "@/lib/pdf/layout/annotation-translate-display";
@@ -251,12 +253,13 @@ function SelectionReferenceCard({
 						</span>
 					) : null}
 				</header>
-				<p
-					data-annotation-selectable
-					className="mt-2.5 whitespace-pre-wrap break-words text-[13px] text-foreground leading-[1.6] select-text"
-				>
-					{selection.text}
-				</p>
+				<div data-annotation-selectable className="mt-2.5">
+					<QuoteBody
+						text={selection.quoteMarkdown ?? selection.text}
+						source={quotesSourceText(selection.surface, selection.sourcePath)}
+						className="text-[13px] text-foreground leading-[1.6] select-text"
+					/>
+				</div>
 				{translation ? (
 					<p className="mt-2.5 whitespace-pre-wrap break-words text-muted-foreground text-xs leading-relaxed select-text">
 						<span className="font-medium">

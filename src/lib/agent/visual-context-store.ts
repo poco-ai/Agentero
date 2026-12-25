@@ -10,7 +10,11 @@ import { createStore } from "zustand/vanilla";
 import type { PromptImage } from "@/lib/agent/api";
 import type { BrowserVisualDraft } from "@/lib/agent/api-types";
 import { boundedBrowserText } from "@/lib/agent/browser-reference";
-import type { SelectionRecipient } from "@/lib/agent/selection-store";
+import type { FormulaPassage } from "@/lib/agent/formula-passage";
+import type {
+	SelectionContext,
+	SelectionRecipient,
+} from "@/lib/agent/selection-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { newTraceId } from "@/lib/pdf-visual/ids";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
@@ -30,6 +34,14 @@ export type PdfVisualDraft = {
 	comment: string;
 	/** Crop used for composer thumbnails and runOnce images. */
 	image: PromptImage;
+	/** A display formula: labelled and prompted as one. */
+	visualKind?: "formula";
+	/** Raw text of the whole selection. Anchors the ask pin. */
+	quote?: string;
+	/** Readable text of that selection, split around the formula. */
+	passage?: FormulaPassage;
+	/** Paper-scoped source PDF for the Ask card. */
+	sourcePdfKey?: string;
 };
 
 export type { BrowserVisualDraft } from "@/lib/agent/api-types";
@@ -53,6 +65,7 @@ type VisualContextStore = {
 
 const MAX_DRAFTS = 12;
 const MAX_COMMENT_CHARS = 2000;
+const MAX_QUOTE_CHARS = 4000;
 const EMPTY_DRAFTS: VisualDraft[] = [];
 const NO_IDS: readonly string[] = [];
 
@@ -203,6 +216,10 @@ export type PdfVisualDraftInput = {
 	comment?: string;
 	image: PromptImage;
 	id?: string;
+	visualKind?: "formula";
+	quote?: string;
+	passage?: FormulaPassage;
+	sourcePdfKey?: string;
 };
 
 /**
@@ -233,7 +250,46 @@ function createPdfVisualDraft(input: PdfVisualDraftInput): PdfVisualDraft {
 	if (input.paperAbsPath?.trim()) {
 		draft.paperAbsPath = input.paperAbsPath.trim();
 	}
+	if (input.visualKind) draft.visualKind = input.visualKind;
+	const quote = input.quote?.trim().slice(0, MAX_QUOTE_CHARS);
+	if (quote) draft.quote = quote;
+	if (input.passage) {
+		const { before, formula, after } = input.passage;
+		draft.passage = {
+			before: before?.slice(-MAX_QUOTE_CHARS),
+			formula: formula.slice(0, MAX_QUOTE_CHARS),
+			after: after?.slice(0, MAX_QUOTE_CHARS),
+		};
+	}
+	if (input.sourcePdfKey) draft.sourcePdfKey = input.sourcePdfKey;
 	return draft;
+}
+
+/**
+ * Formula crops that replaced a text selection, as the selections they were.
+ * A turn still leaves their ask pin and still names their paper to the Host.
+ * Crops from element mode carry no quote and never did either.
+ */
+export function formulaCropSelections(
+	drafts: readonly VisualDraft[],
+): (SelectionContext & { page: number })[] {
+	return drafts.flatMap((draft) =>
+		isPdfVisualDraft(draft) && draft.visualKind === "formula" && draft.quote
+			? [
+					{
+						id: draft.id,
+						text: draft.quote,
+						sourcePath: draft.paperPath,
+						origin: "pdf" as const,
+						page: draft.page,
+						rects: draft.rects,
+						paperAbsPath: draft.paperAbsPath,
+						sourcePdfKey: draft.sourcePdfKey,
+						pinned: true,
+					},
+				]
+			: [],
+	);
 }
 
 type BrowserVisualDraftInput = Omit<

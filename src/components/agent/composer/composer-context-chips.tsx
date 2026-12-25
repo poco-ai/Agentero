@@ -8,6 +8,8 @@ import {
 } from "@/components/agent/composer/anchored-popover";
 import { clientRectMoved } from "@/components/agent/composer/composer-annotations";
 import { ContextPathIcon } from "@/components/agent/context-path-icon";
+import { formulaReferenceLabel } from "@/components/agent/quote-chip-label";
+import { FORMULA_CROP_CLASS } from "@/components/agent/reference-chip-style";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -199,7 +201,9 @@ export function VisualReferenceCard({
 	const pageLabel =
 		draft.kind === "browser"
 			? t("composer.browserAnnotation")
-			: t("composer.visualAnnotationPage", { page: draft.page });
+			: draft.visualKind === "formula"
+				? formulaReferenceLabel(t, draft.page)
+				: t("composer.visualAnnotationPage", { page: draft.page });
 	const where =
 		draft.kind === "browser"
 			? browserSourceLabel(draft.source)
@@ -281,6 +285,8 @@ function VisualReferenceCardBody({
 	onUpdateComment: (comment: string) => void;
 }) {
 	const [comment, setComment] = useState(draft.comment);
+	const formula = draft.kind !== "browser" && draft.visualKind === "formula";
+	const passage = draft.kind === "browser" ? undefined : draft.passage;
 	const thumb =
 		draft.image.data.length > 0
 			? `data:${draft.image.mimeType || "image/png"};base64,${draft.image.data}`
@@ -307,6 +313,11 @@ function VisualReferenceCardBody({
 						<Trash2 className="size-4" />
 					</Button>
 				</div>
+				{passage?.before ? (
+					<p className="mt-2 break-words text-[13px] leading-[1.6]">
+						{passage.before}
+					</p>
+				) : null}
 				{thumb ? (
 					<>
 						<button
@@ -320,7 +331,10 @@ function VisualReferenceCardBody({
 								src={thumb}
 								alt={draft.kind === "browser" ? previewAlt : ""}
 								draggable={false}
-								className="max-h-40 w-full rounded-md border border-border/70 bg-muted/30 object-contain"
+								className={cn(
+									"max-h-40 w-full rounded-md border border-border/70 bg-muted/30 object-contain",
+									formula && FORMULA_CROP_CLASS,
+								)}
 							/>
 						</button>
 						<Dialog open={zoomOpen} onOpenChange={onZoomOpenChange}>
@@ -335,11 +349,19 @@ function VisualReferenceCardBody({
 									src={thumb}
 									alt={previewAlt}
 									draggable={false}
-									className="max-h-[min(80vh,48rem)] w-full object-contain"
+									className={cn(
+										"max-h-[min(80vh,48rem)] w-full object-contain",
+										formula && FORMULA_CROP_CLASS,
+									)}
 								/>
 							</DialogContent>
 						</Dialog>
 					</>
+				) : null}
+				{passage?.after ? (
+					<p className="mt-2 break-words text-[13px] leading-[1.6]">
+						{passage.after}
+					</p>
 				) : null}
 				<label
 					className="mt-3 mb-1 block text-xs text-muted-foreground"

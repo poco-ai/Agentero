@@ -4,6 +4,7 @@ import { ChatImageGallery } from "@/components/agent/chat-image-gallery";
 import type { PromptImage } from "@/lib/agent/api";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
+import { formulaCropText } from "@/lib/agent/formula-passage";
 
 function promptImageSrc(image: PromptImage): string | null {
 	if (!image.data) return null;
@@ -116,6 +117,10 @@ export function formatUserLineForCopy(line: {
 				const comment = item.comment.trim();
 				if (item.kind === "browser") {
 					return `${index + 1}. ${browserSourceLabel(item.source)}${comment ? `\n${comment}` : ""}`;
+				}
+				const formula = formulaCropText(item);
+				if (formula) {
+					return `${index + 1}. (p.${item.page}) ${formula}${comment ? `\n${comment}` : ""}`;
 				}
 				return comment
 					? `${index + 1}. ${comment}`

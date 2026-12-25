@@ -1,6 +1,14 @@
 import type { TFunction } from "i18next";
 import type { IconNode } from "lucide-react";
-import { REFERENCE_CHIP_CLASS } from "@/components/agent/reference-chip-style";
+import {
+	formulaReferenceLabel,
+	quoteChipLabel,
+} from "@/components/agent/quote-chip-label";
+import {
+	REFERENCE_CHIP_CLASS,
+	REFERENCE_LABEL_CLASS,
+	REFERENCE_ROW_CLASS,
+} from "@/components/agent/reference-chip-style";
 import {
 	commandInvocationLabel,
 	commandPrefix,
@@ -18,6 +26,7 @@ import {
 	plazaMentionTitle,
 } from "@/lib/agent/plaza-mention";
 import { selectionLineLabel } from "@/lib/agent/selection-line-label";
+import { quotesSourceText } from "@/lib/agent/selection-source-kind";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { basenameOf } from "@/lib/core/path";
 import { cn, truncateToChars } from "@/lib/core/utils";
@@ -320,7 +329,7 @@ function appendQuoteIcon(chip: HTMLElement) {
 			"M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z",
 			"M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z",
 		],
-		"size-3 shrink-0 text-muted-foreground",
+		"size-3 shrink-0",
 		1.8,
 	);
 }
@@ -348,7 +357,7 @@ function appendImageIcon(chip: HTMLElement) {
 	svg.setAttribute("stroke-width", "2");
 	svg.setAttribute("stroke-linecap", "round");
 	svg.setAttribute("stroke-linejoin", "round");
-	svg.setAttribute("class", "size-3 shrink-0 text-muted-foreground");
+	svg.setAttribute("class", "size-3 shrink-0");
 	svg.setAttribute("aria-hidden", "true");
 	const rect = document.createElementNS(ns, "rect");
 	rect.setAttribute("width", "18");
@@ -366,23 +375,17 @@ function appendImageIcon(chip: HTMLElement) {
 	chip.appendChild(svg);
 }
 
-function referenceRow(chip: HTMLElement): HTMLElement {
+function referenceRow(): HTMLElement {
 	const row = document.createElement("span");
-	row.className = "flex max-w-full items-center gap-0.5";
-	chip.appendChild(row);
+	row.className = REFERENCE_ROW_CLASS;
 	return row;
 }
 
 function referenceLabel(text: string): HTMLElement {
 	const label = document.createElement("span");
-	label.dataset.chipLabel = "true";
-	label.className = "min-w-0 truncate";
+	label.className = REFERENCE_LABEL_CLASS;
 	label.textContent = text;
 	return label;
-}
-
-function selectionReferenceSnippet(text: string): string {
-	return text.replace(/\s+/g, " ").trim();
 }
 
 function appendSkillLabel(chip: HTMLElement, name: string) {
@@ -818,6 +821,39 @@ export function visualReferenceSnippet(
 	return draft?.comment.replace(/\s+/g, " ").trim() || fallback;
 }
 
+/** Icon, label and name of a visual chip. Safe to repeat as its draft changes. */
+export function paintVisualChip(
+	chip: HTMLElement,
+	draft: VisualDraft | undefined,
+	t: TFunction<"agent", undefined>,
+): void {
+	const browser = draft?.kind === "browser" ? draft : null;
+	const pdf = draft && draft.kind !== "browser" ? draft : null;
+	// A selected formula is a quote whose text layer was no use.
+	const quoted = pdf?.visualKind === "formula";
+	const snippet = visualReferenceSnippet(
+		draft,
+		browser
+			? t("composer.browserAnnotation")
+			: pdf?.visualKind === "formula"
+				? formulaReferenceLabel(t, pdf.page, pdf.passage)
+				: t("composer.visualAnnotationPage", { page: pdf?.page ?? 1 }),
+	);
+	const painted = `${quoted ? "quote" : "image"}:${snippet}`;
+	if (chip.dataset.visualLabel !== painted) {
+		chip.dataset.visualLabel = painted;
+		const row = referenceRow();
+		if (quoted) appendQuoteIcon(row);
+		else appendImageIcon(row);
+		row.appendChild(referenceLabel(snippet));
+		chip.replaceChildren(row);
+	}
+	chip.setAttribute(
+		"aria-label",
+		browser ? `${snippet} · ${browser.source.url}` : snippet,
+	);
+}
+
 export function renderChip(
 	part: InlineTokenPart,
 	{
@@ -945,29 +981,26 @@ export function renderChip(
 				: null) ??
 			selectionLineLabel(t, selection, name) ??
 			name;
-		const snippet = selectionReferenceSnippet(selection.text) || source;
-		const row = referenceRow(chip);
+		const label =
+			quoteChipLabel(
+				selection.quoteMarkdown ?? selection.text,
+				quotesSourceText(selection.surface, selection.sourcePath),
+			) || source;
+		const row = referenceRow();
 		if (selection.surface === "build-log") appendWarningIcon(row);
 		else appendQuoteIcon(row);
-		row.appendChild(referenceLabel(snippet));
-		chip.setAttribute("aria-label", snippet);
+		row.appendChild(referenceLabel(label));
+		chip.appendChild(row);
+		chip.setAttribute("aria-label", label);
 	} else if (part.type === "visual") {
 		chip.setAttribute(CHIP_ATTR, "visual");
 		const token = encodeVisualToken(part.id);
 		chip.dataset.visualId = part.id;
 		chip.setAttribute(TOKEN_ATTR, token);
-		const draft = visualDrafts.find((item) => item.id === part.id);
-		const pageLabel =
-			draft?.kind === "browser"
-				? t("composer.browserAnnotation")
-				: t("composer.visualAnnotationPage", { page: draft?.page ?? 1 });
-		const snippet = visualReferenceSnippet(draft, pageLabel);
-		const row = referenceRow(chip);
-		appendImageIcon(row);
-		row.appendChild(referenceLabel(snippet));
-		chip.setAttribute(
-			"aria-label",
-			draft?.kind === "browser" ? `${snippet} · ${draft.source.url}` : snippet,
+		paintVisualChip(
+			chip,
+			visualDrafts.find((item) => item.id === part.id),
+			t,
 		);
 	}
 

@@ -12,7 +12,7 @@ export function selectionAnnotationBody(sel: SelectionContext): string {
 						: ""
 				})`
 			: sel.sourcePath;
-	const quoted = sel.text
+	const quoted = (sel.quoteMarkdown ?? sel.text)
 		.split("\n")
 		.map((line) => `> ${line}`)
 		.join("\n");

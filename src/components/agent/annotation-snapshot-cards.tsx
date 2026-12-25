@@ -1,10 +1,15 @@
 /**
  * Preview of the annotation text stored on a sent user message.
- * The quote is the send-time snapshot, rendered as plain text.
+ * The quote is the send-time snapshot; its math is typeset, never re-read.
  */
 import { ScanSearch, TextQuote } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { AnnotationSnapshot } from "@/lib/agent/annotation-snapshot";
+import { QuoteBody } from "@/components/shared/quote-body";
+import {
+	type AnnotationSnapshot,
+	snapshotQuotesSourceText,
+} from "@/lib/agent/annotation-snapshot";
+import { formulaPassageText } from "@/lib/agent/formula-passage";
 
 export function AnnotationSnapshotCards({
 	snapshots,
@@ -17,9 +22,12 @@ export function AnnotationSnapshotCards({
 		<div className="flex w-full min-w-0 flex-col gap-1.5">
 			{snapshots.map((snapshot) => {
 				const Icon = snapshot.kind === "visual" ? ScanSearch : TextQuote;
+				const quote =
+					snapshot.quote ??
+					(snapshot.passage && formulaPassageText(snapshot.passage));
 				const bare =
 					snapshot.kind === "visual" &&
-					!snapshot.quote &&
+					!quote &&
 					!snapshot.comment &&
 					!snapshot.source &&
 					!snapshot.page;
@@ -51,9 +59,12 @@ export function AnnotationSnapshotCards({
 								{snapshot.source}
 							</p>
 						) : null}
-						{snapshot.quote ? (
-							<blockquote className="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-border border-l-2 pl-2 text-foreground">
-								{snapshot.quote}
+						{quote ? (
+							<blockquote className="mt-1.5 max-h-48 overflow-y-auto border-border border-l-2 pl-2 text-foreground">
+								<QuoteBody
+									text={quote}
+									source={snapshotQuotesSourceText(snapshot)}
+								/>
 							</blockquote>
 						) : null}
 						{snapshot.translation ? (
