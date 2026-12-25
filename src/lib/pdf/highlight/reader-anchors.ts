@@ -1,4 +1,4 @@
-import { proseMathMatches } from "@/lib/paper/title-math";
+import { proseMathMatches } from "@/lib/math/title-math";
 import type { ReaderBlock } from "@/lib/pdf/layout/bilingual-reader";
 import {
 	draftReflowSentences,

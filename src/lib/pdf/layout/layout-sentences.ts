@@ -8,7 +8,7 @@
  * Normalization stays a separate step.
  */
 
-import { proseMathMatches } from "@/lib/paper/title-math";
+import { proseMathMatches } from "@/lib/math/title-math";
 import {
 	normalizeLayoutSourceText,
 	splitChainTranslation,

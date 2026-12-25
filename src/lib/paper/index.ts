@@ -1,4 +1,9 @@
 export {
+	hasTitleMath,
+	parseTitleMath,
+	type TitleMathSegment,
+} from "@/lib/math/title-math";
+export {
 	paperAssetDownloadReasons,
 	paperHasLocalPaperMd,
 	paperHasLocalPdf,
@@ -73,11 +78,6 @@ export {
 	remoteArxivPath,
 	stageRemoteArxivPaper,
 } from "@/lib/paper/remote-paper";
-export {
-	hasTitleMath,
-	parseTitleMath,
-	type TitleMathSegment,
-} from "@/lib/paper/title-math";
 export {
 	formatAuthorsShort,
 	formatPaperTreeLabel,
