@@ -10,6 +10,7 @@
 import type { VirtualItem } from "@tanstack/react-virtual";
 import { useEffect, useRef, useState } from "react";
 import type { PaperRow } from "@/components/library/library-row-utils";
+import { matchesVault } from "@/lib/core/path";
 import type { PaperMetadata } from "@/lib/paper";
 import { listPaperPageCounts, savePaperPageCounts } from "@/lib/paper/api";
 import {
@@ -22,6 +23,7 @@ import {
 import { getPdfPageCount } from "@/lib/pdf/page-count";
 import { logger } from "@/lib/platform/logger";
 import { joinVaultPath } from "@/lib/vault";
+import { currentVaultSession } from "@/lib/vault/store";
 
 export function useLibraryHeatmap({
 	vaultPath,
@@ -72,7 +74,7 @@ export function useLibraryHeatmap({
 		wasActiveRef.current = active;
 		if (!active) return;
 		const cache = heatmapCacheRef.current;
-		if (cache.vault !== (vaultPath ?? null)) {
+		if (!matchesVault(cache.vault, vaultPath)) {
 			cache.vault = vaultPath ?? null;
 			cache.heatmaps = new Map();
 			cache.points = new Map();
@@ -132,6 +134,29 @@ export function useLibraryHeatmap({
 		};
 	}, [vaultPath, scopedPapers, active]);
 
+	// Scroll effects overlap. Drain a single queue per active view so a fast
+	// scroll cannot start one PDF engine probe per render.
+	const probes = useRef<{
+		signal: AbortSignal;
+		pending: Set<string>;
+		running: boolean;
+	} | null>(null);
+	useEffect(() => {
+		if (!active || !vaultPath) return;
+		const controller = new AbortController();
+		const detach = currentVaultSession().onDispose(() => controller.abort());
+		probes.current = {
+			signal: controller.signal,
+			pending: new Set(),
+			running: false,
+		};
+		return () => {
+			detach();
+			controller.abort();
+			probes.current = null;
+		};
+	}, [active, vaultPath]);
+
 	/**
 	 * Lazy page-count discovery: opening a whole PDF just to count pages is
 	 * expensive, so it only runs for rows that are actually visible, have
@@ -142,7 +167,8 @@ export function useLibraryHeatmap({
 	useEffect(() => {
 		if (!active || !vaultPath) return;
 		const cache = heatmapCacheRef.current;
-		const targets: string[] = [];
+		const queue = probes.current;
+		if (!queue || queue.signal.aborted) return;
 		for (const vr of virtualRows) {
 			const paper = rows[vr.index]?.paper;
 			if (!paper?.path) continue;
@@ -152,15 +178,24 @@ export function useLibraryHeatmap({
 			// (also re-triggers this effect once the batch load lands).
 			const heat = heatmaps.get(key);
 			if (!heat || heat.total <= 0) continue;
-			cache.pageCountTried.add(key);
-			targets.push(key);
+			queue.pending.add(key);
 		}
-		if (!targets.length) return;
+		if (queue.running || !queue.pending.size) return;
+		queue.running = true;
 		void (async () => {
-			for (const key of targets) {
-				// Cache identity outlives this effect; bail out on vault switch.
-				if (heatmapCacheRef.current.vault !== vaultPath) return;
-				const count = await getPdfPageCount(joinVaultPath(vaultPath, key));
+			for (const key of queue.pending) {
+				if (queue.signal.aborted) return;
+				if (cache.pageCounts.has(key)) {
+					queue.pending.delete(key);
+					continue;
+				}
+				const count = await getPdfPageCount(
+					joinVaultPath(vaultPath, key),
+					queue.signal,
+				);
+				if (queue.signal.aborted) return;
+				cache.pageCountTried.add(key);
+				queue.pending.delete(key);
 				if (count == null || count <= 0) continue;
 				cache.pageCounts.set(key, count);
 				void savePaperPageCounts(vaultPath, new Map([[key, count]]));
@@ -178,6 +213,7 @@ export function useLibraryHeatmap({
 					pages: count,
 				});
 			}
+			queue.running = false;
 		})();
 	}, [active, vaultPath, rows, virtualRows, heatmaps]);
 

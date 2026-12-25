@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { matchesVault } from "@/lib/core/path";
 import { payloadAffectsLibrary } from "@/lib/paper/file-change";
+import { invalidateMediaFailure } from "@/lib/paper/media";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import {
@@ -113,6 +114,7 @@ export function useVaultFileEvents({
 				}
 				for (const p of payload.paths) {
 					invalidateSeedCache(p);
+					invalidateMediaFailure(p);
 					h.onDiskChange(p);
 					h.onWikiChange?.(p);
 				}

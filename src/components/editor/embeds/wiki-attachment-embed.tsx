@@ -18,7 +18,12 @@ import { notifyError } from "@/lib/platform/notify";
 import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { normalizePathKey, vaultRelativePath } from "@/lib/vault/path";
 import { type LinkFragment, wikiFragmentSuffix } from "@/lib/wiki/api";
-import { imageMimeFromPath, isPlainPdfPath } from "@/lib/workspace/viewer";
+import {
+	imageMimeFromPath,
+	isImagePath,
+	isPdfPath,
+	isPlainPdfPath,
+} from "@/lib/workspace/viewer";
 
 type WikiAttachmentEmbedProps = {
 	kind: "image" | "pdf";
@@ -180,8 +185,19 @@ export function WikiAttachmentEmbed({
 		kind === "pdf" && vaultPath
 			? paperDirFromPath(absoluteTarget, paperFolders)
 			: null;
+	// Wiki targets are exact attachments, never substitute a paper's main
+	// PDF for a stale or misclassified link to the folder itself.
+	const targetsFolder =
+		paperRoot &&
+		normalizePathKey(paperRoot) === normalizePathKey(absoluteTarget);
+	const isAttachment =
+		kind === "pdf"
+			? isPdfPath(absoluteTarget) && !targetsFolder
+			: isImagePath(absoluteTarget);
 	const paperContextKey =
-		paperRoot && !exportMode ? JSON.stringify([requestKey, paperRoot]) : null;
+		isAttachment && paperRoot && !exportMode
+			? JSON.stringify([requestKey, paperRoot])
+			: null;
 	const [paperContext, setPaperContext] = useState<{
 		key: string;
 		path: string | null;
@@ -241,7 +257,7 @@ export function WikiAttachmentEmbed({
 			: null;
 
 	useEffect(() => {
-		if (kind === "image" && exportMode) return;
+		if (!isAttachment || (kind === "image" && exportMode)) return;
 		// Export mode only needs a path placeholder for PDF attachments.
 		if (kind === "pdf" && exportMode) {
 			setLoad({
@@ -274,7 +290,7 @@ export function WikiAttachmentEmbed({
 		return () => {
 			cancelled = true;
 		};
-	}, [absoluteTarget, exportMode, kind, requestKey]);
+	}, [absoluteTarget, exportMode, isAttachment, kind, requestKey]);
 
 	useEffect(() => {
 		if (!imageResourceKey || !attachmentBytes) {
@@ -286,6 +302,7 @@ export function WikiAttachmentEmbed({
 		return lease.release;
 	}, [attachmentBytes, imageResourceKey, targetPath]);
 
+	if (!isAttachment) return <EmbedStatus message={t("embed.error")} />;
 	const displaySource = exportMode ? targetPath : imageSource;
 	if (kind === "image" && displaySource) {
 		return (

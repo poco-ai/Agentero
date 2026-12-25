@@ -1,17 +1,77 @@
-import { readDir } from "@tauri-apps/plugin-fs";
+import { readDir, stat } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
-import { basenameOf, joinPath } from "@/lib/core/path";
+import { LruCache } from "@/lib/core/lru-cache";
+import { basenameOf, joinPath, normalizeLocalPath } from "@/lib/core/path";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
-import { readVaultBytes, vaultPathExists } from "@/lib/vault";
+import { NotVaultFileError, readVaultBytes } from "@/lib/vault/fs";
+import { isPdfPath } from "@/lib/vault/path-kinds";
 import {
 	parseRemoteJoinedPath,
 	remoteList,
 } from "@/lib/vault/remote/remote-vault";
+import { currentVaultSession } from "@/lib/vault/store";
 
-const PDF_NAME_RE = /\.pdf$/i;
+// Share in-flight work, not completed results. The cooldown is shorter than
+// the startup paper-open re-probe and never schedules a retry. An empty
+// listing is a normal result: a download may land immediately afterwards.
+function createMediaProbe<T>(
+	warning: string,
+	probe: (path: string) => Promise<T>,
+	copy: (value: T) => T,
+) {
+	const pending = new Map<string, Promise<T | null>>();
+	const retryAfter = new LruCache<string, number>(512);
+	const keyFor = (path: string) =>
+		`${currentVaultSession().generation}:${normalizeLocalPath(path)}`;
+	return {
+		invalidate(path: string) {
+			const key = keyFor(path);
+			pending.delete(key);
+			retryAfter.delete(key);
+		},
+		async load(path: string): Promise<T | null> {
+			if (!isTauri() || !path?.trim()) return null;
+			const { signal } = currentVaultSession();
+			const key = keyFor(path);
+			if ((retryAfter.get(key) ?? 0) > Date.now()) return null;
+			const existing = pending.get(key);
+			if (existing) {
+				const value = await existing;
+				return signal.aborted || value === null ? null : copy(value);
+			}
+			const request = probe(path).catch((error: unknown) => {
+				if (signal.aborted || pending.get(key) !== request) return null;
+				retryAfter.set(key, Date.now() + 1000);
+				if (!(error instanceof NotVaultFileError)) {
+					logger.warn(warning, { path, error: errorText(error) });
+				}
+				return null;
+			});
+			pending.set(key, request);
+			try {
+				const value = await request;
+				return signal.aborted ? null : value;
+			} finally {
+				if (pending.get(key) === request) pending.delete(key);
+			}
+		},
+	};
+}
+
+// A viewer can transfer its buffer. Only concurrent followers need a copy.
+const mediaBytes = createMediaProbe(
+	"pdf: read local bytes failed",
+	(path) => readVaultBytes(path),
+	(bytes) => bytes.slice(),
+);
+
+export function invalidateMediaFailure(path: string): void {
+	mediaBytes.invalidate(path);
+	paperPdfs.invalidate(path);
+}
 
 /**
  * In-process leases for `blob:` viewer URLs.
@@ -48,22 +108,7 @@ export function isPdfViewerSource(
 	return false;
 }
 
-async function tryReadVaultBytes(
-	absPath: string,
-): Promise<Uint8Array<ArrayBuffer> | null> {
-	if (!isTauri() || !absPath?.trim()) return null;
-	try {
-		return await readVaultBytes(absPath);
-	} catch (e) {
-		// Read failed (fs scope / OneDrive placeholder / missing file). Log so the
-		// silent fall back to a remote URL (which can fail CORS) is diagnosable.
-		logger.warn("pdf: read local bytes failed", {
-			path: absPath,
-			error: errorText(e),
-		});
-		return null;
-	}
-}
+const tryReadVaultBytes = mediaBytes.load;
 
 /**
  * Read a local file into a `blob:` URL for in-app viewers (PDF.js, img tags).
@@ -178,13 +223,9 @@ export async function findCanonicalPaperPdfPath(
 ): Promise<string | null> {
 	const path = canonicalPaperPdfPath(paperDir);
 	if (!path || !isTauri()) return null;
-	try {
-		if (await vaultPathExists(path)) return path;
-	} catch (e) {
-		logger.warn("pdf: canonical paper pdf check failed", {
-			path,
-			error: errorText(e),
-		});
+	if (!parseRemoteJoinedPath(path)) {
+		const info = await stat(normalizeLocalPath(path)).catch(() => null);
+		if (info?.isFile) return path;
 	}
 	return findLocalPdfPath(paperDir);
 }
@@ -196,52 +237,25 @@ export async function findCanonicalPaperPdfPath(
 export async function findLocalPdfPath(
 	paperDir: string,
 ): Promise<string | null> {
-	if (!isTauri() || !paperDir?.trim()) return null;
-	const root = paperDir.replace(/[/\\]+$/, "");
-	// Remote joined path: list via Host SFTP
-	const parsed = parseRemoteJoinedPath(root);
-	if (parsed) {
-		const { sessionId, rel } = parsed;
-		const handle = `remote:${sessionId}`;
-		try {
-			const entries = await remoteList(sessionId, rel);
-			const pdfs = entries
-				.filter((e) => e.isFile && PDF_NAME_RE.test(e.name))
-				.map((e) => `${handle}/${e.path}`)
-				.sort((a, b) => a.localeCompare(b));
-			const canonical = canonicalPaperPdfPath(root);
-			return pdfs.find((path) => path === canonical) ?? pdfs[0] ?? null;
-		} catch {
-			return null;
-		}
-	}
-	try {
-		const entries = await readDir(root);
-		const rootPdfs: string[] = [];
-		for (const e of entries) {
-			if (!e.name || !e.isFile) continue;
-			if (PDF_NAME_RE.test(e.name)) {
-				rootPdfs.push(joinPath(root, e.name));
-			}
-		}
-		if (rootPdfs.length > 0) {
-			// Prefer shorter names / id-like: stable sort
-			rootPdfs.sort((a, b) => a.localeCompare(b));
-			return (
-				rootPdfs.find((path) => path === canonicalPaperPdfPath(root)) ??
-				rootPdfs[0] ??
-				null
-			);
-		}
-		return null;
-	} catch (e) {
-		logger.warn("pdf: list paper dir failed", {
-			dir: root,
-			error: errorText(e),
-		});
-		return null;
-	}
+	return paperPdfs.load(paperDir?.replace(/[/\\]+$/, ""));
 }
+
+const paperPdfs = createMediaProbe(
+	"pdf: list paper dir failed",
+	async (root) => {
+		const remote = parseRemoteJoinedPath(root);
+		const entries = remote
+			? await remoteList(remote.sessionId, remote.rel)
+			: await readDir(normalizeLocalPath(root));
+		const pdfs = entries
+			.filter((entry) => entry.isFile && isPdfPath(entry.name))
+			.map((entry) => joinPath(root, entry.name))
+			.sort((a, b) => a.localeCompare(b));
+		const canonical = canonicalPaperPdfPath(root);
+		return pdfs.find((path) => path === canonical) ?? pdfs[0] ?? null;
+	},
+	(path) => path,
+);
 
 /**
  * Whether we should attempt a `DownloadAssets` job when local PDF is missing.

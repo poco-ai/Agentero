@@ -1,4 +1,4 @@
-import { readFile, readTextFile } from "@tauri-apps/plugin-fs";
+import { readFile, readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { normalizeLocalPath } from "@/lib/core/path";
@@ -17,6 +17,30 @@ import {
 
 export { isMarkdownPath, isTextOpenable } from "./path-kinds";
 
+export class NotVaultFileError extends Error {}
+
+async function localFilePath(path: string): Promise<string> {
+	const local = normalizeLocalPath(path);
+	if (!(await stat(local)).isFile) {
+		throw new NotVaultFileError(`Not a regular file: ${path}`);
+	}
+	return local;
+}
+
+// Remote handles are not plugin-fs paths. Check the SFTP entry before
+// requesting text or populating the local blob cache.
+async function requireRemoteFile(
+	sessionId: string,
+	rel: string,
+): Promise<void> {
+	const parts = splitVaultRel(rel);
+	if (!parts) throw new NotVaultFileError("invalid remote path");
+	const entries = await remoteList(sessionId, parts.parent);
+	const entry = entries.find((item) => item.name === parts.name);
+	if (!entry) throw new Error(`File not found: ${rel}`);
+	if (!entry.isFile) throw new NotVaultFileError(`Not a regular file: ${rel}`);
+}
+
 export async function readVaultFile(path: string): Promise<string> {
 	if (!isTauri()) {
 		throw new Error(i18n.t("app:vault.readDesktopOnly"));
@@ -24,11 +48,11 @@ export async function readVaultFile(path: string): Promise<string> {
 
 	const remoteRead = parseRemoteJoinedPath(path);
 	if (remoteRead) {
-		if (!remoteRead.rel) throw new Error("invalid remote path");
+		await requireRemoteFile(remoteRead.sessionId, remoteRead.rel);
 		return remoteReadText(remoteRead.sessionId, remoteRead.rel);
 	}
 
-	return readTextFile(normalizeLocalPath(path));
+	return readTextFile(await localFilePath(path));
 }
 
 /**
@@ -48,14 +72,10 @@ export async function readVaultBytes(
 
 	const remoteRead = parseRemoteJoinedPath(path);
 	if (remoteRead) {
-		if (!remoteRead.rel) throw new Error("invalid remote path");
-		const localPath = await remoteCacheFile(
-			remoteRead.sessionId,
-			remoteRead.rel,
-		);
-		return readFile(localPath);
+		await requireRemoteFile(remoteRead.sessionId, remoteRead.rel);
+		path = await remoteCacheFile(remoteRead.sessionId, remoteRead.rel);
 	}
-	return readFile(normalizeLocalPath(path));
+	return readFile(await localFilePath(path));
 }
 
 /** Write text file (creates parent dirs when possible). */

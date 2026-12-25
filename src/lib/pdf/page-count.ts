@@ -18,15 +18,17 @@ import { acquireBackgroundPdfEngine } from "@/lib/pdf/background-engine";
  */
 export async function getPdfPageCount(
 	paperAbsPath: string,
+	signal?: AbortSignal,
 ): Promise<number | null> {
 	try {
+		signal?.throwIfAborted();
 		const pdfPath = await findLocalPdfPath(paperAbsPath);
-		if (!pdfPath) return null;
+		if (!pdfPath || signal?.aborted) return null;
 
 		const buffer = await localFileToArrayBuffer(pdfPath);
 		if (!buffer) return null;
 
-		const { engine, release } = await acquireBackgroundPdfEngine();
+		const { engine, release } = await acquireBackgroundPdfEngine(signal);
 		const documentId = `page-count-${nanoid()}`;
 		const registry = new PluginRegistry(engine);
 		let docCap: DocumentManagerCapability | null = null;
@@ -36,6 +38,7 @@ export async function getPdfPageCount(
 
 			await registry.initialize();
 			await registry.pluginsReady();
+			signal?.throwIfAborted();
 
 			const docPlugin = registry.getPlugin("document-manager");
 			if (!docPlugin) return null;

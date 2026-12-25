@@ -3,6 +3,7 @@ import {
 	mkdir,
 	readFile,
 	readTextFile,
+	stat,
 	writeFile,
 	writeTextFile,
 } from "@tauri-apps/plugin-fs";
@@ -17,6 +18,7 @@ import {
 
 vi.mock("@/lib/platform/tauri", () => ({ isTauri: () => true }));
 vi.mock("@tauri-apps/plugin-fs", () => ({
+	stat: vi.fn().mockResolvedValue({ isFile: true }),
 	readTextFile: vi.fn().mockResolvedValue("# notes"),
 	readFile: vi.fn().mockResolvedValue(new Uint8Array()),
 	writeTextFile: vi.fn().mockResolvedValue(undefined),
@@ -37,6 +39,7 @@ describe("Vault plugin-fs boundary", () => {
 			const expected = String.raw`\\?\D:\新建文件夹 (2)\papers\风电齿轮\NOTES.md`;
 			expect(await readVaultFile(path)).toBe("# notes");
 			await writeVaultFile(path, "edited notes");
+			expect(stat).toHaveBeenCalledWith(expected);
 			expect(readTextFile).toHaveBeenCalledWith(expected);
 			expect(mkdir).toHaveBeenCalledWith(
 				String.raw`\\?\D:\新建文件夹 (2)\papers\风电齿轮`,

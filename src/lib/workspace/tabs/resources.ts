@@ -63,15 +63,12 @@ import {
 } from "@/lib/workspace/tabs/types";
 import {
 	imageMimeFromPath,
+	isPdfPath,
 	isViewerPath,
 	paperBodyMode,
 	preferredModeForPath,
 	viewerModeSpec,
 } from "@/lib/workspace/viewer";
-
-function findChildren(nodes: FileNode[], path: string): FileNode[] | undefined {
-	return treeFindNode(nodes, path)?.children;
-}
 
 function samePdfPath(
 	a: string | null | undefined,
@@ -136,9 +133,9 @@ async function resolvePaperPdfSource(
 		return alreadyRead.bytes;
 	};
 
-	if (!skipLocalSearch) {
+	if (!skipLocalSearch && session.isActive()) {
 		const localPath = await findLocalPdfPath(paperDir);
-		if (localPath) {
+		if (localPath && session.isActive()) {
 			const cached = reused(localPath);
 			const bytes =
 				cached !== undefined ? cached : await localFileToArrayBuffer(localPath);
@@ -176,8 +173,10 @@ async function resolvePaperPdfSource(
 		// fall through to remote
 	}
 
+	if (!session.isActive())
+		return { pdfUrl: remotePdf, pdfBytes: null, didDownload };
 	const after = await findLocalPdfPath(paperDir);
-	if (after) {
+	if (after && session.isActive()) {
 		const bytes = await localFileToArrayBuffer(after);
 		if (bytes) return { pdfUrl: null, pdfBytes: bytes, didDownload };
 	}
@@ -308,17 +307,17 @@ export async function loadTabResources(
 	// vault dir is in the fs-plugin scope before any read (see ensureLocalFsScope).
 	await ensureLocalFsScope(vaultPath);
 
-	let paperDir = paperDirFromPath(path, paperFolders);
-	if (!paperDir && (await detectPaperDirectory(path))) {
-		paperDir = path.replace(/[\\/]+$/, "");
-	}
-
 	const treeNode = treeFindNode(tree, path);
-	// Tree markers can identify a paper folder before paperFolders refreshes.
+	let paperDir = paperDirFromPath(path, paperFolders);
+	// Before the tree loads, a dotted folder (1812.03506 or even *.pdf)
+	// looks like a file in its parent. Check markers without probing every
+	// note or known file as a directory.
+	const uncertainFolder =
+		!treeNode && !paperFolders.length && !isTextOpenable(path);
 	if (
-		!paperDir &&
-		treeNode?.kind === "directory" &&
-		isPaperDirectory(path, treeNode.children)
+		(treeNode?.kind === "directory" &&
+			isPaperDirectory(path, treeNode.children)) ||
+		((!paperDir || uncertainFolder) && (await detectPaperDirectory(path)))
 	) {
 		paperDir = path.replace(/[\\/]+$/, "");
 	}
@@ -355,14 +354,14 @@ export async function loadTabResources(
 	if (paperDir) {
 		const notesPath = notesPathForPaper(paperDir);
 		const openingPaperRoot =
-			normalizePathKey(path) === normalizePathKey(paperDir) ||
-			isPaperDirectory(path, findChildren(tree, path));
+			normalizePathKey(path) === normalizePathKey(paperDir);
 		// Bytes already taken for one path during this load. A later read of
 		// the same path (bundle pdfPath vs the clicked file) reuses them.
 		let readPdf: { path: string; bytes: ArrayBuffer | null } | null = null;
 		const readLocalPdfOnce = async (
 			absPath: string,
 		): Promise<ArrayBuffer | null> => {
+			if (!session.isActive()) return null;
 			if (readPdf && samePdfPath(readPdf.path, absPath)) return readPdf.bytes;
 			const bytes = await localFileToArrayBuffer(absPath);
 			readPdf = { path: absPath, bytes };
@@ -427,17 +426,25 @@ export async function loadTabResources(
 			// pull the main PDF into memory and then drop it. List the
 			// directory only when bundle.pdfPath is absent and this open
 			// still has to tell PDF from HTML, read a PDF, or decide the retry.
-			let localPdfPath = bundle?.pdfPath ?? null;
+			// A stale bundle can name a paper folder rather than its PDF.
+			const bundlePath =
+				bundle?.pdfPath &&
+				isPdfPath(bundle.pdfPath) &&
+				!samePdfPath(bundle.pdfPath, paperDir)
+					? bundle.pdfPath
+					: null;
+			let localPdfPath = bundlePath;
 			const needsLocalPdf =
 				openingPaperRoot ||
 				(!openingPaperRoot &&
 					viewerModeSpec(preferredModeForPath(path)).resource === "pdf") ||
 				(!remotePdf && !htmlUrl && (!bundle || !meta));
-			if (!localPdfPath && needsLocalPdf) {
+			if (!localPdfPath && needsLocalPdf && session.isActive()) {
 				localPdfPath = await findLocalPdfPath(paperDir);
 			}
 			return {
 				bundle,
+				bundlePath,
 				meta,
 				htmlUrl,
 				htmlArchivePath,
@@ -460,11 +467,17 @@ export async function loadTabResources(
 			vaultPath
 		) {
 			await new Promise((resolve) => setTimeout(resolve, 1200));
-			open = await probeOpenState();
+			if (session.isActive()) open = await probeOpenState();
 		}
 
-		const { bundle, meta, htmlUrl, htmlArchivePath, remotePdf, localPdfPath } =
-			open;
+		const {
+			bundlePath,
+			meta,
+			htmlUrl,
+			htmlArchivePath,
+			remotePdf,
+			localPdfPath,
+		} = open;
 		// Open-paper reconcile (§7.4 入口②): backfill PAPER.md (ParseBody) and
 		// references (ParseRefs) as needed. Idempotent — the JobCenter dedupes
 		// jobs, so this is safe even right after a download.
@@ -559,7 +572,6 @@ export async function loadTabResources(
 				// Prefer the exact file the user clicked (may differ from canonical {id}.pdf).
 				// When it is bundle.pdfPath, read that path once — readLocalPdfOnce
 				// returns the buffer if this load already took it.
-				const bundlePath = bundle?.pdfPath ?? null;
 				if (bundlePath && samePdfPath(path, bundlePath)) {
 					const loaded = await loadPaperPdf(bundlePath, remotePdf, meta);
 					pdfUrl = loaded.pdfUrl;

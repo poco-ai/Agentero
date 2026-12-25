@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { events } from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
+import { invalidateMediaFailure } from "@/lib/paper/media";
 import { isTauri } from "@/lib/platform/tauri";
 import type {
 	LatexCompileLog,
@@ -145,6 +146,9 @@ export function receiveTexResult(payload: LatexCompileResult): void {
 		current.status === "running"
 	)
 		return;
+	// A fast compile can finish inside the missing-output probe's cooldown.
+	if (payload.success && payload.pdfPath)
+		invalidateMediaFailure(payload.pdfPath);
 	const previousPublished = current?.publishedPdf ?? null;
 	const publishedPdf: PublishedTexPdf | null =
 		payload.success && payload.pdfPath
