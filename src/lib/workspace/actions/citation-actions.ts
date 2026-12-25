@@ -12,8 +12,19 @@ import {
 	rewriteCitationHrefToPdf,
 } from "@/lib/agent/citation-href";
 import { errorText } from "@/lib/core/error";
-import { dirnameOf, normalizePath, normalizeSlashes } from "@/lib/core/path";
-import { detectPaperDirectory, paperDirFromPath } from "@/lib/paper";
+import {
+	basenameOf,
+	dirnameOf,
+	matchesVault,
+	normalizePath,
+	normalizeSlashes,
+} from "@/lib/core/path";
+import {
+	detectPaperDirectory,
+	isUnderPaperAttachments,
+	localFileToArrayBuffer,
+	paperDirFromPath,
+} from "@/lib/paper";
 import { layoutKindFromCitationFragment } from "@/lib/pdf/layout";
 import {
 	adoptPdfNavigationKey,
@@ -27,7 +38,11 @@ import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath, vaultPathExists, vaultRelativePath } from "@/lib/vault";
-import { getVaultPath, vaultStore } from "@/lib/vault/store";
+import {
+	getVaultPath,
+	vaultLoadGeneration,
+	vaultStore,
+} from "@/lib/vault/store";
 import { normalizeVaultRel } from "@/lib/wiki";
 import { resolveAgentReference } from "@/lib/workspace/agent-reference";
 import { openPaper, openPath, openTab } from "@/lib/workspace/navigation";
@@ -240,6 +255,72 @@ export function citationResolveFailedMessage(source: string): string {
 	}
 }
 
+/** A PDF under `{paper}/attachments/` (an appendix or supplement). */
+function isAttachmentPdf(full: string, paperAbs: string): boolean {
+	return /\.pdf$/i.test(full) && isUnderPaperAttachments(full, paperAbs);
+}
+
+/**
+ * Open an attachment PDF itself at `#page=N`.
+ *
+ * The Host layout index covers only the main PDF, so other fragments are
+ * rejected with the same grammar as Host `resolve_citation`. A missing file or
+ * an out-of-range page fails before any tab opens, never falling back to the
+ * main PDF.
+ */
+async function openAttachmentCitation(
+	vaultPath: string,
+	full: string,
+	citation: string,
+	fragment: string,
+): Promise<void> {
+	if (!fragment.startsWith("page=")) {
+		notifyError(
+			i18n.t("agent:citation.attachmentPageOnly", { source: citation }),
+		);
+		return;
+	}
+	const value = fragment.slice("page=".length);
+	const page = /^\+?\d+$/.test(value) ? Number(value) : 0;
+	if (page < 1) {
+		notifyError(citationResolveFailedMessage(citation));
+		return;
+	}
+	const generation = vaultLoadGeneration();
+	const sameVault = () =>
+		vaultLoadGeneration() === generation &&
+		matchesVault(getVaultPath(), vaultPath);
+	const readFailed = () =>
+		i18n.t("app:errors.pdfReadFailed", { name: basenameOf(full) });
+	// Reserve now: a later click on the same PDF must win over this read.
+	let intent = beginPdfNavigation(canonicalTabId(full) ?? normalizePath(full));
+	const fail = (message: string) => {
+		cancelPdfNavigation(intent);
+		if (sameVault()) notifyError(message);
+	};
+	const bytes = await localFileToArrayBuffer(full);
+	if (!bytes) return fail(readFailed());
+	let pageCount: number;
+	try {
+		const { pdfPageCountFromBytes } = await import(
+			"@/lib/pdf/background-engine"
+		);
+		pageCount = await pdfPageCountFromBytes(bytes);
+	} catch (e) {
+		console.warn("count attachment pages failed", e);
+		return fail(readFailed());
+	}
+	if (page > pageCount) return fail(citationResolveFailedMessage(citation));
+	if (!sameVault()) {
+		cancelPdfNavigation(intent);
+		return;
+	}
+	openPath(full);
+	const opened = canonicalTabId(full);
+	if (opened) intent = adoptPdfNavigationKey(intent, opened);
+	completePdfNavigation(intent, { page });
+}
+
 /** Apply a revision-checked CLI evidence locator to the appropriate viewer. */
 export function evidenceLinkFragment(locator: Json) {
 	const loc =
@@ -358,6 +439,10 @@ export function openCitation(source: string): void {
 				const full = joinVaultPath(vaultPath, path);
 				const paperAbs =
 					paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
+				if (paperAbs && isAttachmentPdf(full, paperAbs)) {
+					openPath(full);
+					return;
+				}
 				if (paperAbs) {
 					openPaper(paperAbs);
 					return;
@@ -398,6 +483,11 @@ export function openCitation(source: string): void {
 			cancelPdfNavigation(intent);
 			notifyError(citationResolveFailedMessage(citation));
 		})();
+		return;
+	}
+
+	if (isAttachmentPdf(full, paperAbs)) {
+		void openAttachmentCitation(vaultPath, full, citation, fragment);
 		return;
 	}
 
