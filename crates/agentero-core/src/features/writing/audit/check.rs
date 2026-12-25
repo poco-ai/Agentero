@@ -2679,6 +2679,209 @@ fn persist_snapshot(
     Ok(sidecar)
 }
 
+/// Evaluate a cloud batch proxy response for one citation through the exact
+/// same local candidate-selection, multi-source fusion, and OpenAlex edition
+/// reconciliation logic used by direct lookups.
+///
+/// Returns `None` whenever the cloud response is incomplete or rate-limited so
+/// `check_citations` transparently falls back to local direct resolution.
+fn resolve_from_cloud(
+    citation: &super::Citation,
+    item: &super::cloud::CloudItemResponse,
+) -> Option<ResolveOutcome> {
+    use super::cloud::CloudMatchBasis;
+
+    let build_report = || {
+        let mut report = SourceReport::default();
+        for &src in &item.checked {
+            report.note_clean(src);
+        }
+        for &src in &item.throttled {
+            report.note_throttled(src);
+        }
+        report
+    };
+
+    match item.match_basis {
+        Some(CloudMatchBasis::Doi) => {
+            let pairs: Vec<(ApiPaper, &'static str)> = item
+                .candidates
+                .iter()
+                .map(|c| (c.paper.clone(), c.source))
+                .collect();
+            let (mut fused, source) = fuse_candidates(citation, pairs)?;
+            for cand in &item.candidates {
+                if cand.source == "openalex" && !cand.editions.is_empty() {
+                    apply_openalex_alt_edition(citation, &mut fused, &cand.paper, &cand.editions);
+                }
+            }
+            Some(ResolveOutcome::Matched(
+                Box::new(fused),
+                source,
+                MatchBasis::Doi,
+            ))
+        }
+        Some(CloudMatchBasis::Arxiv) => {
+            let bare = citation
+                .metadata
+                .arxiv_id
+                .as_deref()
+                .map(str::trim)
+                .map(latex::strip_arxiv_version)
+                .filter(|s| !s.is_empty());
+            let mut primary_pairs: Vec<(ApiPaper, &'static str)> = Vec::new();
+            let mut crossref_rows: Vec<ApiPaper> = Vec::new();
+            for cand in &item.candidates {
+                match cand.source {
+                    "arxiv" | "s2" => primary_pairs.push((cand.paper.clone(), cand.source)),
+                    "openalex" => {
+                        if arxiv_openalex_title_agrees(citation, &cand.paper) {
+                            primary_pairs.push((cand.paper.clone(), cand.source));
+                        }
+                    }
+                    "crossref" => crossref_rows.push(cand.paper.clone()),
+                    _ => {}
+                }
+            }
+            let (mut fused, source) = fuse_candidates(citation, primary_pairs)?;
+            if let Some(bare_id) = bare {
+                if fused.identifiers.arxiv_id.is_none() {
+                    fused.identifiers.arxiv_id = Some(bare_id.to_string());
+                }
+                if fused.urls.pdf.is_none() {
+                    fused.urls.pdf = Some(format!("https://arxiv.org/pdf/{bare_id}"));
+                }
+            }
+            for cand in &item.candidates {
+                if cand.source == "openalex"
+                    && !cand.editions.is_empty()
+                    && arxiv_openalex_title_agrees(citation, &cand.paper)
+                {
+                    apply_openalex_alt_edition(citation, &mut fused, &cand.paper, &cand.editions);
+                }
+            }
+            if citation_has_real_venue(citation) && paper_has_preprint_only_venue(&fused) {
+                let title_key = title_similarity_key(&fused.title);
+                if !title_key.is_empty() {
+                    if let Some(published) = crossref_rows
+                        .into_iter()
+                        .filter(|cand| {
+                            !paper_has_preprint_only_venue(cand)
+                                && title_similarity(&title_key, &title_similarity_key(&cand.title))
+                                    >= 90
+                                && same_first_author_papers(&fused, cand)
+                        })
+                        .max_by_key(|cand| {
+                            (
+                                venue_agrees(citation, cand),
+                                same_year(citation, cand),
+                                title_similarity(&title_key, &title_similarity_key(&cand.title)),
+                                cand.identifiers.doi.is_some(),
+                            )
+                        })
+                    {
+                        merge_published_details(&mut fused, &published);
+                    }
+                }
+            }
+            if citation_has_real_venue(citation)
+                && paper_has_preprint_only_venue(&fused)
+                && !item.checked.contains(&"crossref")
+            {
+                return None;
+            }
+            Some(ResolveOutcome::Matched(
+                Box::new(fused),
+                source,
+                MatchBasis::Arxiv,
+            ))
+        }
+        Some(CloudMatchBasis::Title) => {
+            let comparison_title = citation
+                .metadata
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| citation.raw.as_deref().and_then(raw_title_guess))?;
+            let local_key = title_similarity_key(&comparison_title);
+            let mut confirmed: Vec<(ApiPaper, &'static str)> = Vec::new();
+            let mut unconfirmed: Option<CitationCheckIssue> = None;
+
+            for src in ["openalex", "crossref", "arxiv", "s2"] {
+                let rows: Vec<ApiPaper> = item
+                    .candidates
+                    .iter()
+                    .filter(|c| c.source == src)
+                    .map(|c| c.paper.clone())
+                    .collect();
+                if rows.is_empty() {
+                    continue;
+                }
+                match pick_best_candidate(rows, citation, &local_key) {
+                    CandidatePick::Confirmed(paper) => confirmed.push((*paper, src)),
+                    CandidatePick::Unconfirmed(issue) => {
+                        unconfirmed.get_or_insert(issue);
+                    }
+                    CandidatePick::None => {}
+                }
+            }
+
+            if let Some((mut fused, source)) = fuse_candidates(citation, confirmed) {
+                for cand in &item.candidates {
+                    if cand.source == "openalex"
+                        && !cand.editions.is_empty()
+                        && papers_refer_to_same_work(&fused, &cand.paper)
+                    {
+                        apply_openalex_alt_edition(
+                            citation,
+                            &mut fused,
+                            &cand.paper,
+                            &cand.editions,
+                        );
+                    }
+                }
+                if citation_has_real_venue(citation)
+                    && paper_has_preprint_only_venue(&fused)
+                    && !item.checked.contains(&"crossref")
+                {
+                    return None;
+                }
+                return Some(ResolveOutcome::Matched(
+                    Box::new(fused),
+                    source,
+                    MatchBasis::Title,
+                ));
+            }
+
+            if let Some(issue) = unconfirmed {
+                let report = build_report();
+                if matches!(
+                    classify_unresolved(&report),
+                    ResolveOutcome::NotFound { .. }
+                ) {
+                    return Some(ResolveOutcome::Unconfirmed(issue));
+                }
+                return None;
+            }
+
+            let report = build_report();
+            match classify_unresolved(&report) {
+                outcome @ ResolveOutcome::NotFound { .. } => Some(outcome),
+                _ => None,
+            }
+        }
+        None => {
+            let report = build_report();
+            match classify_unresolved(&report) {
+                outcome @ ResolveOutcome::NotFound { .. } => Some(outcome),
+                _ => None,
+            }
+        }
+    }
+}
+
 /// Check every reference of a writing target (`.tex` project or standalone `.bib`)
 /// against scholarly databases and web URLs, persisting verdicts incrementally
 /// under `{vault}/.agentero/writing-audit/<key>/citation-audit.json`.
@@ -2728,8 +2931,37 @@ pub async fn check_citations(
         }
     }
 
-    // Batch-prefetch all target arXiv IDs in 1–2 Atom calls before streaming.
-    let arxiv_cache = Arc::new(prefetch_arxiv_ids(&citations, &targets, &cancelled_hook).await);
+    // 1. Try cloud batch citation proxy first (global KV cache + server-keyed
+    //    OpenAlex/Crossref/arXiv). Fail-open: any error or partial result falls
+    //    through cleanly to local direct lookups below.
+    let cloud_items = super::cloud::build_request_items(
+        &citations,
+        &targets,
+        |c| {
+            let kind = classify_reference_kind(c, None);
+            is_web_resource_kind(kind) && citation_url(c).is_some()
+        },
+        |c| c.raw.as_deref().and_then(raw_title_guess),
+    );
+    let cloud_responses = super::cloud::resolve_batch(cloud_items, &cancelled_hook).await;
+    let mut settled_cloud: HashMap<String, ResolveOutcome> = HashMap::new();
+    for citation in &citations {
+        if let Some(resp) = cloud_responses.get(&citation.id) {
+            if let Some(outcome) = resolve_from_cloud(citation, resp) {
+                settled_cloud.insert(citation.id.clone(), outcome);
+            }
+        }
+    }
+    let local_targets: HashSet<String> = targets
+        .iter()
+        .filter(|id| !settled_cloud.contains_key(*id))
+        .cloned()
+        .collect();
+    let cloud_outcomes = Arc::new(Mutex::new(settled_cloud));
+
+    // 2. Batch-prefetch arXiv IDs only for references still needing local lookup.
+    let arxiv_cache =
+        Arc::new(prefetch_arxiv_ids(&citations, &local_targets, &cancelled_hook).await);
 
     let buffer = Arc::new(Mutex::new(IncrementalBuffer {
         by_id: initial_map,
@@ -2748,6 +2980,7 @@ pub async fn check_citations(
             let cancelled_hook = cancelled_hook.clone();
             let progress_hook = progress_hook.clone();
             let arxiv_cache = arxiv_cache.clone();
+            let cloud_outcomes = cloud_outcomes.clone();
             let buffer = buffer.clone();
             let project_ref = &project;
             let vault_ref = &vault_buf;
@@ -2771,8 +3004,18 @@ pub async fn check_citations(
                         if is_web_resource_kind(initial_kind) && citation_url(&citation).is_some() {
                             verify_web_reference(&citation, initial_kind).await
                         } else {
-                            match resolve_reference(&citation, &arxiv_cache, &cancelled_hook).await
-                            {
+                            let cloud_hit = cloud_outcomes
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .remove(&citation.id);
+                            let outcome = match cloud_hit {
+                                Some(hit) => hit,
+                                None => {
+                                    resolve_reference(&citation, &arxiv_cache, &cancelled_hook)
+                                        .await
+                                }
+                            };
+                            match outcome {
                                 ResolveOutcome::Matched(paper, source, basis) => {
                                     compare_citation(&citation, &paper, source, basis)
                                 }
@@ -3830,5 +4073,85 @@ mod tests {
             compare_citation(&future_year, &base_fy, "crossref", MatchBasis::Title).status,
             "minor"
         );
+    }
+
+    #[test]
+    fn resolve_from_cloud_reconciles_editions_settles_clean_misses_and_falls_back_on_throttling() {
+        use super::super::cloud::{CloudItemResponse, CloudMatchBasis, CloudResolvedCandidate};
+
+        let mut alexnet = citation(
+            "krizhevsky2012",
+            "ImageNet Classification with Deep Convolutional Neural Networks",
+            Some(2012),
+            Some("NeurIPS"),
+            None,
+        );
+        alexnet.metadata.authors = vec!["Alex Krizhevsky".into(), "Ilya Sutskever".into()];
+
+        let mut cacm = api_paper(
+            "ImageNet Classification with Deep Convolutional Neural Networks",
+            Some(2017),
+            Some("Communications of the ACM"),
+            Some("10.1145/3065386"),
+        );
+        cacm.authors = vec!["Alex Krizhevsky".into(), "Ilya Sutskever".into()];
+
+        let cloud_hit = CloudItemResponse {
+            cached: true,
+            match_basis: Some(CloudMatchBasis::Title),
+            candidates: vec![CloudResolvedCandidate {
+                paper: cacm,
+                source: "openalex",
+                editions: vec![OpenAlexEdition {
+                    venue: "Advances in Neural Information Processing Systems".into(),
+                    source_type: Some("conference".into()),
+                    year_hint: Some(2012),
+                    landing_url: None,
+                    pdf_url: Some("https://proceedings.neurips.cc/paper.pdf".into()),
+                }],
+            }],
+            checked: vec!["openalex"],
+            throttled: vec![],
+        };
+
+        let outcome = resolve_from_cloud(&alexnet, &cloud_hit).expect("cloud should settle");
+        match outcome {
+            ResolveOutcome::Matched(paper, source, MatchBasis::Title) => {
+                assert_eq!(source, "openalex");
+                let verdict = compare_citation(&alexnet, &paper, source, MatchBasis::Title);
+                assert_eq!(verdict.status, "verified");
+            }
+            _ => panic!("expected Matched outcome"),
+        }
+
+        // Clean cross-index miss settles immediately as NotFound.
+        let fake = citation(
+            "fake1",
+            "Quantum Banana Attention for Underwater Giraffes",
+            Some(2024),
+            Some("ICML"),
+            None,
+        );
+        let clean_miss = CloudItemResponse {
+            cached: false,
+            match_basis: None,
+            candidates: vec![],
+            checked: vec!["openalex", "crossref"],
+            throttled: vec![],
+        };
+        assert!(matches!(
+            resolve_from_cloud(&fake, &clean_miss),
+            Some(ResolveOutcome::NotFound { .. })
+        ));
+
+        // Throttled cloud miss returns None so check_citations falls back locally.
+        let throttled_miss = CloudItemResponse {
+            cached: false,
+            match_basis: None,
+            candidates: vec![],
+            checked: vec![],
+            throttled: vec!["openalex"],
+        };
+        assert!(resolve_from_cloud(&fake, &throttled_miss).is_none());
     }
 }

@@ -9,6 +9,7 @@
 //! so manuscript repositories and GitHub/Overleaf sync remain untouched.
 
 pub mod check;
+mod cloud;
 pub mod source;
 pub mod structure;
 
