@@ -38,6 +38,12 @@ export type LayoutTranslateJobState = {
 	cacheKey: LayoutTranslateCacheKey | null;
 	/** A completion / retranslate ran and some blocks still have no translation. */
 	partialCompletionFailed: boolean;
+	/** True while a full retranslation runs in the background over retained `items`. */
+	retranslating?: boolean;
+	/** 0–1 translation progress of the active background retranslation. */
+	retranslateProgress?: number | null;
+	/** Page counts of the active background retranslation. */
+	retranslatePages?: { done: number; total: number } | null;
 	layoutWarnings: LayoutCompletenessWarning[];
 	layoutPageCount: number | null;
 };
@@ -51,6 +57,9 @@ export const EMPTY_LAYOUT_TRANSLATE_JOB: LayoutTranslateJobState = {
 	runScopeIds: [],
 	cacheKey: null,
 	partialCompletionFailed: false,
+	retranslating: false,
+	retranslateProgress: null,
+	retranslatePages: null,
 	layoutWarnings: [],
 	layoutPageCount: null,
 };

@@ -14,6 +14,13 @@ import type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 
+export type TranslationRetranslateMeta = {
+	retranslating?: boolean;
+	/** 0–1 translation progress of the active background retranslation. */
+	retranslateProgress?: number | null;
+	retranslatePages?: { done: number; total: number } | null;
+};
+
 export type TranslationSnapshot = {
 	cacheKey: LayoutTranslateCacheKey;
 	items: LayoutTranslateItem[];
@@ -22,7 +29,7 @@ export type TranslationSnapshot = {
 	cacheOnly?: boolean;
 	layoutWarnings?: LayoutCompletenessWarning[];
 	layoutPageCount?: number | null;
-};
+} & TranslationRetranslateMeta;
 
 /**
  * Compact progress metadata sent over Host `job_report` IPC. Never carries the
@@ -41,7 +48,7 @@ export type TranslationWireMeta = {
 	cacheOnly?: boolean;
 	layoutWarnings?: LayoutCompletenessWarning[];
 	layoutPageCount?: number | null;
-};
+} & TranslationRetranslateMeta;
 
 const MAX_RETAINED_SNAPSHOTS = 16;
 const localSnapshots = new Map<string, TranslationSnapshot>();
@@ -124,6 +131,27 @@ export function translationWireMeta(
 			typeof wire.layoutPageCount === "number" || wire.layoutPageCount === null
 				? (wire.layoutPageCount as number | null)
 				: undefined,
+		retranslating:
+			typeof wire.retranslating === "boolean" ? wire.retranslating : undefined,
+		retranslateProgress:
+			typeof wire.retranslateProgress === "number" ||
+			wire.retranslateProgress === null
+				? (wire.retranslateProgress as number | null)
+				: undefined,
+		retranslatePages:
+			wire.retranslatePages &&
+			typeof wire.retranslatePages === "object" &&
+			"done" in wire.retranslatePages &&
+			"total" in wire.retranslatePages &&
+			typeof wire.retranslatePages.done === "number" &&
+			typeof wire.retranslatePages.total === "number"
+				? {
+						done: wire.retranslatePages.done,
+						total: wire.retranslatePages.total,
+					}
+				: wire.retranslatePages === null
+					? null
+					: undefined,
 	};
 }
 
@@ -181,6 +209,9 @@ export function createTranslationPublisher(
 				cacheOnly: snapshot.cacheOnly,
 				layoutWarnings: snapshot.layoutWarnings,
 				layoutPageCount: snapshot.layoutPageCount,
+				retranslating: snapshot.retranslating,
+				retranslateProgress: snapshot.retranslateProgress,
+				retranslatePages: snapshot.retranslatePages,
 			};
 			tail = tail.then(() =>
 				report({
@@ -200,6 +231,7 @@ export function createTranslationPublisher(
 				warnings: LayoutCompletenessWarning[];
 				pageCount: number | null;
 			},
+			retranslate?: TranslationRetranslateMeta,
 		) {
 			if (layout) {
 				layoutWarnings = layout.warnings;
@@ -209,14 +241,17 @@ export function createTranslationPublisher(
 			cacheOnly ??= items.every(
 				(item) => item.status === "done" && Boolean(item.translated?.trim()),
 			);
-			const snapshot = {
+			const snapshot: TranslationSnapshot = {
 				cacheKey,
 				items,
 				revision: ++revision,
-				fromCache,
-				cacheOnly,
+				fromCache: retranslate?.retranslating ? true : fromCache,
+				cacheOnly: retranslate?.retranslating ? false : cacheOnly,
 				layoutWarnings,
 				layoutPageCount,
+				retranslating: retranslate?.retranslating,
+				retranslateProgress: retranslate?.retranslateProgress,
+				retranslatePages: retranslate?.retranslatePages,
 			};
 			retainedSnapshots.delete(jobId);
 			localSnapshots.set(jobId, snapshot);

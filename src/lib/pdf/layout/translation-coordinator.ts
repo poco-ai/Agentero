@@ -24,11 +24,13 @@ import {
 	type LayoutTranslateItem,
 	layoutSidecarBlocksAnalysis,
 	layoutTranslatePendingPageRange,
+	layoutTranslateSidecarCacheKey,
 	listTranslatableLayoutRegions,
 	mergeCaptionsIntoHosts,
 	type PdfLayoutRegion,
 	readLayoutSidecar,
 	readLayoutTranslateSidecar,
+	sameLayoutTranslateCacheKey,
 	setLayoutDocumentResult,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout";
@@ -70,6 +72,11 @@ export type InitialRun = {
 export type RetryRun = {
 	mode: "retry";
 	snapshot: ReadonlyMap<string, TranslatedSnapshot>;
+	/**
+	 * Keep existing displayed items and disk sidecar untouched until every block
+	 * succeeds, then replace both atomically.
+	 */
+	staged?: boolean;
 };
 
 export function layoutTranslateJobPatch(
@@ -305,6 +312,27 @@ export function readCompactTranslationWireMeta(
 			typeof wire.layoutPageCount === "number" || wire.layoutPageCount === null
 				? (wire.layoutPageCount as number | null)
 				: undefined,
+		retranslating:
+			typeof wire.retranslating === "boolean" ? wire.retranslating : undefined,
+		retranslateProgress:
+			typeof wire.retranslateProgress === "number" ||
+			wire.retranslateProgress === null
+				? (wire.retranslateProgress as number | null)
+				: undefined,
+		retranslatePages:
+			wire.retranslatePages &&
+			typeof wire.retranslatePages === "object" &&
+			"done" in wire.retranslatePages &&
+			"total" in wire.retranslatePages &&
+			typeof wire.retranslatePages.done === "number" &&
+			typeof wire.retranslatePages.total === "number"
+				? {
+						done: wire.retranslatePages.done,
+						total: wire.retranslatePages.total,
+					}
+				: wire.retranslatePages === null
+					? null
+					: undefined,
 	};
 }
 
@@ -394,11 +422,19 @@ export function buildSharedSnapshotJobState(
 		mode === "document"
 			? projected
 			: mergeTranslatePageItems(prev.items, mode, projected);
+	const retranslating = active && Boolean(snapshot.retranslating);
+	const wasRetranslating = Boolean(
+		prev.retranslating || snapshot.retranslating,
+	);
 	return {
 		...prev,
 		status:
 			job.state === "cancelled"
-				? "cancelled"
+				? wasRetranslating
+					? pending
+						? "partial"
+						: "done"
+					: "cancelled"
 				: active && (mode === "document" || pending)
 					? "running"
 					: pending
@@ -407,7 +443,7 @@ export function buildSharedSnapshotJobState(
 		scope: mode === "document" ? "document" : "page",
 		reflowPageOnly: mode !== "document",
 		items:
-			job.state === "cancelled"
+			job.state === "cancelled" && !wasRetranslating
 				? resetRunningTranslateItems(visibleItems)
 				: visibleItems,
 		cacheKey: snapshot.cacheKey,
@@ -415,6 +451,13 @@ export function buildSharedSnapshotJobState(
 		runScope: runScopeIds.length > 0 ? "pending" : "all",
 		runScopeIds,
 		partialCompletionFailed: !active && pending,
+		retranslating,
+		retranslateProgress: retranslating
+			? (snapshot.retranslateProgress ?? null)
+			: null,
+		retranslatePages: retranslating
+			? (snapshot.retranslatePages ?? null)
+			: null,
 		layoutWarnings: snapshot.layoutWarnings ?? prev.layoutWarnings,
 		layoutPageCount:
 			snapshot.layoutPageCount === undefined
@@ -428,19 +471,39 @@ export function buildCompactMetadataJobState(
 	prev: LayoutTranslateJobState,
 	job: JobSnapshot,
 	mode: "document" | number,
+	meta?: TranslationWireMeta,
 ): LayoutTranslateJobState {
+	const active = job.state === "queued" || job.state === "running";
+	const keepRetained = Boolean(prev.retranslating || meta?.retranslating);
+	const retranslating = active && keepRetained;
+	const pending = hasPendingLayoutTranslateItems(prev.items);
 	return {
 		...prev,
 		scope: mode === "document" ? "document" : "page",
 		reflowPageOnly: mode !== "document",
 		status:
 			job.state === "cancelled"
-				? "cancelled"
+				? keepRetained
+					? pending
+						? "partial"
+						: "done"
+					: "cancelled"
 				: job.state === "failed" || job.state === "skipped"
-					? "partial"
+					? keepRetained
+						? pending
+							? "partial"
+							: "done"
+						: "partial"
 					: job.state === "succeeded"
 						? "done"
 						: "running",
+		retranslating,
+		retranslateProgress: retranslating
+			? (meta?.retranslateProgress ?? prev.retranslateProgress ?? null)
+			: null,
+		retranslatePages: retranslating
+			? (meta?.retranslatePages ?? prev.retranslatePages ?? null)
+			: null,
 	};
 }
 
@@ -512,7 +575,12 @@ export async function tryHydrateCachedDocumentTranslation(options: {
 		rawRegions?: PdfLayoutRegion[],
 	) => Promise<LayoutTranslateItem[]>;
 }): Promise<
-	| { hit: true; painted: LayoutTranslateJobState; pendingRequired: number }
+	| {
+			hit: true;
+			painted: LayoutTranslateJobState;
+			pendingRequired: number;
+			staleProvider: boolean;
+	  }
 	| { hit: false }
 > {
 	const {
@@ -526,8 +594,14 @@ export async function tryHydrateCachedDocumentTranslation(options: {
 		signal,
 		prepareReflow,
 	} = options;
-	const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey);
+	const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey, {
+		matchLanguageOnly: true,
+	});
 	if (signal.aborted || !sidecar?.items.length) return { hit: false };
+	const sidecarKey = sidecar.source
+		? layoutTranslateSidecarCacheKey(sidecar)
+		: cacheKey;
+	const sameProvider = sameLayoutTranslateCacheKey(sidecarKey, cacheKey);
 	const layout = paperAbsPath ? await readLayoutSidecar(paperAbsPath) : null;
 	if (
 		signal.aborted ||
@@ -555,6 +629,7 @@ export async function tryHydrateCachedDocumentTranslation(options: {
 	// the sidecar-only hydrate.
 	const memoryItems =
 		completePending &&
+		sameProvider &&
 		sameLayoutTranslateCacheIdentity(currentJob.cacheKey, cacheKey)
 			? currentJob.items
 			: [];
@@ -578,14 +653,19 @@ export async function tryHydrateCachedDocumentTranslation(options: {
 		scope: "document",
 		reflowPageOnly: false,
 		items: hydration.items,
-		cacheKey,
+		cacheKey: sameProvider ? cacheKey : sidecarKey,
 		fromCache: true,
 		runScope: "all",
 		runScopeIds: [],
 		layoutWarnings: layout.source.completeness?.warnings ?? [],
 		layoutPageCount: layout.source.completeness?.pageCount ?? null,
 	});
-	return { hit: true, painted, pendingRequired: hydration.pendingRequired };
+	return {
+		hit: true,
+		painted,
+		pendingRequired: hydration.pendingRequired,
+		staleProvider: !sameProvider,
+	};
 }
 
 export type DerivedLayoutTranslateMetrics = {
@@ -642,20 +722,24 @@ export function deriveLayoutTranslateMetrics(input: {
 	} = input;
 
 	const layoutTranslateRunning = job.status === "running";
+	const retranslating = layoutTranslateRunning && Boolean(job.retranslating);
 	const layoutTranslatePendingRequired = countPendingLayoutTranslateItems(
 		job.items,
 	);
-	const textProgress = layoutTranslatePageProgress(
-		job.items,
-		job.runScope === "all" || job.runScopeIds.length === 0
-			? null
-			: job.runScopeIds,
-	);
+	const textProgress = retranslating
+		? null
+		: layoutTranslatePageProgress(
+				job.items,
+				job.runScope === "all" || job.runScopeIds.length === 0
+					? null
+					: job.runScopeIds,
+			);
 	const hasTranslatedText = job.items.some(
 		(item) => item.status === "done" && Boolean(item.translated?.trim()),
 	);
 	const reflowPossible = job.items.some((item) => Boolean(item.reflow));
 	const previewPending =
+		!retranslating &&
 		!deferPdf &&
 		reflowPossible &&
 		hasTranslatedText &&
@@ -677,19 +761,23 @@ export function deriveLayoutTranslateMetrics(input: {
 	const rawTranslateProgress =
 		job.status === "cancelled"
 			? null
-			: layoutTranslateDisplayRatio(
-					layoutTranslateRunning && sourcePreparing ? null : textProgress,
-					(layoutTranslateRunning || previewPending) && !finalReflowFailed,
-					reflowPages,
-					cacheOnly,
-				);
+			: retranslating
+				? (job.retranslateProgress ?? null)
+				: layoutTranslateDisplayRatio(
+						layoutTranslateRunning && sourcePreparing ? null : textProgress,
+						(layoutTranslateRunning || previewPending) && !finalReflowFailed,
+						reflowPages,
+						cacheOnly,
+					);
 	const layoutTranslatePreparing =
 		previewPending && !layoutTranslateRunning && !finalReflowFailed;
-	const layoutTranslatePageCounts = layoutTranslatePreparing
-		? reflowPages
-		: textProgress
-			? { done: textProgress.pagesDone, total: textProgress.pagesTotal }
-			: null;
+	const layoutTranslatePageCounts = retranslating
+		? (job.retranslatePages ?? null)
+		: layoutTranslatePreparing
+			? reflowPages
+			: textProgress
+				? { done: textProgress.pagesDone, total: textProgress.pagesTotal }
+				: null;
 	const layoutTranslateWaiting = job.status === "waitingLayout";
 	const layoutTranslateActive =
 		layoutTranslateRunning ||
