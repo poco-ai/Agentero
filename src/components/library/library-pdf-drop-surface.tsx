@@ -39,13 +39,13 @@ export function LibraryPdfDropSurface({
 			{isPdfDragOver ? (
 				<div
 					className={cn(
-						"pointer-events-none absolute inset-0 z-20 flex items-center justify-center",
-						"border-2 border-primary/50 border-dashed bg-primary/10 backdrop-blur-[1px]",
+						"pointer-events-none absolute inset-0 z-(--z-panel) flex items-center justify-center",
+						"border-2 border-brand-border border-dashed bg-brand-surface backdrop-blur-[1px]",
 					)}
 					aria-hidden
 				>
-					<div className="flex items-center gap-2 rounded-full border border-primary/25 bg-background/90 px-3 py-1.5 text-primary text-xs font-medium shadow-raised">
-						<FileUp className="size-3.5 shrink-0" />
+					<div className="apple-glass-dock flex items-center gap-2 rounded-full px-3 py-1.5 text-brand-ink text-xs font-medium">
+						<FileUp className="size-3.5 shrink-0" aria-hidden />
 						<span>{t("papersLibrary.dropPdfHint")}</span>
 					</div>
 				</div>

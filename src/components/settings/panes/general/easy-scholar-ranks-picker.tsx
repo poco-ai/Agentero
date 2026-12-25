@@ -15,7 +15,7 @@ import {
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 
 const TRIGGER_CLASS =
-	"flex min-h-8 w-full min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-left text-xs outline-none transition-colors hover:bg-muted/30 focus-visible:border-ring dark:bg-input/30";
+	"flex min-h-8 w-full min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-left text-xs outline-none transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/30 focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/25 dark:bg-input/30";
 
 export function EasyScholarRanksPicker({
 	ranks,

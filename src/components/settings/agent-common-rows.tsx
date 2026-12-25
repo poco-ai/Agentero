@@ -1,4 +1,4 @@
-import { ChevronDown, Loader2, LogOut } from "lucide-react";
+import { ChevronDown, LoaderCircle, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
@@ -236,7 +236,7 @@ export function InstitutionProxyRow({
 												onSelect={() => onPresetSelect(preset)}
 											>
 												<span className="text-xs">{preset.label}</span>
-												<span className="font-mono text-[10px] text-muted-foreground">
+												<span className="font-mono text-micro text-muted-foreground">
 													{preset.prefix}
 												</span>
 											</DropdownMenuItem>
@@ -292,7 +292,7 @@ export function InstitutionProxyRow({
 									<Button
 										type="button"
 										variant="ghost"
-										size="icon-xs"
+										size="icon-sm"
 										disabled={
 											!isTauri() ||
 											clearingLogin ||
@@ -302,7 +302,7 @@ export function InstitutionProxyRow({
 										onClick={onClearLogin}
 									>
 										{clearingLogin ? (
-											<Loader2 className="animate-spin" />
+											<LoaderCircle className="animate-spin" />
 										) : (
 											<LogOut />
 										)}

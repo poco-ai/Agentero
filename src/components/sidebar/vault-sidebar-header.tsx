@@ -7,9 +7,9 @@ import {
 	ChevronsUpDown,
 	FileUp,
 	FolderPlus,
-	Loader2,
+	Import,
+	LoaderCircle,
 	Plus,
-	Upload,
 	WandSparkles,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
@@ -400,7 +400,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 															<label
 																key={item.key}
 																htmlFor={checkboxId}
-																className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 hover:bg-accent/40"
+																className="flex cursor-pointer items-center gap-2 rounded-(--radius-item) px-1 py-0.5 hover:bg-accent/40"
 															>
 																<Checkbox
 																	id={checkboxId}
@@ -447,7 +447,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 											/>
 										)}
 										{lookupError ? (
-											<p className="text-destructive text-xs leading-snug">
+											<p className="text-destructive-ink text-xs leading-snug">
 												{lookupError}
 											</p>
 										) : null}
@@ -521,9 +521,12 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 																	}}
 																>
 																	{importPdfBusy ? (
-																		<Loader2 className="size-3.5 animate-spin" />
+																		<LoaderCircle
+																			className="size-3.5 animate-spin"
+																			aria-hidden
+																		/>
 																	) : (
-																		<FileUp className="size-3.5" />
+																		<FileUp className="size-3.5" aria-hidden />
 																	)}
 																</Button>
 															</TooltipTrigger>
@@ -548,9 +551,12 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 																	}}
 																>
 																	{importBusy ? (
-																		<Loader2 className="size-3.5 animate-spin" />
+																		<LoaderCircle
+																			className="size-3.5 animate-spin"
+																			aria-hidden
+																		/>
 																	) : (
-																		<Upload className="size-3.5" />
+																		<Import className="size-3.5" aria-hidden />
 																	)}
 																</Button>
 															</TooltipTrigger>
@@ -582,7 +588,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 						trigger={
 							<button
 								type="button"
-								className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 hover:bg-muted"
+								className="flex min-w-0 items-center gap-1 rounded-(--radius-item) px-1 py-0.5 hover:bg-muted"
 								aria-label={t("app:vault.switchVault")}
 							>
 								<span className="truncate font-medium text-sm" title={title}>

@@ -761,7 +761,7 @@ export function SidebarFilesPanel({
 										{t("sidebarTabs.changesTab")}
 									</span>
 									{pendingChanges.length > 0 ? (
-										<span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/20 px-1 font-medium font-sans text-[10px] text-amber-700 leading-none tabular-nums dark:text-amber-300">
+										<span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warning-surface px-1 font-medium font-sans text-micro text-warning-ink leading-none tabular-nums">
 											{pendingChanges.length}
 										</span>
 									) : null}

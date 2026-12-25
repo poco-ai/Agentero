@@ -113,7 +113,7 @@ export function TextEditorToolbar({
 										"flex h-7 w-full items-center justify-center rounded-md px-3 text-xs",
 										"hover:bg-accent hover:text-accent-foreground",
 										"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-										"transition-colors duration-[var(--motion-duration-micro)]",
+										"transition-colors duration-(--motion-duration-micro)",
 										size === fontSize
 											? "bg-accent font-medium text-accent-foreground"
 											: "text-muted-foreground",

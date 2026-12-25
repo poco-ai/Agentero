@@ -1,20 +1,20 @@
 import {
-	AlertCircle,
-	AlertTriangle,
 	Check,
-	CheckCircle2,
+	CircleAlert,
+	CircleCheck,
 	CircleDashed,
 	CircleHelp,
 	CircleSlash,
-	ClipboardCopy,
+	CircleX,
+	Copy,
 	FileQuestion,
-	Loader2,
+	LoaderCircle,
 	Lock,
 	MessageSquareCheck,
 	RotateCcw,
 	ShieldCheck,
+	TriangleAlert,
 	X,
-	XCircle,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -108,16 +108,16 @@ export function AuditLauncherCard({
 }) {
 	const { t } = useTranslation("viewer");
 	return (
-		<div className="mx-2 mt-2 rounded-xl border border-border/60 bg-muted/35 p-2.5">
+		<div className="apple-card-surface mx-2 mt-2 p-2.5">
 			<div className="flex items-start gap-2">
-				<div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+				<div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-surface text-brand-ink">
 					<ShieldCheck className="size-4" aria-hidden />
 				</div>
 				<div className="min-w-0 flex-1">
 					<p className="font-medium text-xs text-foreground">
 						{t("references.auditTitle")}
 					</p>
-					<p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+					<p className="mt-0.5 text-caption leading-snug text-muted-foreground">
 						{t("references.auditSubtitle")}
 					</p>
 				</div>
@@ -132,7 +132,7 @@ export function AuditLauncherCard({
 					onClick={onRunCheck}
 				>
 					{checking ? (
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					) : (
 						<ShieldCheck className="size-3.5" aria-hidden />
 					)}
@@ -169,19 +169,19 @@ export function AuditProgressStrip({
 	const text = cancelling ? t("references.cancelling") : label;
 	return (
 		<div
-			className="mx-2 mt-2 rounded-xl border border-primary/20 bg-primary/[0.04] px-2.5 py-2"
+			className="mx-2 mt-2 rounded-card border border-brand-border bg-brand-surface px-2.5 py-2"
 			role="status"
 			aria-live="polite"
 			aria-label={text}
 		>
-			<div className="flex items-center gap-1.5 text-[11px] leading-4">
-				<Loader2
-					className="size-3 shrink-0 animate-spin text-primary"
+			<div className="flex items-center gap-1.5 text-caption leading-4">
+				<LoaderCircle
+					className="size-3 shrink-0 animate-spin text-brand-ink"
 					aria-hidden
 				/>
 				<span className="truncate font-medium text-foreground/90">{text}</span>
 				{percent != null ? (
-					<span className="ml-auto font-medium tabular-nums text-primary">
+					<span className="ml-auto font-medium tabular-nums text-brand-ink">
 						{percent}%
 					</span>
 				) : null}
@@ -250,7 +250,7 @@ export function ReferenceAuditSummaryCard({
 	const chips: {
 		id: Exclude<CheckStatusFilter, "all">;
 		count: number;
-		icon: typeof CheckCircle2;
+		icon: typeof CircleCheck;
 		iconClass: string;
 		activeClass: string;
 		label: string;
@@ -259,35 +259,33 @@ export function ReferenceAuditSummaryCard({
 			id: "major",
 			count: summary.major,
 			icon: CircleSlash,
-			iconClass: "text-destructive",
-			activeClass: "border-destructive/35 bg-destructive/12 text-destructive",
+			iconClass: "text-destructive-ink",
+			activeClass:
+				"border-destructive-border bg-destructive-surface text-destructive-ink",
 			label: t("references.checkStatus.major", { count: summary.major }),
 		},
 		{
 			id: "minor",
 			count: summary.minor,
-			icon: AlertTriangle,
-			iconClass: "text-amber-500",
-			activeClass:
-				"border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-400",
+			icon: TriangleAlert,
+			iconClass: "text-warning-ink",
+			activeClass: "border-warning-border bg-warning-surface text-warning-ink",
 			label: t("references.checkStatus.minor", { count: summary.minor }),
 		},
 		{
 			id: "error",
 			count: summary.failed,
-			icon: AlertCircle,
-			iconClass: "text-amber-500",
-			activeClass:
-				"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+			icon: CircleAlert,
+			iconClass: "text-warning-ink",
+			activeClass: "border-warning-border bg-warning-surface text-warning-ink",
 			label: t("references.checkFailedCount", { count: summary.failed }),
 		},
 		{
 			id: "verified",
 			count: summary.verified,
-			icon: CheckCircle2,
-			iconClass: "text-emerald-600 dark:text-emerald-500",
-			activeClass:
-				"border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
+			icon: CircleCheck,
+			iconClass: "text-success-ink",
+			activeClass: "border-success-border bg-success-surface text-success-ink",
 			label: t("references.checkStatus.verified", { count: summary.verified }),
 		},
 		{
@@ -295,28 +293,28 @@ export function ReferenceAuditSummaryCard({
 			count: unchecked,
 			icon: CircleDashed,
 			iconClass: "text-muted-foreground",
-			activeClass: "border-border bg-muted text-foreground",
+			activeClass: "border-(--hairline-strong) bg-muted text-foreground",
 			label: t("references.checkUnchecked", { count: unchecked }),
 		},
 	];
 	const filterable = chips.filter((chip) => chip.count > 0);
 
 	return (
-		<div className="mx-2 mt-2 rounded-xl border border-border/60 bg-background/70 p-2.5 shadow-2xs">
+		<div className="apple-card-surface mx-2 mt-2 p-2.5">
 			<div className="flex items-center gap-1.5">
 				{allVerified ? (
-					<CheckCircle2
-						className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
+					<CircleCheck
+						className="size-3.5 shrink-0 text-success-ink"
 						aria-hidden
 					/>
 				) : summary.major > 0 ? (
 					<CircleSlash
-						className="size-3.5 shrink-0 text-destructive"
+						className="size-3.5 shrink-0 text-destructive-ink"
 						aria-hidden
 					/>
 				) : (
 					<ShieldCheck
-						className="size-3.5 shrink-0 text-amber-500"
+						className="size-3.5 shrink-0 text-warning-ink"
 						aria-hidden
 					/>
 				)}
@@ -329,7 +327,7 @@ export function ReferenceAuditSummaryCard({
 							})}
 				</span>
 				{checkedAt ? (
-					<span className="shrink-0 text-[10.5px] text-muted-foreground">
+					<span className="shrink-0 text-micro text-muted-foreground">
 						· {checkedAt}
 					</span>
 				) : null}
@@ -348,12 +346,9 @@ export function ReferenceAuditSummaryCard({
 									}}
 								>
 									{exported ? (
-										<Check
-											className="size-3 text-emerald-600 dark:text-emerald-500"
-											aria-hidden
-										/>
+										<Check className="size-3 text-success-ink" aria-hidden />
 									) : (
-										<ClipboardCopy className="size-3" aria-hidden />
+										<Copy className="size-3" aria-hidden />
 									)}
 								</QuietIconButton>
 							</TooltipTrigger>
@@ -393,12 +388,12 @@ export function ReferenceAuditSummaryCard({
 						{
 							key: "verified",
 							count: summary.verified,
-							colorClass: "bg-emerald-500",
+							colorClass: "bg-success",
 						},
 						{
 							key: "minor",
 							count: summary.minor,
-							colorClass: "bg-amber-500",
+							colorClass: "bg-warning",
 						},
 						{
 							key: "major",
@@ -414,7 +409,7 @@ export function ReferenceAuditSummaryCard({
 				/>
 			</div>
 
-			<div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] leading-4">
+			<div className="mt-2 flex flex-wrap items-center gap-1 text-caption leading-4">
 				{filterable.map(({ id, icon: Icon, iconClass, activeClass, label }) => {
 					const isActive = active === id;
 					return (
@@ -427,7 +422,7 @@ export function ReferenceAuditSummaryCard({
 								"inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors",
 								isActive
 									? activeClass
-									: "border-border/60 bg-background/50 text-muted-foreground hover:border-border hover:text-foreground",
+									: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
 							)}
 							onClick={() => onSelect(isActive ? "all" : id)}
 						>
@@ -444,7 +439,7 @@ export function ReferenceAuditSummaryCard({
 						type="button"
 						className={cn(
 							AUDIT_FOCUS_RING,
-							"ml-auto inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground",
+							"ml-auto inline-flex items-center gap-0.5 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground",
 						)}
 						onClick={() => onSelect("all")}
 					>
@@ -460,7 +455,7 @@ export function ReferenceAuditSummaryCard({
 			</div>
 
 			{retryableFailedCount > 0 ? (
-				<div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-2 py-1.5 text-[11px] leading-4 text-amber-700 dark:text-amber-400">
+				<div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-surface px-2 py-1.5 text-caption leading-4 text-warning-ink">
 					<span className="truncate">{t("references.checkRetryHint")}</span>
 					<button
 						type="button"
@@ -482,40 +477,38 @@ export function ReferenceAuditSummaryCard({
 
 const CLAIM_PILL_STYLE: Record<
 	ClaimVerdict,
-	{ icon: typeof CheckCircle2; iconClass: string; activeClass: string }
+	{ icon: typeof CircleCheck; iconClass: string; activeClass: string }
 > = {
 	supported: {
-		icon: CheckCircle2,
-		iconClass: "text-emerald-600 dark:text-emerald-500",
-		activeClass:
-			"border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
+		icon: CircleCheck,
+		iconClass: "text-success-ink",
+		activeClass: "border-success-border bg-success-surface text-success-ink",
 	},
 	contradicted: {
-		icon: XCircle,
-		iconClass: "text-destructive",
-		activeClass: "border-destructive/35 bg-destructive/12 text-destructive",
+		icon: CircleX,
+		iconClass: "text-destructive-ink",
+		activeClass:
+			"border-destructive-border bg-destructive-surface text-destructive-ink",
 	},
 	inconclusive: {
 		icon: CircleHelp,
-		iconClass: "text-amber-600 dark:text-amber-500",
-		activeClass:
-			"border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-400",
+		iconClass: "text-warning-ink",
+		activeClass: "border-warning-border bg-warning-surface text-warning-ink",
 	},
 	paywalled: {
 		icon: Lock,
-		iconClass: "text-amber-600 dark:text-amber-500",
-		activeClass:
-			"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+		iconClass: "text-warning-ink",
+		activeClass: "border-warning-border bg-warning-surface text-warning-ink",
 	},
 	"no-text": {
 		icon: FileQuestion,
 		iconClass: "text-muted-foreground",
-		activeClass: "border-border bg-muted text-foreground",
+		activeClass: "border-(--hairline-strong) bg-muted text-foreground",
 	},
 	error: {
-		icon: AlertCircle,
+		icon: CircleAlert,
 		iconClass: "text-muted-foreground",
-		activeClass: "border-border bg-muted text-foreground",
+		activeClass: "border-(--hairline-strong) bg-muted text-foreground",
 	},
 };
 
@@ -555,9 +548,9 @@ export function ClaimAuditSummaryCard({
 	const unsettledCount = paywalled + noText + failed;
 
 	return (
-		<div className="mb-2 rounded-xl border border-border/60 bg-background/70 p-2.5 shadow-2xs">
+		<div className="apple-card-surface mb-2 p-2.5">
 			{scopedTitle ? (
-				<div className="mb-2 flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/[0.06] px-2 py-1 text-[11px] leading-4">
+				<div className="mb-2 flex items-center gap-1.5 rounded-lg border border-brand-border bg-brand-surface px-2 py-1 text-caption leading-4">
 					<span className="truncate font-medium text-foreground">
 						{t("references.claimsOnlyCitation", { title: scopedTitle })}
 					</span>
@@ -565,7 +558,7 @@ export function ClaimAuditSummaryCard({
 						type="button"
 						className={cn(
 							AUDIT_FOCUS_RING,
-							"ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline",
+							"ml-auto inline-flex shrink-0 items-center gap-0.5 text-brand-ink hover:underline",
 						)}
 						onClick={onClearScope}
 					>
@@ -577,15 +570,18 @@ export function ClaimAuditSummaryCard({
 
 			<div className="flex items-center gap-1.5">
 				{contradicted > 0 ? (
-					<XCircle className="size-3.5 shrink-0 text-destructive" aria-hidden />
+					<CircleX
+						className="size-3.5 shrink-0 text-destructive-ink"
+						aria-hidden
+					/>
 				) : supported === total && total > 0 ? (
-					<CheckCircle2
-						className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-500"
+					<CircleCheck
+						className="size-3.5 shrink-0 text-success-ink"
 						aria-hidden
 					/>
 				) : (
 					<MessageSquareCheck
-						className="size-3.5 shrink-0 text-primary"
+						className="size-3.5 shrink-0 text-brand-ink"
 						aria-hidden
 					/>
 				)}
@@ -599,7 +595,7 @@ export function ClaimAuditSummaryCard({
 							disabled={running}
 							className={cn(
 								AUDIT_FOCUS_RING,
-								"mr-0.5 rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
+								"mr-0.5 rounded-md border border-(--hairline) bg-muted/50 px-1.5 py-0.5 text-micro font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50",
 							)}
 							onClick={onRetryUnsettled}
 						>
@@ -620,12 +616,9 @@ export function ClaimAuditSummaryCard({
 									}}
 								>
 									{exported ? (
-										<Check
-											className="size-3 text-emerald-600 dark:text-emerald-500"
-											aria-hidden
-										/>
+										<Check className="size-3 text-success-ink" aria-hidden />
 									) : (
-										<ClipboardCopy className="size-3" aria-hidden />
+										<Copy className="size-3" aria-hidden />
 									)}
 								</QuietIconButton>
 							</TooltipTrigger>
@@ -665,7 +658,7 @@ export function ClaimAuditSummaryCard({
 						{
 							key: "supported",
 							count: supported,
-							colorClass: "bg-emerald-500",
+							colorClass: "bg-success",
 						},
 						{
 							key: "contradicted",
@@ -675,12 +668,12 @@ export function ClaimAuditSummaryCard({
 						{
 							key: "inconclusive",
 							count: inconclusive,
-							colorClass: "bg-amber-500",
+							colorClass: "bg-warning",
 						},
 						{
 							key: "paywalled",
 							count: paywalled,
-							colorClass: "bg-amber-500/45",
+							colorClass: "bg-warning/45",
 						},
 						{
 							key: "unsettled",
@@ -691,7 +684,7 @@ export function ClaimAuditSummaryCard({
 				/>
 			</div>
 
-			<div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] leading-4">
+			<div className="mt-2 flex flex-wrap items-center gap-1 text-caption leading-4">
 				<button
 					type="button"
 					aria-pressed={active === "all"}
@@ -699,8 +692,8 @@ export function ClaimAuditSummaryCard({
 						AUDIT_FOCUS_RING,
 						"rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors",
 						active === "all"
-							? "border-primary/35 bg-primary/10 text-foreground"
-							: "border-border/60 bg-background/50 text-muted-foreground hover:border-border hover:text-foreground",
+							? "border-brand-border bg-brand-surface text-foreground"
+							: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
 					)}
 					onClick={() => onSelect("all")}
 				>
@@ -724,7 +717,7 @@ export function ClaimAuditSummaryCard({
 									"inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors",
 									isActive
 										? activeClass
-										: "border-border/60 bg-background/50 text-muted-foreground hover:border-border hover:text-foreground",
+										: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
 								)}
 								onClick={() => onSelect(isActive ? "all" : verdict)}
 							>
@@ -741,7 +734,7 @@ export function ClaimAuditSummaryCard({
 			</div>
 
 			{inconclusive > 0 && active !== "inconclusive" ? (
-				<p className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-500/[0.06] px-2 py-1.5 text-[11px] leading-4 text-amber-700 dark:text-amber-400">
+				<p className="mt-2 flex items-start gap-1.5 rounded-lg bg-warning-surface px-2 py-1.5 text-caption leading-4 text-warning-ink">
 					<CircleHelp className="mt-0.5 size-3 shrink-0" aria-hidden />
 					<span>
 						{t("references.claimsReviewHint", { count: inconclusive })}

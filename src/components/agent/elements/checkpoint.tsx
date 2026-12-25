@@ -1,7 +1,7 @@
 "use client";
 
 import type { LucideProps } from "lucide-react";
-import { BookmarkIcon } from "lucide-react";
+import { Bookmark } from "lucide-react";
 import type { ComponentProps, HTMLAttributes } from "react";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
@@ -42,7 +42,7 @@ export const CheckpointIcon = ({
 }: CheckpointIconProps) => (
 	<MarkerIcon>
 		{children ?? (
-			<BookmarkIcon className={cn("size-4 shrink-0", className)} {...props} />
+			<Bookmark className={cn("size-4 shrink-0", className)} {...props} />
 		)}
 	</MarkerIcon>
 );

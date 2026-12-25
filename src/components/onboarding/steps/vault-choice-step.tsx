@@ -77,7 +77,6 @@ export function VaultChoiceStep({
 					loading={loading}
 					showEmpty
 					listClassName="max-h-40"
-					className="rounded-xl shadow-none"
 					onRefresh={refreshCloudVaults}
 					onRestored={onRestoreCloudVault}
 				/>

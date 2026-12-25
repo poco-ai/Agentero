@@ -1,13 +1,12 @@
 import {
-	AlertCircle,
-	AlertTriangle,
 	ArrowUpRight,
 	BookCheck,
 	BookText,
 	Check,
-	CheckCircle2,
+	CircleAlert,
+	CircleCheck,
 	CircleSlash,
-	Code2,
+	CodeXml,
 	Copy,
 	Database,
 	ExternalLink,
@@ -15,9 +14,10 @@ import {
 	FileText,
 	Globe,
 	Import,
-	Loader2,
+	LoaderCircle,
 	MessageSquareCheck,
 	Rss,
+	TriangleAlert,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -108,7 +108,7 @@ const REF_KIND_STYLE: Record<
 		pillClass: "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-400",
 	},
 	code: {
-		icon: Code2,
+		icon: CodeXml,
 		pillClass:
 			"border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-400",
 	},
@@ -128,11 +128,11 @@ const REF_KIND_STYLE: Record<
 	},
 	"tech-report": {
 		icon: BookText,
-		pillClass: "border-border/70 bg-muted/65 text-muted-foreground",
+		pillClass: "border-(--hairline) bg-muted/65 text-muted-foreground",
 	},
 	preprint: {
 		icon: FileText,
-		pillClass: "border-border/70 bg-muted/65 text-muted-foreground",
+		pillClass: "border-(--hairline) bg-muted/65 text-muted-foreground",
 	},
 };
 
@@ -147,7 +147,7 @@ function ReferenceKindBadge({ kind }: { kind?: string }) {
 	return (
 		<span
 			className={cn(
-				"inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] leading-none font-medium",
+				"inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-micro leading-none font-medium",
 				pillClass,
 			)}
 		>
@@ -167,10 +167,10 @@ function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
 					<TooltipTrigger asChild>
 						<span
 							role="img"
-							className="inline-flex items-center text-emerald-600 dark:text-emerald-500"
+							className="inline-flex items-center text-success-ink"
 							aria-label={t("references.checkFlag.verified")}
 						>
-							<CheckCircle2 className="size-3.5" aria-hidden />
+							<CircleCheck className="size-3.5" aria-hidden />
 						</span>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">
@@ -182,15 +182,15 @@ function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
 	}
 	if (entry.status === "minor") {
 		return (
-			<span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10px] leading-none font-medium text-amber-700 dark:text-amber-400">
-				<AlertTriangle className="size-2.5 shrink-0" aria-hidden />
+			<span className="inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-micro leading-none font-medium text-warning-ink">
+				<TriangleAlert className="size-2.5 shrink-0" aria-hidden />
 				{t("references.checkFlag.minor")}
 			</span>
 		);
 	}
 	if (entry.status === "major") {
 		return (
-			<span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10px] leading-none font-medium text-destructive">
+			<span className="inline-flex items-center gap-1 rounded-full border border-destructive-border bg-destructive-surface px-1.5 py-0.5 text-micro leading-none font-medium text-destructive-ink">
 				<CircleSlash className="size-2.5 shrink-0" aria-hidden />
 				{t("references.checkFlag.major")}
 			</span>
@@ -200,8 +200,8 @@ function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
 		(entry.issues ?? []).length > 0 &&
 		(entry.issues ?? []).every((issue) => issue.field === "unconfirmed");
 	return (
-		<span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground">
-			<AlertCircle className="size-2.5 shrink-0 text-amber-500" aria-hidden />
+		<span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-micro leading-none font-medium text-muted-foreground">
+			<CircleAlert className="size-2.5 shrink-0 text-warning-ink" aria-hidden />
 			{isUnconfirmed
 				? t("references.checkFlag.unconfirmed")
 				: t("references.checkFlag.error")}
@@ -261,7 +261,7 @@ function ReferenceCardBody({
 	return (
 		<>
 			<div className="flex flex-wrap items-center gap-1.5 pr-12">
-				<span className="shrink-0 rounded bg-muted/85 px-1.5 py-0.5 font-mono text-[10.5px] leading-none font-medium text-muted-foreground tabular-nums">
+				<span className="shrink-0 rounded-chip bg-muted/85 px-1.5 py-0.5 font-mono text-micro leading-none font-medium text-muted-foreground tabular-nums">
 					{citation.display ?? `[${ordinal}]`}
 				</span>
 				<ReferenceStatusBadge entry={entry} />
@@ -272,7 +272,7 @@ function ReferenceCardBody({
 							<TooltipTrigger asChild>
 								<span
 									role="img"
-									className="inline-flex items-center text-emerald-600 dark:text-emerald-500"
+									className="inline-flex items-center text-success-ink"
 									aria-label={t("references.inLibrary")}
 								>
 									<BookCheck className="size-3.5 shrink-0" aria-hidden />
@@ -296,7 +296,7 @@ function ReferenceCardBody({
 			</p>
 
 			{metaParts.length > 0 ? (
-				<p className="mt-0.5 truncate text-[11px] leading-4 text-muted-foreground">
+				<p className="mt-0.5 truncate text-caption leading-4 text-muted-foreground">
 					{metaParts.join(" · ")}
 				</p>
 			) : null}
@@ -306,12 +306,12 @@ function ReferenceCardBody({
 					type="button"
 					className={cn(
 						AUDIT_FOCUS_RING,
-						"mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] leading-4 font-medium transition-colors",
+						"mt-1.5 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-micro leading-4 font-medium transition-colors",
 						contradictedClaims > 0
-							? "border-destructive/35 bg-destructive/[0.07] text-destructive hover:bg-destructive/12"
+							? "border-destructive-border bg-destructive-surface text-destructive-ink hover:bg-destructive/15"
 							: inconclusiveClaims > 0
-								? "border-amber-500/30 bg-amber-500/[0.06] text-amber-700 hover:bg-amber-500/12 dark:text-amber-400"
-								: "border-border/70 bg-muted/40 text-muted-foreground hover:border-border hover:text-foreground",
+								? "border-warning-border bg-warning-surface text-warning-ink hover:bg-warning/15"
+								: "border-(--hairline) bg-muted/40 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
 					)}
 					onClick={(event) => {
 						event.stopPropagation();
@@ -324,10 +324,10 @@ function ReferenceCardBody({
 					</span>
 					<span className="flex items-center gap-0.5" aria-hidden>
 						{supportedClaims > 0 ? (
-							<span className="size-1.5 rounded-full bg-emerald-500" />
+							<span className="size-1.5 rounded-full bg-success" />
 						) : null}
 						{inconclusiveClaims > 0 ? (
-							<span className="size-1.5 rounded-full bg-amber-500" />
+							<span className="size-1.5 rounded-full bg-warning" />
 						) : null}
 						{contradictedClaims > 0 ? (
 							<span className="size-1.5 rounded-full bg-destructive" />
@@ -341,10 +341,10 @@ function ReferenceCardBody({
 					className={cn(
 						"mt-2 space-y-1.5 rounded-lg border p-2",
 						status === "major"
-							? "border-destructive/20 bg-destructive/[0.04]"
+							? "border-destructive-border bg-destructive-surface"
 							: status === "minor"
-								? "border-amber-500/25 bg-amber-500/[0.05]"
-								: "border-border/60 bg-muted/35",
+								? "border-warning-border bg-warning-surface"
+								: "border-(--hairline) bg-muted/35",
 					)}
 				>
 					{issues.length > 0 ? (
@@ -356,15 +356,15 @@ function ReferenceCardBody({
 								return (
 									<li
 										key={`${issue.field}-${issue.message}`}
-										className="flex items-start gap-1.5 text-[11px] leading-4"
+										className="flex items-start gap-1.5 text-caption leading-4"
 									>
 										<span
 											className={cn(
-												"mt-px shrink-0 rounded px-1 py-px text-[9.5px] leading-tight font-medium",
+												"mt-px shrink-0 rounded-chip px-1 py-px text-micro leading-tight font-medium",
 												status === "major"
-													? "bg-destructive/15 text-destructive"
+													? "bg-destructive/15 text-destructive-ink"
 													: status === "minor"
-														? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+														? "bg-warning/15 text-warning-ink"
 														: "bg-muted text-muted-foreground",
 											)}
 										>
@@ -374,9 +374,9 @@ function ReferenceCardBody({
 											className={cn(
 												"min-w-0 flex-1 break-words",
 												status === "major"
-													? "text-destructive/90"
+													? "text-destructive-ink"
 													: status === "minor"
-														? "text-amber-800 dark:text-amber-300"
+														? "text-warning-ink"
 														: "text-muted-foreground",
 											)}
 										>
@@ -391,7 +391,7 @@ function ReferenceCardBody({
 										type="button"
 										className={cn(
 											AUDIT_FOCUS_RING,
-											"text-[10.5px] font-medium text-muted-foreground hover:text-foreground hover:underline",
+											"text-micro font-medium text-muted-foreground hover:text-foreground hover:underline",
 										)}
 										aria-label={t("references.checkShowAllIssues")}
 										onClick={(event) => {
@@ -407,10 +407,10 @@ function ReferenceCardBody({
 					) : null}
 
 					{matchedRecord && status !== "verified" ? (
-						<div className="border-t border-border/50 pt-1.5">
-							<div className="flex items-center gap-1.5 text-[10.5px] leading-4 text-muted-foreground">
+						<div className="border-t border-(--hairline) pt-1.5">
+							<div className="flex items-center gap-1.5 text-micro leading-4 text-muted-foreground">
 								{sourceLabel ? (
-									<span className="shrink-0 rounded bg-background/80 px-1 py-px font-medium ring-1 ring-border/50">
+									<span className="shrink-0 rounded-chip bg-background/80 px-1 py-px font-medium ring-1 ring-(--hairline-ring)">
 										{sourceLabel}
 									</span>
 								) : null}
@@ -419,7 +419,7 @@ function ReferenceCardBody({
 								</span>
 							</div>
 							{matchedRecord.year || matchedRecord.venue ? (
-								<p className="mt-0.5 truncate text-[10.5px] leading-4 text-muted-foreground">
+								<p className="mt-0.5 truncate text-micro leading-4 text-muted-foreground">
 									{[
 										matchedRecord.year != null
 											? String(matchedRecord.year)
@@ -436,7 +436,7 @@ function ReferenceCardBody({
 										type="button"
 										className={cn(
 											AUDIT_FOCUS_RING,
-											"inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/85 transition-colors hover:border-border hover:bg-background",
+											"inline-flex items-center gap-1 rounded-md border border-(--hairline) bg-background/80 px-1.5 py-0.5 text-micro font-medium text-foreground/85 transition-colors hover:border-(--hairline-strong) hover:bg-background",
 										)}
 										title={matchedRecord.title}
 										onClick={(event) => {
@@ -452,7 +452,7 @@ function ReferenceCardBody({
 									type="button"
 									className={cn(
 										AUDIT_FOCUS_RING,
-										"inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/80 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/85 transition-colors hover:border-border hover:bg-background",
+										"inline-flex items-center gap-1 rounded-md border border-(--hairline) bg-background/80 px-1.5 py-0.5 text-micro font-medium text-foreground/85 transition-colors hover:border-(--hairline-strong) hover:bg-background",
 									)}
 									onClick={(event) => {
 										event.stopPropagation();
@@ -468,10 +468,7 @@ function ReferenceCardBody({
 									}}
 								>
 									{copied ? (
-										<Check
-											className="size-2.5 text-emerald-600 dark:text-emerald-500"
-											aria-hidden
-										/>
+										<Check className="size-2.5 text-success-ink" aria-hidden />
 									) : (
 										<Copy className="size-2.5" aria-hidden />
 									)}
@@ -520,10 +517,10 @@ export function CitationCard({
 
 	const cardTone =
 		entry?.status === "major"
-			? "border-border/60 border-l-2 border-l-destructive/80 bg-destructive/[0.02]"
+			? "border-(--hairline) border-l-2 border-l-destructive/80 bg-destructive-surface/40"
 			: entry?.status === "minor"
-				? "border-border/60 border-l-2 border-l-amber-500/80 bg-amber-500/[0.02]"
-				: "border-border/50 bg-background/55";
+				? "border-(--hairline) border-l-2 border-l-warning/80 bg-warning-surface/40"
+				: "border-(--hairline) bg-(--surface-card-inset)";
 
 	const handleImport = (folder: string) => {
 		// Enrich with tier-1 matched identifiers when the raw bibliography entry
@@ -546,7 +543,7 @@ export function CitationCard({
 	return (
 		<div
 			className={cn(
-				"group relative rounded-xl border px-2.5 py-2 transition-all hover:border-border/90 hover:bg-background/90 hover:shadow-2xs",
+				"group relative rounded-card border px-2.5 py-2 transition-all hover:border-(--hairline-strong) hover:bg-card hover:shadow-raised",
 				cardTone,
 			)}
 		>
@@ -587,7 +584,7 @@ export function CitationCard({
 								disabled={importing}
 							>
 								{importing ? (
-									<Loader2 className="size-3.5 animate-spin" />
+									<LoaderCircle className="size-3.5 animate-spin" />
 								) : (
 									<Import className="size-3.5" />
 								)}

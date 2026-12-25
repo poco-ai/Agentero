@@ -172,7 +172,7 @@ const NAV: {
 	{ id: "remote-access", icon: Smartphone },
 	{ id: "sync", icon: CloudUpload },
 	{ id: "experimental", icon: FlaskConical },
-	{ id: "keyboard", icon: Keyboard },
+	{ id: "keyboard", icon: Keyboard, dividerBefore: true },
 	{ id: "about", icon: Info },
 ];
 
@@ -480,7 +480,7 @@ export function SettingsContent({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
+							size="icon-sm"
 							className="shrink-0"
 							aria-label={t("common:close")}
 							onClick={onClose}
@@ -526,7 +526,7 @@ export function SettingsContent({
 							<button
 								type="button"
 								aria-label={t("search.clear")}
-								className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-none transition-[color,background-color] duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)] hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring"
+								className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-none transition-[color,background-color] duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)] hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/45"
 								onClick={() => {
 									setSearchQuery("");
 									setPendingSearchTarget(null);
@@ -547,7 +547,7 @@ export function SettingsContent({
 					{navIndicator ? (
 						<span
 							aria-hidden
-							className="pointer-events-none absolute inset-x-2 top-0 z-0 rounded-md bg-sidebar-primary transition-[transform,height] duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-out)] motion-reduce:transition-none will-change-transform"
+							className="pointer-events-none absolute inset-x-2 top-0 z-0 rounded-md bg-sidebar-accent ring-1 ring-(--hairline-ring) transition-[transform,height] duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-out)] motion-reduce:transition-none will-change-transform"
 							style={{
 								height: navIndicator.height,
 								transform: `translate3d(0, ${navIndicator.top}px, 0)`,
@@ -577,11 +577,11 @@ export function SettingsContent({
 										className={cn(
 											"flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none",
 											"transition-[color,background-color,transform,opacity] duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)]",
-											"focus-visible:ring-1 focus-visible:ring-sidebar-ring",
+											"focus-visible:ring-2 focus-visible:ring-sidebar-ring/45",
 											"active:scale-[0.98]",
 											active
-												? "font-medium text-sidebar-primary-foreground"
-												: "text-sidebar-foreground/90 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
+												? "font-medium text-sidebar-accent-foreground"
+												: "text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
 										)}
 										onClick={() => selectSection(item.id)}
 										onPointerEnter={() => {
@@ -615,7 +615,7 @@ export function SettingsContent({
 						type="button"
 						variant="outline"
 						size="sm"
-						className="w-full border-sidebar-border bg-sidebar/40 hover:bg-sidebar-accent"
+						className="w-full"
 						onClick={() => {
 							broadcastOnboardingRequest();
 							closeSettingsWindow();
@@ -628,7 +628,7 @@ export function SettingsContent({
 						type="button"
 						variant="outline"
 						size="sm"
-						className="w-full border-sidebar-border bg-sidebar/40 hover:bg-sidebar-accent"
+						className="w-full"
 						onClick={() => {
 							broadcastTourRequest();
 							closeSettingsWindow();

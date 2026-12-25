@@ -1,7 +1,7 @@
 import { Command as CommandPrimitive } from "cmdk";
 import {
 	FileText,
-	Loader2,
+	LoaderCircle,
 	Search,
 	Settings2,
 	SquareTerminal,
@@ -314,7 +314,7 @@ export function QuickOpen() {
 					label={panelTitle}
 					className="contents"
 				>
-					<div className="flex h-[1.375rem] w-full items-center gap-1.5 rounded-md border border-ring/50 bg-background px-1.5 text-foreground ring-1 ring-ring/20 transition-colors duration-100 focus-within:border-ring/70">
+					<div className="flex h-6 w-full items-center gap-1.5 rounded-md border border-ring/50 bg-background px-1.5 text-foreground ring-1 ring-ring/20 transition-colors duration-(--motion-duration-micro) focus-within:border-ring/70">
 						<Search className="size-3 shrink-0 text-muted-foreground" />
 						<CommandPrimitive.Input
 							ref={inputRef}
@@ -323,13 +323,13 @@ export function QuickOpen() {
 							placeholder={placeholder}
 							className="min-w-0 flex-1 select-text bg-transparent text-xs outline-hidden placeholder:text-muted-foreground/80"
 						/>
-						<kbd className="pointer-events-none shrink-0 rounded border border-border/60 bg-muted/60 px-1 font-sans text-[0.625rem] text-muted-foreground leading-3.5">
+						<kbd className="pointer-events-none shrink-0 rounded-(--radius-chip) border border-(--hairline) bg-muted/60 px-1 font-sans text-micro text-muted-foreground leading-3.5">
 							{quickOpenShortcut}
 						</kbd>
 					</div>
 					{/* Results layer: anchored to the field, no scrim or dialog. */}
-					<div className="absolute top-full left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 pt-1.5">
-						<div className="animate-in fade-in-0 overflow-hidden rounded-xl border border-border/60 bg-popover p-1 text-popover-foreground shadow-dialog duration-100">
+					<div className="absolute top-full left-1/2 z-(--z-popover) w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 pt-1.5">
+						<div className="apple-glass-popover animate-in fade-in-0 overflow-hidden rounded-(--radius-menu) p-1 text-popover-foreground duration-(--motion-duration-micro)">
 							<CommandList className="max-h-[min(24rem,60vh)]">
 								{effectiveMode === "commands" ? (
 									hasCmdResults ? (
@@ -455,7 +455,7 @@ export function QuickOpen() {
 
 										{loading ? (
 											<div className="flex items-center gap-2 px-3 py-3 text-muted-foreground text-xs">
-												<Loader2 className="size-3.5 animate-spin" />
+												<LoaderCircle className="size-3.5 animate-spin" />
 												{t("commandPalette.searching")}
 											</div>
 										) : null}
@@ -480,13 +480,13 @@ export function QuickOpen() {
 					type="button"
 					onClick={() => openPalette("go")}
 					aria-label={t("commandPalette.title")}
-					className="group flex h-[1.375rem] w-full items-center gap-1.5 rounded-md border border-transparent bg-muted/30 px-1.5 text-muted-foreground text-xs transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none"
+					className="apple-press group flex h-6 w-full items-center gap-1.5 rounded-md border border-transparent bg-muted/40 px-1.5 text-muted-foreground text-xs transition-colors duration-(--motion-duration-micro) hover:bg-muted/70 hover:text-foreground focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none"
 				>
 					<Search className="size-3 shrink-0 opacity-70" />
 					<span className="min-w-0 flex-1 truncate text-left">
 						{t("commandPalette.placeholder")}
 					</span>
-					<kbd className="pointer-events-none shrink-0 rounded border border-border/60 bg-muted/60 px-1 font-sans text-[0.625rem] text-muted-foreground leading-3.5">
+					<kbd className="pointer-events-none shrink-0 rounded-(--radius-chip) border border-(--hairline) bg-muted/60 px-1 font-sans text-micro text-muted-foreground leading-3.5">
 						{quickOpenShortcut}
 					</kbd>
 				</button>

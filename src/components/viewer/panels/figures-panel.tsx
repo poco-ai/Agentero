@@ -4,7 +4,7 @@ import {
 	Eye,
 	EyeOff,
 	ImageIcon,
-	Loader2,
+	LoaderCircle,
 } from "lucide-react";
 import {
 	type ReactNode,
@@ -547,7 +547,7 @@ export function FiguresPanel({
 												onClick={onAnalyze}
 											>
 												{running ? (
-													<Loader2
+													<LoaderCircle
 														className="size-3.5 animate-spin"
 														aria-hidden
 													/>
@@ -613,7 +613,7 @@ export function FiguresPanel({
 							onClick={onAnalyze}
 						>
 							{running ? (
-								<Loader2 className="size-3.5 animate-spin" aria-hidden />
+								<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 							) : null}
 							{t("figures.analyze")}
 						</Button>

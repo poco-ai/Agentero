@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -91,7 +91,7 @@ export function TexCitationPicker({
 				>
 					{loading || inserting ? (
 						<div className="flex justify-center p-6">
-							<Loader2
+							<LoaderCircle
 								className="size-5 animate-spin"
 								aria-label={t("loading")}
 							/>

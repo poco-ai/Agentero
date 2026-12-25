@@ -1,4 +1,4 @@
-import { Download, Loader2, TriangleAlert } from "lucide-react";
+import { Download, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
@@ -28,9 +28,9 @@ export function AgentNodeNotice({
 				? t("agent.nodeNotice.unusableTitle")
 				: t("agent.nodeNotice.npmUnusableTitle");
 	return (
-		<div className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5">
+		<div className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-warning-border bg-warning-surface px-3.5 py-2.5">
 			<TriangleAlert
-				className="mt-0.5 size-3.5 shrink-0 text-amber-600"
+				className="mt-0.5 size-3.5 shrink-0 text-warning-ink"
 				aria-hidden
 			/>
 			<div className="min-w-0 flex-1">
@@ -52,7 +52,7 @@ export function AgentNodeNotice({
 						onClick={onInstall}
 					>
 						{installing ? (
-							<Loader2 className="size-3 animate-spin" aria-hidden />
+							<LoaderCircle className="size-3 animate-spin" aria-hidden />
 						) : (
 							<Download className="size-3" aria-hidden />
 						)}

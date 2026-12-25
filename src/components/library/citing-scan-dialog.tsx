@@ -1,4 +1,4 @@
-import { Download, Loader2 } from "lucide-react";
+import { Download, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -138,7 +138,7 @@ export function CitingScanDialog({
 											className={cn(
 												"flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
 												checked
-													? "border-primary/50 bg-accent/50"
+													? "border-(--hairline-strong) bg-accent/60"
 													: "bg-card hover:bg-accent/40",
 												busy && "pointer-events-none opacity-60",
 											)}
@@ -184,9 +184,9 @@ export function CitingScanDialog({
 						disabled={busy || selected.size === 0}
 					>
 						{busy ? (
-							<Loader2 className="size-4 animate-spin" />
+							<LoaderCircle className="size-4 animate-spin" aria-hidden />
 						) : (
-							<Download className="size-4" />
+							<Download className="size-4" aria-hidden />
 						)}
 						{t("papersLibrary.citingConfirm", { count: selected.size })}
 					</Button>

@@ -16,9 +16,9 @@ export function StatusDot({
 				aria-label={label}
 				className={cn(
 					"size-2 shrink-0 rounded-full ring-2 ring-background",
-					tone === "ok" && "bg-emerald-500",
+					tone === "ok" && "bg-success",
 					tone === "idle" && "bg-muted-foreground/45",
-					tone === "warn" && "bg-amber-500",
+					tone === "warn" && "bg-warning",
 					tone === "err" && "bg-destructive",
 				)}
 			/>

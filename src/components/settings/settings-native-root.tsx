@@ -98,7 +98,7 @@ export function SettingsNativeRoot() {
 			<header
 				data-settings-titlebar
 				data-tauri-drag-region="deep"
-				className="flex h-8 shrink-0 items-center border-b border-sidebar-border/80 bg-sidebar/80 backdrop-blur-xl backdrop-saturate-150 select-none supports-backdrop-blur:bg-sidebar/65"
+				className="apple-glass-bar flex h-8 shrink-0 items-center select-none"
 			>
 				{isMac ? (
 					/*

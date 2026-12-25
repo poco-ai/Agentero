@@ -1,4 +1,4 @@
-import { CircleXIcon, TerminalIcon } from "lucide-react";
+import { CircleX, Terminal } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -54,7 +54,7 @@ export function TerminalTool({
 					className={compact ? "px-2 py-1.5" : undefined}
 				>
 					<TraceLine status={status}>
-						<TraceIcon>{failed ? <CircleXIcon /> : <TerminalIcon />}</TraceIcon>
+						<TraceIcon>{failed ? <CircleX /> : <Terminal />}</TraceIcon>
 						<TraceTitle className="font-mono text-xs">
 							{data.command}
 						</TraceTitle>

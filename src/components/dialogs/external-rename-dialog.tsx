@@ -3,7 +3,7 @@
  * local rename, or an actionable review surface after a blocked repair.
  */
 
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -106,7 +106,7 @@ export function ExternalRenameDialog() {
 						) : null}
 						{failure ? (
 							<div
-								className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive"
+								className="space-y-1 rounded-md border border-destructive-border bg-destructive-surface p-2 text-destructive-ink"
 								role="alert"
 							>
 								<p>
@@ -156,7 +156,7 @@ export function ExternalRenameDialog() {
 								});
 							}}
 						>
-							{repairing ? <Loader2 className="animate-spin" /> : null}
+							{repairing ? <LoaderCircle className="animate-spin" /> : null}
 							{t("vault.externalRename.repair")}
 						</Button>
 					) : null}

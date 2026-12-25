@@ -1,4 +1,4 @@
-import { Loader2, RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QuietIconButton } from "@/components/shared/quiet-icon-button";
@@ -91,7 +91,7 @@ export function PdfForceLayoutButton({
 								onClick={() => setOpen(true)}
 							>
 								{busy ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+									<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 								) : (
 									<RefreshCw className="size-3.5" aria-hidden />
 								)}
@@ -135,7 +135,7 @@ export function PdfForceLayoutButton({
 							onClick={confirm}
 						>
 							{busy ? (
-								<Loader2 className="size-3.5 animate-spin" aria-hidden />
+								<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 							) : null}
 							{t("figures.forceReanalyzeConfirm")}
 						</Button>

@@ -22,7 +22,7 @@ type PeekTarget = {
 } & (PeekPosition | { side: "inline"; anchor: HTMLElement });
 
 const keycapClass =
-	"animate-in fade-in-0 inline-flex items-center rounded border border-border/80 bg-popover/95 px-1.5 py-0.5 font-medium font-sans text-[11px] text-popover-foreground leading-none shadow-sm duration-100";
+	"animate-in fade-in-0 inline-flex items-center rounded-(--radius-chip) bg-popover/95 px-1.5 py-0.5 font-medium font-sans text-caption text-popover-foreground leading-none shadow-overlay ring-1 ring-(--hairline-ring) duration-(--motion-duration-micro)";
 
 /**
  * Hold this long before the keycaps appear. A quick ⌘C / ⌘V chord types its
@@ -204,7 +204,7 @@ export function ShortcutPeekProvider({ children }: { children?: ReactNode }) {
 				? createPortal(
 						<div
 							aria-hidden="true"
-							className="pointer-events-none fixed inset-0 z-[999]"
+							className="pointer-events-none fixed inset-0 z-(--z-peek)"
 						>
 							{targets.map((target) =>
 								target.side === "inline" ? (

@@ -1,4 +1,4 @@
-import { Loader2, TriangleAlert } from "lucide-react";
+import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/core/utils";
@@ -97,7 +97,9 @@ export function NetworkSection({
 		<section>
 			<h3 className="flex items-center gap-2 font-medium text-sm">
 				{t("doctor.networkTitle")}
-				{loading && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+				{loading && (
+					<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+				)}
 			</h3>
 			<p className="mb-3 text-xs text-muted-foreground">
 				{t("doctor.networkHint")}

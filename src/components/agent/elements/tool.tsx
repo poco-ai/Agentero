@@ -1,13 +1,7 @@
 "use client";
 
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
-import {
-	CheckCircleIcon,
-	CircleIcon,
-	ClockIcon,
-	WrenchIcon,
-	XCircleIcon,
-} from "lucide-react";
+import { Circle, CircleCheck, CircleX, Clock, Wrench } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { isValidElement, memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,15 +65,13 @@ const statusLabelKeys = {
 } as const satisfies Record<ToolPart["state"], string>;
 
 const statusIcons: Record<ToolPart["state"], ReactNode> = {
-	"approval-requested": <ClockIcon className="size-4 text-yellow-600" />,
-	"approval-responded": <CheckCircleIcon className="size-4 text-blue-600" />,
-	"input-available": <ClockIcon className="size-4 animate-pulse" />,
-	"input-streaming": <CircleIcon className="size-4" />,
-	"output-available": (
-		<CheckCircleIcon className="size-4 text-muted-foreground" />
-	),
-	"output-denied": <XCircleIcon className="size-4 text-orange-600" />,
-	"output-error": <XCircleIcon className="size-4 text-red-600" />,
+	"approval-requested": <Clock className="size-4 text-warning-ink" />,
+	"approval-responded": <CircleCheck className="size-4 text-brand-ink" />,
+	"input-available": <Clock className="size-4 animate-pulse" />,
+	"input-streaming": <Circle className="size-4" />,
+	"output-available": <CircleCheck className="size-4 text-muted-foreground" />,
+	"output-denied": <CircleX className="size-4 text-warning-ink" />,
+	"output-error": <CircleX className="size-4 text-destructive-ink" />,
 };
 
 export const getStatusBadge = (status: ToolPart["state"], label: string) => (
@@ -110,7 +102,7 @@ export const ToolHeader = ({
 		<TraceCollapsibleTrigger className={className} {...props}>
 			<TraceLine status={failed ? "error" : running ? "running" : undefined}>
 				<TraceIcon>
-					<WrenchIcon />
+					<Wrench />
 				</TraceIcon>
 				<TraceTitle className="font-medium text-xs">{title ?? name}</TraceTitle>
 				<span className="sr-only">{t(statusLabelKeys[state])}</span>

@@ -7,7 +7,7 @@ import {
 	Highlighter,
 	ImageIcon,
 	LocateFixed,
-	RotateCw,
+	RefreshCw,
 	ScanSearch,
 	TextQuote,
 } from "lucide-react";
@@ -500,7 +500,7 @@ export function WikiEmbedElement({
 								setTargetRevision((revision) => revision + 1);
 							}}
 						>
-							<RotateCw className="size-3.5" aria-hidden />
+							<RefreshCw className="size-3.5" aria-hidden />
 						</button>
 					) : null}
 					{!hideChromeActions && resolvedLink?.status === "resolved" ? (

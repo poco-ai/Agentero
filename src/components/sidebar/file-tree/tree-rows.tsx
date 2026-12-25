@@ -6,7 +6,7 @@ import {
 	Globe,
 	Library,
 	Link2,
-	Loader2,
+	LoaderCircle,
 	Notebook,
 	NotebookPen,
 	Plus,
@@ -187,7 +187,7 @@ export function PaperTreeRow({
 							}}
 						>
 							{isDownloading ? (
-								<Loader2 className="size-3.5 animate-spin" />
+								<LoaderCircle className="size-3.5 animate-spin" />
 							) : (
 								<Download className="size-3.5" />
 							)}
@@ -204,7 +204,7 @@ export function PaperTreeRow({
 							}}
 						>
 							{isReading ? (
-								<Loader2 className="size-3.5 animate-spin" />
+								<LoaderCircle className="size-3.5 animate-spin" />
 							) : (
 								<NotebookPen className="size-3.5" />
 							)}
@@ -322,7 +322,7 @@ export function NodeTreeRow({
 					}
 				/>
 				{pendingLoad && expanded ? (
-					<Loader2
+					<LoaderCircle
 						className="pointer-events-none absolute right-2 size-3.5 shrink-0 animate-spin text-muted-foreground"
 						aria-hidden
 					/>
@@ -436,7 +436,7 @@ function SkillTreeRow({
 				</FileTreeName>
 			</FileTreeFile>
 			{pendingLoad && expanded ? (
-				<Loader2
+				<LoaderCircle
 					className="pointer-events-none absolute right-2 size-3.5 shrink-0 animate-spin text-muted-foreground"
 					aria-hidden
 				/>

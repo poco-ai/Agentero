@@ -3,8 +3,8 @@ import {
 	ArrowUp,
 	CornerDownRight,
 	CornerUpLeft,
+	Ellipsis,
 	MapPin,
-	MoreHorizontal,
 	Pencil,
 	Plus,
 	Trash2,
@@ -208,7 +208,7 @@ export function BookmarkEditTree({
 												title: node.title,
 											})}
 										>
-											<MoreHorizontal className="size-3.5" />
+											<Ellipsis className="size-3.5" />
 										</Button>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent

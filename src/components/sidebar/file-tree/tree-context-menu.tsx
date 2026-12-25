@@ -1,7 +1,7 @@
 import {
 	ArrowDownToLine,
 	Download,
-	Loader2,
+	LoaderCircle,
 	LocateFixed,
 	Radar,
 	RefreshCw,
@@ -293,7 +293,7 @@ export function TreeContextMenuPortal({
 							onClick={onExportLibrary}
 						>
 							{libraryExportBusy ? (
-								<Loader2
+								<LoaderCircle
 									className="size-3.5 shrink-0 animate-spin"
 									aria-hidden
 								/>
@@ -313,7 +313,7 @@ export function TreeContextMenuPortal({
 							onClick={onDiscoverCiting}
 						>
 							{citingScanBusy ? (
-								<Loader2
+								<LoaderCircle
 									className="size-3.5 shrink-0 animate-spin"
 									aria-hidden
 								/>

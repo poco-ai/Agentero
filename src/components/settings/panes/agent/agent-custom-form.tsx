@@ -54,7 +54,7 @@ export function AgentCustomForm({
 	return (
 		<>
 			{/* Custom entry row — same row style as catalog agents; + expands the form */}
-			<div className="flex items-center justify-between gap-3 border-b py-2.5 pr-1.5 pl-3.5 last:border-b-0">
+			<div className="flex items-center justify-between gap-3 border-b border-(--hairline) py-2.5 pr-1.5 pl-3.5 last:border-b-0">
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
 						<AgentLogo template="custom" />
@@ -67,8 +67,7 @@ export function AgentCustomForm({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-7"
+						size="icon-sm"
 						disabled={!isTauri()}
 						aria-label={adding ? t("common:cancel") : t("agent.addCustom")}
 						title={adding ? t("common:cancel") : t("agent.addCustom")}
@@ -83,7 +82,7 @@ export function AgentCustomForm({
 				</div>
 			</div>
 			{adding ? (
-				<div className="space-y-2.5 border-b px-3.5 py-3 last:border-b-0">
+				<div className="space-y-2.5 border-b border-(--hairline) px-3.5 py-3 last:border-b-0">
 					<p className="text-muted-foreground text-xs leading-relaxed">
 						{t("agent.form.hint")}
 					</p>

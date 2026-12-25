@@ -181,7 +181,7 @@ export function LayoutMenu({
 			<PopoverContent
 				align="end"
 				sideOffset={4}
-				className="apple-glass-popover w-[272px] gap-2 rounded-xl border border-foreground/[0.08] p-2.5 text-xs ring-0"
+				className="apple-glass-popover w-[272px] gap-2 rounded-(--radius-menu) border-0 p-2.5 text-xs ring-0"
 				onMouseEnter={cancelClose}
 				onMouseLeave={scheduleClose}
 				onOpenAutoFocus={(event) => {
@@ -191,7 +191,7 @@ export function LayoutMenu({
 					if (openedByHover.current) event.preventDefault();
 				}}
 			>
-				<div className="px-0.5 font-semibold text-[11px] text-muted-foreground tracking-wide">
+				<div className="px-0.5 font-semibold text-caption text-muted-foreground tracking-wide">
 					{t("titlebar.layoutModes")}
 				</div>
 				<fieldset
@@ -235,7 +235,7 @@ export function LayoutMenu({
 									) : null}
 									<span
 										className={cn(
-											"truncate font-medium text-[11px] leading-tight",
+											"truncate font-medium text-caption leading-tight",
 											active ? "text-brand" : "text-foreground/85",
 										)}
 									>

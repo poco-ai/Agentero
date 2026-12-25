@@ -3,7 +3,7 @@ import type {
 	PdfEngine,
 	PdfPageObject,
 } from "@embedpdf/models";
-import { Loader2, RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import {
 	type CSSProperties,
 	useCallback,
@@ -868,7 +868,7 @@ export function TexLiveViewer({
 
 				{pageCount === 0 && status !== "failed" ? (
 					<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground text-sm">
-						<Loader2 className="size-5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-5 animate-spin" aria-hidden />
 						<span>{t("fileTree.liveFirstPage")}</span>
 					</div>
 				) : null}

@@ -1,4 +1,4 @@
-import { CircleHelp } from "lucide-react";
+import { CircleQuestionMark } from "lucide-react";
 import type { ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 import {
@@ -10,11 +10,11 @@ import { cn } from "@/lib/core/utils";
 
 /** Shared inset card chrome — System Settings–style grouped list. */
 export const settingsCardClassName =
-	"overflow-hidden rounded-xl border border-border/70 bg-card shadow-[0_1px_0_oklch(0_0_0/0.03)] dark:border-border/60 dark:shadow-[0_1px_0_oklch(1_0_0/0.04)]";
+	"overflow-hidden rounded-card bg-card ring-1 ring-(--hairline-ring) shadow-raised";
 
 /** Row padding used by SettingsRow and sibling custom rows. */
 export const settingsRowClassName =
-	"flex items-center justify-between gap-4 border-b border-border/50 px-3.5 py-2.5 last:border-b-0 min-h-10";
+	"flex items-center justify-between gap-4 border-b border-(--hairline) px-3.5 py-2.5 last:border-b-0 min-h-10";
 
 /** Label with a small "?" control; the hint lives in a tooltip, not a row. */
 export function HelpLabel({ label, help }: { label: ReactNode; help: string }) {
@@ -30,12 +30,12 @@ export function HelpLabel({ label, help }: { label: ReactNode; help: string }) {
 							"text-muted-foreground outline-none transition-[color,background-color,transform]",
 							"duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)]",
 							"hover:bg-muted hover:text-foreground",
-							"focus-visible:ring-1 focus-visible:ring-ring",
+							"focus-visible:ring-2 focus-visible:ring-ring/45",
 							"active:scale-95",
 						)}
 						aria-label={help}
 					>
-						<CircleHelp className="size-3.5" aria-hidden />
+						<CircleQuestionMark className="size-3.5" aria-hidden />
 					</button>
 				</TooltipTrigger>
 				<TooltipContent className="max-w-64">{help}</TooltipContent>
@@ -88,9 +88,7 @@ export function SettingsSectionLabel({
 	return (
 		<p
 			className={cn(
-				// text-xs (not text-caption): twMerge treats unknown text-* as one
-				// group and would drop a custom size when paired with text-muted-*.
-				"mb-1.5 px-1 font-medium text-muted-foreground text-xs uppercase tracking-wide",
+				"mb-1.5 px-1 font-medium text-caption text-muted-foreground uppercase tracking-(--tracking-caps)",
 				className,
 			)}
 		>

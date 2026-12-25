@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDown, ChevronUp, PlusIcon } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -201,12 +201,12 @@ export function AskUserQuestionForm({
 										>
 											{otherFilled[index] ? (
 												question.multiSelect ? (
-													<CheckIcon className="size-2.5" />
+													<Check className="size-2.5" />
 												) : (
 													<span className="size-2 rounded-full bg-primary-foreground" />
 												)
 											) : (
-												<PlusIcon className="size-2.5" />
+												<Plus className="size-2.5" />
 											)}
 										</span>
 										<QuestionnaireInput
@@ -236,7 +236,7 @@ export function AskUserQuestionForm({
 											aria-hidden="true"
 											className="flex size-4 shrink-0 items-center justify-center rounded-full border border-input"
 										>
-											<PlusIcon className="size-2.5" />
+											<Plus className="size-2.5" />
 										</span>
 										{t("askUserQuestion.other")}
 									</button>

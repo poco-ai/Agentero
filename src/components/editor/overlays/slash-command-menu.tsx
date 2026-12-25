@@ -1,7 +1,7 @@
 "use client";
 
 import {
-	Code2,
+	CodeXml,
 	Columns3,
 	ExternalLink,
 	Heading1,
@@ -66,7 +66,7 @@ const COMMAND_ICONS: Record<SlashCommandId, LucideIcon> = {
 	numberedList: ListOrdered,
 	todoList: ListTodo,
 	quote: QuoteIcon,
-	codeBlock: Code2,
+	codeBlock: CodeXml,
 	mermaid: Workflow,
 	internalLink: Link2,
 	externalLink: ExternalLink,

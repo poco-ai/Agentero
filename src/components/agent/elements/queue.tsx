@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -116,7 +116,7 @@ export const QueueSectionToggle = ({
 			{...props}
 		>
 			{children}
-			<ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=closed]:-rotate-90" />
+			<ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=closed]:-rotate-90" />
 		</button>
 	</CollapsibleTrigger>
 );

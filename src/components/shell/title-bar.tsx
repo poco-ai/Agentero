@@ -148,7 +148,7 @@ export const TitleBar = memo(function TitleBar({
 						// the Agent card shrinks to its label.
 						<span
 							aria-hidden
-							className="pointer-events-none invisible hidden h-[1.375rem] shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs md:flex"
+							className="pointer-events-none invisible hidden h-6 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs md:flex"
 						>
 							<span className="min-w-0 truncate">{agentWindowLabel}</span>
 							<ArrowUpRight className="size-3 shrink-0" />
@@ -165,7 +165,7 @@ export const TitleBar = memo(function TitleBar({
 							title={agentWindowLabel}
 							onClick={onToggleAgentWindow}
 							className={cn(
-								"pointer-events-auto hidden h-[1.375rem] shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-ring/20 focus-visible:outline-none md:flex",
+								"apple-press pointer-events-auto hidden h-6 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs transition-colors duration-(--motion-duration-micro) focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:outline-none md:flex",
 								agentWindowOpen
 									? "border-primary/40 bg-primary/20 text-primary"
 									: "border-primary/20 bg-primary/10 text-primary hover:bg-primary/15",

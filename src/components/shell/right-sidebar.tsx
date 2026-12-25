@@ -791,9 +791,9 @@ function SidebarLauncher({
 		}
 	};
 	const cardClass =
-		"apple-press apple-press-soft h-14 w-full min-w-0 animate-in fade-in-0 zoom-in-95 duration-150 items-center justify-start gap-3 rounded-xl px-3 text-start ring-1 ring-foreground/[0.06] ring-inset focus-visible:border-ring motion-reduce:animate-none motion-reduce:transition-none";
+		"apple-press apple-press-soft h-14 w-full min-w-0 animate-in fade-in-0 zoom-in-95 duration-(--motion-duration-fast) items-center justify-start gap-3 rounded-(--radius-card) px-3 text-start ring-1 ring-(--hairline-ring) ring-inset focus-visible:border-ring motion-reduce:animate-none motion-reduce:transition-none";
 	const cardIconClass =
-		"flex size-8 shrink-0 items-center justify-center rounded-[0.625rem] bg-foreground/[0.06] text-foreground/85";
+		"flex size-8 shrink-0 items-center justify-center rounded-(--radius-menu) bg-foreground/[0.06] text-foreground/85";
 	const launcherItems: Array<{
 		id: SidebarLauncherItemId;
 		icon: typeof MessageSquarePlus;
@@ -974,9 +974,9 @@ function SidebarLauncher({
 							<PopoverContent
 								align="end"
 								sideOffset={6}
-								className="apple-glass-popover w-60 gap-1 rounded-xl border-foreground/[0.08] p-1.5 text-xs"
+								className="apple-glass-popover w-60 gap-1 rounded-(--radius-menu) border-0 p-1.5 text-xs"
 							>
-								<p className="px-2 py-1 font-medium text-[11px] text-muted-foreground">
+								<p className="px-2 py-1 font-medium text-caption text-muted-foreground">
 									{t("sidebarTabs.customizeLauncher")}
 								</p>
 								<div className="flex flex-col gap-0.5">

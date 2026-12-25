@@ -2,7 +2,7 @@
  * Compiled PDF (or live TeX preview) pane for a LaTeX writing project.
  */
 
-import { Check, Copy, Download, ExternalLink, Loader2, X } from "lucide-react";
+import { Check, Copy, Download, LoaderCircle, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -273,7 +273,7 @@ function MissingLatexEmptyState({
 								}}
 							>
 								{installing ? (
-									<Loader2 className="animate-spin" aria-hidden />
+									<LoaderCircle className="animate-spin" aria-hidden />
 								) : (
 									<Download aria-hidden />
 								)}
@@ -312,7 +312,7 @@ function MissingLatexEmptyState({
 									}}
 								>
 									{copied ? (
-										<Check className="text-emerald-600" aria-hidden />
+										<Check className="text-success-ink" aria-hidden />
 									) : (
 										<Copy aria-hidden />
 									)}
@@ -328,7 +328,7 @@ function MissingLatexEmptyState({
 							variant="outline"
 							onClick={() => openExternalUrl(latexDownloadUrl())}
 						>
-							<ExternalLink aria-hidden />
+							<Download aria-hidden />
 							{t("fileTree.downloadLatex")}
 						</Button>
 					</div>
@@ -346,16 +346,16 @@ function LivePreviewBadge({ rootPath }: { rootPath: string }) {
 	return (
 		<div
 			role="status"
-			className="pointer-events-none absolute top-2 right-5 z-10 flex items-center gap-1.5 rounded-md border border-border/70 bg-background/85 px-2 py-1 text-[11px] text-muted-foreground shadow-raised backdrop-blur"
+			className="pointer-events-none absolute top-2 right-5 z-10 flex items-center gap-1.5 rounded-md border border-(--hairline) bg-background/85 px-2 py-1 text-caption text-muted-foreground shadow-raised backdrop-blur"
 		>
 			<span
 				className={cn(
 					"size-1.5 rounded-full",
 					status === "live"
-						? "bg-emerald-500"
+						? "bg-success"
 						: status === "failed"
-							? "bg-red-500"
-							: "bg-amber-500",
+							? "bg-destructive"
+							: "bg-warning",
 				)}
 				aria-hidden
 			/>

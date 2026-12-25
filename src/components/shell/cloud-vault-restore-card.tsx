@@ -69,11 +69,11 @@ export function CloudVaultRestoreCard({
 	return (
 		<div
 			className={cn(
-				"overflow-hidden rounded-lg border bg-background shadow-raised",
+				"overflow-hidden rounded-(--radius-card) bg-card shadow-raised ring-1 ring-(--hairline-ring)",
 				className,
 			)}
 		>
-			<div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+			<div className="flex items-center justify-between gap-2 border-(--hairline) border-b px-3.5 py-2">
 				<p className="font-medium text-muted-foreground text-xs">
 					{t("sync.cloudVaults")}
 				</p>
@@ -83,7 +83,7 @@ export function CloudVaultRestoreCard({
 					aria-label={t("sync.cloudVaultsRefresh")}
 					title={t("sync.cloudVaultsRefresh")}
 					onClick={() => void onRefresh()}
-					className="inline-flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+					className="apple-press inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
 				>
 					<RefreshCw
 						className={cn("size-3.5", loading && "animate-spin")}
@@ -96,7 +96,12 @@ export function CloudVaultRestoreCard({
 					{t("sync.cloudVaultsEmpty")}
 				</p>
 			) : (
-				<ul className={cn("divide-y overflow-y-auto", listClassName)}>
+				<ul
+					className={cn(
+						"divide-y divide-(--hairline) overflow-y-auto",
+						listClassName,
+					)}
+				>
 					{vaults.map((vault) => {
 						const key = `${vault.subject}:${vault.orgId ?? ""}:${vault.id}`;
 						const restoring = restoringKey === key;
@@ -113,7 +118,7 @@ export function CloudVaultRestoreCard({
 									type="button"
 									disabled={busy}
 									onClick={() => void runRestore(vault, key)}
-									className="flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 disabled:opacity-50"
+									className="apple-press flex w-full min-w-0 flex-col items-start gap-0.5 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/60 disabled:opacity-50"
 								>
 									<span className="flex w-full items-center gap-1.5 truncate font-medium text-sm">
 										{restoring ? (
@@ -123,7 +128,7 @@ export function CloudVaultRestoreCard({
 										)}
 										<span className="truncate">{vault.name}</span>
 										{vault.subject === "organization" ? (
-											<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-caption text-muted-foreground">
+											<span className="shrink-0 rounded-(--radius-chip) bg-muted px-1.5 py-0.5 font-medium text-micro text-muted-foreground">
 												{t("sync.spaceTeam")}
 											</span>
 										) : null}

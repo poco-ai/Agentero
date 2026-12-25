@@ -1,4 +1,9 @@
-import { CheckCircle2, FolderOpen, Loader2, TriangleAlert } from "lucide-react";
+import {
+	CircleCheck,
+	FolderOpen,
+	LoaderCircle,
+	TriangleAlert,
+} from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -172,7 +177,7 @@ export function ZoteroSyncDialog({
 					{result ? (
 						<div className="space-y-3 py-1">
 							<div className="flex items-center gap-2 font-medium text-sm">
-								<CheckCircle2 className="size-5 text-emerald-500" />
+								<CircleCheck className="size-5 text-success" />
 								{t("sidebar:zoteroSync.summaryTitle")}
 							</div>
 							<ul className="space-y-1 text-muted-foreground text-sm">
@@ -234,7 +239,7 @@ export function ZoteroSyncDialog({
 							{result.conflicts.length > 0 ? (
 								<div className="space-y-1.5">
 									<p className="flex items-center gap-1.5 font-medium text-sm">
-										<TriangleAlert className="size-4 text-amber-500" />
+										<TriangleAlert className="size-4 text-warning" />
 										{t("sidebar:zoteroSync.conflictsTitle", {
 											count: result.conflicts.length,
 										})}
@@ -279,7 +284,7 @@ export function ZoteroSyncDialog({
 
 							{detecting ? (
 								<p className="flex items-center gap-2 text-muted-foreground text-sm">
-									<Loader2 className="size-3.5 animate-spin" />
+									<LoaderCircle className="size-3.5 animate-spin" />
 									{t("sidebar:zoteroSync.detecting")}
 								</p>
 							) : null}
@@ -325,8 +330,8 @@ export function ZoteroSyncDialog({
 							</div>
 
 							{pushNotes ? (
-								<p className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs leading-relaxed">
-									<TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
+								<p className="flex gap-2 rounded-lg border border-warning-border bg-warning-surface p-2 text-warning-ink text-xs leading-relaxed">
+									<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
 									<span>{t("sidebar:zoteroSync.pushWarning")}</span>
 								</p>
 							) : null}
@@ -366,7 +371,7 @@ export function ZoteroSyncDialog({
 							</Button>
 							<Button onClick={() => void handleSync()} disabled={syncDisabled}>
 								{busy ? (
-									<Loader2 className="size-4 animate-spin" />
+									<LoaderCircle className="size-4 animate-spin" />
 								) : (
 									t("sidebar:zoteroSync.run")
 								)}

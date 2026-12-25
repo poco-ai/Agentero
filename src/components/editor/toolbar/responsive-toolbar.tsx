@@ -1,6 +1,6 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -195,7 +195,7 @@ export function ResponsiveFixedToolbar({
 							tooltip={t("toolbar.more")}
 							aria-label={t("toolbar.more")}
 						>
-							<MoreHorizontal />
+							<Ellipsis />
 						</ToolbarButton>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
@@ -256,7 +256,7 @@ export function ResponsiveFixedToolbar({
 				))}
 				<div className="flex shrink-0 items-center">
 					<ToolbarButton>
-						<MoreHorizontal />
+						<Ellipsis />
 					</ToolbarButton>
 				</div>
 			</div>

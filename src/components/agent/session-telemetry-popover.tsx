@@ -86,7 +86,7 @@ export function ContextDonutRing({
 				strokeLinecap="round"
 				strokeDasharray={RING_CIRCUMFERENCE}
 				strokeDashoffset={offset}
-				className="transition-[stroke-dashoffset] duration-200 ease-[var(--motion-ease-out)] motion-reduce:transition-none"
+				className="transition-[stroke-dashoffset] duration-(--motion-duration-normal) ease-(--motion-ease-out) motion-reduce:transition-none"
 			/>
 		</svg>
 	);
@@ -174,7 +174,7 @@ function MetricRow({
 function TokenCell({ label, value }: { label: string; value: number | null }) {
 	return (
 		<div className="rounded-xl bg-foreground/[0.04] px-2.5 py-2 ring-1 ring-inset ring-foreground/[0.04]">
-			<div className="text-caption tracking-[0.01em] text-muted-foreground">
+			<div className="text-caption tracking-label text-muted-foreground">
 				{label}
 			</div>
 			<div className="mt-0.5 text-sm font-medium tabular-nums tracking-[-0.01em] text-foreground">
@@ -467,14 +467,14 @@ export const SessionTelemetryPopover = memo(function SessionTelemetryPopover({
 				{(telemetry?.turnCount ?? 0) > 0 ? (
 					<div className="space-y-2.5 border-t border-foreground/[0.07] pt-3">
 						<div className="flex items-center justify-between">
-							<span className="text-caption font-medium tracking-[0.01em] text-muted-foreground">
+							<span className="text-caption font-medium tracking-label text-muted-foreground">
 								{t("telemetry.tokens")}
 							</span>
 							<div className="relative grid grid-cols-2 rounded-lg bg-foreground/[0.06] p-0.5 text-caption">
 								<span
 									aria-hidden
 									className={cn(
-										"pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-[6px] bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+										"pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-item bg-background shadow-raised transition-transform duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
 										tokenScope === "last" && "translate-x-full",
 									)}
 								/>
@@ -482,7 +482,7 @@ export const SessionTelemetryPopover = memo(function SessionTelemetryPopover({
 									type="button"
 									onClick={() => setTokenScope("session")}
 									className={cn(
-										"relative z-10 rounded-[6px] px-2.5 py-0.5 font-medium transition-colors duration-100",
+										"relative z-10 rounded-item px-2.5 py-0.5 font-medium transition-colors duration-(--motion-duration-micro)",
 										tokenScope === "session"
 											? "text-foreground"
 											: "text-muted-foreground hover:text-foreground",
@@ -520,7 +520,7 @@ export const SessionTelemetryPopover = memo(function SessionTelemetryPopover({
 								value={activeCacheWrite}
 							/>
 							<div className="rounded-xl bg-foreground/[0.04] px-2.5 py-2 ring-1 ring-inset ring-foreground/[0.04]">
-								<div className="text-caption tracking-[0.01em] text-muted-foreground">
+								<div className="text-caption tracking-label text-muted-foreground">
 									{t("telemetry.cacheHit")}
 								</div>
 								<div

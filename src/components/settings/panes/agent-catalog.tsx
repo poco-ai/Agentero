@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentLogoKeyForTemplate } from "@/components/agent/agent-logo";
 import type {
@@ -26,13 +26,12 @@ export function StatusBadge({
 		<span
 			title={title}
 			className={cn(
-				"inline-flex shrink-0 items-center justify-center gap-1 rounded px-1.5 py-0.5 text-caption font-medium leading-none",
-				tone === "ok" &&
-					"bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
-				tone === "warn" && "bg-amber-500/15 text-amber-800 dark:text-amber-400",
-				tone === "err" && "bg-destructive/15 text-destructive",
+				"inline-flex shrink-0 items-center justify-center gap-1 rounded-(--radius-chip) px-1.5 py-0.5 text-caption font-medium leading-none",
+				tone === "ok" && "bg-success-surface text-success-ink",
+				tone === "warn" && "bg-warning-surface text-warning-ink",
+				tone === "err" && "bg-destructive-surface text-destructive-ink",
 				tone === "muted" && "bg-muted text-muted-foreground",
-				tone === "primary" && "bg-primary/10 text-primary",
+				tone === "primary" && "bg-brand-surface text-brand-ink",
 				className,
 			)}
 		>
@@ -45,7 +44,7 @@ export function StatusBadge({
 export function ProbingBadge({ label }: { label: string }) {
 	return (
 		<StatusBadge tone="warn">
-			<Loader2 className="size-2.5 shrink-0 animate-spin" aria-hidden />
+			<LoaderCircle className="size-2.5 shrink-0 animate-spin" aria-hidden />
 			{label}
 		</StatusBadge>
 	);

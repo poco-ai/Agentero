@@ -3,7 +3,7 @@ import {
 	BookCheck,
 	ChevronDown,
 	Import,
-	Loader2,
+	LoaderCircle,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -174,7 +174,7 @@ function CitationPreviewRow({
 	const label = citation.display || t("references.previewLabel");
 
 	const importIcon = importing ? (
-		<Loader2 className="size-3.5 animate-spin" aria-hidden />
+		<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 	) : (
 		<Import className="size-3.5" aria-hidden />
 	);

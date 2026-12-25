@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, CircleIcon, LoaderCircleIcon } from "lucide-react";
+import { Check, Circle, LoaderCircle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -173,11 +173,11 @@ export const PlanStep = ({
 					className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
 				>
 					{isCompleted ? (
-						<CheckIcon className="size-3.5 text-emerald-500" />
+						<Check className="size-3.5 text-emerald-500" />
 					) : status === "in_progress" ? (
-						<LoaderCircleIcon className="size-3.5 animate-spin text-amber-500" />
+						<LoaderCircle className="size-3.5 animate-spin text-amber-500" />
 					) : (
-						<CircleIcon className="size-2.5 text-muted-foreground/50" />
+						<Circle className="size-2.5 text-muted-foreground/50" />
 					)}
 				</TraceIcon>
 				<TraceTitle

@@ -1,8 +1,8 @@
 import {
 	Check,
 	CheckSquare,
-	ChevronDownIcon,
-	CopyIcon,
+	ChevronDown,
+	Copy,
 	FilePlus2,
 	GitFork,
 	Pencil,
@@ -289,7 +289,7 @@ function AgentProcessCollapsible({
 		>
 			<CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:text-foreground">
 				<span className="font-medium">{t("chainOfThought.title")}</span>
-				<ChevronDownIcon
+				<ChevronDown
 					className={cn(
 						"size-4 shrink-0 transition-transform",
 						open && "rotate-180",
@@ -351,7 +351,7 @@ function StreamingActivityRow({
 				{t("streaming.elapsed", { count: elapsed })}
 			</span>
 			{onToggle ? (
-				<ChevronDownIcon
+				<ChevronDown
 					className={cn(
 						"size-3.5 shrink-0 transition-transform",
 						expanded && "rotate-180",
@@ -471,7 +471,7 @@ function CopyAction({ getText }: { getText: () => string }) {
 			{copied ? (
 				<Check className="size-3.5 text-green-600" />
 			) : (
-				<CopyIcon className="size-3.5" />
+				<Copy className="size-3.5" />
 			)}
 		</MessageAction>
 	);

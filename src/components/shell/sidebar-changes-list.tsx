@@ -101,7 +101,7 @@ export function SidebarChangesList({
 				<span className="font-medium text-muted-foreground text-xs">
 					{t("sidebarTabs.changesTab")}
 					{pending.length > 0 ? (
-						<span className="ml-1 tabular-nums text-[11px] opacity-75">
+						<span className="ml-1 tabular-nums text-caption opacity-75">
 							({pending.length})
 						</span>
 					) : null}
@@ -112,7 +112,7 @@ export function SidebarChangesList({
 						variant="ghost"
 						size="xs"
 						disabled={busyKey !== null}
-						className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+						className="h-6 gap-1 px-1.5 text-caption text-muted-foreground hover:text-foreground"
 						onClick={() =>
 							void runAction("__all__", () => acceptAllReviewFiles(vaultPath))
 						}
@@ -137,7 +137,7 @@ export function SidebarChangesList({
 							: t("reviewDiff.noPendingChanges")}
 					</p>
 					{!needle ? (
-						<p className="text-[11px] text-muted-foreground/75">
+						<p className="text-caption text-muted-foreground/75">
 							{t("reviewDiff.noPendingHint")}
 						</p>
 					) : null}
@@ -174,7 +174,7 @@ export function SidebarChangesList({
 										{dir ? (
 											<span
 												className={cn(
-													"block truncate text-[10px]",
+													"block truncate text-micro",
 													selected
 														? "text-sidebar-primary-foreground/75"
 														: "text-muted-foreground/75",
@@ -192,11 +192,11 @@ export function SidebarChangesList({
 										removed={item.removedWords}
 										hideZero
 										selected={selected}
-										className="text-[11px]"
+										className="text-caption"
 									/>
 									<span
 										className={cn(
-											"w-3.5 text-center font-sans font-semibold text-[11px]",
+											"w-3.5 text-center font-sans font-semibold text-caption",
 											statusLetterClass(item.status, selected),
 										)}
 									>
@@ -256,9 +256,9 @@ export function SidebarChangesList({
 				<Collapsible
 					open={confirmedOpen}
 					onOpenChange={setConfirmedOpen}
-					className="mt-3 border-border/60 border-t pt-2"
+					className="mt-3 border-(--hairline) border-t pt-2"
 				>
-					<CollapsibleTrigger className="flex w-full items-center gap-1 rounded px-1 py-1 text-left font-medium text-[11px] text-muted-foreground transition-colors hover:text-foreground">
+					<CollapsibleTrigger className="flex w-full items-center gap-1 rounded px-1 py-1 text-left font-medium text-caption text-muted-foreground transition-colors hover:text-foreground">
 						<ChevronRight
 							className={cn(
 								"size-3 shrink-0 transition-transform",
@@ -302,7 +302,7 @@ export function SidebarChangesList({
 										removed={item.removedWords ?? item.removedLines}
 										muted
 										selected={selected}
-										className="hidden text-[10px] opacity-80 @[260px]/changes:inline-flex"
+										className="hidden text-micro opacity-80 @[260px]/changes:inline-flex"
 									/>
 								</button>
 							);

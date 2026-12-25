@@ -3,7 +3,7 @@
  * tab and its dialog share the same fields and preferences.
  */
 
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -87,7 +87,7 @@ export function WritingSyncForm({
 				<Button type="submit" className="ml-auto" disabled={disabled || busy}>
 					{busy ? (
 						<>
-							<Loader2 className="animate-spin" aria-hidden />
+							<LoaderCircle className="animate-spin" aria-hidden />
 							{t("sidebar:writing.syncing")}
 						</>
 					) : (

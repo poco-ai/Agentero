@@ -1,18 +1,18 @@
 import {
-	AlertCircle,
 	ArrowUpRight,
 	BookOpen,
 	Check,
-	CheckCircle2,
 	ChevronDown,
+	CircleAlert,
+	CircleCheck,
 	CircleHelp,
+	CircleX,
 	Copy,
 	Crosshair,
 	FileQuestion,
 	Lock,
 	Paperclip,
 	Quote,
-	XCircle,
 } from "lucide-react";
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -43,42 +43,42 @@ const LONG_EVIDENCE_CHARS = 160;
 const VERDICT_THEME: Record<
 	ClaimVerdict,
 	{
-		icon: typeof CheckCircle2;
+		icon: typeof CircleCheck;
 		pill: string;
 		cardEdge: string;
 	}
 > = {
 	supported: {
-		icon: CheckCircle2,
-		pill: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
-		cardEdge: "border-border/55 border-l-2 border-l-emerald-500/70",
+		icon: CircleCheck,
+		pill: "bg-success-surface text-success-ink",
+		cardEdge: "border-(--hairline) border-l-2 border-l-success/75",
 	},
 	contradicted: {
-		icon: XCircle,
-		pill: "bg-destructive/12 text-destructive",
+		icon: CircleX,
+		pill: "bg-destructive-surface text-destructive-ink",
 		cardEdge:
-			"border-destructive/25 border-l-2 border-l-destructive bg-destructive/[0.02]",
+			"border-destructive-border border-l-2 border-l-destructive bg-destructive-surface/40",
 	},
 	inconclusive: {
 		icon: CircleHelp,
-		pill: "bg-amber-500/12 text-amber-700 dark:text-amber-400",
+		pill: "bg-warning-surface text-warning-ink",
 		cardEdge:
-			"border-amber-500/25 border-l-2 border-l-amber-500/80 bg-amber-500/[0.02]",
+			"border-warning-border border-l-2 border-l-warning/80 bg-warning-surface/40",
 	},
 	paywalled: {
 		icon: Lock,
-		pill: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
-		cardEdge: "border-border/60 border-l-2 border-l-amber-500/50",
+		pill: "bg-warning-surface text-warning-ink",
+		cardEdge: "border-(--hairline) border-l-2 border-l-warning/50",
 	},
 	"no-text": {
 		icon: FileQuestion,
 		pill: "bg-muted text-muted-foreground",
-		cardEdge: "border-border/55",
+		cardEdge: "border-(--hairline)",
 	},
 	error: {
-		icon: AlertCircle,
+		icon: CircleAlert,
 		pill: "bg-muted text-muted-foreground",
-		cardEdge: "border-border/55",
+		cardEdge: "border-(--hairline)",
 	},
 };
 
@@ -97,7 +97,7 @@ function HighlightedClaimSentence({ sentence }: { sentence: string }) {
 					return (
 						<span
 							key={key}
-							className="mx-0.5 inline-block max-w-36 truncate align-baseline rounded bg-primary/10 px-1 py-px font-mono text-[10px] leading-tight font-medium text-primary"
+							className="mx-0.5 inline-block max-w-36 truncate align-baseline rounded-chip bg-brand-surface px-1 py-px font-mono text-micro leading-tight font-medium text-brand-ink"
 						>
 							{text}
 						</span>
@@ -169,7 +169,7 @@ export function ClaimCard({
 	return (
 		<article
 			className={cn(
-				"rounded-xl border bg-background/65 p-2.5 transition-all hover:border-border/90 hover:bg-background/95 hover:shadow-2xs",
+				"rounded-card border bg-(--surface-card-inset) p-2.5 transition-all hover:border-(--hairline-strong) hover:bg-card hover:shadow-raised",
 				cardEdge,
 			)}
 		>
@@ -177,7 +177,7 @@ export function ClaimCard({
 			<div className="flex items-center justify-between gap-2">
 				<span
 					className={cn(
-						"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] leading-4 font-medium",
+						"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro leading-4 font-medium",
 						pill,
 					)}
 				>
@@ -191,7 +191,7 @@ export function ClaimCard({
 								type="button"
 								className={cn(
 									AUDIT_FOCUS_RING,
-									"inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+									"inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
 								)}
 								aria-label={t("references.claimsLocate")}
 								onClick={() => onLocate(claim.sentence)}
@@ -222,9 +222,9 @@ export function ClaimCard({
 			</button>
 
 			{/* Cited reference attribution row */}
-			<div className="mt-1.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+			<div className="mt-1.5 flex items-center gap-1.5 text-caption leading-4 text-muted-foreground">
 				{citation?.display ? (
-					<span className="shrink-0 rounded bg-muted/80 px-1 py-px font-mono text-[10px] font-medium tabular-nums">
+					<span className="shrink-0 rounded-chip bg-muted/80 px-1 py-px font-mono text-micro font-medium tabular-nums">
 						{citation.display}
 					</span>
 				) : null}
@@ -233,7 +233,7 @@ export function ClaimCard({
 						type="button"
 						className={cn(
 							AUDIT_FOCUS_RING,
-							"inline-flex min-w-0 flex-1 items-center gap-1 truncate text-left font-medium text-foreground/75 transition-colors hover:text-primary hover:underline",
+							"inline-flex min-w-0 flex-1 items-center gap-1 truncate text-left font-medium text-foreground/75 transition-colors hover:text-brand-ink hover:underline",
 						)}
 						title={
 							evidence
@@ -243,7 +243,7 @@ export function ClaimCard({
 						onClick={() => onOpenCited(citation, evidence)}
 					>
 						<BookOpen
-							className="size-3 shrink-0 text-emerald-600 dark:text-emerald-500"
+							className="size-3 shrink-0 text-success-ink"
 							aria-hidden
 						/>
 						<span className="truncate">{citedTitle}</span>
@@ -287,15 +287,15 @@ export function ClaimCard({
 
 			{/* Concise AI rationale (for settled verdicts; error reasons show in the failure strip below) */}
 			{claim.rationale && verdict !== "error" ? (
-				<p className="mt-1.5 text-[11px] leading-relaxed text-foreground/80">
+				<p className="mt-1.5 text-caption leading-relaxed text-foreground/80">
 					{claim.rationale}
 				</p>
 			) : null}
 
 			{/* Verbatim source evidence provenance card */}
 			{evidence ? (
-				<div className="mt-2 rounded-lg border border-border/55 bg-muted/35 p-2">
-					<div className="flex items-center gap-1.5 text-[10.5px] leading-4 text-muted-foreground">
+				<div className="mt-2 rounded-lg border border-(--hairline) bg-muted/35 p-2">
+					<div className="flex items-center gap-1.5 text-micro leading-4 text-muted-foreground">
 						<Quote className="size-3 shrink-0 opacity-70" aria-hidden />
 						{sourceLabel ? (
 							evidencePath ? (
@@ -303,7 +303,7 @@ export function ClaimCard({
 									type="button"
 									className={cn(
 										AUDIT_FOCUS_RING,
-										"truncate text-left font-medium text-primary hover:underline",
+										"truncate text-left font-medium text-brand-ink hover:underline",
 									)}
 									title={
 										/\.pdf$/i.test(evidencePath)
@@ -319,7 +319,7 @@ export function ClaimCard({
 									type="button"
 									className={cn(
 										AUDIT_FOCUS_RING,
-										"truncate text-left font-medium text-primary hover:underline",
+										"truncate text-left font-medium text-brand-ink hover:underline",
 									)}
 									title={t("references.claimsOpenCitedAtEvidence")}
 									onClick={() => onOpenCited(citation, evidence)}
@@ -331,7 +331,7 @@ export function ClaimCard({
 									type="button"
 									className={cn(
 										AUDIT_FOCUS_RING,
-										"inline-flex items-center gap-0.5 truncate text-left font-medium text-primary hover:underline",
+										"inline-flex items-center gap-0.5 truncate text-left font-medium text-brand-ink hover:underline",
 									)}
 									title={t("references.claimsOpenPdf")}
 									onClick={() => openExternalUrl(oaPdfUrl)}
@@ -382,10 +382,7 @@ export function ClaimCard({
 								}}
 							>
 								{copied ? (
-									<Check
-										className="size-3 text-emerald-600 dark:text-emerald-500"
-										aria-hidden
-									/>
+									<Check className="size-3 text-success-ink" aria-hidden />
 								) : (
 									<Copy className="size-3" aria-hidden />
 								)}
@@ -397,7 +394,7 @@ export function ClaimCard({
 					</div>
 					<blockquote
 						className={cn(
-							"mt-1.5 border-l-2 border-border/70 pl-2 text-[11.5px] leading-relaxed text-muted-foreground",
+							"mt-1.5 border-l-2 border-(--hairline-strong) pl-2 text-caption leading-relaxed text-muted-foreground",
 							expanded ? "whitespace-pre-line" : "line-clamp-3",
 						)}
 					>
@@ -408,20 +405,20 @@ export function ClaimCard({
 
 			{/* Actionable attach full-text strip for paywalled / no-text / failed claims */}
 			{needsText ? (
-				<div className="mt-2 rounded-lg border border-dashed border-amber-500/35 bg-amber-500/[0.04] px-2.5 py-2">
+				<div className="mt-2 rounded-lg border border-dashed border-warning-border bg-warning-surface/65 px-2.5 py-2">
 					{verdict === "error" && claim.rationale ? (
-						<p className="mb-1 break-words font-mono text-[10.5px] leading-4 text-destructive/90">
+						<p className="mb-1 break-words font-mono text-micro leading-4 text-destructive-ink">
 							{claim.rationale}
 						</p>
 					) : null}
-					<p className="text-[11px] leading-4 text-muted-foreground">
+					<p className="text-caption leading-4 text-muted-foreground">
 						{missingHint}
 					</p>
 					<button
 						type="button"
 						className={cn(
 							AUDIT_FOCUS_RING,
-							"mt-1.5 inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/[0.08] px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15",
+							"mt-1.5 inline-flex items-center gap-1 rounded-md border border-brand-border bg-brand-surface px-2 py-1 text-caption font-medium text-brand-ink transition-colors hover:bg-brand/15",
 						)}
 						onClick={() => onAttachEvidence(claim.citationId)}
 					>

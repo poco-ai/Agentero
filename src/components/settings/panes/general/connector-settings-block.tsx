@@ -1,4 +1,4 @@
-import { RotateCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -156,7 +156,7 @@ export function ConnectorSettingsBlock({
 						disabled={busy}
 						onClick={() => void onRetry()}
 					>
-						<RotateCw aria-hidden="true" />
+						<RefreshCw aria-hidden="true" />
 					</Button>
 				) : null}
 				<Input

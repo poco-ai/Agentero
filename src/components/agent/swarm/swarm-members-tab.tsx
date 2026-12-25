@@ -8,7 +8,7 @@
  * - Collapsible `RETIRED N` section at bottom for stopped workers
  */
 
-import { AlertCircle, ChevronDown, Eye, Pencil, Search, X } from "lucide-react";
+import { ChevronDown, CircleAlert, Eye, Pencil, Search, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageResponse } from "@/components/agent/message";
@@ -187,7 +187,7 @@ const MemberRow = memo(function MemberRow({
 
 						{member.lastError ? (
 							<div className="flex min-w-0 items-start gap-2 rounded-lg bg-destructive/10 px-2.5 py-2 text-xs text-destructive ring-1 ring-inset ring-destructive/20">
-								<AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+								<CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
 								<p className="min-w-0 flex-1 break-words leading-relaxed [overflow-wrap:anywhere]">
 									{member.lastError}
 								</p>

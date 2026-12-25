@@ -26,12 +26,12 @@ export function ChoiceCard({
 			aria-pressed={selected === undefined ? undefined : selected}
 			onClick={onClick}
 			className={cn(
-				"relative flex flex-col items-center justify-center gap-2.5 rounded-xl border bg-background p-5 text-center outline-none transition-colors focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring",
+				"relative flex flex-col items-center justify-center gap-2.5 rounded-(--radius-card) bg-muted/35 p-5 text-center outline-none ring-1 transition-[background-color,box-shadow,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/55 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/45 motion-reduce:transition-none motion-reduce:active:scale-100",
 				selected
-					? "border-primary ring-1 ring-primary/30 hover:border-primary"
+					? "bg-accent/55 ring-ring/60 shadow-raised"
 					: recommended
-						? "border-primary/60 hover:border-primary"
-						: "hover:border-primary/60",
+						? "ring-ring/35 hover:ring-ring/55"
+						: "ring-(--hairline-ring) hover:ring-foreground/20",
 			)}
 		>
 			{recommended && recommendedLabel ? (

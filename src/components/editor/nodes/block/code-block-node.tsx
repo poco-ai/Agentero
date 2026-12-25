@@ -2,7 +2,7 @@
 "use client";
 
 import { common } from "lowlight";
-import { CheckIcon, CopyIcon, PencilIcon, WorkflowIcon } from "lucide-react";
+import { Check, Copy, Pencil, Workflow } from "lucide-react";
 import { NodeApi, type TCodeBlockElement, type TCodeSyntaxLeaf } from "platejs";
 import {
 	PlateElement,
@@ -196,9 +196,9 @@ function CopyCodeButton({ element }: { element: TCodeBlockElement }) {
 							)}
 						>
 							{copied ? (
-								<CheckIcon className="size-3.5 text-green-600 dark:text-green-500" />
+								<Check className="size-3.5 text-green-600 dark:text-green-500" />
 							) : (
-								<CopyIcon className="size-3.5" />
+								<Copy className="size-3.5" />
 							)}
 						</button>
 					</TooltipTrigger>
@@ -240,9 +240,9 @@ function MermaidModeButton({
 							className="flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none group-focus-within:opacity-100 group-hover:opacity-100"
 						>
 							{showSource ? (
-								<WorkflowIcon className="size-3.5" />
+								<Workflow className="size-3.5" />
 							) : (
-								<PencilIcon className="size-3.5" />
+								<Pencil className="size-3.5" />
 							)}
 						</button>
 					</TooltipTrigger>

@@ -17,11 +17,11 @@ import {
 	Check,
 	CheckSquare,
 	Copy,
+	Ellipsis,
 	FilePlus2,
 	GitFork,
-	MoreHorizontal,
 	PanelRight,
-	PencilLine,
+	Pencil,
 	Pin,
 	PinOff,
 	Trash2,
@@ -357,7 +357,7 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 							aria-label={t("sessionMenu.more")}
 							className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground"
 						>
-							<MoreHorizontal className="size-4" />
+							<Ellipsis className="size-4" />
 						</button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
@@ -381,7 +381,7 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 						) : null}
 						{onRename ? (
 							<DropdownMenuItem className="rounded-lg" onSelect={beginEditing}>
-								<PencilLine className="mr-2 size-3.5" />
+								<Pencil className="mr-2 size-3.5" />
 								<span>{t("history.rename")}</span>
 							</DropdownMenuItem>
 						) : null}

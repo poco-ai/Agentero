@@ -1,11 +1,6 @@
 "use client";
 
-import {
-	ChevronRightIcon,
-	FileIcon,
-	FolderIcon,
-	FolderOpenIcon,
-} from "lucide-react";
+import { ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import type {
 	CSSProperties,
 	DragEvent,
@@ -375,7 +370,7 @@ export function FileTreeDisclosureIcon({
 					reveal.show,
 				)}
 			>
-				<ChevronRightIcon
+				<ChevronRight
 					className={cn(
 						"size-3.5 text-muted-foreground transition-transform duration-100",
 						isExpanded && "rotate-90",
@@ -512,9 +507,9 @@ export const FileTreeFolderRow = ({
 					icon={
 						icon ??
 						(isExpanded ? (
-							<FolderOpenIcon className="size-4 text-brand" aria-hidden />
+							<FolderOpen className="size-4 text-brand" aria-hidden />
 						) : (
-							<FolderIcon className="size-4 text-brand" aria-hidden />
+							<Folder className="size-4 text-brand" aria-hidden />
 						))
 					}
 				/>
@@ -689,7 +684,7 @@ export const FileTreeFile = ({
 				{children ?? (
 					<>
 						<FileTreeIcon>
-							{icon ?? <FileIcon className="size-4 text-muted-foreground" />}
+							{icon ?? <File className="size-4 text-muted-foreground" />}
 						</FileTreeIcon>
 						<FileTreeName>{name}</FileTreeName>
 					</>

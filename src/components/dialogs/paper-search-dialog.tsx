@@ -1,4 +1,4 @@
-import { Download, Loader2 } from "lucide-react";
+import { Download, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,7 @@ export function PaperSearchDialog({
 							? (["a", "b", "c"] as const).map((slot) => (
 									<div
 										key={`pending-${slot}`}
-										className="flex w-full min-w-0 flex-col gap-2 rounded-lg border bg-card p-3"
+										className="flex w-full min-w-0 flex-col gap-2 rounded-(--radius-card) bg-muted/40 p-3 ring-1 ring-(--hairline-ring)"
 									>
 										<Skeleton className="library-shimmer h-4 w-11/12" />
 										<Skeleton className="library-shimmer h-3 w-2/3" />
@@ -104,10 +104,10 @@ export function PaperSearchDialog({
 											onClick={() => setPick({ query: group.query, index })}
 											disabled={busy}
 											className={cn(
-												"flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg border p-3 text-left transition-colors",
+												"apple-press flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-(--radius-card) p-3 text-left ring-1 transition-[background-color,box-shadow,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
 												checked
-													? "border-primary/50 bg-accent/50"
-													: "bg-card hover:bg-accent/40",
+													? "bg-accent/55 ring-ring/55"
+													: "bg-muted/40 ring-(--hairline-ring) hover:bg-muted/70",
 												busy && "pointer-events-none opacity-60",
 											)}
 										>
@@ -120,7 +120,7 @@ export function PaperSearchDialog({
 												</span>
 											) : null}
 											<span className="flex min-w-0 flex-wrap items-center gap-2 text-muted-foreground text-xs">
-												<span className="max-w-full break-all rounded bg-muted px-1.5 py-0.5 font-mono text-caption">
+												<span className="max-w-full break-all rounded-(--radius-chip) bg-muted px-1.5 py-0.5 font-mono text-caption">
 													{candidate.arxivId
 														? `arXiv:${candidate.arxivId}`
 														: candidate.doi}
@@ -148,7 +148,7 @@ export function PaperSearchDialog({
 						disabled={busy || pending || !group?.candidates.length}
 					>
 						{busy ? (
-							<Loader2 className="size-4 animate-spin" />
+							<LoaderCircle className="size-4 animate-spin" />
 						) : (
 							<Download className="size-4" />
 						)}

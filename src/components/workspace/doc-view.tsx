@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { PapersLibrary } from "@/components/library/papers-library";
@@ -268,7 +268,7 @@ function TexCompilingIndicator() {
 			aria-live="polite"
 			className="pointer-events-none absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-background/95 px-3 py-1.5 text-xs shadow-raised"
 		>
-			<Loader2
+			<LoaderCircle
 				className="size-3.5 animate-spin motion-reduce:animate-none"
 				aria-hidden
 			/>

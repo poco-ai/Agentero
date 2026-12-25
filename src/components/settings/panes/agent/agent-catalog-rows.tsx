@@ -2,7 +2,7 @@ import {
 	ArrowUpCircle,
 	CircleAlert,
 	FileCog,
-	Loader2,
+	LoaderCircle,
 	Pencil,
 	Terminal,
 	Trash2,
@@ -84,7 +84,7 @@ export function AgentCatalogRows({
 		<>
 			{entries.length === 0 && loading ? (
 				<div className="flex items-center gap-2 px-3.5 py-4 text-muted-foreground text-xs">
-					<Loader2 className="size-3.5 animate-spin" aria-hidden />
+					<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					{t("agent.scanning")}
 				</div>
 			) : null}
@@ -164,7 +164,7 @@ function AgentCatalogEntryRow({
 	const rowLifecycle = lifecycleProgress[entry.templateId];
 	const isProbing = isCatalogEntryProbing(entry, probing, batchActive);
 	return (
-		<div className="flex flex-col gap-2 border-b py-2.5 pr-1.5 pl-3.5 last:border-b-0">
+		<div className="flex flex-col gap-2 border-b border-(--hairline) py-2.5 pr-1.5 pl-3.5 last:border-b-0">
 			<div className="flex items-center justify-between gap-3">
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
@@ -286,7 +286,7 @@ function AgentCatalogEntryRow({
 							onClick={() => void runToolLifecycle(entry, "install")}
 						>
 							{rowBusyAction === "install" ? (
-								<Loader2 className="size-3 animate-spin" />
+								<LoaderCircle className="size-3 animate-spin" />
 							) : (
 								<Terminal className="size-3" />
 							)}
@@ -307,7 +307,7 @@ function AgentCatalogEntryRow({
 							onClick={() => void runToolLifecycle(entry, "install")}
 						>
 							{rowBusyAction === "install" ? (
-								<Loader2 className="size-3 animate-spin" />
+								<LoaderCircle className="size-3 animate-spin" />
 							) : (
 								<Terminal className="size-3" />
 							)}
@@ -347,7 +347,7 @@ function AgentCatalogEntryRow({
 							onClick={() => void runToolLifecycle(entry, "update")}
 						>
 							{rowBusyAction === "update" ? (
-								<Loader2 className="size-3 animate-spin" />
+								<LoaderCircle className="size-3 animate-spin" />
 							) : (
 								<ArrowUpCircle className="size-3" />
 							)}
@@ -358,8 +358,7 @@ function AgentCatalogEntryRow({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
-							className="size-7"
+							size="icon-sm"
 							aria-label={t("agent.openDshConfigTitle")}
 							title={t("agent.openDshConfigTitle")}
 							disabled={rowInstalling || !isTauri()}
@@ -372,8 +371,7 @@ function AgentCatalogEntryRow({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
-							className="size-7"
+							size="icon-sm"
 							aria-label={t("agent.openCliAria", { name: entry.name })}
 							title={t("agent.openCliTitle", {
 								command: entry.cliCommand ?? entry.command,
@@ -388,8 +386,7 @@ function AgentCatalogEntryRow({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
-							className="size-7"
+							size="icon-sm"
 							aria-label={t("agent.uninstallAgentAria", {
 								name: entry.name,
 							})}
@@ -404,12 +401,12 @@ function AgentCatalogEntryRow({
 							}
 						>
 							{rowBusyAction === "uninstall" ? (
-								<Loader2
-									className="size-3.5 animate-spin text-destructive"
+								<LoaderCircle
+									className="size-3.5 animate-spin text-destructive-ink"
 									aria-hidden
 								/>
 							) : (
-								<Trash2 className="size-3.5 text-destructive" aria-hidden />
+								<Trash2 className="size-3.5 text-destructive-ink" aria-hidden />
 							)}
 						</Button>
 					) : null}
@@ -429,8 +426,7 @@ function AgentCatalogEntryRow({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-6"
+						size="icon-sm"
 						aria-label={t("common:cancel")}
 						title={t("common:cancel")}
 						onClick={() => cancelToolLifecycle(entry.templateId)}
@@ -495,7 +491,7 @@ function AgentCustomAgentRow({
 	};
 
 	return (
-		<div className="border-b last:border-b-0">
+		<div className="border-b border-(--hairline) last:border-b-0">
 			<div className="flex items-center justify-between gap-3 py-2.5 pr-1.5 pl-3.5">
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
@@ -536,8 +532,7 @@ function AgentCustomAgentRow({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-7"
+						size="icon-sm"
 						aria-label={editing ? t("common:cancel") : t("common:edit")}
 						title={editing ? t("common:cancel") : t("common:edit")}
 						disabled={!isTauri()}
@@ -555,8 +550,7 @@ function AgentCustomAgentRow({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-7"
+						size="icon-sm"
 						aria-label={t("common:remove")}
 						title={t("common:remove")}
 						disabled={!isTauri()}
@@ -569,7 +563,7 @@ function AgentCustomAgentRow({
 							})
 						}
 					>
-						<Trash2 className="size-3.5 text-destructive" aria-hidden />
+						<Trash2 className="size-3.5 text-destructive-ink" aria-hidden />
 					</Button>
 				</div>
 			</div>
@@ -652,7 +646,7 @@ export function RemoteAgentCatalogRow({
 	const notInstalled = !entry.binaryAvailable;
 	const isProbing = isCatalogEntryProbing(entry, probing, batchActive);
 	return (
-		<div className="flex items-center justify-between gap-3 border-b py-2.5 pr-1.5 pl-3.5 last:border-b-0">
+		<div className="flex items-center justify-between gap-3 border-b border-(--hairline) py-2.5 pr-1.5 pl-3.5 last:border-b-0">
 			<div className="flex min-w-0 flex-1 items-center gap-4">
 				<div className="flex w-32 shrink-0 items-center gap-2">
 					<AgentLogo template={entry.templateId} />

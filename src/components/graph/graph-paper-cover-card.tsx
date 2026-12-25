@@ -3,7 +3,7 @@ import {
 	Download,
 	FileText,
 	Languages,
-	Loader2,
+	LoaderCircle,
 	X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -228,7 +228,7 @@ export function GraphPaperCoverCard({
 						<div className="mt-8 flex items-center gap-2 text-white/20">
 							<FileText className="size-8 stroke-[1.2]" />
 							{(venue || year) && (
-								<span className="truncate font-mono text-[11px] uppercase tracking-wider">
+								<span className="truncate font-mono text-caption uppercase tracking-caps">
 									{[venue, year].filter(Boolean).join(" · ")}
 								</span>
 							)}
@@ -251,12 +251,12 @@ export function GraphPaperCoverCard({
 
 				{/* Top-left citation count pill (or external status badge when unimported) */}
 				{citationCount !== null ? (
-					<div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-2.5 py-0.5 font-medium text-[10.5px] text-white/95 tabular-nums backdrop-blur-md">
+					<div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 rounded-full border border-white/15 bg-black/55 px-2.5 py-0.5 font-medium text-micro text-white/95 tabular-nums backdrop-blur-md">
 						<span className="text-white/75">{citedLabel}</span>
 						<span>{citationCount.toLocaleString()}</span>
 					</div>
 				) : isExternal && statusLabel ? (
-					<div className="absolute top-2.5 left-2.5 z-10 flex max-w-[140px] items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2 py-0.5 font-medium text-[10.5px] text-white/90 backdrop-blur-md">
+					<div className="absolute top-2.5 left-2.5 z-10 flex max-w-[140px] items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2 py-0.5 font-medium text-micro text-white/90 backdrop-blur-md">
 						<span
 							aria-hidden
 							className="size-1.5 shrink-0 rounded-full border border-white/75 border-dashed"
@@ -291,7 +291,7 @@ export function GraphPaperCoverCard({
 								disabled={importing || importDisabled}
 							>
 								{importing ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+									<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 								) : (
 									<Download className="size-3.5" aria-hidden />
 								)}
@@ -332,7 +332,7 @@ export function GraphPaperCoverCard({
 				{trimmedAbstract ? (
 					<div className="space-y-1.5">
 						<div className="flex items-center justify-between gap-2">
-							<h4 className="font-semibold text-[11px] text-muted-foreground tracking-wide">
+							<h4 className="font-semibold text-caption text-muted-foreground tracking-label">
 								{t("sidebarGraph.abstract")}
 							</h4>
 							<button
@@ -340,14 +340,14 @@ export function GraphPaperCoverCard({
 								disabled={translating}
 								onClick={() => void handleTranslateAbstract()}
 								className={cn(
-									"apple-press inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60",
+									"apple-press inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60",
 									showTranslation &&
 										translation !== null &&
 										"bg-muted/70 text-foreground",
 								)}
 							>
 								{translating ? (
-									<Loader2 className="size-3 animate-spin" aria-hidden />
+									<LoaderCircle className="size-3 animate-spin" aria-hidden />
 								) : (
 									<Languages className="size-3" aria-hidden />
 								)}
@@ -362,7 +362,7 @@ export function GraphPaperCoverCard({
 								</span>
 							</button>
 						</div>
-						<p className="whitespace-pre-wrap text-[11.5px] text-muted-foreground leading-relaxed">
+						<p className="whitespace-pre-wrap text-caption text-muted-foreground leading-relaxed">
 							<MathText
 								text={
 									showTranslation && translation !== null
@@ -377,7 +377,7 @@ export function GraphPaperCoverCard({
 
 				{visibleRelated.length > 0 ? (
 					<div className="pt-1">
-						<h4 className="font-semibold text-[11px] text-muted-foreground tracking-wide">
+						<h4 className="font-semibold text-caption text-muted-foreground tracking-label">
 							{relatedTitle}
 						</h4>
 						<TooltipProvider delayDuration={300}>
@@ -385,7 +385,7 @@ export function GraphPaperCoverCard({
 								{visibleRelated.map((peer) => (
 									<div
 										key={peer.id}
-										className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/25 px-2.5 py-1.5 transition-colors hover:border-border hover:bg-muted/65"
+										className="flex items-center gap-2 rounded-lg border border-(--hairline) bg-muted/25 px-2.5 py-1.5 transition-colors hover:border-(--hairline-strong) hover:bg-muted/65"
 									>
 										<button
 											type="button"
@@ -397,7 +397,7 @@ export function GraphPaperCoverCard({
 												{peer.title}
 											</span>
 											{peer.subtitle ? (
-												<span className="block truncate text-[10.5px] text-muted-foreground">
+												<span className="block truncate text-micro text-muted-foreground">
 													{peer.subtitle}
 												</span>
 											) : null}

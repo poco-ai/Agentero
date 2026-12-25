@@ -336,7 +336,7 @@ function BrowserAnnotationEditor({
 					height: rect.height,
 				}}
 			>
-				<span className="absolute bottom-full left-[-1.5px] whitespace-nowrap rounded-t bg-primary px-1.5 py-0.5 text-[0.6875rem] text-primary-foreground">
+				<span className="absolute bottom-full left-[-1.5px] whitespace-nowrap rounded-t bg-primary px-1.5 py-0.5 text-caption text-primary-foreground">
 					{t(`sidebarBrowser.elementTypes.${type}`)}
 				</span>
 			</div>

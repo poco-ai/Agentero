@@ -563,16 +563,16 @@ export function AgentComposer(props: AgentComposerProps) {
 					<PromptInput
 						className={cn("w-full", compact ? "flex items-end" : "h-full")}
 						inputGroupClassName={cn(
-							"!flex min-h-0 !flex-col overflow-hidden border border-border shadow-none transition-[background-color,box-shadow,border-color] duration-150 [--composer-surface:var(--card)]",
+							"!flex min-h-0 !flex-col overflow-hidden border border-border shadow-none transition-[background-color,box-shadow,border-color] duration-(--motion-duration-fast)",
 							shellRadiusClass,
 							compact ? "h-auto" : "!h-full",
 							// Keep the same surface while any child is disabled or a run is
 							// in progress — never dim / recolor the composer for "processing".
-							"bg-(--composer-surface) has-disabled:bg-(--composer-surface) has-disabled:opacity-100 dark:bg-(--composer-surface) dark:has-disabled:bg-(--composer-surface)",
+							"bg-card has-disabled:bg-card has-disabled:opacity-100",
 							// No focus ring / border flash while typing.
 							"has-[[data-slot=input-group-control]:focus-visible]:border-input has-[[data-slot=input-group-control]:focus-visible]:ring-0",
 							isFileDragOver &&
-								"border-primary/55 shadow-[inset_0_0_0_1px] shadow-primary/25 ring-2 ring-primary/35 [--composer-surface:color-mix(in_oklab,var(--primary)_5%,transparent)]",
+								"border-transparent bg-accent/40 ring-1 ring-ring/50",
 						)}
 						accept={COMPOSER_IMAGE_ACCEPT}
 						multiple
@@ -767,11 +767,11 @@ export function AgentComposer(props: AgentComposerProps) {
 							className={cn(
 								"pointer-events-none absolute inset-0 z-20 flex items-center justify-center",
 								shellRadiusClass,
-								"border-2 border-primary/50 border-dashed bg-primary/10 backdrop-blur-[1px]",
+								"border border-ring/50 border-dashed bg-accent/40 backdrop-blur-[1px]",
 							)}
 							aria-hidden
 						>
-							<div className="flex items-center gap-2 rounded-full border border-primary/25 bg-background/90 px-3 py-1.5 text-primary text-xs font-medium shadow-raised">
+							<div className="flex items-center gap-2 rounded-full bg-card/95 px-3 py-1.5 font-medium text-foreground text-xs shadow-raised ring-1 ring-(--hairline-ring)">
 								<ImageIcon className="size-3.5 shrink-0" />
 								<span>{t("composer.dropImageHint")}</span>
 							</div>

@@ -213,7 +213,7 @@ export function ExternalLinkElement(props: PlateElementProps) {
 				sideOffset={6}
 				// Above dockview sashes (z-index: calc(--dv-overlay-z-index + …) ≥ 1000)
 				// so the editor's split divider never paints over this popover.
-				className="z-[1100] w-80 gap-3 p-3"
+				className="z-(--z-drag) w-80 gap-3 p-3"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					window.requestAnimationFrame(() => {

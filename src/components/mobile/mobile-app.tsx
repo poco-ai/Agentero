@@ -1,4 +1,4 @@
-import { ChevronLeft, QrCode, RotateCw, ShieldAlert } from "lucide-react";
+import { ChevronLeft, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
@@ -199,7 +199,7 @@ function MobileAppContent({
 			disabled={resuming}
 			onClick={resume}
 		>
-			<RotateCw
+			<RefreshCw
 				className={resuming ? "size-4 motion-safe:animate-spin" : "size-4"}
 			/>
 			{t(

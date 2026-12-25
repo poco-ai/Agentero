@@ -1,7 +1,24 @@
 import type { ComponentProps, ReactNode } from "react";
+import { settingsCardClassName } from "@/components/settings/settings-layout";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/core/utils";
-import { type ProbeStatus, probeDotClass } from "@/lib/ui/probe-status";
+import type { ProbeStatus } from "@/lib/ui/probe-status";
+
+function semanticProbeDotClass(
+	status: ProbeStatus,
+	configured = false,
+): string {
+	switch (status) {
+		case "ok":
+			return "bg-success";
+		case "fail":
+			return "bg-destructive";
+		case "probing":
+			return "bg-warning animate-pulse";
+		default:
+			return configured ? "bg-muted-foreground/50" : "bg-muted-foreground/35";
+	}
+}
 
 type ProbeDotProps = {
 	status: ProbeStatus;
@@ -31,7 +48,7 @@ export function ProbeDot({
 			title={title}
 			className={cn(
 				"inline-block size-1.5 shrink-0 rounded-full",
-				probeDotClass(status, configured),
+				semanticProbeDotClass(status, configured),
 				className,
 			)}
 		/>
@@ -40,7 +57,7 @@ export function ProbeDot({
 
 export function ProviderCard({ children }: { children: ReactNode }) {
 	return (
-		<div className="rounded-lg border bg-card px-3 py-2.5">{children}</div>
+		<div className={cn(settingsCardClassName, "px-3.5 py-3")}>{children}</div>
 	);
 }
 
@@ -73,7 +90,7 @@ export function ProviderFieldRow({
 			<Label
 				data-settings-label=""
 				htmlFor={htmlFor}
-				className="w-20 shrink-0 font-normal text-muted-foreground text-xs"
+				className="w-24 shrink-0 font-normal text-muted-foreground text-xs leading-snug"
 			>
 				{label}
 			</Label>

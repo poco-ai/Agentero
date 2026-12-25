@@ -90,8 +90,10 @@ export const LibraryPaperRow = memo(function LibraryPaperRow({
 			// every visible paper instead of filling the budget with per-cell
 			// copy and tag buttons.
 			className={cn(
-				"group/row border-border/40 border-b transition-colors duration-100",
-				selected ? "bg-primary/10 hover:bg-primary/15" : "hover:bg-accent/70",
+				"group/row border-(--hairline) border-b transition-colors duration-(--motion-duration-micro)",
+				selected
+					? "bg-foreground/[0.06] hover:bg-foreground/[0.09]"
+					: "hover:bg-accent/70",
 			)}
 			onClick={(e) => onRowClick(e, p)}
 			onMouseEnter={() => onHoverPaper?.(p.path ?? null)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { CornerDownLeftIcon, PencilIcon } from "lucide-react";
+import { CornerDownLeft, Pencil } from "lucide-react";
 import type { TElement } from "platejs";
 import {
 	PlateElement,
@@ -132,7 +132,7 @@ export function HtmlBlockElement(
 								"group-hover/html:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
 							)}
 						>
-							<PencilIcon className="size-3.5" />
+							<Pencil className="size-3.5" />
 						</Button>
 					</PopoverTrigger>
 					<PopoverContent
@@ -150,7 +150,7 @@ export function HtmlBlockElement(
 							onChange={(event) => setDraft(event.target.value)}
 						/>
 						<Button variant="secondary" className="px-3" onClick={commit}>
-							<CornerDownLeftIcon className="size-3.5" />
+							<CornerDownLeft className="size-3.5" />
 						</Button>
 					</PopoverContent>
 				</Popover>

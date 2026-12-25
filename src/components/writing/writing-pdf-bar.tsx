@@ -8,7 +8,7 @@ import {
 	Download,
 	ExternalLink,
 	History,
-	Loader2,
+	LoaderCircle,
 	MonitorPlay,
 	Play,
 	Square,
@@ -328,7 +328,7 @@ export function WritingPdfBar({
 							: t("writing.recompile")}
 					</span>
 					{running ? (
-						<Loader2
+						<LoaderCircle
 							className="absolute inset-0 m-auto animate-spin motion-reduce:animate-none"
 							aria-hidden
 						/>
@@ -391,7 +391,7 @@ export function WritingPdfBar({
 									}}
 								>
 									{latexInstallTask ? (
-										<Loader2 className="size-4 animate-spin" aria-hidden />
+										<LoaderCircle className="size-4 animate-spin" aria-hidden />
 									) : (
 										<Download className="size-4" aria-hidden />
 									)}
@@ -494,7 +494,7 @@ export function WritingPdfBar({
 						onClick={syncProject}
 					>
 						{syncing ? (
-							<Loader2 className="animate-spin" aria-hidden />
+							<LoaderCircle className="animate-spin" aria-hidden />
 						) : (
 							<SiGithub aria-hidden />
 						)}

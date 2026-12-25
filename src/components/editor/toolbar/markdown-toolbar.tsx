@@ -21,7 +21,7 @@ import {
 	ListOrdered,
 	ListTodo,
 	ListTree,
-	Loader2,
+	LoaderCircle,
 	type LucideIcon,
 	Search,
 	Share,
@@ -215,7 +215,7 @@ function FetchKimiNotesButton({ meta }: { meta: PaperMetadata }) {
 			onClick={onClick}
 			className="gap-1 px-2"
 		>
-			{busy ? <Loader2 className="animate-spin" /> : <CoolPapersIcon />}
+			{busy ? <LoaderCircle className="animate-spin" /> : <CoolPapersIcon />}
 			<span className="text-xs font-medium">
 				{t("toolbar.fetchKimiNotesShort")}
 			</span>

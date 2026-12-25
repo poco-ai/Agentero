@@ -2,11 +2,11 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
 	BookOpen,
-	CheckCircle2,
 	ChevronDown,
+	CircleCheck,
 	FolderOpen,
 	Import,
-	Loader2,
+	LoaderCircle,
 	Search,
 	TriangleAlert,
 } from "lucide-react";
@@ -382,7 +382,7 @@ export function ZoteroMigrateDialog({
 					{result ? (
 						<div className="space-y-3 py-1">
 							<div className="flex items-center gap-2 font-medium text-sm">
-								<CheckCircle2 className="size-5 text-emerald-500" />
+								<CircleCheck className="size-5 text-success" />
 								{t("sidebar:zoteroMigrate.summaryTitle")}
 							</div>
 							<ul className="space-y-1 text-muted-foreground text-sm">
@@ -490,7 +490,7 @@ export function ZoteroMigrateDialog({
 																	String(failure.itemId)}
 															</span>
 															{failure.doi && failure.title ? (
-																<span className="ml-1 font-mono text-[11px]">
+																<span className="ml-1 font-mono text-caption">
 																	{failure.doi}
 																</span>
 															) : null}
@@ -526,7 +526,7 @@ export function ZoteroMigrateDialog({
 
 							{scanning || detecting ? (
 								<p className="flex items-center gap-2 text-muted-foreground text-sm">
-									<Loader2 className="size-3.5 animate-spin" />
+									<LoaderCircle className="size-3.5 animate-spin" />
 									{detecting
 										? t("sidebar:zoteroMigrate.detecting")
 										: t("sidebar:zoteroMigrate.scanning")}
@@ -534,8 +534,8 @@ export function ZoteroMigrateDialog({
 							) : null}
 
 							{suggestedDir && !scanning ? (
-								<div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm">
-									<TriangleAlert className="size-4 shrink-0 text-amber-500" />
+								<div className="flex items-center gap-2 rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm">
+									<TriangleAlert className="size-4 shrink-0 text-warning" />
 									<span
 										className="min-w-0 flex-1 truncate text-muted-foreground"
 										title={suggestedDir}
@@ -603,7 +603,7 @@ export function ZoteroMigrateDialog({
 									</div>
 
 									{preserveCollections && multiCollectionCount > 0 ? (
-										<div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-amber-950 text-xs dark:text-amber-200">
+										<div className="rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-warning-ink text-xs">
 											{t("sidebar:zoteroMigrate.multiCollectionWarning", {
 												count: multiCollectionCount,
 											})}
@@ -693,10 +693,7 @@ export function ZoteroMigrateDialog({
 											) : null}
 										</div>
 										{ambiguousFolder ? (
-											<p
-												role="status"
-												className="text-amber-700 text-xs dark:text-amber-300"
-											>
+											<p role="status" className="text-warning-ink text-xs">
 												{t("sidebar:zoteroMigrate.ambiguousFolderHint")}
 											</p>
 										) : null}
@@ -777,7 +774,7 @@ export function ZoteroMigrateDialog({
 									disabled={migrateDisabled}
 								>
 									{busy ? (
-										<Loader2 className="size-3.5 animate-spin" />
+										<LoaderCircle className="size-3.5 animate-spin" />
 									) : (
 										<Import className="size-3.5" />
 									)}
