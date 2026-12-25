@@ -91,3 +91,28 @@ export function sameKeys(
 	}
 	return true;
 }
+
+/**
+ * Deduplicate directly selected papers and descendant papers covered by
+ * selected folders (by selection key) so selecting a folder alongside a paper
+ * inside it never double-counts the paper.
+ */
+export function mergeSelectedPapers<
+	T extends Pick<PaperMetadata, "path" | "id">,
+>(directPapers: readonly T[], folderPapers: readonly T[]): T[] {
+	const seen = new Set<string>();
+	const merged: T[] = [];
+	for (const paper of directPapers) {
+		const key = paperSelectionKey(paper);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		merged.push(paper);
+	}
+	for (const paper of folderPapers) {
+		const key = paperSelectionKey(paper);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		merged.push(paper);
+	}
+	return merged;
+}

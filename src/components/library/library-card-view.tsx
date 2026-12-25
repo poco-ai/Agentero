@@ -29,6 +29,7 @@ import {
 	folderSelectionKey,
 	paperSelectionKey,
 } from "@/components/library/library-selection";
+import { ReadingStatusIcon } from "@/components/library/reading-status-icon";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,7 +41,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useInView } from "@/hooks/use-in-view";
 import { cn } from "@/lib/core/utils";
-import type { PaperMetadata } from "@/lib/paper";
+import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
+import {
+	type PaperReadingProgress,
+	readingFraction,
+	readingState,
+} from "@/lib/paper/reading-progress";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
 import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -52,22 +58,22 @@ import { broadcastAgentAttachContext } from "@/lib/workspace/agent/context-attac
 const gridClass =
 	"grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-5";
 const cardClass =
-	"block w-full min-w-0 cursor-pointer select-none rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+	"block w-full min-w-0 cursor-pointer select-none rounded-xl text-left outline-none active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:transition-transform motion-safe:duration-(--motion-duration-micro) motion-safe:ease-(--motion-ease-out)";
 const cardSurfaceClass = "group relative isolate min-w-0";
 const cardIconClass =
-	"cursor-pointer rounded-full border-border/60 bg-popover text-popover-foreground shadow-raised hover:bg-accent focus-visible:border-ring motion-reduce:transition-none";
+	"cursor-pointer rounded-full border-0 bg-popover/90 text-popover-foreground shadow-raised backdrop-blur-md hover:bg-popover focus-visible:ring-2 focus-visible:ring-ring/45 motion-reduce:transition-none";
 const cardControlClass = cn(
 	cardIconClass,
 	"absolute top-2 z-10 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 aria-checked:pointer-events-auto aria-checked:opacity-100",
 );
 const selectedControlClass =
-	"border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground";
+	"bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground";
 const folderPocketClass =
 	"absolute inset-x-0 bottom-0 h-(--folder-pocket-height) rounded-xl";
 const folderControlVisibilityClass =
 	"[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 data-[state=open]:opacity-100";
 const cardTitleClass = "mt-2 text-sm font-medium leading-5";
-const cardCaptionClass = "mt-0.5 block text-muted-foreground text-xs";
+const cardCaptionClass = "block text-muted-foreground text-xs";
 const sectionHeadingClass = "mb-2 text-muted-foreground text-xs font-medium";
 const folderStackLayouts = [
 	[],
@@ -97,7 +103,6 @@ function CoverFrame({
 			className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl bg-muted/40 group-hover:shadow-raised motion-safe:transition-shadow motion-safe:duration-(--motion-duration-fast) motion-safe:ease-(--motion-ease-out)"
 		>
 			{children(inView)}
-			<span className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-border/70 ring-inset" />
 		</span>
 	);
 }
@@ -156,9 +161,9 @@ function FolderArtwork({
 	return (
 		<div
 			aria-hidden
-			className="pointer-events-none absolute inset-0 text-(--folder-fill) peer-hover/open:text-[color-mix(in_oklab,var(--folder-fill),var(--foreground)_6%)] peer-focus-visible/open:text-[color-mix(in_oklab,var(--folder-fill),var(--foreground)_12%)] motion-safe:transition-colors motion-safe:duration-(--motion-duration-fast)"
+			className="pointer-events-none absolute inset-0 text-(--folder-fill) motion-safe:transition-colors motion-safe:duration-(--motion-duration-fast)"
 		>
-			<span className="absolute inset-x-0 top-3 bottom-0 rounded-xl bg-current" />
+			<span className="absolute inset-x-0 top-3 bottom-0 rounded-xl bg-current group-hover:shadow-raised motion-safe:transition-shadow motion-safe:duration-(--motion-duration-fast)" />
 			<span className="absolute top-0 left-0 h-6 w-[37%] rounded-tl-xl bg-current after:absolute after:inset-y-0 after:right-0 after:w-6 after:origin-top after:skew-x-[40deg] after:rounded-tr-md after:bg-current" />
 			<span
 				ref={ref}
@@ -169,7 +174,7 @@ function FolderArtwork({
 							<span
 								key={`${path}:${revision}`}
 								className={cn(
-									"absolute aspect-[3/4] w-3/4 overflow-hidden rounded-lg bg-card shadow-raised ring-1 ring-border/60 last:[--folder-paper-y:-0.4375rem] motion-safe:transform-[translate(0px,0px)] motion-safe:transition-[transform] motion-safe:duration-320 motion-safe:ease-[cubic-bezier(0.42,0,0.58,1)] motion-safe:group-hover:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))] motion-safe:group-data-[drop-active]:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))]",
+									"absolute aspect-[3/4] w-3/4 overflow-hidden rounded-lg bg-card shadow-raised ring-1 ring-(--hairline-ring) last:[--folder-paper-y:-0.4375rem] motion-safe:transform-[translate(0px,0px)] motion-safe:transition-[transform] motion-safe:duration-320 motion-safe:ease-[cubic-bezier(0.42,0,0.58,1)] motion-safe:group-hover:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))] motion-safe:group-data-[drop-active]:transform-[translate(var(--folder-paper-x,0px),var(--folder-paper-y,-0.25rem))]",
 									folderStackLayouts[previews.length]?.[index],
 								)}
 							>
@@ -192,7 +197,7 @@ function FolderArtwork({
 			<span
 				className={cn(
 					folderPocketClass,
-					"bg-linear-to-b from-(--folder-pocket-fill)/55 to-(--folder-pocket-fill)/95 to-70% shadow-raised ring-1 ring-border/70 ring-inset [--folder-pocket-fill:color-mix(in_oklab,var(--folder-fill),white_40%)] dark:[--folder-pocket-fill:color-mix(in_oklab,var(--folder-fill),var(--foreground)_6%)]",
+					"bg-linear-to-b from-(--folder-pocket-fill)/55 to-(--folder-pocket-fill)/95 to-70% shadow-raised ring-1 ring-(--hairline-ring) ring-inset group-hover:ring-(--hairline-strong) [--folder-pocket-fill:color-mix(in_oklab,var(--folder-fill),white_40%)] dark:[--folder-pocket-fill:color-mix(in_oklab,var(--folder-fill),var(--foreground)_6%)] motion-safe:transition-shadow motion-safe:duration-(--motion-duration-fast)",
 				)}
 			/>
 		</div>
@@ -275,7 +280,7 @@ function CardControls({
 				size="icon-sm"
 				className={cn(
 					cardControlClass,
-					"left-2 border",
+					"left-2",
 					selected && selectedControlClass,
 				)}
 				aria-label={t(
@@ -299,18 +304,22 @@ const PaperCard = memo(function PaperCard({
 	index,
 	vaultPath,
 	selected,
+	progress,
 	dateFormat,
 	drag,
 	onSelect,
+	onToggleFinished,
 	onPaperClick,
 }: {
 	row: PaperRow;
 	index: number;
 	vaultPath: string | null;
 	selected: boolean;
+	progress: PaperReadingProgress | undefined;
 	dateFormat: Intl.DateTimeFormat;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
+	onToggleFinished?: (paper: PaperLibraryRow, finished: boolean) => void;
 	onPaperClick: (
 		event: MouseEvent<HTMLButtonElement>,
 		paper: PaperMetadata,
@@ -320,11 +329,45 @@ const PaperCard = memo(function PaperCard({
 	const paper = row.paper;
 	const title = paper.title?.trim() || paper.id;
 	const date = addedDate(paper.added_at);
+	const state = readingState(progress, paper.is_read);
+	const fraction = readingFraction(progress, paper.is_read);
+	const pages =
+		state === "reading" && progress && progress.pageCount > 0
+			? t("papersLibrary.progressPages", {
+					read: Math.min(progress.furthestPage, progress.pageCount),
+					total: progress.pageCount,
+				})
+			: null;
+	const stateLabel = t(`papersLibrary.progressState.${state}`);
+	const actionLabel = t(
+		state === "read"
+			? "papersLibrary.progressMarkUnread"
+			: "papersLibrary.progressMarkRead",
+	);
+	const statusTone =
+		state === "read"
+			? "text-success-ink"
+			: state === "reading"
+				? "text-brand-ink"
+				: "text-muted-foreground";
 	const path =
 		vaultPath && paper.path && paper.has_pdf !== false
 			? joinVaultPath(vaultPath, paper.path)
 			: null;
 	const fallback = <FileText className="size-8 text-muted-foreground/65" />;
+	const statusContent = (
+		<>
+			<span className="inline-flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">
+				<ReadingStatusIcon state={state} fraction={fraction} />
+			</span>
+			<span className="truncate text-caption font-medium">{stateLabel}</span>
+			{pages ? (
+				<span className="shrink-0 text-micro text-muted-foreground tabular-nums">
+					{pages}
+				</span>
+			) : null}
+		</>
+	);
 	return (
 		<li
 			className={cn(
@@ -366,12 +409,43 @@ const PaperCard = memo(function PaperCard({
 					text={title}
 					className={cn(cardTitleClass, "line-clamp-2")}
 				/>
+			</button>
+			<div className="mt-1 flex min-w-0 items-center justify-between gap-2">
+				{onToggleFinished ? (
+					<button
+						type="button"
+						className={cn(
+							"apple-press inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 -ml-1.5 outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/45",
+							statusTone,
+						)}
+						aria-label={`${actionLabel} · ${pages ? `${stateLabel} · ${pages}` : stateLabel}`}
+						title={`${actionLabel} · ${pages ? `${stateLabel} · ${pages}` : stateLabel}`}
+						onClick={(event) => {
+							event.stopPropagation();
+							onToggleFinished(paper, state !== "read");
+						}}
+					>
+						{statusContent}
+					</button>
+				) : (
+					<span
+						className={cn("inline-flex min-w-0 items-center gap-1", statusTone)}
+					>
+						{statusContent}
+					</span>
+				)}
 				{date ? (
-					<time dateTime={date.toISOString()} className={cardCaptionClass}>
-						{t("papersLibrary.addedOn", { date: dateFormat.format(date) })}
+					<time
+						dateTime={date.toISOString()}
+						className={cn(
+							cardCaptionClass,
+							"shrink-0 text-caption tabular-nums",
+						)}
+					>
+						{dateFormat.format(date)}
 					</time>
 				) : null}
-			</button>
+			</div>
 			<CardControls
 				title={title}
 				selected={selected}
@@ -391,8 +465,10 @@ export function LibraryCardView({
 	vaultPath,
 	visible,
 	selectedKeys,
+	progressByPath,
 	drag,
 	onSelect,
+	onToggleFinished,
 	onNavigateFolder,
 	onRenameFolder,
 	onDeleteFolder,
@@ -403,8 +479,10 @@ export function LibraryCardView({
 	vaultPath: string | null;
 	visible: boolean;
 	selectedKeys: ReadonlySet<string>;
+	progressByPath?: ReadonlyMap<string, PaperReadingProgress>;
 	drag?: LibraryCardDrag;
 	onSelect: SelectCard;
+	onToggleFinished?: (paper: PaperLibraryRow, finished: boolean) => void;
 	onNavigateFolder?: (path: string) => void;
 	onRenameFolder?: (absPath: string, name: string) => void;
 	onDeleteFolder?: (absPath: string) => void;
@@ -427,7 +505,8 @@ export function LibraryCardView({
 				<section aria-label={t("papersLibrary.folders")}>
 					<h2 className={sectionHeadingClass}>{t("papersLibrary.folders")}</h2>
 					<ul className={gridClass}>
-						{folders.map(({ name, path, paperCount, previews }, index) => {
+						{folders.map((folder, index) => {
+							const { name, path, paperCount, previews } = folder;
 							const key = folderSelectionKey(path);
 							const selected = selectedKeys.has(key);
 							const absPath = vaultPath ? joinVaultPath(vaultPath, path) : null;
@@ -438,10 +517,18 @@ export function LibraryCardView({
 									key={key}
 									className={cn(
 										cardSurfaceClass,
-										"aspect-square min-h-36 self-start rounded-xl md:aspect-[10/11] [--folder-fill:var(--muted)] [--folder-pocket-height:3.875rem] data-selected:[--folder-fill:color-mix(in_oklab,var(--muted),var(--primary)_16%)] data-[drop-active]:[--folder-fill:color-mix(in_oklab,var(--muted),var(--primary)_28%)]",
+										"aspect-square min-h-36 self-start rounded-xl md:aspect-[10/11] [--folder-fill:var(--muted)] [--folder-pocket-height:3.875rem] active:scale-[0.985] data-selected:[--folder-fill:color-mix(in_oklab,var(--muted),var(--primary)_16%)] data-[drop-active]:[--folder-fill:color-mix(in_oklab,var(--muted),var(--foreground)_15%)] data-[drop-active]:ring-1 data-[drop-active]:ring-foreground/25 motion-safe:transition-transform motion-safe:duration-(--motion-duration-micro) motion-safe:ease-(--motion-ease-out)",
+										drag && "cursor-grab active:cursor-grabbing",
 									)}
 									data-library-card
 									data-selected={selected || undefined}
+									draggable={drag ? true : undefined}
+									onDragStart={
+										drag
+											? (event) => drag.onFolderDragStart(folder, event)
+											: undefined
+									}
+									onDragEnd={drag?.onPaperDragEnd}
 									{...drag?.dropTargetProps(path)}
 								>
 									<button
@@ -482,7 +569,7 @@ export function LibraryCardView({
 									<span
 										className={cn(
 											folderPocketClass,
-											"pointer-events-none flex select-none items-end justify-between gap-2 py-3 pr-[2.9375rem] pl-3 text-left peer-hover:bg-foreground/4 peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-inset",
+											"pointer-events-none flex select-none items-end justify-between gap-2 py-3 pr-[2.9375rem] pl-3 text-left peer-focus-visible:ring-2 peer-focus-visible:ring-ring/45 peer-focus-visible:ring-inset",
 										)}
 									>
 										<span className="min-w-0">
@@ -492,7 +579,10 @@ export function LibraryCardView({
 											>
 												{name}
 											</span>
-											<span id={countId} className={cardCaptionClass}>
+											<span
+												id={countId}
+												className={cn(cardCaptionClass, "mt-0.5")}
+											>
 												{t("papersLibrary.folderPaperCount", {
 													count: paperCount,
 												})}
@@ -500,7 +590,7 @@ export function LibraryCardView({
 										</span>
 										<span
 											className={cn(
-												"flex size-7 shrink-0 items-center justify-center rounded-full border border-border/60 bg-popover text-popover-foreground shadow-raised",
+												"flex size-7 shrink-0 items-center justify-center rounded-full bg-popover/90 text-popover-foreground shadow-raised backdrop-blur-md",
 												folderControlVisibilityClass,
 												"motion-safe:transition-opacity motion-safe:duration-(--motion-duration-fast)",
 												selected && selectedControlClass,
@@ -578,8 +668,10 @@ export function LibraryCardView({
 								index={index}
 								vaultPath={localVaultPath}
 								selected={selectedKeys.has(paperSelectionKey(row.paper))}
+								progress={progressByPath?.get(row.paper.path ?? "")}
 								drag={drag}
 								onSelect={onSelect}
+								onToggleFinished={onToggleFinished}
 								dateFormat={dateFormat}
 								onPaperClick={onPaperClick}
 							/>
