@@ -523,8 +523,8 @@ mod tests {
                 "unrecognized": "X"
             } } }
         });
-        let metrics = parse_response("Example Journal", &VenueIdentifiers::default(), &response)
-            .unwrap();
+        let metrics =
+            parse_response("Example Journal", &VenueIdentifiers::default(), &response).unwrap();
         let tags = tags_from_metrics(&metrics);
         assert_eq!(
             tags.iter().map(|tag| tag.name.as_str()).collect::<Vec<_>>(),
