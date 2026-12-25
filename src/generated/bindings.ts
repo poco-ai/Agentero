@@ -85,6 +85,7 @@ export const commands = {
 	ensureReflowFonts: (options?: InvokeOptions) => typedError<ReflowFontFiles, ErrorBody_Serialize>(__TAURI_INVOKE("ensure_reflow_fonts", undefined, options)),
 	layoutPaperIdentity: (paperAbsPath: string, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("layout_paper_identity", { paperAbsPath }, options)),
 	layoutSidecarWrite: (paperAbsPath: string, target: LayoutWriteTarget_Deserialize | null, index: boolean, content: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_sidecar_write", { paperAbsPath, target, index, content }, options)),
+	layoutEnsureImages: (paperAbsPath: string, target: LayoutWriteTarget_Deserialize | null, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("layout_ensure_images", { paperAbsPath, target }, options)),
 	layoutModelStatus: (options?: InvokeOptions) => typedError<LayoutModelStatus_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_model_status", undefined, options)),
 	layoutRemoteAnalyzePdf: (args: LayoutRemoteAnalyzePdfArgs_Deserialize, source: LayoutPdfSource | null, options?: InvokeOptions) => typedError<LayoutRemoteAnalyzePdfResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("layout_remote_analyze_pdf", { args, source }, options)),
 	/**

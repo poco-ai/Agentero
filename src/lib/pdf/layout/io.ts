@@ -497,6 +497,11 @@ export async function writeLayoutIndex(
 	const index = buildLayoutIndexSidecar(mergedRegions);
 	const existing = await readLayoutIndex(paperAbsPath);
 	if (existing && layoutIndexContentEqual(existing, index)) {
+		if (isTauri() && !paperAbsPath.startsWith("remote:")) {
+			void callCommand(() =>
+				commands.layoutEnsureImages(paperAbsPath, target ?? null),
+			).catch(() => {});
+		}
 		return existing;
 	}
 	await writeSidecar(paperAbsPath, target, index, true);

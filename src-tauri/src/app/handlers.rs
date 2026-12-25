@@ -25,6 +25,7 @@ macro_rules! command_list {
             crate::features::paper::analyze::layout::reflow_fonts::ensure_reflow_fonts,
             crate::features::paper::analyze::layout::sidecar::layout_paper_identity,
             crate::features::paper::analyze::layout::sidecar::layout_sidecar_write,
+            crate::features::paper::analyze::layout::sidecar::layout_ensure_images,
             crate::features::paper::analyze::layout::model_assets::commands::layout_model_status,
             crate::features::paper::analyze::layout::hosted::commands::layout_remote_analyze_pdf,
             crate::features::paper::analyze::layout::hosted::commands::layout_remote_cancel,

@@ -75,7 +75,56 @@ pub async fn layout_sidecar_write(
         "layout.json"
     };
     write_sidecar(app, paper_abs_path, target, name, move |path| {
-        Ok(crate::core::fs::atomic_write(path, content.as_bytes())?)
+        crate::core::fs::atomic_write(path, content.as_bytes())?;
+        if index {
+            if let Some(paper_dir) = path.parent().and_then(Path::parent) {
+                match agentero_core::features::pdf::layout_images::sync_layout_index_images(
+                    paper_dir, true,
+                ) {
+                    Ok(report) => {
+                        for warning in report.warnings {
+                            log::warn!(target: "agentero::layout", "{warning}");
+                        }
+                    }
+                    Err(err) => {
+                        log::warn!(target: "agentero::layout", "layout image extraction failed: {err}");
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn layout_ensure_images(
+    app: tauri::AppHandle,
+    paper_abs_path: String,
+    target: Option<LayoutWriteTarget>,
+) -> Result<(), CommandError> {
+    run_blocking(move || {
+        let paper = Path::new(&paper_abs_path);
+        let expected = target.as_ref().map(|t| t.identity.as_str());
+        with_paper_target(paper, expected, |_| {
+            if !app.fs_scope().is_allowed(paper) {
+                return Err(AppError::message("paper outside filesystem scope"));
+            }
+            match agentero_core::features::pdf::layout_images::sync_layout_index_images(
+                paper, false,
+            ) {
+                Ok(report) => {
+                    for warning in report.warnings {
+                        log::warn!(target: "agentero::layout", "{warning}");
+                    }
+                }
+                Err(err) => {
+                    log::warn!(target: "agentero::layout", "layout image backfill failed: {err}");
+                }
+            }
+            Ok(())
+        })
+        .map_err(CommandError::from)
     })
     .await
 }
