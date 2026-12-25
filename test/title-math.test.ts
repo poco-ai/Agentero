@@ -1,6 +1,6 @@
 import katex from "katex";
 import { describe, expect, it } from "vitest";
-import { hasTitleMath, parseTitleMath } from "@/lib/paper/title-math";
+import { hasTitleMath, parseTitleMath } from "@/lib/math/title-math";
 
 function renderSegments(text: string): string {
 	return parseTitleMath(text)

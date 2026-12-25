@@ -2,7 +2,7 @@ import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { renderPdfRegionBlob } from "@/components/viewer/pdf/region-crop";
 import { getKatexHtml } from "@/lib/math/katex-cache";
-import { proseMathMatches } from "@/lib/paper/title-math";
+import { proseMathMatches } from "@/lib/math/title-math";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import {
 	highlightFill,

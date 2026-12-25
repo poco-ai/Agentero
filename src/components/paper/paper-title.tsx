@@ -2,7 +2,7 @@ import DOMPurify from "dompurify";
 import parse from "html-react-parser";
 import { memo, useMemo } from "react";
 import { MathText, type MathTextProps } from "@/components/shared/math-text";
-import { hasTitleMath, parseTitleMath } from "@/lib/paper/title-math";
+import { hasTitleMath, parseTitleMath } from "@/lib/math/title-math";
 
 const TITLE_MARKUP = /<\/?[a-z][^>]*>|&(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);/i;
 

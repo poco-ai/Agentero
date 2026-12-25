@@ -5,7 +5,7 @@
 import { Fragment, memo, useMemo } from "react";
 import { cn } from "@/lib/core/utils";
 import { getKatexHtml } from "@/lib/math/katex-cache";
-import { hasTitleMath, parseTitleMath } from "@/lib/paper/title-math";
+import { hasTitleMath, parseTitleMath } from "@/lib/math/title-math";
 
 const KATEX_OPTIONS = {
 	displayMode: false,
