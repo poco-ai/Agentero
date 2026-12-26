@@ -1,5 +1,5 @@
 use crate::commands::{
-    desktop, doctor, export, import, layout, mcp, paper, sync, translate, vault,
+    desktop, doctor, export, import, layout, mcp, paper, sync, translate, vault, writing,
 };
 use crate::error::{CliError, ExitCode};
 use crate::interface::{Decode, Operation};
@@ -260,6 +260,10 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         | NativeCommand::SyncRun
         | NativeCommand::SyncOverwrite
         | NativeCommand::SyncDisconnect => sync::dispatch(op.path, &a, g).await,
+        NativeCommand::WritingSyncStatus
+        | NativeCommand::WritingSyncConnect
+        | NativeCommand::WritingSyncDisconnect
+        | NativeCommand::WritingSyncRun => writing::dispatch(op.path, &a, g).await,
         NativeCommand::AppOpen
         | NativeCommand::AppViews
         | NativeCommand::AppSplit

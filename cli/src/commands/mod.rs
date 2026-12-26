@@ -10,3 +10,4 @@ pub mod paper;
 pub mod sync;
 pub mod translate;
 pub mod vault;
+pub mod writing;
