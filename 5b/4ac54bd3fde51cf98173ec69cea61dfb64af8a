@@ -1,0 +1,72 @@
+crates/agentero-core/src/features/sync/store.rs
+  s_30d6bf0d954641::t_8dedf672dc4f82 260,268-270,384-394,406-419
+  s_30d6bf0d954641::t_2ab4f9112d8bf1 258,266
+  s_30d6bf0d954641::t_6f3a94778f8856 420,462-476,487,489,493
+  s_30d6bf0d954641::t_b4e0abb9d18f15 421
+crates/agentero-core/src/features/sync/s3/tests.rs
+  s_30d6bf0d954641::t_3eab467d264b2b 9-974
+  s_30d6bf0d954641::t_a3f0526b047a4d 6-8
+crates/agentero-core/src/features/sync/s3/sigv4.rs
+  s_30d6bf0d954641::t_1c5b972f0c0da5 1-4,6-121,123-230,233-234
+  s_30d6bf0d954641::t_e1da32ea0f482c 5,122,231-232
+crates/agentero-core/src/features/sync/mod.rs
+  s_30d6bf0d954641::t_0ab676f3fe544a 29
+crates/agentero-core/src/features/sync/transport.rs
+  s_30d6bf0d954641::t_6720e2111fc237 1-686
+  s_30d6bf0d954641::t_ef3136ca935af0 687-689
+crates/agentero-core/src/features/sync/s3/mod.rs
+  s_30d6bf0d954641::t_33a39a28e5df94 3,9-17,19,21,25,27-29,32-48,50-51,53-55,57-58,60-66,68-78,80-85,100-102,111-114,120-127,166,172-173,175,177,182,189,191,201-202,209,211-213,269-275,279,283-285,292-299,322-329,338-348,351,353,380-427,511,513-532
+  s_30d6bf0d954641::t_5195c2f9aa0e46 1-2,26,31,86-90,92-99,115-119,128-129,276-278,280-282,286-291,330-337
+  s_30d6bf0d954641::t_cd5d45052cf256 4-8,18,20,22-24,30,49,52,56,59,67,79,91,103-110,130-165,167-171,174,176,178-181,183-188,190,192-200,203-208,210,214-268,300-321,349-350,352,354-379,428-510,512
+  s_30d6bf0d954641::t_2117be01360e29 533
+crates/agentero-core/src/features/sync/webdav.rs
+  s_30d6bf0d954641::t_11ad6d688a640e 13-15,191,296,306,781-782
+crates/agentero-core/src/features/sync/agentero.rs
+  s_30d6bf0d954641::t_19f82caf3e0d2c 3-6,12-16,19,22,48,82-99,117,120,137,139-141,144-146,156,162,170,179-198,226-232,246-251,253-257,262,266-278,280-284,289,292,302-324,327-352,354-357,359-372,385-388,391-392,403-420,432-441,444,457-458,460,465-487,530-531
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "5b4ac54bd3fde51cf98173ec69cea61dfb64af8a",
+  "prompts": {},
+  "sessions": {
+    "s_30d6bf0d954641": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "929db047-51d3-464f-b4d3-d73b11deece6",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04de761a2dc6e7": 2,
+    "t_0ab676f3fe544a": 5,
+    "t_11ad6d688a640e": 5,
+    "t_19f82caf3e0d2c": 5,
+    "t_1ae0a235b2ac7b": 2,
+    "t_1c5b972f0c0da5": 2,
+    "t_26e45a99a4cc5d": 5,
+    "t_2ab4f9112d8bf1": 2,
+    "t_33a39a28e5df94": 2,
+    "t_3eab467d264b2b": 5,
+    "t_50119d5c9c6d9e": 2,
+    "t_5195c2f9aa0e46": 3,
+    "t_5cf51396e0f363": 2,
+    "t_6720e2111fc237": 5,
+    "t_6f3a94778f8856": 2,
+    "t_72957f35688ae2": 5,
+    "t_88983a258f7212": 2,
+    "t_8dedf672dc4f82": 5,
+    "t_94a0cc35874364": 3,
+    "t_ac3d93c1d163cc": 5,
+    "t_b07c8ffccdcbb9": 3,
+    "t_bcf1cdf31755e0": 2,
+    "t_cd5d45052cf256": 5,
+    "t_dbaf1d3fde9a8b": 2,
+    "t_e1da32ea0f482c": 5,
+    "t_e3df664fe942c0": 2,
+    "t_e66d49751a81e3": 2,
+    "t_f2e091ce96a1e9": 2
+  }
+}
