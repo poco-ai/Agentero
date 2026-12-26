@@ -95,9 +95,14 @@ export const PDF_SEARCH_SOURCE_ACTIVE_FILL = "rgba(251, 191, 36, 0.4)";
  *
  * Apply to raster layers and any overlay that should match inverted paper
  * (e.g. layout-translate cover blocks painted as light-mode paper colors).
+ *
+ * `will-change-transform` is load-bearing: without its own compositing layer,
+ * WebKit re-runs the filter on every repaint, which stalls scrolling and
+ * resizing. Seen on macOS (software filtering, over 200% CPU in the GPU
+ * process) and on WebKitGTK (several GB of memory).
  */
 export const PDF_PAGE_RASTER_DARK_CLASS =
-	"[filter:invert(0.84)_hue-rotate(180deg)_brightness(1.0)_contrast(0.9)]";
+	"will-change-transform [filter:invert(0.84)_hue-rotate(180deg)_brightness(1.0)_contrast(0.9)]";
 
 /**
  * Dark-mode annotation overlay styling.
