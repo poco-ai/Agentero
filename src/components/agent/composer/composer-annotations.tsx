@@ -1,5 +1,12 @@
 import type { TFunction } from "i18next";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -75,9 +82,27 @@ export function clientRectMoved(prev: DOMRect, next: DOMRect): boolean {
 	);
 }
 
+/** `Papers / <dirs…> / <paper title>`, or null when the path is not a paper's. */
+export function paperSourceLabel(
+	path: string,
+	labelForPath: (path: string) => string,
+	paperPaths: ReadonlySet<string>,
+	t: TFunction<"agent">,
+): string | null {
+	const paperRoot = paperContextRoot(path, paperPaths);
+	if (!paperRoot) return null;
+	const segments = paperRoot.split("/");
+	const folder = segments[segments.length - 1] ?? paperRoot;
+	return [
+		t("composer.referencePaperRoot"),
+		...segments.slice(1, -1),
+		labelForPath(paperRoot) || folder,
+	].join(" / ");
+}
+
 /**
- * Source line above the quote: `Papers / <dirs…> / <paper title>` for a paper
- * selection, otherwise the chip label (path, plus the line span when known).
+ * Source line above the quote: the paper for a paper selection, otherwise the
+ * chip label (path, plus the line span when known).
  */
 function selectionSourceLabel(
 	selection: SelectionContext,
@@ -86,16 +111,8 @@ function selectionSourceLabel(
 	t: TFunction<"agent">,
 ): string {
 	const rel = normalizeContextPath(selection.sourcePath);
-	const paperRoot = paperContextRoot(rel, paperPaths);
-	if (paperRoot) {
-		const segments = paperRoot.split("/");
-		const folder = segments[segments.length - 1] ?? paperRoot;
-		return [
-			t("composer.referencePaperRoot"),
-			...segments.slice(1, -1),
-			labelForPath(paperRoot) || folder,
-		].join(" / ");
-	}
+	const paper = paperSourceLabel(rel, labelForPath, paperPaths, t);
+	if (paper) return paper;
 	const fallback = selection.sourceTitle || rel || selection.sourcePath;
 	if (selection.lineFrom != null) {
 		return selectionLineLabel(t, selection, fallback) ?? fallback;
@@ -103,11 +120,7 @@ function selectionSourceLabel(
 	return fallback;
 }
 
-/**
- * Reference card for one text annotation. Apple-style floating material: a
- * quiet source line, then the quote itself. No ordinal, no locate / delete
- * actions, no highlight swatch — the card only describes the quotation.
- */
+/** Reference card for one text annotation: the quote and its translation. */
 function SelectionReferenceCard({
 	anchor,
 	selection,
@@ -125,8 +138,63 @@ function SelectionReferenceCard({
 }) {
 	const { t } = useTranslation("agent");
 	const translation = useSelectionTranslation(selection);
+	return (
+		<QuotationHoverCard
+			anchor={anchor}
+			source={selectionSourceLabel(selection, labelForPath, paperPaths, t)}
+			page={selection.page}
+			onHoverHold={onHoverHold}
+			onHoverRelease={onHoverRelease}
+		>
+			<div data-annotation-selectable className="mt-2.5">
+				<QuoteBody
+					text={selection.quoteMarkdown ?? selection.text}
+					source={quotesSourceText(selection.surface, selection.sourcePath)}
+					className="text-[13px] text-foreground leading-[1.6] select-text"
+				/>
+			</div>
+			{translation ? (
+				<p className="mt-2.5 whitespace-pre-wrap break-words text-muted-foreground text-xs leading-relaxed select-text">
+					<span className="font-medium">
+						{t("transcript.annotationTranslation")}
+					</span>
+					{": "}
+					{translation}
+				</p>
+			) : null}
+		</QuotationHoverCard>
+	);
+}
+
+/**
+ * Floating card shared by text quotes and formula crops. Apple-style material:
+ * a quiet source line, then the quotation itself. No ordinal, no locate /
+ * delete actions, no highlight swatch — the card only describes the quotation.
+ * Text under `data-annotation-selectable` can be selected.
+ */
+export function QuotationHoverCard({
+	anchor,
+	source,
+	page,
+	keepOpen = false,
+	onHoverHold,
+	onHoverRelease,
+	children,
+}: {
+	anchor: HTMLElement;
+	source: string;
+	page?: number;
+	/** A dialog opened from the card owns the pointer; do not dismiss under it. */
+	keepOpen?: boolean;
+	onHoverHold: () => void;
+	onHoverRelease: () => void;
+	children: ReactNode;
+}) {
+	const { t } = useTranslation("agent");
 	const cardRef = useRef<HTMLDivElement>(null);
 	const selectingQuoteRef = useRef(false);
+	const keepOpenRef = useRef(keepOpen);
+	keepOpenRef.current = keepOpen;
 	const [rect, setRect] = useState(() => anchor.getBoundingClientRect());
 
 	// Selecting the quote is a normal reading gesture: releasing outside the
@@ -147,7 +215,7 @@ function SelectionReferenceCard({
 		};
 		const onMouseDown = (event: MouseEvent) => {
 			const card = cardRef.current;
-			if (!card || selectingQuoteRef.current) return;
+			if (!card || selectingQuoteRef.current || keepOpenRef.current) return;
 			if (event.target instanceof Node && card.contains(event.target)) return;
 			onHoverRelease();
 		};
@@ -189,10 +257,7 @@ function SelectionReferenceCard({
 		viewportWidth: window.innerWidth,
 		placeBelow,
 	});
-	const source = selectionSourceLabel(selection, labelForPath, paperPaths, t);
-	const page = selection.page
-		? t("composer.visualAnnotationPage", { page: selection.page })
-		: null;
+	const pageLabel = page ? t("composer.visualAnnotationPage", { page }) : null;
 	return createPortal(
 		// Hover bridge into the card; the quote stays selectable.
 		// biome-ignore lint/a11y/noStaticElementInteractions: pointer bridge so the quote can be read and copied between the reference and its card
@@ -208,7 +273,7 @@ function SelectionReferenceCard({
 			}}
 			onMouseEnter={onHoverHold}
 			onMouseLeave={() => {
-				if (selectingQuoteRef.current) return;
+				if (selectingQuoteRef.current || keepOpenRef.current) return;
 				const selected = document.getSelection();
 				const node = selected?.anchorNode;
 				if (
@@ -243,32 +308,17 @@ function SelectionReferenceCard({
 				<header className="flex items-baseline justify-between gap-3">
 					<p
 						className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted-foreground leading-4 tracking-[0.01em]"
-						title={page ? `${source} · ${page}` : source}
+						title={pageLabel ? `${source} · ${pageLabel}` : source}
 					>
 						{source}
 					</p>
-					{page ? (
+					{pageLabel ? (
 						<span className="shrink-0 text-[11px] text-muted-foreground/70 leading-4 tabular-nums">
-							{page}
+							{pageLabel}
 						</span>
 					) : null}
 				</header>
-				<div data-annotation-selectable className="mt-2.5">
-					<QuoteBody
-						text={selection.quoteMarkdown ?? selection.text}
-						source={quotesSourceText(selection.surface, selection.sourcePath)}
-						className="text-[13px] text-foreground leading-[1.6] select-text"
-					/>
-				</div>
-				{translation ? (
-					<p className="mt-2.5 whitespace-pre-wrap break-words text-muted-foreground text-xs leading-relaxed select-text">
-						<span className="font-medium">
-							{t("transcript.annotationTranslation")}
-						</span>
-						{": "}
-						{translation}
-					</p>
-				) : null}
+				{children}
 			</div>
 		</div>,
 		document.body,

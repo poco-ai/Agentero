@@ -548,6 +548,8 @@ export function AgentComposer(props: AgentComposerProps) {
 								1
 						}
 						anchor={visualHover.anchor}
+						labelForPath={props.labelForPath}
+						paperPaths={props.paperPathSet}
 						onHoverHold={holdReferenceHover}
 						onHoverRelease={releaseReferenceHover}
 						onRemove={props.onRemoveVisualDraft}
