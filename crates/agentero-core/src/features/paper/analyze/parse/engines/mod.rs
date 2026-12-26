@@ -177,6 +177,9 @@ pub async fn parse_body_with_engine(
         }
         match engine.parse(&ctx).await {
             Ok(mut outcome) if !outcome.markdown.trim().is_empty() => {
+                // MinerU returns `\0` for a glyph the PDF font does not map. Files
+                // that hold one count as binary, so mark the glyph as unknown.
+                outcome.markdown = outcome.markdown.replace('\0', "\u{fffd}");
                 let mut hints = outcome.reader_hints.take().unwrap_or_default();
                 hints.chinese = outcome
                     .markdown
