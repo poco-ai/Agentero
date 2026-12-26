@@ -44,8 +44,8 @@ const LLAMAPARSE_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// Cap the expanded JSON payload so an untrusted relay cannot OOM the Host.
 const MAX_RESULT_JSON_BYTES: usize = 256 * 1024 * 1024;
 /// Per-image and aggregate download caps for presigned figure assets.
-const MAX_BODY_IMAGE_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_BODY_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_BODY_IMAGE_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_BODY_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_NESTED_ITEM_DEPTH: usize = 16;
 
 /// Markdown and figure assets produced by a LlamaParse v2 body parse.
@@ -821,13 +821,13 @@ fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
     let trimmed = raw_name.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
         return Err(AppError::message(
-            "LlamaParse result contains an invalid image path",
+            "OCR result contains an invalid image path",
         ));
     }
     let normalized = trimmed.replace('\\', "/");
     if normalized.starts_with('/') {
         return Err(AppError::message(
-            "LlamaParse result contains an unsafe image path",
+            "OCR result contains an unsafe image path",
         ));
     }
     let parts: Vec<&str> = normalized.split('/').collect();
@@ -836,7 +836,7 @@ fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
         .any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains(':'))
     {
         return Err(AppError::message(
-            "LlamaParse result contains an unsafe image path",
+            "OCR result contains an unsafe image path",
         ));
     }
     let stripped = match parts.as_slice() {
@@ -856,7 +856,7 @@ fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
     let sanitized = sanitized.trim_start_matches('.');
     if sanitized.is_empty() || sanitized == "." || sanitized == ".." {
         return Err(AppError::message(
-            "LlamaParse result contains an invalid image filename",
+            "OCR result contains an invalid image filename",
         ));
     }
     Ok(format!("images/{sanitized}"))
@@ -864,7 +864,7 @@ fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
 
 /// Allocate a unique (case-insensitive) `images/<safe_name>` path, suffixing
 /// duplicates with `-2`, `-3`, … before the extension.
-fn allocate_unique_image_path(
+pub(crate) fn allocate_unique_image_path(
     raw_name: &str,
     used_lower: &mut HashSet<String>,
 ) -> Result<String, AppError> {
@@ -949,10 +949,10 @@ fn extract_image_descriptors(result: &Value) -> Vec<ImageDescriptor> {
 }
 
 #[derive(Debug, Clone)]
-struct ImageRewrite {
-    raw_name: String,
-    presigned_url: String,
-    relative_path: String,
+pub(crate) struct ImageRewrite {
+    pub(crate) raw_name: String,
+    pub(crate) presigned_url: String,
+    pub(crate) relative_path: String,
 }
 
 fn build_rewrite_lookup(rewrites: &[ImageRewrite]) -> HashMap<String, String> {
@@ -1031,9 +1031,9 @@ fn resolve_rewrite<'a>(dest: &str, lookup: &'a HashMap<String, String>) -> Optio
 }
 
 /// Rewrite Markdown `![alt](target)` and HTML `<img ... src="target">` image
-/// references whose targets match a downloaded LlamaParse asset (by presigned
+/// references whose targets match a downloaded OCR asset (by presigned
 /// URL or filename) to its portable `images/<safe_name>` path.
-fn rewrite_markdown_image_refs(markdown: &str, rewrites: &[ImageRewrite]) -> String {
+pub(crate) fn rewrite_markdown_image_refs(markdown: &str, rewrites: &[ImageRewrite]) -> String {
     if rewrites.is_empty() || markdown.is_empty() {
         return markdown.to_string();
     }
@@ -1211,7 +1211,7 @@ fn rewrite_html_img_srcs(input: &str, lookup: &HashMap<String, String>) -> Strin
         .into_owned()
 }
 
-async fn download_capped_image(
+pub(crate) async fn download_capped_image(
     client: &reqwest::Client,
     url: &str,
     relative_path: &str,
@@ -1223,20 +1223,20 @@ async fn download_capped_image(
     if let Some(size) = declared_size {
         if size > max_entry_bytes {
             return Err(AppError::message(format!(
-                "LlamaParse result image `{relative_path}` is too large"
+                "OCR result image `{relative_path}` is too large"
             )));
         }
         if total_bytes.saturating_add(size) > max_total_bytes {
-            return Err(AppError::message("LlamaParse result images are too large"));
+            return Err(AppError::message("OCR result images are too large"));
         }
     }
-    // Presigned URLs carry their own credentials; never attach the LlamaCloud token.
+    // Presigned URLs carry their own credentials; never attach the provider token.
     let response = match client.get(url).send().await {
         Ok(resp) => resp,
         Err(error) => {
             log::warn!(
                 target: "agentero::layout::hosted",
-                "llamaparse image download failed for `{relative_path}`: {error}"
+                "OCR image download failed for `{relative_path}`: {error}"
             );
             return Ok(None);
         }
@@ -1245,30 +1245,30 @@ async fn download_capped_image(
     if !status.is_success() {
         log::warn!(
             target: "agentero::layout::hosted",
-            "llamaparse image download failed for `{relative_path}` (HTTP {status})"
+            "OCR image download failed for `{relative_path}` (HTTP {status})"
         );
         return Ok(None);
     }
     if let Some(content_len) = response.content_length() {
         if content_len > max_entry_bytes {
             return Err(AppError::message(format!(
-                "LlamaParse result image `{relative_path}` is too large"
+                "OCR result image `{relative_path}` is too large"
             )));
         }
         if total_bytes.saturating_add(content_len) > max_total_bytes {
-            return Err(AppError::message("LlamaParse result images are too large"));
+            return Err(AppError::message("OCR result images are too large"));
         }
     }
     let mut response = response;
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| {
         AppError::message(format!(
-            "LlamaParse result image `{relative_path}` read failed: {e}"
+            "OCR result image `{relative_path}` read failed: {e}"
         ))
     })? {
         if (bytes.len() as u64).saturating_add(chunk.len() as u64) > max_entry_bytes {
             return Err(AppError::message(format!(
-                "LlamaParse result image `{relative_path}` is too large"
+                "OCR result image `{relative_path}` is too large"
             )));
         }
         if total_bytes
@@ -1276,15 +1276,15 @@ async fn download_capped_image(
             .saturating_add(chunk.len() as u64)
             > max_total_bytes
         {
-            return Err(AppError::message("LlamaParse result images are too large"));
+            return Err(AppError::message("OCR result images are too large"));
         }
         bytes.extend_from_slice(&chunk);
     }
     *total_bytes = total_bytes
         .checked_add(bytes.len() as u64)
-        .ok_or_else(|| AppError::message("LlamaParse result images are too large"))?;
+        .ok_or_else(|| AppError::message("OCR result images are too large"))?;
     if *total_bytes > max_total_bytes {
-        return Err(AppError::message("LlamaParse result images are too large"));
+        return Err(AppError::message("OCR result images are too large"));
     }
     Ok(Some(bytes))
 }

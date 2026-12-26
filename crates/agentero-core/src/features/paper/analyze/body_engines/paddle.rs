@@ -1,21 +1,35 @@
-//! Paddle body-parse engine: run the shared AI Studio OCR job and join the
-//! per-page markdown carried in the JSONL result.
+//! Paddle body-parse engine: run the shared AI Studio OCR job, join the
+//! per-page markdown carried in the JSONL result, and save the figures it
+//! links to under `images/`.
 
 use super::super::parse::scan::{Hints, Region};
 use crate::error::AppError;
+use crate::features::paper::analyze::layout::hosted::llamaparse::{
+    allocate_unique_image_path, download_capped_image, rewrite_markdown_image_refs, ImageRewrite,
+    MAX_BODY_IMAGE_BYTES, MAX_BODY_IMAGE_ENTRY_BYTES,
+};
 use crate::features::paper::analyze::layout::hosted::paddle::{
     run_paddle_ocr_job, PaddleJobPurpose,
 };
 use crate::features::paper::analyze::parse::engines::{
     BodyParseCtx, BodyParseEngine, BodyParseOutcome,
 };
+use crate::features::paper::analyze::parse::{BodyParseAsset, CANCELLED_MESSAGE};
+use crate::http;
 use async_trait::async_trait;
+use base64::Engine;
 use serde_json::Value;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 /// Markdown-producing model. `PP-StructureV3` is the layout-analysis model
 /// (it returns `layout_det_res` boxes for the figures panel); the VL models
 /// are the ones that emit `markdown.text`.
 pub(crate) const DEFAULT_PADDLE_BODY_MODEL: &str = "PaddleOCR-VL-1.8";
+
+const IMAGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Stop fetching figures after this long so a stalled CDN cannot hold up the text.
+const IMAGES_DEADLINE: Duration = Duration::from_secs(300);
 
 pub(crate) struct PaddleBodyEngine;
 
@@ -52,7 +66,8 @@ impl BodyParseEngine for PaddleBodyEngine {
             &|| ctx.is_cancelled(),
         )
         .await?;
-        let (markdown, hints) = parse_body(&jsonl, data_info.as_ref());
+        let (pages, hints) = parse_body(&jsonl, data_info.as_ref());
+        let (markdown, assets) = save_page_images(pages, &|| ctx.is_cancelled()).await?;
         if markdown.trim().is_empty() {
             return Err(AppError::message(format!(
                 "Paddle model `{model}` returned no markdown content"
@@ -61,7 +76,7 @@ impl BodyParseEngine for PaddleBodyEngine {
         Ok(BodyParseOutcome {
             reader_hints: Some(hints),
             markdown,
-            assets: Vec::new(),
+            assets,
             body_source: "paddle".to_string(),
             body_quality: "high".to_string(),
         })
@@ -70,12 +85,121 @@ impl BodyParseEngine for PaddleBodyEngine {
 
 #[cfg(test)]
 fn markdown_from_jsonl(jsonl: &str) -> String {
-    parse_body(jsonl, None).0
+    let pages = parse_body(jsonl, None).0;
+    let texts: Vec<_> = pages.into_iter().map(|page| page.text).collect();
+    texts.join("\n\n")
+}
+
+/// One page of markdown and the figures it links to: `(link target, URL or
+/// base64 data)`. Targets are named after the figure's box, so two pages can
+/// use the same name for different figures.
+struct PageBody {
+    text: String,
+    images: Vec<(String, String)>,
+}
+
+/// Fetch every figure and point the page's links at `images/<name>`. The text
+/// matters more than its figures: one that cannot be saved keeps its original
+/// link instead of failing the parse.
+async fn save_page_images(
+    pages: Vec<PageBody>,
+    cancel: &(dyn Fn() -> bool + Send + Sync),
+) -> Result<(String, Vec<BodyParseAsset>), AppError> {
+    let client = http::client(IMAGE_REQUEST_TIMEOUT)?;
+    let started = Instant::now();
+    let mut texts = Vec::with_capacity(pages.len());
+    let mut assets = Vec::new();
+    let mut used = HashSet::new();
+    let mut total_bytes = 0u64;
+    let mut skipped = 0usize;
+    for page in pages {
+        let mut rewrites = Vec::new();
+        for (name, source) in page.images {
+            if cancel() {
+                return Err(AppError::message(CANCELLED_MESSAGE));
+            }
+            if started.elapsed() > IMAGES_DEADLINE {
+                skipped += 1;
+                continue;
+            }
+            match fetch_image(&client, &name, &source, &mut used, &mut total_bytes).await {
+                Ok(Some(asset)) => {
+                    rewrites.push(ImageRewrite {
+                        raw_name: name,
+                        presigned_url: String::new(),
+                        relative_path: asset.relative_path.clone(),
+                    });
+                    assets.push(asset);
+                }
+                Ok(None) => skipped += 1,
+                Err(error) => {
+                    log::warn!(target: "agentero::layout::hosted", "paddle image `{name}`: {error}");
+                    skipped += 1;
+                }
+            }
+        }
+        texts.push(rewrite_markdown_image_refs(&page.text, &rewrites));
+    }
+    if skipped > 0 {
+        log::warn!(
+            target: "agentero::layout::hosted",
+            "paddle body parse: {skipped} image(s) not saved"
+        );
+    }
+    Ok((texts.join("\n\n"), assets))
+}
+
+async fn fetch_image(
+    client: &reqwest::Client,
+    name: &str,
+    source: &str,
+    used: &mut HashSet<String>,
+    total_bytes: &mut u64,
+) -> Result<Option<BodyParseAsset>, AppError> {
+    let file_name = name.strip_prefix("imgs/").unwrap_or(name);
+    let relative_path = allocate_unique_image_path(file_name, used)?;
+    let bytes = if source.starts_with("https://") || source.starts_with("http://") {
+        download_capped_image(
+            client,
+            source,
+            &relative_path,
+            None,
+            total_bytes,
+            MAX_BODY_IMAGE_ENTRY_BYTES,
+            MAX_BODY_IMAGE_BYTES,
+        )
+        .await?
+    } else {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(source.trim())
+            .map_err(|e| AppError::message(format!("invalid base64: {e}")))?;
+        let size = bytes.len() as u64;
+        if size > MAX_BODY_IMAGE_ENTRY_BYTES || *total_bytes + size > MAX_BODY_IMAGE_BYTES {
+            return Err(AppError::message("image is too large"));
+        }
+        *total_bytes += size;
+        Some(bytes)
+    };
+    Ok(bytes
+        .filter(|bytes| !bytes.is_empty())
+        .map(|bytes| BodyParseAsset {
+            relative_path,
+            bytes,
+        }))
+}
+
+fn page_images(page: &Value) -> Vec<(String, String)> {
+    page["markdown"]["images"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, source)| Some((name.clone(), source.as_str()?.to_owned())))
+        .collect()
 }
 
 // A JSONL record can contain several pages. The rendered sizes in its
 // dataInfo are record-local, while the index must span the entire PDF.
-fn parse_body(jsonl: &str, info: Option<&Value>) -> (String, Hints) {
+fn parse_body(jsonl: &str, info: Option<&Value>) -> (Vec<PageBody>, Hints) {
     use super::super::layout::hosted::paddle::{page_rendered_size, parse_rendered_pages};
     let mut pages = Vec::new();
     let mut hints = Hints::default();
@@ -93,7 +217,10 @@ fn parse_body(jsonl: &str, info: Option<&Value>) -> (String, Hints) {
         let local_sizes = parse_rendered_pages(local);
         for (i, page) in results.iter().enumerate() {
             if let Some(text) = page_markdown(page).filter(|t| !t.trim().is_empty()) {
-                pages.push(text.trim().to_owned());
+                pages.push(PageBody {
+                    text: text.trim().to_owned(),
+                    images: page_images(page),
+                });
             }
             let pruned = &page["prunedResult"];
             let size = pruned["width"]
@@ -119,7 +246,7 @@ fn parse_body(jsonl: &str, info: Option<&Value>) -> (String, Hints) {
         }
     }
     hints.has_regions = true;
-    (pages.join("\n\n"), hints)
+    (pages, hints)
 }
 
 // VL sometimes puts a group's entire text in the first block, leaving
