@@ -43,7 +43,9 @@ import {
 	isTextOpenable,
 	joinVaultPath,
 	readVaultFile,
+	vaultFileExists,
 	vaultPathExists,
+	vaultPathKind,
 } from "@/lib/vault";
 import {
 	basenameOf,
@@ -63,7 +65,6 @@ import {
 } from "@/lib/workspace/tabs/types";
 import {
 	imageMimeFromPath,
-	isPdfPath,
 	isViewerPath,
 	paperBodyMode,
 	preferredModeForPath,
@@ -308,23 +309,30 @@ export async function loadTabResources(
 	await ensureLocalFsScope(vaultPath);
 
 	const treeNode = treeFindNode(tree, path);
-	let paperDir = paperDirFromPath(path, paperFolders);
-	// Before the tree loads, a dotted folder (1812.03506 or even *.pdf)
-	// looks like a file in its parent. Check markers without probing every
-	// note or known file as a directory.
-	const uncertainFolder =
-		!treeNode && !paperFolders.length && !isTextOpenable(path);
-	if (
-		(treeNode?.kind === "directory" &&
-			isPaperDirectory(path, treeNode.children)) ||
-		((!paperDir || uncertainFolder) && (await detectPaperDirectory(path)))
-	) {
-		paperDir = path.replace(/[\\/]+$/, "");
+	const entryKind = treeNode ? treeNode.kind : await vaultPathKind(path);
+	const trimmedPath = path.replace(/[\\/]+$/, "");
+	let paperDir: string | null = null;
+	if (entryKind === "directory") {
+		if (
+			(treeNode?.kind === "directory" &&
+				isPaperDirectory(path, treeNode.children)) ||
+			(paperFolders.length > 0 &&
+				normalizePathKey(paperDirFromPath(path, paperFolders) ?? "") ===
+					normalizePathKey(trimmedPath)) ||
+			(!treeNode && (await detectPaperDirectory(trimmedPath)))
+		) {
+			paperDir = trimmedPath;
+		}
+	} else {
+		paperDir = paperDirFromPath(path, paperFolders);
+		if (!paperDir && entryKind === null && (await detectPaperDirectory(path))) {
+			paperDir = trimmedPath;
+		}
 	}
 
 	// Non-paper directory (org folder under papers/, notes/, etc.) → scoped library.
 	// Tree may be empty during tab restore before refreshTree completes: fall back to
-	// "not an openable file" so folder paths still reopen as library scope tabs.
+	// "not an openable file" only when disk entry kind could not be determined.
 	// Outside `papers/` any extension-bearing path is a plain-text fallback file;
 	// extension-less names stay directory-suspect for that restore race.
 	const looksLikeOpenableFile =
@@ -333,8 +341,8 @@ export async function loadTabResources(
 		(!isUnderPapers(path) && /\.[^\\/]+$/.test(path));
 	if (
 		!paperDir &&
-		(treeNode?.kind === "directory" ||
-			(treeNode == null && !looksLikeOpenableFile))
+		(entryKind === "directory" ||
+			(entryKind === null && !looksLikeOpenableFile))
 	) {
 		return {
 			kind: "library",
@@ -406,7 +414,7 @@ export async function loadTabResources(
 			}
 			const archivePath = joinVaultPath(paperDir, "webpage.html");
 			try {
-				return (await vaultPathExists(archivePath)) ? archivePath : null;
+				return (await vaultFileExists(archivePath)) ? archivePath : null;
 			} catch {
 				return null;
 			}
@@ -426,14 +434,7 @@ export async function loadTabResources(
 			// pull the main PDF into memory and then drop it. List the
 			// directory only when bundle.pdfPath is absent and this open
 			// still has to tell PDF from HTML, read a PDF, or decide the retry.
-			// A stale bundle can name a paper folder rather than its PDF.
-			const bundlePath =
-				bundle?.pdfPath &&
-				isPdfPath(bundle.pdfPath) &&
-				!samePdfPath(bundle.pdfPath, paperDir)
-					? bundle.pdfPath
-					: null;
-			let localPdfPath = bundlePath;
+			let localPdfPath = bundle?.pdfPath ?? null;
 			const needsLocalPdf =
 				openingPaperRoot ||
 				(!openingPaperRoot &&
@@ -444,7 +445,6 @@ export async function loadTabResources(
 			}
 			return {
 				bundle,
-				bundlePath,
 				meta,
 				htmlUrl,
 				htmlArchivePath,
@@ -470,14 +470,8 @@ export async function loadTabResources(
 			if (session.isActive()) open = await probeOpenState();
 		}
 
-		const {
-			bundlePath,
-			meta,
-			htmlUrl,
-			htmlArchivePath,
-			remotePdf,
-			localPdfPath,
-		} = open;
+		const { bundle, meta, htmlUrl, htmlArchivePath, remotePdf, localPdfPath } =
+			open;
 		// Open-paper reconcile (§7.4 入口②): backfill PAPER.md (ParseBody) and
 		// references (ParseRefs) as needed. Idempotent — the JobCenter dedupes
 		// jobs, so this is safe even right after a download.
@@ -529,8 +523,8 @@ export async function loadTabResources(
 		// A directory inside a paper folder (figures/, data/…) is not an
 		// openable file — scoped library, never an empty Markdown editor.
 		if (
-			treeNode?.kind === "directory" ||
-			(treeNode == null && !looksLikeOpenableFile)
+			entryKind === "directory" ||
+			(entryKind === null && !looksLikeOpenableFile)
 		) {
 			return {
 				kind: "library",
@@ -572,6 +566,7 @@ export async function loadTabResources(
 				// Prefer the exact file the user clicked (may differ from canonical {id}.pdf).
 				// When it is bundle.pdfPath, read that path once — readLocalPdfOnce
 				// returns the buffer if this load already took it.
+				const bundlePath = bundle?.pdfPath ?? null;
 				if (bundlePath && samePdfPath(path, bundlePath)) {
 					const loaded = await loadPaperPdf(bundlePath, remotePdf, meta);
 					pdfUrl = loaded.pdfUrl;

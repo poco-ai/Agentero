@@ -62,7 +62,7 @@ import {
 } from "@/lib/workspace/tabs";
 import { syncTexAfterBuild } from "@/lib/workspace/tex/synctex";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";
-import { isPdfPath, isTexPath } from "@/lib/workspace/viewer";
+import { isTexPath } from "@/lib/workspace/viewer";
 import {
 	isWritingPath,
 	resolveWritingTarget,
@@ -310,11 +310,7 @@ export async function closeTexLive(texPath: string): Promise<void> {
 			normalizePath(tab.texRoot ?? "") !== normalizePath(rootPath)
 		)
 			continue;
-		const bytes =
-			tab.pdfBytes ??
-			(tab.kind === "file" && isPdfPath(tab.path)
-				? await localFileToArrayBuffer(tab.path)
-				: null);
+		const bytes = tab.pdfBytes ?? (await localFileToArrayBuffer(tab.path));
 		updateTab(tab.id, {
 			texLive: false,
 			texCompiling: false,

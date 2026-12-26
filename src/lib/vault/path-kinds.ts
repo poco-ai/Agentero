@@ -60,3 +60,13 @@ export function imageMimeFromPath(path: string): string {
 export function isWikiTargetPath(path: string): boolean {
 	return isMarkdownPath(path) || isPdfPath(path) || isImagePath(path);
 }
+
+/** Whether a path carries a recognized Vault document or media file extension. */
+export function isKnownVaultFilePath(path: string): boolean {
+	return (
+		isTextOpenable(path) ||
+		isPdfPath(path) ||
+		isImagePath(path) ||
+		isHtmlPath(path)
+	);
+}

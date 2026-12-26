@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
 	readDir: vi.fn(),
-	stat: vi.fn().mockResolvedValue({ isFile: true }),
 	readTextFile: vi.fn(),
 	writeTextFile: vi.fn(),
 	rename: vi.fn(),
