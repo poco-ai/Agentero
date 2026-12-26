@@ -324,14 +324,14 @@ pub(crate) fn regions(vault: &Path, path: &str, a: &Value) -> Result<Value> {
         &strings(a, "kind"),
         Some(a["min_score"].as_f64().unwrap_or(0.3)),
     )?;
-    let rev = evidence::page_revision(vault, path)?;
+    let mut citations = evidence::PaperCitations::new(vault, path)?;
     let mut items = Vec::new();
     for region in out.items {
         if a["page"].as_u64().is_some_and(|p| p != region.page as u64) {
             continue;
         }
         let locator = json!({"page":region.page,"region":region.id});
-        let cite = evidence::make_citation(vault, path, &rev, "body", &locator)?;
+        let cite = citations.cite_body(&locator)?;
         let round4 = |v: f64| (v * 10_000.0).round() / 10_000.0;
         let mut item = json!({
             "region": region.id,
@@ -444,12 +444,11 @@ pub(crate) fn render(vault: &Path, path: &str, a: &Value) -> Result<Value> {
 
     let pdf_bytes = std::fs::read(&canonical_pdf)?;
     let rendered = crate::features::pdf::render::render_page_png(&pdf_bytes, page, crop, max_px)?;
-    let rev = evidence::page_revision(vault, path)?;
     let locator = match &meta_region {
         Some(region_id) => json!({"page": rendered.page, "region": region_id}),
         None => json!({"page": rendered.page}),
     };
-    let cite = evidence::make_citation(vault, path, &rev, "body", &locator)?;
+    let cite = evidence::current_citation(vault, path, "body", &locator)?;
     let round4 = |v: f32| ((v as f64) * 10_000.0).round() / 10_000.0;
     let mut out = json!({
         "paper": path,

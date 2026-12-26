@@ -157,7 +157,7 @@
 		{
 			"name": "evidence_read",
 			"title": "Read a passage",
-			"description": "Read by citation, paper or Vault path. Choose one of pages, section, region, quote or lines. A citation already selects its location. Layout needs one page or region. An unqualified paper returns metadata. Body reads prefer TeX, Markdown, layout, then native PDF text. Use next_cursor for longer reads. A restricted body citation reopens exactly the issued excerpt.",
+			"description": "Read by citation, paper or Vault path. Choose one of pages, section, region, quote or lines. A citation already selects its location. Layout needs one page or region. An unqualified paper returns metadata. Body reads prefer TeX, Markdown, then PDF text (falling back to layout). Use next_cursor for longer reads. A restricted body citation reopens exactly the issued excerpt.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

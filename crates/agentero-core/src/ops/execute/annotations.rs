@@ -105,10 +105,9 @@ fn quote(raw: &Value) -> Option<&str> {
         })
 }
 fn item(
-    vault: &Path,
+    citations: &mut evidence::PaperCitations<'_>,
     p: &PaperRecord,
     raw: &Value,
-    page_revision: Option<&str>,
 ) -> Result<Value, AppError> {
     let anno = &raw["annotation"];
     let page = anno["pageIndex"]
@@ -125,17 +124,13 @@ fn item(
     if let Some(page) = page {
         loc["page"] = json!(page);
     }
-    let cite = match (page, page_revision) {
-        (Some(_), Some(revision)) => {
-            evidence::make_citation(vault, &p.path, revision, "body", &loc)?
-        }
-        _ => evidence::make_citation(
-            vault,
-            &p.path,
-            &evidence::content_revision(&serde_json::to_vec(p)?),
-            "metadata",
-            &json!({}),
-        )?,
+    let cite = match page {
+        Some(_) => match citations.cite_body(&loc) {
+            Ok(cite) => cite,
+            Err(e) if e.code() == "source_not_found" => citations.cite_metadata(p)?,
+            Err(e) => return Err(e),
+        },
+        None => citations.cite_metadata(p)?,
     };
     Ok(
         json!({"id":id(raw),"paper":p.path,"kind":kind,"cite":cite,"locator":loc,"revision":evidence::content_revision(&serde_json::to_vec(raw)?),
@@ -160,11 +155,11 @@ pub(crate) async fn execute(
         }
         return add(vault, &dir, &paper, &args, &all, full_text).await;
     }
-    let page_revision = evidence::page_revision(vault, &paper.path).ok();
+    let mut citations = evidence::PaperCitations::new(vault, &paper.path)?;
     if name == "annotation_list" {
         let mut items = all
             .iter()
-            .map(|raw| item(vault, &paper, raw, page_revision.as_deref()))
+            .map(|raw| item(&mut citations, &paper, raw))
             .collect::<Result<Vec<_>, _>>()?;
         items.retain(|m| {
             args["kind"]
@@ -185,7 +180,7 @@ pub(crate) async fn execute(
         .into_iter()
         .find(|r| id(r) == Some(key))
         .ok_or_else(|| AppError::domain("mark_not_found", "annotation not found"))?;
-    let current = item(vault, &paper, &raw, page_revision.as_deref())?;
+    let current = item(&mut citations, &paper, &raw)?;
     if name == "annotation_get" {
         return Ok(current);
     }
@@ -223,13 +218,13 @@ pub(crate) async fn execute(
         next["updatedAt"] = json!(annotations::now_iso());
         crate::fs::atomic_write(&path, &serde_json::to_vec_pretty(&next)?)?;
         let saved = serde_json::from_slice(&fs::read(path)?)?;
-        return item(vault, &paper, &saved, page_revision.as_deref());
+        return item(&mut citations, &paper, &saved);
     }
     let next = annotations::load(&dir)
         .into_iter()
         .find(|r| id(r) == Some(key))
         .ok_or_else(|| AppError::domain("mark_not_found", "annotation was removed"))?;
-    item(vault, &paper, &next, page_revision.as_deref())
+    item(&mut citations, &paper, &next)
 }
 
 async fn add(
@@ -445,7 +440,7 @@ async fn add(
     if !new_highlights.is_empty() {
         annotations::append(dir, new_highlights)?;
     }
-    let page_revision = evidence::page_revision(vault, &paper.path).ok();
+    let mut citations = evidence::PaperCitations::new(vault, &paper.path)?;
     // Hash persisted geometry so revisions match a subsequent annotation_get.
     let saved = records(dir)?;
     let saved: std::collections::HashMap<_, _> = saved
@@ -458,7 +453,7 @@ async fn add(
             let raw = saved.get(id.as_str()).ok_or_else(|| {
                 AppError::domain("mark_not_found", "Persisted annotation was removed")
             })?;
-            item(vault, paper, raw, page_revision.as_deref())
+            item(&mut citations, paper, raw)
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(json!({"items":items,"next_cursor":null}))

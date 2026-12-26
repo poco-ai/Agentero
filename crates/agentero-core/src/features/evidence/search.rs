@@ -210,51 +210,58 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
             tex_papers.insert(p.path.as_str(), tex.files);
             continue;
         }
-        if existing(&vault, &format!("{}/source/layout.json", p.path)).is_ok() {
+        let mut matched_layout_pages = std::collections::HashSet::new();
+        if let Ok(Some(path)) = super::read::optional_layout_file(&vault, &p.path) {
             if let Ok(layout) = layout_index::load_raw_layout(&vault, &p.path) {
-                let path = existing(&vault, &format!("{}/source/layout.json", p.path))?;
-                let revision = file_revision(&path)?;
-                for r in layout_index::deduped_regions(&layout) {
-                    let body = r.text.as_deref().or(r.title.as_deref()).unwrap_or_default();
-                    let score = matcher.score(body);
-                    if score > 0 {
-                        hits.push((
-                            score,
-                            matcher.body_card(
-                                &vault,
-                                &p.path,
-                                &revision,
-                                json!({"page":r.page_index+1,"region":r.id}),
-                                body,
-                                0,
-                            )?,
-                        ));
-                    }
-                }
-            }
-        } else if !vault.join(&p.path).join("PAPER.md").is_file() {
-            #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            if let Ok(pdf) =
-                super::read::pdf_file(&vault, &p.path).and_then(|path| Ok(std::fs::read(path)?))
-            {
-                if let Ok(pages) = crate::features::pdf::text::extract_text(&pdf, None, usize::MAX)
-                {
-                    let mut revision = None;
-                    for page in pages.pages {
-                        let score = matcher.score(&page.text);
+                if let Ok(revision) = file_revision(&path) {
+                    for r in layout_index::deduped_regions(&layout) {
+                        let body = r.text.as_deref().or(r.title.as_deref()).unwrap_or_default();
+                        let score = matcher.score(body);
                         if score > 0 {
-                            let rev = revision.get_or_insert_with(|| content_revision(&pdf));
+                            matched_layout_pages.insert(r.page_index + 1);
                             hits.push((
                                 score,
                                 matcher.body_card(
                                     &vault,
                                     &p.path,
-                                    rev,
-                                    json!({"page":page.page}),
-                                    &page.text,
+                                    &revision,
+                                    json!({"page":r.page_index+1,"region":r.id}),
+                                    body,
                                     0,
                                 )?,
                             ));
+                        }
+                    }
+                }
+            }
+        }
+        if !vault.join(&p.path).join("PAPER.md").is_file() {
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            if let Ok(Some(pdf_path)) = super::read::optional_pdf_file(&vault, &p.path) {
+                if let Ok(pdf) = std::fs::read(pdf_path) {
+                    if let Ok(pages) =
+                        crate::features::pdf::text::extract_text(&pdf, None, usize::MAX)
+                    {
+                        let mut revision = None;
+                        for page in pages.pages {
+                            if matched_layout_pages.contains(&page.page) {
+                                continue;
+                            }
+                            let score = matcher.score(&page.text);
+                            if score > 0 {
+                                let rev = revision.get_or_insert_with(|| content_revision(&pdf));
+                                hits.push((
+                                    score,
+                                    matcher.body_card(
+                                        &vault,
+                                        &p.path,
+                                        rev,
+                                        json!({"page":page.page}),
+                                        &page.text,
+                                        0,
+                                    )?,
+                                ));
+                            }
                         }
                     }
                 }
