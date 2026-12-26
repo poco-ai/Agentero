@@ -45,6 +45,7 @@ const GITHUB_AUTH_TOKEN_TTL: Duration = Duration::from_secs(300);
 
 struct CachedClient {
     proxy: Option<String>,
+    no_proxy: String,
     client: reqwest::Client,
 }
 
@@ -348,12 +349,13 @@ pub fn effective_proxy_url() -> Option<String> {
 /// changes (explicit setting or detected system proxy).
 pub fn shared_client() -> Result<reqwest::Client, AppError> {
     let proxy = effective_proxy_url();
+    let no_proxy = effective_no_proxy_list();
     {
         let guard = cached_slot()
             .read()
             .map_err(|_| AppError::message("network client lock poisoned"))?;
         if let Some(cached) = guard.as_ref() {
-            if cached.proxy == proxy {
+            if cached.proxy == proxy && cached.no_proxy == no_proxy {
                 return Ok(cached.client.clone());
             }
         }
@@ -361,7 +363,7 @@ pub fn shared_client() -> Result<reqwest::Client, AppError> {
     // Build from the same snapshot used as the cache key. A settings change
     // between two effective_proxy_url calls must not label a new client with
     // the previous proxy.
-    let client = client_builder_with_proxy(proxy.as_deref())
+    let client = client_builder_with_proxy_and_no_proxy(proxy.as_deref(), &no_proxy)
         .pool_idle_timeout(Duration::from_secs(90))
         .pool_max_idle_per_host(8)
         .redirect(reqwest::redirect::Policy::limited(DEFAULT_REDIRECT_LIMIT))
@@ -371,12 +373,13 @@ pub fn shared_client() -> Result<reqwest::Client, AppError> {
         .write()
         .map_err(|_| AppError::message("network client lock poisoned"))?;
     if let Some(cached) = guard.as_ref() {
-        if cached.proxy == proxy {
+        if cached.proxy == proxy && cached.no_proxy == no_proxy {
             return Ok(cached.client.clone());
         }
     }
     *guard = Some(CachedClient {
         proxy,
+        no_proxy,
         client: client.clone(),
     });
     Ok(client)
@@ -391,11 +394,23 @@ pub fn client_builder() -> reqwest::ClientBuilder {
     client_builder_with_proxy(proxy.as_deref())
 }
 
+const LOOPBACK_NO_PROXY_ENTRIES: [&str; 3] = ["localhost", "127.0.0.0/8", "::1"];
+
 fn client_builder_with_proxy(proxy: Option<&str>) -> reqwest::ClientBuilder {
+    let no_proxy = effective_no_proxy_list();
+    client_builder_with_proxy_and_no_proxy(proxy, &no_proxy)
+}
+
+fn client_builder_with_proxy_and_no_proxy(
+    proxy: Option<&str>,
+    no_proxy_list: &str,
+) -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
     match proxy {
         Some(url) => match reqwest::Proxy::all(url) {
-            Ok(proxy) => builder.proxy(proxy.no_proxy(loopback_bypass())),
+            Ok(proxy) => {
+                builder.proxy(proxy.no_proxy(reqwest::NoProxy::from_string(no_proxy_list)))
+            }
             Err(error) => {
                 log::error!(target: "agentero::network", "invalid configured proxy: {error}");
                 builder
@@ -407,9 +422,32 @@ fn client_builder_with_proxy(proxy: Option<&str>) -> reqwest::ClientBuilder {
 
 /// Loopback destinations never go through the proxy: a self-hosted service on
 /// this machine (MinerU behind an SSH tunnel, Ollama) is unreachable through a
-/// proxy in global mode, and the OS system proxy bypasses them too.
-fn loopback_bypass() -> Option<reqwest::NoProxy> {
-    reqwest::NoProxy::from_string("localhost,127.0.0.0/8,::1")
+/// proxy in global mode, and the OS system proxy bypasses them too. Any
+/// `NO_PROXY` / `no_proxy` environment entries are merged in so explicit host
+/// or domain bypasses (e.g. direct S3 endpoints) are respected too.
+fn effective_no_proxy_list() -> String {
+    let upper = std::env::var("NO_PROXY").ok();
+    let lower = std::env::var("no_proxy").ok();
+    merge_no_proxy_entries(upper.as_deref(), lower.as_deref())
+}
+
+fn merge_no_proxy_entries(upper: Option<&str>, lower: Option<&str>) -> String {
+    let mut entries: Vec<&str> = LOOPBACK_NO_PROXY_ENTRIES.to_vec();
+    for raw in [upper, lower].into_iter().flatten() {
+        for item in raw.split(',') {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if !entries
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(trimmed))
+            {
+                entries.push(trimmed);
+            }
+        }
+    }
+    entries.join(",")
 }
 
 /// Standard Host HTTP client: [`USER_AGENT`], the configured proxy, `timeout`,
@@ -558,6 +596,203 @@ fn discover_github_auth_token() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static NO_PROXY_ENV_LOCK: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
+
+    struct NoProxyEnvGuard {
+        upper: Option<String>,
+        lower: Option<String>,
+    }
+
+    impl NoProxyEnvGuard {
+        fn set(upper: Option<&str>, lower: Option<&str>) -> Self {
+            let prev = Self {
+                upper: std::env::var("NO_PROXY").ok(),
+                lower: std::env::var("no_proxy").ok(),
+            };
+            match upper {
+                Some(v) => std::env::set_var("NO_PROXY", v),
+                None => std::env::remove_var("NO_PROXY"),
+            }
+            match lower {
+                Some(v) => std::env::set_var("no_proxy", v),
+                None => std::env::remove_var("no_proxy"),
+            }
+            prev
+        }
+    }
+
+    impl Drop for NoProxyEnvGuard {
+        fn drop(&mut self) {
+            match &self.upper {
+                Some(v) => std::env::set_var("NO_PROXY", v),
+                None => std::env::remove_var("NO_PROXY"),
+            }
+            match &self.lower {
+                Some(v) => std::env::set_var("no_proxy", v),
+                None => std::env::remove_var("no_proxy"),
+            }
+        }
+    }
+
+    #[test]
+    fn merges_no_proxy_entries_with_loopback_defaults() {
+        assert_eq!(
+            merge_no_proxy_entries(None, None),
+            "localhost,127.0.0.0/8,::1"
+        );
+        assert_eq!(
+            merge_no_proxy_entries(Some(""), Some(" ,  , ")),
+            "localhost,127.0.0.0/8,::1"
+        );
+        assert_eq!(
+            merge_no_proxy_entries(Some(".internal.example"), None),
+            "localhost,127.0.0.0/8,::1,.internal.example"
+        );
+        assert_eq!(
+            merge_no_proxy_entries(
+                Some(" s3.internal.example , , .internal.example "),
+                Some("LOCALHOST, example.org, .internal.example"),
+            ),
+            "localhost,127.0.0.0/8,::1,s3.internal.example,.internal.example,example.org"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_proxy_env_bypasses_matching_host_and_keeps_loopback() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let origin = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin_addr = origin.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                if let Ok((mut stream, _)) = origin.accept() {
+                    let mut buf = [0u8; 1024];
+                    let _ = stream.read(&mut buf);
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\ndirect",
+                    );
+                }
+            }
+        });
+
+        let proxy_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_url = format!("http://{}", proxy_listener.local_addr().unwrap());
+        let proxy_hits = Arc::new(AtomicUsize::new(0));
+        let proxy_hits_thread = proxy_hits.clone();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = proxy_listener.accept() {
+                proxy_hits_thread.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 7\r\nconnection: close\r\n\r\nproxied",
+                );
+            }
+        });
+
+        let client = {
+            let _lock = NO_PROXY_ENV_LOCK
+                .get_or_init(|| std::sync::Mutex::new(()))
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let _env = NoProxyEnvGuard::set(Some(".internal.example"), None);
+            client_builder_with_proxy(Some(&proxy_url))
+                .resolve("s3.internal.example", origin_addr)
+                .resolve("other.example.test", origin_addr)
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap()
+        };
+
+        let s3_body = client
+            .get(format!(
+                "http://s3.internal.example:{}/bucket",
+                origin_addr.port()
+            ))
+            .send()
+            .await
+            .expect("host matching NO_PROXY should bypass the proxy")
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(s3_body, "direct");
+        assert_eq!(proxy_hits.load(Ordering::SeqCst), 0);
+
+        let loopback_body = client
+            .get(format!("http://127.0.0.1:{}/v1/health", origin_addr.port()))
+            .send()
+            .await
+            .expect("loopback request should still bypass the proxy")
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(loopback_body, "direct");
+        assert_eq!(proxy_hits.load(Ordering::SeqCst), 0);
+
+        let proxied_body = client
+            .get(format!(
+                "http://other.example.test:{}/external",
+                origin_addr.port()
+            ))
+            .send()
+            .await
+            .expect("host outside NO_PROXY should still use the proxy")
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(proxied_body, "proxied");
+        assert_eq!(proxy_hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn lowercase_no_proxy_env_bypasses_matching_host() {
+        use std::io::{Read, Write};
+
+        let origin = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin_addr = origin.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = origin.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\ndirect",
+                );
+            }
+        });
+
+        let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_url = format!("http://{}", dead.local_addr().unwrap());
+        drop(dead);
+
+        let client = {
+            let _lock = NO_PROXY_ENV_LOCK
+                .get_or_init(|| std::sync::Mutex::new(()))
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let _env = NoProxyEnvGuard::set(None, Some(" , s3.internal.example , "));
+            client_builder_with_proxy(Some(&proxy_url))
+                .resolve("s3.internal.example", origin_addr)
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap()
+        };
+
+        let body = client
+            .get(format!(
+                "http://s3.internal.example:{}/direct",
+                origin_addr.port()
+            ))
+            .send()
+            .await
+            .expect("host matching lowercase no_proxy should bypass the proxy")
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(body, "direct");
+    }
 
     /// #866: a loopback service answers even when the proxy is unreachable.
     #[tokio::test]
