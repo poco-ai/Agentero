@@ -1,0 +1,35 @@
+src/components/library/hooks/use-library-heatmap.ts
+  s_14201208ed35f7::t_b2f11c04d35e8c 23-26,139,142-166,168-169,181-182,184,194,196
+test/keyed-work-queue.test.ts
+  s_14201208ed35f7::t_bbe57071a74275 1-191
+  s_14201208ed35f7::t_16200b3c9a8aa8 192-207
+src/lib/lifecycle/scope.ts
+  s_14201208ed35f7::t_62740b92f8ec8e 1-33
+src/lib/pdf/library-thumbnail.ts
+  s_14201208ed35f7::t_b9898b463d7463 2,5,11-16,53-56,58-60,63-65
+  s_14201208ed35f7::t_d98ea396e86666 67-70
+src/lib/paper/media.ts
+  s_14201208ed35f7::t_5958cf8baddd8c 2,7,9,46-61,176-177,189-192,199-208
+src/lib/core/keyed-work-queue.ts
+  s_14201208ed35f7::t_97a291769cd2d7 64-75,77-84,87-88
+  s_14201208ed35f7::t_7b6e43c6ba7455 1-63,76,85-86,89-137
+src/lib/pdf/page-count.ts
+  s_14201208ed35f7::t_dbada369cfe259 12-13,16,20,32,83-157
+  s_14201208ed35f7::t_0ad34a60fc312b 158-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "25e66bf28556127b5c1f982799684ba16da77c01",
+  "prompts": {},
+  "sessions": {
+    "s_14201208ed35f7": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "88aa2d56-0c67-48ec-86ac-95e389ff5ec3",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
