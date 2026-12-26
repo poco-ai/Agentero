@@ -18,6 +18,10 @@ const MARKER_OPEN_SUFFIX: &str = " -->";
 /// Closing marker.
 pub const MARKER_CLOSE: &str = "<!-- /agentero:sync -->";
 
+const ESCAPED_MARKER_OPEN_PREFIX: &str = "&lt;!-- agentero:sync paper=";
+const ESCAPED_MARKER_OPEN_SUFFIX: &str = " --&gt;";
+const ESCAPED_MARKER_CLOSE: &str = "&lt;!-- /agentero:sync --&gt;";
+
 /// Signature shared by every marker form — raw HTML, Zotero-escaped
 /// (`&lt;!-- agentero:sync paper=…`), Markdown-escaped (`\<!-- …`) or worse:
 /// only angle brackets and dashes ever get escaped, the paper-id part stays
@@ -39,6 +43,68 @@ pub fn wrap_sync_html(paper_id: &str, html: &str) -> String {
 /// True when the note HTML carries a complete Agentero sync marker pair.
 pub fn is_sync_marked(html: &str) -> bool {
     html.contains(MARKER_OPEN_PREFIX) && html.contains(MARKER_CLOSE)
+}
+
+/// Extract the paper id when the entire note is an Agentero-owned sync note
+/// (raw HTML comments or Zotero-escaped comments, with only optional Zotero
+/// wrapper markup outside the single marker pair).
+///
+/// Returns `None` for user notes that merely quote or mention a sync marker,
+/// or notes carrying multiple sync signatures.
+pub fn sync_note_paper_id(html: &str) -> Option<&str> {
+    if html.matches(SYNC_SIGNATURE).count() != 1 {
+        return None;
+    }
+    for (open_prefix, open_suffix, close) in [
+        (MARKER_OPEN_PREFIX, MARKER_OPEN_SUFFIX, MARKER_CLOSE),
+        (
+            ESCAPED_MARKER_OPEN_PREFIX,
+            ESCAPED_MARKER_OPEN_SUFFIX,
+            ESCAPED_MARKER_CLOSE,
+        ),
+    ] {
+        let Some((before, rest)) = html.split_once(open_prefix) else {
+            continue;
+        };
+        let (id, body_and_after) = rest.split_once(open_suffix)?;
+        let (_, after) = body_and_after.split_once(close)?;
+        if id.is_empty()
+            || id != id.trim()
+            || id.bytes().any(|b| matches!(b, b'<' | b'>' | b'\n' | b'\r'))
+        {
+            return None;
+        }
+        return (has_only_wrapper_markup(before) && has_only_wrapper_markup(after)).then_some(id);
+    }
+    None
+}
+
+/// True when `s` contains only whitespace and HTML wrapper tags
+/// (`div`, `p`, `span`, `br`) with no visible text or other elements.
+fn has_only_wrapper_markup(s: &str) -> bool {
+    let mut rest = s;
+    while let Some(open) = rest.find('<') {
+        if !rest[..open].trim().is_empty() {
+            return false;
+        }
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('>') else {
+            return false;
+        };
+        let tag = after[..close]
+            .trim()
+            .trim_start_matches('/')
+            .trim_end_matches('/');
+        let name = tag.split_whitespace().next().unwrap_or("");
+        if !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "div" | "p" | "span" | "br"
+        ) {
+            return false;
+        }
+        rest = &after[close + 1..];
+    }
+    rest.trim().is_empty()
 }
 
 /// True for anything that is (or was) Agentero sync content, in any damage
@@ -120,6 +186,27 @@ pub fn markdown_to_html(md: &str) -> String {
     let mut out = String::new();
     html::push_html(&mut out, parser);
     out
+}
+
+/// Derive Zotero's `itemNotes.title` matching `Zotero.Utilities.Item.noteToTitle`:
+/// block endings break lines, `<br>` becomes a space, entities are decoded, and
+/// the first non-empty line is truncated at 120 UTF-16 code units.
+pub fn note_title(html: &str) -> String {
+    let doc = dom_query::Document::fragment(html);
+    doc.select("br").replace_with_html(" ");
+    doc.select("h1,h2,h3,h4,h5,h6,p,div").append_html("\n");
+    let text = doc.text();
+    let line = text.trim().lines().next().unwrap_or_default();
+    let mut units = 0;
+    line.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 120
+        })
+        .collect()
 }
 
 /// Vault Markdown → Zotero-friendly HTML. Zotero notes are rich-text HTML and
