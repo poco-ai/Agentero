@@ -76,7 +76,6 @@ export type UseAgentPanelArgs = Pick<
 	AgentPanelProps,
 	| "vaultPath"
 	| "selectedPath"
-	| "selectedPaperTitle"
 	| "vaultFilePaths"
 	| "vaultDirectoryPaths"
 	| "vaultPaperPaths"
@@ -102,7 +101,6 @@ export type UseAgentPanelArgs = Pick<
 export function useAgentPanel({
 	vaultPath,
 	selectedPath = null,
-	selectedPaperTitle = null,
 	vaultFilePaths = [],
 	vaultDirectoryPaths = [],
 	vaultPaperPaths = [],
@@ -132,7 +130,6 @@ export function useAgentPanel({
 	} = useAgentPanelContext({
 		vaultPath,
 		selectedPath,
-		selectedPaperTitle,
 		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
@@ -227,10 +224,6 @@ export function useAgentPanel({
 		snapshot: snapshotComposer,
 	} = composerState;
 
-	/** Current paper/file path when included (always-on chip; no dashed + toggle). */
-	const selectedFileIncluded =
-		includeSelectedFile && selectedVaultPath ? selectedVaultPath : null;
-
 	/**
 	 * Mirror the sessions array into the ref for synchronous guards without
 	 * re-rendering the panel: the array identity changes on every streamed
@@ -311,14 +304,14 @@ export function useAgentPanel({
 	// made selectedLogin → onAgentLogin unstable and defeated
 	// memo(ChatTranscript).
 	const selectedTemplateId = selected?.templateId ?? selected?.template ?? null;
+	const currentFilePath = includeSelectedFile ? selectedVaultPath : null;
 	const contextPaths = useMemo(() => {
 		const paths = [
-			...(includeSelectedFile && selectedVaultPath ? [selectedVaultPath] : []),
+			...(currentFilePath ? [currentFilePath] : []),
 			...mentionedPaths,
 		];
 		return [...new Set(paths)];
-	}, [includeSelectedFile, mentionedPaths, selectedVaultPath]);
-	const currentFilePath = selectedFileIncluded;
+	}, [currentFilePath, mentionedPaths]);
 	const selectedLogin = useMemo(() => {
 		const templateId = selectedTemplateId;
 		if (!templateId || templateId === "custom") return null;
@@ -474,12 +467,10 @@ export function useAgentPanel({
 		setMentionActiveIndex,
 		setSkillActiveIndex,
 		setSlashActiveIndex,
-		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
 		updateVisualDraftComment,
-		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,
 		recentMentionPaths,
@@ -514,14 +505,11 @@ export function useAgentPanel({
 		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
-		selectedPaperTitle,
 		selectedVaultPath,
 		directoryPathSet,
 		paperPathSet,
-		labelForPath,
 		mentionLabelsByPath,
 		contextPaths,
-		currentFilePath,
 		skills,
 		acpCommandsByAgent,
 		selectedAgentId,
@@ -926,7 +914,6 @@ export function useAgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
-		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -934,7 +921,6 @@ export function useAgentPanel({
 		directoryPathSet,
 		paperPathSet,
 		labelForPath,
-		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,
 		recentMentionPaths,

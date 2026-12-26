@@ -230,7 +230,6 @@ export const AgentPanel = memo(function AgentPanel({
 	const panel = useAgentPanel({
 		vaultPath,
 		selectedPath,
-		selectedPaperTitle,
 		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
@@ -415,7 +414,6 @@ export const AgentPanel = memo(function AgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
-		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -423,7 +421,6 @@ export const AgentPanel = memo(function AgentPanel({
 		directoryPathSet,
 		paperPathSet,
 		labelForPath,
-		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,
 		recentMentionPaths,
@@ -1036,7 +1033,6 @@ export const AgentPanel = memo(function AgentPanel({
 									onRemoveQueuedMessage={removeQueuedMessage}
 									onUpdateQueuedMessage={updateQueuedMessage}
 									currentFilePath={currentFilePath}
-									currentFileLabel={currentFileLabel}
 									mentionChipPaths={mentionChipPaths}
 									visualDrafts={visualDrafts}
 									onRemoveVisualDraft={removeVisualDraft}
@@ -1044,7 +1040,6 @@ export const AgentPanel = memo(function AgentPanel({
 									directoryPathSet={directoryPathSet}
 									paperPathSet={paperPathSet}
 									labelForPath={labelForPath}
-									onRemoveContextPath={removeContextPath}
 									selectedSkills={selectedSkills}
 									onRemoveSkill={removeSkill}
 									skills={skills}

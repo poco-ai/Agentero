@@ -23,10 +23,6 @@ import {
 	useComposerImageAttach,
 } from "@/components/agent/composer/composer-attachments";
 import {
-	ComposerContextChips,
-	VisualReferenceCard,
-} from "@/components/agent/composer/composer-context-chips";
-import {
 	ComposerCustomizeDialog,
 	type ComposerCustomizeTab,
 } from "@/components/agent/composer/composer-customize-dialog";
@@ -48,6 +44,7 @@ import {
 	PromptInputTools,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
+import { VisualReferenceCard } from "@/components/agent/composer/visual-reference-card";
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
@@ -171,7 +168,6 @@ export type AgentComposerProps = {
 	onRemoveQueuedMessage: (id: string) => void;
 	onUpdateQueuedMessage?: (id: string, text: string) => void;
 	currentFilePath: string | null;
-	currentFileLabel: string;
 	mentionChipPaths: string[];
 	visualDrafts: VisualDraft[];
 	onRemoveVisualDraft: (id: string) => void;
@@ -179,7 +175,6 @@ export type AgentComposerProps = {
 	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
 	labelForPath: (path: string) => string;
-	onRemoveContextPath: (path: string) => void;
 	selectedSkills: AgentSkill[];
 	onRemoveSkill: (skillId: string) => void;
 	skills: AgentSkill[];
@@ -521,24 +516,6 @@ export function AgentComposer(props: AgentComposerProps) {
 				)}
 				style={!compact && heightPx != null ? { height: heightPx } : undefined}
 			>
-				{props.currentFilePath ? (
-					<div
-						className={cn(
-							"flex shrink-0 items-center gap-1.5",
-							compact ? "flex-nowrap overflow-hidden" : "flex-wrap",
-						)}
-					>
-						<ComposerContextChips
-							currentFilePath={props.currentFilePath}
-							currentFileLabel={props.currentFileLabel}
-							mentionChipPaths={[]}
-							directoryPathSet={props.directoryPathSet}
-							paperPathSet={props.paperPathSet}
-							labelForPath={props.labelForPath}
-							onRemoveContextPath={props.onRemoveContextPath}
-						/>
-					</div>
-				) : null}
 				{visualHover && hoveredVisual ? (
 					<VisualReferenceCard
 						draft={hoveredVisual}
