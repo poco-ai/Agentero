@@ -40,13 +40,6 @@ impl AgentHost for TauriAgentHost {
                     &events_contract::AgentModelsEvt(ev),
                 );
             }
-            AgentWindowEvent::Collaboration(ev) => {
-                let _ = events_contract::emit_window(
-                    &self.app,
-                    window_label,
-                    &events_contract::AgentCollaborationEvt(ev),
-                );
-            }
             AgentWindowEvent::Effort(ev) => {
                 let _ = events_contract::emit_window(
                     &self.app,

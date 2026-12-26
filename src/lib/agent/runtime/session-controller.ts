@@ -12,7 +12,6 @@ import type { TFunction } from "i18next";
 import i18n from "@/i18n";
 import {
 	type AgentEffortChoice,
-	type AgentModeChoice,
 	type AgentModelChoice,
 	type AgentPhaseState,
 	type AgentPlanEvent,
@@ -21,7 +20,6 @@ import {
 	type AgentToolEvent,
 	CODEX_INSTRUCTION_BUDGET_PHASE,
 	displayHistoryTitle,
-	listenAgentCollaboration,
 	listenAgentCommands,
 	listenAgentCompleted,
 	listenAgentEffort,
@@ -117,11 +115,6 @@ export type AgentSessionControllerOptions = {
 		currentId: string;
 		models: AgentModelChoice[];
 	}) => void;
-	applyCollaborationEvent: (ev: {
-		agentId: string;
-		currentId: string;
-		modes: AgentModeChoice[];
-	}) => void;
 	applyEffortEvent: (ev: {
 		agentId: string;
 		currentId: string;
@@ -199,7 +192,6 @@ export type AgentRuntimeListener = {
 	>;
 	setAcpCommandsByAgent: StateSetter<Record<string, AcpCommand[]>>;
 	applyModelsEvent: AgentSessionControllerOptions["applyModelsEvent"];
-	applyCollaborationEvent: AgentSessionControllerOptions["applyCollaborationEvent"];
 	applyEffortEvent: AgentSessionControllerOptions["applyEffortEvent"];
 	applyFastModeEvent: AgentSessionControllerOptions["applyFastModeEvent"];
 	completeSession: (ev: AgentResultPayload) => void;
@@ -395,14 +387,6 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 				if (!scope.isActive()) return;
 				for (const listener of agentRuntimeListeners.values()) {
 					listener.applyModelsEvent(ev);
-				}
-			}),
-		);
-		collect(
-			listenAgentCollaboration((ev) => {
-				if (!scope.isActive()) return;
-				for (const listener of agentRuntimeListeners.values()) {
-					listener.applyCollaborationEvent(ev);
 				}
 			}),
 		);
@@ -1051,7 +1035,6 @@ export function createAgentSessionController(
 			setUsageBySession: opts.setUsageBySession,
 			setAcpCommandsByAgent: opts.setAcpCommandsByAgent,
 			applyModelsEvent: opts.applyModelsEvent,
-			applyCollaborationEvent: opts.applyCollaborationEvent,
 			applyEffortEvent: opts.applyEffortEvent,
 			applyFastModeEvent: opts.applyFastModeEvent,
 			completeSession,

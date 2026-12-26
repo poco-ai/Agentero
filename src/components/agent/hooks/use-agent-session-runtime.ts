@@ -17,7 +17,6 @@ import type {
 import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import type {
 	AgentEffortChoice,
-	AgentModeChoice,
 	AgentModelChoice,
 	AgentPhaseState,
 	AgentPlanEvent,
@@ -67,11 +66,6 @@ export type UseAgentSessionRuntimeOptions = {
 		currentId: string;
 		models: AgentModelChoice[];
 	}) => void;
-	applyCollaborationEvent: (ev: {
-		agentId: string;
-		currentId: string;
-		modes: AgentModeChoice[];
-	}) => void;
 	applyEffortEvent: (ev: {
 		agentId: string;
 		currentId: string;
@@ -108,7 +102,6 @@ export function useAgentSessionRuntime({
 	t,
 	setSessionHistory,
 	applyModelsEvent,
-	applyCollaborationEvent,
 	applyEffortEvent,
 	applyFastModeEvent,
 	setUsage,
@@ -137,7 +130,6 @@ export function useAgentSessionRuntime({
 		t,
 		setSessionHistory,
 		applyModelsEvent,
-		applyCollaborationEvent,
 		applyEffortEvent,
 		applyFastModeEvent,
 		setUsage,

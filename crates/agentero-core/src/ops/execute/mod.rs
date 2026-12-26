@@ -377,9 +377,7 @@ async fn dispatch(
                 }
                 PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
                 | PaperTagAdd | PaperTagRemove | PaperTagSet | PaperPropertyList
-                | PaperPropertyCreate | PaperPropertySet => {
-                    catalog::execute(&vault, name, &args)
-                }
+                | PaperPropertyCreate | PaperPropertySet => catalog::execute(&vault, name, &args),
                 PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
                 | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
                     unreachable!("asynchronous operation handled above")

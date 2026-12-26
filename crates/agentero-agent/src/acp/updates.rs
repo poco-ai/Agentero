@@ -1,8 +1,8 @@
 use crate::models::{
-    AgentCollaborationEvent, AgentCommand, AgentCommandInput, AgentCommandsEvent, AgentCost,
-    AgentEffortChoice, AgentEffortEvent, AgentFastModeEvent, AgentModeChoice, AgentModelChoice,
-    AgentModelsEvent, AgentPlanEntry, AgentPlanEvent, AgentSessionInfoEvent, AgentStatusEvent,
-    AgentStreamKind, AgentSubagentMeta, AgentToolEvent, AgentUsageEvent,
+    AgentCommand, AgentCommandInput, AgentCommandsEvent, AgentCost, AgentEffortChoice,
+    AgentEffortEvent, AgentFastModeEvent, AgentModelChoice, AgentModelsEvent, AgentPlanEntry,
+    AgentPlanEvent, AgentSessionInfoEvent, AgentStatusEvent, AgentStreamKind, AgentSubagentMeta,
+    AgentToolEvent, AgentUsageEvent,
 };
 use crate::prompt::skills::normalize_acp_command_name;
 use crate::runtime::events::AgentEventEmitter;
@@ -871,142 +871,6 @@ pub(crate) fn is_fast_option(opt: &SessionConfigOption) -> bool {
     }
 }
 
-fn is_collaboration_option(opt: &SessionConfigOption) -> bool {
-    let SessionConfigKind::Select(sel) = &opt.kind else {
-        return false;
-    };
-    if is_explicit_model_category(opt) || is_effort_option(opt) || is_fast_option(opt) {
-        return false;
-    }
-
-    let choices = collect_mode_choices_from_select(sel);
-    if choices.is_empty() {
-        return false;
-    }
-
-    // 1. Explicit plan option: any selector offering a "plan" choice (e.g. Codex
-    //    `collaboration_mode`, Antigravity native `mode`).
-    let has_plan = choices
-        .iter()
-        .any(|m| m.id.eq_ignore_ascii_case("plan") || m.name.eq_ignore_ascii_case("plan"));
-    if has_plan {
-        return true;
-    }
-
-    // Pure permission/sandbox selectors (e.g. read-only / agent without plan) are handled
-    // by Agentero's permission system, not surfaced as session/collaboration mode.
-    let is_pure_sandbox = choices.iter().any(|m| {
-        let mid = m.id.to_ascii_lowercase();
-        mid == "read-only" || mid == "read_only" || mid == "readonly"
-    });
-    if is_pure_sandbox {
-        return false;
-    }
-
-    // 2. Vendor collaboration naming (Codex `collaboration_mode`).
-    let id = opt.id.0.to_ascii_lowercase();
-    if id == "collaboration_mode"
-        || id == "collaboration-mode"
-        || id == "session_mode"
-        || id == "session-mode"
-    {
-        return true;
-    }
-    if let Some(SessionConfigOptionCategory::Other(cat)) = opt.category.as_ref() {
-        let cat_lower = cat.to_ascii_lowercase();
-        if cat_lower == "collaboration_mode"
-            || cat_lower == "collaboration-mode"
-            || cat_lower == "session_mode"
-        {
-            return true;
-        }
-    }
-    let name_lower = opt.name.to_ascii_lowercase();
-    if name_lower == "collaboration mode" || name_lower == "collaboration" {
-        return true;
-    }
-
-    // 3. ACP standard Mode category or id="mode"
-    matches!(
-        opt.category.as_ref(),
-        Some(SessionConfigOptionCategory::Mode)
-    ) || id == "mode"
-        || name_lower == "mode"
-        || name_lower == "session mode"
-}
-
-fn collect_mode_choices_from_select(
-    sel: &agent_client_protocol::v1::schema::SessionConfigSelect,
-) -> Vec<AgentModeChoice> {
-    let mut modes = Vec::new();
-    match &sel.options {
-        SessionConfigSelectOptions::Ungrouped(list) => {
-            for o in list {
-                modes.push(AgentModeChoice {
-                    id: o.value.to_string(),
-                    name: o.name.clone(),
-                    description: o.description.clone(),
-                });
-            }
-        }
-        SessionConfigSelectOptions::Grouped(groups) => {
-            for g in groups {
-                for o in &g.options {
-                    modes.push(AgentModeChoice {
-                        id: o.value.to_string(),
-                        name: o.name.clone(),
-                        description: o.description.clone(),
-                    });
-                }
-            }
-        }
-        _ => {}
-    }
-    modes
-}
-
-/// Extract collaboration mode (Codex Default / Plan) from ACP config options.
-pub(crate) fn collaboration_from_config_options(
-    session_id: &str,
-    agent_id: &str,
-    opts: &[SessionConfigOption],
-) -> Option<AgentCollaborationEvent> {
-    // When an agent provides multiple mode-like options (e.g. Codex exposes both
-    // permission-sandbox `mode` and workflow `collaboration_mode`), prioritize the
-    // one that explicitly offers a "plan" mode choice.
-    let opt = opts
-        .iter()
-        .filter(|opt| is_collaboration_option(opt))
-        .max_by_key(|opt| {
-            if let SessionConfigKind::Select(sel) = &opt.kind {
-                let choices = collect_mode_choices_from_select(sel);
-                if choices.iter().any(|m| {
-                    m.id.eq_ignore_ascii_case("plan") || m.name.eq_ignore_ascii_case("plan")
-                }) {
-                    return 2;
-                }
-            }
-            1
-        })?;
-    let SessionConfigKind::Select(sel) = &opt.kind else {
-        return None;
-    };
-    let modes = collect_mode_choices_from_select(sel)
-        .into_iter()
-        .filter(|m| !m.id.trim().is_empty() && !m.name.trim().is_empty())
-        .collect::<Vec<_>>();
-    if modes.is_empty() {
-        return None;
-    }
-    Some(AgentCollaborationEvent {
-        session_id: session_id.to_string(),
-        agent_id: agent_id.to_string(),
-        config_id: opt.id.to_string(),
-        current_id: sel.current_value.to_string(),
-        modes,
-    })
-}
-
 pub(crate) fn effort_from_config_options(
     session_id: &str,
     agent_id: &str,
@@ -1057,7 +921,7 @@ pub(crate) fn fast_mode_from_config_options(
 
 /// Value to write for the fast-mode option, or `None` when the session already
 /// holds the requested value. Mirrors the `pref != current_id` guards used for
-/// model/collaboration/effort so unchanged config skips the set_config RPC.
+/// model/effort so unchanged config skips the set_config RPC.
 pub(crate) fn fast_mode_value_to_set(
     opt: &SessionConfigOption,
     enabled: bool,
@@ -1082,9 +946,6 @@ pub(crate) fn emit_session_config_options(
 ) {
     if let Some(ev) = models_from_config_options(session_id, agent_id, opts) {
         app.emit(crate::host::AgentWindowEvent::Models(ev));
-    }
-    if let Some(ev) = collaboration_from_config_options(session_id, agent_id, opts) {
-        app.emit(crate::host::AgentWindowEvent::Collaboration(ev));
     }
     if let Some(ev) = effort_from_config_options(session_id, agent_id, opts) {
         app.emit(crate::host::AgentWindowEvent::Effort(ev));
@@ -1864,109 +1725,13 @@ instructions. The limit applies only to project files.\n\n";
 #[cfg(test)]
 mod config_option_tests {
     use super::{
-        collaboration_from_config_options, effort_from_config_options,
-        fast_mode_from_config_options, fast_mode_value_to_set, models_from_config_options,
+        effort_from_config_options, fast_mode_from_config_options, fast_mode_value_to_set,
+        models_from_config_options,
     };
     use agent_client_protocol::v1::schema::{
         SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
         SessionConfigSelectOption,
     };
-
-    #[test]
-    fn ignores_permission_sandbox_mode_category() {
-        let options = vec![SessionConfigOption::select(
-            "mode",
-            "Session mode",
-            "read-only",
-            vec![
-                SessionConfigSelectOption::new("read-only", "Read-only").description("No writes"),
-                SessionConfigSelectOption::new("agent", "Agent"),
-            ],
-        )
-        .category(SessionConfigOptionCategory::Mode)];
-
-        // Host does not surface ACP category:mode (sandbox); only collaboration_mode.
-        assert!(collaboration_from_config_options("session", "codex", &options).is_none());
-    }
-
-    #[test]
-    fn extracts_codex_collaboration_mode() {
-        let options = vec![
-            SessionConfigOption::select(
-                "mode",
-                "Session mode",
-                "read-only",
-                vec![
-                    SessionConfigSelectOption::new("read-only", "Read-only"),
-                    SessionConfigSelectOption::new("agent", "Agent"),
-                ],
-            )
-            .category(SessionConfigOptionCategory::Mode),
-            SessionConfigOption::select(
-                "collaboration_mode",
-                "Collaboration mode",
-                "default",
-                vec![
-                    SessionConfigSelectOption::new("default", "Default"),
-                    SessionConfigSelectOption::new("plan", "Plan")
-                        .description("Plan before making changes"),
-                ],
-            )
-            .category(SessionConfigOptionCategory::Other(
-                "collaboration_mode".into(),
-            )),
-        ];
-
-        let collab = collaboration_from_config_options("session", "codex", &options)
-            .expect("collaboration mode should be exposed");
-        assert_eq!(collab.config_id, "collaboration_mode");
-        assert_eq!(collab.current_id, "default");
-        assert_eq!(collab.modes.len(), 2);
-        assert_eq!(collab.modes[1].id, "plan");
-        assert_eq!(collab.modes[1].name, "Plan");
-    }
-
-    #[test]
-    fn extracts_antigravity_mode_with_plan() {
-        let options = vec![SessionConfigOption::select(
-            "mode",
-            "Mode",
-            "default",
-            vec![
-                SessionConfigSelectOption::new("default", "Default"),
-                SessionConfigSelectOption::new("accept-edits", "Accept edits"),
-                SessionConfigSelectOption::new("plan", "Plan")
-                    .description("Plan carefully before executing a task"),
-            ],
-        )
-        .category(SessionConfigOptionCategory::Mode)];
-
-        let collab = collaboration_from_config_options("session", "antigravity", &options)
-            .expect("antigravity mode should be exposed");
-        assert_eq!(collab.config_id, "mode");
-        assert_eq!(collab.current_id, "default");
-        assert_eq!(collab.modes.len(), 3);
-        assert_eq!(collab.modes[0].id, "default");
-        assert_eq!(collab.modes[1].id, "accept-edits");
-        assert_eq!(collab.modes[2].id, "plan");
-        assert_eq!(collab.modes[2].name, "Plan");
-    }
-
-    #[test]
-    fn does_not_treat_fast_mode_as_session_mode() {
-        let options = vec![SessionConfigOption::select(
-            "fast-mode",
-            "Fast mode",
-            "on",
-            vec![
-                SessionConfigSelectOption::new("off", "Off"),
-                SessionConfigSelectOption::new("on", "On"),
-            ],
-        )
-        .category(SessionConfigOptionCategory::ModelConfig)];
-
-        assert!(collaboration_from_config_options("session", "codex", &options).is_none());
-    }
 
     #[test]
     fn extracts_codex_reasoning_effort_from_thought_level() {

@@ -1,10 +1,13 @@
-//! Session preferences. Warm sets model and collaboration only. A live turn
-//! also sets reasoning effort and fast mode, and can cancel each ACP write.
+//! Session preferences and connection-scoped ACP config state.
+//!
+//! Warm applies the model preference only; live turns also apply reasoning
+//! effort and fast mode, and can cancel each ACP write. Collaboration modes are
+//! session-scoped state owned inside ACP rather than client preferences.
 
 use crate::acp::client::{timed_acp_request, wait_for_cancellation};
 use crate::acp::updates::{
-    collaboration_from_config_options, effort_from_config_options, fast_mode_value_to_set,
-    is_fast_option, models_from_config_options, resolve_dsh_model_preference,
+    effort_from_config_options, fast_mode_value_to_set, is_fast_option, models_from_config_options,
+    resolve_dsh_model_preference, richer_models_event, store_richer_models,
 };
 use crate::models::AgentModelsEvent;
 use agent_client_protocol::v1::schema::{
@@ -12,7 +15,104 @@ use agent_client_protocol::v1::schema::{
     SetSessionConfigOptionRequest, SetSessionConfigOptionResponse,
 };
 use agent_client_protocol::{v1::ConnectionTo, Agent};
+use std::sync::Mutex;
 use tokio::sync::watch;
+
+/// Connection-scoped snapshot of the active ACP session's config options and
+/// richest known model catalog.
+///
+/// Shared between transport notification handlers and the session/pool owner so
+/// `ConfigOptionUpdate` pushes, vendor model pushes, and `set_config_option`
+/// responses during warm setup, live turns, and warm-idle all converge on one
+/// source of truth.
+pub(crate) struct SessionConfigState {
+    agent_id: String,
+    inner: Mutex<SessionConfigInner>,
+}
+
+#[derive(Default)]
+struct SessionConfigInner {
+    session_id: Option<SessionId>,
+    options: Vec<SessionConfigOption>,
+    models: Option<AgentModelsEvent>,
+}
+
+impl SessionConfigState {
+    pub fn new(agent_id: impl Into<String>) -> Self {
+        Self {
+            agent_id: agent_id.into(),
+            inner: Mutex::new(SessionConfigInner::default()),
+        }
+    }
+
+    pub fn agent_id(&self) -> &str {
+        &self.agent_id
+    }
+
+    /// Bind a newly opened/resumed/loaded session's initial config snapshot.
+    pub fn bind_session(
+        &self,
+        session_id: &SessionId,
+        options: Vec<SessionConfigOption>,
+        legacy_models: Option<AgentModelsEvent>,
+    ) {
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
+        inner.session_id = Some(session_id.clone());
+        inner.options = options;
+        let models = richer_models_event(
+            models_from_config_options("", &self.agent_id, &inner.options),
+            legacy_models,
+        );
+        if let Some(ev) = models {
+            store_richer_models(&mut inner.models, ev);
+        }
+    }
+
+    /// Apply fresh config options from a `set_config_option` response or an
+    /// inbound `ConfigOptionUpdate` notification.
+    pub fn update_options(&self, session_id: &SessionId, options: Vec<SessionConfigOption>) {
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
+        if inner.session_id.as_ref() == Some(session_id) {
+            inner.options = options;
+            if let Some(ev) = models_from_config_options("", &self.agent_id, &inner.options) {
+                store_richer_models(&mut inner.models, ev);
+            }
+        } else if inner.session_id.is_none() {
+            // Keep richer model catalogs pushed right after `session/new`
+            // before the response returns and binds the session (#638).
+            if let Some(ev) = models_from_config_options("", &self.agent_id, &options) {
+                store_richer_models(&mut inner.models, ev);
+            }
+        }
+    }
+
+    /// Record a vendor model-catalog push (e.g. Grok `_x.ai/models/update`).
+    pub fn record_models(&self, event: AgentModelsEvent) {
+        if let Ok(mut inner) = self.inner.lock() {
+            store_richer_models(&mut inner.models, event);
+        }
+    }
+
+    pub fn options(&self) -> Vec<SessionConfigOption> {
+        self.inner
+            .lock()
+            .map(|inner| inner.options.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn models(&self, runtime_session_id: &str) -> Option<AgentModelsEvent> {
+        self.inner.lock().ok().and_then(|inner| {
+            inner.models.as_ref().map(|ev| AgentModelsEvent {
+                session_id: runtime_session_id.to_string(),
+                ..ev.clone()
+            })
+        })
+    }
+}
 
 /// User-selected session preferences applied after the session opens.
 #[derive(Debug, Clone, Default)]
@@ -21,7 +121,6 @@ pub(crate) struct RunPreferences {
     /// Set for an explicit user pick: always send one `set_config_option` even
     /// when the agent reports the same model as current (Fix #1087).
     pub force_model: bool,
-    pub collaboration_mode_id: Option<String>,
     pub reasoning_effort: Option<String>,
     pub prefer_highest_reasoning_effort: bool,
     /// Translation turns pick the lowest advertised effort (`none` / `off` /
@@ -38,7 +137,6 @@ impl RunPreferences {
         workflow: Option<&str>,
         model_id: Option<String>,
         force_model: bool,
-        collaboration_mode_id: Option<String>,
         reasoning_effort: Option<String>,
         prefer_highest_reasoning_effort: bool,
         fast_mode: Option<bool>,
@@ -47,7 +145,6 @@ impl RunPreferences {
         Self {
             model_id,
             force_model,
-            collaboration_mode_id,
             reasoning_effort,
             prefer_highest_reasoning_effort: prefer_highest_reasoning_effort && !prefer_lowest,
             prefer_lowest_reasoning_effort: prefer_lowest,
@@ -192,8 +289,9 @@ pub(crate) async fn apply_model_preference(
 }
 
 impl RunPreferences {
-    /// Each response replaces the entire option set. A model switch can change
-    /// the available modes, efforts and service tiers. Only cancellation stops the turn.
+    /// Each accepted write updates `config` immediately so partial progress
+    /// survives cancellation and concurrent `ConfigOptionUpdate` pushes are not
+    /// overwritten when no write occurs. Only cancellation stops the turn.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn apply(
         &self,
@@ -201,10 +299,11 @@ impl RunPreferences {
         runtime_session_id: &str,
         agent_id: &str,
         session_id: &SessionId,
-        mut options: Vec<SessionConfigOption>,
+        config: &SessionConfigState,
         dsh_account_model_fallback: bool,
         mut cancellation: Option<&mut watch::Receiver<bool>>,
     ) -> Option<Vec<SessionConfigOption>> {
+        let options = config.options();
         let (effective_model, effective_force) = if dsh_account_model_fallback {
             resolve_dsh_model_preference(&options, self.model_id.as_deref(), self.force_model)
         } else {
@@ -224,63 +323,47 @@ impl RunPreferences {
                 )
                 .await
                 {
-                    ModelApply::Updated(next) => options = next,
+                    ModelApply::Updated(next) => config.update_options(session_id, next),
                     ModelApply::Unchanged => {}
                     ModelApply::Cancelled => return None,
                 }
             }
         }
-        let collaboration = self.collaboration_mode_id.as_deref().and_then(|pref| {
-            let ev = collaboration_from_config_options(runtime_session_id, agent_id, &options)?;
-            (pref != ev.current_id && ev.modes.iter().any(|mode| mode.id == pref))
-                .then_some((ev.config_id, pref))
-        });
-        if let Some((id, pref)) = collaboration {
-            match set_option(
-                connection,
-                session_id,
-                "set collaboration mode",
-                SessionConfigId::new(id),
-                SessionConfigOptionValue::value_id(pref.to_owned()),
-                cancellation.as_deref_mut(),
-            )
-            .await?
-            {
-                Ok(response) => options = response.config_options,
-                Err(error) if cancellation.is_none() => log::debug!(
-                    target: "agentero::agent",
-                    "agent={} warm set collaboration mode failed: pref={} err={}",
-                    agent_id, pref, error
-                ),
-                Err(_) => {}
-            }
-        }
-        let effort =
-            effort_from_config_options(runtime_session_id, agent_id, &options).and_then(|ev| {
+        let effort = effort_from_config_options(runtime_session_id, agent_id, &config.options())
+            .and_then(|ev| {
                 let pref = self.resolve_reasoning_effort(&ev.efforts)?;
                 (pref != ev.current_id && ev.efforts.iter().any(|effort| effort.id == pref))
                     .then_some((ev.config_id, pref))
             });
         if let Some((id, pref)) = effort {
-            if let Ok(response) = set_option(
+            match set_option(
                 connection,
                 session_id,
                 "set effort",
                 SessionConfigId::new(id),
-                SessionConfigOptionValue::value_id(pref),
+                SessionConfigOptionValue::value_id(pref.clone()),
                 cancellation.as_deref_mut(),
             )
             .await?
             {
-                options = response.config_options;
+                Ok(response) => config.update_options(session_id, response.config_options),
+                Err(error) => log::warn!(
+                    target: "agentero::agent",
+                    "agent={agent_id} set effort failed: pref={pref} err={error}"
+                ),
             }
         }
         let fast = self.fast_mode.and_then(|enabled| {
+            let options = config.options();
             let opt = options.iter().find(|opt| is_fast_option(opt))?;
-            Some((opt.id.clone(), fast_mode_value_to_set(opt, enabled)?))
+            Some((
+                opt.id.clone(),
+                fast_mode_value_to_set(opt, enabled)?,
+                enabled,
+            ))
         });
-        if let Some((id, value)) = fast {
-            if let Ok(response) = set_option(
+        if let Some((id, value, enabled)) = fast {
+            match set_option(
                 connection,
                 session_id,
                 "set fast mode",
@@ -290,30 +373,32 @@ impl RunPreferences {
             )
             .await?
             {
-                options = response.config_options;
+                Ok(response) => config.update_options(session_id, response.config_options),
+                Err(error) => log::warn!(
+                    target: "agentero::agent",
+                    "agent={agent_id} set fast mode failed: enabled={enabled} err={error}"
+                ),
             }
         }
-        Some(options)
+        Some(config.options())
     }
 }
 
-/// Apply preferred model (free-form) and collaboration mode after session/new.
+/// Apply preferred model (free-form) after warm `session/new`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn apply_model_and_collaboration_prefs(
+pub(crate) async fn apply_warm_model_pref(
     connection: &ConnectionTo<Agent>,
     runtime_session_id: &str,
     agent_id: &str,
     acp_session_id: &SessionId,
-    config_options: Vec<SessionConfigOption>,
+    config: &SessionConfigState,
     preferred_model: Option<String>,
     force_model: bool,
-    preferred_collab: Option<String>,
     dsh_account_model_fallback: bool,
 ) -> Vec<SessionConfigOption> {
     RunPreferences {
         model_id: preferred_model,
         force_model,
-        collaboration_mode_id: preferred_collab,
         ..Default::default()
     }
     .apply(
@@ -321,7 +406,7 @@ pub(crate) async fn apply_model_and_collaboration_prefs(
         runtime_session_id,
         agent_id,
         acp_session_id,
-        config_options,
+        config,
         dsh_account_model_fallback,
         None,
     )
@@ -412,8 +497,7 @@ mod tests {
 
     #[test]
     fn translate_workflow_requests_the_lowest_advertised_effort() {
-        let prefs =
-            RunPreferences::for_workflow(Some("translate"), None, false, None, None, true, None);
+        let prefs = RunPreferences::for_workflow(Some("translate"), None, false, None, true, None);
         assert!(prefs.prefer_lowest_reasoning_effort);
         assert!(!prefs.prefer_highest_reasoning_effort);
         assert_eq!(
@@ -441,7 +525,6 @@ mod tests {
             Some("translate"),
             None,
             false,
-            None,
             Some("high".into()),
             false,
             None,

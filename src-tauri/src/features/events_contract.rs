@@ -163,10 +163,6 @@ pub struct PermissionRequestEvt(
 pub struct AgentModelsEvt(pub crate::features::agent::models::AgentModelsEvent);
 
 #[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
-#[tauri_specta(event_name = "agent:collaboration")]
-pub struct AgentCollaborationEvt(pub crate::features::agent::models::AgentCollaborationEvent);
-
-#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "agent:effort")]
 pub struct AgentEffortEvt(pub crate::features::agent::models::AgentEffortEvent);
 

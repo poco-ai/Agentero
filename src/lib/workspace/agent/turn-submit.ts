@@ -7,7 +7,6 @@ import type { TFunction } from "i18next";
 import { formatLocaleTimestamp } from "@/i18n";
 import {
 	type AgentListResponse,
-	type AgentModeChoice,
 	type AgentPlanEvent,
 	type AgentResultPayload,
 	type AgentStreamEvent,
@@ -154,8 +153,6 @@ export type AgentTurnConfig = {
 	registry: AgentListResponse | null;
 	refresh: () => Promise<void>;
 	modelId: string | null;
-	collaborationModeId: string | null;
-	collaborationOptions: AgentModeChoice[];
 	reasoningEffort: string | null;
 	fastAvailable: boolean;
 	fastEnabled: boolean;
@@ -533,14 +530,7 @@ async function dispatchTurnRunOnce(
 	},
 ) {
 	const { refs, vaultPath, turnConfig } = ctx;
-	const {
-		selected,
-		collaborationModeId,
-		collaborationOptions,
-		reasoningEffort,
-		fastAvailable,
-		fastEnabled,
-	} = turnConfig;
+	const { selected, reasoningEffort, fastAvailable, fastEnabled } = turnConfig;
 	// The explicit pick is a one-shot. Re-arm it when dispatch fails so a
 	// retried turn still forces the set instead of deduping against the
 	// adapter's possibly-wrong current (#1087).
@@ -573,11 +563,6 @@ async function dispatchTurnRunOnce(
 			target: turn.workflowTarget,
 			modelId: turn.modelId,
 			forceModel,
-			collaborationModeId:
-				collaborationModeId &&
-				collaborationOptions.some((mode) => mode.id === collaborationModeId)
-					? collaborationModeId
-					: undefined,
 			reasoningEffort:
 				turn.preferredEffort === null
 					? undefined

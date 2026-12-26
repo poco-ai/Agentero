@@ -1226,7 +1226,6 @@ impl SwarmManager {
             vault_path: plan.vault_path.clone(),
             preferred_model_id: plan.model_id.clone(),
             force_model: plan.model_id.is_some(),
-            preferred_collaboration_mode_id: None,
             preferred_reasoning_effort: None,
             prefer_highest_reasoning_effort: false,
             fast_mode: None,

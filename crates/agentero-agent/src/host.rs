@@ -10,9 +10,9 @@ use std::sync::{Arc, OnceLock};
 use crate::acp::ask_user::AskUserRequestEvent;
 use crate::acp::interaction::{ElicitationRequestEvent, PermissionRequestEvent};
 use crate::models::{
-    AgentCollaborationEvent, AgentCommandsEvent, AgentEffortEvent, AgentFailedEvent,
-    AgentFastModeEvent, AgentModelsEvent, AgentPlanEvent, AgentRegistryState, AgentResultPayload,
-    AgentSessionInfoEvent, AgentStatusEvent, AgentStreamEvent, AgentToolEvent, AgentUsageEvent,
+    AgentCommandsEvent, AgentEffortEvent, AgentFailedEvent, AgentFastModeEvent, AgentModelsEvent,
+    AgentPlanEvent, AgentRegistryState, AgentResultPayload, AgentSessionInfoEvent,
+    AgentStatusEvent, AgentStreamEvent, AgentToolEvent, AgentUsageEvent,
 };
 use crate::swarm::{SwarmPostEvent, SwarmStreamEvent, SwarmUpdatedEvent};
 
@@ -22,7 +22,6 @@ use crate::swarm::{SwarmPostEvent, SwarmStreamEvent, SwarmUpdatedEvent};
 #[derive(Debug, Clone)]
 pub enum AgentWindowEvent {
     Models(AgentModelsEvent),
-    Collaboration(AgentCollaborationEvent),
     Effort(AgentEffortEvent),
     FastMode(AgentFastModeEvent),
     Commands(AgentCommandsEvent),

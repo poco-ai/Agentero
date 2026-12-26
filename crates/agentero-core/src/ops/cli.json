@@ -197,7 +197,7 @@
 			}
 		],
 		"about_en": "Read original material by citation, paper or vault-relative path",
-		"behavior": "一次只能指定 --page、--section、--region、--quote 或 --lines 中的一项。引用已包含位置，无需再指定。--part layout 需要指定单页或单个区域。未指定位置时，默认返回论文摘要和可用材料、从首行读取文本文件，或列出目录内容。读取正文时依次尝试 TeX、PAPER.md、版面分析结果和 PDF 文本。按页或区域读取时只使用能核对位置的材料。长文可用 next_cursor 继续读取。",
+		"behavior": "一次只能指定 --page、--section、--region、--quote 或 --lines 中的一项。引用已包含位置，无需再指定。--part layout 需要指定单页或单个区域。未指定位置时，默认返回论文摘要和可用材料、从首行读取文本文件，或列出目录内容。读取正文时依次尝试 TeX、PAPER.md 和 PDF 文本（无文字层或按版面/区域读取时使用版面分析结果）。按页或区域读取时只使用能核对位置的材料。长文可用 next_cursor 继续读取。",
 		"returns": "Passage · source, revision, text, evidence, entries, regions, metadata, next_cursor, truncated"
 	},
 	{

@@ -1,7 +1,7 @@
 //! Existing protocol regressions, exercised against the published research tool interface.
 use crate::{interface::ResearchServer, tools_list, McpController, McpHost, Permissions};
 use agentero_core::features::catalog::papers::{self, PaperRecord};
-use agentero_core::ops::execute::run_local;
+use agentero_core::ops::{self, execute::run_local, OpSideEffect};
 use rmcp::{
     model::{CallToolRequestParams, CallToolResult},
     service::{RoleClient, RunningService},
@@ -48,31 +48,50 @@ async fn call(client: &RunningService<RoleClient, ()>, name: &str, args: Value) 
 
 #[test]
 fn tool_schemas_match_the_grants_and_annotate_read_effects() {
-    let basic = tools_list(Permissions::default()).tools;
-    assert_eq!(basic.len(), 13);
-    assert!(basic
-        .iter()
-        .all(|t| t.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true)));
-    let online = tools_list(Permissions {
-        online: true,
-        ..Default::default()
-    })
-    .tools;
-    assert_eq!(online.len(), 16);
-    assert!(online.iter().any(|tool| tool.name == "paper_discover"));
-    assert!(online.iter().any(|tool| tool.name == "paper_search"));
-    let writes = tools_list(Permissions {
-        write: true,
-        ..Default::default()
-    })
-    .tools;
-    assert_eq!(writes.len(), 26);
-    assert!(!writes.iter().any(|tool| tool.name == "paper_import"));
-    let all = tools_list(Permissions::all()).tools;
-    assert_eq!(all.len(), 30);
-    for t in all {
-        assert!(t.output_schema.is_some());
-        assert_eq!(t.input_schema.get("type"), Some(&json!("object")));
+    for grants in [
+        Permissions::default(),
+        Permissions {
+            online: true,
+            ..Default::default()
+        },
+        Permissions {
+            write: true,
+            ..Default::default()
+        },
+        Permissions::all(),
+    ] {
+        let tools = tools_list(grants).tools;
+        let mut expected = ops::all()
+            .iter()
+            .filter(|op| grants.online || !op.requires_online)
+            .filter(|op| grants.write || op.side_effects == OpSideEffect::Read)
+            .filter_map(|op| Some((op.mcp_tool.as_deref()?, op.side_effects)))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for tool in &tools {
+            let effect = expected.remove(tool.name.as_ref()).unwrap_or_else(|| {
+                panic!("unexpected or duplicate tool {} for {grants:?}", tool.name)
+            });
+            assert_eq!(
+                tool.annotations.as_ref().and_then(|a| a.read_only_hint),
+                Some(effect == OpSideEffect::Read),
+                "{}",
+                tool.name
+            );
+            assert!(tool.output_schema.is_some());
+            assert_eq!(tool.input_schema.get("type"), Some(&json!("object")));
+        }
+        assert!(
+            expected.is_empty(),
+            "missing tools for {grants:?}: {expected:?}"
+        );
+
+        let listed = |name: &str| tools.iter().any(|tool| tool.name == name);
+        assert!(listed("paper_property_list"));
+        assert_eq!(listed("paper_property_create"), grants.write);
+        assert_eq!(listed("paper_property_set"), grants.write);
+        assert_eq!(listed("paper_discover"), grants.online);
+        assert_eq!(listed("paper_search"), grants.online);
+        assert_eq!(listed("paper_import"), grants.write && grants.online);
     }
 }
 

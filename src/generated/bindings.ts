@@ -934,7 +934,6 @@ export const commands = {
 export const events = {
 	agentLifecycleProgress: makeEvent<AgentLifecycleProgressEvent_Serialize, AgentLifecycleProgressEvent_Deserialize>("agent-lifecycle:progress"),
 	agentAskUserRequest: makeEvent<AskUserRequestEvt_Serialize, AskUserRequestEvt_Deserialize>("agent:ask-user-request"),
-	agentCollaboration: makeEvent<AgentCollaborationEvt_Serialize, AgentCollaborationEvt_Deserialize>("agent:collaboration"),
 	agentCommands: makeEvent<AgentCommandsEvt_Serialize, AgentCommandsEvt_Deserialize>("agent:commands"),
 	agentCompleted: makeEvent<AgentCompletedEvent_Serialize, AgentCompletedEvent_Deserialize>("agent:completed"),
 	agentEffort: makeEvent<AgentEffortEvt_Serialize, AgentEffortEvt_Deserialize>("agent:effort"),
@@ -1252,33 +1251,6 @@ export type ActivityRecordArgs_Serialize = {
 	events: UsageRecord_Serialize[],
 };
 
-/**  Collaboration mode selector (Codex `collaboration_mode`: Default / Plan). */
-export type AgentCollaborationEvent = AgentCollaborationEvent_Serialize | AgentCollaborationEvent_Deserialize;
-
-/**  Collaboration mode selector (Codex `collaboration_mode`: Default / Plan). */
-export type AgentCollaborationEvent_Deserialize = {
-	sessionId: string,
-	agentId: string,
-	configId: string,
-	currentId: string,
-	modes: AgentModeChoice_Deserialize[],
-};
-
-/**  Collaboration mode selector (Codex `collaboration_mode`: Default / Plan). */
-export type AgentCollaborationEvent_Serialize = {
-	sessionId: string,
-	agentId: string,
-	configId: string,
-	currentId: string,
-	modes: AgentModeChoice_Serialize[],
-};
-
-export type AgentCollaborationEvt = AgentCollaborationEvt_Serialize | AgentCollaborationEvt_Deserialize;
-
-export type AgentCollaborationEvt_Deserialize = AgentCollaborationEvent_Deserialize;
-
-export type AgentCollaborationEvt_Serialize = AgentCollaborationEvent_Serialize;
-
 export type AgentCommand = AgentCommand_Serialize | AgentCommand_Deserialize;
 
 export type AgentCommandInput = {
@@ -1458,23 +1430,6 @@ export type AgentListResponse_Serialize = {
 	agents: AgentDescriptor_Serialize[],
 	defaultId: string | null,
 	enabled: boolean,
-};
-
-/**  One value from an ACP select-style session config option. */
-export type AgentModeChoice = AgentModeChoice_Serialize | AgentModeChoice_Deserialize;
-
-/**  One value from an ACP select-style session config option. */
-export type AgentModeChoice_Deserialize = {
-	id: string,
-	name: string,
-	description?: string | null,
-};
-
-/**  One value from an ACP select-style session config option. */
-export type AgentModeChoice_Serialize = {
-	id: string,
-	name: string,
-	description?: string,
 };
 
 export type AgentModelChoice = AgentModelChoice_Serialize | AgentModelChoice_Deserialize;
@@ -1821,10 +1776,16 @@ export type AgentTemplate = "opencode" | "claude-acp" | "codex-acp" |
  */
 "stepcode" | "custom";
 
-/**  ACP tool call create/update for UI (`Tool` element). */
+/**
+ *  One value from an ACP select-style session config option.
+ *  ACP tool call create/update for UI (`Tool` element).
+ */
 export type AgentToolEvent = AgentToolEvent_Serialize | AgentToolEvent_Deserialize;
 
-/**  ACP tool call create/update for UI (`Tool` element). */
+/**
+ *  One value from an ACP select-style session config option.
+ *  ACP tool call create/update for UI (`Tool` element).
+ */
 export type AgentToolEvent_Deserialize = {
 	sessionId: string,
 	toolCallId: string,
@@ -1840,7 +1801,10 @@ export type AgentToolEvent_Deserialize = {
 	subagent?: AgentSubagentMeta_Deserialize | null,
 };
 
-/**  ACP tool call create/update for UI (`Tool` element). */
+/**
+ *  One value from an ACP select-style session config option.
+ *  ACP tool call create/update for UI (`Tool` element).
+ */
 export type AgentToolEvent_Serialize = {
 	sessionId: string,
 	toolCallId: string,
@@ -8041,8 +8005,6 @@ export type RunOnceRequest_Deserialize = {
 	 *  reports it as current. Set for explicit user picks only (Fix #1087).
 	 */
 	forceModel?: boolean,
-	/**  Preferred Codex-style collaboration mode (`collaboration_mode`), e.g. default / plan. */
-	collaborationModeId?: string | null,
 	/**  Preferred ACP reasoning effort (category: thought_level). Applied after session/new. */
 	reasoningEffort?: string | null,
 	/**  Choose the highest recognized ACP effort when no explicit effort is supplied. */
@@ -8113,8 +8075,6 @@ export type RunOnceRequest_Serialize = {
 	 *  reports it as current. Set for explicit user picks only (Fix #1087).
 	 */
 	forceModel: boolean,
-	/**  Preferred Codex-style collaboration mode (`collaboration_mode`), e.g. default / plan. */
-	collaborationModeId?: string,
 	/**  Preferred ACP reasoning effort (category: thought_level). Applied after session/new. */
 	reasoningEffort?: string,
 	/**  Choose the highest recognized ACP effort when no explicit effort is supplied. */
@@ -10181,8 +10141,6 @@ export type WarmRequest_Deserialize = {
 	 *  reports it as current. Set for explicit user picks only (Fix #1087).
 	 */
 	forceModel?: boolean,
-	/**  Preferred collaboration mode (`collaboration_mode`: default / plan). */
-	collaborationModeId?: string | null,
 	/**  Workflow name for session-level `system_prompt` (defaults to `"free"`). */
 	workflow?: string | null,
 	/**  Response language directive mirrored into session-level `system_prompt`. */
@@ -10201,8 +10159,6 @@ export type WarmRequest_Serialize = {
 	 *  reports it as current. Set for explicit user picks only (Fix #1087).
 	 */
 	forceModel: boolean,
-	/**  Preferred collaboration mode (`collaboration_mode`: default / plan). */
-	collaborationModeId?: string,
 	/**  Workflow name for session-level `system_prompt` (defaults to `"free"`). */
 	workflow?: string,
 	/**  Response language directive mirrored into session-level `system_prompt`. */
@@ -10217,7 +10173,6 @@ export type WarmResult_Deserialize = {
 	agentId: string,
 	ok: boolean,
 	models?: AgentModelsEvent_Deserialize | null,
-	collaboration?: AgentCollaborationEvent_Deserialize | null,
 	commands?: AgentCommand_Deserialize[] | null,
 	usageUsed?: number | null,
 	usageSize?: number | null,
@@ -10228,7 +10183,6 @@ export type WarmResult_Serialize = {
 	agentId: string,
 	ok: boolean,
 	models?: AgentModelsEvent_Serialize,
-	collaboration?: AgentCollaborationEvent_Serialize,
 	commands?: AgentCommand_Serialize[],
 	usageUsed?: number,
 	usageSize?: number,

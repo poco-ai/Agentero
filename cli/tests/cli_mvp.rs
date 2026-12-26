@@ -149,9 +149,20 @@ fn help_and_tool_inventory_agree_with_the_command_tree() {
     create_vault(&v);
     let tree = ok(&v, &["help", "--full"]);
     let cmds = tree["commands"].as_array().unwrap();
-    assert_eq!(cmds.iter().filter(|c| !c["result"].is_null()).count(), 64);
+    let mut missing = agentero_core::ops::all()
+        .iter()
+        .filter_map(|op| op.cli.as_deref())
+        .collect::<std::collections::BTreeSet<_>>();
     for op in cmds {
-        let mut words: Vec<_> = op["path"].as_str().unwrap().split_whitespace().collect();
+        let path = op["path"].as_str().unwrap();
+        if op["result"].is_string() {
+            let command = format!("agentero {path}");
+            assert!(
+                missing.remove(command.as_str()),
+                "unexpected or duplicate command in full help: {command}"
+            );
+        }
+        let mut words: Vec<_> = path.split_whitespace().collect();
         words.push("--help");
         agentero()
             .args(words)
@@ -159,6 +170,10 @@ fn help_and_tool_inventory_agree_with_the_command_tree() {
             .success()
             .stdout(predicate::str::contains("Usage:"));
     }
+    assert!(
+        missing.is_empty(),
+        "commands missing from full help: {missing:?}"
+    );
     let inventory = ok(
         &v,
         &[

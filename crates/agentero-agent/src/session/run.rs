@@ -34,7 +34,7 @@ use crate::runtime::events::AgentEventEmitter;
 use crate::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::runtime::stream::{StreamCoalescer, STREAM_COALESCE_WINDOW};
 use crate::runtime::{AgentRunController, SteerRequest};
-use crate::session::config::RunPreferences;
+use crate::session::config::{RunPreferences, SessionConfigState};
 use crate::session::handlers::{
     agentero_turn_builder, clear_turn, install_turn, new_registry, ActiveTurn,
 };
@@ -75,7 +75,6 @@ pub struct RunOnceParams {
     /// Explicit user pick: send one `set_config_option` even when the agent
     /// reports the same model as current (Fix #1087).
     pub force_model: bool,
-    pub preferred_collaboration_mode_id: Option<String>,
     pub preferred_reasoning_effort: Option<String>,
     pub prefer_highest_reasoning_effort: bool,
     pub fast_mode: Option<bool>,
@@ -256,7 +255,6 @@ struct RunTurnInput {
 #[derive(Clone)]
 struct ConnectedSession {
     acp_session_id: SessionId,
-    config_options: Vec<agent_client_protocol::v1::schema::SessionConfigOption>,
     /// Resolved provider resume id when continuing an earlier session
     /// (drives the history-replay buffer clear before the prompt).
     resume_id: Option<String>,
@@ -1165,7 +1163,6 @@ impl RunOnceContext {
             cancellation,
             preferred_model_id,
             force_model,
-            preferred_collaboration_mode_id,
             preferred_reasoning_effort,
             prefer_highest_reasoning_effort,
             fast_mode,
@@ -1182,7 +1179,6 @@ impl RunOnceContext {
                 workflow.as_deref(),
                 preferred_model_id,
                 force_model,
-                preferred_collaboration_mode_id,
                 preferred_reasoning_effort,
                 prefer_highest_reasoning_effort,
                 fast_mode,
@@ -1204,7 +1200,7 @@ impl RunOnceContext {
                 activity: None,
             },
         );
-        agentero_turn_builder!(self.terminals.clone(), registry, None)
+        agentero_turn_builder!(self.terminals.clone(), registry, None, None)
             .connect_with(acp, {
                 let state = self.clone();
                 move |connection: ConnectionTo<Agent>| async move {
@@ -1231,7 +1227,7 @@ impl RunOnceContext {
             preferences,
         } = turn;
 
-        let session = match self
+        let (session, initial_options) = match self
             .connect_session(
                 &connection,
                 &mut cancellation,
@@ -1242,14 +1238,17 @@ impl RunOnceContext {
             )
             .await?
         {
-            TurnPhase::Ready(session) => session,
+            TurnPhase::Ready(opened) => opened,
             TurnPhase::Cancelled(payload) => return Ok(payload),
         };
+        let config = SessionConfigState::new(&self.agent_id);
+        config.bind_session(&session.acp_session_id, initial_options, None);
         let full_prompt = prompts.select_user_prompt(session.supports_system_prompt);
         self.prompt_phase(
             &connection,
             &mut cancellation,
             session,
+            &config,
             &preferences,
             full_prompt,
             prompt_images,
@@ -1268,6 +1267,7 @@ impl RunOnceContext {
         connection: &ConnectionTo<Agent>,
         cancellation: &mut watch::Receiver<bool>,
         session: ConnectedSession,
+        config: &SessionConfigState,
         preferences: &RunPreferences,
         full_prompt: String,
         prompt_images: Vec<PromptImage>,
@@ -1278,7 +1278,7 @@ impl RunOnceContext {
                 &self.session_id,
                 &self.agent_id,
                 &session.acp_session_id,
-                session.config_options,
+                config,
                 self.policy.dsh_account_model_fallback,
                 Some(cancellation),
             )
@@ -1439,7 +1439,13 @@ impl RunOnceContext {
         cwd: &Path,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
         static_system_prompt: Option<&str>,
-    ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
+    ) -> Result<
+        TurnPhase<(
+            ConnectedSession,
+            Vec<agent_client_protocol::v1::schema::SessionConfigOption>,
+        )>,
+        agent_client_protocol::Error,
+    > {
         let init = tokio::select! {
             result = timed_acp_initialize(
                 connection
@@ -1473,46 +1479,31 @@ impl RunOnceContext {
             None
         };
 
-        let (acp_session_id, config_options) = if let Some(ref rid) = resume_id {
-            let session = match self
-                .open_resume_on(
-                    connection,
-                    cancellation,
-                    rid,
-                    cwd,
-                    can_resume,
-                    supports_steering,
-                    supports_system_prompt,
-                    static_system_prompt,
-                    mcp_servers.clone(),
-                )
-                .await?
-            {
-                TurnPhase::Ready(session) => session,
-                TurnPhase::Cancelled(payload) => return Ok(TurnPhase::Cancelled(payload)),
-            };
-            (session.acp_session_id, session.config_options)
+        if let Some(ref rid) = resume_id {
+            self.open_resume_on(
+                connection,
+                cancellation,
+                rid,
+                cwd,
+                can_resume,
+                supports_steering,
+                supports_system_prompt,
+                static_system_prompt,
+                mcp_servers,
+            )
+            .await
         } else {
-            return self
-                .open_new_on(
-                    connection,
-                    cancellation,
-                    cwd,
-                    supports_steering,
-                    supports_system_prompt,
-                    static_system_prompt,
-                    mcp_servers,
-                )
-                .await;
-        };
-
-        Ok(TurnPhase::Ready(ConnectedSession {
-            acp_session_id,
-            config_options,
-            resume_id,
-            supports_steering,
-            supports_system_prompt,
-        }))
+            self.open_new_on(
+                connection,
+                cancellation,
+                cwd,
+                supports_steering,
+                supports_system_prompt,
+                static_system_prompt,
+                mcp_servers,
+            )
+            .await
+        }
     }
 
     /// Open a fresh session on an established connection via `session/new`.
@@ -1528,7 +1519,13 @@ impl RunOnceContext {
         supports_system_prompt: bool,
         static_system_prompt: Option<&str>,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
-    ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
+    ) -> Result<
+        TurnPhase<(
+            ConnectedSession,
+            Vec<agent_client_protocol::v1::schema::SessionConfigOption>,
+        )>,
+        agent_client_protocol::Error,
+    > {
         let request = build_new_session_request(
             cwd.to_path_buf(),
             mcp_servers,
@@ -1545,13 +1542,15 @@ impl RunOnceContext {
                 return Ok(TurnPhase::Cancelled(self.cancel_completed(None)));
             }
         };
-        Ok(TurnPhase::Ready(ConnectedSession {
-            acp_session_id: new_session.session_id,
-            config_options: new_session.config_options.unwrap_or_default(),
-            resume_id: None,
-            supports_steering,
-            supports_system_prompt,
-        }))
+        Ok(TurnPhase::Ready((
+            ConnectedSession {
+                acp_session_id: new_session.session_id,
+                resume_id: None,
+                supports_steering,
+                supports_system_prompt,
+            },
+            new_session.config_options.unwrap_or_default(),
+        )))
     }
 
     /// Continue `rid` on an established connection: `session/resume` when
@@ -1569,7 +1568,13 @@ impl RunOnceContext {
         supports_system_prompt: bool,
         static_system_prompt: Option<&str>,
         mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
-    ) -> Result<TurnPhase<ConnectedSession>, agent_client_protocol::Error> {
+    ) -> Result<
+        TurnPhase<(
+            ConnectedSession,
+            Vec<agent_client_protocol::v1::schema::SessionConfigOption>,
+        )>,
+        agent_client_protocol::Error,
+    > {
         if can_resume {
             let request = build_resume_session_request(
                 rid,
@@ -1588,13 +1593,15 @@ impl RunOnceContext {
                     return Ok(TurnPhase::Cancelled(self.cancel_completed(Some(rid.to_string()))));
                 }
             };
-            Ok(TurnPhase::Ready(ConnectedSession {
-                acp_session_id: SessionId::new(rid),
-                config_options: resp.config_options.unwrap_or_default(),
-                resume_id: Some(rid.to_string()),
-                supports_steering,
-                supports_system_prompt,
-            }))
+            Ok(TurnPhase::Ready((
+                ConnectedSession {
+                    acp_session_id: SessionId::new(rid),
+                    resume_id: Some(rid.to_string()),
+                    supports_steering,
+                    supports_system_prompt,
+                },
+                resp.config_options.unwrap_or_default(),
+            )))
         } else {
             // Called only when can_resume || can_load. Grok and similar:
             // continue across process restarts via session/load (requires
@@ -1618,13 +1625,15 @@ impl RunOnceContext {
                     return Ok(TurnPhase::Cancelled(self.cancel_completed(Some(rid.to_string()))));
                 }
             };
-            Ok(TurnPhase::Ready(ConnectedSession {
-                acp_session_id: SessionId::new(rid),
-                config_options: resp.config_options.unwrap_or_default(),
-                resume_id: Some(rid.to_string()),
-                supports_steering,
-                supports_system_prompt,
-            }))
+            Ok(TurnPhase::Ready((
+                ConnectedSession {
+                    acp_session_id: SessionId::new(rid),
+                    resume_id: Some(rid.to_string()),
+                    supports_steering,
+                    supports_system_prompt,
+                },
+                resp.config_options.unwrap_or_default(),
+            )))
         }
     }
 
@@ -1909,7 +1918,7 @@ async fn run_on_pooled(
                 )
                 .await
             {
-                Ok(TurnPhase::Ready(session)) => {
+                Ok(TurnPhase::Ready((session, config_options))) => {
                     // The warm session never received this turn. Drop it before
                     // the slot adopts the resumed id, so teardown cannot delete
                     // the conversation the user is continuing.
@@ -1935,7 +1944,8 @@ async fn run_on_pooled(
                     }
                     slot.mark_used();
                     slot.acp_session_id = session.acp_session_id.clone();
-                    slot.config_options = session.config_options.clone();
+                    slot.config
+                        .bind_session(&session.acp_session_id, config_options, None);
                     session
                 }
                 Ok(TurnPhase::Cancelled(payload)) => {
@@ -1978,9 +1988,10 @@ async fn run_on_pooled(
                 )
                 .await
             {
-                Ok(TurnPhase::Ready(session)) => {
+                Ok(TurnPhase::Ready((session, config_options))) => {
                     slot.acp_session_id = session.acp_session_id.clone();
-                    slot.config_options = session.config_options.clone();
+                    slot.config
+                        .bind_session(&session.acp_session_id, config_options, None);
                     slot.mark_used();
                     session
                 }
@@ -2003,7 +2014,6 @@ async fn run_on_pooled(
         }
         PooledSessionAction::ReuseWarm => ConnectedSession {
             acp_session_id: slot.acp_session_id.clone(),
-            config_options: slot.config_options.clone(),
             resume_id: None,
             supports_steering: slot.supports_steering,
             supports_system_prompt: slot.supports_system_prompt,
@@ -2015,7 +2025,6 @@ async fn run_on_pooled(
         params.workflow.as_deref(),
         params.preferred_model_id.clone(),
         params.force_model,
-        params.preferred_collaboration_mode_id.clone(),
         params.preferred_reasoning_effort.clone(),
         params.prefer_highest_reasoning_effort,
         params.fast_mode,
@@ -2028,6 +2037,7 @@ async fn run_on_pooled(
             &slot.connection,
             &mut cancellation,
             session,
+            &slot.config,
             &preferences,
             full_prompt,
             prep.prompt_images.clone(),

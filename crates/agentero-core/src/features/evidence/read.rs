@@ -5,21 +5,87 @@ use crate::features::{
     pdf::layout_index,
 };
 
+pub(super) fn optional_existing(vault: &Path, rel: &str) -> Result<Option<PathBuf>> {
+    match existing(vault, rel) {
+        Ok(path) => Ok(Some(path)),
+        Err(e) if e.code() == "source_not_found" => Ok(None),
+        Err(e) => Err(e),
+    }
+}
 fn layout_file(vault: &Path, paper: &str) -> Result<PathBuf> {
     existing(vault, &format!("{paper}/source/layout.json"))
+}
+pub(super) fn optional_layout_file(vault: &Path, paper: &str) -> Result<Option<PathBuf>> {
+    Ok(optional_existing(vault, &format!("{paper}/source/layout.json"))?.filter(|p| p.is_file()))
 }
 pub(super) fn pdf_file(vault: &Path, paper: &str) -> Result<PathBuf> {
     let folder = existing(vault, paper)?;
     let path = find_local_pdf(&folder).ok_or_else(|| missing("paper has no local PDF"))?;
     existing(vault, &relative(vault, &path)?)
 }
-pub fn page_revision(vault: &Path, paper: &str) -> Result<String> {
-    let path = if vault.join(paper).join("source/layout.json").exists() {
-        layout_file(vault, paper)?
-    } else {
-        pdf_file(vault, paper)?
+pub(super) fn optional_pdf_file(vault: &Path, paper: &str) -> Result<Option<PathBuf>> {
+    match pdf_file(vault, paper) {
+        Ok(path) => Ok(Some(path)),
+        Err(e) if e.code() == "source_not_found" => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+/// Revision for layout-addressed evidence (regions, `--part layout`, layout
+/// sections). Falls back to the PDF revision when only `layout-index.json`
+/// exists alongside a PDF.
+pub(super) fn layout_revision(vault: &Path, paper: &str) -> Result<String> {
+    let path = match optional_layout_file(vault, paper)? {
+        Some(layout) => layout,
+        None => pdf_file(vault, paper)?,
     };
     file_revision(&path)
+}
+/// Valid revisions for physical page reads of a paper folder.
+///
+/// Physical page reads use the PDF text layer first and fall back to
+/// `source/layout.json` only when the PDF is missing, unreadable, or a page
+/// has no embedded text layer:
+/// - `primary` is the PDF revision whenever a local PDF exists on desktop, so
+///   creating or regenerating `layout.json` never invalidates PDF page
+///   citations, while legacy layout-only page citations (`file_revision(layout)`)
+///   cleanly report `stale_citation`.
+/// - `layout_fallback` covers pages that fell back to `layout.json` while a
+///   local PDF exists, so changes to either file invalidate them.
+pub(super) struct PhysicalPageRevisions {
+    pub primary: String,
+    pub layout_fallback: Option<String>,
+}
+impl PhysicalPageRevisions {
+    pub(super) fn matches(&self, revision: &str) -> bool {
+        self.primary == revision || self.layout_fallback.as_deref() == Some(revision)
+    }
+    pub(super) fn for_source(&self, used_layout_fallback: bool) -> &str {
+        if used_layout_fallback {
+            self.layout_fallback.as_deref().unwrap_or(&self.primary)
+        } else {
+            &self.primary
+        }
+    }
+}
+pub(super) fn physical_page_revisions(vault: &Path, paper: &str) -> Result<PhysicalPageRevisions> {
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if let Some(pdf) = optional_pdf_file(vault, paper)? {
+        let pdf_rev = file_revision(&pdf)?;
+        let layout_fallback = match optional_layout_file(vault, paper)? {
+            Some(layout) => Some(content_revision(
+                format!("layout-fallback:{pdf_rev}:{}", file_revision(&layout)?).as_bytes(),
+            )),
+            None => None,
+        };
+        return Ok(PhysicalPageRevisions {
+            primary: pdf_rev,
+            layout_fallback,
+        });
+    }
+    Ok(PhysicalPageRevisions {
+        primary: layout_revision(vault, paper)?,
+        layout_fallback: None,
+    })
 }
 fn directory_entries(vault: &Path, rel: &str) -> Result<Vec<Value>> {
     let mut entries = Vec::new();
@@ -57,10 +123,22 @@ fn read_text(path: &Path) -> Result<String> {
 struct Fragment {
     text: String,
     locator: Value,
+    revision: Option<String>,
 }
 impl Fragment {
     fn new(text: String, locator: Value) -> Self {
-        Self { text, locator }
+        Self {
+            text,
+            locator,
+            revision: None,
+        }
+    }
+    fn with_revision(text: String, locator: Value, revision: String) -> Self {
+        Self {
+            text,
+            locator,
+            revision: Some(revision),
+        }
     }
 }
 
@@ -371,8 +449,9 @@ impl ReadWindow<'_> {
                 let take = stop.saturating_sub(position + skip);
                 let slice: String = f.text.chars().skip(skip).take(take).collect();
                 let excerpt: String = slice.chars().take(260).collect();
+                let card_rev = f.revision.as_deref().unwrap_or(revision);
                 evidence.push(card(
-                    self.vault, source, kind, f.locator, revision, &excerpt,
+                    self.vault, source, kind, f.locator, card_rev, &excerpt,
                 )?);
                 body.push_str(&slice);
             }
@@ -401,107 +480,202 @@ fn raw_region(r: &layout_index::RawLayoutRegion) -> Value {
         "score": round4(r.score),
     })
 }
-fn physical(
+fn layout_page_text(layout: &layout_index::RawLayout, page: u32) -> String {
+    layout_index::deduped_page_regions(layout, page - 1)
+        .into_iter()
+        .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+struct PhysicalPages {
+    revision: String,
+    fragments: Vec<Fragment>,
+}
+
+fn read_layout_region(vault: &Path, paper: &str, id: &str) -> Result<(String, Fragment, Value)> {
+    let rev = layout_revision(vault, paper)?;
+    let layout = layout_index::load_raw_layout(vault, paper)?;
+    let (page, text, region_json) = if let Some(r) = layout.regions.iter().find(|r| r.id == id) {
+        (
+            r.page_index + 1,
+            r.text.clone().or(r.title.clone()).unwrap_or_default(),
+            raw_region(r),
+        )
+    } else {
+        let _ = optional_existing(vault, &format!("{paper}/source/layout-index.json"))?;
+        let owned = layout_index::get_region(vault, paper, id)?;
+        let r = &owned.item;
+        let region_json = json!({
+            "region": id,
+            "page": r.page,
+            "kind": r.kind,
+            "box": [round4(r.bbox.x), round4(r.bbox.y), round4(r.bbox.w), round4(r.bbox.h)],
+            "score": round4(r.score),
+        });
+        // Sidebar ids (table-1, figure-2, ...) can differ from the
+        // underlying layout id. Prefer the actual region text.
+        let raw = layout
+            .regions
+            .iter()
+            .find(|item| item.id == r.layout_region_id);
+        if raw.is_some_and(|item| item.page_index + 1 != r.page) {
+            return Err(AppError::domain(
+                "stale_citation",
+                "Layout index and source page differ",
+            ));
+        }
+        let text = raw
+            .and_then(|item| item.text.as_ref())
+            .or(r.text.as_ref())
+            .or(r.title.as_ref())
+            .or_else(|| raw.and_then(|item| item.title.as_ref()));
+        (r.page, text.cloned().unwrap_or_default(), region_json)
+    };
+    Ok((
+        rev,
+        Fragment::new(text, json!({"page": page, "region": id})),
+        region_json,
+    ))
+}
+
+fn read_layout_page(
     vault: &Path,
     paper: &str,
-    input: &ReadInput,
-    layout_only: bool,
-) -> Result<(Vec<Fragment>, Vec<Value>)> {
-    let mut fragments = Vec::new();
-    let mut regions = Vec::new();
-    if vault.join(paper).join("source/layout.json").exists() {
-        layout_file(vault, paper)?;
-        let layout = layout_index::load_raw_layout(vault, paper)?;
-        if let Some(id) = &input.region {
-            let region = layout.regions.iter().find(|r| r.id == *id);
-            let owned;
-            let (page, text) = if let Some(r) = region {
-                regions.push(raw_region(r));
-                (
-                    r.page_index + 1,
-                    r.text.clone().or(r.title.clone()).unwrap_or_default(),
-                )
-            } else {
-                if vault.join(paper).join("source/layout-index.json").exists() {
-                    existing(vault, &format!("{paper}/source/layout-index.json"))?;
+    page: u32,
+) -> Result<(String, Vec<Fragment>, Vec<Value>)> {
+    let rev = layout_revision(vault, paper)?;
+    let layout = layout_index::load_raw_layout(vault, paper)?;
+    let count = layout_index::page_count(&layout);
+    if page > count {
+        return Err(missing("page outside source"));
+    }
+    let rows = layout_index::deduped_page_regions(&layout, page - 1);
+    let fragments = rows
+        .iter()
+        .filter_map(|r| {
+            let text = r.text.as_deref().or(r.title.as_deref())?;
+            Some(Fragment::new(
+                text.to_owned(),
+                json!({"page": page, "region": r.id}),
+            ))
+        })
+        .collect();
+    let regions = rows.into_iter().map(raw_region).collect();
+    Ok((rev, fragments, regions))
+}
+
+fn read_layout_pages_fallback(
+    vault: &Path,
+    paper: &str,
+    requested_pages: Option<&[u32]>,
+    revision: &str,
+) -> Result<PhysicalPages> {
+    layout_file(vault, paper)?;
+    let layout = layout_index::load_raw_layout(vault, paper)?;
+    let count = layout_index::page_count(&layout);
+    let pages: Vec<u32> = requested_pages
+        .map(<[u32]>::to_vec)
+        .unwrap_or_else(|| (1..=count).collect());
+    if pages.iter().any(|page| *page > count) {
+        return Err(missing("page outside source"));
+    }
+    let fragments = pages
+        .into_iter()
+        .map(|page| Fragment::new(layout_page_text(&layout, page), json!({"page": page})))
+        .collect();
+    Ok(PhysicalPages {
+        revision: revision.to_owned(),
+        fragments,
+    })
+}
+
+/// Read physical pages from the PDF text layer first, lazily falling back to
+/// `source/layout.json` only when a page has no embedded text layer or when
+/// the PDF cannot be read (missing, unreadable, or mobile).
+fn read_physical_pages(
+    vault: &Path,
+    paper: &str,
+    requested_pages: Option<&[u32]>,
+) -> Result<PhysicalPages> {
+    let revs = physical_page_revisions(vault, paper)?;
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    if let Some(pdf_path) = optional_pdf_file(vault, paper)? {
+        let extracted = std::fs::read(&pdf_path)
+            .map_err(AppError::from)
+            .and_then(|bytes| {
+                crate::features::pdf::text::extract_text(&bytes, requested_pages, usize::MAX)
+            });
+        match extracted {
+            Ok(result) => {
+                if requested_pages.is_some_and(|p| p.iter().any(|n| *n > result.page_count)) {
+                    return Err(missing("page outside PDF"));
                 }
-                owned = layout_index::get_region(vault, paper, id)?;
-                let r = &owned.item;
-                regions.push(json!({
-                    "region": id,
-                    "page": r.page,
-                    "kind": r.kind,
-                    "box": [round4(r.bbox.x), round4(r.bbox.y), round4(r.bbox.w), round4(r.bbox.h)],
-                    "score": round4(r.score),
-                }));
-                // Sidebar ids (table-1, figure-2, ...) can differ from the
-                // underlying layout id. Prefer the actual region text.
-                let raw = layout
-                    .regions
-                    .iter()
-                    .find(|item| item.id == r.layout_region_id);
-                if raw.is_some_and(|item| item.page_index + 1 != r.page) {
-                    return Err(AppError::domain(
-                        "stale_citation",
-                        "Layout index and source page differ",
-                    ));
+                let mut layout_cache: Option<Option<layout_index::RawLayout>> = None;
+                let mut used_any_fallback = false;
+                let mut fragments = Vec::with_capacity(result.pages.len());
+                for page in result.pages {
+                    if !page.text.trim().is_empty() {
+                        fragments.push(Fragment::with_revision(
+                            page.text,
+                            json!({"page": page.page}),
+                            revs.for_source(false).to_owned(),
+                        ));
+                        continue;
+                    }
+                    let layout = match &mut layout_cache {
+                        Some(cached) => cached.as_ref(),
+                        None => {
+                            let loaded = if optional_layout_file(vault, paper)?.is_some() {
+                                layout_index::load_raw_layout(vault, paper).ok()
+                            } else {
+                                None
+                            };
+                            layout_cache = Some(loaded);
+                            layout_cache.as_ref().and_then(Option::as_ref)
+                        }
+                    };
+                    if let Some(layout) = layout {
+                        used_any_fallback = true;
+                        fragments.push(Fragment::with_revision(
+                            layout_page_text(layout, page.page),
+                            json!({"page": page.page}),
+                            revs.for_source(true).to_owned(),
+                        ));
+                    } else {
+                        fragments.push(Fragment::with_revision(
+                            String::new(),
+                            json!({"page": page.page}),
+                            revs.for_source(false).to_owned(),
+                        ));
+                    }
                 }
-                let text = raw
-                    .and_then(|item| item.text.as_ref())
-                    .or(r.text.as_ref())
-                    .or(r.title.as_ref())
-                    .or_else(|| raw.and_then(|item| item.title.as_ref()));
-                (r.page, text.cloned().unwrap_or_default())
-            };
-            fragments.push(Fragment::new(text, json!({"page":page,"region":id})));
-        } else {
-            let count = layout_index::page_count(&layout);
-            let pages = input.pages.clone().unwrap_or_else(|| (1..=count).collect());
-            for page in pages {
-                if page > count {
-                    return Err(missing("page outside source"));
+                return Ok(PhysicalPages {
+                    revision: revs.for_source(used_any_fallback).to_owned(),
+                    fragments,
+                });
+            }
+            Err(pdf_err) => {
+                if optional_layout_file(vault, paper)?.is_some() {
+                    return read_layout_pages_fallback(
+                        vault,
+                        paper,
+                        requested_pages,
+                        revs.for_source(true),
+                    );
                 }
-                let rows = layout_index::deduped_page_regions(&layout, page - 1);
-                let body = rows
-                    .iter()
-                    .filter_map(|r| r.text.as_deref().or(r.title.as_deref()))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                fragments.push(Fragment::new(body, json!({"page":page})));
-                if layout_only {
-                    regions.extend(rows.into_iter().map(raw_region));
-                }
+                return Err(pdf_err);
             }
         }
-    } else if layout_only || input.region.is_some() {
-        return Err(AppError::domain(
-            "missing_layout",
-            "run agentero paper analyze for this paper",
-        ));
-    } else {
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        {
-            let pdf = std::fs::read(pdf_file(vault, paper)?)?;
-            let result =
-                crate::features::pdf::text::extract_text(&pdf, input.pages.as_deref(), usize::MAX)?;
-            if input
-                .pages
-                .as_ref()
-                .is_some_and(|p| p.iter().any(|n| *n > result.page_count))
-            {
-                return Err(missing("page outside PDF"));
-            }
-            fragments.extend(
-                result
-                    .pages
-                    .into_iter()
-                    .map(|p| Fragment::new(p.text, json!({"page":p.page}))),
-            );
-        }
-        #[cfg(any(target_os = "ios", target_os = "android"))]
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    if optional_layout_file(vault, paper)?.is_none() {
         return Err(missing("native PDF text is unavailable on this platform"));
     }
-    Ok((fragments, regions))
+
+    read_layout_pages_fallback(vault, paper, requested_pages, &revs.primary)
 }
 
 static HEADINGS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
@@ -904,7 +1078,7 @@ fn layout_sections(
     let start_info = first_region.and_then(|first| {
         let pdf = pdf_file(vault, paper).ok()?;
         let pdf_rel = relative(vault, &pdf).ok()?;
-        let rev = page_revision(vault, paper).ok()?;
+        let rev = layout_revision(vault, paper).ok()?;
         let page = first.page_index + 1;
         let loc = json!({"page": page, "region": first.id});
         let cite = make_citation(vault, paper, &rev, "body", &loc).ok()?;
@@ -1120,46 +1294,71 @@ pub(super) fn read_bounded(
             }
             if input.region.is_some() || input.pages.is_some() {
                 if (part == "layout" || input.region.is_some())
-                    && !absolute.join("source/layout.json").is_file()
+                    && optional_layout_file(vault, &source)?.is_none()
                 {
                     return Err(AppError::domain(
                         "missing_layout",
                         "No local layout for this paper",
                     ));
                 }
-                let rev = page_revision(vault, &source)?;
-                let (mut fragments, mut regions) =
-                    physical(vault, &source, &input, part == "layout")?;
-                if input.region.is_some()
-                    && locator.get("page").is_some_and(|page| {
-                        fragments.first().is_none_or(|f| &f.locator["page"] != page)
-                    })
-                {
-                    return Err(AppError::domain(
-                        "stale_citation",
-                        "Region page has changed",
-                    ));
+                if let Some(region_id) = input.region.as_deref() {
+                    let (rev, mut fragment, mut region) =
+                        read_layout_region(vault, &source, region_id)?;
+                    if locator
+                        .get("page")
+                        .is_some_and(|page| &fragment.locator["page"] != page)
+                    {
+                        return Err(AppError::domain(
+                            "stale_citation",
+                            "Region page has changed",
+                        ));
+                    }
+                    if locator.get("char_from").is_some() {
+                        fragment = selected_text(&fragment.text, &input, locator)?;
+                    }
+                    let mut out = window.render(&source, "body", &rev, vec![fragment])?;
+                    if part == "layout" {
+                        region["cite"] = json!(make_citation(
+                            vault,
+                            &source,
+                            &rev,
+                            "body",
+                            &json!({"region": region["region"], "page": region["page"]})
+                        )?);
+                        out["regions"] = json!([region]);
+                    }
+                    return Ok(out);
                 }
-                if locator.get("char_from").is_some() {
-                    let [fragment] = fragments.as_mut_slice() else {
-                        return Err(usage("a character span selects one page or region"));
-                    };
-                    *fragment = selected_text(&fragment.text, &input, locator)?;
-                }
-                let mut out = window.render(&source, "body", &rev, fragments)?;
                 if part == "layout" {
+                    let page = input
+                        .pages
+                        .as_deref()
+                        .and_then(|p| p.first().copied())
+                        .ok_or_else(|| usage("layout needs one page or region"))?;
+                    let (rev, fragments, mut regions) = read_layout_page(vault, &source, page)?;
+                    let mut out = window.render(&source, "body", &rev, fragments)?;
                     for r in &mut regions {
                         r["cite"] = json!(make_citation(
                             vault,
                             &source,
                             &rev,
                             "body",
-                            &json!({"region":r["region"],"page":r["page"]})
-                        )?)
+                            &json!({"region": r["region"], "page": r["page"]})
+                        )?);
                     }
                     out["regions"] = json!(regions);
+                    return Ok(out);
                 }
-                return Ok(out);
+                let mut physical = read_physical_pages(vault, &source, input.pages.as_deref())?;
+                if locator.get("char_from").is_some() {
+                    let [fragment] = physical.fragments.as_mut_slice() else {
+                        return Err(usage("a character span selects one page or region"));
+                    };
+                    let frag_rev = fragment.revision.take();
+                    *fragment = selected_text(&fragment.text, &input, locator)?;
+                    fragment.revision = frag_rev;
+                }
+                return window.render(&source, "body", &physical.revision, physical.fragments);
             }
             if let Some(tex) = read_tex(&absolute) {
                 // The combined TeX text has its own revision; a citation identifies
@@ -1196,8 +1395,8 @@ pub(super) fn read_bounded(
                 return window.render(&source, "body", &revision, vec![fragment]);
             }
             let paper_for_start = source.clone();
-            if !requested_sections.is_empty() && absolute.join("source/layout.json").exists() {
-                let rev = page_revision(vault, &source)?;
+            if !requested_sections.is_empty() && optional_layout_file(vault, &source)?.is_some() {
+                let rev = layout_revision(vault, &source)?;
                 let maybe = layout_sections(vault, &source, &requested_sections).map_err(|e| {
                     if e.code() == "ambiguous_section" {
                         window.cite_candidates(&source, "body", &rev, e)
@@ -1244,8 +1443,9 @@ pub(super) fn read_bounded(
                     return Ok(result);
                 }
             } else {
-                let rev = page_revision(vault, &source)?;
-                let (fragments, _) = physical(vault, &source, &input, false)?;
+                let physical = read_physical_pages(vault, &source, None)?;
+                let rev = physical.revision;
+                let fragments = physical.fragments;
                 if !requested_sections.is_empty() {
                     let combined = fragments
                         .iter()

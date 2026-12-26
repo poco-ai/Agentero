@@ -7,7 +7,7 @@ mod relations;
 mod search;
 
 pub use access::{execute_scoped, scoped_operation, SCOPED_OPERATIONS};
-pub use read::{page_revision, read};
+pub use read::read;
 pub use relations::{relations, relations_page};
 pub use search::{search, source_kind};
 
@@ -160,8 +160,8 @@ struct Citation {
     kind: String,
     locator: Value,
 }
-pub fn make_citation(
-    vault: &Path,
+fn encode_citation(
+    vault_key: &str,
     path: &str,
     revision: &str,
     kind: &str,
@@ -174,10 +174,18 @@ pub fn make_citation(
         locator: locator.clone(),
     };
     Ok(format!(
-        "agentero://cite/{}/{}",
-        vault_key(vault)?,
+        "agentero://cite/{vault_key}/{}",
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&cite)?)
     ))
+}
+pub fn make_citation(
+    vault: &Path,
+    path: &str,
+    revision: &str,
+    kind: &str,
+    locator: &Value,
+) -> Result<String> {
+    encode_citation(&vault_key(vault)?, path, revision, kind, locator)
 }
 fn decode_citation(vault: &Path, uri: &str) -> Result<Citation> {
     // The protocol layer verifies excerpt proofs. The underlying locator is portable.
@@ -203,23 +211,86 @@ fn decode_citation(vault: &Path, uri: &str) -> Result<Citation> {
     validate_rel(&cite.path)?;
     Ok(cite)
 }
-fn current_revision(vault: &Path, rel: &str, kind: &str, locator: &Value) -> Result<String> {
-    let path = existing(vault, rel)?;
-    Ok(if path.is_file() {
-        file_revision(&path)?
-    } else if kind == "body" && (locator.get("page").is_some() || locator.get("region").is_some()) {
-        read::page_revision(vault, rel)?
-    } else if kind == "body" {
-        if let Some(tex) = crate::features::paper::source::read_tex(&path) {
-            content_revision(tex.text.as_bytes())
-        } else {
-            page_revision(vault, rel)?
-        }
-    } else if let Some(p) = paper(vault, rel)? {
-        content_revision(&serde_json::to_vec(&p)?)
+pub(super) enum BodySource {
+    /// Layout-indexed region or layout-derived section (`source/layout.json`).
+    Layout,
+    /// Physical page text (`*.pdf` text layer, with `source/layout.json` fallback).
+    PhysicalPage,
+    /// Whole-paper body (TeX when present, otherwise physical pages).
+    WholeBody,
+}
+
+pub(super) fn classify_body_locator(locator: &Value) -> BodySource {
+    if locator.get("region").is_some()
+        || (locator.get("page").is_some() && locator.get("section").is_some())
+    {
+        BodySource::Layout
+    } else if locator.get("page").is_some() {
+        BodySource::PhysicalPage
     } else {
-        read::directory_revision(vault, rel)?
-    })
+        BodySource::WholeBody
+    }
+}
+
+enum AcceptedRevision {
+    Exact(String),
+    PhysicalPage(read::PhysicalPageRevisions),
+}
+
+impl AcceptedRevision {
+    fn primary(&self) -> &str {
+        match self {
+            Self::Exact(rev) => rev,
+            Self::PhysicalPage(revs) => &revs.primary,
+        }
+    }
+
+    fn matches(&self, revision: &str) -> bool {
+        match self {
+            Self::Exact(rev) => rev == revision,
+            Self::PhysicalPage(revs) => revs.matches(revision),
+        }
+    }
+}
+
+fn accepted_revision(
+    vault: &Path,
+    rel: &str,
+    kind: &str,
+    locator: &Value,
+) -> Result<AcceptedRevision> {
+    let path = existing(vault, rel)?;
+    if path.is_file() {
+        return Ok(AcceptedRevision::Exact(file_revision(&path)?));
+    }
+    if kind == "body" {
+        return match classify_body_locator(locator) {
+            BodySource::Layout => Ok(AcceptedRevision::Exact(read::layout_revision(vault, rel)?)),
+            BodySource::PhysicalPage => Ok(AcceptedRevision::PhysicalPage(
+                read::physical_page_revisions(vault, rel)?,
+            )),
+            BodySource::WholeBody => {
+                if let Some(tex) = crate::features::paper::source::read_tex(&path) {
+                    Ok(AcceptedRevision::Exact(content_revision(
+                        tex.text.as_bytes(),
+                    )))
+                } else {
+                    Ok(AcceptedRevision::PhysicalPage(
+                        read::physical_page_revisions(vault, rel)?,
+                    ))
+                }
+            }
+        };
+    }
+    if let Some(p) = paper(vault, rel)? {
+        Ok(AcceptedRevision::Exact(content_revision(
+            &serde_json::to_vec(&p)?,
+        )))
+    } else {
+        Ok(AcceptedRevision::Exact(read::directory_revision(
+            vault, rel,
+        )?))
+    }
 }
 
 pub(crate) fn current_citation(
@@ -228,19 +299,85 @@ pub(crate) fn current_citation(
     kind: &str,
     locator: &Value,
 ) -> Result<String> {
-    make_citation(
-        vault,
-        path,
-        &current_revision(vault, path, kind, locator)?,
-        kind,
-        locator,
-    )
+    let accepted = accepted_revision(vault, path, kind, locator)?;
+    make_citation(vault, path, accepted.primary(), kind, locator)
+}
+
+/// Issues citations for one paper while computing each underlying revision and
+/// the vault key at most once across a batch of items.
+pub(crate) struct PaperCitations<'a> {
+    vault: &'a Path,
+    paper: &'a str,
+    vault_key: String,
+    layout_rev: Option<String>,
+    page_rev: Option<Option<String>>,
+    metadata_rev: Option<String>,
+}
+
+impl<'a> PaperCitations<'a> {
+    pub(crate) fn new(vault: &'a Path, paper: &'a str) -> Result<Self> {
+        Ok(Self {
+            vault,
+            paper,
+            vault_key: vault_key(vault)?,
+            layout_rev: None,
+            page_rev: None,
+            metadata_rev: None,
+        })
+    }
+
+    /// Issue a body citation whose revision matches [`resolve_citation`] for
+    /// `locator` (layout revision for regions/sections, physical page revision
+    /// for page locators).
+    pub(crate) fn cite_body(&mut self, locator: &Value) -> Result<String> {
+        let revision = match classify_body_locator(locator) {
+            BodySource::Layout => {
+                if self.layout_rev.is_none() {
+                    self.layout_rev = Some(read::layout_revision(self.vault, self.paper)?);
+                }
+                self.layout_rev.as_deref().unwrap().to_owned()
+            }
+            BodySource::PhysicalPage => {
+                if self.page_rev.is_none() {
+                    let rev = match read::physical_page_revisions(self.vault, self.paper) {
+                        Ok(revs) => Some(revs.primary),
+                        Err(e) if e.code() == "source_not_found" => None,
+                        Err(e) => return Err(e),
+                    };
+                    self.page_rev = Some(rev);
+                }
+                self.page_rev
+                    .as_ref()
+                    .and_then(Option::as_deref)
+                    .ok_or_else(|| missing("paper has no physical body"))?
+                    .to_owned()
+            }
+            BodySource::WholeBody => accepted_revision(self.vault, self.paper, "body", locator)?
+                .primary()
+                .to_owned(),
+        };
+        encode_citation(&self.vault_key, self.paper, &revision, "body", locator)
+    }
+
+    pub(crate) fn cite_metadata(&mut self, record: &PaperRecord) -> Result<String> {
+        if self.metadata_rev.is_none() {
+            self.metadata_rev = Some(content_revision(&serde_json::to_vec(record)?));
+        }
+        let revision = self.metadata_rev.as_deref().unwrap();
+        encode_citation(
+            &self.vault_key,
+            self.paper,
+            revision,
+            "metadata",
+            &json!({}),
+        )
+    }
 }
 
 pub fn resolve_citation(vault: &Path, uri: &str) -> Result<(String, Value)> {
     let c = decode_citation(vault, uri)?;
-    let rev = current_revision(vault, &c.path, &c.kind, &c.locator)?;
-    if c.revision != rev {
+    let accepted = accepted_revision(vault, &c.path, &c.kind, &c.locator)?;
+    if !accepted.matches(&c.revision) {
         return Err(AppError::domain(
             "stale_citation",
             "source changed; search again to find the current passage",

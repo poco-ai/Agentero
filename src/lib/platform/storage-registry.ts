@@ -10,8 +10,6 @@ export const STORAGE_KEYS = {
 	workspaceLayoutPrefix: "agentero.layout.workspace.v2::",
 	agentRoles: "agentero.agent-roles.v1",
 	agentModelPreference: "agentero-agent-model-pref",
-	agentCollaborationPreference: "agentero-agent-collaboration-pref",
-	agentCollaborationCatalog: "agentero-agent-collaboration-catalog",
 	agentModelFavorites: "agentero-agent-model-favorites",
 	agentModelCatalog: "agentero-agent-model-catalog",
 	agentAcpCommands: "agentero-agent-acp-commands",

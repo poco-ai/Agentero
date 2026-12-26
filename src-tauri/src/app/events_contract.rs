@@ -155,7 +155,6 @@ macro_rules! desktop_events {
             crate::app::events_contract::ElicitationRequestEvt,
             crate::app::events_contract::PermissionRequestEvt,
             crate::app::events_contract::AgentModelsEvt,
-            crate::app::events_contract::AgentCollaborationEvt,
             crate::app::events_contract::AgentEffortEvt,
             crate::app::events_contract::AgentFastModeEvt,
             crate::app::events_contract::AgentCommandsEvt,
