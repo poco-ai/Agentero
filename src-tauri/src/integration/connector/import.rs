@@ -6,8 +6,8 @@ use crate::core::fs::WriteOpts;
 use crate::features::paper::catalog::papers;
 use crate::features::paper::catalog::papers::is_internal_tag_name;
 use crate::features::paper::import::{
-    ensure_paper_assets_with_cookies, has_local_pdf, map_zotero_item_to_record,
-    normalize_parent_dir, write_paper_shell_opts, NoteShellMode,
+    ensure_paper_assets_with_cookies, find_existing_paper, has_local_pdf,
+    map_zotero_item_to_record, normalize_parent_dir, write_paper_shell_opts, NoteShellMode,
 };
 use crate::features::paper::zotero::ZOTERO_INTERNAL_TAG_PREFIX;
 use crate::features::translate::{free_mt_to_zh, looks_mostly_cjk};
@@ -91,7 +91,7 @@ pub async fn import_connector_item_with_cookies(
         PaperCommitOptions {
             vault,
             parent_dir,
-            dedupe: DedupePolicy::ByCatalogId,
+            dedupe: DedupePolicy::ByIdentifiers,
             assets: AssetsPolicy::Deferred,
             translate_abstract: false,
             note_mode,
@@ -178,7 +178,7 @@ pub async fn import_connector_item_remote_with_cookies(
         return Err(AppError::message("resolved metadata has empty id"));
     }
 
-    if let Ok(Some(existing)) = papers::get_by_id(&session.work_root, &id) {
+    if let Some(existing) = find_existing_paper(&session.work_root, &meta)? {
         return Ok(ConnectorImportResult {
             path: existing.path,
             id: existing.id,
@@ -709,7 +709,7 @@ async fn import_standalone_local(
         PaperCommitOptions {
             vault,
             parent_dir,
-            dedupe: DedupePolicy::ByCatalogId,
+            dedupe: DedupePolicy::ByIdentifiers,
             assets: AssetsPolicy::Deferred,
             translate_abstract: false,
             note_mode,
@@ -788,15 +788,15 @@ async fn import_standalone_remote(
     if id.is_empty() {
         return Err(AppError::message("resolved metadata has empty id"));
     }
-    if let Ok(Some(existing)) = papers::get_by_id(&session.work_root, &id) {
+    if let Some(existing) = find_existing_paper(&session.work_root, &meta)? {
         // Dedupe hit with a missing PDF: backfill the file both into the local
         // staging mirror and onto the remote vault, or the save is lost.
         let staging = session.work_root.join(&existing.path);
-        let pdf_path = staging.join(format!("{id}.pdf"));
+        let pdf_path = staging.join(format!("{}.pdf", existing.id));
         if !pdf_path.is_file() {
             fs::create_dir_all(&staging)?;
             fs::write(&pdf_path, bytes)?;
-            let remote_pdf = format!("{}/{id}.pdf", existing.path.trim_matches('/'));
+            let remote_pdf = format!("{}/{}.pdf", existing.path.trim_matches('/'), existing.id);
             session
                 .fs
                 .write(

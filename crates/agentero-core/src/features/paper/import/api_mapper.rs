@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::error::AppError;
 use crate::features::catalog::papers::{hide_arxiv_category_tag, PaperKind, PaperRecord, PaperTag};
 use crate::features::paper::util::str_field;
-use crate::features::scholar_api::identifiers::{doi_slug, strip_arxiv_version};
+use crate::features::scholar_api::identifiers::{doi_slug, regex_pmid, strip_arxiv_version};
 use crate::features::scholar_api::sources::translator::map_zotero_item;
 use crate::features::scholar_api::urls::{arxiv_canonical_urls, doi_landing_url};
 use crate::features::scholar_api::{ApiPaper, PaperIdentifiers, PaperUrls};
@@ -13,16 +13,37 @@ use crate::features::scholar_api::{ApiPaper, PaperIdentifiers, PaperUrls};
 use super::sources::venue_pdf_url;
 
 /// Convert a single API candidate into a `PaperRecord`, choosing an id and
-/// paper type from the available identifiers.
+/// paper type from the available single-work identifiers.
+///
+/// Only globally unique single-work identifiers (`arxiv_id`, `doi`, `pmid`)
+/// become bare canonical ids. Conference proceedings share an ISBN across
+/// every paper in the volume, so papers without a strong identifier fall back
+/// to a deterministic, Unicode-safe title slug via [`super::slug_from_stem`].
 pub fn api_paper_to_meta(paper: &ApiPaper) -> PaperRecord {
     let id = paper
         .identifiers
         .arxiv_id
-        .as_ref()
-        .map(|id| strip_arxiv_version(id))
-        .or_else(|| paper.identifiers.doi.clone().map(|d| doi_slug(&d)))
-        .or_else(|| paper.identifiers.isbn.clone())
-        .unwrap_or_else(|| citekey_fallback(&paper.authors, paper.year, &paper.title));
+        .as_deref()
+        .map(strip_arxiv_version)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            paper
+                .identifiers
+                .doi
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(doi_slug)
+        })
+        .or_else(|| {
+            paper
+                .identifiers
+                .pmid
+                .as_deref()
+                .and_then(regex_pmid)
+                .map(|p| format!("pmid-{p}"))
+        })
+        .unwrap_or_else(|| fallback_paper_id(&paper.authors, paper.year, &paper.title));
 
     let paper_type = if paper.identifiers.arxiv_id.is_some() {
         PaperKind::Arxiv
@@ -384,30 +405,19 @@ pub fn enrich_remote_urls(meta: &mut PaperRecord) {
     }
 }
 
-pub(crate) fn citekey_fallback(authors: &[String], year: Option<i32>, title: &str) -> String {
-    let author = authors
-        .first()
-        .map(|a| {
-            a.split_whitespace()
-                .last()
-                .unwrap_or("paper")
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect::<String>()
-                .to_lowercase()
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "paper".into());
-    let y = year.map(|y| y.to_string()).unwrap_or_else(|| "0000".into());
-    let word = title
-        .split_whitespace()
-        .next()
-        .unwrap_or("item")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect::<String>()
-        .to_lowercase();
-    format!("{author}{y}{word}")
+pub(crate) fn fallback_paper_id(authors: &[String], year: Option<i32>, title: &str) -> String {
+    let title = title.trim();
+    if !title.is_empty() {
+        return super::slug_from_stem(title);
+    }
+    let author = authors.first().map(|a| a.trim()).unwrap_or("");
+    let stem = match (author.is_empty(), year) {
+        (false, Some(y)) => format!("{author}-{y}"),
+        (false, None) => author.to_string(),
+        (true, Some(y)) => format!("paper-{y}"),
+        (true, None) => String::new(),
+    };
+    super::slug_from_stem(&stem)
 }
 
 #[cfg(test)]
@@ -459,9 +469,39 @@ mod tests {
         let by_doi = api_paper_to_meta(&api_paper("crossref", None));
         assert_eq!(by_doi.id, "10_1_attention");
 
+        let mut by_pmid = api_paper("pubmed", None);
+        by_pmid.identifiers.doi = None;
+        by_pmid.identifiers.pmid = Some("24297125".into());
+        assert_eq!(api_paper_to_meta(&by_pmid).id, "pmid-24297125");
+
         let mut no_identifier = api_paper("openalex", None);
         no_identifier.identifiers.doi = None;
-        assert_eq!(api_paper_to_meta(&no_identifier).id, "vaswani2017attention");
+        assert_eq!(
+            api_paper_to_meta(&no_identifier).id,
+            "Attention-Is-All-You-Need"
+        );
+
+        // Proceedings papers sharing an ISBN and CJK papers without DOIs get
+        // distinct, deterministic, Unicode-safe folder ids instead of colliding.
+        let mut proc_a = api_paper("translator", None);
+        proc_a.identifiers.doi = None;
+        proc_a.identifiers.isbn = Some("9781939133410".into());
+        proc_a.title = "Paper on Serverless Computing".into();
+        let mut proc_b = proc_a.clone();
+        proc_b.title = "Paper on File Systems".into();
+        assert_ne!(api_paper_to_meta(&proc_a).id, api_paper_to_meta(&proc_b).id);
+        assert_ne!(api_paper_to_meta(&proc_a).id, "9781939133410");
+
+        let mut zh_a = api_paper("translator", None);
+        zh_a.identifiers.doi = None;
+        zh_a.authors = vec!["张伟".into()];
+        zh_a.year = Some(2021);
+        zh_a.title = "基于深度学习的图像识别研究".into();
+        let mut zh_b = zh_a.clone();
+        zh_b.authors = vec!["李娜".into()];
+        zh_b.title = "知识图谱构建技术综述".into();
+        assert_eq!(api_paper_to_meta(&zh_a).id, "基于深度学习的图像识别研究");
+        assert_eq!(api_paper_to_meta(&zh_b).id, "知识图谱构建技术综述");
     }
 
     #[test]

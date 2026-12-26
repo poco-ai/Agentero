@@ -467,4 +467,25 @@ mod tests {
         assert_eq!(c.identifier, "1706.03762");
         assert_eq!(c.source, "arxiv");
     }
+
+    #[test]
+    fn preflight_does_not_reject_shared_proceedings_isbn() {
+        let vault = tempfile::tempdir().unwrap();
+        let mut existing = papers::PaperRecord::local_pdf(
+            "Paper-on-Serverless-Computing".into(),
+            "Paper on Serverless Computing".into(),
+        )
+        .at_path("papers/Paper-on-Serverless-Computing");
+        existing.isbn = Some("9781939133410".into());
+        papers::upsert_paper(vault.path(), &existing).unwrap();
+
+        let preflight = preflight_identifier_batch(
+            &["978-1-939133-41-0".to_string()],
+            vault.path(),
+            SkillBatchMode::Collect,
+            false,
+        );
+        assert!(preflight.skipped.is_empty());
+        assert_eq!(preflight.papers.len(), 1);
+    }
 }

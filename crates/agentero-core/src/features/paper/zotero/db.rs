@@ -771,63 +771,83 @@ fn note_blocks(item: &ReadItem, migrate_notes: bool) -> Vec<String> {
 }
 
 /// Skip real duplicates / re-runs by arXiv id, DOI, or normalized title.
+struct TitleDedupEntry {
+    path: String,
+    doi: Option<String>,
+    arxiv_id: Option<String>,
+    pmid: Option<String>,
+}
+
 /// Maps each key to the existing paper's vault-relative path (for note backfill).
 #[derive(Default)]
 struct Dedup {
     arxiv: HashMap<String, String>,
     doi: HashMap<String, String>,
-    title: HashMap<String, String>,
+    title: HashMap<String, Vec<TitleDedupEntry>>,
 }
 
 impl Dedup {
     fn from_catalog(vault: &Path) -> Self {
         let mut d = Dedup::default();
         for r in papers::list_all(vault).unwrap_or_default() {
-            if let Some(a) = r.arxiv_id.as_deref().filter(|s| !s.is_empty()) {
-                d.arxiv.insert(a.to_lowercase(), r.path.clone());
-            }
-            if let Some(x) = r.doi.as_deref().filter(|s| !s.is_empty()) {
-                d.doi.insert(x.to_lowercase(), r.path.clone());
-            }
-            let t = title_match_key(&r.title);
-            if !t.is_empty() {
-                d.title.insert(t, r.path.clone());
-            }
+            d.insert(&r, &r.path);
         }
         d
     }
 
     /// Vault-relative path of the already-present paper matching `meta`, if any.
     fn existing_path(&self, meta: &papers::PaperRecord) -> Option<String> {
-        if let Some(a) = meta.arxiv_id.as_deref().filter(|s| !s.is_empty()) {
-            if let Some(p) = self.arxiv.get(&a.to_lowercase()) {
+        use crate::features::paper::identity::{
+            normalized_arxiv_id, normalized_doi, strong_identifiers_agree,
+        };
+
+        if let Some(a) = meta.arxiv_id.as_deref().and_then(normalized_arxiv_id) {
+            if let Some(p) = self.arxiv.get(&a) {
                 return Some(p.clone());
             }
         }
-        if let Some(x) = meta.doi.as_deref().filter(|s| !s.is_empty()) {
-            if let Some(p) = self.doi.get(&x.to_lowercase()) {
+        if let Some(x) = meta.doi.as_deref().and_then(normalized_doi) {
+            if let Some(p) = self.doi.get(&x) {
                 return Some(p.clone());
             }
         }
         let t = title_match_key(&meta.title);
         if !t.is_empty() {
-            if let Some(p) = self.title.get(&t) {
-                return Some(p.clone());
+            if let Some(entries) = self.title.get(&t) {
+                if let Some(entry) = entries.iter().find(|e| {
+                    strong_identifiers_agree(
+                        e.doi.as_deref(),
+                        e.arxiv_id.as_deref(),
+                        e.pmid.as_deref(),
+                        meta.doi.as_deref(),
+                        meta.arxiv_id.as_deref(),
+                        meta.pmid.as_deref(),
+                    )
+                }) {
+                    return Some(entry.path.clone());
+                }
             }
         }
         None
     }
 
     fn insert(&mut self, meta: &papers::PaperRecord, path: &str) {
-        if let Some(a) = meta.arxiv_id.as_deref().filter(|s| !s.is_empty()) {
-            self.arxiv.insert(a.to_lowercase(), path.to_string());
+        use crate::features::paper::identity::{normalized_arxiv_id, normalized_doi};
+
+        if let Some(a) = meta.arxiv_id.as_deref().and_then(normalized_arxiv_id) {
+            self.arxiv.insert(a, path.to_string());
         }
-        if let Some(x) = meta.doi.as_deref().filter(|s| !s.is_empty()) {
-            self.doi.insert(x.to_lowercase(), path.to_string());
+        if let Some(x) = meta.doi.as_deref().and_then(normalized_doi) {
+            self.doi.insert(x, path.to_string());
         }
         let t = title_match_key(&meta.title);
         if !t.is_empty() {
-            self.title.insert(t, path.to_string());
+            self.title.entry(t).or_default().push(TitleDedupEntry {
+                path: path.to_string(),
+                doi: meta.doi.clone(),
+                arxiv_id: meta.arxiv_id.clone(),
+                pmid: meta.pmid.clone(),
+            });
         }
     }
 }

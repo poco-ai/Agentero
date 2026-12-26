@@ -13,6 +13,7 @@ use crate::features::import::{
     create_paper_folder, normalize_parent_dir, write_paper_shell_to_target, AssetDownloadResult,
     AssetProgressContext, NoteShellMode, OpenReviewPdfIssue,
 };
+use crate::features::paper::identity;
 use serde::Serialize;
 use std::fs;
 use std::path::Path;
@@ -30,15 +31,13 @@ pub enum CommitStatus {
 
 /// How to detect "this paper is already in the library" before writing.
 pub enum DedupePolicy {
-    /// Catalog has a row with the same `id` → `Deduped` (single-item entries).
-    ByCatalogId,
-    /// Catalog row shares a canonical id or identifier (arXiv ID, DOI, PMID,
-    /// ISBN), or — for a webpage entry — the canonical page URL → `Deduped`.
-    /// With `CopyPdf`, the local PDF is merged into the existing folder instead
-    /// of being discarded (Fix #406).
+    /// Catalog row represents the same scholarly work (strong identifier,
+    /// canonical work id, webpage canonical URL, ISBN + title, or bibliographic
+    /// title) → `Deduped`. With `CopyPdf`, the local PDF is merged into the
+    /// existing folder instead of being discarded (Fix #406).
     ByIdentifiers,
-    /// `{parent}/{id}` exists with NOTES.md, or catalog has that path →
-    /// `Skipped` (batch Bib/RIS compatibility).
+    /// Work already exists in the catalog, or `{parent}/{id}` holds an
+    /// unindexed `NOTES.md` on disk → `Skipped` (batch Bib/RIS compatibility).
     ByPathOrNotes,
     /// No dedupe; the path allocator still avoids folder collisions.
     None,
@@ -124,21 +123,8 @@ pub async fn paper_commit(
     }
 
     match opts.dedupe {
-        DedupePolicy::ByCatalogId => {
-            if let Ok(Some(existing)) = papers::get_by_id(vault, &meta.id) {
-                let existing = repair_existing_import_shell(vault, existing, &meta, &opts).await?;
-                let dir = vault.join(&existing.path);
-                return Ok(existing_result(
-                    CommitStatus::Deduped,
-                    existing,
-                    vault,
-                    &dir,
-                    opts.cache,
-                ));
-            }
-        }
         DedupePolicy::ByIdentifiers => {
-            if let Some(existing) = find_existing_by_identifiers(vault, &meta)? {
+            if let Some(existing) = find_existing_paper(vault, &meta)? {
                 if let AssetsPolicy::CopyPdf { src, .. } = &opts.assets {
                     return merge_pdf_into_existing(
                         vault, existing, src, &meta, opts.cache, opts.app,
@@ -157,30 +143,28 @@ pub async fn paper_commit(
             }
         }
         DedupePolicy::ByPathOrNotes => {
+            if let Some(existing) = find_existing_paper(vault, &meta)? {
+                let dir = vault.join(&existing.path);
+                return Ok(skipped_result(
+                    existing.path,
+                    existing.id,
+                    existing.title,
+                    vault,
+                    &dir,
+                    opts.cache,
+                ));
+            }
             let candidate = format!("{parent_rel}/{}", meta.id).replace('\\', "/");
             let dir = vault.join(&candidate);
+            // Skip disk-only paper folders (not yet indexed in catalog) without
+            // letting a conflicting catalog row at `{parent}/{id}` shadow a new paper.
             if dir.is_dir()
-                && (dir.join("NOTES.md").is_file()
-                    || papers::get_by_path(vault, &candidate)?.is_some())
+                && dir.join("NOTES.md").is_file()
+                && papers::get_by_path(vault, &candidate)?.is_none()
             {
-                let caps = opts
-                    .cache
-                    .map(|c| c.caps_for(vault, &candidate))
-                    .unwrap_or_else(|| probe_paper_caps(&dir));
-                return Ok(PaperCommitResult {
-                    status: CommitStatus::Skipped,
-                    path: candidate.clone(),
-                    id: meta.id,
-                    title: meta.title,
-                    paper_dir: dir.to_string_lossy().to_string(),
-                    pdf: caps.has_pdf(),
-                    tex: caps.has_tex,
-                    paper_md: caps.has_paper_md,
-                    asset_messages: Vec::new(),
-                    openreview_pdf_issue: None,
-                    assets_pending: false,
-                    preparation: PreparationPlan::empty(candidate),
-                });
+                return Ok(skipped_result(
+                    candidate, meta.id, meta.title, vault, &dir, opts.cache,
+                ));
             }
         }
         DedupePolicy::None => {}
@@ -358,6 +342,33 @@ fn existing_result(
     }
 }
 
+fn skipped_result(
+    path: String,
+    id: String,
+    title: String,
+    vault: &Path,
+    dir: &Path,
+    cache: Option<&CapsCache>,
+) -> PaperCommitResult {
+    let caps = cache
+        .map(|c| c.caps_for(vault, &path))
+        .unwrap_or_else(|| probe_paper_caps(dir));
+    PaperCommitResult {
+        status: CommitStatus::Skipped,
+        path: path.clone(),
+        id,
+        title,
+        paper_dir: dir.to_string_lossy().to_string(),
+        pdf: caps.has_pdf(),
+        tex: caps.has_tex,
+        paper_md: caps.has_paper_md,
+        asset_messages: Vec::new(),
+        openreview_pdf_issue: None,
+        assets_pending: false,
+        preparation: PreparationPlan::empty(path),
+    }
+}
+
 async fn repair_existing_import_shell(
     vault: &Path,
     mut existing: papers::PaperRecord,
@@ -506,50 +517,51 @@ fn backfill_existing_metadata(
     changed
 }
 
-/// First catalog row matching a canonical id or shared identifier of `meta`
-/// (arXiv ID, DOI, PMID, ISBN) — the cross-identifier lookup behind
-/// [`DedupePolicy::ByIdentifiers`].
-fn find_existing_by_identifiers(
+/// Locate an existing catalog entry representing the same scholarly work as `meta`.
+///
+/// Pure, read-only identity query shared by local `paper_commit`, remote vault
+/// import bridges, and the browser Connector:
+/// 1. Strong unique single-work identifiers (`arxiv_id`, `doi`, `pmid`).
+/// 2. Canonical work id recovery (only when `meta.id` is derived from a unique
+///    work identifier, never a shared proceedings ISBN or title/filename slug).
+/// 3. OpenReview forum URL, or canonical page URL for `PaperKind::Html`.
+/// 4. Container identifier (`isbn`, normalized) paired with normalized title,
+///    author compatibility, and strong-identifier agreement.
+/// 5. Bibliographic normalized title equality for records without a strong
+///    unique identifier (excluding webpages and unrecognized local PDF
+///    placeholders), catching both new title-slug entries and legacy entries
+///    stored under bare ISBNs or colliding citekeys.
+pub fn find_existing_paper(
     vault: &Path,
     meta: &papers::PaperRecord,
 ) -> Result<Option<papers::PaperRecord>, AppError> {
-    // Local PDF names are placeholders, never proof of scholarly identity.
-    // Keep id-based recovery for identifier imports with incomplete old rows.
-    let canonical_id = meta.paper_type != papers::PaperKind::Pdf
-        || meta
-            .arxiv_id
-            .as_deref()
-            .is_some_and(|id| super::slug_from_stem(id) == meta.id)
-        || meta
-            .doi
-            .as_deref()
-            .is_some_and(|doi| super::doi_slug(doi) == meta.id);
-    if canonical_id {
-        if let Some(existing) = papers::get_by_id(vault, &meta.id)? {
-            // The id slug folds `.` `/` and Windows-illegal characters to `_`,
-            // so a row found by id can describe a different paper
-            // (`10.1/a.b` vs `10.1/a_b`). Merge only when the strong
-            // identifiers agree; otherwise fall through to the identifier
-            // lookups (and then to a suffixed folder, which keeps both).
-            if identities_agree(&existing, meta) {
-                return Ok(Some(existing));
-            }
-        }
-    }
-    let lookups: [(&str, Option<&str>); 4] = [
+    let lookups: [(&str, Option<&str>); 3] = [
         ("arxiv_id", meta.arxiv_id.as_deref()),
         ("doi", meta.doi.as_deref()),
         ("pmid", meta.pmid.as_deref()),
-        ("isbn", meta.isbn.as_deref()),
     ];
     for (column, value) in lookups {
         let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
             continue;
         };
         if let Some(existing) = papers::find_by_identifier(vault, column, value)? {
-            return Ok(Some(existing));
+            if identity::records_identities_agree(&existing, meta) {
+                return Ok(Some(existing));
+            }
         }
     }
+
+    if identity::has_canonical_work_id(meta) {
+        // The id slug folds `.` `/` and Windows-illegal characters to `_`,
+        // so a row found by id can describe a different paper
+        // (`10.1/a.b` vs `10.1/a_b`). Merge only when strong identifiers agree.
+        for existing in papers::list_by_id(vault, &meta.id)? {
+            if identity::records_identities_agree(&existing, meta) {
+                return Ok(Some(existing));
+            }
+        }
+    }
+
     // A webpage entry has no scholarly identifier: its address is the
     // identity. Match the canonical page URL so an RSS / context-menu /
     // pasted-URL re-import lands on the entry it already created instead of
@@ -559,7 +571,12 @@ fn find_existing_by_identifiers(
         .as_deref()
         .and_then(super::sources::openreview::forum_url);
     if let Some((_, url)) = openreview_forum {
-        return papers::find_by_web_url(vault, url.as_str());
+        if let Some(existing) = papers::find_by_web_url(vault, url.as_str())? {
+            if identity::records_identities_agree(&existing, meta) {
+                return Ok(Some(existing));
+            }
+        }
+        return Ok(None);
     }
     if meta.paper_type == papers::PaperKind::Html {
         for url in [meta.source_url.as_deref(), meta.html_url.as_deref()]
@@ -567,54 +584,47 @@ fn find_existing_by_identifiers(
             .flatten()
         {
             if let Some(existing) = papers::find_by_web_url(vault, url)? {
+                if identity::records_identities_agree(&existing, meta) {
+                    return Ok(Some(existing));
+                }
+            }
+        }
+        return Ok(None);
+    }
+
+    if let Some(isbn) = meta.isbn.as_deref().and_then(identity::normalized_isbn) {
+        for existing in papers::list_by_isbn(vault, &isbn)? {
+            if identity::is_same_work_by_title(&existing, meta) {
                 return Ok(Some(existing));
             }
         }
     }
-    Ok(None)
-}
 
-/// True when the two rows can describe the same paper: every strong identifier
-/// both sides carry has to match after normalization. A missing identifier on
-/// either side is not a contradiction (older rows imported from BibTeX or a
-/// local PDF only carry some of them).
-fn identities_agree(existing: &papers::PaperRecord, incoming: &papers::PaperRecord) -> bool {
-    fn agrees(left: Option<&str>, right: Option<&str>) -> bool {
-        match (left, right) {
-            (Some(left), Some(right)) => identifier_key(left) == identifier_key(right),
-            _ => true,
+    // Unrecognized local PDF filename placeholders never dedupe by title;
+    // browser-saved standalone PDFs with a captured URL fall back to that URL.
+    if identity::is_local_placeholder(meta) {
+        if let Some(url) = meta.source_url.as_deref() {
+            if let Some(existing) = papers::find_by_web_url(vault, url)? {
+                if identity::records_identities_agree(&existing, meta) {
+                    return Ok(Some(existing));
+                }
+            }
+        }
+        return Ok(None);
+    }
+
+    if !identity::has_strong_work_identifier(meta) {
+        for existing in papers::list_by_normalized_title(vault, &meta.title)? {
+            if existing.paper_type != papers::PaperKind::Html
+                && !identity::is_local_placeholder(&existing)
+                && identity::is_same_work_by_title(&existing, meta)
+            {
+                return Ok(Some(existing));
+            }
         }
     }
-    agrees(existing.doi.as_deref(), incoming.doi.as_deref())
-        && agrees(existing.arxiv_id.as_deref(), incoming.arxiv_id.as_deref())
-}
 
-/// Compare identifiers independent of wrapper prefixes, case and arXiv version.
-fn identifier_key(raw: &str) -> String {
-    let trimmed = raw.trim().to_ascii_lowercase();
-    let bare = trimmed
-        .trim_start_matches("https://doi.org/")
-        .trim_start_matches("http://doi.org/")
-        .trim_start_matches("https://dx.doi.org/")
-        .trim_start_matches("http://dx.doi.org/")
-        .trim_start_matches("doi:")
-        .trim_start_matches("https://arxiv.org/abs/")
-        .trim_start_matches("http://arxiv.org/abs/")
-        .trim_start_matches("arxiv:")
-        .trim();
-    // `2501.00001v2` and `2501.00001` are the same arXiv record.
-    let without_version = match bare.rsplit_once('v') {
-        Some((base, version))
-            if !version.is_empty()
-                && version.chars().all(|c| c.is_ascii_digit())
-                && base.chars().any(|c| c.is_ascii_digit())
-                && !base.contains('/') =>
-        {
-            base
-        }
-        _ => bare,
-    };
-    without_version.to_string()
+    Ok(None)
 }
 
 /// Merge a freshly imported PDF into an existing catalog entry instead of
@@ -1103,6 +1113,170 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(created.status, CommitStatus::Created);
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    async fn commit_zotero_item(
+        vault: &Path,
+        dedupe: DedupePolicy,
+        item: &serde_json::Value,
+    ) -> PaperCommitResult {
+        paper_commit(
+            crate::features::import::map_zotero_item_to_record(item).unwrap(),
+            PaperCommitOptions {
+                vault,
+                parent_dir: "papers",
+                dedupe,
+                assets: AssetsPolicy::Deferred,
+                translate_abstract: false,
+                note_mode: NoteShellMode::TitleOnly,
+                fresh_timestamps: false,
+                cache: None,
+                app: None,
+                defer_parse_jobs: false,
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Two papers of one proceedings without DOIs, two with DOIs, two English
+    /// papers that used to collide on `wang2021deep`, and two Chinese papers
+    /// that used to collide on `paper2021`.
+    fn items_with_shared_ids() -> Vec<serde_json::Value> {
+        [
+            ("Paper on Serverless Computing", "Liu", "9781939133410", ""),
+            ("Paper on File Systems", "Chen", "9781939133410", ""),
+            ("Paper on Caching", "Ng", "9781450304641", "10.1145/1.1"),
+            ("Paper on Queries", "Roy", "9781450304641", "10.1145/1.2"),
+            ("Deep Learning for Traffic Forecasting", "Wang", "", ""),
+            ("Deep Hashing for Image Retrieval", "Wang", "", ""),
+            ("基于深度学习的图像识别研究", "张伟", "", ""),
+            ("知识图谱构建技术综述", "李娜", "", ""),
+        ]
+        .map(|(title, author, isbn, doi)| {
+            serde_json::json!({
+                "itemType": "conferencePaper",
+                "title": title,
+                "creators": [{"creatorType": "author", "lastName": author}],
+                "date": "2021",
+                "ISBN": isbn,
+                "DOI": doi,
+            })
+        })
+        .into()
+    }
+
+    #[tokio::test]
+    async fn papers_sharing_isbn_or_citekey_are_kept_and_deduped_across_policies() {
+        let items = items_with_shared_ids();
+        let policies: [(fn() -> DedupePolicy, CommitStatus); 2] = [
+            (|| DedupePolicy::ByPathOrNotes, CommitStatus::Skipped),
+            (|| DedupePolicy::ByIdentifiers, CommitStatus::Deduped),
+        ];
+
+        for (dedupe, repeat_status) in policies {
+            let vault = tmp_vault("shared-id");
+            for item in &items {
+                let res = commit_zotero_item(&vault, dedupe(), item).await;
+                assert_eq!(res.status, CommitStatus::Created, "{item}");
+                assert_eq!(res.title, item["title"].as_str().unwrap());
+            }
+            assert_eq!(papers::list_all(&vault).unwrap().len(), items.len());
+
+            // Importing the same items again dedupes/skips every one of them,
+            // including citekey-only and CJK papers under both policies.
+            for item in &items {
+                let res = commit_zotero_item(&vault, dedupe(), item).await;
+                assert_eq!(res.status, repeat_status, "{item}");
+                assert_eq!(res.title, item["title"].as_str().unwrap());
+            }
+
+            // Different case, punctuation, and hyphenated ISBN still match.
+            let mut variant = items[1].clone();
+            variant["title"] = "Paper on file systems.".into();
+            variant["ISBN"] = "978-1-939133-41-0".into();
+            let res = commit_zotero_item(&vault, dedupe(), &variant).await;
+            assert_eq!(res.status, repeat_status);
+
+            // Deleting the first proceedings paper leaves the rest unaffected.
+            let first = papers::list_by_normalized_title(&vault, "Paper on Serverless Computing")
+                .unwrap()
+                .pop()
+                .unwrap();
+            papers::delete_under_path(&vault, &first.path).unwrap();
+            fs::remove_dir_all(vault.join(&first.path)).unwrap();
+            for item in &items[1..] {
+                let res = commit_zotero_item(&vault, dedupe(), item).await;
+                assert_eq!(res.status, repeat_status, "{item}");
+            }
+
+            let _ = fs::remove_dir_all(&vault);
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_bare_isbn_and_citekey_entries_remain_compatible() {
+        let vault = tmp_vault("legacy-compat");
+        let items = items_with_shared_ids();
+
+        // Seed pre-refactor catalog rows holding bare ISBN and legacy citekeys.
+        for (legacy_id, item) in [
+            ("9781939133410", &items[0]),
+            ("wang2021deep", &items[4]),
+            ("paper2021", &items[6]),
+        ] {
+            let mut rec = crate::features::import::map_zotero_item_to_record(item).unwrap();
+            rec.id = legacy_id.into();
+            let path = format!("papers/{legacy_id}");
+            fs::create_dir_all(vault.join(&path)).unwrap();
+            fs::write(vault.join(&path).join("NOTES.md"), "# Legacy\n").unwrap();
+            papers::upsert_paper(&vault, &rec.at_path(&path)).unwrap();
+        }
+
+        // Re-importing the legacy papers hits their existing rows without renaming.
+        for (legacy_id, item) in [
+            ("9781939133410", &items[0]),
+            ("wang2021deep", &items[4]),
+            ("paper2021", &items[6]),
+        ] {
+            let res = commit_zotero_item(&vault, DedupePolicy::ByIdentifiers, item).await;
+            assert_eq!(res.status, CommitStatus::Deduped);
+            assert_eq!(res.id, legacy_id);
+        }
+
+        // Importing the sibling papers creates distinct entries cleanly.
+        for item in [&items[1], &items[5], &items[7]] {
+            let res = commit_zotero_item(&vault, DedupePolicy::ByIdentifiers, item).await;
+            assert_eq!(res.status, CommitStatus::Created, "{item}");
+        }
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[tokio::test]
+    async fn same_title_with_different_authors_or_dois_stays_distinct() {
+        let vault = tmp_vault("same-title-distinct");
+        let a = serde_json::json!({
+            "itemType": "conferencePaper",
+            "title": "Editorial",
+            "creators": [{"creatorType": "author", "firstName": "Alice", "lastName": "Smith"}],
+            "date": "2024",
+            "ISBN": "9781939133410",
+        });
+        let b = serde_json::json!({
+            "itemType": "conferencePaper",
+            "title": "Editorial",
+            "creators": [{"creatorType": "author", "firstName": "Bob", "lastName": "Jones"}],
+            "date": "2024",
+            "ISBN": "9781939133410",
+        });
+        let ra = commit_zotero_item(&vault, DedupePolicy::ByIdentifiers, &a).await;
+        let rb = commit_zotero_item(&vault, DedupePolicy::ByIdentifiers, &b).await;
+        assert_eq!(ra.status, CommitStatus::Created);
+        assert_eq!(rb.status, CommitStatus::Created);
+        assert_ne!(ra.path, rb.path);
 
         let _ = fs::remove_dir_all(&vault);
     }

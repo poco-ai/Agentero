@@ -85,7 +85,7 @@ pub fn strip_arxiv_version(id: &str) -> String {
         .trim_start_matches("arxiv:")
         .trim();
     if let Some(i) = s.rfind('v') {
-        if s[i + 1..].chars().all(|c| c.is_ascii_digit()) && i > 0 {
+        if i > 0 && !s[i + 1..].is_empty() && s[i + 1..].chars().all(|c| c.is_ascii_digit()) {
             return s[..i].to_string();
         }
     }
@@ -189,6 +189,86 @@ pub fn regex_ads(s: &str) -> Option<String> {
         return Some(t.to_string());
     }
     None
+}
+
+/// Normalize a raw DOI (URL wrapper, `doi:` prefix, case, whitespace) into a
+/// comparable lowercase bare key.
+pub fn normalized_doi(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let bare = trimmed
+        .strip_prefix("https://doi.org/")
+        .or_else(|| trimmed.strip_prefix("http://doi.org/"))
+        .or_else(|| trimmed.strip_prefix("https://dx.doi.org/"))
+        .or_else(|| trimmed.strip_prefix("http://dx.doi.org/"))
+        .or_else(|| trimmed.strip_prefix("doi:"))
+        .unwrap_or(&trimmed)
+        .trim();
+    (!bare.is_empty()).then(|| bare.to_string())
+}
+
+/// Normalize a raw arXiv identifier (URL wrapper, `arXiv:` prefix, case,
+/// `.pdf` suffix, version suffix) into a comparable lowercase bare key.
+pub fn normalized_arxiv_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let bare = trimmed
+        .strip_prefix("https://arxiv.org/abs/")
+        .or_else(|| trimmed.strip_prefix("http://arxiv.org/abs/"))
+        .or_else(|| trimmed.strip_prefix("https://arxiv.org/pdf/"))
+        .or_else(|| trimmed.strip_prefix("http://arxiv.org/pdf/"))
+        .or_else(|| trimmed.strip_prefix("arxiv:"))
+        .unwrap_or(&trimmed)
+        .trim()
+        .trim_end_matches(".pdf");
+    let bare = strip_arxiv_version(bare);
+    (!bare.is_empty()).then_some(bare)
+}
+
+/// Normalize a raw PubMed ID (`PMID:` prefix, case, whitespace).
+pub fn normalized_pmid(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let bare = trimmed.strip_prefix("pmid:").unwrap_or(&trimmed).trim();
+    (!bare.is_empty()).then(|| bare.to_string())
+}
+
+/// Normalize an ISBN for equality checks: valid ISBN-10/ISBN-13 strip
+/// formatting (`978-1-939133-41-0` → `9781939133410`); non-standard raw
+/// strings fall back to uppercase with hyphens and whitespace removed.
+pub fn normalized_isbn(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(isbn) = clean_isbn(trimmed) {
+        return Some(isbn);
+    }
+    let compact: String = trimmed
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .flat_map(|c| c.to_uppercase())
+        .collect();
+    (!compact.is_empty()).then_some(compact)
+}
+
+/// True when every strong single-work identifier (`doi`, `arxiv_id`, `pmid`)
+/// carried by BOTH sides agrees after normalization. A missing identifier on
+/// either side is not a contradiction.
+pub fn strong_identifiers_agree(
+    a_doi: Option<&str>,
+    a_arxiv: Option<&str>,
+    a_pmid: Option<&str>,
+    b_doi: Option<&str>,
+    b_arxiv: Option<&str>,
+    b_pmid: Option<&str>,
+) -> bool {
+    fn agrees(left: Option<&str>, right: Option<&str>, norm: fn(&str) -> Option<String>) -> bool {
+        match (left.and_then(norm), right.and_then(norm)) {
+            (Some(l), Some(r)) => l == r,
+            _ => true,
+        }
+    }
+    agrees(a_doi, b_doi, normalized_doi)
+        && agrees(a_arxiv, b_arxiv, normalized_arxiv_id)
+        && agrees(a_pmid, b_pmid, normalized_pmid)
 }
 
 #[cfg(test)]

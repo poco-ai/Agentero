@@ -165,7 +165,7 @@ pub async fn import_page(args: ImportPageArgs<'_>) -> Result<PaperCommitResult, 
         PaperCommitOptions {
             vault: args.vault,
             parent_dir: args.parent_dir,
-            dedupe: DedupePolicy::ByCatalogId,
+            dedupe: DedupePolicy::ByIdentifiers,
             assets: AssetsPolicy::SyncDownload {
                 cookies: None,
                 progress: args.progress,

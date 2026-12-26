@@ -105,8 +105,10 @@ impl PaperResolver for IsbnResolver {
     fn kind(&self) -> &'static str {
         ISBN
     }
+    /// ISBN identifies a volume or proceedings rather than a single paper, so
+    /// batch preflight must not reject it before the title is resolved.
     fn catalog_column(&self) -> Option<&'static str> {
-        Some("isbn")
+        None
     }
     fn extract(&self, text: &str) -> Option<ResolvedIdentifier> {
         clean_isbn(text).map(|value| ResolvedIdentifier {
@@ -208,7 +210,8 @@ mod tests {
 
     #[test]
     fn catalog_columns_match_kinds() {
-        // ADS bibcode reuses the primary `id` column; URL has no column.
+        // ADS bibcode reuses the primary `id` column; URL and ISBN have no
+        // unique single-paper preflight column (proceedings share an ISBN).
         let cols: Vec<(&str, Option<&'static str>)> = TABLE
             .iter()
             .map(|r| (r.kind(), r.catalog_column()))
@@ -219,7 +222,7 @@ mod tests {
                 (URL, None),
                 (DOI, Some("doi")),
                 (ARXIV, Some("arxiv_id")),
-                (ISBN, Some("isbn")),
+                (ISBN, None),
                 (PMID, Some("pmid")),
                 (ADS, Some("id")),
             ]

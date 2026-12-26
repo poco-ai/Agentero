@@ -612,20 +612,27 @@ pub fn parse_tag_spec(raw: &str) -> Result<PaperTag, AppError> {
     Ok(PaperTag::new(value))
 }
 
-/// Find a paper by one of its canonical identifier columns.
-/// `column` must be one of: `arxiv_id`, `doi`, `isbn`, `pmid`, `id`.
+/// Find a paper by one of its unique single-work identifier columns.
+/// `column` must be one of: `arxiv_id`, `doi`, `pmid`, `id`.
+///
+/// ISBN is intentionally excluded: conference proceedings share one ISBN across
+/// many papers; use [`list_by_isbn`] and compare work identity instead.
 pub fn find_by_identifier(
     vault_root: &Path,
     column: &str,
     value: &str,
 ) -> Result<Option<PaperRecord>, AppError> {
-    let allowed = ["arxiv_id", "doi", "isbn", "pmid", "id"];
+    let allowed = ["arxiv_id", "doi", "pmid", "id"];
     if !allowed.contains(&column) {
         return Err(AppError::message(format!(
             "invalid identifier column: {column}"
         )));
     }
-    let sql = format!(
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let exact_sql = format!(
         r#"
         SELECT {PAPER_COLUMNS}
         FROM papers
@@ -635,12 +642,105 @@ pub fn find_by_identifier(
         "#
     );
     with_catalog(vault_root, |conn| {
-        let mut stmt = conn.prepare(&sql).map_err(AppError::from)?;
-        let row = stmt
+        let mut stmt = conn.prepare(&exact_sql).map_err(AppError::from)?;
+        if let Some(row) = stmt
             .query_row(params![value], map_row)
             .optional()
+            .map_err(AppError::from)?
+        {
+            return Ok(Some(row));
+        }
+        let norm: fn(&str) -> Option<String> = match column {
+            "arxiv_id" => crate::features::paper::identity::normalized_arxiv_id,
+            "doi" => crate::features::paper::identity::normalized_doi,
+            "pmid" => crate::features::paper::identity::normalized_pmid,
+            _ => return Ok(None),
+        };
+        let Some(target) = norm(value) else {
+            return Ok(None);
+        };
+        let scan_sql = format!(
+            "SELECT path, {column} FROM papers WHERE {column} IS NOT NULL ORDER BY path ASC"
+        );
+        let mut stmt = conn.prepare(&scan_sql).map_err(AppError::from)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(AppError::from)?;
-        Ok(row)
+        for row in rows {
+            let (path, raw) = row.map_err(AppError::from)?;
+            if norm(&raw).as_deref() == Some(target.as_str()) {
+                return get_conn(conn, &path);
+            }
+        }
+        Ok(None)
+    })
+}
+
+/// Pure read-only lookup of all catalog rows matching a normalized ISBN.
+/// Uses the `idx_papers_isbn` index (`WHERE isbn IS NOT NULL`) and loads full
+/// records only for matching rows.
+pub fn list_by_isbn(vault_root: &Path, isbn: &str) -> Result<Vec<PaperRecord>, AppError> {
+    use crate::features::paper::identity::normalized_isbn;
+
+    let Some(target) = normalized_isbn(isbn) else {
+        return Ok(Vec::new());
+    };
+    with_catalog(vault_root, |conn| {
+        let mut stmt = conn
+            .prepare("SELECT path, isbn FROM papers WHERE isbn IS NOT NULL ORDER BY path ASC")
+            .map_err(AppError::from)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(AppError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, raw) = row.map_err(AppError::from)?;
+            if normalized_isbn(&raw).as_deref() == Some(target.as_str()) {
+                if let Some(record) = get_conn(conn, &path)? {
+                    out.push(record);
+                }
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Pure read-only lookup of catalog rows whose title normalizes to the same
+/// key as `title` (case- and punctuation-insensitive, Unicode-aware). Scans
+/// only `(path, title)` and materializes full records exclusively for matches.
+pub fn list_by_normalized_title(
+    vault_root: &Path,
+    title: &str,
+) -> Result<Vec<PaperRecord>, AppError> {
+    use crate::features::paper::identity::title_similarity_key;
+
+    let target = title_similarity_key(title);
+    if target.is_empty() {
+        return Ok(Vec::new());
+    }
+    with_catalog(vault_root, |conn| {
+        let mut stmt = conn
+            .prepare("SELECT path, title FROM papers WHERE title != '' ORDER BY path ASC")
+            .map_err(AppError::from)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(AppError::from)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, raw) = row.map_err(AppError::from)?;
+            if title_similarity_key(&raw) == target {
+                if let Some(record) = get_conn(conn, &path)? {
+                    out.push(record);
+                }
+            }
+        }
+        Ok(out)
     })
 }
 
@@ -3081,8 +3181,37 @@ mod tests {
             row.zotero_last_synced.as_deref(),
             Some("2024-01-01T00:00:00Z")
         );
+        // Normalized DOI fallback matches case and URL wrappers.
+        let norm_row = find_by_identifier(&dir, "doi", "https://doi.org/10.1/Z")
+            .unwrap()
+            .unwrap();
+        assert_eq!(norm_row.path, "papers/z");
+        // ISBN is not a unique single-paper column; callers must use `list_by_isbn`.
+        assert!(find_by_identifier(&dir, "isbn", "9781939133410").is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_by_isbn_and_normalized_title_are_pure_and_normalized() {
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path();
+        let mut a = PaperRecord::local_pdf("p1".into(), "Paper on Serverless Computing".into())
+            .at_path("papers/p1");
+        a.isbn = Some("978-1-939133-41-0".into());
+        let mut b = PaperRecord::local_pdf("p2".into(), "Paper on File Systems".into())
+            .at_path("papers/p2");
+        b.isbn = Some("9781939133410".into());
+        upsert_paper(root, &a).unwrap();
+        upsert_paper(root, &b).unwrap();
+
+        let by_isbn = list_by_isbn(root, "9781939133410").unwrap();
+        assert_eq!(by_isbn.len(), 2);
+
+        let by_title = list_by_normalized_title(root, "paper on file systems.").unwrap();
+        assert_eq!(by_title.len(), 1);
+        assert_eq!(by_title[0].path, "papers/p2");
+        assert!(list_by_normalized_title(root, "...").unwrap().is_empty());
     }
 
     #[test]

@@ -1161,13 +1161,16 @@ fn same_work_ids(
     other_doi: Option<&str>,
     other_arxiv: Option<&str>,
 ) -> bool {
+    use crate::features::paper::identity::{normalized_arxiv_id, normalized_doi};
+
     let doi = doi
-        .filter(|d| nonempty(d))
-        .zip(other_doi.filter(|d| nonempty(d)))
-        .map(|(a, b)| a.trim().eq_ignore_ascii_case(b.trim()));
+        .and_then(normalized_doi)
+        .zip(other_doi.and_then(normalized_doi))
+        .map(|(a, b)| a == b);
     let arxiv = arxiv
-        .zip(other_arxiv)
-        .map(|(a, b)| a.eq_ignore_ascii_case(b));
+        .and_then(normalized_arxiv_id)
+        .zip(other_arxiv.and_then(normalized_arxiv_id))
+        .map(|(a, b)| a == b);
     doi != Some(false) && arxiv != Some(false) && (doi == Some(true) || arxiv == Some(true))
 }
 
