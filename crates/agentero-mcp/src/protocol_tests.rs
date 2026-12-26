@@ -312,3 +312,169 @@ fn search_uses_the_blocking_pool_without_stalling_the_runtime() {
         assert_eq!(search.await.unwrap()["items"].as_array().unwrap().len(), 1);
     });
 }
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn tiny_pdf(text: &str) -> Vec<u8> {
+    let content = format!("BT /F1 12 Tf 20 60 Td ({text}) Tj ET\n");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{content}endstream", content.len()),
+    ];
+    let mut out = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{body}\nendobj\n", i + 1));
+    }
+    let xref_at = out.len();
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in &offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[tokio::test]
+async fn paper_render_and_regions_round_trip_over_mcp() {
+    use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+
+    let vault = tempfile::tempdir().unwrap();
+    let paper_dir = vault.path().join("papers/alpha");
+    fs::create_dir_all(paper_dir.join("source")).unwrap();
+    fs::write(paper_dir.join("alpha.pdf"), tiny_pdf("Figure 1: Overview")).unwrap();
+    fs::write(
+        paper_dir.join("source/layout.json"),
+        r#"{
+          "schemaVersion": 3,
+          "source": {"mode": "embedpdf-layout", "generatedAt": "test"},
+          "regions": [
+            {"id":"fig-1","pageIndex":0,"readingOrder":0,"kind":"image","score":0.95,"bbox":{"x":0.1,"y":0.12,"w":0.8,"h":0.42},"title":"Figure 1: Architecture"}
+          ]
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        paper_dir.join("source/layout-index.json"),
+        r#"{
+          "schemaVersion": 1,
+          "source": {"mode": "sidebar", "from": "layout.json", "generatedAt": "test", "minScore": 0.3},
+          "items": [
+            {"id":"fig-1","stableKey":"a","kind":"image","section":"figure","page":1,"pageIndex":0,"bbox":{"x":0.1,"y":0.12,"w":0.8,"h":0.42},"score":0.95,"title":"Figure 1: Architecture","layoutRegionId":"fig-1"}
+          ]
+        }"#,
+    )
+    .unwrap();
+    let row = PaperRecord::local_pdf("alpha".into(), "Alpha Title".into()).at_path("papers/alpha");
+    papers::upsert_paper(vault.path(), &row).unwrap();
+
+    let ctrl = Arc::new(McpController::new());
+    ctrl.set_vault(Some(vault.path().to_string_lossy().into_owned()));
+    let (server_io, client_io) = tokio::io::duplex(262_144);
+    let backend = ctrl.clone();
+    let task =
+        tokio::spawn(async move { ResearchServer::new(backend).serve(server_io).await.unwrap() });
+    let mut client = ().serve(client_io).await.unwrap();
+    let mut server = task.await.unwrap();
+
+    // Default host lacks full_text grant: paper_render must fail with full_text_required.
+    let denied_render = call(
+        &client,
+        "paper_render",
+        json!({"paper": "alpha", "page": 1}),
+    )
+    .await;
+    assert_eq!(denied_render.is_error, Some(true));
+    let denied_text = serde_json::to_value(&denied_render.content).unwrap();
+    assert!(denied_text.to_string().contains("full_text_required"));
+
+    // Grant full_text permissions.
+    ctrl.set_host(Arc::new(Writer));
+
+    // paper_regions automatically backfills PNG crop under images/figures/ and exposes image + caption.
+    let regions = call(
+        &client,
+        "paper_regions",
+        json!({"paper": "alpha", "kind": ["figure"]}),
+    )
+    .await;
+    assert_ne!(regions.is_error, Some(true));
+    let reg_item = &regions.structured_content.as_ref().unwrap()["items"][0];
+    assert_eq!(reg_item["region"], "fig-1");
+    assert_eq!(reg_item["image"], "papers/alpha/images/figures/fig-1.png");
+    assert_eq!(reg_item["caption"], "Figure 1: Architecture");
+    assert!(fs::read(paper_dir.join("images/figures/fig-1.png"))
+        .unwrap()
+        .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+
+    // paper_render by region strips data_base64 from structured metadata and attaches native image/png block.
+    let rendered = call(
+        &client,
+        "paper_render",
+        json!({"paper": "alpha", "region": "fig-1", "padding": 0.01}),
+    )
+    .await;
+    assert_ne!(rendered.is_error, Some(true));
+    let meta = rendered.structured_content.as_ref().unwrap();
+    assert_eq!(meta["paper"], "papers/alpha");
+    assert_eq!(meta["pdf"], "papers/alpha/alpha.pdf");
+    assert_eq!(meta["pdf_link"], "papers/alpha/alpha.pdf#page=1");
+    assert_eq!(meta["region"], "fig-1");
+    assert_eq!(meta["kind"], "image");
+    assert_eq!(meta["title"], "Figure 1: Architecture");
+    assert!(meta.get("data_base64").is_none());
+    let blocks = serde_json::to_value(&rendered.content).unwrap();
+    let img_block = blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["type"] == "image")
+        .expect("native image content block");
+    assert_eq!(img_block["mimeType"], "image/png");
+    let png = BASE64.decode(img_block["data"].as_str().unwrap()).unwrap();
+    assert!(png.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+
+    // paper_render by page + box + padding returns native image block.
+    let cropped = call(
+        &client,
+        "paper_render",
+        json!({"paper": "alpha", "page": 1, "box": [0.1, 0.2, 0.5, 0.4], "padding": 0.02}),
+    )
+    .await;
+    assert_ne!(cropped.is_error, Some(true));
+    let crop_blocks = serde_json::to_value(&cropped.content).unwrap();
+    assert!(crop_blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|b| b["type"] == "image" && b["mimeType"] == "image/png"));
+
+    // Invalid parameter combinations are rejected as invalid params.
+    for invalid_args in [
+        json!({"paper": "alpha", "region": "fig-1", "page": 1}),
+        json!({"paper": "alpha", "region": "fig-1", "box": [0.1, 0.1, 0.5, 0.5]}),
+        json!({"paper": "alpha", "page": 1, "box": [1.5, 0.1, 0.2, 0.2]}),
+        json!({"paper": "alpha"}),
+    ] {
+        let err = client
+            .call_tool(
+                CallToolRequestParams::new("paper_render")
+                    .with_arguments(invalid_args.as_object().unwrap().clone()),
+            )
+            .await;
+        assert!(err.is_err(), "expected invalid_params for {invalid_args}");
+    }
+
+    client.close().await.unwrap();
+    server.close().await.unwrap();
+}

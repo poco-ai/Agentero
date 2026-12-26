@@ -1029,3 +1029,178 @@ fn paper_export_folder_scopes_text_styles_and_preflight() {
     assert_eq!(empty["count"].as_u64().unwrap(), 0);
     assert_eq!(empty["content"], "");
 }
+
+#[test]
+fn paper_regions_backfill_and_paper_render_fallback() {
+    let tmp = tempdir().unwrap();
+    let vault = tmp.path().join("v");
+    let home = create_vault(&vault);
+
+    let paper_dir = vault.join("papers/demo");
+    fs::create_dir_all(paper_dir.join("source")).unwrap();
+    seed_paper(&vault, "papers/demo", "demo", "Demo Paper");
+    fs::write(
+        paper_dir.join("demo.pdf"),
+        tiny_pdf_pages(&["Figure 1 Architecture", "Table 1 Results"]),
+    )
+    .unwrap();
+    fs::write(
+        paper_dir.join("source/layout.json"),
+        r#"{
+          "schemaVersion": 3,
+          "source": {"mode": "embedpdf-layout", "generatedAt": "test"},
+          "regions": [
+            {"id":"fig-1","pageIndex":0,"readingOrder":0,"kind":"image","score":0.95,"bbox":{"x":0.1,"y":0.15,"w":0.8,"h":0.45},"title":"Figure 1: Pipeline"}
+          ]
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        paper_dir.join("source/layout-index.json"),
+        r#"{
+          "schemaVersion": 1,
+          "source": {"mode": "sidebar", "from": "layout.json", "generatedAt": "test", "minScore": 0.3},
+          "items": [
+            {"id":"fig-1","stableKey":"a","kind":"image","section":"figure","page":1,"pageIndex":0,"bbox":{"x":0.1,"y":0.15,"w":0.8,"h":0.45},"score":0.95,"title":"Figure 1: Pipeline","layoutRegionId":"fig-1"}
+          ]
+        }"#,
+    )
+    .unwrap();
+
+    // paper regions automatically backfills PNG under images/figures/ and exposes image + caption.
+    let regions = ok(&vault, &["paper", "regions", "demo", "--kind", "figure"]);
+    let first = &regions["items"][0];
+    assert_eq!(first["region"], "fig-1");
+    assert_eq!(first["image"], "papers/demo/images/figures/fig-1.png");
+    assert_eq!(first["caption"], "Figure 1: Pipeline");
+    assert!(fs::read(paper_dir.join("images/figures/fig-1.png"))
+        .unwrap()
+        .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+
+    // paper render by region writes PNG to --output and omits data_base64 from JSON.
+    let out_fig = tmp.path().join("exports/demo-fig1.png");
+    let rendered = ok(
+        &vault,
+        &[
+            "paper",
+            "render",
+            "demo",
+            "--region",
+            "fig-1",
+            "--padding",
+            "0.01",
+            "--output",
+            out_fig.to_str().unwrap(),
+        ],
+    );
+    assert!(rendered.get("data_base64").is_none());
+    assert_eq!(rendered["output"], out_fig.to_str().unwrap());
+    assert_eq!(rendered["region"], "fig-1");
+    assert_eq!(rendered["pdf_link"], "papers/demo/demo.pdf#page=1");
+    assert!(rendered["cite"]
+        .as_str()
+        .unwrap()
+        .starts_with("agentero://cite/"));
+    assert!(fs::read(&out_fig)
+        .unwrap()
+        .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+
+    // paper render by page + normalized box writes cropped PNG for page 2.
+    let out_p2 = tmp.path().join("exports/page2-crop.png");
+    let cropped = ok(
+        &vault,
+        &[
+            "paper",
+            "render",
+            "demo",
+            "--page",
+            "2",
+            "--box",
+            "0.05,0.1,0.9,0.5",
+            "--output",
+            out_p2.to_str().unwrap(),
+        ],
+    );
+    assert!(cropped.get("data_base64").is_none());
+    assert_eq!(cropped["page"], 2);
+    assert_eq!(cropped["page_count"], 2);
+    assert!(fs::read(&out_p2)
+        .unwrap()
+        .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+
+    // Without --output, --json returns data_base64 while --text omits raw base64 noise.
+    let inline = ok(&vault, &["paper", "render", "demo", "--page", "1"]);
+    assert!(inline["data_base64"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
+    let text_out = agentero()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .args([
+            "--text",
+            "--no-input",
+            "--vault",
+            vault.to_str().unwrap(),
+            "paper",
+            "render",
+            "demo",
+            "--page",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(text_out.status.success());
+    let text_stdout = String::from_utf8_lossy(&text_out.stdout);
+    assert!(text_stdout.contains("papers/demo/demo.pdf#page=1"));
+    assert!(!text_stdout.contains("data_base64"));
+
+    // Validation errors fail cleanly.
+    assert_eq!(
+        fail(
+            &vault,
+            &["paper", "render", "demo", "--region", "fig-1", "--page", "1"]
+        )["error"]["code"],
+        "usage"
+    );
+    assert_eq!(
+        fail(
+            &vault,
+            &[
+                "paper",
+                "render",
+                "demo",
+                "--region",
+                "fig-1",
+                "--box",
+                "0.1,0.1,0.5,0.5"
+            ]
+        )["error"]["code"],
+        "usage"
+    );
+    assert_eq!(
+        fail(
+            &vault,
+            &[
+                "paper",
+                "render",
+                "demo",
+                "--page",
+                "1",
+                "--box",
+                "1.5,0.1,0.2,0.2"
+            ]
+        )["error"]["code"],
+        "usage"
+    );
+    assert_eq!(
+        fail(
+            &vault,
+            &["paper", "render", "demo", "--page", "1", "--output", ""]
+        )["error"]["code"],
+        "usage"
+    );
+    assert_eq!(
+        fail(&vault, &["paper", "render", "demo", "--page", "99"])["error"]["code"],
+        "page_out_of_range"
+    );
+}
