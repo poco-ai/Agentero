@@ -121,8 +121,7 @@ pub(crate) fn pull(
                     report.conflicts.push(SyncConflict {
                         paper_path: record.path.clone(),
                         title: record.title.clone(),
-                        reason: "both Zotero notes and NOTES.md changed since last sync"
-                            .to_string(),
+                        reason: "both_notes_modified".to_string(),
                     });
                 } else if notes_path.is_file() && append_markdown_blocks(&notes_path, &fresh_notes)
                 {
