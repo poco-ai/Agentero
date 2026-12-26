@@ -1,0 +1,81 @@
+crates/agentero-core/src/features/markdown/wiki/index.rs
+  s_14201208ed35f7::t_9a8a3c979085ea 1946-1981,1983
+  s_14201208ed35f7::t_572b1004b92320 1461-1469,1472-1476
+  s_14201208ed35f7::t_16d9791f75d368 1982
+src/lib/vault/index.ts
+  s_14201208ed35f7::t_f0c4cb37d1003b 6,8-9,14-16,18
+src-tauri/src/integration/remote/commands.rs
+  s_14201208ed35f7::t_555b9f99306823 1050-1055,1057-1073,1083
+  s_14201208ed35f7::t_789864365bbd49 597-608,610-620,851-874,878,880
+  s_14201208ed35f7::t_a0235ae9ac9f29 999-1049,1056,1074-1082,1084-1085
+  s_14201208ed35f7::t_d1298b11437fe0 609
+src/lib/workspace/tabs/resources.ts
+  s_14201208ed35f7::t_5e1468416f955f 46,48,312-321,323-330,335,344-345,417,437,473-474,526-527,569
+  s_14201208ed35f7::t_c2cbd0cf5e7952 322
+src/lib/vault/tree.ts
+  s_14201208ed35f7::t_9533be222d0248 6,199
+test/paper-cold-restore.test.ts
+  s_14201208ed35f7::t_945d3cba87578d 1-8,10-32,34-51,53-93,106-139
+  s_14201208ed35f7::t_c875aa674d9039 94-105
+  s_14201208ed35f7::t_7e375403650981 33
+  s_14201208ed35f7::t_b0d97c538567ce 9,52
+src/lib/vault/paper-folders.ts
+  s_14201208ed35f7::t_8479fd6b08f326 1-2,10,203-207,210-211,319,321-323
+src/lib/vault/path-kinds.ts
+  s_14201208ed35f7::t_0fab92c965384e 63-72
+src/lib/vault/fs.ts
+  s_14201208ed35f7::t_d05e8359d50843 1,4,21,23-46,48-55,58-102,112-122,125,145-157,159,312-375
+  s_14201208ed35f7::t_1168b9651c0b14 376
+test/paper-metadata.test.ts
+  s_14201208ed35f7::t_7015a957c067ed 90-106
+test/vault-fs-paths.test.ts
+  s_14201208ed35f7::t_0a52e2a1142d97 4,13-15,18,20,24-28,32-33,41-46,49-54,60,65,76,82-158
+src/components/editor/embeds/wiki-attachment-embed.tsx
+  s_14201208ed35f7::t_b0326256b7d3e9 21,184,244,277
+src/lib/workspace/actions/tex-actions.ts
+  s_14201208ed35f7::t_57b8b2f4ee88a0 65,313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e36e7ae42b63a12ae8cc1b384364caab6bba95c6",
+  "prompts": {},
+  "sessions": {
+    "s_14201208ed35f7": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "88aa2d56-0c67-48ec-86ac-95e389ff5ec3",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a52e2a1142d97": 2,
+    "t_0fab92c965384e": 2,
+    "t_555b9f99306823": 2,
+    "t_572b1004b92320": 2,
+    "t_5958cf8baddd8c": 2,
+    "t_5e1468416f955f": 2,
+    "t_62740b92f8ec8e": 2,
+    "t_7015a957c067ed": 2,
+    "t_789864365bbd49": 2,
+    "t_7b6e43c6ba7455": 2,
+    "t_7e375403650981": 2,
+    "t_8479fd6b08f326": 2,
+    "t_945d3cba87578d": 2,
+    "t_9533be222d0248": 2,
+    "t_97a291769cd2d7": 2,
+    "t_9a8a3c979085ea": 2,
+    "t_a0235ae9ac9f29": 2,
+    "t_a4e8c19ee1799d": 2,
+    "t_b2f11c04d35e8c": 2,
+    "t_b9898b463d7463": 2,
+    "t_bbe57071a74275": 2,
+    "t_c2cbd0cf5e7952": 2,
+    "t_c875aa674d9039": 2,
+    "t_d05e8359d50843": 2,
+    "t_dbada369cfe259": 2,
+    "t_f0c4cb37d1003b": 2
+  }
+}
