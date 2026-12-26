@@ -4,6 +4,7 @@ import {
 	type GraphDepth,
 	type GraphEdge,
 	type GraphFilters,
+	type GraphGhostNode,
 	type GraphNode,
 	type GraphScope,
 	type NodeRelationships,
@@ -216,6 +217,15 @@ export function formatCompactCount(count: number): string {
 	return String(count);
 }
 
+/** Total distinct library papers connected to an unimported ghost node. */
+export function ghostLinkCount(node: GraphGhostNode): number {
+	const refs = node.coCitedBy ?? [];
+	const citers = node.citesLibrary ?? [];
+	if (citers.length === 0) return refs.length;
+	if (refs.length === 0) return citers.length;
+	return new Set([...refs, ...citers]).size;
+}
+
 /** Check whether any filter or search differs from defaults. */
 export function hasNonDefaultFilters(
 	filters: GraphFilters,
@@ -226,6 +236,9 @@ export function hasNonDefaultFilters(
 		filters.showNotes !== DEFAULT_GRAPH_FILTERS.showNotes ||
 		filters.showPapers !== DEFAULT_GRAPH_FILTERS.showPapers ||
 		filters.showGhosts !== DEFAULT_GRAPH_FILTERS.showGhosts ||
+		filters.showReferencedGhosts !==
+			DEFAULT_GRAPH_FILTERS.showReferencedGhosts ||
+		filters.showCitingGhosts !== DEFAULT_GRAPH_FILTERS.showCitingGhosts ||
 		filters.expandPaperNotes !== DEFAULT_GRAPH_FILTERS.expandPaperNotes ||
 		filters.showWikilinks !== DEFAULT_GRAPH_FILTERS.showWikilinks ||
 		filters.showCitations !== DEFAULT_GRAPH_FILTERS.showCitations ||
@@ -326,7 +339,16 @@ export function computeActiveGraph(
 	for (const node of snapshot.nodes) {
 		if (node.kind === "note" && !filters.showNotes) continue;
 		if (node.kind === "paper" && !filters.showPapers) continue;
-		if (node.kind === "ghost" && !filters.showGhosts) continue;
+		if (node.kind === "ghost") {
+			if (!filters.showGhosts) continue;
+			const dir = node.direction ?? "referenced";
+			const matchRef =
+				filters.showReferencedGhosts &&
+				(dir === "referenced" || dir === "both");
+			const matchCiting =
+				filters.showCitingGhosts && (dir === "citing" || dir === "both");
+			if (!matchRef && !matchCiting) continue;
+		}
 		if (node.kind === "paper_note" && !filters.expandPaperNotes) continue;
 		allowedNodes.add(node.id);
 	}

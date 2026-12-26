@@ -23,14 +23,18 @@ import {
 	type GraphNode,
 	type GraphNodeStyle,
 	type GraphNoteNode,
+	type GraphPaperMetaHints,
 	type GraphPaperNode,
 	type GraphPaperNoteNode,
+	type GraphPartitionMode,
 	type GraphScope,
 	type GraphSizeBy,
 	graphNodeStyleStore,
 	hasNonDefaultFilters,
 	nodeCanvasLabel,
+	type PartitionCustomProperty,
 	parsePaperMonth,
+	resolvePartitionAssignment,
 	setGraphNodeStyle,
 	type VaultGraphSnapshot,
 } from "@/lib/graph";
@@ -78,12 +82,23 @@ export interface GraphViewProps {
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
 	/** Open a vault Markdown note in the main workspace. */
 	onOpenNote?: (node: GraphNoteNode) => void;
-	/** Import an unimported co-cited ghost paper into the library. */
+	/** Import an unimported ghost paper into the library. */
 	onImportGhostPaper?: (node: GraphGhostNode) => void;
+	/** Whether a reverse-citation scan is currently running. */
+	citingScanBusy?: boolean;
+	/** Trigger a background reverse-citation scan for citing ghost nodes. */
+	onScanCiting?: () => void;
 	/** Manual retry/refresh callback. */
 	onRefresh?: () => void;
 	initialSelection?: string | null;
 	onSelection?: (id: string | null) => void;
+	/** Optional custom properties schema for timeline partitioning. */
+	customProperties?: readonly PartitionCustomProperty[];
+	/** Open the create-custom-property dialog from the partition picker. */
+	onAddProperty?: () => void;
+	/** Controlled timeline partition mode (defaults to internal state starting at `none`). */
+	partitionMode?: GraphPartitionMode;
+	onPartitionModeChange?: (mode: GraphPartitionMode) => void;
 	scope?: GraphScope;
 	onScopeChange?: (scope: GraphScope) => void;
 	lineageOrder?: "asc" | "desc";
@@ -113,9 +128,15 @@ export function GraphView({
 	onOpenPaperNote,
 	onOpenNote,
 	onImportGhostPaper,
+	citingScanBusy = false,
+	onScanCiting,
 	initialSelection = null,
 	onSelection,
 	onRefresh,
+	customProperties,
+	onAddProperty,
+	partitionMode: controlledPartitionMode,
+	onPartitionModeChange,
 	scope: controlledScope,
 	onScopeChange,
 	lineageOrder: controlledLineageOrder,
@@ -133,6 +154,16 @@ export function GraphView({
 			else setInternalScope(next);
 		},
 		[onScopeChange],
+	);
+	const [internalPartitionMode, setInternalPartitionMode] =
+		useState<GraphPartitionMode>({ kind: "none" });
+	const partitionMode = controlledPartitionMode ?? internalPartitionMode;
+	const setPartitionMode = useCallback(
+		(next: GraphPartitionMode) => {
+			if (onPartitionModeChange) onPartitionModeChange(next);
+			else setInternalPartitionMode(next);
+		},
+		[onPartitionModeChange],
 	);
 	const lineageOrder = controlledLineageOrder ?? "asc";
 	const [followActive, setFollowActive] = useState(true);
@@ -259,11 +290,48 @@ export function GraphView({
 					parsePaperMonth(record?.date, node.arxivId ?? record?.arxiv_id),
 				);
 			} else if (node.kind === "ghost") {
-				map.set(node.id, parsePaperMonth(null, node.arxivId));
+				map.set(node.id, parsePaperMonth(node.date, node.arxivId));
 			}
 		}
 		return map;
 	}, [activeGraph.nodes, papersByPath]);
+
+	const { nodeMeta, nodeHasCode } = useMemo(() => {
+		const metaMap = new Map<string, GraphPaperMetaHints>();
+		const codeSet = new Set<string>();
+		for (const node of activeGraph.nodes) {
+			if (node.kind !== "paper") continue;
+			const record = papersByPath?.get(node.path);
+			if (!record) continue;
+			const cleanTags = record.tags.map((tag) =>
+				typeof tag === "string"
+					? { name: tag }
+					: { name: tag.name, color: tag.color ?? null },
+			);
+			metaMap.set(node.path, {
+				date: record.date ?? null,
+				codeRepo: record.code_repo ?? null,
+				customProps: record.custom_props ?? null,
+				tags: cleanTags,
+			});
+			if (record.code_repo?.trim()) {
+				codeSet.add(node.id);
+			}
+		}
+		return { nodeMeta: metaMap, nodeHasCode: codeSet };
+	}, [activeGraph.nodes, papersByPath]);
+
+	const partition = useMemo(
+		() =>
+			resolvePartitionAssignment(activeGraph.nodes, {
+				mode: partitionMode,
+				nodeMeta,
+				customProperties,
+				otherLabel: t("sidebarGraph.partitionOther"),
+				unassignedLabel: t("sidebarGraph.partitionUnassigned"),
+			}),
+		[activeGraph.nodes, partitionMode, nodeMeta, customProperties, t],
+	);
 
 	// Keep fit in sync when active document changes while following in Local mode
 	const prevResolvedFocusRef = useRef<string | null>(null);
@@ -306,7 +374,8 @@ export function GraphView({
 		? (allNodeMap.get(activeGraph.resolvedFocusId) ?? null)
 		: null;
 
-	const activeFiltersFlag = hasNonDefaultFilters(filters, searchQuery);
+	const activeFiltersFlag =
+		hasNonDefaultFilters(filters, searchQuery) || partitionMode.kind !== "none";
 
 	const handleToggleFilter = useCallback((key: keyof GraphFilters) => {
 		setFilters((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -319,14 +388,40 @@ export function GraphView({
 		setFitTrigger((n) => n + 1);
 	}, []);
 
-	const prevViewControlsRef = useRef({ scope, lineageOrder });
+	const partitionKey =
+		partitionMode.kind === "property"
+			? `prop:${partitionMode.propertyId}`
+			: partitionMode.kind;
+	const prevViewControlsRef = useRef({
+		scope,
+		lineageOrder,
+		partitionKey,
+		nodeStyle,
+	});
 	useEffect(() => {
 		const prev = prevViewControlsRef.current;
-		if (prev.scope !== scope || prev.lineageOrder !== lineageOrder) {
-			prevViewControlsRef.current = { scope, lineageOrder };
+		if (
+			prev.scope !== scope ||
+			prev.lineageOrder !== lineageOrder ||
+			prev.partitionKey !== partitionKey ||
+			(partitionMode.kind !== "none" && prev.nodeStyle !== nodeStyle)
+		) {
+			prevViewControlsRef.current = {
+				scope,
+				lineageOrder,
+				partitionKey,
+				nodeStyle,
+			};
 			setFitTrigger((n) => n + 1);
+		} else {
+			prevViewControlsRef.current = {
+				scope,
+				lineageOrder,
+				partitionKey,
+				nodeStyle,
+			};
 		}
-	}, [scope, lineageOrder]);
+	}, [scope, lineageOrder, partitionKey, partitionMode.kind, nodeStyle]);
 
 	const handleDepthChange = useCallback(
 		(next: GraphDepth) => {
@@ -512,6 +607,8 @@ export function GraphView({
 					layout="lineage"
 					lineageOrder={lineageOrder}
 					nodeMonths={nodeMonths}
+					partition={partition}
+					nodeHasCode={nodeHasCode}
 					sizeBy={sizeBy}
 					nodeStyle={nodeStyle}
 					expandPaperNotes={filters.expandPaperNotes}
@@ -656,6 +753,27 @@ export function GraphView({
 							onSizeByChange={setSizeBy}
 							searchQuery={searchQuery}
 							onSearchQueryChange={setSearchQuery}
+							partitionMode={partitionMode}
+							onPartitionModeChange={setPartitionMode}
+							customProperties={customProperties}
+							onAddProperty={onAddProperty}
+							citingScanBusy={citingScanBusy}
+							citingScanUpdatedAt={snapshot?.citingScanUpdatedAt ?? null}
+							citingScanSeeds={snapshot?.citingScanSeeds ?? 0}
+							onScanCiting={
+								onScanCiting
+									? () => {
+											if (!filters.showGhosts || !filters.showCitingGhosts) {
+												setFilters((prev) => ({
+													...prev,
+													showGhosts: true,
+													showCitingGhosts: true,
+												}));
+											}
+											onScanCiting();
+										}
+									: undefined
+							}
 							hasActiveFilters={activeFiltersFlag}
 						/>
 					</div>
@@ -668,6 +786,50 @@ export function GraphView({
 				nodeMap={activeGraph.nodeMap}
 				viewportWidth={viewportWidth}
 			/>
+
+			{/* Bottom-Left Compact Legend (code link + ghost direction indicators) */}
+			{!compact &&
+			hasVisibleNodes &&
+			(partition || nodeHasCode.size > 0 || filters.showGhosts) ? (
+				<div className="apple-glass-dock pointer-events-none absolute bottom-2.5 left-2.5 z-10 hidden items-center gap-2.5 rounded-lg px-2.5 py-1 text-[10.5px] text-muted-foreground sm:flex">
+					{nodeHasCode.size > 0 ? (
+						<>
+							<span className="flex items-center gap-1.5">
+								<span
+									aria-hidden
+									className="inline-block h-2.5 w-3.5 rounded-full bg-brand"
+								/>
+								{t("sidebarGraph.legendCode")}
+							</span>
+							<span className="flex items-center gap-1.5">
+								<span
+									aria-hidden
+									className="inline-block h-2.5 w-3.5 rounded-full border border-brand bg-card"
+								/>
+								{t("sidebarGraph.legendNoCode")}
+							</span>
+						</>
+					) : null}
+					{filters.showGhosts && filters.showReferencedGhosts ? (
+						<span className="flex items-center gap-1.5">
+							<span
+								aria-hidden
+								className="inline-block h-2.5 w-3.5 rounded-full border border-muted-foreground/75 border-dashed"
+							/>
+							{t("sidebarGraph.legendGhostReferenced")}
+						</span>
+					) : null}
+					{filters.showGhosts && filters.showCitingGhosts ? (
+						<span className="flex items-center gap-1.5">
+							<span
+								aria-hidden
+								className="inline-block h-2.5 w-3.5 rounded-full border border-[#0d9488] border-dashed dark:border-[#2dd4bf]"
+							/>
+							{t("sidebarGraph.legendGhostCiting")}
+						</span>
+					) : null}
+				</div>
+			) : null}
 
 			{/* Bottom-Right Minimap & Vertical Zoom Cluster */}
 			{hasVisibleNodes ? (

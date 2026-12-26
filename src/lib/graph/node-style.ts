@@ -6,7 +6,7 @@
 import { createStore } from "zustand/vanilla";
 import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { computeNodeRadius } from "./layout";
-import { nodeCanvasLabel } from "./model";
+import { ghostLinkCount, nodeCanvasLabel } from "./model";
 import {
 	GRAPH_NODE_STYLES,
 	type GraphNode,
@@ -394,7 +394,7 @@ export function resolveNodeScreenShape(
 	if (node.kind === "ghost") {
 		const coCiteBoost = Math.min(
 			1.2,
-			Math.max(0, node.coCitedBy.length - 2) * 0.35,
+			Math.max(0, ghostLinkCount(node) - 2) * 0.35,
 		);
 		const radius = (7.2 + coCiteBoost) * z * lift;
 		return {

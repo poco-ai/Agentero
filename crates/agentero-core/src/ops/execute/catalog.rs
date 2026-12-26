@@ -1,7 +1,10 @@
 use super::*;
 use crate::features::paper::catalog::papers as paper;
 use crate::features::paper::{
-    catalog::papers::{self, PaperMetaPatch, PaperRecord},
+    catalog::{
+        papers::{self, PaperMetaPatch, PaperRecord},
+        properties::{self, PropertyOption},
+    },
     discovery::{discover, embeddings::EmbeddingConfig},
     import::{self, LookupImportArgs, NoteShellMode},
 };
@@ -63,6 +66,73 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
                 .map(|t| json!({"name":t.name,"color":t.color,"count":t.count}))
                 .collect(),
         );
+    }
+    if name == "paper_property_list" {
+        let paper_record = match a["paper"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => Some(paper::resolve_paper(vault, raw)?),
+            None => None,
+        };
+        let props = properties::list_properties(vault)?;
+        let items: Vec<Value> = props
+            .into_iter()
+            .map(|prop| {
+                let value = paper_record
+                    .as_ref()
+                    .and_then(|r| r.custom_props.get(&prop.id).cloned());
+                let options: Vec<Value> = prop
+                    .options
+                    .into_iter()
+                    .map(|opt| {
+                        json!({
+                            "id": opt.id,
+                            "name": opt.name,
+                            "color": opt.color,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "id": prop.id,
+                    "name": prop.name,
+                    "type": prop.property_type,
+                    "order_index": prop.order_index,
+                    "options": options,
+                    "value": value,
+                })
+            })
+            .collect();
+        return Ok(json!({ "items": items }));
+    }
+    if name == "paper_property_create" {
+        let prop_name = text(a, "name")?;
+        let prop_type = a["type"].as_str().unwrap_or(properties::PROPERTY_TYPE_SELECT);
+        let options = strings(a, "options")
+            .into_iter()
+            .map(|opt_name| PropertyOption {
+                id: String::new(),
+                name: opt_name,
+                color: None,
+            })
+            .collect();
+        let created = properties::create_property(vault, prop_name, prop_type, options)
+            .map_err(|e| usage(e.to_string()))?;
+        let out_options: Vec<Value> = created
+            .options
+            .into_iter()
+            .map(|opt| {
+                json!({
+                    "id": opt.id,
+                    "name": opt.name,
+                    "color": opt.color,
+                })
+            })
+            .collect();
+        return Ok(json!({
+            "id": created.id,
+            "name": created.name,
+            "type": created.property_type,
+            "order_index": created.order_index,
+            "options": out_options,
+        }));
     }
     let r = paper::resolve_paper(vault, text(a, "paper")?)?;
     let root = vault.canonicalize()?;
@@ -138,6 +208,79 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
                 _ => papers::set_user_tags_checked(vault, &r.path, &parsed, check)?,
             };
             detail(vault, &row, internal)
+        }
+        "paper_property_set" => {
+            check(&r)?;
+            let prop_ref = text(a, "property")?.trim();
+            let props = properties::list_properties(vault)?;
+            let prop = props
+                .into_iter()
+                .find(|p| p.id == prop_ref || p.name.eq_ignore_ascii_case(prop_ref))
+                .ok_or_else(|| usage(format!("Property not found: {prop_ref}")))?;
+            let clear = flag(a, "clear");
+            let raw_val = a["value"].as_str().map(str::trim).filter(|s| !s.is_empty());
+            if clear && raw_val.is_some() {
+                return Err(usage("Cannot pass value and clear together"));
+            }
+            let (updated_prop, updated_paper, next_val, next_label) = if clear || raw_val.is_none() {
+                let row = properties::set_paper_property(vault, &r.path, &prop.id, None)
+                    .map_err(|e| usage(e.to_string()))?;
+                (prop, row, None, None)
+            } else if prop.property_type == properties::PROPERTY_TYPE_TEXT {
+                let v = raw_val.unwrap();
+                let row = properties::set_paper_property(vault, &r.path, &prop.id, Some(v))
+                    .map_err(|e| usage(e.to_string()))?;
+                (prop, row, Some(v.to_string()), Some(v.to_string()))
+            } else {
+                let v = raw_val.unwrap();
+                if let Some(opt) = prop
+                    .options
+                    .iter()
+                    .find(|o| o.id == v || o.name.eq_ignore_ascii_case(v))
+                {
+                    let row =
+                        properties::set_paper_property(vault, &r.path, &prop.id, Some(&opt.id))
+                            .map_err(|e| usage(e.to_string()))?;
+                    (
+                        prop.clone(),
+                        row,
+                        Some(opt.id.clone()),
+                        Some(opt.name.clone()),
+                    )
+                } else if flag(a, "create_option") {
+                    let (next_prop, row) =
+                        properties::create_option_and_set(vault, &r.path, &prop.id, v, None)
+                            .map_err(|e| usage(e.to_string()))?;
+                    let (opt_id, opt_name) = next_prop
+                        .options
+                        .iter()
+                        .find(|o| o.name.eq_ignore_ascii_case(v))
+                        .map(|o| (Some(o.id.clone()), Some(o.name.clone())))
+                        .unwrap_or((None, None));
+                    (next_prop, row, opt_id, opt_name)
+                } else {
+                    let available = prop
+                        .options
+                        .iter()
+                        .map(|o| o.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(usage(format!(
+                        "Option \"{v}\" does not exist in property \"{}\". Available: [{available}]. Pass create_option: true to create it.",
+                        prop.name
+                    )));
+                }
+            };
+            let next_rev = hash(&serde_json::to_vec(&updated_paper)?);
+            Ok(json!({
+                "paper": updated_paper.path,
+                "property_id": updated_prop.id,
+                "property_name": updated_prop.name,
+                "type": updated_prop.property_type,
+                "value": next_val,
+                "value_label": next_label,
+                "revision": next_rev,
+            }))
         }
         "paper_regions" => regions(vault, &r.path, a),
         "paper_render" => render(vault, &r.path, a),

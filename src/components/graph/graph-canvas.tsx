@@ -19,6 +19,7 @@ import {
 	type GraphLayoutMode,
 	type GraphNode,
 	type GraphNodeStyle,
+	type GraphPartitionAssignment,
 	type GraphScope,
 	type GraphSizeBy,
 	type GraphVisualState,
@@ -89,6 +90,9 @@ export interface GraphCanvasProps {
 	layout: GraphLayoutMode;
 	lineageOrder?: "asc" | "desc";
 	nodeMonths?: ReadonlyMap<string, number | null>;
+	partition?: GraphPartitionAssignment | null;
+	/** Paper node IDs that have an associated `code_repo` URL. */
+	nodeHasCode?: ReadonlySet<string>;
 	sizeBy: GraphSizeBy;
 	nodeStyle: GraphNodeStyle;
 	expandPaperNotes: boolean;
@@ -315,6 +319,9 @@ function renderCompactPillNode(
 		haloAmount: number;
 		displayAlpha: number;
 		expandedNotes: boolean;
+		accentOverride?: string;
+		hasCode?: boolean;
+		codeTracking?: boolean;
 	},
 	palette: GraphCanvasPalette,
 ) {
@@ -325,16 +332,22 @@ function renderCompactPillNode(
 		haloAmount,
 		displayAlpha,
 		expandedNotes,
+		accentOverride,
+		hasCode = false,
+		codeTracking = false,
 	} = opts;
 	const active = isFocus || isSelected;
 	const activeEmphasis = Math.max(hoverAmount, isSelected ? 1 : 0);
 	const isPaper = node.kind === "paper" || node.kind === "ghost";
-	const accentColor =
+	const defaultAccent =
 		node.kind === "paper" || node.kind === "paper_note"
 			? palette.paper
 			: node.kind === "ghost"
 				? palette.brand
 				: palette.note;
+	const accentColor = accentOverride ?? defaultAccent;
+	const solidPaperFill =
+		node.kind === "paper" && (active || (codeTracking && hasCode));
 
 	const rx = x - pill.halfW;
 	const ry = y - pill.halfH;
@@ -369,16 +382,27 @@ function renderCompactPillNode(
 	// Pill surface
 	drawRoundedRect(ctx, rx, ry, pill.width, pill.height, pill.radius);
 	if (node.kind === "ghost") {
-		ctx.fillStyle = palette.pillGhostFill;
+		const isCitingGhost =
+			node.direction === "citing" || node.direction === "both";
+		ctx.fillStyle = isCitingGhost
+			? palette.pillGhostCitingFill
+			: palette.pillGhostFill;
 		ctx.fill();
 		ctx.strokeStyle =
-			active || activeEmphasis > 0.35 ? palette.brand : palette.ghostStroke;
-		ctx.lineWidth = active || activeEmphasis > 0.35 ? 1.3 : 1.1;
+			active || activeEmphasis > 0.35
+				? isCitingGhost
+					? palette.ghostCitingStroke
+					: accentColor
+				: isCitingGhost
+					? palette.ghostCitingStroke
+					: (accentOverride ?? palette.ghostStroke);
+		ctx.lineWidth = active || activeEmphasis > 0.35 ? 1.35 : 1.1;
 		ctx.setLineDash([3, 2.5]);
 		ctx.stroke();
 		ctx.setLineDash([]);
 	} else {
-		ctx.fillStyle = active ? accentColor : palette.card;
+		const useSolidFill = node.kind === "paper" ? solidPaperFill : active;
+		ctx.fillStyle = useSolidFill ? accentColor : palette.card;
 		ctx.shadowColor = palette.pillShadow;
 		ctx.shadowBlur = active || hoverAmount > 0.3 ? 10 : 4;
 		ctx.shadowOffsetY = 1.5;
@@ -387,27 +411,41 @@ function renderCompactPillNode(
 		ctx.shadowBlur = 0;
 		ctx.shadowOffsetY = 0;
 		ctx.strokeStyle =
-			active || hoverAmount > 0.3 ? accentColor : palette.border;
-		ctx.lineWidth = active || hoverAmount > 0.3 ? 1.4 : 1;
+			useSolidFill ||
+			active ||
+			hoverAmount > 0.3 ||
+			(codeTracking && node.kind === "paper")
+				? accentColor
+				: palette.border;
+		ctx.lineWidth =
+			active || hoverAmount > 0.3
+				? 1.5
+				: codeTracking && node.kind === "paper" && !hasCode
+					? 1.25
+					: 1;
 		ctx.stroke();
 	}
 
 	// Left micro-indicator
 	const ix = rx + pill.padX + 3.5;
+	const filledActive =
+		(node.kind === "paper" ? solidPaperFill : active) && node.kind !== "ghost";
 	if (node.kind === "paper") {
-		drawPaperMicroIcon(ctx, ix, y, 7.2, active ? "#ffffff" : palette.paper);
+		drawPaperMicroIcon(ctx, ix, y, 7.2, filledActive ? "#ffffff" : accentColor);
 	} else if (node.kind === "ghost") {
 		drawPlusMicroIcon(
 			ctx,
 			ix,
 			y,
 			7.2,
-			active || activeEmphasis > 0.35 ? palette.brand : palette.ghostStroke,
+			active || activeEmphasis > 0.35
+				? accentColor
+				: (accentOverride ?? palette.ghostStroke),
 		);
 	} else {
 		ctx.beginPath();
 		ctx.arc(ix, y, 3.1, 0, Math.PI * 2);
-		ctx.fillStyle = active
+		ctx.fillStyle = filledActive
 			? "#ffffff"
 			: node.kind === "paper_note"
 				? palette.paper
@@ -417,8 +455,7 @@ function renderCompactPillNode(
 
 	// Label + monospace year suffix (ghost pills stay translucent when active,
 	// so only filled non-ghost pills switch to white-on-accent text)
-	const filledActive = active && node.kind !== "ghost";
-	const labelWeight = active || hoverAmount > 0.4 ? 600 : 500;
+	const labelWeight = active || hoverAmount > 0.4 || filledActive ? 600 : 500;
 	ctx.textBaseline = "middle";
 	ctx.textAlign = "left";
 	ctx.font = `${labelWeight} 10.5px ${palette.fontSans}`;
@@ -433,7 +470,7 @@ function renderCompactPillNode(
 
 	if (pill.yearSuffix) {
 		ctx.font = `500 9.5px ${palette.fontMono}`;
-		ctx.fillStyle = filledActive ? "rgba(255,255,255,0.78)" : palette.mutedFg;
+		ctx.fillStyle = filledActive ? "rgba(255,255,255,0.82)" : palette.mutedFg;
 		ctx.fillText(
 			pill.yearSuffix,
 			rx + pill.padX + pill.iconWidth + pill.labelWidth + pill.yearGap,
@@ -482,6 +519,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			layout,
 			lineageOrder = "asc",
 			nodeMonths,
+			partition,
+			nodeHasCode,
 			sizeBy,
 			nodeStyle,
 			expandPaperNotes,
@@ -510,6 +549,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		const lineageRef = useRef<LineageLayoutResult>({
 			targets: new Map(),
 			yearBands: [],
+			bandCounts: [],
+			columns: [],
 			noteTrackX: 110,
 			spineX: -55,
 			hasNotes: false,
@@ -579,14 +620,48 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				focusNodeId: focusId,
 				selectedNodeId: selectedId,
 				lineageNoteTrackLabel: trackLabel,
+				partition: activePartition,
+				nodeHasCode: codeSet,
 			} = latestRef.current;
+
+			const codeTracking = Boolean(codeSet && codeSet.size > 0);
+			const lineage = lineageRef.current;
+			const hasPartitions =
+				layoutMode === "lineage" && lineage.columns.length > 0;
+			const columnTones = new Map<string, { tone: string; ink: string }>();
+			const nodeAccentMap = new Map<string, string>();
+			if (hasPartitions) {
+				let colorIdx = 0;
+				for (const col of lineage.columns) {
+					if (col.isUnassigned) {
+						columnTones.set(col.id, {
+							tone: palette.mutedFg,
+							ink: palette.mutedFg,
+						});
+					} else {
+						const entry = palette.partitions[
+							colorIdx % palette.partitions.length
+						] ?? {
+							tone: palette.paper,
+							ink: palette.mutedFg,
+						};
+						columnTones.set(col.id, entry);
+						colorIdx += 1;
+					}
+				}
+				if (activePartition) {
+					for (const [nid, colId] of activePartition.nodeColumn) {
+						const entry = columnTones.get(colId);
+						if (entry) nodeAccentMap.set(nid, entry.tone);
+					}
+				}
+			}
 
 			const path = latestRef.current.path;
 			const { width: canvasW, height: canvasH, dpr } = viewportRef.current;
 			const cam = cameraRef.current;
 			const simNodes = simNodesRef.current;
 			const visualState = visualStateRef.current;
-			const lineage = lineageRef.current;
 			const nodeShapes = nodeShapesRef.current;
 			const textCache = textWidthCacheRef.current;
 			const measureTextWidth = (font: string, value: string): number => {
@@ -606,6 +681,17 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 			const { nodes, edges, nodeMap, degreeMap } = activeGraph;
 			const hoveredNodeId = hoveredNodeIdRef.current;
+			const highlightNodeId = hoveredNodeId ?? selectedId;
+			const highlightedColumns = new Set<string>();
+			if (hasPartitions && highlightNodeId && activePartition) {
+				const primary = activePartition.nodeColumn.get(highlightNodeId);
+				if (primary) highlightedColumns.add(primary);
+				for (const sec of activePartition.secondaryColumns?.get(
+					highlightNodeId,
+				) ?? []) {
+					highlightedColumns.add(sec);
+				}
+			}
 			const yearSpan =
 				activeNodeStyle === "year-bubble" ? computeYearSpan(nodes) : null;
 
@@ -638,7 +724,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				nodeShapes.set(node.id, shape);
 			}
 
-			// ---- Lineage Background Guides (Year Bands + Note Semantic Track) ----
+			// ---- Lineage Background Guides (Partition Lanes + Year Bands + Note Semantic Track) ----
 			if (
 				layoutMode === "lineage" &&
 				lineage.hasPapers &&
@@ -648,6 +734,60 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				const noteTrackLeft = lineage.hasNotes
 					? worldToScreen(lineage.noteTrackX - 54, 0).x
 					: canvasW;
+
+				// 0. Partition swimlane columns (low-chroma theme-harmonized washes)
+				if (hasPartitions) {
+					const laneTop = 48;
+					const laneBottom = Math.max(laneTop + 40, canvasH - 46);
+					const laneH = laneBottom - laneTop;
+					const laneMinLeft = 78;
+					for (const col of lineage.columns) {
+						const entry = columnTones.get(col.id);
+						if (!entry) continue;
+						const colLeft = worldToScreen(col.x - col.width / 2, 0).x;
+						const colRight = worldToScreen(col.x + col.width / 2, 0).x;
+						if (colRight < laneMinLeft || colLeft > canvasW - 6) continue;
+						const drawLeft = Math.max(laneMinLeft, colLeft);
+						const drawRight = Math.min(
+							lineage.hasNotes
+								? Math.max(laneMinLeft, noteTrackLeft - 10)
+								: canvasW - 10,
+							colRight,
+						);
+						if (drawRight <= drawLeft + 10) continue;
+						const colActive = highlightedColumns.has(col.id);
+						drawRoundedRect(
+							ctx,
+							drawLeft,
+							laneTop,
+							drawRight - drawLeft,
+							laneH,
+							12,
+						);
+						ctx.fillStyle = entry.tone;
+						ctx.globalAlpha = colActive
+							? palette.isDark
+								? 0.1
+								: 0.075
+							: palette.isDark
+								? 0.052
+								: 0.04;
+						ctx.fill();
+						ctx.strokeStyle = entry.tone;
+						ctx.globalAlpha = colActive
+							? palette.isDark
+								? 0.45
+								: 0.36
+							: palette.isDark
+								? 0.2
+								: 0.17;
+						ctx.lineWidth = colActive ? 1.15 : 1;
+						ctx.setLineDash(col.isUnassigned ? [4, 4] : [3, 3]);
+						ctx.stroke();
+						ctx.setLineDash([]);
+						ctx.globalAlpha = 1;
+					}
+				}
 
 				if (lineage.hasNotes) {
 					const trackRight = Math.min(
@@ -690,10 +830,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 				}> = [];
 				const visibleBands: Array<{
 					band: (typeof lineage.yearBands)[number];
+					count: number;
 					sy: number;
 				}> = [];
 
-				for (const band of lineage.yearBands) {
+				lineage.yearBands.forEach((band, bandIdx) => {
 					const sy = worldToScreen(0, band.y).y;
 					const lastSection = sections[sections.length - 1];
 					if (band.isYearStart !== false || !lastSection) {
@@ -709,9 +850,13 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						lastSection.bandCount += 1;
 					}
 					if (sy >= 50 && sy <= canvasH - 44) {
-						visibleBands.push({ band, sy });
+						visibleBands.push({
+							band,
+							count: lineage.bandCounts[bandIdx] ?? 0,
+							sy,
+						});
 					}
-				}
+				});
 
 				// 1. Whisper-subtle gradient horizontal dividers in open gaps between years
 				const divLeft = 18;
@@ -746,90 +891,93 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					}
 				}
 
-				// 2. Right-side editorial hollow-stroke year watermarks
-				const watermarkX =
-					lineage.hasNotes && noteTrackLeft > 160
-						? Math.min(canvasW - 24, noteTrackLeft - 18)
-						: canvasW - 24;
-				const baseWatermarkSize = Math.max(38, Math.min(76, canvasW * 0.068));
-				const bottomLimit = canvasW >= 520 ? canvasH - 108 : canvasH - 52;
+				// 2. Right-side editorial hollow-stroke year watermarks (hidden when partitioned; left rail carries time & density)
+				if (!hasPartitions) {
+					const watermarkX =
+						lineage.hasNotes && noteTrackLeft > 160
+							? Math.min(canvasW - 24, noteTrackLeft - 18)
+							: canvasW - 24;
+					const baseWatermarkSize = Math.max(38, Math.min(76, canvasW * 0.068));
+					const bottomLimit = canvasW >= 520 ? canvasH - 108 : canvasH - 52;
 
-				for (let i = 0; i < sections.length; i++) {
-					const section = sections[i];
-					if (!section) continue;
-					const nextSection = sections[i + 1];
-					const nextSy = nextSection
-						? nextSection.firstSy
-						: section.lastSy + 120 * cam.zoom;
-					const sectionSpan = Math.max(38, nextSy - section.firstSy);
-					const fontSize = Math.round(
-						Math.max(28, Math.min(baseWatermarkSize, sectionSpan * 0.68)),
-					);
-
-					let baseline: CanvasTextBaseline;
-					let watermarkY: number;
-					if (section.bandCount > 1) {
-						baseline = "top";
-						const naturalY = section.firstSy - fontSize * 0.14;
-						const maxStickyY = section.lastSy + 18 * cam.zoom - fontSize;
-						watermarkY =
-							naturalY < 56 && maxStickyY > 56
-								? 56
-								: naturalY < 56
-									? maxStickyY
-									: naturalY;
-					} else {
-						baseline = "middle";
-						watermarkY = section.firstSy;
-					}
-
-					const topEdge =
-						baseline === "top" ? watermarkY : watermarkY - fontSize / 2;
-					const bottomEdge =
-						baseline === "top"
-							? watermarkY + fontSize
-							: watermarkY + fontSize / 2;
-					if (bottomEdge < 42 || topEdge > bottomLimit + 14) continue;
-
-					const topFade = Math.max(0, Math.min(1, (topEdge - 34) / 26));
-					const bottomFade = Math.max(
-						0,
-						Math.min(1, (bottomLimit + 12 - bottomEdge) / 36),
-					);
-					const alpha = Math.min(topFade, bottomFade);
-					if (alpha <= 0.02) continue;
-
-					const outerStrokeW = fontSize >= 54 ? 1.25 : 1.0;
-					const sprite = getHollowWatermarkSprite(
-						watermarkCacheRef.current,
-						section.label,
-						fontSize,
-						palette.fontSans,
-						palette.yearWatermarkStroke,
-						outerStrokeW,
-						dpr,
-					);
-					if (sprite) {
-						const drawX = watermarkX - (sprite.cssW - sprite.pad);
-						const drawY =
-							baseline === "top"
-								? watermarkY + fontSize / 2 - sprite.cssH / 2
-								: watermarkY - sprite.cssH / 2;
-						ctx.globalAlpha = palette.yearWatermarkAlpha * alpha;
-						ctx.drawImage(
-							sprite.canvas,
-							drawX,
-							drawY,
-							sprite.cssW,
-							sprite.cssH,
+					for (let i = 0; i < sections.length; i++) {
+						const section = sections[i];
+						if (!section) continue;
+						const nextSection = sections[i + 1];
+						const nextSy = nextSection
+							? nextSection.firstSy
+							: section.lastSy + 120 * cam.zoom;
+						const sectionSpan = Math.max(38, nextSy - section.firstSy);
+						const fontSize = Math.round(
+							Math.max(28, Math.min(baseWatermarkSize, sectionSpan * 0.68)),
 						);
-						ctx.globalAlpha = 1;
+
+						let baseline: CanvasTextBaseline;
+						let watermarkY: number;
+						if (section.bandCount > 1) {
+							baseline = "top";
+							const naturalY = section.firstSy - fontSize * 0.14;
+							const maxStickyY = section.lastSy + 18 * cam.zoom - fontSize;
+							watermarkY =
+								naturalY < 56 && maxStickyY > 56
+									? 56
+									: naturalY < 56
+										? maxStickyY
+										: naturalY;
+						} else {
+							baseline = "middle";
+							watermarkY = section.firstSy;
+						}
+
+						const topEdge =
+							baseline === "top" ? watermarkY : watermarkY - fontSize / 2;
+						const bottomEdge =
+							baseline === "top"
+								? watermarkY + fontSize
+								: watermarkY + fontSize / 2;
+						if (bottomEdge < 42 || topEdge > bottomLimit + 14) continue;
+
+						const topFade = Math.max(0, Math.min(1, (topEdge - 34) / 26));
+						const bottomFade = Math.max(
+							0,
+							Math.min(1, (bottomLimit + 12 - bottomEdge) / 36),
+						);
+						const alpha = Math.min(topFade, bottomFade);
+						if (alpha <= 0.02) continue;
+
+						const outerStrokeW = fontSize >= 54 ? 1.25 : 1.0;
+						const sprite = getHollowWatermarkSprite(
+							watermarkCacheRef.current,
+							section.label,
+							fontSize,
+							palette.fontSans,
+							palette.yearWatermarkStroke,
+							outerStrokeW,
+							dpr,
+						);
+						if (sprite) {
+							const drawX = watermarkX - (sprite.cssW - sprite.pad);
+							const drawY =
+								baseline === "top"
+									? watermarkY + fontSize / 2 - sprite.cssH / 2
+									: watermarkY - sprite.cssH / 2;
+							ctx.globalAlpha = palette.yearWatermarkAlpha * alpha;
+							ctx.drawImage(
+								sprite.canvas,
+								drawX,
+								drawY,
+								sprite.cssW,
+								sprite.cssH,
+							);
+							ctx.globalAlpha = 1;
+						}
 					}
 				}
 
-				// 3. Minimalist, unified left timeline rail with month-only ticks
+				// 3. Minimalist, unified left timeline rail with month-only ticks + density bars
 				if (visibleBands.length > 0) {
-					const railX = 18;
+					const railX = 16;
+					const maxBandCount = Math.max(1, ...lineage.bandCounts);
 					const firstVisible = visibleBands[0];
 					const lastVisible = visibleBands[visibleBands.length - 1];
 					if (visibleBands.length > 1 && firstVisible && lastVisible) {
@@ -847,13 +995,16 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					ctx.textAlign = "left";
 					ctx.textBaseline = "middle";
 
-					for (const { band, sy } of visibleBands) {
+					for (let vIdx = 0; vIdx < visibleBands.length; vIdx++) {
+						const item = visibleBands[vIdx];
+						if (!item) continue;
+						const { band, count, sy } = item;
 						const isMajor = band.isYearStart !== false;
 						if (isMajor) {
 							ctx.beginPath();
 							ctx.arc(railX, sy, 2.2, 0, Math.PI * 2);
 							ctx.fillStyle = palette.yearText;
-							ctx.globalAlpha = 0.72;
+							ctx.globalAlpha = 0.85;
 							ctx.fill();
 						} else {
 							ctx.beginPath();
@@ -865,13 +1016,42 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							ctx.stroke();
 						}
 
-						if (band.month != null) {
-							const monthText = MONTH_ABBR[band.month - 1];
-							if (monthText) {
-								ctx.fillStyle = palette.yearText;
-								ctx.globalAlpha = 0.72;
-								ctx.fillText(monthText, railX + 10, sy);
-							}
+						const showYear = hasPartitions && (isMajor || vIdx === 0);
+						const labelText = showYear
+							? band.year != null
+								? band.month != null
+									? `${band.year}.${String(band.month).padStart(2, "0")}`
+									: String(band.year)
+								: "—"
+							: band.month != null
+								? MONTH_ABBR[band.month - 1]
+								: hasPartitions && band.year != null
+									? String(band.year)
+									: null;
+						if (labelText) {
+							ctx.font = `${showYear ? 600 : 500} 10px ${palette.fontMono}`;
+							ctx.fillStyle = showYear ? palette.fg : palette.yearText;
+							ctx.globalAlpha = showYear ? 0.68 : isMajor ? 0.85 : 0.72;
+							ctx.fillText(labelText, railX + 8, sy - (hasPartitions ? 3 : 0));
+							ctx.font = `500 10px ${palette.fontMono}`;
+						}
+
+						if (hasPartitions && count > 0) {
+							const barMaxW = 26;
+							const barW = Math.max(
+								4,
+								Math.round((count / maxBandCount) * barMaxW),
+							);
+							const barY = sy + 6;
+							ctx.fillStyle = palette.paper;
+							ctx.globalAlpha = palette.isDark ? 0.45 : 0.34;
+							drawRoundedRect(ctx, railX + 8, barY, barW, 4, 2);
+							ctx.fill();
+							ctx.font = `500 8.5px ${palette.fontMono}`;
+							ctx.fillStyle = palette.yearText;
+							ctx.globalAlpha = 0.78;
+							ctx.fillText(String(count), railX + 8 + barW + 4, barY + 2.2);
+							ctx.font = `500 10px ${palette.fontMono}`;
 						}
 					}
 					ctx.globalAlpha = 1;
@@ -940,7 +1120,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						: strokeColor;
 				ctx.lineWidth = baseLineWidth + (1.95 - baseLineWidth) * edgeHighlight;
 
-				if (edge.kind === "paper_note_link" || targetNode?.kind === "ghost") {
+				const sourceNode = nodeMap.get(edge.source);
+				if (
+					edge.kind === "paper_note_link" ||
+					sourceNode?.kind === "ghost" ||
+					targetNode?.kind === "ghost"
+				) {
 					ctx.setLineDash([3.5, 3]);
 				}
 
@@ -1041,6 +1226,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							haloAmount,
 							displayAlpha,
 							expandedNotes,
+							accentOverride: nodeAccentMap.get(node.id),
+							hasCode: codeSet?.has(node.id) ?? false,
+							codeTracking,
 						},
 						palette,
 					);
@@ -1054,12 +1242,15 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					if (node.kind === "paper" && shape.kind === "circle") {
 						const r = shape.coreRadius;
 						const ringR = shape.outerRadius;
-						const fillCol = computeYearBubbleColor(
-							node.year,
-							yearSpan,
-							palette.isDark,
-							palette.yearScale,
-						);
+						const fillCol =
+							nodeAccentMap.get(node.id) ??
+							computeYearBubbleColor(
+								node.year,
+								yearSpan,
+								palette.isDark,
+								palette.yearScale,
+							);
+						const isHollow = codeTracking && !(codeSet?.has(node.id) ?? false);
 
 						// Subtle concentric outer ring (dual-ring + year-bubble blend)
 						ctx.beginPath();
@@ -1111,13 +1302,21 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 						ctx.beginPath();
 						ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-						ctx.fillStyle = fillCol;
-						ctx.fill();
-						ctx.fillStyle = grad;
-						ctx.fill();
-						ctx.strokeStyle = palette.card;
-						ctx.lineWidth = active ? 1.9 : 1.35;
-						ctx.stroke();
+						if (isHollow) {
+							ctx.fillStyle = palette.card;
+							ctx.fill();
+							ctx.strokeStyle = fillCol;
+							ctx.lineWidth = active ? 2.4 : 2.0;
+							ctx.stroke();
+						} else {
+							ctx.fillStyle = fillCol;
+							ctx.fill();
+							ctx.fillStyle = grad;
+							ctx.fill();
+							ctx.strokeStyle = palette.card;
+							ctx.lineWidth = active ? 1.9 : 1.35;
+							ctx.stroke();
+						}
 
 						if (node.paperNotesCount > 0 && !expandedNotes) {
 							ctx.beginPath();
@@ -1149,10 +1348,14 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						);
 					} else if (node.kind === "ghost" && shape.kind === "circle") {
 						const r = shape.radius;
+						const isCitingGhost =
+							node.direction === "citing" || node.direction === "both";
 						if (haloAmount > 0.02) {
 							ctx.beginPath();
 							ctx.arc(p.x, p.y, r + 3.6, 0, Math.PI * 2);
-							ctx.strokeStyle = palette.brand;
+							ctx.strokeStyle = isCitingGhost
+								? palette.ghostCitingStroke
+								: palette.brand;
 							ctx.globalAlpha = displayAlpha * haloAmount * 0.34;
 							ctx.lineWidth = 1.4;
 							ctx.stroke();
@@ -1161,12 +1364,18 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 						ctx.beginPath();
 						ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-						ctx.fillStyle = palette.yearBubbleGhostFill;
+						ctx.fillStyle = isCitingGhost
+							? palette.yearBubbleGhostCitingFill
+							: palette.yearBubbleGhostFill;
 						ctx.fill();
 						ctx.strokeStyle =
 							active || activeEmphasis > 0.35
-								? palette.brand
-								: palette.ghostStroke;
+								? isCitingGhost
+									? palette.ghostCitingStroke
+									: palette.brand
+								: isCitingGhost
+									? palette.ghostCitingStroke
+									: palette.ghostStroke;
 						ctx.lineWidth = 1.25 + (active ? 0.3 : 0);
 						ctx.setLineDash([3, 2.5]);
 						ctx.stroke();
@@ -1265,6 +1474,101 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			for (let i = 0; i < priorityNodes.length; i++) {
 				const node = priorityNodes[i];
 				if (node) paintNode(node);
+			}
+
+			// ---- Sticky-top Partition Column Headers (quiet neutral typography, no dots) ----
+			if (hasPartitions) {
+				ctx.save();
+				const clipLeft = 78;
+				const clipRight = lineage.hasNotes
+					? Math.max(
+							clipLeft + 10,
+							worldToScreen(lineage.noteTrackX - 54, 0).x - 10,
+						)
+					: canvasW - 10;
+				ctx.beginPath();
+				ctx.rect(clipLeft, 44, Math.max(0, clipRight - clipLeft), 42);
+				ctx.clip();
+
+				const headerY = 62;
+				const headerH = 22;
+				const headerFont = `600 11px ${palette.fontSans}`;
+				const countFont = `500 10px ${palette.fontMono}`;
+				const neutralHeaderBorder = palette.isDark
+					? "rgba(255, 255, 255, 0.12)"
+					: "rgba(15, 23, 42, 0.09)";
+
+				for (const col of lineage.columns) {
+					const entry = columnTones.get(col.id);
+					if (!entry) continue;
+					const colLeft = worldToScreen(col.x - col.width / 2, 0).x;
+					const colRight = worldToScreen(col.x + col.width / 2, 0).x;
+					const colScreenW = colRight - colLeft;
+					if (colRight < clipLeft || colLeft > clipRight) continue;
+					const centerX = (colLeft + colRight) / 2;
+
+					const countText = String(col.count);
+					const countW = measureTextWidth(countFont, countText);
+					const padX = 10;
+					const countGap = 7;
+					const maxLabelW = Math.max(
+						28,
+						colScreenW - padX * 2 - countGap - countW - 8,
+					);
+					let displayLabel = col.label;
+					while (
+						displayLabel.length > 2 &&
+						measureTextWidth(headerFont, displayLabel) > maxLabelW
+					) {
+						displayLabel = `${displayLabel.slice(0, -2)}…`;
+					}
+					const labelW = measureTextWidth(headerFont, displayLabel);
+					const pillW = Math.min(
+						Math.max(52, colScreenW - 8),
+						Math.max(56, padX + labelW + countGap + countW + padX),
+					);
+					const pillX = centerX - pillW / 2;
+					const pillY = headerY - headerH / 2;
+					const colActive = highlightedColumns.has(col.id);
+
+					drawRoundedRect(ctx, pillX, pillY, pillW, headerH, 7);
+					ctx.fillStyle = palette.isDark
+						? colActive
+							? "rgba(38, 38, 46, 0.96)"
+							: "rgba(24, 24, 29, 0.88)"
+						: colActive
+							? "rgba(255, 255, 255, 0.98)"
+							: "rgba(255, 255, 255, 0.88)";
+					ctx.shadowColor = palette.pillShadow;
+					ctx.shadowBlur = colActive ? 6 : 2;
+					ctx.shadowOffsetY = 1;
+					ctx.fill();
+					ctx.shadowColor = "transparent";
+					ctx.shadowBlur = 0;
+					ctx.shadowOffsetY = 0;
+					ctx.strokeStyle = colActive ? entry.tone : neutralHeaderBorder;
+					ctx.globalAlpha = colActive ? 0.65 : 1;
+					ctx.lineWidth = 1;
+					ctx.stroke();
+					ctx.globalAlpha = 1;
+
+					// Column title (plain, no leading dot, muted theme-derived ink)
+					ctx.font = headerFont;
+					ctx.textAlign = "left";
+					ctx.textBaseline = "middle";
+					ctx.fillStyle = colActive ? palette.fg : entry.ink;
+					ctx.fillText(displayLabel, pillX + padX, headerY + 0.3);
+
+					// Muted count
+					ctx.font = countFont;
+					ctx.textAlign = "right";
+					ctx.fillStyle = palette.mutedFg;
+					ctx.globalAlpha = colActive ? 0.9 : 0.7;
+					ctx.fillText(countText, pillX + pillW - padX, headerY + 0.4);
+					ctx.globalAlpha = 1;
+				}
+
+				ctx.restore();
 			}
 
 			ctx.restore();
@@ -1414,6 +1718,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					inspectorHeight: inspH,
 					nodeStyle: activeNodeStyle,
 					layout: layoutMode,
+					hasPartitionHeaders:
+						layoutMode === "lineage" && lineageRef.current.columns.length > 0,
 				});
 				const cam = cameraRef.current;
 				cam.targetX = target.x;
@@ -1471,7 +1777,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					focusNodeId,
 					viewportRef.current.width,
 					viewportRef.current.height,
-					{ direction: lineageOrder, nodeStyle, nodeMonths },
+					{ direction: lineageOrder, nodeStyle, nodeMonths, partition },
 				);
 			}
 			// Pre-settle a few steps on initial load so the first visible frame is readable
@@ -1514,6 +1820,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			layout,
 			lineageOrder,
 			nodeMonths,
+			partition,
 			nodeStyle,
 			scope,
 			focusNodeId,
@@ -1531,7 +1838,10 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 		}, [fitTrigger, fitView]);
 
 		// Redraw when visual-only props change (selection, sizing, style, labels, visibility)
-		const visualSignature = `${props.path?.join("|") ?? ""}|${selectedNodeId ?? ""}|${sizeBy}|${nodeStyle}|${expandPaperNotes}|${inspectorHeight}|${lineageOrder}|${lineageNoteTrackLabel}`;
+		const partitionSig = partition
+			? partition.columns.map((c) => `${c.id}:${c.label}`).join(",")
+			: "";
+		const visualSignature = `${props.path?.join("|") ?? ""}|${selectedNodeId ?? ""}|${sizeBy}|${nodeStyle}|${expandPaperNotes}|${inspectorHeight}|${lineageOrder}|${lineageNoteTrackLabel}|${partitionSig}|${nodeHasCode?.size ?? 0}`;
 		useEffect(() => {
 			if (visible && visualSignature.length >= 0) {
 				wake(6);
@@ -1570,6 +1880,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							direction: latestRef.current.lineageOrder ?? "asc",
 							nodeStyle: latestRef.current.nodeStyle,
 							nodeMonths: latestRef.current.nodeMonths,
+							partition: latestRef.current.partition,
 						},
 					);
 				}

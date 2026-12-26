@@ -11,7 +11,6 @@ import { SkillImportDialog } from "@/components/dialogs/skill-import-dialog";
 import { WordCitationDialog } from "@/components/dialogs/word-citation-dialog";
 import { ZoteroMigrateDialog } from "@/components/dialogs/zotero-migrate-dialog";
 import { ZoteroSyncDialog } from "@/components/dialogs/zotero-sync-dialog";
-import { CitingScanDialog } from "@/components/library/citing-scan-dialog";
 import { EditPaperMetaDialog } from "@/components/library/edit-paper-meta-dialog";
 import "@/components/shell/palette-commands";
 import {
@@ -20,10 +19,8 @@ import {
 	useVaultStore,
 } from "@/hooks/use-app-stores";
 import {
-	cancelCitingImport,
 	cancelPaperSearchImport,
 	cancelSkillImport,
-	confirmCitingImport,
 	confirmPaperSearchImport,
 	confirmSkillImport,
 } from "@/lib/paper/import-actions";
@@ -44,7 +41,6 @@ export function AppDialogs() {
 	const alphaxivParentDir = useUiStore((s) => s.alphaxivParentDir);
 	const zoteroSyncOpen = useUiStore((s) => s.zoteroSyncOpen);
 	const editMetaDraft = useLibraryStore((s) => s.editMetaDraft);
-	const citingScanDraft = useLibraryStore((s) => s.citingScanDraft);
 	const skillImportDraft = useLibraryStore((s) => s.skillImportDraft);
 	const paperSearchDraft = useLibraryStore((s) => s.paperSearchDraft);
 
@@ -80,11 +76,6 @@ export function AppDialogs() {
 				groups={paperSearchDraft}
 				onCancel={cancelPaperSearchImport}
 				onConfirm={confirmPaperSearchImport}
-			/>
-			<CitingScanDialog
-				result={citingScanDraft}
-				onCancel={cancelCitingImport}
-				onConfirm={confirmCitingImport}
 			/>
 
 			<ExternalRenameDialog />

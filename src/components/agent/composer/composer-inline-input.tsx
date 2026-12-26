@@ -72,6 +72,7 @@ export type ComposerInlineInputProps = {
 	id?: string;
 	value: string;
 	onValueChange: (text: string) => void;
+	onFocus?: () => void;
 	onCaretChange?: (offset: number | null) => void;
 	onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 	disabled?: boolean;
@@ -125,6 +126,7 @@ export const ComposerInlineInput = forwardRef<
 			value,
 			onValueChange,
 			onCaretChange,
+			onFocus,
 			onKeyDown,
 			disabled,
 			compact = false,
@@ -663,7 +665,10 @@ export const ComposerInlineInput = forwardRef<
 							className,
 						)}
 						onInput={handleInput}
-						onFocus={syncCaret}
+						onFocus={() => {
+							syncCaret();
+							onFocus?.();
+						}}
 						onBlur={() => onCaretChange?.(null)}
 						onKeyDown={handleKeyDown}
 						onKeyUp={compositionProps.onKeyUp}

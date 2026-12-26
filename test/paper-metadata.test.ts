@@ -87,6 +87,23 @@ describe("paper folder minimal unit", () => {
 		expect(
 			paperDirFromPath("/vault/papers/vla/2504.16054/2504.16054.pdf"),
 		).toBe("/vault/papers/vla/2504.16054");
+		expect(paperDirFromPath("/vault/papers/vla/2504.16054/webpage.html")).toBe(
+			"/vault/papers/vla/2504.16054",
+		);
+		expect(paperDirFromPath("/vault/papers/vla/2504.16054/figure.png")).toBe(
+			"/vault/papers/vla/2504.16054",
+		);
+		// Dotted paper/org folder IDs (arXiv, DOI, versioned dirs) must not be
+		// misclassified as files living in their parent folder.
+		expect(
+			paperDirFromPath("/vault/papers/Loc-Mapping/Odometry/1812.03506"),
+		).toBe(null);
+		expect(
+			paperDirFromPath(
+				"/vault/papers/Loc-Mapping/Odometry/10.1007_s11263-022-01659-9",
+			),
+		).toBe(null);
+		expect(paperDirFromPath("papers/nlp/CVPR.2025")).toBe(null);
 	});
 
 	it("uses paperFolders list for longest prefix", () => {

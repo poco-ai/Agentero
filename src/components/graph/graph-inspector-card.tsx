@@ -13,6 +13,7 @@ import {
 	type GraphNoteNode,
 	type GraphPaperNode,
 	type GraphPaperNoteNode,
+	ghostLinkCount,
 	type NodeRelationships,
 	nodeShortLabel,
 } from "@/lib/graph";
@@ -120,7 +121,7 @@ export function GraphInspectorCard({
 				peer.kind === "paper"
 					? (peer.citationCount ?? 0)
 					: peer.kind === "ghost"
-						? peer.coCitedBy.length
+						? ghostLinkCount(peer)
 						: 0;
 			list.push({ node: peer, relation, priority, score });
 		}
@@ -367,15 +368,28 @@ function GhostInspectorContent({
 	citedLabel: string;
 	t: AppT;
 }) {
-	const citerPeers = useMemo<RelatedPaperItem[]>(
-		() =>
-			node.coCitedBy.slice(0, 3).flatMap((id) => {
-				const peer = allNodeMap.get(id);
-				if (!peer) return [];
-				return [toRelatedPaperItem(peer, onSelectNode, onOpenPaperPdf)];
-			}),
-		[node.coCitedBy, allNodeMap, onSelectNode, onOpenPaperPdf],
-	);
+	const coCitedBy = node.coCitedBy ?? [];
+	const citesLibrary = node.citesLibrary ?? [];
+	const linkedPeers = useMemo<RelatedPaperItem[]>(() => {
+		const seen = new Set<string>();
+		const items: RelatedPaperItem[] = [];
+		for (const id of [...coCitedBy, ...citesLibrary]) {
+			if (seen.has(id)) continue;
+			seen.add(id);
+			const peer = allNodeMap.get(id);
+			if (!peer) continue;
+			items.push(toRelatedPaperItem(peer, onSelectNode, onOpenPaperPdf));
+			if (items.length >= 3) break;
+		}
+		return items;
+	}, [coCitedBy, citesLibrary, allNodeMap, onSelectNode, onOpenPaperPdf]);
+
+	const relatedTitle =
+		coCitedBy.length > 0 && citesLibrary.length > 0
+			? t("sidebarGraph.relatedPapers")
+			: citesLibrary.length > 0
+				? t("sidebarGraph.citesLibraryLabel")
+				: t("sidebarGraph.coCitedByLabel");
 
 	return (
 		<GraphPaperCoverCard
@@ -384,13 +398,24 @@ function GhostInspectorContent({
 			authors={node.authors}
 			year={node.year}
 			venue={node.venue}
-			citationCount={null}
+			citationCount={node.citationCount ?? null}
 			isExternal
 			statusLabel={externalLabel}
 			extraStats={
-				<span>
-					{t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}
-				</span>
+				<>
+					{coCitedBy.length > 0 ? (
+						<span>
+							{t("sidebarGraph.coCitedByCount", { count: coCitedBy.length })}
+						</span>
+					) : null}
+					{citesLibrary.length > 0 ? (
+						<span>
+							{t("sidebarGraph.citesLibraryCount", {
+								count: citesLibrary.length,
+							})}
+						</span>
+					) : null}
+				</>
 			}
 			openPdfLabel={t("sidebarGraph.openPdf")}
 			onImport={() => onImportGhostPaper?.(node)}
@@ -403,8 +428,8 @@ function GhostInspectorContent({
 			onClose={onClose}
 			closeLabel={t("sidebarGraph.closeInspector")}
 			citedLabel={citedLabel}
-			relatedTitle={t("sidebarGraph.coCitedByLabel")}
-			relatedPapers={citerPeers}
+			relatedTitle={relatedTitle}
+			relatedPapers={linkedPeers}
 		/>
 	);
 }

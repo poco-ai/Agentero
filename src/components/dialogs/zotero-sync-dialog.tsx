@@ -214,13 +214,6 @@ export function ZoteroSyncDialog({
 										})}
 									</li>
 								) : null}
-								{result.keysRepaired > 0 ? (
-									<li>
-										{t("sidebar:zoteroSync.summaryKeysRepaired", {
-											count: result.keysRepaired,
-										})}
-									</li>
-								) : null}
 								{result.unlinked > 0 ? (
 									<li>
 										{t("sidebar:zoteroSync.summaryUnlinked", {
@@ -249,7 +242,11 @@ export function ZoteroSyncDialog({
 											{result.conflicts.map((c) => (
 												<li key={c.paperPath} className="text-muted-foreground">
 													<span className="text-foreground">{c.title}</span> —{" "}
-													{c.reason}
+													{c.reason === "both_notes_modified"
+														? t(
+																"sidebar:zoteroSync.conflictReasons.bothNotesModified",
+															)
+														: c.reason}
 												</li>
 											))}
 										</ul>
@@ -318,22 +315,23 @@ export function ZoteroSyncDialog({
 									disabled={busy}
 									label={t("sidebar:zoteroSync.pushNotes")}
 								/>
-								{pushNotes ? (
+							</div>
+
+							{pushNotes ? (
+								<div className="space-y-2.5">
 									<Toggle
 										id="zsync-force-push"
 										checked={forcePush}
 										onChange={setForcePush}
 										disabled={busy}
 										label={t("sidebar:zoteroSync.forcePush")}
+										subtle
 									/>
-								) : null}
-							</div>
-
-							{pushNotes ? (
-								<p className="flex gap-2 rounded-lg border border-warning-border bg-warning-surface p-2 text-warning-ink text-xs leading-relaxed">
-									<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-									<span>{t("sidebar:zoteroSync.pushWarning")}</span>
-								</p>
+									<p className="flex gap-2 rounded-lg border border-warning-border bg-warning-surface p-2 text-warning-ink text-xs leading-relaxed">
+										<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+										<span>{t("sidebar:zoteroSync.pushWarning")}</span>
+									</p>
+								</div>
 							) : null}
 
 							{busy && progress ? (

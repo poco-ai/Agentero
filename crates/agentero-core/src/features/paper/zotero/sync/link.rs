@@ -6,6 +6,9 @@
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
+use crate::features::paper::identity::{
+    normalized_arxiv_id, normalized_doi, strong_identifiers_agree,
+};
 use crate::features::paper::zotero::db::title_match_key;
 use std::collections::HashMap;
 use std::path::Path;
@@ -33,10 +36,31 @@ pub struct CatalogIndex {
     by_zotero_id: HashMap<i64, usize>,
     by_doi: HashMap<String, usize>,
     by_arxiv: HashMap<String, usize>,
-    by_title: HashMap<String, usize>,
+    by_title: HashMap<String, Vec<usize>>,
 }
 
 impl CatalogIndex {
+    pub fn from_records(rows: Vec<PaperRecord>) -> Self {
+        let mut index = CatalogIndex::default();
+        for (idx, row) in rows.iter().enumerate() {
+            if let Some(id) = row.zotero_item_id {
+                index.by_zotero_id.entry(id).or_insert(idx);
+            }
+            if let Some(doi) = row.doi.as_deref().and_then(normalized_doi) {
+                index.by_doi.entry(doi).or_insert(idx);
+            }
+            if let Some(aid) = row.arxiv_id.as_deref().and_then(normalized_arxiv_id) {
+                index.by_arxiv.entry(aid).or_insert(idx);
+            }
+            let title = title_match_key(&row.title);
+            if !title.is_empty() {
+                index.by_title.entry(title).or_default().push(idx);
+            }
+        }
+        index.records = rows;
+        index
+    }
+
     pub fn len(&self) -> usize {
         self.records.len()
     }
@@ -59,10 +83,7 @@ impl CatalogIndex {
                 matched_by: MatchedBy::ZoteroId,
             });
         }
-        if let Some(key) = doi
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(key) = doi.and_then(normalized_doi) {
             if let Some(&idx) = self.by_doi.get(&key) {
                 return Some(LinkedPaper {
                     record: self.records[idx].clone(),
@@ -70,10 +91,7 @@ impl CatalogIndex {
                 });
             }
         }
-        if let Some(key) = arxiv_id
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(key) = arxiv_id.and_then(normalized_arxiv_id) {
             if let Some(&idx) = self.by_arxiv.get(&key) {
                 return Some(LinkedPaper {
                     record: self.records[idx].clone(),
@@ -83,11 +101,23 @@ impl CatalogIndex {
         }
         let key = title_match_key(title);
         if !key.is_empty() {
-            if let Some(&idx) = self.by_title.get(&key) {
-                return Some(LinkedPaper {
-                    record: self.records[idx].clone(),
-                    matched_by: MatchedBy::Title,
-                });
+            if let Some(indices) = self.by_title.get(&key) {
+                for &idx in indices {
+                    let row = &self.records[idx];
+                    if strong_identifiers_agree(
+                        row.doi.as_deref(),
+                        row.arxiv_id.as_deref(),
+                        row.pmid.as_deref(),
+                        doi,
+                        arxiv_id,
+                        None,
+                    ) {
+                        return Some(LinkedPaper {
+                            record: row.clone(),
+                            matched_by: MatchedBy::Title,
+                        });
+                    }
+                }
             }
         }
         None
@@ -96,37 +126,7 @@ impl CatalogIndex {
 
 /// Build the match index from the vault catalog.
 pub fn build_catalog_index(vault: &Path) -> Result<CatalogIndex, AppError> {
-    let rows = papers::list_all(vault)?;
-    let mut index = CatalogIndex::default();
-    for (idx, row) in rows.iter().enumerate() {
-        if let Some(id) = row.zotero_item_id {
-            index.by_zotero_id.entry(id).or_insert(idx);
-        }
-        if let Some(doi) = row
-            .doi
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_lowercase)
-        {
-            index.by_doi.entry(doi).or_insert(idx);
-        }
-        if let Some(aid) = row
-            .arxiv_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_lowercase)
-        {
-            index.by_arxiv.entry(aid).or_insert(idx);
-        }
-        let title = title_match_key(&row.title);
-        if !title.is_empty() {
-            index.by_title.entry(title).or_insert(idx);
-        }
-    }
-    index.records = rows;
-    Ok(index)
+    Ok(CatalogIndex::from_records(papers::list_all(vault)?))
 }
 
 #[cfg(test)]
@@ -182,24 +182,7 @@ mod tests {
     }
 
     fn index_of(records: Vec<PaperRecord>) -> CatalogIndex {
-        let mut index = CatalogIndex::default();
-        for (idx, row) in records.iter().enumerate() {
-            if let Some(id) = row.zotero_item_id {
-                index.by_zotero_id.entry(id).or_insert(idx);
-            }
-            if let Some(doi) = row.doi.as_deref().map(str::to_lowercase) {
-                index.by_doi.entry(doi).or_insert(idx);
-            }
-            if let Some(a) = row.arxiv_id.as_deref().map(str::to_lowercase) {
-                index.by_arxiv.entry(a).or_insert(idx);
-            }
-            let t = title_match_key(&row.title);
-            if !t.is_empty() {
-                index.by_title.entry(t).or_insert(idx);
-            }
-        }
-        index.records = records;
-        index
+        CatalogIndex::from_records(records)
     }
 
     #[test]
@@ -241,6 +224,10 @@ mod tests {
         );
         assert!(index
             .find(4, Some("10.9/zzz"), Some("9999.9"), "nope")
+            .is_none());
+        // Same title with a conflicting DOI must not link across distinct works.
+        assert!(index
+            .find(5, Some("10.9/different"), None, "Paper A")
             .is_none());
     }
 }

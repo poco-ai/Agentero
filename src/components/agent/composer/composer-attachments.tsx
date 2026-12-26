@@ -150,6 +150,7 @@ export function useComposerImageAttach(disabled?: boolean) {
 }
 
 export function ComposerSubmitControl({
+	showStopWhileQueuing,
 	canSubmitBase,
 	switching,
 	submitting,
@@ -158,6 +159,7 @@ export function ComposerSubmitControl({
 	className,
 	onCancelRun,
 }: {
+	showStopWhileQueuing?: boolean;
 	canSubmitBase: boolean;
 	switching: boolean;
 	submitting: boolean;
@@ -172,30 +174,41 @@ export function ComposerSubmitControl({
 	const stop = activeTabIsRunning && !canSubmit;
 	const idleEmpty = !stop && !canSubmit;
 	return (
-		<PromptInputSubmit
-			className={cn(
-				// Filled circle: match attach/context footprint (`size-7`); solid fill like ChatGPT send.
-				"size-7 shrink-0 rounded-full border-0 shadow-none disabled:opacity-100",
-				// Compact: vertically centered in the single-line row.
-				// Expanded: footer end. Shared bottom inset via py-2.5 / pb-2.5.
-				compact ? "self-center" : "ml-auto",
-				idleEmpty
-					? "bg-muted text-muted-foreground/55 hover:bg-muted"
-					: "bg-foreground text-background hover:bg-foreground/90",
-				className,
+		<>
+			{showStopWhileQueuing && activeTabIsRunning && canSubmit && (
+				<PromptInputSubmit
+					status="streaming"
+					onStop={onCancelRun}
+					size="icon-xs"
+					variant="ghost"
+					className="size-7 rounded-full"
+				/>
 			)}
-			size="icon-xs"
-			variant="ghost"
-			status={
-				stop
-					? "streaming"
-					: submitting && !activeTabIsRunning
-						? "submitted"
-						: "ready"
-			}
-			onStop={stop ? onCancelRun : undefined}
-			disabled={switching || (submitting && !activeTabIsRunning) || idleEmpty}
-		/>
+			<PromptInputSubmit
+				className={cn(
+					// Filled circle: match attach/context footprint (`size-7`); solid fill like ChatGPT send.
+					"size-7 shrink-0 rounded-full border-0 shadow-none disabled:opacity-100",
+					// Compact: vertically centered in the single-line row.
+					// Expanded: footer end. Shared bottom inset via py-2.5 / pb-2.5.
+					compact ? "self-center" : "ml-auto",
+					idleEmpty
+						? "bg-muted text-muted-foreground/55 hover:bg-muted"
+						: "bg-foreground text-background hover:bg-foreground/90",
+					className,
+				)}
+				size="icon-xs"
+				variant="ghost"
+				status={
+					stop
+						? "streaming"
+						: submitting && !activeTabIsRunning
+							? "submitted"
+							: "ready"
+				}
+				onStop={stop ? onCancelRun : undefined}
+				disabled={switching || (submitting && !activeTabIsRunning) || idleEmpty}
+			/>
+		</>
 	);
 }
 

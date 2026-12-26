@@ -32,11 +32,12 @@ pub use download::{
     ensure_paper_assets_with_cookies, ensure_paper_assets_with_progress, AssetDownloadResult,
     AssetProgressContext, OpenReviewPdfIssue,
 };
-// Stable top-level API for the desktop connector (`integration/connector`):
-// commit pipeline entry point + policies. Consumers must not reach into the
+// Stable top-level API for the desktop connector (`integration/connector`) and
+// remote import bridge: commit pipeline entry point, policies, and the
+// read-only scholarly identity matcher. Consumers must not reach into
 // `paper_import` internals.
 pub use paper_import::{
-    paper_commit, AssetsPolicy, CommitStatus, DedupePolicy, PaperCommitOptions,
+    find_existing_paper, paper_commit, AssetsPolicy, CommitStatus, DedupePolicy, PaperCommitOptions,
 };
 pub use preparation::{
     plan_after_assets, plan_after_merged_pdf, skipped_preparation_line, PreparationPlan,
@@ -1122,8 +1123,8 @@ pub fn create_paper_folder(
     parent: &str,
     meta: &mut PaperRecord,
 ) -> Result<(String, PathBuf), AppError> {
-    let local =
-        meta.paper_type == papers::PaperKind::Pdf && meta.doi.is_none() && meta.arxiv_id.is_none();
+    let local = meta.paper_type == papers::PaperKind::Pdf
+        && !crate::features::paper::identity::has_strong_work_identifier(meta);
     loop {
         let (id, rel, dir) = allocate_paper_path(vault, parent, &meta.id, local);
         // Legacy arXiv ids such as hep-th/9901001 include a directory.

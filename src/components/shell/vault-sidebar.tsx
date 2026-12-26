@@ -45,7 +45,6 @@ import {
 	importLocalPdf,
 } from "@/lib/paper/import-actions";
 import {
-	discoverCitingPapers,
 	downloadAllMissingAssets,
 	editPaperMetaFromTree,
 	libraryExport,
@@ -144,7 +143,6 @@ const onPasteInto = (targetPath: string) => void pasteCutPaths(targetPath);
 const onEmptyTrash = () => void emptyTrash();
 const onExportLibrary = () => void libraryExport();
 const onRescanLibrary = () => void rescanLibraryPapers();
-const onDiscoverCiting = () => void discoverCitingPapers();
 
 /** Catalog keys are vault-relative with forward slashes and no edge slashes. */
 function normalizePaperRelPath(path: string | null | undefined): string | null {
@@ -390,8 +388,6 @@ export function VaultSidebar() {
 						onRescanLibrary={onRescanLibrary}
 						libraryRescanning={libraryRescanning}
 						libraryExportBusy={ioBusy === "export"}
-						onDiscoverCiting={onDiscoverCiting}
-						citingScanBusy={ioBusy !== null}
 						onStartCreate={startCreate}
 						onDownloadPaperAssets={downloadPaperAssetsAction}
 						onDownloadAllMissingAssets={downloadAllMissingAssets}

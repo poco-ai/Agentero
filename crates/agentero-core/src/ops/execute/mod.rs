@@ -376,7 +376,8 @@ async fn dispatch(
                     documents::execute(host.as_ref(), &vault, name, &args, receipt.as_ref(), p)
                 }
                 PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
-                | PaperTagAdd | PaperTagRemove | PaperTagSet => {
+                | PaperTagAdd | PaperTagRemove | PaperTagSet | PaperPropertyList
+                | PaperPropertyCreate | PaperPropertySet => {
                     catalog::execute(&vault, name, &args)
                 }
                 PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/core/utils";
-import { type GraphNode, nodeShortLabel } from "@/lib/graph";
+import { type GraphNode, ghostLinkCount, nodeShortLabel } from "@/lib/graph";
 import { MOTION_MS } from "@/lib/platform/motion";
 import type { GraphHoverState } from "./graph-canvas";
 
@@ -77,12 +77,19 @@ function NodeTooltipBody({ node, t }: { node: GraphNode; t: AppT }) {
 			? `${t("sidebarGraph.kindPaper")} · ${meta}`
 			: t("sidebarGraph.kindPaper");
 	} else if (node.kind === "ghost") {
-		badge =
-			node.coCitedBy.length > 0
-				? `${t("sidebarGraph.kindGhost")} · ${t("sidebarGraph.coCitedByCount", { count: node.coCitedBy.length })}`
-				: node.year !== null
-					? `${t("sidebarGraph.kindGhost")} · ${node.year}`
-					: t("sidebarGraph.kindGhost");
+		const refCount = node.coCitedBy?.length ?? 0;
+		const citingCount = node.citesLibrary?.length ?? 0;
+		const parts = [t("sidebarGraph.kindGhost")];
+		if (refCount > 0) {
+			parts.push(t("sidebarGraph.coCitedByCount", { count: refCount }));
+		}
+		if (citingCount > 0) {
+			parts.push(t("sidebarGraph.citesLibraryCount", { count: citingCount }));
+		}
+		if (parts.length === 1 && node.year !== null) {
+			parts.push(String(node.year));
+		}
+		badge = parts.join(" · ");
 	} else if (node.kind === "paper_note") {
 		badge = t("sidebarGraph.kindPaperNote");
 	} else {
@@ -90,7 +97,7 @@ function NodeTooltipBody({ node, t }: { node: GraphNode; t: AppT }) {
 	}
 
 	const hint =
-		node.kind === "ghost" && node.coCitedBy.length > 0
+		node.kind === "ghost" && ghostLinkCount(node) > 0
 			? t("sidebarGraph.tooltipGhostHint")
 			: t("sidebarGraph.tooltipHint");
 

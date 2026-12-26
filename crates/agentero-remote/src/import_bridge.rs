@@ -10,10 +10,11 @@ use agentero_core::features::paper::import::{
     ensure_paper_assets, extract_arxiv_id, AssetDownloadResult, PaperDownloadAssetsArgs,
 };
 use agentero_core::features::paper::import::{
-    map_zotero_item_to_record, normalize_parent_dir, preflight_identifier_batch, resolve_metadata,
-    translator_import_items, ImportLocalPdfArgs, ImportLocalPdfResult, LocalPdfImportEntry,
-    LookupImportArgs, LookupImportBatchArgs, LookupImportBatchResult, LookupImportResult,
-    NoteShellMode, PaperImportArgs, PaperImportResult, PreparationPlan, SkillBatchMode,
+    find_existing_paper, map_zotero_item_to_record, normalize_parent_dir,
+    preflight_identifier_batch, resolve_metadata, translator_import_items, CommitStatus,
+    ImportLocalPdfArgs, ImportLocalPdfResult, LocalPdfImportEntry, LookupImportArgs,
+    LookupImportBatchArgs, LookupImportBatchResult, LookupImportResult, NoteShellMode,
+    PaperImportArgs, PaperImportResult, PreparationPlan, SkillBatchMode,
     DEFAULT_TRANSLATOR_BASE_URL,
 };
 use agentero_core::fs::{VaultFs, WriteOpts};
@@ -73,6 +74,29 @@ pub async fn import_by_identifier_remote(
     let notices = resolved.notices;
     let meta = resolved.record;
     agentero_core::features::paper::import::check_task_not_cancelled(args.task_id.as_deref())?;
+
+    if let Some(existing) = find_existing_paper(&session.work_root, &meta)? {
+        let caps = agentero_core::features::paper::catalog::probe_paper_caps(
+            &session.work_root.join(&existing.path),
+        );
+        let paper_dir = format!("remote:{}/{}", session.id, existing.path);
+        return Ok(LookupImportResult {
+            paper_dir,
+            path: existing.path,
+            id: existing.id,
+            title: existing.title,
+            used_translator,
+            translator_base_url: base,
+            pdf: caps.has_pdf(),
+            tex: caps.has_tex,
+            paper_md: caps.has_paper_md,
+            asset_messages: notices,
+            openreview_pdf_issue: None,
+            status: Some(CommitStatus::Deduped),
+            recognize_pending: false,
+            preparation: PreparationPlan::default(),
+        });
+    }
 
     let commit = remote_paper_commit(
         session.clone(),
@@ -376,10 +400,14 @@ async fn import_one_zotero_item_remote(
         return Err(AppError::message("imported item has empty id"));
     }
 
-    // Skip if catalog already has this path or NOTES exists remotely
+    // Skip if the same work is already in the catalog, or if an unindexed
+    // remote folder already holds NOTES.md at `{parent_rel}/{base_id}`.
+    if find_existing_paper(&session.work_root, &meta)?.is_some() {
+        return Ok(None);
+    }
     let candidate = format!("{parent_rel}/{base_id}");
-    if papers::get_by_path(&session.work_root, &candidate)?.is_some()
-        || session.fs.exists(&format!("{candidate}/NOTES.md")).await?
+    if papers::get_by_path(&session.work_root, &candidate)?.is_none()
+        && session.fs.exists(&format!("{candidate}/NOTES.md")).await?
     {
         return Ok(None);
     }
@@ -506,5 +534,80 @@ impl RemoteImportOps for RemoteRegistry {
     ) -> Result<PaperImportResult, AppError> {
         let session = self.get(session_id).await?;
         import_catalog_remote(session, args, note_mode).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RemoteRegistry, LOCAL_SIM_HOST};
+
+    #[tokio::test]
+    async fn remote_import_keeps_papers_sharing_isbn_or_citekey_and_dedupes_reimports() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = RemoteRegistry::new();
+        let info = registry
+            .connect(LOCAL_SIM_HOST, None, &root.path().to_string_lossy())
+            .await
+            .unwrap();
+        let session = registry.get(&info.session_id).await.unwrap();
+
+        let items = [
+            serde_json::json!({
+                "title": "Paper on Serverless Computing",
+                "creators": [{"creatorType": "author", "lastName": "Liu"}],
+                "date": "2024",
+                "ISBN": "9781939133410"
+            }),
+            serde_json::json!({
+                "title": "Paper on File Systems",
+                "creators": [{"creatorType": "author", "lastName": "Chen"}],
+                "date": "2024",
+                "ISBN": "9781939133410"
+            }),
+            serde_json::json!({
+                "title": "基于深度学习的图像识别研究",
+                "creators": [{"creatorType": "author", "lastName": "张伟"}],
+                "date": "2021"
+            }),
+            serde_json::json!({
+                "title": "知识图谱构建技术综述",
+                "creators": [{"creatorType": "author", "lastName": "李娜"}],
+                "date": "2021"
+            }),
+        ];
+
+        for created in [true, false] {
+            for item in &items {
+                let imported = import_one_zotero_item_remote(
+                    session.clone(),
+                    "papers",
+                    item,
+                    NoteShellMode::TitleOnly,
+                )
+                .await
+                .unwrap();
+                assert_eq!(imported.is_some(), created, "{item}");
+            }
+        }
+
+        // Different punctuation/case and hyphenated ISBN still dedupe remotely.
+        let variant = serde_json::json!({
+            "title": "Paper on file systems.",
+            "creators": [{"creatorType": "author", "lastName": "Chen"}],
+            "date": "2024",
+            "ISBN": "978-1-939133-41-0"
+        });
+        assert!(import_one_zotero_item_remote(
+            session.clone(),
+            "papers",
+            &variant,
+            NoteShellMode::TitleOnly,
+        )
+        .await
+        .unwrap()
+        .is_none());
+
+        registry.disconnect(&info.session_id).await.unwrap();
     }
 }

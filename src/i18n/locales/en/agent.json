@@ -1,4 +1,10 @@
 {
+	"dock": {
+		"expand": "Show conversation",
+		"dismiss": "Hide latest reply",
+		"toSide": "Move chat to right sidebar",
+		"toBottom": "Move chat to bottom"
+	},
 	"promptOnlySources": "This Agent only uses the sources attached to your message — it can't look up more on its own.",
 	"acpStatus": {
 		"ready": "ACP ready",
@@ -117,7 +123,6 @@
 		"plazaFulltextFollowup": "Full texts have been retrieved (see context). Please complete the final report based on them.",
 		"resizeHandle": "Resize composer height",
 		"openMention": "Open {{title}}",
-		"removeContext": "Remove {{path}} from context",
 		"removeSkill": "Remove ${{skill}} from context",
 		"selection": "Selection",
 		"selectionChip": "{{title}}",
@@ -233,7 +238,6 @@
 		"imageMaxSizeError": "One or more images exceed the 10 MB size limit.",
 		"imagePickFailed": "Could not open the image picker.",
 		"imageOnlyPrompt": "Please analyze the attached image(s).",
-		"currentFileRemove": "Remove current file from context",
 		"mentionEnterFolder": "Open {{name}}",
 		"mentionBack": "Back to parent folder",
 		"mentionFolderHint": "Tab to open · Enter to attach folder",

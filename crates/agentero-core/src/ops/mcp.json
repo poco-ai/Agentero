@@ -3794,6 +3794,217 @@
 				"destructiveHint": false,
 				"openWorldHint": false
 			}
+		},
+		{
+			"name": "paper_property_list",
+			"title": "List custom properties",
+			"description": "List Vault custom property definitions (select/text) and their options. Pass paper to also inspect that paper's current assigned values.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Optional paper ID or Vault-relative paper directory to include its assigned values."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"items": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": { "type": "string" },
+								"name": { "type": "string" },
+								"type": { "type": "string", "enum": ["select", "text"] },
+								"order_index": { "type": "integer" },
+								"options": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"id": { "type": "string" },
+											"name": { "type": "string" },
+											"color": { "type": ["string", "null"] }
+										},
+										"required": ["id", "name", "color"],
+										"additionalProperties": false
+									}
+								},
+								"value": { "type": ["string", "null"] }
+							},
+							"required": [
+								"id",
+								"name",
+								"type",
+								"order_index",
+								"options",
+								"value"
+							],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "paper_property_create",
+			"title": "Create a custom property",
+			"description": "Create a Vault custom property column (select or text). Select properties power both the library table and timeline graph partitions.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Display name, e.g. Research Direction."
+					},
+					"type": {
+						"type": "string",
+						"enum": ["select", "text"],
+						"default": "select"
+					},
+					"options": {
+						"type": "array",
+						"items": { "type": "string", "minLength": 1 },
+						"description": "Initial option names (select properties only)."
+					},
+					"request_id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Optional idempotency key."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["name"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"id": { "type": "string" },
+					"name": { "type": "string" },
+					"type": { "type": "string", "enum": ["select", "text"] },
+					"order_index": { "type": "integer" },
+					"options": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": { "type": "string" },
+								"name": { "type": "string" },
+								"color": { "type": ["string", "null"] }
+							},
+							"required": ["id", "name", "color"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["id", "name", "type", "order_index", "options"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "paper_property_set",
+			"title": "Set a paper custom property",
+			"description": "Assign or clear a custom property value on a paper. Accepts property ID or name; for select properties, accepts option ID or name and can create a missing option when create_option is true.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Unique paper ID or Vault-relative paper directory."
+					},
+					"property": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Custom property ID or name."
+					},
+					"value": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Option ID/name (select) or text value (text)."
+					},
+					"create_option": {
+						"type": "boolean",
+						"default": false,
+						"description": "Create the option automatically if missing on a select property."
+					},
+					"clear": {
+						"type": "boolean",
+						"default": false,
+						"description": "Explicitly clear the property value on this paper."
+					},
+					"if_revision": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Optional optimistic concurrency revision from paper_get."
+					},
+					"request_id": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Optional idempotency key."
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["paper", "property"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": { "type": "string" },
+					"property_id": { "type": "string" },
+					"property_name": { "type": "string" },
+					"type": { "type": "string", "enum": ["select", "text"] },
+					"value": { "type": ["string", "null"] },
+					"value_label": { "type": ["string", "null"] },
+					"revision": { "type": "string" }
+				},
+				"required": [
+					"paper",
+					"property_id",
+					"property_name",
+					"type",
+					"value",
+					"value_label",
+					"revision"
+				],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
 		}
 	]
 }

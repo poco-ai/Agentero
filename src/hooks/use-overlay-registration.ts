@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import {
 	isAnyModalOverlayOpen,
+	type OverlayCloseHandler,
 	pushOverlay,
 	subscribeOverlayStack,
 } from "@/lib/shell/overlay-stack";
@@ -18,10 +19,11 @@ import {
 export function useOverlayRegistration(
 	id: string,
 	open: boolean,
-	close: () => void,
-	options?: { modal?: boolean },
+	close: OverlayCloseHandler,
+	options?: { modal?: boolean; priority?: number },
 ): void {
 	const modal = options?.modal ?? true;
+	const priority = options?.priority;
 	const closeRef = useRef(close);
 	closeRef.current = close;
 
@@ -30,11 +32,10 @@ export function useOverlayRegistration(
 		return pushOverlay({
 			id,
 			modal,
-			close: () => {
-				closeRef.current();
-			},
+			priority,
+			close: () => closeRef.current(),
 		});
-	}, [id, open, modal]);
+	}, [id, open, modal, priority]);
 }
 
 /**

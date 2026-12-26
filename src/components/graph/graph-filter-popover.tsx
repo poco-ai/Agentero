@@ -1,4 +1,11 @@
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import {
+	LoaderCircle,
+	Plus,
+	RefreshCw,
+	Search,
+	SlidersHorizontal,
+	X,
+} from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -15,7 +22,9 @@ import type {
 	GraphDepth,
 	GraphFilters,
 	GraphNodeStyle,
+	GraphPartitionMode,
 	GraphSizeBy,
+	PartitionCustomProperty,
 } from "@/lib/graph";
 import { GraphNodeStylePicker } from "./graph-node-style-picker";
 import { GraphSegmentedControl } from "./graph-segmented-control";
@@ -33,6 +42,14 @@ export interface GraphFilterPopoverProps {
 	onSizeByChange: (sizeBy: GraphSizeBy) => void;
 	searchQuery: string;
 	onSearchQueryChange: (query: string) => void;
+	partitionMode?: GraphPartitionMode;
+	onPartitionModeChange?: (mode: GraphPartitionMode) => void;
+	customProperties?: readonly PartitionCustomProperty[];
+	onAddProperty?: () => void;
+	citingScanBusy?: boolean;
+	citingScanUpdatedAt?: string | null;
+	citingScanSeeds?: number;
+	onScanCiting?: () => void;
 	hasActiveFilters: boolean;
 }
 
@@ -80,9 +97,56 @@ export function GraphFilterPopover({
 	onSizeByChange,
 	searchQuery,
 	onSearchQueryChange,
+	partitionMode = { kind: "none" },
+	onPartitionModeChange,
+	customProperties = [],
+	onAddProperty,
+	citingScanBusy = false,
+	citingScanUpdatedAt = null,
+	citingScanSeeds = 0,
+	onScanCiting,
 	hasActiveFilters,
 }: GraphFilterPopoverProps) {
 	const { t } = useTranslation("app");
+	const citingStatusText = citingScanUpdatedAt
+		? t("sidebarGraph.citingScanLast", {
+				date: citingScanUpdatedAt.slice(0, 10),
+				seeds: citingScanSeeds,
+			})
+		: t("sidebarGraph.citingScanNever");
+	const selectProperties = customProperties.filter(
+		(prop) => prop.type !== "text",
+	);
+	const partitionKey =
+		partitionMode.kind === "property"
+			? `prop:${partitionMode.propertyId}`
+			: partitionMode.kind;
+	const partitionOptions: Array<{
+		key: string;
+		label: string;
+		mode: GraphPartitionMode;
+	}> = [
+		{
+			key: "none",
+			label: t("sidebarGraph.partitionNone"),
+			mode: { kind: "none" },
+		},
+		{
+			key: "folder",
+			label: t("sidebarGraph.partitionFolder"),
+			mode: { kind: "folder" },
+		},
+		{
+			key: "tag",
+			label: t("sidebarGraph.partitionTag"),
+			mode: { kind: "tag" },
+		},
+		...selectProperties.map((prop) => ({
+			key: `prop:${prop.id}`,
+			label: prop.name,
+			mode: { kind: "property" as const, propertyId: prop.id },
+		})),
+	];
 
 	return (
 		<Popover open={open} onOpenChange={onOpenChange}>
@@ -143,6 +207,51 @@ export function GraphFilterPopover({
 				{/* Node style picker with mini visual preview boxes */}
 				<GraphNodeStylePicker value={nodeStyle} onChange={onNodeStyleChange} />
 
+				{onPartitionModeChange ? (
+					<>
+						<Separator className="bg-border/70" />
+						<div className="space-y-1.5">
+							<div className="font-semibold text-[11px] text-muted-foreground tracking-wide">
+								{t("sidebarGraph.partitionBy")}
+							</div>
+							<div className="flex flex-wrap gap-1">
+								{partitionOptions.map((option) => {
+									const active = option.key === partitionKey;
+									return (
+										<button
+											key={option.key}
+											type="button"
+											aria-pressed={active}
+											onClick={() => onPartitionModeChange(option.mode)}
+											className={cn(
+												"apple-press cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out)",
+												active
+													? "border-brand/45 bg-brand/12 text-brand"
+													: "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+											)}
+										>
+											{option.label}
+										</button>
+									);
+								})}
+								{onAddProperty ? (
+									<button
+										type="button"
+										onClick={() => {
+											onOpenChange(false);
+											onAddProperty();
+										}}
+										className="apple-press inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/80 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-foreground/30 hover:bg-muted/60 hover:text-foreground"
+									>
+										<Plus className="size-3 shrink-0" aria-hidden />
+										<span>{t("sidebarGraph.partitionAddProperty")}</span>
+									</button>
+								) : null}
+							</div>
+						</div>
+					</>
+				) : null}
+
 				<Separator className="bg-border/70" />
 
 				{/* Node layers */}
@@ -186,6 +295,82 @@ export function GraphFilterPopover({
 						checked={filters.showGhosts}
 						onCheckedChange={() => onToggleFilter("showGhosts")}
 					/>
+
+					{filters.showGhosts ? (
+						<div className="my-0.5 ml-2 space-y-0.5 border-border/70 border-l pl-2.5">
+							<FilterSwitchRow
+								swatch={
+									<span
+										aria-hidden
+										className="inline-block size-2 rounded-full border border-muted-foreground/80 border-dashed"
+									/>
+								}
+								label={
+									<span className="text-[11px] text-muted-foreground">
+										{t("sidebarGraph.layerGhostsReferenced")}
+									</span>
+								}
+								checked={filters.showReferencedGhosts}
+								onCheckedChange={() => onToggleFilter("showReferencedGhosts")}
+							/>
+							<div className="-mx-1.5 flex items-center justify-between gap-1 rounded-md px-1.5 py-1 transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/60">
+								<label
+									htmlFor="graph-ghost-citing-toggle"
+									className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
+								>
+									<span
+										aria-hidden
+										className="inline-block size-2 shrink-0 rounded-full border border-[#0d9488] border-dashed dark:border-[#2dd4bf]"
+									/>
+									<span className="truncate text-[11px] text-muted-foreground">
+										{t("sidebarGraph.layerGhostsCiting")}
+									</span>
+								</label>
+								<div className="flex shrink-0 items-center gap-1">
+									{onScanCiting ? (
+										<Button
+											type="button"
+											variant="ghost"
+											size={citingScanUpdatedAt ? "icon-xs" : "xs"}
+											disabled={citingScanBusy}
+											title={citingStatusText}
+											aria-label={
+												citingScanBusy
+													? t("sidebarGraph.citingScanning")
+													: citingScanUpdatedAt
+														? t("sidebarGraph.citingScanRefresh")
+														: t("sidebarGraph.citingScanStart")
+											}
+											onClick={onScanCiting}
+											className="h-5 gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+										>
+											{citingScanBusy ? (
+												<LoaderCircle
+													className="size-3 shrink-0 motion-safe:animate-spin"
+													aria-hidden
+												/>
+											) : (
+												<RefreshCw className="size-3 shrink-0" aria-hidden />
+											)}
+											{citingScanUpdatedAt ? null : (
+												<span>
+													{citingScanBusy
+														? t("sidebarGraph.citingScanning")
+														: t("sidebarGraph.citingScanStart")}
+												</span>
+											)}
+										</Button>
+									) : null}
+									<Switch
+										id="graph-ghost-citing-toggle"
+										size="sm"
+										checked={filters.showCitingGhosts}
+										onCheckedChange={() => onToggleFilter("showCitingGhosts")}
+									/>
+								</div>
+							</div>
+						</div>
+					) : null}
 
 					<FilterSwitchRow
 						swatch={

@@ -3,7 +3,6 @@ import {
 	Download,
 	LoaderCircle,
 	LocateFixed,
-	Radar,
 	RefreshCw,
 	Trash2,
 	Unlink2,
@@ -85,7 +84,6 @@ export type TreeContextMenuPortalProps = {
 	/** Product area the create actions land in; decides which actions exist. */
 	createKinds: readonly TreeCreateKind[];
 	libraryExportBusy: boolean;
-	citingScanBusy: boolean;
 	libraryRescanning?: boolean;
 	canPasteAtTarget: boolean;
 	zoteroReference?: { locate: () => void; remove: () => void };
@@ -97,8 +95,6 @@ export type TreeContextMenuPortalProps = {
 	/** Each callback is optional — `undefined` hides the matching menu item. */
 	onExportLibrary?: () => void;
 	onRescanLibrary?: () => void;
-	/** Scan the whole library for new papers citing it. */
-	onDiscoverCiting?: () => void;
 	/** Download assets for every incomplete paper in the library. */
 	onDownloadAllMissing?: () => void;
 	onEmptyTrash?: () => void;
@@ -132,7 +128,6 @@ export function TreeContextMenuPortal({
 	isLibraryMenu,
 	createKinds,
 	libraryExportBusy,
-	citingScanBusy,
 	libraryRescanning,
 	canPasteAtTarget,
 	zoteroReference,
@@ -141,7 +136,6 @@ export function TreeContextMenuPortal({
 	onClose,
 	onExportLibrary,
 	onRescanLibrary,
-	onDiscoverCiting,
 	onDownloadAllMissing,
 	onEmptyTrash,
 	onOpenNotes,
@@ -304,26 +298,6 @@ export function TreeContextMenuPortal({
 								{libraryExportBusy
 									? t("papersLibrary.exporting")
 									: t("papersLibrary.export")}
-							</span>
-						</FloatingMenuItem>
-					) : null}
-					{onDiscoverCiting ? (
-						<FloatingMenuItem
-							disabled={citingScanBusy}
-							onClick={onDiscoverCiting}
-						>
-							{citingScanBusy ? (
-								<LoaderCircle
-									className="size-3.5 shrink-0 animate-spin"
-									aria-hidden
-								/>
-							) : (
-								<Radar className="size-3.5 shrink-0" aria-hidden />
-							)}
-							<span>
-								{citingScanBusy
-									? t("papersLibrary.discoveringCiting")
-									: t("papersLibrary.discoverCiting")}
 							</span>
 						</FloatingMenuItem>
 					) : null}

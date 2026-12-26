@@ -19,6 +19,7 @@ import {
 	getTransientOverlays,
 	patchWorkspaceLayout,
 	registerLayoutFlush,
+	setBottomAgentView,
 } from "@/lib/layout";
 import { isPaperNoteDocPath } from "@/lib/paper/children";
 import { libraryStore } from "@/lib/paper/library-store";
@@ -702,6 +703,8 @@ function createSidebarDock(
 		api.onWillShowOverlay(restrictSidebarTabDrop),
 		api.onWillDrop(restrictSidebarTabDrop),
 		api.onDidRemovePanel((panel) => {
+			if (getTransientOverlays().bottomAgent?.viewId === panel.id)
+				setBottomAgentView(null);
 			cancelPdfNavigationForTab(panel.id);
 			if (ready && current()) translationFor(panel.id)?.api.close();
 		}),
@@ -1034,12 +1037,21 @@ function createSidebarDock(
 				api.removePanel(replaced);
 			}
 			panel.api.setActive();
-			if (!uiStore.getState().rightSidebarOpen) setExpanded(true);
+			if (
+				!uiStore.getState().rightSidebarOpen &&
+				getTransientOverlays().bottomAgent?.viewId !== panel.id
+			)
+				setExpanded(true);
 			onOpen?.(panel.id);
 			save();
 			return panel.id;
 		},
 		close(viewId: string) {
+			// The launcher currently occupies the rail slot of a live bottom chat.
+			if (viewId === getTransientOverlays().bottomAgent?.viewId) {
+				setExpanded(false);
+				return;
+			}
 			const panel = api.getPanel(viewId);
 			if (!panel) return;
 			const target = targetOf(panel);
@@ -1052,6 +1064,7 @@ function createSidebarDock(
 		},
 		dispose() {
 			disposed = true;
+			setBottomAgentView(null);
 			if (sidebarSwarmState.getState().swarmId !== null) {
 				sidebarSwarmState.setState({ swarmId: null });
 			}

@@ -48,10 +48,6 @@ import {
 } from "@/lib/agent/composer-inline-tokens";
 import { composerScopeKey } from "@/lib/agent/composer-state";
 import {
-	contextPathDisplayName,
-	normalizeContextPath,
-} from "@/lib/agent/context-path-icon";
-import {
 	buildMentionCandidatePaths,
 	filterMentionOptions,
 	findMentionTrigger,
@@ -129,14 +125,11 @@ export type UseAgentComposerOptions = {
 	vaultFilePaths: string[];
 	vaultDirectoryPaths: string[];
 	vaultPaperPaths: string[];
-	selectedPaperTitle: string | null;
 	selectedVaultPath: string | null;
 	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
-	labelForPath: (path: string) => string;
 	mentionLabelsByPath: Map<string, string>;
 	contextPaths: string[];
-	currentFilePath: string | null;
 	skills: AgentSkill[];
 	acpCommandsByAgent: Record<string, AcpCommand[]>;
 	selectedAgentId: string | null;
@@ -157,12 +150,10 @@ export type AgentComposer = {
 	setSkillActiveIndex: Dispatch<SetStateAction<number>>;
 	slashActiveIndex: number;
 	setSlashActiveIndex: Dispatch<SetStateAction<number>>;
-	currentFileLabel: string;
 	mentionChipPaths: string[];
 	visualDrafts: VisualDraft[];
 	removeVisualDraft: (id: string) => void;
 	updateVisualDraftComment: (id: string, comment: string) => void;
-	removeContextPath: (path: string) => void;
 	selectedSkills: AgentSkill[];
 	plazaMentionEntries: PlazaMentionEntry[];
 	recentMentionPaths: string[];
@@ -260,14 +251,11 @@ export function useAgentComposer({
 	vaultFilePaths,
 	vaultDirectoryPaths,
 	vaultPaperPaths,
-	selectedPaperTitle,
 	selectedVaultPath,
 	directoryPathSet,
 	paperPathSet,
-	labelForPath,
 	mentionLabelsByPath,
 	contextPaths,
-	currentFilePath,
 	skills,
 	acpCommandsByAgent,
 	selectedAgentId,
@@ -286,21 +274,6 @@ export function useAgentComposer({
 	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
 	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
 
-	/** Same paper label mode as the file tree (settings); title fallback if meta missing. */
-	const currentFileLabel = useMemo(() => {
-		if (!currentFilePath) return "";
-		const labeled = labelForPath(currentFilePath);
-		if (labeled && labeled !== contextPathDisplayName(currentFilePath)) {
-			return labeled;
-		}
-		const title = selectedPaperTitle?.trim();
-		if (title && paperPathSet.has(normalizeContextPath(currentFilePath))) {
-			return title;
-		}
-		return labeled || contextPathDisplayName(currentFilePath);
-	}, [currentFilePath, labelForPath, paperPathSet, selectedPaperTitle]);
-
-	// Re-attach when the focused document/paper changes (user can still remove via X).
 	useEffect(() => {
 		if (!selectedVaultPath) return;
 		setIncludeSelectedFile(true);
@@ -767,22 +740,6 @@ export function useAgentComposer({
 		[attachContextPaths, mentionMatch],
 	);
 
-	const removeContextPath = (path: string) => {
-		if (path === selectedVaultPath) {
-			setIncludeSelectedFile(false);
-			return;
-		}
-		const token = encodeMentionToken(path);
-		setComposerText((prev) => {
-			const next = prev
-				.split(token)
-				.join("")
-				.replace(/[ \t]{2,}/g, " ");
-			setMentionedPaths(extractMentionPaths(next));
-			return next;
-		});
-	};
-
 	// Legacy drafts: paths/skills in state but not yet embedded as inline tokens.
 	useEffect(() => {
 		const next = appendMissingInlineTokens(
@@ -1178,12 +1135,10 @@ export function useAgentComposer({
 		setSkillActiveIndex,
 		slashActiveIndex,
 		setSlashActiveIndex,
-		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
 		updateVisualDraftComment,
-		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,
 		recentMentionPaths,

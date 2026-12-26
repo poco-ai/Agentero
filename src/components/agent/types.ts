@@ -10,7 +10,7 @@ export type AgentPanelProps = {
 	vaultPath: string | null;
 	selectedPath?: string | null;
 	/**
-	 * Catalog title for the focused paper (chip label prefers this over folder name).
+	 * Catalog title for transcript exports.
 	 */
 	selectedPaperTitle?: string | null;
 	vaultFilePaths?: string[];
@@ -65,6 +65,8 @@ export type AgentPanelProps = {
 	workspace?: boolean;
 	className?: string;
 	headerActions?: ReactNode;
+	bottomDock?: boolean;
+	onToggleDock?: () => void;
 	autoFocus?: boolean;
 	title?: string;
 	/** Open Settings → Agent (ACP backend registry). */
@@ -81,7 +83,6 @@ export type UseAgentPanelArgs = Pick<
 	AgentPanelProps,
 	| "vaultPath"
 	| "selectedPath"
-	| "selectedPaperTitle"
 	| "vaultFilePaths"
 	| "vaultDirectoryPaths"
 	| "vaultPaperPaths"

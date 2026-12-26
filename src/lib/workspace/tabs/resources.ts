@@ -43,7 +43,9 @@ import {
 	isTextOpenable,
 	joinVaultPath,
 	readVaultFile,
+	vaultFileExists,
 	vaultPathExists,
+	vaultPathKind,
 } from "@/lib/vault";
 import {
 	basenameOf,
@@ -68,10 +70,6 @@ import {
 	preferredModeForPath,
 	viewerModeSpec,
 } from "@/lib/workspace/viewer";
-
-function findChildren(nodes: FileNode[], path: string): FileNode[] | undefined {
-	return treeFindNode(nodes, path)?.children;
-}
 
 function samePdfPath(
 	a: string | null | undefined,
@@ -136,9 +134,9 @@ async function resolvePaperPdfSource(
 		return alreadyRead.bytes;
 	};
 
-	if (!skipLocalSearch) {
+	if (!skipLocalSearch && session.isActive()) {
 		const localPath = await findLocalPdfPath(paperDir);
-		if (localPath) {
+		if (localPath && session.isActive()) {
 			const cached = reused(localPath);
 			const bytes =
 				cached !== undefined ? cached : await localFileToArrayBuffer(localPath);
@@ -176,8 +174,10 @@ async function resolvePaperPdfSource(
 		// fall through to remote
 	}
 
+	if (!session.isActive())
+		return { pdfUrl: remotePdf, pdfBytes: null, didDownload };
 	const after = await findLocalPdfPath(paperDir);
-	if (after) {
+	if (after && session.isActive()) {
 		const bytes = await localFileToArrayBuffer(after);
 		if (bytes) return { pdfUrl: null, pdfBytes: bytes, didDownload };
 	}
@@ -308,24 +308,31 @@ export async function loadTabResources(
 	// vault dir is in the fs-plugin scope before any read (see ensureLocalFsScope).
 	await ensureLocalFsScope(vaultPath);
 
-	let paperDir = paperDirFromPath(path, paperFolders);
-	if (!paperDir && (await detectPaperDirectory(path))) {
-		paperDir = path.replace(/[\\/]+$/, "");
-	}
-
 	const treeNode = treeFindNode(tree, path);
-	// Tree markers can identify a paper folder before paperFolders refreshes.
-	if (
-		!paperDir &&
-		treeNode?.kind === "directory" &&
-		isPaperDirectory(path, treeNode.children)
-	) {
-		paperDir = path.replace(/[\\/]+$/, "");
+	const entryKind = treeNode ? treeNode.kind : await vaultPathKind(path);
+	const trimmedPath = path.replace(/[\\/]+$/, "");
+	let paperDir: string | null = null;
+	if (entryKind === "directory") {
+		if (
+			(treeNode?.kind === "directory" &&
+				isPaperDirectory(path, treeNode.children)) ||
+			(paperFolders.length > 0 &&
+				normalizePathKey(paperDirFromPath(path, paperFolders) ?? "") ===
+					normalizePathKey(trimmedPath)) ||
+			(!treeNode && (await detectPaperDirectory(trimmedPath)))
+		) {
+			paperDir = trimmedPath;
+		}
+	} else {
+		paperDir = paperDirFromPath(path, paperFolders);
+		if (!paperDir && entryKind === null && (await detectPaperDirectory(path))) {
+			paperDir = trimmedPath;
+		}
 	}
 
 	// Non-paper directory (org folder under papers/, notes/, etc.) → scoped library.
 	// Tree may be empty during tab restore before refreshTree completes: fall back to
-	// "not an openable file" so folder paths still reopen as library scope tabs.
+	// "not an openable file" only when disk entry kind could not be determined.
 	// Outside `papers/` any extension-bearing path is a plain-text fallback file;
 	// extension-less names stay directory-suspect for that restore race.
 	const looksLikeOpenableFile =
@@ -334,8 +341,8 @@ export async function loadTabResources(
 		(!isUnderPapers(path) && /\.[^\\/]+$/.test(path));
 	if (
 		!paperDir &&
-		(treeNode?.kind === "directory" ||
-			(treeNode == null && !looksLikeOpenableFile))
+		(entryKind === "directory" ||
+			(entryKind === null && !looksLikeOpenableFile))
 	) {
 		return {
 			kind: "library",
@@ -355,14 +362,14 @@ export async function loadTabResources(
 	if (paperDir) {
 		const notesPath = notesPathForPaper(paperDir);
 		const openingPaperRoot =
-			normalizePathKey(path) === normalizePathKey(paperDir) ||
-			isPaperDirectory(path, findChildren(tree, path));
+			normalizePathKey(path) === normalizePathKey(paperDir);
 		// Bytes already taken for one path during this load. A later read of
 		// the same path (bundle pdfPath vs the clicked file) reuses them.
 		let readPdf: { path: string; bytes: ArrayBuffer | null } | null = null;
 		const readLocalPdfOnce = async (
 			absPath: string,
 		): Promise<ArrayBuffer | null> => {
+			if (!session.isActive()) return null;
 			if (readPdf && samePdfPath(readPdf.path, absPath)) return readPdf.bytes;
 			const bytes = await localFileToArrayBuffer(absPath);
 			readPdf = { path: absPath, bytes };
@@ -407,7 +414,7 @@ export async function loadTabResources(
 			}
 			const archivePath = joinVaultPath(paperDir, "webpage.html");
 			try {
-				return (await vaultPathExists(archivePath)) ? archivePath : null;
+				return (await vaultFileExists(archivePath)) ? archivePath : null;
 			} catch {
 				return null;
 			}
@@ -433,7 +440,7 @@ export async function loadTabResources(
 				(!openingPaperRoot &&
 					viewerModeSpec(preferredModeForPath(path)).resource === "pdf") ||
 				(!remotePdf && !htmlUrl && (!bundle || !meta));
-			if (!localPdfPath && needsLocalPdf) {
+			if (!localPdfPath && needsLocalPdf && session.isActive()) {
 				localPdfPath = await findLocalPdfPath(paperDir);
 			}
 			return {
@@ -460,7 +467,7 @@ export async function loadTabResources(
 			vaultPath
 		) {
 			await new Promise((resolve) => setTimeout(resolve, 1200));
-			open = await probeOpenState();
+			if (session.isActive()) open = await probeOpenState();
 		}
 
 		const { bundle, meta, htmlUrl, htmlArchivePath, remotePdf, localPdfPath } =
@@ -516,8 +523,8 @@ export async function loadTabResources(
 		// A directory inside a paper folder (figures/, data/…) is not an
 		// openable file — scoped library, never an empty Markdown editor.
 		if (
-			treeNode?.kind === "directory" ||
-			(treeNode == null && !looksLikeOpenableFile)
+			entryKind === "directory" ||
+			(entryKind === null && !looksLikeOpenableFile)
 		) {
 			return {
 				kind: "library",

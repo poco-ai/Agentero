@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GraphView } from "@/components/graph";
+import { CreatePropertyDialog } from "@/components/library/custom-property-dialogs";
 import { commands, type JobKind } from "@/generated/bindings";
 import {
+	useCustomProperties,
 	useLibraryStore,
 	useVaultStore,
 	useWikiStore,
@@ -14,11 +16,13 @@ import type {
 	GraphNoteNode,
 	GraphPaperNode,
 	GraphPaperNoteNode,
+	GraphPartitionMode,
 	GraphScope,
 	VaultGraphSnapshot,
 } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import { lifecycle } from "@/lib/lifecycle";
+import { scanCitingPapers } from "@/lib/paper/library-actions";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
@@ -35,6 +39,7 @@ const GRAPH_RELEVANT_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
 	"downloadAssets",
 	"libraryIo",
 	"metadataRefresh",
+	"citingScan",
 ]);
 
 function ghostImportIdentifier(node: GraphGhostNode): string {
@@ -78,10 +83,16 @@ export function KnowledgeGraph({
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const wikiIndexRevision = useWikiStore((s) => s.wikiIndexRevision);
 	const libraryPapers = useLibraryStore((s) => s.papers);
+	const ioBusy = useLibraryStore((s) => s.ioBusy);
+	const customProperties = useCustomProperties();
 	const [snapshot, setSnapshot] = useState<VaultGraphSnapshot | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [importingGhostId, setImportingGhostId] = useState<string | null>(null);
+	const [createPropertyOpen, setCreatePropertyOpen] = useState(false);
+	const [partitionMode, setPartitionMode] = useState<GraphPartitionMode>({
+		kind: "none",
+	});
 
 	const panelVisibleRef = useRef(panelVisible);
 	panelVisibleRef.current = panelVisible;
@@ -354,29 +365,51 @@ export function KnowledgeGraph({
 	}, [vaultPath, fetchSnapshot]);
 
 	return (
-		<GraphView
-			compact={compact}
-			vaultPath={vaultPath}
-			onExpand={onExpand}
-			onFocusChange={onFocusChange}
-			snapshot={scoped}
-			papersByPath={papersByPath}
-			initialSelection={selection}
-			onSelection={onSelection}
-			loading={loading}
-			hasVault={Boolean(vaultPath)}
-			error={error}
-			activeNodeId={activeNodeId}
-			importingGhostId={importingGhostId}
-			visible={panelVisible}
-			onOpenPaperPdf={handleOpenPaperPdf}
-			onOpenPaperNote={handleOpenPaperNote}
-			onOpenNote={handleOpenNote}
-			onImportGhostPaper={handleImportGhostPaper}
-			onRefresh={handleRefresh}
-			scope={scope}
-			onScopeChange={onScopeChange}
-			lineageOrder={lineageOrder}
-		/>
+		<>
+			<GraphView
+				compact={compact}
+				vaultPath={vaultPath}
+				onExpand={onExpand}
+				onFocusChange={onFocusChange}
+				snapshot={scoped}
+				papersByPath={papersByPath}
+				customProperties={customProperties}
+				onAddProperty={
+					vaultPath ? () => setCreatePropertyOpen(true) : undefined
+				}
+				partitionMode={partitionMode}
+				onPartitionModeChange={setPartitionMode}
+				initialSelection={selection}
+				onSelection={onSelection}
+				loading={loading}
+				hasVault={Boolean(vaultPath)}
+				error={error}
+				activeNodeId={activeNodeId}
+				importingGhostId={importingGhostId}
+				visible={panelVisible}
+				onOpenPaperPdf={handleOpenPaperPdf}
+				onOpenPaperNote={handleOpenPaperNote}
+				onOpenNote={handleOpenNote}
+				onImportGhostPaper={handleImportGhostPaper}
+				citingScanBusy={ioBusy === "citing"}
+				onScanCiting={vaultPath ? () => void scanCitingPapers() : undefined}
+				onRefresh={handleRefresh}
+				scope={scope}
+				onScopeChange={onScopeChange}
+				lineageOrder={lineageOrder}
+			/>
+			{vaultPath ? (
+				<CreatePropertyDialog
+					open={createPropertyOpen}
+					onOpenChange={setCreatePropertyOpen}
+					vaultPath={vaultPath}
+					onCreated={(prop) => {
+						if (prop.type !== "text") {
+							setPartitionMode({ kind: "property", propertyId: prop.id });
+						}
+					}}
+				/>
+			) : null}
+		</>
 	);
 }

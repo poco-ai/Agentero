@@ -8,7 +8,18 @@
 use std::{fs, path::Path};
 use url::Url;
 
+use crate::features::paper::catalog::papers::{PaperKind, PaperRecord};
 use crate::features::paper::catalog::sidecar::SIDECAR_FILE;
+use crate::features::paper::import::slug_from_stem;
+use crate::features::paper::scholar_api::identifiers::{
+    doi_slug, regex_ads, regex_pmid, strip_arxiv_version,
+};
+pub use crate::features::paper::scholar_api::identifiers::{
+    normalized_arxiv_id, normalized_doi, normalized_isbn, normalized_pmid, strong_identifiers_agree,
+};
+pub use crate::features::paper::scholar_api::scoring::{
+    authors_compatible, same_normalized_title, title_similarity_key,
+};
 
 /// Notes file that marks a paper folder.
 const NOTES_FILE: &str = "NOTES.md";
@@ -199,6 +210,84 @@ pub fn canonical_page_url(raw: &str) -> Option<String> {
 /// Query parameters used for campaign/click attribution, never page identity.
 fn is_tracking_query_param(key: &str) -> bool {
     matches!(key, "fbclid" | "gclid" | "mc_cid" | "mc_eid" | "ref_src") || key.starts_with("utm_")
+}
+
+/// True when `record` carries at least one globally unique single-work
+/// identifier (`arxiv_id`, `doi`, or `pmid`). ISBN is deliberately excluded
+/// because conference proceedings share one ISBN across many papers.
+pub fn has_strong_work_identifier(record: &PaperRecord) -> bool {
+    record
+        .arxiv_id
+        .as_deref()
+        .and_then(normalized_arxiv_id)
+        .is_some()
+        || record.doi.as_deref().and_then(normalized_doi).is_some()
+        || record.pmid.as_deref().and_then(normalized_pmid).is_some()
+}
+
+/// True when `record.id` itself corresponds to a globally unique single-work
+/// identifier (arXiv ID, DOI slug, PMID, ADS bibcode, or an external catalog
+/// registry ID), rather than a weak title/filename slug or shared ISBN.
+pub fn has_canonical_work_id(record: &PaperRecord) -> bool {
+    if record
+        .arxiv_id
+        .as_deref()
+        .is_some_and(|id| strip_arxiv_version(id) == record.id || slug_from_stem(id) == record.id)
+    {
+        return true;
+    }
+    if record
+        .doi
+        .as_deref()
+        .is_some_and(|doi| doi_slug(doi) == record.id)
+    {
+        return true;
+    }
+    if record
+        .pmid
+        .as_deref()
+        .and_then(regex_pmid)
+        .is_some_and(|pmid| record.id == pmid || record.id == format!("pmid-{pmid}"))
+    {
+        return true;
+    }
+    matches!(
+        record.meta_source.as_deref(),
+        Some("papers.cool" | "paperswithcode")
+    ) || regex_ads(&record.id).is_some()
+}
+
+/// True when two records can describe the same paper: every strong single-work
+/// identifier (`doi`, `arxiv_id`, `pmid`) carried by both sides must agree
+/// after normalization. A missing identifier on either side is not a conflict.
+pub fn records_identities_agree(a: &PaperRecord, b: &PaperRecord) -> bool {
+    strong_identifiers_agree(
+        a.doi.as_deref(),
+        a.arxiv_id.as_deref(),
+        a.pmid.as_deref(),
+        b.doi.as_deref(),
+        b.arxiv_id.as_deref(),
+        b.pmid.as_deref(),
+    )
+}
+
+/// True when `record` is a local PDF whose metadata still reflects only its
+/// filename placeholder rather than resolved bibliographic metadata.
+pub fn is_local_placeholder(record: &PaperRecord) -> bool {
+    record.paper_type == PaperKind::Pdf
+        && !has_strong_work_identifier(record)
+        && matches!(
+            record.meta_source.as_deref(),
+            Some("local" | "local-unresolved")
+        )
+}
+
+/// True when two bibliographic records represent the same work by normalized
+/// title, without contradicting strong identifiers or author lists.
+pub fn is_same_work_by_title(existing: &PaperRecord, incoming: &PaperRecord) -> bool {
+    same_normalized_title(&existing.title, &incoming.title)
+        && records_identities_agree(existing, incoming)
+        && authors_compatible(&existing.authors, &incoming.authors)
 }
 
 #[cfg(test)]

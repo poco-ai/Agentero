@@ -26,6 +26,13 @@ pub fn title_similarity_key(s: &str) -> String {
     out
 }
 
+/// True when both titles normalize to the same non-empty key (case- and
+/// punctuation-insensitive, full Unicode).
+pub fn same_normalized_title(a: &str, b: &str) -> bool {
+    let ka = title_similarity_key(a);
+    !ka.is_empty() && ka == title_similarity_key(b)
+}
+
 /// Token-sort-ratio style similarity (0-100).
 pub fn title_similarity(a: &str, b: &str) -> i32 {
     let sorted = |s: &str| -> String {
@@ -117,6 +124,49 @@ pub(crate) fn author_overlap(a: &[String], b: &[String]) -> f64 {
     } else {
         inter / union
     }
+}
+
+fn author_name_tokens(authors: &[String]) -> HashSet<String> {
+    let mut significant = HashSet::new();
+    let mut all = HashSet::new();
+    for name in authors {
+        let mut current = String::new();
+        for ch in name.chars() {
+            if ch.is_alphanumeric() {
+                current.extend(ch.to_lowercase());
+            } else if !current.is_empty() {
+                let tok = std::mem::take(&mut current);
+                if !(tok.len() == 1 && tok.is_ascii()) {
+                    significant.insert(tok.clone());
+                }
+                all.insert(tok);
+            }
+        }
+        if !current.is_empty() {
+            if !(current.len() == 1 && current.is_ascii()) {
+                significant.insert(current.clone());
+            }
+            all.insert(current);
+        }
+    }
+    if significant.is_empty() {
+        all
+    } else {
+        significant
+    }
+}
+
+/// True when two author lists do not contradict each other: missing authors on
+/// either side never contradict; when both sides carry author tokens, at least
+/// one name token must overlap (ignoring single-letter ASCII initials when full
+/// name tokens exist).
+pub fn authors_compatible(a: &[String], b: &[String]) -> bool {
+    let ta = author_name_tokens(a);
+    let tb = author_name_tokens(b);
+    if ta.is_empty() || tb.is_empty() {
+        return true;
+    }
+    ta.iter().any(|tok| tb.contains(tok))
 }
 
 #[cfg(test)]

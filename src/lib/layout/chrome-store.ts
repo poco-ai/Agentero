@@ -313,6 +313,18 @@ export function setLeftRailOpen(open: boolean): void {
 	patchChromeLayout({ left: { open } });
 }
 
+/** Docking starts with a closed rail. Its visibility stays local to this window. */
+export function setBottomAgentView(viewId: string | null): void {
+	const { overlays } = chromeLayoutStore.getState();
+	if ((overlays.bottomAgent?.viewId ?? null) === viewId) return;
+	chromeLayoutStore.setState({
+		overlays: {
+			...overlays,
+			bottomAgent: viewId === null ? null : { viewId, railOpen: false },
+		},
+	});
+}
+
 export function setRightRailOpen(
 	open: boolean,
 	opts?: { exitReading?: boolean; preservePreset?: boolean },
@@ -336,9 +348,17 @@ export function setRightRailOpen(
 		return;
 	}
 
+	if (overlays.bottomAgent && overlays.bottomAgent.railOpen !== open) {
+		chromeLayoutStore.setState({
+			overlays: {
+				...overlays,
+				bottomAgent: { ...overlays.bottomAgent, railOpen: open },
+			},
+		});
+	}
 	const patch: ChromeLayoutPatch = {};
 	let changed = false;
-	if (chrome.right.open !== open) {
+	if (!overlays.bottomAgent && chrome.right.open !== open) {
 		patch.right = { open };
 		changed = true;
 	}
@@ -408,6 +428,12 @@ export function commitRailWidths(delta: {
 				nextOverlays.agentWindowRightChanged = true;
 				overlayChanged = true;
 			}
+		} else if (overlays.bottomAgent) {
+			nextOverlays.bottomAgent = {
+				...overlays.bottomAgent,
+				railOpen: !delta.rightCollapsed,
+			};
+			overlayChanged = true;
 		} else if (chrome.right.open !== !delta.rightCollapsed) {
 			patch.right = { ...(patch.right ?? {}), open: !delta.rightCollapsed };
 		}
@@ -472,6 +498,8 @@ export function resetRailWidth(side: "left" | "right"): void {
 export function applyShellPreset(preset: "agent" | "notes"): void {
 	const { overlays } = chromeLayoutStore.getState();
 	if (overlays.immersive) return;
+	if (overlays.bottomAgent)
+		setRightRailOpen(preset === "agent", { preservePreset: true });
 	patchChromeLayout({
 		readingMaximized: false,
 		activePreset: preset,

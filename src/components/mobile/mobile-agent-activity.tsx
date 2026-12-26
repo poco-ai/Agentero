@@ -315,6 +315,13 @@ export function AgentReview({
 			<MobileSheet
 				open={active && open}
 				onOpenChange={setOpen}
+				onBack={() => {
+					if (input) {
+						setSelected(null);
+						return false;
+					}
+					setOpen(false);
+				}}
 				title={
 					input
 						? "options" in input

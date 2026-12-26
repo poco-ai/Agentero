@@ -1,4 +1,4 @@
-import { Trash2, X } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -11,7 +11,6 @@ import {
 	paperSourceLabel,
 	QuotationHoverCard,
 } from "@/components/agent/composer/composer-annotations";
-import { ContextPathIcon } from "@/components/agent/context-path-icon";
 import { FORMULA_CROP_CLASS } from "@/components/agent/reference-chip-style";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,123 +26,10 @@ import {
 	type PdfVisualDraft,
 	type VisualDraft,
 } from "@/lib/agent/visual-context-store";
-import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 
 /** Matches `normalizeComment` in the visual draft store. */
 const MAX_VISUAL_COMMENT_CHARS = 2000;
-
-/**
- * Icon-first chip: hover / focus animates width open to reveal a short label + X.
- * No `title` tooltip — the expand is the reveal.
- */
-function ChipExpandTrail({
-	label,
-	withRemove,
-}: {
-	label: string;
-	withRemove?: boolean;
-}) {
-	const trimmed = label.trim();
-	if (!trimmed && !withRemove) return null;
-	return (
-		<span
-			className={cn(
-				"grid min-w-0 transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none",
-				"grid-cols-[0fr] group-hover:grid-cols-[1fr] group-focus-visible:grid-cols-[1fr]",
-			)}
-		>
-			<span className="min-w-0 overflow-hidden">
-				<span className="ml-1 flex max-w-[8rem] items-center gap-1 whitespace-nowrap">
-					{trimmed ? (
-						<span className="min-w-0 truncate text-xs leading-none">
-							{trimmed}
-						</span>
-					) : null}
-					{withRemove ? (
-						<X className="size-3 shrink-0 text-muted-foreground" aria-hidden />
-					) : null}
-				</span>
-			</span>
-		</span>
-	);
-}
-
-function chipShellClass(extra?: string) {
-	return cn(
-		"group inline-flex h-7 max-w-full items-center rounded-full border bg-muted/20 px-1.5 text-foreground text-xs transition-colors hover:bg-muted",
-		extra,
-	);
-}
-
-export function ComposerContextChips({
-	currentFilePath,
-	currentFileLabel,
-	mentionChipPaths,
-	directoryPathSet,
-	paperPathSet,
-	labelForPath,
-	onRemoveContextPath,
-}: {
-	currentFilePath: string | null;
-	currentFileLabel: string;
-	mentionChipPaths: string[];
-	directoryPathSet: ReadonlySet<string>;
-	paperPathSet: ReadonlySet<string>;
-	labelForPath: (path: string) => string;
-	onRemoveContextPath: (path: string) => void;
-}) {
-	const { t } = useTranslation(["agent", "common"]);
-	if (!currentFilePath && mentionChipPaths.length === 0) {
-		return null;
-	}
-
-	return (
-		<>
-			{currentFilePath ? (
-				<button
-					type="button"
-					className={chipShellClass()}
-					onClick={() => onRemoveContextPath(currentFilePath)}
-					aria-label={t("composer.currentFileRemove")}
-				>
-					<ContextPathIcon
-						path={currentFilePath}
-						directoryPaths={directoryPathSet}
-						paperPaths={paperPathSet}
-					/>
-					<ChipExpandTrail
-						label={
-							currentFileLabel.trim() ||
-							basenameOf(currentFilePath) ||
-							currentFilePath
-						}
-						withRemove
-					/>
-				</button>
-			) : null}
-			{mentionChipPaths.map((path) => {
-				const shortLabel = basenameOf(path) || labelForPath(path);
-				return (
-					<button
-						key={path}
-						type="button"
-						className={chipShellClass()}
-						onClick={() => onRemoveContextPath(path)}
-						aria-label={t("composer.removeContext", { path })}
-					>
-						<ContextPathIcon
-							path={path}
-							directoryPaths={directoryPathSet}
-							paperPaths={paperPathSet}
-						/>
-						<ChipExpandTrail label={shortLabel} withRemove />
-					</button>
-				);
-			})}
-		</>
-	);
-}
 
 /** Hover card for one visual reference. A formula crop reads as a quotation. */
 export function VisualReferenceCard({
@@ -151,7 +37,7 @@ export function VisualReferenceCard({
 	paperPaths,
 	...props
 }: AnnotatedVisualCardProps & {
-	/** Same paper label as the file tree / context chips. */
+	/** Same paper label as the file tree. */
 	labelForPath: (path: string) => string;
 	/** Vault-relative paper folders, used to split `papers/<dir>/<paper>`. */
 	paperPaths: ReadonlySet<string>;

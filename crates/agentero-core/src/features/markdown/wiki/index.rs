@@ -1458,17 +1458,22 @@ impl WikiIndex {
         }
 
         let target = Path::new(vault_root).join(target_path);
-        if is_image(&target) {
+        if is_image(&target) || is_pdf(&target) {
+            if !target.is_file() {
+                link.status = crate::features::wiki::models::LinkResolutionStatus::Missing;
+                return Ok(WikiEmbedResponse {
+                    link,
+                    content_kind: None,
+                    content: None,
+                });
+            }
             return Ok(WikiEmbedResponse {
                 link,
-                content_kind: Some(WikiEmbedContentKind::Image),
-                content: None,
-            });
-        }
-        if is_pdf(&target) {
-            return Ok(WikiEmbedResponse {
-                link,
-                content_kind: Some(WikiEmbedContentKind::Pdf),
+                content_kind: Some(if is_image(&target) {
+                    WikiEmbedContentKind::Image
+                } else {
+                    WikiEmbedContentKind::Pdf
+                }),
                 content: None,
             });
         }
@@ -1934,6 +1939,44 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(file_targets.contains(&"figure.png".to_string()));
         assert!(file_targets.contains(&"paper.pdf".to_string()));
+
+        fs::remove_dir_all(root).expect("remove fixture vault");
+    }
+
+    #[test]
+    fn read_embed_rejects_directories_named_like_attachments() {
+        let root = test_vault();
+        fs::create_dir_all(root.join("notes")).expect("create notes directory");
+        fs::create_dir_all(root.join("assets")).expect("create assets directory");
+        fs::write(root.join("assets/paper.pdf"), b"%PDF").expect("write pdf");
+        fs::write(root.join("assets/figure.png"), b"png").expect("write png");
+        fs::write(
+            root.join("notes/Source.md"),
+            "![[paper.pdf]] ![[figure.png]]",
+        )
+        .expect("write source");
+
+        let vault = root.to_str().expect("utf-8 fixture path");
+        let mut index = WikiIndex::default();
+        index.rebuild(vault).expect("rebuild attachment index");
+
+        // Replace indexed attachment files with same-named directories (stale index race).
+        fs::remove_file(root.join("assets/paper.pdf")).expect("remove pdf file");
+        fs::create_dir(root.join("assets/paper.pdf")).expect("create pdf directory");
+        fs::remove_file(root.join("assets/figure.png")).expect("remove png file");
+        fs::create_dir(root.join("assets/figure.png")).expect("create png directory");
+
+        let pdf_embed = index
+            .read_embed(vault, "notes/Source.md", "paper.pdf")
+            .expect("read stale pdf directory embed");
+        assert_eq!(pdf_embed.link.status, LinkResolutionStatus::Missing);
+        assert_eq!(pdf_embed.content_kind, None);
+
+        let image_embed = index
+            .read_embed(vault, "notes/Source.md", "figure.png")
+            .expect("read stale image directory embed");
+        assert_eq!(image_embed.link.status, LinkResolutionStatus::Missing);
+        assert_eq!(image_embed.content_kind, None);
 
         fs::remove_dir_all(root).expect("remove fixture vault");
     }

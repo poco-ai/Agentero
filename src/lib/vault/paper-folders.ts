@@ -1,5 +1,5 @@
-import { normalizePath } from "@/lib/core/path";
-import { vaultPathExists } from "@/lib/vault/fs";
+import { joinPath, normalizePath } from "@/lib/core/path";
+import { vaultFileExists } from "@/lib/vault/fs";
 import {
 	isPaperInternalDirName,
 	isPapersRoot,
@@ -7,6 +7,7 @@ import {
 	notesPathForPaper,
 } from "@/lib/vault/paper-paths";
 import { treeFindNode } from "@/lib/vault/path";
+import { isKnownVaultFilePath } from "@/lib/vault/path-kinds";
 import type { FileNode } from "@/lib/vault/types";
 
 type NameKind = {
@@ -199,13 +200,15 @@ export function paperDirFromPath(
 	}
 
 	// Main / loose files sitting on the paper root (e.g. `papers/vla/id/id.pdf`).
-	// Parent of that file is the paper folder.
-	const rootFileAbs = norm.match(/^(.*\/papers\/.+?)\/([^/]+\.[^/]+)$/i);
-	if (rootFileAbs?.[1]) {
+	// Require a recognized Vault file extension so dotted paper folder IDs such
+	// as arXiv (`1812.03506`) or DOI folders (`10.1007_...`) are never mistaken
+	// for files inside their parent organization directory.
+	const rootFileAbs = norm.match(/^(.*\/papers\/.+?)\/([^/]+)$/i);
+	if (rootFileAbs?.[1] && isKnownVaultFilePath(rootFileAbs[2])) {
 		return rootFileAbs[1];
 	}
-	const rootFileRel = norm.match(/^(papers\/.+?)\/([^/]+\.[^/]+)$/i);
-	if (rootFileRel?.[1]) {
+	const rootFileRel = norm.match(/^(papers\/.+?)\/([^/]+)$/i);
+	if (rootFileRel?.[1] && isKnownVaultFilePath(rootFileRel[2])) {
 		return rootFileRel[1];
 	}
 
@@ -313,12 +316,11 @@ export function paperDeleteDescent(
 
 export async function detectPaperDirectory(path: string): Promise<boolean> {
 	if (!isUnderPapers(path) || isPapersRoot(path)) return false;
-	const notesPath = notesPathForPaper(path);
+	const dir = path.replace(/[\\/]+$/, "");
 	return (
-		(await vaultPathExists(notesPath).catch(() => false)) ||
-		vaultPathExists(notesPath.replace(/NOTES\.md$/i, "PAPER.md")).catch(
-			() => false,
-		)
+		(await vaultFileExists(notesPathForPaper(dir)).catch(() => false)) ||
+		(await vaultFileExists(joinPath(dir, "PAPER.md")).catch(() => false)) ||
+		vaultFileExists(joinPath(dir, "metadata.json")).catch(() => false)
 	);
 }
 

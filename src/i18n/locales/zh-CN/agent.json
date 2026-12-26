@@ -1,4 +1,10 @@
 {
+	"dock": {
+		"expand": "展开对话",
+		"dismiss": "隐藏最近回复",
+		"toSide": "切换到左右分栏",
+		"toBottom": "切换到底部内嵌"
+	},
 	"promptOnlySources": "此 Agent 只能使用随消息附上的资料，无法自行查找更多来源。",
 	"acpStatus": {
 		"ready": "ACP 就绪",
@@ -117,7 +123,6 @@
 		"plazaFulltextFollowup": "全文已取回（见上下文），请基于它们完成最终报告。",
 		"resizeHandle": "调整输入区高度",
 		"openMention": "打开 {{title}}",
-		"removeContext": "从上下文移除 {{path}}",
 		"removeSkill": "从上下文移除 ${{skill}}",
 		"selection": "选中文本",
 		"selectionChip": "{{title}}",
@@ -233,7 +238,6 @@
 		"imageMaxSizeError": "有图片超过 10 MB 大小限制。",
 		"imagePickFailed": "无法打开图片选择器。",
 		"imageOnlyPrompt": "请分析附带的图片。",
-		"currentFileRemove": "从上下文移除当前文件",
 		"mentionEnterFolder": "进入 {{name}}",
 		"mentionBack": "返回上级目录",
 		"mentionFolderHint": "Tab 进入 · Enter 引用文件夹",

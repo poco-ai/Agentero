@@ -1,4 +1,10 @@
-import { FilePlus2, GitFork, PanelRight } from "lucide-react";
+import {
+	FilePlus2,
+	GitFork,
+	Maximize2,
+	PanelBottom,
+	PanelRight,
+} from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -19,6 +25,11 @@ import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialo
 import { AgentRelatedSessions } from "@/components/agent/agent-related-sessions";
 import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
+import {
+	BottomChatPreview,
+	ChatAction,
+	useBottomChat,
+} from "@/components/agent/bottom-chat";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
@@ -211,6 +222,8 @@ export const AgentPanel = memo(function AgentPanel({
 	paperTreeLabelMode = "title-author",
 	className,
 	headerActions,
+	bottomDock = false,
+	onToggleDock,
 	autoFocus = false,
 	title = "Chat",
 	onOpenAgentSettings,
@@ -230,7 +243,6 @@ export const AgentPanel = memo(function AgentPanel({
 	const panel = useAgentPanel({
 		vaultPath,
 		selectedPath,
-		selectedPaperTitle,
 		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
@@ -415,7 +427,6 @@ export const AgentPanel = memo(function AgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
-		currentFileLabel,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -423,7 +434,6 @@ export const AgentPanel = memo(function AgentPanel({
 		directoryPathSet,
 		paperPathSet,
 		labelForPath,
-		removeContextPath,
 		selectedSkills,
 		plazaMentionEntries,
 		recentMentionPaths,
@@ -695,14 +705,47 @@ export const AgentPanel = memo(function AgentPanel({
 		</div>
 	) : null;
 
+	const bottom = useBottomChat(bottomDock, bodyRef);
+	const expanded =
+		bottomDock &&
+		(bottom.mode === "conversation" || askUserActive || selectionModeActive);
+	const floating = bottomDock && !expanded;
+	const bottomMode = bottomDock
+		? expanded
+			? "conversation"
+			: bottom.mode
+		: undefined;
+	const preview = floating && (bottom.showPreview || activeTabIsRunning);
+	const positionButton = onToggleDock ? (
+		<ChatAction
+			label={t(bottomDock ? "dock.toSide" : "dock.toBottom")}
+			onClick={onToggleDock}
+		>
+			{bottomDock ? (
+				<PanelRight className="size-4" />
+			) : (
+				<PanelBottom className="size-4" />
+			)}
+		</ChatAction>
+	) : null;
+	const expandButton =
+		floating && (!preview || bottomMode === "editing") ? (
+			<ChatAction label={t("dock.expand")} onClick={bottom.expand}>
+				<Maximize2 className="size-4" />
+			</ChatAction>
+		) : null;
 	return (
 		<section
 			ref={workStatusSectionRef}
 			data-agent-panel
+			data-bottom-chat={bottomMode}
 			className={cn(
 				"flex h-full min-h-0 select-none flex-col bg-sidebar",
 				workspace && "agent-workspace-panel",
 				className,
+				bottomDock && "bg-card",
+				expanded && "h-[min(620px,78dvh)]",
+				floating && "h-auto",
 			)}
 			aria-label={title}
 		>
@@ -718,6 +761,14 @@ export const AgentPanel = memo(function AgentPanel({
 						workspace && "agent-workspace-chat",
 					)}
 				>
+					{preview && (
+						<BottomChatPreview
+							running={activeTabIsRunning}
+							phase={activePhase}
+							onExpand={bottom.expand}
+							onDismiss={bottom.dismiss}
+						/>
+					)}
 					{workspace ? (
 						<AgentWorkspaceHeaderSlot
 							activeTabId={activeTabId}
@@ -742,6 +793,7 @@ export const AgentPanel = memo(function AgentPanel({
 					) : (
 						<>
 							<PaneHeader
+								className={floating ? "hidden" : undefined}
 								trailing={
 									<div className="flex items-center gap-0.5">
 										{showWorkStatusRestore ? (
@@ -813,86 +865,95 @@ export const AgentPanel = memo(function AgentPanel({
 											onRefreshHistory={() => void refreshHistory()}
 											historyStatus={historyStatus}
 										/>
+										{(!bottomDock || askUserActive || selectionModeActive) &&
+											positionButton}
 									</div>
 								}
 							>
-								<AgentSwitcher
-									options={options}
-									selected={selected}
-									selectedAgentId={selectedAgentId}
-									disabled={hasRunningSessions || switching || submitting}
-									onSelect={(opt) => void selectAgent(opt)}
-									onOpenAgentSettings={onOpenAgentSettings}
-								/>
+								{!floating && (
+									<AgentSwitcher
+										options={options}
+										selected={selected}
+										selectedAgentId={selectedAgentId}
+										disabled={agentSwitchDisabled}
+										onSelect={handleSelectAgent}
+										onOpenAgentSettings={onOpenAgentSettings}
+									/>
+								)}
 							</PaneHeader>
 
-							<AgentConfigBarMemo
-								modelSelectorOpen={modelSelectorOpen}
-								onModelSelectorOpenChange={setModelSelectorOpen}
-								models={models}
-								groupedModels={groupedModels}
-								modelId={modelId}
-								selectedModelName={selectedModelName}
-								favoriteIds={favoriteIds}
-								warming={warming}
-								onPickModel={handlePickModel}
-								onToggleFavorite={toggleFavorite}
-								effortOptions={effortOptions}
-								reasoningEffort={reasoningEffort}
-								onReasoningEffortChange={pickReasoningEffort}
-								fastAvailable={fastAvailable}
-								fastEnabled={fastEnabled}
-								onFastEnabledToggle={toggleFastEnabled}
-							/>
+							{!floating && (
+								<AgentConfigBarMemo
+									modelSelectorOpen={modelSelectorOpen}
+									onModelSelectorOpenChange={setModelSelectorOpen}
+									models={models}
+									groupedModels={groupedModels}
+									modelId={modelId}
+									selectedModelName={selectedModelName}
+									favoriteIds={favoriteIds}
+									warming={warming}
+									onPickModel={handlePickModel}
+									onToggleFavorite={toggleFavorite}
+									effortOptions={effortOptions}
+									reasoningEffort={reasoningEffort}
+									onReasoningEffortChange={pickReasoningEffort}
+									fastAvailable={fastAvailable}
+									fastEnabled={fastEnabled}
+									onFastEnabledToggle={toggleFastEnabled}
+								/>
+							)}
 						</>
 					)}
 
 					<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
-						<ChatTranscript
-							wide={wide}
-							activeTabId={activeTabId}
-							hydratingSessionId={hydratingSessionId}
-							restoring={restoringHistory}
-							compact={composerCompact}
-							activeTabIsRunning={activeTabIsRunning}
-							phase={activePhase}
-							welcome={welcome}
-							submitting={submitting}
-							switching={switching}
-							editingLineId={editingLineId}
-							editingText={editingText}
-							editTextareaRef={editTextareaRef}
-							editCompositionProps={stableEditCompositionProps}
-							isEditBlockedByIme={isEditBlockedByIme}
-							onEditingTextChange={setEditingText}
-							onCancelEditing={handleCancelEditing}
-							onResendEdited={handleResendEdited}
-							onStartEditing={handleStartEditing}
-							onSendSuggestion={sendSuggestion}
-							onAgentLogin={selectedLogin ? openSelectedAgentLogin : undefined}
-							onOpenSource={onOpenSource}
-							onOpenArtifact={onOpenArtifact}
-							onForkFromMessage={actions.handleForkFromMessage}
-							onSaveMessageToNote={actions.handleSaveMessageToNote}
-							onEnterSelectMode={actions.handleEnterSelectMode}
-							onOpenChildSession={actions.handleOpenChildSession}
-							selectionScopeKey={actions.selectionScopeKey}
-							transcriptFooter={swarmTranscriptFooter}
-						/>
+						<div className={floating ? "hidden" : "contents"}>
+							<ChatTranscript
+								wide={wide}
+								activeTabId={activeTabId}
+								hydratingSessionId={hydratingSessionId}
+								restoring={restoringHistory}
+								compact={composerCompact}
+								activeTabIsRunning={activeTabIsRunning}
+								phase={activePhase}
+								welcome={welcome}
+								submitting={submitting}
+								switching={switching}
+								editingLineId={editingLineId}
+								editingText={editingText}
+								editTextareaRef={editTextareaRef}
+								editCompositionProps={stableEditCompositionProps}
+								isEditBlockedByIme={isEditBlockedByIme}
+								onEditingTextChange={setEditingText}
+								onCancelEditing={handleCancelEditing}
+								onResendEdited={handleResendEdited}
+								onStartEditing={handleStartEditing}
+								onSendSuggestion={sendSuggestion}
+								onAgentLogin={
+									selectedLogin ? openSelectedAgentLogin : undefined
+								}
+								onOpenSource={onOpenSource}
+								onOpenArtifact={onOpenArtifact}
+								onForkFromMessage={actions.handleForkFromMessage}
+								onSaveMessageToNote={actions.handleSaveMessageToNote}
+								onEnterSelectMode={actions.handleEnterSelectMode}
+								onOpenChildSession={actions.handleOpenChildSession}
+								selectionScopeKey={actions.selectionScopeKey}
+								transcriptFooter={swarmTranscriptFooter}
+							/>
 
-						<AgentRelatedSessions
-							paperId={selectedPaperMeta?.id ?? null}
-							vaultPath={vaultPath}
-							activeTabId={activeTabId}
-							selectedAgentId={selectedAgentId}
-							options={options}
-							submitting={submitting}
-							switching={switching}
-							agentReady={agentListenersReady}
-							onSelectAgent={selectAgent}
-							onOpenSession={openHistorySession}
-						/>
-
+							<AgentRelatedSessions
+								paperId={selectedPaperMeta?.id ?? null}
+								vaultPath={vaultPath}
+								activeTabId={activeTabId}
+								selectedAgentId={selectedAgentId}
+								options={options}
+								submitting={submitting}
+								switching={switching}
+								agentReady={agentListenersReady}
+								onSelectAgent={selectAgent}
+								onOpenSession={openHistorySession}
+							/>
+						</div>
 						{/* Questionnaire replaces the composer until submit/cancel. */}
 						<AgentAskUserSurface
 							elicitationRequest={elicitationRequest}
@@ -920,7 +981,7 @@ export const AgentPanel = memo(function AgentPanel({
 									template={selected?.template}
 									disabled={hasRunningSessions}
 								/>
-								{fixedComposerHeight ? null : (
+								{fixedComposerHeight || bottomDock ? null : (
 									<button
 										type="button"
 										aria-label={t("composer.resizeHandle")}
@@ -941,6 +1002,10 @@ export const AgentPanel = memo(function AgentPanel({
 									autoFocus={autoFocus}
 									heightPx={composerDisplayHeightPx}
 									compact={composerCompact}
+									bottomMode={bottomMode}
+									onEdit={bottomMode === "compact" ? bottom.edit : undefined}
+									dockActions={expandButton}
+									dockToggle={bottomDock ? positionButton : null}
 									activeTabIsRunning={activeTabIsRunning}
 									switching={switching}
 									submitting={submitting}
@@ -1011,6 +1076,7 @@ export const AgentPanel = memo(function AgentPanel({
 											// Preserve pasted/picked images when send early-returns (e.g. no agent).
 											throw new Error("composer submit rejected");
 										}
+										if (floating) bottom.collapse();
 									}}
 									onComposerKeyDown={(event) => {
 										if (
@@ -1036,7 +1102,6 @@ export const AgentPanel = memo(function AgentPanel({
 									onRemoveQueuedMessage={removeQueuedMessage}
 									onUpdateQueuedMessage={updateQueuedMessage}
 									currentFilePath={currentFilePath}
-									currentFileLabel={currentFileLabel}
 									mentionChipPaths={mentionChipPaths}
 									visualDrafts={visualDrafts}
 									onRemoveVisualDraft={removeVisualDraft}
@@ -1044,7 +1109,6 @@ export const AgentPanel = memo(function AgentPanel({
 									directoryPathSet={directoryPathSet}
 									paperPathSet={paperPathSet}
 									labelForPath={labelForPath}
-									onRemoveContextPath={removeContextPath}
 									selectedSkills={selectedSkills}
 									onRemoveSkill={removeSkill}
 									skills={skills}

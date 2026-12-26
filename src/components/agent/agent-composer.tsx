@@ -11,6 +11,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { BottomMode } from "@/components/agent/bottom-chat";
 import { ComposerAddMenu } from "@/components/agent/composer/composer-add-menu";
 import {
 	ComposerAnnotations,
@@ -22,10 +23,6 @@ import {
 	ComposerSubmitControl,
 	useComposerImageAttach,
 } from "@/components/agent/composer/composer-attachments";
-import {
-	ComposerContextChips,
-	VisualReferenceCard,
-} from "@/components/agent/composer/composer-context-chips";
 import {
 	ComposerCustomizeDialog,
 	type ComposerCustomizeTab,
@@ -48,6 +45,7 @@ import {
 	PromptInputTools,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
+import { VisualReferenceCard } from "@/components/agent/composer/visual-reference-card";
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
@@ -149,6 +147,10 @@ function BindComposerImageAttach({
 export type AgentComposerProps = {
 	autoFocus: boolean;
 	heightPx?: number;
+	bottomMode?: BottomMode;
+	dockActions?: ReactNode;
+	dockToggle?: ReactNode;
+	onEdit?: () => void;
 	compact?: boolean;
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
@@ -171,7 +173,6 @@ export type AgentComposerProps = {
 	onRemoveQueuedMessage: (id: string) => void;
 	onUpdateQueuedMessage?: (id: string, text: string) => void;
 	currentFilePath: string | null;
-	currentFileLabel: string;
 	mentionChipPaths: string[];
 	visualDrafts: VisualDraft[];
 	onRemoveVisualDraft: (id: string) => void;
@@ -179,7 +180,6 @@ export type AgentComposerProps = {
 	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
 	labelForPath: (path: string) => string;
-	onRemoveContextPath: (path: string) => void;
 	selectedSkills: AgentSkill[];
 	onRemoveSkill: (skillId: string) => void;
 	skills: AgentSkill[];
@@ -224,7 +224,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const {
 		autoFocus,
 		heightPx,
-		compact = false,
+		bottomMode,
 		wide = false,
 		seamless = false,
 		activeTabIsRunning,
@@ -247,6 +247,8 @@ export function AgentComposer(props: AgentComposerProps) {
 		onCancelRun,
 	} = props;
 	const { t } = useTranslation("agent");
+	const bottomDock = bottomMode !== undefined;
+	const compact = bottomDock || (props.compact ?? false);
 	const skillInfo = (skillId: string) =>
 		props.selectedSkills.find((skill) => skill.id === skillId) ??
 		props.skills.find((skill) => skill.id === skillId) ??
@@ -280,9 +282,10 @@ export function AgentComposer(props: AgentComposerProps) {
 		<div
 			className={cn(
 				"flex shrink-0 items-center gap-1",
-				isCompact ? "self-center" : "ml-auto",
+				!isCompact && "ml-auto",
 			)}
 		>
+			{props.dockActions}
 			{props.onSteer ? (
 				<ComposerSteerControl
 					canSteerRun={Boolean(props.canSteerCurrentRun)}
@@ -296,6 +299,7 @@ export function AgentComposer(props: AgentComposerProps) {
 				/>
 			) : null}
 			<ComposerSubmitControl
+				showStopWhileQueuing={bottomDock}
 				canSubmitBase={canSubmitBase}
 				switching={switching}
 				submitting={submitting}
@@ -494,6 +498,7 @@ export function AgentComposer(props: AgentComposerProps) {
 				wide ? "px-5 lg:px-10" : "px-3",
 				compactQuickBar ? "gap-1" : "gap-2",
 				compact ? "pt-2" : "pt-3",
+				bottomDock && "gap-1 border-0 bg-transparent p-1.5",
 			)}
 		>
 			{hasQueuedMessages ? (
@@ -521,24 +526,6 @@ export function AgentComposer(props: AgentComposerProps) {
 				)}
 				style={!compact && heightPx != null ? { height: heightPx } : undefined}
 			>
-				{props.currentFilePath ? (
-					<div
-						className={cn(
-							"flex shrink-0 items-center gap-1.5",
-							compact ? "flex-nowrap overflow-hidden" : "flex-wrap",
-						)}
-					>
-						<ComposerContextChips
-							currentFilePath={props.currentFilePath}
-							currentFileLabel={props.currentFileLabel}
-							mentionChipPaths={[]}
-							directoryPathSet={props.directoryPathSet}
-							paperPathSet={props.paperPathSet}
-							labelForPath={props.labelForPath}
-							onRemoveContextPath={props.onRemoveContextPath}
-						/>
-					</div>
-				) : null}
 				{visualHover && hoveredVisual ? (
 					<VisualReferenceCard
 						draft={hoveredVisual}
@@ -571,6 +558,7 @@ export function AgentComposer(props: AgentComposerProps) {
 							// Keep the same surface while any child is disabled or a run is
 							// in progress — never dim / recolor the composer for "processing".
 							"bg-card has-disabled:bg-card has-disabled:opacity-100",
+							bottomDock && "border-0 dark:bg-card dark:has-disabled:bg-card",
 							// No focus ring / border flash while typing.
 							"has-[[data-slot=input-group-control]:focus-visible]:border-input has-[[data-slot=input-group-control]:focus-visible]:ring-0",
 							isFileDragOver &&
@@ -630,6 +618,7 @@ export function AgentComposer(props: AgentComposerProps) {
 													// same bottom inset when crossing the compact threshold.
 													"min-h-0 flex-row items-center gap-1 px-3 py-2.5"
 												: "min-h-0 flex-1 flex-col px-3 pt-3",
+											bottomDock && "items-end px-2 py-1.5",
 										)}
 										onVaultPathDragOver={onComposerDragOver}
 										onVaultPathDrop={onComposerDrop}
@@ -675,6 +664,17 @@ export function AgentComposer(props: AgentComposerProps) {
 										) : null}
 										<ComposerInlineInput
 											ref={props.composerInputRef}
+											onFocus={props.onEdit}
+											className={
+												bottomDock
+													? cn(
+															"mb-1 h-auto flex-none [overflow-wrap:anywhere]",
+															bottomMode === "compact"
+																? "max-h-[1lh]"
+																: "max-h-[7lh]",
+														)
+													: undefined
+											}
 											autoFocus={Boolean(autoFocus)}
 											compact={compact}
 											value={composerText}
@@ -781,20 +781,23 @@ export function AgentComposer(props: AgentComposerProps) {
 					) : null}
 				</div>
 			</div>
-			<ComposerQuickBar
-				disabled={switching}
-				compact={compactQuickBar}
-				data={addMenuData}
-				directoryPaths={props.directoryPathSet}
-				paperPaths={props.paperPathSet}
-				imagePicking={imagePicking}
-				onAttachImage={handleQuickBarAttachImage}
-				onAttachPath={props.onAttachMention}
-				onAttachSkill={props.onAttachSkill}
-				onAttachCommand={props.onAttachSlashCommand}
-				onRunQuickAction={handleRunQuickAction}
-				onOpenCustomize={openCustomizeDialog}
-			/>
+			{bottomMode !== "compact" && (
+				<ComposerQuickBar
+					dockToggle={props.dockToggle}
+					disabled={switching}
+					compact={compactQuickBar}
+					data={addMenuData}
+					directoryPaths={props.directoryPathSet}
+					paperPaths={props.paperPathSet}
+					imagePicking={imagePicking}
+					onAttachImage={handleQuickBarAttachImage}
+					onAttachPath={props.onAttachMention}
+					onAttachSkill={props.onAttachSkill}
+					onAttachCommand={props.onAttachSlashCommand}
+					onRunQuickAction={handleRunQuickAction}
+					onOpenCustomize={openCustomizeDialog}
+				/>
+			)}
 			<ComposerCustomizeDialog
 				open={customizeOpen}
 				onOpenChange={(open) => {

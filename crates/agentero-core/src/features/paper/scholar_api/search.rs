@@ -8,15 +8,18 @@
 use std::time::Duration;
 
 use crate::features::paper::import::api_mapper::merge_api_paper_candidates;
+use crate::features::scholar_api::identifiers::{
+    normalized_arxiv_id, normalized_doi, normalized_isbn, normalized_pmid, strong_identifiers_agree,
+};
 use crate::features::scholar_api::scoring::{
-    is_same_paper, title_similarity, title_similarity_key,
+    is_same_paper, same_normalized_title, title_similarity, title_similarity_key,
 };
 use crate::features::scholar_api::sources::{
     alphaxiv::AlphaxivApi, arxiv::ArxivApi, crossref::CrossrefApi, openalex::OpenAlexApi,
     pubmed::PubMedApi, semantic_scholar::SemanticScholarApi,
 };
 use crate::features::scholar_api::traits::AcademicApi;
-use crate::features::scholar_api::{normalize_id, ApiError, ApiPaper, ApiQuery};
+use crate::features::scholar_api::{ApiError, ApiPaper, ApiQuery};
 
 /// Budget for S2's `/paper/search/match` fast path.
 const MATCH_BUDGET: Duration = Duration::from_secs(3);
@@ -420,26 +423,58 @@ fn group_duplicates(ranked_hits: Vec<RankedHit>) -> Vec<DuplicateGroup> {
 }
 
 fn is_duplicate(a: &ApiPaper, b: &ApiPaper) -> bool {
-    if identifier_overlap(a, b) {
+    if !strong_identifiers_agree(
+        a.identifiers.doi.as_deref(),
+        a.identifiers.arxiv_id.as_deref(),
+        a.identifiers.pmid.as_deref(),
+        b.identifiers.doi.as_deref(),
+        b.identifiers.arxiv_id.as_deref(),
+        b.identifiers.pmid.as_deref(),
+    ) {
+        return false;
+    }
+    if strong_identifier_overlap(a, b) {
+        return true;
+    }
+    if shared_isbn_same_title(a, b) {
         return true;
     }
     is_same_paper(a, b, 1)
 }
 
-fn identifier_overlap(a: &ApiPaper, b: &ApiPaper) -> bool {
-    fn same(a: Option<&str>, b: Option<&str>) -> bool {
-        match (a, b) {
-            (Some(x), Some(y)) => normalize_id(x) == normalize_id(y),
+fn strong_identifier_overlap(a: &ApiPaper, b: &ApiPaper) -> bool {
+    fn same(a: Option<&str>, b: Option<&str>, norm: fn(&str) -> Option<String>) -> bool {
+        match (a.and_then(norm), b.and_then(norm)) {
+            (Some(x), Some(y)) => x == y,
             _ => false,
         }
     }
-    same(a.identifiers.doi.as_deref(), b.identifiers.doi.as_deref())
-        || same(
-            a.identifiers.arxiv_id.as_deref(),
-            b.identifiers.arxiv_id.as_deref(),
-        )
-        || same(a.identifiers.pmid.as_deref(), b.identifiers.pmid.as_deref())
-        || same(a.identifiers.isbn.as_deref(), b.identifiers.isbn.as_deref())
+    same(
+        a.identifiers.doi.as_deref(),
+        b.identifiers.doi.as_deref(),
+        normalized_doi,
+    ) || same(
+        a.identifiers.arxiv_id.as_deref(),
+        b.identifiers.arxiv_id.as_deref(),
+        normalized_arxiv_id,
+    ) || same(
+        a.identifiers.pmid.as_deref(),
+        b.identifiers.pmid.as_deref(),
+        normalized_pmid,
+    )
+}
+
+/// Proceedings papers share an ISBN, so ISBN overlap counts as the same work
+/// only when the normalized titles match as well.
+fn shared_isbn_same_title(a: &ApiPaper, b: &ApiPaper) -> bool {
+    let same_isbn = match (
+        a.identifiers.isbn.as_deref().and_then(normalized_isbn),
+        b.identifiers.isbn.as_deref().and_then(normalized_isbn),
+    ) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    };
+    same_isbn && same_normalized_title(&a.title, &b.title)
 }
 
 struct MergedCandidate {
@@ -575,6 +610,47 @@ mod tests {
         assert_eq!(ranked[0].source, "s2");
         // Crossref's DOI is merged in.
         assert_eq!(ranked[0].identifiers.doi.as_deref(), Some("10.1/attention"));
+    }
+
+    #[test]
+    fn fuse_keeps_distinct_proceedings_papers_sharing_an_isbn() {
+        let a = paper(
+            "crossref",
+            "Serverless Computing Systems",
+            &["Liu"],
+            Some(2024),
+            PaperIdentifiers {
+                isbn: Some("978-1-939133-41-0".into()),
+                ..Default::default()
+            },
+        );
+        let b = paper(
+            "crossref",
+            "Serverless Computing Storage",
+            &["Chen"],
+            Some(2024),
+            PaperIdentifiers {
+                isbn: Some("9781939133410".into()),
+                ..Default::default()
+            },
+        );
+        assert!(!is_duplicate(&a, &b));
+
+        // Same title + same normalized ISBN still merges across sources.
+        let mut a_copy = a.clone();
+        a_copy.source = "s2";
+        a_copy.identifiers.isbn = Some("9781939133410".into());
+        assert!(is_duplicate(&a, &a_copy));
+
+        // Conflicting DOIs never merge even if titles match.
+        let mut a_other_doi = a.clone();
+        let mut a_with_doi = a.clone();
+        a_with_doi.identifiers.doi = Some("10.1145/1.1".into());
+        a_other_doi.identifiers.doi = Some("10.1145/1.2".into());
+        assert!(!is_duplicate(&a_with_doi, &a_other_doi));
+
+        let ranked = fuse_and_rank_candidates(vec![a, b], "serverless computing systems", 5);
+        assert_eq!(ranked.len(), 2);
     }
 
     #[test]

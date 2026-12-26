@@ -1,6 +1,7 @@
 import type {
 	VaultGraphEdge,
 	VaultGraphEdgeKind,
+	VaultGraphGhostDirection,
 	VaultGraphGhostNode,
 	VaultGraphNode_Serialize as VaultGraphNode,
 	VaultGraphNoteNode,
@@ -12,6 +13,7 @@ import type {
 export type {
 	VaultGraphEdge,
 	VaultGraphEdgeKind,
+	VaultGraphGhostDirection,
 	VaultGraphGhostNode,
 	VaultGraphNode,
 	VaultGraphNoteNode,
@@ -53,6 +55,8 @@ export interface GraphFilters {
 	showNotes: boolean;
 	showPapers: boolean;
 	showGhosts: boolean;
+	showReferencedGhosts: boolean;
+	showCitingGhosts: boolean;
 	expandPaperNotes: boolean;
 	showWikilinks: boolean;
 	showCitations: boolean;
@@ -63,6 +67,8 @@ export const DEFAULT_GRAPH_FILTERS: GraphFilters = {
 	showNotes: false,
 	showPapers: true,
 	showGhosts: false,
+	showReferencedGhosts: true,
+	showCitingGhosts: true,
 	expandPaperNotes: false,
 	showWikilinks: true,
 	showCitations: true,
@@ -107,9 +113,48 @@ export interface YearBand {
 	y: number;
 }
 
+export type GraphPartitionMode =
+	| { kind: "none" }
+	| { kind: "folder" }
+	| { kind: "tag" }
+	| { kind: "property"; propertyId: string };
+
+export interface GraphPartitionColumnSpec {
+	id: string;
+	label: string;
+	color?: string | null;
+	isUnassigned?: boolean;
+}
+
+export interface GraphPartitionColumn extends GraphPartitionColumnSpec {
+	/** World-space X center of this partition column. */
+	x: number;
+	/** World-space width of this partition column. */
+	width: number;
+	/** Number of paper & ghost nodes placed in this column. */
+	count: number;
+}
+
+export interface GraphPartitionAssignment {
+	columns: GraphPartitionColumnSpec[];
+	nodeColumn: Map<string, string>;
+	secondaryColumns?: Map<string, string[]>;
+}
+
+export interface GraphPaperMetaHints {
+	date?: string | null;
+	codeRepo?: string | null;
+	customProps?: Readonly<Record<string, string>> | null;
+	tags?: readonly { name: string; color?: string | null }[];
+}
+
 export interface LineageLayoutResult {
 	targets: Map<string, Point2D>;
 	yearBands: YearBand[];
+	/** Per-band paper/ghost counts aligned 1:1 with `yearBands`. */
+	bandCounts: number[];
+	/** Populated when timeline partitioning is active. */
+	columns: GraphPartitionColumn[];
 	noteTrackX: number;
 	spineX: number;
 	hasNotes: boolean;

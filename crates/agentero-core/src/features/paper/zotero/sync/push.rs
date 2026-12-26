@@ -9,10 +9,11 @@
 //!   touched.
 //! - One transaction for the whole pass; any failure rolls everything back.
 //!
-//! Known boundary (verified against a real Zotero 7 library): `items` /
-//! `itemNotes` have no triggers feeding `syncQueue`, so pushed notes show up
-//! in local Zotero but are not auto-queued for Zotero cloud sync until the
-//! user edits them inside Zotero. Documented in identifier-lookup.md §17.
+//! Cloud sync contract: Zotero's `getUnsynced()` selects rows with
+//! `items.synced = 0` (`syncQueue` is for unresolved remote changes, not an
+//! outbound upload queue). Creating, updating, or trashing a note sets
+//! `synced = 0` while preserving `version`; backfilling a missing local
+//! `itemNotes.title` leaves `synced` untouched.
 
 use crate::error::AppError;
 use crate::features::paper::zotero::codec;
@@ -110,7 +111,8 @@ pub fn push_notes(
         }
         let html = codec::wrap_sync_html(&cand.paper_id, &codec::markdown_to_html(&cleaned));
         match upsert_marked_note(&tx, cand.zotero_item_id, &cand.paper_id, &html) {
-            Ok(()) => pushed += 1,
+            Ok(true) => pushed += 1,
+            Ok(false) => {}
             Err(e) => failures.push(format!("{}: {e}", cand.path)),
         }
     }
@@ -134,128 +136,162 @@ pub fn push_notes(
     })
 }
 
-/// Create or replace this parent item's Agentero-marked child note.
+struct OwnedNote {
+    item_id: i64,
+    html: String,
+    title: Option<String>,
+}
+
+fn parent_library_id(tx: &Connection, parent_item_id: i64) -> Result<i64, AppError> {
+    tx.query_row(
+        "SELECT libraryID FROM items WHERE itemID = ?1",
+        params![parent_item_id],
+        |r| r.get(0),
+    )
+    .map_err(|_| AppError::message(format!("Zotero parent item {parent_item_id} not found")))
+}
+
+/// Active Agentero-owned child notes for `paper_id` under `parent_item_id` in
+/// the parent's library. User notes quoting a sync marker are excluded by
+/// `codec::sync_note_paper_id`.
+fn find_owned_notes(
+    tx: &Connection,
+    parent_item_id: i64,
+    library_id: i64,
+    paper_id: &str,
+) -> Result<Vec<OwnedNote>, AppError> {
+    let mut stmt = tx
+        .prepare(
+            "SELECT n.itemID, n.note, n.title
+             FROM itemNotes n
+             JOIN items i ON i.itemID = n.itemID
+             JOIN itemTypes t ON t.itemTypeID = i.itemTypeID
+             WHERE n.parentItemID = ?1
+               AND i.libraryID = ?2
+               AND t.typeName = 'note'
+               AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
+               AND instr(n.note, ?3) > 0
+             ORDER BY n.itemID",
+        )
+        .map_err(|e| AppError::message(format!("prepare note lookup: {e}")))?;
+    let rows = stmt
+        .query_map(
+            params![parent_item_id, library_id, codec::SYNC_SIGNATURE],
+            |r| {
+                Ok(OwnedNote {
+                    item_id: r.get(0)?,
+                    html: r.get(1)?,
+                    title: r.get(2)?,
+                })
+            },
+        )
+        .map_err(|e| AppError::message(format!("lookup existing notes: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| AppError::message(format!("read existing notes: {e}")))?;
+    Ok(rows
+        .into_iter()
+        .filter(|n| codec::sync_note_paper_id(&n.html) == Some(paper_id))
+        .collect())
+}
+
+/// Move a note into Zotero's trash and mark it unsynced so cloud sync
+/// propagates the deletion.
+fn trash_note_item(tx: &Connection, item_id: i64) -> Result<(), AppError> {
+    tx.execute(
+        "INSERT OR IGNORE INTO deletedItems (itemID) VALUES (?1)",
+        params![item_id],
+    )
+    .map_err(|e| AppError::message(format!("trash note {item_id}: {e}")))?;
+    tx.execute(
+        "UPDATE items SET dateModified = CURRENT_TIMESTAMP,
+                          clientDateModified = CURRENT_TIMESTAMP,
+                          synced = 0
+         WHERE itemID = ?1",
+        params![item_id],
+    )
+    .map_err(|e| AppError::message(format!("mark trashed note {item_id} unsynced: {e}")))?;
+    Ok(())
+}
+
+/// Create or replace this parent item's Agentero-owned child note.
 ///
-/// Matching is deliberately loose (`agentero:sync paper=<id>` signature,
-/// escaped or not): Zotero may have escaped an earlier, malformed push, and
-/// the note must still be reclaimed instead of duplicated. When several
-/// matches exist (damage from earlier versions), the first is updated and the
-/// rest are moved to Zotero's trash. Identical content is left untouched.
+/// Returns `true` when a note was inserted or its body changed. When several
+/// owned matches exist (damage from earlier versions), the first is kept and
+/// the rest are moved to Zotero's trash. Identical content leaves `synced`
+/// untouched and only backfills a missing local display title.
 fn upsert_marked_note(
     tx: &Connection,
     parent_item_id: i64,
     paper_id: &str,
     html: &str,
-) -> Result<(), AppError> {
-    // The note row must live in the parent's library.
-    let library_id: i64 = tx
-        .query_row(
-            "SELECT libraryID FROM items WHERE itemID = ?1",
-            params![parent_item_id],
-            |r| r.get(0),
-        )
-        .map_err(|_| AppError::message(format!("Zotero parent item {parent_item_id} not found")))?;
+) -> Result<bool, AppError> {
+    let library_id = parent_library_id(tx, parent_item_id)?;
+    let existing = find_owned_notes(tx, parent_item_id, library_id, paper_id)?;
+    let title = codec::note_title(html);
 
-    // Every Agentero note for exactly this paper under this parent — raw or
-    // escaped marker forms alike. `_`/`%` in paper ids must not act as LIKE
-    // wildcards (ids like `10_1016_j_neucom…` exist).
-    let marker_like = format!(
-        "%{}%",
-        like_escape(&format!("agentero:sync paper={paper_id}"))
-    );
-    let mut stmt = tx
-        .prepare(
-            "SELECT n.itemID, n.note FROM itemNotes n
-             WHERE n.parentItemID = ?1
-               AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
-               AND n.note LIKE ?2 ESCAPE '\\'
-             ORDER BY n.itemID",
+    if let Some(keep) = existing.first() {
+        for dup in &existing[1..] {
+            trash_note_item(tx, dup.item_id)?;
+        }
+        if keep.html == html {
+            // Display title is local metadata; backfilling it alone must not
+            // dirty an already-synced item or touch its parent.
+            if keep.title.as_deref().is_none_or(str::is_empty) && !title.is_empty() {
+                tx.execute(
+                    "UPDATE itemNotes SET title = ?2 WHERE itemID = ?1",
+                    params![keep.item_id, title],
+                )
+                .map_err(|e| {
+                    AppError::message(format!("backfill note title {}: {e}", keep.item_id))
+                })?;
+            }
+            return Ok(false);
+        }
+        tx.execute(
+            "UPDATE itemNotes SET note = ?2, title = ?3 WHERE itemID = ?1",
+            params![keep.item_id, html, title],
         )
-        .map_err(|e| AppError::message(format!("prepare note lookup: {e}")))?;
-    let mut existing: Vec<(i64, String)> = stmt
-        .query_map(params![parent_item_id, marker_like], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .map_err(|e| AppError::message(format!("lookup existing notes: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| AppError::message(format!("read existing notes: {e}")))?;
-    drop(stmt);
-
-    match existing.len() {
-        0 => {
-            let note_type_id: i64 = tx
-                .query_row(
-                    "SELECT itemTypeID FROM itemTypes WHERE typeName = 'note'",
-                    [],
-                    |r| r.get(0),
-                )
-                .map_err(|e| AppError::message(format!("note itemType missing: {e}")))?;
-            let key = zotero_key();
-            tx.execute(
-                "INSERT INTO items (itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified)
-                 VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                params![note_type_id, library_id, key],
+        .map_err(|e| AppError::message(format!("update note {}: {e}", keep.item_id)))?;
+        tx.execute(
+            "UPDATE items SET dateModified = CURRENT_TIMESTAMP,
+                              clientDateModified = CURRENT_TIMESTAMP,
+                              synced = 0
+             WHERE itemID = ?1",
+            params![keep.item_id],
+        )
+        .map_err(|e| AppError::message(format!("touch note item {}: {e}", keep.item_id)))?;
+    } else {
+        let note_type_id: i64 = tx
+            .query_row(
+                "SELECT itemTypeID FROM itemTypes WHERE typeName = 'note'",
+                [],
+                |r| r.get(0),
             )
-            .map_err(|e| AppError::message(format!("insert note item: {e}")))?;
-            let note_id: i64 = tx
-                .query_row("SELECT last_insert_rowid()", [], |r| r.get(0))
-                .map_err(|e| AppError::message(format!("note item id: {e}")))?;
-            tx.execute(
-                "INSERT INTO itemNotes (itemID, parentItemID, note) VALUES (?1, ?2, ?3)",
-                params![note_id, parent_item_id, html],
-            )
-            .map_err(|e| AppError::message(format!("insert itemNotes row: {e}")))?;
-        }
-        _ => {
-            let (keep_id, keep_note) = existing.remove(0);
-            // Content unchanged → no write (avoids pointless churn each sync).
-            if keep_note != html {
-                tx.execute(
-                    "UPDATE itemNotes SET note = ?2 WHERE itemID = ?1",
-                    params![keep_id, html],
-                )
-                .map_err(|e| AppError::message(format!("update note {keep_id}: {e}")))?;
-                tx.execute(
-                    "UPDATE items SET dateModified = CURRENT_TIMESTAMP,
-                                       clientDateModified = CURRENT_TIMESTAMP
-                     WHERE itemID = ?1",
-                    params![keep_id],
-                )
-                .map_err(|e| AppError::message(format!("touch note item {keep_id}: {e}")))?;
-            }
-            // Earlier versions could create duplicates; reclaim them into the
-            // Zotero trash (recoverable), never hard-delete.
-            for (dup_id, _) in &existing {
-                tx.execute(
-                    "INSERT OR IGNORE INTO deletedItems (itemID) VALUES (?1)",
-                    params![dup_id],
-                )
-                .map_err(|e| AppError::message(format!("trash duplicate note {dup_id}: {e}")))?;
-            }
-        }
+            .map_err(|e| AppError::message(format!("note itemType missing: {e}")))?;
+        let key = allocate_key(tx, library_id, None)?;
+        tx.execute(
+            "INSERT INTO items (itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified, synced)
+             VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)",
+            params![note_type_id, library_id, key],
+        )
+        .map_err(|e| AppError::message(format!("insert note item: {e}")))?;
+        let note_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO itemNotes (itemID, parentItemID, note, title) VALUES (?1, ?2, ?3, ?4)",
+            params![note_id, parent_item_id, html, title],
+        )
+        .map_err(|e| AppError::message(format!("insert itemNotes row: {e}")))?;
     }
 
     // Touch the parent so Zotero's item list shows an updated timestamp.
     tx.execute(
         "UPDATE items SET dateModified = CURRENT_TIMESTAMP,
-                           clientDateModified = CURRENT_TIMESTAMP
+                          clientDateModified = CURRENT_TIMESTAMP
          WHERE itemID = ?1",
         params![parent_item_id],
     )
     .map_err(|e| AppError::message(format!("touch parent item {parent_item_id}: {e}")))?;
-    Ok(())
-}
-
-/// Escape LIKE wildcards so paper ids match literally.
-fn like_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
+    Ok(true)
 }
 
 /// Normalized plain-text of this parent's non-Agentero child notes. Blocks
@@ -266,8 +302,7 @@ fn existing_note_texts(tx: &Connection, parent_item_id: i64) -> Result<Vec<Strin
         .prepare(
             "SELECT n.note FROM itemNotes n
              WHERE n.parentItemID = ?1
-               AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
-               AND n.note NOT LIKE '%agentero:sync paper=%'",
+               AND n.itemID NOT IN (SELECT itemID FROM deletedItems)",
         )
         .map_err(|e| AppError::message(format!("prepare sibling-note lookup: {e}")))?;
     let notes: Vec<String> = stmt
@@ -277,26 +312,18 @@ fn existing_note_texts(tx: &Connection, parent_item_id: i64) -> Result<Vec<Strin
         .map_err(|e| AppError::message(format!("read sibling notes: {e}")))?;
     Ok(notes
         .iter()
+        .filter(|html| codec::sync_note_paper_id(html).is_none())
         .map(|html| codec::normalize_for_compare(&codec::html_to_markdown(html)))
         .collect())
 }
 
-/// Move this parent's Agentero-marked note (if any) into Zotero's trash —
+/// Move this parent's Agentero-owned note(s) into Zotero's trash —
 /// used when the vault no longer has anything worth mirroring. Recoverable.
 fn trash_marked_note(tx: &Connection, parent_item_id: i64, paper_id: &str) -> Result<(), AppError> {
-    let marker_like = format!(
-        "%{}%",
-        like_escape(&format!("agentero:sync paper={paper_id}"))
-    );
-    tx.execute(
-        "INSERT OR IGNORE INTO deletedItems (itemID)
-         SELECT n.itemID FROM itemNotes n
-         WHERE n.parentItemID = ?1
-           AND n.itemID NOT IN (SELECT itemID FROM deletedItems)
-           AND n.note LIKE ?2 ESCAPE '\\'",
-        params![parent_item_id, marker_like],
-    )
-    .map_err(|e| AppError::message(format!("trash stale marked note: {e}")))?;
+    let library_id = parent_library_id(tx, parent_item_id)?;
+    for note in find_owned_notes(tx, parent_item_id, library_id, paper_id)? {
+        trash_note_item(tx, note.item_id)?;
+    }
     Ok(())
 }
 
@@ -355,23 +382,26 @@ fn prune_old_backups(backups_dir: &Path) {
     }
 }
 
-/// Fresh 8-char Zotero item key.
-fn zotero_key() -> String {
-    uuid::Uuid::new_v4()
-        .as_bytes()
-        .iter()
-        .take(8)
-        .map(|b| KEY_ALPHABET.as_bytes()[(b % 32) as usize] as char)
-        .collect()
-}
-
-/// Zotero's base32 key alphabet: uppercase, without 0/1/L/O. The server
-/// answers HTTP 400 `is not a valid item key` for anything else, so a note
-/// carrying a lowercase key can never upload.
-const KEY_ALPHABET: &str = "23456789ABCDEFGHIJKMNPQRSTUVWXYZ";
+/// Zotero's `allowedKeyChars`: 33 uppercase characters (includes `L`, excludes
+/// `0`, `1`, and `O`). The server answers HTTP 400 `is not a valid item key`
+/// for anything outside this set, stalling library upload.
+const KEY_ALPHABET: &[u8] = b"23456789ABCDEFGHIJKLMNPQRSTUVWXYZ";
 
 fn valid_key(key: &str) -> bool {
-    key.len() == 8 && key.chars().all(|c| KEY_ALPHABET.contains(c))
+    key.len() == 8 && key.bytes().all(|b| KEY_ALPHABET.contains(&b))
+}
+
+/// Fresh 8-char Zotero item key. Rejection-samples fully random UUID v4 bytes
+/// (before version/variant nibbles) so all 33 alphabet characters are uniform.
+fn zotero_key() -> String {
+    let limit = (256 / KEY_ALPHABET.len()) * KEY_ALPHABET.len();
+    std::iter::repeat_with(uuid::Uuid::new_v4)
+        .flat_map(|id| id.into_bytes().into_iter().take(6))
+        .map(usize::from)
+        .filter(|&b| b < limit)
+        .take(8)
+        .map(|b| KEY_ALPHABET[b % KEY_ALPHABET.len()] as char)
+        .collect()
 }
 
 fn key_taken(tx: &Connection, library_id: i64, key: &str) -> Result<bool, AppError> {
@@ -386,72 +416,92 @@ fn key_taken(tx: &Connection, library_id: i64, key: &str) -> Result<bool, AppErr
     Ok(found.is_some())
 }
 
-/// A key the server accepts and that is still free in this library. Prefers
-/// the uppercase form of `preferred` so an existing note keeps its identity.
-fn usable_key(tx: &Connection, library_id: i64, preferred: &str) -> Result<String, AppError> {
-    let mut candidate = preferred.to_ascii_uppercase();
-    for _ in 0..16 {
+/// Allocate a valid key that is free in `library_id`. When `preferred` is
+/// supplied (during key repair), try it first so the note keeps its identity.
+fn allocate_key(
+    tx: &Connection,
+    library_id: i64,
+    preferred: Option<String>,
+) -> Result<String, AppError> {
+    for candidate in preferred
+        .into_iter()
+        .chain(std::iter::repeat_with(zotero_key).take(16))
+    {
         if valid_key(&candidate) && !key_taken(tx, library_id, &candidate)? {
             return Ok(candidate);
         }
-        candidate = zotero_key();
     }
     Err(AppError::message(
         "could not allocate a free Zotero item key",
     ))
 }
 
-/// Rewrite the keys of Agentero-marked notes that Zotero's server would
-/// reject. Lowercase keys leave a pushed note stuck at version 0 and stop the
-/// whole library's upload with `Made no progress during upload`. Only marked
-/// notes are touched.
-fn repair_marked_note_keys(tx: &Connection) -> Result<usize, AppError> {
-    let mut stmt = tx
-        .prepare(
-            "SELECT i.itemID, i.libraryID, i.key FROM items i
-             JOIN itemNotes n ON n.itemID = i.itemID
-             WHERE n.note LIKE '%agentero:sync paper=%'",
-        )
-        .map_err(|e| AppError::message(format!("prepare key repair lookup: {e}")))?;
-    let rows: Vec<(i64, i64, String)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .map_err(|e| AppError::message(format!("lookup repairable keys: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| AppError::message(format!("read repairable keys: {e}")))?;
-    drop(stmt);
-
-    let mut repaired = 0usize;
-    for (item_id, library_id, key) in rows {
-        if valid_key(&key) {
-            continue;
-        }
-        let next = usable_key(tx, library_id, &key)?;
-        tx.execute(
-            "UPDATE items SET key = ?2 WHERE itemID = ?1",
-            params![item_id, next],
-        )
-        .map_err(|e| AppError::message(format!("repair key of note {item_id}: {e}")))?;
-        repaired += 1;
-    }
-    Ok(repaired)
+struct RepairableNoteKey {
+    item_id: i64,
+    library_id: i64,
+    key: String,
 }
 
-/// True when this Zotero library still holds Agentero-marked notes whose keys
-/// the server would reject. Read-only, so it is safe on the pull-side copy.
-pub fn has_repairable_keys(conn: &Connection) -> Result<bool, AppError> {
+/// Find never-uploaded Agentero-owned notes whose item key Zotero's server
+/// would reject. Includes trashed rows because Zotero's `getUnsynced()` still
+/// attempts to upload `synced = 0` items in `deletedItems`.
+fn find_repairable_note_keys(conn: &Connection) -> Result<Vec<RepairableNoteKey>, AppError> {
     let mut stmt = conn
         .prepare(
-            "SELECT i.key FROM items i
+            "SELECT i.itemID, i.libraryID, i.key, n.note
+             FROM items i
+             JOIN itemTypes t ON t.itemTypeID = i.itemTypeID
              JOIN itemNotes n ON n.itemID = i.itemID
-             WHERE n.note LIKE '%agentero:sync paper=%'",
+             WHERE t.typeName = 'note'
+               AND i.version = 0
+               AND i.synced = 0
+               AND instr(n.note, ?1) > 0",
         )
-        .map_err(|e| AppError::message(format!("prepare key check: {e}")))?;
-    let keys: Vec<String> = stmt
-        .query_map([], |r| r.get(0))
-        .map_err(|e| AppError::message(format!("check item keys: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| AppError::message(format!("read item keys: {e}")))?;
-    Ok(keys.iter().any(|k| !valid_key(k)))
+        .map_err(|e| AppError::message(format!("prepare key repair lookup: {e}")))?;
+    let rows = stmt
+        .query_map(params![codec::SYNC_SIGNATURE], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| AppError::message(format!("lookup repairable keys: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| AppError::message(format!("read repairable keys: {e}")))?;
+
+    Ok(rows
+        .into_iter()
+        .filter(|(_, _, key, note)| !valid_key(key) && codec::sync_note_paper_id(note).is_some())
+        .map(|(item_id, library_id, key, _)| RepairableNoteKey {
+            item_id,
+            library_id,
+            key,
+        })
+        .collect())
+}
+
+/// Rewrite invalid keys on never-uploaded Agentero-owned notes so Zotero cloud
+/// sync can proceed. Already-synced items (`version > 0` or `synced = 1`) and
+/// user notes are never touched.
+fn repair_marked_note_keys(tx: &Connection) -> Result<usize, AppError> {
+    let rows = find_repairable_note_keys(tx)?;
+    for row in &rows {
+        let next = allocate_key(tx, row.library_id, Some(row.key.to_ascii_uppercase()))?;
+        tx.execute(
+            "UPDATE items SET key = ?2 WHERE itemID = ?1",
+            params![row.item_id, next],
+        )
+        .map_err(|e| AppError::message(format!("repair key of note {}: {e}", row.item_id)))?;
+    }
+    Ok(rows.len())
+}
+
+/// True when this Zotero library still holds never-uploaded Agentero-owned
+/// notes whose keys the server would reject. Safe on the read-only pull copy.
+pub fn has_repairable_keys(conn: &Connection) -> Result<bool, AppError> {
+    Ok(!find_repairable_note_keys(conn)?.is_empty())
 }
 
 #[cfg(test)]
@@ -460,13 +510,15 @@ mod tests {
 
     #[test]
     fn zotero_key_shape() {
-        for _ in 0..64 {
+        for _ in 0..128 {
             let key = zotero_key();
             assert_eq!(key.len(), 8);
             assert!(valid_key(&key), "{key} is not a Zotero item key");
             assert!(!key.chars().any(|c| c.is_ascii_lowercase()));
-            assert!(!key.contains(['0', '1', 'L', 'O']));
+            assert!(!key.contains(['0', '1', 'O']));
         }
+        assert!(valid_key("LAMP2345"));
+        assert!(!valid_key("lamp2345"));
     }
 
     #[tokio::test]
@@ -478,23 +530,7 @@ mod tests {
         ));
         let zdir = base.join("zotero");
         fs::create_dir_all(&zdir).unwrap();
-        // Minimal Zotero-shaped schema.
-        {
-            let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
-                 CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT NOT NULL,
-                     libraryID INT NOT NULL, key TEXT NOT NULL,
-                     dateAdded TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                     dateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                     clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
-                 CREATE TABLE itemNotes (itemID INTEGER, parentItemID INT, note TEXT, title TEXT);
-                 CREATE TABLE deletedItems (itemID INTEGER);
-                 INSERT INTO itemTypes VALUES (14,'journalArticle'),(28,'note');
-                 INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (4, 14, 1, 'abcd2345');",
-            )
-            .unwrap();
-        }
+        setup_db(&zdir);
         let vault = base.join("vault");
         fs::create_dir_all(vault.join("papers/x")).unwrap();
         fs::write(vault.join("papers/x/NOTES.md"), "# My note\n\nhello world").unwrap();
@@ -505,7 +541,7 @@ mod tests {
             path: "papers/x".into(),
         };
 
-        // First push creates the marked child note.
+        // First push creates the marked child note with title and synced=0.
         let r1 = push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
         assert_eq!(r1.pushed, 1);
         assert!(r1.backup_path.is_some());
@@ -514,31 +550,108 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM itemNotes", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
-        let note: String = conn
-            .query_row("SELECT note FROM itemNotes LIMIT 1", [], |r| r.get(0))
+        let (id, key, note, title, synced, version): (i64, String, String, String, i64, i64) = conn
+            .query_row(
+                "SELECT itemID, key, note, title, synced, version
+                 FROM itemNotes JOIN items USING (itemID) LIMIT 1",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
             .unwrap();
+        assert!(valid_key(&key));
         assert!(note.contains("agentero:sync paper=x"));
         assert!(note.contains("hello world"));
+        assert_eq!(title, "My note");
+        assert_eq!((synced, version), (0, 0));
         // Backup exists on disk.
         assert!(zdir.join("agentero-backups").is_dir());
+
+        // Mark synced with a server version; unchanged push only backfills
+        // missing local title without dirtying synced.
+        conn.execute(
+            "UPDATE items SET synced = 1, version = 42 WHERE itemID = ?1",
+            [id],
+        )
+        .unwrap();
+        conn.execute("UPDATE itemNotes SET title = NULL WHERE itemID = ?1", [id])
+            .unwrap();
+        drop(conn);
+        let noop = push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        assert_eq!(noop.pushed, 0);
+        let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+        let (backfilled_title, still_synced, still_version): (String, i64, i64) = conn
+            .query_row(
+                "SELECT title, synced, version FROM itemNotes JOIN items USING (itemID) WHERE itemID = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(backfilled_title, "My note");
+        assert_eq!((still_synced, still_version), (1, 42));
         drop(conn);
 
-        // Second push replaces in place (still exactly one note).
-        fs::write(vault.join("papers/x/NOTES.md"), "# My note\n\nupdated body").unwrap();
-        push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        // Second push replaces in place, updates title, and marks synced=0
+        // while keeping itemID, key, and version intact.
+        fs::write(
+            vault.join("papers/x/NOTES.md"),
+            "# 中文 **标题** &amp; A\n\nupdated body",
+        )
+        .unwrap();
+        let r2 = push_notes(&vault, &zdir, std::slice::from_ref(&cand), |_, _| {}).unwrap();
+        assert_eq!(r2.pushed, 1);
         let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM itemNotes", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
-        let note: String = conn
-            .query_row("SELECT note FROM itemNotes LIMIT 1", [], |r| r.get(0))
+        let (updated_id, updated_key, note, updated_title, updated_synced, updated_version): (
+            i64,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+        ) = conn
+            .query_row(
+                "SELECT itemID, key, note, title, synced, version
+                 FROM itemNotes JOIN items USING (itemID) LIMIT 1",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
             .unwrap();
+        assert_eq!(
+            (
+                updated_id,
+                updated_key.as_str(),
+                updated_synced,
+                updated_version
+            ),
+            (id, key.as_str(), 0, 42)
+        );
+        assert_eq!(updated_title, "中文 标题 & A");
         assert!(note.contains("updated body"));
 
         // A user note without markers is never touched.
         conn.execute(
-            "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (9, 28, 1, 'user1234')",
+            "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (9, 28, 1, 'USER2345')",
             [],
         )
         .unwrap();
@@ -573,11 +686,14 @@ mod tests {
                  libraryID INT NOT NULL, key TEXT NOT NULL,
                  dateAdded TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                  dateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                 clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                 clientDateModified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                 version INT NOT NULL DEFAULT 0,
+                 synced INT NOT NULL DEFAULT 0,
+                 UNIQUE (libraryID, key));
              CREATE TABLE itemNotes (itemID INTEGER, parentItemID INT, note TEXT, title TEXT);
              CREATE TABLE deletedItems (itemID INTEGER);
              INSERT INTO itemTypes VALUES (14,'journalArticle'),(28,'note');
-             INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (4, 14, 1, 'abcd2345')",
+             INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (4, 14, 1, 'ABCD2345')",
         )
         .unwrap();
     }
@@ -647,7 +763,7 @@ mod tests {
         {
             let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
             conn.execute(
-                "INSERT INTO items (itemID, itemTypeID, libraryID, key) VALUES (7, 28, 1, 'mark1234')",
+                "INSERT INTO items (itemID, itemTypeID, libraryID, key, version, synced) VALUES (7, 28, 1, 'MARK2345', 5, 1)",
                 [],
             )
             .unwrap();
@@ -679,6 +795,15 @@ mod tests {
             )
             .unwrap();
         assert_eq!(trashed, 1, "stale marked note reclaimed to trash");
+        let synced: i64 = conn
+            .query_row("SELECT synced FROM items WHERE itemID = 7", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            synced, 0,
+            "trashed note must be marked unsynced for cloud sync"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 

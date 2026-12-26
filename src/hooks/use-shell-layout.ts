@@ -530,8 +530,11 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 			});
 		};
 
-		const onExternalStoreChange = (next: EffectiveShellState) => {
-			if (!suppressStoreSync) applyEffectiveDelta(next);
+		const onExternalStoreChange = (
+			next: EffectiveShellState,
+			animateRight: boolean,
+		) => {
+			if (!suppressStoreSync) applyEffectiveDelta(next, { animateRight });
 		};
 
 		return {
@@ -665,13 +668,17 @@ export function useShellLayout(vaultPath: string | null = null): ShellLayout {
 	// Keep panels synced with external chromeLayoutStore mutations (cross-window
 	// `layout:chrome-changed`, `setAgentWindowOpen`, `applyLayoutMode`, etc.).
 	useEffect(() => {
-		return chromeLayoutStore.subscribe((state) => {
+		return chromeLayoutStore.subscribe((state, previous) => {
 			const next = deriveEffectiveShell(
 				state.chrome,
 				state.overlays,
 				viewportWidth(),
 			);
-			controller.onExternalStoreChange(next);
+			controller.onExternalStoreChange(
+				next,
+				state.overlays.bottomAgent?.viewId !==
+					previous.overlays.bottomAgent?.viewId,
+			);
 		});
 	}, [controller]);
 

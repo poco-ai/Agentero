@@ -1,13 +1,20 @@
 import { Drawer } from "@base-ui/react/drawer";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { cn } from "@/lib/core/utils";
+import type { OverlayCloseHandler } from "@/lib/shell/overlay-stack";
 import "./mobile.css";
 
 type SheetProps = {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/**
+	 * Optional back/dismiss handler (Android back, Escape, CloseWatcher).
+	 * Return `false` to keep the sheet open and on the stack.
+	 */
+	onBack?: OverlayCloseHandler;
 	title: ReactNode;
 	description?: ReactNode;
 	children: ReactNode;
@@ -18,6 +25,7 @@ type SheetProps = {
 export function MobileSheet({
 	open,
 	onOpenChange,
+	onBack,
 	title,
 	description,
 	children,
@@ -25,8 +33,26 @@ export function MobileSheet({
 	fullScreen,
 }: SheetProps) {
 	const { t } = useTranslation("mobile");
+	const overlayId = `mobile-sheet:${useId()}`;
+	useOverlayRegistration(overlayId, open, () =>
+		onBack ? onBack() : onOpenChange(false),
+	);
 	return (
-		<Drawer.Root open={open} onOpenChange={onOpenChange}>
+		<Drawer.Root
+			open={open}
+			onOpenChange={(next, details) => {
+				if (
+					!next &&
+					onBack &&
+					(details.reason === "escape-key" ||
+						details.reason === "close-watcher")
+				) {
+					if (onBack() === false) details.cancel();
+					return;
+				}
+				onOpenChange(next);
+			}}
+		>
 			<Drawer.Portal>
 				<Drawer.Backdrop className="mobile-scrim" />
 				<Drawer.Viewport className="mobile-viewport items-end sm:items-center sm:p-5">

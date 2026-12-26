@@ -846,6 +846,125 @@
 		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
 	},
 	{
+		"path": "paper property",
+		"about": "管理论文库自定义属性并给论文赋值（可与表格及时间轴分区联动）",
+		"example": "agentero paper property list\nagentero paper property create \"研究方向\" --options \"Planning\" --options \"Benchmark\"",
+		"args": [],
+		"about_en": "Manage custom paper properties and values"
+	},
+	{
+		"path": "paper property list",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "stable",
+		"about": "查看论文库自定义属性定义与选项（传入 --paper 时同时返回该论文取值）",
+		"example": "agentero paper property list",
+		"tool": "paper_property_list",
+		"result": "Properties",
+		"args": [
+			{
+				"name": "paper",
+				"help": "可选：论文 ID 或知识库相对目录，返回该论文当前取值",
+				"help_en": "Optional paper ID or vault-relative folder to include its values"
+			}
+		],
+		"about_en": "List custom properties and options",
+		"returns": "Properties · items"
+	},
+	{
+		"path": "paper property create",
+		"sideEffects": "write",
+		"permission": "catalog:write",
+		"stability": "stable",
+		"about": "创建自定义属性列（默认单选 select，可直接作为时间轴分区维度）",
+		"example": "agentero paper property create \"研究方向\" --options \"Planning\" --options \"Benchmark\"",
+		"tool": "paper_property_create",
+		"result": "Property",
+		"args": [
+			{
+				"name": "name",
+				"help": "属性名称",
+				"positional": true,
+				"required": true,
+				"help_en": "Property display name"
+			},
+			{
+				"name": "type",
+				"help": "属性类型：select 或 text（默认 select）",
+				"help_en": "Property type: select or text"
+			},
+			{
+				"name": "options",
+				"help": "初始选项名（可多次传入，仅 select 有效）",
+				"many": true,
+				"help_en": "Initial option names for select properties"
+			},
+			{
+				"name": "request-id",
+				"help": "可选幂等键",
+				"help_en": "Optional idempotency key"
+			}
+		],
+		"about_en": "Create a custom property column",
+		"returns": "Property · id, name, type, order_index, options"
+	},
+	{
+		"path": "paper property set",
+		"sideEffects": "write",
+		"permission": "catalog:write",
+		"stability": "stable",
+		"about": "设置或清空某篇论文的自定义属性值（支持属性 ID 或名称）",
+		"example": "agentero paper property set papers/saycan \"研究方向\" \"LM Planning\" --create-option",
+		"tool": "paper_property_set",
+		"result": "PropertyAssignment",
+		"args": [
+			{
+				"name": "paper",
+				"help": "论文 ID 或论文在知识库中的目录",
+				"positional": true,
+				"required": true,
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "property",
+				"help": "自定义属性 ID 或名称",
+				"positional": true,
+				"required": true,
+				"help_en": "Custom property ID or name"
+			},
+			{
+				"name": "value",
+				"help": "选项 ID/名称（select）或文本内容（text）",
+				"positional": true,
+				"help_en": "Option ID/name (select) or text value (text)"
+			},
+			{
+				"name": "create-option",
+				"help": "当单选选项不存在时自动创建",
+				"kind": "bool",
+				"help_en": "Create option if missing on a select property"
+			},
+			{
+				"name": "clear",
+				"help": "清空该论文在此属性上的取值",
+				"kind": "bool",
+				"help_en": "Clear the value on this paper"
+			},
+			{
+				"name": "if-revision",
+				"help": "可选乐观并发版本",
+				"help_en": "Optional revision check"
+			},
+			{
+				"name": "request-id",
+				"help": "可选幂等键",
+				"help_en": "Optional idempotency key"
+			}
+		],
+		"about_en": "Set or clear a paper custom property value",
+		"returns": "PropertyAssignment · paper, property_id, property_name, type, value, value_label, revision"
+	},
+	{
 		"path": "paper note",
 		"about": "编辑论文的关联笔记，读取用 read --part notes",
 		"example": "agentero read papers/atlas --part notes\nagentero paper note append papers/atlas --input notes.md --request-id note-17",
@@ -2280,6 +2399,137 @@
 		"about_en": "Force the remote or the local side to win",
 		"behavior": "先计算影响预览再确认。remote-to-local 直接丢弃本地分歧内容；local-to-remote 发布本地全量为新 HEAD，旧清单保留在远端，GC 前可恢复。",
 		"returns": "Receipt · changed, items, preview"
+	},
+	{
+		"path": "writing",
+		"about": "管理写作项目及其同步配置",
+		"example": "agentero writing sync status",
+		"args": [],
+		"about_en": "Manage writing projects and their sync settings",
+		"returns": "sync          配置并运行单个写作项目的 GitHub 仓库同步"
+	},
+	{
+		"path": "writing sync",
+		"about": "配置并运行单个写作项目的 GitHub 同步",
+		"example": "agentero writing sync status",
+		"args": [],
+		"about_en": "Configure and run per-project GitHub sync for writing projects",
+		"returns": "status        查看写作项目的 GitHub 同步配置\n  connect       为写作项目绑定独立的 GitHub 仓库与同步选项\n  disconnect    解除写作项目的 GitHub 仓库绑定\n  run           提交并推送写作项目到已绑定的 GitHub 仓库"
+	},
+	{
+		"path": "writing sync status",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "internal",
+		"about": "查看一个或全部写作项目的 GitHub 同步配置",
+		"example": "agentero writing sync status thesis/my-paper",
+		"result": "WritingSyncState",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId；省略时列出全部",
+				"positional": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId; omit to list all"
+			}
+		],
+		"about_en": "Show GitHub sync settings for one or all writing projects",
+		"returns": "WritingSyncState · path, project_id, name, main_file, compiler, github_sync"
+	},
+	{
+		"path": "writing sync connect",
+		"sideEffects": "write",
+		"permission": "sync",
+		"stability": "internal",
+		"about": "为写作项目绑定独立的 GitHub 仓库与同步选项",
+		"example": "agentero writing sync connect thesis/my-paper https://github.com/owner/paper --branch main --mode onCompile",
+		"result": "WritingSyncState",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId",
+				"positional": true,
+				"required": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId"
+			},
+			{
+				"name": "remote",
+				"help": "GitHub 仓库地址（https://github.com/owner/repo、git@github.com:owner/repo.git 或 github.com/owner/repo）",
+				"positional": true,
+				"required": true,
+				"help_en": "GitHub repository URL (https://github.com/owner/repo, git@github.com:owner/repo.git, or github.com/owner/repo)"
+			},
+			{
+				"name": "branch",
+				"help": "同步分支；更新已有绑定时省略则保留原值，新建默认为 main",
+				"help_en": "Git branch; preserves existing value on update, defaults to main for new bindings"
+			},
+			{
+				"name": "mode",
+				"help": "上传时机：manual、onCompile 或 interval",
+				"choices": ["manual", "onCompile", "interval"],
+				"help_en": "Upload schedule: manual, onCompile, or interval"
+			},
+			{
+				"name": "interval",
+				"help": "定时上传间隔分钟数（5、15、30 或 60）",
+				"kind": "integer",
+				"min": 5.0,
+				"max": 60.0,
+				"help_en": "Interval upload cadence in minutes (5, 15, 30, or 60)"
+			}
+		],
+		"about_en": "Bind a writing project to its own GitHub repository",
+		"behavior": "写入项目目录下的 agentero.project.json（githubSync 字段），保留其他字段；不立即推送。",
+		"returns": "WritingSyncState · path, project_id, name, main_file, compiler, github_sync"
+	},
+	{
+		"path": "writing sync disconnect",
+		"sideEffects": "destructive",
+		"permission": "sync",
+		"stability": "internal",
+		"about": "解除写作项目的 GitHub 仓库绑定",
+		"example": "agentero writing sync disconnect thesis/my-paper --yes",
+		"result": "Receipt",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId",
+				"positional": true,
+				"required": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId"
+			},
+			{
+				"name": "yes",
+				"help": "确认本命令描述的删除或解绑",
+				"kind": "bool",
+				"help_en": "Confirm this operation in non-interactive mode"
+			}
+		],
+		"about_en": "Unbind a writing project from its GitHub repository",
+		"behavior": "仅移除 agentero.project.json 中的 githubSync 字段，不删除本地文件或远端仓库；非交互需要 --yes。",
+		"returns": "Receipt · changed, items, preview"
+	},
+	{
+		"path": "writing sync run",
+		"sideEffects": "write",
+		"permission": "sync",
+		"stability": "internal",
+		"online": true,
+		"about": "提交并推送写作项目到已绑定的 GitHub 仓库",
+		"example": "agentero writing sync run thesis/my-paper",
+		"result": "WritingSyncRun",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId",
+				"positional": true,
+				"required": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId"
+			}
+		],
+		"about_en": "Commit and sync a writing project with its GitHub repository",
+		"behavior": "读取项目 agentero.project.json 的 githubSync 并执行 Git 提交、拉取变基与推送；自动维护 .gitignore 忽略编译产物。",
+		"returns": "WritingSyncRun · path, project_id, repository, branch, committed, pushed, has_remote, code, detail"
 	},
 	{
 		"path": "app",

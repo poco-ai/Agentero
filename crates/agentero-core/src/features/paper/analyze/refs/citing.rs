@@ -916,6 +916,63 @@ fn cancelled_result(since: &str, library_total: usize) -> CitingScanResult {
     }
 }
 
+/// Cached citing paper row read directly from `.agentero/citing-scan.json`
+/// for projecting reverse-citation ghosts onto the knowledge graph.
+#[derive(Debug, Clone)]
+pub struct GraphCitingEntry {
+    pub title: Option<String>,
+    pub date: Option<String>,
+    pub doi: Option<String>,
+    pub arxiv_id: Option<String>,
+    pub citation_count: u32,
+    pub url: Option<String>,
+}
+
+/// Snapshot of `.agentero/citing-scan.json` used when building a vault graph.
+#[derive(Debug, Clone, Default)]
+pub struct GraphCitingCache {
+    pub generated_at: Option<String>,
+    pub seed_count: usize,
+    /// `(cited_library_paper_rel_path, citing_paper_entry)` pairs.
+    pub edges: Vec<(String, GraphCitingEntry)>,
+}
+
+/// Load cached reverse-citation edges for the knowledge graph without running
+/// recommendation filters or hitting the network.
+pub fn graph_citing_cache(vault: &Path) -> GraphCitingCache {
+    let cache = load_cache(vault);
+    if cache.seeds.is_empty() && cache.generated_at.is_empty() {
+        return GraphCitingCache::default();
+    }
+    let generated_at = (!cache.generated_at.is_empty()).then_some(cache.generated_at);
+    let seed_count = cache.seeds.len();
+    let mut edges = Vec::new();
+    for (paper_path, seed) in cache.seeds {
+        let cited_path = crate::fs::normalize_rel_lexical(&paper_path);
+        if cited_path.is_empty() {
+            continue;
+        }
+        for row in seed.citing {
+            edges.push((
+                cited_path.clone(),
+                GraphCitingEntry {
+                    title: row.title,
+                    date: row.date,
+                    doi: row.doi,
+                    arxiv_id: row.arxiv_id,
+                    citation_count: row.citation_count,
+                    url: row.oa_pdf_url,
+                },
+            ));
+        }
+    }
+    GraphCitingCache {
+        generated_at,
+        seed_count,
+        edges,
+    }
+}
+
 /// Read the raw per-seed cache once for a whole graph, before recommendation filters.
 pub(super) fn graph_citers(vault: &Path) -> BTreeMap<String, (String, Vec<String>)> {
     load_cache(vault)

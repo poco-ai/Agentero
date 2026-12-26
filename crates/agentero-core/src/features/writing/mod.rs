@@ -2,6 +2,7 @@
 
 pub mod audit;
 pub mod cloud;
+pub mod manifest;
 pub mod sync;
 
 use std::path::Path;

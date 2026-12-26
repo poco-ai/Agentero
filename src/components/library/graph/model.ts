@@ -133,9 +133,13 @@ export function paperNode(p: SimilarityPaper): GraphNode {
 		return {
 			...shared,
 			kind: "ghost",
+			date: null,
+			citationCount: p.citationCount ?? null,
 			url: null,
 			identifier: p.identifier ?? "",
+			direction: "referenced",
 			coCitedBy: [],
+			citesLibrary: [],
 		};
 	return {
 		...shared,

@@ -12,12 +12,15 @@ export interface GraphCanvasPalette {
 	paperSoft: string;
 	bridge: string;
 	ghostStroke: string;
+	ghostCitingStroke: string;
 	pillGhostFill: string;
+	pillGhostCitingFill: string;
 	pillShadow: string;
 	yearBubbleNote: string;
 	yearScale: { old: string; recent: string; unknown: string };
 	origin: string;
 	yearBubbleGhostFill: string;
+	yearBubbleGhostCitingFill: string;
 	labelBg: string;
 	yearLine: string;
 	yearText: string;
@@ -25,6 +28,7 @@ export interface GraphCanvasPalette {
 	yearWatermarkAlpha: number;
 	trackBg: string;
 	trackBorder: string;
+	partitions: Array<{ tone: string; ink: string }>;
 	fontSans: string;
 	fontMono: string;
 }
@@ -92,9 +96,19 @@ export function resolveGraphCanvasPalette(
 			: highContrast
 				? "#64748b"
 				: "#94a3b8",
+		ghostCitingStroke: isDark
+			? highContrast
+				? "#5eead4"
+				: "#2dd4bf"
+			: highContrast
+				? "#0f766e"
+				: "#0d9488",
 		pillGhostFill: isDark
 			? "rgba(35, 38, 45, 0.74)"
 			: "rgba(255, 255, 255, 0.78)",
+		pillGhostCitingFill: isDark
+			? "rgba(19, 78, 74, 0.24)"
+			: "rgba(240, 253, 250, 0.84)",
 		pillShadow: isDark ? "rgba(0, 0, 0, 0.35)" : "rgba(15, 23, 42, 0.08)",
 		yearScale: {
 			old: readToken(cs, "--map-old", mutedFg),
@@ -106,6 +120,9 @@ export function resolveGraphCanvasPalette(
 		yearBubbleGhostFill: isDark
 			? "rgba(148, 163, 184, 0.12)"
 			: "rgba(148, 163, 184, 0.16)",
+		yearBubbleGhostCitingFill: isDark
+			? "rgba(45, 212, 191, 0.14)"
+			: "rgba(13, 148, 136, 0.12)",
 		labelBg: isDark ? "rgba(24, 24, 29, 0.82)" : "rgba(255, 255, 255, 0.84)",
 		yearLine: isDark
 			? highContrast
@@ -125,6 +142,32 @@ export function resolveGraphCanvasPalette(
 				: 0.14,
 		trackBg: isDark ? "rgba(167,139,250,0.05)" : "rgba(109,92,231,0.04)",
 		trackBorder: isDark ? "rgba(167,139,250,0.16)" : "rgba(109,92,231,0.14)",
+		partitions: [
+			{
+				tone: readToken(cs, "--partition-1", "#5b7290"),
+				ink: readToken(cs, "--partition-1-ink", isDark ? "#b8c7db" : "#465a73"),
+			},
+			{
+				tone: readToken(cs, "--partition-2", "#527d7d"),
+				ink: readToken(cs, "--partition-2-ink", isDark ? "#b1cccc" : "#3d6262"),
+			},
+			{
+				tone: readToken(cs, "--partition-3", "#5d7b64"),
+				ink: readToken(cs, "--partition-3-ink", isDark ? "#b8cbbd" : "#47604d"),
+			},
+			{
+				tone: readToken(cs, "--partition-4", "#8a7554"),
+				ink: readToken(cs, "--partition-4-ink", isDark ? "#d5c5ab" : "#6d5a3f"),
+			},
+			{
+				tone: readToken(cs, "--partition-5", "#8a626b"),
+				ink: readToken(cs, "--partition-5-ink", isDark ? "#d4b6bd" : "#6e4c54"),
+			},
+			{
+				tone: readToken(cs, "--partition-6", "#6f6687"),
+				ink: readToken(cs, "--partition-6-ink", isDark ? "#c3bdd4" : "#564e6a"),
+			},
+		],
 		fontSans,
 		fontMono,
 	};
