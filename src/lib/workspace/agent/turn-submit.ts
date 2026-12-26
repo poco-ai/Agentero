@@ -76,6 +76,7 @@ import {
 import { appendInjectedSteer } from "@/lib/agent/steering";
 import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import {
+	formulaCropSelections,
 	takeVisualDrafts,
 	type VisualDraft,
 	visualDraftSessionKey,
@@ -716,6 +717,7 @@ export async function executeSendTurn(
 			visualDraftsForSession(draftSessionKey),
 		);
 	const hasVisualDrafts = resolvedVisualDrafts.length > 0;
+	const formulaCrops = formulaCropSelections(resolvedVisualDrafts);
 	const attachedImages = (options?.images ?? []).filter(
 		(img) => img.data.trim().length > 0,
 	);
@@ -872,6 +874,13 @@ export async function executeSendTurn(
 				: sidebarContextRequest({
 						contextPaths: resolvedContextPaths,
 						selections: resolvedSelections,
+						formulaCrops: formulaCrops.map((crop) => ({
+							paperPath: crop.sourcePath,
+							page: crop.page,
+							annotation: annotationRefs.find(
+								(ref) => ref.kind === "visual" && ref.id === crop.id,
+							)?.n,
+						})),
 						selectionAnnotations: new Map(
 							annotationRefs.flatMap((ref) =>
 								ref.kind === "selection"
@@ -920,7 +929,7 @@ export async function executeSendTurn(
 		await bindAskThreadsForTurn({
 			runtimeSessionId: accepted.sessionId,
 			userText: text,
-			selections: resolvedSelections,
+			selections: [...resolvedSelections, ...formulaCrops],
 			isAcpCommand,
 		});
 		// A submitted turn consumes its selection chips (queued turns already did).

@@ -48,7 +48,10 @@ function ChipShell({
 		<button
 			type="button"
 			data-composer-chip="true"
-			className={cn(SENT_MESSAGE_CHIP_CLASS, "cursor-pointer hover:bg-muted")}
+			className={cn(
+				SENT_MESSAGE_CHIP_CLASS,
+				"cursor-pointer hover:bg-primary/10",
+			)}
 			aria-label={title || label}
 			onClick={onOpen}
 		>
@@ -133,7 +136,7 @@ export function InlineChipText({
 							path={part.path}
 							directoryPaths={directoryPaths}
 							paperPaths={paperPaths}
-							className="size-3 shrink-0 text-muted-foreground"
+							className="size-3 shrink-0"
 						/>
 					}
 					onOpen={open}
@@ -148,9 +151,7 @@ export function InlineChipText({
 					key={key}
 					label={label}
 					title={part.skillId}
-					prefix={
-						<Sparkles className="size-3 shrink-0 text-muted-foreground" />
-					}
+					prefix={<Sparkles className="size-3 shrink-0" />}
 				/>,
 			);
 			return;
@@ -163,11 +164,7 @@ export function InlineChipText({
 					key={key}
 					label={label}
 					title={commandInvocationLabel(part.name)}
-					prefix={
-						<span className="font-mono text-muted-foreground">
-							{commandPrefix(part.name)}
-						</span>
-					}
+					prefix={<span className="font-mono">{commandPrefix(part.name)}</span>}
 				/>,
 			);
 			return;
@@ -203,7 +200,12 @@ export function InlineChipText({
 										quote: visual.source.text,
 										source: browserSourceLabel(visual.source),
 									}
-								: { page: visual?.page, source: visual?.paperPath }),
+								: {
+										page: visual?.page,
+										source: visual?.paperPath,
+										visualKind: visual?.visualKind,
+										passage: visual?.passage,
+									}),
 						}
 					}
 					image={visual?.image}

@@ -134,6 +134,7 @@
 		"browserAnnotation": "网页批注",
 		"browserAnnotationPreviewAlt": "网页批注预览",
 		"visualAnnotationPage": "第{{page}}页",
+		"formulaReference": "公式 · 第{{page}}页",
 		"visualAnnotationsTitle": "视觉批注（{{count}}）",
 		"visualAnnotationOpen": "查看裁剪图与批注",
 		"visualAnnotationOpenAria": "打开视觉批注 {{index}}：{{label}}",

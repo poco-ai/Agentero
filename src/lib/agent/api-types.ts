@@ -1,5 +1,8 @@
 /** Shared Agent catalog and prompt types without the runtime API. */
 
+import type { FormulaPassage } from "@/lib/agent/formula-passage";
+import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
+
 export type PromptImage = { data: string; mimeType: string };
 
 export type BrowserVisualDraft = {
@@ -27,6 +30,16 @@ export type ChatVisualAnnotation =
 			comment: string;
 			image: PromptImage;
 			paperPath?: string;
+			visualKind?: "formula";
+			passage?: FormulaPassage;
+			/**
+			 * Anchor of a formula crop, so that a resend names its paper to the Host
+			 * and leaves its ask pin again. Missing on older messages.
+			 */
+			quote?: string;
+			paperAbsPath?: string;
+			sourcePdfKey?: string;
+			rects?: PdfVisualNormalizedRect[];
 	  }
 	| BrowserVisualDraft;
 

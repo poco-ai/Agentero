@@ -26,6 +26,7 @@ import {
 	hasTranscriptChips,
 	inlineMarkupToPlain,
 } from "@/lib/agent/composer-inline-tokens";
+import { formulaCropText } from "@/lib/agent/formula-passage";
 import { nextLineId, nextPartId } from "@/lib/agent/ids";
 import {
 	isVisualAnnotationPromptText,
@@ -276,7 +277,19 @@ export function buildLocalTranscriptPrompt(
 			).trim();
 			const hasVisual = Boolean(line.visualAnnotations?.length);
 			const hasImages = Boolean(line.images?.length);
-			const references = selectionsPromptBlock(line.selections ?? []);
+			const references = [
+				// The crop itself is not replayed, so its text stands in for it.
+				...(line.visualAnnotations ?? []).flatMap((visual) => {
+					if (visual.kind === "browser") return [];
+					const text = formulaCropText(visual);
+					return text
+						? [`Formula selected on page ${visual.page} (raw text): ${text}`]
+						: [];
+				}),
+				selectionsPromptBlock(line.selections ?? []),
+			]
+				.filter(Boolean)
+				.join("\n\n");
 			if (!text && !hasVisual && !hasImages && !references) continue;
 			const label =
 				text ||

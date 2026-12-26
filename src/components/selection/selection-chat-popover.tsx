@@ -18,6 +18,7 @@ import {
 } from "@/lib/agent/selection-side";
 import { captureTextAnchor } from "@/lib/agent/selection-source";
 import type { SelectionContext } from "@/lib/agent/selection-store";
+import { renderedMathClipboardText } from "@/lib/markdown/rendered-math-copy";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { resolveMarkdownSelectionLinesForPath } from "@/lib/workspace/markdown-selection-lines-registry";
 import { SelectionActions } from "./selection-actions";
@@ -69,13 +70,16 @@ export function SelectionChatPopover() {
 					context.question = question.text;
 			}
 			const sourcePath = source.dataset.selectionChatSource ?? "";
+			// Rendered math reads as doubled glyphs. `textAnchor` keeps the DOM text
+			// that navigation compares against.
+			const text = renderedMathClipboardText(range) ?? selection.toString();
 			const markdownLines =
 				origin === "markdown"
 					? resolveMarkdownSelectionLinesForPath(sourcePath)
 					: null;
 			openSelectionChat(
 				{
-					text: selection.toString(),
+					text,
 					sourcePath,
 					sourceTitle: source.dataset.selectionChatTitle,
 					sourceUrl: source.dataset.selectionChatUrl,
@@ -119,7 +123,7 @@ export function SelectionChatPopover() {
 			);
 			const draft = selectionChatStore.getState().draft;
 			if (source.dataset.selectionAutoCopy === "true")
-				void copyTextToClipboard(selection.toString());
+				void copyTextToClipboard(text);
 			if (draft) {
 				annotationRanges.set(draft.selection.id, range.cloneRange());
 				if (annotationRanges.size > 256) {

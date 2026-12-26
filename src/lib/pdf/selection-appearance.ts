@@ -419,7 +419,7 @@ function formulaIsInteriorOfProseLine(
 }
 
 /** Adjacent prose on the same line keeps a detected formula in the body flow. */
-function isInlineSelectionFormula(
+export function isInlineSelectionFormula(
 	region: SelectionInsertionRegion,
 	geometry: PdfPageGeometry | undefined,
 	regions: readonly SelectionInsertionRegion[],
@@ -534,6 +534,12 @@ function centerSpan(rects: readonly Rect[]): Rect | null {
 	};
 }
 
+/**
+ * A column gutter or the space before an equation number is wider than a word
+ * space, so same-baseline columns stay separate. Points.
+ */
+export const COLUMN_GAP = 24;
+
 function inkLines(geometry: PdfPageGeometry): InkLine[] {
 	const glyphs: { visual: Rect; exclusion: Rect }[] = [];
 	for (const run of geometry.runs) {
@@ -570,9 +576,7 @@ function inkLines(geometry: PdfPageGeometry): InkLine[] {
 				? item.visual.origin.x -
 					(previous.visual.origin.x + previous.visual.size.width)
 				: 0;
-			// A column gutter or the space before an equation number is wider
-			// than a word space, so same-baseline columns stay separate.
-			if (!group || gap >= 24) groups.push([item]);
+			if (!group || gap >= COLUMN_GAP) groups.push([item]);
 			else group.push(item);
 		}
 		return groups.map((group) => {
@@ -876,31 +880,176 @@ export function warmDisplayFormulaExclusions(
 	return true;
 }
 
-function findDisplayFormulaExclusionRects(geometry: PdfPageGeometry): Rect[] {
+type PreparedPage = {
+	/** Ink lines, with equation numbers and scripts joined to their line. */
+	lines: InkLine[];
+	columns: TextColumn[];
+	/** The lines that are display equations. */
+	formulas: Set<InkLine>;
+	/** Equation numbers, taken before they join the line beside them. */
+	numbers: Rect[];
+};
+
+function preparePage(geometry: PdfPageGeometry): PreparedPage | null {
 	const lines = inkLines(geometry);
 	const typical = median(
 		lines.map((line) => line.right - line.left).filter((width) => width > 40),
 	);
-	if (typical < 80) return [];
+	if (typical < 80) return null;
 	const columns = textColumns(lines, typical);
-	if (!columns.length) return [];
+	if (!columns.length) return null;
 	const gapCut = Math.max(16, typical * 0.045);
+	const numbers = lines.flatMap((line) =>
+		isFlushNumber(line, lines) ? (unionRectsAll(line.visual) ?? []) : [],
+	);
 	const prepared = joinRightNumbers(attachScripts(lines), columns, gapCut);
-	const rects: Rect[] = [];
-	for (const line of prepared) {
+	const formulas = prepared.filter((line) => {
 		const column = columnFor(line, columns);
-		if (column == null || !isDisplayFormulaLine(line, column, gapCut, prepared))
-			continue;
+		return column && isDisplayFormulaLine(line, column, gapCut, prepared);
+	});
+	return { lines: prepared, columns, formulas: new Set(formulas), numbers };
+}
+
+function findDisplayFormulaExclusionRects(geometry: PdfPageGeometry): Rect[] {
+	return [...(preparePage(geometry)?.formulas ?? [])].flatMap((line) => {
 		const rect = unionRectsAll(line.excluded);
-		if (rect) rects.push(rect);
+		return rect ? [rect] : [];
+	});
+}
+
+export type DisplayFormulaScan = {
+	/** Whole display formulas: the detected line with its stacked parts. */
+	formulas: Rect[];
+	/** Lines of running text. Other ink next to a formula belongs to it. */
+	text: Rect[];
+	/** Short ink at the right margin: "(12)", but also stray descenders. */
+	numbers: Rect[];
+};
+
+/** Fractions and limits sit this close to the line that carries them. Points. */
+const STACKED_GAP = 3.5;
+
+/** Space between two boxes on each axis. Zero where they overlap. */
+function gapBetween(a: Rect, b: Rect): { x: number; y: number } {
+	const gap = (start: number, size: number, other: number, otherSize: number) =>
+		Math.max(0, other - (start + size), start - (other + otherSize));
+	return {
+		x: gap(a.origin.x, a.size.width, b.origin.x, b.size.width),
+		y: gap(a.origin.y, a.size.height, b.origin.y, b.size.height),
+	};
+}
+
+/** Running text starts at the column edge or fills most of the column. */
+function isProseLine(line: InkLine, column: TextColumn): boolean {
+	return (
+		line.left - column.left <= 6 || line.right - line.left >= column.width * 0.6
+	);
+}
+
+/** Short, and flush with the right edge of the text, such as "(12)". */
+function isFlushNumber(line: InkLine, lines: readonly InkLine[]): boolean {
+	return (
+		line.visual.length <= 8 &&
+		line.right - line.left <= 42 &&
+		lines.filter(
+			(other) =>
+				other.right - other.left >= 80 &&
+				Math.abs(other.right - line.right) <= 4,
+		).length >= 3
+	);
+}
+
+const displayFormulaScanCache = new WeakMap<
+	PdfPageGeometry,
+	DisplayFormulaScan
+>();
+
+/**
+ * Display equations as whole boxes. {@link displayFormulaExclusionRects} only
+ * covers the line that identifies an equation; its numerators, denominators and
+ * limits are lines of their own.
+ */
+export function scanDisplayFormulas(
+	geometry: PdfPageGeometry,
+): DisplayFormulaScan {
+	const cached = displayFormulaScanCache.get(geometry);
+	if (cached) return cached;
+	const scan = findDisplayFormulas(geometry);
+	displayFormulaScanCache.set(geometry, scan);
+	return scan;
+}
+
+function findDisplayFormulas(geometry: PdfPageGeometry): DisplayFormulaScan {
+	const page = preparePage(geometry);
+	if (!page) return { formulas: [], text: [], numbers: [] };
+	const loose = new Map<TextColumn, InkLine[]>();
+	const text: InkLine[] = [];
+	for (const line of page.lines) {
+		const column = columnFor(line, page.columns);
+		if (!column || page.formulas.has(line)) continue;
+		if (isProseLine(line, column)) text.push(line);
+		else loose.set(column, [...(loose.get(column) ?? []), line]);
 	}
-	return rects;
+	const formulas: Rect[] = [];
+	for (const [column, lines] of loose) {
+		// Descenders and commas of running text form a line of their own.
+		const [descenders, stacked] = [true, false].map((inside) =>
+			lines.filter(
+				(line) => sitsInsideProseLine(line, text, column) === inside,
+			),
+		);
+		text.push(...descenders);
+		loose.set(column, stacked);
+	}
+	for (const seed of page.formulas) {
+		let box = unionRectsAll(seed.visual);
+		const column = columnFor(seed, page.columns);
+		if (!box || !column) continue;
+		let rest = (loose.get(column) ?? []).flatMap((line) => line.visual);
+		for (let size = -1; size !== rest.length; ) {
+			size = rest.length;
+			rest = rest.filter((ink) => {
+				const gap = gapBetween(box as Rect, ink);
+				if (gap.y > STACKED_GAP || gap.x >= COLUMN_GAP) return true;
+				box = unionRects(box as Rect, ink);
+				return false;
+			});
+		}
+		formulas.push(box);
+	}
+	return {
+		formulas,
+		text: text.flatMap((line) => unionRectsAll(line.visual) ?? []),
+		numbers: page.numbers,
+	};
 }
 
 function pushPageRect(map: Map<number, Rect[]>, page: number, rect: Rect) {
 	const list = map.get(page) ?? [];
 	list.push(rect);
 	map.set(page, list);
+}
+
+/** A joined equation number can reach past the box, so only its height decides. */
+function isLineOf(line: Rect, box: Rect): boolean {
+	const y = line.origin.y + line.size.height / 2;
+	return (
+		gapBetween(line, box).x === 0 &&
+		y >= box.origin.y &&
+		y <= box.origin.y + box.size.height
+	);
+}
+
+/** The equation a number stands beside: the closest one on its left, if any. */
+function numberedFormula(number: Rect, formulas: readonly Rect[]): Rect[] {
+	const y = number.origin.y + number.size.height / 2;
+	const level = formulas.filter(
+		({ origin, size }) => y >= origin.y && y <= origin.y + size.height,
+	);
+	const before = level.filter((box) => box.origin.x < number.origin.x);
+	const beside = before.length ? before : level;
+	const closest = Math.min(...beside.map((box) => gapBetween(box, number).x));
+	return beside.filter((box) => gapBetween(box, number).x === closest);
 }
 
 /** Body-to-body selections skip detected insertions; explicit selections keep them. */
@@ -914,6 +1063,9 @@ export function selectionInsertionExclusions(
 ): ReadonlyMap<number, readonly Rect[]> {
 	const formulas = new Map<number, Rect[]>();
 	const others = new Map<number, Rect[]>();
+	const scanned = new Set<number>();
+	const layoutFormulas = new Map<number, Rect[]>();
+	const layoutNumbers = new Map<number, Rect[]>();
 	if (!selection) return formulas;
 	const ordered = orderedSelection(selection);
 	const samePage = ordered.start.page === ordered.end.page;
@@ -946,6 +1098,10 @@ export function selectionInsertionExclusions(
 				? formulas
 				: others;
 		pushPageRect(target, region.pageIndex, rect);
+		if (region.kind === "formula")
+			pushPageRect(layoutFormulas, region.pageIndex, rect);
+		if (region.kind === "formula_number")
+			pushPageRect(layoutNumbers, region.pageIndex, rect);
 	}
 	for (let page = ordered.start.page; page <= ordered.end.page; page++) {
 		const pageGeometry = geometry[page];
@@ -955,6 +1111,7 @@ export function selectionInsertionExclusions(
 				? displayFormulaRectCache.get(pageGeometry)
 				: displayFormulaExclusionRects(pageGeometry);
 		if (!detected?.length) continue;
+		scanned.add(page);
 		for (const rect of detected) pushPageRect(formulas, page, rect);
 	}
 	// A drag that starts in a table or caption is deliberate, so every crossed
@@ -973,7 +1130,26 @@ export function selectionInsertionExclusions(
 	if (rect) {
 		const pageFormulas = formulas.get(origin.page);
 		if (pageFormulas?.length) {
-			const kept = pageFormulas.filter((box) => !insideAnyRect(rect, [box]));
+			// Layout and the scan box the same equation differently, and the scan
+			// only boxes one line of it. A press on its denominator or its number
+			// can miss some of these boxes and still be in the equation.
+			const inPage = layoutFormulas.get(origin.page) ?? [];
+			const whole = [
+				...inPage,
+				...(scanned.has(origin.page)
+					? scanDisplayFormulas(geometry[origin.page]).formulas
+					: []),
+			].filter((box) => insideAnyRect(rect, [box]));
+			for (const number of layoutNumbers.get(origin.page) ?? []) {
+				if (insideAnyRect(rect, [number]))
+					whole.push(...numberedFormula(number, inPage));
+			}
+			const pressed = pageFormulas.filter((line) =>
+				whole.some((box) => isLineOf(line, box)),
+			);
+			const kept = pageFormulas.filter(
+				(box) => !insideAnyRect(rect, [box]) && !pressed.includes(box),
+			);
 			if (kept.length) formulas.set(origin.page, kept);
 			else formulas.delete(origin.page);
 		}

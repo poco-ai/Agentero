@@ -166,7 +166,23 @@ export function assembleTurnPrompt({
 							kind: "browser",
 							source: structuredClone(draft.source),
 						}
-					: { ...common, page: draft.page, paperPath: draft.paperPath };
+					: {
+							...common,
+							page: draft.page,
+							paperPath: draft.paperPath,
+							...(draft.visualKind ? { visualKind: draft.visualKind } : {}),
+							...(draft.passage ? { passage: draft.passage } : {}),
+							...(draft.quote ? { quote: draft.quote } : {}),
+							...(draft.paperAbsPath
+								? { paperAbsPath: draft.paperAbsPath }
+								: {}),
+							...(draft.sourcePdfKey
+								? { sourcePdfKey: draft.sourcePdfKey }
+								: {}),
+							...(draft.rects.length
+								? { rects: draft.rects.map((rect) => ({ ...rect })) }
+								: {}),
+						};
 			})
 		: undefined;
 

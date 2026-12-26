@@ -3,7 +3,7 @@ import {
 	quoteContextFromText,
 } from "@/lib/agent/selection-context";
 import { alignSourceHighlight } from "@/lib/pdf/highlight/word-alignment";
-import { layoutAnalysisStore } from "@/lib/pdf/layout/store";
+import { getLayoutDocumentResult } from "@/lib/pdf/layout/store";
 import { loadSettings } from "@/lib/settings/store";
 /**
  * Selection actions (highlight / note / copy / ask / add-to-chat / translate).
@@ -14,21 +14,39 @@ import { loadSettings } from "@/lib/settings/store";
  * real work belongs to its own cluster.
  */
 
+import type { PageTextSlice, PdfPageGeometry, Size } from "@embedpdf/models";
 import type { FormattedSelection } from "@embedpdf/plugin-selection/react";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { addSelectionToChat } from "@/components/selection/add-selection-to-chat";
 import { useSelectionQuickChat } from "@/components/selection/use-selection-quick-chat";
 import type { SelectionMenuState } from "@/components/viewer/pdf/types";
+import type { PromptImage } from "@/lib/agent";
 import { registerSelectionAddToChat } from "@/lib/agent/selection-quick-chat";
-import type { PdfAskAnchor } from "@/lib/pdf/ask/types";
+import type { PublishSelectionInput } from "@/lib/agent/selection-store";
+import { addVisualDraftForRecipient } from "@/lib/agent/visual-context-store";
+import { quoteMathSegments } from "@/lib/math/quote-math";
+import type { PdfAskAnchor, PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
+import {
+	type FormulaSelection,
+	readFormulaSelection,
+	resolveFormulaSelection,
+} from "@/lib/pdf/formula-selection";
 import {
 	DEFAULT_HIGHLIGHT_COLOR,
 	type HighlightColor,
 } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import type { VisibleSelectionPage } from "@/lib/pdf/layout/visible-selection-rects";
+import { expandNormalizedRegion } from "@/lib/pdf/region";
+import { isInlineSelectionFormula } from "@/lib/pdf/selection-appearance";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { vaultStore } from "@/lib/vault/store";
+import { chatInputRecipient } from "@/lib/workspace/agent/chat-input-surface";
+import { presentAgentComposer } from "@/lib/workspace/agent/composer-focus";
+
+/** Breathing room around a formula crop, as a page fraction. */
+const FORMULA_CROP_PADDING = 0.008;
 
 export type UsePdfSelectionActionsOptions = {
 	runAnnotationBatch: (action: () => void) => void;
@@ -57,7 +75,48 @@ export type UsePdfSelectionActionsOptions = {
 	paperRelPath: string | null;
 	paperAbsPath: string | null;
 	sourcePdfKey?: string;
+	/** Page crop. Without it a formula with no LaTeX stays a text quote. */
+	captureRegion?: (
+		pageIndex: number,
+		region: PdfAskNormalizedRect,
+	) => Promise<PromptImage>;
+	/** Glyph geometry and size of a page, when its text layer is loaded. */
+	pageGeometry?: (
+		pageIndex: number,
+	) => { geometry: PdfPageGeometry | undefined; size: Size | null } | null;
+	/** Text layer of each slice. */
+	readText?: (slices: PageTextSlice[]) => Promise<string[]>;
 };
+
+/** The display formulas in a selection, or null when it is ordinary text. */
+function selectedFormula(
+	menu: SelectionMenuState,
+	docId: string,
+	pageGeometry: UsePdfSelectionActionsOptions["pageGeometry"],
+): FormulaSelection | null {
+	const { anchor } = menu;
+	if (menu.pages.length !== 1 || menu.fromTranslation) return null;
+	// The bilingual reader already quotes its formulas as TeX.
+	const quoted = quoteMathSegments(anchor.quote ?? "");
+	if (quoted.some((segment) => segment.kind === "math")) return null;
+	const pageIndex = anchor.page - 1;
+	const { geometry, size } = pageGeometry?.(pageIndex) ?? {};
+	const regions = (getLayoutDocumentResult(docId)?.rawRegions ?? []).filter(
+		(region) => region.pageIndex === pageIndex,
+	);
+	return resolveFormulaSelection({
+		page: anchor.page,
+		rects: anchor.rects,
+		rawRegions: regions.filter(
+			(region) => !isInlineSelectionFormula(region, geometry, regions),
+		),
+		pageSize: size,
+		geometry,
+		textSlices: menu.textSlices?.filter(
+			(slice) => slice.pageIndex === pageIndex,
+		),
+	});
+}
 
 export type PdfSelectionActions = {
 	handleHighlight: (color: HighlightColor, shape: PdfTextMarkupKind) => void;
@@ -93,6 +152,9 @@ export function usePdfSelectionActions({
 	paperRelPath,
 	paperAbsPath,
 	sourcePdfKey,
+	captureRegion,
+	pageGeometry,
+	readText,
 }: UsePdfSelectionActionsOptions): PdfSelectionActions {
 	// The right-rail note editor lives inside the page DOM. EmbedPDF often
 	// clears the live selection on pointerdown before React re-renders, so
@@ -202,10 +264,10 @@ export function usePdfSelectionActions({
 		const anchor = menu.anchor;
 		const quote = anchor.quote?.trim();
 		const paired = menu.pairedTranslation;
+		const formula = quote ? selectedFormula(menu, docId, pageGeometry) : null;
 		closeSelectionMenu();
 		if (!quote) return false;
-		const regions =
-			layoutAnalysisStore.getState().byDocument[docId]?.regions ?? [];
+		const regions = getLayoutDocumentResult(docId)?.regions ?? [];
 		const matches = regions.filter(
 			(region) =>
 				region.pageIndex === anchor.page - 1 && region.text?.includes(quote),
@@ -219,18 +281,80 @@ export function usePdfSelectionActions({
 			: regionContext;
 		// Pin the quote directly: no intermediate comment step. Page geometry
 		// travels with the chip so the next Agent turn can write its pin.
-		addSelectionToChat({
+		const paperPath = paperRelPath ?? paperAbsPath ?? "PDF";
+		const selection: PublishSelectionInput = {
 			text: quote,
-			sourcePath: paperRelPath ?? paperAbsPath ?? "PDF",
+			sourcePath: paperPath,
 			origin: "pdf",
 			context,
 			page: anchor.page,
 			rects: anchor.rects,
 			paperAbsPath: paperAbsPath ?? undefined,
 			sourcePdfKey,
-		});
+		};
+		if (!formula) {
+			addSelectionToChat(selection);
+			return true;
+		}
+		// The click's tab owns the quote, even if the user switches Agent tabs
+		// before the page image is ready.
+		const recipient = chatInputRecipient();
+		const { vaultPath } = vaultStore.getState();
+		const read = async () => {
+			const found = await readFormulaSelection(formula, quote, readText);
+			if (!found) return {};
+			const { passage, quoteMarkdown } = found;
+			if (quoteMarkdown || !captureRegion) return { quoteMarkdown };
+			const image = await captureRegion(
+				anchor.page - 1,
+				expandNormalizedRegion(formula.bbox, FORMULA_CROP_PADDING),
+			);
+			return { passage, image };
+		};
+		void read().then(
+			({ quoteMarkdown, passage, image }) => {
+				if (vaultStore.getState().vaultPath !== vaultPath) return;
+				if (!image) {
+					addSelectionToChat({ ...selection, quoteMarkdown }, recipient);
+					return;
+				}
+				addVisualDraftForRecipient(
+					{
+						paperPath,
+						paperAbsPath: paperAbsPath ?? undefined,
+						page: anchor.page,
+						rects: anchor.rects,
+						image,
+						visualKind: "formula",
+						quote,
+						passage,
+						sourcePdfKey,
+					},
+					recipient,
+				);
+				presentAgentComposer({
+					preserveCaret: true,
+					scopeId: recipient.scopeId,
+					recipient,
+				});
+			},
+			() => {
+				// A failed crop or a closed PDF still leaves the quoted text.
+				if (vaultStore.getState().vaultPath !== vaultPath) return;
+				addSelectionToChat(selection, recipient);
+			},
+		);
 		return true;
-	}, [closeSelectionMenu, docId, paperRelPath, paperAbsPath, sourcePdfKey]);
+	}, [
+		captureRegion,
+		closeSelectionMenu,
+		docId,
+		pageGeometry,
+		paperRelPath,
+		paperAbsPath,
+		readText,
+		sourcePdfKey,
+	]);
 
 	useEffect(
 		() => registerSelectionAddToChat(handleMenuAddToChat),

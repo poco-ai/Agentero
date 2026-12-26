@@ -320,7 +320,10 @@ function LayoutElementMenu({
 							paperAbsPath: paperAbsPath ?? undefined,
 							page: member.pageIndex + 1,
 							rects: [member.bbox],
-							comment: labelForMember(member),
+							// A formula chip names itself, so the note starts empty.
+							...(member.kind === "formula"
+								? { visualKind: "formula" as const }
+								: { comment: labelForMember(member) }),
 							image,
 						},
 						recipient,

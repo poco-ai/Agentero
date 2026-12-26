@@ -3,6 +3,7 @@
  * shapes its features pass around.
  */
 
+import type { PageTextSlice } from "@embedpdf/models";
 import type { FormattedSelection } from "@embedpdf/plugin-selection/react";
 import type { ReactNode, RefObject } from "react";
 import type { PromptImage } from "@/lib/agent/api";
@@ -242,6 +243,8 @@ export type SelectionMenuState = {
 	anchor: PdfAskAnchor;
 	/** Original PDF geometry. Empty when a translated quote could not be located. */
 	pages: FormattedSelection[];
+	/** Characters behind the quote, in reading order. */
+	textSlices?: PageTextSlice[];
 	/**
 	 * Visible text to put on the clipboard. Set when the selection is on a
 	 * translation span, so copy does not replace it with the English quote.

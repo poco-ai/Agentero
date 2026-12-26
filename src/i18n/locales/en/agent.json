@@ -134,6 +134,7 @@
 		"browserAnnotation": "Web page annotation",
 		"browserAnnotationPreviewAlt": "Preview of web page annotation",
 		"visualAnnotationPage": "p.{{page}}",
+		"formulaReference": "Formula · p.{{page}}",
 		"visualAnnotationsTitle": "Visual annotations ({{count}})",
 		"visualAnnotationOpen": "View crop and comment",
 		"visualAnnotationOpenAria": "Open visual annotation {{index}}: {{label}}",

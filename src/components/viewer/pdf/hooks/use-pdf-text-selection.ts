@@ -704,38 +704,39 @@ export function usePdfTextSelection({
 			// previews cannot flash between mouseup and the selection menu.
 			void (async () => {
 				let quote = "";
+				const textSlices = Object.entries(state.slices).flatMap(
+					([key, slice]) => {
+						const pageIndex = Number(key);
+						const excluded = excludedByPage.get(pageIndex) ?? [];
+						const geometry = state.geometry[pageIndex];
+						const slices =
+							geometry && excluded.length
+								? selectionTextSlices(
+										geometry,
+										slice.start,
+										slice.count,
+										excluded,
+									)
+								: [slice];
+						return slices.map(({ start, count }) => ({
+							pageIndex,
+							charIndex: start,
+							charCount: count,
+						}));
+					},
+				);
 				try {
 					// Keep the selection capability's copy-permission checks before
 					// requesting the same text with margins and table cells omitted.
 					let lines = await selectionCap.getSelectedText(docId).toPromise();
 					const doc = docCap.getDocument(docId);
 					const { engine } = content;
-					const requests =
+					if (
 						engine &&
 						doc &&
 						rawPages.some((page) => excludedByPage.get(page.pageIndex)?.length)
-							? Object.entries(state.slices).flatMap(([key, slice]) => {
-									const pageIndex = Number(key);
-									const excluded = excludedByPage.get(pageIndex) ?? [];
-									const geometry = state.geometry[pageIndex];
-									const slices =
-										geometry && excluded.length
-											? selectionTextSlices(
-													geometry,
-													slice.start,
-													slice.count,
-													excluded,
-												)
-											: [slice];
-									return slices.map(({ start, count }) => ({
-										pageIndex,
-										charIndex: start,
-										charCount: count,
-									}));
-								})
-							: null;
-					if (requests && engine && doc) {
-						lines = await engine.getTextSlices(doc, requests).toPromise();
+					) {
+						lines = await engine.getTextSlices(doc, textSlices).toPromise();
 					}
 					quote = (lines ?? []).join(" ").replace(/\s+/g, " ").trim();
 				} catch {
@@ -754,7 +755,13 @@ export function usePdfTextSelection({
 					setIsSelecting(false);
 					return;
 				}
-				setSelectionMenu({ screen, cursorXFraction, anchor, pages });
+				setSelectionMenu({
+					screen,
+					cursorXFraction,
+					anchor,
+					pages,
+					textSlices,
+				});
 				setIsSelecting(false);
 				selectionGroup?.announce("pdf");
 				publishSelection({

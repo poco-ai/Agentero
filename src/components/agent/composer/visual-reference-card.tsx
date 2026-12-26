@@ -6,7 +6,12 @@ import {
 	placeAnchoredPopover,
 	remToPx,
 } from "@/components/agent/composer/anchored-popover";
-import { clientRectMoved } from "@/components/agent/composer/composer-annotations";
+import {
+	clientRectMoved,
+	paperSourceLabel,
+	QuotationHoverCard,
+} from "@/components/agent/composer/composer-annotations";
+import { FORMULA_CROP_CLASS } from "@/components/agent/reference-chip-style";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -16,24 +21,116 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
-import type { VisualDraft } from "@/lib/agent/visual-context-store";
+import {
+	isPdfVisualDraft,
+	type PdfVisualDraft,
+	type VisualDraft,
+} from "@/lib/agent/visual-context-store";
+import { cn } from "@/lib/core/utils";
 
 /** Matches `normalizeComment` in the visual draft store. */
 const MAX_VISUAL_COMMENT_CHARS = 2000;
 
-/**
- * Hover card for one visual reference. The note is edited here and delete is
- * explicit — hovering or clicking the reference itself must not drop the draft.
- */
+/** Hover card for one visual reference. A formula crop reads as a quotation. */
 export function VisualReferenceCard({
+	labelForPath,
+	paperPaths,
+	...props
+}: AnnotatedVisualCardProps & {
+	/** Same paper label as the file tree. */
+	labelForPath: (path: string) => string;
+	/** Vault-relative paper folders, used to split `papers/<dir>/<paper>`. */
+	paperPaths: ReadonlySet<string>;
+}) {
+	const { draft, anchor, onHoverHold, onHoverRelease } = props;
+	if (isPdfVisualDraft(draft) && draft.visualKind === "formula") {
+		return (
+			<FormulaReferenceCard
+				draft={draft}
+				anchor={anchor}
+				labelForPath={labelForPath}
+				paperPaths={paperPaths}
+				onHoverHold={onHoverHold}
+				onHoverRelease={onHoverRelease}
+			/>
+		);
+	}
+	return <AnnotatedVisualCard {...props} />;
+}
+
+/**
+ * Quotation card for a formula crop: the selected prose with the crop in place
+ * of the formula. Deletion stays on the composer with Backspace / Delete.
+ */
+function FormulaReferenceCard({
 	draft,
-	index,
 	anchor,
+	labelForPath,
+	paperPaths,
 	onHoverHold,
 	onHoverRelease,
-	onRemove,
-	onUpdateComment,
 }: {
+	draft: PdfVisualDraft;
+	anchor: HTMLElement;
+	labelForPath: (path: string) => string;
+	paperPaths: ReadonlySet<string>;
+	onHoverHold: () => void;
+	onHoverRelease: () => void;
+}) {
+	const { t } = useTranslation("agent");
+	const [zoomOpen, setZoomOpen] = useState(false);
+	const { page, paperPath, passage } = draft;
+	const comment = draft.comment.trim();
+	const src = visualDraftSrc(draft);
+	return (
+		<QuotationHoverCard
+			anchor={anchor}
+			source={
+				paperSourceLabel(paperPath, labelForPath, paperPaths, t) ?? paperPath
+			}
+			page={page}
+			keepOpen={zoomOpen}
+			onHoverHold={onHoverHold}
+			onHoverRelease={onHoverRelease}
+		>
+			<div className="mt-2.5 space-y-2 break-words text-[13px] text-foreground leading-[1.6]">
+				{passage?.before ? (
+					<p data-annotation-selectable className="select-text">
+						{passage.before}
+					</p>
+				) : null}
+				{src ? (
+					<ZoomableCrop
+						src={src}
+						alt=""
+						previewAlt={t("composer.visualAnnotationPreviewAlt", { page })}
+						imageClassName={FORMULA_CROP_CLASS}
+						open={zoomOpen}
+						onOpenChange={(open) => {
+							setZoomOpen(open);
+							if (!open) onHoverRelease();
+						}}
+					/>
+				) : null}
+				{passage?.after ? (
+					<p data-annotation-selectable className="select-text">
+						{passage.after}
+					</p>
+				) : null}
+				{comment ? (
+					<p
+						data-annotation-selectable
+						className="whitespace-pre-wrap text-muted-foreground text-xs leading-relaxed select-text"
+					>
+						{comment}
+					</p>
+				) : null}
+			</div>
+		</QuotationHoverCard>
+	);
+}
+
+type AnnotatedVisualCardProps = {
 	draft: VisualDraft;
 	index: number;
 	anchor: HTMLElement;
@@ -41,7 +138,21 @@ export function VisualReferenceCard({
 	onHoverRelease: () => void;
 	onRemove: (id: string) => void;
 	onUpdateComment: (id: string, comment: string) => void;
-}) {
+};
+
+/**
+ * Card for a crop the user annotates. The note is edited here and delete is
+ * explicit — hovering or clicking the reference itself must not drop the draft.
+ */
+function AnnotatedVisualCard({
+	draft,
+	index,
+	anchor,
+	onHoverHold,
+	onHoverRelease,
+	onRemove,
+	onUpdateComment,
+}: AnnotatedVisualCardProps) {
 	const { t } = useTranslation(["agent", "common"]);
 	const [zoomOpen, setZoomOpenState] = useState(false);
 	const zoomOpenRef = useRef(false);
@@ -125,7 +236,6 @@ export function VisualReferenceCard({
 						? t("composer.browserAnnotationPreviewAlt")
 						: t("composer.visualAnnotationPreviewAlt", { page: draft.page })
 				}
-				zoomLabel={t("composer.attachedImageOpen")}
 				zoomOpen={zoomOpen}
 				onZoomOpenChange={setZoomOpen}
 				removeLabel={t("common:remove")}
@@ -146,7 +256,6 @@ function VisualReferenceCardBody({
 	where,
 	commentLabel,
 	previewAlt,
-	zoomLabel,
 	zoomOpen,
 	onZoomOpenChange,
 	removeLabel,
@@ -158,7 +267,6 @@ function VisualReferenceCardBody({
 	where: string;
 	commentLabel: string;
 	previewAlt: string;
-	zoomLabel: string;
 	zoomOpen: boolean;
 	onZoomOpenChange: (open: boolean) => void;
 	removeLabel: string;
@@ -166,10 +274,7 @@ function VisualReferenceCardBody({
 	onUpdateComment: (comment: string) => void;
 }) {
 	const [comment, setComment] = useState(draft.comment);
-	const thumb =
-		draft.image.data.length > 0
-			? `data:${draft.image.mimeType || "image/png"};base64,${draft.image.data}`
-			: null;
+	const thumb = visualDraftSrc(draft);
 	return (
 		<div className="flex items-start gap-2 p-3">
 			<span className="text-muted-foreground">{index}.</span>
@@ -193,38 +298,14 @@ function VisualReferenceCardBody({
 					</Button>
 				</div>
 				{thumb ? (
-					<>
-						<button
-							type="button"
-							className="mt-2 block w-full cursor-zoom-in rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-							title={zoomLabel}
-							aria-label={zoomLabel}
-							onClick={() => onZoomOpenChange(true)}
-						>
-							<img
-								src={thumb}
-								alt={draft.kind === "browser" ? previewAlt : ""}
-								draggable={false}
-								className="max-h-40 w-full rounded-md border border-border/70 bg-muted/30 object-contain"
-							/>
-						</button>
-						<Dialog open={zoomOpen} onOpenChange={onZoomOpenChange}>
-							<DialogContent
-								className="sm:max-w-[min(92vw,56rem)]"
-								aria-describedby={undefined}
-							>
-								<DialogHeader>
-									<DialogTitle>{previewAlt}</DialogTitle>
-								</DialogHeader>
-								<img
-									src={thumb}
-									alt={previewAlt}
-									draggable={false}
-									className="max-h-[min(80vh,48rem)] w-full object-contain"
-								/>
-							</DialogContent>
-						</Dialog>
-					</>
+					<ZoomableCrop
+						src={thumb}
+						alt={draft.kind === "browser" ? previewAlt : ""}
+						previewAlt={previewAlt}
+						className="mt-2"
+						open={zoomOpen}
+						onOpenChange={onZoomOpenChange}
+					/>
 				) : null}
 				<label
 					className="mt-3 mb-1 block text-xs text-muted-foreground"
@@ -244,5 +325,76 @@ function VisualReferenceCardBody({
 				/>
 			</div>
 		</div>
+	);
+}
+
+function visualDraftSrc({ image }: VisualDraft): string | null {
+	return image.data
+		? `data:${image.mimeType || "image/png"};base64,${image.data}`
+		: null;
+}
+
+/** Crop thumbnail that opens the full image in a dialog. */
+function ZoomableCrop({
+	src,
+	alt,
+	previewAlt,
+	className,
+	imageClassName,
+	open,
+	onOpenChange,
+}: {
+	src: string;
+	alt: string;
+	previewAlt: string;
+	className?: string;
+	imageClassName?: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const { t } = useTranslation("agent");
+	const zoomLabel = t("composer.attachedImageOpen");
+	return (
+		<>
+			<button
+				type="button"
+				className={cn(
+					"block w-full cursor-zoom-in rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+					className,
+				)}
+				title={zoomLabel}
+				aria-label={zoomLabel}
+				onClick={() => onOpenChange(true)}
+			>
+				<img
+					src={src}
+					alt={alt}
+					draggable={false}
+					className={cn(
+						"max-h-40 w-full rounded-md border border-border/70 bg-muted/30 object-contain",
+						imageClassName,
+					)}
+				/>
+			</button>
+			<Dialog open={open} onOpenChange={onOpenChange}>
+				<DialogContent
+					className="sm:max-w-[min(92vw,56rem)]"
+					aria-describedby={undefined}
+				>
+					<DialogHeader>
+						<DialogTitle>{previewAlt}</DialogTitle>
+					</DialogHeader>
+					<img
+						src={src}
+						alt={previewAlt}
+						draggable={false}
+						className={cn(
+							"max-h-[min(80vh,48rem)] w-full object-contain",
+							imageClassName,
+						)}
+					/>
+				</DialogContent>
+			</Dialog>
+		</>
 	);
 }
