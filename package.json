@@ -109,7 +109,6 @@
 		"@streamdown/mermaid": "^1.0.5",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/query-core": "5.108.7",
-		"@tanstack/pacer": "0.23.1",
 		"@tanstack/react-query": "5.108.7",
 		"@tanstack/react-virtual": "^3.14.34",
 		"@tauri-apps/api": "^2.13.0",
