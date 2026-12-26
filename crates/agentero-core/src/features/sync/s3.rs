@@ -634,36 +634,38 @@ impl S3Client {
         condition: &PutCondition,
         on_bytes: ByteProgress<'_>,
     ) -> Result<PutOutcome, MultipartFailure> {
-        let (resp, _permit) = self
-            .send(
-                "POST",
-                key,
-                &[("uploads".to_string(), String::new())],
-                None,
-                Vec::new(),
-            )
-            .await?;
-        let status = resp.status();
-        if matches!(
-            status,
-            reqwest::StatusCode::BAD_REQUEST
-                | reqwest::StatusCode::FORBIDDEN
-                | reqwest::StatusCode::METHOD_NOT_ALLOWED
-                | reqwest::StatusCode::NOT_IMPLEMENTED
-        ) {
-            // Some gateways do not implement multipart at all; 403 can also
-            // mean credentials scoped to plain PutObject. Either way the
-            // single PUT is the compatibility path.
-            return Err(MultipartFailure::Unsupported);
-        }
-        let xml = check(resp, "CreateMultipartUpload", key)
-            .await?
-            .text()
-            .await
-            .map_err(|e| AppError::message(format!("CreateMultipartUpload {key}: {e}")))?;
-        let upload_id = parse_upload_id(&xml).ok_or_else(|| {
-            AppError::message(format!("CreateMultipartUpload {key}: missing UploadId"))
-        })?;
+        let upload_id = {
+            let (resp, _permit) = self
+                .send(
+                    "POST",
+                    key,
+                    &[("uploads".to_string(), String::new())],
+                    None,
+                    Vec::new(),
+                )
+                .await?;
+            let status = resp.status();
+            if matches!(
+                status,
+                reqwest::StatusCode::BAD_REQUEST
+                    | reqwest::StatusCode::FORBIDDEN
+                    | reqwest::StatusCode::METHOD_NOT_ALLOWED
+                    | reqwest::StatusCode::NOT_IMPLEMENTED
+            ) {
+                // Some gateways do not implement multipart at all; 403 can also
+                // mean credentials scoped to plain PutObject. Either way the
+                // single PUT is the compatibility path.
+                return Err(MultipartFailure::Unsupported);
+            }
+            let xml = check(resp, "CreateMultipartUpload", key)
+                .await?
+                .text()
+                .await
+                .map_err(|e| AppError::message(format!("CreateMultipartUpload {key}: {e}")))?;
+            parse_upload_id(&xml).ok_or_else(|| {
+                AppError::message(format!("CreateMultipartUpload {key}: missing UploadId"))
+            })?
+        };
 
         let result = self
             .upload_parts(key, file, len, &upload_id, condition, on_bytes)
@@ -739,29 +741,37 @@ impl S3Client {
         };
         // The server assembles the parts before answering; give Complete the
         // bulk client's timeout headroom, not the control plane's 60s.
-        let (resp, _permit) = self
-            .send_via(
-                &self.bulk,
-                "POST",
-                key,
-                &query,
-                condition_header.clone(),
-                xml.clone().into_bytes(),
-            )
-            .await?;
-        let status = resp.status();
-        if status == reqwest::StatusCode::PRECONDITION_FAILED {
-            return Ok(PutOutcome::PreconditionFailed);
-        }
-        // AWS honors If-None-Match on Complete; R2 and some gateways reject
-        // the header itself. Retrying without it is safe for the
-        // content-addressed blobs that reach this path.
-        if condition_header.is_some()
-            && matches!(
-                status,
-                reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::NOT_IMPLEMENTED
-            )
-        {
+        let retry_without_condition = {
+            let (resp, _permit) = self
+                .send_via(
+                    &self.bulk,
+                    "POST",
+                    key,
+                    &query,
+                    condition_header.clone(),
+                    xml.clone().into_bytes(),
+                )
+                .await?;
+            let status = resp.status();
+            if status == reqwest::StatusCode::PRECONDITION_FAILED {
+                return Ok(PutOutcome::PreconditionFailed);
+            }
+            // AWS honors If-None-Match on Complete; R2 and some gateways reject
+            // the header itself. Retrying without it is safe for the
+            // content-addressed blobs that reach this path.
+            if condition_header.is_some()
+                && matches!(
+                    status,
+                    reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::NOT_IMPLEMENTED
+                )
+            {
+                true
+            } else {
+                check_complete(resp, key).await?;
+                false
+            }
+        };
+        if retry_without_condition {
             let (resp, _permit) = self
                 .send_via(&self.bulk, "POST", key, &query, None, xml.into_bytes())
                 .await?;
@@ -769,9 +779,7 @@ impl S3Client {
                 return Ok(PutOutcome::PreconditionFailed);
             }
             check_complete(resp, key).await?;
-            return Ok(PutOutcome::Ok);
         }
-        check_complete(resp, key).await?;
         Ok(PutOutcome::Ok)
     }
 
@@ -797,7 +805,7 @@ impl S3Client {
         let mut transport_retries = 0_usize;
         let mut rate_attempt = 0_usize;
         loop {
-            let _permit = self.rate_limit.acquire_pacing_permit().await?;
+            let permit = self.rate_limit.acquire_pacing_permit().await?;
             let dispatched_epoch = self.rate_limit.wait_before_attempt().await?;
             // A retry rewinds to this part's start; the engine refunds the
             // file-level progress between `base` and the previous sample.
@@ -828,6 +836,7 @@ impl S3Client {
             {
                 Ok(resp) => resp,
                 Err(e) => {
+                    drop(permit);
                     if transport_retries >= MAX_PART_TRANSPORT_RETRIES {
                         return Err(e);
                     }
@@ -846,6 +855,7 @@ impl S3Client {
                 let retry_after =
                     parse_retry_after(resp.headers(), self.rate_limit.max_retry_after);
                 drop(resp);
+                drop(permit);
                 self.rate_limit.on_rate_limited(
                     rate_attempt,
                     dispatched_epoch,
@@ -1019,9 +1029,9 @@ impl RemoteStore for S3Client {
             None => sha256_file(file).await?,
         };
         let extra_header = condition.header()?;
-        let _permit = self.rate_limit.acquire_pacing_permit().await?;
 
         for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
+            let _permit = self.rate_limit.acquire_pacing_permit().await?;
             let dispatched_epoch = self.rate_limit.wait_before_attempt().await?;
             if attempt > 0 {
                 on_bytes(0, Some(len));
@@ -2206,5 +2216,81 @@ mod tests {
         let captured = server.join().unwrap();
         assert_eq!(captured.len(), 6);
         assert_eq!(captured[5].method, "DELETE");
+    }
+
+    #[tokio::test]
+    async fn multipart_upload_with_request_pacing_does_not_deadlock() {
+        let (tmp, payload) = large_tmp_file();
+        let responses = vec![
+            initiate_ok(),
+            part_ok("\"p1\""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            // Also exercise the CompleteMultipartUpload retry without
+            // If-None-Match while single-concurrency request pacing is active.
+            http_response(
+                "400 Bad Request",
+                &[],
+                "<Error><Code>NotImplemented</Code></Error>",
+            ),
+            complete_ok(),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, Some(10))).unwrap();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(15),
+            client.put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                payload.len() as u64,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            ),
+        )
+        .await
+        .expect("multipart upload with request pacing must not deadlock")
+        .unwrap();
+        assert_eq!(outcome, PutOutcome::Ok);
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 6);
+        assert_eq!(captured[0].method, "POST");
+        assert!(captured[0].target.ends_with("?uploads="));
+        assert_eq!(captured[4].headers["if-none-match"], "*");
+        assert!(!captured[5].headers.contains_key("if-none-match"));
+    }
+
+    #[tokio::test]
+    async fn multipart_abort_with_request_pacing_does_not_deadlock() {
+        let (tmp, payload) = large_tmp_file();
+        let responses = vec![
+            initiate_ok(),
+            part_ok("\"p1\""),
+            part_ok("\"p2\""),
+            part_ok("\"p3\""),
+            http_response("412 Precondition Failed", &[], ""),
+            http_response("204 No Content", &[], ""),
+        ];
+        let (endpoint, _, server) = spawn_scripted_server(responses);
+        let client = S3Client::new(&test_s3_config(&endpoint, None, Some(10))).unwrap();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(15),
+            client.put_file_with_progress(
+                "blobs/aa/big",
+                tmp.path(),
+                payload.len() as u64,
+                None,
+                PutCondition::IfNoneMatch,
+                &|_, _| {},
+            ),
+        )
+        .await
+        .expect("multipart abort with request pacing must not deadlock")
+        .unwrap();
+        assert_eq!(outcome, PutOutcome::PreconditionFailed);
+        let captured = server.join().unwrap();
+        assert_eq!(captured.len(), 6);
+        assert_eq!(captured[5].method, "DELETE");
+        assert!(captured[5].target.contains("uploadId=up-1"));
     }
 }
