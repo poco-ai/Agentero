@@ -12,16 +12,13 @@ use crate::acp::client::{
     timed_acp_new_session, timed_acp_request, to_acp_agent,
 };
 use crate::acp::probe::sync_steering_capability;
-use crate::acp::updates::{
-    collaboration_from_config_options, emit_session_config_options, models_from_config_options,
-    models_from_session_models_value, richer_models_event, store_richer_models,
-};
+use crate::acp::updates::{emit_session_config_options, models_from_session_models_value};
 use crate::budget::{POOL_IDLE_TTL, WARM_SETUP_TIMEOUT};
-use crate::models::{AgentCollaborationEvent, AgentDescriptor, AgentModelsEvent, WarmResult};
+use crate::models::{AgentDescriptor, AgentModelsEvent, WarmResult};
 use crate::prompt::envelope::system_prompt_fingerprint;
 use crate::registry::templates::agent_policy;
 use crate::runtime::events::AgentEventEmitter;
-use crate::session::config::apply_model_and_collaboration_prefs;
+use crate::session::config::{apply_warm_model_pref, SessionConfigState};
 use crate::session::handlers::{agentero_turn_builder, new_registry, WarmIdleHooks};
 use crate::session::pool::{command_scope_key, pool_key, AgentWarmPool, PoolKey, PooledSlot};
 use crate::session::run::{
@@ -84,7 +81,6 @@ pub async fn warm_agent(
     vault_path: Option<String>,
     preferred_model_id: Option<String>,
     force_model: bool,
-    preferred_collaboration_mode_id: Option<String>,
     prompt_config: WarmPromptConfig,
     remote: Option<Arc<dyn crate::remote_host::RemoteAgentLaunch>>,
     pool: Arc<AgentWarmPool>,
@@ -98,7 +94,6 @@ pub async fn warm_agent(
                 agent_id,
                 ok: false,
                 models: None,
-                collaboration: None,
                 commands: None,
                 usage_used: None,
                 usage_size: None,
@@ -144,16 +139,13 @@ pub async fn warm_agent(
 
     // Healthy pooled slot from an earlier warm: reuse its cached models /
     // usage / slash commands instead of spawning a second agent process.
-    if let Some((models, collaboration, usage)) = pool.snapshot_warm_result(&key) {
+    if let Some((models, usage)) = pool.snapshot_warm_result(&key, &session_id) {
         log::debug!(
             target: "agentero::agent",
             "agent={} warm reused pooled slot cwd={}",
             agent_id,
             cwd.display()
         );
-        if let Some(ref collab) = collaboration {
-            app.emit(crate::host::AgentWindowEvent::Collaboration(collab.clone()));
-        }
         let commands = pool.available_command_specs(&command_scope);
         if let Some(ref cmds) = commands {
             if !cmds.is_empty() {
@@ -170,7 +162,6 @@ pub async fn warm_agent(
             agent_id,
             ok: true,
             models,
-            collaboration,
             commands,
             usage_used: usage.map(|(u, _)| u),
             usage_size: usage.map(|(_, s)| s),
@@ -185,7 +176,6 @@ pub async fn warm_agent(
                 agent_id,
                 ok: false,
                 models: None,
-                collaboration: None,
                 commands: None,
                 usage_used: None,
                 usage_size: None,
@@ -194,9 +184,7 @@ pub async fn warm_agent(
         }
     };
 
-    let models_out: Arc<Mutex<Option<crate::models::AgentModelsEvent>>> =
-        Arc::new(Mutex::new(None));
-    let collaboration_out: Arc<Mutex<Option<AgentCollaborationEvent>>> = Arc::new(Mutex::new(None));
+    let config = Arc::new(SessionConfigState::new(&agent_id));
     let usage_out: Arc<Mutex<Option<(u64, u64)>>> = Arc::new(Mutex::new(None));
     let commands_out: Arc<Mutex<Option<Vec<crate::models::AgentCommand>>>> =
         Arc::new(Mutex::new(None));
@@ -207,7 +195,6 @@ pub async fn warm_agent(
         pool: pool.clone(),
         command_scope: command_scope.clone(),
         usage: usage_out.clone(),
-        models: models_out.clone(),
         commands: commands_out.clone(),
     };
     let registry = new_registry();
@@ -229,9 +216,7 @@ pub async fn warm_agent(
         policy: agent_policy(&desc.template),
         preferred_model_id,
         force_model,
-        preferred_collaboration_mode_id,
-        models_out: models_out.clone(),
-        collaboration_out: collaboration_out.clone(),
+        config: config.clone(),
         usage_out: usage_out.clone(),
         terminals: terminals.clone(),
         registry: registry.clone(),
@@ -243,17 +228,16 @@ pub async fn warm_agent(
     };
 
     let task_cancellation = cancellation.clone();
+    let task_config = config.clone();
     let handle = tokio::spawn(async move {
         let _task = task;
         if task_cancellation.is_cancelled() {
             return;
         }
-        let connection = agentero_turn_builder!(terminals, registry, Some(idle)).connect_with(
-            acp,
-            move |connection: ConnectionTo<Agent>| {
+        let connection = agentero_turn_builder!(terminals, registry, Some(task_config), Some(idle))
+            .connect_with(acp, move |connection: ConnectionTo<Agent>| {
                 closure_ctx.setup_and_keepalive(connection, setup_tx)
-            },
-        );
+            });
         tokio::pin!(connection);
         let result = tokio::select! {
             result = &mut connection => result,
@@ -275,7 +259,6 @@ pub async fn warm_agent(
             agent_id,
             ok: false,
             models: None,
-            collaboration: None,
             commands: None,
             usage_used: None,
             usage_size: None,
@@ -286,8 +269,7 @@ pub async fn warm_agent(
         // Setup published a slot (or the sender dropped after a failed send).
         Ok(Ok(setup)) => match setup {
             Ok(()) => {
-                let models = models_out.lock().ok().and_then(|g| g.clone());
-                let collaboration = collaboration_out.lock().ok().and_then(|g| g.clone());
+                let models = config.models(&session_id);
                 let commands = commands_out
                     .lock()
                     .ok()
@@ -298,7 +280,6 @@ pub async fn warm_agent(
                     agent_id,
                     ok: true,
                     models,
-                    collaboration,
                     commands,
                     usage_used: usage.map(|(u, _)| u),
                     usage_size: usage.map(|(_, s)| s),
@@ -309,7 +290,6 @@ pub async fn warm_agent(
                 agent_id,
                 ok: false,
                 models: None,
-                collaboration: None,
                 commands: None,
                 usage_used: None,
                 usage_size: None,
@@ -320,7 +300,6 @@ pub async fn warm_agent(
             agent_id,
             ok: false,
             models: None,
-            collaboration: None,
             commands: None,
             usage_used: None,
             usage_size: None,
@@ -330,7 +309,6 @@ pub async fn warm_agent(
             agent_id,
             ok: false,
             models: None,
-            collaboration: None,
             commands: None,
             usage_used: None,
             usage_size: None,
@@ -358,9 +336,7 @@ struct WarmSetupCtx {
     /// Explicit user pick: always send one model `set_config_option` even when
     /// the agent reports the same current (Fix #1087).
     force_model: bool,
-    preferred_collaboration_mode_id: Option<String>,
-    models_out: Arc<Mutex<Option<crate::models::AgentModelsEvent>>>,
-    collaboration_out: Arc<Mutex<Option<AgentCollaborationEvent>>>,
+    config: Arc<SessionConfigState>,
     usage_out: Arc<Mutex<Option<(u64, u64)>>>,
     terminals: Arc<tokio::sync::Mutex<crate::acp::terminal::AcpTerminalManager>>,
     registry: crate::session::handlers::TurnRegistry,
@@ -500,35 +476,23 @@ impl WarmSetupCtx {
         if let Ok(mut created) = self.created.lock() {
             *created = Some((acp_session_id.clone(), supports_delete));
         }
-        let config_options = apply_model_and_collaboration_prefs(
+        self.config.bind_session(
+            &acp_session_id,
+            new_session.config_options.unwrap_or_default(),
+            legacy_models,
+        );
+        let config_options = apply_warm_model_pref(
             connection,
             &self.session_id,
             &self.agent_id,
             &acp_session_id,
-            new_session.config_options.unwrap_or_default(),
+            &self.config,
             self.preferred_model_id.clone(),
             self.force_model,
-            self.preferred_collaboration_mode_id.clone(),
             self.policy.dsh_account_model_fallback,
         )
         .await;
         emit_session_config_options(&self.app, &self.session_id, &self.agent_id, &config_options);
-        if let Some(ev) =
-            collaboration_from_config_options(&self.session_id, &self.agent_id, &config_options)
-        {
-            if let Ok(mut g) = self.collaboration_out.lock() {
-                *g = Some(ev);
-            }
-        }
-        let models_event = richer_models_event(
-            models_from_config_options(&self.session_id, &self.agent_id, &config_options),
-            legacy_models,
-        );
-        if let Some(ev) = models_event {
-            if let Ok(mut g) = self.models_out.lock() {
-                store_richer_models(&mut g, ev);
-            }
-        }
 
         if self.cancellation.is_cancelled() {
             return Err(crate::acp::client::acp_err(WARM_CANCELLED_ERROR));
@@ -543,7 +507,7 @@ impl WarmSetupCtx {
             key: self.key.clone(),
             connection: connection.clone(),
             acp_session_id: acp_session_id.clone(),
-            config_options,
+            config: self.config.clone(),
             can_resume,
             can_load,
             terminals: self.terminals.clone(),
@@ -555,8 +519,6 @@ impl WarmSetupCtx {
             supports_delete,
             supports_system_prompt,
             supports_steering,
-            models: self.models_out.clone(),
-            collaboration: self.collaboration_out.clone(),
             usage: self.usage_out.clone(),
         });
         log::debug!(

@@ -1,8 +1,7 @@
 /**
- * Agent registry + per-agent configuration: models / collaboration modes /
- * reasoning effort / fast mode / usage, ACP warm prefetch, and the picker
- * actions. Emits the apply* handlers consumed by the session-runtime
- * listeners.
+ * Agent registry + per-agent configuration: models / reasoning effort /
+ * fast mode / usage, ACP warm prefetch, and the picker actions. Emits the
+ * apply* handlers consumed by the session-runtime listeners.
  */
 import {
 	type Dispatch,
@@ -21,7 +20,6 @@ import i18n from "@/i18n";
 import {
 	type AgentEffortChoice,
 	type AgentListResponse,
-	type AgentModeChoice,
 	type AgentModelChoice,
 	type AgentSkill,
 	type CatalogScanResponse,
@@ -30,8 +28,6 @@ import {
 	listAgentSkills,
 	listAgents,
 	loadCachedAcpCommands,
-	loadCollaborationCatalog,
-	loadCollaborationPref,
 	loadModelCatalog,
 	loadModelFavorites,
 	loadModelPref,
@@ -39,7 +35,6 @@ import {
 	markModelPicked,
 	resolveReasoningEffort,
 	saveCachedAcpCommands,
-	saveCollaborationCatalog,
 	saveModelCatalog,
 	saveModelFavorites,
 	saveModelPref,
@@ -115,8 +110,6 @@ export type AgentConfig = {
 	>;
 	acpCommandsByAgent: Record<string, AcpCommand[]>;
 	setAcpCommandsByAgent: Dispatch<SetStateAction<Record<string, AcpCommand[]>>>;
-	collaborationOptions: AgentModeChoice[];
-	collaborationModeId: string | null;
 	effortOptions: AgentEffortChoice[];
 	reasoningEffort: string | null;
 	pickReasoningEffort: (id: string) => void;
@@ -128,11 +121,6 @@ export type AgentConfig = {
 		configId: string;
 		currentId: string;
 		models: AgentModelChoice[];
-	}) => void;
-	applyCollaborationEvent: (ev: {
-		agentId: string;
-		currentId: string;
-		modes: AgentModeChoice[];
 	}) => void;
 	applyEffortEvent: (ev: {
 		agentId: string;
@@ -178,12 +166,6 @@ export function useAgentConfig({
 	const [modelSelectorOpen, setModelSelectorOpen] = useState(false);
 	const [warming, setWarming] = useState(false);
 	const [agentListenersReady, setAgentListenersReady] = useState(false);
-	const [collaborationOptions, setCollaborationOptions] = useState<
-		AgentModeChoice[]
-	>([]);
-	const [collaborationModeId, setCollaborationModeId] = useState<string | null>(
-		null,
-	);
 	const [effortOptions, setEffortOptions] = useState<AgentEffortChoice[]>([]);
 	const [reasoningEffort, setReasoningEffort] = useState<string | null>(null);
 	const [fastAvailable, setFastAvailable] = useState(false);
@@ -251,41 +233,6 @@ export function useAgentConfig({
 				// Nested setState: keep free-form selection visible in the picker.
 				setModels(ensureModelsInclude(catalogModels, [next]));
 				return next;
-			});
-		},
-		[selectedAgentIdRef],
-	);
-
-	const applyCollaborationEvent = useCallback(
-		(ev: {
-			agentId: string;
-			configId?: string;
-			currentId: string;
-			modes: AgentModeChoice[];
-		}) => {
-			const cur = selectedAgentIdRef.current;
-			if (cur && cur !== ev.agentId) return;
-			if (!ev.modes.length) {
-				setCollaborationOptions([]);
-				setCollaborationModeId(null);
-				return;
-			}
-			const pref = loadCollaborationPref(ev.agentId)?.trim() || null;
-			const current = ev.currentId?.trim() || null;
-			const validPref =
-				pref && ev.modes.some((mode) => mode.id === pref) ? pref : null;
-			setCollaborationOptions(ev.modes);
-			setCollaborationModeId((prev) => {
-				const prevId = prev?.trim() || null;
-				if (prevId && ev.modes.some((mode) => mode.id === prevId)) {
-					return prevId;
-				}
-				return validPref || current || ev.modes[0]?.id || null;
-			});
-			saveCollaborationCatalog(ev.agentId, {
-				configId: ev.configId ?? "collaboration_mode",
-				currentId: ev.currentId,
-				modes: ev.modes,
 			});
 		},
 		[selectedAgentIdRef],
@@ -375,8 +322,6 @@ export function useAgentConfig({
 			setModels([]);
 			setModelId(null);
 			setFavoriteIds([]);
-			setCollaborationOptions([]);
-			setCollaborationModeId(null);
 			setEffortOptions([]);
 			setReasoningEffort(null);
 			setFastAvailable(false);
@@ -392,24 +337,6 @@ export function useAgentConfig({
 					? prev
 					: { ...prev, [selectedAgentId]: cachedCommands },
 			);
-		}
-		const collabCatalog = loadCollaborationCatalog(selectedAgentId);
-		const collabPref = loadCollaborationPref(selectedAgentId);
-		if (collabCatalog?.modes?.length) {
-			setCollaborationOptions(collabCatalog.modes);
-			const validPref =
-				collabPref && collabCatalog.modes.some((mode) => mode.id === collabPref)
-					? collabPref
-					: null;
-			setCollaborationModeId(
-				validPref ||
-					collabCatalog.currentId ||
-					collabCatalog.modes[0]?.id ||
-					null,
-			);
-		} else {
-			setCollaborationOptions([]);
-			setCollaborationModeId(collabPref);
 		}
 		setEffortOptions([]);
 		setReasoningEffort(loadReasoningEffortPref(selectedAgentId));
@@ -459,7 +386,6 @@ export function useAgentConfig({
 			modelId?: string;
 			/** Re-apply `modelId` even when ACP reports it as the current model. */
 			forceModel?: boolean;
-			collaborationModeId?: string;
 			generation: number;
 			/** Apply models/usage only when still the intended warm target. */
 			stillValid: () => boolean;
@@ -477,13 +403,11 @@ export function useAgentConfig({
 					vaultPath: args.vaultPath ?? undefined,
 					modelId: args.modelId,
 					forceModel: args.forceModel,
-					collaborationModeId: args.collaborationModeId,
 				});
 				if (args.generation !== warmGenRef.current || !args.stillValid()) {
 					return { ok: true };
 				}
 				if (result.models) applyModelsEvent(result.models);
-				if (result.collaboration) applyCollaborationEvent(result.collaboration);
 				if (result.commands?.length) {
 					const mapped = mapAcpCommands(result.commands);
 					if (mapped.length > 0) {
@@ -512,7 +436,7 @@ export function useAgentConfig({
 				}
 			}
 		},
-		[applyModelsEvent, applyCollaborationEvent],
+		[applyModelsEvent],
 	);
 
 	// When Chat opens (or agent/vault changes), warm ACP in the background for models/context.
@@ -537,7 +461,6 @@ export function useAgentConfig({
 				agentId,
 				vaultPath: requestVaultPath,
 				modelId: loadModelPref(agentId) ?? undefined,
-				collaborationModeId: loadCollaborationPref(agentId) ?? undefined,
 				generation: gen,
 				stillValid: () =>
 					!cancelled &&
@@ -624,8 +547,6 @@ export function useAgentConfig({
 			vaultPath: requestVaultPath,
 			modelId: next,
 			forceModel: true,
-			collaborationModeId:
-				loadCollaborationPref(agentId) ?? collaborationModeId ?? undefined,
 			generation,
 			stillValid: () =>
 				selectedAgentIdRef.current === agentId &&
@@ -679,8 +600,6 @@ export function useAgentConfig({
 		setUsageBySession,
 		acpCommandsByAgent,
 		setAcpCommandsByAgent,
-		collaborationOptions,
-		collaborationModeId,
 		effortOptions,
 		reasoningEffort,
 		pickReasoningEffort,
@@ -688,7 +607,6 @@ export function useAgentConfig({
 		fastEnabled,
 		setFastEnabled,
 		applyModelsEvent,
-		applyCollaborationEvent,
 		applyEffortEvent,
 		applyFastModeEvent,
 		refresh,

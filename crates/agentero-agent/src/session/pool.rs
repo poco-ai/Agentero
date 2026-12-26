@@ -12,10 +12,11 @@
 use crate::acp::client::close_acp_session_best_effort;
 use crate::acp::terminal::AcpTerminalManager;
 use crate::budget::POOL_TAKE_WAIT;
-use crate::models::{AgentCollaborationEvent, AgentModelsEvent};
+use crate::models::AgentModelsEvent;
 use crate::remote_host::RemoteAgentLaunch;
+use crate::session::config::SessionConfigState;
 use crate::session::handlers::TurnRegistry;
-use agent_client_protocol::v1::schema::{SessionConfigOption, SessionId};
+use agent_client_protocol::v1::schema::SessionId;
 use agent_client_protocol::{v1::ConnectionTo, Agent};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -26,11 +27,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// Cached chat-UI payload a healthy slot can answer `agent_warm` with.
-pub(crate) type WarmSnapshot = (
-    Option<AgentModelsEvent>,
-    Option<AgentCollaborationEvent>,
-    Option<(u64, u64)>,
-);
+pub(crate) type WarmSnapshot = (Option<AgentModelsEvent>, Option<(u64, u64)>);
 
 /// Scope key for cached ACP `available_commands` broadcasts.
 /// Scoped by `(agent_id, cwd, remote_tag)` so vault-local skills discovered in
@@ -102,7 +99,9 @@ pub(crate) struct PooledSlot {
     /// Fresh session created during warm setup; a turn without a resume id
     /// prompts directly on it.
     pub acp_session_id: SessionId,
-    pub config_options: Vec<SessionConfigOption>,
+    /// Shared with the connection's notification handlers so config options and
+    /// model catalogs stay current across warm setup, turns, and idle periods.
+    pub config: Arc<SessionConfigState>,
     pub can_resume: bool,
     pub can_load: bool,
     /// Shared with the connection's terminal handler and the run context.
@@ -124,9 +123,7 @@ pub(crate) struct PooledSlot {
     pub supports_system_prompt: bool,
     /// `initialize` advertised `_meta.steering = { supported: true }`.
     pub supports_steering: bool,
-    /// Cached setup results for `snapshot_warm_result`.
-    pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
-    pub collaboration: Arc<Mutex<Option<AgentCollaborationEvent>>>,
+    /// Cached usage for `snapshot_warm_result`.
     pub usage: Arc<Mutex<Option<(u64, u64)>>>,
 }
 
@@ -613,16 +610,19 @@ impl AgentWarmPool {
 
     /// Cached `(models, usage)` from a healthy matching slot — lets a Chat
     /// reopen skip a fresh warm spawn entirely.
-    pub(crate) fn snapshot_warm_result(&self, key: &PoolKey) -> Option<WarmSnapshot> {
+    pub(crate) fn snapshot_warm_result(
+        &self,
+        key: &PoolKey,
+        runtime_session_id: &str,
+    ) -> Option<WarmSnapshot> {
         let slots = self.slots.lock().ok()?;
         let slot = slots.get_matching(key)?;
         if !slot.is_alive() {
             return None;
         }
-        let models = slot.models.lock().ok()?.clone();
-        let collaboration = slot.collaboration.lock().ok()?.clone();
+        let models = slot.config.models(runtime_session_id);
         let usage = *slot.usage.lock().ok()?;
-        Some((models, collaboration, usage))
+        Some((models, usage))
     }
 }
 
@@ -839,7 +839,7 @@ mod slot_map_tests {
                     key: wanted,
                     connection,
                     acp_session_id: "warm-session".into(),
-                    config_options: Vec::new(),
+                    config: std::sync::Arc::new(super::SessionConfigState::new("codex")),
                     can_resume: false,
                     can_load: false,
                     terminals: std::sync::Arc::new(tokio::sync::Mutex::new(
@@ -853,8 +853,6 @@ mod slot_map_tests {
                     supports_delete: false,
                     supports_system_prompt: false,
                     supports_steering: false,
-                    models: Default::default(),
-                    collaboration: Default::default(),
                     usage: Default::default(),
                 });
                 let mut claims = 0;
@@ -904,7 +902,7 @@ mod slot_map_tests {
                         key: wanted.clone(),
                         connection: connection.clone(),
                         acp_session_id: super::SessionId::new(session_id),
-                        config_options: Vec::new(),
+                        config: Arc::new(super::SessionConfigState::new(agent_id)),
                         can_resume: true,
                         can_load: true,
                         terminals: Arc::new(tokio::sync::Mutex::new(
@@ -918,8 +916,6 @@ mod slot_map_tests {
                         supports_delete: false,
                         supports_system_prompt: false,
                         supports_steering: false,
-                        models: Default::default(),
-                        collaboration: Default::default(),
                         usage: Default::default(),
                     };
                     (warm, wanted, slot)

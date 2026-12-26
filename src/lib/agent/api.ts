@@ -302,21 +302,6 @@ export type AgentFastModeEvent = {
 	enabled: boolean;
 };
 
-export type AgentModeChoice = {
-	id: string;
-	name: string;
-	description?: string | null;
-};
-
-/** Codex collaboration mode (Default / Plan) via config id collaboration_mode. */
-export type AgentCollaborationEvent = {
-	sessionId: string;
-	agentId: string;
-	configId: string;
-	currentId: string;
-	modes: AgentModeChoice[];
-};
-
 export type AgentFailedEvent = {
 	sessionId: string;
 	error: string;
@@ -671,8 +656,6 @@ export async function runOnce(request: {
 	 * so an explicit pick is never deduplicated away.
 	 */
 	forceModel?: boolean;
-	/** Collaboration mode id (from agent:collaboration), e.g. default / plan. */
-	collaborationModeId?: string;
 	/** ACP reasoning-effort value id (from agent:effort). */
 	reasoningEffort?: string;
 	/** Resolve the highest supported effort after session setup, unless explicitly chosen. */
@@ -735,7 +718,6 @@ export async function runOnce(request: {
 				target: request.target,
 				modelId: request.modelId,
 				forceModel: request.forceModel ?? false,
-				collaborationModeId: request.collaborationModeId,
 				reasoningEffort: request.reasoningEffort,
 				preferHighestReasoningEffort:
 					request.preferHighestReasoningEffort ?? false,
@@ -925,7 +907,6 @@ export type WarmResult = {
 	agentId: string;
 	ok: boolean;
 	models?: AgentModelsEvent | null;
-	collaboration?: AgentCollaborationEvent | null;
 	commands?: AgentCommand[] | null;
 	usageUsed?: number | null;
 	usageSize?: number | null;
@@ -971,7 +952,6 @@ export async function warmAgent(request: {
 	modelId?: string;
 	/** Re-apply `modelId` even when the adapter reports it as current. */
 	forceModel?: boolean;
-	collaborationModeId?: string;
 	workflow?: string;
 	responseLanguage?: string;
 	personalPrompt?: string;
@@ -985,7 +965,6 @@ export async function warmAgent(request: {
 				vaultPath: request.vaultPath,
 				modelId: request.modelId,
 				forceModel: request.forceModel ?? false,
-				collaborationModeId: request.collaborationModeId,
 				workflow: request.workflow,
 				responseLanguage,
 				personalPrompt,
@@ -1085,12 +1064,6 @@ export function listenAgentFastMode(
 	handler: (e: AgentFastModeEvent) => void,
 ): Promise<UnlistenFn> {
 	return listenAgentWindowEvent(events.agentFastMode, handler);
-}
-
-export function listenAgentCollaboration(
-	handler: (e: AgentCollaborationEvent) => void,
-): Promise<UnlistenFn> {
-	return listenAgentWindowEvent(events.agentCollaboration, handler);
 }
 
 export type WaitForAgentTerminalOptions<
@@ -1282,61 +1255,6 @@ export function clearModelPref(agentId: string): void {
 	if (!(agentId in map)) return;
 	delete map[agentId];
 	writeJsonStorage(MODEL_PREF_KEY, map);
-}
-
-const COLLABORATION_PREF_KEY = STORAGE_KEYS.agentCollaborationPreference;
-const COLLABORATION_CATALOG_KEY = STORAGE_KEYS.agentCollaborationCatalog;
-
-export type CachedCollaborationCatalog = {
-	configId: string;
-	currentId: string;
-	modes: AgentModeChoice[];
-};
-
-/** Cached collaboration mode choices per agent. */
-export function loadCollaborationCatalog(
-	agentId: string | null,
-): CachedCollaborationCatalog | null {
-	if (!agentId) return null;
-	const map = readJsonStorage<Record<string, CachedCollaborationCatalog>>(
-		COLLABORATION_CATALOG_KEY,
-		{},
-	);
-	return map[agentId] ?? null;
-}
-
-export function saveCollaborationCatalog(
-	agentId: string,
-	catalog: CachedCollaborationCatalog,
-): void {
-	const map = readJsonStorage<Record<string, CachedCollaborationCatalog>>(
-		COLLABORATION_CATALOG_KEY,
-		{},
-	);
-	map[agentId] = catalog;
-	writeJsonStorage(COLLABORATION_CATALOG_KEY, map);
-}
-
-/** Persist last chosen collaboration mode (default / plan) per agent. */
-export function loadCollaborationPref(agentId: string | null): string | null {
-	if (!agentId) return null;
-	const map = readJsonStorage<Record<string, string>>(
-		COLLABORATION_PREF_KEY,
-		{},
-	);
-	return typeof map[agentId] === "string" ? map[agentId] : null;
-}
-
-export function saveCollaborationPref(
-	agentId: string,
-	collaborationModeId: string,
-): void {
-	const map = readJsonStorage<Record<string, string>>(
-		COLLABORATION_PREF_KEY,
-		{},
-	);
-	map[agentId] = collaborationModeId;
-	writeJsonStorage(COLLABORATION_PREF_KEY, map);
 }
 
 const MODEL_FAVORITES_KEY = STORAGE_KEYS.agentModelFavorites;

@@ -13,10 +13,10 @@
 
 use crate::acp::interaction::{await_user_permission, permission_response, PermissionPolicy};
 use crate::acp::updates::{
-    emit_rich_session_update, emit_session_config_options, models_from_config_options,
-    models_from_grok_update, normalized_available_command_names, store_richer_models,
+    emit_rich_session_update, emit_session_config_options, models_from_grok_update,
+    normalized_available_command_names,
 };
-use crate::models::{AgentModelsEvent, AgentUsageEvent};
+use crate::models::AgentUsageEvent;
 use crate::runtime::events::AgentEventEmitter;
 use crate::runtime::gates::{AskUserGate, ElicitationGate, PermissionGate};
 use crate::session::pool::{AgentWarmPool, CommandScopeKey};
@@ -87,10 +87,6 @@ pub(crate) struct WarmIdleHooks {
     pub command_scope: CommandScopeKey,
     /// Captured `(used, size)` read by `warm_agent` when setup completes.
     pub usage: Arc<Mutex<Option<(u64, u64)>>>,
-    /// Latest model catalog pushed while the connection idles. Reading this at
-    /// setup end keeps the warm result from clobbering a richer
-    /// `config_option_update` that arrived after `session/new` (#638).
-    pub models: Arc<Mutex<Option<AgentModelsEvent>>>,
     /// Latest slash commands pushed while warming, returned in `WarmResult`.
     pub commands: Arc<Mutex<Option<Vec<crate::models::AgentCommand>>>>,
 }
@@ -134,15 +130,6 @@ impl WarmIdleHooks {
             );
         }
         if let SessionUpdate::ConfigOptionUpdate(upd) = &notification.update {
-            // Keep the warm result's catalog in sync with the pushed one so the
-            // result cannot overwrite it with a stale partial snapshot (#638).
-            if let Some(ev) =
-                models_from_config_options(&self.session_id, &self.agent_id, &upd.config_options)
-            {
-                if let Ok(mut g) = self.models.lock() {
-                    store_richer_models(&mut g, ev);
-                }
-            }
             emit_session_config_options(
                 &self.app,
                 &self.session_id,
@@ -153,8 +140,7 @@ impl WarmIdleHooks {
     }
 
     /// Grok Build pushes its refreshed model catalog with a vendor
-    /// notification after `session/new`; keep the warm result and the Chat
-    /// picker on the pushed catalog instead of the stale session snapshot.
+    /// notification after `session/new`; forward it while the slot idles.
     pub(crate) fn handle_grok_models_update(
         &self,
         params: &crate::acp::grok_models::GrokModelsUpdateParams,
@@ -162,9 +148,6 @@ impl WarmIdleHooks {
         let Some(event) = models_from_grok_update(&self.session_id, &self.agent_id, params) else {
             return;
         };
-        if let Ok(mut g) = self.models.lock() {
-            store_richer_models(&mut g, event.clone());
-        }
         self.app.emit(crate::host::AgentWindowEvent::Models(event));
     }
 }
@@ -185,17 +168,21 @@ pub(crate) async fn decide_permission(
 }
 
 /// Shared connection builder for both the cold one-shot path and pooled warm
-/// connections: base client + terminal handler + the four registry-aware
-/// handlers. `$idle` supplies the warm-idle notification behavior (`None` on
-/// cold connections, where the registry is pre-filled for the whole run).
+/// connections: base client + terminal handler + the registry-aware handlers.
+///
+/// `$config` tracks connection-level config / model updates across both live
+/// turns and idle periods (`None` on cold one-shot connections). `$idle`
+/// supplies the warm-idle notification forwarding (`None` on cold connections).
 macro_rules! agentero_turn_builder {
-    ($terminals:expr, $registry:expr, $idle:expr $(,)?) => {{
+    ($terminals:expr, $registry:expr, $config:expr, $idle:expr $(,)?) => {{
         let registry: $crate::session::handlers::TurnRegistry = $registry;
+        let config: Option<std::sync::Arc<$crate::session::config::SessionConfigState>> = $config;
         let idle: Option<$crate::session::handlers::WarmIdleHooks> = $idle;
         $crate::acp::client::agentero_acp_builder!($terminals)
             .on_receive_notification(
                 {
                     let registry = registry.clone();
+                    let config = config.clone();
                     let idle = idle.clone();
                     // Child sessions can outlive the turn that spawned them.
                     // Keep routing state on the transport, including while idle.
@@ -206,6 +193,16 @@ macro_rules! agentero_turn_builder {
                         }
                         if children.contains(&notification.session_id) {
                             return Ok(());
+                        }
+                        if let (
+                            Some(config),
+                            agent_client_protocol::v1::schema::SessionUpdate::ConfigOptionUpdate(upd),
+                        ) = (config.as_ref(), &notification.update)
+                        {
+                            config.update_options(
+                                &notification.session_id,
+                                upd.config_options.clone(),
+                            );
                         }
                         match $crate::session::handlers::snapshot_turn(&registry)
                         {
@@ -229,8 +226,18 @@ macro_rules! agentero_turn_builder {
             .on_receive_notification(
                 {
                     let registry = registry.clone();
+                    let config = config.clone();
                     let idle = idle.clone();
                     async move |update: $crate::acp::grok_models::GrokModelsUpdate, _cx| {
+                        if let Some(config) = config.as_ref() {
+                            if let Some(event) = $crate::acp::updates::models_from_grok_update(
+                                "",
+                                config.agent_id(),
+                                &update.0,
+                            ) {
+                                config.record_models(event);
+                            }
+                        }
                         match $crate::session::handlers::snapshot_turn(&registry)
                         {
                             Some(turn) => {

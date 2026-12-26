@@ -438,9 +438,6 @@ pub struct RunOnceRequest {
     /// reports it as current. Set for explicit user picks only (Fix #1087).
     #[serde(default)]
     pub force_model: bool,
-    /// Preferred Codex-style collaboration mode (`collaboration_mode`), e.g. default / plan.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collaboration_mode_id: Option<String>,
     /// Preferred ACP reasoning effort (category: thought_level). Applied after session/new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
@@ -651,26 +648,6 @@ pub struct AgentFastModeEvent {
 }
 
 /// One value from an ACP select-style session config option.
-#[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentModeChoice {
-    pub id: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-/// Collaboration mode selector (Codex `collaboration_mode`: Default / Plan).
-#[derive(specta::Type, Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentCollaborationEvent {
-    pub session_id: String,
-    pub agent_id: String,
-    pub config_id: String,
-    pub current_id: String,
-    pub modes: Vec<AgentModeChoice>,
-}
-
 /// ACP tool call create/update for UI (`Tool` element).
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -803,9 +780,6 @@ pub struct WarmRequest {
     /// reports it as current. Set for explicit user picks only (Fix #1087).
     #[serde(default)]
     pub force_model: bool,
-    /// Preferred collaboration mode (`collaboration_mode`: default / plan).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collaboration_mode_id: Option<String>,
     /// Workflow name for session-level `system_prompt` (defaults to `"free"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
@@ -824,8 +798,6 @@ pub struct WarmResult {
     pub ok: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<AgentModelsEvent>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collaboration: Option<AgentCollaborationEvent>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<AgentCommand>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
