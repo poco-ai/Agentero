@@ -14,6 +14,7 @@ import {
 } from "@/lib/layout/schema";
 
 export type TransientShellOverlays = {
+	bottomAgent: { viewId: string; railOpen: boolean } | null;
 	immersive: boolean;
 	agentWindow: boolean;
 	agentWindowLeftOverride: boolean | null;
@@ -33,6 +34,7 @@ export type EffectiveShellState = {
 
 export function defaultTransientOverlays(): TransientShellOverlays {
 	return {
+		bottomAgent: null,
 		immersive: false,
 		agentWindow: false,
 		agentWindowLeftOverride: null,
@@ -105,7 +107,7 @@ export function deriveEffectiveShell(
 	return {
 		leftOpen: chrome.left.open,
 		leftPx,
-		rightOpen: chrome.right.open,
+		rightOpen: overlays.bottomAgent?.railOpen ?? chrome.right.open,
 		rightPx,
 		dockMaximized: false,
 		chromeHidden: false,

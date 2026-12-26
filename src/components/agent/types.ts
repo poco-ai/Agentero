@@ -65,6 +65,8 @@ export type AgentPanelProps = {
 	workspace?: boolean;
 	className?: string;
 	headerActions?: ReactNode;
+	bottomDock?: boolean;
+	onToggleDock?: () => void;
 	autoFocus?: boolean;
 	title?: string;
 	/** Open Settings → Agent (ACP backend registry). */

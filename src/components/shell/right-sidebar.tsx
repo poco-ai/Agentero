@@ -34,10 +34,12 @@ import {
 	useCallback,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { contextPathIcon } from "@/components/agent/path-icon";
@@ -87,6 +89,11 @@ import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
 import { basenameOf, toVaultRelative } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import {
+	chromeLayoutStore,
+	setBottomAgentView,
+	setRightRailOpen,
+} from "@/lib/layout";
 import type { ApiError } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
@@ -314,10 +321,16 @@ function AgentRailShell({ title }: { title: string }) {
 	);
 }
 
-function SidebarAgent({
-	api,
-	params,
-}: IDockviewPanelProps<SidebarPanelParams>) {
+function useBottomAgentId() {
+	return useStore(chromeLayoutStore, ({ overlays, chrome }) =>
+		overlays.immersive || chrome.readingMaximized || overlays.agentWindow
+			? undefined
+			: overlays.bottomAgent?.viewId,
+	);
+}
+
+function SidebarAgent(props: IDockviewPanelProps<SidebarPanelParams>) {
+	const { api, params } = props;
 	const { t } = useTranslation(["app"]);
 	const rightSidebarOpen = useUiStore(
 		(s) => s.rightSidebarOpen || s.rightRailSlidingOut,
@@ -406,7 +419,45 @@ function SidebarAgent({
 	// Singleton feature windows own the surface — do not also host in the rail.
 	const agentInWindow =
 		scope.scopeId === null && Boolean(featurePoppedOut.agent);
-	const agentVisible = !agentInWindow && rightSidebarOpen && visible;
+	const bottomAgentId = useBottomAgentId();
+	const bottom = bottomAgentId === api.id;
+	const agentVisible =
+		!agentInWindow && (bottom || (rightSidebarOpen && visible));
+	const railSlot = useRef<HTMLDivElement>(null);
+	const chatView = useRef<HTMLDivElement>(null);
+	// A portal must keep its container identity. Changing the portal target
+	// remounts the composer and drops local images and an in-flight turn.
+	const [host] = useState(() => document.createElement("div"));
+	useLayoutEffect(() => {
+		const slot = bottom
+			? document.getElementById("bottom-agent-host")
+			: railSlot.current;
+		if (!slot) return;
+		host.className = bottom
+			? "agent-bottom-dock pointer-events-auto flex w-[680px] max-w-full min-h-0 flex-col justify-end overflow-clip rounded-2xl bg-card shadow-xl ring-1 ring-border"
+			: "h-full min-h-0";
+		slot.append(host);
+		const view = chatView.current;
+		if (!bottom || !view) return () => host.remove();
+
+		// Keep the content intrinsically sized. Only the surrounding frame
+		// interpolates, so wrapping, queued items and replies share one motion.
+		const observer = new ResizeObserver(([entry]) => {
+			host.style.height = `${entry.contentRect.height}px`;
+		});
+		observer.observe(view);
+		return () => {
+			observer.disconnect();
+			host.remove();
+			host.style.removeProperty("height");
+		};
+	}, [bottom, host]);
+
+	function togglePosition() {
+		api.setActive();
+		setBottomAgentView(bottom ? null : api.id);
+		if (bottom) setRightRailOpen(true, { preservePreset: true });
+	}
 
 	// Vault open and idle: load the panel in the background, rail still closed.
 	useEffect(() => {
@@ -450,57 +501,79 @@ function SidebarAgent({
 
 	return (
 		<AgentSessionScopeContext.Provider value={scope}>
-			<div data-sidebar-view={api.id} className="h-full min-h-0">
-				{showShell ? <AgentRailShell title={agentTitle} /> : null}
-				{/* Keep AgentPanel alive when switching rail tabs, but never while
-			    the agent singleton window is open. */}
-				{!agentInWindow && agentPanelMounted && (
-					<div className={cn("h-full min-h-0", !agentVisible && "hidden")}>
-						<Suspense fallback={<AgentRailShell title={agentTitle} />}>
-							<AgentPanel
-								vaultPath={vaultPath}
-								selectedPath={selectedPath}
-								selectedPaperTitle={selectedPaperTitle}
-								vaultFilePaths={vaultFilePaths}
-								vaultDirectoryPaths={vaultDirPaths}
-								vaultPaperPaths={vaultPaperPaths}
-								paperMetaByRelPath={paperMetaByRelPath}
-								paperTreeLabelMode={paperTreeLabelMode}
-								className="min-h-0 h-full"
-								initialAgentId={
-									initialTarget.agentId ?? initialTarget.sessionRef?.agentId
-								}
-								openHistoryItem={historyItem}
-								onOpenHistoryHandled={onOpenHistoryHandled}
-								onOpenHistoryError={onOpenHistoryError}
-								headerActions={
-									failedHistory ? (
-										<Button
-											type="button"
-											variant="ghost"
-											size="sm"
-											onClick={() => {
-												setHistoryItem(failedHistory);
-												setFailedHistory(null);
-											}}
-										>
-											{t("sidebarTabs.retry")}
-										</Button>
-									) : undefined
-								}
-								onAgentChange={onAgentChange}
-								restoringHistory={Boolean(historyItem)}
-								suppressHistoryImport={scope.scopeId !== null}
-								title={agentTitle}
-								onOpenAgentSettings={onOpenAgentSettings}
-								onOpenSource={
-									agentWindowOpen ? openSidebarCitation : openCitation
-								}
-							/>
-						</Suspense>
-					</div>
+			<div ref={railSlot} className="h-full min-h-0">
+				{bottom && rightSidebarOpen && visible && (
+					<SidebarLauncher {...props} />
 				)}
 			</div>
+			{createPortal(
+				<div
+					ref={chatView}
+					data-sidebar-view={api.id}
+					className={
+						bottom
+							? "max-h-[calc(100dvh-4rem)] shrink-0 overflow-auto"
+							: "h-full min-h-0"
+					}
+				>
+					{showShell ? <AgentRailShell title={agentTitle} /> : null}
+					{/* Keep AgentPanel alive when switching rail tabs, but never while
+			    the agent singleton window is open. */}
+					{!agentInWindow && agentPanelMounted && (
+						<div className={cn("h-full min-h-0", !agentVisible && "hidden")}>
+							<Suspense fallback={<AgentRailShell title={agentTitle} />}>
+								<AgentPanel
+									bottomDock={bottom}
+									onToggleDock={
+										agentWindowOpen || (bottomAgentId && !bottom)
+											? undefined
+											: togglePosition
+									}
+									vaultPath={vaultPath}
+									selectedPath={selectedPath}
+									selectedPaperTitle={selectedPaperTitle}
+									vaultFilePaths={vaultFilePaths}
+									vaultDirectoryPaths={vaultDirPaths}
+									vaultPaperPaths={vaultPaperPaths}
+									paperMetaByRelPath={paperMetaByRelPath}
+									paperTreeLabelMode={paperTreeLabelMode}
+									className="min-h-0 h-full"
+									initialAgentId={
+										initialTarget.agentId ?? initialTarget.sessionRef?.agentId
+									}
+									openHistoryItem={historyItem}
+									onOpenHistoryHandled={onOpenHistoryHandled}
+									onOpenHistoryError={onOpenHistoryError}
+									headerActions={
+										failedHistory ? (
+											<Button
+												type="button"
+												variant="ghost"
+												size="sm"
+												onClick={() => {
+													setHistoryItem(failedHistory);
+													setFailedHistory(null);
+												}}
+											>
+												{t("sidebarTabs.retry")}
+											</Button>
+										) : undefined
+									}
+									onAgentChange={onAgentChange}
+									restoringHistory={Boolean(historyItem)}
+									suppressHistoryImport={scope.scopeId !== null}
+									title={agentTitle}
+									onOpenAgentSettings={onOpenAgentSettings}
+									onOpenSource={
+										agentWindowOpen ? openSidebarCitation : openCitation
+									}
+								/>
+							</Suspense>
+						</div>
+					)}
+				</div>,
+				host,
+			)}
 		</AgentSessionScopeContext.Provider>
 	);
 }
@@ -512,7 +585,8 @@ function SidebarTab({
 	const { t } = useTranslation(["app", "viewer", "agent"]);
 	const [title, setTitle] = useState(api.title);
 	const vaultPath = useVaultStore((store) => store.vaultPath);
-	const target = params.target;
+	const parked = useBottomAgentId() === api.id;
+	const target = parked ? { kind: "launcher" as const } : params.target;
 	const renamePath = vaultPath && sidebarExtraNotePath(vaultPath, params);
 	// Canonical note of the paper this tab shows, when it is a paper note tab.
 	const notesPath =
@@ -555,7 +629,9 @@ function SidebarTab({
 		? target.kind === "pdf" && target.pane === "translation"
 			? t("viewer:pdf.translation.tabTitle", { title: pdfTitle })
 			: pdfTitle
-		: title;
+		: parked
+			? t("sidebarTabs.newTab")
+			: title;
 	useEffect(() => {
 		const subscription = api.onDidTitleChange(({ title }) => setTitle(title));
 		setTitle(api.title);

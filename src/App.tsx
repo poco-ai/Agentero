@@ -588,6 +588,10 @@ export default function App() {
 											>
 												<WorkspaceHost />
 												<WritingDialogs />
+												<div
+													id="bottom-agent-host"
+													className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex max-h-[calc(100%-1.5rem)] justify-center"
+												/>
 											</div>
 											{agentWindowMounted ? (
 												<div
