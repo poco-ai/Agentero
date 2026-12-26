@@ -184,6 +184,25 @@ fn run(grant: &ContextGrant, name: &str, mut args: Value) -> Result<(Value, Vec<
             if papers::get_by_path(vault, &path)?.is_none() {
                 return Err(missing("select a paper folder"));
             }
+            if args["region"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty())
+            {
+                for asset in ["layout.json", "layout-index.json"] {
+                    let rel = format!("{path}/source/{asset}");
+                    if vault.join(&rel).exists() {
+                        existing(vault, &rel)?;
+                    }
+                }
+                let has_raw = vault.join(&path).join("source/layout.json").is_file();
+                let has_index = vault.join(&path).join("source/layout-index.json").is_file();
+                if !has_raw && !has_index {
+                    return Err(AppError::domain(
+                        "missing_layout",
+                        "No local layout for this paper",
+                    ));
+                }
+            }
             crate::ops::execute::render(vault, &path, &args)?
         }
         _ => {
@@ -260,6 +279,11 @@ fn run(grant: &ContextGrant, name: &str, mut args: Value) -> Result<(Value, Vec<
                 .flatten()
                 .filter_map(|v| v["cite"].as_str().map(str::to_owned)),
         );
+    }
+    if name == "paper_render" {
+        if let Some(cite) = out["cite"].as_str() {
+            uris.push(cite.to_owned());
+        }
     }
     if name == "paper_relations" {
         // Only the relationships that survived the scope filter are sources.

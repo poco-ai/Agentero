@@ -436,4 +436,188 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["locator"]["region"], "p1-hi");
     }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    #[test]
+    fn scoped_paper_render_enforces_grant_records_citation_and_blocks_symlinks() {
+        use crate::features::context::{
+            AllowedSource, AllowedSourceKind, ContextBudget, ContextGrant, ContextMode,
+            GRANT_SCHEMA_VERSION,
+        };
+        use crate::features::pdf::tiny_pdf;
+
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+
+        let p1 = vault.join("papers/p1");
+        fs::create_dir_all(p1.join("source")).unwrap();
+        fs::write(p1.join("p1.pdf"), tiny_pdf("Figure 1: Pipeline")).unwrap();
+        fs::write(
+            p1.join("source/layout.json"),
+            r#"{
+              "schemaVersion": 3,
+              "source": {"mode": "embedpdf-layout", "generatedAt": "t"},
+              "regions": [
+                {"id":"fig-1","pageIndex":0,"readingOrder":0,"kind":"image","score":0.95,"bbox":{"x":0.1,"y":0.15,"w":0.8,"h":0.45},"title":"Figure 1: Pipeline"}
+              ]
+            }"#,
+        )
+        .unwrap();
+        fs::write(
+            p1.join("source/layout-index.json"),
+            r#"{
+              "schemaVersion": 1,
+              "source": {"mode": "sidebar", "from": "layout.json", "generatedAt": "t", "minScore": 0.3},
+              "items": [
+                {"id":"fig-1","stableKey":"a","kind":"image","section":"figure","page":1,"pageIndex":0,"bbox":{"x":0.1,"y":0.15,"w":0.8,"h":0.45},"score":0.95,"title":"Figure 1: Pipeline","layoutRegionId":"fig-1"}
+              ]
+            }"#,
+        )
+        .unwrap();
+        papers::upsert_paper(
+            vault,
+            &PaperRecord::local_pdf("p1".into(), "Paper One".into()).at_path("papers/p1"),
+        )
+        .unwrap();
+
+        let p2 = vault.join("papers/p2");
+        fs::create_dir_all(&p2).unwrap();
+        fs::write(p2.join("p2.pdf"), tiny_pdf("No layout paper")).unwrap();
+        papers::upsert_paper(
+            vault,
+            &PaperRecord::local_pdf("p2".into(), "Paper Two".into()).at_path("papers/p2"),
+        )
+        .unwrap();
+
+        let p3 = vault.join("papers/secret");
+        fs::create_dir_all(&p3).unwrap();
+        fs::write(p3.join("secret.pdf"), tiny_pdf("Secret paper")).unwrap();
+        papers::upsert_paper(
+            vault,
+            &PaperRecord::local_pdf("secret".into(), "Secret".into()).at_path("papers/secret"),
+        )
+        .unwrap();
+
+        #[cfg(unix)]
+        {
+            let p_link = vault.join("papers/linked");
+            fs::create_dir_all(&p_link).unwrap();
+            std::os::unix::fs::symlink(p3.join("secret.pdf"), p_link.join("linked.pdf")).unwrap();
+            papers::upsert_paper(
+                vault,
+                &PaperRecord::local_pdf("linked".into(), "Linked".into()).at_path("papers/linked"),
+            )
+            .unwrap();
+        }
+
+        let mut allowed = vec![
+            AllowedSource {
+                kind: AllowedSourceKind::Paper,
+                path: "papers/p1".into(),
+                paper_id: Some("p1".into()),
+                title: Some("Paper One".into()),
+            },
+            AllowedSource {
+                kind: AllowedSourceKind::Paper,
+                path: "papers/p2".into(),
+                paper_id: Some("p2".into()),
+                title: Some("Paper Two".into()),
+            },
+        ];
+        #[cfg(unix)]
+        allowed.push(AllowedSource {
+            kind: AllowedSourceKind::Paper,
+            path: "papers/linked".into(),
+            paper_id: Some("linked".into()),
+            title: Some("Linked".into()),
+        });
+
+        let grant = ContextGrant {
+            schema_version: GRANT_SCHEMA_VERSION,
+            session_id: "test-session".into(),
+            vault_path: vault.to_string_lossy().into_owned(),
+            allowed,
+            budget: ContextBudget::default(),
+            fingerprint: "test".into(),
+            mode: ContextMode::ReadOnly,
+        };
+
+        // Region render on authorized paper succeeds and records cite URI in turn receipt.
+        let (out, uris) = execute_scoped(
+            &grant,
+            "paper_render",
+            json!({"paper": "papers/p1", "region": "fig-1", "padding": 0.01}),
+        )
+        .expect("render region");
+        assert_eq!(out["page"], 1);
+        assert_eq!(out["region"], "fig-1");
+        assert_eq!(out["kind"], "image");
+        assert_eq!(out["title"], "Figure 1: Pipeline");
+        assert_eq!(out["pdf_link"], "papers/p1/p1.pdf#page=1");
+        assert!(out["box"].as_array().is_some_and(|b| b.len() == 4));
+        let png_bytes = base64::engine::general_purpose::STANDARD
+            .decode(out["data_base64"].as_str().unwrap())
+            .unwrap();
+        assert!(png_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+        assert_eq!(uris.len(), 1);
+        assert_eq!(uris[0], out["cite"].as_str().unwrap());
+
+        // Page + box render works on authorized paper even without layout.json.
+        let (page_out, page_uris) = execute_scoped(
+            &grant,
+            "paper_render",
+            json!({"paper": "papers/p2", "page": 1, "box": [0.1, 0.2, 0.5, 0.4]}),
+        )
+        .expect("render page without layout");
+        assert_eq!(page_out["page"], 1);
+        assert_eq!(page_uris.len(), 1);
+        assert_eq!(page_uris[0], page_out["cite"].as_str().unwrap());
+
+        // Requesting region without layout fails cleanly with missing_layout.
+        let no_layout = execute_scoped(
+            &grant,
+            "paper_render",
+            json!({"paper": "papers/p2", "region": "fig-1"}),
+        )
+        .unwrap_err();
+        assert_eq!(no_layout.code(), "missing_layout");
+
+        // Unauthorized paper is rejected with scope_denied.
+        let denied = execute_scoped(
+            &grant,
+            "paper_render",
+            json!({"paper": "papers/secret", "page": 1}),
+        )
+        .unwrap_err();
+        assert_eq!(denied.code(), "scope_denied");
+
+        // Symlinked PDF inside an authorized paper pointing to an unauthorized paper is blocked.
+        #[cfg(unix)]
+        {
+            let symlink_err = execute_scoped(
+                &grant,
+                "paper_render",
+                json!({"paper": "papers/linked", "page": 1}),
+            )
+            .unwrap_err();
+            assert_eq!(symlink_err.code(), "permission_denied");
+        }
+
+        // Conflicting region + page and out-of-range box fail validation.
+        let conflict = execute_scoped(
+            &grant,
+            "paper_render",
+            json!({"paper": "papers/p1", "region": "fig-1", "page": 1}),
+        )
+        .unwrap_err();
+        assert_eq!(conflict.code(), "usage");
+
+        let bad_box = execute_scoped(
+            &grant,
+            "paper_render",
+            json!({"paper": "papers/p2", "page": 1, "box": [1.5, 0.1, 0.2, 0.2]}),
+        )
+        .unwrap_err();
+        assert_eq!(bad_box.code(), "usage");
+    }
 }
