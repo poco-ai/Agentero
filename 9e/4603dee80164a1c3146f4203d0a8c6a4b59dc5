@@ -1,0 +1,25 @@
+crates/agentero-core/src/features/paper/analyze/layout/hosted/paddle.rs
+  s_31e4ae1aee134f::t_d874a42cc012c0 300-322,360-362,415-421
+docs/content/docs/usage/read-and-organize/figures.mdx
+  s_31e4ae1aee134f::t_4db2ee3b494b47 51,54
+  s_31e4ae1aee134f::t_89bca2387dc5f6 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9e4603dee80164a1c3146f4203d0a8c6a4b59dc5",
+  "prompts": {},
+  "sessions": {
+    "s_31e4ae1aee134f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1fe-ff43-7223-a5db-15b558163784",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4db2ee3b494b47": 1
+  }
+}
