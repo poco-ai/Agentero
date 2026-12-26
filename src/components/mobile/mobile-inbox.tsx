@@ -301,6 +301,13 @@ export function MobileInbox({
 			<MobileSheet
 				open={open}
 				onOpenChange={(value) => (value ? onOpenChange(true) : close())}
+				onBack={() => {
+					if (lookup) {
+						setLookup(undefined);
+						return false;
+					}
+					close();
+				}}
 				title={t(lookup ? "libraryDesign.searchAll" : "inbox.title")}
 				description={
 					target && (

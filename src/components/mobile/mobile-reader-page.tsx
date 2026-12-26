@@ -15,10 +15,13 @@ import {
 } from "@/components/ui/resizable";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import type { PdfDocumentLoadResult } from "@/components/viewer/pdf/types";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { cn } from "@/lib/core/utils";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
+import { OVERLAY_PRIORITY } from "@/lib/shell/overlay-stack";
+import { EdgeSwipeBack } from "./mobile-gestures";
 import { MobileReaderControls } from "./mobile-reader-controls";
 import { MobileReaderNotes, useMobileNotes } from "./mobile-reader-notes";
 import type { PinnedPaper } from "./offline-library";
@@ -31,6 +34,7 @@ const MobilePdfViewer = lazy(() =>
 );
 
 type ReaderProps = {
+	active: boolean;
 	canWrite?: boolean;
 	canAgent?: boolean;
 	paper: PaperMetadata;
@@ -51,6 +55,7 @@ export function MobileReaderPage(props: ReaderProps) {
 }
 
 function Reader({
+	active,
 	canWrite,
 	canAgent,
 	paper,
@@ -67,6 +72,12 @@ function Reader({
 }: ReaderProps & { paperKey: string }) {
 	const split = wide && mode === "notes";
 	const covered = !wide && mode === "notes";
+	useOverlayRegistration(
+		"mobile-reader-notes",
+		active && covered,
+		() => onModeChange("pdf"),
+		{ priority: OVERLAY_PRIORITY.subpage },
+	);
 	const [target, setTarget] = useState<{ page: number } | null>(null);
 	const [version, setVersion] = useState<string>();
 	const note = useMobileNotes({
@@ -90,6 +101,7 @@ function Reader({
 	};
 	const notes = (
 		<MobileReaderNotes
+			active={active && (covered || split)}
 			note={note}
 			title={paper.title}
 			version={version}
@@ -112,6 +124,7 @@ function Reader({
 					>
 						<MobilePdfPreview
 							key={pin?.pinnedAt}
+							active={active && !covered}
 							paper={paper}
 							paperKey={paperKey}
 							connected={connected}
@@ -142,7 +155,15 @@ function Reader({
 					</>
 				)}
 			</ResizableGroup>
-			{covered && <div className="absolute inset-0 bg-background">{notes}</div>}
+			{covered && (
+				<EdgeSwipeBack
+					active={active && covered}
+					onBack={() => onModeChange("pdf")}
+					className="absolute inset-0 z-20 flex min-h-0 flex-col bg-background"
+				>
+					{notes}
+				</EdgeSwipeBack>
+			)}
 		</section>
 	);
 }
@@ -163,6 +184,7 @@ const checkingCache: PdfPreviewState = {
 };
 
 function MobilePdfPreview({
+	active,
 	canAgent,
 	paper,
 	paperKey,
@@ -178,6 +200,7 @@ function MobilePdfPreview({
 	target,
 }: Pick<
 	ReaderProps,
+	| "active"
 	| "paper"
 	| "connected"
 	| "scope"
@@ -378,6 +401,7 @@ function MobilePdfPreview({
 								embeddedTarget={target}
 								renderReadingControls={(controls) => (
 									<MobileReaderControls
+										active={active}
 										controls={controls}
 										paper={paper}
 										saving={saving}

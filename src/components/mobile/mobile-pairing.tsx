@@ -5,7 +5,9 @@ import { useTranslation } from "react-i18next";
 import agenteroLogo from "@/assets/agentero-logo.svg";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { notifyError } from "@/lib/platform/notify";
+import { OVERLAY_PRIORITY } from "@/lib/shell/overlay-stack";
 import type { useBridgeStatus } from "./hooks/use-bridge-status";
 import { isPairOfferUrl } from "./hooks/use-pair-offer-links";
 import { MobileSheet } from "./mobile-sheet";
@@ -87,6 +89,16 @@ export function MobilePairing({
 			setBusy(false);
 		}
 	}
+
+	useOverlayRegistration(
+		"mobile-pairing-pending",
+		Boolean(verifying || pairing || waiting),
+		() => {
+			if (!busy) void cancel();
+			return false;
+		},
+		{ priority: OVERLAY_PRIORITY.page },
+	);
 
 	return (
 		<main className="flex h-full flex-col overflow-y-auto px-6 pt-[max(1.25rem,var(--mobile-safe-top))] pb-[max(1.25rem,var(--mobile-safe-bottom))]">
@@ -173,6 +185,10 @@ export function MobilePairing({
 				open={!!sheet}
 				onOpenChange={(open) => {
 					if (!open && !busy) setSheet(null);
+				}}
+				onBack={() => {
+					if (busy) return false;
+					setSheet(null);
 				}}
 				title={t(sheet === "scan" ? "connect.camera" : "connect.paste")}
 			>
