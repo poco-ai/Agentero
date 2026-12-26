@@ -1,0 +1,1424 @@
+src/components/library/graph/paper-map.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 120
+src/lib/pdf/ocr-engine.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-11,15-22,24-35,37-46,48-68,70-124,126-250
+crates/agentero-core/src/features/writing/sync.rs
+  s_3a21d9da865994::t_ff3754008d6f82 525,586,615
+docs/content/docs/usage/library/graph.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 6,10,14,16,18,20,24,26
+src/components/agent/composer/composer-quick-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 11-12,14-16,18,23-24,47,50,58-81,147,179,219-220,222-223,353,368
+test/task-executor-abort.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 165-207
+crates/agentero-core/src/features/vault/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 170
+src/components/mobile/hooks/use-android-back-sync.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,5-11,13-46,48-50,52-68
+src/lib/ui/diff-tokens.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2
+src/lib/jobs/task-progress.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-101
+src/components/agent/composer/composer-role-picker.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 16-17,60,64,196,247,344,444
+src/components/viewer/pdf/cards/visual-trace-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,62,68
+src/i18n/locales/zh-CN/agent.json
+  s_3a21d9da865994::t_ff3754008d6f82 146,347-348,471,473
+src/components/ui/textarea.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 10
+crates/agentero-core/src/features/context/plan.rs
+  s_3a21d9da865994::t_ff3754008d6f82 256
+src/components/mobile/mobile-agent-activity.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 318-324
+crates/agentero-core/src/features/markdown/wiki/frontmatter.rs
+  s_3a21d9da865994::t_ff3754008d6f82 3,17,327-328
+crates/agentero-agent/src/host.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1,5,15
+crates/agentero-core/src/features/paper/zotero/sync/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 62-63,139-150
+src/components/shell/sidebar-browser-cookies.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,7,10,327,333,348,365,402,424,427,463,467-468,566,618
+src/i18n/locales/en/mobile.json
+  s_3a21d9da865994::t_ff3754008d6f82 259,262,265
+docs/content/docs/usage/agents/sessions.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 31
+src/components/settings/panes/agent/agent-node-notice.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,31,33,55
+src/components/viewer/pdf/cards/citation-preview.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,155,160-161,168,193
+test/mobile-safe-area.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 93
+src/lib/paper/reading-progress.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,7,15,17-18,24,26-27,34,36-37
+src/components/paper/backfill-review.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,188
+src/lib/agent/plaza-mention.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2,4,15,25,43,50-53,59-65,85
+crates/agentero-core/src/features/sync/config.rs
+  s_3a21d9da865994::t_ff3754008d6f82 56-64,173-175,193-221,235-242,294-298,1122,1127-1296
+src/lib/pdf/layout/layout-translate-reliable.ts
+  s_3a21d9da865994::t_ff3754008d6f82 23,25,29-30
+docs/content/docs/usage/read-and-organize/annotations.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 3,32-41,44
+docs/content/docs/usage/translate/full-text.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 6,24,28,30,34,38,40,44,48,50
+test/pdf-layout-translate.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 24,28,1171-1217
+  s_3a21d9da865994::t_3a9e1ed8109539 1218-1219
+crates/agentero-agent/src/session/history.rs
+  s_3a21d9da865994::t_ff3754008d6f82 580
+src/lib/ui/probe-status.ts
+  s_3a21d9da865994::t_ff3754008d6f82 9,13
+src/components/agent/swarm/swarm-overview-tab.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 18-20,127,353,358,416,486,491,496
+crates/agentero-core/src/features/paper/analyze/layout/hosted/queue.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-8,10-12,14-16,19-27,30-31,33-45,48-59,61-67,69-80,84-90,94-114,117-119,122-140,142-147,149
+src/components/mobile/mobile-vault-results.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 65
+src/components/agent/hooks/use-agent-composer.ts
+  s_3a21d9da865994::t_ff3754008d6f82 108-114,541,666,821-822,824,829,837-843,846,852,855-864,867-874,876-884,886
+crates/agentero-agent/src/registry/version_check.rs
+  s_3a21d9da865994::t_ff3754008d6f82 332-335
+  s_3a21d9da865994::t_a7e56272ed4a53 336-337
+src/components/ui/command.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,22,51,78,139,145
+crates/agentero-core/src/features/settings/store.rs
+  s_3a21d9da865994::t_ff3754008d6f82 207-220,254-256
+  s_3a21d9da865994::t_3b27d470411339 257
+docs/content/docs/usage/help/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 10-11
+src/lib/agent/composer-add-menu.ts
+  s_3a21d9da865994::t_ff3754008d6f82 18,74,156,161,199
+src/lib/agent/transcript-markdown.ts
+  s_3a21d9da865994::t_ff3754008d6f82 12,120-145,147,158-305,331-338,346-349,352,355-361,367,373
+package.json
+  s_3a21d9da865994::t_ff3754008d6f82 4
+src/components/settings/panes/sync-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,462,682,684,854,862,875,877,922,1141-1154,1207-1256,1272,1277-1278,1282,1369
+docs/content/docs/usage/read-and-organize/figures.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 38,42-48,51,56-62
+src/components/library/library-column-resize-handle.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 33
+src/lib/pdf/layout/paddle.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10-13,94
+src/lib/settings/host-defaults.ts
+  s_3a21d9da865994::t_ff3754008d6f82 6-8,68
+src/components/agent/turn-changes-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 11,207
+src/components/editor/overlays/wiki-link-suggestion.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,124
+src/components/mobile/mobile-header-actions.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 10,20,92-95,98
+crates/agentero-core/src/features/paper/catalog/reading_progress.rs
+  s_3a21d9da865994::t_ff3754008d6f82 26,31-34,53,78,87,109-110,166-168,180-181,191-194,199-209
+  s_3a21d9da865994::t_f81013728998bf 210
+src/components/agent/composer/composer-inline-input.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 588
+templates/vault/.agents/skills/vault-normalizer/SKILL.md
+  s_3a21d9da865994::t_ff3754008d6f82 3,37,60,77
+crates/agentero-core/src/features/pdf/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 18-19,66
+src/lib/workspace/sidebar-files.ts
+  s_3a21d9da865994::t_ff3754008d6f82 43,362-363
+src/components/ui/select.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,31,38,57,91,98,114,119,132,137
+src-tauri/src/app/services.rs
+  s_3a21d9da865994::t_ff3754008d6f82 199,227-232
+src/components/library/paper-export-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8-15,19,292-303,309,325,327-337,362-404,406-437,440,442-446,451-454,456-465,469,471-473,499
+test/scripts/create-demo-vault.mjs
+  s_3a21d9da865994::t_ff3754008d6f82 33,730
+src/components/library/papers-library.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 18-19,37-41,53,75,86,128-132,314-324,391-392,611-612,625-628,630-633,862-893,896,901,915,992-993,995-996,1014,1084-1093,1119-1122,1124-1126,1130,1164,1350,1359,1422,1470-1472,1478,1481,1580,1662,1665,1669,1689,1692,1695,1707-1708,1735,1769-1772,1774-1804,1822-1847
+src/components/agent/save-to-note-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,6-21,24,36-44,47-52,58-60,76-110,124,136-222,225-226,228-246,251-253,255-261,269-272,299-330,332-350,354-375,380-381,384,391,400,403-404,407,411-457,459-471,474-475,478,485,487-493,496-513,516-519,521,523-599,604-643,649,656,660-662
+test/plaza-tab-persistence.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 52,66
+scripts/prepare-adapters.mjs
+  s_3a21d9da865994::t_ff3754008d6f82 46-48,106
+src/components/editor/embeds/wiki-embed-node.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 10,503
+test/writing-citation-audit.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-7,9-20,22-45,48,50-52,55-61,64-112,114-119,122-134,136-141,144-179,182-183,185-189,191,193,195-235,238-285
+test/pdf-scroll-sync.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 25,273-310
+  s_3a21d9da865994::t_3532b0727784ea 311-313
+src/components/editor/toolbar/markdown-toolbar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 24,218
+crates/agentero-core/src/features/pdf/citation.rs
+  s_3a21d9da865994::t_ff3754008d6f82 9,80-89,92,94-107,109,177-182
+  s_3a21d9da865994::t_b12abbdcb85f4c 183-184
+test/pdf-selection-shortcuts.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 20,34,53,70
+.github/workflows/ci.yml
+  s_3a21d9da865994::t_ff3754008d6f82 216,237,349
+docs/content/docs/usage/vault/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 23,39,41
+src/components/settings/panes/agent/agent-user-agent-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 16-21,84-85,99,101-108,110-127
+crates/agentero-core/src/features/paper/import/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 11,13,1448,1647,1671,2167
+src/components/onboarding/steps/agent-step.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 44,245-246,287,354,393,403
+src/components/library/library-folders.ts
+  s_3a21d9da865994::t_ff3754008d6f82 5,45-56
+  s_3a21d9da865994::t_58e4db05e10dc4 57-58
+src/components/library/library-row-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 13,341,398,400
+cli/src/commands/writing.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,4,6-14,16,18-34,37-42,45-48,50-69,72-109,114-117,119-123,126-153,156-168,170-178,181-216,218-231,233,235-242
+src/components/agent/elements/checkpoint.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,45
+src/components/shell/layout-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 184,194,238
+crates/agentero-core/src/features/paper/analyze/body_engines/mineru.rs
+  s_3a21d9da865994::t_ff3754008d6f82 47,63-158
+  s_3a21d9da865994::t_8fe3f3be36773a 159
+src/components/editor/toolbar/markdown-source-toolbar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 15,214
+src/components/shell/sidebar-files-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 764
+src/components/writing/project-pdf.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,276,315,331,349,355,357-358
+crates/agentero-agent/src/registry/templates.rs
+  s_3a21d9da865994::t_ff3754008d6f82 354-421,655-673,713,748-752,797,802,843,846-889
+  s_3a21d9da865994::t_83639cb60dd337 890
+src/hooks/use-vault-file-events.ts
+  s_3a21d9da865994::t_ff3754008d6f82 4,102-105
+src-tauri/src/features/agent/tauri_host.rs
+  s_3a21d9da865994::t_ff3754008d6f82 5,10-11
+src/components/sidebar/file-tree/zotero-collection-references.ts
+  s_3a21d9da865994::t_ff3754008d6f82 12-13,25,27-28,30-33,39-54,119
+src/components/viewer/tex-citation-picker.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,94
+crates/agentero-core/src/features/paper/scholar_api/sources/crossref.rs
+  s_3a21d9da865994::t_ff3754008d6f82 58,79-94,99-109,120,218-221,224,228,231-238,240-252,468-487
+test/annotation-prompt.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 196,198,248
+docs/content/docs/usage/read-and-organize/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 27-32,34,39
+src/components/agent/rendering/formula-context-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 69
+src/components/viewer/pdf/chrome/pdf-toolbar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,22,29-32,70-71,158-164,188-191,228,264
+test/overlay-stack.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 9,122-245
+  s_3a21d9da865994::t_4dcf201b15c337 246
+src/components/settings/status-dot.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 19,21
+src/main.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 242
+src/components/viewer/pdf/chrome/pdf-outline-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,83,95
+src/components/viewer/pdf/layers/page-layers.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 25,617
+src/lib/pdf/layout/translation-job.ts
+  s_3a21d9da865994::t_ff3754008d6f82 17-23,32,51,134-154,212-214,234,244,248-249,252-254
+src/components/editor/nodes/block/code-block-node.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,199,201,243,245
+src/lib/pdf/highlight/palette.ts
+  s_3a21d9da865994::t_ff3754008d6f82 3-4
+src/components/settings/settings-native-root.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 101
+docs/content/docs/usage/notes-and-tables/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 44
+src/i18n/locales/zh-CN/settings.json
+  s_3a21d9da865994::t_ff3754008d6f82 16,30,100,102,325-336,550,553,594-595,804,883-895,929-931,1034-1049,1075-1076,1183-1188,1251
+docs/content/docs/usage/advanced/word.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 24-26
+docs/content/docs/usage/vault/mobile.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 15,23,25,29,31,37,39
+src/lib/pdf/layout/translation-coordinator.ts
+  s_3a21d9da865994::t_ff3754008d6f82 27,33,75-79,315-335,425-428,433-437,446,454-460,474,476-479,486-490,492-496,500-506,578-583,597-599,601-604,632,656,663-668,725,729-736,742,764-771,774-780
+docs/content/docs/usage/help/translation.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 3,15-18
+src/components/shell/sidebar-browser-annotations.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 339
+src/lib/core/utils.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2-11
+src/lib/tex/section-defs.ts
+  s_3a21d9da865994::t_ff3754008d6f82 6
+src/components/graph/graph-paper-cover-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,231,254,259,294,335,343,350,365,380,388,400
+src/lib/workspace/tabs/resources.ts
+  s_3a21d9da865994::t_ff3754008d6f82 17,581-587
+  s_3a21d9da865994::t_32adad11fbcdc1 588-589
+crates/agentero-core/src/features/paper/analyze/layout/hosted/paddle.rs
+  s_3a21d9da865994::t_ff3754008d6f82 21-22,97,135,263-264,269,272-277,320,327,337,340-345,350,353-358,386-388,394,402-407,412,414-419,574-577
+src/components/agent/ask-user-question-form.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,204,209,239
+docs/STYLE.md
+  s_3a21d9da865994::t_ff3754008d6f82 117,135
+crates/agentero-core/src/features/paper/discovery/recommend/parse.rs
+  s_3a21d9da865994::t_ff3754008d6f82 2,4-5,11-14,44-53
+src/components/selection/selection-actions.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 42,145,148,163-165
+src/components/onboarding/onboarding-root.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,161,296,334,336-340,348
+src/components/shared/segmented-control.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,5-12,15-31,34-169,171-172,174-185,188-189,191-196,198-199,201-244
+src/lib/pdf/layout/provider-config.ts
+  s_3a21d9da865994::t_ff3754008d6f82 113-117,126,129-133,135,138,140
+crates/agentero-agent/src/prompt/skills.rs
+  s_3a21d9da865994::t_ff3754008d6f82 37-39,410,456
+src/components/workspace/recycle-bin-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,151
+src-tauri/src/features/writing/citation_audit.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-3,5-6,8-14,16-91,96,98-99,102-104,106-115,122,124-128,131-132,134-150,157,159-161,163,166-174,178-180,182-193
+src/components/viewer/use-text-editor-selection.ts
+  s_3a21d9da865994::t_ff3754008d6f82 157
+crates/agentero-agent/src/acp_tests.rs
+  s_3a21d9da865994::t_ff3754008d6f82 76,182-192
+  s_3a21d9da865994::t_5f76646cd262ea 193-194
+src/components/settings/settings-search-results.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,26-29,31,42-43
+src/components/agent/composer/composer-inline-dom.ts
+  s_3a21d9da865994::t_ff3754008d6f82 875-891
+src/components/library/library-selection.ts
+  s_3a21d9da865994::t_ff3754008d6f82 94-118
+README.md
+  s_3a21d9da865994::t_ff3754008d6f82 6,28
+src/components/settings/panes/about-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 19,211,308,341-343
+  s_3a21d9da865994::t_5c6ec623398e0e 344
+src/components/agent/swarm/swarm-board-tab.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 16,529
+src/components/icons/paper-service-icons.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 36-43
+test/agent-node-guidance.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 65
+src/components/agent/agent-history.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 291
+src/lib/markdown/slash-command.ts
+  s_3a21d9da865994::t_ff3754008d6f82 32
+test/reading-progress.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 21-25,29-31,35,37,44-46,50,52,57-60,66,69,71
+crates/agentero-core/src/features/paper/analyze/body_engines/openai_vlm.rs
+  s_3a21d9da865994::t_ff3754008d6f82 105
+crates/agentero-core/src/features/evidence/metadata.rs
+  s_3a21d9da865994::t_ff3754008d6f82 24
+src/components/settings/panes/agent-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,37,161-168,204,215,217,233,263,286,365,389,396,406
+src/components/sidebar/file-tree/hooks/use-tree-model.ts
+  s_3a21d9da865994::t_ff3754008d6f82 138,248,262
+src/index.css
+  s_3a21d9da865994::t_ff3754008d6f82 159-160,163-164,227,232,237,290-291,336,340,345,347-371,387-402,412,421-423,446-448,470,477-479,481-486,511,513-515,549,573-608,640,661-670,1061-1062,1065-1066,1069-1071,1074,1113,1116,1223,1228-1230,1235-1236,1243-1251,1971,2006-2010,2012-2025,2027-2029,2032-2038,2041-2045,2048-2059,2061-2066,2068-2076,2078-2247,2312-2316,2322-2326,2328-2361,2369-2388,2395-2398,2400-2446,2450-2455,2461-2473
+src/components/editor/nodes/inline/external-link-popover.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 216
+src/components/viewer/pdf/chrome/pdf-chrome-surface.ts
+  s_3a21d9da865994::t_ff3754008d6f82 11,15,27,30,32,34
+crates/agentero-core/src/features/vault/trash/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 20,49-67,123,741-742,1072-1086,1103-1108
+crates/agentero-agent/src/acp/interaction.rs
+  s_3a21d9da865994::t_ff3754008d6f82 498-560
+  s_3a21d9da865994::t_a239b8ba5dea01 561
+src/components/agent/artifact-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,56,59,61-62,65,68,120,123,129,153
+src/components/mobile/mobile-reader-notes.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 21,380,488,492,494-496,543
+src/components/editor/overlays/html-preview-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,100
+src-tauri/src/app/handlers.rs
+  s_3a21d9da865994::t_ff3754008d6f82 28,50-51,59,142-143,152,320
+crates/agentero-core/src/features/paper/analyze/body_engines/llamaparse.rs
+  s_3a21d9da865994::t_ff3754008d6f82 51
+crates/agentero-core/src/features/pdf/layout_index.rs
+  s_3a21d9da865994::t_ff3754008d6f82 38-40,628-632,647,790
+crates/agentero-core/src/features/markdown/wiki/rename.rs
+  s_3a21d9da865994::t_ff3754008d6f82 12
+crates/agentero-core/src/features/paper/catalog/schema.rs
+  s_3a21d9da865994::t_ff3754008d6f82 23-24,35-37,337-338,355,368-393,417-422
+crates/agentero-core/src/sqlite.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-6,12,16,24,54,58,88-96,98,100,102-112,116-155,157,159,267-268,299,301,304,317,362,370-373,377,382,404,442,467,475,480,483,491
+src-tauri/src/features/jobs/scheduler.rs
+  s_3a21d9da865994::t_ff3754008d6f82 187,190-193,245-246,280-283,323-325,340
+cli/tests/cli_sync.rs
+  s_3a21d9da865994::t_ff3754008d6f82 217-727
+crates/agentero-core/src/features/markdown/search.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1,3,7,124,214-216,253
+src/lib/workspace/papers/actions.ts
+  s_3a21d9da865994::t_ff3754008d6f82 4-8,11,31-35,40,179-238
+  s_3a21d9da865994::t_042c15d87ff6d1 239-240
+crates/agentero-agent/src/service.rs
+  s_3a21d9da865994::t_ff3754008d6f82 9,12-15,193-200
+docs/content/docs/usage/discovery/meta.json
+  s_3a21d9da865994::t_ff3754008d6f82 5
+src/lib/plaza/imported.ts
+  s_3a21d9da865994::t_ff3754008d6f82 4,53
+src/i18n/locales/en/agent.json
+  s_3a21d9da865994::t_ff3754008d6f82 146,347-348,471,473
+docs/content/docs/usage/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 12,16
+src/components/agent/swarm/swarm-members-tab.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 11,190
+src/components/viewer/pdf/hooks/use-pdf-scroll-sync.ts
+  s_3a21d9da865994::t_ff3754008d6f82 22,365
+src/lib/settings/pdf-layout.ts
+  s_3a21d9da865994::t_ff3754008d6f82 76-83,87
+  s_3a21d9da865994::t_6f5d5f67a858c7 88
+crates/agentero-core/src/features/paper/import/article.rs
+  s_3a21d9da865994::t_ff3754008d6f82 205,260-272,274-285
+src/components/agent/swarm/swarm-primitives.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,453,456
+src/components/viewer/pdf/cards/translate-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,124-125,143-146,156,368
+src/components/shell/vault-sidebar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 170,201
+test/sync-config-controller.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-7,9-19,21-30,32-49,51-52,55-66
+crates/agentero-agent/src/budget.rs
+  s_3a21d9da865994::t_ff3754008d6f82 24,29
+src/components/shell/cloud-vault-restore-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 72,76,86,99-104,121,131
+test/pdf-layout-provider-config.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10-12,117-176
+  s_3a21d9da865994::t_4fdfc4d8c676a4 9,177
+src/components/editor/plugins/markdown-kit.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 77-80
+src/components/writing/writing-cloud-controls.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,185-187,232,276
+src/components/plaza/plaza-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 17,21,31
+test/mention-open.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 75
+src/components/sidebar/file-tree/tree-context-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4-5,9,91,138,201-219,296,316
+crates/agentero-core/src/features/paper/scholar_api/sources/openalex.rs
+  s_3a21d9da865994::t_ff3754008d6f82 63-74,83-110,113,160-171,226-229,231-232,242,262-368,401-412,415-425,461-475,480-481,730-778
+src-tauri/src/features/terminal/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 262
+src/components/viewer/pdf/chrome/pdf-card-stack.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 33
+src/components/dialogs/zotero-migrate-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,6,9,13,46,66-67,151-153,155,179-184,188,209,249-252,254-256,258-276,282,284-285,289-313,315-316,318,346,385,493,529,537-538,606,622,673,682-686,695-700,702-704,707-714,777,791-908
+src/lib/update/changelog.json
+  s_3a21d9da865994::t_ff3754008d6f82 5-11
+  s_3a21d9da865994::t_9e50293016832d 4
+docs/content/docs/usage/import-papers/zotero.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 37,40-43,47-50,53,55,61
+  s_3a21d9da865994::t_699e15fbcfaeb4 64,67
+src/components/mobile/mobile-gestures.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 176-177,182-183,190,193
+crates/agentero-core/src/ops/mcp.json
+  s_3a21d9da865994::t_ff3754008d6f82 6,28,84,365,615-617,863-865,1079-1081,1668-1670,1674-1676,1698-1846,2101-2103,2232-2234,2397-2399,2488,2623,3754-3756,3759-3761,3774-3775,3777,3779-3781,3784,3789
+src-tauri/src/features/paper/analyze/layout/sidecar.rs
+  s_3a21d9da865994::t_ff3754008d6f82 78-127
+crates/agentero-agent/src/lib.rs
+  s_3a21d9da865994::t_ff3754008d6f82 6-7,34-35
+src/components/library/library-card-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,9-10,14,18,26-27,39,49-54,56,58-67,70-71,79,81,84,89-92,94,100,116-228,230-353,411,413,424,447,470-471,476-477,482,488,507,518-519,525-526,540,550-553,557-563,573,575-577,580,587,589-591,594-595,597,601-621,626-681,683-695,698-700,704,709,712,714,716,718-832,842-866,868-875,878,889-892,895,906-909,912,916,932-933,944-945,949-955,996,1006-1009,1017,1087-1093,1101-1104,1107
+docs/content/docs/usage/library/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 22,25
+src/components/ui/badge.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,16,23-26,30,38,49-50
+test/selection-surface.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 47,101
+test/wiki-completion.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 492,506,508,510,514-516,518-533
+crates/agentero-agent/Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 5
+crates/agentero-core/src/features/paper/analyze/parse/engines/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 9,24,128,152-155,162-166,169-171,173-177,179-203,205,208-215,218-239
+src/App.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 110,471,649
+src/components/shell/right-sidebar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 794,796,977,979
+src/lib/workspace/tex/citation-audit-lint.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-22,24-38,41-43,46-66,69-80,82-90,92-118,120-135,138-143,146-154,158-174
+src/components/library/graph/library-graph.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,114,213-216
+src/components/settings/panes/general/finder-integration-row.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,6,15,46,81,93-100,102,106,108,111-122
+docs/content/docs/usage/agents/skills.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 23
+docs/mobile-review/README.md
+  s_3a21d9da865994::t_ff3754008d6f82 90,92,127
+src-tauri/src/integration/remote/commands.rs
+  s_3a21d9da865994::t_ff3754008d6f82 100,442
+docs/content/docs/usage/help/notes.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 10,28
+test/plaza-huggingface.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 530,681,802,813-814
+src/lib/vault/agent-tree.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10,50-60
+  s_3a21d9da865994::t_787f12dc6caada 61-62
+docs/content/docs/usage/read-and-organize/citation-audit.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,6
+docs/content/docs/usage/getting-started/first-paper.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 7,13,29,32,35,41,44,49
+src/components/viewer/pdf/hooks/use-pdf-layout-cluster.ts
+  s_3a21d9da865994::t_ff3754008d6f82 191-192,246-247
+docs/content/docs/usage/advanced/cli.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 15-21,42,57
+src/components/agent/elements/tool.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,68-74,105
+src/lib/settings/easy-scholar-ranks.ts
+  s_3a21d9da865994::t_ff3754008d6f82 26-36,41-54,72-76
+crates/agentero-remote/src/launch.rs
+  s_3a21d9da865994::t_ff3754008d6f82 57-58
+crates/agentero-core/src/features/paper/catalog/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 21,319-320
+src-tauri/src/features/agent/commands/doctor.rs
+  s_3a21d9da865994::t_ff3754008d6f82 12,133-146
+  s_3a21d9da865994::t_230fb2d202d6df 147-148
+docs/content/docs/usage/getting-started/install.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 13,19,34,37,40
+crates/agentero-core/src/features/paper/export/bibtex.rs
+  s_3a21d9da865994::t_ff3754008d6f82 214-216,218-224,228-231,234,544,697-728
+  s_3a21d9da865994::t_0d08fc87b95cc2 729-730
+src/components/viewer/pdf/pdf-translation-viewer-inner.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 199-200,678-679
+crates/agentero-core/src/features/writing/audit/check.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-8,10-12,19,23,30-33,35-39,41-44,46-47,64,69-71,77-98,118-121,131,148,150,173-174,182-193,195-220,313-315,324-344,346-363,381-385,392-395,399-400,414-423,425-437,444-454,456-542,544-588,597,607,620,622-623,641,654-886,889-891,899,901-904,906-910,912-932,935-947,949,952,957-977,979,981-995,998,1003-1004,1008,1011-1035,1038,1044-1054,1056,1061-1073,1075,1082,1087-1096,1112,1115-1116,1118-1119,1123-1158,1160,1162-1164,1166-1230,1235-1247,1250,1253,1255-1261,1266-1267,1270-1290,1292-1293,1298-1299,1301-1302,1305-1306,1308-1332,1334-1345,1347,1415-1416,1421,1425,1427-1442,1447-1455,1866-1870,1873,1875,1879,1886-1891,1893,1900-1903,1908,1918-1922,1925,1927,1953-1958,1960,1984,1993-2000,2004,2006,2016-2023,2027,2029,2376-2383,2387,2397-2402,2416-2421,2441-2446,2469-2474,2502-2506,2509,2511-2516,2556,2576-2580,2582-2609,2614,2616,2620,2622-2855,2857-2887,2889-2914,2916-2925,2927-2939,2943-2948,2951,2955-2957,2960,2964-2965,2969-3028,3031,3033-3036,3040-3047,3051,3056,3058,3065-3077,3080,3086,3089-3092,3097-3127,3138-3146,3150,3192-3195,3539,3547,3555,3563,3575,3580,3582,3594,3602-3610,3616-3618,3620,3623,3626-3671,3675,3677,3679,3681-3682,3684,3691-3692,3694-3695,3697-3698,3703-3704,4008-4293
+docs/content/docs/usage/agents/deep-read.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 3,24,27
+src/lib/paper/custom-properties-store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 5,8,11-15,20,26,31,34-38,42,57-61,69-73,83-87,114-131,137,143-144,146,156,160,175-202
+src/components/agent/elements/queue.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,119
+src/components/shell/sidebar-diff-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 21,137,151,153,156,225,371,948,997,1009,1015,1023,1032,1049,1072,1084,1182,1207,1213,1219,1231,1258,1270
+src/components/viewer/citation-extras.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 7,16,122
+docs/content/docs/usage/agents/quick-actions.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 31
+src/i18n/locales/en/citationAudit.json
+  s_3a21d9da865994::t_ff3754008d6f82 2-121
+src/components/viewer/text-editor-language.ts
+  s_3a21d9da865994::t_ff3754008d6f82 22,453,460
+src-tauri/src/features/paper/import/recognize/apply.rs
+  s_3a21d9da865994::t_ff3754008d6f82 11-12,276-279,324-332,334,358-442,569-740
+  s_3a21d9da865994::t_b68b1d63bf8ef8 741
+src/components/ui/checkbox.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,14,23
+src/components/plaza/source-icons.ts
+  s_3a21d9da865994::t_ff3754008d6f82 8
+src/components/sidebar/file-tree/file-tree.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 389,430-432
+src/components/settings/panes/agent/agent-custom-form.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 57,70,85
+docs/content/docs/usage/writing/citation-audit.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,6,8,10,14,17,20,24-28,30,32,34
+src/components/ui/switch.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 20,27
+src/components/viewer/pdf/chrome/pdf-force-layout-button.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,94,138
+src/components/settings/panes/general-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,373,402,408,472
+src/components/library/library-view-toolbar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,5,52-56,60,63-70,84,116,137-141
+docs/content/docs/usage/discovery/ccf-deadlines.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 24
+src/components/agent/context-source-links.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,47,69
+docs/content/docs/usage/agents/swarm.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 39
+src/i18n/locales/zh-CN/app.json
+  s_3a21d9da865994::t_ff3754008d6f82 205,217,256,359
+src/components/writing/audit/citation-audit-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,5-12,14,16-18,25,28-35,37-38,40-53,55-56,58-73,76-91,94-97,99-100,102,104-116,119,121-124,127-145,147-156,161,163,165-170,172-178,180-193,195-417,419-474,477-520,523,526,528,530,533-561,564-592,594-625,627,629-630
+test/library-card-remarks.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1,3-5,7-11,13-37,39-78,81-132,134-153,156-159,162-172,174-186,188-216,219,222-244,246-248,250-251,253-257,259-262,264,266-268,270-273,275,277-281,284-286,288-290,292-300,303-352,354-363,366-369,371-375,377-378,380-381,383-384
+crates/agentero-core/src/features/paper/analyze/parse/engines/local.rs
+  s_3a21d9da865994::t_ff3754008d6f82 19
+crates/agentero-agent/src/models.rs
+  s_3a21d9da865994::t_ff3754008d6f82 48-50,80,108
+crates/agentero-core/src/features/paper/scholar_api/sources/arxiv.rs
+  s_3a21d9da865994::t_ff3754008d6f82 20-44,119-131
+docs/content/docs/usage/getting-started/interface.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 7,15,18,21,24,38,42,44
+src/components/settings/panes/general/carsi-access-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,212,259,265,268,270,275,277
+src/components/ui/spinner.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,8
+src/components/viewer/panels/figures-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 7,550,616
+crates/agentero-core/src/features/paper/import/alias.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1,45-50
+crates/agentero-core/src/features/sync/agentero.rs
+  s_3a21d9da865994::t_ff3754008d6f82 8-11,16,18,37-39,46-59,172,177,184,240-454,496,549-569,576,584-593,648-930
+src/components/library/library-selection-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 15,23,35-36,49-56,106,130-133,140
+src/lib/platform/storage-registry.ts
+  s_3a21d9da865994::t_ff3754008d6f82 64-65
+src/components/shell/sidebar-changes-list.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 104,115,140,177,195,199,259,261,305
+src/components/settings/translate-base-url-input.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 9-14,49-50,56,60-90,92-104
+src/components/editor/nodes/block/html-node.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,135,153
+src/components/viewer/pdf/chrome/pdf-reflow-retry-button.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,17
+crates/agentero-core/src/features/paper/analyze/refs/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 622,642-678,683-684,686,699-700,714-724,900-905,935-951,955-959
+src/i18n/locales/en/viewer.json
+  s_3a21d9da865994::t_ff3754008d6f82 127,243,303
+src/lib/jobs/tasks.ts
+  s_3a21d9da865994::t_ff3754008d6f82 23,267,269-271,304,312-315,498-500,502-505
+crates/agentero-core/src/network.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-36,38-39,41-47,50,52-98,100-101,103,106-110,114-138,142-180,183-186,189-191,194-199
+crates/agentero-core/src/features/paper/analyze/layout/hosted/llamaparse.rs
+  s_3a21d9da865994::t_ff3754008d6f82 33-34,165-166,168-173,182,188-189,209,242-243,248,288-289,294,365,375-376,398,406-416,421,443-447,456-459,478-493,1381,1695,1698-1703
+  s_3a21d9da865994::t_070a593b4adab8 1704
+crates/agentero-mcp/Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 3
+src/lib/workspace/persistence.ts
+  s_3a21d9da865994::t_ff3754008d6f82 166,301,555-561,600
+src/generated/bindings.ts
+  s_3a21d9da865994::t_ff3754008d6f82 88,96,134-138,156-158,160,392-394,396,398-399,401,428-430,465,854,1763,1819-1820,1822,2599-2605,2905-2906,2915-2916,3038-3041,3233,3235-3239,3256,3258-3283,3288-3290,3292,3295-3296,3320,4010-4027,4206-4207,4209-4210,4212-4224,4227-4239,4242,4244-4247,4250-4253,4256-4257,4259-4267,4468-4472,4937,5315-5330,5701-5709,5711-5712,5766-5778,5794-5806,6078-6079,6084-6085,6095,6100-6101,6111,6310-6321,6405-6408,7545,7828,7831,7843,8440-8453,8800-8810,8885-8895,9165,9185-9189,9209-9213,9666,10593-10638,10941-10942
+src/components/writing/writing-pdf-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 11,14,32,65,98-99,105-106,109-111,340,403,470-502,539
+docs/content/docs/usage/workspace/tabs.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 8
+cli/src/commands/doctor.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-4,6,9-12,16-42,44,46-58,60,62-74,77,79-84
+src/components/settings/panes/agent/agent-embedding-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,132,136,187
+crates/agentero-agent/src/registry/lifecycle.rs
+  s_3a21d9da865994::t_ff3754008d6f82 95,216-225,277,384,421-427,524-528,530,532-533,536,743,869,901,1024-1025,1046,1076-1077,1100,1192,1577-1620
+crates/agentero-core/src/features/sync/store.rs
+  s_3a21d9da865994::t_ff3754008d6f82 374-436,449,472-488,507-508,515,522-523,534-545,553-554,562-563,573,584-592,706,758-837
+crates/agentero-core/src/features/evidence/read.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1320,1333-1334
+test/workspace-viewer-modes.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 117
+crates/agentero-agent/src/doctor.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1064-1065
+crates/agentero-mcp/src/protocol_tests.rs
+  s_3a21d9da865994::t_ff3754008d6f82 52,61,69,72
+src/lib/doctor/node-guidance.ts
+  s_3a21d9da865994::t_ff3754008d6f82 12
+docs/content/docs/usage/notes-and-tables/evidence.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 24
+src/components/settings/panes/general/connector-settings-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,159
+README.en.md
+  s_3a21d9da865994::t_ff3754008d6f82 6,28
+src/lib/paper/api.ts
+  s_3a21d9da865994::t_ff3754008d6f82 360-361
+src/hooks/use-overlay-registration.ts
+  s_3a21d9da865994::t_ff3754008d6f82 5,22-23,26,35-36,38
+src/components/editor/overlays/frontmatter-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 7,229
+src/lib/pdf/layout/headless-translate.ts
+  s_3a21d9da865994::t_ff3754008d6f82 40,46,49-53,113-114,162,237-241,243-248,294-321,334,340-359,372-441
+src/lib/settings/defaults.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2,197
+crates/agentero-core/src/features/pdf/render.rs
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,8,36-61,73-94,96-105,107-138,148-239,241,245-248,319,331-348,353
+src/components/settings/panes/account-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 78-79,119,152,191,205-206,233,308,315-316
+crates/agentero-core/src/features/vault/files.rs
+  s_3a21d9da865994::t_ff3754008d6f82 567,630
+docs/content/docs/usage/writing/compile.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 21-22
+src/components/shared/pill.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 7-8,11,28,67,69,72,74-76
+src/lib/writing/citation-audit.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2-13,16-117,120-126,129-148,151-164,166-180,183-189,192-198,200-210,212-215,217,219-229,231,233-239,241-271,273-308,310,312-441,443,445-452,454-456,458-459,461-498,500-504,507,509-588,590-591,593-640,642-654
+.github/PULL_REQUEST_TEMPLATE.md
+  s_3a21d9da865994::t_ff3754008d6f82 28,31-33
+crates/agentero-agent/src/acp/updates.rs
+  s_3a21d9da865994::t_ff3754008d6f82 679,2123,2229,2238,2253,2270
+src/components/editor/markdown-editor.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 164-165,272,1020,1112-1113
+src/components/settings/panes/agent/use-agent-uninstall.ts
+  s_3a21d9da865994::t_ff3754008d6f82 98
+src/components/ui/input.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 11
+crates/agentero-core/src/features/paper/analyze/body_engines/paddle.rs
+  s_3a21d9da865994::t_ff3754008d6f82 4,44,55,62,71,73-85,88-89,92-115,118-163,166
+src/lib/pdf/layout/index.ts
+  s_3a21d9da865994::t_ff3754008d6f82 140,142,146-147
+src/components/viewer/html-viewer.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,216
+templates/vault/.agents/skills/paper-reader/SKILL.md
+  s_3a21d9da865994::t_ff3754008d6f82 3,15
+src/components/writing/writing-sync-form.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,90
+test/file-tree-model.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 119,165
+src/components/shell/sidebar-browser-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 7,327
+src/components/dialogs/external-rename-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,109,159
+src/components/sidebar/file-tree/hooks/use-tree-reveal.ts
+  s_3a21d9da865994::t_ff3754008d6f82 6-13,24,161-163,172-174,180,225,227
+docs/content/docs/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 25,35,48,51,53-54,59
+src/components/onboarding/theme-mode-switch.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,31-46
+src/components/viewer/pdf/cards/ask-popover.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4-7,11,356,398,400,416,422
+src/components/settings/settings-layout.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,13,17,33,38,91
+src/lib/agent/chat-state.ts
+  s_3a21d9da865994::t_ff3754008d6f82 441
+src-tauri/src/features/pdf/ocr.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-3,5,8-15,17-34
+src/components/settings/panes/sync/mirror-section.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 73-173,176-259,261-264
+src/components/workspace/dock-workspace.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 157
+src/components/agent/agent-session-header.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 20,24,360,384
+crates/agentero-remote/src/catalog_mirror.rs
+  s_3a21d9da865994::t_ff3754008d6f82 122-127
+src/i18n/locales/zh-CN/viewer.json
+  s_3a21d9da865994::t_ff3754008d6f82 127,243,300
+src/lib/pdf/layout/translation-observer.ts
+  s_3a21d9da865994::t_ff3754008d6f82 20,27,67,118,124-132,134-138,188-194,196-198,202,351-353,355-360,385,424
+crates/agentero-agent/src/session/run.rs
+  s_3a21d9da865994::t_ff3754008d6f82 21-23,27,163-168,448-458,460-471,478-482,569,1354-1359
+src/components/viewer/pdf/chrome/pdf-translate-partial-button.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 41,86,207,218-223,225-229,259,360
+src/components/dialogs/zotero-sync-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1-6,180,217-223,242,287,333-334,374
+src-tauri/Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 3
+templates/vault/.agents/skills/paper-html-explainer/SKILL.md
+  s_3a21d9da865994::t_ff3754008d6f82 3,22,40-41
+src/components/shell/window-header.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 14
+src/lib/math/markdown.ts
+  s_3a21d9da865994::t_ff3754008d6f82 39
+src/components/settings/panes/activity-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 12,103,110,121,130,150,172-173,180,186,192-196,200,233,243,249,263,267,271,274,279-282
+src/components/dialogs/skill-import-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,151,153-154,173,198
+src/components/agent/rendering/terminal-tool.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,57
+src/components/viewer/pdf/reader/bilingual-reader.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,173,582-583
+src/lib/pdf/selection-appearance.ts
+  s_3a21d9da865994::t_ff3754008d6f82 11,319-321,327-330,385-387,454-456
+src/components/library/library-columns.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6-11,153,168,175,193-194,213,215-216,259,296
+src/lib/settings/types.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2,370
+src/lib/plaza/arxiv-categories.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1
+crates/agentero-remote/src/trash_bridge.rs
+  s_3a21d9da865994::t_ff3754008d6f82 139,142
+src-tauri/src/features/jobs/tests.rs
+  s_3a21d9da865994::t_ff3754008d6f82 669,671,678-680,690-693,699,701-709
+src/i18n/index.ts
+  s_3a21d9da865994::t_ff3754008d6f82 7,23,44,62
+src/components/sidebar/file-tree/file-tree-primitives.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,139,151,373,510,512,687
+cli/src/error.rs
+  s_3a21d9da865994::t_ff3754008d6f82 73-74
+docs/content/docs/usage/import-papers/papers-folder.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 26
+src/components/sidebar/file-tree/tree-rows-viewport.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,145
+crates/agentero-mcp/src/interface.rs
+  s_3a21d9da865994::t_ff3754008d6f82 118,213-229
+src/components/settings/activity/activity-charts.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,131,144,182,190,217,228-237,273,309,330,397
+src/i18n/locales/en/settings.json
+  s_3a21d9da865994::t_ff3754008d6f82 100,102,326-337,551,554,595-596,807,886-898,932-934,1037-1052,1078-1079,1186-1191,1255
+src/components/mobile/mobile-pairing.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,10,93-102,189-191
+  s_3a21d9da865994::t_0308f15e779551 192
+src/components/viewer/panels/references-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,5-6,23,25-28,39-40,43-44,46,79-207,209-210,218,268,290-296,300-318,328,346,362,370,381,385-386,395-417
+crates/agentero-core/src/ops/execute/registry.rs
+  s_3a21d9da865994::t_ff3754008d6f82 29
+test/task-progress.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1,3-31,33-43,46-50,53-59,61-73,75-77,79-90
+crates/agentero-core/src/features/evidence/access.rs
+  s_3a21d9da865994::t_ff3754008d6f82 20,176-187
+  s_3a21d9da865994::t_a24ddce5b88782 188
+docs/content/docs/usage/notes-and-tables/meta.json
+  s_3a21d9da865994::t_ff3754008d6f82 2,5
+pnpm-workspace.yaml
+  s_3a21d9da865994::t_ff3754008d6f82 26-27,40-42,44
+src/components/agent/agent-composer.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 218,270,566,571,575,734,770,774
+src/lib/translate/resolve-agent.ts
+  s_3a21d9da865994::t_ff3754008d6f82 63
+src/lib/core/plain-title.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2-4,144-145,187-192
+src/lib/agent/selection-chat-store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 33-34,52,57
+templates/vault/.agents/skills/paper-reader/author-lookup.md
+  s_3a21d9da865994::t_ff3754008d6f82 13
+src/lib/workspace/actions/citation-actions.ts
+  s_3a21d9da865994::t_ff3754008d6f82 15-27,41-45,258-323,442-445,489-492
+  s_3a21d9da865994::t_e58ee271fb1f36 493
+src/components/mobile/mobile-reader-controls.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 29,33,161,173,225-233
+src-tauri/src/features/system/network/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 2
+src/components/agent/hooks/use-agent-send.ts
+  s_3a21d9da865994::t_ff3754008d6f82 106
+src/components/editor/markdown-export-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,178
+src/components/settings/panes/agent/instructions-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 17,38-45,47-178,237,250,253,259-274,276-278,280-288,292,334,339-342
+src/components/ui/card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,6-21,25,27-28,33-34,45
+src/components/viewer/pdf/chrome/bookmark-edit-tree.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,211
+src/components/dialogs/paper-search-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,84,107,109-110,123,151
+crates/agentero-core/src/features/pdf/layout_region.rs
+  s_3a21d9da865994::t_ff3754008d6f82 318-320
+src/components/viewer/pdf/chrome/pdf-bottom-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 10,14,40,109-123,230,240-241,247
+src/components/viewer/pdf/hooks/use-plain-pdf-writing-selection.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-11,13-26,29-34,36-41,43-96,98-99,101-108,110
+src/lib/settings/highlight-palette.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-7,9,11,13-17
+src/components/graph/graph.css
+  s_3a21d9da865994::t_ff3754008d6f82 1
+test/tabs.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 108
+src/components/onboarding/choice-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 29,31,33-34
+src/components/sidebar/tree-create-actions.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1
+src-tauri/src/features/jobs/types.rs
+  s_3a21d9da865994::t_ff3754008d6f82 371,504,509-512
+crates/agentero-core/src/features/compile/project.rs
+  s_3a21d9da865994::t_ff3754008d6f82 12,69-73,77-78,81,106-112,114-126,135-153,176-178,189-190,241-258
+  s_3a21d9da865994::t_8c362cc9a17024 259
+crates/agentero-agent/src/registry/store.rs
+  s_3a21d9da865994::t_ff3754008d6f82 4-6,36,56-63,158-160,578,722-747,757-761,763,791,934,1089-1092,1094,1204,1206-1207,1252,1256,1262
+src/components/agent/annotation-snapshot-cards.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 30
+crates/agentero-core/src/paths.rs
+  s_3a21d9da865994::t_ff3754008d6f82 8
+crates/agentero-core/src/features/paper/analyze/layout/hosted/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 20-138,302-305,335-361
+src/components/shell/title-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 151,168
+src/components/graph/graph-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 430,535
+src/lib/agent/selection-store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 31
+src/lib/paper/reader.ts
+  s_3a21d9da865994::t_ff3754008d6f82 21,64,96,156,237,246
+crates/agentero-core/src/features/sync/engine.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1121-1124,1126-1140,1204-1210,1223-1231,1329,1604-1606,1608-1609,1611-1617,1620-1622,2057-2263,2345
+src/components/settings/panes/experimental-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,188,223,255,326-329,345,415
+crates/agentero-core/src/features/pdf/layout_images.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,4-5,7-12,14-15,17-24,26,28-42,44,46-66,68-80,82-91,94,97-104,107-127,129-145,147-153,155-159,161-163,167-188,190-203,205-218,221-225,228-233,235-242,244-252,254-263,265-268,270-274,278-280,282,285-309,311-314,316-318,320-322,324-342,344-345,347-363,366-373,375-399,402-405,409-416,419-429,431-440,446,449-460,464-473,475-494,496-506,508-513,515-526,528-532,534-543,545-554
+crates/agentero-core/src/features/paper/analyze/parse/scan/projection.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-3,5-10,12-71,73-81,84-118,123-128,130,133-134,136-162,168-174,176-182,184-185,187-190
+src/components/library/card-back-inspector.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,5-9,11-15,17-28,30,32-43,47-68,70-71,73-75,77,79-96,98,100-103,110-112,114-118,120-136,138-143
+crates/agentero-core/src/features/paper/zotero/sync/push.rs
+  s_3a21d9da865994::t_ff3754008d6f82 8-9,12-15,19,40,45-47,76,105-113,132,137-143,148-150,159-181,184-207,209-233,246-258,284-302,358,360-362,364,368-374,377-395,397,400,404-456,463,466-468,481-497,509,517-519,527-528,534-536,551,576,580,621,650,672,684-794
+  s_3a21d9da865994::t_dc1e09f11e74ec 795
+src/components/agent/zen/agent-history-sidebar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 20,292,623,690,865,893,1550,1575,1630-1631,1655,1743,1831
+src/components/viewer/pdf/hooks/use-pdf-layout-translate.ts
+  s_3a21d9da865994::t_ff3754008d6f82 11-12,28,35-36,48-51,131-132,152-155,222-228,271-272,332-345,447-451,453,513-516,520-521,526,531-538,571,601-611,637-639,641-644,649-652,670,677,698,701-712,753-798,824-838,849,1044-1052,1066-1098,1415-1430,1447,1458,1473-1478
+test/matched-record-bibtex.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 6,16,24,38-39,42,46-47,49-70,80,84,92,97-102,105,111,125-138,140-142
+crates/agentero-core/tests/citation_eval.rs
+  s_3a21d9da865994::t_ff3754008d6f82 29,321,325-353,389,393,418-419,429,452,454,464-465
+src/components/shared/empty-state.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4-16,19-24,26-32,35-36,38-39,43-87
+src/lib/tex/source.ts
+  s_3a21d9da865994::t_ff3754008d6f82 171-330
+src/lib/workspace/tabs/notes-split.ts
+  s_3a21d9da865994::t_ff3754008d6f82 349
+cli/tests/cli_writing_sync.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1,3-5,8,10-11,14-22,25-38,40,43-48,50-52,54-69,71-98,100-121,123-124,126-130,132-147,149-165,167-168,170-177,179-190,192-197,199-209,211-226,228-246,248-266,268-289,291-295,297-313
+src/components/viewer/text-editor-toolbar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,30-36,44,48,95-123,154
+src/components/viewer/citation-import-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,314
+test/agent-surface.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 40-41,74
+templates/vault/.agents/skills/agentero-cli/SKILL.md
+  s_3a21d9da865994::t_ff3754008d6f82 3-4,25-26,28,46
+src/components/agent/session-telemetry-popover.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 89,177,470,477,485,523
+src/components/writing/audit/citation-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6-7,9,11,18,20-21,23,37,40-43,45,49-50,53,114,134,138,147,153,158,164,173-174,176,180,188-190,196,198,203-207,216-218,223-225,227,231-238,257,263-265,275-276,281,297,307,309-310,317,319,322-323,327,329,331,341,343,347,358,360,366,374-375,377,386,397-427,433,442,449,458-463,470,474,489,491,495,497,502,504,508,510,512,518,522,524-525,543-559,563,567-568,570,573,575-591,600,602,614,620
+src/lib/paper/venue-info.ts
+  s_3a21d9da865994::t_ff3754008d6f82 128-130
+docs/content/docs/usage/advanced/meta.json
+  s_3a21d9da865994::t_ff3754008d6f82 5
+src/components/settings/desktop-apps-rows.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,89,158
+src/components/writing/writing-cloud-build.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,317
+src/components/settings/panes/general/easy-scholar-settings-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1-9,26,32,53,55,88-96,149,152-158,163,192,199,201,205
+crates/agentero-core/src/features/compile/root.rs
+  s_3a21d9da865994::t_ff3754008d6f82 93
+docs/content/docs/usage/library/columns.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 3,8-18,32
+src/components/agent/elements/reasoning.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,122
+src/components/mobile/mobile-library-page.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,293
+docs/content/docs/usage/notes-and-tables/syntax.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 29-34
+src/components/shared/range-slider.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3,7-140,143-144,146-152,154-224
+src/components/settings/settings-content.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 175,483,529,550,580,583-584,618,631
+src/components/plaza/plaza-arxiv-rec-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 20,27,54-57,80,314,319,364,366,387,389,400,423,439-448,453-457,460,466-501,505-509,513-515,554-555,557,562-622,632,666,668
+src/components/viewer/pdf/plain-pdf-viewer.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 85,395-400
+src/lib/agent/api.ts
+  s_3a21d9da865994::t_ff3754008d6f82 49,554-558
+src/components/viewer/pdf/chrome/pdf-translate-stale-button.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,6-10,12-27,29-51,53
+src/lib/pdf/layout/layout-index.ts
+  s_3a21d9da865994::t_ff3754008d6f82 59-60,262,293
+src/components/sidebar/file-tree/hooks/use-tree-selection.ts
+  s_3a21d9da865994::t_ff3754008d6f82 296-300
+src/components/plaza/plaza-huggingface-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 15,32,103-109,168-180,232,240-253,261,265,272,292-295,452,541,612,615,617-620,623-632,634-642,644-646,648,650-651,653-661,663,665-675,686,694-719,738-882,910-916,919-932,940,944-948
+src-tauri/src/features/writing/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,6
+src/components/library/hooks/use-library-card-drag.ts
+  s_3a21d9da865994::t_ff3754008d6f82 12,14-17,61-95,104,111,120-121,130,141-142,148-199,221-229,233-237,239,335
+src-tauri/src/features/markdown/wiki/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1
+src/components/shell/shortcut-peek-provider.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 25,207
+src/components/agent/subagent-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 12-13,39,41,109,116,120,165,170,176,186,272,293
+src/components/agent/composer/composer-add-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 24,75,87,217-219,247,279-280,404-405,663-664
+src/components/viewer/texlive/tex-live-viewer.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,871
+src/components/ui/sonner.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2-6,26-30,37
+test/tex-authoring.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 2
+src/components/mobile/mobile-sidebar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 15,49-59,84-87
+src/components/onboarding/steps/translate-step.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 250
+crates/agentero-core/src/features/paper/zotero/sync/pull.rs
+  s_3a21d9da865994::t_ff3754008d6f82 17,158,314-357
+  s_3a21d9da865994::t_1f987441a52186 358
+src/components/agent/composer/prompt-input.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 7,675,680,682
+src/components/viewer/pdf/layers/translation-spinner.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,19
+crates/agentero-core/src/features/paper/analyze/parse/scan.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-5,7,9-13,15-25,28-29,32-37,40-62,65-73,77-78,81-86,88-108,112-145,147,149-168,171-172,176-188,192-193,195,197-206,211-218,220-230,232-235,237-243,245-253,255-302,304-306
+src/components/editor/overlays/slash-command-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,69
+src-tauri/ios-project.yml
+  s_3a21d9da865994::t_ff3754008d6f82 58-59
+src/components/viewer/pdf/cards/crossref-preview.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,188
+src/lib/workspace/tabs/model.ts
+  s_3a21d9da865994::t_ff3754008d6f82 27,216,227,238,259-260
+crates/agentero-core/src/features/settings/normalize.rs
+  s_3a21d9da865994::t_ff3754008d6f82 617-620
+  s_3a21d9da865994::t_eebd1b54e4ec05 621
+test/context-path-icon.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1,76-77
+src/components/writing/tex-project-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,15-16,44-50,97-98,102-107,113,117-128,134
+crates/agentero-core/src/ops/execute/catalog.rs
+  s_3a21d9da865994::t_ff3754008d6f82 143,159-173,202-204,206-208,213-218,224-341
+  s_3a21d9da865994::t_11e43a0216c549 342
+src/components/agent/agent-logo.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,21,42,123-124,359-381
+  s_3a21d9da865994::t_6578e5c95369f1 382-385
+src/components/editor/nodes/block/equation-node.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,321,412,505
+src/lib/shell/overlay-stack.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10-30,32,34-39,46-47,81,85,87-97,107-110,115-119
+src/lib/sync/api.ts
+  s_3a21d9da865994::t_ff3754008d6f82 27-28,44-47,145-146,161-167,179,210-214,235
+src/i18n/locales/zh-CN/mobile.json
+  s_3a21d9da865994::t_ff3754008d6f82 259,262,265
+crates/agentero-agent/src/hosted_turn.rs
+  s_3a21d9da865994::t_ff3754008d6f82 261
+src/components/viewer/pdf/chrome/pdf-translate-progress.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,7,16-17,46-47,78-85,96-144
+src/lib/pdf/layout/comparison-translations-store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 41-46,60-62
+src/components/agent/composer/composer-drop-target.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 24,29,34,37-38,120-149,157,163-170
+src/components/mobile/mobile-sheet.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,5,7,13-17,28,36-39,41-55
+crates/agentero-core/src/features/sync/webdav.rs
+  s_3a21d9da865994::t_ff3754008d6f82 13-16,38-40,76,81-90,194,199,318-328,331,333,340,404-410,454,462-471
+crates/agentero-core/src/features/sync/snapshot.rs
+  s_3a21d9da865994::t_ff3754008d6f82 80-83,87-89,96,102-103,108-110,112,130,154,366,368-370,378-379,446,452,455-457,460,466
+test/library-create-property-dialog.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 7,10-12,19,27,48,58-67,79,85,89,92-95,101-160,162-180,184,186,188
+crates/agentero-core/src/features/pdf/layout_sidebar.rs
+  s_3a21d9da865994::t_ff3754008d6f82 744,751-753,760-764
+crates/agentero-core/src/features/paper/analyze/parse/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 27-29,56-57,531-532,596-603,837-864,933-937,954-961,1138-1144,1147-1148,1152,1156-1174,1176-1203,1210,1454
+src/components/shell/layout-preset-preview.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 642
+cli/src/commands/sync.rs
+  s_3a21d9da865994::t_ff3754008d6f82 46-47,66-67,144,150-159,165,170-185,266-267,271-273,328-330,349-351,449,452,666,674-681
+src/lib/bibtex/parse.ts
+  s_3a21d9da865994::t_ff3754008d6f82 4,7-8,137,145-148,154,177,180,182-183,185-186
+crates/agentero-core/src/features/paper/scholar_api/sources/easy_scholar.rs
+  s_3a21d9da865994::t_ff3754008d6f82 18-20,85-133,137-140,145-147,159-179,181-182,187-195,224-225,234-244,249-263,308,312,462-562
+src/components/agent/agent-config-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,6,65
+src-tauri/src/app/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 200,206-207,332-333,336-339,351-357,364-369
+crates/agentero-core/src/features/settings/tests.rs
+  s_3a21d9da865994::t_ff3754008d6f82 415,1262-1284
+  s_3a21d9da865994::t_fe88320c3d4a4b 1285-1286
+src/lib/jobs/task-label.ts
+  s_3a21d9da865994::t_ff3754008d6f82 29-30,39,41-61,63
+crates/agentero-core/src/features/pdf/layout_analyze/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 381-387
+crates/agentero-core/src/features/paper/import/page_snapshot.rs
+  s_3a21d9da865994::t_ff3754008d6f82 24
+test/pdf-headless-translate.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 91-103,196-223,225-233,240-245,247-250,252-286
+cli/tests/cli_mvp.rs
+  s_3a21d9da865994::t_ff3754008d6f82 152
+src/components/library/library-paper-row.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 93-96
+templates/vault/AGENTS.md
+  s_3a21d9da865994::t_ff3754008d6f82 2,13,35
+docs/content/docs/usage/library/batch.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 16
+crates/agentero-core/Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 5,42,56-58,87
+src/components/settings/panes/general/mcp-settings-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 162,172,375,383,415,423,433,444
+src/components/workspace/workspace-paper-drag.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 281
+docs/content/docs/usage/workspace/search.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 10
+src/lib/sync/sync-config-controller.ts
+  s_3a21d9da865994::t_ff3754008d6f82 61,67-69
+docs/content/docs/usage/agents/multi-paper.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 32
+docs/content/docs/usage/getting-started/first-vault.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 7,27,36
+src/components/agent/hooks/use-plaza-mention-source.ts
+  s_3a21d9da865994::t_ff3754008d6f82 3,58,78
+src/lib/workspace/agent/turn-submit.ts
+  s_3a21d9da865994::t_ff3754008d6f82 816,822,878,888
+src/components/settings/panes/agent/agent-catalog-rows.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4-5,63,74,87,101,127,136,155-156,167,289,310,350,357-369,374,389,404-405,409,429,494,535,553,566,649
+docs/content/docs/usage/workspace/browser.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 16
+src/components/ui/popover.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 33
+docs/content/docs/usage/discovery/arxiv-daily.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3
+test/context-request.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 61,68
+src/components/settings/panes/agent-catalog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,29-32,34,47
+src/components/shell/update-indicator.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 90-91
+src/components/sidebar/file-tree/tree-rows.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 9,190,207,325,439,450,471,642-648
+crates/agentero-core/src/features/writing/audit/structure.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1,3-8,11-12,14,17,19,21-43,46-71,73-80,83-84,86-87,89-100,102-105,107-138,141-142,145-149,153-163,165-172,177,180-194,199,202-213,216,219-225,228-231,234-238,241-246,248-249,251-253,255-259,262-281,284-293,295-300,302-303,306,309-328,330-333,336-367,369-388,390-397,401-403,405-410,412-437,442-444,446-450,454-457,459-480,485-490,494-512,517-518,521-533,535-540,542-545,548-625,628-636,638,641-645,648-664,667,670,673-679,681-687,690,693-701,703-704,707-709,712-715,717-720,722-724,726-732,735,739-748,750-754,756-761,763-765,770,773-785,787,790-797,800-808,811-816,818-820,822-834,836,844-861,865-866,868-880,882-885,887-892,894-896,898-912,916-924,928-931
+crates/agentero-core/src/features/paper/analyze/body_engines/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 68,70,174
+crates/agentero-core/src/features/paper/analyze/layout/hosted/openai_compatible.rs
+  s_3a21d9da865994::t_ff3754008d6f82 14-15,19-93,146-149,152,161-178
+  s_3a21d9da865994::t_6506c042fcd234 179
+src/components/markdown/math-copy.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,72,76
+src/components/agent/elements/plan.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,176,178,180
+.github/workflows/merge-conflicts.yml
+  s_3a21d9da865994::t_ff3754008d6f82 1,3-9,11-12,14-31,33-45,47-72
+src/components/shell/vault-welcome.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 54,155,203-204,209,222
+src/components/mobile/mobile-reader-page.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 18,23-24,37,58,75-80,104,127,158-166,187,203,404
+src/components/agent/hooks/use-swarm-chat-bridge.ts
+  s_3a21d9da865994::t_ff3754008d6f82 561
+src/components/sidebar/file-tree/tree-helpers.ts
+  s_3a21d9da865994::t_ff3754008d6f82 41,178-179
+src/components/ui/hover-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 33
+src/components/library/custom-property-dialogs.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,14-20,24,30,48-49,59,62-63,66-90,93,96-104,111,124,126,130-131,145,160-225,230,233,236,257-259
+  s_3a21d9da865994::t_b884774e0e3cce 260
+src/components/viewer/pdf/chrome/pdf-translate-meter.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,78,93-94,109-114
+src-tauri/tauri.conf.json
+  s_3a21d9da865994::t_ff3754008d6f82 4
+test/file-tree-inputs.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 17,26
+cli/src/interface.rs
+  s_3a21d9da865994::t_ff3754008d6f82 62,88,97-100
+crates/agentero-remote/src/session.rs
+  s_3a21d9da865994::t_ff3754008d6f82 497
+docs/content/docs/usage/vault/sync.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 28-29,44-46
+  s_3a21d9da865994::t_cbd3530dfee0e8 47
+src/components/plaza/plaza-web-frame.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 19,388,394,399,409,414,424,430,446,451,462,477,482,492,498
+src/i18n/locales/en/sidebar.json
+  s_3a21d9da865994::t_ff3754008d6f82 9-13,200-201,231-240,305,308,338-339,449-458,539,542,603-605,695,715-716,809,812
+docs/content/docs/usage/advanced/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 3
+src/lib/pdf/layout/layout-translate.ts
+  s_3a21d9da865994::t_ff3754008d6f82 192-199,319-326,332,337-347,430,455-460,508,513
+test/agent-plaza-mention.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 32-34,52,54,56,65,68,73,76,87,89,100,118,126,136,141,165,167,171,178-179,283,286
+src/components/settings/capabilities.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,47,53,134,162,190-191,194
+src/components/settings/panes/general/easy-scholar-ranks-picker.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2-8,10-20,22,24-40,42-50,55,59,62-246,249-269,271-301,303-308,310-347,349,351-368
+src/lib/paper/file-change.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-13
+crates/agentero-remote/Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 3
+Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 2,12-13
+docs/content/docs/usage/discovery/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 3,6,14,19
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1-3,166,168,193,211,330-349,410,490,544,563,596,618-652,1409-1410,2206-2207,2402-2411
+crates/agentero-core/src/features/sync/s3.rs
+  s_3a21d9da865994::t_ff3754008d6f82 8-17,22-26,29,33-265,269-273,285-290,321-332,334,337,346-349,353-375,378,394,420,485,550,558-575,578-812,814,816-858,860-867,869-870,880-907,937,956-958,974,993-1014,1021-1075,1077-1078,1177-1182,1209-2209
+src/components/sidebar/paper-info-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 24
+src/components/settings/panes/remote-access-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,17,19,21-28,66,76,88-94,103,181-188,229-231,238,254-285,309-344,350,380-426,447,449
+src/lib/agent/prefetch-catalog.ts
+  s_3a21d9da865994::t_ff3754008d6f82 41
+src/lib/pdf/layout/enqueue-paper-layout.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10,16,61-65,67-76,78-93
+crates/agentero-core/src/features/settings/schema.rs
+  s_3a21d9da865994::t_ff3754008d6f82 15-18,71,612-623,633-635,747-752,754-755,757-778,781,921-922
+  s_3a21d9da865994::t_0bb79dc59ed611 923
+src/components/mobile/mobile-agent-history.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 136-139
+cli/Cargo.toml
+  s_3a21d9da865994::t_ff3754008d6f82 3,18-19
+src/components/editor/toolbar/responsive-toolbar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3,179,198,259
+src/i18n/locales/en/app.json
+  s_3a21d9da865994::t_ff3754008d6f82 205,217,256,359
+crates/agentero-core/src/features/evidence/search.rs
+  s_3a21d9da865994::t_ff3754008d6f82 2,12,163
+src/lib/plaza/sources.ts
+  s_3a21d9da865994::t_ff3754008d6f82 39
+crates/agentero-core/src/features/paper/scholar_api/client.rs
+  s_3a21d9da865994::t_ff3754008d6f82 7,9,12,17-174,237-240,252-254,256-260,268,286-287,289,292-293,303,312-313,315,318-319,329,333-336,338,342-349,360-368,526-566
+src/lib/vault/store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 37
+src-tauri/src/features/paper/catalog/commands.rs
+  s_3a21d9da865994::t_ff3754008d6f82 146,903-923,934-936,943-961
+cli/src/dispatch.rs
+  s_3a21d9da865994::t_ff3754008d6f82 2,86-101,173-174,184-188,196-197,199,224-225,240-249,263-266,277,335-358
+  s_3a21d9da865994::t_bb14457e0201a5 359-360
+crates/agentero-core/src/usage/schema.rs
+  s_3a21d9da865994::t_ff3754008d6f82 13-14,96,100-108,122-127,219-223
+crates/agentero-core/src/features/writing/audit/source.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,4-7,9-10,13-40,43-84,86-92,95-164,167-169,172-175,178-182,185-197,199-206,209-216,219-232,234-240,242-248,252-281,283-306,309-326,328-333,335-336,341-347,350,352-379,381-386,389-390,393-394,397-402,404-407,409-420,423,434-488,490-499,502-531
+crates/agentero-agent/src/acp/client.rs
+  s_3a21d9da865994::t_ff3754008d6f82 220-232,255,851-884
+  s_3a21d9da865994::t_ee8a3cd9ff507a 885-886
+src/components/settings/panes/translate-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 22,583-610,612,614-615,617-626,628-649,871,967,972-999,1001-1050,1052-1071
+test/sync-user-agent-settings.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 8,12-16,18-30,32-41,43-53,56-59,61-76,78-81,84-117
+src/components/agent/pi-project-trust-notice.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,67
+src/components/library/tag-color-palette.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 44
+src/components/sidebar/vault-sidebar-header.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 10-11,403,450,524-527,529,554-557,559,591
+src-tauri/src/core/vault_session.rs
+  s_3a21d9da865994::t_ff3754008d6f82 202
+src/components/settings/panes/appearance-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 12,30,55-58,210,224,241-243,245,249,263,275,279,291,329,336,373,378,438,444,451,463,469,476,490,496,503
+test/pdf-layout-remote-lifecycle.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 22-24,47-51,60,63,72,96,120,125,140-236
+crates/agentero-core/src/install_dirs.rs
+  s_3a21d9da865994::t_ff3754008d6f82 38-39
+src/components/settings/panes/agent-uninstall-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,153,169
+templates/vault/.agents/skills/README.md
+  s_3a21d9da865994::t_ff3754008d6f82 35
+src/components/agent/rendering/code-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,127-132
+crates/agentero-core/src/features/pdf/ocr_index.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,4-26,29-57,59-64,67-73,75-79,81-85,87,91-123,125-141,143-175,178-181,184,187,190-196,198-218,220-229,231-237,240
+src/components/agent/use-agent-panel.ts
+  s_3a21d9da865994::t_ff3754008d6f82 320-321,871
+src/components/settings/settings-search.ts
+  s_3a21d9da865994::t_ff3754008d6f82 192-198
+src/components/shared/floating-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6-9,12,47,49,64,77
+docs/content/docs/usage/help/agent.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 8,11,14,16,20
+src/lib/paper/library-store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 9,252-269
+  s_3a21d9da865994::t_8dfe4912754129 270-271
+test/pdf-layout-text-walk.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 82-100
+src/components/library/citing-scan-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,141,187,189
+test/paper-file-change.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,4-9,11-15,17-21,23-28
+src/components/agent/zen/zen-session-list.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,96
+src/components/dialogs/alphaxiv-import-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 216,470-471,479-480,527,550,552,564,575,582,593
+src/components/editor/nodes/block/callout-node.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 5,7,74,89
+src/components/mobile/mobile-app.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,4,31,35,42,192-206,221,362,390
+src/components/mobile/mobile.css
+  s_3a21d9da865994::t_ff3754008d6f82 1-2,31,51-53,61,72,96
+src/components/onboarding/steps/proxy-step.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,15,159,171
+src/components/ui/tooltip.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 48,55
+crates/agentero-core/src/features/paper/analyze/refs/bib.rs
+  s_3a21d9da865994::t_ff3754008d6f82 17,38-44,77,90-113,162-167,219-220,222-241,257
+cli/src/main.rs
+  s_3a21d9da865994::t_ff3754008d6f82 444-446,457
+crates/agentero-agent/src/doctor_agents.rs
+  s_3a21d9da865994::t_ff3754008d6f82 10
+src/components/workspace/open-with-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 11,110
+src/hooks/use-host-node-status.ts
+  s_3a21d9da865994::t_ff3754008d6f82 9
+src/lib/paper/citation-extras.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10
+src/lib/tex/outline.ts
+  s_3a21d9da865994::t_ff3754008d6f82 10
+src/lib/workspace/actions/plaza-mention.ts
+  s_3a21d9da865994::t_ff3754008d6f82 9-10
+src/lib/workspace/vault-actions.ts
+  s_3a21d9da865994::t_ff3754008d6f82 115,581,1234
+docs/content/docs/usage/writing/index.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 32
+src/components/writing/writing-problems.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 32-33,59,62-65,116,120-122,125,141-150,437-495
+  s_3a21d9da865994::t_dec69c8da901bc 496-497
+test/file-tree-keyboard.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 25,27-29,33,71,74,76,86,89,91,95,98,102,105,109
+crates/agentero-agent/src/swarm/manager.rs
+  s_3a21d9da865994::t_ff3754008d6f82 6,408,411,417,620-621,791-792,831,855,1315,1538,1542,1544,1552,1558,1585,1593,1597,1625,1677,1684,1689,1696,1699-1700
+docs/content/docs/usage/writing/meta.json
+  s_3a21d9da865994::t_ff3754008d6f82 5
+src/components/workspace/doc-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,24,183,272,489-493,517,523
+src/lib/workspace/navigation.ts
+  s_3a21d9da865994::t_ff3754008d6f82 36
+src-tauri/src/features/paper/import/job_runners.rs
+  s_3a21d9da865994::t_ff3754008d6f82 370,372-374
+test/job-notifications.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 77,85
+src/components/plaza/plaza-ccf-deadlines-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 9-15,17-18,53,88,105,140,157,159-167,182,184-185,188,196,200,217,228,242,264-268,270-282,326,415
+src/components/settings/panes/agent/instruction-preview.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 33-34,168
+test/pdf-layout-translate-lifecycle.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1088,1095,1100-1102,1104,1106,1108-1109,1604-1683
+src/components/settings/panes/agent/agent-personal-prompt-block.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,16-17,21,25-37,39-45
+src/i18n/locales/zh-CN/sidebar.json
+  s_3a21d9da865994::t_ff3754008d6f82 9-13,194,222-231,289,292,322-323,428-437,518,521,582-584,665,680,766,769
+test/agent-catalog.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 85,91,307
+crates/agentero-core/src/features/paper/analyze/layout/hosted/mineru.rs
+  s_3a21d9da865994::t_ff3754008d6f82 33-34,324,326,329-340,958,1032-1033,1038,1041-1046,1048,1107-1111,1229-1236,1296-1297,1337,1445,1470-1471,1474-1479,1485,1502,1507-1512,1517,1520-1525,1527,1578-1587,1594-1599,1602-1607,1619,2194-2197,2235
+src/components/editor/nodes/block/block-drag-preview.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 95
+src/components/sidebar/file-tree/hooks/use-tree-context-menu.ts
+  s_3a21d9da865994::t_ff3754008d6f82 22,34,40,50-54,124-126,158-160,207,211-212,254-294
+  s_3a21d9da865994::t_34051fc924fcf7 295-296
+src/components/ui/skeleton.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 33
+docs/content/docs/usage/writing/citations.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 25-27
+templates/vault/.agents/skills/paper-html-explainer/references/06-figures-and-deep-dive.md
+  s_3a21d9da865994::t_ff3754008d6f82 15-16
+src/components/ui/context-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,31,52,70,81,116,141,147,167,200,210,226
+src/lib/pdf/layout/io.ts
+  s_3a21d9da865994::t_ff3754008d6f82 500-504
+src/components/onboarding/steps/theme-step.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 41-45,49,63,71,75,82-85
+src/components/agent/swarm/swarm-graph-tab.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 51,798-817,948-953,961-963,1683
+src/components/library/library-pdf-drop-surface.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 42-43,47-48
+src/components/writing/audit/audit-summary.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 3-4,7-8,11,14,28,30,77-97,100,104,107,109,111,116,118-119,123,128,133,137,144,152,156,159,164-166,171,179,184,199,202,214,218,226-227,229,232,234,239,248-251,256-259,264-267,272-275,282-283,289,292-293,298,303,309-310,312,316,325,328,333,335,340,348,358,366,371,376,392,402,405,422,427,429,438-439,450
+src/lib/settings/store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 34,48,1051-1064
+src/lib/workspace/agent-rail-surfaces.ts
+  s_3a21d9da865994::t_ff3754008d6f82 9
+src/components/shared/selection-pill.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,77,104-107
+src/components/library/library-table-header.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 15,204,388,488,490,582,584,626
+src/lib/pdf/background-engine.ts
+  s_3a21d9da865994::t_ff3754008d6f82 65-75
+crates/agentero-core/src/features/paper/scholar_api/sources/translator.rs
+  s_3a21d9da865994::t_ff3754008d6f82 10,229-230,292-297,328,332
+crates/agentero-core/src/time.rs
+  s_3a21d9da865994::t_ff3754008d6f82 3
+src/components/agent/hooks/use-agent-panel-context.ts
+  s_3a21d9da865994::t_ff3754008d6f82 74,129
+src/components/library/library-undo-bar.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 6,78,82,102,115
+src/components/dialogs/remote-vault-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,169,178,188,198
+src/lib/pdf/layout/remote-failover.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-5,7-15,17,19-24,26-73
+crates/agentero-core/src/features/paper/discovery/recommend/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 15,249,293,310
+src/hooks/use-writing-citation-audit.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1-4,6-17,19-35,38-44,46-116,118-120,122-123,125-129,132-136,138-139,142,144-146,148-162,164-165,167-170,172-191,193-194,197-201
+crates/agentero-core/src/ops/cli.json
+  s_3a21d9da865994::t_ff3754008d6f82 87,119,949,1098,1101-1170,1452,1888,1890,1892-1895,1898-1899,1901,1909-1910,1912,1915-1918,1921-1923,1926-1928,1931-1935,1938-1945,1947-1949,1952,1955-1962,1965,1968-1971,1974-1975,1978,1981-1983,1986-2001,2004-2006,2008-2009,2012,2014,2016-2022,2025-2032,2034,2037-2039,2042-2043,2045,2048-2091,2094-2096,2099,2101,2104-2106,2109-2124,2127-2128,2130-2142,2145-2147,2150-2152,2154-2157,2160-2164,2167-2170,2173-2175,2178-2179,2181,2184-2188,2191-2207,2210,2212,2214-2217,2220-2222,2225-2227,2230,2232,2234-2235,2245-2246,2250-2252,2255-2257,2260-2261,2264-2265,2268-2271,2274-2277,2280-2308,2310-2313,2316-2317,2320,2322-2326,2329-2330,2333,2336-2340,2344-2345,2348-2351,2354-2355,2357-2359,2362-2364,2367-2373,2376-2377,2380,2383-2384,2386,2389-2391,2394,2396-2397,2399-2401,2404-2405,2407-2430,2432-2435,2438-2440,2443,2445-2449,2452-2454,2471-2473,2476-2482,2485-2486,2488,2491-2493,2496-2500,2503-2505,2508-2510,2513,2515-2519,2522-2523,2526,2529-2531,2534-2536,2539,2541-2545,2548-2549,2552-2553,2556-2558,2561-2563,2566,2568-2572,2575-2576,2578,2580,2583-2585,2588-2590
+src/components/agent/hooks/use-agent-config.ts
+  s_3a21d9da865994::t_ff3754008d6f82 217,223-225
+src/components/ui/input-group.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 16,25,72,74
+src/lib/wiki/store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 124
+crates/agentero-core/src/features/writing/audit/cloud.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1,3-14,17,20-21,23-24,26-28,30-32,34-35,37-38,40,42-46,49-53,56-63,66-81,84-86,89-94,97-101,104,106-107,109-110,112,114,116,119,121-126,129-157,159,161-163,165-171,173-180,182-187,189-267,269-270,272-275,277,280-322,324-325,327-335,337-342,344-378,380-391,393-405,407-412,415-430,434-481,485-487
+crates/agentero-core/src/features/paper/catalog/properties.rs
+  s_3a21d9da865994::t_ff3754008d6f82 17,133-135,139,158-164,171-192,200-238,240-279,281-282,284-308,310-318,331-343,349-358,382-468,470,472-491,937-1197
+src/components/agent/composer/composer-customize-dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 38-40,46,982,1018,1040,1096,1120,1129,1142,1155,1163,1200,1224-1232,1241,1250,1273-1277,1284,1286-1307,1310,1312,1315,1318,1333-1334,1350,1358,1368,1375,1385-1387,1392,1394,1397,1406,1408,1412,1416,1493-1496,1503,1505-1506,1512,1514-1522,1524-1525,1530-1531,1538-1539,1544,1548,1563,1588,1590,1602-1603,1609,1612,1618-1641,1648,1663,1685,1689,1695,1751-1752,1754,1760,1763,1766-1778,1793-1795,1799,1801,1803,1816,1818,1822,1824,1828,1832,1835,1839-1859,1872,1877
+  s_3a21d9da865994::t_b1c37ba9972116 37
+src/components/settings/agent-common-rows.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,239,295,305,324
+crates/agentero-core/src/features/paper/catalog/copy_paper.rs
+  s_3a21d9da865994::t_ff3754008d6f82 104-105,119,121-125
+crates/agentero-core/src/features/sync/scope.rs
+  s_3a21d9da865994::t_ff3754008d6f82 11,21,26-29,86-97
+src/components/ui/dropdown-menu.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,36,60,79,89,121,131,166,191,197,217
+src-tauri/src/features/paper/zotero/sync/commands.rs
+  s_3a21d9da865994::t_ff3754008d6f82 35,39
+src/components/shell/background-tasks-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 9,13,18,142,154,161,187,359,361,394,445,722,733,735-737,745
+test/venue-info.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 65-90,102-107
+cli/src/commands/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 13
+crates/agentero-core/src/features/writing/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 3,5
+crates/agentero-core/src/ops/execute/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 7,282-283,378-381,383
+crates/agentero-core/src/features/writing/audit/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-6,8-9,11-14,16-21,23,25,27,29,31-32,34-89,93-96,98-102,104-105,109-111
+docs/content/docs/usage/read-and-organize/navigation.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 2-3
+src/components/onboarding/steps/network-section.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,83,97-149
+src/components/agent/agent-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1
+src/components/agent/chat-transcript.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4-5,112,292,354,474,1556
+src/components/plaza/plaza-tab-view.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 26
+src/components/settings/provider-card.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,5-21,51,60,82-83,87-89,93-99,101,104-107
+src/components/settings/panes/sync/cloud-vault-section.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 34,58,60,101
+src/components/sidebar/file-tree/tree-inputs.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 165-167,175-177
+src/components/ui/dialog.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 1,40,63,76,109
+src/hooks/use-app-shortcuts.ts
+  s_3a21d9da865994::t_ff3754008d6f82 62-66
+crates/agentero-core/src/features/markdown/wiki/util.rs
+  s_3a21d9da865994::t_ff3754008d6f82 3
+src/components/settings/panes/layout-pane.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 23,46-51,88,92,107,169-175,239,312-377,381,387,389-390,513,539,557,561,563-565,594-598,600,609-617,623,683,687,782-784,829-834,847-876,878-928,1003
+crates/agentero-core/src/features/writing/manifest.rs
+  s_3a21d9da865994::t_ff3754008d6f82 1-3,7,10-16,18-22,25-46,49,51-55,58-66,69-73,76-77,80-90,93-94,97-99,101-103,105,108-130,132-206,208-222,224-244,246-250,252-258,260-264,266-280,282-296,298-337,339-340,342-343,346-355,357,359-361,363-376,378-382,385-413,415-418,420-422,424-468,471-479,482-484,486-493,495-505,511-579,582-621,625-705
+src/components/shell/quick-open.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 4,317,326,331-332,444,458,483,489
+src/lib/paper/tag-namespaces.ts
+  s_3a21d9da865994::t_ff3754008d6f82 46-56
+src/lib/pdf/layout/run-analysis.ts
+  s_3a21d9da865994::t_ff3754008d6f82 42-45,64,91-96,102-103,413-414,417,555-556,565,700,793-803,827-835,837-838,879,883,1014-1042,1044,1051-1057,1061,1089-1095,1133-1134,1142-1226,1229-1230,1232,1246,1254,1267-1268,1290-1291
+  s_3a21d9da865994::t_ae457199055b7c 41
+src/lib/pdf/agent-trace/schema.ts
+  s_3a21d9da865994::t_ff3754008d6f82 247
+src/lib/paper/refs.ts
+  s_3a21d9da865994::t_ff3754008d6f82 75,156-158,160,165-166,169-170
+src/lib/workspace/papers/assets.ts
+  s_3a21d9da865994::t_ff3754008d6f82 13,42,45,49
+src-tauri/src/features/pdf/mod.rs
+  s_3a21d9da865994::t_ff3754008d6f82 17
+src/components/mobile/mobile-inbox.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 304-310
+test/easy-scholar-ranks.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 11,13-22
+src/lib/doctor/install-node.ts
+  s_3a21d9da865994::t_ff3754008d6f82 1,39
+.gitignore
+  s_3a21d9da865994::t_ff3754008d6f82 25
+test/turn-prompt.test.ts
+  s_3a21d9da865994::t_ff3754008d6f82 11
+src/i18n/locales/zh-CN/citationAudit.json
+  s_3a21d9da865994::t_ff3754008d6f82 2-28,30-35,37-56,58-69,71-74,76-104,106-114,116-117
+src/components/sidebar/tree-row-styles.ts
+  s_3a21d9da865994::t_ff3754008d6f82 11,14
+src/lib/pdf/scroll-sync.ts
+  s_3a21d9da865994::t_ff3754008d6f82 21,295-306
+  s_3a21d9da865994::t_1d57693d098984 307-308
+docs/content/docs/usage/workspace/usage.mdx
+  s_3a21d9da865994::t_ff3754008d6f82 6
+crates/agentero-core/src/features/paper/zotero/db.rs
+  s_3a21d9da865994::t_ff3754008d6f82 610,701-711,716-720,742,745,747,2578-2591,2593,2608-2610,3105-3240
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  s_3a21d9da865994::t_ff3754008d6f82 442-444,474-476
+src/lib/workspace/dock-transfer.ts
+  s_3a21d9da865994::t_ff3754008d6f82 55-56,131,378
+src/components/writing/tex-review-panel.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 111,177-178,366
+src/components/ui/button.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 8,21,27-33
+src/components/viewer/text-editor.tsx
+  s_3a21d9da865994::t_ff3754008d6f82 2,59,66,123-126,194,313-328,336,343-346,737-749,845,870-885,917,937-942,1021,1026-1038
+src/lib/paper/reading-progress-store.ts
+  s_3a21d9da865994::t_ff3754008d6f82 3,9,60-61
+crates/agentero-core/src/lib.rs
+  s_3a21d9da865994::t_ff3754008d6f82 22
+Cargo.lock
+  s_3a21d9da865994::t_2683f48a748a2d 88,93,176,210,212,234,240,270,286,308,2139,2156,3208,4086,4094,4823,4904,6153,6485,6863,7400
+pnpm-lock.yaml
+  s_3a21d9da865994::t_c1be7e0babf4f8 188-189,197-198,200,4316-4317,4331-4332,4396-4397,5611-5612,5649-5650,6292,10542,10546,10558,10560,10609,10816,10848,10963,11538,11972,12111,12148,12607
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a0fe04802f6ab93aeeaab7369e1d8bf0f324a8c2",
+  "prompts": {},
+  "sessions": {
+    "s_3a21d9da865994": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "3f2753b7-92d2-4c08-9730-f5975627b457",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ff3754008d6f82": 2
+  }
+}
