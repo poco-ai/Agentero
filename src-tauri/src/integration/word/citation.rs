@@ -1,4 +1,5 @@
 use agentero_core::features::catalog::papers::PaperRecord;
+use agentero_core::features::paper::date::PublicationDate;
 use hayagriva::{
     archive, BibliographyDriver, BibliographyRequest, BufWriteFormat, CitationItem, CitationRequest,
 };
@@ -62,7 +63,14 @@ pub fn csl(paper: &PaperRecord) -> Value {
             value[key] = json!(v);
         }
     }
-    if let Some(year) = paper.year {
+    let year = paper.year.or_else(|| {
+        paper
+            .date
+            .as_deref()
+            .and_then(PublicationDate::parse)
+            .map(PublicationDate::year)
+    });
+    if let Some(year) = year {
         value["issued"] = json!({"date-parts":[[year]]});
     }
     value

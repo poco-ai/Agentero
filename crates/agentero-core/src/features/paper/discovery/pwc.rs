@@ -25,6 +25,7 @@ use crate::app_handle::AppHandle;
 use crate::error::AppError;
 use crate::features::catalog::{papers, CapsCache};
 use crate::features::import::{AssetProgressContext, NoteShellMode};
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::import::paper_import::{
     paper_commit, AssetsPolicy, DedupePolicy, PaperCommitOptions, PaperCommitResult,
 };
@@ -255,11 +256,7 @@ pub fn detail_to_record(detail: &PwcPaperDetail) -> papers::PaperRecord {
     let id = arxiv_id
         .clone()
         .unwrap_or_else(|| format!("pwc-{}", detail.id.trim()));
-    let date = non_empty(detail.published.as_deref()).map(str::to_string);
-    let year = date
-        .as_deref()
-        .and_then(|value| value.get(..4))
-        .and_then(|value| value.parse::<i32>().ok());
+    let (date, year) = PublicationDate::normalize_raw(detail.published.as_deref());
     let pdf_url = arxiv_id
         .as_ref()
         .map(|id| format!("https://arxiv.org/pdf/{id}"))

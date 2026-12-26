@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::HashMap;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::util::{collapse_ws, str_field};
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
@@ -150,29 +151,22 @@ fn parse_batch_citation_counts(value: &Value) -> HashMap<String, i64> {
     out
 }
 
-/// Crossref `date-parts[0]` → `YYYY` / `YYYY-MM` / `YYYY-MM-DD`; parts the
-/// publisher did not disclose are omitted.
-fn date_from_parts(parts: &[Value]) -> Option<String> {
-    let year = parts.first()?.as_i64()?;
-    if !(1000..=2100).contains(&year) {
-        return None;
-    }
-    let mut date = format!("{year:04}");
+/// Crossref `date-parts[0]` → [`PublicationDate`]; parts the publisher did not
+/// disclose are omitted.
+fn date_from_parts(parts: &[Value]) -> Option<PublicationDate> {
+    let year = parts
+        .first()?
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok())?;
     let month = parts
         .get(1)
         .and_then(|v| v.as_i64())
-        .filter(|m| (1..=12).contains(m));
-    if let Some(month) = month {
-        date.push_str(&format!("-{month:02}"));
-        let day = parts
-            .get(2)
-            .and_then(|v| v.as_i64())
-            .filter(|d| (1..=31).contains(d));
-        if let Some(day) = day {
-            date.push_str(&format!("-{day:02}"));
-        }
-    }
-    Some(date)
+        .and_then(|v| u32::try_from(v).ok());
+    let day = parts
+        .get(2)
+        .and_then(|v| v.as_i64())
+        .and_then(|v| u32::try_from(v).ok());
+    PublicationDate::from_parts(year, month, day)
 }
 
 fn map_reference(item: &Value) -> Option<ApiPaper> {
@@ -182,7 +176,8 @@ fn map_reference(item: &Value) -> Option<ApiPaper> {
     if title.is_none() && doi.is_none() && raw.is_none() {
         return None;
     }
-    let year = str_field(item, "year").and_then(|y| y.trim().parse::<i32>().ok());
+    let parsed_date = str_field(item, "year").and_then(|y| PublicationDate::parse(&y));
+    let year = parsed_date.map(PublicationDate::year);
     Some(ApiPaper {
         identifiers: PaperIdentifiers {
             doi,
@@ -195,7 +190,7 @@ fn map_reference(item: &Value) -> Option<ApiPaper> {
             .map(|a| vec![a])
             .unwrap_or_default(),
         year,
-        date: year.map(|y| y.to_string()),
+        date: parsed_date.map(PublicationDate::canonical),
         venue: str_field(item, "journal-title"),
         volume: None,
         issue: None,
@@ -296,7 +291,7 @@ fn map_work(message: &Value, known_doi: Option<&str>) -> Option<ApiPaper> {
         }
     }
 
-    let date = ["issued", "published-online", "published-print"]
+    let parsed_date = ["issued", "published-online", "published-print"]
         .iter()
         .find_map(|key| {
             message
@@ -304,9 +299,8 @@ fn map_work(message: &Value, known_doi: Option<&str>) -> Option<ApiPaper> {
                 .and_then(|v| v.as_array())
                 .and_then(|parts| date_from_parts(parts))
         });
-    let year = date
-        .as_ref()
-        .and_then(|d| d.get(..4).and_then(|y| y.parse::<i32>().ok()));
+    let date = parsed_date.map(PublicationDate::canonical);
+    let year = parsed_date.map(PublicationDate::year);
 
     // Crossref abstracts are JATS XML; strip tags so downstream text stays plain.
     let abstract_text = str_or_first(message, "abstract").map(|s| {

@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::Value;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::util::str_field;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::{extract_arxiv_id, strip_arxiv_version};
@@ -200,18 +201,7 @@ pub(crate) fn map_zotero_item(item: &Value) -> Option<ApiPaper> {
         })
         .unwrap_or_default();
 
-    let date = item
-        .get("date")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    let year = date.as_ref().and_then(|d| {
-        d.chars()
-            .take(4)
-            .collect::<String>()
-            .parse::<i32>()
-            .ok()
-            .filter(|&y| (1000..=2100).contains(&y))
-    });
+    let (date, year) = PublicationDate::normalize_raw(item.get("date").and_then(|v| v.as_str()));
 
     let doi = str_field(item, "DOI").or_else(|| str_field(item, "doi"));
     let isbn = str_field(item, "ISBN");

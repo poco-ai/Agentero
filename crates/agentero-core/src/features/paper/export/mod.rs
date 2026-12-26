@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
+use crate::features::paper::date::{PublicationDate, MAX_YEAR, MIN_YEAR};
 
 /// Citation text styles produced locally (option A of the export design:
 /// small deterministic formatters with snapshot tests; citeproc/CSL stays a
@@ -255,30 +256,27 @@ pub(crate) fn clean_text(raw: &str) -> String {
         .collect()
 }
 
-/// Publication year: `year` column, else the leading 4 digits of `date`.
+/// Publication year: `year` column, else parsed from `date`.
 pub(crate) fn year_of(record: &PaperRecord) -> Option<i32> {
-    if let Some(y) = record.year {
-        return Some(y);
-    }
-    let date = record.date.as_deref()?.trim();
-    let digits: String = date.chars().take_while(|c| c.is_ascii_digit()).collect();
-    digits
-        .parse::<i32>()
-        .ok()
-        .filter(|y| (1000..=9999).contains(y))
+    record
+        .year
+        .filter(|y| (MIN_YEAR..=MAX_YEAR).contains(y))
+        .or_else(|| {
+            record
+                .date
+                .as_deref()
+                .and_then(PublicationDate::parse)
+                .map(PublicationDate::year)
+        })
 }
 
 /// Month (1-12) when `date` carries one.
 pub(crate) fn month_of(record: &PaperRecord) -> Option<u32> {
-    let date = record.date.as_deref()?.trim();
-    let rest = date
-        .strip_prefix(&year_of(record)?.to_string())?
-        .trim_start_matches('-');
-    let mm: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if mm.is_empty() {
-        return None;
-    }
-    mm.parse::<u32>().ok().filter(|m| (1..=12).contains(m))
+    record
+        .date
+        .as_deref()
+        .and_then(PublicationDate::parse)
+        .and_then(PublicationDate::month)
 }
 
 /// Best external link for citations: DOI landing, arXiv abs page, else the

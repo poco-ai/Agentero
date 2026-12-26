@@ -12,6 +12,7 @@
 
 use super::{AuthorName, ExportStyle, PreparedEntry};
 use crate::features::paper::catalog::papers::PaperRecord;
+use crate::features::paper::date::PublicationDate;
 
 /// Render all citations, one per line pair.
 pub(super) fn render_citations(entries: &[PreparedEntry], style: ExportStyle) -> String {
@@ -41,17 +42,10 @@ fn title_of(e: &PreparedEntry) -> String {
     e.record.title.trim().to_string()
 }
 
-/// `2026` / `2026-05` / `2026-05-17` from `date`, else `year`.
+/// Canonical `YYYY` / `YYYY-MM` / `YYYY-MM-DD` from `date`, else `year`.
 fn date_text(record: &PaperRecord) -> Option<String> {
-    let d = record
-        .date
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
-    if d.len() >= 4 && d[..4].chars().all(|c| c.is_ascii_digit()) {
-        return Some(d.to_string());
-    }
-    record.year.map(|y| y.to_string())
+    PublicationDate::from_fields(record.date.as_deref(), record.year)
+        .map(PublicationDate::canonical)
 }
 
 fn link_of(e: &PreparedEntry) -> Option<String> {

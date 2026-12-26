@@ -5,6 +5,7 @@
 
 use async_trait::async_trait;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::util::collapse_ws;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
@@ -151,37 +152,25 @@ fn parse_article(xml: &str) -> Option<ApiPaper> {
     // The first `<PubDate>` is the journal issue date; it carries the day for
     // print articles and often only the month for online-first ones.
     let pub_date = tag_text(xml, "PubDate");
-    let year = pub_date
+    let parsed_date = pub_date
         .as_deref()
         .and_then(|p| tag_text(p, "Year"))
         .or_else(|| tag_text(xml, "Year"))
-        .and_then(|y| y.parse::<i32>().ok())
-        .or_else(|| {
-            tag_text(xml, "MedlineDate").and_then(|d| {
-                d.chars()
-                    .filter(|c| c.is_ascii_digit())
-                    .take(4)
-                    .collect::<String>()
-                    .parse::<i32>()
-                    .ok()
-            })
-        });
-    let date = year.map(|y| {
-        let month = pub_date
-            .as_deref()
-            .and_then(|p| tag_text(p, "Month"))
-            .and_then(|m| month_number(&m));
-        let day = pub_date
-            .as_deref()
-            .and_then(|p| tag_text(p, "Day"))
-            .and_then(|d| d.trim().parse::<u32>().ok())
-            .filter(|d| (1..=31).contains(d));
-        match (month, day) {
-            (Some(month), Some(day)) => format!("{y:04}-{month:02}-{day:02}"),
-            (Some(month), None) => format!("{y:04}-{month:02}"),
-            _ => format!("{y:04}"),
-        }
-    });
+        .and_then(|y| y.trim().parse::<i32>().ok())
+        .and_then(|year| {
+            let month = pub_date
+                .as_deref()
+                .and_then(|p| tag_text(p, "Month"))
+                .and_then(|m| PublicationDate::parse_month_name(&m));
+            let day = pub_date
+                .as_deref()
+                .and_then(|p| tag_text(p, "Day"))
+                .and_then(|d| d.trim().parse::<u32>().ok());
+            PublicationDate::from_parts(year, month, day)
+        })
+        .or_else(|| tag_text(xml, "MedlineDate").and_then(|d| PublicationDate::parse(&d)));
+    let year = parsed_date.map(PublicationDate::year);
+    let date = parsed_date.map(PublicationDate::canonical);
 
     let venue = tag_text(xml, "Journal").and_then(|journal| tag_text(&journal, "Title"));
     let volume = tag_text(xml, "Volume");
@@ -256,22 +245,6 @@ fn tag_text(xml: &str, tag: &str) -> Option<String> {
         pos = absolute + 1;
     }
     None
-}
-
-/// PubMed months are 3-letter abbreviations (`Jun`); numeric values pass through.
-fn month_number(text: &str) -> Option<u32> {
-    let trimmed = text.trim();
-    if let Ok(value) = trimmed.parse::<u32>() {
-        return (1..=12).contains(&value).then_some(value);
-    }
-    const MONTHS: [&str; 12] = [
-        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
-    ];
-    let lower = trimmed.to_ascii_lowercase();
-    MONTHS
-        .iter()
-        .position(|month| lower.starts_with(month))
-        .map(|index| index as u32 + 1)
 }
 
 /// Extract text from every `<tag …>…</tag>` fragment in `xml`.

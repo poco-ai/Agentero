@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::HashMap;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
 use crate::features::scholar_api::{
@@ -388,10 +389,20 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         })
         .unwrap_or_default();
 
-    let year = work
+    let raw_year = work
         .get("publication_year")
         .and_then(|v| v.as_i64())
         .map(|y| y as i32);
+    let raw_date = work
+        .get("publication_date")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let parsed_date = PublicationDate::from_fields(raw_date, raw_year);
+    let year = parsed_date.map(PublicationDate::year).or(raw_year);
+    let date = parsed_date
+        .map(PublicationDate::canonical)
+        .or_else(|| raw_date.map(String::from));
 
     let doi = work
         .get("doi")
@@ -499,11 +510,7 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         title,
         authors,
         year,
-        date: work
-            .get("publication_date")
-            .and_then(|v| v.as_str())
-            .map(String::from)
-            .or_else(|| year.map(|y| format!("{y:04}"))),
+        date,
         venue,
         volume,
         issue,

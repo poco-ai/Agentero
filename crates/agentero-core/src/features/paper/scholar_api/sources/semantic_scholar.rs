@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 use std::time::Duration;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::util::{str_field, str_field_at};
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::strip_arxiv_version;
@@ -169,8 +170,11 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
         })
         .unwrap_or_default();
 
-    let year = item.get("year").and_then(|v| v.as_i64()).map(|y| y as i32);
-    let date = str_field(item, "publicationDate").or_else(|| year.map(|y| format!("{y:04}")));
+    let raw_year = item.get("year").and_then(|v| v.as_i64()).map(|y| y as i32);
+    let raw_date = str_field(item, "publicationDate");
+    let parsed_date = PublicationDate::from_fields(raw_date.as_deref(), raw_year);
+    let year = parsed_date.map(PublicationDate::year).or(raw_year);
+    let date = parsed_date.map(PublicationDate::canonical).or(raw_date);
     let venue = venue_from_paper(item);
 
     let pdf = str_field_at(item, "/openAccessPdf/url").or_else(|| {

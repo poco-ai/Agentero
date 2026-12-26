@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::discovery::coolpapers::decode_entities;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::strip_arxiv_version;
@@ -138,8 +139,7 @@ fn parse_entries(xml: &str, limit: usize) -> Vec<ApiPaper> {
             .skip(1)
             .filter_map(|a| tag_text(a, "name"))
             .collect();
-        let year = tag_text(entry, "published")
-            .and_then(|d| d.get(..4).and_then(|y| y.parse::<i32>().ok()));
+        let (date, year) = PublicationDate::normalize_raw(tag_text(entry, "published").as_deref());
         let bare = arxiv_id.clone();
         out.push(ApiPaper {
             identifiers: PaperIdentifiers {
@@ -151,7 +151,7 @@ fn parse_entries(xml: &str, limit: usize) -> Vec<ApiPaper> {
             title,
             authors,
             year,
-            date: tag_text(entry, "published"),
+            date,
             venue: tag_text(entry, "arxiv:journal_ref"),
             volume: None,
             issue: None,

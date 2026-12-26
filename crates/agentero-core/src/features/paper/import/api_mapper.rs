@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::error::AppError;
 use crate::features::catalog::papers::{hide_arxiv_category_tag, PaperKind, PaperRecord, PaperTag};
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::util::str_field;
 use crate::features::scholar_api::identifiers::{doi_slug, regex_pmid, strip_arxiv_version};
 use crate::features::scholar_api::sources::translator::map_zotero_item;
@@ -20,6 +21,8 @@ use super::sources::venue_pdf_url;
 /// every paper in the volume, so papers without a strong identifier fall back
 /// to a deterministic, Unicode-safe title slug via [`super::slug_from_stem`].
 pub fn api_paper_to_meta(paper: &ApiPaper) -> PaperRecord {
+    let (date, year) = PublicationDate::normalize_pair(paper.date.as_deref(), paper.year);
+
     let id = paper
         .identifiers
         .arxiv_id
@@ -43,7 +46,7 @@ pub fn api_paper_to_meta(paper: &ApiPaper) -> PaperRecord {
                 .and_then(regex_pmid)
                 .map(|p| format!("pmid-{p}"))
         })
-        .unwrap_or_else(|| fallback_paper_id(&paper.authors, paper.year, &paper.title));
+        .unwrap_or_else(|| fallback_paper_id(&paper.authors, year, &paper.title));
 
     let paper_type = if paper.identifiers.arxiv_id.is_some() {
         PaperKind::Arxiv
@@ -56,8 +59,8 @@ pub fn api_paper_to_meta(paper: &ApiPaper) -> PaperRecord {
     let mut meta = PaperRecord::local_pdf(id, paper.title.clone());
     meta.paper_type = paper_type;
     meta.authors = paper.authors.clone();
-    meta.year = paper.year;
-    meta.date = paper.date.clone();
+    meta.year = year;
+    meta.date = date;
     meta.publication = paper.venue.clone();
     meta.doi = paper.identifiers.doi.clone();
     meta.arxiv_id = paper.identifiers.arxiv_id.clone();
@@ -163,9 +166,13 @@ pub fn merge_api_papers(base: &ApiPaper, other: &ApiPaper) -> PaperRecord {
     if other.identifiers.doi.is_some() {
         merged.doi = other.identifiers.doi.clone();
     }
-    if other.year.is_some() {
-        merged.year = other.year;
-        merged.date = other.date.clone();
+    let (other_date, other_year) =
+        PublicationDate::normalize_pair(other.date.as_deref(), other.year);
+    if other_year.is_some() {
+        if other_date.is_some() || merged.year != other_year {
+            merged.date = other_date;
+        }
+        merged.year = other_year;
     }
     if other.venue.is_some() {
         merged.publication = other.venue.clone();
@@ -257,20 +264,34 @@ fn best_authors(candidates: &[ApiPaper]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn best_year(candidates: &[ApiPaper]) -> Option<i32> {
-    candidates
+/// Pick the highest-precision valid publication date across candidates,
+/// breaking precision ties by candidate priority order (earliest wins).
+fn best_publication_date(candidates: &[ApiPaper]) -> (Option<i32>, Option<String>) {
+    let mut best: Option<(PublicationDate, bool)> = None;
+    for p in candidates {
+        let Some(parsed) = PublicationDate::from_fields(p.date.as_deref(), p.year) else {
+            continue;
+        };
+        let has_date = p.date.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let better = match best {
+            None => true,
+            Some((cur, cur_has_date)) => {
+                parsed.precision() > cur.precision()
+                    || (parsed.precision() == cur.precision() && has_date && !cur_has_date)
+            }
+        };
+        if better {
+            best = Some((parsed, has_date));
+        }
+    }
+    if let Some((parsed, has_date)) = best {
+        return (Some(parsed.year()), has_date.then(|| parsed.canonical()));
+    }
+    let fallback_date = candidates
         .iter()
-        .filter(|p| p.year.is_some())
-        .max_by_key(|p| p.date.as_ref().map(|d| d.len()).unwrap_or(0))
-        .and_then(|p| p.year)
-}
-
-fn best_date(candidates: &[ApiPaper]) -> Option<String> {
-    candidates
-        .iter()
-        .filter(|p| p.year.is_some())
-        .max_by_key(|p| p.date.as_ref().map(|d| d.len()).unwrap_or(0))
-        .and_then(|p| p.date.clone())
+        .find_map(|p| p.date.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .map(String::from);
+    (None, fallback_date)
 }
 
 fn merge_identifiers(candidates: &[ApiPaper]) -> PaperIdentifiers {
@@ -342,12 +363,14 @@ pub fn merge_api_paper_candidates(candidates: &[ApiPaper]) -> ApiPaper {
     assert!(!candidates.is_empty());
     let base = &candidates[0];
 
+    let (year, date) = best_publication_date(candidates);
+
     ApiPaper {
         identifiers: merge_identifiers(candidates),
         title: best_title(candidates),
         authors: best_authors(candidates),
-        year: best_year(candidates),
-        date: best_date(candidates),
+        year,
+        date,
         venue: pick_by_source(candidates, |p| &p.venue, VENUE_SOURCE_ORDER),
         volume: pick_by_source(candidates, |p| &p.volume, BIBLIO_SOURCE_ORDER),
         issue: pick_by_source(candidates, |p| &p.issue, BIBLIO_SOURCE_ORDER),

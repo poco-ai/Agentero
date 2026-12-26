@@ -10,6 +10,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::strip_arxiv_version;
 use crate::features::scholar_api::traits::AcademicApi;
@@ -105,18 +106,8 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
         .unwrap_or_default();
 
     // ISO 8601, e.g. "2023-08-02T07:41:18.000Z".
-    let publication_date = item
-        .get("publication_date")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let year = publication_date
-        .and_then(|d| d.get(..4))
-        .and_then(|y| y.parse::<i32>().ok());
-    let date = publication_date
-        .and_then(|d| d.get(..10))
-        .map(String::from)
-        .filter(|s| !s.is_empty());
+    let (date, year) =
+        PublicationDate::normalize_raw(item.get("publication_date").and_then(|v| v.as_str()));
 
     // Only the real abstract — `paper_summary` is alphaXiv's AI-generated
     // summary and must not pollute the bibliographic record.

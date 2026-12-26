@@ -10,6 +10,7 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::util::str_field;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
@@ -91,10 +92,7 @@ fn map_item(server: &str, item: &Value) -> Option<ApiPaper> {
         })
         .unwrap_or_default();
 
-    let date = str_field(item, "date");
-    let year = date
-        .as_ref()
-        .and_then(|d| d.get(..4).and_then(|y| y.parse::<i32>().ok()));
+    let (date, year) = PublicationDate::normalize_raw(str_field(item, "date").as_deref());
 
     let abstract_text = str_field(item, "abstract");
 

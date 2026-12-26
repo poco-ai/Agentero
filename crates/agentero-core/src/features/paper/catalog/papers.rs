@@ -2,6 +2,7 @@
 
 use super::schema::with_catalog;
 use crate::error::AppError;
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::identity::is_paper_marker_file;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -1198,84 +1199,6 @@ fn minimal_record_for(dir: &Path, rel_path: &str) -> PaperRecord {
     record
 }
 
-/// Publication date at the precision its source provided.
-struct PublicationDate {
-    year: i32,
-    month: Option<u32>,
-    day: Option<u32>,
-}
-
-impl PublicationDate {
-    /// Zero-padded `YYYY` / `YYYY-MM` / `YYYY-MM-DD`.
-    fn canonical(&self) -> String {
-        match (self.month, self.day) {
-            (Some(month), Some(day)) => format!("{:04}-{:02}-{:02}", self.year, month, day),
-            (Some(month), None) => format!("{:04}-{:02}", self.year, month),
-            _ => format!("{:04}", self.year),
-        }
-    }
-}
-
-const DATE_SEPARATORS: &[char] = &['-', '/', '.', ' '];
-
-/// `(value, index after it)` for up to two digits behind a separator.
-fn number_after_separator(chars: &[char], at: usize) -> Option<(u32, usize)> {
-    if !chars.get(at).is_some_and(|c| DATE_SEPARATORS.contains(c)) {
-        return None;
-    }
-    let mut end = at + 1;
-    while end < chars.len() && end < at + 3 && chars[end].is_ascii_digit() {
-        end += 1;
-    }
-    let digits: String = chars[at + 1..end].iter().collect();
-    digits.parse().ok().map(|value| (value, end))
-}
-
-/// Lenient partial-date parse: the first standalone 4-digit year in
-/// `1000..=2100` wins, so `Spring 2017` and `2017-06-12T00:00:00Z` both yield a
-/// usable date. A month/day behind a separator must be a real calendar value.
-fn parse_publication_date(text: &str) -> Option<PublicationDate> {
-    let chars: Vec<char> = text.trim().chars().collect();
-    let mut year_at = None;
-    for i in 0..chars.len().saturating_sub(3) {
-        if !chars[i..i + 4].iter().all(char::is_ascii_digit) {
-            continue;
-        }
-        if i > 0 && chars[i - 1].is_ascii_digit() {
-            continue;
-        }
-        if chars.get(i + 4).is_some_and(char::is_ascii_digit) {
-            continue;
-        }
-        let digits: String = chars[i..i + 4].iter().collect();
-        let year: i32 = digits.parse().ok()?;
-        if (1000..=2100).contains(&year) {
-            year_at = Some((year, i + 4));
-            break;
-        }
-    }
-    let (year, after_year) = year_at?;
-
-    let mut month = None;
-    let mut day = None;
-    if let Some((value, next)) = number_after_separator(&chars, after_year) {
-        if !(1..=12).contains(&value) {
-            return None;
-        }
-        month = Some(value);
-        if let Some((value, _)) = number_after_separator(&chars, next) {
-            if !(1..=31).contains(&value) {
-                return None;
-            }
-            day = Some(value);
-        }
-    }
-    if let (Some(month), Some(day)) = (month, day) {
-        chrono::NaiveDate::from_ymd_opt(year, month, day)?;
-    }
-    Some(PublicationDate { year, month, day })
-}
-
 /// Manual metadata patch: `None` keeps the current value; a provided value is
 /// trimmed and an empty string clears the column (stored as NULL).
 #[derive(Debug, Default, Clone, Deserialize, specta::Type)]
@@ -1373,12 +1296,12 @@ fn apply_meta_patch(
                 row.year = None;
             }
             Some(text) => {
-                let parsed = parse_publication_date(&text).ok_or_else(|| {
+                let parsed = PublicationDate::parse(&text).ok_or_else(|| {
                     AppError::message(
                         "date must be a year (YYYY), year-month (YYYY-MM) or full date (YYYY-MM-DD)",
                     )
                 })?;
-                row.year = Some(parsed.year);
+                row.year = Some(parsed.year());
                 row.date = Some(parsed.canonical());
             }
         }

@@ -10,6 +10,7 @@ pub(crate) mod pdf_attachments;
 use super::ZOTERO_INTERNAL_TAG_PREFIX;
 use crate::error::AppError;
 use crate::features::paper::catalog::papers;
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::import::{
     create_paper_folder, map_zotero_item_to_record, normalize_parent_dir, write_paper_shell,
     NoteShellMode,
@@ -211,26 +212,16 @@ fn item_info(it: &ReadItem) -> ZoteroItemInfo {
         id: it.item_id,
         title: it.json["title"].as_str().unwrap_or_default().to_string(),
         item_type: it.json["itemType"].as_str().unwrap_or_default().to_string(),
-        year: parse_year(it.json.get("date").and_then(|v| v.as_str())),
+        year: it
+            .json
+            .get("date")
+            .and_then(|v| v.as_str())
+            .and_then(PublicationDate::parse)
+            .map(|d| i64::from(d.year())),
         has_pdf: it.pdfs.iter().any(|p| p.source.is_some()),
         notes: it.note_html.len(),
         collections: it.collection_ids.clone(),
     }
-}
-
-/// First 4-digit run in a Zotero date string (e.g. "2017-06-12" → 2017).
-fn parse_year(date: Option<&str>) -> Option<i64> {
-    let d = date?;
-    for w in d.as_bytes().windows(4) {
-        if w.iter().all(u8::is_ascii_digit) {
-            if let Ok(y) = std::str::from_utf8(w).unwrap_or_default().parse::<i64>() {
-                if (1000..=9999).contains(&y) {
-                    return Some(y);
-                }
-            }
-        }
-    }
-    None
 }
 
 /// Optional post-import callback invoked for each migrated paper `(vault_root, rel_path)`.

@@ -17,6 +17,7 @@
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers::PaperRecord;
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::import::api_mapper::api_paper_to_meta;
 use crate::features::paper::import::pdf_parse::{
     run_liteparse_probe, ProbeLine, ProbePage, ProbeWord,
@@ -98,7 +99,8 @@ impl RecognizeHit {
     fn publication_year(&self) -> Option<i32> {
         self.year
             .as_deref()
-            .and_then(|y| y.trim().chars().take(4).collect::<String>().parse().ok())
+            .and_then(PublicationDate::parse)
+            .map(PublicationDate::year)
     }
 
     pub fn author_names(&self) -> Vec<String> {

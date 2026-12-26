@@ -940,15 +940,12 @@ async fn import_one_local_pdf(
         meta.publisher = extra.publisher.clone().filter(|s| !s.trim().is_empty());
         meta.issn = extra.issn.clone().filter(|s| !s.trim().is_empty());
         meta.language = extra.language.clone().filter(|s| !s.trim().is_empty());
-        if let Some(date) = extra
-            .date
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            meta.date = Some(date.to_string());
+        let (date, parsed_year) =
+            crate::features::paper::date::PublicationDate::normalize_raw(extra.date.as_deref());
+        if let Some(date) = date {
+            meta.date = Some(date);
             if meta.year.is_none() {
-                meta.year = date.chars().take(4).collect::<String>().parse().ok();
+                meta.year = parsed_year;
             }
         }
         meta.abstract_text = extra.abstract_text.clone().filter(|s| !s.trim().is_empty());

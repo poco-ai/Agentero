@@ -8,6 +8,7 @@
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers::{self, PaperKind, PaperRecord};
+use crate::features::paper::date::PublicationDate;
 use crate::features::paper::discovery::coolpapers::decode_entities;
 use crate::features::paper::import::api_mapper::{api_paper_to_meta, enrich_remote_urls};
 use crate::features::scholar_api::identifiers::{
@@ -514,16 +515,13 @@ pub(crate) fn record_from_html(page_url: &str, html: &str) -> PaperRecord {
             .map(split_authors)
             .unwrap_or_default()
     };
-    let (date, year) = meta
-        .first(&[
-            "citation_publication_date",
-            "citation_date",
-            "citation_online_date",
-            "citation_year",
-            "article:published_time",
-        ])
-        .map(normalize_date)
-        .unwrap_or((None, None));
+    let (date, year) = PublicationDate::normalize_raw(meta.first(&[
+        "citation_publication_date",
+        "citation_date",
+        "citation_online_date",
+        "citation_year",
+        "article:published_time",
+    ]));
     let pdf_url = meta
         .first(&["citation_pdf_url"])
         .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
@@ -823,20 +821,6 @@ fn split_authors(raw: &str) -> Vec<String> {
         .filter(|author| !author.is_empty())
         .map(str::to_string)
         .collect()
-}
-
-fn normalize_date(raw: &str) -> (Option<String>, Option<i32>) {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return (None, None);
-    }
-    let year = trimmed
-        .split(|c: char| !c.is_ascii_digit())
-        .find(|part| part.len() == 4)
-        .and_then(|part| part.parse::<i32>().ok())
-        .filter(|year| (1000..=2100).contains(year));
-    let date = trimmed.replace('/', "-");
-    (Some(date), year)
 }
 
 fn title_from_url(url: &str) -> String {

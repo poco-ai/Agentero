@@ -6,6 +6,7 @@ pub mod analyze;
 pub mod capabilities;
 pub mod catalog;
 pub mod citations;
+pub mod date;
 pub mod discovery;
 pub mod export;
 pub mod identity;
