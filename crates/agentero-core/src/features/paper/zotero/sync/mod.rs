@@ -136,6 +136,14 @@ pub fn sync_zotero(
 
         if args.push_notes {
             progress(0, 0, "push");
+            // Never overwrite Zotero notes for papers skipped by pull conflicts;
+            // library-level key repair still runs independently below.
+            let conflicted: std::collections::HashSet<&str> = out
+                .conflicts
+                .iter()
+                .map(|c| c.paper_path.as_str())
+                .collect();
+            push_candidates.retain(|c| !conflicted.contains(c.path.as_str()));
             // A library damaged by an earlier build needs the key repair even
             // when no NOTES.md changed since the last pass.
             let needs_repair = push::has_repairable_keys(&conn)?;
