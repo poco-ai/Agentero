@@ -1505,6 +1505,40 @@ html[data-linux-scrollbars]:has(
 	width: var(--rail-transition-width, 100%);
 }
 
+@keyframes agent-dock-enter {
+	from {
+		opacity: 0;
+		transform: translateY(20px) scale(0.975);
+	}
+}
+
+@keyframes agent-dock-reveal {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.agent-bottom-dock {
+		transform-origin: bottom center;
+		animation: agent-dock-enter var(--motion-duration-slow)
+			var(--motion-ease-sheet);
+		transition: height var(--motion-duration-normal) var(--motion-ease-out);
+	}
+
+	.agent-bottom-dock:has([data-bottom-chat="conversation"]) {
+		transition-duration: var(--motion-duration-slow);
+	}
+
+	[data-bottom-chat="conversation"] [data-slot="message-scroller"],
+	[data-bottom-chat="editing"] [data-composer-drop-shell] + [role="toolbar"],
+	[data-bottom-chat] [data-chat-preview] {
+		animation: agent-dock-reveal var(--motion-duration-normal)
+			var(--motion-ease-out);
+	}
+}
+
 /* Tab context-menu rows that show a shortcut hint (see dock-workspace). */
 .agentero-dockview
 	.dv-context-menu-item.agentero-dv-context-menu-item--with-shortcut {

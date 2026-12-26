@@ -24,7 +24,7 @@ import {
 	Telescope,
 	Trash2,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	COMPOSER_ADD_BUILTIN_META,
@@ -80,6 +80,7 @@ export function builtinQuickActionIcon(id: BuiltinQuickActionId): LucideIcon {
 }
 
 export type ComposerQuickBarProps = {
+	dockToggle?: ReactNode;
 	disabled?: boolean;
 	compact?: boolean;
 	data: ComposerAddMenuData;
@@ -98,6 +99,7 @@ export type ComposerQuickBarProps = {
 };
 
 export function ComposerQuickBar({
+	dockToggle,
 	disabled,
 	compact = false,
 	data,
@@ -141,7 +143,11 @@ export function ComposerQuickBar({
 		return () => el.removeEventListener("wheel", onWheel);
 	}, [showScrollRow]);
 
-	if (!quickBarVisible) return null;
+	if (!quickBarVisible) {
+		return dockToggle ? (
+			<div className="flex justify-end">{dockToggle}</div>
+		) : null;
+	}
 
 	const chipClassName = cn(
 		"apple-press inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-card/80 text-muted-foreground text-xs ring-1 ring-(--hairline-ring) transition-[background-color,color,box-shadow,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/75 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50",
@@ -161,7 +167,7 @@ export function ComposerQuickBar({
 		</ContextMenuContent>
 	);
 
-	if (quickActions.length === 0) {
+	if (!dockToggle && quickActions.length === 0) {
 		return (
 			<div
 				role="toolbar"
@@ -343,20 +349,22 @@ export function ComposerQuickBar({
 			</div>
 
 			<div className="flex shrink-0 items-center gap-0.5">
-				<ContextMenu>
-					<ContextMenuTrigger asChild>
-						<button
-							type="button"
-							disabled={disabled}
-							onClick={() => onOpenCustomize("quickActions", "new")}
-							aria-label={t("composer.quickBar.add")}
-							className="apple-press flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-[background-color,color,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50"
-						>
-							<Plus className="size-3.5" />
-						</button>
-					</ContextMenuTrigger>
-					{renderBarContextMenu()}
-				</ContextMenu>
+				{!dockToggle && (
+					<ContextMenu>
+						<ContextMenuTrigger asChild>
+							<button
+								type="button"
+								disabled={disabled}
+								onClick={() => onOpenCustomize("quickActions", "new")}
+								aria-label={t("composer.quickBar.add")}
+								className="apple-press flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground/75 transition-[background-color,color,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:pointer-events-none disabled:opacity-50"
+							>
+								<Plus className="size-3.5" />
+							</button>
+						</ContextMenuTrigger>
+						{renderBarContextMenu()}
+					</ContextMenu>
+				)}
 
 				<ContextMenu>
 					<ContextMenuTrigger asChild>
@@ -372,6 +380,7 @@ export function ComposerQuickBar({
 					</ContextMenuTrigger>
 					{renderBarContextMenu()}
 				</ContextMenu>
+				{dockToggle}
 			</div>
 		</div>
 	);

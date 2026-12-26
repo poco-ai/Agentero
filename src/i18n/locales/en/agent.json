@@ -1,4 +1,10 @@
 {
+	"dock": {
+		"expand": "Show conversation",
+		"dismiss": "Hide latest reply",
+		"toSide": "Move chat to right sidebar",
+		"toBottom": "Move chat to bottom"
+	},
 	"promptOnlySources": "This Agent only uses the sources attached to your message — it can't look up more on its own.",
 	"acpStatus": {
 		"ready": "ACP ready",
