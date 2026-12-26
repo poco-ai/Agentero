@@ -51,10 +51,12 @@ export function CreatePropertyDialog({
 	open,
 	onOpenChange,
 	vaultPath,
+	onCreated,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	vaultPath?: string | null;
+	onCreated?: (property: CustomProperty) => void;
 }) {
 	const { t } = useTranslation(["sidebar", "common"]);
 	const [name, setName] = useState("");
@@ -101,6 +103,7 @@ export function CreatePropertyDialog({
 				selectedExtra?.key,
 			);
 			if (!created) return;
+			onCreated?.(created);
 			handleOpenChange(false);
 		} finally {
 			setSubmitting(false);

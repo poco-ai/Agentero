@@ -87,6 +87,7 @@
 		"partitionTag": "Tag",
 		"partitionOther": "Other",
 		"partitionUnassigned": "Unassigned",
+		"partitionAddProperty": "Add property",
 		"legendCode": "Code",
 		"legendNoCode": "No code",
 		"nodeLayers": "Node layers",

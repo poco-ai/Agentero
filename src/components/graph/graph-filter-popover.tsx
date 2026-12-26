@@ -1,4 +1,4 @@
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export interface GraphFilterPopoverProps {
 	partitionMode?: GraphPartitionMode;
 	onPartitionModeChange?: (mode: GraphPartitionMode) => void;
 	customProperties?: readonly PartitionCustomProperty[];
+	onAddProperty?: () => void;
 	hasActiveFilters: boolean;
 }
 
@@ -88,6 +89,7 @@ export function GraphFilterPopover({
 	partitionMode = { kind: "none" },
 	onPartitionModeChange,
 	customProperties = [],
+	onAddProperty,
 	hasActiveFilters,
 }: GraphFilterPopoverProps) {
 	const { t } = useTranslation("app");
@@ -211,6 +213,19 @@ export function GraphFilterPopover({
 										</button>
 									);
 								})}
+								{onAddProperty ? (
+									<button
+										type="button"
+										onClick={() => {
+											onOpenChange(false);
+											onAddProperty();
+										}}
+										className="apple-press inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/80 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-foreground/30 hover:bg-muted/60 hover:text-foreground"
+									>
+										<Plus className="size-3 shrink-0" aria-hidden />
+										<span>{t("sidebarGraph.partitionAddProperty")}</span>
+									</button>
+								) : null}
 							</div>
 						</div>
 					</>

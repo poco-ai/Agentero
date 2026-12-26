@@ -87,6 +87,7 @@
 		"partitionTag": "标签",
 		"partitionOther": "其他",
 		"partitionUnassigned": "未归类",
+		"partitionAddProperty": "添加属性",
 		"legendCode": "有代码",
 		"legendNoCode": "无代码",
 		"nodeLayers": "节点图层",

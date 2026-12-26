@@ -470,17 +470,32 @@ export function computeLineageLayout(
 			return Math.max(86, Math.ceil(estimateLabelWidth(fullLabel, 10.5)) + 22);
 		};
 
-		// Keep partitioned columns clean & non-overlapping even at fit-to-view zoom
-		const pillGapX = 16;
-		const colInnerPad = 24;
+		// Adaptive column width: pack multiple nodes side-by-side in crowded cells
+		// (e.g. up to 2 pills/bubbles per row) while keeping total columns balanced
+		// inside the available viewport width with zero horizontal overlap.
+		const pillGapX = 12;
+		const colInnerPad = 22;
 		const minColW = 186;
-		const maxRowItems =
-			nodeStyle === "compact-pill" || colSpecs.length >= 4 ? 1 : 2;
 		const colGap = 20;
+		const noteReserveW = hasNotes ? 152 : 0;
+		const maxRowItems = colSpecs.length >= 6 ? 1 : 2;
+		const availPerCol = Math.max(
+			minColW,
+			Math.floor(
+				(safeW -
+					110 -
+					noteReserveW -
+					Math.max(0, colSpecs.length - 1) * colGap) /
+					Math.max(1, colSpecs.length),
+			),
+		);
+		const targetCellRowW = Math.max(
+			220,
+			Math.min(340, availPerCol - colInnerPad * 2 + 48),
+		);
 
 		const bandCellNodes: Array<Map<string, GraphNode[]>> = [];
 		const colMaxNodeW = new Map<string, number>();
-		const colPeakPerBand = new Map<string, number>();
 
 		for (const spec of bandSpecs) {
 			bandCounts.push(spec.nodes.length);
@@ -500,15 +515,53 @@ export function computeLineageLayout(
 					Math.max(colMaxNodeW.get(colId) ?? 0, nodeEstW(node)),
 				);
 			}
-			for (const [colId, list] of cellMap) {
+			for (const list of cellMap.values()) {
 				sortPaperList(list);
-				colPeakPerBand.set(
-					colId,
-					Math.max(colPeakPerBand.get(colId) ?? 0, list.length),
-				);
 			}
 			bandCellNodes.push(cellMap);
 		}
+
+		// Greedy width-aware packing: place up to `maxRowItems` items on the same row
+		// when their combined width fits inside `targetCellRowW`, otherwise wrap.
+		const packCellRows = (
+			list: GraphNode[],
+		): Array<{ nodes: GraphNode[]; widths: number[]; rowW: number }> => {
+			if (maxRowItems <= 1 || list.length <= 1) {
+				return list.map((node) => {
+					const w = nodeEstW(node);
+					return { nodes: [node], widths: [w], rowW: w };
+				});
+			}
+			const rows: Array<{
+				nodes: GraphNode[];
+				widths: number[];
+				rowW: number;
+			}> = [];
+			let curNodes: GraphNode[] = [];
+			let curWidths: number[] = [];
+			let curW = 0;
+			for (const node of list) {
+				const w = nodeEstW(node);
+				const nextW = curNodes.length === 0 ? w : curW + pillGapX + w;
+				if (
+					curNodes.length > 0 &&
+					(curNodes.length >= maxRowItems || nextW > targetCellRowW)
+				) {
+					rows.push({ nodes: curNodes, widths: curWidths, rowW: curW });
+					curNodes = [node];
+					curWidths = [w];
+					curW = w;
+				} else {
+					curNodes.push(node);
+					curWidths.push(w);
+					curW = nextW;
+				}
+			}
+			if (curNodes.length > 0) {
+				rows.push({ nodes: curNodes, widths: curWidths, rowW: curW });
+			}
+			return rows;
+		};
 
 		// Pack each cell into non-overlapping rows and track widest row per column
 		const colMaxRowW = new Map<string, number>();
@@ -524,16 +577,10 @@ export function computeLineageLayout(
 				Array<{ nodes: GraphNode[]; widths: number[]; rowW: number }>
 			>();
 			for (const [colId, list] of cellMap) {
-				const cap = maxRowItems;
-				const rawRows = splitBalancedRows(list, cap);
-				const rows = rawRows.map((row) => {
-					const widths = row.map(nodeEstW);
-					const rowW =
-						widths.reduce((acc, w) => acc + w, 0) +
-						Math.max(0, widths.length - 1) * pillGapX;
-					colMaxRowW.set(colId, Math.max(colMaxRowW.get(colId) ?? 0, rowW));
-					return { nodes: row, widths, rowW };
-				});
+				const rows = packCellRows(list);
+				for (const r of rows) {
+					colMaxRowW.set(colId, Math.max(colMaxRowW.get(colId) ?? 0, r.rowW));
+				}
 				packedMap.set(colId, rows);
 			}
 			packedBandRows.push(packedMap);
@@ -551,7 +598,6 @@ export function computeLineageLayout(
 		const totalColsW =
 			colWidths.reduce((acc, w) => acc + w, 0) +
 			Math.max(0, colSpecs.length - 1) * colGap;
-		const noteReserveW = hasNotes ? 152 : 0;
 		let colCursorX = -(totalColsW + noteReserveW) / 2;
 
 		const colCenterMap = new Map<string, number>();

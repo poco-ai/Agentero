@@ -90,6 +90,8 @@ export interface GraphViewProps {
 	onSelection?: (id: string | null) => void;
 	/** Optional custom properties schema for timeline partitioning. */
 	customProperties?: readonly PartitionCustomProperty[];
+	/** Open the create-custom-property dialog from the partition picker. */
+	onAddProperty?: () => void;
 	/** Controlled timeline partition mode (defaults to internal state starting at `none`). */
 	partitionMode?: GraphPartitionMode;
 	onPartitionModeChange?: (mode: GraphPartitionMode) => void;
@@ -126,6 +128,7 @@ export function GraphView({
 	onSelection,
 	onRefresh,
 	customProperties,
+	onAddProperty,
 	partitionMode: controlledPartitionMode,
 	onPartitionModeChange,
 	scope: controlledScope,
@@ -747,6 +750,7 @@ export function GraphView({
 							partitionMode={partitionMode}
 							onPartitionModeChange={setPartitionMode}
 							customProperties={customProperties}
+							onAddProperty={onAddProperty}
 							hasActiveFilters={activeFiltersFlag}
 						/>
 					</div>

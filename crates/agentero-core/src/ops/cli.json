@@ -846,6 +846,125 @@
 		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
 	},
 	{
+		"path": "paper property",
+		"about": "管理论文库自定义属性并给论文赋值（可与表格及时间轴分区联动）",
+		"example": "agentero paper property list\nagentero paper property create \"研究方向\" --options \"Planning\" --options \"Benchmark\"",
+		"args": [],
+		"about_en": "Manage custom paper properties and values"
+	},
+	{
+		"path": "paper property list",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "stable",
+		"about": "查看论文库自定义属性定义与选项（传入 --paper 时同时返回该论文取值）",
+		"example": "agentero paper property list",
+		"tool": "paper_property_list",
+		"result": "Properties",
+		"args": [
+			{
+				"name": "paper",
+				"help": "可选：论文 ID 或知识库相对目录，返回该论文当前取值",
+				"help_en": "Optional paper ID or vault-relative folder to include its values"
+			}
+		],
+		"about_en": "List custom properties and options",
+		"returns": "Properties · items"
+	},
+	{
+		"path": "paper property create",
+		"sideEffects": "write",
+		"permission": "catalog:write",
+		"stability": "stable",
+		"about": "创建自定义属性列（默认单选 select，可直接作为时间轴分区维度）",
+		"example": "agentero paper property create \"研究方向\" --options \"Planning\" --options \"Benchmark\"",
+		"tool": "paper_property_create",
+		"result": "Property",
+		"args": [
+			{
+				"name": "name",
+				"help": "属性名称",
+				"positional": true,
+				"required": true,
+				"help_en": "Property display name"
+			},
+			{
+				"name": "type",
+				"help": "属性类型：select 或 text（默认 select）",
+				"help_en": "Property type: select or text"
+			},
+			{
+				"name": "options",
+				"help": "初始选项名（可多次传入，仅 select 有效）",
+				"many": true,
+				"help_en": "Initial option names for select properties"
+			},
+			{
+				"name": "request-id",
+				"help": "可选幂等键",
+				"help_en": "Optional idempotency key"
+			}
+		],
+		"about_en": "Create a custom property column",
+		"returns": "Property · id, name, type, order_index, options"
+	},
+	{
+		"path": "paper property set",
+		"sideEffects": "write",
+		"permission": "catalog:write",
+		"stability": "stable",
+		"about": "设置或清空某篇论文的自定义属性值（支持属性 ID 或名称）",
+		"example": "agentero paper property set papers/saycan \"研究方向\" \"LM Planning\" --create-option",
+		"tool": "paper_property_set",
+		"result": "PropertyAssignment",
+		"args": [
+			{
+				"name": "paper",
+				"help": "论文 ID 或论文在知识库中的目录",
+				"positional": true,
+				"required": true,
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "property",
+				"help": "自定义属性 ID 或名称",
+				"positional": true,
+				"required": true,
+				"help_en": "Custom property ID or name"
+			},
+			{
+				"name": "value",
+				"help": "选项 ID/名称（select）或文本内容（text）",
+				"positional": true,
+				"help_en": "Option ID/name (select) or text value (text)"
+			},
+			{
+				"name": "create-option",
+				"help": "当单选选项不存在时自动创建",
+				"kind": "bool",
+				"help_en": "Create option if missing on a select property"
+			},
+			{
+				"name": "clear",
+				"help": "清空该论文在此属性上的取值",
+				"kind": "bool",
+				"help_en": "Clear the value on this paper"
+			},
+			{
+				"name": "if-revision",
+				"help": "可选乐观并发版本",
+				"help_en": "Optional revision check"
+			},
+			{
+				"name": "request-id",
+				"help": "可选幂等键",
+				"help_en": "Optional idempotency key"
+			}
+		],
+		"about_en": "Set or clear a paper custom property value",
+		"returns": "PropertyAssignment · paper, property_id, property_name, type, value, value_label, revision"
+	},
+	{
 		"path": "paper note",
 		"about": "编辑论文的关联笔记，读取用 read --part notes",
 		"example": "agentero read papers/atlas --part notes\nagentero paper note append papers/atlas --input notes.md --request-id note-17",
