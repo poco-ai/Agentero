@@ -1,4 +1,5 @@
 import { DEFAULT_EASY_SCHOLAR_RANKS } from "@/lib/settings/easy-scholar-ranks";
+import { DEFAULT_HIGHLIGHT_PALETTE_ID } from "@/lib/settings/highlight-palette";
 import { DEFAULT_LAYOUT_SETTINGS } from "@/lib/settings/pdf-layout";
 import { DEFAULT_UI_THEME } from "@/lib/settings/theme";
 import { DEFAULT_TRANSLATE_SETTINGS } from "@/lib/settings/translate-defaults";
@@ -168,7 +169,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	shortcutOverrides: {},
 	easyScholarKey: "",
 	easyScholarRanks: [...DEFAULT_EASY_SCHOLAR_RANKS],
-	zhihuAccessSecret: "",
 	institutionProxyPrefix: "",
 	institutionProxyCookie: "",
 	institutionProxyCookies: {},
@@ -188,16 +188,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	autoUpdateInternalLinks: "ask",
 	terminalApp: "",
 	pdfScrollStrategy: "vertical",
-	pdfVimKeys: true,
-	vimMode: false,
-	hintModeEnabled: true,
 	soundEnabled: true,
 	systemNotificationsEnabled: false,
 	pdfSpreadMode: "none",
 	pdfTranslateTab: "hover",
 	pdfSentenceHover: true,
 	pdfCommentDisplay: "rail",
-	pdfHighlightPalette: "default",
+	pdfHighlightPalette: DEFAULT_HIGHLIGHT_PALETTE_ID,
 	paperNoteMode: "standard",
 	autoOpenPaperNotes: false,
 	autoIngest: true,
@@ -232,7 +229,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	wikiEmbedFontSize: DEFAULT_WIKI_EMBED_FONT_SIZE,
 	markdownMaxWidth: DEFAULT_MARKDOWN_MAX_WIDTH,
 	agentPermissionMode: "restricted",
-	autoPaperReader: false,
 	aiResponseLanguage: "auto",
 	agentPersonalPrompt: "",
 	pdfAsk: { ...DEFAULT_PDF_ASK_SETTINGS },

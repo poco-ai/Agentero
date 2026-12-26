@@ -9,11 +9,14 @@
  */
 import type { DragEvent as ReactDragEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { LibraryFolder } from "@/components/library/library-folders";
 import type { PaperRow } from "@/components/library/library-row-utils";
-import { paperSelectionKey } from "@/components/library/library-selection";
+import {
+	folderSelectionKey,
+	paperSelectionKey,
+} from "@/components/library/library-selection";
 import { subscribeTauriFileDrop } from "@/lib/agent/tauri-file-drop";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
-import type { PaperLibraryRow } from "@/lib/paper";
 import { isWindows } from "@/lib/platform/tauri";
 import { joinVaultPath } from "@/lib/vault";
 import { dataTransferTypes } from "@/lib/vault/file-accept";
@@ -55,6 +58,41 @@ function sessionPaths(event: ReactDragEvent): string[] | null {
 		.filter(Boolean);
 }
 
+function setMultiDragBadge(
+	event: ReactDragEvent,
+	count: number,
+): (() => void) | null {
+	if (count <= 1 || typeof document === "undefined") return null;
+	if (typeof event.dataTransfer?.setDragImage !== "function") return null;
+	const badge = document.createElement("div");
+	badge.textContent = String(count);
+	badge.style.position = "fixed";
+	badge.style.top = "-9999px";
+	badge.style.left = "-9999px";
+	badge.style.display = "inline-flex";
+	badge.style.alignItems = "center";
+	badge.style.justifyContent = "center";
+	badge.style.minWidth = "2rem";
+	badge.style.height = "1.75rem";
+	badge.style.padding = "0 0.625rem";
+	badge.style.borderRadius = "9999px";
+	badge.style.fontSize = "0.75rem";
+	badge.style.fontWeight = "600";
+	badge.style.fontVariantNumeric = "tabular-nums";
+	badge.style.pointerEvents = "none";
+	badge.style.background = "var(--foreground)";
+	badge.style.color = "var(--background)";
+	badge.style.boxShadow = "var(--shadow-overlay)";
+	try {
+		document.body.appendChild(badge);
+		event.dataTransfer.setDragImage(badge, 16, 14);
+	} catch {
+		badge.remove();
+		return null;
+	}
+	return () => badge.remove();
+}
+
 export type LibraryCardDrag = NonNullable<
 	ReturnType<typeof useLibraryCardDrag>
 >;
@@ -63,12 +101,14 @@ export function useLibraryCardDrag({
 	enabled,
 	vaultPath,
 	rows,
+	folders = [],
 	selectedKeys,
 	onDropMove,
 }: {
 	enabled: boolean;
 	vaultPath: string | null;
 	rows: PaperRow[];
+	folders?: LibraryFolder[];
 	selectedKeys: ReadonlySet<string>;
 	onDropMove: (paths: string[], destAbsDir: string) => void;
 }) {
@@ -77,6 +117,8 @@ export function useLibraryCardDrag({
 	const [isDraggingPaper, setIsDraggingPaper] = useState(false);
 	const rowsRef = useRef(rows);
 	rowsRef.current = rows;
+	const foldersRef = useRef(folders);
+	foldersRef.current = folders;
 	const selectedKeysRef = useRef(selectedKeys);
 	selectedKeysRef.current = selectedKeys;
 	const claimedGenerationRef = useRef(-1);
@@ -85,6 +127,7 @@ export function useLibraryCardDrag({
 	/** A card drag just ran: the click WebKit synthesizes after it must not open. */
 	const draggedRef = useRef(false);
 	const didJustDrag = useCallback(() => draggedRef.current, []);
+	const dragBadgeCleanupRef = useRef<(() => void) | null>(null);
 
 	useEffect(() => {
 		const clear = () => {
@@ -95,9 +138,63 @@ export function useLibraryCardDrag({
 	}, []);
 
 	const reset = useCallback(() => {
+		dragBadgeCleanupRef.current?.();
+		dragBadgeCleanupRef.current = null;
 		setDropTarget(null);
 		setIsDraggingPaper(false);
 		endVaultFileDrag();
+	}, []);
+
+	const collectDragPaths = useCallback(
+		(anchorKey: string, fallbackPath: string): string[] => {
+			if (!vaultPath) return [];
+			const selected = selectedKeysRef.current;
+			if (!selected.has(anchorKey)) {
+				return [joinVaultPath(vaultPath, fallbackPath)];
+			}
+			const paths = new Set<string>();
+			for (const { paper: item } of rowsRef.current) {
+				if (item.path && selected.has(paperSelectionKey(item))) {
+					paths.add(joinVaultPath(vaultPath, item.path));
+				}
+			}
+			for (const folder of foldersRef.current) {
+				if (selected.has(folderSelectionKey(folder.path))) {
+					paths.add(joinVaultPath(vaultPath, folder.path));
+				}
+			}
+			return [...paths];
+		},
+		[vaultPath],
+	);
+
+	const startDrag = useCallback((paths: string[], event: ReactDragEvent) => {
+		if (paths.length === 0) {
+			event.preventDefault();
+			return;
+		}
+		beginVaultFileDrag(paths, "library-card");
+		event.dataTransfer.effectAllowed = "copyMove";
+		try {
+			event.dataTransfer.setData(VAULT_FILE_DRAG_TYPE, paths.join("\n"));
+			event.dataTransfer.setData(LIBRARY_CARD_DRAG_TYPE, "");
+			event.dataTransfer.setData("text/plain", paths.join("\n"));
+		} catch {
+			// some webviews restrict setData; the session still drives the drop
+		}
+		dragBadgeCleanupRef.current?.();
+		dragBadgeCleanupRef.current = setMultiDragBadge(event, paths.length);
+		if (dragBadgeCleanupRef.current) {
+			const cleanup = dragBadgeCleanupRef.current;
+			requestAnimationFrame(() => {
+				if (dragBadgeCleanupRef.current === cleanup) {
+					cleanup();
+					dragBadgeCleanupRef.current = null;
+				}
+			});
+		}
+		draggedRef.current = true;
+		setIsDraggingPaper(true);
 	}, []);
 
 	const finishMove = useCallback(
@@ -121,36 +218,25 @@ export function useLibraryCardDrag({
 				event.preventDefault();
 				return;
 			}
-			const key = paperSelectionKey(paper);
-			const batch = selectedKeysRef.current.has(key)
-				? rowsRef.current
-						.filter(({ paper: item }) =>
-							selectedKeysRef.current.has(paperSelectionKey(item)),
-						)
-						.map(({ paper: item }) => item)
-				: [paper];
-			const paths = batch
-				.map((item: PaperLibraryRow) =>
-					item.path ? joinVaultPath(vaultPath, item.path) : null,
-				)
-				.filter((path): path is string => Boolean(path));
-			if (paths.length === 0) {
+			const paths = collectDragPaths(paperSelectionKey(paper), paper.path);
+			startDrag(paths, event);
+		},
+		[collectDragPaths, startDrag, vaultPath],
+	);
+
+	const onFolderDragStart = useCallback(
+		(folder: LibraryFolder, event: ReactDragEvent) => {
+			if (!vaultPath || !folder.path) {
 				event.preventDefault();
 				return;
 			}
-			beginVaultFileDrag(paths, "library-card");
-			event.dataTransfer.effectAllowed = "copyMove";
-			try {
-				event.dataTransfer.setData(VAULT_FILE_DRAG_TYPE, paths.join("\n"));
-				event.dataTransfer.setData(LIBRARY_CARD_DRAG_TYPE, "");
-				event.dataTransfer.setData("text/plain", paths.join("\n"));
-			} catch {
-				// some webviews restrict setData; the session still drives the drop
-			}
-			draggedRef.current = true;
-			setIsDraggingPaper(true);
+			const paths = collectDragPaths(
+				folderSelectionKey(folder.path),
+				folder.path,
+			);
+			startDrag(paths, event);
 		},
-		[vaultPath],
+		[collectDragPaths, startDrag, vaultPath],
 	);
 
 	const onPaperDragEnd = useCallback(() => {
@@ -246,6 +332,7 @@ export function useLibraryCardDrag({
 		dropTarget,
 		isDraggingPaper,
 		onPaperDragStart,
+		onFolderDragStart,
 		onPaperDragEnd,
 		dropTargetProps(path: string) {
 			const absPath = joinVaultPath(vaultPath, path);

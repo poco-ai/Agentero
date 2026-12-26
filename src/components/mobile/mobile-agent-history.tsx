@@ -133,6 +133,10 @@ export function MobileAgentHistory({
 		<MobileSheet
 			open={open}
 			onOpenChange={(next) => !deleting && onOpenChange(next)}
+			onBack={() => {
+				if (deleting) return false;
+				onOpenChange(false);
+			}}
 			title={t("agent.history")}
 			fullScreen
 			className="gap-5 [overflow-wrap:anywhere]"

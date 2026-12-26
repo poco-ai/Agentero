@@ -7,7 +7,10 @@
  * the response (with a 200 DPI fallback for the point conversion).
  */
 
-import { commands } from "@/generated/bindings";
+import {
+	commands,
+	type LayoutRemoteProbeResult_Serialize,
+} from "@/generated/bindings";
 import { clamp01 } from "@/lib/core/math";
 import { layoutLabelToKind } from "@/lib/pdf/layout/labels";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
@@ -88,7 +91,7 @@ export async function invokeLayoutRemoteProbe(args: {
 	provider: string;
 	imageBase64: string;
 	apiKey?: string;
-}): Promise<{ jobId: string }> {
+}): Promise<LayoutRemoteProbeResult_Serialize> {
 	return callCommand(() =>
 		commands.layoutRemoteProbe({
 			provider: args.provider,

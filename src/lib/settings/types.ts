@@ -1,5 +1,5 @@
-import type { HighlightPaletteId } from "@/lib/pdf/highlight/palette";
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
+import type { HighlightPaletteId } from "@/lib/settings/highlight-palette";
 import type {
 	PaperTreeLabelMode,
 	PaperTreeSortMode,
@@ -215,8 +215,6 @@ export type AppSettings = {
 	easyScholarKey: string;
 	/** EasyScholar rank systems shown in the Library/Paper Info (empty = none). */
 	easyScholarRanks: EasyScholarRankId[];
-	/** 知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。 */
-	zhihuAccessSecret: string;
 	/** EZProxy/WebVPN prefix for paywalled PDF fallback ("" disables). */
 	institutionProxyPrefix: string;
 	/** Session cookie for institution proxy requests. */
@@ -267,15 +265,6 @@ export type AppSettings = {
 	 * one page at a time (`paginated`).
 	 */
 	pdfScrollStrategy: PdfScrollStrategy;
-	/** Enable Vim-style single-key navigation on the PDF reading surface. */
-	pdfVimKeys: boolean;
-	/**
-	 * Master switch for Vim-style single-key navigation: `j/k/h/l` in the
-	 * file tree, dropdown lists and the PDF reader. Off keeps plain typing.
-	 */
-	vimMode: boolean;
-	/** Enable the ephemeral F-key global element hint overlay. */
-	hintModeEnabled: boolean;
 	/** Subtle in-app sound cues for agent attention / turn done / failure. */
 	soundEnabled: boolean;
 	/**
@@ -378,7 +367,7 @@ export type AppSettings = {
 	 */
 	telemetryEnabled: boolean;
 	/**
-	 * Plaza discovery sources (Cool Papers, feeds, arXiv Daily) in the sidebar.
+	 * Plaza discovery sources (Cool Papers, arXiv Daily) in the sidebar.
 	 * Default **on**. Off hides the node and does not mount Plaza panels.
 	 */
 	plazaEnabled: boolean;
@@ -452,12 +441,6 @@ export type AppSettings = {
 	// Agent (local UI prefs; registry lives in Host agents.json)
 	/** Global permission handling applied to every agent run. */
 	agentPermissionMode: AgentPermissionMode;
-	/**
-	 * After magic-wand import / single-paper Download, auto-run paper-reader
-	 * when assets are ready and catalog `is_read` is false.
-	 * Default **off**; manual runs from the file tree still work.
-	 */
-	autoPaperReader: boolean;
 	/** Language forced onto every agent response and generated notes. */
 	aiResponseLanguage: AiResponseLanguage;
 	/**

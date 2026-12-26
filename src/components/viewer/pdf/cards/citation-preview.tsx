@@ -3,7 +3,7 @@ import {
 	BookCheck,
 	ChevronDown,
 	Import,
-	Loader2,
+	LoaderCircle,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -15,7 +15,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	CitationCheckChip,
 	CitationExtras,
 	useCitationExtras,
 } from "@/components/viewer/citation-extras";
@@ -31,7 +30,6 @@ import type { Citation } from "@/lib/paper/refs";
 import {
 	citationExternalUrl,
 	citationImportIdentifier,
-	matchedRecordUrl,
 } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { openExternalUrl } from "@/lib/platform/open-external";
@@ -151,30 +149,23 @@ function CitationPreviewRow({
 		local,
 		active: expanded,
 	});
-	const matchedRecord = extras.checkEntry?.matched ?? null;
 	const expandable =
 		truncated ||
 		(m.authors?.length ?? 0) > 1 ||
-		Boolean(
-			m.doi ||
-				m.arxivId ||
-				citation.localMatch ||
-				(extras.checkEntry?.issues?.length ?? 0) > 0,
-		);
+		Boolean(m.doi || m.arxivId || citation.localMatch);
 	const metaParts = citationMetaParts(citation);
 	const inLibrary = Boolean(citation.localMatch);
 	const importable =
 		!inLibrary &&
-		(citationImportIdentifier(citation, matchedRecord) != null ||
-			importMenu?.remotePaper);
-	const link = citationExternalUrl(citation, matchedRecord);
+		(citationImportIdentifier(citation) != null || importMenu?.remotePaper);
+	const link = citationExternalUrl(citation);
 	const importing = importMenu?.importingId === citation.id;
 	// Numbered refs show `[7]`. Unnumbered bib keys become `cite-…` ids with no
 	// spaces; `shrink-0` lets that string paint past the 300px card.
 	const label = citation.display || t("references.previewLabel");
 
 	const importIcon = importing ? (
-		<Loader2 className="size-3.5 animate-spin" aria-hidden />
+		<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 	) : (
 		<Import className="size-3.5" aria-hidden />
 	);
@@ -188,12 +179,6 @@ function CitationPreviewRow({
 					{label}
 				</span>
 				<span className="flex shrink-0 items-center gap-1">
-					{extras.checkEntry || extras.contradictedClaims > 0 ? (
-						<CitationCheckChip
-							entry={extras.checkEntry}
-							contradictedClaims={extras.contradictedClaims}
-						/>
-					) : null}
 					{inLibrary ? (
 						<span className="flex items-center gap-1 text-caption text-emerald-600 dark:text-emerald-500">
 							<BookCheck className="size-3.5" aria-hidden />
@@ -205,23 +190,7 @@ function CitationPreviewRow({
 							folders={importMenu.folders}
 							lastImportParentDir={importMenu.lastImportParentDir}
 							importing={importing}
-							onImport={(folder) => {
-								const enriched: Citation =
-									matchedRecord &&
-									(!citation.metadata.doi || !citation.metadata.arxivId)
-										? {
-												...citation,
-												metadata: {
-													...citation.metadata,
-													doi: citation.metadata.doi ?? matchedRecord.doi,
-													arxivId:
-														citation.metadata.arxivId ?? matchedRecord.arxivId,
-													title: citation.metadata.title ?? matchedRecord.title,
-												},
-											}
-										: citation;
-								importMenu.onImport(enriched, folder);
-							}}
+							onImport={(folder) => importMenu.onImport(citation, folder)}
 							onOpenChange={importMenu.onOpenChange}
 						>
 							<button
@@ -277,39 +246,6 @@ function CitationPreviewRow({
 			>
 				{expanded ? (
 					<div className="space-y-2 pt-2 text-caption leading-relaxed text-muted-foreground">
-						{(extras.checkEntry?.issues?.length ?? 0) > 0 ? (
-							<ul className="space-y-0.5">
-								{(extras.checkEntry?.issues ?? []).slice(0, 3).map((issue) => (
-									<li
-										key={`${issue.field}-${issue.message}`}
-										className={cn(
-											"line-clamp-2 text-[11px] leading-4",
-											extras.checkEntry?.status === "major"
-												? "text-destructive/90"
-												: "text-amber-600 dark:text-amber-500",
-										)}
-									>
-										{issue.message}
-									</li>
-								))}
-							</ul>
-						) : null}
-						{matchedRecord &&
-						extras.checkEntry?.status !== "verified" &&
-						matchedRecordUrl(matchedRecord) ? (
-							<button
-								type="button"
-								className="block truncate text-left text-[11px] leading-4 text-primary hover:underline"
-								title={matchedRecord.title}
-								onClick={(event) => {
-									event.stopPropagation();
-									const recordUrl = matchedRecordUrl(matchedRecord);
-									if (recordUrl) openExternalUrl(recordUrl);
-								}}
-							>
-								{t("references.checkOpenRecord")} · {matchedRecord.title}
-							</button>
-						) : null}
 						{extras.metrics.length || extras.citedBy ? (
 							<CitationExtras
 								metrics={extras.metrics}

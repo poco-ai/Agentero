@@ -1,4 +1,4 @@
-import { FileJson, FileText, FileType2, Folder, Table } from "lucide-react";
+import { FileJson, FileText, FileType2, Folder } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import { contextPathIcon } from "@/components/agent/path-icon";
 import {
@@ -73,8 +73,8 @@ describe("context-path-icon", () => {
 		);
 	});
 
-	it("uses Table for research tables and FileJson for other JSON", () => {
-		expect(contextPathIcon("data/Results.TABLE.JSON")).toBe(Table);
+	it("uses FileJson for JSON files", () => {
+		expect(contextPathIcon("data/Results.TABLE.JSON")).toBe(FileJson);
 		expect(contextPathIcon("notes/config.json")).toBe(FileJson);
 		expect(contextPathIcon("notes/config.JSON")).toBe(FileJson);
 	});

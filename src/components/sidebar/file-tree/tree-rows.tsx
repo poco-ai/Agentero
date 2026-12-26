@@ -3,11 +3,10 @@ import {
 	Bot,
 	Database,
 	Download,
-	FlaskConical,
 	Globe,
 	Library,
 	Link2,
-	Loader2,
+	LoaderCircle,
 	Notebook,
 	NotebookPen,
 	Plus,
@@ -127,7 +126,6 @@ export function PaperTreeRow({
 		<FileTreeFile
 			path={node.path}
 			name={label}
-			data-hint
 			toggleOnReselect={expandable}
 			className={cn(isCut && "opacity-50")}
 			style={treeRowIndentStyle(depth)}
@@ -189,7 +187,7 @@ export function PaperTreeRow({
 							}}
 						>
 							{isDownloading ? (
-								<Loader2 className="size-3.5 animate-spin" />
+								<LoaderCircle className="size-3.5 animate-spin" />
 							) : (
 								<Download className="size-3.5" />
 							)}
@@ -206,7 +204,7 @@ export function PaperTreeRow({
 							}}
 						>
 							{isReading ? (
-								<Loader2 className="size-3.5 animate-spin" />
+								<LoaderCircle className="size-3.5 animate-spin" />
 							) : (
 								<NotebookPen className="size-3.5" />
 							)}
@@ -324,7 +322,7 @@ export function NodeTreeRow({
 					}
 				/>
 				{pendingLoad && expanded ? (
-					<Loader2
+					<LoaderCircle
 						className="pointer-events-none absolute right-2 size-3.5 shrink-0 animate-spin text-muted-foreground"
 						aria-hidden
 					/>
@@ -438,7 +436,7 @@ function SkillTreeRow({
 				</FileTreeName>
 			</FileTreeFile>
 			{pendingLoad && expanded ? (
-				<Loader2
+				<LoaderCircle
 					className="pointer-events-none absolute right-2 size-3.5 shrink-0 animate-spin text-muted-foreground"
 					aria-hidden
 				/>
@@ -449,13 +447,7 @@ function SkillTreeRow({
 
 function VaultRootIcon({ face }: { face: VaultRootFace }) {
 	const Icon =
-		face === "notes"
-			? Notebook
-			: face === "thesis"
-				? ScrollText
-				: face === "experiments"
-					? FlaskConical
-					: Database;
+		face === "notes" ? Notebook : face === "thesis" ? ScrollText : Database;
 	return <Icon className="size-4 text-muted-foreground" aria-hidden />;
 }
 
@@ -476,7 +468,7 @@ export function EmptyCreateRow({
 	if (context === "papers") {
 		return <EmptyAddPaperRow parentPath={parentPath} depth={depth} />;
 	}
-	const kind = context === "data" ? "table" : kinds[0];
+	const kind = kinds[0];
 	if (!kind || !onStart) return null;
 	const { label, Icon } = TREE_CREATE_ACTIONS[kind];
 	return (
@@ -647,7 +639,13 @@ export function ZoteroCollectionReferenceRow({
 	depth: number;
 }) {
 	return (
-		<FileTreeFile path={path} name={label} style={treeRowIndentStyle(depth)}>
+		<FileTreeFile
+			path={path}
+			name={label}
+			style={treeRowIndentStyle(depth)}
+			draggable={false}
+			data-tree-reference=""
+		>
 			<FileTreeIcon>
 				<Link2 className="size-4 text-muted-foreground" aria-hidden />
 			</FileTreeIcon>

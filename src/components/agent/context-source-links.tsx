@@ -2,7 +2,7 @@
  * Citation URIs returned by the context tools. The same strings the agent is
  * asked to cite, opened through the existing paper jump.
  */
-import { FilesIcon, FileTextIcon } from "lucide-react";
+import { Files, FileText } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,7 +44,7 @@ export function ContextSourceLinks({
 				<TraceCollapsibleTrigger>
 					<TraceLine>
 						<TraceIcon>
-							<FilesIcon />
+							<Files />
 						</TraceIcon>
 						<TraceTitle>
 							{t("sources.count", { count: unique.length })}
@@ -66,7 +66,7 @@ export function ContextSourceLinks({
 							>
 								<TraceLine>
 									<TraceIcon>
-										<FileTextIcon />
+										<FileText />
 									</TraceIcon>
 									<TraceTitle>{sourceLabel(source)}</TraceTitle>
 								</TraceLine>

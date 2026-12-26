@@ -10,6 +10,8 @@ use std::path::Path;
 
 /// Current usage schema version written to `schema_meta`.
 pub const SCHEMA_VERSION: i32 = 1;
+// Raise only when older clients can no longer safely read AND write.
+const MIN_COMPATIBLE_VERSION: i32 = 1;
 
 /// Raw events older than this are pruned on open.
 pub const EVENT_RETENTION_DAYS: i32 = 180;
@@ -91,13 +93,19 @@ pub fn schema_version(conn: &Connection) -> Result<i32, AppError> {
 }
 
 /// Migration ladder, applied by [`crate::sqlite::run_migrations`] (per-step
-/// version re-read, stamping, `newer than app` guard).
+/// version re-read, stamping, compatibility check).
 const MIGRATION_STEPS: [MigrationStep; 1] = [MigrationStep::batch(1, DDL_V1)];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {
-    // Dev builds briefly stamped this same table shape as 2. Relabel only
-    // (checked before the ladder's `newer than app` guard, matching history).
-    if schema_version(conn).unwrap_or(0) == 2 {
+    // Only unmarked dev v2 used the v1 layout. Never relabel a marked v2.
+    if SCHEMA_VERSION == 1
+        && schema_version(conn)? == 2
+        && !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_meta WHERE key='min_compatible_version')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
         set_schema_version(conn, SCHEMA_VERSION)?;
         return Ok(());
     }
@@ -111,7 +119,12 @@ fn migrate(conn: &Connection) -> Result<(), AppError> {
 }
 
 fn set_schema_version(conn: &Connection, version: i32) -> Result<(), AppError> {
-    crate::sqlite::write_schema_version(conn, version, crate::sqlite::DbMsgs::USAGE)
+    crate::sqlite::write_schema_version(
+        conn,
+        version,
+        MIN_COMPATIBLE_VERSION,
+        crate::sqlite::DbMsgs::USAGE,
+    )
 }
 
 fn prune(conn: &Connection) -> Result<(), AppError> {
@@ -203,6 +216,11 @@ mod tests {
         let db = dir.join("usage.sqlite");
         {
             let conn = ensure_usage_at(&db).expect("ensure");
+            conn.execute(
+                "DELETE FROM schema_meta WHERE key = 'min_compatible_version'",
+                [],
+            )
+            .unwrap();
             conn.execute(
                 "UPDATE schema_meta SET value = '2' WHERE key = 'schema_version'",
                 [],

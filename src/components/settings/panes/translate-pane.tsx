@@ -2,7 +2,6 @@ import {
 	Check,
 	ChevronRight,
 	ExternalLink,
-	Info,
 	RotateCcw,
 	Trash2,
 } from "lucide-react";
@@ -20,6 +19,7 @@ import {
 	ProviderFieldRow,
 } from "@/components/settings/provider-card";
 import {
+	HelpLabel,
 	PageTitle,
 	SettingsGroup,
 	SettingsRow,
@@ -50,7 +50,6 @@ import {
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { hasSecret } from "@/lib/core/secret-mask";
 import { cn } from "@/lib/core/utils";
-import { readerColors } from "@/lib/pdf/reader-colors";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
@@ -532,68 +531,6 @@ export function TranslatePane({
 			</SettingsGroup>
 
 			<SettingsSectionLabel className="mt-4">
-				{t("translate.reader.section")}
-			</SettingsSectionLabel>
-			<SettingsGroup>
-				<SettingsRow
-					label={t("translate.reader.color")}
-					htmlFor="translate-background"
-				>
-					<div className="flex flex-wrap items-center justify-end gap-2">
-						{["#D9EBE2", "#F6E5CC", "#37354E"].map((color) => (
-							<button
-								key={color}
-								type="button"
-								className="size-5 cursor-pointer rounded-full border border-black/10 ring-offset-2 ring-offset-background aria-pressed:ring-2 aria-pressed:ring-primary dark:border-white/20"
-								aria-label={color}
-								aria-pressed={tr.pdfTranslationBackground === color}
-								style={{ background: color }}
-								onClick={() =>
-									patchTranslate({ pdfTranslationBackground: color })
-								}
-							/>
-						))}
-						<label className="relative inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border px-2 text-xs tabular-nums focus-within:ring-2 focus-within:ring-ring">
-							<span
-								aria-hidden
-								className="size-4 rounded-full border"
-								style={{
-									background:
-										tr.pdfTranslationBackground ??
-										"linear-gradient(135deg,#F1F5FB 25%,#F1EBCF 25% 50%,#D6E5C4 50% 75%,#303642 75%)",
-								}}
-							/>
-							{tr.pdfTranslationBackground ?? t("translate.reader.auto")}
-							<input
-								type="color"
-								aria-label={t("translate.reader.color")}
-								id="translate-background"
-								className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-								value={
-									readerColors("white", tr.pdfTranslationBackground).background
-								}
-								onChange={(event) =>
-									patchTranslate({
-										pdfTranslationBackground:
-											event.currentTarget.value.toUpperCase(),
-									})
-								}
-							/>
-						</label>
-						<Button
-							variant="ghost"
-							size="xs"
-							disabled={!tr.pdfTranslationBackground}
-							onClick={() => patchTranslate({ pdfTranslationBackground: null })}
-						>
-							<RotateCcw aria-hidden data-icon="inline-start" />
-							{t("translate.reader.reset")}
-						</Button>
-					</div>
-				</SettingsRow>
-			</SettingsGroup>
-
-			<SettingsSectionLabel className="mt-4">
 				{t("translate.autoTranslation.section")}
 			</SettingsSectionLabel>
 			<SettingsGroup>
@@ -643,89 +580,73 @@ export function TranslatePane({
 				) : null}
 			</SettingsGroup>
 
-			<div className="mb-5">
-				<div className="mb-2 flex items-center justify-between gap-2">
-					<SettingsSectionLabel className="mb-0">
-						<span className="flex items-center gap-1">
-							{t("translate.cache.section")}
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<button
-										type="button"
-										aria-label={t("translate.cache.tip")}
-										className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-									>
-										<Info className="size-3.5" aria-hidden />
-									</button>
-								</TooltipTrigger>
-								<TooltipContent className="max-w-64">
-									{t("translate.cache.tip")}
-								</TooltipContent>
-							</Tooltip>
-						</span>
-					</SettingsSectionLabel>
-					<Button
-						type="button"
-						variant="outline"
-						size="xs"
-						disabled={
-							tr.cacheReflowIr === DEFAULT_TRANSLATE_SETTINGS.cacheReflowIr &&
-							tr.cacheReflowFinal ===
-								DEFAULT_TRANSLATE_SETTINGS.cacheReflowFinal
-						}
-						onClick={() =>
-							patchTranslate({
-								cacheReflowIr: DEFAULT_TRANSLATE_SETTINGS.cacheReflowIr,
-								cacheReflowFinal: DEFAULT_TRANSLATE_SETTINGS.cacheReflowFinal,
-							})
-						}
-					>
-						<RotateCcw aria-hidden data-icon="inline-start" />
-						{t("translate.cache.reset")}
-					</Button>
-				</div>
-				<SettingsGroup>
-					<SettingsRow label={t("translate.cache.dictionary.label")}>
-						<Button
-							size="sm"
-							variant="outline"
-							disabled={dictionaryCacheState === "clearing"}
-							onClick={() => void clearLookupCache()}
-						>
-							{dictionaryCacheState === "cleared" ? (
-								<Check className="size-3.5" />
-							) : (
-								<Trash2 className="size-3.5" />
-							)}
-							{t(
-								dictionaryCacheState === "cleared"
-									? "translate.cache.dictionary.cleared"
-									: "translate.cache.dictionary.clear",
-							)}
-						</Button>
-					</SettingsRow>
-					<SettingsRow
-						label={t("translate.cache.ir.label")}
-						htmlFor="translate-cache-ir"
-					>
-						<Switch
-							id="translate-cache-ir"
-							checked={tr.cacheReflowIr}
-							onCheckedChange={(v) => patchTranslate({ cacheReflowIr: v })}
-						/>
-					</SettingsRow>
-					<SettingsRow
-						label={t("translate.cache.final.label")}
-						htmlFor="translate-cache-final"
-					>
-						<Switch
-							id="translate-cache-final"
-							checked={tr.cacheReflowFinal}
-							onCheckedChange={(v) => patchTranslate({ cacheReflowFinal: v })}
-						/>
-					</SettingsRow>
-				</SettingsGroup>
+			<div className="mb-1.5 flex items-center justify-between gap-2">
+				<SettingsSectionLabel className="mb-0">
+					<HelpLabel
+						label={t("translate.cache.section")}
+						help={t("translate.cache.tip")}
+					/>
+				</SettingsSectionLabel>
+				<Button
+					type="button"
+					variant="outline"
+					size="xs"
+					disabled={
+						tr.cacheReflowIr === DEFAULT_TRANSLATE_SETTINGS.cacheReflowIr &&
+						tr.cacheReflowFinal === DEFAULT_TRANSLATE_SETTINGS.cacheReflowFinal
+					}
+					onClick={() =>
+						patchTranslate({
+							cacheReflowIr: DEFAULT_TRANSLATE_SETTINGS.cacheReflowIr,
+							cacheReflowFinal: DEFAULT_TRANSLATE_SETTINGS.cacheReflowFinal,
+						})
+					}
+				>
+					<RotateCcw aria-hidden data-icon="inline-start" />
+					{t("translate.cache.reset")}
+				</Button>
 			</div>
+			<SettingsGroup>
+				<SettingsRow label={t("translate.cache.dictionary.label")}>
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={dictionaryCacheState === "clearing"}
+						onClick={() => void clearLookupCache()}
+					>
+						{dictionaryCacheState === "cleared" ? (
+							<Check className="size-3.5" />
+						) : (
+							<Trash2 className="size-3.5" />
+						)}
+						{t(
+							dictionaryCacheState === "cleared"
+								? "translate.cache.dictionary.cleared"
+								: "translate.cache.dictionary.clear",
+						)}
+					</Button>
+				</SettingsRow>
+				<SettingsRow
+					label={t("translate.cache.ir.label")}
+					htmlFor="translate-cache-ir"
+				>
+					<Switch
+						id="translate-cache-ir"
+						checked={tr.cacheReflowIr}
+						onCheckedChange={(v) => patchTranslate({ cacheReflowIr: v })}
+					/>
+				</SettingsRow>
+				<SettingsRow
+					label={t("translate.cache.final.label")}
+					htmlFor="translate-cache-final"
+				>
+					<Switch
+						id="translate-cache-final"
+						checked={tr.cacheReflowFinal}
+						onCheckedChange={(v) => patchTranslate({ cacheReflowFinal: v })}
+					/>
+				</SettingsRow>
+			</SettingsGroup>
 
 			<div className="mb-5">
 				<SettingsSectionLabel>
@@ -947,7 +868,7 @@ export function TranslatePane({
 															<SelectTrigger
 																id={`${inputPrefix}-concurrency`}
 																size="sm"
-																className="h-8 w-24 text-xs"
+																className="w-24 text-xs"
 															>
 																<SelectValue />
 															</SelectTrigger>
@@ -1043,112 +964,111 @@ export function TranslatePane({
 								});
 							}}
 						>
+							<RotateCcw aria-hidden data-icon="inline-start" />
 							{t("translate.customPrompt.reset")}
 						</Button>
 					</div>
 				</div>
-				<SettingsGroup>
-					<div className="flex flex-col gap-3 px-3.5 py-2.5">
-						<label
-							className="flex flex-col gap-1.5"
-							htmlFor="translate-custom-system"
-						>
-							<span className="text-muted-foreground text-xs">
-								{t("translate.customPrompt.systemLabel")}
-							</span>
-							<Textarea
-								id="translate-custom-system"
-								value={systemDraft}
-								onChange={(e) => {
-									setSystemDraft(
-										e.target.value.slice(0, HOST_SETTINGS.maxTemplateChars),
+				<div className="flex flex-col gap-3">
+					<label
+						className="flex flex-col gap-1.5"
+						htmlFor="translate-custom-system"
+					>
+						<span className="text-muted-foreground text-xs">
+							{t("translate.customPrompt.systemLabel")}
+						</span>
+						<Textarea
+							id="translate-custom-system"
+							value={systemDraft}
+							onChange={(e) => {
+								setSystemDraft(
+									e.target.value.slice(0, HOST_SETTINGS.maxTemplateChars),
+								);
+								setSystemError(null);
+							}}
+							onBlur={() => {
+								const result = validateSystemPromptDraft(
+									systemDraft,
+									tr.customSystem,
+									tr.customPrompt,
+								);
+								if (!result.ok) {
+									setSystemError(
+										t("translate.customPrompt.unknownPlaceholder", {
+											name: result.unknownNames.join(", "),
+										}),
 									);
-									setSystemError(null);
-								}}
-								onBlur={() => {
-									const result = validateSystemPromptDraft(
-										systemDraft,
-										tr.customSystem,
-										tr.customPrompt,
+									return;
+								}
+								setSystemError(null);
+								setSystemDraft(result.trimmed);
+								if (!result.changed) return;
+								patchTranslate({
+									customSystem: result.trimmed,
+									customPrompt: "",
+								});
+							}}
+							placeholder={t("translate.customPrompt.systemPlaceholder")}
+							rows={5}
+							aria-invalid={systemError ? true : undefined}
+							className="min-h-[110px] resize-y bg-card font-mono text-xs placeholder:text-muted-foreground/50"
+							spellCheck={true}
+						/>
+						{systemError ? (
+							<p className="text-destructive-ink text-xs" role="alert">
+								{systemError}
+							</p>
+						) : null}
+					</label>
+					<label
+						className="flex flex-col gap-1.5"
+						htmlFor="translate-custom-user"
+					>
+						<span className="text-muted-foreground text-xs">
+							{t("translate.customPrompt.userLabel")}
+						</span>
+						<Textarea
+							id="translate-custom-user"
+							value={userDraft}
+							onChange={(e) => {
+								setUserDraft(
+									e.target.value.slice(0, HOST_SETTINGS.maxTemplateChars),
+								);
+								setUserError(null);
+							}}
+							onBlur={() => {
+								const result = validateUserPromptDraft(
+									userDraft,
+									tr.customUser,
+								);
+								if (!result.ok) {
+									setUserError(
+										result.kind === "unknown"
+											? t("translate.customPrompt.unknownPlaceholder", {
+													name: result.unknownNames.join(", "),
+												})
+											: t("translate.customPrompt.userNeedsText"),
 									);
-									if (!result.ok) {
-										setSystemError(
-											t("translate.customPrompt.unknownPlaceholder", {
-												name: result.unknownNames.join(", "),
-											}),
-										);
-										return;
-									}
-									setSystemError(null);
-									setSystemDraft(result.trimmed);
-									if (!result.changed) return;
-									patchTranslate({
-										customSystem: result.trimmed,
-										customPrompt: "",
-									});
-								}}
-								placeholder={t("translate.customPrompt.systemPlaceholder")}
-								rows={5}
-								aria-invalid={systemError ? true : undefined}
-								className="min-h-[110px] resize-y font-mono text-xs placeholder:text-muted-foreground/50"
-								spellCheck={true}
-							/>
-							{systemError ? (
-								<p className="text-destructive text-xs" role="alert">
-									{systemError}
-								</p>
-							) : null}
-						</label>
-						<label
-							className="flex flex-col gap-1.5"
-							htmlFor="translate-custom-user"
-						>
-							<span className="text-muted-foreground text-xs">
-								{t("translate.customPrompt.userLabel")}
-							</span>
-							<Textarea
-								id="translate-custom-user"
-								value={userDraft}
-								onChange={(e) => {
-									setUserDraft(
-										e.target.value.slice(0, HOST_SETTINGS.maxTemplateChars),
-									);
-									setUserError(null);
-								}}
-								onBlur={() => {
-									const result = validateUserPromptDraft(
-										userDraft,
-										tr.customUser,
-									);
-									if (!result.ok) {
-										setUserError(
-											result.kind === "unknown"
-												? t("translate.customPrompt.unknownPlaceholder", {
-														name: result.unknownNames.join(", "),
-													})
-												: t("translate.customPrompt.userNeedsText"),
-										);
-										return;
-									}
-									setUserError(null);
-									setUserDraft(result.trimmed);
-									if (!result.changed) return;
-									patchTranslate({ customUser: result.trimmed });
-								}}
-								placeholder={t("translate.customPrompt.userPlaceholder")}
-								rows={3}
-								aria-invalid={userError ? true : undefined}
-								className="min-h-[72px] resize-y font-mono text-xs placeholder:text-muted-foreground/50"
-								spellCheck={true}
-							/>
-							{userError ? (
-								<p className="text-destructive text-xs" role="alert">
-									{userError}
-								</p>
-							) : null}
-						</label>
-					</div>
-				</SettingsGroup>
+									return;
+								}
+								setUserError(null);
+								setUserDraft(result.trimmed);
+								if (!result.changed) return;
+								patchTranslate({ customUser: result.trimmed });
+							}}
+							placeholder={t("translate.customPrompt.userPlaceholder")}
+							rows={3}
+							aria-invalid={userError ? true : undefined}
+							className="min-h-[72px] resize-y bg-card font-mono text-xs placeholder:text-muted-foreground/50"
+							spellCheck={true}
+						/>
+						{userError ? (
+							<p className="text-destructive-ink text-xs" role="alert">
+								{userError}
+							</p>
+						) : null}
+					</label>
+				</div>
 			</div>
 
 			{showAgent && (

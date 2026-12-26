@@ -101,11 +101,6 @@ export const JOB_UI_META = {
 		titleKey: "app:tasks.citationCheck",
 		notifyTitleKey: "app:tasks.citationCheck",
 	},
-	claimCheck: {
-		surface: "panel",
-		titleKey: "app:tasks.claimCheck",
-		notifyTitleKey: "app:tasks.claimCheck",
-	},
 	latexCompile: {
 		surface: "editor",
 		titleKey: "app:tasks.latexCompile",

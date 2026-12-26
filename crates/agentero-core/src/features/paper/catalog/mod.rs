@@ -18,8 +18,7 @@ pub use crate::features::paper::capabilities::{
     PaperCaps,
 };
 pub use reading_progress::{
-    get_reading_progress, list_reading_progress, record_reading_progress, set_reading_finished,
-    ReadingProgress,
+    get_reading_progress, list_reading_progress, record_reading_progress, ReadingProgress,
 };
 pub use schema::{
     catalog_db_path, ensure_catalog, evict_catalog_conn, schema_version, with_catalog,
@@ -317,8 +316,8 @@ pub fn migrate_paper_between_vaults(
         rusqlite::params![from,to],
     )?;
     tx.execute(
-        "INSERT INTO main.paper_reading_progress(path,current_page,furthest_page,page_count,finished,updated_at)
-         SELECT ?2 || substr(path,length(?1)+1),current_page,furthest_page,page_count,finished,updated_at
+        "INSERT INTO main.paper_reading_progress(path,current_page,furthest_page,page_count,updated_at)
+         SELECT ?2 || substr(path,length(?1)+1),current_page,furthest_page,page_count,updated_at
          FROM origin.paper_reading_progress WHERE path IN
          (SELECT path FROM origin.papers WHERE path=?1 OR instr(path, ?1 || '/') = 1)",
         rusqlite::params![from,to],

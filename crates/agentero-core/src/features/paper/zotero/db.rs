@@ -607,7 +607,7 @@ async fn migrate_one(
                 changed |= pdfs.bindings_changed || pdfs.preference_changed;
             }
             if changed {
-                papers::upsert_paper(vault, &rec)?;
+                save_existing(vault, rec)?;
             }
         }
         if relocated {
@@ -698,12 +698,26 @@ fn plan_relocation(existing: &str, base_parent: &str) -> Option<String> {
     Some(format!("{base_parent}/{folder_id}"))
 }
 
+// Zotero snapshots predate the write lock. Keep local custom properties, including clears.
+pub(super) fn save_existing(vault: &Path, mut record: papers::PaperRecord) -> Result<(), AppError> {
+    let path = record.path.clone();
+    papers::mutate_paper(vault, &path, |row| {
+        record.custom_props = std::mem::take(&mut row.custom_props);
+        *row = record;
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Move a paper folder to a new vault-relative path and rewrite its catalog
 /// row (keyed by path). Refuses to overwrite anything on disk or in the
 /// catalog; rolls the folder back when the catalog rewrite fails.
 fn relocate_paper(vault: &Path, existing: &str, new_rel: &str) -> Result<(), AppError> {
-    let record = papers::get_by_path(vault, existing)?
-        .ok_or_else(|| AppError::message(format!("catalog row missing for {existing}")))?;
+    if papers::get_by_path(vault, existing)?.is_none() {
+        return Err(AppError::message(format!(
+            "catalog row missing for {existing}"
+        )));
+    }
     if papers::get_by_path(vault, new_rel)?.is_some() {
         return Err(AppError::message(format!(
             "target already cataloged: {new_rel}"
@@ -725,18 +739,12 @@ fn relocate_paper(vault: &Path, existing: &str, new_rel: &str) -> Result<(), App
         fs::create_dir_all(parent)?;
     }
     fs::rename(&src, &dst)?;
-    let rewrite = (|| -> Result<(), AppError> {
-        papers::delete_under_path(vault, existing)?;
-        let mut moved = record;
-        moved.path = new_rel.replace('\\', "/");
-        papers::upsert_paper(vault, &moved)?;
-        Ok(())
-    })();
-    if rewrite.is_err() {
+    if let Err(error) = papers::move_under_path(vault, existing, new_rel) {
         // Best-effort rollback so disk and catalog agree again.
         let _ = fs::rename(&dst, &src);
-        return rewrite;
+        return Err(error);
     }
+    let _ = crate::features::paper::catalog::sidecar::flush_pending(vault);
     Ok(())
 }
 
@@ -2567,19 +2575,22 @@ mod tests {
             .at_path(flat_rel);
         papers::upsert_paper(&vault, &record).unwrap();
 
+        let prop = crate::features::paper::catalog::properties::create_property(
+            &vault,
+            "Note",
+            "text",
+            vec![],
+        )
+        .unwrap();
+        let edited = crate::features::paper::catalog::properties::set_paper_property(
+            &vault,
+            flat_rel,
+            &prop.id,
+            Some("local"),
+        )
+        .unwrap();
         let out = migrate_zotero(
-            ZoteroMigrateArgs {
-                vault_path: vault.to_string_lossy().to_string(),
-                zotero_dir: zdir.to_string_lossy().to_string(),
-                parent_dir: Some("papers".into()),
-                copy_pdfs: false,
-                preserve_collections: true,
-                include_collections: None,
-                include_items: None,
-                prefer_collection: None,
-                migrate_notes: false,
-                migrate_annotations: false,
-            },
+            zotero_migrate_args(&vault, &zdir, true, false),
             |_c, _t, _p| {},
             None,
             NoteShellMode::Standard,
@@ -2594,8 +2605,9 @@ mod tests {
         // Folder + user content moved; old location gone.
         assert!(vault.join(new_rel).join("NOTES.md").is_file());
         assert!(!vault.join(flat_rel).exists());
-        // Catalog row rewritten to the new path.
-        assert!(papers::get_by_path(&vault, new_rel).unwrap().is_some());
+        // Catalog row rewritten to the new path with custom properties intact.
+        let moved = papers::get_by_path(&vault, new_rel).unwrap().unwrap();
+        assert_eq!(moved.custom_props, edited.custom_props);
         assert!(papers::get_by_path(&vault, flat_rel).unwrap().is_none());
 
         let _ = fs::remove_dir_all(&base);
@@ -3089,5 +3101,141 @@ mod tests {
         assert!(!paper_notes.contains("Great"), "got: {paper_notes}");
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Zotero fields that may carry an arXiv id, on top of the seeded
+    /// title / date / DOI.
+    const ARXIV_SOURCE_FIELDS_SQL: &str =
+        "INSERT INTO fields VALUES (4,'archiveLocation'),(5,'archiveID'),(6,'url'),(7,'extra');";
+
+    /// Migrate only `item_ids` from the seeded library extended with
+    /// `items_sql`, and return the papers that landed in the catalog.
+    async fn migrate_items(items_sql: &str, item_ids: Vec<i64>) -> Vec<papers::PaperRecord> {
+        // `copy_zotero_sqlite` names its private copy by pid + clock, so two
+        // migrations starting in the same tick share it. This lock only keeps
+        // the tests below from starting together; the other migration tests
+        // in this module do not take it.
+        static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let base = tempfile::tempdir().unwrap();
+        let vault = base.path().join("vault");
+        let zdir = base.path().join("zotero");
+        fs::create_dir_all(&vault).unwrap();
+        fs::create_dir_all(&zdir).unwrap();
+        {
+            let conn = Connection::open(zdir.join("zotero.sqlite")).unwrap();
+            conn.execute_batch(SEED_SQL).unwrap();
+            conn.execute_batch(ARXIV_SOURCE_FIELDS_SQL).unwrap();
+            conn.execute_batch(items_sql).unwrap();
+        }
+        let mut args = zotero_migrate_args(&vault, &zdir, true, false);
+        args.include_items = Some(item_ids);
+        migrate_zotero(args, |_c, _t, _p| {}, None, NoteShellMode::Standard)
+            .await
+            .unwrap();
+        papers::list_all(&vault).unwrap()
+    }
+
+    #[tokio::test]
+    async fn items_sharing_a_citation_count_location_migrate_as_separate_papers() {
+        // A citation-count add-on writes `13 citation(s)` into Archive
+        // Location; two unrelated articles in one collection share it.
+        let papers = migrate_items(
+            "INSERT INTO items(itemID, itemTypeID, key) VALUES (40,1,'CITE0040'),(41,1,'CITE0041');
+             INSERT INTO itemDataValues VALUES (400,'Industrial Policy and Growth'),(401,'10.1111/ip.1'),
+               (402,'13 citation(s)'),(410,'Supply Chain Subsidies'),(411,'10.2222/sc.2');
+             INSERT INTO itemData VALUES (40,1,400),(40,3,401),(40,4,402),(41,1,410),(41,3,411),(41,4,402);
+             INSERT INTO collectionItems VALUES (2,40,1),(2,41,2);",
+            vec![40, 41],
+        )
+        .await;
+
+        assert_eq!(papers.len(), 2);
+        let mut dois: Vec<_> = papers.iter().filter_map(|p| p.doi.as_deref()).collect();
+        dois.sort_unstable();
+        assert_eq!(dois, ["10.1111/ip.1", "10.2222/sc.2"]);
+        assert!(
+            papers.iter().all(|p| p.arxiv_id.is_none()),
+            "{:?}",
+            papers.iter().map(|p| &p.arxiv_id).collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_citation_count_location_does_not_hide_the_arxiv_id_in_the_url() {
+        // Another citation-count add-on writes `<count> 📊` instead.
+        let papers = migrate_items(
+            "INSERT INTO items(itemID, itemTypeID, key) VALUES (42,1,'CITE0042');
+             INSERT INTO itemDataValues VALUES (420,'Learning Rates in Practice'),(421,'1 📊'),
+               (422,'https://arxiv.org/abs/2101.00001v3');
+             INSERT INTO itemData VALUES (42,1,420),(42,4,421),(42,6,422);",
+            vec![42],
+        )
+        .await;
+
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].arxiv_id.as_deref(), Some("2101.00001"));
+        assert_eq!(papers[0].paper_type, papers::PaperKind::Arxiv);
+    }
+
+    #[tokio::test]
+    async fn a_numeric_archive_id_is_not_an_arxiv_id() {
+        // NBER working papers carry their series number in Archive ID.
+        let papers = migrate_items(
+            "INSERT INTO items(itemID, itemTypeID, key) VALUES (43,1,'NBER0043');
+             INSERT INTO itemDataValues VALUES (430,'Trade Wars and Firm Exit'),(431,'10.3386/w31512'),
+               (432,'31512');
+             INSERT INTO itemData VALUES (43,1,430),(43,3,431),(43,5,432);",
+            vec![43],
+        )
+        .await;
+
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].arxiv_id, None);
+        assert_eq!(papers[0].paper_type, papers::PaperKind::Doi);
+    }
+
+    #[tokio::test]
+    async fn an_invalid_arxiv_line_in_extra_does_not_hide_the_archive_id() {
+        let papers = migrate_items(
+            "INSERT INTO items(itemID, itemTypeID, key) VALUES (44,1,'XTRA0044');
+             INSERT INTO itemDataValues VALUES (440,'Place-Based Policies'),(441,'arXiv: forthcoming'),
+               (442,'arXiv:2101.00004');
+             INSERT INTO itemData VALUES (44,1,440),(44,7,441),(44,5,442);",
+            vec![44],
+        )
+        .await;
+
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].arxiv_id.as_deref(), Some("2101.00004"));
+    }
+
+    #[tokio::test]
+    async fn valid_arxiv_ids_in_extra_archive_id_and_location_are_recognized() {
+        // One source per item, written the way Zotero and users store them.
+        let papers = migrate_items(
+            "INSERT INTO items(itemID, itemTypeID, key) VALUES (45,1,'ARXV0045'),(46,1,'ARXV0046'),(47,1,'ARXV0047');
+             INSERT INTO itemDataValues VALUES (450,'Extra Paper'),(451,'arXiv:2101.00005v2 [econ.GN]'),
+               (460,'Archive ID Paper'),(461,'arXiv:2101.00006'),
+               (470,'Location Paper'),(471,'hep-th/9901007');
+             INSERT INTO itemData VALUES (45,1,450),(45,7,451),(46,1,460),(46,5,461),(47,1,470),(47,4,471);",
+            vec![45, 46, 47],
+        )
+        .await;
+
+        let mut ids: Vec<_> = papers
+            .iter()
+            .map(|p| (p.title.as_str(), p.arxiv_id.as_deref(), p.paper_type))
+            .collect();
+        ids.sort_unstable_by_key(|(title, _, _)| *title);
+        let arxiv = papers::PaperKind::Arxiv;
+        assert_eq!(
+            ids,
+            [
+                ("Archive ID Paper", Some("2101.00006"), arxiv),
+                ("Extra Paper", Some("2101.00005"), arxiv),
+                ("Location Paper", Some("hep-th/9901007"), arxiv),
+            ]
+        );
     }
 }

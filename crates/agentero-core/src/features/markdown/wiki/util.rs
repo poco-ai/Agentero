@@ -1,6 +1,6 @@
 //! Shared name/path helpers for the wiki domain.
 //!
-//! `doctor`, `rename`, `resolve`, and `index` previously kept private copies of
+//! `rename`, `resolve`, and `index` previously kept private copies of
 //! these helpers; the single implementations here keep link rewriting, fuzzy
 //! matching, and search naming from drifting apart.
 

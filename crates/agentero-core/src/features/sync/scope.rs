@@ -8,6 +8,7 @@ pub(super) enum Category {
     Source,
     Attachments,
     Translation,
+    Images,
 }
 
 impl Category {
@@ -17,11 +18,15 @@ impl Category {
             Self::Source => scope.source,
             Self::Attachments => scope.attachments,
             Self::Translation => scope.translation,
+            Self::Images => scope.images,
         }
     }
 
     pub(super) fn is_directory(self) -> bool {
-        matches!(self, Self::Source | Self::Attachments | Self::Translation)
+        matches!(
+            self,
+            Self::Source | Self::Attachments | Self::Translation | Self::Images
+        )
     }
 }
 
@@ -78,6 +83,18 @@ pub(super) fn classify<'a>(path: &'a str, roots: &PaperRoots) -> Option<(Categor
             "source" => return Some((Category::Source, &path[..end])),
             "attachments" => return Some((Category::Attachments, &path[..end])),
             "translations" => return Some((Category::Translation, &path[..end])),
+            "images" => {
+                if let Some(sub) = path[end..]
+                    .strip_prefix('/')
+                    .and_then(|rest| rest.split('/').next())
+                {
+                    if crate::features::pdf::layout_images::REGION_IMAGE_SUBDIRS.contains(&sub) {
+                        let sub_end = end + 1 + sub.len();
+                        return Some((Category::Images, &path[..sub_end]));
+                    }
+                }
+                return None;
+            }
             "assets" | "marks" => return None,
             _ => {}
         }

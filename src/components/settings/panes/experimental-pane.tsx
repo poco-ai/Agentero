@@ -1,4 +1,4 @@
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -185,7 +185,7 @@ export function ExperimentalPane({
 		: t("experimental.decision.probeStatus.unconfigured");
 
 	return (
-		<div className="space-y-6">
+		<>
 			<PageTitle title={t("experimental.title")} />
 
 			<SettingsGroup>
@@ -220,7 +220,7 @@ export function ExperimentalPane({
 						<SelectTrigger
 							id="decision-smart-highlight-concurrency"
 							size="sm"
-							className="h-8 w-24"
+							className="w-24"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -252,7 +252,7 @@ export function ExperimentalPane({
 						<SelectTrigger
 							id="decision-smart-highlight-question-limit"
 							size="sm"
-							className="h-8 w-24"
+							className="w-24"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -323,7 +323,10 @@ export function ExperimentalPane({
 							onClick={() => void handleConfirm()}
 						>
 							{busy ? (
-								<Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden />
+								<LoaderCircle
+									className="mr-1.5 size-3.5 animate-spin"
+									aria-hidden
+								/>
 							) : null}
 							{t("experimental.decision.test")}
 						</Button>
@@ -339,7 +342,7 @@ export function ExperimentalPane({
 							<SelectTrigger
 								id="decision-provider"
 								size="sm"
-								className="h-8 min-w-0 flex-1"
+								className="min-w-0 flex-1"
 							>
 								<SelectValue />
 							</SelectTrigger>
@@ -409,6 +412,6 @@ export function ExperimentalPane({
 					</ProviderFieldRow>
 				</div>
 			</ProviderCard>
-		</div>
+		</>
 	);
 }

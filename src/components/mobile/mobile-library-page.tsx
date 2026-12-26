@@ -5,7 +5,7 @@ import {
 	CircleEllipsis,
 	Download,
 	LoaderCircle,
-	RotateCw,
+	RefreshCw,
 	SlidersHorizontal,
 	X,
 } from "lucide-react";
@@ -290,7 +290,7 @@ export function MobileLibraryPage({
 					disabled={!connected || loading}
 					onClick={() => void refresh()}
 				>
-					<RotateCw
+					<RefreshCw
 						className={cn("size-5", loading && "motion-safe:animate-spin")}
 					/>
 				</Button>

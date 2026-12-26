@@ -1,5 +1,5 @@
 use crate::commands::{
-    desktop, doctor, export, feed, import, layout, mcp, paper, sync, translate, vault,
+    desktop, doctor, export, import, layout, mcp, paper, sync, translate, vault, writing,
 };
 use crate::error::{CliError, ExitCode};
 use crate::interface::{Decode, Operation};
@@ -83,6 +83,22 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
             Some(Decode::Omit) => continue,
             Some(Decode::SourceOrStdin) if value == "-" => source_from_stdin()?,
             Some(Decode::Pages) => json!(evidence::parse_pages(text()?)?),
+            Some(Decode::Box) => {
+                let parts: Vec<f64> = text()?
+                    .split(',')
+                    .map(|part| {
+                        part.trim().parse::<f64>().map_err(|_| {
+                            CliError::usage("box must be four comma-separated numbers: x,y,w,h")
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if parts.len() != 4 || !parts.iter().all(|v| v.is_finite()) {
+                    return Err(CliError::usage(
+                        "box must be four finite comma-separated numbers: x,y,w,h",
+                    ));
+                }
+                json!(parts)
+            }
             Some(Decode::SectionOrSections) => {
                 if let Some(items) = value.as_array() {
                     if items.len() == 1 {
@@ -154,27 +170,8 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
             "provide --input FILE (or -) or --content TEXT",
         ));
     }
-    if op == "table_upsert" && !values.contains_key("rows") {
-        return Err(CliError::usage(
-            "provide --input FILE (or -) or --json-input JSON",
-        ));
-    }
-    if op == "table_patch" && !values.contains_key("cells") {
-        return Err(CliError::usage(
-            "provide --input FILE (or -) or --json-input JSON",
-        ));
-    }
-    if matches!(
-        op,
-        "table_upsert"
-            | "table_patch"
-            | "paper_note_append"
-            | "annotation_add"
-            | "campaign_create"
-            | "run_propose"
-            | "run_start"
-            | "metric_log"
-    ) || (op == "file_write" && values.get("mode") == Some(&json!("append")))
+    if matches!(op, "paper_note_append" | "annotation_add")
+        || (op == "file_write" && values.get("mode") == Some(&json!("append")))
     {
         values
             .entry("request_id")
@@ -184,6 +181,11 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
 }
 
 pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliError> {
+    let render_output = if op.tool == Some("paper_render") {
+        string(&a, "output").map(str::to_owned)
+    } else {
+        None
+    };
     if std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some() {
         if op
             .tool
@@ -191,15 +193,10 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         {
             desktop::validate_hosted_vault(g)?;
             let name = op.tool.unwrap();
-            return desktop::run_granted(name, normalize(op, a)?, g).await;
+            let result = desktop::run_granted(name, normalize(op, a)?, g).await?;
+            return write_render_output(result, render_output.as_deref());
         }
-        if op.path != "app present"
-            && !op.path.starts_with("app ")
-            && !op.path.starts_with("machine ")
-            && !op.path.starts_with("campaign ")
-            && !op.path.starts_with("run ")
-            && !op.path.starts_with("metric ")
-        {
+        if op.path != "app present" && !op.path.starts_with("app ") {
             let mut allowed_commands: Vec<&str> = evidence::SCOPED_OPERATIONS
                 .iter()
                 .map(|(_, cli)| *cli)
@@ -224,10 +221,8 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         return vault::inventory(g);
     }
     if let Some(tool) = op.tool {
-        let vault = if matches!(
-            tool,
-            "paper_discover" | "paper_search" | "machine_list" | "machine_probe" | "machine_exec"
-        ) && g.vault_flag.is_none()
+        let vault = if matches!(tool, "paper_discover" | "paper_search")
+            && g.vault_flag.is_none()
             && std::env::var_os("AGENTERO_VAULT").is_none()
         {
             resolve_vault(g).unwrap_or_default()
@@ -242,24 +237,21 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         if let Some(target) = string(&normalized, "to_vault") {
             normalized["to_vault"] = json!(crate::resolve::named_vault(Path::new(target))?);
         }
-        return Ok(agentero_core::ops::execute::run_local(
-            &vault,
-            tool,
-            normalized,
-            g.translator_base_url(),
-        )
-        .await?);
+        return write_render_output(
+            agentero_core::ops::execute::run_local(
+                &vault,
+                tool,
+                normalized,
+                g.translator_base_url(),
+            )
+            .await?,
+            render_output.as_deref(),
+        );
     }
     use crate::interface::NativeCommand;
     let p = || required(&a, "paper").map(str::to_owned);
     match op.native.expect("local command was validated at startup") {
         NativeCommand::McpServe | NativeCommand::McpTools => mcp::run(op.path, a, g).await,
-        NativeCommand::FeedList
-        | NativeCommand::FeedAdd
-        | NativeCommand::FeedRefresh
-        | NativeCommand::FeedItemList
-        | NativeCommand::FeedItemMark
-        | NativeCommand::FeedRemove => feed::dispatch(op.path, &a, g).await,
         NativeCommand::SyncStatus
         | NativeCommand::SyncConnectS3
         | NativeCommand::SyncConnectWebdav
@@ -268,6 +260,10 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         | NativeCommand::SyncRun
         | NativeCommand::SyncOverwrite
         | NativeCommand::SyncDisconnect => sync::dispatch(op.path, &a, g).await,
+        NativeCommand::WritingSyncStatus
+        | NativeCommand::WritingSyncConnect
+        | NativeCommand::WritingSyncDisconnect
+        | NativeCommand::WritingSyncRun => writing::dispatch(op.path, &a, g).await,
         NativeCommand::AppOpen
         | NativeCommand::AppViews
         | NativeCommand::AppSplit
@@ -278,7 +274,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             vault::create_new(Path::new(required(&a, "directory")?), string(&a, "name"), g)
         }
         NativeCommand::VaultInfo => vault::info(g),
-        NativeCommand::VaultCheck | NativeCommand::VaultRepair => doctor::dispatch(op.path, &a, g),
+        NativeCommand::Doctor => doctor::run().await,
         NativeCommand::FileTrashPurge => purge(&a, g),
         NativeCommand::Translate => {
             let body = match (string(&a, "text"), string(&a, "input")) {
@@ -334,6 +330,32 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         }
         NativeCommand::Help => unreachable!("help is handled before dispatch"),
     }
+}
+
+fn write_render_output(mut result: Value, output_path: Option<&str>) -> Result<Value, CliError> {
+    let Some(path) = output_path else {
+        return Ok(result);
+    };
+    let Some(b64) = result
+        .as_object_mut()
+        .and_then(|obj| obj.remove("data_base64"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+    else {
+        return Ok(result);
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| CliError::message(format!("invalid rendered PNG data: {e}")))?;
+    let dest = Path::new(path);
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    agentero_core::fs::atomic_write(dest, &bytes)
+        .map_err(|e| CliError::message(format!("write rendered PNG to {path}: {e}")))?;
+    if let Some(obj) = result.as_object_mut() {
+        obj.insert("output".into(), json!(path));
+    }
+    Ok(result)
 }
 
 fn purge(a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {

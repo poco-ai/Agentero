@@ -8,10 +8,10 @@
 
 import {
 	Bot,
-	CheckCircle2,
 	ChevronRight,
+	CircleCheck,
+	CircleX,
 	ExternalLink,
-	XCircle,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,9 +36,9 @@ function SubagentStatusIndicator({
 }) {
 	switch (status) {
 		case "completed":
-			return <CheckCircle2 className="size-3.5 shrink-0 text-success" />;
+			return <CircleCheck className="size-3.5 shrink-0 text-success" />;
 		case "failed":
-			return <XCircle className="size-3.5 shrink-0 text-destructive" />;
+			return <CircleX className="size-3.5 shrink-0 text-destructive" />;
 		default:
 			return (
 				<span className="relative flex size-3.5 shrink-0 items-center justify-center">
@@ -106,18 +106,18 @@ export const SubagentToolCard = memo(function SubagentToolCard({
 	const hasBody = Boolean(promptText || reportText);
 
 	return (
-		<div className="apple-surface-card my-1.5 overflow-hidden rounded-xl transition-shadow duration-150">
+		<div className="apple-surface-card my-1.5 overflow-hidden rounded-(--radius-card) transition-shadow duration-(--motion-duration-fast)">
 			<div className="flex items-center gap-2 px-3 py-2">
 				<button
 					type="button"
 					disabled={!hasBody}
 					aria-expanded={open}
 					onClick={() => hasBody && setOpen((prev) => !prev)}
-					className="apple-press flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+					className="apple-press flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
 				>
 					<ChevronRight
 						className={cn(
-							"size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+							"size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
 							open && "rotate-90",
 							!hasBody && "opacity-35",
 						)}
@@ -162,18 +162,18 @@ export const SubagentToolCard = memo(function SubagentToolCard({
 			{hasBody ? (
 				<div
 					className={cn(
-						"grid transition-[grid-template-rows,opacity] duration-200 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+						"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-normal) ease-(--motion-ease-out) motion-reduce:transition-none",
 						open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
 					)}
 				>
 					<div className="overflow-hidden">
-						<div className="space-y-2.5 border-t border-foreground/[0.06] bg-foreground/[0.02] px-3 py-2.5 text-xs">
+						<div className="space-y-2.5 border-(--hairline) border-t bg-foreground/[0.02] px-3 py-2.5 text-xs">
 							{promptText ? (
 								<div className="space-y-1">
 									<div className="text-caption font-medium tracking-[0.01em] text-muted-foreground">
 										{t("subagents.prompt")}
 									</div>
-									<div className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-background/80 p-2.5 font-mono text-caption text-foreground/85 ring-1 ring-inset ring-foreground/[0.05]">
+									<div className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg bg-background/80 p-2.5 font-mono text-caption text-foreground/85 ring-1 ring-inset ring-(--hairline-ring)">
 										{promptText}
 									</div>
 								</div>
@@ -183,7 +183,7 @@ export const SubagentToolCard = memo(function SubagentToolCard({
 									<div className="text-caption font-medium tracking-[0.01em] text-muted-foreground">
 										{t("subagents.report")}
 									</div>
-									<div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-background/80 p-2.5 text-xs leading-relaxed text-foreground/90 ring-1 ring-inset ring-foreground/[0.05]">
+									<div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-background/80 p-2.5 text-xs leading-relaxed text-foreground/90 ring-1 ring-inset ring-(--hairline-ring)">
 										{reportText}
 									</div>
 								</div>
@@ -269,7 +269,7 @@ export const SessionSubagentsPopover = memo(function SessionSubagentsPopover({
 			<PopoverContent
 				align="end"
 				sideOffset={8}
-				className="apple-glass-popover w-84 space-y-2.5 rounded-2xl border-foreground/[0.08] p-3.5"
+				className="apple-glass-popover w-84 space-y-2.5 rounded-(--radius-card) border-0 p-3.5"
 			>
 				<div className="flex items-center justify-between px-0.5">
 					<span className="flex items-center gap-1.5 text-sm font-medium tracking-[-0.008em] text-foreground">
@@ -290,7 +290,7 @@ export const SessionSubagentsPopover = memo(function SessionSubagentsPopover({
 						return (
 							<div
 								key={sub.id}
-								className="flex items-start gap-2 rounded-xl bg-foreground/[0.035] px-2.5 py-2 ring-1 ring-inset ring-foreground/[0.05] transition-colors hover:bg-foreground/[0.06]"
+								className="flex items-start gap-2 rounded-lg bg-foreground/[0.035] px-2.5 py-2 ring-1 ring-inset ring-(--hairline-ring) transition-colors hover:bg-foreground/[0.06]"
 							>
 								<div className="mt-0.5">
 									<SubagentStatusIndicator status={sub.status} />

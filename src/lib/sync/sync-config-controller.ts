@@ -58,13 +58,15 @@ export function localVaultChoices(primary: string | null): string[] {
 	return out;
 }
 
-/** Whether an S3 config carries non-default advanced fields (region/prefix/path-style). */
+/** Whether an S3 config carries non-default advanced fields (region/prefix/path-style/user-agent/pacing). */
 export function hasCustomS3AdvancedOptions(config: SyncBackendConfig): boolean {
 	return (
 		config.backend === "s3" &&
 		(config.region !== "us-east-1" ||
 			config.prefix !== "" ||
-			!config.forcePathStyle)
+			!config.forcePathStyle ||
+			config.userAgent.trim() !== "" ||
+			(config.minRequestIntervalMs ?? 0) > 0)
 	);
 }
 

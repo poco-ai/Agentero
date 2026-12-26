@@ -92,7 +92,7 @@ export function BlockDragPreview() {
 
 	return createPortal(
 		<div
-			className="pointer-events-none fixed z-[9999]"
+			className="pointer-events-none fixed z-(--z-drag)"
 			style={{
 				left: 0,
 				top: 0,

@@ -371,8 +371,69 @@ impl RemoteStore for SyncStore {
 // One retry loop and one error formatter, so a backend client only decides
 // how to build its authenticated request.
 
-/// Never replay a conditional PUT after a transport error: a lost success
-/// response followed by a 412 is not evidence that another writer won.
+/// Client-level read-timeout backstop for bulk blob transfers. The precise
+/// limit is the byte-progress watchdog in [`send_once_with_progress`] /
+/// [`response_to_file_with_progress`]: a large PUT can legitimately spend
+/// minutes without a single response byte while a buffering proxy forwards
+/// the body over a slow uplink, and a fixed 60s read window misreads that as
+/// a dead connection (issue #1433).
+pub(crate) const BULK_READ_TIMEOUT: Duration = Duration::from_secs(660);
+
+/// Build the HTTP client used for streamed blob transfers. Control-plane
+/// requests (listings, HEAD/manifest/lock metadata) keep their tight
+/// client-level timeouts instead.
+pub(crate) fn bulk_client(builder: reqwest::ClientBuilder) -> Result<reqwest::Client, AppError> {
+    builder
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(BULK_READ_TIMEOUT)
+        .build()
+        .map_err(|e| AppError::message(e.to_string()))
+}
+
+/// How long a bulk transfer may show no byte progress at all before it is
+/// declared stalled. Scales with the payload size at a pessimistic 32 KiB/s
+/// sustained rate: "no response bytes" during a PUT can simply mean the
+/// server (or a buffering proxy) is still receiving the body on a slow link.
+/// Capped so a truly dead connection cannot hang a sync pass forever.
+pub(crate) fn stall_window(len: u64) -> Duration {
+    Duration::from_secs(60 + len / (32 * 1024)).min(Duration::from_secs(600))
+}
+
+/// Encoded blobs larger than this upload via multipart upload instead of
+/// one PUT (issue #1433): a single giant request over a slow or
+/// proxy-buffered uplink cannot resume and used to trip the 60s read window.
+/// Shared by the S3 and Agentero cloud clients.
+pub(crate) const MULTIPART_THRESHOLD: u64 = 16 * 1024 * 1024;
+
+/// Uniform part size. At least 5 MiB (the R2 / B2 minimum), and every part
+/// except the last has exactly this size — R2 and B2 reject multipart
+/// uploads whose non-final parts differ in size.
+pub(crate) const PART_SIZE: u64 = 8 * 1024 * 1024;
+
+/// Transport-level retries for one part upload. Re-sending a part is
+/// idempotent (same uploadId + partNumber overwrites), so unlike a whole
+/// conditional PUT, timeouts and disconnects can be retried in place — a
+/// failure costs at most one part, not the whole object.
+pub(crate) const MAX_PART_TRANSPORT_RETRIES: usize = 2;
+
+/// Why a multipart attempt ended before producing a [`PutOutcome`].
+pub(crate) enum MultipartFailure {
+    /// The store refused to initiate multipart (unimplemented API, an old
+    /// server, or credentials scoped to plain PUT); fall back to one PUT.
+    Unsupported,
+    Failed(AppError),
+}
+
+impl From<AppError> for MultipartFailure {
+    fn from(error: AppError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Never replay a conditional PUT after a mid-request transport error: a lost
+/// success response followed by a 412 is not evidence that another writer won.
+/// Connection-establishment failures are the exception — no request bytes ever
+/// reached the server, so replaying any method (PUT included) is safe.
 pub(crate) async fn send_with_retries(
     method: &reqwest::Method,
     url: &str,
@@ -385,7 +446,7 @@ pub(crate) async fn send_with_retries(
         }
         match build().send().await {
             Ok(resp) => return Ok(resp),
-            Err(e) if method != reqwest::Method::PUT && (e.is_connect() || e.is_request()) => {
+            Err(e) if e.is_connect() || (method != reqwest::Method::PUT && e.is_request()) => {
                 log::warn!(
                     target: "agentero::sync",
                     "{method} {url} attempt {}: {e}",
@@ -408,6 +469,23 @@ pub(crate) async fn send_with_retries(
     )))
 }
 
+/// Build a request body backed by an in-memory buffer, delivered in 64 KiB
+/// chunks and counting bytes as hyper pulls them. Multipart parts must be
+/// hashed before signing, so they are buffered; `Bytes` slicing keeps the
+/// chunked delivery zero-copy.
+pub(crate) fn counted_bytes_body(bytes: bytes::Bytes, counter: Arc<AtomicU64>) -> reqwest::Body {
+    let mut chunks = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let take = rest.len().min(64 * 1024);
+        chunks.push(Ok::<_, std::io::Error>(rest.split_to(take)));
+    }
+    let stream = futures_util::stream::iter(chunks).inspect_ok(move |chunk| {
+        counter.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+    });
+    reqwest::Body::wrap_stream(stream)
+}
+
 /// Build a request body backed by a file. The returned stream counts bytes
 /// as hyper pulls them, which tracks network progress closely enough for the
 /// UI without buffering the object in memory.
@@ -426,19 +504,23 @@ pub(crate) async fn file_body(
 /// Send a one-shot request (a streamed PUT body cannot be replayed) while
 /// sampling the byte counter on a timer. PUT is deliberately not retried: a
 /// lost success response followed by a retry is not evidence that another
-/// writer won.
+/// writer won. A byte-progress watchdog aborts a transfer that has stalled
+/// for longer than `stall` (callers pick [`stall_window`] for the payload).
 pub(crate) async fn send_once_with_progress(
     method: reqwest::Method,
     url: &str,
     request: reqwest::RequestBuilder,
     counter: Arc<AtomicU64>,
     total: u64,
+    stall: Duration,
     on_bytes: ByteProgress<'_>,
 ) -> Result<reqwest::Response, AppError> {
     let send = request.send();
     tokio::pin!(send);
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_progress = tokio::time::Instant::now();
+    let mut last_counter = 0_u64;
     loop {
         tokio::select! {
             result = &mut send => {
@@ -449,7 +531,18 @@ pub(crate) async fn send_once_with_progress(
                 return Ok(resp);
             }
             _ = tick.tick() => {
-                on_bytes(counter.load(Ordering::Relaxed).min(total), Some(total));
+                let done = counter.load(Ordering::Relaxed);
+                if done > last_counter {
+                    last_counter = done;
+                    last_progress = tokio::time::Instant::now();
+                } else if last_progress.elapsed() > stall {
+                    return Err(AppError::message(format!(
+                        "{method} {url}: transfer stalled ({} of {total} bytes, no progress for {}s)",
+                        done.min(total),
+                        last_progress.elapsed().as_secs()
+                    )));
+                }
+                on_bytes(done.min(total), Some(total));
             }
         }
     }
@@ -457,7 +550,8 @@ pub(crate) async fn send_once_with_progress(
 
 /// Stream a response body to `dest`, reporting network bytes as chunks land.
 /// The final sample always carries a concrete total so a missing
-/// `Content-Length` cannot leave the bar short of 100%.
+/// `Content-Length` cannot leave the bar short of 100%. A byte-progress
+/// watchdog aborts a download that has stalled beyond [`stall_window`].
 pub(crate) async fn response_to_file_with_progress(
     mut resp: reqwest::Response,
     op: &str,
@@ -465,6 +559,8 @@ pub(crate) async fn response_to_file_with_progress(
     on_bytes: ByteProgress<'_>,
 ) -> Result<(), AppError> {
     let total = resp.content_length();
+    let window = stall_window(total.unwrap_or(u64::MAX));
+    let mut last_progress = tokio::time::Instant::now();
     let mut file = tokio::fs::File::create(dest).await?;
     let mut done = 0_u64;
     let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -474,6 +570,7 @@ pub(crate) async fn response_to_file_with_progress(
             chunk = resp.chunk() => match chunk {
                 Ok(Some(chunk)) => {
                     done = done.saturating_add(chunk.len() as u64);
+                    last_progress = tokio::time::Instant::now();
                     file.write_all(&chunk).await?;
                     on_bytes(done, total);
                 }
@@ -484,7 +581,15 @@ pub(crate) async fn response_to_file_with_progress(
             },
             // A byte-free read window is exactly when the UI needs to see
             // the rate fall instead of a frozen last value.
-            _ = tick.tick() => on_bytes(done, total),
+            _ = tick.tick() => {
+                if last_progress.elapsed() > window {
+                    return Err(AppError::message(format!(
+                        "{op}: transfer stalled ({done} bytes, no progress for {}s)",
+                        last_progress.elapsed().as_secs()
+                    )));
+                }
+                on_bytes(done, total)
+            },
         }
     }
     file.flush().await?;
@@ -598,6 +703,7 @@ mod tests {
             request,
             counter.clone(),
             data.len() as u64,
+            stall_window(data.len() as u64),
             &|done, total| samples.lock().unwrap().push((done, total)),
         )
         .await
@@ -648,5 +754,85 @@ mod tests {
         );
         drop(samples);
         let _ = std::fs::remove_file(&dest);
+    }
+
+    #[test]
+    fn stall_window_scales_with_size_and_caps() {
+        // Small requests keep the historical 60s byte-free window.
+        assert_eq!(stall_window(0), Duration::from_secs(60));
+        assert_eq!(stall_window(1024), Duration::from_secs(60));
+        // An 8 MiB multipart part tolerates ~4.5 min of proxy-buffered uplink.
+        assert_eq!(stall_window(8 * 1024 * 1024), Duration::from_secs(60 + 256));
+        // Huge single-PUT fallbacks are capped so a dead connection cannot
+        // hang a pass forever.
+        assert_eq!(stall_window(u64::MAX), Duration::from_secs(600));
+    }
+
+    #[tokio::test]
+    async fn upload_watchdog_aborts_a_stalled_transfer() {
+        // Server reads the request but never answers — the classic
+        // proxy-buffered large-PUT stall from issue #1433.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            std::thread::sleep(Duration::from_secs(2));
+        });
+        let url = format!("http://{addr}/blob");
+        let data = b"stalled-payload".to_vec();
+        let counter = Arc::new(AtomicU64::new(0));
+        let request = reqwest::Client::new()
+            .put(&url)
+            .header(reqwest::header::CONTENT_LENGTH, data.len() as u64)
+            .body(data.clone());
+        let started = std::time::Instant::now();
+        let err = send_once_with_progress(
+            reqwest::Method::PUT,
+            &url,
+            request,
+            counter,
+            data.len() as u64,
+            Duration::from_millis(100),
+            &|_, _| {},
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("stalled"), "expected stall error, got {err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "watchdog must fire before the server would answer"
+        );
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn put_is_retried_when_the_connection_never_established() {
+        // Grab a port, then drop the listener: connects are refused, which
+        // means no request bytes ever reached a server — safe even for PUT.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let url = format!("http://{addr}/blob");
+        let started = std::time::Instant::now();
+        let err = send_with_retries(&reqwest::Method::PUT, &url, || {
+            reqwest::Client::new().put(&url).body(b"data".to_vec())
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("PUT"));
+        // Three attempts sleep 200ms + 400ms between them; a no-retry path
+        // would fail instantly.
+        assert!(
+            started.elapsed() >= Duration::from_millis(550),
+            "expected connect-failure retries for PUT, elapsed {:?}",
+            started.elapsed()
+        );
     }
 }

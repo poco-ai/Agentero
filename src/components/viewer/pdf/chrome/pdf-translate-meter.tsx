@@ -1,4 +1,4 @@
-import { Check, Square } from "lucide-react";
+import { Check, LoaderCircle, Square } from "lucide-react";
 import type { MotionValue } from "motion/react";
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
@@ -75,6 +75,7 @@ export function PdfTranslateMeterReadout({
 	stopLabel,
 	onStop,
 	stopDisabled = false,
+	spinner = false,
 }: {
 	stage: string;
 	pagesLabel: string | null;
@@ -89,6 +90,8 @@ export function PdfTranslateMeterReadout({
 	stopLabel: string;
 	onStop: () => void;
 	stopDisabled?: boolean;
+	/** Leading spinner shown while replacing a retained translation in background. */
+	spinner?: boolean;
 }) {
 	// The caption speaks only while there is no page count to speak for it. A
 	// caption next to a count was always the thing that truncated.
@@ -103,6 +106,12 @@ export function PdfTranslateMeterReadout({
 					retracting && "opacity-0",
 				)}
 			>
+				{spinner && !lingerFull && !retracting ? (
+					<LoaderCircle
+						className="size-3 shrink-0 animate-spin text-muted-foreground"
+						aria-hidden
+					/>
+				) : null}
 				{caption ? (
 					<span
 						aria-hidden

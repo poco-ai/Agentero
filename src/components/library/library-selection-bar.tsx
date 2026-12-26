@@ -12,7 +12,7 @@ import {
 	Quote,
 	ScanText,
 	Trash2,
-	XIcon,
+	X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { FloatingPill } from "@/components/shared/pill";
@@ -20,6 +20,7 @@ import { SelectionPill } from "@/components/shared/selection-pill";
 
 export function LibrarySelectionBar({
 	count,
+	itemCount = count,
 	onAddToChat,
 	onMarkRead,
 	onMarkUnread,
@@ -31,6 +32,8 @@ export function LibrarySelectionBar({
 	onClear,
 }: {
 	count: number;
+	/** Total selected cards/rows (keeps bar visible when selecting empty folders). */
+	itemCount?: number;
 	onAddToChat: () => void;
 	onMarkRead?: () => void;
 	onMarkUnread?: () => void;
@@ -43,7 +46,14 @@ export function LibrarySelectionBar({
 	onClear: () => void;
 }) {
 	const { t } = useTranslation("sidebar");
-	const countLabel = t("papersLibrary.selection.count", { count });
+	const countLabel =
+		count > 0
+			? t("papersLibrary.selection.count", { count })
+			: t("papersLibrary.selection.countItems", { count: itemCount });
+	const deleteLabel =
+		count > 0
+			? t("papersLibrary.selection.delete", { count })
+			: t("papersLibrary.selection.deleteItems", { count: itemCount });
 	const actions = [
 		{
 			id: "add-to-chat",
@@ -93,7 +103,7 @@ export function LibrarySelectionBar({
 			: []),
 		{
 			id: "delete",
-			label: t("papersLibrary.selection.delete", { count }),
+			label: deleteLabel,
 			icon: <Trash2 className="size-3.5" />,
 			onSelect: onDelete,
 			destructive: true,
@@ -117,14 +127,17 @@ export function LibrarySelectionBar({
 	}
 	// Mounted at count 0 too: the pill needs its lane to sink out.
 	return (
-		<FloatingPill show={count > 0} className="bottom-4 z-30 px-3">
+		<FloatingPill
+			show={count > 0 || itemCount > 0}
+			className="bottom-4 z-(--z-header) px-3"
+		>
 			<SelectionPill
 				countLabel={countLabel}
 				ariaLabel={countLabel}
 				actions={actions}
 				onDismiss={onClear}
 				dismissLabel={t("papersLibrary.selection.clear")}
-				dismissIcon={<XIcon className="size-3.5" />}
+				dismissIcon={<X className="size-3.5" />}
 			/>
 		</FloatingPill>
 	);

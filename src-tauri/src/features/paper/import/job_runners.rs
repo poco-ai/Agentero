@@ -367,8 +367,11 @@ pub fn spawn_layout_after_import(app: Option<&tauri::AppHandle>, vault: &Path, p
         };
         let settings = app.state::<crate::features::system::settings::AppSettingsStore>();
         let backend = settings.layout_backend();
+        let remote_concurrency = settings.layout_remote_concurrency();
         let auto_translate = settings.auto_translate_import();
-        center.apply_layout_backend(&backend).await;
+        center
+            .apply_layout_backend(&backend, remote_concurrency)
+            .await;
         let pair = {
             let Some(_gate) = session.enter().await else {
                 return;

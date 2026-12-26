@@ -14,6 +14,7 @@ pub struct BibEntry {
 pub fn parse(input: &str) -> Vec<BibEntry> {
     let bytes = input.as_bytes();
     let mut entries = Vec::new();
+    let mut strings: HashMap<String, String> = HashMap::new();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'@' {
@@ -34,7 +35,13 @@ pub fn parse(input: &str) -> Vec<BibEntry> {
         }
         let closer = if bytes[i] == b'{' { b'}' } else { b')' };
         i += 1;
-        if kind == "comment" || kind == "preamble" || kind == "string" {
+        if kind == "string" {
+            let end = balanced_end(input, i, closer.into());
+            parse_string_macro(&input[i..end], &mut strings);
+            i = (end + 1).min(bytes.len());
+            continue;
+        }
+        if kind == "comment" || kind == "preamble" {
             i = (balanced_end(input, i, closer.into()) + 1).min(bytes.len());
             continue;
         }
@@ -67,7 +74,7 @@ pub fn parse(input: &str) -> Vec<BibEntry> {
             }
             let name = input[name_start..i].trim().to_ascii_lowercase();
             i += 1;
-            let (value, next) = parse_value(input, bytes, i, closer);
+            let (value, next) = parse_value(input, bytes, i, closer, &strings);
             i = next;
             if !name.is_empty() && !value.is_empty() {
                 fields.insert(name, value);
@@ -80,8 +87,30 @@ pub fn parse(input: &str) -> Vec<BibEntry> {
     entries
 }
 
-/// One field value, including `"a" # "b"` concatenation. Returns (plain text, next index).
-fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, usize) {
+fn parse_string_macro(body: &str, strings: &mut HashMap<String, String>) {
+    let Some((raw_name, raw_val)) = body.split_once('=') else {
+        return;
+    };
+    let name = raw_name.trim().to_ascii_lowercase();
+    if name.is_empty() {
+        return;
+    }
+    let val_bytes = raw_val.as_bytes();
+    let (value, _) = parse_value(raw_val, val_bytes, 0, b'}', strings);
+    if !value.is_empty() {
+        strings.insert(name, value);
+    }
+}
+
+/// One field value, including `"a" # "b"` concatenation and `@string` macros.
+/// Returns (plain text, next index).
+fn parse_value(
+    input: &str,
+    bytes: &[u8],
+    mut i: usize,
+    closer: u8,
+    strings: &HashMap<String, String>,
+) -> (String, usize) {
     let mut parts: Vec<String> = Vec::new();
     loop {
         while i < bytes.len() && (bytes[i] as char).is_whitespace() {
@@ -130,7 +159,12 @@ fn parse_value(input: &str, bytes: &[u8], mut i: usize, closer: u8) -> (String, 
                 {
                     i += 1;
                 }
-                parts.push(input[start..i].to_string());
+                let token = &input[start..i];
+                if let Some(expanded) = strings.get(&token.to_ascii_lowercase()) {
+                    parts.push(expanded.clone());
+                } else {
+                    parts.push(token.to_string());
+                }
             }
         }
         while i < bytes.len() && (bytes[i] as char).is_whitespace() {
@@ -182,10 +216,29 @@ fn balanced_end(input: &str, start: usize, closer: char) -> usize {
     input.len()
 }
 
-/// Split a BibTeX author field on `and`, normalizing "Last, First" → "First Last".
+/// Split a BibTeX author field on `and` (case-insensitive), normalizing
+/// `"Last, First"` → `"First Last"`.
 pub fn split_authors(field: &str) -> Vec<String> {
-    field
-        .split(" and ")
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let bytes = field.as_bytes();
+    let mut i = 0usize;
+    while i + 5 <= bytes.len() {
+        if bytes[i].is_ascii_whitespace()
+            && bytes[i + 1..i + 4].eq_ignore_ascii_case(b"and")
+            && bytes[i + 4].is_ascii_whitespace()
+        {
+            parts.push(&field[start..i]);
+            i += 5;
+            start = i;
+            continue;
+        }
+        i += 1;
+    }
+    parts.push(&field[start..]);
+
+    parts
+        .into_iter()
         .map(|a| {
             let a = a.trim();
             match a.split_once(',') {
@@ -201,7 +254,7 @@ pub fn split_authors(field: &str) -> Vec<String> {
                 None => a.to_string(),
             }
         })
-        .filter(|a| !a.is_empty() && a != "others")
+        .filter(|a| !a.is_empty() && !a.eq_ignore_ascii_case("others"))
         .collect()
 }
 

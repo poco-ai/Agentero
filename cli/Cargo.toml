@@ -1,6 +1,6 @@
 [package]
 name = "agentero-cli"
-version = "0.20.5"
+version = "0.21.0"
 edition = "2021"
 description = "Headless Agentero CLI for Vault / Catalog (no BYOA)"
 authors = ["you"]
@@ -15,11 +15,10 @@ name = "agentero-cli"
 path = "src/main.rs"
 
 [dependencies]
-# Tauri-free domain services (catalog, vault, import, wiki, feeds, zotero, …).
+# Tauri-free domain services (catalog, vault, import, wiki, zotero, …).
+agentero-agent = { path = "../crates/agentero-agent" }
 agentero-core = { path = "../crates/agentero-core" }
 agentero-mcp = { path = "../crates/agentero-mcp" }
-# Built-in agent harness (`agentero agent`), shared with desktop and cloud.
-agentero-harness = { path = "../crates/agentero-harness" }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

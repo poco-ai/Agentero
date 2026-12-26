@@ -1,11 +1,6 @@
 "use client";
 
-import {
-	ChevronRightIcon,
-	FileIcon,
-	FolderIcon,
-	FolderOpenIcon,
-} from "lucide-react";
+import { ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import type {
 	CSSProperties,
 	DragEvent,
@@ -141,7 +136,7 @@ export const FileTree = ({
 	);
 
 	/**
-	 * Move the keyboard cursor. Arrow keys/`j/k/h/l` only move focus — they
+	 * Move the keyboard cursor. Arrow keys only move focus — they
 	 * must not open the row: opening re-centres the sidebar and the next key
 	 * would then jump back to the row that was just activated.
 	 */
@@ -153,7 +148,7 @@ export const FileTree = ({
 	/**
 	 * Arrow keys navigate the flat, visible rows: up/down move,
 	 * right expands or enters the first child, left collapses or goes to the
-	 * parent folder — the WAI-ARIA tree pattern `j/k/h/l` builds on.
+	 * parent folder — the WAI-ARIA tree pattern.
 	 */
 	const handleTreeKeyDown = useCallback(
 		(event: KeyboardEvent<HTMLDivElement>) => {
@@ -375,7 +370,7 @@ export function FileTreeDisclosureIcon({
 					reveal.show,
 				)}
 			>
-				<ChevronRightIcon
+				<ChevronRight
 					className={cn(
 						"size-3.5 text-muted-foreground transition-transform duration-100",
 						isExpanded && "rotate-90",
@@ -512,9 +507,9 @@ export const FileTreeFolderRow = ({
 					icon={
 						icon ??
 						(isExpanded ? (
-							<FolderOpenIcon className="size-4 text-brand" aria-hidden />
+							<FolderOpen className="size-4 text-brand" aria-hidden />
 						) : (
-							<FolderIcon className="size-4 text-brand" aria-hidden />
+							<Folder className="size-4 text-brand" aria-hidden />
 						))
 					}
 				/>
@@ -689,7 +684,7 @@ export const FileTreeFile = ({
 				{children ?? (
 					<>
 						<FileTreeIcon>
-							{icon ?? <FileIcon className="size-4 text-muted-foreground" />}
+							{icon ?? <File className="size-4 text-muted-foreground" />}
 						</FileTreeIcon>
 						<FileTreeName>{name}</FileTreeName>
 					</>

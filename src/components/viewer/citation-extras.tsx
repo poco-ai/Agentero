@@ -4,24 +4,16 @@
  * card and the References panel. Everything is lazy (only while a card is
  * expanded), best-effort and cached per identifier for the session.
  */
-import {
-	AlertCircle,
-	CheckCircle2,
-	Library,
-	OctagonAlert,
-	TriangleAlert,
-	XCircle,
-} from "lucide-react";
+import { Library } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "@/hooks/use-app-stores";
 import {
 	type CitedByPaper,
-	fetchCitationCheckSidecar,
 	fetchCitationCitedBy,
 	fetchVenueRanks,
 } from "@/lib/paper/citation-extras";
-import type { Citation, CitationCheckEntry } from "@/lib/paper/refs";
+import type { Citation } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { isRepositoryVenue, venueInfo } from "@/lib/paper/venue-info";
 
@@ -31,10 +23,6 @@ export type CitationExtrasData = {
 	/** Other vault papers citing this reference; `null` = none / not loaded. */
 	citedBy: CitedByPaper[] | null;
 	loading: boolean;
-	/** Citation-check verdict for this reference; `null` = unchecked. */
-	checkEntry: CitationCheckEntry | null;
-	/** Number of contradicted claims citing this reference. */
-	contradictedClaims: number;
 };
 
 /**
@@ -92,30 +80,6 @@ export function useCitationExtras({
 
 	const [citedBy, setCitedBy] = useState<CitedByPaper[] | null>(null);
 	const [loading, setLoading] = useState(false);
-	const [checkEntry, setCheckEntry] = useState<CitationCheckEntry | null>(null);
-	const [contradictedClaims, setContradictedClaims] = useState(0);
-	// The verdict chip shows even on a collapsed row: fetch the paper's check
-	// sidecar (session-cached) as soon as the row mounts.
-	useEffect(() => {
-		setCheckEntry(null);
-		setContradictedClaims(0);
-		if (!vaultPath || !paperPath) return;
-		let cancelled = false;
-		void fetchCitationCheckSidecar(vaultPath, paperPath).then((sidecar) => {
-			if (cancelled) return;
-			setCheckEntry(
-				sidecar?.entries?.find((e) => e.citationId === citation.id) ?? null,
-			);
-			setContradictedClaims(
-				(sidecar?.claims ?? []).filter(
-					(c) => c.citationId === citation.id && c.verdict === "contradicted",
-				).length,
-			);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [vaultPath, paperPath, citation.id]);
 	const identity = useMemo(
 		() => ({
 			doi: citation.metadata.doi?.trim() || local?.doi || undefined,
@@ -155,105 +119,7 @@ export function useCitationExtras({
 		};
 	}, [active, vaultPath, paperPath, citation, local, identityKey]);
 
-	return { metrics, citedBy, loading, checkEntry, contradictedClaims };
-}
-
-/**
- * Citation-check verdict pill for the hover card's header row: crisp tinted
- * badge for minor drift, major/not-found, unconfirmed or lookup error, plus an
- * optional alert pill when tier-2 found contradicted claims citing this paper.
- */
-export function CitationCheckChip({
-	entry,
-	contradictedClaims = 0,
-}: {
-	entry: CitationCheckEntry | null;
-	contradictedClaims?: number;
-}) {
-	const { t } = useTranslation("viewer");
-	const issueTitle = (entry?.issues ?? [])
-		.map((issue) => issue.message)
-		.join("\n");
-
-	let refBadge: React.ReactNode = null;
-	if (entry?.status === "verified") {
-		refBadge = (
-			<span
-				className="inline-flex items-center text-emerald-600 dark:text-emerald-500"
-				title={t("references.checkFlag.verified")}
-			>
-				<CheckCircle2 className="size-3.5" aria-hidden />
-			</span>
-		);
-	} else if (entry?.status === "minor") {
-		refBadge = (
-			<span
-				className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-amber-700 dark:text-amber-400"
-				title={issueTitle}
-			>
-				<TriangleAlert className="size-3" aria-hidden />
-				{t("references.checkFlag.minor")}
-			</span>
-		);
-	} else if (entry?.status === "major") {
-		refBadge = (
-			<span
-				className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-destructive"
-				title={issueTitle}
-			>
-				<OctagonAlert className="size-3" aria-hidden />
-				{t("references.checkFlag.major")}
-			</span>
-		);
-	} else if (entry?.status === "error") {
-		const isUnconfirmed =
-			(entry.issues ?? []).length > 0 &&
-			(entry.issues ?? []).every((issue) => issue.field === "unconfirmed");
-		refBadge = (
-			<span
-				className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-muted-foreground"
-				title={issueTitle}
-			>
-				<AlertCircle className="size-3 text-amber-500" aria-hidden />
-				{isUnconfirmed
-					? t("references.checkFlag.unconfirmed")
-					: t("references.checkFlag.error")}
-			</span>
-		);
-	}
-
-	const webKind =
-		entry?.refKind === "blog" ||
-		entry?.refKind === "code" ||
-		entry?.refKind === "dataset" ||
-		entry?.refKind === "docs" ||
-		entry?.refKind === "webpage"
-			? entry.refKind
-			: null;
-	const kindBadge = webKind ? (
-		<span className="inline-flex items-center rounded-full border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 text-[10px] leading-none font-medium text-sky-700 dark:text-sky-400">
-			{t(`references.refKind.${webKind}`)}
-		</span>
-	) : null;
-
-	const claimBadge =
-		contradictedClaims > 0 ? (
-			<span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10.5px] leading-none font-medium text-destructive">
-				<XCircle className="size-3" aria-hidden />
-				{t("references.claimsContradictedBadge", {
-					count: contradictedClaims,
-				})}
-			</span>
-		) : null;
-
-	if (!refBadge && !kindBadge && !claimBadge) return null;
-	return (
-		<>
-			{refBadge}
-			{kindBadge}
-			{claimBadge}
-		</>
-	);
+	return { metrics, citedBy, loading };
 }
 
 /**

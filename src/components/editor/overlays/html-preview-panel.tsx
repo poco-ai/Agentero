@@ -1,6 +1,6 @@
 "use client";
 
-import { XIcon } from "lucide-react";
+import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -97,7 +97,7 @@ export function HtmlPreviewPanel({
 							aria-label={t("html.closePreview")}
 							onClick={onClose}
 						>
-							<XIcon className="size-3.5" />
+							<X className="size-3.5" />
 						</Button>
 					</motion.div>
 					<HtmlPreviewBody key={preview.key} html={preview.html} />

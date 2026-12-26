@@ -288,7 +288,7 @@ export function HistorySessionList({
 										data-history-delete-confirm=""
 										side="bottom"
 										align="end"
-										className="z-[70] w-44 gap-2 p-2.5"
+										className="z-(--z-modal) w-44 gap-2 p-2.5"
 									>
 										<p className="font-medium text-sm leading-snug">
 											{t("history.deleteConfirmTitle")}

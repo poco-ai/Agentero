@@ -5,7 +5,6 @@ import {
 	commands,
 	events,
 } from "@/generated/bindings";
-import { isHighlightPaletteId } from "@/lib/pdf/highlight/palette";
 import { callCommand, fireCommand } from "@/lib/platform/ipc";
 import { LEGACY_STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
@@ -32,6 +31,7 @@ import {
 	normalizeEasyScholarRanks,
 } from "@/lib/settings/easy-scholar-ranks";
 import { normalizeFontFamilyValue } from "@/lib/settings/fonts";
+import { isHighlightPaletteId } from "@/lib/settings/highlight-palette";
 import { HOST_SETTINGS } from "@/lib/settings/host-defaults";
 import {
 	isPaperTreeLabelMode,
@@ -45,6 +45,7 @@ import {
 	isMineruLanguage,
 	isParserBackend,
 	type LayoutSettings,
+	MAX_REMOTE_LAYOUT_CONCURRENCY,
 } from "@/lib/settings/pdf-layout";
 import { migrateBilingualViews } from "@/lib/settings/pdf-view-mode-storage";
 import { normalizeShortcutOverrides } from "@/lib/settings/shortcut-bindings";
@@ -499,11 +500,6 @@ function normalizePartial(
 	merged.easyScholarRanks = Array.isArray(parsed.easyScholarRanks)
 		? normalizeEasyScholarRanks(parsed.easyScholarRanks)
 		: [...DEFAULT_EASY_SCHOLAR_RANKS];
-	if (typeof parsed.zhihuAccessSecret !== "string") {
-		merged.zhihuAccessSecret = DEFAULT_SETTINGS.zhihuAccessSecret;
-	} else {
-		merged.zhihuAccessSecret = parsed.zhihuAccessSecret.trim();
-	}
 	if (typeof parsed.networkProxyEnabled !== "boolean") {
 		merged.networkProxyEnabled = DEFAULT_SETTINGS.networkProxyEnabled;
 	}
@@ -565,15 +561,6 @@ function normalizePartial(
 	if (!isPdfScrollStrategy(merged.pdfScrollStrategy)) {
 		merged.pdfScrollStrategy = DEFAULT_SETTINGS.pdfScrollStrategy;
 	}
-	if (typeof parsed.pdfVimKeys !== "boolean") {
-		merged.pdfVimKeys = DEFAULT_SETTINGS.pdfVimKeys;
-	}
-	if (typeof parsed.vimMode !== "boolean") {
-		merged.vimMode = DEFAULT_SETTINGS.vimMode;
-	}
-	if (typeof parsed.hintModeEnabled !== "boolean") {
-		merged.hintModeEnabled = DEFAULT_SETTINGS.hintModeEnabled;
-	}
 	if (typeof parsed.soundEnabled !== "boolean") {
 		merged.soundEnabled = DEFAULT_SETTINGS.soundEnabled;
 	}
@@ -597,9 +584,6 @@ function normalizePartial(
 		merged.pdfHighlightPalette = DEFAULT_SETTINGS.pdfHighlightPalette;
 	}
 	merged.libraryColumns = normalizeLibraryColumns(merged.libraryColumns);
-	if (typeof parsed.autoPaperReader !== "boolean") {
-		merged.autoPaperReader = DEFAULT_SETTINGS.autoPaperReader;
-	}
 	if (typeof parsed.agentPersonalPrompt !== "string") {
 		merged.agentPersonalPrompt = DEFAULT_SETTINGS.agentPersonalPrompt;
 	} else {
@@ -1063,6 +1047,20 @@ function normalizeLayoutSettings(
 	}
 	if (isParserBackend(raw.parserBackend)) {
 		base.parserBackend = raw.parserBackend;
+	}
+	if (
+		typeof raw.remoteConcurrency === "number" &&
+		Number.isInteger(raw.remoteConcurrency) &&
+		raw.remoteConcurrency >= 1 &&
+		raw.remoteConcurrency <= MAX_REMOTE_LAYOUT_CONCURRENCY
+	) {
+		base.remoteConcurrency = raw.remoteConcurrency;
+	}
+	if (typeof raw.autoFailover === "boolean") {
+		base.autoFailover = raw.autoFailover;
+	}
+	if (typeof raw.bodyAutoFailover === "boolean") {
+		base.bodyAutoFailover = raw.bodyAutoFailover;
 	}
 	base.providerConfigs = normalizeLayoutProviderConfigs(
 		(raw as { providerConfigs?: unknown }).providerConfigs,

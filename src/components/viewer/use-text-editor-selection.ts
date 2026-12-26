@@ -154,6 +154,7 @@ export function useTextEditorSelection({
 				lineTo,
 			},
 			screen,
+			selectionGroup ? { toolbar: "writing", copyText: text } : undefined,
 		);
 		ownedId.current = selectionChatStore.getState().draft?.selection.id ?? null;
 		publishedRef.current = true;

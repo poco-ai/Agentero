@@ -3,8 +3,6 @@ import {
 	ChevronDown,
 	ChevronLeft,
 	GripVertical,
-	type LucideIcon,
-	MessageSquareText,
 	Pencil,
 	Pin,
 	PinOff,
@@ -37,10 +35,15 @@ import {
 } from "@/components/agent/composer/composer-inline-input";
 import { ComposerMentionMenu } from "@/components/agent/composer/composer-mention-menu";
 import {
+	builtinQuickActionIcon,
+	quickActionIcon,
+} from "@/components/agent/composer/composer-quick-bar";
+import {
 	ComposerSkillMenu,
 	ComposerSlashMenu,
 } from "@/components/agent/composer/composer-quick-menus";
 import { QuietIconButton } from "@/components/shared/quiet-icon-button";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -204,13 +207,6 @@ function createDraftFromAction(
 		prompt: action.prompt,
 		showInAddMenu: isCustomQuickAction(action) && action.showInAddMenu === true,
 	};
-}
-
-function actionIcon(action: ComposerQuickAction): LucideIcon {
-	if (action.kind === "builtin") {
-		return COMPOSER_ADD_BUILTIN_META[action.builtinId].icon;
-	}
-	return MessageSquareText;
 }
 
 export function ComposerCustomizeDialog({
@@ -983,7 +979,7 @@ export function ComposerCustomizeDialog({
 			type="button"
 			variant="ghost"
 			size="sm"
-			className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
+			className="text-muted-foreground hover:text-foreground"
 			disabled={!draftBuiltinModified}
 			onClick={handleRevertBuiltin}
 		>
@@ -1019,7 +1015,7 @@ export function ComposerCustomizeDialog({
 					onKeyDown={onInputKeyDown}
 					placeholder={t("composer.customize.labelPlaceholder")}
 					autoFocus
-					className="h-8 bg-background/85 text-xs"
+					className="h-9 bg-background text-xs dark:bg-background/45"
 				/>
 			</div>
 
@@ -1041,7 +1037,7 @@ export function ComposerCustomizeDialog({
 					}}
 				>
 					<PopoverAnchor asChild>
-						<div className="rounded-lg border border-input bg-background/85 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
+						<div className="rounded-lg border border-input bg-background transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25 dark:bg-background/45">
 							{showMentionMenu ? (
 								<ComposerMentionMenu
 									mentionBrowseRoot={mentionBrowseRoot}
@@ -1097,7 +1093,7 @@ export function ComposerCustomizeDialog({
 									commandDescription={commandDescription}
 									placeholder={t("composer.customize.promptPlaceholder")}
 									placeholderClassName="py-0 text-xs leading-5"
-									className="min-h-[64px] max-h-40 py-0 text-xs leading-5"
+									className="min-h-16 max-h-40 py-0 text-xs leading-5"
 									aria-labelledby={`${baseId}-prompt-label`}
 									aria-expanded={menuOpen}
 									aria-autocomplete="list"
@@ -1121,7 +1117,7 @@ export function ComposerCustomizeDialog({
 									}
 								/>
 							</div>
-							<div className="flex flex-wrap items-center gap-1 border-border/60 border-t px-2 py-1">
+							<div className="flex flex-wrap items-center gap-1 border-(--hairline) border-t px-2 py-1">
 								{hasAnyCompletionContext ? (
 									<>
 										{hasSlashCompletions ? (
@@ -1130,7 +1126,7 @@ export function ComposerCustomizeDialog({
 												data-composer-trigger-button="true"
 												onMouseDown={(event) => event.preventDefault()}
 												onClick={() => insertTriggerChar("/")}
-												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 											>
 												<SquareTerminal className="size-3" />
 												<span className="font-mono">/</span>
@@ -1143,7 +1139,7 @@ export function ComposerCustomizeDialog({
 												data-composer-trigger-button="true"
 												onMouseDown={(event) => event.preventDefault()}
 												onClick={() => insertTriggerChar("$")}
-												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 											>
 												<Sparkles className="size-3" />
 												<span className="font-mono">$</span>
@@ -1156,7 +1152,7 @@ export function ComposerCustomizeDialog({
 												data-composer-trigger-button="true"
 												onMouseDown={(event) => event.preventDefault()}
 												onClick={() => insertTriggerChar("@")}
-												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 											>
 												<AtSign className="size-3" />
 												<span>{t("composer.customize.triggerMention")}</span>
@@ -1164,7 +1160,7 @@ export function ComposerCustomizeDialog({
 										) : null}
 									</>
 								) : (
-									<span className="px-0.5 text-[11px] text-muted-foreground/80">
+									<span className="px-0.5 text-caption text-muted-foreground/80">
 										{t("composer.customize.templateSessionHint")}
 									</span>
 								)}
@@ -1201,7 +1197,7 @@ export function ComposerCustomizeDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
-				className="apple-glass-popover flex max-h-[82vh] flex-col gap-3 rounded-2xl border-foreground/[0.08] sm:max-w-lg"
+				className="flex max-h-[82vh] min-w-0 flex-col gap-4 overflow-hidden bg-popover sm:max-w-[31rem]"
 				onInteractOutside={(event) => {
 					if (
 						event.target instanceof HTMLElement &&
@@ -1225,14 +1221,15 @@ export function ComposerCustomizeDialog({
 				{editorOnly && activeEditorDraft ? (
 					<>
 						<DialogHeader>
-							<DialogTitle className="flex items-center gap-2 text-base font-medium tracking-[-0.012em]">
-								<span className="flex size-6 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
-									{activeEditorDraft.mode === "edit" ? (
-										<Pencil className="size-3.5" />
-									) : (
-										<Zap className="size-3.5" />
-									)}
-								</span>
+							<DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-[-0.012em]">
+								{activeEditorDraft.mode === "edit" ? (
+									<Pencil
+										className="size-4 text-muted-foreground"
+										aria-hidden
+									/>
+								) : (
+									<Zap className="size-4 text-muted-foreground" aria-hidden />
+								)}
 								<span>
 									{activeEditorDraft.mode === "edit"
 										? t("composer.customize.editAction")
@@ -1241,7 +1238,7 @@ export function ComposerCustomizeDialog({
 							</DialogTitle>
 						</DialogHeader>
 
-						<div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5 pb-1">
+						<div className="agentero-scroll min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-0.5 pb-1">
 							{renderDraftFields(activeEditorDraft)}
 							{activeEditorDraft.builtinId ? null : (
 								<div className="pt-0.5">
@@ -1250,13 +1247,12 @@ export function ComposerCustomizeDialog({
 							)}
 						</div>
 
-						<DialogFooter>
+						<DialogFooter className="bg-transparent px-5 py-3.5">
 							{revertBuiltinButton}
 							<Button
 								type="button"
 								variant="ghost"
 								size="sm"
-								className="apple-press rounded-xl"
 								onClick={() => onOpenChange(false)}
 							>
 								{t("composer.customize.cancel")}
@@ -1264,7 +1260,6 @@ export function ComposerCustomizeDialog({
 							<Button
 								type="button"
 								size="sm"
-								className="apple-press rounded-xl"
 								disabled={!canSaveDraft}
 								onClick={handleSaveDraft}
 							>
@@ -1275,73 +1270,52 @@ export function ComposerCustomizeDialog({
 				) : (
 					<>
 						<DialogHeader>
-							<DialogTitle className="flex items-center gap-2 text-base font-medium tracking-[-0.012em]">
-								<span className="flex size-6 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
-									<SlidersHorizontal className="size-3.5" />
-								</span>
+							<DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-[-0.012em]">
+								<SlidersHorizontal
+									className="size-4 text-muted-foreground"
+									aria-hidden
+								/>
 								<span>{t("composer.customize.title")}</span>
 							</DialogTitle>
 						</DialogHeader>
 
 						{/* Sliding segmented control */}
 						{!draft ? (
-							<div
+							<SegmentedControl
 								role="tablist"
-								aria-label={t("composer.customize.title")}
-								className="relative grid shrink-0 grid-cols-2 rounded-xl bg-foreground/[0.055] p-1"
-							>
-								<span
-									aria-hidden
-									className={cn(
-										"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
-										tab === "addMenu" && "translate-x-full",
-									)}
-								/>
-								<button
-									type="button"
-									role="tab"
-									aria-selected={tab === "quickActions"}
-									onClick={() => setTab("quickActions")}
-									className={cn(
-										"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
-										tab === "quickActions"
-											? "text-foreground"
-											: "text-muted-foreground hover:text-foreground",
-									)}
-								>
-									<Zap className="size-3.5" />
-									<span>{t("composer.customize.tabQuickActions")}</span>
-								</button>
-								<button
-									type="button"
-									role="tab"
-									aria-selected={tab === "addMenu"}
-									onClick={() => {
-										setTab("addMenu");
-										openDraft(null);
-									}}
-									className={cn(
-										"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
-										tab === "addMenu"
-											? "text-foreground"
-											: "text-muted-foreground hover:text-foreground",
-									)}
-								>
-									<Plus className="size-3.5" />
-									<span>{t("composer.customize.tabAddMenu")}</span>
-								</button>
-							</div>
+								size="default"
+								fullWidth
+								ariaLabel={t("composer.customize.title")}
+								value={tab}
+								className="bg-muted dark:bg-background/60"
+								onChange={(next) => {
+									setTab(next);
+									if (next === "addMenu") openDraft(null);
+								}}
+								options={[
+									{
+										value: "quickActions",
+										icon: <Zap aria-hidden />,
+										label: t("composer.customize.tabQuickActions"),
+									},
+									{
+										value: "addMenu",
+										icon: <Plus aria-hidden />,
+										label: t("composer.customize.tabAddMenu"),
+									},
+								]}
+							/>
 						) : null}
 
-						<div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+						<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto pr-0.5">
 							{tab === "quickActions" ? (
-								<div className="space-y-3 pb-1">
+								<div className="space-y-4 pb-1">
 									{/* Quick bar visibility toggle */}
 									{!draft ? (
-										<div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-2">
+										<div className="flex items-center justify-between gap-3 border-(--hairline) border-b px-0.5 pb-3">
 											<Label
 												htmlFor={`${baseId}-quick-bar-visible`}
-												className="cursor-pointer text-xs font-medium text-foreground"
+												className="cursor-pointer text-[13px] font-medium text-foreground"
 											>
 												{t("composer.customize.showQuickBar")}
 											</Label>
@@ -1356,8 +1330,8 @@ export function ComposerCustomizeDialog({
 
 									{/* Editor sub-view replaces the list while open */}
 									{draft ? (
-										<div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3">
-											<div className="flex items-center gap-2">
+										<div className="space-y-3.5">
+											<div className="flex items-center gap-1.5 border-(--hairline) border-b pb-2.5">
 												<Button
 													type="button"
 													variant="ghost"
@@ -1373,7 +1347,7 @@ export function ComposerCustomizeDialog({
 														: t("composer.customize.newAction")}
 												</span>
 												{draft.builtinId ? (
-													<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+													<span className="shrink-0 text-[11px] font-normal text-muted-foreground/75">
 														{t("composer.customize.kindBuiltin")}
 													</span>
 												) : null}
@@ -1381,7 +1355,7 @@ export function ComposerCustomizeDialog({
 
 											{renderDraftFields(draft)}
 
-											<div className="flex items-center justify-between gap-2 border-border/60 border-t pt-2.5">
+											<div className="flex items-center justify-between gap-2 border-(--hairline) border-t pt-3">
 												<div className="min-w-0">
 													{draft.builtinId
 														? revertBuiltinButton
@@ -1391,14 +1365,14 @@ export function ComposerCustomizeDialog({
 													<Button
 														type="button"
 														variant="ghost"
-														size="xs"
+														size="sm"
 														onClick={() => openDraft(null)}
 													>
 														{t("composer.customize.cancel")}
 													</Button>
 													<Button
 														type="button"
-														size="xs"
+														size="sm"
 														disabled={!canSaveDraft}
 														onClick={handleSaveDraft}
 													>
@@ -1408,19 +1382,19 @@ export function ComposerCustomizeDialog({
 											</div>
 										</div>
 									) : (
-										<>
-											<div className="flex items-center justify-between gap-2">
-												<p className="px-0.5 text-xs font-medium text-muted-foreground">
+										<div className="space-y-2">
+											<div className="flex items-center justify-between gap-2 px-0.5">
+												<p className="text-xs font-medium text-muted-foreground">
 													{t("composer.customize.quickBarEnabledLabel")}
 												</p>
 												<Button
 													type="button"
-													variant="outline"
+													variant="ghost"
 													size="xs"
-													className="shrink-0"
+													className="shrink-0 text-muted-foreground hover:text-foreground"
 													onClick={() => openDraft(createEmptyDraft())}
 												>
-													<Plus className="size-3" />
+													<Plus className="size-3.5" />
 													<span>{t("composer.customize.addAction")}</span>
 												</Button>
 											</div>
@@ -1429,17 +1403,17 @@ export function ComposerCustomizeDialog({
 											<div
 												ref={quickListRef}
 												className={cn(
-													"rounded-xl border border-border/70 bg-background/60 p-1",
+													"overflow-hidden rounded-lg border border-(--hairline) bg-background/50 dark:bg-background/35",
 													dragQuickId &&
-														"cursor-grabbing select-none ring-1 ring-primary/25",
+														"cursor-grabbing select-none border-ring/50",
 												)}
 											>
 												{quickActions.length === 0 ? (
-													<p className="px-3 py-5 text-center text-xs text-muted-foreground">
+													<p className="px-3 py-6 text-center text-xs text-muted-foreground">
 														{t("composer.customize.emptyQuickActions")}
 													</p>
 												) : (
-													<ul className="max-h-[min(20rem,46vh)] space-y-0.5 overflow-y-auto overscroll-contain">
+													<ul className="agentero-scroll max-h-[min(20rem,46vh)] divide-y divide-(--hairline) overflow-y-auto overscroll-contain">
 														{quickActions.map((action) => {
 															const isBuiltin = action.kind === "builtin";
 															const isBuiltinAction =
@@ -1516,52 +1490,62 @@ export function ComposerCustomizeDialog({
 																		setDragOverQuick(null);
 																	}}
 																	className={cn(
-																		"relative flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-[background-color,opacity,transform,box-shadow] duration-150",
-																		!isDragged && "hover:bg-muted/45",
-																		dropTarget && "bg-muted/55",
-																		isDragged &&
-																			"scale-[0.985] bg-muted/70 opacity-55 ring-1 ring-border",
+																		"group/row relative flex items-center gap-2.5 px-3 py-2.5 transition-[background-color,opacity] duration-(--motion-duration-fast)",
+																		!isDragged && "hover:bg-accent/40",
+																		dropTarget && "bg-accent/55",
+																		isDragged && "bg-card opacity-60",
 																	)}
 																>
 																	{dropTarget ? (
 																		<span
 																			aria-hidden
 																			className={cn(
-																				"pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-primary",
+																				"pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-primary",
 																				dropTarget === "before"
-																					? "-top-px"
-																					: "-bottom-px",
+																					? "top-0"
+																					: "bottom-0",
 																			)}
 																		/>
 																	) : null}
 																	<GripVertical
 																		aria-hidden
-																		className="size-3.5 shrink-0 cursor-grab text-muted-foreground/50 active:cursor-grabbing"
+																		className="size-3.5 shrink-0 cursor-grab text-muted-foreground/25 transition-colors group-hover/row:text-muted-foreground/65 active:cursor-grabbing"
 																	/>
+																	{(() => {
+																		const RowIcon = quickActionIcon(action);
+																		return (
+																			<RowIcon
+																				aria-hidden
+																				className="size-3.5 shrink-0 text-muted-foreground"
+																			/>
+																		);
+																	})()}
 																	<div className="min-w-0 flex-1">
-																		<div className="flex items-center gap-1.5">
-																			<span className="truncate text-xs font-medium text-foreground">
+																		<div className="flex min-w-0 items-baseline gap-1.5">
+																			<span className="truncate text-[13px] font-medium text-foreground">
 																				{actionDisplayLabel(action)}
 																			</span>
 																			{isCustomQuickAction(action) &&
 																			action.showInAddMenu ? (
-																				<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+																				<span className="shrink-0 text-[11px] font-normal text-muted-foreground/70">
+																					·{" "}
 																					{t(
 																						"composer.customize.inAddMenuBadge",
 																					)}
 																				</span>
 																			) : null}
 																			{isBuiltinQuickAction(action) ? (
-																				<span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+																				<span className="shrink-0 text-[11px] font-normal text-muted-foreground/65">
+																					·{" "}
 																					{t("composer.customize.kindBuiltin")}
 																				</span>
 																			) : null}
 																		</div>
-																		<p className="truncate text-[11px] text-muted-foreground">
+																		<p className="mt-0.5 truncate text-caption text-muted-foreground/85">
 																			{renderActionSubtitle(action)}
 																		</p>
 																	</div>
-																	<div className="flex shrink-0 items-center gap-0.5">
+																	<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
 																		{!isBuiltin ? (
 																			<QuietIconButton
 																				type="button"
@@ -1576,7 +1560,7 @@ export function ComposerCustomizeDialog({
 																					)
 																				}
 																			>
-																				<Pencil className="size-3" />
+																				<Pencil className="size-3.5" />
 																			</QuietIconButton>
 																		) : null}
 																		<QuietIconButton
@@ -1601,9 +1585,9 @@ export function ComposerCustomizeDialog({
 																			}
 																		>
 																			{isBuiltinAction ? (
-																				<PinOff className="size-3" />
+																				<PinOff className="size-3.5" />
 																			) : (
-																				<Trash2 className="size-3" />
+																				<Trash2 className="size-3.5" />
 																			)}
 																		</QuietIconButton>
 																	</div>
@@ -1615,45 +1599,53 @@ export function ComposerCustomizeDialog({
 											</div>
 
 											{/* Available built-ins stay collapsed until needed */}
-											<details className="group rounded-xl border border-border/70 bg-background/60">
-												<summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+											<details className="group pt-1">
+												<summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
 													<span>
 														{t("composer.customize.quickBarAvailableLabel")}
 													</span>
 													<ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
 												</summary>
-												<div className="space-y-2 border-border/60 border-t px-2 py-2">
+												<div className="mt-1 space-y-2.5 rounded-lg border border-(--hairline) bg-background/40 p-2.5 dark:bg-background/30">
 													{availableBuiltinQuickActions.length > 0 ? (
 														<div className="space-y-1">
-															<p className="px-1 text-[11px] text-muted-foreground">
+															<p className="px-1 text-caption text-muted-foreground">
 																{t(
 																	"composer.customize.builtinQuickActionsLabel",
 																)}
 															</p>
 															<div className="grid grid-cols-2 gap-1">
-																{availableBuiltinQuickActions.map((def) => (
-																	<button
-																		key={def.id}
-																		type="button"
-																		onClick={() =>
-																			toggleBuiltinQuickAction(def.id)
-																		}
-																		className="apple-press flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-																	>
-																		<Zap className="size-3 shrink-0" />
-																		<span className="min-w-0 flex-1 truncate">
-																			{t(def.labelKey)}
-																		</span>
-																		<Plus className="size-3 shrink-0 opacity-50" />
-																	</button>
-																))}
+																{availableBuiltinQuickActions.map((def) => {
+																	const DefIcon = builtinQuickActionIcon(
+																		def.id,
+																	);
+																	return (
+																		<button
+																			key={def.id}
+																			type="button"
+																			onClick={() =>
+																				toggleBuiltinQuickAction(def.id)
+																			}
+																			className="apple-press flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+																		>
+																			<DefIcon
+																				className="size-3 shrink-0"
+																				aria-hidden
+																			/>
+																			<span className="min-w-0 flex-1 truncate">
+																				{t(def.labelKey)}
+																			</span>
+																			<Plus className="size-3 shrink-0 opacity-50" />
+																		</button>
+																	);
+																})}
 															</div>
 														</div>
 													) : null}
 
 													{availableAddMenuTools.length > 0 ? (
 														<div className="space-y-1">
-															<p className="px-1 text-[11px] text-muted-foreground">
+															<p className="px-1 text-caption text-muted-foreground">
 																{t("composer.customize.quickBarToolsLabel")}
 															</p>
 															<div className="grid grid-cols-2 gap-1">
@@ -1668,7 +1660,7 @@ export function ComposerCustomizeDialog({
 																			onClick={() =>
 																				togglePinBuiltin(builtinId)
 																			}
-																			className="apple-press flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+																			className="apple-press flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
 																		>
 																			<Icon className="size-3 shrink-0" />
 																			<span className="min-w-0 flex-1 truncate">
@@ -1690,17 +1682,17 @@ export function ComposerCustomizeDialog({
 													) : null}
 												</div>
 											</details>
-										</>
+										</div>
 									)}
 								</div>
 							) : (
-								<div className="space-y-3.5 pb-1">
+								<div className="space-y-4 pb-1">
 									{/* Built-in + menu items */}
 									<div className="space-y-1.5">
 										<p className="px-0.5 text-xs font-medium text-muted-foreground">
 											{t("composer.customize.addMenuBuiltinsTitle")}
 										</p>
-										<ul className="space-y-0.5 rounded-xl border border-border/70 bg-background/60 p-1">
+										<ul className="divide-y divide-(--hairline) overflow-hidden rounded-lg border border-(--hairline) bg-background/50 dark:bg-background/35">
 											{addMenuOrder.map((builtinId) => {
 												const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
 												const Icon = meta.icon;
@@ -1756,26 +1748,35 @@ export function ComposerCustomizeDialog({
 															setDragOverBuiltinId(null);
 														}}
 														className={cn(
-															"flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/45",
-															!visible && "opacity-60",
+															"group/row flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-accent/40",
+															!visible && "opacity-55",
 															dragOverBuiltinId === builtinId &&
-																"bg-muted/70 ring-1 ring-primary/40",
+																"bg-accent/55 ring-1 ring-inset ring-primary/40",
 															dragBuiltinId === builtinId && "opacity-50",
 														)}
 													>
 														<GripVertical
 															aria-hidden
-															className="size-3.5 shrink-0 cursor-grab text-muted-foreground/50 active:cursor-grabbing"
+															className="size-3.5 shrink-0 cursor-grab text-muted-foreground/25 transition-colors group-hover/row:text-muted-foreground/65 active:cursor-grabbing"
 														/>
 														<Icon className="size-3.5 shrink-0 text-muted-foreground" />
-														<span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+														<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
 															{label}
 														</span>
-														<div className="flex shrink-0 items-center gap-0.5">
-															<Button
+														<div className="flex shrink-0 items-center gap-1.5">
+															<Switch
+																size="sm"
+																checked={visible}
+																aria-label={t(
+																	"composer.customize.visibleAria",
+																	{ label },
+																)}
+																onCheckedChange={(checked) =>
+																	setAddMenuItemVisible(builtinId, checked)
+																}
+															/>
+															<QuietIconButton
 																type="button"
-																variant="ghost"
-																size="icon-xs"
 																aria-pressed={pinned}
 																aria-label={
 																	pinned
@@ -1789,28 +1790,17 @@ export function ComposerCustomizeDialog({
 																}
 																onClick={() => togglePinBuiltin(builtinId)}
 																className={cn(
-																	pinned && "bg-primary/10 text-primary",
+																	"opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100",
+																	pinned &&
+																		"bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
 																)}
 															>
 																{pinned ? (
-																	<PinOff className="size-3" />
+																	<PinOff className="size-3.5" />
 																) : (
-																	<Pin className="size-3 text-muted-foreground" />
+																	<Pin className="size-3.5" />
 																)}
-															</Button>
-															<div className="pl-1">
-																<Switch
-																	size="sm"
-																	checked={visible}
-																	aria-label={t(
-																		"composer.customize.visibleAria",
-																		{ label },
-																	)}
-																	onCheckedChange={(checked) =>
-																		setAddMenuItemVisible(builtinId, checked)
-																	}
-																/>
-															</div>
+															</QuietIconButton>
 														</div>
 													</li>
 												);
@@ -1823,42 +1813,50 @@ export function ComposerCustomizeDialog({
 										<p className="px-0.5 text-xs font-medium text-muted-foreground">
 											{t("composer.customize.addMenuCustomTitle")}
 										</p>
-										<div className="rounded-xl border border-border/70 bg-background/60 p-1">
+										<div className="overflow-hidden rounded-lg border border-(--hairline) bg-background/50 dark:bg-background/35">
 											{customQuickActions.length === 0 ? (
-												<p className="px-3 py-3 text-center text-xs text-muted-foreground">
+												<p className="px-3 py-4 text-center text-xs text-muted-foreground">
 													{t("composer.customize.addMenuCustomEmpty")}
 												</p>
 											) : (
-												<ul className="space-y-0.5">
+												<ul className="divide-y divide-(--hairline)">
 													{customQuickActions.map((action) => {
-														const Icon = actionIcon(action);
+														const Icon = quickActionIcon(action);
 														return (
 															<li
 																key={action.id}
-																className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/45"
+																className="flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-accent/40"
 															>
 																<Icon className="size-3.5 shrink-0 text-muted-foreground" />
 																<div className="min-w-0 flex-1">
-																	<p className="truncate text-xs font-medium text-foreground">
+																	<p className="truncate text-[13px] font-medium text-foreground">
 																		{action.label}
 																	</p>
-																	<p className="truncate text-[11px] text-muted-foreground">
+																	<p className="truncate text-caption text-muted-foreground/85">
 																		{renderActionSubtitle(action)}
 																	</p>
 																</div>
-																<Switch
-																	size="sm"
-																	checked={action.showInAddMenu === true}
-																	aria-label={t(
-																		"composer.customize.showInAddMenuAria",
-																		{ label: action.label },
-																	)}
-																	onCheckedChange={(checked) =>
-																		updateQuickAction(action.id, {
-																			showInAddMenu: checked ? true : undefined,
-																		})
-																	}
-																/>
+																<div className="flex shrink-0 items-center gap-1.5">
+																	<Switch
+																		size="sm"
+																		checked={action.showInAddMenu === true}
+																		aria-label={t(
+																			"composer.customize.showInAddMenuAria",
+																			{ label: action.label },
+																		)}
+																		onCheckedChange={(checked) =>
+																			updateQuickAction(action.id, {
+																				showInAddMenu: checked
+																					? true
+																					: undefined,
+																			})
+																		}
+																	/>
+																	<span
+																		className="size-6 shrink-0"
+																		aria-hidden
+																	/>
+																</div>
 															</li>
 														);
 													})}
@@ -1871,12 +1869,12 @@ export function ComposerCustomizeDialog({
 						</div>
 
 						{!draft ? (
-							<DialogFooter className="sm:items-center sm:justify-between">
+							<DialogFooter className="bg-transparent px-5 py-3.5 sm:items-center sm:justify-between">
 								<Button
 									type="button"
 									variant="ghost"
 									size="sm"
-									className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
+									className="text-muted-foreground hover:text-foreground"
 									onClick={() => {
 										resetDefaults();
 										openDraft(null);
@@ -1888,7 +1886,6 @@ export function ComposerCustomizeDialog({
 								<Button
 									type="button"
 									size="sm"
-									className="apple-press rounded-xl"
 									onClick={() => onOpenChange(false)}
 								>
 									{t("composer.customize.done")}

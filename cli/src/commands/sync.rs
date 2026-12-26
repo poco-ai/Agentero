@@ -43,6 +43,8 @@ pub struct ConfigureArgs {
     pub bucket: Option<String>,
     /// Optional key prefix inside the bucket (multiple vaults per bucket).
     pub prefix: Option<String>,
+    /// Optional custom HTTP User-Agent header for S3-compatible gateways.
+    pub user_agent: Option<String>,
     /// WebDAV directory URL, e.g. https://dav.jianguoyun.com/dav/agentero/
     pub webdav_url: Option<String>,
     /// WebDAV username.
@@ -61,6 +63,8 @@ pub struct ConfigureArgs {
     /// resurrected deletions are possible; every device sharing the store must
     /// opt in separately.
     pub allow_degraded_sync: Option<String>,
+    /// Optional minimum interval between S3 requests in milliseconds (0 disables pacing).
+    pub min_request_interval_ms: Option<u32>,
     /// Bulky asset categories to keep out of sync (comma list of
     /// pdf,source,attachments,translation). Notes, sidecars and marks always sync.
     /// `translation` is off unless Settings turns it on; listing it here keeps it off.
@@ -137,24 +141,48 @@ fn status(vault: &Path) -> Result<Value, CliError> {
                 .iter()
                 .map(|mirror| {
                     let state = engine::mirror_state(vault, mirror);
-                    json!({
+                    let mut entry = json!({
                         "backend": backend_label(mirror.backend),
                         "location": location_of(mirror),
                         "lastSyncAt": state.last_sync_at,
                         "lastVersion": state.last_version,
                         "lastError": state.last_error,
-                    })
+                    });
+                    if mirror.backend == SyncBackendKind::S3 {
+                        if let Some(ua) = &mirror.user_agent {
+                            entry["userAgent"] = json!(ua);
+                        }
+                        if let Some(ms) = mirror.min_request_interval_ms {
+                            entry["minRequestIntervalMs"] = json!(ms);
+                        }
+                    }
+                    entry
                 })
                 .collect()
         })
         .unwrap_or_default();
 
-    Ok(json!({
+    let mut out = json!({
         "backend": backend,
         "location": location,
         "last_run": meta.last_sync_at,
         "mirrors": mirrors,
-    }))
+    });
+    if let Some(ua) = binding
+        .as_ref()
+        .filter(|b| b.primary.backend == SyncBackendKind::S3)
+        .and_then(|b| b.primary.user_agent.as_ref())
+    {
+        out["user_agent"] = json!(ua);
+    }
+    if let Some(ms) = binding
+        .as_ref()
+        .filter(|b| b.primary.backend == SyncBackendKind::S3)
+        .and_then(|b| b.primary.min_request_interval_ms)
+    {
+        out["min_request_interval_ms"] = json!(ms);
+    }
+    Ok(out)
 }
 
 async fn configure(
@@ -235,11 +263,14 @@ fn assemble_config(
             "amazonaws.com"
         }
     );
-    // Toggling degraded sync does not require re-entering the saved S3 target.
+    // Updating S3 options (degraded sync, User-Agent or request pacing) does not require
+    // re-entering the saved S3 target.
     let saved_s3_target = existing.as_ref().filter(|cfg| {
         cfg.backend == SyncBackendKind::S3
             && args.backend == BackendKind::S3
-            && args.allow_degraded_sync.is_some()
+            && (args.allow_degraded_sync.is_some()
+                || args.user_agent.is_some()
+                || args.min_request_interval_ms.is_some())
             && args.endpoint.is_none()
             && args.bucket.as_deref() == Some(cfg.bucket.as_str())
             && args.region.is_none()
@@ -294,6 +325,9 @@ fn assemble_config(
     if let Some(v) = &args.prefix {
         cfg.prefix = v.clone();
     }
+    if let Some(v) = &args.user_agent {
+        cfg.user_agent = Some(v.clone());
+    }
     if let Some(v) = &args.webdav_url {
         cfg.webdav_url = v.clone();
     }
@@ -311,6 +345,9 @@ fn assemble_config(
     }
     if let Some(v) = &args.allow_degraded_sync {
         cfg.allow_degraded_sync = parse_bool_flag("allow-degraded-sync", v)?;
+    }
+    if let Some(v) = args.min_request_interval_ms {
+        cfg.min_request_interval_ms = Some(v);
     }
     if let Some(v) = &args.git_ssl_ca_info {
         cfg.git_ssl_ca_info = v.clone();
@@ -409,9 +446,10 @@ fn scope_from_excludes(exclude: &[String]) -> Result<SyncScope, CliError> {
             "source" => scope.source = false,
             "attachments" => scope.attachments = false,
             "translation" => scope.translation = false,
+            "images" => scope.images = false,
             other => {
                 return Err(CliError::usage(format!(
-                    "unknown scope category '{other}' (expected pdf | source | attachments | translation)"
+                    "unknown scope category '{other}' (expected pdf | source | attachments | translation | images)"
                 )))
             }
         }
@@ -625,6 +663,7 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         region: string(a, "region").map(str::to_owned),
         bucket: string(a, "bucket").map(str::to_owned),
         prefix: string(a, "prefix").map(str::to_owned),
+        user_agent: string(a, "user_agent").map(str::to_owned),
         webdav_url: string(a, "url").map(str::to_owned),
         webdav_username: string(a, "username").map(str::to_owned),
         git_remote: string(a, "remote").map(str::to_owned),
@@ -632,6 +671,14 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         git_allow_insecure_http: a["allow_insecure_http"].as_bool().map(|v| v.to_string()),
         git_ssl_ca_info: string(a, "ca_file").map(str::to_owned),
         allow_degraded_sync: a["allow_degraded_sync"].as_bool().map(|v| v.to_string()),
+        min_request_interval_ms: a["min_request_interval_ms"]
+            .as_u64()
+            .map(|v| {
+                u32::try_from(v).map_err(|_| {
+                    CliError::usage("min-request-interval-ms must be between 0 and 60000")
+                })
+            })
+            .transpose()?,
         exclude: strings(a, "exclude"),
     };
     let supplied = string(a, "credentials_input")

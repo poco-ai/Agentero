@@ -9,6 +9,7 @@ import {
 } from "@/components/settings/activity/activity-charts";
 import {
 	PageTitle,
+	SettingsSectionLabel,
 	settingsCardClassName,
 } from "@/components/settings/settings-layout";
 import { events, type UiRequestPayload } from "@/generated/bindings";
@@ -99,12 +100,14 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 		value: string;
 		delta?: number;
 		deltaText?: string;
+		deltaTone?: "growth" | "neutral";
 	}[] = [
 		{
 			label: t("activity.week.reading"),
 			value: durationText(t, reading),
 			delta: reading - previousReading,
 			deltaText: durationText(t, Math.abs(reading - previousReading)),
+			deltaTone: "growth",
 		},
 		{
 			label: t("activity.week.papers"),
@@ -115,6 +118,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 			value: String(runs),
 			delta: runs - previousRuns,
 			deltaText: String(Math.abs(runs - previousRuns)),
+			deltaTone: "neutral",
 		},
 		{
 			label: t("activity.week.tokens"),
@@ -123,6 +127,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 				: t("activity.week.unreported"),
 			delta: reported ? tokens - previousTokens : undefined,
 			deltaText: formatTokenCount(Math.abs(tokens - previousTokens)),
+			deltaTone: "neutral",
 		},
 	];
 
@@ -142,7 +147,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 					<MetricSwitch value={metric} onChange={setMetric} />
 				</div>
 				<div className="mt-2.5 flex items-baseline gap-1.5">
-					<span className="font-medium text-[11px] text-muted-foreground">
+					<span className="font-medium text-caption text-muted-foreground">
 						{t(
 							metric === "reading"
 								? "activity.metric.reading"
@@ -164,33 +169,35 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 			</section>
 
 			{/* This week's detail sits under its own label so the two periods never mix. */}
-			<section className="flex flex-col gap-2">
-				<h3 className="px-1 font-medium text-[11px] text-muted-foreground uppercase tracking-wide">
-					{t("activity.thisWeek")}
-				</h3>
+			<section className="flex flex-col">
+				<SettingsSectionLabel>{t("activity.thisWeek")}</SettingsSectionLabel>
 				<div className={cn(settingsCardClassName, "@container/board")}>
 					<div className="grid grid-cols-2 @[560px]/board:grid-cols-4">
 						{weekStats.map((stat, index) => (
 							<div
 								key={stat.label}
 								className={cn(
-									"min-w-0 border-border/60 px-4 py-3.5",
+									"min-w-0 border-(--hairline) px-4 py-3.5",
 									index % 2 === 1 && "border-l",
 									index > 0 && "@[560px]/board:border-l",
 									index >= 2 && "border-t @[560px]/board:border-t-0",
 								)}
 							>
-								<p className="truncate font-medium text-[11px] text-muted-foreground">
+								<p className="truncate font-medium text-caption text-muted-foreground">
 									{stat.label}
 								</p>
 								<p className="mt-1 truncate font-semibold text-base tabular-nums">
 									{stat.value}
 								</p>
-								<StatDelta delta={stat.delta} deltaText={stat.deltaText} />
+								<StatDelta
+									delta={stat.delta}
+									deltaText={stat.deltaText}
+									tone={stat.deltaTone}
+								/>
 							</div>
 						))}
 					</div>
-					<div className="border-t border-border/60 px-4 py-4">
+					<div className="border-t border-(--hairline) px-4 py-4">
 						<ActivityWeekBars
 							days={board.days}
 							today={today}
@@ -223,7 +230,7 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 								<li key={paper.path}>
 									<button
 										type="button"
-										className="group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring"
+										className="group flex w-full items-center gap-2.5 rounded-(--radius-item) px-1.5 py-1.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/45"
 										onClick={() => {
 											if (!vaultPath) return;
 											void openActivityPaper(
@@ -233,13 +240,13 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 											);
 										}}
 									>
-										<span className="w-3.5 shrink-0 text-right font-medium text-[11px] text-muted-foreground tabular-nums">
+										<span className="w-3.5 shrink-0 text-right font-medium text-caption text-muted-foreground tabular-nums">
 											{index + 1}
 										</span>
 										<span className="min-w-0 flex-1 truncate text-sm group-hover:underline">
 											{paperLabel(paper.path, paper.title)}
 										</span>
-										<span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+										<span className="shrink-0 text-caption text-muted-foreground tabular-nums">
 											{durationText(t, paper.readingMs)}
 										</span>
 									</button>
@@ -253,22 +260,26 @@ export function ActivityPane({ vaultPath }: { vaultPath?: string | null }) {
 	);
 }
 
-/** Week-over-week change; more usage reads as a cost, so up is destructive. */
+/** Week-over-week change: positive reading growth uses quiet success ink; volume changes stay neutral. */
 function StatDelta({
 	delta,
 	deltaText,
+	tone = "neutral",
 }: {
 	delta?: number;
 	deltaText?: string;
+	tone?: "growth" | "neutral";
 }) {
 	if (delta == null || delta === 0 || !deltaText) {
-		return <p className="mt-1 text-[11px] leading-[11px]">&nbsp;</p>;
+		return <p className="mt-1 text-caption leading-none">&nbsp;</p>;
 	}
 	return (
 		<p
 			className={cn(
-				"mt-1 truncate text-[11px] tabular-nums leading-[11px]",
-				delta > 0 ? "text-destructive" : "text-success",
+				"mt-1 truncate text-caption tabular-nums leading-none",
+				tone === "growth" && delta > 0
+					? "text-success-ink"
+					: "text-muted-foreground",
 			)}
 		>
 			{`${delta > 0 ? "+" : "−"}${deltaText}`}

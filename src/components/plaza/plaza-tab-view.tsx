@@ -23,5 +23,5 @@ export function PlazaTabView({
 	// Restored background tabs must not start requests before their first visit.
 	// Dockview already keeps this shell mounted and controls its visibility.
 	if (!active && !visited) return null;
-	return <PlazaView {...props} />;
+	return <PlazaView {...props} active={active} />;
 }

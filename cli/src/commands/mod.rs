@@ -1,9 +1,7 @@
 pub mod acp_wrap;
-pub mod agent;
 pub mod desktop;
 pub mod doctor;
 pub mod export;
-pub mod feed;
 pub mod import;
 pub mod layout;
 pub mod mcp;
@@ -12,3 +10,4 @@ pub mod paper;
 pub mod sync;
 pub mod translate;
 pub mod vault;
+pub mod writing;

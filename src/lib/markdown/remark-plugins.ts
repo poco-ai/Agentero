@@ -11,7 +11,6 @@ import { remarkNoteSource } from "@/lib/markdown/deserialize";
 import { remarkHighlightMark } from "@/lib/markdown/highlight";
 import { remarkWhitelistHtml } from "@/lib/markdown/html";
 import { remarkImageGroup } from "@/lib/markdown/image-group";
-import { remarkResearchTable } from "@/lib/research-table/markdown";
 import { remarkWikiLinkLiteralPaths } from "@/lib/wiki/wikilink-model";
 
 /**
@@ -33,7 +32,6 @@ export const MARKDOWN_REMARK_PLUGINS = [
 	remarkImageGroup,
 	remarkDirective,
 	remarkNoteTodo,
-	remarkResearchTable,
 	remarkColumns,
 	remarkWhitelistHtml,
 ];
@@ -69,7 +67,6 @@ export function selectMarkdownRemarkPluginsForDeserialize(
 	if (source.includes("!")) plugins.push(remarkImageGroup);
 	if (hasColon) {
 		plugins.push(remarkDirective, remarkNoteTodo);
-		plugins.push(remarkResearchTable);
 	}
 	if (source.includes("::")) plugins.push(remarkColumns);
 	plugins.push(remarkWhitelistHtml);

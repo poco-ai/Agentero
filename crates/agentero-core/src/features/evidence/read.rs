@@ -3,7 +3,6 @@ use super::*;
 use crate::features::{
     paper::{capabilities::find_local_pdf, source::read_tex},
     pdf::layout_index,
-    research_table,
 };
 
 fn layout_file(vault: &Path, paper: &str) -> Result<PathBuf> {
@@ -1318,7 +1317,7 @@ pub(super) fn read_bounded(
     }
     let text = read_text(&path)?;
     let revision = content_revision(text.as_bytes());
-    if !requested_sections.is_empty() && locator["row"].is_null() {
+    if !requested_sections.is_empty() {
         let (fragments, matched_titles, any_fallback) =
             select_text_sections(&text, &requested_sections, locator).map_err(|e| {
                 if e.code() == "ambiguous_section" {
@@ -1331,26 +1330,8 @@ pub(super) fn read_bounded(
         attach_matched_sections(&mut result, &matched_titles, any_fallback);
         return Ok(result);
     }
-    let fragment =
-        if let (Some(row), Some(field)) = (locator["row"].as_str(), locator["field"].as_str()) {
-            let rows = research_table::evidence_rows(&text)
-                .map_err(|e| AppError::domain("invalid_table", e.to_string()))?;
-            let value = rows
-                .iter()
-                .find(|r| r.public_id == row)
-                .and_then(|r| r.values.get(field))
-                .ok_or_else(|| missing("table cell not found"))?;
-            Fragment::new(
-                value
-                    .as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| value.to_string()),
-                locator,
-            )
-        } else {
-            selected_text(&text, &input, locator)
-                .map_err(|e| window.cite_candidates(&source, kind, &revision, e))?
-        };
+    let fragment = selected_text(&text, &input, locator)
+        .map_err(|e| window.cite_candidates(&source, kind, &revision, e))?;
     window.render(&source, kind, &revision, vec![fragment])
 }
 

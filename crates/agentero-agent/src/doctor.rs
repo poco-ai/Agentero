@@ -1061,8 +1061,8 @@ mod tests {
         let ps1 = diagnostic_command(Path::new("probe.ps1"), &["--version"]);
         assert_eq!(ps1.as_std().get_program(), "powershell");
 
-        let exe = diagnostic_command(Path::new("hermes.exe"), &["--version"]);
-        assert_eq!(exe.as_std().get_program(), "hermes.exe");
+        let exe = diagnostic_command(Path::new("example.exe"), &["--version"]);
+        assert_eq!(exe.as_std().get_program(), "example.exe");
     }
 
     #[test]

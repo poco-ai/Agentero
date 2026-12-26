@@ -60,6 +60,18 @@ async fn get_citation_json(url: &str) -> Result<serde_json::Value, ApiError> {
     })
 }
 
+/// One alternate publication venue listed in OpenAlex's `locations[]` array
+/// (for example, an original conference proceedings edition when `primary_location`
+/// points to a later journal reprint such as CACM / TPAMI, or vice versa).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenAlexEdition {
+    pub venue: String,
+    pub source_type: Option<String>,
+    pub year_hint: Option<i32>,
+    pub landing_url: Option<String>,
+    pub pdf_url: Option<String>,
+}
+
 /// OpenAlex metadata source.
 #[derive(Debug, Clone, Default)]
 pub struct OpenAlexApi;
@@ -68,9 +80,37 @@ impl OpenAlexApi {
     /// Max DOIs per `/works?filter=doi:...` pipe-separated batch request.
     pub const CITATION_BATCH_MAX: usize = 25;
 
+    /// True when `OPENALEX_API_KEY` is configured in the environment (unlocks
+    /// high-throughput search without anonymous shared-IP rate limits).
+    pub fn has_api_key() -> bool {
+        !env_api_key_suffix().is_empty()
+    }
+
+    /// Fetch a work by DOI (zero-cost entity lookup on OpenAlex) along with all
+    /// alternate publication venues reported in `locations[]`.
+    pub async fn fetch_doi_with_editions(
+        &self,
+        doi: &str,
+    ) -> Result<(ApiPaper, Vec<OpenAlexEdition>), ApiError> {
+        let bare = strip_doi_url(doi);
+        if bare.is_empty() {
+            return Err(ApiError::NotFound);
+        }
+        let url = format!(
+            "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,locations,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
+            urlencoding::encode(bare),
+            env_mailto(),
+            env_api_key_suffix()
+        );
+        let value = get_citation_json(&url).await?;
+        let paper = map_work(&value).ok_or(ApiError::NotFound)?;
+        let editions = extract_alt_editions(&value);
+        Ok((paper, editions))
+    }
+
     /// Lightweight singleton citation lookup by DOI (free tier on OpenAlex).
     pub async fn fetch_citation_count_by_doi(&self, doi: &str) -> Result<Option<i64>, ApiError> {
-        let doi = doi.trim();
+        let doi = strip_doi_url(doi);
         if doi.is_empty() {
             return Ok(None);
         }
@@ -117,12 +157,18 @@ impl OpenAlexApi {
 
 fn strip_doi_url(raw: &str) -> &str {
     let s = raw.trim();
-    s.strip_prefix("https://doi.org/")
-        .or_else(|| s.strip_prefix("http://doi.org/"))
-        .or_else(|| s.strip_prefix("https://dx.doi.org/"))
-        .or_else(|| s.strip_prefix("http://dx.doi.org/"))
-        .unwrap_or(s)
-        .trim()
+    for prefix in [
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ] {
+        if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            return s[prefix.len()..].trim();
+        }
+    }
+    s
 }
 
 fn parse_batch_citation_counts(value: &Value) -> HashMap<String, i64> {
@@ -177,9 +223,13 @@ impl AcademicApi for OpenAlexApi {
 }
 
 async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
+    let bare = strip_doi_url(doi);
+    if bare.is_empty() {
+        return Err(ApiError::NotFound);
+    }
     let url = format!(
-        "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
-        urlencoding::encode(doi.trim()),
+        "{API_BASE}/doi:{}?select=title,display_name,publication_year,doi,authorships,primary_location,locations,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
+        urlencoding::encode(bare),
         env_mailto(),
         env_api_key_suffix()
     );
@@ -189,7 +239,7 @@ async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {
     let url = format!(
-        "{API_BASE}?search={}&per_page={}&select=title,display_name,publication_year,doi,authorships,primary_location,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
+        "{API_BASE}?search={}&per_page={}&select=title,display_name,publication_year,doi,authorships,primary_location,locations,best_oa_location,open_access,abstract_inverted_index,biblio,cited_by_count,id&mailto={}{}",
         urlencoding::encode(title),
         limit,
         env_mailto(),
@@ -207,6 +257,113 @@ async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, Api
         }
     }
     Ok(out)
+}
+
+fn is_repository_location(loc: &Value) -> bool {
+    loc.pointer("/source/type")
+        .and_then(Value::as_str)
+        .is_some_and(|t| t.eq_ignore_ascii_case("repository"))
+}
+
+/// Clean noisy OpenAlex venue labels such as
+/// `"IEEE Computer Society Conference on CVPR/Proceedings - IEEE Computer Society Conference on CVPR/Proceedings"`
+/// and reject raw URL strings occasionally stored in `raw_source_name`.
+pub(crate) fn clean_venue_name(raw: &str) -> Option<String> {
+    let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return None;
+    }
+    for sep in [" - ", " / "] {
+        if let Some((left, right)) = text.split_once(sep) {
+            let l = left.trim();
+            let r = right.trim();
+            if !l.is_empty() && l.eq_ignore_ascii_case(r) {
+                text = l.to_string();
+                break;
+            }
+        }
+    }
+    if text.len() > "/proceedings".len()
+        && text[text.len() - "/proceedings".len()..].eq_ignore_ascii_case("/proceedings")
+    {
+        text = text[..text.len() - "/proceedings".len()].trim().to_string();
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+fn location_venue_name(loc: &Value) -> Option<String> {
+    loc.pointer("/source/display_name")
+        .or_else(|| loc.get("raw_source_name"))
+        .and_then(Value::as_str)
+        .and_then(clean_venue_name)
+}
+
+fn extract_year_hint_from_text(text: &str) -> Option<i32> {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() {
+        if bytes[i..i + 4].iter().all(u8::is_ascii_digit) {
+            let prev_digit = i > 0 && bytes[i - 1].is_ascii_digit();
+            let next_digit = i + 4 < bytes.len() && bytes[i + 4].is_ascii_digit();
+            if !prev_digit && !next_digit {
+                if let Ok(year) = text[i..i + 4].parse::<i32>() {
+                    if (1950..=2035).contains(&year) {
+                        return Some(year);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn extract_alt_editions(work: &Value) -> Vec<OpenAlexEdition> {
+    let Some(locations) = work.get("locations").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for loc in locations {
+        if is_repository_location(loc) {
+            continue;
+        }
+        let Some(venue) = location_venue_name(loc) else {
+            continue;
+        };
+        let source_type = loc
+            .pointer("/source/type")
+            .and_then(Value::as_str)
+            .map(String::from);
+        let landing_url = loc
+            .get("landing_page_url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let pdf_url = loc
+            .get("pdf_url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let year_hint = loc
+            .get("raw_source_name")
+            .and_then(Value::as_str)
+            .and_then(extract_year_hint_from_text)
+            .or_else(|| landing_url.as_deref().and_then(extract_year_hint_from_text));
+        out.push(OpenAlexEdition {
+            venue,
+            source_type,
+            year_hint,
+            landing_url,
+            pdf_url,
+        });
+    }
+    out
 }
 
 fn map_work(work: &Value) -> Option<ApiPaper> {
@@ -241,15 +398,31 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         .and_then(|v| v.as_str())
         .map(|s| s.trim_start_matches("https://doi.org/").to_string());
 
-    let venue = work
+    let primary_is_repo = work
+        .get("primary_location")
+        .is_some_and(is_repository_location);
+    let formal_from_locations = work
+        .get("locations")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .filter(|loc| !is_repository_location(loc))
+                .find_map(location_venue_name)
+        });
+    let primary_venue = work
         .pointer("/primary_location/source/display_name")
         .and_then(|v| v.as_str())
-        .map(String::from)
-        .or_else(|| {
-            work.pointer("/biblio/venue")
-                .and_then(|v| v.as_str())
-                .map(String::from)
-        });
+        .and_then(clean_venue_name);
+    let venue = if primary_is_repo {
+        formal_from_locations.or(primary_venue)
+    } else {
+        primary_venue.or(formal_from_locations)
+    }
+    .or_else(|| {
+        work.pointer("/biblio/venue")
+            .and_then(|v| v.as_str())
+            .and_then(clean_venue_name)
+    });
 
     let volume = work
         .pointer("/biblio/volume")
@@ -285,11 +458,27 @@ fn map_work(work: &Value) -> Option<ApiPaper> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(String::from);
+    let location_arxiv_id = work
+        .get("locations")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter().find_map(|loc| {
+                loc.get("landing_page_url")
+                    .and_then(Value::as_str)
+                    .and_then(arxiv_id_from_text)
+                    .or_else(|| {
+                        loc.get("pdf_url")
+                            .and_then(Value::as_str)
+                            .and_then(arxiv_id_from_text)
+                    })
+            })
+        });
     let arxiv_id = doi
         .as_deref()
         .and_then(arxiv_id_from_text)
         .or_else(|| landing_url.as_deref().and_then(arxiv_id_from_text))
-        .or_else(|| pdf_url.as_deref().and_then(arxiv_id_from_text));
+        .or_else(|| pdf_url.as_deref().and_then(arxiv_id_from_text))
+        .or(location_arxiv_id);
     let pdf_url = pdf_url.or_else(|| {
         arxiv_id
             .as_deref()
@@ -537,5 +726,54 @@ mod tests {
         assert_eq!(map.get("10.1103/physrevb.100.014401"), Some(&88));
         assert_eq!(map.get("10.48550/arxiv.1706.03762"), Some(&120_000));
         assert_eq!(map.len(), 2);
+    }
+
+    #[test]
+    fn maps_formal_venue_and_arxiv_id_from_locations() {
+        let work = json!({
+            "display_name": "Deep Residual Learning for Image Recognition",
+            "publication_year": 2016,
+            "doi": "https://doi.org/10.1109/CVPR.2016.90",
+            "primary_location": {
+                "source": { "display_name": "arXiv", "type": "repository" },
+                "landing_page_url": "https://arxiv.org/abs/1512.03385"
+            },
+            "locations": [
+                {
+                    "source": { "display_name": "arXiv", "type": "repository" },
+                    "landing_page_url": "https://arxiv.org/abs/1512.03385"
+                },
+                {
+                    "source": { "display_name": "IEEE Conference on Computer Vision and Pattern Recognition", "type": "conference" },
+                    "raw_source_name": "CVPR 2016",
+                    "landing_page_url": "https://openaccess.thecvf.com/content_cvpr_2016/html/He.html"
+                }
+            ]
+        });
+        let paper = map_work(&work).expect("mapped");
+        assert_eq!(
+            paper.venue.as_deref(),
+            Some("IEEE Conference on Computer Vision and Pattern Recognition")
+        );
+        assert_eq!(paper.identifiers.arxiv_id.as_deref(), Some("1512.03385"));
+        let editions = extract_alt_editions(&work);
+        assert_eq!(editions.len(), 1);
+        assert_eq!(editions[0].year_hint, Some(2016));
+    }
+
+    #[test]
+    fn cleans_duplicated_proceedings_and_url_venues() {
+        assert_eq!(
+            clean_venue_name(
+                "IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings - IEEE Computer Society Conference on Computer Vision and Pattern Recognition/Proceedings"
+            )
+            .as_deref(),
+            Some("IEEE Computer Society Conference on Computer Vision and Pattern Recognition")
+        );
+        assert_eq!(
+            clean_venue_name("http://www.cs.toronto.edu/~hinton/absps/imagenet.pdf"),
+            None
+        );
+        assert_eq!(clean_venue_name("NAACL-HLT").as_deref(), Some("NAACL-HLT"));
     }
 }

@@ -368,7 +368,6 @@ function isSidebarTarget(target: SidebarTarget | undefined): boolean {
 		case "html":
 		case "image":
 		case "text":
-		case "research-table":
 			return typeof target.vaultRelPath === "string";
 		case "files":
 		case "graph":

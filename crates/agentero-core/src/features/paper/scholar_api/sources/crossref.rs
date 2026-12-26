@@ -55,7 +55,7 @@ impl AcademicApi for CrossrefApi {
         };
         let url = format!(
             "{API_BASE}/{}?mailto={CROSSREF_MAILTO}",
-            urlencoding::encode(doi.trim())
+            urlencoding::encode(strip_doi_url(doi))
         );
         let value = client::get_json(&url).await?;
         let Some(items) = value
@@ -76,9 +76,36 @@ impl AcademicApi for CrossrefApi {
 
 const CROSSREF_MAILTO: &str = "agentero@users.noreply.github.com";
 
+fn strip_doi_url(raw: &str) -> &str {
+    let s = raw.trim();
+    for prefix in [
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ] {
+        if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+            return s[prefix.len()..].trim();
+        }
+    }
+    s
+}
+
 impl CrossrefApi {
     /// Max DOIs per `/works?filter=doi:...` batch request (keeps URLs well under 2 KB).
     pub const CITATION_BATCH_MAX: usize = 25;
+
+    /// Title search boosted by the first author's name when available, always
+    /// staying inside Crossref's polite pool (`mailto`).
+    pub async fn search_by_title_and_author(
+        &self,
+        title: &str,
+        author: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<ApiPaper>, ApiError> {
+        search_by_title_with_author(title, author, limit).await
+    }
 
     /// Fetch `lowercase_doi -> is-referenced-by-count` for one batch of DOIs.
     pub async fn batch_citation_counts(
@@ -90,7 +117,7 @@ impl CrossrefApi {
         }
         let filter = dois
             .iter()
-            .map(|doi| format!("doi:{}", urlencoding::encode(doi.trim())))
+            .map(|doi| format!("doi:{}", urlencoding::encode(strip_doi_url(doi))))
             .collect::<Vec<_>>()
             .join(",");
         let rows = dois.len().max(Self::CITATION_BATCH_MAX);
@@ -188,21 +215,41 @@ fn map_reference(item: &Value) -> Option<ApiPaper> {
 }
 
 async fn fetch_by_doi(doi: &str) -> Result<ApiPaper, ApiError> {
+    let bare = strip_doi_url(doi);
+    if bare.is_empty() {
+        return Err(ApiError::NotFound);
+    }
     let url = format!(
         "{API_BASE}/{}?mailto={CROSSREF_MAILTO}",
-        urlencoding::encode(doi.trim())
+        urlencoding::encode(bare)
     );
     let value = client::get_json(&url).await?;
     let message = value.pointer("/message").unwrap_or(&Value::Null);
-    map_work(message, Some(doi.trim())).ok_or(ApiError::NotFound)
+    map_work(message, Some(bare)).ok_or(ApiError::NotFound)
+}
+
+fn title_search_url(title: &str, author: Option<&str>, limit: usize) -> String {
+    let author_param = author
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(|a| format!("&query.author={}", urlencoding::encode(a)))
+        .unwrap_or_default();
+    format!(
+        "{API_BASE}?query.title={}{author_param}&rows={limit}&select=title,author,issued,published-print,published-online,container-title,volume,issue,page,DOI,publisher,URL,type,abstract,is-referenced-by-count&mailto={CROSSREF_MAILTO}",
+        urlencoding::encode(title),
+    )
 }
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {
-    let url = format!(
-        "{API_BASE}?query.title={}&rows={}&select=title,author,issued,published-print,published-online,container-title,volume,issue,page,DOI,publisher,URL,type,abstract,is-referenced-by-count",
-        urlencoding::encode(title),
-        limit
-    );
+    search_by_title_with_author(title, None, limit).await
+}
+
+async fn search_by_title_with_author(
+    title: &str,
+    author: Option<&str>,
+    limit: usize,
+) -> Result<Vec<ApiPaper>, ApiError> {
+    let url = title_search_url(title, author, limit);
     let value = client::get_json(&url).await?;
     let Some(items) = value.pointer("/message/items").and_then(|v| v.as_array()) else {
         return Ok(Vec::new());
@@ -417,5 +464,25 @@ mod tests {
         assert_eq!(map.get("10.1103/physrevb.100.014401"), Some(&73));
         assert_eq!(map.get("10.1038/s41467-024-00001-x"), Some(&0));
         assert_eq!(map.len(), 2);
+    }
+
+    #[test]
+    fn title_search_includes_mailto_and_optional_author() {
+        let bare = title_search_url("Deep Residual Learning", None, 5);
+        assert!(bare.contains("mailto=agentero@users.noreply.github.com"));
+        assert!(!bare.contains("query.author="));
+
+        let with_author = title_search_url("Deep Residual Learning", Some("He"), 5);
+        assert!(with_author.contains("query.author=He"));
+        assert!(with_author.contains("mailto=agentero@users.noreply.github.com"));
+    }
+
+    #[test]
+    fn strips_doi_url_and_scheme_prefixes() {
+        assert_eq!(
+            strip_doi_url("https://doi.org/10.1109/CVPR.2016.90"),
+            "10.1109/CVPR.2016.90"
+        );
+        assert_eq!(strip_doi_url("DOI: 10.1145/1234.5678"), "10.1145/1234.5678");
     }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -176,10 +176,7 @@ export function ResponsiveFixedToolbar({
 				</div>
 			) : null}
 
-			<div
-				data-hint-ignore
-				className="flex min-w-0 flex-1 items-center overflow-hidden"
-			>
+			<div className="flex min-w-0 flex-1 items-center overflow-hidden">
 				{visible.map((action, index) => (
 					<ActionButton
 						key={action.id}
@@ -195,11 +192,10 @@ export function ResponsiveFixedToolbar({
 				<DropdownMenu open={open} onOpenChange={setOpen}>
 					<DropdownMenuTrigger asChild>
 						<ToolbarButton
-							data-hint-ignore
 							tooltip={t("toolbar.more")}
 							aria-label={t("toolbar.more")}
 						>
-							<MoreHorizontal />
+							<Ellipsis />
 						</ToolbarButton>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
@@ -260,7 +256,7 @@ export function ResponsiveFixedToolbar({
 				))}
 				<div className="flex shrink-0 items-center">
 					<ToolbarButton>
-						<MoreHorizontal />
+						<Ellipsis />
 					</ToolbarButton>
 				</div>
 			</div>

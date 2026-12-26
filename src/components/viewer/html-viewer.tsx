@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -213,7 +213,7 @@ function ArxivHtmlStatus({
 	return (
 		<div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground text-sm">
 			{phase === "loading" ? (
-				<Loader2 className="size-4 animate-spin" aria-hidden />
+				<LoaderCircle className="size-4 animate-spin" aria-hidden />
 			) : null}
 			<p>
 				{phase === "loading"

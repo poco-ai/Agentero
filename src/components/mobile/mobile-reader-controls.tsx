@@ -26,9 +26,11 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import type { PdfReadingControls } from "@/components/viewer/pdf/types";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN, stepPdfZoom } from "@/lib/pdf/zoom";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { OVERLAY_PRIORITY } from "@/lib/shell/overlay-stack";
 import { useReaderPosition } from "./mobile-reader-position";
 import {
 	type MobileReaderSource,
@@ -156,6 +158,7 @@ function FindBar({
 }
 
 export function MobileReaderControls({
+	active,
 	controls,
 	docId,
 	paperKey,
@@ -167,6 +170,7 @@ export function MobileReaderControls({
 	onBlockSwipe,
 	saving,
 }: {
+	active: boolean;
 	controls: PdfReadingControls;
 	docId: string;
 	paperKey: string;
@@ -218,6 +222,15 @@ export function MobileReaderControls({
 		setCopied(false);
 		closeSelection();
 	};
+	useOverlayRegistration(
+		"mobile-reader-selection",
+		active && Boolean(finding || quote || passage),
+		end,
+		{ priority: OVERLAY_PRIORITY.control },
+	);
+	useOverlayRegistration("mobile-reader-more", active && more, () =>
+		setMore(false),
+	);
 	const ask = (translate = false) => {
 		const body = (passage || quote ? text : controls.pageText()).trim();
 		savePosition.current();

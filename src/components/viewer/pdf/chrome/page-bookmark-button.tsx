@@ -55,7 +55,6 @@ export function PageBookmarkButton({
 		>
 			<Bookmark
 				className="size-4"
-				strokeWidth={1.75}
 				fill={pageBookmarked ? "currentColor" : "none"}
 			/>
 		</button>

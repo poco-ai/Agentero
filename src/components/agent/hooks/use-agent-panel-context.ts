@@ -71,8 +71,7 @@ export type AgentPanelContext = {
 	selectedVaultPath: string | null;
 	/**
 	 * Catalog metadata for the focused paper, when the focus is a paper and the
-	 * catalog knows it. Used as public context for chat-only agents that cannot
-	 * read Vault files.
+	 * catalog knows it.
 	 */
 	selectedPaperMeta: PaperMetadata | null;
 	directoryPathSet: ReadonlySet<string>;
@@ -127,7 +126,7 @@ export function useAgentPanelContext({
 		return paperDir ?? relative;
 	}, [selectedPath, vaultPath, vaultPaperPaths]);
 	/**
-	 * Catalog metadata for the focused paper (chat-only agent context). Only
+	 * Catalog metadata for the focused paper. Only
 	 * resolved when the focus maps to a known paper folder — a plain note or
 	 * virtual tab yields null.
 	 */

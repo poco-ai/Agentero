@@ -1,8 +1,7 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import { motion } from "motion/react";
 import { useTheme } from "next-themes";
 import { useTranslation } from "react-i18next";
-import { cn } from "@/lib/core/utils";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import type { ThemePreference } from "@/lib/settings";
 
 type ModeLabelKey = "theme.modeSystem" | "theme.modeLight" | "theme.modeDark";
@@ -29,38 +28,21 @@ export function ThemeModeSwitch({
 	const { setTheme } = useTheme();
 
 	return (
-		<div className="relative flex items-center rounded-lg border bg-muted p-0.5">
-			{MODES.map(({ value: mode, icon: Icon, labelKey }) => {
-				const selected = value === mode;
-				return (
-					<button
-						key={mode}
-						type="button"
-						aria-pressed={selected}
-						aria-label={t(labelKey)}
-						title={t(labelKey)}
-						onClick={() => {
-							onChange(mode);
-							setTheme(mode);
-						}}
-						className={cn(
-							"relative z-10 flex size-7 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-							selected
-								? "text-foreground"
-								: "text-muted-foreground hover:text-foreground",
-						)}
-					>
-						{selected ? (
-							<motion.span
-								layoutId="theme-mode-indicator"
-								className="absolute inset-0 rounded-md bg-background shadow-raised"
-								transition={{ type: "spring", bounce: 0.2, duration: 0.3 }}
-							/>
-						) : null}
-						<Icon className="relative size-4" />
-					</button>
-				);
-			})}
-		</div>
+		<SegmentedControl<ThemePreference>
+			size="sm"
+			layoutId="theme-mode-indicator"
+			value={value}
+			onChange={(mode) => {
+				onChange(mode);
+				setTheme(mode);
+			}}
+			itemClassName="w-7 px-0"
+			options={MODES.map(({ value: mode, icon: Icon, labelKey }) => ({
+				value: mode,
+				icon: <Icon aria-hidden />,
+				ariaLabel: t(labelKey),
+				title: t(labelKey),
+			}))}
+		/>
 	);
 }

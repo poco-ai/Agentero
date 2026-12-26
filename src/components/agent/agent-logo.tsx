@@ -1,15 +1,6 @@
 import { Terminal } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import {
-	SiClaude,
-	SiCursor,
-	SiDeepseek,
-	SiHermes,
-	SiOpencode,
-	SiXiaomi,
-	SiZhihu,
-} from "react-icons/si";
-import agenteroLogo from "@/assets/agentero-logo.svg";
+import { SiClaude, SiDeepseek, SiOpencode, SiXiaomi } from "react-icons/si";
 import type { AgentTemplate } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 
@@ -17,8 +8,6 @@ export type AgentLogoKey =
 	| "opencode"
 	| "claude-acp"
 	| "codex-acp"
-	| "cursor-agent"
-	| "hermes"
 	| "qodercli"
 	| "antigravity-acp"
 	| "grok-build"
@@ -29,9 +18,8 @@ export type AgentLogoKey =
 	| "minimax-code"
 	| "mimo-code"
 	| "codebuddy"
+	| "stepcode"
 	| "qoder-cn"
-	| "zhihu"
-	| "agentero"
 	| "custom";
 
 export function agentLogoKeyForTemplate(
@@ -41,8 +29,6 @@ export function agentLogoKeyForTemplate(
 		case "opencode":
 		case "claude-acp":
 		case "codex-acp":
-		case "cursor-agent":
-		case "hermes":
 		case "qodercli":
 		case "antigravity-acp":
 		case "grok-build":
@@ -53,9 +39,8 @@ export function agentLogoKeyForTemplate(
 		case "minimax-code":
 		case "mimo-code":
 		case "codebuddy":
+		case "stepcode":
 		case "qoder-cn":
-		case "zhihu":
-		case "agentero":
 			return template;
 		// Older Host builds serialized the enum variant kebab-case.
 		case "qoder-cli":
@@ -107,16 +92,6 @@ export function AgentLogo({
 		case "codex-acp":
 			icon = <OpenAiMark className={neutralIconClass} />;
 			break;
-		case "cursor-agent":
-			icon = <SiCursor className={neutralIconClass} />;
-			break;
-		case "hermes":
-			icon = (
-				<SiHermes
-					className={cn(iconClass, "!text-[#8B5E3C] dark:!text-[#D3A47A]")}
-				/>
-			);
-			break;
 		case "grok-build":
 			icon = <GrokMark className={neutralIconClass} />;
 			break;
@@ -145,18 +120,8 @@ export function AgentLogo({
 		case "codebuddy":
 			icon = <CodeBuddyMark className={iconClass} />;
 			break;
-		case "zhihu":
-			icon = <SiZhihu className={cn(iconClass, "!text-[#0084FF]")} />;
-			break;
-		case "agentero":
-			icon = (
-				<img
-					src={agenteroLogo}
-					alt=""
-					className={iconClass}
-					draggable={false}
-				/>
-			);
+		case "stepcode":
+			icon = <StepCodeMark className={iconClass} />;
 			break;
 		case "qodercli":
 		case "qoder-cn":
@@ -387,6 +352,33 @@ function MiniMaxMark(props: ComponentProps<"svg">) {
 				stroke="#26C6DA"
 				strokeWidth="2.1"
 				strokeLinecap="round"
+			/>
+		</svg>
+	);
+}
+
+/** StepFun Step Code brand mark (from @lobehub/icons-static-svg stepfun-color). */
+function StepCodeMark(props: ComponentProps<"svg">) {
+	return (
+		<svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
+			<title>Step Code</title>
+			<defs>
+				<linearGradient
+					id="stepcode-mark"
+					x1="1.646"
+					x2="18.342"
+					y1="1.916"
+					y2="22.091"
+					gradientUnits="userSpaceOnUse"
+				>
+					<stop stopColor="#01A9FF" />
+					<stop offset="1" stopColor="#0160FF" />
+				</linearGradient>
+			</defs>
+			<path
+				d="M22.012 0h1.032v.927H24v.968h-.956V3.78h-1.032V1.896h-1.878v-.97h1.878V0zM2.6 12.371V1.87h.969v10.502h-.97zm10.423.66h10.95v.918h-6.208v9.579h-4.742V13.03zM5.629 3.333v12.356H0v4.51h10.386V8L20.859 8l-.003-4.668-15.227.001z"
+				fill="url(#stepcode-mark)"
+				fillRule="evenodd"
 			/>
 		</svg>
 	);

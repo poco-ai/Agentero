@@ -1,4 +1,4 @@
-import { Loader2, ShieldCheck, TriangleAlert, X } from "lucide-react";
+import { LoaderCircle, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { usePiProjectTrust } from "@/components/agent/hooks/use-pi-project-trust";
 import { QuietIconButton } from "@/components/shared/quiet-icon-button";
@@ -64,7 +64,7 @@ export function PiProjectTrustNotice({
 							onClick={() => void trust()}
 						>
 							{trusting ? (
-								<Loader2 className="size-3 animate-spin" aria-hidden />
+								<LoaderCircle className="size-3 animate-spin" aria-hidden />
 							) : (
 								<ShieldCheck className="size-3" aria-hidden />
 							)}

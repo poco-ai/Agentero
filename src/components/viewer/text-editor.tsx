@@ -1,4 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
+import { forceLinting } from "@codemirror/lint";
 import {
 	Compartment,
 	EditorState,
@@ -55,12 +56,14 @@ import {
 	armedTextEditorRange,
 	useTextEditorSelection,
 } from "@/components/viewer/use-text-editor-selection";
+import { CitationAuditPanel } from "@/components/writing/audit/citation-audit-panel";
 import {
 	TEX_REVIEW_MAX_PX,
 	TEX_REVIEW_MIN_PX,
 	TexReviewPanel,
 } from "@/components/writing/tex-review-panel";
 import { useWritingSelectionGroup } from "@/components/writing/writing-selection-group";
+import { useWritingCitationAudit } from "@/hooks/use-writing-citation-audit";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
 import { getChromeLayout, setTexReviewWidthPx } from "@/lib/layout";
 import {
@@ -117,6 +120,10 @@ import {
 import { syncTexToPdf } from "@/lib/workspace/tex/synctex";
 import { registerTextEditorFlusher } from "@/lib/workspace/text-editor-flush";
 import { isTexPath, textLanguageIdForPath } from "@/lib/workspace/viewer";
+import {
+	auditAlertCount,
+	citationAuditStore,
+} from "@/lib/writing/citation-audit";
 import { writingStore } from "@/lib/writing/store";
 
 /** Toolbar paths are vault-relative; the editor prop is absolute. */
@@ -184,6 +191,7 @@ export function TextEditor({
 }: TextEditorProps) {
 	const [citationOpen, setCitationOpen] = useState(false);
 	const [reviewOpen, setReviewOpen] = useState(false);
+	const [auditOpen, setAuditOpen] = useState(false);
 	const [showResolved, setShowResolved] = useState(false);
 	const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 	const [draft, setDraft] = useState<{
@@ -302,6 +310,22 @@ export function TextEditor({
 	// PDF surfaces have). The listener extension registers once at mount and
 	// routes through refs inside the hook.
 	const writingSelectionGroup = useWritingSelectionGroup();
+	// Standalone `.bib` opened outside `TexProjectView` binds its own audit
+	// session and shows a right-hand audit drawer from the editor toolbar.
+	const isStandaloneBib = !writingSelectionGroup && /\.bib$/i.test(path);
+	const standaloneAuditTarget = useWritingCitationAudit(
+		path,
+		active && isStandaloneBib,
+	);
+	const auditState = useStore(citationAuditStore, (state) => state);
+	const standaloneAuditAlerts = isStandaloneBib
+		? auditAlertCount(auditState.audit)
+		: 0;
+	const standaloneAuditRunning =
+		isStandaloneBib && Boolean(auditState.checkJob);
+	useEffect(() => {
+		if (!isStandaloneBib) setAuditOpen(false);
+	}, [isStandaloneBib]);
 	const selection = useTextEditorSelection({
 		viewRef,
 		path,
@@ -309,17 +333,17 @@ export function TextEditor({
 		selectionGroup: writingSelectionGroup,
 	});
 
-	// Lint diagnostics for the status-bar footer (TeX only — the only mode
+	// Lint diagnostics for the status-bar footer (TeX & BibTeX — the modes
 	// with lint sources). The watcher extension registers once at mount and
 	// pushes the merged findings after every lint run.
 	const [diagnostics, setDiagnostics] = useState<EditorDiagnostic[]>([]);
 	const handleDiagnostics = useCallback((next: EditorDiagnostic[]) => {
 		setDiagnostics(next);
 	}, []);
-	const hasLintSources = useMemo(
-		() => textLanguageIdForPath(path) === "tex",
-		[path],
-	);
+	const hasLintSources = useMemo(() => {
+		const lang = textLanguageIdForPath(path);
+		return lang === "tex" || lang === "bib";
+	}, [path]);
 	const jumpToDiagnostic = useCallback((diagnostic: EditorDiagnostic) => {
 		const view = viewRef.current;
 		if (!view) return;
@@ -710,6 +734,19 @@ export function TextEditor({
 		});
 	}, [language]);
 
+	// Refresh CodeMirror citation-audit squiggles whenever the shared audit
+	// snapshot updates for `.tex` or `.bib` buffers.
+	useEffect(() => {
+		if (!hasLintSources) return;
+		let prev = citationAuditStore.getState().audit;
+		return citationAuditStore.subscribe((state) => {
+			if (state.audit === prev) return;
+			prev = state.audit;
+			const view = viewRef.current;
+			if (view) forceLinting(view);
+		});
+	}, [hasLintSources]);
+
 	useEffect(() => {
 		autosave.adoptSeed(seed);
 	}, [autosave, seed]);
@@ -805,6 +842,7 @@ export function TextEditor({
 	// PDF card stack); inactive keep-alive panes render no chrome.
 	return (
 		<div
+			data-writing-source={writingSelectionGroup ? "" : undefined}
 			className={`relative flex h-full w-full flex-col overflow-hidden ${className ?? ""}`}
 		>
 			{isTexPath(path) ? (
@@ -829,6 +867,22 @@ export function TextEditor({
 				reviewOpen={reviewOpen}
 				setReviewOpen={setReviewOpen}
 				openCommentCount={openCommentCount}
+				audit={
+					isStandaloneBib && standaloneAuditTarget
+						? {
+								open: auditOpen,
+								count: standaloneAuditAlerts,
+								running: standaloneAuditRunning,
+								onToggle: () => {
+									setAuditOpen((open) => {
+										const next = !open;
+										if (next) setReviewOpen(false);
+										return next;
+									});
+								},
+							}
+						: null
+				}
 				hostRef={hostRef}
 				fileThreads={fileThreads}
 				draft={draft}
@@ -860,6 +914,7 @@ function TexEditorResizableSplit({
 	reviewOpen,
 	setReviewOpen,
 	openCommentCount,
+	audit,
 	hostRef,
 	fileThreads,
 	draft,
@@ -879,6 +934,12 @@ function TexEditorResizableSplit({
 	reviewOpen: boolean;
 	setReviewOpen: Dispatch<SetStateAction<boolean>>;
 	openCommentCount: number;
+	audit: {
+		open: boolean;
+		count: number;
+		running: boolean;
+		onToggle: () => void;
+	} | null;
 	hostRef: RefObject<HTMLDivElement | null>;
 	fileThreads: readonly TexComment[];
 	draft: { from: number; to: number; quote: string } | null;
@@ -957,10 +1018,24 @@ function TexEditorResizableSplit({
 										}
 									: null
 							}
+							audit={audit}
 						/>
 						<div ref={hostRef} className="h-full w-full overflow-hidden" />
 					</div>
 				</ResizablePanel>
+				{audit?.open ? <ResizableHandle /> : null}
+				{audit?.open ? (
+					<ResizablePanel
+						id="bib-audit"
+						defaultSize={384}
+						minSize={260}
+						maxSize={560}
+						groupResizeBehavior="preserve-pixel-size"
+						className="min-h-0 min-w-0"
+					>
+						<CitationAuditPanel onClose={audit.onToggle} />
+					</ResizablePanel>
+				) : null}
 				{reviewOpen && isCommentableTexPath(path) ? <ResizableHandle /> : null}
 				{reviewOpen && isCommentableTexPath(path) ? (
 					<ResizablePanel

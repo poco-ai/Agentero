@@ -53,6 +53,15 @@ pub struct SyncBackendConfig {
     /// Path style works with R2 / MinIO / AWS alike, so it is the default.
     #[serde(default = "default_true")]
     pub force_path_style: bool,
+    /// Optional custom HTTP `User-Agent` header for S3-compatible gateways
+    /// that enforce a client allowlist (for example `rclone/v1.70.0`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
+    /// Optional minimum interval (in milliseconds) between S3 requests for
+    /// rate-limited S3-compatible gateways. `None` (or `0`) keeps full
+    /// concurrency with zero added delay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_request_interval_ms: Option<u32>,
     /// WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`.
     #[serde(default)]
     pub webdav_url: String,
@@ -161,6 +170,9 @@ pub fn hydrate_agentero(cfg: &mut SyncBackendConfig) {
 /// Interval choices offered by the settings UI; anything else snaps to 30.
 pub const INTERVAL_CHOICES: &[u32] = &[15, 30, 60];
 
+/// Upper bound on optional S3 request pacing (60 seconds).
+pub const MAX_S3_MIN_REQUEST_INTERVAL_MS: u32 = 60_000;
+
 /// Replace a non-empty secret with the same number of `*` characters (same
 /// convention as the desktop translate API-key mask).
 fn mask_secret(secret: &str) -> String {
@@ -178,6 +190,35 @@ fn is_masked_secret(value: &str) -> bool {
     !t.is_empty() && t.chars().all(|c| c == '*')
 }
 
+/// Trim leading/trailing HTTP optional whitespace (`SP` / `HTAB`), treating
+/// empty or whitespace-only values as `None`. Control characters such as `\r`
+/// and `\n` are kept intact so header validation rejects CR/LF instead of
+/// silently stripping them.
+pub(crate) fn trim_s3_user_agent(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim_matches([' ', '\t']);
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+/// Validate an optional S3 `User-Agent` as an HTTP [`reqwest::header::HeaderValue`].
+pub(crate) fn validate_s3_user_agent(
+    raw: Option<&str>,
+) -> Result<Option<reqwest::header::HeaderValue>, AppError> {
+    let Some(ua) = raw.and_then(trim_s3_user_agent) else {
+        return Ok(None);
+    };
+    reqwest::header::HeaderValue::from_str(ua)
+        .map(Some)
+        .map_err(|_| {
+            AppError::message(
+                "invalid S3 User-Agent: must be a valid HTTP header value without control characters",
+            )
+        })
+}
+
 impl SyncBackendConfig {
     pub fn validate(&self) -> Result<(), AppError> {
         match self.backend {
@@ -190,6 +231,14 @@ impl SyncBackendConfig {
                     return Err(AppError::message(
                         "endpoint, bucket, access key and secret key are required",
                     ));
+                }
+                validate_s3_user_agent(self.user_agent.as_deref())?;
+                if let Some(ms) = self.min_request_interval_ms {
+                    if ms > MAX_S3_MIN_REQUEST_INTERVAL_MS {
+                        return Err(AppError::message(format!(
+                            "S3 request interval cannot exceed {MAX_S3_MIN_REQUEST_INTERVAL_MS} ms (60s)"
+                        )));
+                    }
                 }
                 require_https("endpoint", &self.endpoint)
             }
@@ -242,6 +291,11 @@ impl SyncBackendConfig {
             .take()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
+        self.user_agent = self
+            .user_agent
+            .take()
+            .and_then(|s| trim_s3_user_agent(&s).map(str::to_owned));
+        self.min_request_interval_ms = self.min_request_interval_ms.filter(|&ms| ms > 0);
         self.webdav_url = normalize_webdav_url(&self.webdav_url);
         self.webdav_username = self.webdav_username.trim().to_string();
         self.webdav_password = self.webdav_password.trim().to_string();
@@ -1065,8 +1119,179 @@ mod tests {
             source: true,
             attachments: false,
             translation: false,
+            images: false,
         };
         let scope = cfg.scope;
         assert_eq!(cfg.normalized().scope, scope);
+    }
+
+    #[test]
+    fn s3_user_agent_serde_backward_compatibility_and_trimming() {
+        let legacy: SyncBackendConfig = serde_json::from_str(
+            r#"{"endpoint":"https://s3.example.com","bucket":"b","accessKey":"a","secretKey":"s"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.user_agent, None);
+        let legacy_json = serde_json::to_string(&legacy).unwrap();
+        assert!(!legacy_json.contains("userAgent"), "{legacy_json}");
+
+        for blank in ["", "   ", "\t  \t"] {
+            let cfg = SyncBackendConfig {
+                endpoint: "https://s3.example.com".into(),
+                bucket: "b".into(),
+                access_key: "a".into(),
+                secret_key: "s".into(),
+                user_agent: Some(blank.into()),
+                ..SyncBackendConfig::default()
+            }
+            .normalized();
+            assert_eq!(
+                cfg.user_agent, None,
+                "blank {blank:?} must normalize to None"
+            );
+            assert!(cfg.validate().is_ok());
+            let raw = serde_json::to_string(&cfg).unwrap();
+            assert!(!raw.contains("userAgent"), "{raw}");
+        }
+
+        let configured = SyncBackendConfig {
+            endpoint: "https://s3.example.com".into(),
+            bucket: "b".into(),
+            access_key: "a".into(),
+            secret_key: "s".into(),
+            user_agent: Some("  rclone/v1.70.0 \t".into()),
+            ..SyncBackendConfig::default()
+        }
+        .normalized();
+        assert_eq!(configured.user_agent.as_deref(), Some("rclone/v1.70.0"));
+        assert!(configured.validate().is_ok());
+        // Not a secret: masked() must leave user_agent intact in plain text.
+        assert_eq!(
+            configured.masked().user_agent.as_deref(),
+            Some("rclone/v1.70.0")
+        );
+        let raw = serde_json::to_string(&configured).unwrap();
+        assert!(raw.contains(r#""userAgent":"rclone/v1.70.0""#), "{raw}");
+        let roundtrip: SyncBackendConfig = serde_json::from_str(&raw).unwrap();
+        assert_eq!(roundtrip.user_agent.as_deref(), Some("rclone/v1.70.0"));
+    }
+
+    #[test]
+    fn s3_user_agent_rejects_invalid_http_header_values() {
+        for bad in [
+            "rclone/v1.70.0\r\nX-Injected: 1",
+            "rclone/v1.70.0\n",
+            "rclone/v1.70.0\r",
+            "\r\n",
+            "bad\0ua",
+            "bad\x07ua",
+            "bad\x7fua",
+        ] {
+            let raw_cfg = SyncBackendConfig {
+                endpoint: "https://s3.example.com".into(),
+                bucket: "b".into(),
+                access_key: "a".into(),
+                secret_key: "s".into(),
+                user_agent: Some(bad.into()),
+                ..SyncBackendConfig::default()
+            };
+            let err = raw_cfg.validate().unwrap_err().to_string();
+            assert!(
+                err.contains("User-Agent"),
+                "expected clear User-Agent error for {bad:?}, got {err}"
+            );
+            let norm_err = raw_cfg.normalized().validate().unwrap_err().to_string();
+            assert!(
+                norm_err.contains("User-Agent"),
+                "normalized() must not strip control chars for {bad:?}, got {norm_err}"
+            );
+        }
+    }
+
+    #[test]
+    fn s3_remote_identity_is_invariant_with_or_without_user_agent() {
+        let base = SyncBackendConfig {
+            endpoint: "https://s3.example.com".into(),
+            bucket: "vault".into(),
+            prefix: "lab".into(),
+            access_key: "AKIA123".into(),
+            secret_key: "secret".into(),
+            user_agent: None,
+            ..SyncBackendConfig::default()
+        }
+        .normalized();
+        let mut with_rclone = base.clone();
+        with_rclone.user_agent = Some("rclone/v1.70.0".into());
+        let mut with_other = base.clone();
+        with_other.user_agent = Some("aws-cli/2.15.0".into());
+
+        assert_eq!(base.remote_identity(), with_rclone.remote_identity());
+        assert_eq!(base.remote_identity(), with_other.remote_identity());
+        assert_eq!(backend_identity(&base), backend_identity(&with_rclone));
+    }
+
+    #[test]
+    fn s3_min_request_interval_ms_serde_normalization_validation_and_identity() {
+        // Legacy config without minRequestIntervalMs deserializes as None and omits the key on write.
+        let legacy: SyncBackendConfig = serde_json::from_str(
+            r#"{"endpoint":"https://s3.example.com","bucket":"b","accessKey":"a","secretKey":"secret"}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.min_request_interval_ms, None);
+        let legacy_json = serde_json::to_string(&legacy).unwrap();
+        assert!(!legacy_json.contains("minRequestIntervalMs"));
+
+        // Some(0) normalizes to None.
+        let zero = SyncBackendConfig {
+            min_request_interval_ms: Some(0),
+            ..legacy.clone()
+        }
+        .normalized();
+        assert_eq!(zero.min_request_interval_ms, None);
+        assert!(zero.validate().is_ok());
+
+        // Positive value roundtrips in camelCase and remains unmasked.
+        let paced = SyncBackendConfig {
+            min_request_interval_ms: Some(1200),
+            ..legacy.clone()
+        }
+        .normalized();
+        assert_eq!(paced.min_request_interval_ms, Some(1200));
+        assert!(paced.validate().is_ok());
+        let paced_json = serde_json::to_string(&paced).unwrap();
+        assert!(paced_json.contains(r#""minRequestIntervalMs":1200"#));
+        let decoded: SyncBackendConfig = serde_json::from_str(&paced_json).unwrap();
+        assert_eq!(decoded.min_request_interval_ms, Some(1200));
+
+        let masked = paced.masked();
+        assert_eq!(masked.min_request_interval_ms, Some(1200));
+        assert_eq!(masked.secret_key, "******");
+
+        // Boundary validation: 60_000 is allowed, 60_001 is rejected.
+        let at_limit = SyncBackendConfig {
+            min_request_interval_ms: Some(MAX_S3_MIN_REQUEST_INTERVAL_MS),
+            ..legacy.clone()
+        };
+        assert!(at_limit.validate().is_ok());
+
+        let over_limit = SyncBackendConfig {
+            min_request_interval_ms: Some(MAX_S3_MIN_REQUEST_INTERVAL_MS + 1),
+            ..legacy.clone()
+        };
+        let err = over_limit.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("60000"),
+            "expected max interval in error message, got: {err}"
+        );
+
+        // Tuning pacing must not look like switching remotes.
+        assert_eq!(
+            legacy.clone().normalized().remote_identity(),
+            paced.remote_identity()
+        );
+        assert_eq!(
+            backend_identity(&legacy.normalized()),
+            backend_identity(&paced)
+        );
     }
 }

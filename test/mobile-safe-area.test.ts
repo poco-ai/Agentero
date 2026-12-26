@@ -90,7 +90,7 @@ describe("mobile safe area", () => {
 		if (tauri) vi.stubGlobal("__TAURI_INTERNALS__", {});
 
 		const nativeRule = css.match(
-			/\.mobile-shell\[data-native-safe-area\]\s*\{([^}]+)\}/,
+			/\.mobile-shell\[data-native-safe-area\][^{]*\{([^}]+)\}/,
 		)?.[1];
 		expect(renderMobileApp()?.hasAttribute("data-native-safe-area")).toBe(
 			native,

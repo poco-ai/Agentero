@@ -7,10 +7,11 @@ import {
 	X,
 } from "lucide-react";
 import type { RefObject } from "react";
-import { memo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SiArxiv } from "react-icons/si";
 import { LayoutElementSelectIcon } from "@/components/icons/layout-element-select-icon";
+import { RangeSlider } from "@/components/shared/range-slider";
 import { Button } from "@/components/ui/button";
 import {
 	Popover,
@@ -36,6 +37,7 @@ import {
 	formatPdfZoomPercentage,
 	PDF_ZOOM_MAX,
 	PDF_ZOOM_MIN,
+	stepPdfZoom,
 } from "@/lib/pdf/zoom";
 
 type PdfBottomBarProps = {
@@ -101,12 +103,24 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 	const paginated = useSettings((s) => s.pdfScrollStrategy === "paginated");
 	const [tonePickerOpen, setTonePickerOpen] = useState(false);
 
-	if (totalPages <= 0) return null;
-
-	const pageDigits = Math.max(2, String(totalPages).length, pageField.length);
 	const zoomPercent = Math.round(zoomLevel * 100);
 	const zoomMinPercent = reader ? 75 : Math.round(PDF_ZOOM_MIN * 100);
 	const zoomMaxPercent = reader ? 200 : Math.round(PDF_ZOOM_MAX * 100);
+	const stepZoomPercent = useCallback(
+		(percent: number, direction: -1 | 1) => {
+			const zoom = percent / 100;
+			const next = Math.min(
+				zoomMaxPercent / 100,
+				Math.max(zoomMinPercent / 100, stepPdfZoom(zoom, direction)),
+			);
+			return Math.round(next * 100);
+		},
+		[zoomMinPercent, zoomMaxPercent],
+	);
+
+	if (totalPages <= 0) return null;
+
+	const pageDigits = Math.max(2, String(totalPages).length, pageField.length);
 
 	const pageFieldNode = (
 		<div className="flex min-w-0 shrink items-center">
@@ -213,8 +227,7 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 				{pageFieldNode}
 				<span aria-hidden className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
 				<div className="flex shrink-0 items-center gap-1.5 pl-1">
-					<input
-						type="range"
+					<RangeSlider
 						min={zoomMinPercent}
 						max={zoomMaxPercent}
 						step={1}
@@ -224,13 +237,14 @@ export const PdfBottomBar = memo(function PdfBottomBar({
 						aria-valuemax={zoomMaxPercent}
 						aria-valuenow={zoomPercent}
 						aria-valuetext={`${formatPdfZoomPercentage(zoomLevel)}%`}
-						className="pdf-zoom-slider"
+						className="w-[4.25rem]"
+						onWheelStep={stepZoomPercent}
 						onClick={
 							reader
 								? (event) => event.currentTarget.focus({ preventScroll: true })
 								: undefined
 						}
-						onChange={(e) => onZoomChange(Number(e.target.value) / 100)}
+						onValueChange={(nextPercent) => onZoomChange(nextPercent / 100)}
 					/>
 					<span
 						aria-hidden

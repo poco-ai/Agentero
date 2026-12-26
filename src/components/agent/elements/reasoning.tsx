@@ -1,7 +1,7 @@
 "use client";
 
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
-import { BrainIcon } from "lucide-react";
+import { Brain } from "lucide-react";
 import {
 	type ComponentProps,
 	createContext,
@@ -119,7 +119,7 @@ export const ReasoningTrigger = memo(
 			<TraceCollapsibleTrigger className={className} {...props}>
 				<TraceLine status={isStreaming ? "running" : undefined}>
 					<TraceIcon>
-						<BrainIcon />
+						<Brain />
 					</TraceIcon>
 					<TraceTitle className="font-medium text-xs">
 						{children ??

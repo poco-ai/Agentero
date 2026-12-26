@@ -61,6 +61,8 @@ export const STORAGE_KEYS = {
 	zoteroMigrateOpts: "agentero.v1.zotero.opts",
 	/** Remembered Zotero sync dialog options (localStorage). */
 	zoteroSyncOpts: "agentero.v1.zotero.sync.opts",
+	/** Per-vault Library card back property ID list prefix (localStorage). */
+	libraryCardBackFieldsPrefix: "agentero.library.cardBackFields.v1::",
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {

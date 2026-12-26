@@ -19,13 +19,11 @@
 		"translate": "Translate",
 		"layout": "Layout",
 		"experimental": "Experimental",
-		"doctor": "Doctor",
 		"keyboard": "Keyboard",
 		"remote-access": "Mobile access",
 		"about": "About",
 		"quickSetup": "Quick setup wizard",
 		"featureTour": "Feature tour",
-		"servers": "Servers",
 		"sync": "Sync"
 	},
 	"activity": {
@@ -99,8 +97,9 @@
 		"start": "Enable mobile access",
 		"stop": "Disable mobile access",
 		"qrAlt": "Pairing QR code",
+		"enlargeQr": "Enlarge QR code",
 		"pairing": {
-			"title": "Pair an iPhone or iPad"
+			"title": "Pair a phone or tablet"
 		},
 		"copyLink": "Copy pairing link",
 		"copied": "Pairing link copied",
@@ -147,7 +146,6 @@
 		},
 		"systemNotifications": {
 			"label": "System notifications",
-			"description": "Alert from the system when background work or an Agent turn finishes while Agentero is in the background.",
 			"denied": "Notification permission was not granted."
 		},
 		"sections": {
@@ -165,14 +163,10 @@
 		},
 		"finder": {
 			"label": "Finder integration",
-			"description": "Adds \"Open with Agentero\" to the right-click menu for folders in Finder",
-			"descriptionInstalled": "Right-click a folder in Finder to open it as a Vault",
 			"stale": "Agentero was moved — update to fix the menu entry",
 			"install": "Install",
 			"update": "Update",
 			"uninstall": "Remove",
-			"installSuccess": "Finder Quick Action installed",
-			"uninstallSuccess": "Finder Quick Action removed",
 			"installFailed": "Could not install the Finder Quick Action",
 			"uninstallFailed": "Could not remove the Finder Quick Action"
 		},
@@ -329,7 +323,18 @@
 				"pku": "PKU Core",
 				"ccf": "CCF",
 				"fms": "FMS",
-				"utd24": "UTD24"
+				"utd24": "UTD24",
+				"sciup": "CAS Upgraded",
+				"sciupsmall": "CAS Sub-category",
+				"sciuptop": "CAS Top",
+				"scibase": "CAS Base",
+				"sciwarn": "CAS Warning",
+				"ahci": "A&HCI",
+				"esci": "ESCI",
+				"cscd": "CSCD",
+				"ft50": "FT50",
+				"ajg": "AJG",
+				"abdc": "ABDC"
 			}
 		},
 		"connector": {
@@ -423,10 +428,6 @@
 			"horizontal": "Horizontal",
 			"paginated": "Page by page"
 		},
-		"pdfVimKeys": {
-			"label": "Enable PDF Vim keys (j/k/h/l)",
-			"requiresVimMode": "Requires Vim mode"
-		},
 		"pdfSpreadMode": {
 			"label": "PDF page layout",
 			"none": "Single page",
@@ -499,61 +500,6 @@
 	},
 	"agent": {
 		"title": "Agent",
-		"harness": {
-			"section": "Agentero",
-			"builtinBadge": "Built-in",
-			"providerLabel": "Provider",
-			"modelLabel": "Model",
-			"modelAutoPlaceholder": "Leave empty for default model",
-			"keyLabel": "API Key",
-			"keyPlaceholder": "Paste API key",
-			"baseUrlLabel": "Base URL",
-			"save": "Save",
-			"refreshCredits": "Refresh account key",
-			"refreshModels": "Refresh model list",
-			"statusCreditsReady": "Account Credits ready",
-			"statusCreditsUnavailable": "Key sync failed — click refresh",
-			"statusSignInRequired": "Sign in required",
-			"statusReady": "Ready",
-			"statusLocalReady": "Local",
-			"statusMissingKey": "API key needed",
-			"customEndpointToggle": "Custom API endpoint (proxy / relay)",
-			"categories": {
-				"cloud": "Agentero Cloud",
-				"international": "International",
-				"china": "China",
-				"local": "Local",
-				"custom": "Custom"
-			},
-			"addCustomProvider": "Custom",
-			"customProviderTitle": "Add custom provider",
-			"customNameLabel": "Provider name",
-			"customNamePlaceholder": "e.g. Lab Proxy, OneAPI",
-			"protocolLabel": "API format",
-			"protocols": {
-				"openaiChat": "OpenAI Compatible (Chat)",
-				"openaiResponses": "OpenAI Responses",
-				"anthropic": "Anthropic (Messages)",
-				"gemini": "Google Gemini"
-			},
-			"customBaseUrlPlaceholder": "https://api.example.com/v1",
-			"customModelPlaceholder": "e.g. gpt-4.1, claude-sonnet-4-5",
-			"customKeyPlaceholder": "API key (optional for local)",
-			"createCustomProvider": "Add provider",
-			"cancelCustomProvider": "Cancel",
-			"deleteCustomProvider": "Delete custom provider"
-		},
-		"zhihu": {
-			"section": "Zhihu",
-			"keyLabel": "Access Secret",
-			"placeholder": "Paste the Zhihu Access Secret",
-			"confirm": "Save",
-			"openKeyPage": "Open Zhihu developer console",
-			"probeIdle": "Not configured",
-			"probeProbing": "Testing…",
-			"probeOk": "Available",
-			"probeFail": "Unavailable"
-		},
 		"userAgent": {
 			"section": "Relay compatibility",
 			"label": "User-Agent",
@@ -602,14 +548,12 @@
 			"description": "ACP adapters and npm-based Agent installs need Node.js (npm ships with it). Install it, then retry.",
 			"unusableTitle": "Node.js cannot run",
 			"npmUnusableTitle": "npm cannot run",
-			"unusableDescription": "Agentero found Node.js but could not start it. Open Diagnostics for the error details (a library-path conflict is a common cause), then retry.",
-			"diagnostics": "Diagnostics"
+			"unusableDescription": "Agentero found Node.js but could not start it. Run `agentero doctor` for the error details (a library-path conflict is a common cause), then retry."
 		},
 		"nodeRequired": "This Agent action needs Node.js. Install Node.js, then retry.",
-		"nodeUnusable": "This Agent action needs a working Node.js. Open Diagnostics for the error details, then retry.",
+		"nodeUnusable": "This Agent action needs a working Node.js. Run `agentero doctor` for the error details, then retry.",
 		"desktopApps": {
 			"section": "Local desktop apps",
-			"hint": "These desktop apps don't speak ACP themselves — Agentero connects through the CLI they bundle (Codex in ChatGPT, CodeBuddy in WorkBuddy, …).",
 			"scanning": "Detecting…",
 			"open": "Open {{name}}",
 			"chatgpt": "ChatGPT",
@@ -648,6 +592,8 @@
 		"updateAgentTitle": "Update agent CLI",
 		"openCliAria": "Open {{name}} CLI in terminal",
 		"openCliTitle": "Open terminal for {{command}}",
+		"openDshConfigTitle": "Open ACP config (profiles/acp/cordis.patch.yml)",
+		"openDshConfigFailed": "Couldn't open the Dsh ACP config.",
 		"updateSuccess": "Updated {{name}}",
 		"lifecycleWaiting": "Waiting for installer…",
 		"lifecycleInstalling": "Running installer…",
@@ -681,9 +627,6 @@
 			"auto": {
 				"label": "Auto-approve"
 			}
-		},
-		"autoPaperReader": {
-			"label": "Auto paper-reader after import"
 		},
 		"responseLanguage": {
 			"label": "Response language",
@@ -737,16 +680,6 @@
 		"personalPrompt": {
 			"label": "Personal preference prompt",
 			"placeholder": "e.g. Prefer concise bullet points; always keep [[wikilinks]]; cite Vault paths."
-		},
-		"composerQuickActions": {
-			"section": "Composer & Quick Actions",
-			"showBarLabel": "Show quick actions bar",
-			"showBarDescription": "Display pinned shortcuts below the chat composer.",
-			"manageLabel": "Quick actions & + menu",
-			"summaryNone": "No quick actions · {{visible}}/{{total}} + menu items",
-			"summaryOne": "1 quick action · {{visible}}/{{total}} + menu items",
-			"summaryMany": "{{count}} quick actions · {{visible}}/{{total}} + menu items",
-			"manageButton": "Manage…"
 		},
 		"pdfAsk": {
 			"section": "PDF selection Ask",
@@ -835,12 +768,6 @@
 		"autoSelection": {
 			"label": "Auto-translate PDF selection"
 		},
-		"reader": {
-			"section": "Bilingual reading",
-			"color": "Translation background",
-			"auto": "Match paper",
-			"reset": "Reset"
-		},
 		"alwaysShowCard": {
 			"label": "Keep the translation card visible"
 		},
@@ -877,7 +804,7 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL (optional)",
+				"label": "Base URL",
 				"presetsAria": "Base URL presets",
 				"presets": {
 					"openai": "OpenAI",
@@ -956,6 +883,19 @@
 			"llamaparse": "LlamaParse",
 			"openaiCompatible": "OpenAI-compatible"
 		},
+		"remoteConcurrency": {
+			"label": "Remote parsing concurrency",
+			"help": "Layout and body jobs using Paddle, MinerU or LlamaParse share this limit (1–5, default 5). Lower it if requests are throttled.",
+			"value": "{{value}} at a time"
+		},
+		"autoFailover": {
+			"label": "Switch providers for layout analysis",
+			"help": "When the selected remote layout provider is unavailable, try each remaining configured cloud provider with an API key once. Documents will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded as both primary and backup."
+		},
+		"bodyAutoFailover": {
+			"label": "Switch providers for body parsing",
+			"help": "If the body parser is unavailable, try other configured cloud parsers in turn. PDFs will be uploaded to backup providers and may incur extra charges. Self-hosted MinerU is excluded."
+		},
 		"menusHint": "Only configured providers are listed here. If Paddle, MinerU, or LlamaParse is missing, configure it below and save — it becomes selectable once the check passes.",
 		"providerConfig": {
 			"section": "Provider settings",
@@ -989,7 +929,9 @@
 			},
 			"model": {
 				"label": "Model",
-				"presetsAria": "Model presets"
+				"presetsAria": "Model presets",
+				"refreshAria": "Fetch available cloud models",
+				"refreshEmpty": "Endpoint responded, but no model list was returned."
 			},
 			"tier": {
 				"label": "Tier",
@@ -1086,54 +1028,28 @@
 		}
 	},
 	"doctor": {
-		"title": "Vault Doctor",
-		"refresh": "Run diagnosis again",
-		"remoteUnavailable": "Doctor is available for local Vaults only in this version.",
-		"openVault": "Open a local Vault to run Doctor.",
-		"sections": {
-			"host": "Host runtime",
-			"agents": "Agent ACP connectivity",
-			"network": "Network connectivity",
-			"vault": "Vault structure",
-			"catalog": "Catalog schema",
-			"wikilinks": "Wikilinks",
-			"aliases": "Paper aliases",
-			"visualMarks": "Visual annotations"
-		},
-		"sectionHints": {
-			"host": "Advisory checks for the Node.js and npm used by ACP Agents (path and version).",
-			"agents": "Re-tests each registered Agent via ACP initialize (no prompt is sent). Slow Agents can take up to 30s.",
-			"network": "Tests the paper sources and common hosts through the configured proxy.",
-			"vault": "Checks top-level papers/, notes/, and .agentero/ folders.",
-			"catalog": "Checks that .agentero/catalog.sqlite exists and its schema matches this app.",
-			"wikilinks": "Checks local wikilinks for missing, ambiguous, or invalid heading targets.",
-			"aliases": "Checks paper NOTES.md for at least two distinct frontmatter aliases.",
-			"visualMarks": "Upgrades visual annotations created by older Agent versions to the current format (note-only annotations need no upgrade)."
-		},
 		"host": {
-			"toolStatus": {
-				"available": "Available",
-				"missing": "Not found",
-				"unusable": "Cannot run"
-			},
 			"install": {
 				"button": "Install Node.js automatically",
 				"installing": "Installing…",
-				"tooltip": "Install the Node.js LTS through your system package manager (winget or Homebrew)",
-				"hint": "Some ACP Agents need Node.js and npm on PATH. Install the LTS via your system package manager, then re-detect.",
 				"noPackageManager": "No supported package manager found. Install Node.js manually from nodejs.org, then re-detect.",
 				"download": "Download from nodejs.org",
-				"success": "Node.js installed. Retry the Agent install.",
-				"hints": {
-					"refresh-source": "Run `winget source reset --force` in a terminal, then retry — the package list is stale or points at a broken source.",
-					"needs-elevation": "Windows blocked the install. Approve the UAC prompt, or run Agentero as administrator and retry.",
-					"network": "The download failed. winget does not use this app's proxy setting, so check the system proxy or network and retry.",
-					"reboot-required": "Another installation is in progress, or a finished one needs a restart. Reboot, then retry.",
-					"already-installed": "Node.js is already installed but this app cannot see it. Restart Agentero so it picks up the new PATH, or reinstall from nodejs.org.",
-					"timeout": "The install did not finish in time. Slow networks and a hidden UAC prompt both cause this — retry and keep the prompt in view.",
-					"upgrade-package-manager": "The installed winget is too old for this install. Update App Installer from the Microsoft Store, then retry.",
-					"installer-failed": "The Node.js installer failed. See the message above for its exit code."
-				}
+				"success": "Node.js installed. Retry the Agent install."
+			}
+		},
+		"backfill": {
+			"title": "Paper backfill",
+			"downloadCount": "Download source: {{count}} (network)",
+			"parseCount": "Parse PDF body: {{count}} (write PAPER.md)",
+			"repairCount": "State repaired: {{count}} (local)",
+			"selection": "Selected {{selected}} / {{total}}",
+			"selectAll": "Select all",
+			"later": "Later",
+			"start": "Start backfill",
+			"queued": "Backfill queued: {{count}}",
+			"reasons": {
+				"downloadSource": "Download source · network",
+				"parseBody": "Parse body"
 			}
 		},
 		"network": {
@@ -1159,120 +1075,11 @@
 			"latency": "{{ms}} ms",
 			"proxy": "Proxy: {{proxy}}"
 		},
-		"agent": {
-			"probing": "Testing agents…",
-			"none": "No Agents registered yet.",
-			"locationMissing": "Not found",
-			"authLabel": "Sign-in",
-			"authStatus": {
-				"authenticated": "Signed in",
-				"unauthenticated": "Not signed in",
-				"not-applicable": "Not applicable",
-				"unknown": "Unknown"
-			},
-			"categories": {
-				"command-missing": "Command missing",
-				"not-logged-in": "Not signed in",
-				"timeout": "Timeout",
-				"spawn-failed": "Launch failed",
-				"protocol-failed": "Protocol error",
-				"unknown": "Unknown"
-			},
-			"hints": {
-				"command-missing": "Install the CLI (Settings → Agent) or fix PATH, then run the diagnosis again.",
-				"not-logged-in": "Sign in with the Agent's own CLI in a terminal (e.g. codex login), then run the diagnosis again.",
-				"timeout": "Check the proxy / network and the Agent's cold-start time.",
-				"spawn-failed": "The process could not start; check the executable permission and path.",
-				"protocol-failed": "The process started but the ACP handshake failed; update the ACP adapter.",
-				"unknown": "See the raw error above."
-			},
-			"login": "Sign in",
-			"loginAria": "Sign in to {{name}}",
-			"loginTitle": "Open terminal for {{command}}"
-		},
-		"visualMarks": {
-			"select": "Select {{path}}",
-			"apply_one": "Upgrade {{count}} file",
-			"apply_other": "Upgrade {{count}} files",
-			"applying": "Upgrading…",
-			"success_one": "Upgraded {{count}} visual mark file.",
-			"success_other": "Upgraded {{count}} visual mark files."
-		},
-		"catalogDuplicates": {
-			"fix": "Remove duplicates",
-			"success": "Duplicate catalog rows removed: {{removed}}; kept: {{kept}}."
-		},
-		"issueCount_one": "{{count}} issue",
-		"issueCount_other": "{{count}} issues",
-		"repair": {
-			"select": "Select {{path}}",
-			"titleAlias": "Title alias",
-			"shortAlias": "Short alias",
-			"preserved": "Existing aliases preserved: {{aliases}}",
-			"manual": "Manual review required",
-			"apply": "Fix",
-			"ignore": "Ignore {{path}}",
-			"ignoreHint": "Ignore this paper’s alias check (saved in the Vault)",
-			"ignoreSelected": "Ignore selected",
-			"ignored_one": "Ignored alias check for {{count}} paper note.",
-			"ignored_other": "Ignored alias check for {{count}} paper notes.",
-			"ignoredCount_one": "{{count}} ignored paper note",
-			"ignoredCount_other": "{{count}} ignored paper notes",
-			"restore": "Restore",
-			"restoreAll": "Restore all",
-			"restored_one": "Restored alias check for {{count}} paper note.",
-			"restored_other": "Restored alias check for {{count}} paper notes.",
-			"confirmTitle": "Rewrite paper aliases?",
-			"confirmDescription_one": "This will update {{count}} note in one go. Existing aliases and unrelated frontmatter are preserved.",
-			"confirmDescription_other": "This will update {{count}} notes in one go. Existing aliases and unrelated frontmatter are preserved.",
-			"cancel": "Cancel",
-			"confirm": "Apply changes",
-			"applying": "Applying…",
-			"success_one": "Updated aliases in {{count}} paper note.",
-			"success_other": "Updated aliases in {{count}} paper notes."
-		},
-		"wikilink": {
-			"probe": "Check",
-			"planning": "Running a lightweight check…",
-			"working": "Working…",
-			"probeDone": "Check done: {{auto}} auto, {{manual}} manual ({{total}} total)",
-			"agentHint": "Not sure? Hand the prompt below to your Agent and ask for a fix plan first.",
-			"agentPromptLabel": "Agent prompt",
-			"copyPrompt": "Copy",
-			"promptCopied": "Prompt copied",
-			"openInAgent": "Open in Agent",
-			"select": "Select repair in {{source}}",
-			"replacement": "Replacement",
-			"selectAll": "Select all",
-			"deselectAll": "Deselect all",
-			"noSuggestions": "No automatic suggestions. Edit links in the notes manually.",
-			"confirmTitle": "Apply link repairs?",
-			"confirmDescription_one": "This will rewrite {{count}} link in one go. Only the selected link text changes.",
-			"confirmDescription_other": "This will rewrite {{count}} links in one go. Only the selected link text changes.",
-			"success_one": "Updated links in {{count}} file.",
-			"success_other": "Updated links in {{count}} files."
-		},
-		"backfill": {
-			"title": "Paper backfill",
-			"downloadCount": "Download source: {{count}} (network)",
-			"parseCount": "Parse PDF body: {{count}} (write PAPER.md)",
-			"repairCount": "State repaired: {{count}} (local)",
-			"hint": "Check missing paper sources and bodies. Downloads and PDF parsing start only after confirmation.",
-			"selection": "Selected {{selected}} / {{total}}",
-			"selectAll": "Select all",
-			"later": "Later",
-			"start": "Start backfill",
-			"check": "Check",
-			"queued": "Backfill queued: {{count}}",
-			"reasons": {
-				"downloadSource": "Download source · network",
-				"parseBody": "Parse body"
-			}
-		}
+		"networkTitle": "Network connectivity",
+		"networkHint": "Tests the paper sources and common hosts through the configured proxy."
 	},
 	"keyboard": {
 		"title": "Keyboard",
-		"vimMode": "Vim mode",
 		"edit": "Change shortcut for {{command}}",
 		"clear": "Unbind {{command}}",
 		"clearHint": "Unbind this shortcut",
@@ -1376,6 +1183,12 @@
 		"secretKey": "Secret access key",
 		"pathStyle": "Path-style addressing",
 		"pathStyleHint": "Keep on for R2 / MinIO; turn off for bucket subdomains.",
+		"userAgent": "User-Agent",
+		"userAgentHint": "Optional. Leave empty by default; set for gateways that require a specific User-Agent (e.g. rclone/v1.70.0).",
+		"mirrorUserAgentPlaceholder": "User-Agent (optional, e.g. rclone/v1.70.0)",
+		"minRequestIntervalMs": "Request interval (ms)",
+		"minRequestIntervalMsHint": "Optional minimum delay between S3 requests (0–60000 ms). Leave empty or 0 for full speed; set to 1200 for rate-limited S3 gateways.",
+		"minRequestIntervalMsPlaceholder": "0 (no limit; e.g. 1200)",
 		"gitRemote": "Repository URL",
 		"gitRemoteHint": "SSH uses your ssh-agent keys. HTTPS does not prompt: store a token with `git credential approve` or your credential helper before connecting.",
 		"gitBranch": "Branch",
@@ -1439,6 +1252,7 @@
 		"scopeSource": "LaTeX sources",
 		"scopeAttachments": "Attachments",
 		"scopeTranslation": "Translations",
+		"scopeImages": "Region images",
 		"cloudVaults": "Cloud Vaults",
 		"cloudVaultsRefresh": "Refresh cloud Vaults",
 		"cloudVaultsEmpty": "No cloud Vaults yet.",
@@ -1508,66 +1322,5 @@
 		"noCitations": "Insert a citation before adding a bibliography.",
 		"permission": "Allow Agentero to control Microsoft Word in macOS System Settings → Privacy & Security → Automation.",
 		"failed": "Word integration failed: {{detail}}"
-	},
-	"servers": {
-		"title": "Servers",
-		"refresh": "Refresh status",
-		"connected": "Online",
-		"hint": "Configure local and SSH servers (aliases, dataset paths, workdirs, and environment commands). No extra software is required on remote servers.",
-		"nodes": {
-			"title": "Servers",
-			"empty": "No servers configured",
-			"remove": "Remove"
-		},
-		"machines": {
-			"id": "Alias (for Agent)",
-			"label": "Display label",
-			"sshHost": "SSH host / alias",
-			"defaultWorkdir": "Default workdir",
-			"envCmd": "Environment command",
-			"tags": "Tags (comma-separated)",
-			"datasets": "Datasets on this server",
-			"note": "Usage rule for Agent",
-			"notePlaceholder": "e.g. Primary 4x A100 node with ImageNet; no internet access.",
-			"color": "Badge color",
-			"local": "Local",
-			"edit": "Edit server",
-			"save": "Save",
-			"cancel": "Cancel",
-			"saved": "Server saved",
-			"import": "Add",
-			"added": "Added"
-		},
-		"status": {
-			"offline": "Offline"
-		},
-		"hosts": {
-			"title": "SSH hosts (~/.ssh/config)",
-			"empty": "No usable hosts in ~/.ssh/config."
-		},
-		"add": {
-			"title": "Add server"
-		},
-		"probe": {
-			"run": "Refresh status"
-		},
-		"ssh": {
-			"user": "User",
-			"port": "Port (default 22)",
-			"identity": "Private key (optional)",
-			"jump": "Jump host (optional)",
-			"hostPlaceholder": "user@host or ~/.ssh/config alias"
-		},
-		"snapshot": {
-			"title": "Resource usage",
-			"load": "CPU load {{value}}",
-			"memory": "Memory {{used}}/{{total}} GB",
-			"disk": "{{free}} GB free",
-			"users": "{{count}} users logged in",
-			"noGpu": "No GPU",
-			"gpuMem": "{{used}}/{{total}} GB",
-			"gpuProc": "{{user}} · {{mem}} GB",
-			"cores": "{{count}} cores"
-		}
 	}
 }

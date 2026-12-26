@@ -7,17 +7,44 @@
 
 import { createStore } from "zustand/vanilla";
 
+/**
+ * Optional layer order for {@link OverlayHandle.priority}.
+ * Higher values dismiss first; ties follow LIFO push order.
+ * Desktop overlays default to `overlay` (0).
+ */
+export const OVERLAY_PRIORITY = {
+	rootState: -30,
+	tab: -20,
+	page: -10,
+	subpage: -8,
+	control: -5,
+	overlay: 0,
+} as const;
+
+/**
+ * Return `false` from a close handler to keep the entry on the stack
+ * (e.g. blocked by a busy guard, or stepped back within an open drawer).
+ */
+// biome-ignore lint/suspicious/noConfusingVoidType: lets void and guarding callbacks share one handler type.
+export type OverlayCloseHandler = () => boolean | void;
+
 export type OverlayHandle = {
-	/** Stable id (e.g. "settings", "shortcuts"). Re-push moves to top. */
+	/** Stable id (e.g. "settings", "shortcuts"). Re-push moves to top of its band. */
 	id: string;
-	/** Dismiss this overlay (idempotent). */
-	close: () => void;
+	/**
+	 * Dismiss this overlay (idempotent).
+	 * Return `false` to keep the entry on the stack (e.g. dismissal blocked by
+	 * a busy guard, or an internal sub-view stepped back while staying open).
+	 */
+	close: OverlayCloseHandler;
 	/**
 	 * When true, this overlay blocks global shortcuts that declare
 	 * `whenSettingsClosed: true`. Docked surfaces (e.g. Agent ask-user form)
 	 * should be non-modal so they do not steal shortcut focus.
 	 */
 	modal?: boolean;
+	/** Coarse stack band; defaults to `OVERLAY_PRIORITY.overlay` (0). */
+	priority?: number;
 };
 
 type OverlayStackState = {
@@ -51,13 +78,23 @@ export function isAnyModalOverlayOpen(): boolean {
  * Call the returned disposer when the overlay closes or the owner unmounts.
  */
 export function pushOverlay(handle: OverlayHandle): () => void {
+	const priority = handle.priority ?? OVERLAY_PRIORITY.overlay;
 	const normalized: OverlayHandle = {
 		...handle,
 		modal: handle.modal !== false,
+		priority,
 	};
-	overlayStackStore.setState((state) => ({
-		stack: [...state.stack.filter((h) => h.id !== normalized.id), normalized],
-	}));
+	overlayStackStore.setState((state) => {
+		const rest = state.stack.filter((h) => h.id !== normalized.id);
+		const insertAt = rest.findIndex(
+			(h) => (h.priority ?? OVERLAY_PRIORITY.overlay) > priority,
+		);
+		const stack =
+			insertAt === -1
+				? [...rest, normalized]
+				: [...rest.slice(0, insertAt), normalized, ...rest.slice(insertAt)];
+		return { stack };
+	});
 	return () => {
 		const { stack } = overlayStackStore.getState();
 		if (!stack.some((h) => h.id === normalized.id)) return;
@@ -67,14 +104,19 @@ export function pushOverlay(handle: OverlayHandle): () => void {
 	};
 }
 
-/** Close the topmost overlay. Returns true if something was closed. */
+/**
+ * Close the topmost overlay. Returns true when a top overlay handled or blocked
+ * the request (false only when the stack is empty).
+ */
 export function closeTopOverlay(): boolean {
 	const { stack } = overlayStackStore.getState();
 	const top = stack.at(-1);
 	if (!top) return false;
-	overlayStackStore.setState({ stack: stack.slice(0, -1) });
-	// Owner's open→false effect will also dispose; dispose is idempotent.
-	top.close();
+	if (top.close() === false) return true;
+	overlayStackStore.setState((state) => {
+		if (!state.stack.includes(top)) return state;
+		return { stack: state.stack.filter((h) => h !== top) };
+	});
 	return true;
 }
 

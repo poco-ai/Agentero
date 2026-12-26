@@ -22,7 +22,7 @@ import { PagePointerProvider } from "@embedpdf/plugin-interaction-manager/react"
 import { LayoutAnalysisLayer } from "@embedpdf/plugin-layout-analysis/react";
 import { SearchLayer } from "@embedpdf/plugin-search/react";
 import { TilingLayer } from "@embedpdf/plugin-tiling/react";
-import { CircleAlert, EyeOff, Languages, Loader2 } from "lucide-react";
+import { CircleAlert, EyeOff, Languages, LoaderCircle } from "lucide-react";
 import {
 	memo,
 	type MouseEvent as ReactMouseEvent,
@@ -614,7 +614,7 @@ const PageTranslateTab = memo(function PageTranslateTab({
 	const ariaLabel =
 		stageLabel ?? (statusLabel ? `${statusLabel}. ${label}` : label);
 	const Icon = stage
-		? Loader2
+		? LoaderCircle
 		: failed
 			? CircleAlert
 			: active

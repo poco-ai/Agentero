@@ -522,7 +522,7 @@ pub async fn sync_project(
 
 /// A declared project can be beneath any classification folder. A Git
 /// operation must never absorb a second project through an ancestor path.
-fn writing_project_dir_ok(path: &Path) -> bool {
+pub(crate) fn writing_project_dir_ok(path: &Path) -> bool {
     if !path.is_dir() {
         return false;
     }
@@ -583,7 +583,7 @@ fn writing_project_dir_ok(path: &Path) -> bool {
     true
 }
 
-fn normalize_github_remote(input: &str) -> Option<String> {
+pub(crate) fn normalize_github_remote(input: &str) -> Option<String> {
     let text = input.trim().trim_end_matches('/');
     if text.contains('?') || text.contains('#') || text.contains(' ') {
         return None;
@@ -612,7 +612,7 @@ fn is_github_name(name: &str) -> bool {
         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
-fn normalize_branch(input: &str) -> Option<String> {
+pub(crate) fn normalize_branch(input: &str) -> Option<String> {
     let text = input.trim();
     if text.is_empty()
         || text.len() > 100

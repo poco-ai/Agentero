@@ -19,6 +19,7 @@ import {
 	registerScrollSyncPair,
 	registerScrollSyncPeer,
 	type ScrollSyncPeer,
+	scrollSyncViewportReady,
 	subscribeScrollSyncPairs,
 	subscribeScrollSyncPeers,
 	unregisterScrollSyncPair,
@@ -361,12 +362,7 @@ export function usePdfScrollSync(docId: string): void {
 			const mine = getScrollSyncElement(docId);
 			const theirs = getScrollSyncElement(partnerId);
 			if (!mine || !theirs) return false;
-			return (
-				mine.clientHeight > 0 &&
-				mine.scrollHeight > 0 &&
-				theirs.clientHeight > 0 &&
-				theirs.scrollHeight > 0
-			);
+			return scrollSyncViewportReady(mine) && scrollSyncViewportReady(theirs);
 		};
 		const tryInitialSync = () => {
 			if (cancelled || initialSyncDoneRef.current === pairKey) return;

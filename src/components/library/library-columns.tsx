@@ -3,7 +3,12 @@
  * Each entry pairs header meta (label / width / min-width) with a per-paper
  * cell renderer; the table body just walks visible columns.
  */
-import { ArrowDown, ArrowUp, ArrowUpDown, FileWarning } from "lucide-react";
+import {
+	ArrowDown,
+	ArrowUp,
+	ArrowUpDown,
+	FileExclamationPoint,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { LibraryPaperTag } from "@/components/library/library-paper-tag";
 import {
@@ -145,7 +150,7 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 					<span className="flex min-w-0 items-center gap-1.5">
 						<span
 							className={cn(
-								"shrink-0 rounded px-1 py-0.5 text-[10px] leading-none",
+								"shrink-0 rounded-chip px-1 py-0.5 text-micro leading-none",
 								VENUE_STATUS_CLASS[info.status],
 							)}
 						>
@@ -160,14 +165,14 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 					</span>
 					{metrics ? (
 						<span
-							className="truncate text-[10px] text-muted-foreground/80"
+							className="truncate text-micro text-muted-foreground/80"
 							title={metrics}
 						>
 							{metrics}
 						</span>
 					) : null}
 					{info.inferred ? (
-						<span className="text-[10px] text-muted-foreground/70">
+						<span className="text-micro text-muted-foreground/70">
 							{ctx.t("papersLibrary.venueStatus.inferred")}
 						</span>
 					) : null}
@@ -185,8 +190,8 @@ function ReadingProgressCell({
 	paper: PaperLibraryRow;
 	ctx: CellCtx;
 }) {
-	const state = readingState(ctx.progress);
-	const fraction = readingFraction(ctx.progress);
+	const state = readingState(ctx.progress, paper.is_read);
+	const fraction = readingFraction(ctx.progress, paper.is_read);
 	const pages =
 		state === "reading" && ctx.progress && ctx.progress.pageCount > 0
 			? ctx.t("papersLibrary.progressPages", {
@@ -205,10 +210,10 @@ function ReadingProgressCell({
 	const icon = <ReadingStatusIcon state={state} fraction={fraction} />;
 	const tone =
 		state === "read"
-			? "text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-500"
+			? "text-success-ink hover:bg-success-surface"
 			: state === "reading"
-				? "text-blue-500 hover:bg-blue-500/10 dark:text-blue-400"
-				: "text-yellow-500 hover:bg-yellow-500/10 dark:text-yellow-400";
+				? "text-brand-ink hover:bg-brand-surface"
+				: "text-warning-ink hover:bg-warning-surface";
 	return (
 		<td
 			className={cn(
@@ -251,7 +256,7 @@ function ReadingProgressCell({
 								{stateLabel}
 							</span>
 							{pages ? (
-								<span className="shrink-0 text-[10px] text-muted-foreground">
+								<span className="shrink-0 text-micro text-muted-foreground tabular-nums">
 									{pages}
 								</span>
 							) : null}
@@ -288,7 +293,7 @@ export const COLUMN_META = {
 											className="shrink-0 cursor-help text-muted-foreground"
 											aria-label={ctx.t("papersLibrary.noLocalPdf")}
 										>
-											<FileWarning className="size-3" aria-hidden />
+											<FileExclamationPoint className="size-3" aria-hidden />
 										</span>
 									</TooltipTrigger>
 									<TooltipContent>

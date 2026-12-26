@@ -21,10 +21,8 @@ use std::time::Duration;
 use regex::Regex;
 use url::Url;
 
+use super::article::{ensure_heading, extract_article_html, html_to_markdown};
 use crate::error::AppError;
-use crate::features::paper::discovery::feeds::body::{
-    ensure_heading, extract_article_html, html_to_markdown,
-};
 use crate::http;
 
 use super::openreview;

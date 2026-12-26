@@ -351,6 +351,74 @@ pub fn zcode_runtime_env() -> Vec<(String, String)> {
     env
 }
 
+/// The config root (`DSH_HOME`) a Dsh process launched with `env` in `cwd`
+/// uses, resolved the way the CLI itself resolves it: an explicit root wins
+/// (`~` expanded, a relative root resolved against the process cwd), otherwise
+/// the released default `~/.dsh`.
+///
+/// Those are the harness's own rules, taken from the one resolver every `dsh`
+/// surface boots through (`resolveDshHome` in `@deepseek-ai/dsh-home-paths`):
+/// a configured path, then `$DSH_HOME`, then `~/.dsh`; a blank or
+/// whitespace-only override counts as unset; `~`, `~/` and `~\` expand while
+/// any other leading `~` stays literal; the result is resolved against the
+/// process cwd. The configured path is an in-process argument with no launcher
+/// flag behind it (`dsh --help` offers `--profile`, `--patch` and no home), so
+/// the environment is the only root a caller can choose from outside.
+///
+/// One owner for both sides of a Dsh session: the launch pins the result into
+/// the child environment (`acp/client.rs`), so neither a GUI-launched app's
+/// environment nor a second CLI installation can pick another root, and
+/// session loading resolves the same root here (`session/history.rs`) before
+/// handing it to the local history reader (`session/dsh_history.rs`), which
+/// reads under exactly the root the agent wrote to (#1429).
+///
+/// What one root shares is what the harness keeps at the root itself:
+/// `.credentials.yaml`, the home patch `cordis.patch.yml` that applies over
+/// every profile, and the session store the history reader follows. Per-profile
+/// configuration stays separate by design — the Settings UI writes a provider
+/// or model edit to `$DSH_HOME/profiles/<profile>/cordis.patch.yml`, and
+/// `--profile acp` boots `profiles/acp` while the desktop app boots
+/// `profiles/desktop` — so a model configured in the desktop app is not visible
+/// here until it is written to a layer both profiles read.
+pub(crate) fn dsh_home(
+    env: &std::collections::HashMap<String, String>,
+    cwd: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let user_home = env
+        .get(home_key)
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(dirs::home_dir)
+        .ok_or("Dsh: cannot locate the user home")?;
+    let root = match env.get("DSH_HOME").filter(|s| !s.trim().is_empty()) {
+        Some(value) if value == "~" => user_home,
+        Some(value) if value.starts_with("~/") || value.starts_with("~\\") => {
+            user_home.join(&value[2..])
+        }
+        Some(value) => std::path::PathBuf::from(value),
+        None => user_home.join(".dsh"),
+    };
+    Ok(if root.is_absolute() {
+        root
+    } else {
+        cwd.join(root)
+    })
+}
+
+/// The patch file `dsh --profile acp` reads its models and providers from; the
+/// desktop app writes its own profile beside it (#1429). A relative `DSH_HOME`
+/// resolves against the scratch directory the settings probe runs in.
+pub fn dsh_acp_patch_path(
+    env: &std::collections::HashMap<String, String>,
+) -> Result<std::path::PathBuf, String> {
+    let cwd = agentero_core::paths::agent_scratch_dir().map_err(|error| error.to_string())?;
+    Ok(dsh_home(env, &cwd)?
+        .join("profiles")
+        .join("acp")
+        .join("cordis.patch.yml"))
+}
+
 pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
     vec![
         AgentTemplateInfo {
@@ -414,24 +482,6 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
             login_command: Some("codex login".to_string()),
         },
         AgentTemplateInfo {
-            id: AgentTemplate::CursorAgent.as_str().to_string(),
-            name: "Cursor".to_string(),
-            description:
-                "Cursor Agent CLI with native ACP (`cursor-agent acp`). Reuses the local Cursor login."
-                    .to_string(),
-            command: "cursor-agent".to_string(),
-            args: vec!["acp".to_string()],
-            detect_command: Some("cursor-agent".to_string()),
-            install_hint: if cfg!(windows) {
-                "irm 'https://cursor.com/install?win32=true' | iex  ·  then `cursor-agent login`  ·  https://cursor.com/docs/cli"
-            } else {
-                "curl https://cursor.com/install -fsS | bash  ·  then `cursor-agent login`  ·  https://cursor.com/docs/cli"
-            }
-            .to_string(),
-            install_command: None,
-            login_command: Some("cursor-agent login".to_string()),
-        },
-        AgentTemplateInfo {
             id: AgentTemplate::AntigravityAcp.as_str().to_string(),
             name: "Antigravity".to_string(),
             description: "Google Antigravity with native ACP (`agy acp`).".to_string(),
@@ -446,19 +496,6 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
             .to_string(),
             install_command: None,
             login_command: Some("agy acp --login".to_string()),
-        },
-        AgentTemplateInfo {
-            id: AgentTemplate::Hermes.as_str().to_string(),
-            name: "Hermes Agent".to_string(),
-            description: "Hermes Agent with native ACP (`hermes acp`).".to_string(),
-            command: "hermes".to_string(),
-            args: vec!["acp".to_string()],
-            detect_command: Some("hermes".to_string()),
-            install_hint:
-                "Install Hermes Agent, then run `hermes acp`  ·  https://github.com/NousResearch/hermes-agent"
-                    .to_string(),
-            install_command: None,
-            login_command: None,
         },
         AgentTemplateInfo {
             id: AgentTemplate::QoderCli.as_str().to_string(),
@@ -616,6 +653,25 @@ pub fn builtin_templates() -> Vec<AgentTemplateInfo> {
             login_command: None,
         },
         AgentTemplateInfo {
+            id: AgentTemplate::Stepcode.as_str().to_string(),
+            name: "Step Code".to_string(),
+            description:
+                "StepFun Step Code CLI with native ACP (`step --mode acp`). \
+                 Log in once with `step login` (Step Plan OAuth or API key)."
+                    .to_string(),
+            command: "step".to_string(),
+            args: vec!["--mode".to_string(), "acp".to_string()],
+            detect_command: Some("step".to_string()),
+            install_hint: if cfg!(windows) {
+                "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex  ·  then `step login`  ·  https://github.com/stepfun-ai/Step-Code"
+            } else {
+                "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash  ·  then `step login`  ·  https://github.com/stepfun-ai/Step-Code"
+            }
+            .to_string(),
+            install_command: None,
+            login_command: Some("step login".to_string()),
+        },
+        AgentTemplateInfo {
             id: AgentTemplate::Custom.as_str().to_string(),
             name: "Custom".to_string(),
             description: "Any ACP-compatible command + args.".to_string(),
@@ -641,10 +697,8 @@ pub fn template_from_id(id: &str) -> AgentTemplate {
     match id {
         "opencode" => AgentTemplate::Opencode,
         "openclaw" => AgentTemplate::Custom,
-        "hermes" => AgentTemplate::Hermes,
         "claude-acp" => AgentTemplate::ClaudeAcp,
         "codex-acp" => AgentTemplate::CodexAcp,
-        "cursor-agent" => AgentTemplate::CursorAgent,
         "antigravity-acp" => AgentTemplate::AntigravityAcp,
         "qodercli" => AgentTemplate::QoderCli,
         "qoder-cn" => AgentTemplate::QoderCn,
@@ -656,6 +710,7 @@ pub fn template_from_id(id: &str) -> AgentTemplate {
         "minimax-code" => AgentTemplate::MinimaxCode,
         "mimo-code" => AgentTemplate::MimoCode,
         "codebuddy" => AgentTemplate::Codebuddy,
+        "stepcode" => AgentTemplate::Stepcode,
         _ => AgentTemplate::Custom,
     }
 }
@@ -690,7 +745,11 @@ pub struct AgentPolicy {
     /// Inject the Zcode runtime provider table into the launch env (skipping
     /// keys the user set explicitly).
     pub zcode_runtime_env: bool,
-    /// Send `session/new` as an untyped message: Hermes, Opencode and MimoCode
+    /// Pin the resolved config root (`DSH_HOME`) into the launch env so the
+    /// agent, the desktop app and the local history reader share one root
+    /// instead of each `dsh` installation deriving its own default.
+    pub dsh_home_env: bool,
+    /// Send `session/new` as an untyped message: Opencode and MimoCode
     /// still put the model catalog in legacy top-level `models` fields that
     /// the strict v1 schema drops; Custom keeps the path for unregistered
     /// agents cut from the same cloth.
@@ -735,11 +794,12 @@ pub fn agent_policy(template: &AgentTemplate) -> AgentPolicy {
         },
         Dsh => AgentPolicy {
             windows_npm_shim: true,
+            dsh_home_env: true,
             local_durable_history: true,
             dsh_account_model_fallback: true,
             ..AgentPolicy::default()
         },
-        Hermes | Opencode | MimoCode => AgentPolicy {
+        Opencode | MimoCode => AgentPolicy {
             legacy_session_new_models: true,
             ..AgentPolicy::default()
         },
@@ -780,8 +840,53 @@ pub fn interactive_cli(info: &AgentTemplateInfo) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{zcode_host_path, zcode_system_drive_cli_candidates};
+    use super::{dsh_home, zcode_host_path, zcode_system_drive_cli_candidates};
     use std::collections::HashMap;
+
+    #[test]
+    fn dsh_home_respects_agent_override_and_node_tilde_and_relative_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let mut env = HashMap::from([(key.to_string(), dir.path().display().to_string())]);
+        assert_eq!(dsh_home(&env, dir.path()).unwrap(), dir.path().join(".dsh"));
+        env.insert("DSH_HOME".into(), "~/other".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("other")
+        );
+        env.insert("DSH_HOME".into(), "relative".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("relative")
+        );
+    }
+
+    /// The upstream resolver's remaining rules, case for case with
+    /// `packages/util/home-paths/tests/home-paths.spec.ts`: a blank override is
+    /// unset rather than the working directory, `~` and `~\` expand, and a
+    /// leading `~` that names another user stays literal.
+    #[test]
+    fn dsh_home_matches_upstream_on_blank_overrides_and_tilde_spellings() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let mut env = HashMap::from([(key.to_string(), dir.path().display().to_string())]);
+        for blank in ["", "   "] {
+            env.insert("DSH_HOME".into(), blank.into());
+            assert_eq!(dsh_home(&env, dir.path()).unwrap(), dir.path().join(".dsh"));
+        }
+        env.insert("DSH_HOME".into(), "~".into());
+        assert_eq!(dsh_home(&env, dir.path()).unwrap(), dir.path());
+        env.insert("DSH_HOME".into(), "~\\other".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("other")
+        );
+        env.insert("DSH_HOME".into(), "~other/dsh".into());
+        assert_eq!(
+            dsh_home(&env, dir.path()).unwrap(),
+            dir.path().join("~other/dsh")
+        );
+    }
 
     #[test]
     fn zcode_host_uses_explicit_zcode_bin() {

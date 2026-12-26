@@ -1,8 +1,4 @@
 {
-	"navigator": {
-		"hintTargets_one": "{{count}} jump target",
-		"hintTargets_other": "{{count}} jump targets"
-	},
 	"labels": {
 		"agent": "Agent",
 		"notes": "Notes",
@@ -206,7 +202,7 @@
 	},
 	"commandPalette": {
 		"title": "Quick open",
-		"placeholder": "Search papers, notes, and tables…",
+		"placeholder": "Search papers and notes…",
 		"commandsTitle": "Commands",
 		"commandsPlaceholder": "Type a command name…",
 		"commands": "Commands",
@@ -218,7 +214,7 @@
 		"searching": "Searching…",
 		"noResults": "No matches",
 		"noVault": "Open a vault to search",
-		"empty": "Type to search papers, notes, and tables"
+		"empty": "Type to search papers and notes"
 	},
 	"commands": {
 		"catApp": "App",
@@ -257,8 +253,7 @@
 		"tabPrevInGroup": "Previous tab in group",
 		"exportAnnotatedPdf": "Export annotated PDF",
 		"wandOpen": "Magic wand (import by ID)",
-		"immersiveReading": "Immersive reading",
-		"experimentsOpen": "Open experiments board"
+		"immersiveReading": "Immersive reading"
 	},
 	"titlebar": {
 		"showLeftSidebar": "Show left sidebar",
@@ -361,8 +356,7 @@
 		"moveFailed": "The document did not open in the new window, so the tab stayed open.",
 		"titleAgent": "Agent",
 		"titleAnnotations": "Annotations",
-		"titleDocument": "Document",
-		"titleExperiments": "Experiments"
+		"titleDocument": "Document"
 	},
 	"errors": {
 		"openVaultDesktopOnly": "Open the vault in the Agentero desktop app.",
@@ -513,8 +507,6 @@
 		"jevSmartHighlights": "jEV smart highlights",
 		"citationCheck": "Check citations",
 		"citationCheckPhase": "Verifying references…",
-		"claimCheck": "Verify claims",
-		"claimCheckPhase": "Reading cited papers…",
 		"vaultSync": "Vault sync",
 		"syncComplete": "Sync complete",
 		"downloadBytes": "{{phase}} · {{downloaded}} / {{total}}",

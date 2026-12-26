@@ -6,23 +6,9 @@
 
 pub mod bbl;
 pub mod bib;
-pub mod check;
 pub mod citing;
-pub mod claims;
-pub mod claims_service;
 pub mod latex;
 pub mod similarity;
-
-pub use check::{
-    check_citations, merge_claims_into_sidecar, read_check_sidecar, CheckHooks, CitationCheckEntry,
-    CitationCheckIssue, CitationCheckSidecar, CitationCheckSummary, ClaimCheckEntry,
-    ClaimCheckSummary, MatchedRecord, CHECK_SIDECAR_FILE,
-};
-pub use claims::{
-    attach_claim_evidence, attached_evidence_rel_path, claim_evidence, extract_claims,
-    quote_is_grounded, read_check_sidecar_for_claims, top_passages, ClaimCandidate,
-    EvidenceOutcome, EvidenceSource, ATTACHED_EVIDENCE_DIR, MAX_CLAIMS,
-};
 
 use crate::error::AppError;
 use crate::features::catalog::papers::{self, PaperRecord};
@@ -443,30 +429,6 @@ fn lock_publication(vault: &Path) -> Result<fs::File, AppError> {
     Ok(file)
 }
 
-fn check_input(path: &Path) -> Result<(CiteSidecar, [u8; 32]), AppError> {
-    let bytes = fs::read(path).map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => {
-            AppError::message("references have not been parsed for this paper yet")
-        }
-        _ => err.into(),
-    })?;
-    Ok((
-        serde_json::from_slice(&bytes)?,
-        Sha256::digest(&bytes).into(),
-    ))
-}
-
-fn lock_for_check(vault: &Path, path: &Path, revision: [u8; 32]) -> Result<fs::File, AppError> {
-    let lock = lock_publication(vault)?;
-    if <[u8; 32]>::from(Sha256::digest(fs::read(path)?)) != revision {
-        return Err(AppError::domain(
-            "references_changed",
-            "References changed during verification. Run the check again.",
-        ));
-    }
-    Ok(lock)
-}
-
 fn write_sidecar(path: &Path, sidecar: &CiteSidecar) -> Result<(), AppError> {
     if let Some(parent) = path.parent() {
         if let Err(e) = fs::create_dir(parent) {
@@ -657,7 +619,7 @@ pub fn draft_from_api_paper(paper: crate::features::scholar_api::ApiPaper) -> Re
     }
 }
 
-fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
+pub(crate) fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
     let f = &e.fields;
     let nonempty = |s: &String| !s.trim().is_empty();
     let url = f
@@ -677,17 +639,51 @@ fn draft_from_bib(e: &bib::BibEntry) -> RefDraft {
                 .filter(|s| s.to_ascii_lowercase().contains("blog"))
                 .cloned()
         });
+    let authors = f
+        .get("author")
+        .filter(|s| nonempty(s))
+        .or_else(|| f.get("editor").filter(|s| nonempty(s)))
+        .map(|a| bib::split_authors(a))
+        .unwrap_or_default();
+    let year = f
+        .get("year")
+        .or_else(|| f.get("date"))
+        .and_then(|y| latex::extract_year(y));
+    let doi = f
+        .get("doi")
+        .filter(|s| nonempty(s))
+        .map(|raw| {
+            latex::extract_doi(raw).unwrap_or_else(|| {
+                let trimmed = raw.trim();
+                for prefix in [
+                    "https://doi.org/",
+                    "http://doi.org/",
+                    "https://dx.doi.org/",
+                    "http://dx.doi.org/",
+                    "doi:",
+                ] {
+                    if trimmed.len() >= prefix.len()
+                        && trimmed[..prefix.len()].eq_ignore_ascii_case(prefix)
+                    {
+                        return trimmed[prefix.len()..].trim().to_string();
+                    }
+                }
+                trimmed.to_string()
+            })
+        })
+        .or_else(|| {
+            ["url", "howpublished", "note"]
+                .iter()
+                .find_map(|field| f.get(*field).and_then(|v| latex::extract_doi(v)))
+        });
     RefDraft {
         key: Some(e.key.clone()),
         raw: None,
         title: f.get("title").filter(|s| nonempty(s)).cloned(),
-        authors: f
-            .get("author")
-            .map(|a| bib::split_authors(a))
-            .unwrap_or_default(),
-        year: f.get("year").and_then(|y| latex::extract_year(y)),
+        authors,
+        year,
         venue,
-        doi: f.get("doi").filter(|s| nonempty(s)).cloned(),
+        doi,
         arxiv_id: arxiv_from_bib(f),
         url,
         source: "bib",
@@ -700,8 +696,8 @@ fn arxiv_from_bib(f: &HashMap<String, String>) -> Option<String> {
         .or_else(|| f.get("eprinttype"))
         .map(|v| v.to_ascii_lowercase().contains("arxiv"))
         .unwrap_or(false);
-    if prefix_is_arxiv {
-        if let Some(eprint) = f.get("eprint").filter(|s| !s.trim().is_empty()) {
+    if let Some(eprint) = f.get("eprint").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if prefix_is_arxiv || looks_like_bare_arxiv_id(eprint) {
             return Some(latex::strip_arxiv_version(eprint).to_string());
         }
     }
@@ -713,6 +709,17 @@ fn arxiv_from_bib(f: &HashMap<String, String>) -> Option<String> {
         }
     }
     None
+}
+
+fn looks_like_bare_arxiv_id(raw: &str) -> bool {
+    let bare = latex::strip_arxiv_version(raw.trim());
+    let Some((yymm, num)) = bare.split_once('.') else {
+        return false;
+    };
+    yymm.len() == 4
+        && yymm.bytes().all(|b| b.is_ascii_digit())
+        && (4..=5).contains(&num.len())
+        && num.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn enrich_from_bib(d: &mut RefDraft, e: &bib::BibEntry) {
@@ -890,7 +897,12 @@ fn apply_online(d: &mut RefDraft, o: &RefDraft) {
     }
 }
 
-fn citation_from_draft(d: &RefDraft, idx: usize, numbered: bool, source: String) -> Citation {
+pub(crate) fn citation_from_draft(
+    d: &RefDraft,
+    idx: usize,
+    numbered: bool,
+    source: String,
+) -> Citation {
     let id = match &d.key {
         Some(k) => format!("cite-{}", sanitize_id(k)),
         None => format!("ref-{}", idx + 1),
@@ -920,19 +932,31 @@ fn citation_from_draft(d: &RefDraft, idx: usize, numbered: bool, source: String)
 }
 
 fn sanitize_id(key: &str) -> String {
-    key.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect()
+    let mut changed = false;
+    let mut out = String::with_capacity(key.len());
+    for c in key.chars() {
+        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':') {
+            out.push(c);
+        } else {
+            out.push('-');
+            changed = true;
+        }
+    }
+    if changed {
+        let digest = Sha256::digest(key.as_bytes());
+        let suffix = &hex::encode(digest)[..6];
+        out.push('-');
+        out.push_str(suffix);
+    }
+    out
 }
 
 /// Match citations against library papers by DOI → arXiv id → normalized title.
-fn attach_local_matches(citations: &mut [Citation], catalog: &[PaperRecord], self_path: &str) {
+pub(crate) fn attach_local_matches(
+    citations: &mut [Citation],
+    catalog: &[PaperRecord],
+    self_path: &str,
+) {
     let mut by_doi: HashMap<String, &str> = HashMap::new();
     let mut by_arxiv: HashMap<String, &str> = HashMap::new();
     let mut by_title: HashMap<String, &str> = HashMap::new();

@@ -1003,60 +1003,6 @@ pub async fn job_parse_refs_enqueue(
         .await)
 }
 
-/// Enqueue a tier-2 claim entailment check: every in-text claim is verified
-/// against the cited paper's full text through the configured decision
-/// provider; verdicts merge into the citation-check sidecar.
-#[tauri::command]
-pub async fn job_claim_check_enqueue(
-    app: tauri::AppHandle,
-    center: State<'_, JobCenter>,
-    args: JobEnqueueArgs,
-) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
-    let lane = parse_lane(args.lane);
-    if !is_paper_scope_async(&vault, &path).await {
-        return Ok(JobSnapshot::skipped(
-            JobKind::ClaimCheck,
-            vault.to_string_lossy().to_string(),
-            Some(path),
-            lane,
-            "not a paper folder",
-        ));
-    }
-    Ok(center
-        .submit_and_spawn(&app, || {
-            center.enqueue_claim_check(&vault, &path, lane, args.force)
-        })
-        .await)
-}
-
-/// Enqueue a citation existence check: every parsed reference is resolved
-/// against Semantic Scholar / Crossref / OpenAlex and the verdicts persist
-/// to `source/agentero-citation-check.json`.
-#[tauri::command]
-pub async fn job_citation_check_enqueue(
-    app: tauri::AppHandle,
-    center: State<'_, JobCenter>,
-    args: JobEnqueueArgs,
-) -> Result<JobSnapshot, CommandError> {
-    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
-    let lane = parse_lane(args.lane);
-    if !is_paper_scope_async(&vault, &path).await {
-        return Ok(JobSnapshot::skipped(
-            JobKind::CitationCheck,
-            vault.to_string_lossy().to_string(),
-            Some(path),
-            lane,
-            "not a paper folder",
-        ));
-    }
-    Ok(center
-        .submit_and_spawn(&app, || {
-            center.enqueue_citation_check(&vault, &path, lane, args.force)
-        })
-        .await)
-}
-
 #[tauri::command]
 pub async fn job_parse_body_enqueue(
     app: tauri::AppHandle,

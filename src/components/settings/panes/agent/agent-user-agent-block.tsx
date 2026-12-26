@@ -6,7 +6,6 @@ import {
 	SettingsRow,
 	SettingsSectionLabel,
 } from "@/components/settings/settings-layout";
-import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -14,6 +13,12 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import { setAgentUserAgent, USER_AGENT_PRESETS } from "@/lib/agent";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/platform/notify";
@@ -76,8 +81,8 @@ export function AgentUserAgentBlock({
 					htmlFor="agent-user-agent"
 				>
 					<div className="flex min-w-0 flex-col items-end gap-1.5">
-						<div className="relative">
-							<Input
+						<InputGroup className="h-8 w-44 sm:w-52">
+							<InputGroupInput
 								id="agent-user-agent"
 								value={userAgentDraft}
 								onChange={(e) => setUserAgentDraft(e.target.value)}
@@ -91,36 +96,35 @@ export function AgentUserAgentBlock({
 								spellCheck={false}
 								autoComplete="off"
 								disabled={!isTauri()}
-								className="h-8 w-44 pr-7 text-xs sm:w-52"
+								className="text-xs"
 							/>
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon-xs"
-										className="absolute top-1/2 right-1 size-6 -translate-y-1/2"
-										aria-label={t("agent.userAgent.presetsAria")}
-										title={t("agent.userAgent.presetsAria")}
-										disabled={!isTauri()}
-									>
-										<ChevronDown className="size-3.5" aria-hidden />
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end">
-									{USER_AGENT_PRESETS.map((preset) => (
-										<DropdownMenuItem
-											key={preset.id}
-											onSelect={() =>
-												void commitUserAgent({ userAgent: preset.value })
-											}
+							<InputGroupAddon align="inline-end">
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<InputGroupButton
+											size="icon-xs"
+											aria-label={t("agent.userAgent.presetsAria")}
+											title={t("agent.userAgent.presetsAria")}
+											disabled={!isTauri()}
 										>
-											{preset.value || t("agent.userAgent.off")}
-										</DropdownMenuItem>
-									))}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</div>
+											<ChevronDown aria-hidden />
+										</InputGroupButton>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent align="end">
+										{USER_AGENT_PRESETS.map((preset) => (
+											<DropdownMenuItem
+												key={preset.id}
+												onSelect={() =>
+													void commitUserAgent({ userAgent: preset.value })
+												}
+											>
+												{preset.value || t("agent.userAgent.off")}
+											</DropdownMenuItem>
+										))}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</InputGroupAddon>
+						</InputGroup>
 					</div>
 				</SettingsRow>
 				<SettingsRow

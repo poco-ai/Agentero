@@ -37,14 +37,20 @@ import {
 	flushLayoutTranslateSidecar,
 	hydrateLayoutTranslateItems,
 	type LayoutTranslateCacheKey,
+	layoutTranslateSidecarCacheKey,
 	layoutTranslateSidecarPath,
 	listTranslatableLayoutRegions,
 	persistLayoutTranslateSidecarBestEffort,
 	readLayoutTranslateSidecar,
 	runLayoutRegionTranslate,
+	sameLayoutTranslateCacheKey,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout/layout-translate";
-import { createTranslationPublisher } from "@/lib/pdf/layout/translation-job";
+import { layoutTranslatePageProgress } from "@/lib/pdf/layout/layout-translate-progress";
+import {
+	createTranslationPublisher,
+	type TranslationRetranslateMeta,
+} from "@/lib/pdf/layout/translation-job";
 import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
@@ -104,7 +110,8 @@ async function runLayoutTranslateExecutor(
 			signal,
 			report: (args) => report(args),
 			force: ctx.force,
-			onItems: (key, items, layout) => publisher.publish(key, items, layout),
+			onItems: (key, items, layout, retranslate) =>
+				publisher.publish(key, items, layout, retranslate),
 		});
 		if (!signal.aborted) await publisher.flush();
 		throwIfTaskCancelled(ctx);
@@ -152,6 +159,7 @@ export async function translatePaperLayoutHeadless(opts: {
 			warnings: LayoutCompletenessWarning[];
 			pageCount: number | null;
 		},
+		retranslate?: TranslationRetranslateMeta,
 	) => void;
 }): Promise<HeadlessTranslateResult> {
 	const signal = opts.signal;
@@ -226,8 +234,18 @@ export async function translatePaperLayoutHeadless(opts: {
 	if (!pdfBytes) throw new Error("Failed to read paper PDF");
 	signal?.throwIfAborted();
 
-	const sidecar = await readLayoutTranslateSidecar(opts.paperAbsPath, cacheKey);
+	const sidecar = await readLayoutTranslateSidecar(
+		opts.paperAbsPath,
+		cacheKey,
+		{ matchLanguageOnly: true },
+	);
 	signal?.throwIfAborted();
+	const sidecarKey = sidecar?.source
+		? layoutTranslateSidecarCacheKey(sidecar)
+		: null;
+	const sameProvider =
+		!sidecarKey || sameLayoutTranslateCacheKey(sidecarKey, cacheKey);
+	const retainedKey = sidecarKey ?? cacheKey;
 
 	const seedItems = toLayoutTranslateItems(regions);
 	const documentId = `headless-layout-translate-${opts.jobId}`;
@@ -273,13 +291,34 @@ export async function translatePaperLayoutHeadless(opts: {
 			.filter((item) => item.translated?.trim())
 			.map((item) => [item.id, item]),
 	);
-	if (opts.force)
-		hydration.items = hydration.items.map((item) => ({
-			...item,
-			status: "pending",
-			error: undefined,
-		}));
-	opts.onItems?.(cacheKey, hydration.items, layoutReady);
+	const hasPrevious = previous.size > 0;
+	if (!opts.force && !sameProvider && hasPrevious) {
+		opts.onItems?.(retainedKey, hydration.items, layoutReady);
+		report({ progress: 100 });
+		return skipped(
+			"different provider cache",
+			hydration.cachedCount,
+			hydration.pendingRequired,
+		);
+	}
+	const stagedRetranslate = Boolean(opts.force && hasPrevious);
+	const retainedItems = hydration.items;
+	const runItems = opts.force
+		? hydration.items.map((item) => ({
+				...item,
+				status: "pending" as const,
+				error: undefined,
+			}))
+		: hydration.items;
+	if (stagedRetranslate) {
+		opts.onItems?.(retainedKey, retainedItems, layoutReady, {
+			retranslating: true,
+			retranslateProgress: 0,
+			retranslatePages: null,
+		});
+	} else {
+		opts.onItems?.(cacheKey, runItems, layoutReady);
+	}
 	if (!opts.force && hydration.pendingRequired === 0) {
 		// Complete sidecar: the job is a no-op, no rewrite and no PDF build.
 		report({ progress: 100 });
@@ -292,21 +331,32 @@ export async function translatePaperLayoutHeadless(opts: {
 	});
 	let reported = 5;
 	const items = await runLayoutRegionTranslate({
-		items: hydration.items,
+		items: runItems,
 		signal,
 		paperKey: opts.paperKey,
 		vaultPath: opts.vaultPath,
 		onUpdate: (next) => {
 			if (signal?.aborted) return;
-			opts.onItems?.(cacheKey, next, layoutReady);
-			// Persist completed blocks for crash recovery while viewers
-			// consume the shared in-memory progress.
-			persistLayoutTranslateSidecarBestEffort(
-				opts.paperAbsPath,
-				cacheKey,
-				next,
-				writeOptions,
-			);
+			if (stagedRetranslate) {
+				const tp = layoutTranslatePageProgress(next, null);
+				opts.onItems?.(retainedKey, retainedItems, layoutReady, {
+					retranslating: true,
+					retranslateProgress: tp ? tp.ratio * 0.7 : null,
+					retranslatePages: tp
+						? { done: tp.pagesDone, total: tp.pagesTotal }
+						: null,
+				});
+			} else {
+				opts.onItems?.(cacheKey, next, layoutReady);
+				// Persist completed blocks for crash recovery while viewers
+				// consume the shared in-memory progress.
+				persistLayoutTranslateSidecarBestEffort(
+					opts.paperAbsPath,
+					cacheKey,
+					next,
+					writeOptions,
+				);
+			}
 			const done = countTranslated(next);
 			const percent = 5 + Math.floor((85 * done) / Math.max(1, total));
 			if (percent <= reported) return;
@@ -319,6 +369,76 @@ export async function translatePaperLayoutHeadless(opts: {
 	const firstError = items.find(
 		(item) => item.status === "error" && item.error,
 	);
+	if (stagedRetranslate) {
+		const translated = countTranslated(items);
+		const pending = total - translated;
+		if (pending > 0) {
+			// Keep the previous translation and disk sidecar intact unless the
+			// replacement completed every block.
+			opts.onItems?.(retainedKey, retainedItems, layoutReady, {
+				retranslating: false,
+				retranslateProgress: null,
+				retranslatePages: null,
+			});
+			return {
+				skipped: false,
+				translated,
+				total,
+				pending,
+				error:
+					translated === 0 && firstError?.error
+						? displayTranslateError(firstError.error)
+						: i18n.t("app:tasks.layoutTranslatePartial", {
+								translated,
+								total,
+								pending,
+							}),
+			};
+		}
+		if (
+			!signal?.aborted &&
+			loadSettings().translate.cacheReflowFinal &&
+			translated > 0
+		) {
+			await withDocument((engine, doc) =>
+				buildFinalCache({
+					engine,
+					doc,
+					items,
+					regions: rawRegions,
+					pdfBytes,
+					paperKey: opts.paperKey,
+					paperAbsPath: opts.paperAbsPath,
+					signal,
+					report,
+				}),
+			);
+		}
+		signal?.throwIfAborted();
+		await flushLayoutTranslateSidecar(opts.paperAbsPath, cacheKey, items, {
+			...writeOptions,
+			preserveExisting: false,
+		});
+		signal?.throwIfAborted();
+		opts.onItems?.(cacheKey, items, layoutReady, {
+			retranslating: false,
+			retranslateProgress: null,
+			retranslatePages: null,
+		});
+		logger.info("pdf.translate.headless", {
+			result: "written",
+			paper: opts.paperKey,
+			path: layoutTranslateSidecarPath(opts.paperAbsPath),
+			translated,
+			total,
+		});
+		return {
+			skipped: false,
+			translated,
+			total,
+			pending: 0,
+		};
+	}
 	// Retain successful prior text when an explicit retranslation fails.
 	for (let i = 0; i < items.length; i++) {
 		const old = previous.get(items[i].id);

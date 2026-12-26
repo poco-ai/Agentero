@@ -6,16 +6,16 @@
  */
 import {
 	BookOpen,
-	CheckCircle2,
+	CircleCheck,
 	CircleX,
 	CloudUpload,
 	Download,
-	FileCode2,
+	FileCodeCorner,
 	FileUp,
 	Languages,
 	LayoutGrid,
 	ListOrdered,
-	Loader2,
+	LoaderCircle,
 	Package,
 	Plug,
 	ScanSearch,
@@ -139,7 +139,7 @@ function iconGlyph(icon: BackgroundTaskIcon) {
 		case "scan":
 			return <ScanSearch className={cls} aria-hidden />;
 		case "fileCode":
-			return <FileCode2 className={cls} aria-hidden />;
+			return <FileCodeCorner className={cls} aria-hidden />;
 		case "list":
 			return <ListOrdered className={cls} aria-hidden />;
 		case "cloud":
@@ -151,16 +151,14 @@ function statusIcon(task: BackgroundTask) {
 	switch (task.status) {
 		case "running":
 			return (
-				<Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+				<LoaderCircle className="size-3.5 shrink-0 animate-spin text-primary" />
 			);
 		case "queued":
 			return (
 				<ListOrdered className="size-3.5 shrink-0 text-muted-foreground" />
 			);
 		case "completed":
-			return (
-				<CheckCircle2 className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-			);
+			return <CircleCheck className="size-3.5 shrink-0 text-success-ink" />;
 		case "failed":
 			return <CircleX className="size-3.5 shrink-0 text-destructive" />;
 		case "cancelled":
@@ -186,7 +184,7 @@ function TaskRow({ task }: { task: BackgroundTask }) {
 	}, [task.detail]);
 
 	return (
-		<div className="flex flex-col gap-1 border-b border-border/60 px-3 py-2.5 last:border-b-0">
+		<div className="flex flex-col gap-1 border-(--hairline) border-b px-3 py-2.5 last:border-b-0">
 			<div className="flex min-w-0 items-start gap-2">
 				<span className="mt-0.5">{statusIcon(task)}</span>
 				<div className="min-w-0 flex-1">
@@ -358,9 +356,9 @@ function ProgressRing({
 		}
 		if (finished) {
 			return (
-				<CheckCircle2
+				<CircleCheck
 					className={cn(
-						"relative size-3.5 text-emerald-600 dark:text-emerald-400",
+						"relative size-3.5 text-success-ink",
 						celebrate && "task-ring-success-icon",
 					)}
 				/>
@@ -393,7 +391,7 @@ function ProgressRing({
 		<button
 			type="button"
 			className={cn(
-				"relative flex size-9 items-center justify-center rounded-full bg-background text-foreground shadow-raised ring-1 ring-border transition-[opacity,transform] duration-100 hover:opacity-90 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+				"relative flex size-9 items-center justify-center rounded-full bg-card text-foreground shadow-raised ring-1 ring-(--hairline-ring) transition-[opacity,transform] duration-(--motion-duration-micro) hover:opacity-90 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
 				celebrate && "task-ring-success-pulse",
 			)}
 			aria-label={label}
@@ -444,7 +442,7 @@ function ProgressRing({
 						"text-primary transition-[stroke-dashoffset,stroke] duration-500 ease-out",
 						isIndeterminate && "task-ring-indeterminate",
 						failed && "text-destructive",
-						finished && !failed && "text-emerald-600 dark:text-emerald-400",
+						finished && !failed && "text-success",
 						celebrate && "task-ring-success-stroke",
 					)}
 				/>
@@ -721,7 +719,7 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 				className={cn(
 					"pointer-events-auto fixed bottom-3 left-3 z-50 flex flex-col items-start origin-bottom-left",
 					"transition-[width] ease-out",
-					reduceMotion ? "duration-0" : "duration-200",
+					reduceMotion ? "duration-0" : "duration-(--motion-duration-normal)",
 					detailOpen ? "w-[min(20rem,calc(100vw-1.5rem))]" : "w-9",
 					className,
 				)}
@@ -732,9 +730,11 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 				{detailMounted ? (
 					<div
 						className={cn(
-							"w-full origin-bottom-left overflow-hidden rounded-lg border border-border/70 bg-popover text-popover-foreground shadow-overlay",
+							"apple-glass-popover w-full origin-bottom-left overflow-hidden rounded-(--radius-card) text-popover-foreground",
 							"transition-[opacity,transform] ease-out",
-							reduceMotion ? "duration-150" : "duration-200",
+							reduceMotion
+								? "duration-(--motion-duration-fast)"
+								: "duration-(--motion-duration-normal)",
 							detailVisible
 								? "scale-100 opacity-100"
 								: reduceMotion
@@ -742,7 +742,7 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 									: "scale-95 opacity-0",
 						)}
 					>
-						<div className="flex h-9 items-center gap-1 border-b border-border/60 bg-muted/30 px-2.5">
+						<div className="flex h-9 items-center gap-1 border-(--hairline) border-b bg-muted/30 px-2.5">
 							<span className="min-w-0 flex-1 truncate px-1 font-medium text-sm">
 								{t("tasks.title")}
 								{active.length > 0 ? (

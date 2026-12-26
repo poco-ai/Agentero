@@ -149,7 +149,7 @@ fn help_and_tool_inventory_agree_with_the_command_tree() {
     create_vault(&v);
     let tree = ok(&v, &["help", "--full"]);
     let cmds = tree["commands"].as_array().unwrap();
-    assert_eq!(cmds.iter().filter(|c| !c["result"].is_null()).count(), 86);
+    assert_eq!(cmds.iter().filter(|c| !c["result"].is_null()).count(), 64);
     for op in cmds {
         let mut words: Vec<_> = op["path"].as_str().unwrap().split_whitespace().collect();
         words.push("--help");
@@ -379,125 +379,6 @@ fn remove_restore_and_purge_confirm_actual_files() {
         .as_array()
         .unwrap()
         .is_empty());
-}
-#[test]
-fn doctor_wiki_check_reports_semantic_issues_and_honors_file_scope() {
-    let tmp = tempdir().unwrap();
-    let vault = tmp.path().join("v");
-    create_vault(&vault);
-    fs::create_dir_all(vault.join("notes/a")).unwrap();
-    fs::create_dir_all(vault.join("notes/b")).unwrap();
-    fs::write(vault.join("notes/Target.md"), "# Existing\n").unwrap();
-    fs::write(vault.join("notes/a/Topic.md"), "# A\n").unwrap();
-    fs::write(vault.join("notes/b/Topic.md"), "# B\n").unwrap();
-    fs::write(vault.join("notes/Clean.md"), "[[Target]]\n").unwrap();
-    let broken_source = "[[Target]]\n[[Missing]]\n[[Topic]]\n[[Target#Gone]]\n";
-    fs::write(vault.join("notes/Broken.md"), broken_source).unwrap();
-    fs::create_dir_all(vault.join("papers/demo")).unwrap();
-    fs::write(
-        vault.join("papers/demo/PAPER.md"),
-        "[web](chat.openai.com)\n[[MissingFromPaper]]\n",
-    )
-    .unwrap();
-
-    let clean = ok(
-        &vault,
-        &[
-            "vault",
-            "check",
-            "--area",
-            "links",
-            "--under",
-            "notes/Clean.md",
-        ],
-    );
-    assert_eq!(clean["ok"], true);
-    let broken = fail(
-        &vault,
-        &[
-            "vault",
-            "check",
-            "--area",
-            "links",
-            "--under",
-            "notes/Broken.md",
-        ],
-    );
-    let detail = &broken["error"]["details"]["findings"][0]["details"];
-    for key in ["resolved", "missing", "ambiguous", "invalidFragment"] {
-        assert_eq!(detail["counts"][key], 1);
-    }
-    assert_eq!(detail["issues"].as_array().unwrap().len(), 3);
-    assert_eq!(
-        fs::read_to_string(vault.join("notes/Broken.md")).unwrap(),
-        broken_source
-    );
-    ok(
-        &vault,
-        &[
-            "vault",
-            "check",
-            "--area",
-            "links",
-            "--under",
-            "papers/demo/PAPER.md",
-        ],
-    );
-}
-#[test]
-fn doctor_alias_fix_is_confirmed_preserves_content_and_is_idempotent() {
-    let tmp = tempdir().unwrap();
-    let vault = tmp.path().join("v");
-    create_vault(&vault);
-
-    let notes_path = vault.join("papers/demo/NOTES.md");
-    fs::create_dir_all(notes_path.parent().unwrap()).unwrap();
-    let original = concat!(
-        "---\n",
-        "title: Keep this value\n",
-        "aliases:\n",
-        "  - \"Custom Alias\"\n",
-        "# keep this comment\n",
-        "tags: [nlp, important]\n",
-        "---\n",
-        "# Demo\n\n",
-        "Body sentinel.\n",
-    );
-    fs::write(&notes_path, original).unwrap();
-    seed_paper(&vault, "papers/demo", "demo", "Attention Is All You Need");
-
-    let chinese_notes_path = vault.join("papers/zh/NOTES.md");
-    fs::create_dir_all(chinese_notes_path.parent().unwrap()).unwrap();
-    let chinese_original = "# 中文笔记\n\n正文保持不变。\n";
-    fs::write(&chinese_notes_path, chinese_original).unwrap();
-    seed_paper(&vault, "papers/zh", "zh", "一种新的研究方法");
-    set_paper_authors_and_year(&vault, "papers/zh", r#"["张三"]"#, 2024);
-
-    let preview = ok(&vault, &["vault", "repair", "aliases"]);
-    assert!(preview.to_string().contains("AIAYN"));
-    assert!(preview.to_string().contains("张三 2024"));
-    assert_eq!(fs::read_to_string(&notes_path).unwrap(), original);
-    ok(&vault, &["vault", "repair", "aliases", "--apply"]);
-    let updated = fs::read_to_string(&notes_path).unwrap();
-    assert!(updated.contains("  - \"Custom Alias\"\n"));
-    assert!(updated.contains("  - \"Attention Is All You Need\"\n"));
-    assert!(updated.contains("  - \"AIAYN\"\n"));
-    assert!(updated.contains("title: Keep this value\n"));
-    assert!(updated.contains("# keep this comment\n"));
-    assert!(updated.contains("tags: [nlp, important]\n"));
-    assert!(updated.ends_with("# Demo\n\nBody sentinel.\n"));
-
-    let chinese_updated = fs::read_to_string(&chinese_notes_path).unwrap();
-    assert!(chinese_updated.contains("  - \"一种新的研究方法\"\n"));
-    assert!(chinese_updated.contains("  - \"张三 2024\"\n"));
-    assert!(chinese_updated.ends_with(chinese_original));
-
-    ok(&vault, &["vault", "repair", "aliases", "--apply"]);
-    assert_eq!(fs::read_to_string(&notes_path).unwrap(), updated);
-    assert_eq!(
-        fs::read_to_string(&chinese_notes_path).unwrap(),
-        chinese_updated
-    );
 }
 /// Minimal catalog seed without Translator (mirrors papers table columns used by list/get).
 fn seed_paper(vault: &Path, path: &str, id: &str, title: &str) {

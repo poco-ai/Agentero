@@ -39,6 +39,7 @@ export function SelectionActions({
 }) {
 	const { t: texLabel } = useTranslation("latexLanguage");
 	const menu = draft;
+	const writing = menu?.toolbar === "writing";
 	const menuRef = useRef(menu);
 	menuRef.current = menu;
 	const [askSource, setAskSource] = useState<SelectionContext | null>(null);
@@ -141,10 +142,10 @@ export function SelectionActions({
 				<SelectionActionMenu
 					screen={menu.screen}
 					selectionText={menu.selection.text}
-					onAsk={openAsk}
+					onAsk={writing ? undefined : openAsk}
 					onAddToChat={addMenuSelectionToChat}
 					beforeActions={
-						isCommentableTexPath(menu.selection.sourcePath) ? (
+						!writing && isCommentableTexPath(menu.selection.sourcePath) ? (
 							<SelectionToolbarAction
 								label={texLabel("addComment")}
 								shortcut="N"
@@ -159,7 +160,9 @@ export function SelectionActions({
 							/>
 						) : null
 					}
-					onCopy={() => copyTextToClipboard(menu.selection.text)}
+					onCopy={() =>
+						copyTextToClipboard(menu.copyText ?? menu.selection.text)
+					}
 					onTranslate={() => {
 						translation.translate(menu.selection, menu.screen);
 						dismissSelectionChat();

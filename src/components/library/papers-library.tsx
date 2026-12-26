@@ -15,9 +15,10 @@ import {
 	FileUp,
 	FolderInput,
 	FolderPlus,
+	Import,
+	Layers,
 	ListFilter,
 	RefreshCw,
-	Upload,
 	WandSparkles,
 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
@@ -33,7 +34,11 @@ import { useLibraryHeatmap } from "@/components/library/hooks/use-library-heatma
 import { useLibraryMarquee } from "@/components/library/hooks/use-library-marquee";
 import { useLibraryPreview } from "@/components/library/hooks/use-library-preview";
 import { useLibrarySelection } from "@/components/library/hooks/use-library-selection";
-import { LibraryCardView } from "@/components/library/library-card-view";
+import {
+	CardFieldsConfigurator,
+	LibraryCardView,
+	useCardBackFields,
+} from "@/components/library/library-card-view";
 import { resolveColumnWidths } from "@/components/library/library-column-widths";
 import { getColumnMeta } from "@/components/library/library-columns";
 import { LibraryCopyDialog } from "@/components/library/library-copy-dialog";
@@ -45,6 +50,7 @@ import {
 	libraryBreadcrumbs,
 	libraryChildFolders,
 	paperIsInLibraryFolder,
+	papersUnderLibraryFolders,
 } from "@/components/library/library-folders";
 import { LibraryPaperRow } from "@/components/library/library-paper-row";
 import { LibraryPdfDropSurface } from "@/components/library/library-pdf-drop-surface";
@@ -66,6 +72,7 @@ import {
 } from "@/components/library/library-row-utils";
 import {
 	folderSelectionKey,
+	mergeSelectedPapers,
 	paperSelectionKey,
 } from "@/components/library/library-selection";
 import { LibrarySelectionBar } from "@/components/library/library-selection-bar";
@@ -76,6 +83,7 @@ import {
 	LibraryViewToolbar,
 } from "@/components/library/library-view-toolbar";
 import { PaperExportDialog } from "@/components/library/paper-export-dialog";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import {
 	ContextMenuItem,
@@ -117,7 +125,11 @@ import {
 	refreshLibraryCitations,
 	syncLibraryPublication,
 } from "@/lib/paper/library-actions";
-import { type GraphRequest, libraryStore } from "@/lib/paper/library-store";
+import {
+	type GraphRequest,
+	libraryStore,
+	setLibraryPaperIsRead,
+} from "@/lib/paper/library-store";
 import { heatmapCacheKey } from "@/lib/paper/reading-heatmap";
 import {
 	type ReadingState,
@@ -127,7 +139,6 @@ import {
 import {
 	loadReadingProgress,
 	readingProgressStore,
-	setReadingFinished,
 } from "@/lib/paper/reading-progress-store";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
@@ -300,6 +311,17 @@ export function PapersLibrary({
 		}
 	});
 	const showCards = mode === "cards";
+	const cardBackFields = useCardBackFields(vaultPath);
+	const [showBacks, setShowBacks] = useState(false);
+	const [flipSeq, setFlipSeq] = useState(0);
+	useEffect(() => {
+		if (!cardBackFields.enabled && showBacks) {
+			setShowBacks(false);
+		}
+	}, [cardBackFields.enabled, showBacks]);
+	const flipLabel = t(
+		showBacks ? "papersLibrary.showAllCovers" : "papersLibrary.showAllBacks",
+	);
 	const [graphSeed, setGraphSeed] = useState<string | null>(null);
 	const graphMode = mode === "graph";
 	const graphRequest = useLibraryStore((s) => s.graphRequest);
@@ -366,8 +388,8 @@ export function PapersLibrary({
 	const toggleFinished = useCallback(
 		(paper: PaperLibraryRow, finished: boolean) => {
 			if (!vaultPath || !paper.path) return;
-			void setReadingFinished(vaultPath, paper.path, finished).catch((error) =>
-				notifyError(error),
+			void setLibraryPaperIsRead(vaultPath, paper.path, finished).catch(
+				(error) => notifyError(error),
 			);
 		},
 		[vaultPath],
@@ -586,7 +608,8 @@ export function PapersLibrary({
 		if (readingFilter !== "all") {
 			filtered = filtered.filter(
 				({ paper }) =>
-					readingState(progressByPath.get(paper.path ?? "")) === readingFilter,
+					readingState(progressByPath.get(paper.path ?? ""), paper.is_read) ===
+					readingFilter,
 			);
 		}
 		if (showCards && !filtering) {
@@ -599,11 +622,15 @@ export function PapersLibrary({
 			// Progress lives outside the cached row (it changes while reading),
 			// so it gets its own comparator over the live map.
 			const value = (row: (typeof copy)[number]) =>
-				readingSortValue(progressByPath.get(row.paper.path ?? ""));
+				readingSortValue(
+					progressByPath.get(row.paper.path ?? ""),
+					row.paper.is_read,
+				);
 			copy.sort((a, b) => {
-				const cmp = value(a) - value(b);
-				if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
-				return comparePaperRows(a, b, "title", "asc");
+				const left = value(a);
+				const right = value(b);
+				if (left === right) return comparePaperRows(a, b, "title", "asc");
+				return sortDir === "asc" ? left - right : right - left;
 			});
 			return copy;
 		}
@@ -832,14 +859,46 @@ export function PapersLibrary({
 		[],
 	);
 
+	/** Papers for a batch action, including those under selected folder cards (deduped). */
+	const collectActionPapers = useCallback(() => {
+		const selected = collectSelectedPapers();
+		const selectedFolders = folders.filter((folder) =>
+			selectedKeysRef.current.has(folderSelectionKey(folder.path)),
+		);
+		if (selectedFolders.length === 0) return selected;
+		return mergeSelectedPapers(
+			selected,
+			papersUnderLibraryFolders(
+				scopedPapers,
+				selectedFolders.map((folder) => folder.path),
+			),
+		);
+	}, [collectSelectedPapers, folders, scopedPapers]);
+
+	/** Total deduplicated papers represented by the active selection (incl. folder descendants). */
+	const selectedPaperCount = useMemo(() => {
+		if (selectedKeys.size === 0) return 0;
+		const directPapers = rows
+			.filter((row) => selectedKeys.has(paperSelectionKey(row.paper)))
+			.map((row) => row.paper);
+		const selectedFolderPaths = folders
+			.filter((folder) => selectedKeys.has(folderSelectionKey(folder.path)))
+			.map((folder) => folder.path);
+		if (selectedFolderPaths.length === 0) return directPapers.length;
+		return mergeSelectedPapers(
+			directPapers,
+			papersUnderLibraryFolders(scopedPapers, selectedFolderPaths),
+		).length;
+	}, [folders, rows, scopedPapers, selectedKeys]);
+
 	const updateSelectedFinished = useCallback(
 		(finished: boolean) => {
-			const paths = collectSelectedPapers()
+			const paths = collectActionPapers()
 				.map((paper) => paper.path)
 				.filter((path): path is string => Boolean(path));
 			if (!paths.length || !vaultPath) return;
 			void Promise.allSettled(
-				paths.map((path) => setReadingFinished(vaultPath, path, finished)),
+				paths.map((path) => setLibraryPaperIsRead(vaultPath, path, finished)),
 			).then((results) => {
 				const failed = results.filter((result) => result.status === "rejected");
 				if (failed.length > 0) {
@@ -853,7 +912,7 @@ export function PapersLibrary({
 				clearSelection();
 			});
 		},
-		[clearSelection, collectSelectedPapers, t, vaultPath],
+		[clearSelection, collectActionPapers, t, vaultPath],
 	);
 
 	const absPathsForPapers = useCallback(
@@ -930,11 +989,11 @@ export function PapersLibrary({
 	);
 	const canMovePapers = canEditMeta && isTauri();
 	const moveSelectedPapers = useCallback(() => {
-		openMoveDialog(collectSelectedPapers());
-	}, [collectSelectedPapers, openMoveDialog]);
+		openMoveDialog(collectActionPapers());
+	}, [collectActionPapers, openMoveDialog]);
 	const copySelectedPapers = useCallback(() => {
-		openCopyDialog(collectSelectedPapers());
-	}, [collectSelectedPapers, openCopyDialog]);
+		openCopyDialog(collectActionPapers());
+	}, [collectActionPapers, openCopyDialog]);
 
 	const handleCardDropMove = useCallback(
 		(paths: string[], destAbsDir: string) => {
@@ -952,6 +1011,7 @@ export function PapersLibrary({
 		enabled: showCards && visible && canMovePapers && !filtering,
 		vaultPath,
 		rows,
+		folders,
 		selectedKeys,
 		onDropMove: handleCardDropMove,
 	});
@@ -1021,18 +1081,21 @@ export function PapersLibrary({
 	const reanalyzePapersLayout = useCallback(
 		async (papers: PaperLibraryRow[]) => {
 			if (!vaultPath) return;
-			const targets = papers.filter(
-				(paper) =>
-					Boolean(paper.path) &&
-					!isMissingLocalPdf(paper) &&
-					paper.type !== "html",
-			);
+			const targets: PaperLibraryRow[] = [];
+			let missingPdf = 0;
+			for (const paper of papers) {
+				if (!paper.path) continue;
+				if (isMissingLocalPdf(paper) || paper.type === "html") {
+					missingPdf += 1;
+					continue;
+				}
+				targets.push(paper);
+			}
 			if (targets.length === 0) {
 				notifyError(t("papersLibrary.reanalyzeLayoutMissingPdf"));
 				return;
 			}
 			let queued = 0;
-			let missingPdf = 0;
 			let lastError: unknown = null;
 			for (const paper of targets) {
 				if (!paper.path) continue;
@@ -1053,11 +1116,18 @@ export function PapersLibrary({
 					}
 				}
 			}
+			const skipped =
+				missingPdf > 0
+					? t("papersLibrary.reanalyzeLayoutSkipped", { count: missingPdf })
+					: undefined;
 			if (queued === 1 && targets.length === 1) {
-				notifySuccess(t("papersLibrary.reanalyzeLayoutQueued"));
+				notifySuccess(t("papersLibrary.reanalyzeLayoutQueued"), {
+					description: skipped,
+				});
 			} else if (queued > 0) {
 				notifySuccess(
 					t("papersLibrary.reanalyzeLayoutQueuedBatch", { count: queued }),
+					{ description: skipped },
 				);
 			}
 			if (lastError !== null) {
@@ -1091,7 +1161,7 @@ export function PapersLibrary({
 	);
 
 	const handleCardClick = useCallback(
-		(event: MouseEvent<HTMLButtonElement>, paper: PaperMetadata) => {
+		(event: MouseEvent<HTMLElement>, paper: PaperMetadata) => {
 			if (cardDrag?.didJustDrag()) return;
 			if (selectionActive || event.shiftKey || event.metaKey || event.ctrlKey) {
 				selectRow(paperSelectionKey(paper), { shift: event.shiftKey });
@@ -1277,7 +1347,7 @@ export function PapersLibrary({
 		(scope: "folder" | "selection") => {
 			if (!vaultPath) return;
 			if (scope === "selection") {
-				const paths = collectSelectedPapers()
+				const paths = collectActionPapers()
 					.map((p) => p.path)
 					.filter((p): p is string => Boolean(p));
 				setExportSelectedPaths(paths);
@@ -1286,7 +1356,7 @@ export function PapersLibrary({
 			}
 			setExportDraft(scope);
 		},
-		[collectSelectedPapers, vaultPath],
+		[collectActionPapers, vaultPath],
 	);
 
 	/** Locate a preflight issue: close the panel, select and scroll to the row. */
@@ -1349,7 +1419,7 @@ export function PapersLibrary({
 							disabled={Boolean(ioBusy)}
 							onSelect={() => void libraryImport(blankImportDir.current)}
 						>
-							<Upload className="size-3.5" />
+							<Import className="size-3.5" aria-hidden />
 							{t("papersLibrary.import")}
 						</ContextMenuItem>
 						<ContextMenuItem
@@ -1397,13 +1467,18 @@ export function PapersLibrary({
 					</div>
 				) : !empty ? (
 					<LibraryCardView
+						selectedProperties={cardBackFields.selectedProperties}
+						showBacks={showBacks}
+						flipSeq={flipSeq}
 						folders={folders}
 						rows={rows}
 						vaultPath={vaultPath}
 						visible={visible}
 						selectedKeys={selectedKeys}
+						progressByPath={progressByPath}
 						drag={cardDrag}
 						onSelect={selectRow}
+						onToggleFinished={canEditMeta ? toggleFinished : undefined}
 						onNavigateFolder={handleNavigateFolder}
 						onRenameFolder={
 							vaultPath && canEditMeta && isTauri()
@@ -1502,7 +1577,7 @@ export function PapersLibrary({
 					{initialLoad ? (
 						<tbody aria-hidden="true">
 							{LIBRARY_SKELETON_ROW_KEYS.map((key, rowIndex) => (
-								<tr key={key} className="border-border/40 border-b">
+								<tr key={key} className="border-(--hairline) border-b">
 									{selectionActive ? <td className="w-8 min-w-8 p-0" /> : null}
 									{visibleColumns.map((col) => (
 										<td
@@ -1584,14 +1659,14 @@ export function PapersLibrary({
 				<div
 					ref={marqueeOverlayRef}
 					aria-hidden
-					className="pointer-events-none absolute z-20 hidden rounded-[3px] border border-primary/50 bg-primary/10"
+					className="pointer-events-none absolute z-(--z-panel) hidden rounded-mark border border-foreground/30 bg-foreground/[0.08]"
 				/>
 				{!empty && !initialLoad ? (
-					<p className="sticky left-0 border-border/40 border-t px-3 py-2 text-muted-foreground text-xs tracking-wide">
+					<p className="sticky left-0 border-(--hairline) border-t px-3 py-2 text-muted-foreground text-xs tracking-wide">
 						{selectedCount > 0
 							? t("papersLibrary.selection.countWithTotal", {
 									selected: new Intl.NumberFormat(i18n.language).format(
-										selectedCount,
+										selectedPaperCount,
 									),
 									total: new Intl.NumberFormat(i18n.language).format(
 										rows.length,
@@ -1611,13 +1686,13 @@ export function PapersLibrary({
 			<>
 				{cards ?? table}
 				{dropHint ? (
-					<div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center px-3">
+					<div className="pointer-events-none absolute inset-x-0 bottom-4 z-(--z-header) flex justify-center px-3">
 						<div
 							role="status"
-							className="flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/60 bg-popover/95 px-3 py-1 text-popover-foreground text-xs shadow-raised backdrop-blur motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-(--motion-duration-fast)"
+							className="apple-glass-dock flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full px-3 py-1 text-popover-foreground text-xs motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-(--motion-duration-fast)"
 						>
 							<FolderInput
-								className="size-3.5 shrink-0 text-primary"
+								className="size-3.5 shrink-0 text-foreground"
 								aria-hidden
 							/>
 							<span className="truncate">{dropHint}</span>
@@ -1629,7 +1704,8 @@ export function PapersLibrary({
 				    entry that takes the slot still swaps at once. */}
 				{!dropHint && (selectedCount > 0 || !undoEntry) ? (
 					<LibrarySelectionBar
-						count={selectedCount}
+						count={selectedPaperCount}
+						itemCount={selectedCount}
 						onAddToChat={() => {
 							const paths = collectSelectedPaths();
 							if (!paths.length) return;
@@ -1656,7 +1732,7 @@ export function PapersLibrary({
 						onReanalyzeLayout={
 							canEditMeta
 								? () => {
-										const selected = collectSelectedPapers();
+										const selected = collectActionPapers();
 										if (!selected.length) return;
 										void reanalyzePapersLayout(selected);
 										clearSelection();
@@ -1690,42 +1766,42 @@ export function PapersLibrary({
 					onConfirm={confirmMove}
 				/>
 				{empty && !initialLoad ? (
-					<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-						<p className="font-medium text-sm">
-							{filtering
+					<EmptyState
+						className="min-h-0 flex-1"
+						title={
+							filtering
 								? t("papersLibrary.noMatch")
-								: t("papersLibrary.emptyTitle")}
-						</p>
-						{filtering ? null : (
-							<p className="max-w-sm text-muted-foreground text-xs">
-								{t("papersLibrary.emptyHint")}
-							</p>
-						)}
-						{!filtering && (vaultPath || onRescan) ? (
-							<div className="mt-1 flex items-center gap-2">
-								{vaultPath ? (
-									<Button type="button" size="sm" onClick={handleAddPaper}>
-										<WandSparkles className="size-3.5" />
-										{t("papersLibrary.addPaper")}
-									</Button>
-								) : null}
-								{onRescan ? (
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										disabled={rescanning}
-										onClick={onRescan}
-									>
-										<RefreshCw
-											className={cn("size-3.5", rescanning && "animate-spin")}
-										/>
-										{t("papersLibrary.rescan")}
-									</Button>
-								) : null}
-							</div>
-						) : null}
-					</div>
+								: t("papersLibrary.emptyTitle")
+						}
+						description={filtering ? undefined : t("papersLibrary.emptyHint")}
+						action={
+							!filtering && (vaultPath || onRescan) ? (
+								<div className="flex items-center gap-2">
+									{vaultPath ? (
+										<Button type="button" size="sm" onClick={handleAddPaper}>
+											<WandSparkles className="size-3.5" aria-hidden />
+											{t("papersLibrary.addPaper")}
+										</Button>
+									) : null}
+									{onRescan ? (
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											disabled={rescanning}
+											onClick={onRescan}
+										>
+											<RefreshCw
+												className={cn("size-3.5", rescanning && "animate-spin")}
+												aria-hidden
+											/>
+											{t("papersLibrary.rescan")}
+										</Button>
+									) : null}
+								</div>
+							) : undefined
+						}
+					/>
 				) : null}
 			</>
 		);
@@ -1742,9 +1818,33 @@ export function PapersLibrary({
 				crumbs={crumbs}
 				onNavigateFolder={handleNavigateFolder}
 				drag={cardDrag}
-				query={inputValue}
-				onSearch={onQueryChange ? onSearchInputChange : undefined}
 			>
+				{showCards && cardBackFields.hasAvailable ? (
+					<CardFieldsConfigurator fields={cardBackFields} />
+				) : null}
+				{showCards && cardBackFields.enabled && rows.length > 0 ? (
+					<Button
+						type="button"
+						variant="ghost"
+						size="xs"
+						title={flipLabel}
+						aria-pressed={showBacks}
+						aria-label={flipLabel}
+						className={cn(
+							"gap-1.5",
+							showBacks
+								? "bg-accent/70 text-foreground hover:bg-accent"
+								: "text-muted-foreground",
+						)}
+						onClick={() => {
+							setShowBacks((v) => !v);
+							setFlipSeq((s) => s + 1);
+						}}
+					>
+						<Layers aria-hidden className="size-3.5" />
+						<span>{flipLabel}</span>
+					</Button>
+				) : null}
 				{!showTable && (availableTags.length > 0 || tagFilterActive) ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>

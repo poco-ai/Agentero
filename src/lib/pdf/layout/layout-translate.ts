@@ -189,6 +189,14 @@ export type LayoutTranslateSidecar = {
 	items: LayoutTranslateSidecarItem[];
 };
 
+export type LayoutTranslateSidecarReadOptions = {
+	/**
+	 * Match only `sourceLang` and `targetLang`, ignoring provider/service config.
+	 * Callers compare the returned sidecar's `source` against the active key.
+	 */
+	matchLanguageOnly?: boolean;
+};
+
 export type LayoutTranslateWriteOptions = {
 	target?: LayoutWriteTarget;
 	signal?: AbortSignal;
@@ -308,16 +316,33 @@ export function currentLayoutTranslateCacheKey(): LayoutTranslateCacheKey {
 	};
 }
 
-function sameLayoutTranslateCacheKey(
+export function sameLayoutTranslateLanguage(
+	a: Pick<LayoutTranslateCacheKey, "sourceLang" | "targetLang">,
+	b: Pick<LayoutTranslateCacheKey, "sourceLang" | "targetLang">,
+): boolean {
+	return a.sourceLang === b.sourceLang && a.targetLang === b.targetLang;
+}
+
+export function sameLayoutTranslateCacheKey(
 	a: LayoutTranslateCacheKey,
 	b: LayoutTranslateCacheKey,
 ): boolean {
 	return (
 		a.providerId === b.providerId &&
-		a.sourceLang === b.sourceLang &&
-		a.targetLang === b.targetLang &&
+		sameLayoutTranslateLanguage(a, b) &&
 		(a.serviceKey === b.serviceKey || a.serviceKey === b.legacyServiceKey)
 	);
+}
+
+export function layoutTranslateSidecarCacheKey(
+	sidecar: LayoutTranslateSidecar,
+): LayoutTranslateCacheKey {
+	return {
+		providerId: sidecar.source.providerId,
+		sourceLang: sidecar.source.sourceLang,
+		targetLang: sidecar.source.targetLang,
+		serviceKey: sidecar.source.serviceKey,
+	};
 }
 
 export function layoutTranslateSidecarPath(paperAbsPath: string): string {
@@ -402,6 +427,7 @@ function parseLayoutTranslateSidecarItem(
 export function parseLayoutTranslateSidecar(
 	raw: unknown,
 	expectedKey?: LayoutTranslateCacheKey,
+	options?: LayoutTranslateSidecarReadOptions,
 ): LayoutTranslateSidecar | null {
 	if (!isObject(raw)) return null;
 	if (raw.schemaVersion !== LAYOUT_TRANSLATE_SIDECAR_SCHEMA_VERSION)
@@ -426,8 +452,12 @@ export function parseLayoutTranslateSidecar(
 		targetLang,
 		serviceKey,
 	};
-	if (expectedKey && !sameLayoutTranslateCacheKey(key, expectedKey))
-		return null;
+	if (expectedKey) {
+		const matched = options?.matchLanguageOnly
+			? sameLayoutTranslateLanguage(key, expectedKey)
+			: sameLayoutTranslateCacheKey(key, expectedKey);
+		if (!matched) return null;
+	}
 	if (!Array.isArray(raw.items)) return null;
 	const legacyRevision =
 		serviceKey === expectedKey?.legacyServiceKey
@@ -475,11 +505,12 @@ function sidecarTranslationHasPromptEcho(item: {
 export async function readLayoutTranslateSidecar(
 	paperAbsPath: string | null | undefined,
 	key: LayoutTranslateCacheKey,
+	options?: LayoutTranslateSidecarReadOptions,
 ): Promise<LayoutTranslateSidecar | null> {
 	if (!paperAbsPath) return null;
 	try {
 		const text = await readVaultFile(layoutTranslateSidecarPath(paperAbsPath));
-		return parseLayoutTranslateSidecar(JSON.parse(text), key);
+		return parseLayoutTranslateSidecar(JSON.parse(text), key, options);
 	} catch {
 		return null;
 	}

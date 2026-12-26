@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { cn } from "@/lib/core/utils";
 
 /**
@@ -16,7 +16,7 @@ export function TranslationSpinner({
 	size: number;
 }) {
 	return (
-		<Loader2
+		<LoaderCircle
 			aria-hidden="true"
 			data-translation-spinner
 			className={cn(

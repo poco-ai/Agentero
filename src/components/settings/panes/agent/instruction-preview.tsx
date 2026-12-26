@@ -30,8 +30,8 @@ function Patch({ text }: { text: string }) {
 					key={offset}
 					className={cn(
 						"block px-2",
-						line.startsWith("+") && "bg-green-500/10",
-						line.startsWith("-") && "bg-red-500/10",
+						line.startsWith("+") && "bg-success-surface",
+						line.startsWith("-") && "bg-destructive-surface",
 						line.startsWith("@@") && "text-muted-foreground",
 					)}
 				>
@@ -165,7 +165,7 @@ export function InstructionPreview({
 							{d.merge && (
 								<details open>
 									<summary
-										className={d.conflict ? "text-destructive" : undefined}
+										className={d.conflict ? "text-destructive-ink" : undefined}
 									>
 										{d.conflict ? t("conflict") : t("proposal")}
 									</summary>

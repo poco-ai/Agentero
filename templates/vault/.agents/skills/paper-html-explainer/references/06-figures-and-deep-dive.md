@@ -12,8 +12,8 @@ Use these components to ground the explanation in the paper's actual figures, de
 
 ## Figure Path Rules (Agentero Preview Jail)
 
-- Always use paths relative to `{paper}/` (e.g., `source/figures/fig1.png` or `assets/fig1.jpg`). Never prefix `papers/<id>/` and never use `../`.
-- Convert PDF figures first: `pdftoppm -jpeg -r 200 -singlefile <input>.pdf <output_without_ext>`.
+- Always use paths relative to `{paper}/` (prefer `images/figures/...` / `images/tables/...` from `paper regions`; fall back to `source/figures/...` or `assets/...`). Never prefix `papers/<id>/` and never use `../`.
+- When layout slices are unavailable, render with `agentero paper render <paper> --page <n> [--box x,y,w,h] --output <paper>/assets/<name>.png` (or convert standalone PDF figures with `pdftoppm`).
 
 ## CSS (Append After Group 1 Base CSS)
 

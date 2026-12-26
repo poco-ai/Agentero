@@ -105,13 +105,7 @@ describe("createPlaceholderTab", () => {
 		expect(tab.loaded).toBe(false);
 	});
 
-	it("hides the research table storage suffix", () => {
-		expect(
-			createPlaceholderTab("/vault/data/Untitled table.table.json").title,
-		).toBe("Untitled table");
-		expect(createPlaceholderTab("/vault/data/results.TABLE.JSON").title).toBe(
-			"results",
-		);
+	it("keeps JSON filenames intact", () => {
 		expect(createPlaceholderTab("/vault/notes/config.json").title).toBe(
 			"config.json",
 		);

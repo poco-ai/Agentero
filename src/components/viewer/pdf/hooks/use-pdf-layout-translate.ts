@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { useStore } from "zustand";
+import { useSettings } from "@/hooks/use-app-stores";
+import appI18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
@@ -23,12 +25,15 @@ import {
 	type LayoutTranslateItem,
 	type LayoutTranslateJobStatus,
 	layoutAnalysisStore,
+	layoutTranslateSidecarCacheKey,
 	listTranslatableLayoutRegions,
 	normalizeLayoutPaperKey,
 	type PdfLayoutRegion,
 	persistLayoutTranslateSidecarBestEffort,
 	readLayoutTranslateSidecar,
 	runLayoutRegionTranslate,
+	sameLayoutTranslateCacheKey,
+	sameLayoutTranslateLanguage,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout";
 import {
@@ -40,7 +45,10 @@ import {
 	publishComparisonTranslation,
 } from "@/lib/pdf/layout/comparison-translations-store";
 import type { LayoutTranslateWriteOptions } from "@/lib/pdf/layout/layout-translate";
-import type { LayoutTranslatePageState } from "@/lib/pdf/layout/layout-translate-progress";
+import {
+	type LayoutTranslatePageState,
+	layoutTranslatePageProgress,
+} from "@/lib/pdf/layout/layout-translate-progress";
 import {
 	buildAdoptedComparisonJob,
 	buildCompactMetadataJobState,
@@ -120,6 +128,8 @@ export type PdfLayoutTranslatePartial = {
 	layoutPageCount: number | null;
 	translatedPageCount: number;
 	onOpenChange: (open: boolean) => void;
+	/** True when cached items match active languages but come from another service. */
+	staleProvider?: boolean;
 	onCompleteMissing: () => void;
 	onRetranslateAll: () => void;
 	onReparseAndTranslate: () => void;
@@ -139,6 +149,10 @@ export type PdfLayoutTranslate = {
 	/** One-page tag state, keyed by 0-based page index. */
 	layoutTranslatePageStateByPage: ReadonlyMap<number, LayoutTranslatePageState>;
 	layoutTranslateRunning: boolean;
+	/** True while a full retranslation runs in the background over retained text. */
+	layoutTranslateRetranslating: boolean;
+	/** Non-destructive retranslate trigger shown when provider/service changed. */
+	retranslateWithCurrent?: () => void;
 	/** Final corrected preview/export output is still building after items settled. */
 	layoutTranslatePreparing: boolean;
 	/** Queued behind layout analysis; toolbar shows the waiting state. */
@@ -205,7 +219,13 @@ export function usePdfLayoutTranslate({
 	vaultPath,
 	pdfBytes,
 }: UsePdfLayoutTranslateOptions): PdfLayoutTranslate {
-	const { t } = useTranslation("viewer");
+	const { t, i18n } = useTranslation("viewer");
+	const translateSettings = useSettings((s) => s.translate);
+	const activeCacheKey = useMemo(() => {
+		void translateSettings;
+		void i18n.language;
+		return currentLayoutTranslateCacheKey();
+	}, [translateSettings, i18n.language]);
 	const [sourcePreparing, setSourcePreparing] = useState(false);
 	const [cacheOnly, setCacheOnly] = useState(false);
 	const [layoutTranslateQueued, setLayoutTranslateQueued] = useState(false);
@@ -248,7 +268,8 @@ export function usePdfLayoutTranslate({
 		reflowContext,
 		layoutRawRegions,
 		layoutTranslateJob.items,
-		layoutTranslateJob.status === "running",
+		layoutTranslateJob.status === "running" &&
+			!layoutTranslateJob.retranslating,
 		docId,
 		paperAbsPath,
 		paperKey,
@@ -308,6 +329,20 @@ export function usePdfLayoutTranslate({
 		setPartialDialogOpen(false);
 		setLayoutTranslateJob((prev) => {
 			if (prev.status !== "running") return prev;
+			if (prev.retranslating) {
+				const next: LayoutTranslateJobState = {
+					...prev,
+					status: hasPendingLayoutTranslateItems(prev.items)
+						? "partial"
+						: "done",
+					retranslating: false,
+					retranslateProgress: null,
+					retranslatePages: null,
+					partialCompletionFailed: false,
+				};
+				layoutTranslateJobRef.current = next;
+				return next;
+			}
 			const next = {
 				...prev,
 				status: "cancelled" as const,
@@ -409,10 +444,13 @@ export function usePdfLayoutTranslate({
 						job.state === "failed" ? job.error?.trim() || null : null,
 					);
 				},
-				onMetadata(job) {
-					setSourcePreparing(job.state === "running" || job.state === "queued");
+				onMetadata(job, meta) {
+					setSourcePreparing(
+						!meta?.retranslating &&
+							(job.state === "running" || job.state === "queued"),
+					);
 					setLayoutTranslateJob((prev) =>
-						buildCompactMetadataJobState(prev, job, mode),
+						buildCompactMetadataJobState(prev, job, mode, meta),
 					);
 				},
 				onSnapshot(job, snapshot, prepared) {
@@ -472,19 +510,32 @@ export function usePdfLayoutTranslate({
 			completePending = false,
 		) => {
 			const ac = beginRun();
+			const hasRetained = layoutTranslateJobRef.current.items.some((item) =>
+				Boolean(item.translated?.trim()),
+			);
+			const stagedRetranslate = force && hasRetained;
 			progressFloorRef.current = 0;
 			setHiddenPageIndexes(new Set());
 			setPartialDialogOpen(false);
-			setSourcePreparing(true);
+			if (stagedRetranslate) setLayoutTranslateFailure(null);
+			setSourcePreparing(!stagedRetranslate);
 			setLayoutTranslateQueued(false);
 			layoutTranslateQueuedRef.current = false;
 			sharedTranslateRef.current = null;
 			setLayoutTranslateJob((prev) => {
-				const next = {
+				const next: LayoutTranslateJobState = {
 					...prev,
 					scope: "document" as const,
 					reflowPageOnly: false,
 					status: "running" as const,
+					...(stagedRetranslate
+						? {
+								retranslating: true,
+								retranslateProgress: null,
+								retranslatePages: null,
+								partialCompletionFailed: false,
+							}
+						: {}),
 					...(runScopeIds.length > 0
 						? {
 								runScope: "pending" as const,
@@ -517,6 +568,7 @@ export function usePdfLayoutTranslate({
 						layoutTranslateJobRef.current = cached.painted;
 						setLayoutTranslateJob(cached.painted);
 						if (
+							!cached.staleProvider &&
 							completePending &&
 							cached.pendingRequired > 0 &&
 							!ac.signal.aborted
@@ -546,7 +598,17 @@ export function usePdfLayoutTranslate({
 				setLayoutTranslateQueued(false);
 				layoutTranslateQueuedRef.current = false;
 				setLayoutTranslateJob((prev) => {
-					const next = { ...prev, status: "partial" as const };
+					const next: LayoutTranslateJobState = prev.retranslating
+						? {
+								...prev,
+								status: hasPendingLayoutTranslateItems(prev.items)
+									? "partial"
+									: "done",
+								retranslating: false,
+								retranslateProgress: null,
+								retranslatePages: null,
+							}
+						: { ...prev, status: "partial" as const };
 					layoutTranslateJobRef.current = next;
 					return next;
 				});
@@ -572,13 +634,22 @@ export function usePdfLayoutTranslate({
 			seed: LayoutTranslateItem[],
 			run: InitialRun,
 		) => {
-			const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey);
+			const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey, {
+				matchLanguageOnly: true,
+			});
 			if (ac.signal.aborted) return null;
+			const sidecarKey = sidecar?.source
+				? layoutTranslateSidecarCacheKey(sidecar)
+				: cacheKey;
+			const sameProvider = sameLayoutTranslateCacheKey(sidecarKey, cacheKey);
 			const prepared = await prepareReflow(seed, ac.signal);
 			if (ac.signal.aborted) return null;
 			setSourcePreparing(false);
 			const hydration = hydrateLayoutTranslateItems(
-				reuseCompletedTranslateItems(prepared, run.previous),
+				reuseCompletedTranslateItems(
+					prepared,
+					sameProvider ? run.previous : [],
+				),
 				sidecar,
 				{ requireReflowSentencePairs: true },
 			);
@@ -596,13 +667,14 @@ export function usePdfLayoutTranslate({
 				...layoutTranslateJobRef.current,
 				status: !fromCache ? "running" : pendingRequired ? "partial" : "done",
 				items,
+				cacheKey: fromCache && !sameProvider ? sidecarKey : cacheKey,
 				fromCache,
 				runScopeIds: items.map((item) => item.id),
 			};
 			layoutTranslateJobRef.current = painted;
 			setLayoutTranslateJob(painted);
 			if (!fromCache) return items;
-			if (run.completePending && pendingRequired > 0)
+			if (sameProvider && run.completePending && pendingRequired > 0)
 				beginPendingCompletionRef.current(painted);
 			return null;
 		},
@@ -623,8 +695,21 @@ export function usePdfLayoutTranslate({
 				signal: ac.signal,
 				preserveExisting: page !== null,
 			};
+			const stagedRetry = run.mode === "retry" && Boolean(run.staged);
 			const publishes = createTranslatePublishCoalescer((next) => {
 				if (!current()) return;
+				if (stagedRetry) {
+					const tp = layoutTranslatePageProgress(next, null);
+					setLayoutTranslateJob((prev) => ({
+						...prev,
+						status: prev.retranslating ? "running" : prev.status,
+						retranslateProgress: tp ? tp.ratio * 0.7 : null,
+						retranslatePages: tp
+							? { done: tp.pagesDone, total: tp.pagesTotal }
+							: null,
+					}));
+					return;
+				}
 				if (run.mode !== "retry")
 					persistLayoutTranslateSidecarBestEffort(
 						paperAbsPath,
@@ -665,6 +750,52 @@ export function usePdfLayoutTranslate({
 				});
 				if (!current()) return;
 				publishes.cancel();
+				if (stagedRetry) {
+					if (hasPendingLayoutTranslateItems(final)) {
+						const firstError = final.find(
+							(item) => item.status === "error" && item.error,
+						);
+						const pending = countPendingLayoutTranslateItems(final);
+						const translated = Math.max(0, final.length - pending);
+						const message =
+							translated === 0 && firstError?.error
+								? displayTranslateError(firstError.error)
+								: appI18n.t("app:tasks.layoutTranslatePartial", {
+										translated,
+										total: final.length,
+										pending,
+									});
+						setLayoutTranslateFailure(message);
+						setLayoutTranslateJob((prev) => ({
+							...prev,
+							status: hasPendingLayoutTranslateItems(prev.items)
+								? "partial"
+								: "done",
+							retranslating: false,
+							retranslateProgress: null,
+							retranslatePages: null,
+							partialCompletionFailed: true,
+						}));
+						return;
+					}
+					await flushLayoutTranslateSidecar(paperAbsPath, cacheKey, final, {
+						...writeOptions,
+						preserveExisting: false,
+					});
+					if (!current()) return;
+					setLayoutTranslateFailure(null);
+					setLayoutTranslateJob((prev) => ({
+						...prev,
+						status: "done",
+						items: final,
+						cacheKey,
+						retranslating: false,
+						retranslateProgress: null,
+						retranslatePages: null,
+						partialCompletionFailed: false,
+					}));
+					return;
+				}
 				const settled =
 					run.mode === "retry"
 						? restoreTranslatedItems(final, run.snapshot)
@@ -690,6 +821,21 @@ export function usePdfLayoutTranslate({
 				});
 			} catch (error) {
 				if (!current()) return;
+				const message = displayTranslateError(errorText(error));
+				if (stagedRetry) {
+					setLayoutTranslateFailure(message);
+					setLayoutTranslateJob((prev) => ({
+						...prev,
+						status: hasPendingLayoutTranslateItems(prev.items)
+							? "partial"
+							: "done",
+						retranslating: false,
+						retranslateProgress: null,
+						retranslatePages: null,
+					}));
+					notifyError(message);
+					return;
+				}
 				setLayoutTranslateJob((prev) => {
 					if (run.mode === "document") return { ...prev, status: "partial" };
 					const items = resetRunningTranslateItems(prev.items);
@@ -700,7 +846,7 @@ export function usePdfLayoutTranslate({
 						true,
 					);
 				});
-				notifyError(displayTranslateError(errorText(error)));
+				notifyError(message);
 			} finally {
 				publishes.cancel();
 				if (!attached && layoutTranslateAbortRef.current === ac) {
@@ -895,6 +1041,15 @@ export function usePdfLayoutTranslate({
 			}
 			if (job.status === "running" || job.status === "waitingLayout") return;
 			if (mode === "pending" && layoutTranslateQueuedRef.current) return;
+			const targetCacheKey = currentLayoutTranslateCacheKey();
+			if (
+				mode === "pending" &&
+				job.cacheKey &&
+				sameLayoutTranslateLanguage(job.cacheKey, targetCacheKey) &&
+				!sameLayoutTranslateCacheKey(job.cacheKey, targetCacheKey)
+			) {
+				return;
+			}
 			const scopeIds = layoutTranslateScopeIds(job.items, mode === "pending");
 			if (!scopeIds.length) return;
 			if (canShareDocument) {
@@ -908,7 +1063,39 @@ export function usePdfLayoutTranslate({
 			setHiddenPageIndexes(new Set());
 			setSourcePreparing(false);
 			setCacheOnly(false);
-			const cacheKey = job.cacheKey ?? currentLayoutTranslateCacheKey();
+			const hasRetained = job.items.some((item) =>
+				Boolean(item.translated?.trim()),
+			);
+			if (mode === "all" && hasRetained) {
+				setLayoutTranslateFailure(null);
+				const seed = job.items.map((item) => ({
+					...item,
+					status: "pending" as const,
+					error: undefined,
+				}));
+				const running: LayoutTranslateJobState = {
+					...job,
+					status: "running",
+					scope: "document",
+					reflowPageOnly: false,
+					runScope: "all",
+					runScopeIds: [],
+					retranslating: true,
+					retranslateProgress: 0,
+					retranslatePages: null,
+					partialCompletionFailed: false,
+				};
+				layoutTranslateJobRef.current = running;
+				setLayoutTranslateJob(running);
+				void runLocalTranslate(ac, targetCacheKey, seed, {
+					mode: "retry",
+					snapshot: snapshotTranslatedItems(job.items),
+					staged: true,
+				});
+				return;
+			}
+			const cacheKey =
+				mode === "all" ? targetCacheKey : (job.cacheKey ?? targetCacheKey);
 			const { seed, running } = buildRetrySeedAndJob(
 				job,
 				mode,
@@ -1225,6 +1412,22 @@ export function usePdfLayoutTranslate({
 		layoutTranslateProgress ?? progressFloorRef.current;
 
 	const layoutTranslateLabel = t(metrics.layoutTranslateLabelKey);
+	const hasTranslatedText = layoutTranslateJob.items.some((item) =>
+		Boolean(item.translated?.trim()),
+	);
+	const staleProvider = Boolean(
+		layoutTranslateJob.scope === "document" &&
+			!metrics.layoutTranslateRunning &&
+			!metrics.layoutTranslateWaiting &&
+			!layoutTranslateQueued &&
+			layoutTranslateJob.cacheKey &&
+			hasTranslatedText &&
+			sameLayoutTranslateLanguage(
+				layoutTranslateJob.cacheKey,
+				activeCacheKey,
+			) &&
+			!sameLayoutTranslateCacheKey(layoutTranslateJob.cacheKey, activeCacheKey),
+	);
 
 	const layoutTranslatePartial = useMemo<PdfLayoutTranslatePartial>(
 		() => ({
@@ -1241,6 +1444,7 @@ export function usePdfLayoutTranslate({
 			layoutPageCount: layoutTranslateJob.layoutPageCount,
 			translatedPageCount: metrics.translatedPageCount,
 			onOpenChange: setPartialDialogOpen,
+			staleProvider,
 			onCompleteMissing: completeMissingLayoutTranslate,
 			onRetranslateAll: retranslateAllLayoutTranslate,
 			onReparseAndTranslate: reparseAndTranslateLayout,
@@ -1251,6 +1455,7 @@ export function usePdfLayoutTranslate({
 			layoutTranslateJob.layoutPageCount,
 			layoutTranslateJob.partialCompletionFailed,
 			partialDialogOpen,
+			staleProvider,
 			completeMissingLayoutTranslate,
 			retranslateAllLayoutTranslate,
 			reparseAndTranslateLayout,
@@ -1265,6 +1470,12 @@ export function usePdfLayoutTranslate({
 		layoutTranslateItemsByPage,
 		layoutTranslatePageStateByPage: metrics.layoutTranslatePageStateByPage,
 		layoutTranslateRunning: metrics.layoutTranslateRunning,
+		layoutTranslateRetranslating: Boolean(
+			metrics.layoutTranslateRunning && layoutTranslateJob.retranslating,
+		),
+		retranslateWithCurrent: staleProvider
+			? retranslateAllLayoutTranslate
+			: undefined,
 		layoutTranslatePreparing: metrics.layoutTranslatePreparing,
 		layoutTranslateWaiting: metrics.layoutTranslateWaiting,
 		layoutTranslateQueued,

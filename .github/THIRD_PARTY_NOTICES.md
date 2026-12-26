@@ -82,7 +82,6 @@
 | `@embedpdf/react` | 3.6.0 | Apache-2.0 | https://www.npmjs.com/package/@embedpdf/react |
 | `@flowershow/remark-wiki-link` | 3.4.0 | MIT | https://github.com/flowershow/remark-wiki-link#readme |
 | `@fontsource-variable/geist` | 5.3.1 | OFL-1.1 | https://fontsource.org/fonts/geist |
-| `@glideapps/glide-data-grid` | 6.0.4-alpha24 | MIT | https://www.npmjs.com/package/@glideapps/glide-data-grid |
 | `@hocuspocus/provider` | 4.10.0 | MIT | https://www.npmjs.com/package/@hocuspocus/provider |
 | `@lezer/highlight` | 1.2.5 | MIT | https://github.com/lezer-parser/highlight |
 | `@lezer/markdown` | 1.8.3 | MIT | https://www.npmjs.com/package/@lezer/markdown |
@@ -210,7 +209,6 @@
 | `dirs` | 7.0.0 | MIT OR Apache-2.0 | https://github.com/soc/dirs-rs |
 | `dom_query` | 0.30.0 | MIT | https://crates.io/crates/dom_query |
 | `dom_smoothie` | 0.20.0 | MIT | https://github.com/niklak/dom_smoothie |
-| `duckdb` | 1.20001.0 | MIT | https://crates.io/crates/duckdb |
 | `dunce` | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | https://crates.io/crates/dunce |
 | `ed25519-dalek` | 3.0.0 | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek |
 | `encoding_rs` | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause | https://github.com/hsivonen/encoding_rs |

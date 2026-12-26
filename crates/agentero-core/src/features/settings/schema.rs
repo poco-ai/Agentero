@@ -12,6 +12,10 @@ pub const DEFAULT_CONNECTOR_PORT: u16 = 23119;
 /// Default loopback port for the optional MCP HTTP server.
 pub const DEFAULT_MCP_PORT: u16 = 8765;
 
+/// Upper bound for `layout.remote_concurrency` (the settings UI offers 1–5;
+/// higher values would hammer cloud OCR providers and consume upload budget).
+pub const MAX_REMOTE_LAYOUT_CONCURRENCY: u32 = 5;
+
 /// Upper bound for `auto_translate_import_concurrency` (the settings UI offers
 /// 1–5; larger values would hammer translation providers and disk).
 pub const MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY: u32 = 5;
@@ -64,6 +68,7 @@ pub fn frontend_settings() -> serde_json::Value {
         "translateConcurrency": default_translate_concurrency(),
         "maxTranslateConcurrency": MAX_TRANSLATE_CONCURRENCY,
         "maxImportConcurrency": MAX_AUTO_TRANSLATE_IMPORT_CONCURRENCY,
+        "maxRemoteConcurrency": MAX_REMOTE_LAYOUT_CONCURRENCY,
         "maxTemplateChars": MAX_TRANSLATE_TEMPLATE_CHARS,
     })
 }
@@ -132,9 +137,6 @@ pub struct AppSettings {
     /// list hides the metrics without clearing the stored `#easyscholar:` tags.
     #[serde(default = "default_easy_scholar_ranks")]
     pub easy_scholar_ranks: Vec<String>,
-    /// 知乎开放平台 Access Secret（内置「知乎」Agent 的直答 / 检索凭证）。
-    #[serde(default)]
-    pub zhihu_access_secret: String,
     #[serde(default)]
     pub network_proxy_enabled: bool,
     #[serde(default = "default_network_proxy_url")]
@@ -204,16 +206,6 @@ pub struct AppSettings {
     /// PDF navigation: `vertical` | `horizontal` | `paginated`.
     #[serde(default = "default_pdf_scroll_strategy")]
     pub pdf_scroll_strategy: String,
-    /// Enable single-key Vim navigation on PDF reading surfaces.
-    #[serde(default = "default_true")]
-    pub pdf_vim_keys: bool,
-    /// Master switch for Vim-style single-key navigation (PDF + list surfaces).
-    /// Off keeps plain typing and arrow keys only.
-    #[serde(default = "default_true")]
-    pub vim_mode: bool,
-    /// Enable the ephemeral F-key global element hint overlay.
-    #[serde(default = "default_true")]
-    pub hint_mode_enabled: bool,
     /// Subtle in-app sound cues (agent attention / turn done / failure).
     #[serde(default = "default_true")]
     pub sound_enabled: bool,
@@ -302,8 +294,6 @@ pub struct AppSettings {
     pub markdown_max_width: u32,
     #[serde(default = "default_permission_mode")]
     pub agent_permission_mode: String,
-    #[serde(default)]
-    pub auto_paper_reader: bool,
     #[serde(default = "default_ai_response_language")]
     pub ai_response_language: String,
     #[serde(default)]
@@ -619,6 +609,18 @@ pub struct LayoutSettings {
     /// `openaiCompatible` | `agentero` (built-in).
     #[serde(default = "default_parser_backend")]
     pub parser_backend: String,
+    /// Shared remote layout and body jobs (1–5, default 5). Local ONNX
+    /// stays serial at 1.
+    #[serde(default = "default_remote_layout_concurrency")]
+    pub remote_concurrency: u32,
+    /// Try each remaining ready cloud provider once when the selected remote
+    /// layout provider is unavailable (default off: cross-provider upload &
+    /// billing; excludes self-hosted MinerU).
+    #[serde(default)]
+    pub auto_failover: bool,
+    /// Separate consent to send body parsing jobs to configured cloud backups.
+    #[serde(default)]
+    pub body_auto_failover: bool,
     #[serde(default)]
     pub provider_configs: HashMap<String, LayoutProviderConfig>,
 }
@@ -628,6 +630,9 @@ impl Default for LayoutSettings {
         Self {
             backend: default_layout_backend(),
             parser_backend: default_parser_backend(),
+            remote_concurrency: default_remote_layout_concurrency(),
+            auto_failover: false,
+            body_auto_failover: false,
             provider_configs: HashMap::new(),
         }
     }
@@ -665,7 +670,6 @@ impl Default for AppSettings {
             shortcut_overrides: HashMap::new(),
             easy_scholar_key: String::new(),
             easy_scholar_ranks: default_easy_scholar_ranks(),
-            zhihu_access_secret: String::new(),
             network_proxy_enabled: false,
             network_proxy_url: default_network_proxy_url(),
             institution_proxy_prefix: String::new(),
@@ -684,9 +688,6 @@ impl Default for AppSettings {
             auto_update_internal_links: default_auto_update_internal_links(),
             terminal_app: String::new(),
             pdf_scroll_strategy: default_pdf_scroll_strategy(),
-            pdf_vim_keys: true,
-            vim_mode: false,
-            hint_mode_enabled: true,
             sound_enabled: true,
             system_notifications_enabled: false,
             pdf_spread_mode: default_pdf_spread_mode(),
@@ -719,7 +720,6 @@ impl Default for AppSettings {
             wiki_embed_font_size: default_wiki_embed_font_size(),
             markdown_max_width: default_markdown_max_width(),
             agent_permission_mode: default_permission_mode(),
-            auto_paper_reader: false,
             ai_response_language: default_ai_response_language(),
             agent_personal_prompt: String::new(),
             pdf_ask: PdfAskSettings::default(),
@@ -744,14 +744,41 @@ pub(super) fn default_true() -> bool {
 pub(super) fn default_network_proxy_url() -> String {
     DEFAULT_NETWORK_PROXY_URL.to_string()
 }
-/// Selectable EasyScholar rank-system ids. Keep in sync with the renderer
-/// registry (`src/lib/paper/easy-scholar-ranks.ts`) and the Host tag projection
-/// in `features/paper/scholar_api/sources/easy_scholar.rs`.
-pub const EASY_SCHOLAR_RANK_IDS: &[&str] = &[
+/// Default EasyScholar rank systems shown in the Library and Paper Info.
+/// Additional built-in systems in `EASY_SCHOLAR_RANK_IDS` start disabled so
+/// existing libraries keep a compact badge set until the user enables them.
+pub const DEFAULT_EASY_SCHOLAR_RANK_IDS: &[&str] = &[
     "if", "if5", "jci", "sci", "ssci", "eii", "cssci", "pku", "ccf", "fms", "utd24",
 ];
+/// Selectable EasyScholar rank-system ids. Keep in sync with the renderer
+/// registry (`src/lib/settings/easy-scholar-ranks.ts`) and the Host tag
+/// projection in `features/paper/scholar_api/sources/easy_scholar.rs`.
+pub const EASY_SCHOLAR_RANK_IDS: &[&str] = &[
+    "if",
+    "if5",
+    "jci",
+    "sci",
+    "ssci",
+    "eii",
+    "cssci",
+    "pku",
+    "ccf",
+    "fms",
+    "utd24",
+    "sciup",
+    "sciupsmall",
+    "sciuptop",
+    "scibase",
+    "sciwarn",
+    "ahci",
+    "esci",
+    "cscd",
+    "ft50",
+    "ajg",
+    "abdc",
+];
 pub(super) fn default_easy_scholar_ranks() -> Vec<String> {
-    EASY_SCHOLAR_RANK_IDS
+    DEFAULT_EASY_SCHOLAR_RANK_IDS
         .iter()
         .map(|id| (*id).to_string())
         .collect()
@@ -890,6 +917,9 @@ pub(super) fn default_batch_import_concurrency() -> u32 {
 }
 pub(super) fn default_auto_translate_import_concurrency() -> u32 {
     1
+}
+pub(super) fn default_remote_layout_concurrency() -> u32 {
+    default_batch_import_concurrency()
 }
 pub(super) fn default_translate_concurrency() -> u32 {
     2

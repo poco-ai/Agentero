@@ -1,14 +1,27 @@
 /**
- * Unified "Save to Vault Note" dialog styled with Apple-design craft:
- *  - Sliding macOS segmented control for New Note vs Append to Note (`motion-17`)
- *  - Concentric rounded surfaces & inset hairline borders (`design-1`, `design-3`)
- *  - Instant pointer-down response (`apple-press`) and optical typography
+ * Unified "Save to Vault Note" dialog using native Agentero dialog chrome,
+ * the shared SegmentedControl, and Vault note/folder filtering.
  */
 
-import { FilePlus2, FileText, Folder, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+	Check,
+	FilePlus2,
+	FileText,
+	Folder,
+	LoaderCircle,
+	Search,
+	X,
+} from "lucide-react";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,13 +33,30 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useVaultStore } from "@/hooks/use-app-stores";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/ui/select";
+import { useLibraryStore, useVaultStore } from "@/hooks/use-app-stores";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import {
 	buildNoteFileName,
+	defaultNoteFolder,
+	filterAndRankNotes,
+	filterAppendableNotes,
+	filterNoteFolders,
+	normalizeNoteFileName,
+	resolveNewNoteRelPath,
 	saveMarkdownToVaultNote,
 } from "@/lib/agent/transcript-markdown";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
+
+const ROOT_FOLDER_VALUE = "__vault_root__";
+const MAX_VISIBLE_NOTES = 100;
 
 export type SaveToNoteDialogProps = {
 	open: boolean;
@@ -43,6 +73,41 @@ export type SaveToNoteDialogProps = {
 	onOpenSavedNote?: (absPath: string) => void;
 };
 
+type NoteDisplayMeta = {
+	label: string;
+	sublabel: string | null;
+};
+
+function formatNoteDisplay(
+	relPath: string,
+	paperTitlesByDir: ReadonlyMap<string, string>,
+): NoteDisplayMeta {
+	const slash = relPath.lastIndexOf("/");
+	const dir = slash >= 0 ? relPath.slice(0, slash) : "";
+	const file = slash >= 0 ? relPath.slice(slash + 1) : relPath;
+	const stem = file.replace(/\.(?:md|mdx|markdown)$/i, "") || file;
+
+	if (
+		dir.toLowerCase().startsWith("papers/") &&
+		file.toLowerCase() === "notes.md"
+	) {
+		const paperTitle = paperTitlesByDir.get(dir);
+		if (paperTitle) {
+			return { label: paperTitle, sublabel: relPath };
+		}
+		const folderName = dir.slice(dir.lastIndexOf("/") + 1);
+		return {
+			label: folderName ? `${folderName} · ${file}` : file,
+			sublabel: dir || null,
+		};
+	}
+
+	return {
+		label: stem,
+		sublabel: dir || null,
+	};
+}
+
 export function SaveToNoteDialog({
 	open,
 	onOpenChange,
@@ -56,6 +121,7 @@ export function SaveToNoteDialog({
 	const storeVaultPath = useVaultStore((s) => s.vaultPath);
 	const vaultMdFiles = useVaultStore((s) => s.vaultMdFiles);
 	const vaultDirPaths = useVaultStore((s) => s.vaultDirPaths);
+	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
 	const vaultPath = vaultPathProp ?? storeVaultPath;
 
 	const [mode, setMode] = useState<"new" | "append">("new");
@@ -67,45 +133,132 @@ export function SaveToNoteDialog({
 	const [includeReasoning, setIncludeReasoning] = useState(false);
 	const [openAfterSave, setOpenAfterSave] = useState(true);
 	const [saving, setSaving] = useState(false);
+	const wasOpenRef = useRef(false);
+	const listRef = useRef<HTMLDivElement | null>(null);
+
+	useOverlayRegistration("save-to-note", open, () => {
+		if (!saving) onOpenChange(false);
+	});
+
+	const paperTitlesByDir = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const [rel, meta] of paperMetaByRelPath) {
+			const title = meta.title?.trim();
+			if (title)
+				map.set(rel.replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""), title);
+		}
+		return map;
+	}, [paperMetaByRelPath]);
+
+	const appendableNotes = useMemo(
+		() => filterAppendableNotes(vaultMdFiles),
+		[vaultMdFiles],
+	);
+
+	const folderOptions = useMemo(
+		() => filterNoteFolders(vaultDirPaths),
+		[vaultDirPaths],
+	);
+
+	const { primaryFolders, paperFolders } = useMemo(() => {
+		const primary: string[] = [];
+		const paper: string[] = [];
+		for (const dir of folderOptions) {
+			if (dir.toLowerCase().startsWith("papers/")) paper.push(dir);
+			else primary.push(dir);
+		}
+		return { primaryFolders: primary, paperFolders: paper };
+	}, [folderOptions]);
+
+	const vaultMdLowerSet = useMemo(() => {
+		const set = new Set<string>();
+		for (const rel of vaultMdFiles) {
+			set.add(
+				rel
+					.replace(/\\/g, "/")
+					.replace(/^\/+|\/+$/g, "")
+					.toLowerCase(),
+			);
+		}
+		return set;
+	}, [vaultMdFiles]);
+
+	const latestFoldersRef = useRef(folderOptions);
+	latestFoldersRef.current = folderOptions;
+	const latestNotesRef = useRef(appendableNotes);
+	latestNotesRef.current = appendableNotes;
+
+	// Reset draft only on open transition so background tree refreshes never wipe user input.
+	useEffect(() => {
+		if (open && !wasOpenRef.current) {
+			setFileName(buildNoteFileName(defaultTitle));
+			setAppendHeading(defaultTitle.trim());
+			setAppendQuery("");
+			setSaving(false);
+			setFolderRelPath(defaultNoteFolder(latestFoldersRef.current));
+			setSelectedNoteRel(latestNotesRef.current[0] ?? null);
+		}
+		wasOpenRef.current = open;
+	}, [open, defaultTitle]);
+
+	const filteredNotes = useMemo(
+		() => filterAndRankNotes(appendableNotes, appendQuery, paperTitlesByDir),
+		[appendableNotes, appendQuery, paperTitlesByDir],
+	);
+
+	const visibleNotes = useMemo(
+		() => filteredNotes.slice(0, MAX_VISIBLE_NOTES),
+		[filteredNotes],
+	);
+
+	const effectiveFolderRelPath = folderOptions.includes(folderRelPath)
+		? folderRelPath
+		: defaultNoteFolder(folderOptions);
+
+	// Always keep the submitted note aligned with the visible filtered results.
+	const effectiveSelectedNoteRel =
+		selectedNoteRel && visibleNotes.includes(selectedNoteRel)
+			? selectedNoteRel
+			: (visibleNotes[0] ?? null);
 
 	useEffect(() => {
-		if (!open) return;
-		setFileName(buildNoteFileName(defaultTitle));
-		setAppendHeading(defaultTitle.trim());
-		setAppendQuery("");
-		setSaving(false);
-		const defaultFolder = vaultDirPaths.includes("notes")
-			? "notes"
-			: (vaultDirPaths[0] ?? "notes");
-		setFolderRelPath(defaultFolder);
-		setSelectedNoteRel((prev) =>
-			prev && vaultMdFiles.includes(prev) ? prev : (vaultMdFiles[0] ?? null),
-		);
-	}, [open, defaultTitle, vaultDirPaths, vaultMdFiles]);
-
-	const filteredNotes = useMemo(() => {
-		const q = appendQuery.trim().toLowerCase();
-		const list = q
-			? vaultMdFiles.filter((p) => p.toLowerCase().includes(q))
-			: vaultMdFiles;
-		return list.slice(0, 40);
-	}, [vaultMdFiles, appendQuery]);
-
-	const folderOptions = useMemo(() => {
-		const set = new Set<string>(["notes", ""]);
-		for (const dir of vaultDirPaths) {
-			if (dir && !dir.startsWith(".")) set.add(dir);
+		if (mode !== "append" || !effectiveSelectedNoteRel || !listRef.current) {
+			return;
 		}
-		return [...set];
-	}, [vaultDirPaths]);
+		const target = [
+			...listRef.current.querySelectorAll<HTMLElement>("[data-note-rel]"),
+		].find((el) => el.dataset.noteRel === effectiveSelectedNoteRel);
+		target?.scrollIntoView({ block: "nearest" });
+	}, [mode, effectiveSelectedNoteRel]);
+
+	const normalizedFileName = useMemo(
+		() => normalizeNoteFileName(fileName),
+		[fileName],
+	);
+
+	const targetPreviewRel = useMemo(
+		() => resolveNewNoteRelPath(effectiveFolderRelPath, fileName),
+		[effectiveFolderRelPath, fileName],
+	);
+
+	const targetExists = targetPreviewRel
+		? vaultMdLowerSet.has(targetPreviewRel.toLowerCase())
+		: false;
 
 	const canSubmit =
 		Boolean(vaultPath) &&
 		!saving &&
-		(mode === "new" ? fileName.trim().length > 0 : Boolean(selectedNoteRel));
+		(mode === "new"
+			? normalizedFileName !== null
+			: Boolean(effectiveSelectedNoteRel));
 
-	const handleSave = async () => {
-		if (!vaultPath || !canSubmit) return;
+	const handleSave = async (overrideExistingRel?: string) => {
+		const targetNoteRel = overrideExistingRel ?? effectiveSelectedNoteRel;
+		const ready =
+			Boolean(vaultPath) &&
+			!saving &&
+			(mode === "new" ? normalizedFileName !== null : Boolean(targetNoteRel));
+		if (!vaultPath || !ready) return;
 		setSaving(true);
 		try {
 			const markdown =
@@ -113,9 +266,10 @@ export function SaveToNoteDialog({
 			const result = await saveMarkdownToVaultNote({
 				vaultPath,
 				mode,
-				folderRelPath,
-				fileName,
-				existingRelPath: selectedNoteRel ?? undefined,
+				folderRelPath: effectiveFolderRelPath,
+				fileName: normalizedFileName ?? fileName,
+				existingRelPath:
+					mode === "append" ? (targetNoteRel ?? undefined) : undefined,
 				content: markdown,
 				appendHeading: mode === "append" ? appendHeading : undefined,
 			});
@@ -142,67 +296,99 @@ export function SaveToNoteDialog({
 		}
 	};
 
+	const moveNoteSelection = (delta: 1 | -1) => {
+		if (visibleNotes.length === 0) return;
+		const currentIndex = effectiveSelectedNoteRel
+			? visibleNotes.indexOf(effectiveSelectedNoteRel)
+			: -1;
+		const nextIndex =
+			currentIndex < 0
+				? delta === 1
+					? 0
+					: visibleNotes.length - 1
+				: (currentIndex + delta + visibleNotes.length) % visibleNotes.length;
+		const next = visibleNotes[nextIndex];
+		if (next) setSelectedNoteRel(next);
+	};
+
+	const handleAppendKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+		if (event.key === "ArrowDown") {
+			event.preventDefault();
+			moveNoteSelection(1);
+			return;
+		}
+		if (event.key === "ArrowUp") {
+			event.preventDefault();
+			moveNoteSelection(-1);
+			return;
+		}
+		if (event.key === "Enter" && canSubmit) {
+			event.preventDefault();
+			void handleSave();
+		}
+	};
+
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="apple-glass-popover rounded-2xl border-foreground/[0.08] sm:max-w-md">
-				<DialogHeader>
-					<DialogTitle className="flex items-center gap-2 text-base font-medium tracking-[-0.012em]">
-						<span className="flex size-6 items-center justify-center rounded-lg bg-foreground/[0.06] text-muted-foreground">
-							<FilePlus2 className="size-3.5" />
-						</span>
-						<span>{t("saveNote.title")}</span>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && saving) return;
+				onOpenChange(next);
+			}}
+		>
+			<DialogContent
+				showCloseButton={!saving}
+				aria-describedby={undefined}
+				className="w-[min(29rem,calc(100vw-2rem))] min-w-0 max-w-none grid-cols-[minmax(0,1fr)] gap-4 overflow-hidden sm:max-w-none"
+			>
+				<DialogHeader className="min-w-0">
+					<DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-[-0.012em]">
+						<FilePlus2
+							className="size-4 shrink-0 text-muted-foreground"
+							aria-hidden
+						/>
+						<span className="truncate">{t("saveNote.title")}</span>
 					</DialogTitle>
 				</DialogHeader>
 
-				{/* Sliding macOS segmented control (motion-17) */}
-				<div className="relative grid grid-cols-2 rounded-xl bg-foreground/[0.055] p-1">
-					<span
-						aria-hidden
-						className={cn(
-							"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-background shadow-raised transition-transform duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
-							mode === "append" && "translate-x-full",
-						)}
+				<div className="min-w-0">
+					<SegmentedControl
+						role="tablist"
+						size="default"
+						fullWidth
+						ariaLabel={t("saveNote.title")}
+						value={mode}
+						onChange={setMode}
+						disabled={saving}
+						className="bg-muted dark:bg-background/60"
+						options={[
+							{
+								value: "new",
+								label: t("saveNote.modeNew"),
+								icon: <FilePlus2 className="size-3.5" aria-hidden />,
+							},
+							{
+								value: "append",
+								label: t("saveNote.modeAppend"),
+								icon: <FileText className="size-3.5" aria-hidden />,
+							},
+						]}
 					/>
-					<button
-						type="button"
-						onClick={() => setMode("new")}
-						className={cn(
-							"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
-							mode === "new"
-								? "text-foreground"
-								: "text-muted-foreground hover:text-foreground",
-						)}
-					>
-						<FilePlus2 className="size-3.5" />
-						<span>{t("saveNote.modeNew")}</span>
-					</button>
-					<button
-						type="button"
-						onClick={() => setMode("append")}
-						className={cn(
-							"relative z-10 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-colors duration-100",
-							mode === "append"
-								? "text-foreground"
-								: "text-muted-foreground hover:text-foreground",
-						)}
-					>
-						<FileText className="size-3.5" />
-						<span>{t("saveNote.modeAppend")}</span>
-					</button>
 				</div>
 
 				{mode === "new" ? (
-					<div className="content-arrive space-y-3">
-						<div className="space-y-1.5">
+					<div className="content-arrive min-w-0 space-y-3.5">
+						<div className="min-w-0 space-y-1.5">
 							<Label
 								htmlFor="save-note-filename"
-								className="text-caption font-medium tracking-[0.01em] text-muted-foreground"
+								className="text-xs font-medium text-muted-foreground"
 							>
 								{t("saveNote.fileName")}
 							</Label>
 							<Input
 								id="save-note-filename"
 								value={fileName}
+								disabled={saving}
 								onChange={(e) => setFileName(e.target.value)}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && canSubmit) {
@@ -211,142 +397,269 @@ export function SaveToNoteDialog({
 									}
 								}}
 								autoFocus
-								className="h-8.5 rounded-xl bg-background/85 text-sm"
+								className="h-9 bg-background text-sm dark:bg-background/50"
 							/>
 						</div>
-						<div className="space-y-1.5">
+
+						<div className="min-w-0 space-y-1.5">
 							<Label
 								htmlFor="save-note-folder"
-								className="text-caption font-medium tracking-[0.01em] text-muted-foreground"
+								className="text-xs font-medium text-muted-foreground"
 							>
 								{t("saveNote.folder")}
 							</Label>
-							<div className="flex flex-wrap gap-1.5">
-								{folderOptions.slice(0, 8).map((dir) => (
-									<button
-										key={dir || "__root__"}
-										type="button"
-										onClick={() => setFolderRelPath(dir)}
-										className={cn(
-											"apple-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
-											folderRelPath === dir
-												? "bg-brand/12 text-foreground ring-1 ring-inset ring-brand/30"
-												: "bg-foreground/[0.045] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
-										)}
-									>
-										<Folder className="size-3" />
-										<span>{dir || "/"}</span>
-									</button>
-								))}
-							</div>
+							<Select
+								value={effectiveFolderRelPath || ROOT_FOLDER_VALUE}
+								disabled={saving}
+								onValueChange={(value) =>
+									setFolderRelPath(value === ROOT_FOLDER_VALUE ? "" : value)
+								}
+							>
+								<SelectTrigger
+									id="save-note-folder"
+									className="h-9 w-full min-w-0 bg-background dark:bg-background/50 dark:hover:bg-background/70"
+								>
+									<span className="flex min-w-0 flex-1 items-center gap-2">
+										<Folder
+											className="size-3.5 shrink-0 text-muted-foreground"
+											aria-hidden
+										/>
+										<span className="min-w-0 truncate">
+											<SelectValue />
+										</span>
+									</span>
+								</SelectTrigger>
+								<SelectContent
+									position="popper"
+									align="start"
+									className="max-h-60 w-(--radix-select-trigger-width)"
+								>
+									{primaryFolders.map((dir) => (
+										<SelectItem
+											key={dir || ROOT_FOLDER_VALUE}
+											value={dir || ROOT_FOLDER_VALUE}
+										>
+											<span className="truncate">{dir || "/"}</span>
+										</SelectItem>
+									))}
+									{primaryFolders.length > 0 && paperFolders.length > 0 ? (
+										<div
+											aria-hidden
+											className="mx-1 my-1 h-px bg-(--hairline)"
+										/>
+									) : null}
+									{paperFolders.map((dir) => (
+										<SelectItem key={dir} value={dir}>
+											<span className="truncate">{dir}</span>
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
+
+						{targetPreviewRel ? (
+							<div className="min-w-0 space-y-1 px-0.5 pt-0.5">
+								<p className="truncate font-mono text-[11px] text-muted-foreground/85">
+									{targetPreviewRel}
+								</p>
+								{targetExists ? (
+									<p className="text-[11px] text-warning-ink">
+										{t("saveNote.autoRenameHint")}
+									</p>
+								) : null}
+							</div>
+						) : null}
 					</div>
 				) : (
-					<div className="content-arrive space-y-2.5">
-						<div className="space-y-1.5">
+					<div className="content-arrive min-w-0 space-y-3">
+						<div className="min-w-0 space-y-1.5">
 							<Label
 								htmlFor="save-note-heading"
-								className="text-caption font-medium tracking-[0.01em] text-muted-foreground"
+								className="text-xs font-medium text-muted-foreground"
 							>
 								{t("saveNote.sectionHeading")}
 							</Label>
 							<Input
 								id="save-note-heading"
 								value={appendHeading}
+								disabled={saving}
 								onChange={(e) => setAppendHeading(e.target.value)}
-								className="h-8.5 rounded-xl bg-background/85 text-sm"
+								onKeyDown={(e) => {
+									if (e.key === "Enter" && canSubmit) {
+										e.preventDefault();
+										void handleSave();
+									}
+								}}
+								className="h-9 bg-background text-sm dark:bg-background/50"
 							/>
 						</div>
-						<div className="relative">
-							<Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
-							<Input
-								value={appendQuery}
-								onChange={(e) => setAppendQuery(e.target.value)}
-								placeholder={t("saveNote.searchNotes")}
-								className="h-8.5 rounded-xl bg-background/85 pl-8 text-xs"
-							/>
-						</div>
-						<div className="max-h-40 space-y-0.5 overflow-y-auto rounded-xl bg-foreground/[0.03] p-1 ring-1 ring-inset ring-foreground/[0.07]">
-							{filteredNotes.length === 0 ? (
-								<div className="px-2 py-5 text-center text-xs text-muted-foreground">
-									{t("saveNote.noNotes")}
-								</div>
-							) : (
-								filteredNotes.map((rel) => (
+
+						<div className="min-w-0 overflow-hidden rounded-lg border border-input bg-background/60 dark:bg-background/45">
+							<div className="relative flex items-center border-b border-(--hairline)">
+								<Search
+									className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+									aria-hidden
+								/>
+								<input
+									type="text"
+									value={appendQuery}
+									disabled={saving}
+									onChange={(e) => setAppendQuery(e.target.value)}
+									onKeyDown={handleAppendKeyDown}
+									placeholder={t("saveNote.searchNotes")}
+									aria-label={t("saveNote.searchNotes")}
+									className="h-9 w-full min-w-0 bg-transparent pr-8 pl-8 text-xs text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-50"
+								/>
+								{appendQuery ? (
 									<button
-										key={rel}
 										type="button"
-										onClick={() => setSelectedNoteRel(rel)}
-										className={cn(
-											"apple-press flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
-											selectedNoteRel === rel
-												? "bg-brand/12 font-medium text-foreground ring-1 ring-inset ring-brand/25"
-												: "text-foreground/85 hover:bg-foreground/[0.05]",
-										)}
+										onClick={() => setAppendQuery("")}
+										disabled={saving}
+										className="absolute right-2 flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+										aria-label={t("saveNote.clearSearch")}
 									>
-										<FileText className="size-3.5 shrink-0 text-muted-foreground" />
-										<span className="min-w-0 flex-1 truncate">{rel}</span>
+										<X className="size-3" aria-hidden />
 									</button>
-								))
-							)}
+								) : null}
+							</div>
+
+							<div
+								ref={listRef}
+								role="listbox"
+								aria-label={t("saveNote.modeAppend")}
+								className="agentero-scroll max-h-56 min-w-0 space-y-0.5 overflow-x-hidden overflow-y-auto p-1"
+							>
+								{visibleNotes.length === 0 ? (
+									<div className="flex flex-col items-center justify-center gap-1.5 px-3 py-7 text-center text-muted-foreground">
+										<FileText className="size-4 opacity-50" aria-hidden />
+										<span className="text-xs">{t("saveNote.noNotes")}</span>
+									</div>
+								) : (
+									visibleNotes.map((rel) => {
+										const selected = effectiveSelectedNoteRel === rel;
+										const { label, sublabel } = formatNoteDisplay(
+											rel,
+											paperTitlesByDir,
+										);
+										return (
+											<button
+												key={rel}
+												type="button"
+												role="option"
+												aria-selected={selected}
+												data-note-rel={rel}
+												disabled={saving}
+												onClick={() => setSelectedNoteRel(rel)}
+												onDoubleClick={() => {
+													setSelectedNoteRel(rel);
+													void handleSave(rel);
+												}}
+												className={cn(
+													"apple-press flex w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:opacity-50",
+													selected
+														? "bg-accent text-accent-foreground"
+														: "text-foreground/90 hover:bg-accent/50",
+												)}
+											>
+												<FileText
+													className={cn(
+														"size-3.5 shrink-0",
+														selected
+															? "text-foreground"
+															: "text-muted-foreground",
+													)}
+													aria-hidden
+												/>
+												<span className="min-w-0 flex-1">
+													<span className="block truncate text-xs font-medium leading-tight">
+														{label}
+													</span>
+													{sublabel ? (
+														<span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
+															{sublabel}
+														</span>
+													) : null}
+												</span>
+												{selected ? (
+													<Check
+														className="size-3.5 shrink-0 text-primary"
+														aria-hidden
+													/>
+												) : null}
+											</button>
+										);
+									})
+								)}
+							</div>
+
+							{filteredNotes.length > visibleNotes.length ? (
+								<div className="border-t border-(--hairline) px-2.5 py-1 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
+									{visibleNotes.length} / {filteredNotes.length}
+								</div>
+							) : null}
 						</div>
 					</div>
 				)}
 
-				<div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-					{showReasoningOption ? (
-						<div className="flex items-center gap-2">
-							<Checkbox
-								id="save-note-include-reasoning"
-								checked={includeReasoning}
-								onCheckedChange={(checked) =>
-									setIncludeReasoning(checked === true)
-								}
-							/>
-							<Label
-								htmlFor="save-note-include-reasoning"
-								className="cursor-pointer text-xs font-normal text-muted-foreground transition-colors hover:text-foreground"
-							>
-								{t("saveNote.includeReasoning")}
-							</Label>
-						</div>
-					) : null}
-					{onOpenSavedNote ? (
-						<div className="flex items-center gap-2">
-							<Checkbox
-								id="save-note-open-after-save"
-								checked={openAfterSave}
-								onCheckedChange={(checked) =>
-									setOpenAfterSave(checked === true)
-								}
-							/>
-							<Label
-								htmlFor="save-note-open-after-save"
-								className="cursor-pointer text-xs font-normal text-muted-foreground transition-colors hover:text-foreground"
-							>
-								{t("saveNote.openAfterSave")}
-							</Label>
-						</div>
-					) : null}
-				</div>
+				{showReasoningOption || onOpenSavedNote ? (
+					<div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 pt-0.5">
+						{showReasoningOption ? (
+							<div className="flex items-center gap-2">
+								<Checkbox
+									id="save-note-include-reasoning"
+									checked={includeReasoning}
+									disabled={saving}
+									onCheckedChange={(checked) =>
+										setIncludeReasoning(checked === true)
+									}
+								/>
+								<Label
+									htmlFor="save-note-include-reasoning"
+									className="cursor-pointer text-xs font-normal text-muted-foreground transition-colors hover:text-foreground"
+								>
+									{t("saveNote.includeReasoning")}
+								</Label>
+							</div>
+						) : null}
+						{onOpenSavedNote ? (
+							<div className="flex items-center gap-2">
+								<Checkbox
+									id="save-note-open-after-save"
+									checked={openAfterSave}
+									disabled={saving}
+									onCheckedChange={(checked) =>
+										setOpenAfterSave(checked === true)
+									}
+								/>
+								<Label
+									htmlFor="save-note-open-after-save"
+									className="cursor-pointer text-xs font-normal text-muted-foreground transition-colors hover:text-foreground"
+								>
+									{t("saveNote.openAfterSave")}
+								</Label>
+							</div>
+						) : null}
+					</div>
+				) : null}
 
 				<DialogFooter>
 					<Button
 						type="button"
 						variant="ghost"
-						size="sm"
-						className="apple-press rounded-xl"
+						disabled={saving}
 						onClick={() => onOpenChange(false)}
 					>
 						{t("edit.cancel")}
 					</Button>
 					<Button
 						type="button"
-						size="sm"
-						className="apple-press rounded-xl"
+						className="gap-1.5"
 						disabled={!canSubmit}
 						onClick={() => void handleSave()}
 					>
+						{saving ? (
+							<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+						) : null}
 						{t("saveNote.confirm")}
 					</Button>
 				</DialogFooter>

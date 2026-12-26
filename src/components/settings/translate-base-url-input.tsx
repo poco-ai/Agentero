@@ -1,13 +1,17 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import { cn } from "@/lib/core/utils";
 import {
 	matchOpenAiCompatibleTranslatePreset,
@@ -42,62 +46,61 @@ export function TranslateBaseUrlInput({
 	const matchedPreset = matchOpenAiCompatibleTranslatePreset(value);
 
 	return (
-		<div className={cn("relative", className)}>
-			<Input
+		<InputGroup className={cn("h-8", className)}>
+			<InputGroupInput
 				id={id}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
 				onBlur={onBlur}
 				placeholder={placeholder}
-				className={cn(inputClassName, "w-full pr-7")}
+				className={cn(inputClassName, "min-w-0 flex-1")}
 				spellCheck={false}
 				autoComplete="off"
 			/>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon-xs"
-						className="absolute top-1/2 right-1 size-6 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-						aria-label={t("translate.providerConfig.baseUrl.presetsAria")}
-						title={t("translate.providerConfig.baseUrl.presetsAria")}
-					>
-						<ChevronDown className="size-3.5" aria-hidden />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-auto min-w-64 max-w-80">
-					{OPENAI_COMPATIBLE_TRANSLATE_PRESETS.map((preset) => {
-						const selected = matchedPreset?.id === preset.id;
-						return (
-							<DropdownMenuItem
-								key={preset.id}
-								className="flex items-start justify-between gap-2 py-1.5"
-								onSelect={() => onSelectPreset(preset)}
-							>
-								<span className="flex min-w-0 flex-col">
-									<span className="truncate font-medium text-xs">
-										{t(
-											`translate.providerConfig.baseUrl.presets.${preset.nameKey}` as "translate.providerConfig.baseUrl.presets.openai",
-										)}
+			<InputGroupAddon align="inline-end">
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<InputGroupButton
+							size="icon-xs"
+							aria-label={t("translate.providerConfig.baseUrl.presetsAria")}
+							title={t("translate.providerConfig.baseUrl.presetsAria")}
+						>
+							<ChevronDown aria-hidden />
+						</InputGroupButton>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" className="w-auto min-w-64 max-w-80">
+						{OPENAI_COMPATIBLE_TRANSLATE_PRESETS.map((preset) => {
+							const selected = matchedPreset?.id === preset.id;
+							return (
+								<DropdownMenuItem
+									key={preset.id}
+									className="flex items-start justify-between gap-2 py-1.5"
+									onSelect={() => onSelectPreset(preset)}
+								>
+									<span className="flex min-w-0 flex-col">
+										<span className="truncate font-medium text-xs">
+											{t(
+												`translate.providerConfig.baseUrl.presets.${preset.nameKey}` as "translate.providerConfig.baseUrl.presets.openai",
+											)}
+										</span>
+										<span className="truncate font-mono text-caption text-muted-foreground">
+											{preset.model
+												? `${preset.baseUrl} · ${preset.model}`
+												: preset.baseUrl}
+										</span>
 									</span>
-									<span className="truncate font-mono text-[11px] text-muted-foreground">
-										{preset.model
-											? `${preset.baseUrl} · ${preset.model}`
-											: preset.baseUrl}
-									</span>
-								</span>
-								{selected ? (
-									<Check
-										className="mt-0.5 size-3.5 shrink-0 text-primary"
-										aria-hidden
-									/>
-								) : null}
-							</DropdownMenuItem>
-						);
-					})}
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</div>
+									{selected ? (
+										<Check
+											className="mt-0.5 size-3.5 shrink-0 text-primary"
+											aria-hidden
+										/>
+									) : null}
+								</DropdownMenuItem>
+							);
+						})}
+					</DropdownMenuContent>
+				</DropdownMenu>
+			</InputGroupAddon>
+		</InputGroup>
 	);
 }

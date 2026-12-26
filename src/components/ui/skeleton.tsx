@@ -30,7 +30,7 @@ function PageSkeleton({
 			{label ? <p className="sr-only">{label}</p> : null}
 			<div
 				aria-hidden="true"
-				className="flex aspect-[210/297] w-[min(100%,32rem)] max-w-full flex-col gap-3 rounded-sm border bg-background px-8 py-7 shadow-sm"
+				className="flex aspect-[210/297] w-[min(100%,32rem)] max-w-full flex-col gap-3 rounded-(--radius-chip) border bg-background px-8 py-7 shadow-raised"
 			>
 				<Skeleton className="h-5 w-2/5" />
 				<Skeleton className="mt-3 h-3 w-full" />

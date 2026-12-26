@@ -56,6 +56,8 @@ export type LayoutIndexItem = {
 	title?: string;
 	/** Original post-merge `PdfLayoutRegion.id`. */
 	layoutRegionId: string;
+	/** Paper-relative PNG crop path under `images/{figures,tables,algorithms,formulas}/`. */
+	image?: string;
 };
 
 export type LayoutIndexSidecar = {
@@ -257,6 +259,7 @@ function parseIndexItem(value: unknown): LayoutIndexItem | null {
 		score,
 		title,
 		layoutRegionId,
+		image,
 	} = value;
 	if (
 		typeof id !== "string" ||
@@ -287,6 +290,7 @@ function parseIndexItem(value: unknown): LayoutIndexItem | null {
 		layoutRegionId,
 	};
 	if (typeof title === "string" && title.trim()) item.title = title.trim();
+	if (typeof image === "string" && image.trim()) item.image = image.trim();
 	return item;
 }
 

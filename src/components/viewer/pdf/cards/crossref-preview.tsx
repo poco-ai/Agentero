@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import {
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
@@ -185,7 +185,7 @@ export function PdfCrossrefPreview({
 								: "96px",
 						}}
 					>
-						<Loader2
+						<LoaderCircle
 							className="size-4 animate-spin text-muted-foreground"
 							aria-label={t("crossref.loading")}
 						/>

@@ -1,14 +1,19 @@
-//! Shared SQLite plumbing for the app's local databases (catalog / usage / feeds).
+//! Each schema owns SCHEMA_VERSION and MIN_COMPATIBLE_VERSION. Bump the
+//! former for every migration. Keep the latter only after checking that
+//! older readers and writers preserve all invariants (including defaults,
+//! INSERT OR REPLACE, and new constraints). Otherwise raise both together.
+//!
+//! Shared SQLite plumbing for the app's local databases (catalog / usage).
 //!
 //! Each database owns its DDL and migration steps in its own `schema.rs`;
 //! this module factors out the verbatim-shared skeleton: open + standard
 //! PRAGMA batch + `schema_meta.schema_version` read/write + the table-driven
 //! [`run_migrations`] ladder. Error-message wording grew independently per
-//! database (catalog predates the `usage ` / `feeds ` prefixes) and is
+//! database (catalog predates the `usage ` prefix) and is
 //! preserved verbatim by [`DbMsgs`].
 
 use crate::error::AppError;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::path::Path;
 
 /// Standard PRAGMA batch applied right after every Agentero database open.
@@ -16,7 +21,7 @@ use std::path::Path;
 /// short lock contention instead of failing commands immediately.
 ///
 /// `busy_timeout` must come first: switching `journal_mode` can itself need a
-/// lock, and a CLI process opening the shared feeds database while the desktop
+/// lock, and a CLI process opening the shared usage database while the desktop
 /// app (or a second CLI) is migrating would otherwise fail immediately with
 /// `database is locked` before the timeout is installed.
 pub const STANDARD_PRAGMAS: &str = "PRAGMA busy_timeout = 5000;\n\
@@ -46,13 +51,11 @@ pub struct DbMsgs {
     /// `open {name} <path>: …`
     pub name: &'static str,
     /// `{scope}pragma: …` and `write {scope}schema_version: …`
-    /// (`""` for catalog, `"<name> "` for usage / feeds).
+    /// (`""` for catalog, `"<name> "` for usage).
     pub scope: &'static str,
     /// `{read}schema_version: …` (`"read "` for catalog, else same as `scope`).
     pub read: &'static str,
-    /// Suffix on the "schema version is newer than this app supports" error:
-    /// catalog / usage point the user at upgrading Agentero, feeds shipped
-    /// without that hint.
+    /// Suffix on the incompatible schema error:
     pub upgrade_hint: &'static str,
 }
 
@@ -69,12 +72,6 @@ impl DbMsgs {
         read: "usage ",
         upgrade_hint: "; upgrade Agentero",
     };
-    pub const FEEDS: Self = Self {
-        name: "feeds",
-        scope: "feeds ",
-        read: "feeds ",
-        upgrade_hint: "",
-    };
 }
 
 /// Open `db_path` and apply [`STANDARD_PRAGMAS`].
@@ -88,35 +85,78 @@ pub fn open_standard(db_path: &Path, msgs: DbMsgs) -> Result<Connection, AppErro
 
 /// Read `schema_meta.schema_version`; a missing table or row yields `Ok(0)`.
 pub fn read_schema_version(conn: &Connection, msgs: DbMsgs) -> Result<i32, AppError> {
-    // Table may not exist yet
-    let exists: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_meta'",
-            [],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_meta')",
+        [],
+        |row| row.get(0),
+    )?;
     if !exists {
         return Ok(0);
     }
-    conn.query_row(
-        "SELECT value FROM schema_meta WHERE key = 'schema_version'",
-        [],
-        |row| {
-            let v: String = row.get(0)?;
-            Ok(v.parse::<i32>().unwrap_or(0))
-        },
-    )
-    .map_err(|e| AppError::message(format!("{}schema_version: {e}", msgs.read)))
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| AppError::message(format!("{}schema_version: {e}", msgs.read)))?;
+    match raw {
+        None => Ok(0),
+        Some(value) => value
+            .parse::<i32>()
+            .ok()
+            .filter(|v| *v >= 0)
+            .ok_or_else(|| {
+                AppError::message(format!("{}schema_version: invalid value", msgs.read))
+            }),
+    }
 }
 
-/// Upsert `schema_meta.schema_version`. The `schema_meta` table must already
-/// exist (each database's v1 DDL creates it before the first version stamp).
-pub fn write_schema_version(conn: &Connection, version: i32, msgs: DbMsgs) -> Result<(), AppError> {
+/// Older databases without a compatibility marker require an exact match
+/// or a client that can migrate them. Never infer compatibility from DDL.
+pub fn check_schema_compatibility(
+    conn: &Connection,
+    msgs: DbMsgs,
+    version: i32,
+    supported: i32,
+) -> Result<(), AppError> {
+    if version <= supported {
+        return Ok(());
+    }
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM schema_meta WHERE key = 'min_compatible_version'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let minimum = raw
+        .as_deref()
+        .and_then(|v| v.parse::<i32>().ok())
+        .filter(|v| (1..=version).contains(v))
+        .unwrap_or(version);
+    if minimum > supported {
+        return Err(AppError::message(format!(
+            "{} schema version {version} requires schema support >= {minimum} (this client supports {supported}){}",
+            msgs.name, msgs.upgrade_hint
+        )));
+    }
+    Ok(())
+}
+
+/// Stamp both keys atomically. Steps before the compatibility baseline
+/// conservatively require their own version if migration stops midway.
+pub fn write_schema_version(
+    conn: &Connection,
+    version: i32,
+    minimum: i32,
+    msgs: DbMsgs,
+) -> Result<(), AppError> {
     conn.execute(
-        "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?1)
+        "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?1), ('min_compatible_version', ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [version.to_string()],
+        [version.to_string(), minimum.min(version).to_string()],
     )
     .map_err(|e| AppError::message(format!("write {}schema_version: {e}", msgs.scope)))?;
     Ok(())
@@ -224,9 +264,8 @@ fn migrate_error(msgs: DbMsgs, version: i32, e: &rusqlite::Error) -> AppError {
 /// to `max_version`.
 ///
 /// Preserves the hand-written ladders' contract, per step:
-/// - a stored version above `max_version` fails immediately
-///   (`{name} schema version … is newer than this app supports …`) without
-///   touching the database;
+/// - a newer database opens without migration only if its declared
+///   minimum compatible schema is supported;
 /// - the stored version is re-read from the database before every step (not
 ///   tracked locally); a step runs only while the stored version is below its
 ///   own, then `stamp` records that version;
@@ -257,15 +296,12 @@ pub fn run_migrations(
         "last migration step must carry version {max_version}"
     );
 
-    let version = read_schema_version(conn, msgs).unwrap_or(0);
+    let version = read_schema_version(conn, msgs)?;
     if version > max_version {
-        return Err(AppError::message(format!(
-            "{} schema version {version} is newer than this app supports ({max_version}){}",
-            msgs.name, msgs.upgrade_hint
-        )));
+        return check_schema_compatibility(conn, msgs, version, max_version);
     }
     for step in steps {
-        let version = read_schema_version(conn, msgs).unwrap_or(0);
+        let version = read_schema_version(conn, msgs)?;
         if version < step.version() {
             step.apply(conn, msgs)?;
             stamp(conn, step.version())?;
@@ -278,7 +314,7 @@ pub fn run_migrations(
 mod tests {
     use super::*;
 
-    /// The PRAGMA batch must stay verbatim: catalog / usage / feeds shipped
+    /// The PRAGMA batch must stay verbatim: catalog / usage shipped
     /// with exactly this string and opening behavior must not drift. Order
     /// matters: `busy_timeout` is installed before the WAL switch.
     #[test]
@@ -323,7 +359,7 @@ mod tests {
     #[test]
     fn schema_version_roundtrip_and_missing_table_default() {
         let conn = Connection::open_in_memory().unwrap();
-        for msgs in [DbMsgs::CATALOG, DbMsgs::USAGE, DbMsgs::FEEDS] {
+        for msgs in [DbMsgs::CATALOG, DbMsgs::USAGE] {
             assert_eq!(read_schema_version(&conn, msgs).unwrap(), 0);
         }
 
@@ -331,19 +367,19 @@ mod tests {
             "CREATE TABLE schema_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);",
         )
         .unwrap();
-        write_schema_version(&conn, 3, DbMsgs::FEEDS).unwrap();
-        assert_eq!(read_schema_version(&conn, DbMsgs::FEEDS).unwrap(), 3);
-        write_schema_version(&conn, 7, DbMsgs::FEEDS).unwrap();
-        assert_eq!(read_schema_version(&conn, DbMsgs::FEEDS).unwrap(), 7);
+        write_schema_version(&conn, 3, 3, DbMsgs::USAGE).unwrap();
+        assert_eq!(read_schema_version(&conn, DbMsgs::USAGE).unwrap(), 3);
+        write_schema_version(&conn, 7, 7, DbMsgs::USAGE).unwrap();
+        assert_eq!(read_schema_version(&conn, DbMsgs::USAGE).unwrap(), 7);
 
         // Historical per-database write error wording (no schema_meta table).
         let bare = Connection::open_in_memory().unwrap();
-        let err = write_schema_version(&bare, 1, DbMsgs::CATALOG).expect_err("write must fail");
+        let err = write_schema_version(&bare, 1, 1, DbMsgs::CATALOG).expect_err("write must fail");
         assert!(
             err.to_string().starts_with("write schema_version: "),
             "{err}"
         );
-        let err = write_schema_version(&bare, 1, DbMsgs::USAGE).expect_err("write must fail");
+        let err = write_schema_version(&bare, 1, 1, DbMsgs::USAGE).expect_err("write must fail");
         assert!(
             err.to_string().starts_with("write usage schema_version: "),
             "{err}"
@@ -365,7 +401,7 @@ mod tests {
     }
 
     fn stamp_usage(conn: &Connection, version: i32) -> Result<(), AppError> {
-        write_schema_version(conn, version, DbMsgs::USAGE)
+        write_schema_version(conn, version, version, DbMsgs::USAGE)
     }
 
     fn create_schema_meta(conn: &Connection) {
@@ -403,7 +439,7 @@ mod tests {
         // Partially migrated database: the step-2 column already exists.
         conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, note TEXT, c TEXT);")
             .unwrap();
-        write_schema_version(&conn, 1, DbMsgs::USAGE).unwrap();
+        write_schema_version(&conn, 1, 1, DbMsgs::USAGE).unwrap();
 
         // Strict script: the duplicate column fails with the historical step
         // wording and leaves the stored version untouched.
@@ -428,29 +464,23 @@ mod tests {
     }
 
     #[test]
-    fn run_migrations_rejects_newer_version_before_any_step() {
+    fn run_migrations_rejects_incompatible_version_before_any_step() {
         let conn = Connection::open_in_memory().unwrap();
         create_schema_meta(&conn);
 
-        // Historical per-database wording, including feeds' missing hint.
         for (msgs, max, expected) in [
             (
                 DbMsgs::CATALOG,
                 8,
-                "catalog schema version 9 is newer than this app supports (8); upgrade Agentero",
-            ),
-            (
-                DbMsgs::FEEDS,
-                4,
-                "feeds schema version 9 is newer than this app supports (4)",
+                "catalog schema version 9 requires schema support >= 9 (this client supports 8); upgrade Agentero",
             ),
             (
                 DbMsgs::USAGE,
                 1,
-                "usage schema version 9 is newer than this app supports (1); upgrade Agentero",
+                "usage schema version 9 requires schema support >= 9 (this client supports 1); upgrade Agentero",
             ),
         ] {
-            write_schema_version(&conn, 9, msgs).unwrap();
+            write_schema_version(&conn, 9, 9, msgs).unwrap();
             // Per-case ladder ending exactly at `max` (the entry invariant);
             // its CREATE must not run because the guard fires first.
             let steps = [MigrationStep::batch(
@@ -458,7 +488,7 @@ mod tests {
                 "CREATE TABLE t (id INTEGER PRIMARY KEY, note TEXT);",
             )];
             let err = run_migrations(&conn, msgs, max, &steps, stamp_usage)
-                .expect_err("newer version must fail");
+                .expect_err("incompatible version must fail");
             assert_eq!(err.to_string(), expected);
             // The stamp is untouched and no step ran.
             assert_eq!(read_schema_version(&conn, msgs).unwrap(), 9);

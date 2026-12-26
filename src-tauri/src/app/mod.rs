@@ -102,12 +102,6 @@ pub fn run() {
                 crate::features::paper::discovery::coolpapers::proxy::handle(request, responder);
             },
         )
-        .register_asynchronous_uri_scheme_protocol(
-            "agentero-modelscope",
-            |_ctx, request, responder| {
-                crate::features::paper::discovery::proxy::modelscope::handle(request, responder);
-            },
-        )
         .register_asynchronous_uri_scheme_protocol("agentero-pwc", |_ctx, request, responder| {
             crate::features::paper::discovery::proxy::pwc::handle(request, responder);
         })
@@ -193,27 +187,6 @@ pub fn run() {
         // Windows ACP launches run through the CLI's process-tree wrapper so a
         // launcher's descendants cannot outlive the connection.
         crate::features::agent::acp::launch::init_process_wrapper(resource_dir.as_deref());
-        // Built-in Agentero Harness runs from the bundled CLI sidecar.
-        crate::features::agent::install::init_harness_cli(resource_dir.as_deref());
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            struct AppAccountAuth(tauri::AppHandle);
-            #[async_trait::async_trait]
-            impl crate::features::agent::harness::AccountAuthProvider for AppAccountAuth {
-                fn api_origin(&self) -> String {
-                    crate::app::account::api_origin().to_string()
-                }
-                async fn session_bearer(&self) -> Option<String> {
-                    crate::app::account::session_bearer(&self.0).await
-                }
-            }
-            crate::features::agent::harness::init_account_auth(std::sync::Arc::new(
-                AppAccountAuth(app.handle().clone()),
-            ));
-            tauri::async_runtime::spawn(async {
-                let _ = crate::features::agent::harness::sync_credits_key(false).await;
-            });
-        }
         // JobCenter runner registry: business domains own their executors and
         // register them here at assembly time (P2 runner-registry refactor).
         // JobCenter itself lives in features/jobs, alongside the domains it
@@ -224,12 +197,14 @@ pub fn run() {
             crate::features::paper::import::job_runners::register_job_runners(&center);
             crate::features::paper::analyze::layout::model_assets::register_job_runners(&center);
             crate::features::compile::register_job_runners(&center);
+            crate::features::writing::citation_audit::register_job_runners(&center);
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             crate::features::jev::register_job_runners(&center);
             center.validate_runners();
             let handle = app.handle().clone();
             center.set_layout_backend_source(move || {
-                handle.state::<AppSettingsStore>().layout_backend()
+                let store = handle.state::<AppSettingsStore>();
+                (store.layout_backend(), store.layout_remote_concurrency())
             });
             // Deep agentero-core pollers (pdf parse, asset downloads, citing
             // scans) check cancellation through the JobCenter task-id registry.
@@ -354,9 +329,14 @@ pub fn run() {
             {
                 let handle = app.handle().clone();
                 let center = handle.state::<crate::features::jobs::JobCenter>().inner().clone();
-                let (tx, mut rx) = tokio::sync::watch::channel(None::<(u32, String, usize, usize)>);
+                let (tx, mut rx) =
+                    tokio::sync::watch::channel(None::<(u32, String, usize, usize, usize)>);
                 settings_store.subscribe(move |s| {
                     let backend = s.layout.backend.clone();
+                    let layout_remote_cap = s.layout.remote_concurrency.clamp(
+                        1,
+                        crate::features::system::settings::MAX_REMOTE_LAYOUT_CONCURRENCY,
+                    ) as usize;
                     let import_cap = s.batch_import_concurrency.max(1) as usize;
                     // Out-of-range background-translation caps fall back to 1
                     // instead of parking papers forever.
@@ -368,15 +348,25 @@ pub fn run() {
                         if matches!(pending, Some((revision, ..)) if *revision >= s.revision) {
                             return false;
                         }
-                        *pending = Some((s.revision, backend, import_cap, translate_cap));
+                        *pending = Some((
+                            s.revision,
+                            backend,
+                            layout_remote_cap,
+                            import_cap,
+                            translate_cap,
+                        ));
                         true
                     });
                 });
                 tauri::async_runtime::spawn(async move {
                     while rx.changed().await.is_ok() {
                         let latest = rx.borrow_and_update().clone();
-                        if let Some((_, backend, import_cap, translate_cap)) = latest {
-                            center.apply_layout_backend(&backend).await;
+                        if let Some((_, backend, layout_remote_cap, import_cap, translate_cap)) =
+                            latest
+                        {
+                            center
+                                .apply_layout_backend(&backend, layout_remote_cap)
+                                .await;
                             center.apply_import_concurrency(import_cap).await;
                             center
                                 .apply_layout_translate_concurrency(translate_cap)
@@ -442,7 +432,6 @@ pub fn run() {
             crate::features::agent::tauri_host::TauriAgentHost::shared(app.handle().clone()),
         );
         let _ = app.state::<WikiIndexState>();
-        let _ = app.state::<crate::features::vault::doctor::DoctorDirtyPathsState>();
         let _ = app.state::<ExternalRenameRepairStore>();
         #[cfg(not(target_os = "ios"))]
         {
@@ -615,9 +604,6 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 menu::release_window(window.app_handle(), window.label());
                 window.state::<FsWatchController>().stop(window.label());
-                window
-                    .state::<crate::features::vault::doctor::DoctorDirtyPathsState>()
-                    .clear_window(window.label());
                 // The window is gone, so it must not keep pinning any vault's
                 // Host resources (see `VaultHolders`). The global release
                 // sequence is async; spawn it so this synchronous event

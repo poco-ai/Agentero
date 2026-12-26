@@ -35,6 +35,8 @@ pub const HOME_BIN_DIRS: &[&str] = &[
     // writes `mcode.cmd` directly under `%USERPROFILE%\\.minimax-code`.
     ".minimax-code/bin",
     ".minimax-code",
+    // Step Code official installer drops `step` (plus runtime assets) here.
+    ".stepcode/bin",
     // fnm default-alias bins (data dir varies by platform; session
     // multishell dirs are ephemeral, skip them).
     "Library/Application Support/fnm/aliases/default/bin",

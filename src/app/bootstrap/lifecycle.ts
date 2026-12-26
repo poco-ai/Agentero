@@ -77,7 +77,6 @@ import {
 	syncRenamedPaperTabs,
 } from "@/lib/workspace/actions";
 import { rebaseAgentWindowForVaultSwitch } from "@/lib/workspace/agent/agent-window";
-import { startLabListeners } from "@/lib/workspace/experiment-listeners";
 import {
 	clearAgentHandoffIncomplete,
 	isFeatureViewType,
@@ -164,8 +163,6 @@ export function registerLifecycleHandlers(): () => void {
 			if (!perfActive()) seedVaultSkills(vaultId);
 			// Establish the Host scope before plugins or background work.
 			const held = await holdWindowVault(vaultId);
-			const stopLab =
-				held && session.isActive() ? startLabListeners(vaultId) : undefined;
 			if (
 				session.isActive() &&
 				isTauri() &&
@@ -191,7 +188,6 @@ export function registerLifecycleHandlers(): () => void {
 			return () => {
 				detach();
 				if (session.isActive()) clearState();
-				stopLab?.();
 				void held?.release();
 			};
 		}),

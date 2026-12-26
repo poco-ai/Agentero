@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleHelp } from "lucide-react";
+import { CircleQuestionMark } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -44,13 +44,13 @@ export function CloudCapabilities({
 		<section
 			className={cn(
 				"min-w-0",
-				account ? "border-t border-border/50" : "space-y-3",
+				account ? "border-t border-(--hairline)" : "space-y-3",
 			)}
 		>
 			<div
 				className={cn(
 					"flex items-center justify-between gap-2",
-					account && "border-b border-border/50 px-3.5 py-3",
+					account && "border-b border-(--hairline) px-3.5 py-3",
 				)}
 			>
 				<div className="min-w-0">
@@ -131,7 +131,7 @@ function CapabilitySummary({
 						key={row.capability}
 						className={cn(
 							account &&
-								"rounded-lg border border-border/50 bg-muted/25 px-3 py-2.5",
+								"rounded-lg bg-muted/35 px-3.5 py-2.5 ring-1 ring-(--hairline-ring)",
 							!account && "px-3 first:pl-0",
 						)}
 					>
@@ -159,7 +159,7 @@ function CapabilitySummary({
 			<div
 				className={cn(
 					"flex flex-wrap items-center justify-between gap-2",
-					account && "border-t border-border/50 pt-3",
+					account && "border-t border-(--hairline) pt-3",
 				)}
 			>
 				<div className="flex items-center gap-2">
@@ -187,11 +187,11 @@ function CapabilitySummary({
 						<PopoverTrigger asChild>
 							<Button
 								variant="ghost"
-								size="icon"
-								className="size-6"
+								size="icon-sm"
+								className="size-5 rounded-full"
 								aria-label={t("capabilities.help")}
 							>
-								<CircleHelp className="size-3.5" />
+								<CircleQuestionMark className="size-3.5" aria-hidden />
 							</Button>
 						</PopoverTrigger>
 						<PopoverContent className="max-w-64 text-xs leading-relaxed">

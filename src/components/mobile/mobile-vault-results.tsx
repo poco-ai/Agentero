@@ -59,14 +59,11 @@ export function MobileVaultResults({
 			notifyError(t("shelf.previewFailed"));
 		}
 	};
-	const isTable = (hit: SearchHit_Serialize) =>
-		hit.path.toLowerCase().endsWith(".table.json");
 	const groups = [
 		{
 			title: t("libraryDesign.notes"),
-			hits: result?.hits.filter((hit) => !isTable(hit)),
+			hits: result?.hits,
 		},
-		{ title: t("libraryDesign.tables"), hits: result?.hits.filter(isTable) },
 	];
 	return (
 		<div className="space-y-2 px-4 py-2 md:px-6">

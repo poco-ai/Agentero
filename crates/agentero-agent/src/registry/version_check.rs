@@ -29,7 +29,6 @@ fn npm_version_cache() -> &'static Mutex<NpmVersionCache> {
 }
 
 /// npm package that silent lifecycle updates toward for a catalog template.
-/// Hermes has no stable npm source — callers leave `update_available` unset.
 pub fn npm_package_for_template(template_id: &str) -> Option<&'static str> {
     match template_id {
         "opencode" => Some("@opencode/cli"),
@@ -284,7 +283,6 @@ mod tests {
             npm_package_for_template("claude-acp"),
             Some("@anthropic-ai/claude-code")
         );
-        assert_eq!(npm_package_for_template("hermes"), None);
         assert_eq!(npm_package_for_template("dsh"), Some("@deepseek-ai/dsh"));
         assert_eq!(
             npm_package_for_template("qodercli"),
@@ -328,9 +326,13 @@ mod tests {
     #[test]
     fn antigravity_has_no_npm_target() {
         assert_eq!(npm_package_for_template("antigravity-acp"), None);
-        assert_eq!(npm_package_for_template("hermes"), None);
-        assert!(latest_version_for_template("hermes", false, "").is_none());
         assert!(latest_version_for_template("antigravity-acp", false, "").is_none());
+    }
+
+    #[test]
+    fn stepcode_has_no_npm_target() {
+        assert_eq!(npm_package_for_template("stepcode"), None);
+        assert!(latest_version_for_template("stepcode", false, "").is_none());
     }
 
     #[test]

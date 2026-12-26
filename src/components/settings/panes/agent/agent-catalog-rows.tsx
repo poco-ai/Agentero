@@ -1,7 +1,8 @@
 import {
 	ArrowUpCircle,
 	CircleAlert,
-	Loader2,
+	FileCog,
+	LoaderCircle,
 	Pencil,
 	Terminal,
 	Trash2,
@@ -59,6 +60,7 @@ export function AgentCatalogRows({
 	openUninstallDialog,
 	onLogin,
 	onOpenCli,
+	onOpenDshConfig,
 	onEditCustom,
 }: {
 	catalog: CatalogScanResponse | null;
@@ -69,6 +71,7 @@ export function AgentCatalogRows({
 	openUninstallDialog: (target: UninstallTarget) => void;
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
+	onOpenDshConfig: () => void;
 	onEditCustom: (draft: CustomAgentFormDraft) => Promise<boolean>;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
@@ -81,7 +84,7 @@ export function AgentCatalogRows({
 		<>
 			{entries.length === 0 && loading ? (
 				<div className="flex items-center gap-2 px-3.5 py-4 text-muted-foreground text-xs">
-					<Loader2 className="size-3.5 animate-spin" aria-hidden />
+					<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					{t("agent.scanning")}
 				</div>
 			) : null}
@@ -95,6 +98,7 @@ export function AgentCatalogRows({
 					openUninstallDialog={openUninstallDialog}
 					onLogin={onLogin}
 					onOpenCli={onOpenCli}
+					onOpenDshConfig={onOpenDshConfig}
 				/>
 			))}
 			{customAgents.map((agent) => (
@@ -120,6 +124,7 @@ function AgentCatalogEntryRow({
 	openUninstallDialog,
 	onLogin,
 	onOpenCli,
+	onOpenDshConfig,
 }: {
 	entry: CatalogEntry;
 	probing: boolean;
@@ -128,6 +133,7 @@ function AgentCatalogEntryRow({
 	openUninstallDialog: (target: UninstallTarget) => void;
 	onLogin: (templateId: string) => Promise<boolean>;
 	onOpenCli: (templateId: string) => void;
+	onOpenDshConfig: () => void;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const {
@@ -146,6 +152,8 @@ function AgentCatalogEntryRow({
 		Boolean(entry.loginCommand?.trim());
 	// Installed host CLI with a user-facing entrypoint → offer it in a terminal.
 	const openCli = entry.binaryAvailable && Boolean(entry.cliCommand);
+	// Dsh alone keeps its ACP models in a profile apart from its desktop app.
+	const openDshConfig = entry.binaryAvailable && entry.templateId === "dsh";
 	// Install/ACP-only gaps gate “Use default”; Update/CLI/Uninstall can sit beside it.
 	const needsInstall = installAgent || installAcp;
 	const hasLifecycleAction =
@@ -156,7 +164,7 @@ function AgentCatalogEntryRow({
 	const rowLifecycle = lifecycleProgress[entry.templateId];
 	const isProbing = isCatalogEntryProbing(entry, probing, batchActive);
 	return (
-		<div className="flex flex-col gap-2 border-b py-2.5 pr-1.5 pl-3.5 last:border-b-0">
+		<div className="flex flex-col gap-2 border-b border-(--hairline) py-2.5 pr-1.5 pl-3.5 last:border-b-0">
 			<div className="flex items-center justify-between gap-3">
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
@@ -278,7 +286,7 @@ function AgentCatalogEntryRow({
 							onClick={() => void runToolLifecycle(entry, "install")}
 						>
 							{rowBusyAction === "install" ? (
-								<Loader2 className="size-3 animate-spin" />
+								<LoaderCircle className="size-3 animate-spin" />
 							) : (
 								<Terminal className="size-3" />
 							)}
@@ -299,7 +307,7 @@ function AgentCatalogEntryRow({
 							onClick={() => void runToolLifecycle(entry, "install")}
 						>
 							{rowBusyAction === "install" ? (
-								<Loader2 className="size-3 animate-spin" />
+								<LoaderCircle className="size-3 animate-spin" />
 							) : (
 								<Terminal className="size-3" />
 							)}
@@ -339,19 +347,31 @@ function AgentCatalogEntryRow({
 							onClick={() => void runToolLifecycle(entry, "update")}
 						>
 							{rowBusyAction === "update" ? (
-								<Loader2 className="size-3 animate-spin" />
+								<LoaderCircle className="size-3 animate-spin" />
 							) : (
 								<ArrowUpCircle className="size-3" />
 							)}
 							{t("agent.updateAgent")}
 						</Button>
 					) : null}
+					{openDshConfig ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							aria-label={t("agent.openDshConfigTitle")}
+							title={t("agent.openDshConfigTitle")}
+							disabled={rowInstalling || !isTauri()}
+							onClick={onOpenDshConfig}
+						>
+							<FileCog className="size-3.5" aria-hidden />
+						</Button>
+					) : null}
 					{openCli ? (
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
-							className="size-7"
+							size="icon-sm"
 							aria-label={t("agent.openCliAria", { name: entry.name })}
 							title={t("agent.openCliTitle", {
 								command: entry.cliCommand ?? entry.command,
@@ -366,8 +386,7 @@ function AgentCatalogEntryRow({
 						<Button
 							type="button"
 							variant="ghost"
-							size="icon-xs"
-							className="size-7"
+							size="icon-sm"
 							aria-label={t("agent.uninstallAgentAria", {
 								name: entry.name,
 							})}
@@ -382,12 +401,12 @@ function AgentCatalogEntryRow({
 							}
 						>
 							{rowBusyAction === "uninstall" ? (
-								<Loader2
-									className="size-3.5 animate-spin text-destructive"
+								<LoaderCircle
+									className="size-3.5 animate-spin text-destructive-ink"
 									aria-hidden
 								/>
 							) : (
-								<Trash2 className="size-3.5 text-destructive" aria-hidden />
+								<Trash2 className="size-3.5 text-destructive-ink" aria-hidden />
 							)}
 						</Button>
 					) : null}
@@ -407,8 +426,7 @@ function AgentCatalogEntryRow({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-6"
+						size="icon-sm"
 						aria-label={t("common:cancel")}
 						title={t("common:cancel")}
 						onClick={() => cancelToolLifecycle(entry.templateId)}
@@ -473,7 +491,7 @@ function AgentCustomAgentRow({
 	};
 
 	return (
-		<div className="border-b last:border-b-0">
+		<div className="border-b border-(--hairline) last:border-b-0">
 			<div className="flex items-center justify-between gap-3 py-2.5 pr-1.5 pl-3.5">
 				<div className="flex min-w-0 flex-1 items-center gap-4">
 					<div className="flex w-32 shrink-0 items-center gap-2">
@@ -514,8 +532,7 @@ function AgentCustomAgentRow({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-7"
+						size="icon-sm"
 						aria-label={editing ? t("common:cancel") : t("common:edit")}
 						title={editing ? t("common:cancel") : t("common:edit")}
 						disabled={!isTauri()}
@@ -533,8 +550,7 @@ function AgentCustomAgentRow({
 					<Button
 						type="button"
 						variant="ghost"
-						size="icon-xs"
-						className="size-7"
+						size="icon-sm"
 						aria-label={t("common:remove")}
 						title={t("common:remove")}
 						disabled={!isTauri()}
@@ -547,7 +563,7 @@ function AgentCustomAgentRow({
 							})
 						}
 					>
-						<Trash2 className="size-3.5 text-destructive" aria-hidden />
+						<Trash2 className="size-3.5 text-destructive-ink" aria-hidden />
 					</Button>
 				</div>
 			</div>
@@ -630,7 +646,7 @@ export function RemoteAgentCatalogRow({
 	const notInstalled = !entry.binaryAvailable;
 	const isProbing = isCatalogEntryProbing(entry, probing, batchActive);
 	return (
-		<div className="flex items-center justify-between gap-3 border-b py-2.5 pr-1.5 pl-3.5 last:border-b-0">
+		<div className="flex items-center justify-between gap-3 border-b border-(--hairline) py-2.5 pr-1.5 pl-3.5 last:border-b-0">
 			<div className="flex min-w-0 flex-1 items-center gap-4">
 				<div className="flex w-32 shrink-0 items-center gap-2">
 					<AgentLogo template={entry.templateId} />

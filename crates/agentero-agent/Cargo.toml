@@ -2,7 +2,7 @@
 name = "agentero-agent"
 # Keep in lockstep with `agentero`: `install::app_version()` reads
 # `CARGO_PKG_VERSION` to match managed/bundled CLI binaries against the app.
-version = "0.20.5"
+version = "0.21.0"
 edition = "2021"
 description = "Tauri-independent BYOA ACP agent engine, registry, session pool, swarm manager, and CLI installer"
 authors = ["you"]
@@ -11,7 +11,6 @@ publish = false
 
 [dependencies]
 agentero-core = { path = "../agentero-core" }
-agentero-harness = { path = "../agentero-harness" }
 # session/load replay relies on the SDK's notification/response ordering.
 agent-client-protocol = { version = "5.9.0", features = ["process", "unstable_end_turn_token_usage", "unstable_session_fork", "unstable_session_cursors"] }
 async-trait = { workspace = true }

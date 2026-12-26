@@ -1,4 +1,4 @@
-import { Check, FolderPlus, Loader2 } from "lucide-react";
+import { Check, FolderPlus, LoaderCircle } from "lucide-react";
 import {
 	type DragEvent as ReactDragEvent,
 	type KeyboardEvent as ReactKeyboardEvent,
@@ -311,7 +311,7 @@ export function CitationImportPopover({
 					</div>
 					{importing ? (
 						<p className="flex items-center gap-1.5 text-caption text-muted-foreground">
-							<Loader2 className="size-3 animate-spin" aria-hidden />
+							<LoaderCircle className="size-3 animate-spin" aria-hidden />
 							{t("references.importing")}
 						</p>
 					) : null}

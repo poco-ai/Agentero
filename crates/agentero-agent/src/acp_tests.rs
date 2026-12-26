@@ -63,8 +63,6 @@ mod acp_live {
         assert!(ids.contains(&"opencode"));
         assert!(ids.contains(&"claude-acp"));
         assert!(ids.contains(&"codex-acp"));
-        assert!(ids.contains(&"cursor-agent"));
-        assert!(ids.contains(&"hermes"));
         assert!(!ids.contains(&"antigravity"));
         assert!(ids.contains(&"antigravity-acp"));
         assert!(ids.contains(&"qodercli"));
@@ -75,6 +73,7 @@ mod acp_live {
         assert!(ids.contains(&"kimi-code"));
         assert!(ids.contains(&"zcode"));
         assert!(ids.contains(&"minimax-code"));
+        assert!(ids.contains(&"stepcode"));
         assert!(!ids.contains(&"custom"));
     }
 
@@ -130,20 +129,6 @@ mod acp_live {
     }
 
     #[test]
-    fn cursor_template_uses_native_acp() {
-        let cursor = catalog_templates()
-            .into_iter()
-            .find(|entry| entry.id == "cursor-agent")
-            .expect("Cursor template");
-        // `--acp` is not a flag; ACP is the hidden `acp` subcommand.
-        assert_eq!(cursor.command, "cursor-agent");
-        assert_eq!(cursor.args, vec!["acp".to_string()]);
-        assert_eq!(cursor.detect_command.as_deref(), Some("cursor-agent"));
-        assert_eq!(cursor.login_command.as_deref(), Some("cursor-agent login"));
-        assert!(crate::registry::lifecycle::supports_lifecycle(&cursor.id));
-    }
-
-    #[test]
     fn oauth_templates_define_login_commands() {
         let cats = catalog_templates();
         let claude = cats
@@ -172,18 +157,6 @@ mod acp_live {
     }
 
     #[test]
-    fn hermes_template_uses_native_acp() {
-        let cats = catalog_templates();
-        let hermes = cats
-            .iter()
-            .find(|entry| entry.id == "hermes")
-            .expect("Hermes template");
-        assert_eq!(hermes.command, "hermes");
-        assert_eq!(hermes.args, vec!["acp".to_string()]);
-        assert_eq!(hermes.detect_command.as_deref(), Some("hermes"));
-    }
-
-    #[test]
     fn kimi_template_uses_native_acp() {
         let kimi = catalog_templates()
             .into_iter()
@@ -204,6 +177,19 @@ mod acp_live {
         assert_eq!(minimax.args, vec!["acp".to_string()]);
         assert_eq!(minimax.detect_command.as_deref(), Some("mcode"));
         assert_eq!(minimax.login_command.as_deref(), Some("mcode login"));
+    }
+
+    #[test]
+    fn stepcode_template_uses_native_acp() {
+        let stepcode = catalog_templates()
+            .into_iter()
+            .find(|entry| entry.id == "stepcode")
+            .expect("Step Code template");
+        assert_eq!(stepcode.command, "step");
+        assert_eq!(stepcode.args, vec!["--mode".to_string(), "acp".to_string()]);
+        assert_eq!(stepcode.detect_command.as_deref(), Some("step"));
+        assert_eq!(stepcode.login_command.as_deref(), Some("step login"));
+        assert!(stepcode.install_command.is_none());
     }
 
     /// grok-build must not detect or launch through `npx`: `npx` resolves on any
@@ -290,10 +276,6 @@ mod acp_live {
         }
         if resolve_command("claude").is_some() {
             assert!(by_id("claude-acp").binary_available);
-        }
-        if resolve_command("hermes").is_some() {
-            assert!(by_id("hermes").binary_available);
-            assert_ne!(by_id("hermes").acp_status, CatalogAcpStatus::Missing);
         }
         if resolve_command("qodercli").is_some() {
             assert!(by_id("qodercli").binary_available);

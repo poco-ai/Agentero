@@ -408,14 +408,11 @@ fn roundtrip_defaults() {
     assert_eq!(loaded.theme, "system");
     assert_eq!(loaded.auto_update_internal_links, "ask");
     assert_eq!(loaded.paper_note_mode, "standard");
-    assert!(!loaded.vim_mode);
     assert!(!loaded.onboarding_done);
     assert!(!loaded.feature_tour_done);
-    // Persisted wire shape is camelCase: the settings window sends
-    // `vimMode` and expects it back, otherwise the switch snaps back on.
     let json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(json["vimMode"], serde_json::json!(false));
+    assert_eq!(json["onboardingDone"], serde_json::json!(false));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1260,6 +1257,31 @@ fn layout_getters_resolve_builtin_without_a_provider_card() {
         layout_provider_settings_key("Agentero"),
         Some(BUILTIN_PROVIDER_ID)
     );
+}
+
+#[test]
+fn layout_remote_concurrency_and_auto_failover_normalize() {
+    let mut s = AppSettings::default();
+    assert_eq!(s.layout.remote_concurrency, 5);
+    assert!(!s.layout.auto_failover);
+
+    s.layout.remote_concurrency = 0;
+    normalize(&mut s);
+    assert_eq!(s.layout.remote_concurrency, 5);
+
+    s.layout.remote_concurrency = 9;
+    normalize(&mut s);
+    assert_eq!(s.layout.remote_concurrency, 5);
+
+    s.layout.remote_concurrency = 3;
+    s.layout.auto_failover = true;
+    normalize(&mut s);
+    assert_eq!(s.layout.remote_concurrency, 3);
+    assert!(s.layout.auto_failover);
+
+    let store = AppSettingsStore::for_tests(s);
+    assert_eq!(store.layout_remote_concurrency(), 3);
+    assert!(store.get().unwrap().settings.layout.auto_failover);
 }
 
 #[test]

@@ -4,16 +4,9 @@ mod annotations;
 mod catalog;
 mod registry;
 pub use catalog::export_selection;
-pub(crate) use catalog::regions;
+pub(crate) use catalog::{regions, render};
 pub use registry::{operation, Permissions, ResearchOperation, ToolId};
-#[cfg(all(
-    feature = "analytics",
-    not(any(target_os = "ios", target_os = "android"))
-))]
-mod analytics;
 mod documents;
-mod lab;
-mod tables;
 
 use crate::app_handle::AppHandle;
 use crate::features::vault::files;
@@ -286,16 +279,8 @@ async fn dispatch(
 ) -> Result<Value> {
     use ToolId::*;
     let name = op.id.as_str();
-    if matches!(
-        op.id,
-        PaperDiscover | PaperSearch | MachineList | MachineProbe | MachineExec
-    ) && vault.as_os_str().is_empty()
-    {
-        return if matches!(op.id, PaperDiscover | PaperSearch) {
-            catalog::network(host.as_ref(), &vault, name, &args).await
-        } else {
-            lab::execute_async(&vault, name, &args).await
-        };
+    if matches!(op.id, PaperDiscover | PaperSearch) && vault.as_os_str().is_empty() {
+        return catalog::network(host.as_ref(), &vault, name, &args).await;
     }
     let root = vault.canonicalize()?;
     check_private_store(&root)?;
@@ -353,8 +338,6 @@ async fn dispatch(
             catalog::network(host.as_ref(), &vault, name, &args).await?
         }
         PaperExport => catalog::export(host.as_ref(), &vault, &args).await?,
-        MachineList | MachineProbe | MachineExec | RunStart | RunStatus | RunLogs | RunCancel
-        | RunDecide => lab::execute_async(&vault, name, &args).await?,
         AnnotationList | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
@@ -388,40 +371,16 @@ async fn dispatch(
                     let name = vault.file_name().unwrap_or_default().to_string_lossy();
                     Ok(json!({"items":[{"id":vault_id(&vault),"name":name,"current":true}]}))
                 }
-                TableQuery | TableUpsert | TablePatch => {
-                    tables::execute(&vault, name, &args, p.full_text)
-                }
-                AnalyticsQuery | AnalyticsExport => {
-                    #[cfg(all(
-                        feature = "analytics",
-                        not(any(target_os = "ios", target_os = "android"))
-                    ))]
-                    {
-                        analytics::execute(&vault, name, &args)
-                    }
-                    #[cfg(not(all(
-                        feature = "analytics",
-                        not(any(target_os = "ios", target_os = "android"))
-                    )))]
-                    {
-                        Err(AppError::domain(
-                            "host_unavailable",
-                            "Analytics requires a desktop host with the analytics feature enabled",
-                        ))
-                    }
-                }
                 FileList | FileWrite | FileMove | FileRemove | TrashList | TrashRestore
                 | PaperNoteAppend | PaperNoteReplace => {
                     documents::execute(host.as_ref(), &vault, name, &args, receipt.as_ref(), p)
                 }
-                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperTagList | PaperTagAdd
-                | PaperTagRemove | PaperTagSet => catalog::execute(&vault, name, &args),
-                CampaignList | CampaignGet | CampaignCreate | CampaignUpdate | RunPropose
-                | RunList | MetricLog => lab::execute_blocking(&vault, name, &args),
+                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
+                | PaperTagAdd | PaperTagRemove | PaperTagSet => {
+                    catalog::execute(&vault, name, &args)
+                }
                 PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
-                | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove
-                | MachineList | MachineProbe | MachineExec | RunStart | RunStatus | RunLogs
-                | RunCancel | RunDecide => {
+                | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
                     unreachable!("asynchronous operation handled above")
                 }
             })

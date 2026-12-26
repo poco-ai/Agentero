@@ -2,7 +2,7 @@ import {
 	ArrowDownToLine,
 	ArrowUpFromLine,
 	ChevronRight,
-	CircleHelp,
+	CircleQuestionMark,
 	CloudUpload,
 	Link2,
 	LoaderCircle,
@@ -459,7 +459,7 @@ function VaultSyncForm({
 							</SelectContent>
 						</Select>
 					</SettingsRow>
-					<div className="px-3 py-2">
+					<div className="px-3.5 py-2.5">
 						<CloudUsageLine
 							subject={cloudSubject}
 							orgId={cloudOrgId}
@@ -679,9 +679,9 @@ function VaultSyncForm({
 	const syncStatusDotClass = syncError
 		? "bg-destructive"
 		: syncing
-			? "bg-sky-500"
+			? "bg-brand"
 			: status?.configured
-				? "bg-emerald-500"
+				? "bg-success"
 				: "bg-muted-foreground/35";
 	const configChanged = hasSyncConfigChanged(form, mirrors, status);
 	const showDegradedSync = shouldShowDegradedSyncToggle(form, status);
@@ -851,16 +851,15 @@ function VaultSyncForm({
 								<TooltipTrigger asChild>
 									<Button
 										type="button"
-										size="icon-lg"
+										size="icon-sm"
 										variant="outline"
-										className="size-9 bg-background"
 										aria-label={t("sync.providerDocsAria", {
 											name: provider.name,
 										})}
 										onClick={() => openExternalUrl(provider.docsUrl)}
 									>
 										<Icon
-											className={cn("size-5", provider.iconClassName)}
+											className={cn("size-4", provider.iconClassName)}
 											aria-hidden
 										/>
 									</Button>
@@ -873,9 +872,9 @@ function VaultSyncForm({
 			</div>
 
 			{showDegradedSync && !degradedNoticeDismissed ? (
-				<div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/5 px-3.5 py-2 text-xs">
+				<div className="mb-3 flex items-center gap-2 rounded-lg border border-warning-border bg-warning-surface px-3.5 py-2 text-xs">
 					<TriangleAlert
-						className="size-4 shrink-0 text-amber-600 dark:text-amber-500"
+						className="size-4 shrink-0 text-warning-ink"
 						aria-hidden
 					/>
 					<span className="min-w-0 flex-1">
@@ -920,7 +919,7 @@ function VaultSyncForm({
 							</SelectContent>
 						</Select>
 					</SettingsRow>
-					<div className="px-3 py-2">
+					<div className="px-3.5 py-2.5">
 						<CloudUsageLine
 							subject={cloudSubject}
 							orgId={
@@ -1139,6 +1138,20 @@ function VaultSyncForm({
 						/>
 					</span>
 				</SettingsRow>
+				<SettingsRow label={t("sync.scopeImages")} htmlFor="sync-scope-images">
+					<span className="flex items-center gap-2">
+						{scopeSizes ? (
+							<span className="text-muted-foreground text-xs tabular-nums">
+								{formatBytes(scopeSizes.images)}
+							</span>
+						) : null}
+						<Switch
+							id="sync-scope-images"
+							checked={scope.images}
+							onCheckedChange={(checked) => patchScope("images", checked)}
+						/>
+					</span>
+				</SettingsRow>
 			</SettingsGroup>
 
 			{form.backend === "s3" ? (
@@ -1191,6 +1204,56 @@ function VaultSyncForm({
 									}
 								/>
 							</SettingsRow>
+							<SettingsRow
+								label={
+									<HelpLabel
+										label={t("sync.userAgent")}
+										help={t("sync.userAgentHint")}
+									/>
+								}
+								htmlFor="sync-userAgent"
+							>
+								{field("userAgent", { placeholder: "rclone/v1.70.0" })}
+							</SettingsRow>
+							<SettingsRow
+								label={
+									<HelpLabel
+										label={t("sync.minRequestIntervalMs")}
+										help={t("sync.minRequestIntervalMsHint")}
+									/>
+								}
+								htmlFor="sync-minRequestIntervalMs"
+							>
+								<Input
+									id="sync-minRequestIntervalMs"
+									className="w-64"
+									type="number"
+									min={0}
+									max={60000}
+									step={100}
+									placeholder={t("sync.minRequestIntervalMsPlaceholder")}
+									value={
+										form.minRequestIntervalMs
+											? String(form.minRequestIntervalMs)
+											: ""
+									}
+									onChange={(e) => {
+										const raw = e.target.value.trim();
+										if (!raw) {
+											patch({ minRequestIntervalMs: undefined });
+											return;
+										}
+										const parsed = Number.parseInt(raw, 10);
+										patch({
+											minRequestIntervalMs:
+												Number.isNaN(parsed) || parsed <= 0
+													? undefined
+													: parsed,
+										});
+									}}
+									autoComplete="off"
+								/>
+							</SettingsRow>
 						</SettingsGroup>
 					</CollapsibleContent>
 				</Collapsible>
@@ -1206,16 +1269,17 @@ function VaultSyncForm({
 				}}
 			/>
 
-			<div className="flex items-center gap-2">
+			<div className="mt-4 flex items-center gap-2">
 				{status?.configured ? (
 					<Button
 						type="button"
 						size="sm"
-						variant="ghost"
+						variant="outline"
+						className="text-destructive-ink hover:text-destructive-ink"
 						onClick={() => void disconnect()}
 						disabled={syncing}
 					>
-						<Unplug data-icon="inline-start" />
+						<Unplug data-icon="inline-start" aria-hidden />
 						{t("sync.disconnect")}
 					</Button>
 				) : null}
@@ -1302,7 +1366,7 @@ function VaultSyncForm({
 										className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground"
 										aria-label={t("sync.joinVaultRules")}
 									>
-										<CircleHelp className="size-4" aria-hidden />
+										<CircleQuestionMark className="size-3.5" aria-hidden />
 									</button>
 								</TooltipTrigger>
 								<TooltipContent side="top" className="max-w-72">

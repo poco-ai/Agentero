@@ -34,13 +34,7 @@ import {
 import { collectPaperFoldersFromTree } from "@/lib/vault/paper-folders";
 import { watchRefreshDelayMs } from "@/lib/vault/shell-activity";
 
-export type TreeCreateKind =
-	| "note"
-	| "file"
-	| "folder"
-	| "project"
-	| "table"
-	| "experiment";
+export type TreeCreateKind = "note" | "file" | "folder" | "project";
 
 export type TreeCreateDraft = {
 	kind: TreeCreateKind;

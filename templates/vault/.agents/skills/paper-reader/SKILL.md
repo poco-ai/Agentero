@@ -1,6 +1,6 @@
 ---
 name: paper-reader
-version: 14
+version: 15
 description: 将所选论文精读成中文讲义并保存到 NOTES.md。用于明确要求保存或启动精读工作流。仅聊天讲解时无需加载。
 ---
 
@@ -12,7 +12,7 @@ description: 将所选论文精读成中文讲义并保存到 NOTES.md。用于�
 
 - [关键] 遇到论文中未明确说明的细节（如具体的训练超参数、硬件型号等），必须回答"Not explicitly specified in text"，严禁依靠大模型幻觉编造数据。
 - [关键] 强聚焦问题与创新：必须明确指出该论文解决了领域内的什么顽疾，以及它凭什么能超越 Baseline。
-- 对照原文解释关键配图。只嵌入已核验且允许读取的图片，路径相对 NOTES.md，例如 `![Figure 1](source/figures/fig1.png)`。没有可用图片时引用已验证的图或页码。不要为插图改写源文件。
+- 对照原文解释关键配图、表格、算法与核心公式。优先使用 `paper regions` 返回的 `image` 路径（`images/{figures,tables,algorithms,formulas}/<id>.png`，相对 `NOTES.md` 写如 `![Figure 1](images/figures/figure-1.png)`）；无切片时再看 `source/figures/` 里的现成栅格/SVG 图，或用 `paper render` 兜底渲染。没有可用图片时引用已验证的图或页码。不要为插图改写源文件或 `images/`。
 - [关键] 输出内容的详略必须和论文叙述的详略一致。对于作者重点呈现的创新点详细阐述，对于论文中较简略的部分不花大篇输出。
 - [关键] **自适应分析**：严禁生搬硬套某一类论文的分析模板。
 - [格式] 行文语言采用中文，各种术语直接保持用英文，是否简写与论文保持一致。不要中英混杂到难以阅读的程度。

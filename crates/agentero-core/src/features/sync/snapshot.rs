@@ -77,32 +77,39 @@ pub struct SyncScope {
     /// Missing on older configs. Off — not `Default::all()`.
     #[serde(default = "translation_scope_off")]
     pub translation: bool,
+    /// Layout-extracted region PNGs: `papers/<id>/images/{figures,tables,algorithms,formulas}/`.
+    /// Body-parse embedded images at the root of `images/` always sync.
+    #[serde(default = "legacy_scope_on")]
+    pub images: bool,
 }
 
 impl Default for SyncScope {
-    /// A missing scope object means the original three categories are on.
-    /// `translation` stays off so an old manifest is not rewritten as partial
-    /// and does not start syncing translation PDFs.
+    /// A missing scope object means the original three categories plus region
+    /// images are on. `translation` stays off so an old manifest is not
+    /// rewritten as partial and does not start syncing translation PDFs.
     fn default() -> Self {
         Self {
             pdf: true,
             source: true,
             attachments: true,
             translation: false,
+            images: true,
         }
     }
 }
 
 impl SyncScope {
-    /// Historical full scope: PDF, source, and attachments. Translations stay off.
+    /// Historical full scope: PDF, source, attachments, and region images.
+    /// Translations stay off.
     pub fn all() -> Self {
         Self::default()
     }
 
-    /// Original three categories only. A manifest that predates `translation`
-    /// still counts as full, so it is not rewritten just because the field is absent.
+    /// Original three categories plus region images. A manifest that predates
+    /// `translation` still counts as full, so it is not rewritten just because
+    /// the field is absent.
     pub fn is_all(&self) -> bool {
-        self.pdf && self.source && self.attachments
+        self.pdf && self.source && self.attachments && self.images
     }
 
     /// Closed categories still need a path filter. Translation stays closed
@@ -120,6 +127,7 @@ pub struct SyncScopeSizes {
     pub source: u64,
     pub attachments: u64,
     pub translation: u64,
+    pub images: u64,
 }
 
 pub fn scope_sizes(vault: &Path) -> Result<SyncScopeSizes, AppError> {
@@ -143,6 +151,7 @@ pub fn scope_sizes(vault: &Path) -> Result<SyncScopeSizes, AppError> {
                 Category::Source => sizes.source += size,
                 Category::Attachments => sizes.attachments += size,
                 Category::Translation => sizes.translation += size,
+                Category::Images => sizes.images += size,
             }
         }
     }
@@ -354,7 +363,11 @@ mod tests {
             source: false,
             attachments: true,
             translation: false,
+            images: false,
         };
+        fs::create_dir_all(vault.join("papers/x/images/figures")).unwrap();
+        fs::write(vault.join("papers/x/images/figures/figure-1.png"), b"png").unwrap();
+        fs::write(vault.join("papers/x/images/mineru-raw.jpg"), b"jpg").unwrap();
         let files = scan_vault(&vault, &Manifest::default(), &scope).unwrap();
         let keys: Vec<&String> = files.keys().collect();
         assert_eq!(
@@ -362,7 +375,8 @@ mod tests {
             vec![
                 "loose.pdf",
                 "papers/x/NOTES.md",
-                "papers/x/attachments/supp.pdf"
+                "papers/x/attachments/supp.pdf",
+                "papers/x/images/mineru-raw.jpg",
             ]
         );
 
@@ -429,23 +443,27 @@ mod tests {
                 source: true,
                 attachments: true,
                 translation: false,
+                images: true,
             },
         };
         let back: Manifest =
             serde_json::from_str(&serde_json::to_string(&partial).unwrap()).unwrap();
         assert!(!back.scope.pdf);
-        assert!(back.scope.source && back.scope.attachments);
+        assert!(back.scope.source && back.scope.attachments && back.scope.images);
         assert!(!back.scope.translation);
 
-        // Legacy manifests (no scope field) keep the original three on and
-        // leave translations off, so the missing field is not "sync everything".
+        // Legacy manifests (no scope field) keep the original three plus region
+        // images on and leave translations off, so the missing field is not
+        // "sync everything".
         let legacy: Manifest = serde_json::from_str(r#"{"version":1,"files":{}}"#).unwrap();
         assert!(legacy.scope.is_all());
+        assert!(legacy.scope.images);
         assert!(!legacy.scope.translation);
 
         let missing_field: SyncScope =
             serde_json::from_str(r#"{"pdf":true,"source":true,"attachments":true}"#).unwrap();
         assert!(missing_field.is_all());
+        assert!(missing_field.images);
         assert!(!missing_field.translation);
 
         let mut opted_in = SyncScope::all();

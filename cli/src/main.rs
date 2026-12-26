@@ -137,11 +137,6 @@ fn main() -> ExitCode {
     if let Some(code) = commands::acp_wrap::try_run(&argv) {
         return ExitCode::from(code as u8);
     }
-    // Built-in agent harness (`agentero agent …`). Owns its own argument
-    // parsing and, in `--acp` mode, stdout as the protocol channel.
-    if let Some(code) = commands::agent::try_run(&argv) {
-        return ExitCode::from(code);
-    }
     let aliased_paper_read = rewrite_paper_read_alias(&mut argv);
     let explicit_json = argv
         .iter()
@@ -446,6 +441,9 @@ fn print_result(
                     write!(stdout, "  {detail}")?;
                 }
                 writeln!(stdout)?;
+                if let Some(image) = item["image"].as_str() {
+                    writeln!(stdout, "  {}", style.dim(image))?;
+                }
                 if let Some(cite) = item["cite"].as_str() {
                     writeln!(stdout, "  {}", style.dim(cite))?;
                 }
@@ -456,7 +454,7 @@ fn print_result(
         Ok(())
     } else if let Some(obj) = data.as_object() {
         for (key, value) in obj {
-            if value.is_null() {
+            if value.is_null() || key == "data_base64" {
                 continue;
             }
             write!(stdout, "{}  ", style.bold(key))?;

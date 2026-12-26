@@ -4,7 +4,7 @@
 // Keep ACP and native capabilities outside UI primitives.
 
 import type { ChatStatus, FileUIPart } from "ai";
-import { ArrowUpIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUp, Square, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import type {
 	ChangeEventHandler,
@@ -672,14 +672,14 @@ export const PromptInputSubmit = ({
 	const isGenerating = status === "submitted" || status === "streaming";
 	const canStop = isGenerating && Boolean(onStop);
 
-	let Icon = <ArrowUpIcon className="size-3.5" />;
+	let Icon = <ArrowUp className="size-3.5" />;
 
 	if (status === "submitted") {
 		Icon = <Spinner />;
 	} else if (status === "streaming") {
-		Icon = <SquareIcon className="size-3.5" />;
+		Icon = <Square className="size-3.5" />;
 	} else if (status === "error") {
-		Icon = <XIcon className="size-3.5" />;
+		Icon = <X className="size-3.5" />;
 	}
 
 	const handleClick = useCallback(

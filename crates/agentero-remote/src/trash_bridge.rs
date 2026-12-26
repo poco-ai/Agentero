@@ -136,9 +136,10 @@ async fn restore_remote_entry(
                     continue;
                 }
                 let temp = format!("{path}.tmp");
+                let record = item.catalog_row_for_restore(row);
                 fs.write(
                     &temp,
-                    &serde_json::to_vec_pretty(row)?,
+                    &serde_json::to_vec_pretty(record.as_ref())?,
                     WriteOpts::default(),
                 )
                 .await?;

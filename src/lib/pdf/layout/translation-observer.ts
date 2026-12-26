@@ -17,12 +17,14 @@ import {
 	layoutAnalysisStore,
 	layoutSentenceScope,
 	layoutSidecarBlocksAnalysis,
+	layoutTranslateSidecarCacheKey,
 	listTranslatableLayoutRegions,
 	mergeCaptionsIntoHosts,
 	normalizeLayoutPaperKey,
 	type PdfLayoutRegion,
 	readLayoutSidecar,
 	readLayoutTranslateSidecar,
+	sameLayoutTranslateCacheKey,
 	setLayoutDocumentResult,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout";
@@ -62,7 +64,7 @@ type TranslationObserverOptions = {
 		signal: AbortSignal,
 	) => Promise<LayoutTranslateItem[]>;
 	onStatus: (job: JobSnapshot) => void;
-	onMetadata: (job: JobSnapshot) => void;
+	onMetadata: (job: JobSnapshot, meta?: TranslationWireMeta) => void;
 	onSnapshot: (
 		job: JobSnapshot,
 		snapshot: TranslationSnapshot,
@@ -113,13 +115,27 @@ export function observeDocumentTranslation(
 					const sidecar = await readLayoutTranslateSidecar(
 						paperAbsPath,
 						meta.cacheKey,
+						{ matchLanguageOnly: true },
 					);
 					if (signal.aborted || ticket !== revision) continue;
 					const { items } = hydrateLayoutTranslateItems(prepared, sidecar, {
 						requireReflowSentencePairs: true,
 					});
+					const sidecarKey = sidecar?.source
+						? layoutTranslateSidecarCacheKey(sidecar)
+						: meta.cacheKey;
+					const resolvedKey = sameLayoutTranslateCacheKey(
+						sidecarKey,
+						meta.cacheKey,
+					)
+						? meta.cacheKey
+						: sidecarKey;
 					lastCompleted = Math.max(lastCompleted, meta.completedCount);
-					options.onSnapshot(job, { ...meta, items }, prepared);
+					options.onSnapshot(
+						job,
+						{ ...meta, cacheKey: resolvedKey, items },
+						prepared,
+					);
 				} catch (error) {
 					if (signal.aborted || ticket !== revision) continue;
 					options.onMetadata(job);
@@ -169,12 +185,21 @@ export function observeDocumentTranslation(
 				latest = null;
 				const meta = readCompactTranslationWireMeta(job);
 				if (
+					meta?.retranslating &&
+					!isTerminalJobState(job.state) &&
+					lastCompleted >= 0 &&
+					prepared.length > 0
+				) {
+					options.onMetadata(job, meta);
+				} else if (
 					meta &&
-					(isTerminalJobState(job.state) || meta.completedCount > lastCompleted)
+					(isTerminalJobState(job.state) ||
+						meta.completedCount > lastCompleted ||
+						meta.retranslating)
 				) {
 					pending = { job, meta };
 					void reload();
-				} else options.onMetadata(job);
+				} else options.onMetadata(job, meta ?? undefined);
 				return;
 			}
 			latest = { job, snapshot };
@@ -323,8 +348,16 @@ export async function restoreTranslationPane(options: {
 	const { paperAbsPath, layoutRawRegions, prepareReflow, isStale } = options;
 	const cacheKey = currentLayoutTranslateCacheKey();
 
-	const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey);
+	const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey, {
+		matchLanguageOnly: true,
+	});
 	if (isStale() || !sidecar?.items.length) return;
+	const sidecarKey = sidecar.source
+		? layoutTranslateSidecarCacheKey(sidecar)
+		: cacheKey;
+	const resolvedKey = sameLayoutTranslateCacheKey(sidecarKey, cacheKey)
+		? cacheKey
+		: sidecarKey;
 	const savedLayout = await readLayoutSidecar(paperAbsPath);
 	if (isStale()) return;
 	let raw = layoutRawRegions;
@@ -349,7 +382,7 @@ export async function restoreTranslationPane(options: {
 				runScope: "initial",
 				runScopeIds: seededItems.map((item) => item.id),
 				items: seededItems,
-				cacheKey,
+				cacheKey: resolvedKey,
 				partialCompletionFailed: false,
 				layoutWarnings: savedLayout?.source.completeness?.warnings ?? [],
 				layoutPageCount: savedLayout?.source.completeness?.pageCount ?? null,
@@ -388,7 +421,7 @@ export async function restoreTranslationPane(options: {
 				hydration.items,
 				hydration.pendingRequired > 0,
 			),
-			cacheKey,
+			cacheKey: resolvedKey,
 			partialCompletionFailed: false,
 			layoutWarnings: savedLayout?.source.completeness?.warnings ?? [],
 			layoutPageCount: savedLayout?.source.completeness?.pageCount ?? null,

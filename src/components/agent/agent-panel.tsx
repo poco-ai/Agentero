@@ -1,4 +1,4 @@
-import { FilePlus2, GitFork, PanelRight, PencilLine } from "lucide-react";
+import { FilePlus2, GitFork, PanelRight } from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -12,7 +12,6 @@ import {
 import { AgentComposer } from "@/components/agent/agent-composer";
 import {
 	AgentConfigBar,
-	ComposerCollaborationSelector,
 	ComposerFastToggle,
 } from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
@@ -459,10 +458,6 @@ export const AgentPanel = memo(function AgentPanel({
 		warming,
 		pickModel,
 		toggleFavorite,
-		collaborationOptions,
-		collaborationModeId,
-		selectedCollaborationName,
-		pickCollaborationMode,
 		effortOptions,
 		reasoningEffort,
 		pickReasoningEffort,
@@ -623,16 +618,6 @@ export const AgentPanel = memo(function AgentPanel({
 		],
 	);
 
-	const workspaceFooterStart = workspace ? (
-		<ComposerCollaborationSelector
-			options={collaborationOptions}
-			value={collaborationModeId}
-			selectedName={selectedCollaborationName}
-			onPick={pickCollaborationMode}
-			labelPrefix={false}
-			icon={<PencilLine className="size-3.5 shrink-0" aria-hidden />}
-		/>
-	) : null;
 	// Durable provider id keys the telemetry index the work-status rail reads.
 	const providerSessionId = useAgentSessionStore(
 		useCallback(
@@ -852,10 +837,6 @@ export const AgentPanel = memo(function AgentPanel({
 								warming={warming}
 								onPickModel={handlePickModel}
 								onToggleFavorite={toggleFavorite}
-								collaborationOptions={collaborationOptions}
-								collaborationModeId={collaborationModeId}
-								selectedCollaborationName={selectedCollaborationName}
-								onPickCollaborationMode={pickCollaborationMode}
 								effortOptions={effortOptions}
 								reasoningEffort={reasoningEffort}
 								onReasoningEffortChange={pickReasoningEffort}
@@ -896,8 +877,6 @@ export const AgentPanel = memo(function AgentPanel({
 							onEnterSelectMode={actions.handleEnterSelectMode}
 							onOpenChildSession={actions.handleOpenChildSession}
 							selectionScopeKey={actions.selectionScopeKey}
-							agentTemplate={selected?.template ?? null}
-							paper={selectedPaperMeta}
 							transcriptFooter={swarmTranscriptFooter}
 						/>
 
@@ -958,7 +937,6 @@ export const AgentPanel = memo(function AgentPanel({
 								<AgentComposer
 									wide={wide}
 									seamless={workspace}
-									footerStart={workspaceFooterStart}
 									footerEnd={workspaceFooterEnd}
 									autoFocus={autoFocus}
 									heightPx={composerDisplayHeightPx}

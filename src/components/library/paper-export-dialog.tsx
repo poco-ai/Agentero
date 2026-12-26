@@ -5,10 +5,18 @@
  * the initial scope; counts follow the scope live and the preview is
  * generated locally so it always matches what copy/save produce.
  */
-import { AlertTriangle, Crosshair, FileText, Loader2 } from "lucide-react";
+import {
+	ChevronDown,
+	CircleCheck,
+	Crosshair,
+	FileText,
+	LoaderCircle,
+	TriangleAlert,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CellT } from "@/components/library/library-row-utils";
+import { SegmentedControl } from "@/components/shared/segmented-control";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -34,7 +42,6 @@ import type { ExportSelection } from "@/generated/bindings";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
 import { dirnameOf, normalizeRelPath } from "@/lib/core/path";
-import { cn } from "@/lib/core/utils";
 import { filterPapersByScope, previewPaperExport } from "@/lib/paper/api";
 import {
 	loadPaperExportPrefs,
@@ -282,23 +289,24 @@ export function PaperExportDialog({
 						<span className="w-14 shrink-0 text-muted-foreground text-sm">
 							{t("papersLibrary.exportPanel.scopeLabel")}
 						</span>
-						{scopeOptions.map((opt) => (
-							<Button
-								key={opt.mode}
-								type="button"
-								size="sm"
-								variant={scopeMode === opt.mode ? "default" : "outline"}
-								disabled={opt.mode === "selection" && selectionCount === 0}
-								onClick={() => setScopeMode(opt.mode)}
-							>
-								{opt.label} ({opt.count})
-							</Button>
-						))}
+						<SegmentedControl
+							size="sm"
+							value={scopeMode}
+							onChange={setScopeMode}
+							ariaLabel={t("papersLibrary.exportPanel.scopeLabel")}
+							options={scopeOptions.map((opt) => ({
+								value: opt.mode,
+								label: opt.label,
+								count: opt.count,
+								disabled: opt.mode === "selection" && selectionCount === 0,
+							}))}
+						/>
 						{scopeMode === "folder" && inSubfolder ? (
 							<Button
 								type="button"
 								size="sm"
 								variant="ghost"
+								className="text-muted-foreground hover:text-foreground"
 								onClick={() => setRecursive((prev) => !prev)}
 								title={t("papersLibrary.exportPanel.toggleSubfolders")}
 							>
@@ -314,22 +322,19 @@ export function PaperExportDialog({
 						<span className="w-14 shrink-0 text-muted-foreground text-sm">
 							{t("papersLibrary.exportPanel.formatLabel")}
 						</span>
-						<Button
-							type="button"
+						<SegmentedControl
 							size="sm"
-							variant={format === "bibtex" ? "default" : "outline"}
-							onClick={() => setFormat("bibtex")}
-						>
-							BibTeX
-						</Button>
-						<Button
-							type="button"
-							size="sm"
-							variant={format === "text" ? "default" : "outline"}
-							onClick={() => setFormat("text")}
-						>
-							{t("papersLibrary.exportPanel.formatText")}
-						</Button>
+							value={format}
+							onChange={setFormat}
+							ariaLabel={t("papersLibrary.exportPanel.formatLabel")}
+							options={[
+								{ value: "bibtex", label: "BibTeX" },
+								{
+									value: "text",
+									label: t("papersLibrary.exportPanel.formatText"),
+								},
+							]}
+						/>
 						{format === "text" ? (
 							<Select
 								value={style}
@@ -354,94 +359,118 @@ export function PaperExportDialog({
 					</div>
 
 					{/* Preflight */}
-					<div className="rounded-lg border border-border/60">
-						<Collapsible open={checkOpen} onOpenChange={setCheckOpen}>
-							<CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm">
-								<AlertTriangle
-									className={cn(
-										"size-3.5 shrink-0",
-										issueCount > 0 ? "text-amber-500" : "text-muted-foreground",
-									)}
-									aria-hidden
-								/>
-								<span className="flex-1 truncate">
-									{issueCount > 0
-										? t("papersLibrary.exportPanel.checkSummary", {
-												warnings: warnings.length,
-												skipped: skipped.length,
-											})
-										: t("papersLibrary.exportPanel.checkClean")}
-								</span>
-								<span className="text-muted-foreground text-xs">
-									{checkOpen
-										? t("papersLibrary.exportPanel.collapse")
-										: t("papersLibrary.exportPanel.expand")}
-								</span>
-							</CollapsibleTrigger>
-							<CollapsibleContent>
-								<div className="agentero-scroll max-h-40 overflow-y-auto border-t border-border/60 px-3 py-2">
-									{[
-										...warnings,
-										...skipped.map((s) => ({
-											path: s.path,
-											title: s.title,
-											code: "skipped",
-											message: "",
-											fields: [],
-											renamedKey: undefined,
-											otherPath: undefined,
-										})),
-									].map((issue) => (
-										<div
-											key={`${issue.path}-${issue.code}-${(issue.fields ?? []).join(",")}-${issue.renamedKey ?? ""}`}
-											className="flex items-start gap-2 py-1 text-xs"
-										>
-											<span className="min-w-0 flex-1">
-												<span className="block truncate font-medium">
-													{issue.title || issue.path}
-												</span>
-												<span className="block text-muted-foreground">
-													{issueText(issue, t as unknown as CellT)}
-												</span>
-											</span>
-											<Button
-												type="button"
-												size="sm"
-												variant="ghost"
-												className="h-6 shrink-0 px-2 text-xs"
-												onClick={() => onLocate(issue.path)}
+					{issueCount > 0 ? (
+						<div className="overflow-hidden rounded-lg border border-(--hairline) bg-(--surface-card-inset)">
+							<Collapsible open={checkOpen} onOpenChange={setCheckOpen}>
+								<CollapsibleTrigger className="group/trigger flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-accent/50">
+									<TriangleAlert
+										className="size-3.5 shrink-0 text-warning-ink"
+										aria-hidden
+									/>
+									<span className="flex-1 truncate text-foreground">
+										{t("papersLibrary.exportPanel.checkSummary", {
+											warnings: warnings.length,
+											skipped: skipped.length,
+										})}
+									</span>
+									<span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
+										<span>
+											{checkOpen
+												? t("papersLibrary.exportPanel.collapse")
+												: t("papersLibrary.exportPanel.expand")}
+										</span>
+										<ChevronDown
+											className="size-3.5 transition-transform duration-(--motion-duration-fast) ease-(--motion-ease-out) group-data-[state=open]/trigger:rotate-180"
+											aria-hidden
+										/>
+									</span>
+								</CollapsibleTrigger>
+								<CollapsibleContent>
+									<div className="agentero-scroll max-h-40 overflow-y-auto border-(--hairline) border-t px-3 py-2">
+										{[
+											...warnings,
+											...skipped.map((s) => ({
+												path: s.path,
+												title: s.title,
+												code: "skipped",
+												message: "",
+												fields: [],
+												renamedKey: undefined,
+												otherPath: undefined,
+											})),
+										].map((issue) => (
+											<div
+												key={`${issue.path}-${issue.code}-${(issue.fields ?? []).join(",")}-${issue.renamedKey ?? ""}`}
+												className="flex items-start gap-2 py-1 text-xs"
 											>
-												<Crosshair className="size-3" aria-hidden />
-												{t("papersLibrary.exportPanel.locate")}
-											</Button>
-										</div>
-									))}
-								</div>
-							</CollapsibleContent>
-						</Collapsible>
-					</div>
+												<span className="min-w-0 flex-1">
+													<span className="block truncate font-medium">
+														{issue.title || issue.path}
+													</span>
+													<span className="block text-muted-foreground">
+														{issueText(issue, t as unknown as CellT)}
+													</span>
+												</span>
+												<Button
+													type="button"
+													size="sm"
+													variant="ghost"
+													className="h-6 shrink-0 px-2 text-xs"
+													onClick={() => onLocate(issue.path)}
+												>
+													<Crosshair className="size-3" aria-hidden />
+													{t("papersLibrary.exportPanel.locate")}
+												</Button>
+											</div>
+										))}
+									</div>
+								</CollapsibleContent>
+							</Collapsible>
+						</div>
+					) : (
+						<div className="flex items-center gap-2 rounded-lg border border-success-border bg-success-surface px-3 py-2 text-sm text-success-ink">
+							<CircleCheck className="size-3.5 shrink-0" aria-hidden />
+							<span className="flex-1 truncate">
+								{t("papersLibrary.exportPanel.checkClean")}
+							</span>
+						</div>
+					)}
 
 					{/* Preview */}
-					<div className="rounded-lg border border-border/60">
+					<div className="overflow-hidden rounded-lg border border-(--hairline) bg-(--surface-card-inset)">
 						<Collapsible open={previewOpen} onOpenChange={setPreviewOpen}>
-							<CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm">
-								<FileText className="size-3.5 shrink-0" aria-hidden />
+							<CollapsibleTrigger className="group/trigger flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-accent/50">
+								<FileText
+									className="size-3.5 shrink-0 text-muted-foreground"
+									aria-hidden
+								/>
 								<span className="flex-1">
 									{t("papersLibrary.exportPanel.preview")}
 								</span>
 								{loading ? (
-									<Loader2 className="size-3.5 animate-spin" aria-hidden />
+									<LoaderCircle
+										className="size-3.5 animate-spin text-muted-foreground"
+										aria-hidden
+									/>
 								) : null}
-								<span className="text-muted-foreground text-xs">
-									{previewOpen
-										? t("papersLibrary.exportPanel.collapse")
-										: t("papersLibrary.exportPanel.expand")}
+								<span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
+									<span>
+										{previewOpen
+											? t("papersLibrary.exportPanel.collapse")
+											: t("papersLibrary.exportPanel.expand")}
+									</span>
+									<ChevronDown
+										className="size-3.5 transition-transform duration-(--motion-duration-fast) ease-(--motion-ease-out) group-data-[state=open]/trigger:rotate-180"
+										aria-hidden
+									/>
 								</span>
 							</CollapsibleTrigger>
 							<CollapsibleContent>
-								<div className="agentero-scroll max-h-56 overflow-auto border-t border-border/60 px-3 py-2">
+								<div className="agentero-scroll max-h-56 overflow-auto border-(--hairline) border-t bg-card px-3 py-2">
 									{previewError ? (
-										<p className="text-destructive text-xs">{previewError}</p>
+										<p className="text-destructive-ink text-xs">
+											{previewError}
+										</p>
 									) : preview?.content ? (
 										<pre className="font-mono text-xs whitespace-pre-wrap">
 											{preview.content}
@@ -467,7 +496,7 @@ export function PaperExportDialog({
 						onClick={() => void handleCopy()}
 					>
 						{copying ? (
-							<Loader2 className="size-3.5 animate-spin" aria-hidden />
+							<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 						) : null}
 						{t("papersLibrary.exportPanel.copy")}
 					</Button>

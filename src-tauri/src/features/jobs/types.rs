@@ -123,7 +123,6 @@ define_job_kinds!(
         (LatexCompile, "latexCompile", 1, false),
         (JevSmartHighlights, "jevSmartHighlights", 1, false),
         (CitationCheck, "citationCheck", 1, false),
-        (ClaimCheck, "claimCheck", 1, false),
     ],
     // Typed IPC commands own their work closure and result channel.
     command: [
@@ -369,7 +368,7 @@ pub type JobRunner = Arc<
 /// Reads the current layout backend string from settings. Registered by the
 /// app assembly at startup so the scheduler does not depend on the settings
 /// store directly.
-pub(super) type LayoutBackendSource = Arc<dyn Fn() -> String + Send + Sync>;
+pub(super) type LayoutBackendSource = Arc<dyn Fn() -> (String, usize) + Send + Sync>;
 
 /// Per-kind check whether a paper needs a backfill job. Registered by the
 /// owning domain (e.g. refs for the cite sidecar) so reconcile commands do
@@ -502,12 +501,15 @@ pub struct RendererId {
 /// Remote jobs also hold PDF buffers and engine state. Limit simultaneous uploads.
 /// Any non-`local` backend is treated as remote so new providers need no
 /// change here.
-pub fn layout_analyze_concurrency(backend: &str) -> usize {
+pub fn layout_analyze_concurrency(backend: &str, remote_concurrency: usize) -> usize {
     let backend = backend.trim();
     if backend.is_empty() || backend.eq_ignore_ascii_case("local") {
         1
     } else {
-        2
+        remote_concurrency.clamp(
+            1,
+            crate::features::system::settings::MAX_REMOTE_LAYOUT_CONCURRENCY as usize,
+        )
     }
 }
 

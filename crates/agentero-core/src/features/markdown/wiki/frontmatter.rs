@@ -1,6 +1,6 @@
 //! Minimal, byte-preserving support for Obsidian-style frontmatter `aliases`.
 //!
-//! Wiki indexing only needs to read aliases. Doctor additionally needs a safe
+//! Wiki indexing only needs to read aliases. Note updates need a safe
 //! edit range so it can add or replace one simple property without reserializing
 //! user-authored YAML, comments, key order, or unrelated whitespace.
 
@@ -14,7 +14,7 @@ pub enum AliasEdit {
     Insert { offset: usize },
     /// Replace the exact simple `aliases` property.
     Replace { range: Range<usize> },
-    /// The document can still be indexed, but Doctor must not rewrite it.
+    /// The document can still be indexed, but automatic edits are unsafe.
     Unsupported { reason: String },
 }
 
@@ -60,8 +60,6 @@ fn source_lines(markdown: &str) -> Vec<SourceLine<'_>> {
 }
 
 /// Canonical alias comparison key: whitespace-collapsed and lowercased.
-/// Shared with the Vault Doctor's alias checks so both agree on what counts as
-/// the same alias. Same fold as `util::normalize_key`.
 pub(crate) fn normalize_alias(value: &str) -> String {
     super::util::normalize_key(value)
 }
@@ -326,9 +324,8 @@ pub fn patch_aliases(markdown: &str, aliases: &[String]) -> Result<String, Strin
     }
 }
 
-/// Add a frontmatter block to a newly generated note. Unlike Doctor repair,
-/// this permits one safe title alias when metadata cannot yield a short alias;
-/// Doctor will surface that rare note for manual completion later.
+/// Add a frontmatter block to a newly generated note.
+/// This permits one safe title alias when metadata cannot yield a short alias.
 pub fn prepend_new_aliases(markdown: &str, aliases: &[String]) -> Result<String, String> {
     let newline = newline_for(markdown);
     let rendered = render_aliases(aliases, newline, 1)?;

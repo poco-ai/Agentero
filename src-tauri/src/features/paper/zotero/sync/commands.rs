@@ -32,10 +32,11 @@ pub async fn zotero_sync(
         };
         op.finish_result_ok_extra(sync_zotero(args, report), |r| {
             format!(
-                "linked={} pulled_notes={} pushed_notes={} conflicts={}",
+                "linked={} pulled_notes={} pushed_notes={} repaired_keys={} conflicts={}",
                 r.linked,
                 r.notes_pulled,
                 r.notes_pushed,
+                r.keys_repaired,
                 r.conflicts.len()
             )
         })

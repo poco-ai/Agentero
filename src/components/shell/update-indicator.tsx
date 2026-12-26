@@ -87,8 +87,8 @@ export function UpdateIndicator() {
 							"inline-flex h-5 items-center gap-1 rounded-4xl border px-2 text-xs font-medium whitespace-nowrap transition-colors",
 							"[&_svg]:pointer-events-none [&_svg]:size-3",
 							busy
-								? "border-border bg-muted/50 text-muted-foreground"
-								: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400",
+								? "border-(--hairline) bg-muted/50 text-muted-foreground"
+								: "border-success-border bg-success-surface text-success-ink hover:bg-success/18",
 						)}
 						onClick={onInstall}
 					>

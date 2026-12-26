@@ -13,23 +13,21 @@
 	"nav": {
 		"account": "账号与团队",
 		"general": "通用",
-		"activity": "使用情况",
+		"activity": "用量",
 		"appearance": "外观",
 		"agent": "Agent",
 		"translate": "翻译",
 		"layout": "版面解析",
 		"experimental": "实验功能",
-		"doctor": "问题诊断",
 		"keyboard": "快捷键",
 		"remote-access": "移动端访问",
 		"about": "关于",
 		"quickSetup": "快速配置向导",
 		"featureTour": "功能导览",
-		"servers": "服务器",
 		"sync": "同步"
 	},
 	"activity": {
-		"title": "使用情况",
+		"title": "用量",
 		"openFailed": "打不开这篇论文",
 		"thisWeek": "本周",
 		"workflows": "Agent",
@@ -99,8 +97,9 @@
 		"start": "开启移动端访问",
 		"stop": "关闭移动端访问",
 		"qrAlt": "配对二维码",
+		"enlargeQr": "点击放大二维码",
 		"pairing": {
-			"title": "配对 iPhone 或 iPad"
+			"title": "配对手机或平板电脑"
 		},
 		"copyLink": "复制配对链接",
 		"copied": "已复制配对链接",
@@ -146,7 +145,6 @@
 		},
 		"systemNotifications": {
 			"label": "系统通知",
-			"description": "当后台任务或 Agent 回复完成时，如果 Agentero 不在前台，就发送系统通知。",
 			"denied": "未获得系统通知权限。"
 		},
 		"sections": {
@@ -164,14 +162,10 @@
 		},
 		"finder": {
 			"label": "Finder 集成",
-			"description": "在 Finder 文件夹右键菜单中添加“用 Agentero 打开”",
-			"descriptionInstalled": "在 Finder 中右键文件夹即可作为知识库打开",
 			"stale": "Agentero 位置已变化，更新以修复菜单项",
 			"install": "安装",
 			"update": "更新",
 			"uninstall": "移除",
-			"installSuccess": "已安装 Finder 快捷操作",
-			"uninstallSuccess": "已移除 Finder 快捷操作",
 			"installFailed": "无法安装 Finder 快捷操作",
 			"uninstallFailed": "无法移除 Finder 快捷操作"
 		},
@@ -328,7 +322,18 @@
 				"pku": "北大中文核心",
 				"ccf": "CCF",
 				"fms": "FMS",
-				"utd24": "UTD24"
+				"utd24": "UTD24",
+				"sciup": "中科院升级版",
+				"sciupsmall": "中科院小类",
+				"sciuptop": "中科院 Top",
+				"scibase": "中科院基础版",
+				"sciwarn": "中科院预警",
+				"ahci": "A&HCI",
+				"esci": "ESCI",
+				"cscd": "CSCD",
+				"ft50": "FT50",
+				"ajg": "AJG",
+				"abdc": "ABDC"
 			}
 		},
 		"connector": {
@@ -422,10 +427,6 @@
 			"horizontal": "横向",
 			"paginated": "逐页切换"
 		},
-		"pdfVimKeys": {
-			"label": "启用 PDF Vim 按键（j/k/h/l）",
-			"requiresVimMode": "需要先开启 Vim 模式"
-		},
 		"pdfSpreadMode": {
 			"label": "PDF 页面版式",
 			"none": "单页",
@@ -498,61 +499,6 @@
 	},
 	"agent": {
 		"title": "Agent",
-		"harness": {
-			"section": "Agentero",
-			"builtinBadge": "内置",
-			"providerLabel": "模型来源",
-			"modelLabel": "模型",
-			"modelAutoPlaceholder": "留空使用默认模型",
-			"keyLabel": "API Key",
-			"keyPlaceholder": "粘贴 API Key",
-			"baseUrlLabel": "接口地址",
-			"save": "保存",
-			"refreshCredits": "刷新账号凭证",
-			"refreshModels": "刷新模型列表",
-			"statusCreditsReady": "账号额度可用",
-			"statusCreditsUnavailable": "额度凭证同步失败，点右侧刷新重试",
-			"statusSignInRequired": "请先登录账号",
-			"statusReady": "已就绪",
-			"statusLocalReady": "本地服务",
-			"statusMissingKey": "请填写 API Key",
-			"customEndpointToggle": "自定义接口地址（中转站 / 代理）",
-			"categories": {
-				"cloud": "Agentero 云端",
-				"international": "国际供应商",
-				"china": "国内供应商",
-				"local": "本地模型",
-				"custom": "自定义供应商"
-			},
-			"addCustomProvider": "自定义",
-			"customProviderTitle": "添加自定义供应商",
-			"customNameLabel": "供应商名称",
-			"customNamePlaceholder": "例如：实验室中转、OneAPI",
-			"protocolLabel": "接口协议",
-			"protocols": {
-				"openaiChat": "OpenAI 兼容（Chat）",
-				"openaiResponses": "OpenAI Responses",
-				"anthropic": "Anthropic（Messages）",
-				"gemini": "Google Gemini"
-			},
-			"customBaseUrlPlaceholder": "https://api.example.com/v1",
-			"customModelPlaceholder": "例如：gpt-4.1、claude-sonnet-4-5",
-			"customKeyPlaceholder": "API Key（本地服务可留空）",
-			"createCustomProvider": "添加",
-			"cancelCustomProvider": "取消",
-			"deleteCustomProvider": "删除此自定义供应商"
-		},
-		"zhihu": {
-			"section": "知乎",
-			"keyLabel": "Access Secret",
-			"placeholder": "粘贴知乎开放平台 Access Secret",
-			"confirm": "保存",
-			"openKeyPage": "打开知乎开放平台个人中心",
-			"probeIdle": "未配置",
-			"probeProbing": "检测中…",
-			"probeOk": "可用",
-			"probeFail": "不可用"
-		},
 		"userAgent": {
 			"section": "中转站兼容",
 			"label": "User-Agent",
@@ -601,14 +547,12 @@
 			"description": "ACP 适配器与 npm 安装的 Agent 依赖 Node.js（安装 Node.js 会一并安装 npm），安装后重试即可。",
 			"unusableTitle": "Node.js 无法运行",
 			"npmUnusableTitle": "npm 无法运行",
-			"unusableDescription": "Agentero 找到了 Node.js，但无法启动它。请在问题诊断中查看错误详情（库路径冲突是常见原因），然后重试。",
-			"diagnostics": "问题诊断"
+			"unusableDescription": "Agentero 找到了 Node.js，但无法启动它。请在终端运行 `agentero doctor` 查看错误详情（库路径冲突是常见原因），然后重试。"
 		},
 		"nodeRequired": "该 Agent 操作需要 Node.js，请先安装 Node.js 再重试。",
-		"nodeUnusable": "该 Agent 操作需要可运行的 Node.js。请在问题诊断中查看错误详情后重试。",
+		"nodeUnusable": "该 Agent 操作需要可运行的 Node.js。请在终端运行 `agentero doctor` 查看错误详情后重试。",
 		"desktopApps": {
 			"section": "本地桌面应用",
-			"hint": "这些桌面应用本身不支持 ACP；Agentero 会用它们自带的 CLI（ChatGPT 的 Codex、WorkBuddy 的 CodeBuddy 等）作为 Agent 接入。",
 			"scanning": "检测中…",
 			"open": "打开 {{name}}",
 			"chatgpt": "ChatGPT",
@@ -647,6 +591,8 @@
 		"updateAgentTitle": "更新 Agent CLI",
 		"openCliAria": "在终端打开 {{name}} CLI",
 		"openCliTitle": "打开终端执行 {{command}}",
+		"openDshConfigTitle": "打开 ACP 配置文件（profiles/acp/cordis.patch.yml）",
+		"openDshConfigFailed": "无法打开 Dsh 的 ACP 配置文件。",
 		"updateSuccess": "已更新 {{name}}",
 		"lifecycleWaiting": "正在等待安装器…",
 		"lifecycleInstalling": "正在运行安装器…",
@@ -680,9 +626,6 @@
 			"auto": {
 				"label": "自动批准"
 			}
-		},
-		"autoPaperReader": {
-			"label": "入库后自动精读"
 		},
 		"responseLanguage": {
 			"label": "回答语言",
@@ -734,16 +677,6 @@
 		"personalPrompt": {
 			"label": "个人偏好提示词",
 			"placeholder": "例如：优先简洁要点列表；始终保留 [[双链]]；引用知识库路径。"
-		},
-		"composerQuickActions": {
-			"section": "输入框与快捷操作",
-			"showBarLabel": "显示快捷操作栏",
-			"showBarDescription": "在对话输入框下方显示固定的快捷操作。",
-			"manageLabel": "快捷操作与 + 菜单",
-			"summaryNone": "暂无快捷操作 · {{visible}}/{{total}} 项 + 菜单",
-			"summaryOne": "1 项快捷操作 · {{visible}}/{{total}} 项 + 菜单",
-			"summaryMany": "{{count}} 项快捷操作 · {{visible}}/{{total}} 项 + 菜单",
-			"manageButton": "管理…"
 		},
 		"pdfAsk": {
 			"section": "PDF 划词提问",
@@ -832,12 +765,6 @@
 		"autoSelection": {
 			"label": "PDF 划词后自动翻译"
 		},
-		"reader": {
-			"section": "双语阅读",
-			"color": "译文背景色",
-			"auto": "跟随纸色",
-			"reset": "恢复默认"
-		},
 		"alwaysShowCard": {
 			"label": "始终显示翻译卡片"
 		},
@@ -874,7 +801,7 @@
 				"placeholder": ""
 			},
 			"baseUrl": {
-				"label": "Base URL（可选）",
+				"label": "Base URL",
 				"presetsAria": "Base URL 预设",
 				"presets": {
 					"openai": "OpenAI",
@@ -953,6 +880,19 @@
 			"llamaparse": "LlamaParse",
 			"openaiCompatible": "OpenAI 兼容"
 		},
+		"remoteConcurrency": {
+			"label": "远程解析并发数",
+			"help": "版面和正文使用 Paddle、MinerU 或 LlamaParse 时共用此上限（1–5，默认 5）。遇到限流可调低。",
+			"value": "同时 {{value}} 篇"
+		},
+		"autoFailover": {
+			"label": "版面解析失败时切换备用服务商",
+			"help": "主选远程版面服务不可用时，按顺序各尝试一次其他已填 API Key 的云端服务。文档会发送给备用服务，可能产生额外费用。自建 MinerU 不参与自动切换。"
+		},
+		"bodyAutoFailover": {
+			"label": "正文解析失败时切换备用服务商",
+			"help": "云端正文解析服务不可用时，依次尝试其他已配置的云端解析服务。PDF 会上传至备用服务，可能产生额外费用。自建 MinerU 不参与切换。"
+		},
 		"menusHint": "这里只列出已配置好的服务商。若下拉里找不到 Paddle、MinerU 或 LlamaParse，请先在下方配置并保存，检测可用后即可在这里选择。",
 		"providerConfig": {
 			"section": "服务商配置",
@@ -986,7 +926,9 @@
 			},
 			"model": {
 				"label": "模型",
-				"presetsAria": "模型预设"
+				"presetsAria": "模型预设",
+				"refreshAria": "拉取云端可用模型",
+				"refreshEmpty": "接口连通正常，但未返回可用模型列表。"
 			},
 			"tier": {
 				"label": "解析档位",
@@ -1083,54 +1025,28 @@
 		}
 	},
 	"doctor": {
-		"title": "问题诊断",
-		"refresh": "重新运行诊断",
-		"remoteUnavailable": "当前版本仅支持诊断本地知识库。",
-		"openVault": "请打开本地知识库后运行诊断。",
-		"sections": {
-			"host": "主机运行环境",
-			"agents": "Agent ACP 连通性",
-			"network": "网络连通性",
-			"vault": "知识库结构",
-			"catalog": "论文目录结构",
-			"wikilinks": "双链",
-			"aliases": "论文别名",
-			"visualMarks": "视觉批注"
-		},
-		"sectionHints": {
-			"host": "检查 ACP Agent 使用的 Node.js 与 npm（路径与版本），仅提示、不阻断。",
-			"agents": "对每个已注册 Agent 重新执行 ACP initialize 检测（不发送提示词），慢速 Agent 可能需要 30 秒。",
-			"network": "按当前代理设置检测论文源与常用站点的连通性。",
-			"vault": "检查顶层 papers/、notes/、.agentero/ 目录是否齐全。",
-			"catalog": "检查 .agentero/catalog.sqlite 是否存在，以及表结构是否与当前应用一致。",
-			"wikilinks": "检查笔记中的本地双链是否可解析（缺失、歧义、无效标题锚点）。",
-			"aliases": "检查论文 NOTES.md 的笔记头部（frontmatter）中是否至少有两个不同的别名。",
-			"visualMarks": "将旧版 Agent 生成的视觉批注升级为新版格式（仅含笔记的批注无需升级）。"
-		},
 		"host": {
-			"toolStatus": {
-				"available": "可用",
-				"missing": "未找到",
-				"unusable": "无法运行"
-			},
 			"install": {
 				"button": "一键安装 Node.js",
 				"installing": "正在安装…",
-				"tooltip": "通过系统包管理器（winget 或 Homebrew）安装 Node.js LTS",
-				"hint": "部分 ACP Agent 需要 PATH 中的 Node.js 与 npm。可通过系统包管理器安装 LTS 版本，安装完成后重新检测。",
 				"noPackageManager": "未找到受支持的系统包管理器，请前往 nodejs.org 手动安装 Node.js，然后重新检测。",
 				"download": "从 nodejs.org 下载",
-				"success": "Node.js 安装完成，请重试安装 Agent。",
-				"hints": {
-					"refresh-source": "请先在终端执行 `winget source reset --force` 再重试——软件包列表已过期或指向了损坏的源。",
-					"needs-elevation": "Windows 拒绝了这次安装。请批准 UAC 提示，或以管理员身份运行 Agentero 后重试。",
-					"network": "下载失败。winget 不使用本应用的代理设置，请检查系统代理或网络后重试。",
-					"reboot-required": "另一个安装正在进行，或已完成的安装需要重启。请重启后再试。",
-					"already-installed": "Node.js 已安装，但当前应用看不到它。请重启 Agentero 让它读取新的 PATH，或从 nodejs.org 重新安装。",
-					"timeout": "安装超时。网络较慢或有被忽略的 UAC 提示都会导致超时——请重试，并留意弹出的权限窗口。",
-					"upgrade-package-manager": "本机的 winget 版本过旧，不支持这次安装。请从 Microsoft Store 更新「应用安装程序」后重试。",
-					"installer-failed": "Node.js 安装程序失败，请查看上方提示中的退出码。"
-				}
+				"success": "Node.js 安装完成，请重试安装 Agent。"
+			}
+		},
+		"backfill": {
+			"title": "论文补齐",
+			"downloadCount": "补源码：{{count}} 篇（联网）",
+			"parseCount": "解析正文：{{count}} 篇（写入 PAPER.md）",
+			"repairCount": "状态修复：{{count}} 篇（本地）",
+			"selection": "已选 {{selected}} / {{total}} 篇",
+			"selectAll": "全选",
+			"later": "稍后",
+			"start": "开始补齐",
+			"queued": "已加入补齐任务：{{count}} 篇",
+			"reasons": {
+				"downloadSource": "补源码 · 联网",
+				"parseBody": "解析正文"
 			}
 		},
 		"network": {
@@ -1156,110 +1072,11 @@
 			"latency": "{{ms}} ms",
 			"proxy": "代理：{{proxy}}"
 		},
-		"agent": {
-			"probing": "正在检测 Agent…",
-			"none": "尚未注册 Agent。",
-			"locationMissing": "未找到",
-			"authLabel": "登录",
-			"authStatus": {
-				"authenticated": "已登录",
-				"unauthenticated": "未登录",
-				"not-applicable": "不适用",
-				"unknown": "未知"
-			},
-			"categories": {
-				"command-missing": "命令缺失",
-				"not-logged-in": "未登录",
-				"timeout": "超时",
-				"spawn-failed": "启动失败",
-				"protocol-failed": "协议失败",
-				"unknown": "未知"
-			},
-			"hints": {
-				"command-missing": "安装对应 CLI（设置 → Agent）或修正 PATH 后重新诊断。",
-				"not-logged-in": "在终端用该 Agent 自带 CLI 登录（如 codex login）后重新诊断。",
-				"timeout": "检查代理/网络设置与 Agent 冷启动耗时。",
-				"spawn-failed": "进程无法启动，检查可执行权限与命令路径。",
-				"protocol-failed": "进程已启动但 ACP 握手失败，请更新 ACP 适配器。",
-				"unknown": "查看上方原始错误信息。"
-			},
-			"login": "登录",
-			"loginAria": "登录 {{name}}",
-			"loginTitle": "打开终端执行 {{command}}"
-		},
-		"visualMarks": {
-			"select": "选择 {{path}}",
-			"apply": "升级 {{count}} 个文件",
-			"applying": "升级中…",
-			"success": "已升级 {{count}} 个视觉批注文件。"
-		},
-		"catalogDuplicates": {
-			"fix": "去重",
-			"success": "已删除 {{removed}} 行重复的论文目录记录，保留 {{kept}} 行。"
-		},
-		"issueCount": "{{count}} 个问题",
-		"repair": {
-			"select": "选择 {{path}}",
-			"titleAlias": "标题别名",
-			"shortAlias": "短别名",
-			"preserved": "保留已有别名：{{aliases}}",
-			"manual": "需要手动检查",
-			"apply": "修复",
-			"ignore": "忽略 {{path}}",
-			"ignoreHint": "忽略该论文的别名检查（写入当前知识库）",
-			"ignoreSelected": "忽略所选",
-			"ignored": "已忽略 {{count}} 篇论文笔记的别名检查。",
-			"ignoredCount": "已忽略 {{count}} 篇",
-			"restore": "恢复",
-			"restoreAll": "全部恢复",
-			"restored": "已恢复 {{count}} 篇论文笔记的别名检查。",
-			"confirmTitle": "重写论文别名？",
-			"confirmDescription": "将一次性更新 {{count}} 篇笔记；已有别名和其他 frontmatter 内容会保留。",
-			"cancel": "取消",
-			"confirm": "应用更改",
-			"applying": "正在应用…",
-			"success": "已更新 {{count}} 篇论文笔记的别名。"
-		},
-		"wikilink": {
-			"probe": "检测",
-			"planning": "正在做轻量检测…",
-			"working": "处理中…",
-			"probeDone": "检测完成：自动建议 {{auto}} 条，需手动处理 {{manual}} 条（共 {{total}} 条）",
-			"agentHint": "拿不准？把下面的提示词交给 Agent，让它先给修改意见。",
-			"agentPromptLabel": "Agent 提示词",
-			"copyPrompt": "复制",
-			"promptCopied": "已复制提示词",
-			"openInAgent": "在 Agent 中打开",
-			"select": "选择 {{source}} 中的修复",
-			"replacement": "替换为",
-			"selectAll": "全选",
-			"deselectAll": "取消全选",
-			"noSuggestions": "没有自动建议，请在笔记中手动改链接。",
-			"confirmTitle": "应用双链修复？",
-			"confirmDescription": "将一次性改写 {{count}} 处链接，只修改选中的链接文字。",
-			"success": "已更新 {{count}} 个文件中的链接。"
-		},
-		"backfill": {
-			"title": "论文补齐",
-			"downloadCount": "补源码：{{count}} 篇（联网）",
-			"parseCount": "解析正文：{{count}} 篇（写入 PAPER.md）",
-			"repairCount": "状态修复：{{count}} 篇（本地）",
-			"hint": "检查缺失的论文源码和正文，确认后才会下载或解析 PDF。",
-			"selection": "已选 {{selected}} / {{total}} 篇",
-			"selectAll": "全选",
-			"later": "稍后",
-			"start": "开始补齐",
-			"check": "检查",
-			"queued": "已加入补齐任务：{{count}} 篇",
-			"reasons": {
-				"downloadSource": "补源码 · 联网",
-				"parseBody": "解析正文"
-			}
-		}
+		"networkTitle": "网络连通性",
+		"networkHint": "按当前代理设置检测论文源与常用站点的连通性。"
 	},
 	"keyboard": {
 		"title": "快捷键",
-		"vimMode": "Vim 模式",
 		"edit": "修改「{{command}}」快捷键",
 		"clear": "取消「{{command}}」快捷键绑定",
 		"clearHint": "取消该快捷键绑定",
@@ -1363,6 +1180,12 @@
 		"secretKey": "Secret Access Key",
 		"pathStyle": "Path-style 寻址",
 		"pathStyleHint": "R2 / MinIO 保持开启；使用 Bucket 子域名时关闭。",
+		"userAgent": "User-Agent",
+		"userAgentHint": "可选。默认留空；部分对象存储网关要求白名单客户端标识（如 rclone/v1.70.0）时填写。",
+		"mirrorUserAgentPlaceholder": "User-Agent（可选，如 rclone/v1.70.0）",
+		"minRequestIntervalMs": "请求间隔（毫秒）",
+		"minRequestIntervalMsHint": "可选的 S3 请求最小间隔（0–60000 毫秒）。默认留空或填 0 不限速；限流网关建议设为 1200。",
+		"minRequestIntervalMsPlaceholder": "0（不限速，如 1200）",
 		"gitRemote": "仓库地址",
 		"gitRemoteHint": "SSH 使用 ssh-agent 中的密钥。HTTPS 不会弹窗：连接前请用 `git credential approve` 或系统凭据助手存好 token。",
 		"gitBranch": "分支",
@@ -1425,6 +1248,7 @@
 		"scopeSource": "LaTeX 源码",
 		"scopeAttachments": "附件",
 		"scopeTranslation": "译文",
+		"scopeImages": "图表与公式切片",
 		"cloudVaults": "云端知识库",
 		"cloudVaultsRefresh": "刷新云端知识库",
 		"cloudVaultsEmpty": "云端还没有知识库。",
@@ -1494,66 +1318,5 @@
 		"noCitations": "请先插入引文，再添加参考文献。",
 		"permission": "请在 macOS 系统设置 → 隐私与安全性 → 自动化中，允许 Agentero 控制 Microsoft Word。",
 		"failed": "Word 集成失败：{{detail}}"
-	},
-	"servers": {
-		"title": "服务器",
-		"refresh": "刷新状态",
-		"connected": "在线",
-		"hint": "配置本地与 SSH 服务器（短别名、数据集路径、工作目录与环境激活命令）。远程服务器无需安装任何程序。",
-		"nodes": {
-			"title": "服务器列表",
-			"empty": "还没有配置服务器",
-			"remove": "移除"
-		},
-		"machines": {
-			"id": "短别名（供 Agent 识别）",
-			"label": "显示名称",
-			"sshHost": "SSH 主机 / 别名",
-			"defaultWorkdir": "默认工作目录",
-			"envCmd": "环境激活命令",
-			"tags": "标签（逗号分隔）",
-			"datasets": "本机已有数据集",
-			"note": "给 Agent 的使用规则",
-			"notePlaceholder": "例如：主力 4x A100 训练机，无外网，大实验用这台。",
-			"color": "标识颜色",
-			"local": "本机",
-			"edit": "编辑服务器",
-			"save": "保存",
-			"cancel": "取消",
-			"saved": "服务器配置已保存",
-			"import": "添加",
-			"added": "已添加"
-		},
-		"status": {
-			"offline": "离线"
-		},
-		"hosts": {
-			"title": "SSH 主机（~/.ssh/config）",
-			"empty": "~/.ssh/config 里没有可用的主机。"
-		},
-		"add": {
-			"title": "添加服务器"
-		},
-		"probe": {
-			"run": "刷新状态"
-		},
-		"ssh": {
-			"user": "用户名",
-			"port": "端口（默认 22）",
-			"identity": "私钥路径（可选）",
-			"jump": "跳板机（可选）",
-			"hostPlaceholder": "user@host 或 ~/.ssh/config 别名"
-		},
-		"snapshot": {
-			"title": "资源占用",
-			"load": "CPU 负载 {{value}}",
-			"memory": "内存 {{used}}/{{total}} GB",
-			"disk": "磁盘剩余 {{free}} GB",
-			"users": "{{count}} 人登录",
-			"noGpu": "无 GPU",
-			"gpuMem": "{{used}}/{{total}} GB",
-			"gpuProc": "{{user}} · {{mem}} GB",
-			"cores": "{{count}} 核"
-		}
 	}
 }

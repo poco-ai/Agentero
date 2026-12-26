@@ -2,7 +2,7 @@ import {
 	ChevronLeft,
 	ChevronRight,
 	Compass,
-	Loader2,
+	LoaderCircle,
 	PanelRight,
 	RefreshCw,
 	Square,
@@ -111,7 +111,7 @@ export function SimilarityGraphView({
 		return (
 			<div className={muted}>
 				{pending ? (
-					<Loader2 className="motion-safe:animate-spin" />
+					<LoaderCircle className="motion-safe:animate-spin" aria-hidden />
 				) : (
 					<Button variant="outline" onClick={() => void run("load")}>
 						{t("retry")}
@@ -210,7 +210,10 @@ export function SimilarityGraphView({
 								aria-label={t("cancel")}
 								onClick={stop}
 							>
-								<Loader2 className="motion-safe:animate-spin" />
+								<LoaderCircle
+									className="motion-safe:animate-spin"
+									aria-hidden
+								/>
 								{progress || ""}
 								{progress ? "%" : t("updating")}
 								<Square />

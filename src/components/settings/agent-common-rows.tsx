@@ -1,4 +1,4 @@
-import { ChevronDown, Loader2, LogOut } from "lucide-react";
+import { ChevronDown, LoaderCircle, LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ProbeDot } from "@/components/settings/provider-card";
@@ -236,7 +236,7 @@ export function InstitutionProxyRow({
 												onSelect={() => onPresetSelect(preset)}
 											>
 												<span className="text-xs">{preset.label}</span>
-												<span className="font-mono text-[10px] text-muted-foreground">
+												<span className="font-mono text-micro text-muted-foreground">
 													{preset.prefix}
 												</span>
 											</DropdownMenuItem>
@@ -292,7 +292,7 @@ export function InstitutionProxyRow({
 									<Button
 										type="button"
 										variant="ghost"
-										size="icon-xs"
+										size="icon-sm"
 										disabled={
 											!isTauri() ||
 											clearingLogin ||
@@ -302,7 +302,7 @@ export function InstitutionProxyRow({
 										onClick={onClearLogin}
 									>
 										{clearingLogin ? (
-											<Loader2 className="animate-spin" />
+											<LoaderCircle className="animate-spin" />
 										) : (
 											<LogOut />
 										)}
@@ -321,7 +321,7 @@ export function InstitutionProxyRow({
 }
 
 /**
- * Shared app-level agent prefs: permission mode, auto paper-reader, response language.
+ * Shared app-level agent prefs: permission mode and response language.
  * Id suffixes keep local vs remote panes unique when both could mount.
  */
 export function AgentCommonRows({
@@ -336,7 +336,6 @@ export function AgentCommonRows({
 }) {
 	const { t } = useTranslation("settings");
 	const permId = `agent-perm${idSuffix}`;
-	const autoId = `agent-auto-paper-reader${idSuffix}`;
 	const langId = `agent-response-language${idSuffix}`;
 
 	return (
@@ -363,13 +362,6 @@ export function AgentCommonRows({
 						</SelectItem>
 					</SelectContent>
 				</Select>
-			</SettingsRow>
-			<SettingsRow label={t("agent.autoPaperReader.label")} htmlFor={autoId}>
-				<Switch
-					id={autoId}
-					checked={settings.autoPaperReader}
-					onCheckedChange={(v) => patch({ autoPaperReader: v })}
-				/>
 			</SettingsRow>
 			<SettingsRow label={t("agent.responseLanguage.label")} htmlFor={langId}>
 				<Select

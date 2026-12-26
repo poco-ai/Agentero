@@ -143,7 +143,7 @@ pub struct PaperSetIsReadArgs {
     pub is_read: bool,
 }
 
-/// Update catalog `is_read` after paper-reader workflow completes (or reset).
+/// Set the shared paper read mark without changing PDF reading progress.
 #[tauri::command]
 pub async fn paper_set_is_read(
     app: AppHandle,
@@ -737,32 +737,6 @@ pub async fn paper_reading_progress_set(
     .await
 }
 
-#[derive(Debug, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct PaperReadingFinishedSetArgs {
-    pub vault_path: String,
-    /// Vault-relative paper folder path.
-    pub path: String,
-    pub finished: bool,
-}
-
-/// Mark a paper finished (or back to unfinished); pages read are kept.
-#[tauri::command]
-pub async fn paper_reading_finished_set(
-    args: PaperReadingFinishedSetArgs,
-) -> Result<ReadingProgress, CommandError> {
-    run_blocking(move || {
-        let vault = try_vault!(&args.vault_path);
-        match service::normalize_paper_path(&args.path)
-            .and_then(|path| reading_progress::set_reading_finished(&vault, &path, args.finished))
-        {
-            Ok(progress) => Ok(progress),
-            Err(e) => Err(CommandError::from(e)),
-        }
-    })
-    .await
-}
-
 pub use super::service::{PaperMoveArgs, PaperMoveResult};
 pub use agentero_core::features::paper::catalog::copy_paper::PaperCopyResult;
 
@@ -928,6 +902,27 @@ pub async fn catalog_list_properties(
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct CatalogListExtraFieldsArgs {
+    pub vault_path: String,
+}
+
+/// List extractable single-line `Key: Value` fields found in papers' `extra` text.
+#[tauri::command]
+pub async fn catalog_list_extra_fields(
+    args: CatalogListExtraFieldsArgs,
+) -> Result<Vec<properties::ExtraFieldSummary>, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        match properties::list_extra_fields(&vault) {
+            Ok(v) => Ok(v),
+            Err(e) => Err(CommandError::from(e)),
+        }
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct CatalogCreatePropertyArgs {
     pub vault_path: String,
     pub name: String,
@@ -936,26 +931,34 @@ pub struct CatalogCreatePropertyArgs {
     pub property_type: Option<String>,
     #[serde(default)]
     pub options: Vec<properties::PropertyOption>,
+    /// Optional Extra key to copy once into existing papers (text properties only).
+    #[serde(default)]
+    pub import_extra_key: Option<String>,
 }
 
 #[tauri::command]
 pub async fn catalog_create_property(
     window: tauri::WebviewWindow,
     args: CatalogCreatePropertyArgs,
-) -> Result<properties::CustomProperty, CommandError> {
-    mutate_properties(
-        window,
-        args.vault_path,
-        CatalogChangeKind::Properties,
-        move |vault| {
-            properties::create_property(
-                vault,
-                &args.name,
-                args.property_type.as_deref().unwrap_or("select"),
-                args.options,
-            )
-        },
-    )
+) -> Result<properties::CreatePropertyResult, CommandError> {
+    let has_import = args
+        .import_extra_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty());
+    let change_kind = if has_import {
+        CatalogChangeKind::PropertiesAndPapers
+    } else {
+        CatalogChangeKind::Properties
+    };
+    mutate_properties(window, args.vault_path, change_kind, move |vault| {
+        properties::create_property_with_extra(
+            vault,
+            &args.name,
+            args.property_type.as_deref().unwrap_or("select"),
+            args.options,
+            args.import_extra_key.as_deref(),
+        )
+    })
     .await
 }
 

@@ -4,7 +4,7 @@ import {
 	Calendar,
 	Check,
 	CheckSquare,
-	Code2,
+	CodeXml,
 	List,
 	Plus,
 	Trash2,
@@ -226,7 +226,7 @@ export function FrontmatterPanel({
 									});
 								}}
 							>
-								<Code2 className="size-3.5" aria-hidden />
+								<CodeXml className="size-3.5" aria-hidden />
 							</button>
 						</TooltipTrigger>
 						<TooltipContent side="bottom">

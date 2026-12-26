@@ -170,13 +170,6 @@ pub async fn agent_probe(
         Ok(d) => d,
         Err(e) => return Err(CommandError::from(e)),
     };
-    // Built-in agents have no ACP process to probe; report them ready.
-    if crate::features::agent::models::is_builtin_template(&desc.template) {
-        let result = crate::features::agent::models::builtin_probe_result(&desc);
-        let _ = registry.apply_probe_result(&id, &result);
-        emit_registry_changed(&TauriAgentHost::new(app));
-        return Ok(result);
-    }
     if !desc.available {
         let result = ProbeResult {
             agent_id: id.clone(),

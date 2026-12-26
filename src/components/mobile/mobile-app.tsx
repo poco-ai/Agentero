@@ -1,6 +1,7 @@
-import { ChevronLeft, QrCode, RotateCw, ShieldAlert } from "lucide-react";
+import { ChevronLeft, QrCode, RefreshCw, ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAndroidBackSync } from "@/components/mobile/hooks/use-android-back-sync";
 import { useBridgeStatus } from "@/components/mobile/hooks/use-bridge-status";
 import { useMobileAgents } from "@/components/mobile/hooks/use-mobile-agents";
 import { useMobilePapers } from "@/components/mobile/hooks/use-mobile-papers";
@@ -27,15 +28,18 @@ import { MobileReaderPage } from "@/components/mobile/mobile-reader-page";
 import { MobileSidebar } from "@/components/mobile/mobile-sidebar";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
+import { OVERLAY_PRIORITY } from "@/lib/shell/overlay-stack";
 import type { AgentDraft } from "./agent-draft";
 import { clearMobileAgentStorage } from "./agent-storage";
 import { MobileInbox } from "./mobile-inbox";
 import { clearOfflineLibrary } from "./offline-library";
 
 export default function MobileApp() {
+	useAndroidBackSync();
 	const nativeSafeArea = isTauri() && /Android/.test(navigator.userAgent);
 	return (
 		<div
@@ -185,6 +189,21 @@ function MobileAppContent({
 	}, []);
 
 	const inReader = tab === "library" && selectedPaper !== null;
+	useOverlayRegistration(
+		"mobile-library-search",
+		tab === "library" && !inReader && Boolean(libraryQuery),
+		() => setLibraryQuery(""),
+		{ priority: OVERLAY_PRIORITY.rootState },
+	);
+	useOverlayRegistration(
+		"mobile-tab-agent",
+		tab === "agent",
+		() => setTab("library"),
+		{ priority: OVERLAY_PRIORITY.tab },
+	);
+	useOverlayRegistration("mobile-reader", inReader, closeReader, {
+		priority: OVERLAY_PRIORITY.page,
+	});
 	const canWrite = status.canWrite !== false;
 	const canAgent = status.canAgent !== false;
 	const showMenu = () => setSidebarOpen(true);
@@ -199,7 +218,7 @@ function MobileAppContent({
 			disabled={resuming}
 			onClick={resume}
 		>
-			<RotateCw
+			<RefreshCw
 				className={resuming ? "size-4 motion-safe:animate-spin" : "size-4"}
 			/>
 			{t(
@@ -340,6 +359,7 @@ function MobileAppContent({
 					<EdgeSwipeBack
 						key={selectedPaper.id}
 						active={inReader}
+						swipeEnabled={wide || readerMode !== "notes"}
 						onBack={closeReader}
 					>
 						<MobileHeader
@@ -367,6 +387,7 @@ function MobileAppContent({
 						{inReader && connectionNotice}
 						<div className="min-h-0 flex-1">
 							<MobileReaderPage
+								active={inReader}
 								canWrite={canWrite}
 								canAgent={canAgent}
 								paper={selectedPaper}

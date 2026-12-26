@@ -6,7 +6,7 @@
 
 import { createStore } from "zustand/vanilla";
 import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
-import { setPaperTags } from "@/lib/paper/api";
+import { setPaperIsRead, setPaperTags } from "@/lib/paper/api";
 import {
 	invalidateCatalogRefresh,
 	refreshCatalog,
@@ -247,6 +247,26 @@ async function reloadLibrary(mode: "list" | "rescan"): Promise<void> {
 
 export function refreshLibrary(): Promise<void> {
 	return reloadLibrary("list");
+}
+
+/** Set the shared read mark and immediately project it onto the open library. */
+export async function setLibraryPaperIsRead(
+	vaultPath: string,
+	path: string,
+	isRead: boolean,
+): Promise<void> {
+	const session = currentVaultSession();
+	const updated = await setPaperIsRead(vaultPath, path, isRead);
+	if (!session.isActive() || !matchesVault(getVaultPath(), vaultPath)) return;
+	setLibraryPapers((prev) =>
+		prev.map((row) =>
+			row.id === updated.id &&
+			sameRelPaperPath(row.path, updated.path) &&
+			row.updated_at <= updated.updated_at
+				? { ...row, is_read: updated.is_read, updated_at: updated.updated_at }
+				: row,
+		),
+	);
 }
 
 /**

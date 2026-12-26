@@ -115,14 +115,7 @@ impl ResearchServer {
             return op.checked_output(json!({"items":items}));
         }
         let requested_vault = args["vault"].as_str();
-        let vault = if matches!(
-            op.id,
-            ToolId::PaperDiscover
-                | ToolId::MachineList
-                | ToolId::MachineProbe
-                | ToolId::MachineExec
-        ) && requested_vault.is_none()
-        {
+        let vault = if matches!(op.id, ToolId::PaperDiscover) && requested_vault.is_none() {
             self.controller.local_vault().unwrap_or_default()
         } else {
             resolve_id(&self.controller, requested_vault)?
@@ -217,7 +210,23 @@ impl ServerHandler for ResearchServer {
             )
             .await;
         match result {
-            Ok(value) => Ok(CallToolResult::structured(value).into()),
+            Ok(mut value) => {
+                if req.name == "paper_render" {
+                    let b64 = value
+                        .as_object_mut()
+                        .and_then(|obj| obj.remove("data_base64"))
+                        .and_then(|v| v.as_str().map(str::to_owned));
+                    let mut tool_result = CallToolResult::structured(value);
+                    if let Some(data) = b64 {
+                        tool_result
+                            .content
+                            .push(ContentBlock::image(data, "image/png"));
+                    }
+                    Ok(tool_result.into())
+                } else {
+                    Ok(CallToolResult::structured(value).into())
+                }
+            }
             Err(error) if matches!(error.code(), "unknown_tool" | "usage") => Err(
                 McpError::invalid_params(error.to_string(), error.details().cloned()),
             ),

@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::features::paper::util::str_field;
 use crate::features::scholar_api::client;
-use crate::features::scholar_api::identifiers::strip_arxiv_version;
+use crate::features::scholar_api::identifiers::{extract_arxiv_id, strip_arxiv_version};
 use crate::features::scholar_api::traits::{AcademicApi, BibliographySource};
 use crate::features::scholar_api::{
     ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls,
@@ -226,8 +226,8 @@ pub(crate) fn map_zotero_item(item: &Value) -> Option<ApiPaper> {
     let url = str_field(item, "url");
 
     let arxiv_id = extract_arxiv_from_extra(extra.as_deref())
-        .or_else(|| normalize_arxiv_field(str_field(item, "archiveID").as_deref()))
-        .or_else(|| normalize_arxiv_field(str_field(item, "archiveLocation").as_deref()))
+        .or_else(|| extract_arxiv_from_field(item, "archiveID"))
+        .or_else(|| extract_arxiv_from_field(item, "archiveLocation"))
         .or_else(|| url.as_deref().and_then(extract_arxiv_from_url))
         .or_else(|| doi.as_deref().and_then(extract_arxiv_from_doi));
 
@@ -289,13 +289,12 @@ pub(crate) fn map_zotero_item(item: &Value) -> Option<ApiPaper> {
     })
 }
 
-fn normalize_arxiv_field(s: Option<&str>) -> Option<String> {
-    let s = s?;
-    let out = strip_arxiv_version(s);
-    if out.is_empty() {
-        return None;
-    }
-    Some(out)
+/// arXiv id held in a free-text Zotero field, if it is one. Add-ons reuse
+/// Archive Location for citation counts (`13 citation(s)`) and Archive ID
+/// holds NBER / SSRN numbers, so each source is validated on its own: an
+/// unvalidated value would stop the chain before the URL or DOI is tried.
+fn extract_arxiv_from_field(item: &Value, key: &str) -> Option<String> {
+    str_field(item, key).as_deref().and_then(extract_arxiv_id)
 }
 
 fn extract_arxiv_from_url(url: &str) -> Option<String> {
@@ -326,11 +325,11 @@ fn extract_arxiv_from_extra(extra: Option<&str>) -> Option<String> {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("arXiv:") {
             let token = rest.split_whitespace().next()?.trim();
-            return Some(strip_arxiv_version(token));
+            return extract_arxiv_id(token);
         }
         if line.to_ascii_lowercase().starts_with("arxiv:") {
             let token = line.split_once(':')?.1.split_whitespace().next()?.trim();
-            return Some(strip_arxiv_version(token));
+            return extract_arxiv_id(token);
         }
     }
     None

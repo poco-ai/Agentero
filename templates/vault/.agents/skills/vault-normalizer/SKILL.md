@@ -1,6 +1,6 @@
 ---
 name: vault-normalizer
-version: 4
+version: 6
 description: Normalize an existing research directory into an Agentero vault layout. Use when reorganizing files, papers, notes, PDFs, TeX sources, marks, assets, attachments, or legacy Zotero/Obsidian-style folders to match Agentero directory and catalog conventions.
 ---
 
@@ -34,6 +34,7 @@ agentero-vault/
 │   │   ├── PAPER.md        # optional derived readable body
 │   │   ├── marks/          # optional JSON highlights / asks / translations
 │   │   ├── source/         # optional original TeX / e-print
+│   │   ├── images/         # derived layout crops (figures/, tables/, algorithms/, formulas/) and body-parse images
 │   │   ├── assets/         # optional note images or derived figures
 │   │   └── attachments/    # optional extras: supplement PDFs, slides, code repos
 │   └── <topic>/.../<paper-id-or-citekey>/
@@ -56,6 +57,7 @@ agentero-vault/
 - Catalog identity is the Vault-relative paper folder path, e.g. `papers/nlp/transformers/1706.03762`, not just the leaf directory name.
 - Local PDFs for a paper should live at the paper folder root, not inside `source/`. Extra PDFs (supplement, slides, reviews) belong in `{paper}/attachments/`, not the paper root.
 - TeX, arXiv e-print contents, and original source archives belong in `{paper}/source/`. Do not put user extras there.
+- Layout-extracted region PNGs live under `{paper}/images/{figures,tables,algorithms,formulas}/` and body-parse images live at `{paper}/images/`; keep them in place rather than moving them into `assets/`.
 - Supporting materials (code repos, datasets, extra PDFs) belong in `{paper}/attachments/`. Create that directory only when adding files; do not create empty `attachments/` folders. `attachments/` is not a paper-identity marker.
 - User notes about one paper belong in `{paper}/NOTES.md`.
 - For new organization, prefer `notes/` for concept notes and cross-paper notes, and `plans/` for research plans, TODOs, and drafts; do not force-move existing folders that already work for the user.
@@ -72,7 +74,7 @@ agentero-vault/
 2. Inventory the existing directory:
    - Identify PDFs, paper folders, TeX/source folders, Markdown notes, images/assets, BibTeX files, exported `PAPERS.md`, Zotero exports, and loose attachments.
    - Separate user-authored files from generated files.
-   - Use `vault check --area links --json` when available. Record the baseline. Use `--under PATH` to limit the check to a staged subset.
+   - Record unresolved links in the staged files before moving them.
 3. Propose a migration table before editing:
    - Current path → target Vault-relative path
    - Operation: keep, copy, move, merge, import, or ignore

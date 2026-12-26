@@ -1,6 +1,6 @@
 "use client";
 
-import { FileCode2, FileImage, FileText, Loader2 } from "lucide-react";
+import { FileCode2, FileImage, FileText, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -175,7 +175,7 @@ export function MarkdownExportDialog({
 					>
 						{busy ? (
 							<>
-								<Loader2 className="size-4 animate-spin" aria-hidden />
+								<LoaderCircle className="size-4 animate-spin" aria-hidden />
 								{t("export.exporting")}
 							</>
 						) : (

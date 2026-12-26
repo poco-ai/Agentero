@@ -7,7 +7,7 @@
  * `references/`, `scripts/`, and `assets/` stay out of the tree.
  */
 
-import { joinPath, toVaultRelative } from "@/lib/core/path";
+import { joinPath, normalizePath, toVaultRelative } from "@/lib/core/path";
 import { compareNaturalName } from "@/lib/core/sort";
 import { normalizePathKey } from "@/lib/vault/path";
 import type { FileNode } from "@/lib/vault/types";
@@ -45,6 +45,19 @@ export function isVaultSkillDirectory(
 
 function isRootAgentsMd(rel: string): boolean {
 	return /^agents\.md$/i.test(rel);
+}
+
+/** Vault-root `AGENTS.md` or any file under vault-root `.agents/`. */
+export function isVaultAgentFile(
+	vaultPath: string | null | undefined,
+	path: string | null | undefined,
+): boolean {
+	if (!vaultPath || !path) return false;
+	const root = normalizePath(vaultPath).toLowerCase();
+	const abs = normalizePath(path).toLowerCase();
+	if (!root || !abs.startsWith(`${root}/`)) return false;
+	const rel = abs.slice(root.length + 1);
+	return isRootAgentsMd(rel) || rel.startsWith(".agents/");
 }
 
 function isSkillMarkdownName(name: string): boolean {

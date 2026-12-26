@@ -4,8 +4,6 @@
 	"unbound": "未绑定",
 	"invalid": "请使用「修饰键 + 按键」组合，或功能键（F1–F24）。",
 	"conflict": "已被「{{command}}」使用。",
-	"hintModeEnabled": "启用按键提示（F）",
-	"requiresVimMode": "需要先开启 Vim 模式",
 	"groups": {
 		"app": "应用",
 		"vault": "知识库",

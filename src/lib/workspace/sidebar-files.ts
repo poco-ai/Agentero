@@ -10,7 +10,6 @@ import {
 import { canonicalPaperPdfPath, findLocalPdfPath } from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { callCommand } from "@/lib/platform/ipc";
-import { isResearchTablePath } from "@/lib/research-table/model";
 import { fuzzyScore } from "@/lib/shell/commands/match";
 import { readVaultBytes, readVaultFile } from "@/lib/vault/fs";
 import { isPaperDirectory, paperDirFromPath } from "@/lib/vault/paper-folders";
@@ -41,7 +40,7 @@ export type SidebarFileTarget = {
 } & (
 	| { kind: "pdf"; pane: "translation"; sourceViewId: string }
 	| {
-			kind: "pdf" | "notes" | "html" | "image" | "text" | "research-table";
+			kind: "pdf" | "notes" | "html" | "image" | "text";
 			pane?: undefined;
 	  }
 );
@@ -102,8 +101,6 @@ export function sidebarFileTarget(
 	if (isHtmlPath(vaultRelPath)) return { kind: "html", vaultRelPath };
 	if (isMarkdownPath(vaultRelPath)) return { kind: "notes", vaultRelPath };
 	if (isImagePath(vaultRelPath)) return { kind: "image", vaultRelPath };
-	if (isResearchTablePath(vaultRelPath))
-		return { kind: "research-table", vaultRelPath };
 	if (isTextOpenable(vaultRelPath)) return { kind: "text", vaultRelPath };
 	return null;
 }
@@ -362,14 +359,8 @@ export async function sidebarPaperPdf(
 export async function sidebarPdfPageCount(
 	content: ArrayBuffer,
 ): Promise<number> {
-	const { withBackgroundPdfDocument } = await import(
-		"@/lib/pdf/background-engine"
-	);
-	return withBackgroundPdfDocument(
-		{ id: crypto.randomUUID(), content: content.slice(0) },
-		undefined,
-		async (_engine, document) => document.pageCount,
-	);
+	const { pdfPageCountFromBytes } = await import("@/lib/pdf/background-engine");
+	return pdfPageCountFromBytes(content);
 }
 
 export async function restoreSidebarFile(
@@ -439,7 +430,6 @@ export async function readSidebarFile(
 			return { imageBytes: await readVaultBytes(path) };
 		}
 		case "text":
-		case "research-table":
 			return { text: await readVaultFile(path) };
 		case "pdf": {
 			const bytes = await readVaultBytes(path);

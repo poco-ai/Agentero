@@ -1,13 +1,6 @@
 import { notePaperFocus, track } from "@/lib/activity";
 import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
-import {
-	campaignIdFromDiskPath,
-	campaignVirtualPath,
-	EXPERIMENTS_VIRTUAL_PATH,
-	isAnyLabVirtualPath,
-	isExperimentsRoot,
-} from "@/lib/experiments/path";
 import { lifecycle } from "@/lib/lifecycle";
 import {
 	isPaperDirectory,
@@ -40,7 +33,7 @@ import { loadSettings } from "@/lib/settings";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import { setLayoutMode, uiStore } from "@/lib/shell/ui-store";
-import { type FileNode, joinVaultPath, vaultPathExists } from "@/lib/vault";
+import { type FileNode, joinVaultPath } from "@/lib/vault";
 import {
 	isVaultAgentRoot,
 	isVaultSkillDirectory,
@@ -181,7 +174,6 @@ function readingPathForTab(tab: DocTab | null): string | null {
 		isLibraryVirtualPath(tab.path) ||
 		isTrashVirtualPath(tab.path) ||
 		isZenVirtualPath(tab.path) ||
-		isAnyLabVirtualPath(tab.path) ||
 		isRemoteArxivPath(tab.path) ||
 		isPlazaVirtualPath(tab.path)
 	) {
@@ -942,19 +934,6 @@ export function selectTrash(): void {
 	openTab(TRASH_VIRTUAL_PATH);
 }
 
-/** Sidebar root `experiments/`: the board surface, not the mirror folder. */
-export function selectExperiments(): void {
-	setTreeSelectedPath(EXPERIMENTS_VIRTUAL_PATH);
-	openTab(EXPERIMENTS_VIRTUAL_PATH);
-}
-
-/** Open one Campaign workbench tab. */
-export function selectCampaign(campaignId: string): void {
-	const vpath = campaignVirtualPath(campaignId);
-	setTreeSelectedPath(vpath);
-	openTab(vpath);
-}
-
 /** Open one Plaza source panel (from its tree child row). */
 export function openPlazaSource(source: PlazaSource): void {
 	if (!loadSettings().plazaEnabled) return;
@@ -1070,25 +1049,6 @@ export function selectFileNode(node: FileNode): void {
 	if (vault && isVaultAgentRoot(vault, node.path)) {
 		setTreeSelectedPath(node.path);
 		return;
-	}
-	if (vault && isExperimentsRoot(vault, node.path)) {
-		selectExperiments();
-		return;
-	}
-	if (vault && node.kind === "directory") {
-		const campaignId = campaignIdFromDiskPath(vault, node.path);
-		if (campaignId) {
-			// Only real campaigns (with campaign.json) open the workbench; plain
-			// subfolders under experiments/ stay ordinary folders.
-			void vaultPathExists(joinVaultPath(node.path, "campaign.json")).then(
-				(exists) => {
-					if (vault !== getVaultPath()) return;
-					if (exists) selectCampaign(campaignId);
-					else selectFileNodeNormally(node);
-				},
-			);
-			return;
-		}
 	}
 	if (
 		vault &&

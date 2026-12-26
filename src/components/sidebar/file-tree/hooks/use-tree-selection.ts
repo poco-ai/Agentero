@@ -293,7 +293,11 @@ export function useTreeSelection({
 			}
 			const withinTree =
 				containerRef?.current?.contains(document.activeElement) ?? false;
-			if (withinTree && event.key === "Delete") {
+			if (
+				withinTree &&
+				event.key === "Delete" &&
+				!document.activeElement?.closest("[data-tree-reference]")
+			) {
 				event.preventDefault();
 				runBatchDelete();
 			}

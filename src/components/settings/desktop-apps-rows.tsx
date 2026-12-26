@@ -1,4 +1,4 @@
-import { ArrowUpRight, Ban, Loader2 } from "lucide-react";
+import { ArrowUpRight, Ban, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DesktopAppLogo } from "@/components/agent/desktop-app-logo";
@@ -36,9 +36,6 @@ export function DesktopAppsSection() {
 			<SettingsGroup>
 				<DesktopAppsRows />
 			</SettingsGroup>
-			<p className="mt-2 mb-3 px-0.5 text-muted-foreground text-xs leading-relaxed">
-				{t("agent.desktopApps.hint")}
-			</p>
 		</>
 	);
 }
@@ -89,7 +86,7 @@ function DesktopAppsRows() {
 	if (statuses === null) {
 		return (
 			<div className="flex items-center gap-2 px-3.5 py-4 text-muted-foreground text-xs">
-				<Loader2 className="size-3.5 animate-spin" aria-hidden />
+				<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 				{t("agent.desktopApps.scanning")}
 			</div>
 		);
@@ -158,7 +155,7 @@ function DesktopAppsRows() {
 						<span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
 							{t("agent.desktopApps.bundledCli")}
 							{opening === id ? (
-								<Loader2 className="size-3.5 animate-spin" aria-hidden />
+								<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 							) : (
 								<ArrowUpRight className="size-3.5" aria-hidden />
 							)}

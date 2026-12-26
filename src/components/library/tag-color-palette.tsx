@@ -41,7 +41,7 @@ export function TagColorPalette({
 					>
 						{id == null && (
 							<span
-								className="pointer-events-none absolute top-1/2 -left-1/4 h-px w-[150%] -translate-y-1/2 rotate-45 bg-red-500"
+								className="pointer-events-none absolute top-1/2 -left-1/4 h-px w-[150%] -translate-y-1/2 rotate-45 bg-destructive"
 								aria-hidden
 							/>
 						)}

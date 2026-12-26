@@ -386,7 +386,7 @@ export const FileTree = memo(
 			[effectiveCreateDraft, onStartRename, picker, renameDraft],
 		);
 
-		const { treeScrollRef, rowVirtualizer } = useTreeReveal({
+		const { treeScrollRef, rowVirtualizer, requestReveal } = useTreeReveal({
 			treeSelectedPath,
 			flatRows,
 			expandAncestorsOf: expansion.expandAncestorsOf,
@@ -427,6 +427,9 @@ export const FileTree = memo(
 		const { menuProps, handleContextMenuPath } = useTreeContextMenu({
 			nodes,
 			vaultPath,
+			zoteroCollectionReferences,
+			requestReveal,
+			byPathKey,
 			paperMetaByRelPath,
 			byPath,
 			cutPaths,

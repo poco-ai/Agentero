@@ -21,7 +21,6 @@ import { selectionLineLabel } from "@/lib/agent/selection-line-label";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { basenameOf } from "@/lib/core/path";
 import { cn, truncateToChars } from "@/lib/core/utils";
-import { isFeedMentionPath } from "@/lib/plaza/feed-mention";
 
 export const CHIP_ATTR = "data-composer-chip";
 const MAX_CHIP_TITLE_CHARS = 9;
@@ -863,7 +862,6 @@ export function renderChip(
 		const short = plazaTitle
 			? truncateToChars(plazaTitle, MAX_CHIP_TITLE_CHARS)
 			: basenameOf(part.path) || labelForPath(part.path) || part.path;
-		const feedReference = isFeedMentionPath(part.path);
 		appendIconLabel(
 			chip,
 			createContextPathIcon(
@@ -874,27 +872,23 @@ export function renderChip(
 			),
 			short,
 		);
-		// Feed references open their detail and own a hover card; a tooltip
-		// would sit on top of it.
-		if (!feedReference) {
-			const fullTitle =
-				plazaEntry?.title.trim() ||
-				plazaTitle ||
-				labelForPath(part.path) ||
-				basenameOf(part.path) ||
-				part.path;
-			attachChipTooltip(chip, {
-				icon: { path: part.path, directoryPaths, paperPaths },
-				title: fullTitle,
-				description: plazaEntry
-					? plazaEntry.abstract?.trim() ||
-						plazaEntry.url?.trim() ||
-						plazaEntry.sourceLabel
-					: part.path !== fullTitle
-						? part.path
-						: undefined,
-			});
-		}
+		const fullTitle =
+			plazaEntry?.title.trim() ||
+			plazaTitle ||
+			labelForPath(part.path) ||
+			basenameOf(part.path) ||
+			part.path;
+		attachChipTooltip(chip, {
+			icon: { path: part.path, directoryPaths, paperPaths },
+			title: fullTitle,
+			description: plazaEntry
+				? plazaEntry.abstract?.trim() ||
+					plazaEntry.url?.trim() ||
+					plazaEntry.sourceLabel
+				: part.path !== fullTitle
+					? part.path
+					: undefined,
+		});
 		chip.setAttribute(
 			"aria-label",
 			t("composer.openMention", { title: short }),

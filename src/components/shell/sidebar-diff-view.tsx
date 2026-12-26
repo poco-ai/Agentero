@@ -18,7 +18,7 @@ import {
 	ChevronUp,
 	Code2,
 	Eye,
-	Loader2,
+	LoaderCircle,
 	Undo2,
 } from "lucide-react";
 import {
@@ -134,7 +134,7 @@ function DeletedSnippetChip({
 					onMouseEnter={() => setOpen(true)}
 					onMouseLeave={() => setOpen(false)}
 					className={cn(
-						"mx-0.5 inline-flex items-center rounded bg-red-500/15 px-1 py-0 align-baseline text-[11px] text-red-700 transition-colors hover:bg-red-500/25 dark:bg-red-500/25 dark:text-red-200",
+						"mx-0.5 inline-flex items-center rounded bg-destructive-surface px-1 py-0 align-baseline text-caption text-destructive-ink transition-colors hover:bg-destructive/20",
 						DIFF_STAT_CLASS,
 					)}
 					aria-label={t("reviewDiff.deletedSnippet", { count: charCount })}
@@ -148,12 +148,12 @@ function DeletedSnippetChip({
 				sideOffset={4}
 				onMouseEnter={() => setOpen(true)}
 				onMouseLeave={() => setOpen(false)}
-				className="max-w-sm border-red-500/25 bg-popover p-2.5 text-xs shadow-md"
+				className="max-w-sm border-destructive-border p-2.5 text-xs"
 			>
-				<p className="mb-1 font-medium text-[11px] text-red-600 dark:text-red-400">
+				<p className="mb-1 font-medium text-caption text-destructive-ink">
 					{t("reviewDiff.originalRemoved")}
 				</p>
-				<div className="wrap-break-word whitespace-pre-wrap text-foreground/90 leading-relaxed line-through decoration-red-500/60">
+				<div className="wrap-break-word whitespace-pre-wrap text-foreground/90 leading-relaxed line-through decoration-destructive/60">
 					{children ?? text}
 				</div>
 			</PopoverContent>
@@ -222,7 +222,7 @@ const DIFF_PREVIEW_COMPONENTS = {
 };
 
 const PREVIEW_SURFACE_CLASS =
-	"text-sm leading-7 [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-[15px]";
+	"text-sm leading-7 [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-base";
 
 function keyedSegments(
 	prefix: string,
@@ -368,7 +368,7 @@ function UnifiedLineRow({ line }: { line: DiffLine }) {
 
 	return (
 		<div className="grid grid-cols-[3rem_minmax(0,1fr)] font-mono text-xs leading-6">
-			<span className="select-none bg-background pr-2.5 text-right text-[11px] text-muted-foreground/55 tabular-nums">
+			<span className="select-none bg-background pr-2.5 text-right text-caption text-muted-foreground/55 tabular-nums">
 				{lineNumber ?? ""}
 			</span>
 			<div
@@ -945,7 +945,7 @@ export function SidebarDiffView({
 	if (loading && !diff) {
 		return (
 			<div className="flex h-full items-center justify-center text-muted-foreground text-xs">
-				<Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden />
+				<LoaderCircle className="mr-1.5 size-3.5 animate-spin" aria-hidden />
 			</div>
 		);
 	}
@@ -994,7 +994,7 @@ export function SidebarDiffView({
 				<div className="flex items-center gap-1.5">
 					<span
 						className={cn(
-							"inline-flex size-5 items-center justify-center rounded font-sans font-semibold text-[11px] leading-none",
+							"inline-flex size-5 items-center justify-center rounded font-sans font-semibold text-caption leading-none",
 							statusBadgeTone(diff.status),
 						)}
 					>
@@ -1006,13 +1006,13 @@ export function SidebarDiffView({
 						className="text-xs"
 					/>
 					{isHistoricalSnapshot ? (
-						<span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+						<span className="rounded-full bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
 							{diff.isPending
 								? t("reviewDiff.snapshotBadge")
 								: t("reviewDiff.confirmedBadge")}
 						</span>
 					) : !canMutateLive ? (
-						<span className="rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
+						<span className="rounded-full bg-success-surface px-1.5 py-0.5 text-micro text-success-ink">
 							{t("reviewDiff.confirmedBadge")}
 						</span>
 					) : null}
@@ -1020,7 +1020,7 @@ export function SidebarDiffView({
 
 				<div className="flex items-center gap-1">
 					{isMd ? (
-						<div className="flex items-center rounded-md border border-border/70 bg-background p-0.5">
+						<div className="flex items-center rounded-md border border-(--hairline) bg-background p-0.5">
 							<button
 								type="button"
 								onClick={() => {
@@ -1029,7 +1029,7 @@ export function SidebarDiffView({
 									setHighlightedChangeIndex(null);
 								}}
 								className={cn(
-									"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors",
+									"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption transition-colors",
 									mode === "prose"
 										? "bg-muted font-medium text-foreground"
 										: "text-muted-foreground hover:text-foreground",
@@ -1046,7 +1046,7 @@ export function SidebarDiffView({
 									setHighlightedChangeIndex(null);
 								}}
 								className={cn(
-									"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors",
+									"inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption transition-colors",
 									mode === "unified"
 										? "bg-muted font-medium text-foreground"
 										: "text-muted-foreground hover:text-foreground",
@@ -1069,7 +1069,7 @@ export function SidebarDiffView({
 								onClick={() => void handleRevertFile()}
 								aria-label={t("reviewDiff.revert")}
 								title={t("reviewDiff.revert")}
-								className="text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
+								className="text-muted-foreground hover:text-destructive-ink"
 							>
 								<Undo2 className="size-3.5" aria-hidden />
 							</Button>
@@ -1081,7 +1081,7 @@ export function SidebarDiffView({
 								onClick={() => void handleAcceptFile()}
 								aria-label={t("reviewDiff.accept")}
 								title={t("reviewDiff.accept")}
-								className="text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400"
+								className="text-muted-foreground hover:text-success-ink"
 							>
 								<Check className="size-3.5" aria-hidden />
 							</Button>
@@ -1179,7 +1179,7 @@ export function SidebarDiffView({
 														[item.id]: true,
 													}))
 												}
-												className="flex w-full items-center justify-center gap-1.5 bg-muted/35 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+												className="flex w-full items-center justify-center gap-1.5 bg-muted/35 py-1 text-caption text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
 											>
 												<ChevronsUpDown className="size-3" aria-hidden />
 												<span>
@@ -1204,19 +1204,19 @@ export function SidebarDiffView({
 												isHighlighted && "ring-1 ring-primary/40 ring-inset",
 											)}
 										>
-											<div className="flex items-center justify-between bg-muted/45 px-2.5 py-1 font-mono text-[11px] text-muted-foreground">
+											<div className="flex items-center justify-between bg-muted/45 px-2.5 py-1 font-mono text-caption text-muted-foreground">
 												<span>
 													@@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},
 													{hunk.newCount} @@
 												</span>
 												{canMutateLive ? (
-													<div className="pointer-events-none flex scale-[0.97] items-center gap-0.5 opacity-0 transition-[opacity,transform] duration-150 ease-out focus-within:pointer-events-auto focus-within:scale-100 focus-within:opacity-100 group-hover/diff-block:pointer-events-auto group-hover/diff-block:scale-100 group-hover/diff-block:opacity-100 motion-reduce:transition-none">
+													<div className="pointer-events-none flex scale-[0.97] items-center gap-0.5 opacity-0 transition-[opacity,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-within:pointer-events-auto focus-within:scale-100 focus-within:opacity-100 group-hover/diff-block:pointer-events-auto group-hover/diff-block:scale-100 group-hover/diff-block:opacity-100 motion-reduce:transition-none">
 														<Button
 															type="button"
 															variant="ghost"
 															size="icon-xs"
 															disabled={busy}
-															className="size-6.5 text-muted-foreground hover:text-red-600 dark:hover:text-red-400"
+															className="size-6.5 text-muted-foreground hover:text-destructive-ink"
 															onClick={() => void handleRevertHunk(hunk)}
 															aria-label={t("reviewDiff.revertHunk")}
 															title={t("reviewDiff.revertHunk")}
@@ -1228,7 +1228,7 @@ export function SidebarDiffView({
 															variant="ghost"
 															size="icon-xs"
 															disabled={busy}
-															className="size-6.5 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400"
+															className="size-6.5 text-muted-foreground hover:text-success-ink"
 															onClick={() => void handleAcceptHunk(hunk)}
 															aria-label={t("reviewDiff.acceptHunk")}
 															title={t("reviewDiff.acceptHunk")}
@@ -1255,7 +1255,7 @@ export function SidebarDiffView({
 				)}
 
 				{hasJumpableChanges ? (
-					<div className="absolute right-3 bottom-3 z-10 flex flex-col items-center rounded-full border border-border/80 bg-background/90 p-0.5 shadow-md backdrop-blur-sm">
+					<div className="apple-glass-dock absolute right-3 bottom-3 z-(--z-sticky) flex flex-col items-center rounded-full p-0.5">
 						<button
 							type="button"
 							disabled={jumpTargets.prevIndex === null}
@@ -1267,7 +1267,7 @@ export function SidebarDiffView({
 							<ChevronUp className="size-4" aria-hidden />
 						</button>
 						<span
-							className="min-w-7 select-none px-1 py-0.5 text-center font-medium font-sans text-[10px] text-muted-foreground leading-none tabular-nums"
+							className="min-w-7 select-none px-1 py-0.5 text-center font-medium font-sans text-micro text-muted-foreground leading-none tabular-nums"
 							aria-live="polite"
 						>
 							{activeDisplayIndex}/{changeTargetCount}

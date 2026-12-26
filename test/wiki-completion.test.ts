@@ -489,7 +489,7 @@ describe("wikilink completion grammar", () => {
 		);
 	});
 
-	it("keeps ^ as Wikilink text after [[ while preserving footnote input", () => {
+	it("keeps ^ as plain text after [[ and [ without inserting unmounted footnoteInput", () => {
 		const wikiEditor = createSlateEditor({
 			plugins: [ParagraphPlugin, ...MarkdownKit],
 			value: [{ type: "p", children: [{ text: "[[" }] }],
@@ -503,25 +503,34 @@ describe("wikilink completion grammar", () => {
 			{ type: "p", children: [{ text: "[[^" }] },
 		]);
 
-		const footnoteEditor = createSlateEditor({
+		const bracketEditor = createSlateEditor({
 			plugins: [ParagraphPlugin, ...MarkdownKit],
-			value: [{ type: "p", children: [{ text: "[" }] }],
+			value: [{ type: "p", children: [{ text: "[]" }] }],
 		});
-		footnoteEditor.tf.select({
+		bracketEditor.tf.select({
 			anchor: { path: [0, 0], offset: 1 },
 			focus: { path: [0, 0], offset: 1 },
 		});
-		footnoteEditor.tf.insertText("^");
-		expect(footnoteEditor.children).toMatchObject([
-			{
-				type: "p",
-				children: [
-					{ text: "[" },
-					{ type: "footnoteInput", children: [{ text: "" }] },
-					{ text: "" },
-				],
-			},
+		bracketEditor.tf.insertText("^");
+		expect(bracketEditor.children).toEqual([
+			{ type: "p", children: [{ text: "[^]" }] },
 		]);
+		expect(bracketEditor.selection).toEqual({
+			anchor: { path: [0, 0], offset: 2 },
+			focus: { path: [0, 0], offset: 2 },
+		});
+
+		const roundTripEditor = createSlateEditor({
+			plugins: [ParagraphPlugin, ...MarkdownKit],
+		});
+		const markdown = "Term[^1].\n\n[^1]: Footnote body\n";
+		const nodes = roundTripEditor
+			.getApi(MarkdownPlugin)
+			.markdown.deserialize(markdown);
+		roundTripEditor.children = nodes;
+		expect(roundTripEditor.getApi(MarkdownPlugin).markdown.serialize()).toBe(
+			markdown,
+		);
 	});
 
 	it("keeps a rendered Wikilink node stable when the caret enters its source", () => {

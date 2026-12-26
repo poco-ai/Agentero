@@ -16,7 +16,6 @@ import {
 	notifyWarning,
 } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
-import { isResearchTablePath } from "@/lib/research-table/model";
 import { noteUserSaveBaseline } from "@/lib/review/api";
 import {
 	commitVaultText,
@@ -164,10 +163,7 @@ const persistOutcomes: Record<
 		const key = normalizeTabPath(path);
 		updateDocuments((tabs) =>
 			tabs.map((tab) => {
-				if (
-					(tab.mode !== "text" && tab.mode !== "research-table") ||
-					normalizeTabPath(tab.path) !== key
-				)
+				if (tab.mode !== "text" || normalizeTabPath(tab.path) !== key)
 					return tab;
 				// The writer controls its own dirty flag. An independent dirty
 				// sibling must retain its old baseline for the next conflict check.
@@ -302,8 +298,7 @@ const diskChangeKinds: DiskChangeKind[] = [
 	},
 	{
 		owns: (tab, norm) =>
-			normalizeTabPath(tab.path) === norm &&
-			(tab.mode === "text" || tab.mode === "research-table"),
+			normalizeTabPath(tab.path) === norm && tab.mode === "text",
 		seed: "textSeed",
 		dirty: "textDirty",
 		refresh: (prev, absPath, content) =>
@@ -557,15 +552,13 @@ function persistTextLike(
 						(writer?.notesMissing &&
 							writer.notesPath === path &&
 							ownWrite?.writerId !== writerId) ||
-						(isResearchTablePath(path)
-							? disk !== lastSaved
-							: markdownDiskConflicts(
-									disk,
-									lastSaved,
-									writerId && ownWrite?.writerId === writerId
-										? ownWrite?.content
-										: undefined,
-								));
+						markdownDiskConflicts(
+							disk,
+							lastSaved,
+							writerId && ownWrite?.writerId === writerId
+								? ownWrite?.content
+								: undefined,
+						);
 				}
 				if (conflict || !(await commitVaultText(path, disk, content))) {
 					if (!session.isActive()) return false;
@@ -604,10 +597,7 @@ function persistTextLike(
 						});
 						return false;
 					}
-					const notify = isResearchTablePath(path)
-						? notifyError
-						: notifyWarning;
-					notify(
+					notifyWarning(
 						i18n.t("app:diskConflict.saveBlocked", { name }),
 						kind === "markdown"
 							? { id: `markdown-save-conflict:${normalizedPath}` }

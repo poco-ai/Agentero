@@ -14,7 +14,7 @@ use crate::features::paper::zotero::codec;
 use crate::features::paper::zotero::db::{
     append_markdown_blocks,
     pdf_attachments::{apply_pdfs, PdfOptions},
-    SyncItem,
+    save_existing, SyncItem,
 };
 use serde::Serialize;
 use std::fs;
@@ -155,7 +155,7 @@ pub(crate) fn pull(
 
         // Advance the watermark so the next pull starts from here.
         record.zotero_last_synced = Some(now_iso());
-        papers::upsert_paper(vault, &record)?;
+        save_existing(vault, record)?;
     }
     progress(total, total);
     Ok(report)
@@ -310,5 +310,50 @@ mod tests {
         ));
         // No watermark → anything dated counts as newer.
         assert!(newer_than(Some("2020-01-01 00:00:00"), None));
+    }
+
+    #[test]
+    fn pull_preserves_local_custom_property_edit_and_clear() {
+        use crate::features::paper::catalog::properties;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (v, p) = (dir.path(), "papers/z");
+        fs::create_dir_all(v.join(p)).unwrap();
+        let prop = properties::create_property(v, "Note", "text", vec![]).unwrap();
+        let mut rec = papers::PaperRecord::local_pdf("z".into(), "T".into()).at_path(p);
+        rec.zotero_item_id = Some(4);
+        rec.extra = Some("remark: origin".into());
+        rec.custom_props.insert(prop.id.clone(), "local".into());
+        papers::upsert_paper(v, &rec).unwrap();
+
+        let item = SyncItem {
+            item_id: 4,
+            json: serde_json::json!({"itemType":"journalArticle","title":"T","extra":"remark: z","DOI":"10.1/z"}),
+            notes: vec![],
+            pdfs: vec![],
+            annotations: vec![],
+        };
+        let opts = PullOptions {
+            metadata: true,
+            notes: false,
+            annotations: false,
+        };
+        let run = |next: Option<&str>| {
+            pull(v, std::slice::from_ref(&item), &opts, |i, _| {
+                if i == 0 {
+                    properties::set_paper_property(v, p, &prop.id, next).unwrap();
+                }
+            })
+            .unwrap();
+            papers::get_by_path(v, p).unwrap().unwrap()
+        };
+        let after_edit = run(Some("edited"));
+        assert_eq!(
+            after_edit.custom_props.get(&prop.id).map(String::as_str),
+            Some("edited")
+        );
+        assert_eq!(after_edit.doi.as_deref(), Some("10.1/z"));
+        assert_eq!(after_edit.extra.as_deref(), Some("remark: origin"));
+        assert!(run(None).custom_props.is_empty());
     }
 }

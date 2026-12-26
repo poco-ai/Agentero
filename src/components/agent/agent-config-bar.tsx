@@ -1,21 +1,9 @@
-import { CheckIcon, ChevronDown, Zap } from "lucide-react";
-import type { ReactNode } from "react";
+import { Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { InputGroupButton } from "@/components/ui/input-group";
-import type {
-	AgentEffortChoice,
-	AgentModeChoice,
-	AgentModelChoice,
-} from "@/lib/agent";
+import type { AgentEffortChoice, AgentModelChoice } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 
 export type AgentConfigBarProps = {
@@ -29,10 +17,6 @@ export type AgentConfigBarProps = {
 	warming: boolean;
 	onPickModel: (id: string) => void;
 	onToggleFavorite: (id: string) => void;
-	collaborationOptions: AgentModeChoice[];
-	collaborationModeId: string | null;
-	selectedCollaborationName: string | null;
-	onPickCollaborationMode: (id: string) => void;
 	effortOptions: AgentEffortChoice[];
 	reasoningEffort: string | null;
 	onReasoningEffortChange: (id: string) => void;
@@ -40,65 +24,6 @@ export type AgentConfigBarProps = {
 	fastEnabled: boolean;
 	onFastEnabledToggle: () => void;
 };
-
-/** Agent collaboration mode picker (Default / Plan / …). */
-export function ComposerCollaborationSelector({
-	options,
-	value,
-	selectedName,
-	onPick,
-	labelPrefix = true,
-	icon,
-}: {
-	options: AgentModeChoice[];
-	value: string | null;
-	selectedName: string | null;
-	onPick: (id: string) => void;
-	/** Rail config bar shows “Mode: …”; the workspace composer foot shows just the name. */
-	labelPrefix?: boolean;
-	icon?: ReactNode;
-}) {
-	const { t } = useTranslation("agent");
-	if (options.length === 0) return null;
-	const label = selectedName ?? value ?? t("composer.collaboration.label");
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<InputGroupButton
-					type="button"
-					variant="ghost"
-					size="sm"
-					className="h-7 min-w-0 max-w-[min(14rem,100%)] shrink gap-1 px-1.5 text-sm font-medium text-foreground"
-				>
-					{labelPrefix ? null : icon}
-					<span className="min-w-0 flex-1 truncate">
-						{labelPrefix
-							? `${t("composer.collaboration.label")}: ${label}`
-							: label}
-					</span>
-					<ChevronDown className="size-3 shrink-0 opacity-70" />
-				</InputGroupButton>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="min-w-36 p-1.5">
-				{options.map((mode) => (
-					<DropdownMenuItem
-						key={mode.id}
-						className={cn(
-							"flex items-center justify-between gap-2 rounded-md",
-							value === mode.id && "bg-muted",
-						)}
-						onSelect={() => onPick(mode.id)}
-					>
-						<span className="min-w-0 flex-1 truncate">{mode.name}</span>
-						{value === mode.id ? (
-							<CheckIcon className="size-3.5 shrink-0 text-muted-foreground" />
-						) : null}
-					</DropdownMenuItem>
-				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
-}
 
 /** Fast-mode toggle, shared by the rail config bar and the workspace composer foot. */
 export function ComposerFastToggle({
@@ -137,7 +62,7 @@ export function ComposerFastToggle({
 	);
 }
 
-/** Session config row under the pane header: model (including effort), collaboration, fast. */
+/** Session config row under the pane header: model (including effort), fast. */
 export function AgentConfigBar({
 	modelSelectorOpen,
 	onModelSelectorOpenChange,
@@ -149,10 +74,6 @@ export function AgentConfigBar({
 	warming,
 	onPickModel,
 	onToggleFavorite,
-	collaborationOptions,
-	collaborationModeId,
-	selectedCollaborationName,
-	onPickCollaborationMode,
 	effortOptions,
 	reasoningEffort,
 	onReasoningEffortChange,
@@ -183,12 +104,6 @@ export function AgentConfigBar({
 					effortOptions={effortOptions}
 					reasoningEffort={reasoningEffort}
 					onReasoningEffortChange={onReasoningEffortChange}
-				/>
-				<ComposerCollaborationSelector
-					options={collaborationOptions}
-					value={collaborationModeId}
-					selectedName={selectedCollaborationName}
-					onPick={onPickCollaborationMode}
 				/>
 				<ComposerFastToggle
 					fastAvailable={fastAvailable}

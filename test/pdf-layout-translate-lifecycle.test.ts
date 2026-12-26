@@ -1085,27 +1085,28 @@ it("opens the partial card when translate is clicked after a failure", async () 
 	expect(h.partial.open).toBe(true);
 });
 
-it("retranslates everything and restores old text for failed blocks", async () => {
+it("retranslates everything in background and keeps old text and sidecar when a block fails", async () => {
 	setTranslateSidecar([entry(0, "译文 0"), entry(1, "译文 1")]);
 	const h = await mountHarness();
 	await h.start();
 	await h.run(() => h.partial.onRetranslateAll());
 	await h.flush();
 	expect(io.runs.length).toBe(1);
+	expect(h.view.layoutTranslateRetranslating).toBe(true);
 	expect(io.runs[0].items.map((it) => it.status)).toEqual([
 		"pending",
 		"pending",
 	]);
-	// Old text stays painted while the confirmed rerun streams.
-	expect(io.runs[0].items[0].translated).toBe("译文 0");
-	await settleRun(h, io.runs[0], [doneItem(0, "新译文 0"), errorItem(1)]);
-	expect(h.view.layoutTranslateStatus).toBe("done");
-	expect(pageText(h, 0)).toBe("新译文 0");
+	// Old text stays painted while the rerun executes.
+	expect(pageText(h, 0)).toBe("译文 0");
 	expect(pageText(h, 1)).toBe("译文 1");
-	const lastWrite = io.writes.at(-1)?.[2] as LayoutTranslateItem[] | undefined;
-	expect(lastWrite?.find((it) => it.id === "region-1")?.translated).toBe(
-		"译文 1",
-	);
+	await settleRun(h, io.runs[0], [doneItem(0, "新译文 0"), errorItem(1)]);
+	expect(h.view.layoutTranslateRetranslating).toBe(false);
+	expect(h.view.layoutTranslateStatus).toBe("done");
+	expect(pageText(h, 0)).toBe("译文 0");
+	expect(pageText(h, 1)).toBe("译文 1");
+	expect(io.writes.length).toBe(0);
+	expect(h.partial.visible).toBe(true);
 });
 
 it("loads the layout when a headless parse writes it without a viewer file event", async () => {
@@ -1599,4 +1600,84 @@ it("does not join the queue when a gesture opens a complete shared cache", async
 	expect(io.runs.length).toBe(0);
 	expect(io.writes.length).toBe(0);
 	expect(h.view.layoutTranslateStatus).toBe("done");
+});
+
+it("loads a different-provider same-language cache without auto-retranslating and swaps atomically on manual rerun", async () => {
+	io.translateSidecar = {
+		schemaVersion: 2,
+		source: {
+			mode: "pdf-layout-translate",
+			generatedAt: "cached",
+			providerId: "openaiCompatible",
+			sourceLang: "en",
+			targetLang: "zh",
+			serviceKey: "openaiCompatible:old",
+		},
+		items: [
+			{ ...region(0), ...entry(0, "旧译文 0") },
+			{ ...region(1), ...entry(1, "旧译文 1") },
+		],
+	};
+	const h = await mountHarness();
+	await h.start();
+	expect(io.runs.length).toBe(0);
+	expect(pageText(h, 0)).toBe("旧译文 0");
+	expect(h.view.retranslateWithCurrent).toBeTypeOf("function");
+
+	// Cancelling a background retranslation preserves old text and sidecar.
+	await h.run(() => h.view.retranslateWithCurrent?.());
+	await h.flush();
+	expect(io.runs.length).toBe(1);
+	expect(h.view.layoutTranslateRetranslating).toBe(true);
+	expect(pageText(h, 0)).toBe("旧译文 0");
+	await h.toggle();
+	expect(h.view.layoutTranslateRetranslating).toBe(false);
+	expect(h.view.layoutTranslateStatus).toBe("done");
+	expect(pageText(h, 0)).toBe("旧译文 0");
+	expect(io.writes.length).toBe(0);
+	expect(h.view.retranslateWithCurrent).toBeTypeOf("function");
+
+	// Completing every block replaces text, cache key and sidecar atomically.
+	await h.run(() => h.view.retranslateWithCurrent?.());
+	await h.flush();
+	expect(io.runs.length).toBe(2);
+	await settleRun(h, io.runs[1], [
+		doneItem(0, "新译文 0"),
+		doneItem(1, "新译文 1"),
+	]);
+	expect(h.view.layoutTranslateRetranslating).toBe(false);
+	expect(pageText(h, 0)).toBe("新译文 0");
+	expect(pageText(h, 1)).toBe("新译文 1");
+	expect(h.view.retranslateWithCurrent).toBeUndefined();
+	expect(io.flushes.length).toBe(1);
+	expect(io.flushes[0]?.[1]).toMatchObject({
+		providerId: io.cacheKey.providerId,
+		serviceKey: io.cacheKey.serviceKey,
+	});
+	expect(io.flushes[0]?.[3]).toMatchObject({ preserveExisting: false });
+});
+
+it("does not auto-complete missing blocks when the cached sidecar belongs to another provider", async () => {
+	io.translateSidecar = {
+		schemaVersion: 2,
+		source: {
+			mode: "pdf-layout-translate",
+			generatedAt: "cached",
+			providerId: "openaiCompatible",
+			sourceLang: "en",
+			targetLang: "zh",
+			serviceKey: "openaiCompatible:old",
+		},
+		items: [{ ...region(0), ...entry(0, "旧译文 0") }],
+	};
+	const h = await mountHarness();
+	await h.run(() => h.view.ensureLayoutTranslate({ completePending: true }));
+	await h.flush();
+	expect(io.runs.length).toBe(0);
+	expect(pageText(h, 0)).toBe("旧译文 0");
+	expect(h.partial.staleProvider).toBe(true);
+	expect(h.view.retranslateWithCurrent).toBeTypeOf("function");
+	await h.run(() => h.partial.onCompleteMissing());
+	await h.flush();
+	expect(io.runs.length).toBe(0);
 });

@@ -1,4 +1,4 @@
-import { Loader2, Plus } from "lucide-react";
+import { LoaderCircle, Plus } from "lucide-react";
 import {
 	type ReactNode,
 	useId,
@@ -93,7 +93,7 @@ export function ZenHarnessSection<Row extends { status: string | null }>({
 							{name}
 						</span>
 						{loading ? (
-							<Loader2
+							<LoaderCircle
 								className="size-3 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
 								aria-hidden
 							/>

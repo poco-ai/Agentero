@@ -6,7 +6,6 @@ import {
 	Download,
 	FolderOpen,
 	History,
-	Info,
 	Languages,
 	LoaderCircle,
 	RefreshCw,
@@ -17,17 +16,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import agenteroAppIcon from "@/assets/agentero-app-icon.svg";
 import {
+	HelpLabel,
 	PageTitle,
 	SettingsGroup,
 	SettingsRow,
 } from "@/components/settings/settings-layout";
 import { openChangelog } from "@/components/shell/changelog-host";
 import { Button } from "@/components/ui/button";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import {
 	plazaScratchClear,
 	plazaScratchStats,
@@ -213,7 +208,7 @@ export function AboutPane() {
 								<p className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
 									<span>{t("about.version", { version })}</span>
 									{update.availableVersion && (
-										<span className="inline-flex items-center gap-0.5 font-medium text-emerald-600 dark:text-emerald-400">
+										<span className="inline-flex items-center gap-0.5 font-medium text-success-ink">
 											<ArrowRight aria-hidden className="size-3" />
 											{`v${update.availableVersion}`}
 										</span>
@@ -297,10 +292,6 @@ export function AboutPane() {
 							</Button>
 						</div>
 					</SettingsRow>
-				</SettingsGroup>
-			) : null}
-			{isTauri() ? (
-				<SettingsGroup>
 					<SettingsRow
 						label={
 							<span className="inline-flex items-center gap-1.5">
@@ -314,7 +305,7 @@ export function AboutPane() {
 					>
 						<div className="flex items-center gap-2">
 							{scratchStats?.bytes ? (
-								<span className="text-muted-foreground text-xs">
+								<span className="text-muted-foreground text-xs tabular-nums">
 									{t("about.scratch.summary", {
 										papers: scratchStats.papers,
 										size: `${(scratchStats.bytes / 1024 / 1024).toFixed(1)} MB`,
@@ -340,10 +331,6 @@ export function AboutPane() {
 							</Button>
 						</div>
 					</SettingsRow>
-				</SettingsGroup>
-			) : null}
-			{isTauri() ? (
-				<SettingsGroup>
 					<SettingsRow
 						label={
 							<span className="inline-flex items-center gap-1.5">
@@ -351,16 +338,10 @@ export function AboutPane() {
 									className="size-3.5 shrink-0 text-muted-foreground"
 									aria-hidden
 								/>
-								{t("about.reflowCache.label")}
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<Info
-											className="size-3.5 shrink-0 text-muted-foreground"
-											aria-hidden
-										/>
-									</TooltipTrigger>
-									<TooltipContent>{t("about.reflowCache.tip")}</TooltipContent>
-								</Tooltip>
+								<HelpLabel
+									label={t("about.reflowCache.label")}
+									help={t("about.reflowCache.tip")}
+								/>
 							</span>
 						}
 						description={

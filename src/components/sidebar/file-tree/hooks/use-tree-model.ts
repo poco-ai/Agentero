@@ -4,11 +4,6 @@
  */
 import { useCallback, useMemo } from "react";
 import {
-	campaignIdFromVirtualPath,
-	EXPERIMENTS_ROOT_DIR,
-	EXPERIMENTS_VIRTUAL_PATH,
-} from "@/lib/experiments/path";
-import {
 	isPaperDirectory,
 	isPapersRoot,
 	type PaperMetadata,
@@ -140,7 +135,7 @@ export function useTreeIndex({
 		if (!selectedPath) return undefined;
 		const visible =
 			agentTreeHighlightPath(vaultPath, selectedPath) ?? selectedPath;
-		return resolveTreeHighlightPath(visible, byPathKey, vaultPath);
+		return resolveTreeHighlightPath(visible, byPathKey);
 	}, [selectedPath, byPathKey, vaultPath]);
 
 	return {
@@ -159,7 +154,6 @@ export function useTreeIndex({
 export function resolveTreeHighlightPath(
 	selectedPath: string,
 	byPathKey: ReadonlyMap<string, FileNode>,
-	vaultPath?: string | null,
 ): string {
 	// The library is now the `papers/` row: highlight that folder instead of a
 	// dedicated virtual row.
@@ -168,22 +162,6 @@ export function resolveTreeHighlightPath(
 			(node) => node.kind === "directory" && isPapersRoot(node.path),
 		);
 		if (papersRoot) return papersRoot.path;
-	}
-	if (selectedPath === EXPERIMENTS_VIRTUAL_PATH && vaultPath) {
-		const experimentsRoot = [...byPathKey.values()].find(
-			(node) =>
-				node.kind === "directory" &&
-				vaultRootFace(vaultPath, node.path) === "experiments",
-		);
-		if (experimentsRoot) return experimentsRoot.path;
-	}
-	const activeCampaignId = campaignIdFromVirtualPath(selectedPath);
-	if (activeCampaignId && vaultPath) {
-		const cleanVault = vaultPath.replace(/\\/g, "/").replace(/\/+$/, "");
-		const campaignDir = byPathKey.get(
-			pathKey(`${cleanVault}/${EXPERIMENTS_ROOT_DIR}/${activeCampaignId}`),
-		);
-		if (campaignDir) return campaignDir.path;
 	}
 	if (isVirtualTreePath(selectedPath)) return selectedPath;
 
@@ -267,6 +245,7 @@ export function useTreeRows({
 		},
 		[vaultPath],
 	);
+	// Virtual links are never part of a Shift-range file operation.
 	const selectableOrder = useMemo(() => {
 		const out: string[] = [];
 		const walk = (list: FileNode[]) => {
@@ -275,16 +254,12 @@ export function useTreeRows({
 				if (n.kind === "directory" && expanded.has(n.path)) {
 					const kids = visibleChildren(n);
 					if (kids.length) walk(kids);
-					for (const reference of zoteroCollectionReferences.get(n.path) ??
-						[]) {
-						out.push(reference.path);
-					}
 				}
 			}
 		};
 		walk(displayNodes);
 		return out;
-	}, [displayNodes, expanded, zoteroCollectionReferences, visibleChildren]);
+	}, [displayNodes, expanded, visibleChildren]);
 
 	const flatRows = useMemo<FlatRow[]>(() => {
 		// Virtual rows sit at the top: Recycle Bin, then 广场 + its sources.

@@ -113,9 +113,6 @@ fn build_shutdown_registry() -> ShutdownRegistry {
         app.state::<Arc<crate::features::agent::swarm::SwarmManager>>()
             .shutdown();
     });
-    registry.register("experiments_pollers", |_app| {
-        crate::features::experiments::service::shutdown_all();
-    });
 
     #[cfg(not(target_os = "ios"))]
     registry.register("connector", |app| {
@@ -199,6 +196,7 @@ pub fn register_services(
     settings_store: AppSettingsStore,
 ) -> tauri::Builder<tauri::Wry> {
     let layout_backend = settings_store.layout_backend();
+    let layout_remote_concurrency = settings_store.layout_remote_concurrency();
     let import_concurrency = settings_store.batch_import_concurrency();
     let translate_concurrency = settings_store.auto_translate_import_concurrency();
     #[cfg(target_os = "macos")]
@@ -226,15 +224,17 @@ pub fn register_services(
         .manage(crate::integration::bridge::BridgeController::new())
         .manage(crate::integration::bridge::BridgeClientController::new())
         .manage(
-            crate::features::jobs::JobCenter::with_layout_backend(&layout_backend)
-                .with_import_concurrency(import_concurrency)
-                .with_layout_translate_concurrency(translate_concurrency),
+            crate::features::jobs::JobCenter::with_layout_backend(
+                &layout_backend,
+                layout_remote_concurrency,
+            )
+            .with_import_concurrency(import_concurrency)
+            .with_layout_translate_concurrency(translate_concurrency),
         )
         .manage(crate::features::paper::catalog::CapsCache::new())
         .manage(crate::features::paper::ingest::IngestQueue::default())
         .manage(VaultHolders::new())
         .manage(WikiIndexState::new())
-        .manage(crate::features::vault::doctor::DoctorDirtyPathsState::default())
         .manage(ExternalRenameRepairStore::new())
         .manage(crate::integration::sync::SyncService::default())
         .manage(crate::app::open_request::PendingVaultOpen::new())

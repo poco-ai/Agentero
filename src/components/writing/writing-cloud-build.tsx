@@ -2,7 +2,7 @@ import {
 	ArrowLeft,
 	ArrowRight,
 	Cloud,
-	Loader2,
+	LoaderCircle,
 	ScrollText,
 	Square,
 } from "lucide-react";
@@ -314,7 +314,7 @@ function CloudBuild({
 					onClick={() => void start()}
 				>
 					{busy || running ? (
-						<Loader2 className="animate-spin" aria-hidden />
+						<LoaderCircle className="animate-spin" aria-hidden />
 					) : (
 						<Cloud aria-hidden />
 					)}

@@ -17,6 +17,31 @@ const API_BASE: &str = "https://export.arxiv.org/api/query";
 #[derive(Debug, Clone, Default)]
 pub struct ArxivApi;
 
+impl ArxivApi {
+    /// Max arXiv identifiers per `id_list=` batch call.
+    pub const BATCH_MAX: usize = 20;
+
+    /// Fetch multiple arXiv records in one Atom API call (`id_list=a,b,...`).
+    pub async fn fetch_by_ids(&self, ids: &[String]) -> Result<Vec<ApiPaper>, ApiError> {
+        let cleaned: Vec<String> = ids
+            .iter()
+            .map(|id| strip_arxiv_version(id.trim()))
+            .filter(|id| !id.is_empty())
+            .collect();
+        if cleaned.is_empty() {
+            return Ok(Vec::new());
+        }
+        let id_list = cleaned
+            .iter()
+            .map(|id| urlencoding::encode(id).into_owned())
+            .collect::<Vec<_>>()
+            .join(",");
+        let url = format!("{API_BASE}?id_list={id_list}&max_results={}", cleaned.len());
+        let xml = client::get_text(&url).await?;
+        Ok(parse_entries(&xml, cleaned.len()))
+    }
+}
+
 #[async_trait]
 impl AcademicApi for ArxivApi {
     fn name(&self) -> &'static str {
@@ -91,9 +116,19 @@ fn parse_entries(xml: &str, limit: usize) -> Vec<ApiPaper> {
         let Some(title) = tag_text(entry, "title") else {
             continue;
         };
-        let Some(arxiv_id) = tag_text(entry, "id")
-            .and_then(|id| id.rsplit('/').next().map(str::to_string))
-            .map(|id| strip_arxiv_version(&id))
+        if title.eq_ignore_ascii_case("error") {
+            continue;
+        }
+        let Some(raw_id) = tag_text(entry, "id") else {
+            continue;
+        };
+        if raw_id.contains("/api/errors") {
+            continue;
+        }
+        let Some(arxiv_id) = raw_id
+            .rsplit('/')
+            .next()
+            .map(strip_arxiv_version)
             .filter(|id| !id.is_empty())
         else {
             continue;

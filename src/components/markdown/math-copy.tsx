@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -69,11 +69,11 @@ export function MathCopy({
 								aria-label={t("equation.copy")}
 								className="self-center text-muted-foreground motion-reduce:transition-none motion-reduce:active:not-aria-[haspopup]:translate-y-0 motion-reduce:active:not-aria-[haspopup]:scale-100"
 							>
-								<CopyIcon
+								<Copy
 									className="size-3.5 group-data-[math-copied]/math-copy:hidden"
 									aria-hidden
 								/>
-								<CheckIcon
+								<Check
 									className="hidden size-3.5 text-primary group-data-[math-copied]/math-copy:block"
 									aria-hidden
 								/>

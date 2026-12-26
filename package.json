@@ -1,7 +1,7 @@
 {
 	"name": "agentero",
 	"private": true,
-	"version": "0.20.5",
+	"version": "0.21.0",
 	"type": "module",
 	"packageManager": "pnpm@12.29.0",
 	"scripts": {
@@ -81,7 +81,6 @@
 		"@embedpdf/react": "3.6.0",
 		"@flowershow/remark-wiki-link": "^3.4.0",
 		"@fontsource-variable/geist": "^5.3.1",
-		"@glideapps/glide-data-grid": "6.0.4-alpha24",
 		"@hocuspocus/provider": "4.10.0",
 		"@lezer/highlight": "^1.2.3",
 		"@lezer/markdown": "^1.8.3",

@@ -1,5 +1,5 @@
 ---
-version: 10
+version: 12
 ---
 
 # AGENTS.md
@@ -10,9 +10,8 @@ For Markdown and KaTeX in notes, see [.agents/skills/agentero-cli/note-syntax.md
 
 ## Layout
 
-- `papers/` — paper folders at any depth (`papers/<id>/`): `NOTES.md` (working notes), optional extra `<note>.md|html`, `metadata.json` (catalog projection, do not hand-invent), main `<id>.pdf`, `PAPER.md` (derived when no TeX), `source/` (TeX / layout only — never dump extras here), `marks/` (use CLI `mark`), `assets/` (note images), and `attachments/` (supporting files; create only when needed).
+- `papers/` — paper folders at any depth (`papers/<id>/`): `NOTES.md` (working notes), optional extra `<note>.md|html`, `metadata.json` (catalog projection, do not hand-invent), main `<id>.pdf`, `PAPER.md` (derived when no TeX), `source/` (TeX / layout only — never dump extras here), `images/` (read-only derived images: `figures/`, `tables/`, `algorithms/`, `formulas/` from layout analysis, plus body-parse images at root), `marks/` (use CLI `mark`), `assets/` (note images), and `attachments/` (supporting files; create only when needed).
 - `notes/` — concept notes (`[[wikilinks]]`, embeds, Mermaid, callouts).
-- `experiments/` — experiments (`experiments/<slug>/`: `campaign.json`, `results.table.json`, `STUDY.md`, `runs/<run-id>/`) and standalone `*.table.json` tables. Keep legacy `data/` readable; place new tables under `experiments/` and heavy data/checkpoints on remote servers.
 - `thesis/` — LaTeX manuscripts (`thesis/<project>/main.tex`).
 - `.agents/skills/` — vault-local skills (`<id>/SKILL.md`).
 
@@ -33,7 +32,7 @@ read "<cite_or_ref>" --json
 help read --json
 ```
 
-Use `help <group> --json` for compact command discovery (`--full` for the full tree). Use agentero-cli for advanced retrieval or authorized management, paper-reader for saved lecture notes and agentero-experiments for authorized machine or run operations. If a skill is missing, use command-specific help within the granted scope.
+Use `help <group> --json` for compact command discovery (`--full` for the full tree). Use agentero-cli for advanced retrieval or authorized management and paper-reader for saved lecture notes. If a skill is missing, use command-specific help within the granted scope.
 
 ## Chat rules
 

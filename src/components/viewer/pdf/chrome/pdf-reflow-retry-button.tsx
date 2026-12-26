@@ -1,4 +1,4 @@
-import { RotateCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
@@ -14,7 +14,7 @@ export function PdfReflowRetryButton({ onClick }: { onClick: () => void }) {
 			aria-label={label}
 			onClick={onClick}
 		>
-			<RotateCw className="size-3.5" />
+			<RefreshCw className="size-3.5" />
 		</Button>
 	);
 }

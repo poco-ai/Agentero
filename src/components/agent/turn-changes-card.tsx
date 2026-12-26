@@ -8,7 +8,7 @@
  *   highlights the file in Changes, and opens it directly in Diff view.
  */
 
-import { Check, ChevronDownIcon, FileDiff } from "lucide-react";
+import { Check, ChevronDown, FileDiff } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
@@ -204,7 +204,7 @@ export function TurnChangesCard({
 						<span className="sr-only">{t("turnChanges.reviewed")}</span>
 					</span>
 				) : null}
-				<ChevronDownIcon
+				<ChevronDown
 					className={cn(
 						"size-3.5 shrink-0 text-muted-foreground transition-transform",
 						open && "rotate-180",

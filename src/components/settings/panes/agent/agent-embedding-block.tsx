@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -129,11 +129,11 @@ export function AgentEmbeddingBlock({
 	function embProbeDotClass(status: typeof embProbeStatus): string {
 		switch (status) {
 			case "ok":
-				return "bg-emerald-500";
+				return "bg-success";
 			case "failed":
 				return "bg-destructive";
 			case "probing":
-				return "bg-amber-500 animate-pulse";
+				return "bg-warning animate-pulse";
 			case "unconfigured":
 				return "bg-muted-foreground/35";
 			default:
@@ -184,7 +184,7 @@ export function AgentEmbeddingBlock({
 							onClick={() => void runEmbProbe()}
 						>
 							{embProbeBusy ? (
-								<Loader2 className="size-3.5 animate-spin" aria-hidden />
+								<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 							) : null}
 							{embProbeBusy
 								? t("agent.embedding.testing")

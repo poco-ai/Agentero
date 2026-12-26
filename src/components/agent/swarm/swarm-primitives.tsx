@@ -3,7 +3,7 @@
  * Antigravity-inspired Swarm side panel and inline chat trigger.
  */
 
-import { CheckCircle2, Crown, User, XCircle } from "lucide-react";
+import { CircleCheck, CircleX, Crown, User } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
@@ -450,12 +450,10 @@ export function SwarmSemanticTagBadge({
 export function ToolStatusGlyph({ status }: { status: string }) {
 	const normalized = status.toLowerCase();
 	if (normalized === "completed" || normalized === "done") {
-		return (
-			<CheckCircle2 className="size-3 shrink-0 text-success" aria-hidden />
-		);
+		return <CircleCheck className="size-3 shrink-0 text-success" aria-hidden />;
 	}
 	if (normalized === "failed" || normalized === "error") {
-		return <XCircle className="size-3 shrink-0 text-destructive" aria-hidden />;
+		return <CircleX className="size-3 shrink-0 text-destructive" aria-hidden />;
 	}
 	return (
 		<span

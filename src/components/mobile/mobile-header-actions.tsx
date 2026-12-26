@@ -7,6 +7,7 @@ import {
 	History,
 	SquarePen,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MobileReaderMode } from "@/components/mobile/types";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import type { AgentDescriptor } from "@/lib/agent/api";
 import { cn } from "@/lib/core/utils";
 
@@ -87,9 +89,13 @@ export function MobileAgentToolbar({
 }) {
 	const { t } = useTranslation("mobile");
 	const selectedAgent = agents.find((agent) => agent.id === selectedAgentId);
+	const [menuOpen, setMenuOpen] = useState(false);
+	useOverlayRegistration("mobile-agent-menu", menuOpen, () =>
+		setMenuOpen(false),
+	);
 	return (
 		<div className="mobile-agent-tools flex items-center">
-			<DropdownMenu>
+			<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 				<DropdownMenuTrigger asChild disabled={loading || agents.length === 0}>
 					<Button
 						type="button"

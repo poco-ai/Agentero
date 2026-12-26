@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp", "crates/agentero-remote", "crates/agentero-agent", "crates/agentero-harness"]
+members = ["src-tauri", "cli", "crates/agentero-core", "crates/agentero-mcp", "crates/agentero-remote", "crates/agentero-agent"]
 resolver = "2"
 
 # Shared dependencies declared once across workspace members.
@@ -9,6 +9,8 @@ resolver = "2"
 [workspace.dependencies]
 async-trait = "0.1.91"
 base64 = "0.23.1"
+# Zero-copy chunking of hashed multipart-upload bodies (`sync::store`).
+bytes = "1"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
 dirs = "7.0.0"
 flate2 = "1.1.11"

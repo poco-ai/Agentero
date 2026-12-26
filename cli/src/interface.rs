@@ -59,6 +59,7 @@ pub enum Decode {
     Omit,
     SourceOrStdin,
     Pages,
+    Box,
     SectionOrSections,
     FileContent,
     TextFile,
@@ -81,17 +82,10 @@ pub enum NativeCommand {
     PaperLink,
     PaperCopy,
     FileTrashPurge,
-    FeedList,
-    FeedAdd,
-    FeedRefresh,
-    FeedItemList,
-    FeedItemMark,
-    FeedRemove,
     Translate,
     VaultInfo,
     VaultCreate,
-    VaultCheck,
-    VaultRepair,
+    Doctor,
     SyncStatus,
     SyncConnectS3,
     SyncConnectWebdav,
@@ -100,6 +94,10 @@ pub enum NativeCommand {
     SyncRun,
     SyncOverwrite,
     SyncDisconnect,
+    WritingSyncStatus,
+    WritingSyncConnect,
+    WritingSyncDisconnect,
+    WritingSyncRun,
     AppOpen,
     AppViews,
     AppSplit,
@@ -130,10 +128,6 @@ fn is_turn_allowed_path(path: &str, tool: Option<&str>) -> bool {
     tool.is_some_and(agentero_core::features::evidence::scoped_operation)
         || path == "app present"
         || path.starts_with("app ")
-        || path.starts_with("machine ")
-        || path.starts_with("campaign ")
-        || path.starts_with("run ")
-        || path.starts_with("metric ")
 }
 
 fn compact_param(p: &Parameter) -> Value {

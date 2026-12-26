@@ -18,8 +18,7 @@ import {
 } from "@/lib/agent";
 import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
 import { runLocalActivity } from "@/lib/jobs/tasks";
-import { setPaperIsRead } from "@/lib/paper/api";
-import { loadPaperMetadata } from "@/lib/paper/load-meta";
+import { setLibraryPaperIsRead } from "@/lib/paper/library-store";
 import { paperTaskLabel } from "@/lib/paper/task-label";
 import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -62,7 +61,7 @@ export function paperReaderNotesProblem(input: {
 	return null;
 }
 
-/** Prevent concurrent reads of the same paper (auto + manual). */
+/** Prevent concurrent reads of the same paper. */
 const inflightReads = new Set<string>();
 
 /**
@@ -94,6 +93,7 @@ export function buildPaperReaderUserPrompt(
 		`Paper folder (Vault-relative): \`${paperRel}\`.`,
 		"Prefer TeX under source/, else PAPER.md, else local PDF.",
 		`Write structured lecture notes into \`${paperRel}/NOTES.md\`.`,
+		"Do not change the paper's catalog read mark. Agentero updates it only after verifying the notes.",
 		"Embed figures with Markdown image syntax whose src is relative to the paper folder (e.g. `source/figures/fig1.png`); never vault-prefix image srcs.",
 		paperReaderLanguageInstruction(language),
 		"Keep valid [[wikilinks]]. Use inline PDF fragment links or notes wikilinks for citations; do not add a trailing ## Sources block.",
@@ -152,14 +152,9 @@ export async function runPaperReaderWorkflow(opts: {
 	inflightReads.add(paperRel);
 
 	try {
-		const paperAbs = joinVaultPath(opts.vaultRoot, paperRel);
 		const notesAbs = joinVaultPath(opts.vaultRoot, `${paperRel}/NOTES.md`);
-		// Snapshot before the run: an unchanged NOTES.md means the agent never
-		// wrote anything; prior read state is restored if it self-marked.
+		// An unchanged NOTES.md means the agent did not write any notes.
 		const notesBefore = await readVaultFile(notesAbs).catch(() => null);
-		const wasRead =
-			(await loadPaperMetadata(paperAbs, opts.vaultRoot).catch(() => null))
-				?.is_read === true;
 
 		await runLocalActivity(
 			{
@@ -239,13 +234,7 @@ export async function runPaperReaderWorkflow(opts: {
 					expectChinese,
 				});
 				if (problem) {
-					if (!wasRead) {
-						// The agent may already have self-marked read via the CLI;
-						// restore the unread state so the retry button comes back.
-						await setPaperIsRead(opts.vaultRoot, paperRel, false).catch(
-							() => undefined,
-						);
-					}
+					// A failed run must not undo an explicit mark made while it ran.
 					throw new Error(
 						problem === "garbled"
 							? i18n.t("app:tasks.paperReadGarbled")
@@ -254,59 +243,11 @@ export async function runPaperReaderWorkflow(opts: {
 				}
 
 				setDetail(i18n.t("app:tasks.paperReadMarking"));
-				await setPaperIsRead(opts.vaultRoot, paperRel, true);
+				await setLibraryPaperIsRead(opts.vaultRoot, paperRel, true);
 				setDetail(i18n.t("app:tasks.paperReadDone"));
 			},
 		);
 	} finally {
 		inflightReads.delete(paperRel);
 	}
-}
-
-/**
- * Whether local assets are enough to start paper-reader
- * (TeX, PAPER.md, or PDF — matching skill read order).
- */
-export function paperAssetsReadyForReader(flags: {
-	pdf?: boolean | null;
-	tex?: boolean | null;
-	paperMd?: boolean | null;
-}): boolean {
-	return Boolean(flags.tex || flags.paperMd || flags.pdf);
-}
-
-/**
- * After import / download: if Settings → Agent → auto paper-reader is on,
- * assets are ready, and catalog `is_read` is false, start paper-reader
- * (shows left-bottom progress). Returns true when a run started.
- *
- * Default setting is **off**. Does not throw on skip; rethrows agent/workflow
- * failures so callers can surface errors. Manual runs always use
- * {@link runPaperReaderWorkflow} directly.
- */
-export async function maybeAutoRunPaperReader(opts: {
-	vaultRoot: string;
-	/** Vault-relative paper folder */
-	paperPath: string;
-	/** Caller-known asset flags after ingest */
-	assetsReady: boolean;
-}): Promise<boolean> {
-	if (!opts.assetsReady || !isTauri()) return false;
-	if (!loadSettings().autoPaperReader) return false;
-	const paperRel = opts.paperPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
-	if (!paperRel || inflightReads.has(paperRel)) return false;
-
-	const abs = joinVaultPath(opts.vaultRoot, paperRel);
-	try {
-		const meta = await loadPaperMetadata(abs, opts.vaultRoot);
-		if (meta?.is_read === true) return false;
-	} catch {
-		// No catalog row / unreadable — still try (workflow may work; mark may fail)
-	}
-
-	await runPaperReaderWorkflow({
-		vaultRoot: opts.vaultRoot,
-		paperPath: paperRel,
-	});
-	return true;
 }

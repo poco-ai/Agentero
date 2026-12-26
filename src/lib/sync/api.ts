@@ -24,6 +24,8 @@ export type SyncScope = {
 	attachments: boolean;
 	/** Finished translation PDFs. Missing on older configs means off. */
 	translation: boolean;
+	/** Layout-extracted PNG crops under `images/{figures,tables,algorithms,formulas}/`. */
+	images: boolean;
 };
 
 /** Storage backend discriminator; legacy configs without one are S3. */
@@ -39,6 +41,10 @@ export type SyncBackendConfig = {
 	/** Masked (`***`) on the way out; send the mask back to keep the secret. */
 	secretKey: string;
 	forcePathStyle: boolean;
+	/** Optional custom HTTP User-Agent for S3 gateways with a client allowlist. */
+	userAgent: string;
+	/** Minimum interval (ms) between S3 requests; unset or 0 disables pacing. */
+	minRequestIntervalMs?: number;
 	/** WebDAV server directory, e.g. `https://dav.jianguoyun.com/dav/agentero/`. */
 	webdavUrl: string;
 	webdavUsername: string;
@@ -136,6 +142,8 @@ export const emptySyncConfig = (
 	accessKey: "",
 	secretKey: "",
 	forcePathStyle: true,
+	userAgent: "",
+	minRequestIntervalMs: undefined,
 	webdavUrl: "",
 	webdavUsername: "",
 	webdavPassword: "",
@@ -150,7 +158,13 @@ export const emptySyncConfig = (
 	intervalMinutes: 30,
 	conditionalWrites: true,
 	allowDegradedSync: false,
-	scope: { pdf: true, source: true, attachments: true, translation: false },
+	scope: {
+		pdf: true,
+		source: true,
+		attachments: true,
+		translation: false,
+		images: true,
+	},
 });
 
 /** Interval choices shared with the Host (`config::INTERVAL_CHOICES`). */
@@ -162,6 +176,7 @@ export type SyncScopeSizes = {
 	source: number;
 	attachments: number;
 	translation: number;
+	images: number;
 };
 
 /** Fold the generated wire status into the local all-fields-present shape. */
@@ -192,6 +207,11 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		accessKey: config.accessKey ?? "",
 		secretKey: config.secretKey ?? "",
 		forcePathStyle: config.forcePathStyle ?? true,
+		userAgent: config.userAgent ?? "",
+		minRequestIntervalMs:
+			config.minRequestIntervalMs && config.minRequestIntervalMs > 0
+				? config.minRequestIntervalMs
+				: undefined,
 		webdavUrl: config.webdavUrl ?? "",
 		webdavUsername: config.webdavUsername ?? "",
 		webdavPassword: config.webdavPassword ?? "",
@@ -212,6 +232,7 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 			source: config.scope?.source ?? true,
 			attachments: config.scope?.attachments ?? true,
 			translation: config.scope?.translation ?? false,
+			images: config.scope?.images ?? true,
 		},
 	};
 }

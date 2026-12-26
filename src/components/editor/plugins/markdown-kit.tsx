@@ -23,7 +23,6 @@ import {
 	paragraphMarkdownRule,
 	texDelimiterMarkdownRules,
 } from "@/lib/markdown/serialize";
-import { researchTableRules } from "@/lib/research-table/markdown";
 import { wikiLinkRules } from "@/lib/wiki/wikilink-model";
 
 /**
@@ -75,21 +74,10 @@ export const imgMarkdownRule: NonNullable<MdRules["img"]> = {
 export const MarkdownKit = [
 	BaseFootnoteReferencePlugin.configure({
 		options: {
-			triggerQuery: (editor) => {
-				const { selection } = editor;
-				if (!selection || !editor.api.isCollapsed()) return true;
-				const start = editor.api.before(selection, {
-					distance: 2,
-					unit: "character",
-				});
-				if (!start) return true;
-				return (
-					editor.api.string({
-						anchor: start,
-						focus: selection.anchor,
-					}) !== "[["
-				);
-			},
+			// No combobox UI is registered for `footnoteInput`; firing on `[^`
+			// inserts an unrendered void element that splits lines and drops focus.
+			// Keep the plugin registered for Markdown footnote round-tripping only.
+			triggerQuery: () => false,
 		},
 	}),
 	BaseFootnoteDefinitionPlugin,
@@ -101,7 +89,6 @@ export const MarkdownKit = [
 			rules: {
 				p: paragraphMarkdownRule,
 				...texDelimiterMarkdownRules,
-				...researchTableRules,
 				...wikiLinkRules,
 				...obsidianCalloutRules,
 				...imageGroupRules,

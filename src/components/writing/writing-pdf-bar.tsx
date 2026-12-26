@@ -8,9 +8,10 @@ import {
 	Download,
 	ExternalLink,
 	History,
-	Loader2,
+	LoaderCircle,
 	MonitorPlay,
 	Play,
+	ShieldCheck,
 	Square,
 } from "lucide-react";
 import { useEffect, useReducer, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WritingProblems } from "@/components/writing/writing-problems";
 import { commands } from "@/generated/bindings";
+import { useCitationAuditState } from "@/hooks/use-writing-citation-audit";
 import {
 	useWritingProject,
 	useWritingProjectRelative,
@@ -60,6 +62,7 @@ import {
 	setWritingProjectCompiler,
 } from "@/lib/vault/writing-manifest";
 import { compileTexProject } from "@/lib/workspace/actions";
+import { auditAlertCount } from "@/lib/writing/citation-audit";
 import {
 	COMPILE_SUCCESS_FLASH_MS,
 	compileButtonDisplay,
@@ -92,14 +95,20 @@ export function WritingPdfBar({
 	rootFile,
 	livePreview,
 	onLivePreviewChange,
+	auditOpen = false,
+	onToggleAudit,
 	manageSync = true,
 }: {
 	rootFile: string;
 	livePreview: boolean;
 	onLivePreviewChange: (live: boolean) => void;
+	auditOpen?: boolean;
+	onToggleAudit?: () => void;
 	manageSync?: boolean;
 }) {
-	const { t } = useTranslation(["sidebar", "latexBuild"]);
+	const { t } = useTranslation(["sidebar", "latexBuild", "citationAudit"]);
+	const { audit, running: auditRunning } = useCitationAuditState(rootFile);
+	const auditAlerts = auditAlertCount(audit);
 	const cloud = useWritingCloudContext();
 	manageSync = manageSync && !cloud.session;
 	const key = normalizePath(rootFile);
@@ -328,7 +337,7 @@ export function WritingPdfBar({
 							: t("writing.recompile")}
 					</span>
 					{running ? (
-						<Loader2
+						<LoaderCircle
 							className="absolute inset-0 m-auto animate-spin motion-reduce:animate-none"
 							aria-hidden
 						/>
@@ -391,7 +400,7 @@ export function WritingPdfBar({
 									}}
 								>
 									{latexInstallTask ? (
-										<Loader2 className="size-4 animate-spin" aria-hidden />
+										<LoaderCircle className="size-4 animate-spin" aria-hidden />
 									) : (
 										<Download className="size-4" aria-hidden />
 									)}
@@ -458,6 +467,39 @@ export function WritingPdfBar({
 				</DropdownMenu>
 			</div>
 			<WritingProblems rootFile={rootFile} />
+			{onToggleAudit ? (
+				<Button
+					type="button"
+					variant={auditOpen ? "secondary" : "ghost"}
+					size={auditAlerts > 0 ? "sm" : "icon-sm"}
+					aria-pressed={auditOpen}
+					aria-label={t("citationAudit:auditTitle")}
+					title={t("citationAudit:auditTitle")}
+					className={cn(
+						"shrink-0 text-muted-foreground",
+						auditAlerts > 0 && "gap-1 px-1.5",
+						auditOpen && "text-foreground",
+					)}
+					onClick={onToggleAudit}
+				>
+					<ShieldCheck
+						className={cn(
+							"size-3.5",
+							auditRunning && "animate-pulse text-brand-ink",
+							!auditRunning &&
+								!auditOpen &&
+								auditAlerts > 0 &&
+								"text-destructive",
+						)}
+						aria-hidden
+					/>
+					{auditAlerts > 0 ? (
+						<span className="rounded-full bg-destructive px-1.5 py-px text-[10px] leading-tight font-semibold text-destructive-foreground tabular-nums">
+							{auditAlerts}
+						</span>
+					) : null}
+				</Button>
+			) : null}
 			<span className="min-w-0 flex-1" />
 			<div className="flex shrink-0 items-center gap-0.5">
 				<Button
@@ -494,7 +536,7 @@ export function WritingPdfBar({
 						onClick={syncProject}
 					>
 						{syncing ? (
-							<Loader2 className="animate-spin" aria-hidden />
+							<LoaderCircle className="animate-spin" aria-hidden />
 						) : (
 							<SiGithub aria-hidden />
 						)}

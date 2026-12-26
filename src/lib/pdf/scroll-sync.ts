@@ -18,6 +18,7 @@
 
 import type { ZoomLevel } from "@embedpdf/plugin-zoom";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
+import { EMBED_PAGE_ATTR } from "@/lib/pdf/page-dom";
 
 type ScrollSyncPair = { source: string; target: string };
 
@@ -289,6 +290,20 @@ export function registerScrollSyncElement(
 
 export function getScrollSyncElement(docId: string): HTMLElement | null {
 	return scrollElements.get(syncKey(docId))?.element ?? null;
+}
+
+/**
+ * 滚动容器里已经有实际完成排版的页面时才视为就绪，而不只是挂载了一个空容器。
+ * 首屏页面渲染前 `scrollHeight === clientHeight`，此时对齐会把目标窗格钳制到
+ * 0，并在阅读位置恢复之前消耗掉这对窗格的一次性初始同步。
+ */
+export function scrollSyncViewportReady(element: HTMLElement): boolean {
+	if (element.clientHeight <= 0 || element.scrollHeight <= 0) return false;
+	if (typeof element.querySelector !== "function") return true;
+	const page = element.querySelector<HTMLElement>(`[${EMBED_PAGE_ATTR}]`);
+	if (!page) return false;
+	const rect = page.getBoundingClientRect();
+	return rect.width > 0 && rect.height > 0;
 }
 
 /** A gesture's final anchor supersedes the zoom plugin's queued scroll. */

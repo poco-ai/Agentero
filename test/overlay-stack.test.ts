@@ -6,6 +6,7 @@ import {
 	getOverlayStackSnapshot,
 	isAnyModalOverlayOpen,
 	isAnyOverlayOpen,
+	OVERLAY_PRIORITY,
 	pushOverlay,
 } from "@/lib/shell/overlay-stack";
 
@@ -116,5 +117,130 @@ describe("overlay-stack modal gating", () => {
 		closeOverlayById("paper-search");
 		expect(isAnyOverlayOpen()).toBe(true);
 		expect(isAnyModalOverlayOpen()).toBe(false);
+	});
+});
+
+describe("overlay-stack priority and veto", () => {
+	it("orders bands by priority while keeping LIFO inside each band", () => {
+		const order: string[] = [];
+		pushOverlay({
+			id: "sheet",
+			priority: OVERLAY_PRIORITY.overlay,
+			close: () => {
+				order.push("sheet");
+			},
+		});
+		pushOverlay({
+			id: "reader",
+			priority: OVERLAY_PRIORITY.page,
+			close: () => {
+				order.push("reader");
+			},
+		});
+		pushOverlay({
+			id: "notes",
+			priority: OVERLAY_PRIORITY.subpage,
+			close: () => {
+				order.push("notes");
+			},
+		});
+		pushOverlay({
+			id: "tab",
+			priority: OVERLAY_PRIORITY.tab,
+			close: () => {
+				order.push("tab");
+			},
+		});
+		pushOverlay({
+			id: "search",
+			priority: OVERLAY_PRIORITY.rootState,
+			close: () => {
+				order.push("search");
+			},
+		});
+		pushOverlay({
+			id: "menu",
+			priority: OVERLAY_PRIORITY.overlay,
+			close: () => {
+				order.push("menu");
+			},
+		});
+		pushOverlay({
+			id: "find",
+			priority: OVERLAY_PRIORITY.control,
+			close: () => {
+				order.push("find");
+			},
+		});
+
+		expect(getOverlayStackSnapshot().map((h) => h.id)).toEqual([
+			"search",
+			"tab",
+			"reader",
+			"notes",
+			"find",
+			"sheet",
+			"menu",
+		]);
+
+		while (closeTopOverlay()) {
+			// drain
+		}
+		expect(order).toEqual([
+			"menu",
+			"sheet",
+			"find",
+			"notes",
+			"reader",
+			"tab",
+			"search",
+		]);
+	});
+
+	it("keeps the top overlay on the stack when close() returns false", () => {
+		let blocked = true;
+		const underlying = vi.fn();
+		const top = vi.fn(() => {
+			if (blocked) return false;
+		});
+		pushOverlay({
+			id: "reader",
+			priority: OVERLAY_PRIORITY.page,
+			close: underlying,
+		});
+		pushOverlay({
+			id: "sidebar",
+			priority: OVERLAY_PRIORITY.overlay,
+			close: top,
+		});
+
+		expect(closeTopOverlay()).toBe(true);
+		expect(top).toHaveBeenCalledTimes(1);
+		expect(underlying).not.toHaveBeenCalled();
+		expect(getOverlayStackSnapshot().map((h) => h.id)).toEqual([
+			"reader",
+			"sidebar",
+		]);
+
+		blocked = false;
+		expect(closeTopOverlay()).toBe(true);
+		expect(top).toHaveBeenCalledTimes(2);
+		expect(getOverlayStackSnapshot().map((h) => h.id)).toEqual(["reader"]);
+	});
+
+	it("preserves a re-registered handle with the same id during close()", () => {
+		const replacement = vi.fn();
+		pushOverlay({
+			id: "same",
+			close: () => {
+				pushOverlay({ id: "same", close: replacement });
+			},
+		});
+
+		expect(closeTopOverlay()).toBe(true);
+		expect(getOverlayStackSnapshot().map((h) => h.id)).toEqual(["same"]);
+		expect(closeTopOverlay()).toBe(true);
+		expect(replacement).toHaveBeenCalledTimes(1);
+		expect(isAnyOverlayOpen()).toBe(false);
 	});
 });

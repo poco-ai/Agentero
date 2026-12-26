@@ -30,6 +30,8 @@ export type SelectionDraftScreen = {
 export type SelectionChatDraft = {
 	selection: SelectionContext;
 	screen: SelectionDraftScreen;
+	toolbar?: "writing";
+	copyText?: string;
 };
 export const selectionChatStore = createStore<{
 	draft: SelectionChatDraft | null;
@@ -47,11 +49,12 @@ export function closeSelectionSource(path: string): void {
 export function openSelectionChat(
 	input: SelectionInput,
 	screen: SelectionChatDraft["screen"],
+	options?: Pick<SelectionChatDraft, "toolbar" | "copyText">,
 ): void {
 	const selection = createSelectionContext(input);
 	if (!selection) return;
 	selectionChatStore.setState({
-		draft: { selection, screen: { ...screen } },
+		draft: { selection, screen: { ...screen }, ...options },
 	});
 }
 

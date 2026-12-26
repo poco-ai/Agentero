@@ -26,31 +26,6 @@ const AUTH_ROUTES: &[(&str, &str)] = &[
     ("POST", "/revoke-other-sessions"),
 ];
 
-pub fn api_origin() -> &'static str {
-    let local = cfg!(debug_assertions) && option_env!("AGENTERO_LOCAL_AUTH") == Some("1");
-    if local {
-        "http://localhost:8788"
-    } else {
-        "https://api.agentero.app"
-    }
-}
-
-pub async fn session_bearer(app: &tauri::AppHandle) -> Option<String> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        use tauri_plugin_better_auth::BetterAuthExt;
-        app.better_auth()
-            .bearer_token()
-            .await
-            .filter(|token| !token.trim().is_empty())
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = app;
-        None
-    }
-}
-
 pub fn plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     // Only an explicitly compiled debug build can talk to the isolated fixtures.
     // A release ignores this build environment variable unconditionally.
@@ -78,7 +53,6 @@ pub fn plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             api,
             [
                 "/api/desktop/transfer-ownership",
-                "/api/desktop/agent-key",
                 "/api/writing/",
                 "/api/account/capabilities",
                 "/api/orgs/",

@@ -1,4 +1,4 @@
-import { Loader2, RefreshCw } from "lucide-react";
+import { LoaderCircle, RefreshCw } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentCommonRows } from "@/components/settings/agent-common-rows";
@@ -8,7 +8,6 @@ import {
 	AgentCatalogRows,
 	RemoteAgentCatalogRow,
 } from "@/components/settings/panes/agent/agent-catalog-rows";
-import { AgentComposerQuickActionsBlock } from "@/components/settings/panes/agent/agent-composer-quick-actions-block";
 import {
 	AgentCustomForm,
 	type CustomAgentFormDraft,
@@ -18,11 +17,9 @@ import { AgentEmbeddingBlock } from "@/components/settings/panes/agent/agent-emb
 import { AgentNodeNotice } from "@/components/settings/panes/agent/agent-node-notice";
 import { AgentPersonalPromptBlock } from "@/components/settings/panes/agent/agent-personal-prompt-block";
 import { AgentUserAgentBlock } from "@/components/settings/panes/agent/agent-user-agent-block";
-import { AgenteroAgentRow } from "@/components/settings/panes/agent/agentero-agent-row";
 import { useAgentCatalog } from "@/components/settings/panes/agent/use-agent-catalog";
 import { useAgentRegistry } from "@/components/settings/panes/agent/use-agent-registry";
 import { useAgentUninstall } from "@/components/settings/panes/agent/use-agent-uninstall";
-import { ZhihuAgentRow } from "@/components/settings/panes/agent/zhihu-agent-row";
 import { catalogProbeKey } from "@/components/settings/panes/agent-catalog";
 import { AgentUninstallDialog } from "@/components/settings/panes/agent-uninstall-dialog";
 import {
@@ -37,6 +34,7 @@ import {
 	type AgentTemplate,
 	type CatalogEntry,
 	openAgentCliTerminal,
+	openDshAcpConfig,
 	upsertAgent,
 } from "@/lib/agent";
 import { remoteAgentOpenInstallTerminal } from "@/lib/agent/remote-catalog";
@@ -50,13 +48,10 @@ export function AgentPane({
 	vaultPath,
 	settings,
 	patch,
-	onOpenDiagnostics,
 }: {
 	vaultPath?: string | null;
 	settings: AppSettings;
 	patch: (p: Partial<AppSettings>) => void;
-	/** Switch the settings window to Environment diagnostics. */
-	onOpenDiagnostics: () => void;
 }) {
 	const { t } = useTranslation(["settings", "agent", "common"]);
 	const {
@@ -163,6 +158,14 @@ export function AgentPane({
 		[t],
 	);
 
+	const onOpenDshConfig = useCallback(() => {
+		void openDshAcpConfig().catch((e) =>
+			notifyError(t("agent.openDshConfigFailed"), {
+				description: errorText(e),
+			}),
+		);
+	}, [t]);
+
 	return (
 		<>
 			<PageTitle title={t("agent.title")} />
@@ -173,7 +176,6 @@ export function AgentPane({
 				npmUnusable={lifecycle.hostNode.npmUnusable}
 				installing={lifecycle.hostNode.installing}
 				onInstall={() => void lifecycle.hostNode.installNode()}
-				onOpenDiagnostics={onOpenDiagnostics}
 			/>
 			<SettingsGroup>
 				<AgentCommonRows settings={settings} patch={patch} />
@@ -199,7 +201,7 @@ export function AgentPane({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-xs"
+					size="icon-sm"
 					aria-label={t("agent.probe")}
 					title={t("agent.probe")}
 					disabled={busy || !isTauri()}
@@ -210,9 +212,9 @@ export function AgentPane({
 						void rescanAndProbe(true);
 					}}
 				>
-					{/* Loader2 while busy — avoid RefreshCw+spin (looks like two arrows, one stuck). */}
+					{/* LoaderCircle while busy — avoid RefreshCw+spin (looks like two arrows, one stuck). */}
 					{busy ? (
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					) : (
 						<RefreshCw className="size-3.5" aria-hidden />
 					)}
@@ -220,7 +222,6 @@ export function AgentPane({
 			</div>
 
 			<SettingsGroup>
-				<AgenteroAgentRow onChanged={() => void refreshSeatRegistry()} />
 				<AgentCatalogRows
 					catalog={catalog}
 					loading={loading}
@@ -229,11 +230,8 @@ export function AgentPane({
 					openUninstallDialog={openUninstallDialog}
 					onLogin={openLoginTerminal}
 					onOpenCli={onOpenCli}
+					onOpenDshConfig={onOpenDshConfig}
 					onEditCustom={handleAddCustom}
-				/>
-				<ZhihuAgentRow
-					savedSecret={settings.zhihuAccessSecret}
-					onCommit={(value) => patch({ zhihuAccessSecret: value })}
 				/>
 				<AgentCustomForm busy={loading} onSubmit={handleAddCustom} />
 			</SettingsGroup>
@@ -245,8 +243,6 @@ export function AgentPane({
 
 			<AgentPersonalPromptBlock settings={settings} patch={patch} />
 			{vaultPath && <InstructionsBlock key={vaultPath} path={vaultPath} />}
-
-			<AgentComposerQuickActionsBlock />
 
 			<SettingsSectionLabel className="mt-4">
 				{t("agent.pdfAsk.section")}
@@ -264,7 +260,7 @@ export function AgentPane({
 					}
 					followModelLabel={t("agent.pdfAsk.modelId.followAgent")}
 					emptyState={
-						<p className="px-3 py-2 text-muted-foreground text-xs">
+						<p className="px-3.5 py-3 text-muted-foreground text-xs">
 							{t("agent.pdfAsk.agentId.empty")}
 						</p>
 					}
@@ -287,7 +283,7 @@ export function AgentPane({
 					}
 					followModelLabel={t("agent.pdfAsk.modelId.followAgent")}
 					emptyState={
-						<p className="px-3 py-2 text-muted-foreground text-xs">
+						<p className="px-3.5 py-3 text-muted-foreground text-xs">
 							{t("agent.pdfAsk.agentId.empty")}
 						</p>
 					}
@@ -366,7 +362,7 @@ export function RemoteAgentPane({
 				path={`remote:${sessionId}`}
 				label={`${hostContext.label} · ${hostContext.remotePath}`}
 			/>
-			<p className="mb-3 rounded-lg border border-sky-500/25 bg-sky-500/5 px-3 py-2 text-muted-foreground text-xs leading-relaxed">
+			<p className="mb-3 rounded-lg border border-brand-border bg-brand-surface px-3.5 py-2.5 text-foreground/90 text-xs leading-relaxed">
 				{t("agent.remote.banner", {
 					host: hostContext.label,
 					path: hostContext.remotePath || "—",
@@ -390,14 +386,14 @@ export function RemoteAgentPane({
 				<Button
 					type="button"
 					variant="ghost"
-					size="icon-xs"
+					size="icon-sm"
 					aria-label={t("agent.probe")}
 					title={t("agent.remote.probeTitle")}
 					disabled={busy || !isTauri()}
 					onClick={() => void rescanAndProbe(true)}
 				>
 					{busy ? (
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 					) : (
 						<RefreshCw className="size-3.5" aria-hidden />
 					)}
@@ -407,7 +403,7 @@ export function RemoteAgentPane({
 			<SettingsGroup>
 				{entries.length === 0 && busy ? (
 					<div className="flex items-center gap-2 px-3.5 py-4 text-muted-foreground text-xs">
-						<Loader2 className="size-3.5 animate-spin" aria-hidden />
+						<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 						{t("agent.scanning")}
 					</div>
 				) : null}

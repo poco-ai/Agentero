@@ -7,8 +7,7 @@
  * many times and the results are stable enough for a session.
  */
 import { commands } from "@/generated/bindings";
-import type { Citation, CitationCheckSidecar } from "@/lib/paper/refs";
-import { citationCheckList } from "@/lib/paper/refs";
+import type { Citation } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -18,38 +17,9 @@ export type CitedByPaper = { path: string; title: string };
 /** Promise-level cache: `null` = looked up, nothing found (or failed). */
 const venueRanksCache = new Map<string, Promise<string[] | null>>();
 const citedByCache = new Map<string, Promise<CitedByPaper[] | null>>();
-const checkSidecarCache = new Map<
-	string,
-	Promise<CitationCheckSidecar | null>
->();
-
-/**
- * The paper's citation-check sidecar, cached for the session. Hover cards
- * share one fetch per paper; the References panel refreshes it by re-running
- * the check (its own hook reloads and the cache key includes nothing stale).
- */
-export function fetchCitationCheckSidecar(
-	vaultPath: string,
-	paperPath: string,
-): Promise<CitationCheckSidecar | null> {
-	const key = `${vaultPath}\0${paperPath}`;
-	const cached = checkSidecarCache.get(key);
-	if (cached) return cached;
-	const pending = citationCheckList(vaultPath, paperPath).catch(() => null);
-	// The panel's check job writes a fresh sidecar: drop the cached promise
-	// once the job settles by simply re-keying on demand below.
-	checkSidecarCache.set(key, pending);
-	return pending;
-}
-
-/** Invalidate the cached check sidecar (after a check job settles). */
-export function invalidateCitationCheckCache(): void {
-	checkSidecarCache.clear();
-}
 
 /** Invalidate all session citation-extras caches (after re-parsing references). */
 export function invalidateCitationExtrasCache(): void {
-	checkSidecarCache.clear();
 	citedByCache.clear();
 }
 

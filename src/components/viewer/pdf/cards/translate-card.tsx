@@ -5,7 +5,7 @@ import {
 	Languages,
 	Pin,
 	PinOff,
-	Settings2Icon,
+	Settings2,
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -121,7 +121,8 @@ export function TranslateCard({
 
 	useEffect(() => {
 		// This nonmodal card stays open when focus leaves it. Scope the keys to
-		// its mounted lifetime and leave native editing and other dialogs alone.
+		// its mounted lifetime. Escape also works while the writing source
+		// retains focus after its toolbar opens the card.
 		const onKeyDown = (event: KeyboardEvent) => {
 			// A new selection menu owns C while the previous result stays open.
 			if (
@@ -139,6 +140,10 @@ export function TranslateCard({
 						: event.key.toLowerCase() === "c" && showResult
 							? copyResult
 							: undefined;
+			const escapeFromWritingSource =
+				event.key === "Escape" &&
+				event.target instanceof Element &&
+				event.target.closest("[data-writing-source] .cm-content");
 			if (
 				!action ||
 				event.defaultPrevented ||
@@ -148,7 +153,7 @@ export function TranslateCard({
 				event.ctrlKey ||
 				event.metaKey ||
 				event.shiftKey ||
-				isEditableClipboardTarget(event.target)
+				(!escapeFromWritingSource && isEditableClipboardTarget(event.target))
 			)
 				return;
 			const overlay =
@@ -360,7 +365,7 @@ export function TranslateCard({
 							className="gap-1 px-1.5"
 							onClick={onOpenSettings}
 						>
-							<Settings2Icon className="size-3" />
+							<Settings2 className="size-3" />
 							{t("selection.translateOpenSettings")}
 						</Button>
 					</div>

@@ -4,14 +4,173 @@
 //! wrapping so that individual sources only need to build URLs and parse
 //! responses.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 use crate::error::AppError;
 use crate::features::scholar_api::ApiError;
+
+/// Rate-limit / cooldown bucket for external scholarly APIs.
+///
+/// OpenAlex throttles anonymous search queries (`?search=` / `?filter=`)
+/// separately from direct entity/DOI lookups (`/works/doi:...`), so they track
+/// independent cooldown windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceBucket {
+    Crossref,
+    OpenAlexSearch,
+    OpenAlexDoi,
+    Arxiv,
+    SemanticScholar,
+}
+
+impl SourceBucket {
+    fn default_cooldown_secs(self) -> u64 {
+        match self {
+            Self::Crossref => 20,
+            Self::OpenAlexSearch => 45,
+            Self::OpenAlexDoi => 30,
+            Self::Arxiv => 25,
+            Self::SemanticScholar => 45,
+        }
+    }
+}
+
+const MIN_COOLDOWN_SECS: u64 = 10;
+const MAX_COOLDOWN_SECS: u64 = 180;
+/// Crossref polite pool enforces `3 req / 1s` (`x-rate-limit-limit: 3`,
+/// `x-rate-limit-interval: 1s`). Combining a concurrency cap of 2 with 500 ms
+/// start spacing stays safely under both Crossref's burst and in-flight limits.
+const CROSSREF_CONCURRENCY: usize = 2;
+const CROSSREF_MIN_SPACING: Duration = Duration::from_millis(500);
+/// Minimum interval between consecutive `export.arxiv.org` requests so bursty
+/// citation checks never trigger arXiv's HTTP 503 rate guard.
+const ARXIV_MIN_SPACING: Duration = Duration::from_millis(1100);
+
+static CROSSREF_COOLDOWN_UNTIL: AtomicU64 = AtomicU64::new(0);
+static OPENALEX_SEARCH_COOLDOWN_UNTIL: AtomicU64 = AtomicU64::new(0);
+static OPENALEX_DOI_COOLDOWN_UNTIL: AtomicU64 = AtomicU64::new(0);
+static ARXIV_COOLDOWN_UNTIL: AtomicU64 = AtomicU64::new(0);
+static S2_COOLDOWN_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn cooldown_slot(bucket: SourceBucket) -> &'static AtomicU64 {
+    match bucket {
+        SourceBucket::Crossref => &CROSSREF_COOLDOWN_UNTIL,
+        SourceBucket::OpenAlexSearch => &OPENALEX_SEARCH_COOLDOWN_UNTIL,
+        SourceBucket::OpenAlexDoi => &OPENALEX_DOI_COOLDOWN_UNTIL,
+        SourceBucket::Arxiv => &ARXIV_COOLDOWN_UNTIL,
+        SourceBucket::SemanticScholar => &S2_COOLDOWN_UNTIL,
+    }
+}
+
+/// Classify a scholarly request URL into its independent rate-limit bucket.
+pub fn bucket_for_url(url: &str) -> Option<SourceBucket> {
+    if url.starts_with("https://api.crossref.org/") {
+        Some(SourceBucket::Crossref)
+    } else if url.starts_with("https://api.openalex.org/works/doi:") {
+        Some(SourceBucket::OpenAlexDoi)
+    } else if url.starts_with("https://api.openalex.org/") {
+        Some(SourceBucket::OpenAlexSearch)
+    } else if url.starts_with("https://export.arxiv.org/") {
+        Some(SourceBucket::Arxiv)
+    } else if url.starts_with(S2_API_HOST_PREFIX) {
+        Some(SourceBucket::SemanticScholar)
+    } else {
+        None
+    }
+}
+
+/// True while `bucket` is inside a recorded 429/503 cooldown window.
+pub fn bucket_cooled_down(bucket: SourceBucket) -> bool {
+    unix_now_secs() < cooldown_slot(bucket).load(Ordering::Relaxed)
+}
+
+/// Seconds remaining in `bucket`'s cooldown window (`0` when ready).
+pub fn bucket_cooldown_remaining_secs(bucket: SourceBucket) -> u64 {
+    cooldown_slot(bucket)
+        .load(Ordering::Relaxed)
+        .saturating_sub(unix_now_secs())
+}
+
+/// Record a cooldown for `bucket`, honoring an upstream `Retry-After` duration
+/// when provided and clamping to a safe window.
+pub fn note_bucket_backoff(bucket: SourceBucket, retry_after_secs: Option<u64>) {
+    let wait = retry_after_secs
+        .unwrap_or_else(|| bucket.default_cooldown_secs())
+        .clamp(MIN_COOLDOWN_SECS, MAX_COOLDOWN_SECS);
+    let until = unix_now_secs().saturating_add(wait);
+    cooldown_slot(bucket).fetch_max(until, Ordering::Relaxed);
+}
+
+fn parse_retry_after_secs(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let raw = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?;
+    let trimmed = raw.trim();
+    if let Ok(secs) = trimmed.parse::<u64>() {
+        return Some(secs);
+    }
+    if let Ok(secs_f) = trimmed.parse::<f64>() {
+        if secs_f.is_finite() && secs_f > 0.0 {
+            return Some(secs_f.ceil() as u64);
+        }
+    }
+    None
+}
+
+fn crossref_limiter() -> &'static Arc<Semaphore> {
+    static LIMITER: OnceLock<Arc<Semaphore>> = OnceLock::new();
+    LIMITER.get_or_init(|| Arc::new(Semaphore::new(CROSSREF_CONCURRENCY)))
+}
+
+async fn acquire_bucket_permit(bucket: Option<SourceBucket>) -> Option<OwnedSemaphorePermit> {
+    if bucket == Some(SourceBucket::Crossref) {
+        Some(
+            crossref_limiter()
+                .clone()
+                .acquire_owned()
+                .await
+                .expect("crossref limiter should not be closed"),
+        )
+    } else {
+        None
+    }
+}
+
+fn crossref_pacer() -> &'static Mutex<Option<Instant>> {
+    static PACER: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    PACER.get_or_init(|| Mutex::new(None))
+}
+
+fn arxiv_pacer() -> &'static Mutex<Option<Instant>> {
+    static PACER: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    PACER.get_or_init(|| Mutex::new(None))
+}
+
+async fn pace_if_needed(bucket: Option<SourceBucket>) {
+    let (pacer, spacing) = match bucket {
+        Some(SourceBucket::Crossref) => (crossref_pacer(), CROSSREF_MIN_SPACING),
+        Some(SourceBucket::Arxiv) => (arxiv_pacer(), ARXIV_MIN_SPACING),
+        _ => return,
+    };
+    let mut last = pacer.lock().await;
+    if let Some(prev) = *last {
+        let elapsed = prev.elapsed();
+        if elapsed < spacing {
+            tokio::time::sleep(spacing - elapsed).await;
+        }
+    }
+    *last = Some(Instant::now());
+}
 
 /// Default timeout for one metadata HTTP request.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -75,9 +234,10 @@ async fn acquire_permit() -> OwnedSemaphorePermit {
         .expect("scholar_api limiter should not be closed")
 }
 
-fn http_client(timeout: Duration) -> Result<reqwest::Client, ApiError> {
-    crate::http::client_with(timeout, crate::http::DEFAULT_REDIRECT_LIMIT, USER_AGENT)
-        .map_err(|e| ApiError::Network(e.to_string()))
+/// Shared HTTP client for scholarly APIs — reuses TCP keep-alive connections
+/// and TLS sessions across requests instead of building a fresh client per call.
+fn http_client() -> Result<reqwest::Client, ApiError> {
+    crate::http::shared_client().map_err(|e| ApiError::Network(e.to_string()))
 }
 
 /// Fetch `url` and return the raw response body as text.
@@ -89,9 +249,15 @@ pub async fn get_text(url: &str) -> Result<String, ApiError> {
 }
 
 pub async fn get_text_with_timeout(url: &str, timeout: Duration) -> Result<String, ApiError> {
+    let bucket = bucket_for_url(url);
+    let _bucket_permit = acquire_bucket_permit(bucket).await;
+    pace_if_needed(bucket).await;
     let _permit = acquire_permit().await;
-    let client = http_client(timeout)?;
-    let mut request = client.get(url);
+    let client = http_client()?;
+    let mut request = client
+        .get(url)
+        .timeout(timeout)
+        .header(reqwest::header::USER_AGENT, USER_AGENT);
     for (name, value) in auth_headers(url) {
         request = request.header(name, value);
     }
@@ -99,7 +265,7 @@ pub async fn get_text_with_timeout(url: &str, timeout: Duration) -> Result<Strin
         .send()
         .await
         .map_err(|e| ApiError::Network(e.to_string()))?;
-    handle_response(res).await
+    handle_response(res, bucket).await
 }
 
 /// Fetch `url` and parse the response as JSON.
@@ -117,10 +283,14 @@ pub async fn post_text_json_with_timeout(
     body: String,
     timeout: Duration,
 ) -> Result<Value, ApiError> {
+    let bucket = bucket_for_url(url);
+    pace_if_needed(bucket).await;
     let _permit = acquire_permit().await;
-    let client = http_client(timeout)?;
+    let client = http_client()?;
     let mut request = client
         .post(url)
+        .timeout(timeout)
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
         .header("Content-Type", "text/plain")
         .body(body);
     for (name, value) in auth_headers(url) {
@@ -130,7 +300,7 @@ pub async fn post_text_json_with_timeout(
         .send()
         .await
         .map_err(|e| ApiError::Network(e.to_string()))?;
-    let text = handle_response(res).await?;
+    let text = handle_response(res, bucket).await?;
     serde_json::from_str(&text).map_err(|e| ApiError::Parse(format!("json: {e}")))
 }
 
@@ -139,10 +309,14 @@ pub async fn post_json_with_timeout(
     body: Value,
     timeout: Duration,
 ) -> Result<Value, ApiError> {
+    let bucket = bucket_for_url(url);
+    pace_if_needed(bucket).await;
     let _permit = acquire_permit().await;
-    let client = http_client(timeout)?;
+    let client = http_client()?;
     let mut request = client
         .post(url)
+        .timeout(timeout)
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
         .header("Content-Type", "application/json")
         .json(&body);
     for (name, value) in auth_headers(url) {
@@ -152,15 +326,27 @@ pub async fn post_json_with_timeout(
         .send()
         .await
         .map_err(|e| ApiError::Network(e.to_string()))?;
-    let text = handle_response(res).await?;
+    let text = handle_response(res, bucket).await?;
     serde_json::from_str(&text).map_err(|e| ApiError::Parse(format!("json: {e}")))
 }
 
-async fn handle_response(res: reqwest::Response) -> Result<String, ApiError> {
+async fn handle_response(
+    res: reqwest::Response,
+    bucket: Option<SourceBucket>,
+) -> Result<String, ApiError> {
     let status = res.status();
+    let retry_after = parse_retry_after_secs(res.headers());
     // Classify these before reading the body so a truncated 429/404 still
     // keeps its variant.
     if status.as_u16() == 429 {
+        if let Some(bucket) = bucket {
+            // Crossref's polite-pool window is 1 second (3 req/s): never
+            // impose a multi-second global blackout unless Crossref explicitly
+            // sends a long Retry-After header.
+            if bucket != SourceBucket::Crossref || retry_after.is_some_and(|s| s >= 5) {
+                note_bucket_backoff(bucket, retry_after);
+            }
+        }
         return Err(ApiError::RateLimited);
     }
     if status.as_u16() == 404 {
@@ -171,7 +357,15 @@ async fn handle_response(res: reqwest::Response) -> Result<String, ApiError> {
         .await
         .map_err(|e| ApiError::Network(format!("read body: {e}")))?;
     if !status.is_success() {
-        return Err(classify_http_error(status, &text));
+        let err = classify_http_error(status, &text);
+        if matches!(err, ApiError::Unavailable(_)) {
+            if let Some(bucket) = bucket {
+                if bucket != SourceBucket::Crossref || retry_after.is_some_and(|s| s >= 5) {
+                    note_bucket_backoff(bucket, retry_after);
+                }
+            }
+        }
+        return Err(err);
     }
     Ok(text)
 }
@@ -328,5 +522,46 @@ mod tests {
         assert!(
             auth_headers("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi").is_empty()
         );
+    }
+
+    #[test]
+    fn classifies_source_buckets_and_separates_openalex_search_from_doi() {
+        assert_eq!(
+            bucket_for_url("https://api.openalex.org/works?search=foo"),
+            Some(SourceBucket::OpenAlexSearch)
+        );
+        assert_eq!(
+            bucket_for_url("https://api.openalex.org/works/doi:10.1109/CVPR.2016.90"),
+            Some(SourceBucket::OpenAlexDoi)
+        );
+        assert_eq!(
+            bucket_for_url("https://api.crossref.org/works?query.title=foo"),
+            Some(SourceBucket::Crossref)
+        );
+        assert_eq!(
+            bucket_for_url("https://export.arxiv.org/api/query?id_list=1706.03762"),
+            Some(SourceBucket::Arxiv)
+        );
+        assert_eq!(
+            bucket_for_url("https://api.semanticscholar.org/graph/v1/paper/search/match?query=x"),
+            Some(SourceBucket::SemanticScholar)
+        );
+        assert_eq!(bucket_for_url("https://example.org/"), None);
+    }
+
+    #[test]
+    fn parses_retry_after_header_seconds() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            reqwest::header::HeaderValue::from_static("38"),
+        );
+        assert_eq!(parse_retry_after_secs(&headers), Some(38));
+
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            reqwest::header::HeaderValue::from_static("12.4"),
+        );
+        assert_eq!(parse_retry_after_secs(&headers), Some(13));
     }
 }

@@ -43,6 +43,17 @@ const RANK_TAG_LABELS: Record<string, EasyScholarRankId> = {
 	CCF: "ccf",
 	FMS: "fms",
 	UTD24: "utd24",
+	中科院升级版: "sciup",
+	中科院小类: "sciupsmall",
+	中科院TOP: "sciuptop",
+	中科院基础版: "scibase",
+	中科院预警: "sciwarn",
+	"A&HCI": "ahci",
+	ESCI: "esci",
+	CSCD: "cscd",
+	FT50: "ft50",
+	AJG: "ajg",
+	ABDC: "abdc",
 };
 
 /**

@@ -1,8 +1,8 @@
 import {
 	Check,
 	CheckSquare,
-	ChevronDownIcon,
-	CopyIcon,
+	ChevronDown,
+	Copy,
 	FilePlus2,
 	GitFork,
 	Pencil,
@@ -84,7 +84,6 @@ import {
 import { SubagentToolCard } from "@/components/agent/subagent-card";
 import { TurnChangesCard } from "@/components/agent/turn-changes-card";
 import { ConversationToc } from "@/components/agent/zen/conversation-toc";
-import { ZhihuDiscussions } from "@/components/agent/zhihu-discussions";
 import {
 	selectionSurfaceProps,
 	useSelectionSource,
@@ -110,11 +109,7 @@ import {
 	annotationSnapshotsForMarkers,
 	formatAnnotationSnapshotsForCopy,
 } from "@/lib/agent/annotation-snapshot";
-import {
-	type AgentPhaseState,
-	isAgentAuthFailure,
-	isChatOnlyAgentTemplate,
-} from "@/lib/agent/api";
+import { type AgentPhaseState, isAgentAuthFailure } from "@/lib/agent/api";
 import {
 	type AgentPart,
 	type AskUserQuestion,
@@ -142,7 +137,6 @@ import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
 import { cn } from "@/lib/core/utils";
-import type { PaperMetadata } from "@/lib/paper";
 import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 import { workspaceStore } from "@/lib/workspace/store";
 import { isTexPath } from "@/lib/workspace/viewer";
@@ -295,7 +289,7 @@ function AgentProcessCollapsible({
 		>
 			<CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:text-foreground">
 				<span className="font-medium">{t("chainOfThought.title")}</span>
-				<ChevronDownIcon
+				<ChevronDown
 					className={cn(
 						"size-4 shrink-0 transition-transform",
 						open && "rotate-180",
@@ -357,7 +351,7 @@ function StreamingActivityRow({
 				{t("streaming.elapsed", { count: elapsed })}
 			</span>
 			{onToggle ? (
-				<ChevronDownIcon
+				<ChevronDown
 					className={cn(
 						"size-3.5 shrink-0 transition-transform",
 						expanded && "rotate-180",
@@ -477,7 +471,7 @@ function CopyAction({ getText }: { getText: () => string }) {
 			{copied ? (
 				<Check className="size-3.5 text-green-600" />
 			) : (
-				<CopyIcon className="size-3.5" />
+				<Copy className="size-3.5" />
 			)}
 		</MessageAction>
 	);
@@ -1336,8 +1330,6 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onEnterSelectMode,
 	onOpenChildSession,
 	selectionScopeKey,
-	agentTemplate = null,
-	paper = null,
 	phase = null,
 	welcome,
 	transcriptFooter,
@@ -1373,10 +1365,6 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onEnterSelectMode?: (lineId: string) => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	selectionScopeKey?: string;
-	/** Active agent template — chat-only built-ins (Zhihu) get a bespoke empty state. */
-	agentTemplate?: string | null;
-	/** Focused paper metadata, used by the Zhihu empty-state discussion cards. */
-	paper?: PaperMetadata | null;
 	/** Loading phase of the in-flight turn (starting / waiting-model / reconnecting). */
 	phase?: AgentPhaseState | null;
 	/**
@@ -1394,9 +1382,6 @@ export const ChatTranscript = memo(function ChatTranscript({
 	const lines = useActiveChatLines();
 	const restoringHistorySession =
 		restoring || (hydratingSessionId === activeTabId && lines.length === 0);
-	// Chat-only built-ins (Zhihu) replace the generic suggestions with their own
-	// empty state.
-	const zhihuEmpty = isChatOnlyAgentTemplate(agentTemplate);
 	const showWelcome = Boolean(welcome) && activeTabId === "draft";
 
 	// Lifted Reasoning/Tool/Plan open state so virtualized rows keep their
@@ -1563,15 +1548,12 @@ export const ChatTranscript = memo(function ChatTranscript({
 						<MessageScrollerContent>
 							<MessageScrollerItem className="flex w-full flex-col gap-6">
 								<ConversationEmptyState
-									className={zhihuEmpty ? "px-2 py-8" : undefined}
 									title={t("empty.title")}
 									description={t(
 										writing ? "empty.writingDescription" : "empty.description",
 									)}
 								>
-									{zhihuEmpty ? (
-										<ZhihuDiscussions paper={paper} />
-									) : activeTabId === "draft" || activeTabIsRunning ? (
+									{activeTabId === "draft" || activeTabIsRunning ? (
 										<div className="mt-4 flex w-full max-w-sm flex-col items-stretch gap-2">
 											{activeTabIsRunning ? (
 												<Shimmer className="text-center text-sm">

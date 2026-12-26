@@ -1,7 +1,4 @@
 {
-	"navigator": {
-		"hintTargets": "{{count}} 个可跳转位置"
-	},
 	"labels": {
 		"agent": "Agent",
 		"notes": "笔记",
@@ -205,7 +202,7 @@
 	},
 	"commandPalette": {
 		"title": "快速打开",
-		"placeholder": "搜索论文、笔记和表格…",
+		"placeholder": "搜索论文、笔记…",
 		"commandsTitle": "命令",
 		"commandsPlaceholder": "输入命令名称…",
 		"commands": "命令",
@@ -217,7 +214,7 @@
 		"searching": "搜索中…",
 		"noResults": "无匹配",
 		"noVault": "请先打开知识库再搜索",
-		"empty": "输入以搜索论文、笔记和表格"
+		"empty": "输入以搜索论文、笔记"
 	},
 	"commands": {
 		"catApp": "应用",
@@ -256,8 +253,7 @@
 		"tabPrevInGroup": "组内上一个标签页",
 		"exportAnnotatedPdf": "导出带批注的 PDF",
 		"wandOpen": "魔棒（按标识符入库）",
-		"immersiveReading": "沉浸阅读",
-		"experimentsOpen": "打开实验看板"
+		"immersiveReading": "沉浸阅读"
 	},
 	"titlebar": {
 		"showLeftSidebar": "显示左侧栏",
@@ -360,8 +356,7 @@
 		"moveFailed": "文档未能在新窗口打开，此标签页仍留在当前窗口。",
 		"titleAgent": "Agent",
 		"titleAnnotations": "批注",
-		"titleDocument": "文档",
-		"titleExperiments": "实验"
+		"titleDocument": "文档"
 	},
 	"errors": {
 		"openVaultDesktopOnly": "请在 Agentero 桌面应用中打开知识库。",
@@ -507,8 +502,6 @@
 		"jevSmartHighlights": "jEV 智能高亮",
 		"citationCheck": "核查引用",
 		"citationCheckPhase": "正在核验参考文献…",
-		"claimCheck": "核验论断",
-		"claimCheckPhase": "正在阅读被引论文…",
 		"vaultSync": "知识库同步",
 		"syncComplete": "同步完成",
 		"downloadBytes": "{{phase}} · {{downloaded}} / {{total}}",

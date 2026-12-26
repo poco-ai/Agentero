@@ -12,7 +12,7 @@ import {
 	List,
 	ListOrdered,
 	ListTodo,
-	Loader2,
+	LoaderCircle,
 	type LucideIcon,
 	Strikethrough,
 	TextQuote,
@@ -211,7 +211,7 @@ export function MarkdownSourceToolbar({
 
 	actions.push({
 		id: "image",
-		icon: imageBusy ? <Loader2 className="animate-spin" /> : <ImageIcon />,
+		icon: imageBusy ? <LoaderCircle className="animate-spin" /> : <ImageIcon />,
 		label: t("toolbar.image"),
 		group: 2,
 		disabled: !filePath || imageBusy,

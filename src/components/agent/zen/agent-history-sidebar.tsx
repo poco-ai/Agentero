@@ -17,10 +17,10 @@ import {
 	ArrowUpDown,
 	Bot,
 	Clock,
+	Ellipsis,
 	Folder,
 	FolderOpen,
 	GitFork,
-	MoreHorizontal,
 	Pencil,
 	Pin,
 	PinOff,
@@ -289,7 +289,7 @@ function SessionMenuItems({
 			{!row.archivedAt && (row.folderId || matchingFolders.length > 0) ? (
 				<>
 					<Sep />
-					<Label className="text-[10px] font-medium text-muted-foreground">
+					<Label className="text-micro font-medium text-muted-foreground">
 						{t("sidebar.moveToFolder")}
 					</Label>
 					{row.folderId ? (
@@ -620,7 +620,7 @@ function SidebarSessionRowView({
 						<GitFork className="size-2.5 shrink-0 text-muted-foreground/65" />
 					) : null}
 					{showVaultSubtitle && row.vaultPath ? (
-						<span className="max-w-16 shrink-0 truncate rounded-full bg-foreground/[0.055] px-1.5 py-0.5 text-[10px] text-muted-foreground transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0">
+						<span className="max-w-16 shrink-0 truncate rounded-full bg-foreground/[0.055] px-1.5 py-0.5 text-micro text-muted-foreground transition-opacity duration-(--motion-duration-micro) group-hover/row:opacity-0 group-focus-within/row:opacity-0">
 							{vaultDisplayName(row.vaultPath)}
 						</span>
 					) : null}
@@ -687,7 +687,7 @@ function SidebarSessionRowView({
 										actionState,
 									)}
 								>
-									<MoreHorizontal className="size-3.5" />
+									<Ellipsis className="size-3.5" />
 								</button>
 							</DropdownMenuTrigger>
 							<DropdownMenuContent
@@ -862,7 +862,7 @@ function FolderGroupView({
 							aria-label={t("sessionMenu.more")}
 							className="apple-press flex size-5 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background/80"
 						>
-							<MoreHorizontal className="size-3" />
+							<Ellipsis className="size-3" />
 						</button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
@@ -890,7 +890,7 @@ function FolderGroupView({
 			</div>
 			<div
 				className={cn(
-					"grid transition-[grid-template-rows,opacity] duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+					"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
 					folder.collapsed
 						? "grid-rows-[0fr] opacity-0"
 						: "grid-rows-[1fr] opacity-100",
@@ -1547,7 +1547,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 										align="end"
 										className="apple-glass-popover w-52 rounded-xl border-foreground/[0.08] p-1"
 									>
-										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-[10px] font-medium tracking-[0.015em] text-muted-foreground/85">
+										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-micro font-medium tracking-label text-muted-foreground/85">
 											{t("sidebar.grouping")}
 										</DropdownMenuLabel>
 										<DropdownMenuRadioGroup
@@ -1572,7 +1572,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 											})}
 										</DropdownMenuRadioGroup>
 										<DropdownMenuSeparator className="my-1" />
-										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-[10px] font-medium tracking-[0.015em] text-muted-foreground/85">
+										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-micro font-medium tracking-label text-muted-foreground/85">
 											{t("sidebar.sorting")}
 										</DropdownMenuLabel>
 										<DropdownMenuRadioGroup
@@ -1627,8 +1627,8 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 												</div>
 											) : null}
 											{searchMatches.archivedFlat.length > 0 ? (
-												<div className="space-y-0.5 border-t border-border/60 pt-2">
-													<div className="flex items-center gap-1.5 px-2 pb-1 text-[11px] font-medium text-muted-foreground">
+												<div className="space-y-0.5 border-t border-(--hairline) pt-2">
+													<div className="flex items-center gap-1.5 px-2 pb-1 text-caption font-medium text-muted-foreground">
 														<Archive className="size-3" />
 														<span>{t("archive.title")}</span>
 														<span className="tabular-nums">
@@ -1652,7 +1652,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 									{pinnedRows.length > 0 ? (
 										<div className="space-y-0.5 pb-1">
 											<div
-												className="flex h-7 items-center gap-1.5 pr-1 text-caption font-medium tracking-[0.015em] text-muted-foreground/85"
+												className="flex h-7 items-center gap-1.5 pr-1 text-caption font-medium tracking-label text-muted-foreground/85"
 												style={sidebarTreeIndentStyle(0)}
 											>
 												<Pin className="size-3.5 shrink-0" />
@@ -1740,7 +1740,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 
 														<div
 															className={cn(
-																"grid transition-[grid-template-rows,opacity] duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+																"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
 																collapsed
 																	? "grid-rows-[0fr] opacity-0"
 																	: "grid-rows-[1fr] opacity-100",
@@ -1828,7 +1828,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 															</button>
 															<div
 																className={cn(
-																	"grid transition-[grid-template-rows,opacity] duration-150 ease-[var(--motion-ease-out)] motion-reduce:transition-none",
+																	"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
 																	collapsed
 																		? "grid-rows-[0fr] opacity-0"
 																		: "grid-rows-[1fr] opacity-100",

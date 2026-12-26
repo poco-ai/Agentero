@@ -62,3 +62,14 @@ export async function withBackgroundPdfDocument<T>(
 		release();
 	}
 }
+
+/** Page count of PDF bytes. The caller's buffer is copied, never transferred. */
+export async function pdfPageCountFromBytes(
+	content: ArrayBuffer,
+): Promise<number> {
+	return withBackgroundPdfDocument(
+		{ id: crypto.randomUUID(), content: content.slice(0) },
+		undefined,
+		async (_engine, document) => document.pageCount,
+	);
+}

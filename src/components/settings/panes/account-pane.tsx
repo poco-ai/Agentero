@@ -75,8 +75,8 @@ function SignedInAccount({ revision }: { revision: number }) {
 							<h3 className="truncate font-semibold text-base tracking-tight">
 								{user.name || user.email}
 							</h3>
-							<span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 text-xs dark:text-emerald-400">
-								<span className="size-1.5 rounded-full bg-emerald-500" />
+							<span className="inline-flex items-center gap-1.5 rounded-full bg-success-surface px-2 py-0.5 font-medium text-success-ink text-xs">
+								<span className="size-1.5 rounded-full bg-success" />
 								{t("signedIn")}
 							</span>
 						</div>
@@ -116,7 +116,7 @@ function SignedInAccount({ revision }: { revision: number }) {
 
 			<SettingsSectionLabel>{t("teams")}</SettingsSectionLabel>
 			<SettingsGroup>
-				<div className="flex items-center justify-between gap-3 border-b border-border/50 px-3.5 py-3">
+				<div className="flex items-center justify-between gap-3 border-b border-(--hairline) px-3.5 py-3">
 					<div className="flex min-w-0 items-center gap-2.5">
 						<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
 							<Users className="size-4" />
@@ -149,7 +149,7 @@ function SignedInAccount({ revision }: { revision: number }) {
 								key={organization.id}
 								className="flex items-center gap-3 px-3.5 py-2.5"
 							>
-								<span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40 text-muted-foreground">
+								<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/40 text-muted-foreground ring-1 ring-(--hairline-ring)">
 									<Building2 className="size-4" />
 								</span>
 								<span className="min-w-0 flex-1 truncate text-sm">
@@ -188,7 +188,7 @@ function SignedInAccount({ revision }: { revision: number }) {
 					<Button
 						variant="outline"
 						size="sm"
-						className="shrink-0 text-destructive"
+						className="shrink-0 text-destructive-ink"
 						onClick={() =>
 							void signOut().catch((error) =>
 								notifyError(apiErrorMessage(t, error)),
@@ -202,8 +202,8 @@ function SignedInAccount({ revision }: { revision: number }) {
 					<button
 						type="button"
 						className={cn(
-							"flex w-full items-center gap-3 border-t border-border/50 px-3.5 py-3 text-left",
-							"transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+							"flex w-full items-center gap-3 border-t border-(--hairline) px-3.5 py-3 text-left",
+							"transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-inset",
 						)}
 						onClick={() => openWeb("/admin/users", t)}
 					>
@@ -230,7 +230,7 @@ function SignedOutAccount() {
 				"flex flex-col items-center px-6 py-10 text-center",
 			)}
 		>
-			<span className="mb-5 flex size-16 items-center justify-center rounded-2xl border border-border/60 bg-background/80 text-primary shadow-sm">
+			<span className="mb-5 flex size-16 items-center justify-center rounded-2xl bg-background/80 text-primary shadow-raised ring-1 ring-(--hairline-ring)">
 				<Cloud className="size-8" strokeWidth={1.5} />
 			</span>
 			<h3 className="font-semibold text-lg tracking-tight">
@@ -305,14 +305,15 @@ function AccountContent() {
 				title={t("title")}
 				actions={
 					<Button
-						size="icon"
+						size="icon-sm"
 						variant="ghost"
 						aria-label={t("refresh")}
 						disabled={session.isPending}
 						onClick={() => void refresh()}
 					>
 						<RefreshCw
-							className={cn("size-4", session.isFetching && "animate-spin")}
+							className={cn("size-3.5", session.isFetching && "animate-spin")}
+							aria-hidden
 						/>
 					</Button>
 				}

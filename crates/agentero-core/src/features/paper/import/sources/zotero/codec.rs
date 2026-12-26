@@ -122,28 +122,6 @@ pub fn markdown_to_html(md: &str) -> String {
     out
 }
 
-/// Match Zotero.Utilities.Item.noteToTitle: block endings break the line,
-/// inline breaks become spaces, and the limit is measured in JS UTF-16 units.
-pub fn note_title(html: &str) -> String {
-    let doc = dom_query::Document::fragment(html);
-    doc.select("br").replace_with_html(" ");
-    doc.select("h1,h2,h3,h4,h5,h6,p,div").append_html("\n");
-    // DOM text decodes entities and omits the sync marker comments. Skip
-    // leading whitespace from the rich-note wrapper, not the first heading.
-    let text = doc.text();
-    let line = text.trim().lines().next().unwrap_or_default();
-    let mut units = 0;
-    line.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take_while(|c| {
-            units += c.len_utf16();
-            units <= 120
-        })
-        .collect()
-}
-
 /// Vault Markdown → Zotero-friendly HTML. Zotero notes are rich-text HTML and
 /// already carry title/abstract as item fields, so the vault note must be
 /// cleaned before conversion or it reads as garbage: the paper shell (title +

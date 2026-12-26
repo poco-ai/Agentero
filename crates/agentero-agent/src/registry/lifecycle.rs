@@ -81,9 +81,7 @@ pub const LIFECYCLE_TEMPLATES: &[&str] = &[
     "opencode",
     "claude-acp",
     "codex-acp",
-    "cursor-agent",
     "antigravity-acp",
-    "hermes",
     "qodercli",
     "qoder-cn",
     "grok-build",
@@ -94,6 +92,7 @@ pub const LIFECYCLE_TEMPLATES: &[&str] = &[
     "minimax-code",
     "mimo-code",
     "codebuddy",
+    "stepcode",
 ];
 
 /// Launcher directory of the retired dsh ACP-demo scheme (managed `npm i` of
@@ -145,8 +144,6 @@ const GROK_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
 } else {
     "npm i -g @xai-official/grok@latest --prefix \"$HOME/.local\""
 };
-#[cfg(not(target_os = "windows"))]
-const HERMES_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 
 /// Kimi Code official installer (single binary, no Node needed). Same
 /// download-then-exec shape as the other official installers — never pipe
@@ -186,20 +183,8 @@ const QODER_CN_NPM_INSTALL_COMMAND: &str = if cfg!(windows) {
     "npm i -g @qodercn-ai/qoderclicn@latest --prefix \"$HOME/.local\""
 };
 
-/// Cursor Agent CLI official installer. Downloads a native `cursor-agent`
-/// into `~/.local/share/cursor-agent/versions/<release>` and symlinks
-/// `~/.local/bin/{agent,cursor-agent}`. There is no npm package.
-#[cfg(not(target_os = "windows"))]
-const CURSOR_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://cursor.com/install -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
-
-#[cfg(target_os = "windows")]
-const CURSOR_INSTALL_SCRIPT: &str = "irm 'https://cursor.com/install?win32=true' | iex";
-
 #[cfg(target_os = "windows")]
 const GROK_INSTALL_SCRIPT: &str = "irm https://x.ai/cli/install.ps1 | iex";
-#[cfg(target_os = "windows")]
-const HERMES_INSTALL_SCRIPT: &str =
-    "irm https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.ps1 | iex";
 #[cfg(target_os = "windows")]
 const KIMI_INSTALL_SCRIPT: &str = "irm https://code.kimi.com/kimi-code/install.ps1 | iex";
 #[cfg(target_os = "windows")]
@@ -227,6 +212,16 @@ const CODEBUDDY_INSTALL_SCRIPT: &str = "irm https://copilot.tencent.com/cli/inst
 const ANTIGRAVITY_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://antigravity.google/cli/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
 #[cfg(target_os = "windows")]
 const ANTIGRAVITY_INSTALL_SCRIPT: &str = "irm https://antigravity.google/cli/install.ps1 | iex";
+
+/// Step Code official installer. Downloads a standalone release binary (plus
+/// runtime assets) into `~/.stepcode/bin` (Windows: `%USERPROFILE%\.stepcode\bin`),
+/// verifies its SHA-256, and updates itself through `step update`. Same
+/// download-then-exec shape as the other official installers, never `curl | bash`.
+#[cfg(not(target_os = "windows"))]
+const STEPCODE_INSTALL_SCRIPT: &str = "bash -c 'tmp=$(mktemp) && curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh -o $tmp && bash $tmp; status=$?; rm -f $tmp; exit $status'";
+#[cfg(target_os = "windows")]
+const STEPCODE_INSTALL_SCRIPT: &str =
+    "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolLifecycleAction {
@@ -279,8 +274,7 @@ pub struct UninstallScopeInfo {
 /// What a silent uninstall would remove for a catalog template.
 ///
 /// `agent` covers the host CLI / main binary; `acp` covers the ACP adapter.
-/// `None` means the template has no managed uninstall (e.g. hermes installs
-/// via an official script we cannot reverse).
+/// `None` means the template has no managed uninstall.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UninstallInfo {
@@ -355,9 +349,6 @@ pub fn uninstall_info(template_id: &str) -> Option<UninstallInfo> {
             vec![claude_acp],
         ),
         "codex-acp" => (vec![codex_host], vec![codex_acp]),
-        // Official-installer-only: no npm package to reverse, only the
-        // launcher dirs and symlinks the installer created.
-        "cursor-agent" => (Vec::new(), Vec::new()),
         "pi" => (
             vec![npm_uninstall_global("@earendil-works/pi-coding-agent")],
             vec![pi_acp],
@@ -390,17 +381,10 @@ pub fn uninstall_info(template_id: &str) -> Option<UninstallInfo> {
         // Official installer only: there is no npm package (and no managed
         // adapter directory) to reverse; the binary lives in `agent_dirs`.
         "antigravity-acp" => (Vec::new(), Vec::new()),
-        // hermes: official-script-only install, nothing we can reverse.
+        "stepcode" => (Vec::new(), Vec::new()),
         _ => return None,
     };
     let (agent_dirs, acp_dirs): (Vec<String>, Vec<String>) = match template_id {
-        "cursor-agent" => (
-            cursor_managed_install_paths()
-                .into_iter()
-                .map(|path| path.display().to_string())
-                .collect(),
-            Vec::new(),
-        ),
         "antigravity-acp" => (
             antigravity_managed_install_paths()
                 .into_iter()
@@ -429,6 +413,13 @@ pub fn uninstall_info(template_id: &str) -> Option<UninstallInfo> {
         ),
         "codebuddy" => (
             codebuddy_managed_install_paths()
+                .into_iter()
+                .map(|path| path.display().to_string())
+                .collect(),
+            Vec::new(),
+        ),
+        "stepcode" => (
+            stepcode_managed_install_paths()
                 .into_iter()
                 .map(|path| path.display().to_string())
                 .collect(),
@@ -530,28 +521,19 @@ fn codebuddy_managed_install_paths() -> Vec<std::path::PathBuf> {
     paths
 }
 
-/// Official Cursor installer layout. Unix keeps versioned binaries under
-/// `~/.local/share/cursor-agent` and symlinks `agent` / `cursor-agent` into
-/// `~/.local/bin`; Windows installs the launchers plus `versions/` under
-/// `%LOCALAPPDATA%\cursor-agent`. The shared `bin` dir and the `~/.cursor`
-/// login/config dir are never removed.
-fn cursor_managed_install_paths() -> Vec<std::path::PathBuf> {
+/// Official Step Code installer layout: standalone binary and runtime assets
+/// live in `~/.stepcode/bin` (Windows: `%USERPROFILE%\.stepcode\bin`).
+/// `~/.stepcode` itself holds auth, config, models, plugins and sessions, so it
+/// is never removed.
+fn stepcode_managed_install_paths() -> Vec<std::path::PathBuf> {
     #[cfg(target_os = "windows")]
-    let base = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
     #[cfg(not(target_os = "windows"))]
-    let base = std::env::var_os("HOME").map(std::path::PathBuf::from);
-    let Some(base) = base.filter(|path| !path.as_os_str().is_empty()) else {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let Some(home) = home.filter(|path| !path.as_os_str().is_empty()) else {
         return Vec::new();
     };
-    #[cfg(not(target_os = "windows"))]
-    let paths = vec![
-        base.join(".local").join("share").join("cursor-agent"),
-        base.join(".local").join("bin").join("cursor-agent"),
-        base.join(".local").join("bin").join("agent"),
-    ];
-    #[cfg(target_os = "windows")]
-    let paths = vec![base.join("cursor-agent")];
-    paths
+    vec![home.join(".stepcode").join("bin")]
 }
 
 /// Official Antigravity CLI layout: a single flat `agy` binary in
@@ -758,7 +740,7 @@ pub fn run_template_lifecycle(
     // the bundled adapter moves with app releases.
     let bundled_tier_active = !acp_path_present && super::bundled::bundled_spawnable(template_id);
     let acp_present = acp_path_present || bundled_tier_active;
-    // Same binary for host and ACP (opencode, hermes, qodercli, grok).
+    // Same binary for host and ACP (opencode, qodercli, grok).
     let needs_separate_adapter = template_id == "zcode"
         || info
             .detect_command
@@ -883,9 +865,8 @@ fn host_install_command(template_id: &str) -> Result<String, String> {
         "claude-acp" => chain_or(CLAUDE_INSTALL_UNIX, CLAUDE_NPM_INSTALL_COMMAND),
         #[cfg(not(target_os = "windows"))]
         "opencode" => chain_or(OPENCODE_INSTALL_UNIX, OPENCODE_NPM_INSTALL_COMMAND),
-        "cursor-agent" => installer_command(CURSOR_INSTALL_SCRIPT),
         "antigravity-acp" => installer_command(ANTIGRAVITY_INSTALL_SCRIPT),
-        "hermes" => installer_command(HERMES_INSTALL_SCRIPT),
+        "stepcode" => installer_command(STEPCODE_INSTALL_SCRIPT),
         "qodercli" => chain_or(
             &installer_command(QODER_INSTALL_SCRIPT),
             QODER_NPM_INSTALL_COMMAND,
@@ -915,10 +896,9 @@ fn host_update_command(template_id: &str) -> Result<String, String> {
     let install = host_install_command(template_id)?;
     let update = match template_id {
         "claude-acp" => "claude update",
-        "cursor-agent" => "cursor-agent update",
         // The installer is a no-op while agy exists.
         "antigravity-acp" => "agy update",
-        "hermes" => "hermes update",
+        "stepcode" => "step update",
         "codebuddy" => "codebuddy update",
         "grok-build" => "grok update",
         "qodercli" => "qodercli update",
@@ -1019,15 +999,11 @@ pub fn manual_install_commands_text() -> String {
 # Codex + ACP adapter
 {codex_host}
 {codex_acp}
-# Cursor Agent CLI
-{cursor}
 # OpenCode
 {opencode_npm}
 # Pi + ACP adapter
 {pi_host}
 {pi_acp}
-# Hermes Agent
-{hermes}
 # Qoder CLI
 {qoder}
 # (or) {qoder_npm}
@@ -1045,17 +1021,17 @@ pub fn manual_install_commands_text() -> String {
 # CodeBuddy Code
 {codebuddy}
 # (or) {codebuddy_npm}
+# Step Code
+{stepcode}
 # Dsh (DeepSeek Harness, ACP via dsh --profile acp)
 {dsh}"#,
             claude_npm = CLAUDE_NPM_INSTALL_COMMAND,
             claude_acp = CLAUDE_ACP_INSTALL_COMMAND,
             codex_host = CODEX_HOST_INSTALL_COMMAND,
             codex_acp = CODEX_ACP_INSTALL_COMMAND,
-            cursor = installer_command(CURSOR_INSTALL_SCRIPT),
             opencode_npm = OPENCODE_NPM_INSTALL_COMMAND,
             pi_host = PI_HOST_INSTALL_COMMAND,
             pi_acp = PI_ACP_INSTALL_COMMAND,
-            hermes = installer_command(HERMES_INSTALL_SCRIPT),
             qoder = installer_command(QODER_INSTALL_SCRIPT),
             qoder_npm = QODER_NPM_INSTALL_COMMAND,
             qoder_cn = installer_command(QODER_CN_INSTALL_SCRIPT),
@@ -1067,6 +1043,7 @@ pub fn manual_install_commands_text() -> String {
             minimax = MINIMAX_CODE_INSTALL_COMMAND,
             codebuddy = installer_command(CODEBUDDY_INSTALL_SCRIPT),
             codebuddy_npm = CODEBUDDY_NPM_INSTALL_COMMAND,
+            stepcode = installer_command(STEPCODE_INSTALL_SCRIPT),
             dsh = DSH_INSTALL_COMMAND,
         )
     }
@@ -1079,15 +1056,11 @@ pub fn manual_install_commands_text() -> String {
 # Codex + ACP adapter
 {codex_host}
 {codex_acp}
-# Cursor Agent CLI
-{cursor}
 # OpenCode
 {opencode} || {opencode_npm}
 # Pi + ACP adapter
 {pi_host}
 {pi_acp}
-# Hermes Agent
-{hermes}
 # Qoder CLI
 {qoder} || {qoder_npm}
 # Qoder CN
@@ -1100,6 +1073,8 @@ pub fn manual_install_commands_text() -> String {
 {minimax}
 # CodeBuddy Code
 {codebuddy} || {codebuddy_npm}
+# Step Code
+{stepcode}
 # Dsh (DeepSeek Harness, ACP via dsh --profile acp)
 {dsh}"#,
             claude_host = CLAUDE_INSTALL_UNIX,
@@ -1107,12 +1082,10 @@ pub fn manual_install_commands_text() -> String {
             claude_acp = CLAUDE_ACP_INSTALL_COMMAND,
             codex_host = CODEX_HOST_INSTALL_COMMAND,
             codex_acp = CODEX_ACP_INSTALL_COMMAND,
-            cursor = CURSOR_INSTALL_SCRIPT,
             opencode = OPENCODE_INSTALL_UNIX,
             opencode_npm = OPENCODE_NPM_INSTALL_COMMAND,
             pi_host = PI_HOST_INSTALL_COMMAND,
             pi_acp = PI_ACP_INSTALL_COMMAND,
-            hermes = HERMES_INSTALL_SCRIPT,
             qoder = QODER_INSTALL_SCRIPT,
             qoder_npm = QODER_NPM_INSTALL_COMMAND,
             qoder_cn = QODER_CN_INSTALL_SCRIPT,
@@ -1124,6 +1097,7 @@ pub fn manual_install_commands_text() -> String {
             minimax = MINIMAX_CODE_INSTALL_COMMAND,
             codebuddy = CODEBUDDY_INSTALL_SCRIPT,
             codebuddy_npm = CODEBUDDY_NPM_INSTALL_COMMAND,
+            stepcode = STEPCODE_INSTALL_SCRIPT,
             dsh = DSH_INSTALL_COMMAND,
         )
     }
@@ -1215,7 +1189,7 @@ fn run_tool_lifecycle_silently(
 
 /// Mirror `store::apply_proxy_to_agent`: inject HTTP_PROXY/HTTPS_PROXY/ALL_PROXY
 /// into the lifecycle child when the Agentero proxy is enabled, so curl/npm
-/// based installers (Kimi, Claude, Grok, Hermes, OpenCode, …)
+/// based installers (Kimi, Claude, Grok, OpenCode, …)
 /// can reach the network through the user's configured proxy. The loopback
 /// NO_PROXY bypass keeps install scripts that also talk to localhost (npm
 /// postinstall hooks, local registries) out of the proxy.
@@ -1601,6 +1575,50 @@ mod tests {
     }
 
     #[test]
+    fn stepcode_install_uses_the_official_cli_installer() {
+        assert!(supports_lifecycle("stepcode"));
+        let template = template_info("stepcode").expect("stepcode template");
+        assert_eq!(template.command, "step");
+        assert_eq!(template.args, vec!["--mode", "acp"]);
+        assert_eq!(template.detect_command.as_deref(), Some("step"));
+        assert_eq!(template.login_command.as_deref(), Some("step login"));
+        assert!(template.install_command.is_none());
+        let install = host_install_command("stepcode").expect("stepcode install");
+        let install_script = if cfg!(target_os = "windows") {
+            decode_encoded_commands(&install)
+        } else {
+            install.clone()
+        };
+        assert!(
+            install_script.contains("static-openapi.stepfun.com/stepcode/install"),
+            "install must fetch the official Step Code installer: {install_script}"
+        );
+        let update = host_update_command("stepcode").expect("stepcode update");
+        assert!(
+            update.contains("step update"),
+            "update must use the built-in self-update: {update}"
+        );
+        let uninstall = uninstall_info("stepcode").expect("stepcode uninstall");
+        let all = uninstall.for_scope(UninstallScope::All);
+        assert!(all.npm_commands.is_empty(), "no npm package to uninstall");
+        assert!(
+            all.dirs
+                .iter()
+                .any(|dir| dir.replace('\\', "/").ends_with(".stepcode/bin")),
+            "uninstall must remove only .stepcode/bin: {:?}",
+            all.dirs
+        );
+        assert!(
+            all.dirs.iter().all(|dir| std::path::Path::new(dir)
+                .file_name()
+                .and_then(|n| n.to_str())
+                != Some(".stepcode")),
+            "uninstall must preserve ~/.stepcode auth/config/sessions: {:?}",
+            all.dirs
+        );
+    }
+
+    #[test]
     fn host_install_nonempty() {
         for id in LIFECYCLE_TEMPLATES {
             if *id == "zcode" {
@@ -1732,7 +1750,6 @@ mod tests {
             "claude-acp",
             "codex-acp",
             "opencode",
-            "hermes",
             "qodercli",
             "qoder-cn",
             "grok-build",
@@ -1805,7 +1822,6 @@ mod tests {
         let text = manual_install_commands_text();
         assert!(text.contains("Claude"));
         assert!(text.contains("OpenCode"));
-        assert!(text.contains("Hermes"));
         assert!(text.contains("Qoder"));
         assert!(text.contains("Grok"));
         assert!(text.contains("Pi"));
@@ -2177,10 +2193,6 @@ mod tests {
     #[test]
     fn uninstall_info_covers_lifecycle_templates() {
         for id in LIFECYCLE_TEMPLATES {
-            if *id == "hermes" {
-                assert!(uninstall_info(id).is_none(), "{id}");
-                continue;
-            }
             let info = uninstall_info(id).expect(id);
             let all = info.for_scope(UninstallScope::All);
             assert!(!all.npm_commands.is_empty() || !all.dirs.is_empty(), "{id}");

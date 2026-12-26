@@ -4,12 +4,6 @@ import { isZenVirtualPath } from "@/lib/agent/zen-path";
 import { errorText } from "@/lib/core/error";
 import { scheduleIdle } from "@/lib/core/idle";
 import { matchesVault, normalizePath, toVaultRelative } from "@/lib/core/path";
-import {
-	campaignIdFromVirtualPath,
-	isAnyLabVirtualPath,
-	isCampaignVirtualPath,
-} from "@/lib/experiments/path";
-import { campaignTitleFor } from "@/lib/experiments/titles";
 import { enqueueTaskSettled } from "@/lib/jobs/tasks";
 import {
 	canAttemptPdfDownload,
@@ -20,6 +14,7 @@ import {
 	isPaperDirectory,
 	isPaperNoteDocPath,
 	isRemoteArxivPath,
+	isUnderPaperAttachments,
 	isUnderPapers,
 	loadPaperMetadata,
 	loadPaperOpenBundle,
@@ -228,26 +223,6 @@ export async function loadTabResources(
 		return {
 			kind: "library",
 			title: "Library",
-			mode: "markdown",
-			paperMeta: null,
-			pdfUrl: null,
-			htmlUrl: null,
-			imageUrl: null,
-			notesPath: null,
-			notesSeed: "",
-			markdownSeed: "",
-			loaded: true,
-		};
-	}
-	// The experiments board is a virtual vault surface, not the `experiments/`
-	// mirror folder on disk.
-	if (isAnyLabVirtualPath(path)) {
-		return {
-			kind: "experiments",
-			title: isCampaignVirtualPath(path)
-				? (campaignTitleFor(campaignIdFromVirtualPath(path)) ??
-					i18n.t("experiments:title"))
-				: i18n.t("experiments:title"),
 			mode: "markdown",
 			paperMeta: null,
 			pdfUrl: null,
@@ -601,6 +576,15 @@ export async function loadTabResources(
 					sourcePdfKey = fileKey;
 					pdfBytes = exact;
 					pdfUrl = null;
+					break;
+				}
+				// An appendix is a different document: showing the main PDF in
+				// its place would put citations on the wrong pages.
+				if (isUnderPaperAttachments(path, paperDir)) {
+					sourcePdfKey = fileKey;
+					error = i18n.t("app:errors.pdfReadFailed", {
+						name: basenameOf(path),
+					});
 					break;
 				}
 				if (fileKey !== MAIN_ASK_PDF_KEY) requestedPdfKey = fileKey;

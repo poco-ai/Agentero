@@ -1,4 +1,4 @@
-import { Cloud, CloudOff, Loader2 } from "lucide-react";
+import { Cloud, CloudOff, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -182,7 +182,9 @@ export function WritingCloudControl({
 							variant={session ? "outline" : "default"}
 							onClick={() => void action()}
 						>
-							{busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+							{busy ? (
+								<LoaderCircle className="animate-spin" aria-hidden />
+							) : null}
 							{t(session ? "writing.cloudDetach" : "writing.cloudPublish")}
 						</Button>
 					) : null}
@@ -227,7 +229,7 @@ export function CloudProjectPicker({
 	if (!projects) {
 		return (
 			<div className="text-muted-foreground flex h-8 items-center gap-2 px-1 text-xs">
-				<Loader2 className="size-3.5 animate-spin" aria-hidden />
+				<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 				{t("writing.loading")}
 			</div>
 		);
@@ -271,7 +273,7 @@ export function CloudProjectPicker({
 				aria-label={t("writing.cloudDownload")}
 			>
 				{busy ? (
-					<Loader2 className="size-3.5 animate-spin" aria-hidden />
+					<LoaderCircle className="size-3.5 animate-spin" aria-hidden />
 				) : null}
 				<SelectValue placeholder={t("writing.cloudDownload")} />
 			</SelectTrigger>

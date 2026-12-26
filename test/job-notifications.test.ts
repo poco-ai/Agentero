@@ -74,24 +74,15 @@ describe("job terminal notifications", () => {
 		expect(mocks.paperTaskLabel).toHaveBeenCalledWith("papers/2401.00001");
 	});
 
-	it("includes citationCheck and claimCheck titles and omits latexCompile", () => {
+	it("includes citationCheck title and omits latexCompile", () => {
 		expect(jobNotificationTitle("citationCheck")).toBeTruthy();
-		expect(jobNotificationTitle("claimCheck")).toBeTruthy();
 		expect(jobNotificationTitle("latexCompile")).toBeUndefined();
 
 		notifyJobTerminal(
 			"completed",
 			terminalPayload({ jobId: "job-cite", kind: "citationCheck" }),
 		);
-		notifyJobTerminal(
-			"failed",
-			terminalPayload({
-				jobId: "job-claim",
-				kind: "claimCheck",
-				error: "provider timeout",
-			}),
-		);
-		expect(mocks.notifySystem).toHaveBeenCalledTimes(2);
+		expect(mocks.notifySystem).toHaveBeenCalledTimes(1);
 	});
 
 	it("routes ownership by active vault and notifyWindow across multi-window workspaces", () => {

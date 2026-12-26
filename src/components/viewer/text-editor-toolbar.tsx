@@ -1,4 +1,4 @@
-import { ChevronDown, MessageSquare } from "lucide-react";
+import { ChevronDown, MessageSquare, ShieldCheck } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QuoteIcon } from "@/components/icons/quote-icon";
@@ -27,6 +27,13 @@ interface TextEditorToolbarProps {
 		count: number;
 		onToggle: () => void;
 	} | null;
+	/** Standalone `.bib` citation audit toggle (outside TexProjectView). */
+	audit?: {
+		open: boolean;
+		count: number;
+		running?: boolean;
+		onToggle: () => void;
+	} | null;
 }
 
 export function TextEditorToolbar({
@@ -34,9 +41,11 @@ export function TextEditorToolbar({
 	onFontSizeChange,
 	texTools,
 	review,
+	audit,
 }: TextEditorToolbarProps) {
 	const { t } = useTranslation("settings");
 	const { t: tx } = useTranslation("latexLanguage");
+	const { t: ta } = useTranslation("citationAudit");
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -83,6 +92,35 @@ export function TextEditorToolbar({
 						{review.count > 0 ? <span>{review.count}</span> : null}
 					</Button>
 				) : null}
+				{audit ? (
+					<Button
+						type="button"
+						size="xs"
+						variant={audit.open ? "secondary" : "ghost"}
+						className="flex h-5 gap-1 self-center whitespace-nowrap px-1.5 text-xs"
+						aria-pressed={audit.open}
+						aria-label={ta("auditTitle")}
+						title={ta("auditTitle")}
+						onClick={audit.onToggle}
+					>
+						<ShieldCheck
+							className={cn(
+								"size-3.5",
+								audit.running && "animate-pulse text-brand-ink",
+								!audit.running &&
+									!audit.open &&
+									audit.count > 0 &&
+									"text-destructive",
+							)}
+							aria-hidden
+						/>
+						{audit.count > 0 ? (
+							<span className="rounded-full bg-destructive px-1 text-[10px] leading-tight font-semibold text-destructive-foreground tabular-nums">
+								{audit.count}
+							</span>
+						) : null}
+					</Button>
+				) : null}
 				<Popover open={open} onOpenChange={setOpen}>
 					<PopoverTrigger asChild>
 						<Button
@@ -113,7 +151,7 @@ export function TextEditorToolbar({
 										"flex h-7 w-full items-center justify-center rounded-md px-3 text-xs",
 										"hover:bg-accent hover:text-accent-foreground",
 										"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-										"transition-colors duration-[var(--motion-duration-micro)]",
+										"transition-colors duration-(--motion-duration-micro)",
 										size === fontSize
 											? "bg-accent font-medium text-accent-foreground"
 											: "text-muted-foreground",

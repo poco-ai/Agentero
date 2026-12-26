@@ -15,8 +15,6 @@ import {
 	attachAgentRun,
 	cancelAgentRun,
 	listAgents,
-	loadModelCatalog,
-	loadModelPref,
 	type PromptImage,
 	runOnce,
 } from "@/lib/agent";
@@ -48,25 +46,6 @@ export async function resolveAskAgent(
 		notifyError(msg);
 		onError(msg);
 		return null;
-	}
-	if (resolved.agentId === "builtin-agentero" && resolved.modelId) {
-		const catalog = loadModelCatalog("builtin-agentero");
-		if (
-			catalog?.models?.length &&
-			!catalog.models.some((m) => m.id === resolved.modelId)
-		) {
-			const pref = loadModelPref("builtin-agentero")?.trim() || undefined;
-			const fallbackModelId =
-				(pref && catalog.models.some((m) => m.id === pref)
-					? pref
-					: undefined) ||
-				catalog.currentId?.trim() ||
-				undefined;
-			return {
-				...resolved,
-				modelId: fallbackModelId,
-			};
-		}
 	}
 	return resolved;
 }

@@ -3,7 +3,7 @@
 
 use crate::acp::PermissionPolicy;
 use crate::host::{AgentGlobalEvent, AgentHost};
-use crate::models::{is_builtin_template, AgentDescriptor, AgentResultPayload, AgentTemplate};
+use crate::models::{AgentDescriptor, AgentResultPayload, AgentTemplate};
 use crate::remote_host::{RemoteAgentHosts, RemoteAgentLaunch};
 use crate::runtime::{
     AgentEventEmitter, AgentRunController, AskUserGate, ElicitationGate, PermissionGate,
@@ -405,21 +405,16 @@ impl SwarmManager {
         }
 
         let reg_state = registry.snapshot()?;
-        let all_non_builtin: Vec<AgentDescriptor> = reg_state
-            .agents
-            .into_iter()
-            .filter(|a| !is_builtin_template(&a.template))
-            .collect();
+        let all_agents: Vec<AgentDescriptor> = reg_state.agents;
 
         let coordinator = resolve_coordinator_agent(
-            &all_non_builtin,
+            &all_agents,
             request.coordinator_agent_id.as_deref(),
             reg_state.default_id.as_deref(),
             &request.allowed_agent_ids,
         )?;
 
-        let mut allowed_agents =
-            filter_allowed_agents(&all_non_builtin, &request.allowed_agent_ids);
+        let mut allowed_agents = filter_allowed_agents(&all_agents, &request.allowed_agent_ids);
         if !allowed_agents.iter().any(|a| a.id == coordinator.id) {
             allowed_agents.insert(0, coordinator.clone());
         }
@@ -622,12 +617,8 @@ impl SwarmManager {
         };
 
         let reg_state = registry.snapshot()?;
-        let all_non_builtin: Vec<AgentDescriptor> = reg_state
-            .agents
-            .into_iter()
-            .filter(|a| !is_builtin_template(&a.template))
-            .collect();
-        let allowed_agents = filter_allowed_agents(&all_non_builtin, &allowed_ids);
+        let all_agents: Vec<AgentDescriptor> = reg_state.agents;
+        let allowed_agents = filter_allowed_agents(&all_agents, &allowed_ids);
 
         let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
         self.set_host(host.clone());
@@ -797,12 +788,8 @@ impl SwarmManager {
         };
 
         let reg_state = registry.snapshot()?;
-        let all_non_builtin: Vec<AgentDescriptor> = reg_state
-            .agents
-            .into_iter()
-            .filter(|a| !is_builtin_template(&a.template))
-            .collect();
-        let allowed_agents = filter_allowed_agents(&all_non_builtin, &allowed_ids);
+        let all_agents: Vec<AgentDescriptor> = reg_state.agents;
+        let allowed_agents = filter_allowed_agents(&all_agents, &allowed_ids);
 
         let remote_target = remote_hosts.resolve_target(vault_path.as_deref()).await?;
         self.set_host(host.clone());
@@ -841,7 +828,7 @@ impl SwarmManager {
             let agent_pool = if !allowed_agents.is_empty() {
                 &allowed_agents
             } else {
-                &all_non_builtin
+                &all_agents
             };
 
             let role_preset = request
@@ -865,7 +852,7 @@ impl SwarmManager {
                 resolve_agent_for_member(
                     request.agent_id.as_deref(),
                     role_preset.as_ref(),
-                    &all_non_builtin,
+                    &all_agents,
                     &coord_agent_id,
                 )
             })
@@ -1325,12 +1312,7 @@ impl SwarmManager {
     ) -> Vec<AgentDescriptor> {
         if let Some(host) = self.current_host() {
             if let Some(state) = host.snapshot_registry() {
-                let non_builtin: Vec<AgentDescriptor> = state
-                    .agents
-                    .into_iter()
-                    .filter(|a| !is_builtin_template(&a.template))
-                    .collect();
-                let filtered = filter_allowed_agents(&non_builtin, allowed_ids);
+                let filtered = filter_allowed_agents(&state.agents, allowed_ids);
                 if !filtered.is_empty() {
                     return filtered;
                 }
@@ -1553,13 +1535,13 @@ fn permission_policy_from_mode(mode: &str) -> PermissionPolicy {
 }
 
 fn filter_allowed_agents(
-    all_non_builtin: &[AgentDescriptor],
+    all_agents: &[AgentDescriptor],
     allowed_agent_ids: &[String],
 ) -> Vec<AgentDescriptor> {
     if allowed_agent_ids.is_empty() {
-        return all_non_builtin.to_vec();
+        return all_agents.to_vec();
     }
-    all_non_builtin
+    all_agents
         .iter()
         .filter(|a| allowed_agent_ids.iter().any(|id| id == &a.id))
         .cloned()
@@ -1567,13 +1549,13 @@ fn filter_allowed_agents(
 }
 
 fn resolve_coordinator_agent(
-    all_non_builtin: &[AgentDescriptor],
+    all_agents: &[AgentDescriptor],
     preferred_id: Option<&str>,
     registry_default_id: Option<&str>,
     allowed_agent_ids: &[String],
 ) -> Result<AgentDescriptor, AppError> {
     if let Some(id) = preferred_id.map(str::trim).filter(|s| !s.is_empty()) {
-        let agent = all_non_builtin
+        let agent = all_agents
             .iter()
             .find(|a| a.id == id)
             .cloned()
@@ -1600,7 +1582,7 @@ fn resolve_coordinator_agent(
     }
 
     if let Some(default_id) = registry_default_id {
-        if let Some(agent) = all_non_builtin
+        if let Some(agent) = all_agents
             .iter()
             .find(|a| a.id == default_id && a.available)
         {
@@ -1608,11 +1590,11 @@ fn resolve_coordinator_agent(
         }
     }
 
-    let allowed = filter_allowed_agents(all_non_builtin, allowed_agent_ids);
+    let allowed = filter_allowed_agents(all_agents, allowed_agent_ids);
     if let Some(agent) = allowed.iter().find(|a| a.available) {
         return Ok(agent.clone());
     }
-    if let Some(agent) = all_non_builtin.iter().find(|a| a.available) {
+    if let Some(agent) = all_agents.iter().find(|a| a.available) {
         return Ok(agent.clone());
     }
 
@@ -1625,12 +1607,10 @@ fn resolve_coordinator_agent(
 fn template_alias(raw: &str) -> Option<AgentTemplate> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "opencode" => Some(AgentTemplate::Opencode),
-        "hermes" | "hermes-agent" => Some(AgentTemplate::Hermes),
         "claude" | "claude-acp" | "claude-code" | "claude-agent-acp" => {
             Some(AgentTemplate::ClaudeAcp)
         }
         "codex" | "codex-acp" | "openai-codex" => Some(AgentTemplate::CodexAcp),
-        "cursor" | "cursor-agent" => Some(AgentTemplate::CursorAgent),
         "antigravity" | "antigravity-acp" | "agy" => Some(AgentTemplate::AntigravityAcp),
         "qoder" | "qodercli" | "qoder-cli" => Some(AgentTemplate::QoderCli),
         "qoder-cn" | "qodercn" => Some(AgentTemplate::QoderCn),
@@ -1642,6 +1622,7 @@ fn template_alias(raw: &str) -> Option<AgentTemplate> {
         "minimax" | "minimax-code" | "mcode" => Some(AgentTemplate::MinimaxCode),
         "mimo" | "mimo-code" => Some(AgentTemplate::MimoCode),
         "codebuddy" => Some(AgentTemplate::Codebuddy),
+        "step" | "stepcode" | "step-code" => Some(AgentTemplate::Stepcode),
         _ => None,
     }
 }
@@ -1692,37 +1673,31 @@ pub fn resolve_agent_for_member(
     allowed_agents: &[AgentDescriptor],
     coordinator_agent_id: &str,
 ) -> Option<AgentDescriptor> {
-    let non_builtin: Vec<AgentDescriptor> = allowed_agents
-        .iter()
-        .filter(|a| !is_builtin_template(&a.template))
-        .cloned()
-        .collect();
-
     if let Some(hint) = agent_hint.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(matched) = match_agent_hint(hint, &non_builtin) {
+        if let Some(matched) = match_agent_hint(hint, allowed_agents) {
             return Some(matched);
         }
     }
 
     if let Some(role) = role_hint {
         if let Some(ref role_agent_id) = role.agent_id {
-            if let Some(matched) = match_agent_hint(role_agent_id, &non_builtin) {
+            if let Some(matched) = match_agent_hint(role_agent_id, allowed_agents) {
                 return Some(matched);
             }
         }
         for tpl in &role.preferred_templates {
-            if let Some(matched) = match_agent_hint(tpl, &non_builtin) {
+            if let Some(matched) = match_agent_hint(tpl, allowed_agents) {
                 return Some(matched);
             }
         }
     }
 
     // Fallback to coordinator's agent.
-    non_builtin
+    allowed_agents
         .iter()
         .find(|a| a.id == coordinator_agent_id)
-        .or_else(|| non_builtin.iter().find(|a| a.available))
-        .or_else(|| non_builtin.first())
+        .or_else(|| allowed_agents.iter().find(|a| a.available))
+        .or_else(|| allowed_agents.first())
         .cloned()
 }
 
