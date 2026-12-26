@@ -15,7 +15,9 @@ import type {
 	GraphDepth,
 	GraphFilters,
 	GraphNodeStyle,
+	GraphPartitionMode,
 	GraphSizeBy,
+	PartitionCustomProperty,
 } from "@/lib/graph";
 import { GraphNodeStylePicker } from "./graph-node-style-picker";
 import { GraphSegmentedControl } from "./graph-segmented-control";
@@ -33,6 +35,9 @@ export interface GraphFilterPopoverProps {
 	onSizeByChange: (sizeBy: GraphSizeBy) => void;
 	searchQuery: string;
 	onSearchQueryChange: (query: string) => void;
+	partitionMode?: GraphPartitionMode;
+	onPartitionModeChange?: (mode: GraphPartitionMode) => void;
+	customProperties?: readonly PartitionCustomProperty[];
 	hasActiveFilters: boolean;
 }
 
@@ -80,9 +85,45 @@ export function GraphFilterPopover({
 	onSizeByChange,
 	searchQuery,
 	onSearchQueryChange,
+	partitionMode = { kind: "none" },
+	onPartitionModeChange,
+	customProperties = [],
 	hasActiveFilters,
 }: GraphFilterPopoverProps) {
 	const { t } = useTranslation("app");
+	const selectProperties = customProperties.filter(
+		(prop) => prop.type !== "text",
+	);
+	const partitionKey =
+		partitionMode.kind === "property"
+			? `prop:${partitionMode.propertyId}`
+			: partitionMode.kind;
+	const partitionOptions: Array<{
+		key: string;
+		label: string;
+		mode: GraphPartitionMode;
+	}> = [
+		{
+			key: "none",
+			label: t("sidebarGraph.partitionNone"),
+			mode: { kind: "none" },
+		},
+		{
+			key: "folder",
+			label: t("sidebarGraph.partitionFolder"),
+			mode: { kind: "folder" },
+		},
+		{
+			key: "tag",
+			label: t("sidebarGraph.partitionTag"),
+			mode: { kind: "tag" },
+		},
+		...selectProperties.map((prop) => ({
+			key: `prop:${prop.id}`,
+			label: prop.name,
+			mode: { kind: "property" as const, propertyId: prop.id },
+		})),
+	];
 
 	return (
 		<Popover open={open} onOpenChange={onOpenChange}>
@@ -142,6 +183,38 @@ export function GraphFilterPopover({
 
 				{/* Node style picker with mini visual preview boxes */}
 				<GraphNodeStylePicker value={nodeStyle} onChange={onNodeStyleChange} />
+
+				{onPartitionModeChange ? (
+					<>
+						<Separator className="bg-border/70" />
+						<div className="space-y-1.5">
+							<div className="font-semibold text-[11px] text-muted-foreground tracking-wide">
+								{t("sidebarGraph.partitionBy")}
+							</div>
+							<div className="flex flex-wrap gap-1">
+								{partitionOptions.map((option) => {
+									const active = option.key === partitionKey;
+									return (
+										<button
+											key={option.key}
+											type="button"
+											aria-pressed={active}
+											onClick={() => onPartitionModeChange(option.mode)}
+											className={cn(
+												"apple-press cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out)",
+												active
+													? "border-brand/45 bg-brand/12 text-brand"
+													: "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+											)}
+										>
+											{option.label}
+										</button>
+									);
+								})}
+							</div>
+						</div>
+					</>
+				) : null}
 
 				<Separator className="bg-border/70" />
 

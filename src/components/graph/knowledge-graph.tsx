@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { GraphView } from "@/components/graph";
 import { commands, type JobKind } from "@/generated/bindings";
 import {
+	useCustomProperties,
 	useLibraryStore,
 	useVaultStore,
 	useWikiStore,
@@ -78,6 +79,7 @@ export function KnowledgeGraph({
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const wikiIndexRevision = useWikiStore((s) => s.wikiIndexRevision);
 	const libraryPapers = useLibraryStore((s) => s.papers);
+	const customProperties = useCustomProperties();
 	const [snapshot, setSnapshot] = useState<VaultGraphSnapshot | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -361,6 +363,7 @@ export function KnowledgeGraph({
 			onFocusChange={onFocusChange}
 			snapshot={scoped}
 			papersByPath={papersByPath}
+			customProperties={customProperties}
 			initialSelection={selection}
 			onSelection={onSelection}
 			loading={loading}

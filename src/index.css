@@ -2014,6 +2014,19 @@ body.agentero-dockview-dragging * {
 	--map-old: color-mix(in oklab, var(--map-new) 38%, var(--background));
 	--map-path: var(--foreground);
 	--map-origin: var(--map-new);
+	/* Muted, theme-harmonized Morandi partition tones (fallbacks if relative oklch unsupported). */
+	--partition-1: #5b7290;
+	--partition-2: #527d7d;
+	--partition-3: #5d7b64;
+	--partition-4: #8a7554;
+	--partition-5: #8a626b;
+	--partition-6: #6f6687;
+	--partition-1-ink: #465a73;
+	--partition-2-ink: #3d6262;
+	--partition-3-ink: #47604d;
+	--partition-4-ink: #6d5a3f;
+	--partition-5-ink: #6e4c54;
+	--partition-6-ink: #564e6a;
 }
 
 /* Keep the year scale readable even with pastel or very dark theme colors. */
@@ -2022,10 +2035,61 @@ body.agentero-dockview-dragging * {
 		--map-tone: 0.44;
 		--map-new: oklch(from var(--primary) var(--map-tone) min(0.15, c * 8) h);
 		--map-origin: oklch(from var(--primary) var(--map-tone) 0.15 calc(h + 90));
+
+		/* Theme-derived low-chroma partition palette anchored to --primary hue. */
+		--partition-l: 0.5;
+		--partition-c: 0.068;
+		--partition-ink-l: 0.4;
+		--partition-ink-c: 0.058;
+		--partition-1: oklch(
+			from var(--primary) var(--partition-l) var(--partition-c) h
+		);
+		--partition-2: oklch(
+			from var(--primary) var(--partition-l) var(--partition-c) calc(h - 68)
+		);
+		--partition-3: oklch(
+			from var(--primary) var(--partition-l) var(--partition-c) calc(h - 118)
+		);
+		--partition-4: oklch(
+			from var(--primary) var(--partition-l) var(--partition-c) calc(h + 158)
+		);
+		--partition-5: oklch(
+			from var(--primary) var(--partition-l) var(--partition-c) calc(h + 96)
+		);
+		--partition-6: oklch(
+			from var(--primary) var(--partition-l) var(--partition-c) calc(h + 40)
+		);
+		--partition-1-ink: oklch(
+			from var(--primary) var(--partition-ink-l) var(--partition-ink-c) h
+		);
+		--partition-2-ink: oklch(
+			from var(--primary) var(--partition-ink-l) var(--partition-ink-c)
+				calc(h - 68)
+		);
+		--partition-3-ink: oklch(
+			from var(--primary) var(--partition-ink-l) var(--partition-ink-c)
+				calc(h - 118)
+		);
+		--partition-4-ink: oklch(
+			from var(--primary) var(--partition-ink-l) var(--partition-ink-c)
+				calc(h + 158)
+		);
+		--partition-5-ink: oklch(
+			from var(--primary) var(--partition-ink-l) var(--partition-ink-c)
+				calc(h + 96)
+		);
+		--partition-6-ink: oklch(
+			from var(--primary) var(--partition-ink-l) var(--partition-ink-c)
+				calc(h + 40)
+		);
 	}
 
 	.dark .paper-graph {
 		--map-tone: 0.84;
+		--partition-l: 0.49;
+		--partition-c: 0.064;
+		--partition-ink-l: 0.79;
+		--partition-ink-c: 0.048;
 	}
 }
 

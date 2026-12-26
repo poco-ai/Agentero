@@ -61,6 +61,17 @@ export {
 	type YearSpan,
 } from "./node-style";
 export {
+	extractPaperFolderPartition,
+	MAX_EXPLICIT_PARTITIONS,
+	PARTITION_OTHER_ID,
+	PARTITION_UNASSIGNED_ID,
+	type PartitionCustomProperty,
+	type PartitionPaletteSwatch,
+	type ResolvePartitionOptions,
+	resolvePartitionAssignment,
+	resolvePartitionSwatch,
+} from "./partition";
+export {
 	type ActiveGraph,
 	type CameraTarget,
 	DEFAULT_GRAPH_FILTERS,
@@ -74,8 +85,13 @@ export {
 	type GraphNode,
 	type GraphNodeStyle,
 	type GraphNoteNode,
+	type GraphPaperMetaHints,
 	type GraphPaperNode,
 	type GraphPaperNoteNode,
+	type GraphPartitionAssignment,
+	type GraphPartitionColumn,
+	type GraphPartitionColumnSpec,
+	type GraphPartitionMode,
 	type GraphScope,
 	type GraphSizeBy,
 	type LineageLayoutResult,

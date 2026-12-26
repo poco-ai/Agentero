@@ -1,9 +1,12 @@
+import { nodeCanvasLabel } from "./model";
 import type {
 	ActiveGraph,
 	CameraTarget,
 	GraphLayoutMode,
 	GraphNode,
 	GraphNodeStyle,
+	GraphPartitionAssignment,
+	GraphPartitionColumn,
 	GraphScope,
 	GraphSizeBy,
 	LineageLayoutResult,
@@ -11,6 +14,18 @@ import type {
 	SimNodeState,
 	YearBand,
 } from "./types";
+
+function estimateLabelWidth(text: string, fontSize: number): number {
+	let width = 0;
+	for (const ch of text) {
+		const code = ch.codePointAt(0) ?? 0;
+		if (code > 0x2e7f) width += fontSize * 0.98;
+		else if (ch === " " || ch === "'" || ch === "." || ch === "i" || ch === "l")
+			width += fontSize * 0.34;
+		else width += fontSize * 0.58;
+	}
+	return width;
+}
 
 /** Deterministic FNV-1a 32-bit string hash for reproducible seeding. */
 function hashString(str: string): number {
@@ -85,6 +100,7 @@ export interface LineageLayoutOptions {
 	direction?: "asc" | "desc";
 	nodeStyle?: GraphNodeStyle;
 	nodeMonths?: ReadonlyMap<string, number | null>;
+	partition?: GraphPartitionAssignment | null;
 }
 
 /**
@@ -132,6 +148,10 @@ export function computeLineageLayout(
 	const direction = options?.direction ?? "asc";
 	const nodeStyle = options?.nodeStyle ?? "year-bubble";
 	const nodeMonths = options?.nodeMonths;
+	const partition =
+		options?.partition && options.partition.columns.length > 0
+			? options.partition
+			: null;
 	const paperNodes = graph.nodes.filter(
 		(n) => n.kind === "paper" || n.kind === "ghost",
 	);
@@ -143,6 +163,8 @@ export function computeLineageLayout(
 	const hasNotes = noteNodes.length > 0;
 	const targets = new Map<string, Point2D>();
 	const yearBands: YearBand[] = [];
+	const bandCounts: number[] = [];
+	const columns: GraphPartitionColumn[] = [];
 
 	const safeW = Math.max(280, width);
 	void height;
@@ -169,6 +191,8 @@ export function computeLineageLayout(
 		return {
 			targets,
 			yearBands,
+			bandCounts,
+			columns,
 			noteTrackX: 0,
 			spineX: 0,
 			hasNotes,
@@ -380,11 +404,7 @@ export function computeLineageLayout(
 		});
 	}
 
-	const bandSubRows: GraphNode[][][] = [];
-	let maxRowLen = 1;
-
-	for (const spec of bandSpecs) {
-		const list = [...spec.nodes];
+	const sortPaperList = (list: GraphNode[]) => {
 		list.sort((a, b) => {
 			if (a.id === focusNodeId) return -1;
 			if (b.id === focusNodeId) return 1;
@@ -403,73 +423,282 @@ export function computeLineageLayout(
 			if (bScore !== aScore) return bScore - aScore;
 			return a.id.localeCompare(b.id);
 		});
+		return list;
+	};
 
-		const rowCount = Math.max(1, Math.ceil(list.length / maxPerRow));
+	const splitBalancedRows = (
+		list: GraphNode[],
+		rowCap: number,
+	): GraphNode[][] => {
+		if (list.length === 0) return [];
+		const rowCount = Math.max(1, Math.ceil(list.length / rowCap));
 		const baseSize = Math.floor(list.length / rowCount);
 		const extra = list.length % rowCount;
 		const rows: GraphNode[][] = [];
 		let cursor = 0;
 		for (let r = 0; r < rowCount; r++) {
 			const size = baseSize + (r < extra ? 1 : 0);
-			const row = list.slice(cursor, cursor + size);
-			if (row.length > maxRowLen) maxRowLen = row.length;
-			rows.push(row);
+			rows.push(list.slice(cursor, cursor + size));
 			cursor += size;
 		}
-		bandSubRows.push(rows);
-	}
+		return rows;
+	};
 
-	const spineX = hasNotes ? -Math.min(76, safeW * 0.16) : 0;
-	const maxPaperHalfW = ((maxRowLen - 1) / 2) * spacingX;
-	const noteTrackX = maxPaperHalfW + 104;
+	let spineX = hasNotes ? -Math.min(76, safeW * 0.16) : 0;
+	let noteTrackX = 0;
 
-	// Adaptively stack bands vertically without clamping to safeH
-	const bandLayout: Array<{
-		spec: TimelineBandSpec;
-		topY: number;
-		rows: GraphNode[][];
-	}> = [];
-	let cursorY = 0;
-	let lastBottomY = 0;
-	for (let i = 0; i < bandSpecs.length; i++) {
-		const spec = bandSpecs[i];
-		if (!spec) continue;
-		const rows = bandSubRows[i] ?? [];
-		const innerH = Math.max(0, rows.length - 1) * subRowGap;
-		const gap = spec.isYearStart ? majorBandGap : subBandGap;
-		const topY = i === 0 ? 0 : lastBottomY + gap;
-		const bottomY = topY + innerH;
-		bandLayout.push({
-			spec,
-			topY,
-			rows,
+	if (partition) {
+		// Partitioned column layout: X = semantic partition columns, Y = shared time bands
+		const colSpecs = partition.columns;
+		const fallbackColId = colSpecs[colSpecs.length - 1]?.id ?? "";
+		const colCounts = new Map<string, number>();
+
+		const nodeEstW = (node: GraphNode): number => {
+			const rawLabel = nodeCanvasLabel(node);
+			const hasYear =
+				(node.kind === "paper" || node.kind === "ghost") &&
+				node.year !== null &&
+				Number.isFinite(node.year);
+			const suffix = hasYear ? ` '${String(node.year).slice(-2)}` : "";
+			const fullLabel =
+				suffix && rawLabel.endsWith(suffix) ? rawLabel : `${rawLabel}${suffix}`;
+			if (nodeStyle === "compact-pill") {
+				const labelW = estimateLabelWidth(fullLabel, 10.5);
+				// padX(8)*2 + iconWidth(12) + yearGap(5) + breathing room(12)
+				return Math.max(56, Math.ceil(labelW + 45));
+			}
+			return Math.max(86, Math.ceil(estimateLabelWidth(fullLabel, 10.5)) + 22);
+		};
+
+		// Keep partitioned columns clean & non-overlapping even at fit-to-view zoom
+		const pillGapX = 16;
+		const colInnerPad = 24;
+		const minColW = 186;
+		const maxRowItems =
+			nodeStyle === "compact-pill" || colSpecs.length >= 4 ? 1 : 2;
+		const colGap = 20;
+
+		const bandCellNodes: Array<Map<string, GraphNode[]>> = [];
+		const colMaxNodeW = new Map<string, number>();
+		const colPeakPerBand = new Map<string, number>();
+
+		for (const spec of bandSpecs) {
+			bandCounts.push(spec.nodes.length);
+			const cellMap = new Map<string, GraphNode[]>();
+			for (const node of spec.nodes) {
+				const rawColId = partition.nodeColumn.get(node.id);
+				const colId =
+					rawColId && colSpecs.some((c) => c.id === rawColId)
+						? rawColId
+						: fallbackColId;
+				const bucket = cellMap.get(colId);
+				if (bucket) bucket.push(node);
+				else cellMap.set(colId, [node]);
+				colCounts.set(colId, (colCounts.get(colId) ?? 0) + 1);
+				colMaxNodeW.set(
+					colId,
+					Math.max(colMaxNodeW.get(colId) ?? 0, nodeEstW(node)),
+				);
+			}
+			for (const [colId, list] of cellMap) {
+				sortPaperList(list);
+				colPeakPerBand.set(
+					colId,
+					Math.max(colPeakPerBand.get(colId) ?? 0, list.length),
+				);
+			}
+			bandCellNodes.push(cellMap);
+		}
+
+		// Pack each cell into non-overlapping rows and track widest row per column
+		const colMaxRowW = new Map<string, number>();
+		const packedBandRows: Array<
+			Map<string, Array<{ nodes: GraphNode[]; widths: number[]; rowW: number }>>
+		> = [];
+
+		for (let i = 0; i < bandSpecs.length; i++) {
+			const cellMap = bandCellNodes[i];
+			if (!cellMap) continue;
+			const packedMap = new Map<
+				string,
+				Array<{ nodes: GraphNode[]; widths: number[]; rowW: number }>
+			>();
+			for (const [colId, list] of cellMap) {
+				const cap = maxRowItems;
+				const rawRows = splitBalancedRows(list, cap);
+				const rows = rawRows.map((row) => {
+					const widths = row.map(nodeEstW);
+					const rowW =
+						widths.reduce((acc, w) => acc + w, 0) +
+						Math.max(0, widths.length - 1) * pillGapX;
+					colMaxRowW.set(colId, Math.max(colMaxRowW.get(colId) ?? 0, rowW));
+					return { nodes: row, widths, rowW };
+				});
+				packedMap.set(colId, rows);
+			}
+			packedBandRows.push(packedMap);
+		}
+
+		const colWidths = colSpecs.map((spec) => {
+			const contentW = Math.max(
+				colMaxRowW.get(spec.id) ?? 0,
+				colMaxNodeW.get(spec.id) ?? 0,
+			);
+			const baseMin = spec.isUnassigned ? 156 : minColW;
+			return Math.max(baseMin, Math.ceil(contentW + colInnerPad * 2));
 		});
-		lastBottomY = bottomY;
-		cursorY = bottomY;
-	}
-	const midOffsetY = cursorY / 2;
 
-	for (const band of bandLayout) {
-		const firstRowY = band.topY - midOffsetY;
-		yearBands.push({
-			year: band.spec.year,
-			month: band.spec.month,
-			monthEnd: band.spec.monthEnd,
-			isYearStart: band.spec.isYearStart,
-			label: band.spec.label,
-			y: firstRowY,
+		const totalColsW =
+			colWidths.reduce((acc, w) => acc + w, 0) +
+			Math.max(0, colSpecs.length - 1) * colGap;
+		const noteReserveW = hasNotes ? 152 : 0;
+		let colCursorX = -(totalColsW + noteReserveW) / 2;
+
+		const colCenterMap = new Map<string, number>();
+		colSpecs.forEach((spec, idx) => {
+			const width = colWidths[idx] ?? minColW;
+			const centerX = colCursorX + width / 2;
+			columns.push({
+				...spec,
+				x: centerX,
+				width,
+				count: colCounts.get(spec.id) ?? 0,
+			});
+			colCenterMap.set(spec.id, centerX);
+			colCursorX += width + colGap;
 		});
 
-		band.rows.forEach((row, rIdx) => {
-			const rowY = firstRowY + rIdx * subRowGap;
-			row.forEach((paper, idx) => {
-				const offset = (idx - (row.length - 1) / 2) * spacingX;
-				targets.set(paper.id, {
-					x: spineX + offset,
-					y: rowY,
+		spineX = -noteReserveW / 2;
+		noteTrackX = colCursorX - colGap + 88;
+
+		const partitionedBandLayout: Array<{
+			spec: TimelineBandSpec;
+			topY: number;
+			rowCount: number;
+			cellRows: Map<
+				string,
+				Array<{ nodes: GraphNode[]; widths: number[]; rowW: number }>
+			>;
+		}> = [];
+		let lastBottomY = 0;
+		let cursorY = 0;
+		const partMajorGap = nodeStyle === "compact-pill" ? 64 : 74;
+		const partSubGap = nodeStyle === "compact-pill" ? 48 : 54;
+		const partRowGap = nodeStyle === "compact-pill" ? 36 : 46;
+
+		for (let i = 0; i < bandSpecs.length; i++) {
+			const spec = bandSpecs[i];
+			const cellRows = packedBandRows[i];
+			if (!spec || !cellRows) continue;
+			let maxRows = 1;
+			for (const rows of cellRows.values()) {
+				if (rows.length > maxRows) maxRows = rows.length;
+			}
+			const innerH = Math.max(0, maxRows - 1) * partRowGap;
+			const gap = spec.isYearStart ? partMajorGap : partSubGap;
+			const topY = i === 0 ? 0 : lastBottomY + gap;
+			const bottomY = topY + innerH;
+			partitionedBandLayout.push({ spec, topY, rowCount: maxRows, cellRows });
+			lastBottomY = bottomY;
+			cursorY = bottomY;
+		}
+		const midOffsetY = cursorY / 2;
+
+		for (const band of partitionedBandLayout) {
+			const firstRowY = band.topY - midOffsetY;
+			yearBands.push({
+				year: band.spec.year,
+				month: band.spec.month,
+				monthEnd: band.spec.monthEnd,
+				isYearStart: band.spec.isYearStart,
+				label: band.spec.label,
+				y: firstRowY,
+			});
+
+			for (const [colId, rows] of band.cellRows) {
+				const centerX = colCenterMap.get(colId);
+				if (centerX === undefined) continue;
+				const colRowSpan = rows.length;
+				const colVertPad = ((band.rowCount - colRowSpan) * partRowGap) / 2;
+				rows.forEach((row, rIdx) => {
+					const rowY = firstRowY + colVertPad + rIdx * partRowGap;
+					let rx = centerX - row.rowW / 2;
+					row.nodes.forEach((paper, idx) => {
+						const w = row.widths[idx] ?? 108;
+						targets.set(paper.id, {
+							x: rx + w / 2,
+							y: rowY,
+						});
+						rx += w + pillGapX;
+					});
+				});
+			}
+		}
+	} else {
+		const bandSubRows: GraphNode[][][] = [];
+		let maxRowLen = 1;
+
+		for (const spec of bandSpecs) {
+			bandCounts.push(spec.nodes.length);
+			const list = sortPaperList([...spec.nodes]);
+			const rows = splitBalancedRows(list, maxPerRow);
+			for (const row of rows) {
+				if (row.length > maxRowLen) maxRowLen = row.length;
+			}
+			bandSubRows.push(rows);
+		}
+
+		const maxPaperHalfW = ((maxRowLen - 1) / 2) * spacingX;
+		noteTrackX = maxPaperHalfW + 104;
+
+		// Adaptively stack bands vertically without clamping to safeH
+		const bandLayout: Array<{
+			spec: TimelineBandSpec;
+			topY: number;
+			rows: GraphNode[][];
+		}> = [];
+		let cursorY = 0;
+		let lastBottomY = 0;
+		for (let i = 0; i < bandSpecs.length; i++) {
+			const spec = bandSpecs[i];
+			if (!spec) continue;
+			const rows = bandSubRows[i] ?? [];
+			const innerH = Math.max(0, rows.length - 1) * subRowGap;
+			const gap = spec.isYearStart ? majorBandGap : subBandGap;
+			const topY = i === 0 ? 0 : lastBottomY + gap;
+			const bottomY = topY + innerH;
+			bandLayout.push({
+				spec,
+				topY,
+				rows,
+			});
+			lastBottomY = bottomY;
+			cursorY = bottomY;
+		}
+		const midOffsetY = cursorY / 2;
+
+		for (const band of bandLayout) {
+			const firstRowY = band.topY - midOffsetY;
+			yearBands.push({
+				year: band.spec.year,
+				month: band.spec.month,
+				monthEnd: band.spec.monthEnd,
+				isYearStart: band.spec.isYearStart,
+				label: band.spec.label,
+				y: firstRowY,
+			});
+
+			band.rows.forEach((row, rIdx) => {
+				const rowY = firstRowY + rIdx * subRowGap;
+				row.forEach((paper, idx) => {
+					const offset = (idx - (row.length - 1) / 2) * spacingX;
+					targets.set(paper.id, {
+						x: spineX + offset,
+						y: rowY,
+					});
 				});
 			});
-		});
+		}
 	}
 
 	// Place notes along right-hand semantic track near their bridged papers
@@ -537,6 +766,8 @@ export function computeLineageLayout(
 	return {
 		targets,
 		yearBands,
+		bandCounts,
+		columns,
 		noteTrackX,
 		spineX,
 		hasNotes,
@@ -733,6 +964,7 @@ export function computeFitCamera(
 		inspectorHeight?: number;
 		nodeStyle?: GraphNodeStyle;
 		layout?: GraphLayoutMode;
+		hasPartitionHeaders?: boolean;
 	},
 ): CameraTarget {
 	if (graph.nodes.length === 0) {
@@ -762,18 +994,24 @@ export function computeFitCamera(
 
 	const bw = Math.max(140, maxX - minX);
 	const bh = Math.max(140, maxY - minY);
-	const padTop = 76;
+	const padTop = viewport.hasPartitionHeaders ? 96 : 76;
 	const padBottom = Math.max(64, (viewport.inspectorHeight ?? 0) + 28);
-	const availW = Math.max(160, viewport.width - 56);
+	const padLeft = viewport.hasPartitionHeaders ? 104 : 28;
+	const padRight = viewport.hasPartitionHeaders ? 36 : 28;
+	const availW = Math.max(160, viewport.width - padLeft - padRight);
 	const availH = Math.max(160, viewport.height - padTop - padBottom);
-	const minZoom = viewport.layout === "lineage" ? 0.62 : 0.45;
+	const minZoom = viewport.hasPartitionHeaders
+		? 0.42
+		: viewport.layout === "lineage"
+			? 0.62
+			: 0.45;
 	const zoom = Math.max(
 		minZoom,
 		Math.min(1.22, Math.min(availW / bw, availH / bh)),
 	);
 
 	return {
-		x: (minX + maxX) / 2,
+		x: (minX + maxX) / 2 - ((padLeft - padRight) / (2 * zoom)) * 0.5,
 		y: (minY + maxY) / 2 + ((padBottom - padTop) / (2 * zoom)) * 0.35,
 		zoom,
 	};
