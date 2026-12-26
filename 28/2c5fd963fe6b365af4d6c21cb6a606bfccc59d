@@ -1,0 +1,58 @@
+src/hooks/use-overlay-registration.ts
+  s_0f3f95c0677af3::t_d3bc22105f200d 5,22
+  s_0f3f95c0677af3::t_13ca3265288b15 23,26,35-36,38
+test/overlay-stack.test.ts
+  s_0f3f95c0677af3::t_15f7bb731d542b 9,122-245
+  s_1da4c22a6c74e6::t_e090ad09eb40d3 246
+src/lib/shell/overlay-stack.ts
+  s_0f3f95c0677af3::t_e700c97d368246 24-30,39
+  s_0f3f95c0677af3::t_8897d8671af5c7 10-23,32,34-38,46-47,81,85,87-97,107-110,115-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "282c5fd963fe6b365af4d6c21cb6a606bfccc59d",
+  "prompts": {},
+  "sessions": {
+    "s_0f3f95c0677af3": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "f6a3ab4c-8d03-4984-a3b8-2f79994114ba",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_1da4c22a6c74e6": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "8efb93bd-3709-4123-8708-f827ad48f9fc",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_043b1dbd58a680": 4,
+    "t_0f4301a1a5ed95": 4,
+    "t_13ca3265288b15": 4,
+    "t_15f7bb731d542b": 4,
+    "t_212cd20f27a333": 4,
+    "t_24165b5adc6de0": 4,
+    "t_28238e20190f9d": 4,
+    "t_46387827d1bf09": 4,
+    "t_53f067196537ef": 4,
+    "t_5b3e21a0db69dd": 4,
+    "t_6cdf40388592d5": 4,
+    "t_6fa42338208917": 4,
+    "t_8897d8671af5c7": 4,
+    "t_8ebc221c0502d9": 4,
+    "t_aa6f5f0f759ec6": 4,
+    "t_cc93d74a790b7d": 4,
+    "t_d3bc22105f200d": 4,
+    "t_e700c97d368246": 4,
+    "t_eadd8bb895d6c4": 4,
+    "t_f2c4c950e473cd": 4,
+    "t_fce539e1fc037c": 4,
+    "t_ff53517e70d4bc": 4
+  }
+}
