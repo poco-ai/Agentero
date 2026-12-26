@@ -594,14 +594,30 @@ pub async fn remote_read_text(
     args: RemotePathArgs,
 ) -> Result<String, CommandError> {
     let session = try_session!(registry, &args.session_id);
-    match session.fs.read(&args.path).await {
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(s) => Ok(s),
-            Err(e) => Err(CommandError::from(AppError::message(format!(
-                "not utf-8: {e}"
-            )))),
-        },
-        Err(e) => Err(CommandError::from(e)),
+    read_remote_text_impl(session.fs.as_ref(), &args.path)
+        .await
+        .map_err(CommandError::from)
+}
+
+async fn read_remote_text_impl(
+    fs: &dyn crate::core::fs::VaultFs,
+    path: &str,
+) -> Result<String, AppError> {
+    let rel =
+        crate::core::fs::sanitize_vault_rel(path).map_err(|_| AppError::message("invalid path"))?;
+    match fs.read(&rel).await {
+        Ok(bytes) => {
+            String::from_utf8(bytes).map_err(|e| AppError::message(format!("not utf-8: {e}")))
+        }
+        Err(e) => {
+            if fs.stat(&rel).await.is_ok_and(|meta| !meta.is_file) {
+                return Err(AppError::domain(
+                    "not_a_file",
+                    format!("not a regular file: {rel}"),
+                ));
+            }
+            Err(e)
+        }
     }
 }
 
@@ -832,28 +848,36 @@ pub async fn remote_cache_file(
     args: RemoteCacheFileArgs,
 ) -> Result<RemoteCacheFileResult, CommandError> {
     let session = try_session!(registry, &args.session_id);
-    let rel = match crate::core::fs::sanitize_vault_rel(&args.path) {
-        Ok(r) => r,
-        Err(_) => return Err(CommandError::from(AppError::message("invalid path"))),
-    };
-    let meta = match session.fs.stat(&rel).await {
-        Ok(m) => m,
-        Err(e) => return Err(CommandError::from(e)),
-    };
-    let dest = crate::integration::remote::blob_cache::ensure_cached(
-        &session.blob_root,
+    cache_remote_file_impl(session.fs.as_ref(), &session.blob_root, &args.path)
+        .await
+        .map(|dest| RemoteCacheFileResult {
+            local_path: dest.to_string_lossy().into_owned(),
+        })
+        .map_err(CommandError::from)
+}
+
+async fn cache_remote_file_impl(
+    fs: &dyn crate::core::fs::VaultFs,
+    blob_root: &std::path::Path,
+    path: &str,
+) -> Result<std::path::PathBuf, AppError> {
+    let rel =
+        crate::core::fs::sanitize_vault_rel(path).map_err(|_| AppError::message("invalid path"))?;
+    let meta = fs.stat(&rel).await?;
+    if !meta.is_file {
+        return Err(AppError::domain(
+            "not_a_file",
+            format!("not a regular file: {rel}"),
+        ));
+    }
+    crate::integration::remote::blob_cache::ensure_cached(
+        blob_root,
         &rel,
         meta.size,
         meta.mtime,
-        || async { session.fs.read(&rel).await },
+        || async { fs.read(&rel).await },
     )
-    .await;
-    match dest {
-        Ok(dest) => Ok(RemoteCacheFileResult {
-            local_path: dest.to_string_lossy().into_owned(),
-        }),
-        Err(e) => Err(CommandError::from(e)),
-    }
+    .await
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -971,4 +995,91 @@ async fn remote_rescan_impl(session: &RemoteSession) -> Result<RemotePaperRescan
     }
 
     Ok(RemotePaperRescanResult { count })
+}
+
+#[cfg(test)]
+mod remote_file_guard_tests {
+    use super::*;
+    use crate::core::fs::LocalFs;
+    use std::fs;
+    use uuid::Uuid;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("agentero-remote-{name}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[tokio::test]
+    async fn remote_reads_reject_directories_without_caching_and_allow_regular_files() {
+        let vault = temp_dir("vault");
+        let blob_root = temp_dir("blobs");
+        let paper_dir = vault.join("papers/1812.03506");
+        fs::create_dir_all(&paper_dir).expect("create paper dir");
+        fs::write(paper_dir.join("NOTES.md"), "# Note").expect("write notes");
+        fs::write(paper_dir.join("1812.03506.pdf"), b"%PDF-1.4").expect("write pdf");
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(paper_dir.join("NOTES.md"), paper_dir.join("linked-note.md"))
+            .expect("create symlink");
+
+        let fs_impl = LocalFs::new(&vault);
+
+        // Regular files succeed.
+        assert_eq!(
+            read_remote_text_impl(&fs_impl, "papers/1812.03506/NOTES.md")
+                .await
+                .expect("read regular text file"),
+            "# Note"
+        );
+        let cached =
+            cache_remote_file_impl(&fs_impl, &blob_root, "papers/1812.03506/1812.03506.pdf")
+                .await
+                .expect("cache regular pdf");
+        assert_eq!(fs::read(&cached).expect("read cached pdf"), b"%PDF-1.4");
+
+        // Symlinked regular files stay readable.
+        #[cfg(unix)]
+        assert_eq!(
+            read_remote_text_impl(&fs_impl, "papers/1812.03506/linked-note.md")
+                .await
+                .expect("read symlinked text file"),
+            "# Note"
+        );
+
+        // Directories fail with structured `not_a_file` without populating blob cache.
+        let dir_blob_root = temp_dir("dir-blobs");
+        let text_err = read_remote_text_impl(&fs_impl, "papers/1812.03506")
+            .await
+            .expect_err("directory text read must fail");
+        assert_eq!(text_err.code(), "not_a_file");
+
+        let cache_err = cache_remote_file_impl(&fs_impl, &dir_blob_root, "papers/1812.03506")
+            .await
+            .expect_err("directory cache read must fail");
+        assert_eq!(cache_err.code(), "not_a_file");
+        assert!(
+            fs::read_dir(&dir_blob_root)
+                .expect("read dir_blob_root")
+                .next()
+                .is_none(),
+            "directory read must not populate blob cache"
+        );
+
+        // Empty / root paths are rejected before touching storage.
+        assert!(read_remote_text_impl(&fs_impl, "").await.is_err());
+        assert!(cache_remote_file_impl(&fs_impl, &dir_blob_root, "")
+            .await
+            .is_err());
+
+        // Missing paths remain ordinary errors, not `not_a_file`.
+        let missing_err = read_remote_text_impl(&fs_impl, "papers/1812.03506/missing.md")
+            .await
+            .expect_err("missing file must fail");
+        assert_ne!(missing_err.code(), "not_a_file");
+
+        let _ = fs::remove_dir_all(&vault);
+        let _ = fs::remove_dir_all(&blob_root);
+        let _ = fs::remove_dir_all(&dir_blob_root);
+    }
 }

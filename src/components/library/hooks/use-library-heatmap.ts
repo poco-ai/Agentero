@@ -10,6 +10,7 @@
 import type { VirtualItem } from "@tanstack/react-virtual";
 import { useEffect, useRef, useState } from "react";
 import type { PaperRow } from "@/components/library/library-row-utils";
+import { matchesVault } from "@/lib/core/path";
 import type { PaperMetadata } from "@/lib/paper";
 import { listPaperPageCounts, savePaperPageCounts } from "@/lib/paper/api";
 import {
@@ -19,9 +20,12 @@ import {
 	type ReadingActivityPoint,
 	type ReadingHeatmap,
 } from "@/lib/paper/reading-heatmap";
-import { getPdfPageCount } from "@/lib/pdf/page-count";
+import {
+	createVisiblePageCountScanner,
+	type VisiblePageCountScanner,
+} from "@/lib/pdf/page-count";
 import { logger } from "@/lib/platform/logger";
-import { joinVaultPath } from "@/lib/vault";
+import { currentVaultSession } from "@/lib/vault/store";
 
 export function useLibraryHeatmap({
 	vaultPath,
@@ -72,7 +76,7 @@ export function useLibraryHeatmap({
 		wasActiveRef.current = active;
 		if (!active) return;
 		const cache = heatmapCacheRef.current;
-		if (cache.vault !== (vaultPath ?? null)) {
+		if (!matchesVault(cache.vault, vaultPath)) {
 			cache.vault = vaultPath ?? null;
 			cache.heatmaps = new Map();
 			cache.points = new Map();
@@ -132,40 +136,20 @@ export function useLibraryHeatmap({
 		};
 	}, [vaultPath, scopedPapers, active]);
 
-	/**
-	 * Lazy page-count discovery: opening a whole PDF just to count pages is
-	 * expensive, so it only runs for rows that are actually visible, have
-	 * reading activity, and lack a cached count (catalog `pdf_page_counts`).
-	 * Discovered counts persist to the catalog, so this is one-time per paper.
-	 * `pageCountTried` dedupes across overlapping scroll-triggered runs.
-	 */
+	const scannerRef = useRef<VisiblePageCountScanner | null>(null);
 	useEffect(() => {
 		if (!active || !vaultPath) return;
 		const cache = heatmapCacheRef.current;
-		const targets: string[] = [];
-		for (const vr of virtualRows) {
-			const paper = rows[vr.index]?.paper;
-			if (!paper?.path) continue;
-			const key = heatmapCacheKey(paper);
-			if (cache.pageCounts.has(key) || cache.pageCountTried.has(key)) continue;
-			// Only papers with visible activity benefit from a real page extent
-			// (also re-triggers this effect once the batch load lands).
-			const heat = heatmaps.get(key);
-			if (!heat || heat.total <= 0) continue;
-			cache.pageCountTried.add(key);
-			targets.push(key);
-		}
-		if (!targets.length) return;
-		void (async () => {
-			for (const key of targets) {
-				// Cache identity outlives this effect; bail out on vault switch.
-				if (heatmapCacheRef.current.vault !== vaultPath) return;
-				const count = await getPdfPageCount(joinVaultPath(vaultPath, key));
-				if (count == null || count <= 0) continue;
+		const scanner = createVisiblePageCountScanner({
+			vaultPath,
+			sessionSignal: currentVaultSession().signal,
+			onResult(key, count) {
+				cache.pageCountTried.add(key);
+				if (count == null || count <= 0) return;
 				cache.pageCounts.set(key, count);
 				void savePaperPageCounts(vaultPath, new Map([[key, count]]));
 				const points = cache.points.get(key);
-				if (!points?.length) continue;
+				if (!points?.length) return;
 				const heat = aggregateReadingHeatmap(points, { pageCount: count });
 				cache.heatmaps.set(key, heat);
 				setHeatmaps((prev) => {
@@ -177,8 +161,39 @@ export function useLibraryHeatmap({
 					paper: key,
 					pages: count,
 				});
-			}
-		})();
+			},
+		});
+		scannerRef.current = scanner;
+		return () => {
+			scanner.dispose();
+			if (scannerRef.current === scanner) scannerRef.current = null;
+		};
+	}, [active, vaultPath]);
+
+	/**
+	 * Lazy page-count discovery: opening a whole PDF just to count pages is
+	 * expensive, so it only runs for rows that are actually visible, have
+	 * reading activity, and lack a cached count (catalog `pdf_page_counts`).
+	 * Discovered counts persist to the catalog, so this is one-time per paper.
+	 */
+	useEffect(() => {
+		if (!active || !vaultPath) return;
+		const scanner = scannerRef.current;
+		if (!scanner) return;
+		const cache = heatmapCacheRef.current;
+		const visibleKeys = new Set<string>();
+		for (const vr of virtualRows) {
+			const paper = rows[vr.index]?.paper;
+			if (!paper?.path) continue;
+			const key = heatmapCacheKey(paper);
+			if (cache.pageCounts.has(key) || cache.pageCountTried.has(key)) continue;
+			// Only papers with visible activity benefit from a real page extent
+			// (also re-triggers this effect once the batch load lands).
+			const heat = heatmaps.get(key);
+			if (!heat || heat.total <= 0) continue;
+			visibleKeys.add(key);
+		}
+		scanner.sync(visibleKeys);
 	}, [active, vaultPath, rows, virtualRows, heatmaps]);
 
 	return heatmaps;
