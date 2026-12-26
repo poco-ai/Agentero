@@ -26,6 +26,7 @@ mod s3;
 mod scope;
 pub mod snapshot;
 mod store;
+mod transport;
 mod webdav;
 
 pub fn writing_cloud_database(vault: &std::path::Path) -> std::path::PathBuf {

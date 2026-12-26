@@ -255,17 +255,19 @@ pub(crate) const PUBLISH_LOCK_TTL_SECS: i64 = 90;
 
 /// Runtime selection between the compiled-in backends.
 pub enum SyncStore {
-    S3(S3Client),
+    S3(Box<S3Client>),
     Webdav(WebdavClient),
-    Agentero(AgenteroClient),
+    Agentero(Box<AgenteroClient>),
 }
 
 impl SyncStore {
     pub fn new(cfg: &SyncBackendConfig, vault: &Path) -> Result<Self, AppError> {
         match cfg.backend {
-            SyncBackendKind::S3 => Ok(Self::S3(S3Client::new(cfg)?)),
+            SyncBackendKind::S3 => Ok(Self::S3(Box::new(S3Client::new(cfg)?))),
             SyncBackendKind::Webdav => Ok(Self::Webdav(WebdavClient::new(cfg)?)),
-            SyncBackendKind::Agentero => Ok(Self::Agentero(AgenteroClient::new(cfg, vault)?)),
+            SyncBackendKind::Agentero => {
+                Ok(Self::Agentero(Box::new(AgenteroClient::new(cfg, vault)?)))
+            }
             SyncBackendKind::Git => Err(AppError::message(
                 "git sync does not use the blob/manifest store",
             )),
@@ -379,6 +381,17 @@ impl RemoteStore for SyncStore {
 /// a dead connection (issue #1433).
 pub(crate) const BULK_READ_TIMEOUT: Duration = Duration::from_secs(660);
 
+/// Build the control-plane HTTP client used for metadata, listings, and locks.
+/// Fails fast on a dead endpoint; `read_timeout` only trips on a byte-free
+/// window, so slow-but-alive transfers are unaffected.
+pub(crate) fn control_client(builder: reqwest::ClientBuilder) -> Result<reqwest::Client, AppError> {
+    builder
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| AppError::message(e.to_string()))
+}
+
 /// Build the HTTP client used for streamed blob transfers. Control-plane
 /// requests (listings, HEAD/manifest/lock metadata) keep their tight
 /// client-level timeouts instead.
@@ -388,6 +401,22 @@ pub(crate) fn bulk_client(builder: reqwest::ClientBuilder) -> Result<reqwest::Cl
         .read_timeout(BULK_READ_TIMEOUT)
         .build()
         .map_err(|e| AppError::message(e.to_string()))
+}
+
+/// RFC 3986 unreserved percent-encoding (`A-Z a-z 0-9 - _ . ~` pass through;
+/// everything else is `%XX` uppercase hex). Shared by SigV4 canonical queries,
+/// cloud query parameters, and WebDAV path segments.
+pub(crate) fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 /// How long a bulk transfer may show no byte progress at all before it is
@@ -430,6 +459,21 @@ impl From<AppError> for MultipartFailure {
     }
 }
 
+/// Maximum transport-level retries for buffered requests after the initial
+/// attempt (3 attempts total).
+pub(crate) const MAX_TRANSPORT_RETRIES: usize = 2;
+
+/// True when a transport error happened before the server could have observed
+/// a conditional PUT, or on a safe/idempotent non-PUT request.
+pub(crate) fn is_retryable_transport_error(method: &reqwest::Method, err: &reqwest::Error) -> bool {
+    err.is_connect() || (*method != reqwest::Method::PUT && err.is_request())
+}
+
+/// Linear backoff delay before the `retry_index`-th (1-based) transport retry.
+pub(crate) fn transport_retry_backoff(retry_index: usize) -> Duration {
+    Duration::from_millis(200 * retry_index as u64)
+}
+
 /// Never replay a conditional PUT after a mid-request transport error: a lost
 /// success response followed by a 412 is not evidence that another writer won.
 /// Connection-establishment failures are the exception — no request bytes ever
@@ -440,13 +484,13 @@ pub(crate) async fn send_with_retries(
     build: impl Fn() -> reqwest::RequestBuilder,
 ) -> Result<reqwest::Response, AppError> {
     let mut last_err = None;
-    for attempt in 0..3u32 {
+    for attempt in 0..=MAX_TRANSPORT_RETRIES {
         if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(200 * attempt as u64)).await;
+            tokio::time::sleep(transport_retry_backoff(attempt)).await;
         }
         match build().send().await {
             Ok(resp) => return Ok(resp),
-            Err(e) if e.is_connect() || (method != reqwest::Method::PUT && e.is_request()) => {
+            Err(e) if is_retryable_transport_error(method, &e) => {
                 log::warn!(
                     target: "agentero::sync",
                     "{method} {url} attempt {}: {e}",

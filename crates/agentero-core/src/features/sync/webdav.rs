@@ -10,9 +10,9 @@
 use crate::error::AppError;
 use crate::features::sync::config::{normalize_webdav_url, SyncBackendConfig};
 use crate::features::sync::store::{
-    arbitrate_locks, bulk_client, check, etag_of, file_body, lock_key,
-    response_to_file_with_progress, send_once_with_progress, send_with_retries, ByteProgress,
-    LockCandidate, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
+    arbitrate_locks, bulk_client, check, control_client, etag_of, file_body, lock_key,
+    percent_encode, response_to_file_with_progress, send_once_with_progress, send_with_retries,
+    ByteProgress, LockCandidate, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
     PUBLISH_LOCK_TTL_SECS,
 };
 use crate::http;
@@ -188,14 +188,7 @@ impl WebdavClient {
             .map(percent_decode)
             .collect();
         Ok(Self {
-            http: http::client_builder()
-                // Fail fast on a dead endpoint instead of hanging a sync
-                // pass; read-timeout only trips on a byte-free window, so
-                // slow-but-alive metadata requests are unaffected.
-                .connect_timeout(std::time::Duration::from_secs(15))
-                .read_timeout(std::time::Duration::from_secs(60))
-                .build()
-                .map_err(|e| AppError::message(e.to_string()))?,
+            http: control_client(http::client_builder())?,
             bulk: bulk_client(http::client_builder())?,
             origin,
             dir,
@@ -300,7 +293,7 @@ impl WebdavClient {
         let mut url = self.origin.clone();
         for seg in dir.split('/').filter(|s| !s.is_empty()) {
             url.push('/');
-            url.push_str(&encode_path_segment(seg));
+            url.push_str(&percent_encode(seg));
         }
         url
     }
@@ -310,7 +303,7 @@ impl WebdavClient {
         let mut url = self.url_for_dir(&self.dir.join("/"));
         for seg in key.split('/').filter(|s| !s.is_empty()) {
             url.push('/');
-            url.push_str(&encode_path_segment(seg));
+            url.push_str(&percent_encode(seg));
         }
         url
     }
@@ -701,23 +694,6 @@ fn method(name: &str) -> Result<reqwest::Method, AppError> {
     reqwest::Method::from_bytes(name.as_bytes()).map_err(|e| AppError::message(e.to_string()))
 }
 
-/// Percent-encode one path segment (unreserved chars pass through; `/` is
-/// never part of a segment here, but encoding it keeps hostile manifest
-/// paths from escaping the directory). Kept separate from the S3 client's
-/// SigV4 canonical encoder: same charset today, different specs to follow.
-fn encode_path_segment(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 /// Percent-decode a path segment: `Url::parse` hands us already-encoded
 /// input, so `new` normalizes back to raw segments for symmetric encoding.
 fn percent_decode(s: &str) -> String {
@@ -802,7 +778,7 @@ mod tests {
 
     #[test]
     fn encode_path_segment_escapes_reserved() {
-        assert_eq!(encode_path_segment("a-b_c.d~e"), "a-b_c.d~e");
-        assert_eq!(encode_path_segment("a b/c"), "a%20b%2Fc");
+        assert_eq!(percent_encode("a-b_c.d~e"), "a-b_c.d~e");
+        assert_eq!(percent_encode("a b/c"), "a%20b%2Fc");
     }
 }

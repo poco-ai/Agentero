@@ -1,21 +1,25 @@
 //! Official Agentero cloud. The client sends relative object keys and a login
 //! bearer; the server owns the bucket prefix, the quota, and tenant isolation.
+//!
+//! Rate-limiting (`429`/`503` backoff, shared cooldown, circuit breaker),
+//! retries, streamed transfers, and multipart orchestration are all shared via
+//! [`super::transport`] and [`super::store`].
 
 use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::local;
 use crate::features::sync::store::{
-    bulk_client, check, counted_bytes_body, etag_of, file_body, response_to_file_with_progress,
-    send_once_with_progress, send_with_retries, stall_window, ByteProgress, MultipartFailure,
-    PutCondition, PutOutcome, RemoteStore, MAX_PART_TRANSPORT_RETRIES, MULTIPART_THRESHOLD,
-    PART_SIZE,
+    bulk_client, check, control_client, etag_of, percent_encode, response_to_file_with_progress,
+    send_with_retries, ByteProgress, MultipartFailure, PutCondition, PutOutcome, RemoteStore,
+};
+use crate::features::sync::transport::{
+    try_multipart_upload, BufferedResponse, MultipartInit, MultipartUpload, RateLimitController,
 };
 use crate::http;
+use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use tokio::io::AsyncReadExt;
+use std::sync::atomic::AtomicBool;
 use tokio::sync::Mutex;
 
 /// One vault already registered under the signed-in subject. The client pairs
@@ -34,8 +38,6 @@ pub struct CloudVaultRef {
 
 pub struct AgenteroClient {
     http: reqwest::Client,
-    /// Streamed blob transfers run on this client; the byte-progress
-    /// watchdog in `store.rs` is the real stall detector (see `bulk_client`).
     bulk: reqwest::Client,
     api: String,
     token: String,
@@ -43,8 +45,7 @@ pub struct AgenteroClient {
     org_id: String,
     vault: PathBuf,
     server_id: Mutex<Option<String>>,
-    /// Set when the server has no multipart API (old deployment); later
-    /// large blobs then skip straight to the single-PUT fallback.
+    rate_limit: RateLimitController,
     multipart_unsupported: AtomicBool,
 }
 
@@ -78,6 +79,24 @@ struct CloudVaultItem {
     updated_at: String,
 }
 
+fn unauthorized_error() -> AppError {
+    AppError::message("sign in to use Agentero cloud sync")
+}
+
+fn ensure_authorized(status: StatusCode) -> Result<(), AppError> {
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(unauthorized_error());
+    }
+    Ok(())
+}
+
+fn is_precondition_failed(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::PRECONDITION_FAILED | StatusCode::CONFLICT
+    )
+}
+
 /// Parse the `GET /api/sync/vaults` payload (separate from HTTP for tests).
 fn parse_cloud_vaults(bytes: &[u8]) -> Result<Vec<CloudVaultRef>, AppError> {
     let parsed: ApiOk<Vec<CloudVaultItem>> = serde_json::from_slice(bytes)
@@ -95,26 +114,10 @@ fn parse_cloud_vaults(bytes: &[u8]) -> Result<Vec<CloudVaultRef>, AppError> {
         .collect())
 }
 
-/// Percent-encode a query value (org ids are UUID-ish, but stay safe).
-fn encode_query(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
-/// Cloud vaults already registered under the configured subject. The same
-/// auth contract as [`AgenteroClient::new`]: a login bearer, the api origin,
-/// and the subject the vaults were registered under.
+/// Cloud vaults already registered under the configured subject.
 pub async fn list_vaults(cfg: &SyncBackendConfig) -> Result<Vec<CloudVaultRef>, AppError> {
     if cfg.agentero_token.trim().is_empty() {
-        return Err(AppError::message("sign in to use Agentero cloud sync"));
+        return Err(unauthorized_error());
     }
     let api = cfg.agentero_api.trim().trim_end_matches('/');
     if api.is_empty() {
@@ -131,26 +134,16 @@ pub async fn list_vaults(cfg: &SyncBackendConfig) -> Result<Vec<CloudVaultRef>, 
     let mut url = format!("{api}/api/sync/vaults?subject={subject}");
     if subject == "organization" {
         url.push_str("&id=");
-        url.push_str(&encode_query(cfg.agentero_org_id.trim()));
+        url.push_str(&percent_encode(cfg.agentero_org_id.trim()));
     }
-    let client = http::client_builder()
-        // A stalled sync endpoint must fail the pass instead of hanging a
-        // download lane forever; read-timeout covers slow-but-alive
-        // transfers (it only trips on a byte-free window).
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| AppError::message(e.to_string()))?;
-    let token = cfg.agentero_token.clone();
-    let resp = send_with_retries(&reqwest::Method::GET, &url, || {
-        client.get(&url).bearer_auth(&token)
+    let client = control_client(http::client_builder())?;
+    let resp = send_with_retries(&Method::GET, &url, || {
+        client.get(&url).bearer_auth(&cfg.agentero_token)
     })
     .await?;
-    if resp.status().as_u16() == 401 {
-        return Err(AppError::message("sign in to use Agentero cloud sync"));
-    }
-    let resp = check(resp, "list", "cloud vaults").await?;
-    let bytes = resp
+    ensure_authorized(resp.status())?;
+    let bytes = check(resp, "list", "cloud vaults")
+        .await?
         .bytes()
         .await
         .map_err(|e| AppError::message(format!("list cloud vaults: {e}")))?;
@@ -160,20 +153,13 @@ pub async fn list_vaults(cfg: &SyncBackendConfig) -> Result<Vec<CloudVaultRef>, 
 impl AgenteroClient {
     pub fn new(cfg: &SyncBackendConfig, vault: &Path) -> Result<Self, AppError> {
         if cfg.agentero_token.trim().is_empty() {
-            return Err(AppError::message("sign in to use Agentero cloud sync"));
+            return Err(unauthorized_error());
         }
         if cfg.agentero_api.trim().is_empty() {
             return Err(AppError::message("cloud sync api is not configured"));
         }
         Ok(Self {
-            http: http::client_builder()
-                // Fail fast on a dead endpoint instead of hanging a sync
-                // pass; read-timeout only trips on a byte-free window, so
-                // slow-but-alive metadata requests are unaffected.
-                .connect_timeout(std::time::Duration::from_secs(15))
-                .read_timeout(std::time::Duration::from_secs(60))
-                .build()
-                .map_err(|e| AppError::message(e.to_string()))?,
+            http: control_client(http::client_builder())?,
             bulk: bulk_client(http::client_builder())?,
             api: cfg.agentero_api.trim().trim_end_matches('/').to_string(),
             token: cfg.agentero_token.clone(),
@@ -181,12 +167,33 @@ impl AgenteroClient {
             org_id: cfg.agentero_org_id.clone(),
             vault: vault.to_path_buf(),
             server_id: Mutex::new(None),
+            rate_limit: RateLimitController::new("Agentero cloud", None),
             multipart_unsupported: AtomicBool::new(false),
         })
     }
 
     fn auth(&self, builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         builder.bearer_auth(&self.token)
+    }
+
+    /// Send one authenticated buffered request through [`RateLimitController`],
+    /// mapping `401` to the sign-in error in one place.
+    async fn send_via(
+        &self,
+        http: &reqwest::Client,
+        method: Method,
+        url: &str,
+        display_key: &str,
+        build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+    ) -> Result<BufferedResponse, AppError> {
+        let resp = self
+            .rate_limit
+            .send_buffered(method.as_str(), display_key, || {
+                Ok((method.clone(), url.to_string(), self.auth(build(http))))
+            })
+            .await?;
+        ensure_authorized(resp.status)?;
+        Ok(resp)
     }
 
     async fn server_id(&self) -> Result<String, AppError> {
@@ -216,18 +223,13 @@ impl AgenteroClient {
             body["subjectId"] = serde_json::Value::String(self.org_id.clone());
         }
         let url = format!("{}/api/sync/vaults", self.api);
-        let resp = send_with_retries(&reqwest::Method::POST, &url, || {
-            self.auth(self.http.post(&url).json(&body))
-        })
-        .await?;
-        if resp.status().as_u16() == 401 {
-            return Err(AppError::message("sign in to use Agentero cloud sync"));
-        }
-        let resp = check(resp, "register", "vault").await?;
-        let parsed: ApiOk<VaultRef> = resp
-            .json()
-            .await
-            .map_err(|e| AppError::message(format!("register vault: {e}")))?;
+        let resp = self
+            .send_via(&self.http, Method::POST, &url, "vault", |http| {
+                http.post(&url).json(&body)
+            })
+            .await?;
+        resp.check("register", "vault")?;
+        let parsed: ApiOk<VaultRef> = resp.json("register vault")?;
         parsed
             .data
             .map(|vault| vault.id)
@@ -241,131 +243,54 @@ impl AgenteroClient {
     fn uploads_url(&self, id: &str) -> String {
         format!("{}/api/sync/vaults/{id}/uploads", self.api)
     }
+}
 
-    /// Multipart upload for a large blob, mirroring the S3 client's flow.
-    /// The Worker forwards parts to R2's native multipart API, so each
-    /// request stays small enough for the edge body limit and the isolate's
-    /// memory cap, and a failed part is re-sent in place.
-    async fn put_file_multipart(
+impl MultipartUpload for AgenteroClient {
+    fn backend_label(&self) -> &'static str {
+        "cloud sync server"
+    }
+
+    fn multipart_unsupported(&self) -> &AtomicBool {
+        &self.multipart_unsupported
+    }
+
+    async fn initiate(
         &self,
         key: &str,
-        file: &Path,
         len: u64,
         condition: &PutCondition,
-        on_bytes: ByteProgress<'_>,
-    ) -> Result<PutOutcome, MultipartFailure> {
+    ) -> Result<MultipartInit, MultipartFailure> {
         let id = self.server_id().await?;
         let url = self.uploads_url(&id);
         let body = serde_json::json!({ "key": key, "size": len });
-        let condition_header = matches!(condition, PutCondition::IfNoneMatch)
-            .then(|| ("If-None-Match", "*".to_string()));
-        let resp = send_with_retries(&reqwest::Method::POST, &url, || {
-            let mut req = self.http.post(&url).json(&body);
-            if let Some((name, value)) = &condition_header {
-                req = req.header(*name, value);
-            }
-            self.auth(req)
-        })
-        .await?;
-        match resp.status().as_u16() {
-            401 => {
-                return Err(AppError::message("sign in to use Agentero cloud sync").into());
-            }
-            // A server without the multipart API answers 404 on the route.
-            404 => return Err(MultipartFailure::Unsupported),
-            412 | 409 => return Ok(PutOutcome::PreconditionFailed),
-            _ => {}
+        let if_none_match = matches!(condition, PutCondition::IfNoneMatch);
+        let resp = self
+            .send_via(&self.http, Method::POST, &url, key, |http| {
+                let req = http.post(&url).json(&body);
+                if if_none_match {
+                    req.header("If-None-Match", "*")
+                } else {
+                    req
+                }
+            })
+            .await?;
+        if resp.status == StatusCode::NOT_FOUND {
+            return Err(MultipartFailure::Unsupported);
         }
-        let resp = check(resp, "create multipart", key).await?;
-        let parsed: ApiOk<UploadRef> = resp
-            .json()
-            .await
-            .map_err(|e| AppError::message(format!("create multipart {key}: {e}")))?;
+        if is_precondition_failed(resp.status) {
+            return Ok(MultipartInit::PreconditionFailed);
+        }
+        resp.check("create multipart", key)?;
+        let parsed: ApiOk<UploadRef> = resp.json(&format!("create multipart {key}"))?;
         let upload_id = parsed
             .data
             .ok_or_else(|| AppError::message("create multipart: empty response"))?
             .upload_id;
-
-        let result = self
-            .upload_multipart_parts(&id, &upload_id, key, file, len, condition, on_bytes)
-            .await;
-        if !matches!(result, Ok(PutOutcome::Ok)) {
-            // Best effort: releases the server-side quota reservation and
-            // the orphaned R2 parts.
-            let abort_url = format!("{}/{upload_id}", self.uploads_url(&id));
-            let _ = send_with_retries(&reqwest::Method::DELETE, &abort_url, || {
-                self.auth(self.http.delete(&abort_url))
-            })
-            .await;
-        }
-        result
+        Ok(MultipartInit::Started(upload_id))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn upload_multipart_parts(
+    async fn upload_part(
         &self,
-        id: &str,
-        upload_id: &str,
-        key: &str,
-        file: &Path,
-        len: u64,
-        condition: &PutCondition,
-        on_bytes: ByteProgress<'_>,
-    ) -> Result<PutOutcome, MultipartFailure> {
-        let mut reader = tokio::fs::File::open(file).await.map_err(AppError::from)?;
-        let part_count = len.div_ceil(PART_SIZE);
-        let mut parts = Vec::new();
-        let mut base = 0_u64;
-        for number in 1..=part_count {
-            let part_len = PART_SIZE.min(len - base);
-            let mut buf = vec![0u8; part_len as usize];
-            reader.read_exact(&mut buf).await.map_err(AppError::from)?;
-            let etag = self
-                .upload_multipart_part(
-                    id,
-                    upload_id,
-                    key,
-                    number,
-                    bytes::Bytes::from(buf),
-                    base,
-                    len,
-                    on_bytes,
-                )
-                .await?;
-            parts.push(serde_json::json!({ "partNumber": number, "etag": etag }));
-            base += part_len;
-            on_bytes(base, Some(len));
-        }
-
-        let url = format!("{}/{upload_id}/complete", self.uploads_url(id));
-        let body = serde_json::json!({ "parts": parts });
-        let condition_header = matches!(condition, PutCondition::IfNoneMatch)
-            .then(|| ("If-None-Match", "*".to_string()));
-        let resp = send_with_retries(&reqwest::Method::POST, &url, || {
-            let mut req = self.http.post(&url).json(&body);
-            if let Some((name, value)) = &condition_header {
-                req = req.header(*name, value);
-            }
-            self.auth(req)
-        })
-        .await?;
-        match resp.status().as_u16() {
-            412 | 409 => return Ok(PutOutcome::PreconditionFailed),
-            401 => {
-                return Err(AppError::message("sign in to use Agentero cloud sync").into());
-            }
-            _ => {}
-        }
-        check(resp, "complete multipart", key).await?;
-        Ok(PutOutcome::Ok)
-    }
-
-    /// PUT one part, retrying transport failures in place (idempotent) and
-    /// backing off politely on `429`/`503` from the API's rate limiter.
-    #[allow(clippy::too_many_arguments)]
-    async fn upload_multipart_part(
-        &self,
-        id: &str,
         upload_id: &str,
         key: &str,
         number: u64,
@@ -374,83 +299,77 @@ impl AgenteroClient {
         total: u64,
         on_bytes: ByteProgress<'_>,
     ) -> Result<String, AppError> {
-        let url = format!("{}/{upload_id}/parts/{number}", self.uploads_url(id));
-        let part_len = bytes.len() as u64;
-        let mut transport_retries = 0_usize;
-        let mut rate_retries = 0_usize;
-        loop {
-            // A retry rewinds to this part's start; the engine refunds the
-            // file-level progress above `base`.
-            on_bytes(base, Some(total));
-            let counter = Arc::new(AtomicU64::new(0));
-            let body = counted_bytes_body(bytes.clone(), counter.clone());
-            let req = self.auth(
-                self.bulk
-                    .put(&url)
-                    .header(reqwest::header::CONTENT_LENGTH, part_len)
-                    .body(body),
-            );
-            let part_progress =
-                |done: u64, _total: Option<u64>| on_bytes((base + done).min(total), Some(total));
-            let resp = match send_once_with_progress(
-                reqwest::Method::PUT,
-                &url,
-                req,
-                counter,
-                part_len,
-                stall_window(part_len),
-                &part_progress,
+        let id = self.server_id().await?;
+        let url = format!("{}/{upload_id}/parts/{number}", self.uploads_url(&id));
+        self.rate_limit
+            .send_part(
+                key,
+                number,
+                bytes,
+                base,
+                total,
+                on_bytes,
+                |body| Ok((url.clone(), self.auth(self.bulk.put(&url).body(body)))),
+                |resp| async move {
+                    ensure_authorized(resp.status())?;
+                    let resp = check(resp, "upload part", key).await?;
+                    let parsed: ApiOk<PartRef> = resp
+                        .json()
+                        .await
+                        .map_err(|e| AppError::message(format!("upload part {key}: {e}")))?;
+                    Ok(parsed
+                        .data
+                        .ok_or_else(|| AppError::message("upload part: empty response"))?
+                        .etag)
+                },
             )
             .await
-            {
-                Ok(resp) => resp,
-                Err(e) => {
-                    if transport_retries >= MAX_PART_TRANSPORT_RETRIES {
-                        return Err(e);
-                    }
-                    transport_retries += 1;
-                    log::warn!(
-                        target: "agentero::sync",
-                        "cloud part {key} #{number} attempt {transport_retries}: {e}; retrying part"
-                    );
-                    tokio::time::sleep(std::time::Duration::from_millis(
-                        500 * transport_retries as u64,
-                    ))
-                    .await;
-                    continue;
+    }
+
+    async fn complete(
+        &self,
+        upload_id: &str,
+        key: &str,
+        parts: &[(u64, String)],
+        condition: &PutCondition,
+    ) -> Result<PutOutcome, AppError> {
+        let id = self.server_id().await?;
+        let url = format!("{}/{upload_id}/complete", self.uploads_url(&id));
+        let payload: Vec<_> = parts
+            .iter()
+            .map(|(number, etag)| serde_json::json!({ "partNumber": number, "etag": etag }))
+            .collect();
+        let body = serde_json::json!({ "parts": payload });
+        let if_none_match = matches!(condition, PutCondition::IfNoneMatch);
+        // Server assembles R2 parts and verifies the full gzip SHA-256 stream,
+        // so Complete uses the bulk client's read-timeout headroom.
+        let resp = self
+            .send_via(&self.bulk, Method::POST, &url, key, |http| {
+                let req = http.post(&url).json(&body);
+                if if_none_match {
+                    req.header("If-None-Match", "*")
+                } else {
+                    req
                 }
-            };
-            let status = resp.status().as_u16();
-            if status == 429 || status == 503 {
-                if rate_retries >= 2 {
-                    return Err(AppError::message(format!(
-                        "PUT {url}: {status} after {} retries",
-                        rate_retries
-                    )));
-                }
-                let retry_after = resp
-                    .headers()
-                    .get(reqwest::header::RETRY_AFTER)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.trim().parse::<u64>().ok())
-                    .unwrap_or(2 << rate_retries);
-                rate_retries += 1;
-                tokio::time::sleep(std::time::Duration::from_secs(retry_after.min(60))).await;
-                continue;
-            }
-            if status == 401 {
-                return Err(AppError::message("sign in to use Agentero cloud sync"));
-            }
-            let resp = check(resp, "upload part", key).await?;
-            let parsed: ApiOk<PartRef> = resp
-                .json()
-                .await
-                .map_err(|e| AppError::message(format!("upload part {key}: {e}")))?;
-            return Ok(parsed
-                .data
-                .ok_or_else(|| AppError::message("upload part: empty response"))?
-                .etag);
+            })
+            .await?;
+        if is_precondition_failed(resp.status) {
+            return Ok(PutOutcome::PreconditionFailed);
         }
+        resp.check("complete multipart", key)?;
+        Ok(PutOutcome::Ok)
+    }
+
+    async fn abort(&self, upload_id: &str, key: &str) {
+        let Ok(id) = self.server_id().await else {
+            return;
+        };
+        let url = format!("{}/{upload_id}", self.uploads_url(&id));
+        let _ = self
+            .send_via(&self.http, Method::DELETE, &url, key, |http| {
+                http.delete(&url)
+            })
+            .await;
     }
 }
 
@@ -463,25 +382,14 @@ impl RemoteStore for AgenteroClient {
     async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, String)>, AppError> {
         let id = self.server_id().await?;
         let url = self.object_url(&id, key);
-        let resp = send_with_retries(&reqwest::Method::GET, &url, || {
-            self.auth(self.http.get(&url))
-        })
-        .await?;
-        let status = resp.status().as_u16();
-        if status == 404 {
+        let resp = self
+            .send_via(&self.http, Method::GET, &url, key, |http| http.get(&url))
+            .await?;
+        if resp.status == StatusCode::NOT_FOUND {
             return Ok(None);
         }
-        if status == 401 {
-            return Err(AppError::message("sign in to use Agentero cloud sync"));
-        }
-        let resp = check(resp, "get", key).await?;
-        let etag = etag_of(&resp);
-        let body = resp
-            .bytes()
-            .await
-            .map_err(|e| AppError::message(format!("get {key}: {e}")))?
-            .to_vec();
-        Ok(Some((body, etag)))
+        resp.check("get", key)?;
+        Ok(Some((resp.body.to_vec(), resp.etag)))
     }
 
     async fn get_to_file_with_progress(
@@ -492,21 +400,24 @@ impl RemoteStore for AgenteroClient {
     ) -> Result<Option<String>, AppError> {
         let id = self.server_id().await?;
         let url = self.object_url(&id, key);
-        let resp = send_with_retries(&reqwest::Method::GET, &url, || {
-            self.auth(self.bulk.get(&url))
-        })
-        .await?;
-        let status = resp.status().as_u16();
-        if status == 404 {
-            return Ok(None);
-        }
-        if status == 401 {
-            return Err(AppError::message("sign in to use Agentero cloud sync"));
-        }
-        let resp = check(resp, "get", key).await?;
-        let etag = etag_of(&resp);
-        response_to_file_with_progress(resp, &format!("get {key}"), dest, on_bytes).await?;
-        Ok(Some(etag))
+        self.rate_limit
+            .send_with_handler(
+                "GET",
+                key,
+                || Ok((Method::GET, url.clone(), self.auth(self.bulk.get(&url)))),
+                |resp| async move {
+                    if resp.status() == StatusCode::NOT_FOUND {
+                        return Ok(None);
+                    }
+                    ensure_authorized(resp.status())?;
+                    let resp = check(resp, "get", key).await?;
+                    let etag = etag_of(&resp);
+                    response_to_file_with_progress(resp, &format!("get {key}"), dest, on_bytes)
+                        .await?;
+                    Ok(Some(etag))
+                },
+            )
+            .await
     }
 
     async fn put(
@@ -518,22 +429,19 @@ impl RemoteStore for AgenteroClient {
         let id = self.server_id().await?;
         let url = self.object_url(&id, key);
         let condition_header = condition.header()?;
-        let resp = send_with_retries(&reqwest::Method::PUT, &url, || {
-            let mut req = self.http.put(&url).body(body.clone());
-            if let Some((header, value)) = &condition_header {
-                req = req.header(*header, value);
-            }
-            self.auth(req)
-        })
-        .await?;
-        let status = resp.status().as_u16();
-        if status == 412 || status == 409 {
+        let resp = self
+            .send_via(&self.http, Method::PUT, &url, key, |http| {
+                let mut req = http.put(&url).body(body.clone());
+                if let Some((header, value)) = &condition_header {
+                    req = req.header(*header, value);
+                }
+                req
+            })
+            .await?;
+        if is_precondition_failed(resp.status) {
             return Ok(PutOutcome::PreconditionFailed);
         }
-        if status == 401 {
-            return Err(AppError::message("sign in to use Agentero cloud sync"));
-        }
-        check(resp, "put", key).await?;
+        resp.check("put", key)?;
         Ok(PutOutcome::Ok)
     }
 
@@ -546,60 +454,37 @@ impl RemoteStore for AgenteroClient {
         condition: PutCondition,
         on_bytes: ByteProgress<'_>,
     ) -> Result<PutOutcome, AppError> {
-        // Large content-addressed blobs go multipart (the Worker forwards
-        // parts to R2); `If-Match` replaces stay on the single-PUT CAS path.
-        if len > MULTIPART_THRESHOLD
-            && !matches!(condition, PutCondition::IfMatch(_))
-            && !self.multipart_unsupported.load(Ordering::Relaxed)
+        if let Some(outcome) =
+            try_multipart_upload(self, key, file, len, &condition, on_bytes).await?
         {
-            match self
-                .put_file_multipart(key, file, len, &condition, on_bytes)
-                .await
-            {
-                Ok(outcome) => return Ok(outcome),
-                Err(MultipartFailure::Unsupported) => {
-                    self.multipart_unsupported.store(true, Ordering::Relaxed);
-                    log::warn!(
-                        target: "agentero::sync",
-                        "cloud sync server has no multipart API; falling back to single PUT for {key}"
-                    );
-                }
-                Err(MultipartFailure::Failed(e)) => return Err(e),
-            }
+            return Ok(outcome);
         }
         let id = self.server_id().await?;
         let url = self.object_url(&id, key);
         let condition_header = condition.header()?;
-        let counter = Arc::new(AtomicU64::new(0));
-        let body = file_body(file, counter.clone()).await?;
-        let mut req = self
-            .bulk
-            .put(&url)
-            .header(reqwest::header::CONTENT_LENGTH, len)
-            .body(body);
-        if let Some((header, value)) = &condition_header {
-            req = req.header(*header, value);
-        }
-        let req = self.auth(req);
-        let resp = send_once_with_progress(
-            reqwest::Method::PUT,
-            &url,
-            req,
-            counter,
-            len,
-            super::store::stall_window(len),
-            on_bytes,
-        )
-        .await?;
-        let status = resp.status().as_u16();
-        if status == 412 || status == 409 {
-            return Ok(PutOutcome::PreconditionFailed);
-        }
-        if status == 401 {
-            return Err(AppError::message("sign in to use Agentero cloud sync"));
-        }
-        check(resp, "put", key).await?;
-        Ok(PutOutcome::Ok)
+        self.rate_limit
+            .send_streamed_file_put(
+                key,
+                file,
+                len,
+                on_bytes,
+                |body| {
+                    let mut req = self.bulk.put(&url).body(body);
+                    if let Some((header, value)) = &condition_header {
+                        req = req.header(*header, value);
+                    }
+                    Ok((url.clone(), self.auth(req)))
+                },
+                |resp| async move {
+                    ensure_authorized(resp.status())?;
+                    if is_precondition_failed(resp.status()) {
+                        return Ok(PutOutcome::PreconditionFailed);
+                    }
+                    check(resp, "put", key).await?;
+                    Ok(PutOutcome::Ok)
+                },
+            )
+            .await
     }
 
     async fn probe_conditional_writes(&self) -> Result<bool, AppError> {
@@ -642,8 +527,8 @@ mod tests {
 
     #[test]
     fn query_encoding_passes_uuids_through() {
-        assert_eq!(encode_query("0f1e2d3c-4b5a"), "0f1e2d3c-4b5a");
-        assert_eq!(encode_query("a b/c"), "a%20b%2Fc");
+        assert_eq!(percent_encode("0f1e2d3c-4b5a"), "0f1e2d3c-4b5a");
+        assert_eq!(percent_encode("a b/c"), "a%20b%2Fc");
     }
 
     // ---- scripted-server tests for the multipart upload flow -------------
