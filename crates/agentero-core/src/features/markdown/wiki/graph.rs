@@ -1278,7 +1278,12 @@ impl GhostAggregator {
             cb.cites_library
                 .len()
                 .cmp(&ca.cites_library.len())
-                .then_with(|| cb.date.as_deref().unwrap_or("").cmp(ca.date.as_deref().unwrap_or("")))
+                .then_with(|| {
+                    cb.date
+                        .as_deref()
+                        .unwrap_or("")
+                        .cmp(ca.date.as_deref().unwrap_or(""))
+                })
                 .then_with(|| cb.year.unwrap_or(0).cmp(&ca.year.unwrap_or(0)))
                 .then_with(|| {
                     cb.citation_count

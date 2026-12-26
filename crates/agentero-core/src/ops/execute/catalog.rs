@@ -104,7 +104,9 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
     }
     if name == "paper_property_create" {
         let prop_name = text(a, "name")?;
-        let prop_type = a["type"].as_str().unwrap_or(properties::PROPERTY_TYPE_SELECT);
+        let prop_type = a["type"]
+            .as_str()
+            .unwrap_or(properties::PROPERTY_TYPE_SELECT);
         let options = strings(a, "options")
             .into_iter()
             .map(|opt_name| PropertyOption {
@@ -222,53 +224,55 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
             if clear && raw_val.is_some() {
                 return Err(usage("Cannot pass value and clear together"));
             }
-            let (updated_prop, updated_paper, next_val, next_label) = if clear || raw_val.is_none() {
-                let row = properties::set_paper_property(vault, &r.path, &prop.id, None)
-                    .map_err(|e| usage(e.to_string()))?;
-                (prop, row, None, None)
-            } else if prop.property_type == properties::PROPERTY_TYPE_TEXT {
-                let v = raw_val.unwrap();
-                let row = properties::set_paper_property(vault, &r.path, &prop.id, Some(v))
-                    .map_err(|e| usage(e.to_string()))?;
-                (prop, row, Some(v.to_string()), Some(v.to_string()))
-            } else {
-                let v = raw_val.unwrap();
-                if let Some(opt) = prop
-                    .options
-                    .iter()
-                    .find(|o| o.id == v || o.name.eq_ignore_ascii_case(v))
-                {
-                    let row =
-                        properties::set_paper_property(vault, &r.path, &prop.id, Some(&opt.id))
-                            .map_err(|e| usage(e.to_string()))?;
-                    (
-                        prop.clone(),
-                        row,
-                        Some(opt.id.clone()),
-                        Some(opt.name.clone()),
-                    )
-                } else if flag(a, "create_option") {
-                    let (next_prop, row) =
-                        properties::create_option_and_set(vault, &r.path, &prop.id, v, None)
-                            .map_err(|e| usage(e.to_string()))?;
-                    let (opt_id, opt_name) = next_prop
+            let (updated_prop, updated_paper, next_val, next_label) = match raw_val {
+                None => {
+                    let row = properties::set_paper_property(vault, &r.path, &prop.id, None)
+                        .map_err(|e| usage(e.to_string()))?;
+                    (prop, row, None, None)
+                }
+                Some(v) if prop.property_type == properties::PROPERTY_TYPE_TEXT => {
+                    let row = properties::set_paper_property(vault, &r.path, &prop.id, Some(v))
+                        .map_err(|e| usage(e.to_string()))?;
+                    (prop, row, Some(v.to_string()), Some(v.to_string()))
+                }
+                Some(v) => {
+                    if let Some(opt) = prop
                         .options
                         .iter()
-                        .find(|o| o.name.eq_ignore_ascii_case(v))
-                        .map(|o| (Some(o.id.clone()), Some(o.name.clone())))
-                        .unwrap_or((None, None));
-                    (next_prop, row, opt_id, opt_name)
-                } else {
-                    let available = prop
-                        .options
-                        .iter()
-                        .map(|o| o.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    return Err(usage(format!(
-                        "Option \"{v}\" does not exist in property \"{}\". Available: [{available}]. Pass create_option: true to create it.",
-                        prop.name
-                    )));
+                        .find(|o| o.id == v || o.name.eq_ignore_ascii_case(v))
+                    {
+                        let row =
+                            properties::set_paper_property(vault, &r.path, &prop.id, Some(&opt.id))
+                                .map_err(|e| usage(e.to_string()))?;
+                        (
+                            prop.clone(),
+                            row,
+                            Some(opt.id.clone()),
+                            Some(opt.name.clone()),
+                        )
+                    } else if flag(a, "create_option") {
+                        let (next_prop, row) =
+                            properties::create_option_and_set(vault, &r.path, &prop.id, v, None)
+                                .map_err(|e| usage(e.to_string()))?;
+                        let (opt_id, opt_name) = next_prop
+                            .options
+                            .iter()
+                            .find(|o| o.name.eq_ignore_ascii_case(v))
+                            .map(|o| (Some(o.id.clone()), Some(o.name.clone())))
+                            .unwrap_or((None, None));
+                        (next_prop, row, opt_id, opt_name)
+                    } else {
+                        let available = prop
+                            .options
+                            .iter()
+                            .map(|o| o.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        return Err(usage(format!(
+                            "Option \"{v}\" does not exist in property \"{}\". Available: [{available}]. Pass create_option: true to create it.",
+                            prop.name
+                        )));
+                    }
                 }
             };
             let next_rev = hash(&serde_json::to_vec(&updated_paper)?);
