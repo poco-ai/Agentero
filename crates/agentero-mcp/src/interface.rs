@@ -210,7 +210,23 @@ impl ServerHandler for ResearchServer {
             )
             .await;
         match result {
-            Ok(value) => Ok(CallToolResult::structured(value).into()),
+            Ok(mut value) => {
+                if req.name == "paper_render" {
+                    let b64 = value
+                        .as_object_mut()
+                        .and_then(|obj| obj.remove("data_base64"))
+                        .and_then(|v| v.as_str().map(str::to_owned));
+                    let mut tool_result = CallToolResult::structured(value);
+                    if let Some(data) = b64 {
+                        tool_result
+                            .content
+                            .push(ContentBlock::image(data, "image/png"));
+                    }
+                    Ok(tool_result.into())
+                } else {
+                    Ok(CallToolResult::structured(value).into())
+                }
+            }
             Err(error) if matches!(error.code(), "unknown_tool" | "usage") => Err(
                 McpError::invalid_params(error.to_string(), error.details().cloned()),
             ),

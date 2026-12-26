@@ -4,7 +4,7 @@ mod annotations;
 mod catalog;
 mod registry;
 pub use catalog::export_selection;
-pub(crate) use catalog::regions;
+pub(crate) use catalog::{regions, render};
 pub use registry::{operation, Permissions, ResearchOperation, ToolId};
 mod documents;
 
@@ -375,8 +375,10 @@ async fn dispatch(
                 | PaperNoteAppend | PaperNoteReplace => {
                     documents::execute(host.as_ref(), &vault, name, &args, receipt.as_ref(), p)
                 }
-                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperTagList | PaperTagAdd
-                | PaperTagRemove | PaperTagSet => catalog::execute(&vault, name, &args),
+                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
+                | PaperTagAdd | PaperTagRemove | PaperTagSet => {
+                    catalog::execute(&vault, name, &args)
+                }
                 PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
                 | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
                     unreachable!("asynchronous operation handled above")

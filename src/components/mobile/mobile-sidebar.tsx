@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { notifyError } from "@/lib/platform/notify";
 import type { useBridgeStatus } from "./hooks/use-bridge-status";
 import { MobileWorkspace, type WorkspaceLocation } from "./mobile-workspace";
@@ -45,6 +46,17 @@ export function MobileSidebar({
 		else setView(null);
 	}
 
+	function requestBack() {
+		if (busy) return false;
+		if (view) {
+			back();
+			return false;
+		}
+		onOpenChange(false);
+	}
+
+	useOverlayRegistration("mobile-sidebar", open, requestBack);
+
 	async function disconnect(forget: boolean) {
 		setBusy(true);
 		try {
@@ -66,13 +78,13 @@ export function MobileSidebar({
 				if (busy) return details.cancel();
 				if (
 					!next &&
-					view &&
 					(details.reason === "escape-key" ||
 						details.reason === "close-watcher")
 				) {
-					details.cancel();
-					back();
-				} else onOpenChange(next);
+					if (requestBack() === false) details.cancel();
+					return;
+				}
+				onOpenChange(next);
 			}}
 			onOpenChangeComplete={(next) => {
 				if (!next) {

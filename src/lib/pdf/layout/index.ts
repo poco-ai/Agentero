@@ -137,10 +137,14 @@ export {
 	type LayoutTranslateItem,
 	type LayoutTranslateJobStatus,
 	type LayoutTranslateRunScope,
+	type LayoutTranslateSidecarReadOptions,
 	layoutTranslatePendingPageRange,
+	layoutTranslateSidecarCacheKey,
 	persistLayoutTranslateSidecarBestEffort,
 	readLayoutTranslateSidecar,
 	runLayoutRegionTranslate,
+	sameLayoutTranslateCacheKey,
+	sameLayoutTranslateLanguage,
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout/layout-translate-reliable";
 export {

@@ -1,6 +1,6 @@
 ---
 name: paper-html-explainer
-version: 1
+version: 2
 description: >-
   Create a concise, vivid, style-consistent standalone HTML explainer for a
   research paper in Agentero. Use when turning a paper into an interactive
@@ -19,7 +19,7 @@ Agentero previews vault `.html` files inside a sandboxed `agentero-html://` fram
 
 1. **Output location**: Write to `{paper}/explainer.html` (or `{paper}/<slug>-explainer.html` if requested). Placing the file at the paper folder root ensures:
    - It shows as a child row of that paper in Agentero's file tree.
-   - Relative paths to figures inside the paper folder (`source/figures/...`, `assets/...`) stay inside the preview directory jail.
+   - Relative paths to figures inside the paper folder (`images/figures/...`, `images/tables/...`, `source/figures/...`, `assets/...`) stay inside the preview directory jail.
    - Never use `../` asset links—Agentero's HTML preview rejects parent-directory traversal (`400 Bad Request`).
 2. **100% Offline & CSP-safe**:
    - **No external `<script src="...">`** (CDNs like MathJax, KaTeX, Chart.js, Mermaid, Tailwind are blocked by `script-src 'unsafe-inline'`). All JS must be small, self-contained inline `<script>`.
@@ -37,10 +37,8 @@ Agentero previews vault `.html` files inside a sandboxed `agentero-html://` fram
    4. Local PDF under `{paper}/` as last resort
    - Read `{paper}/NOTES.md` if present for user focus/context, but never overwrite `NOTES.md` and never treat it as a substitute for the source paper.
 5. **Original paper figures**:
-   - Reference local raster/SVG images with paths relative to `{paper}/` (e.g., `source/figures/fig1.png` or `assets/fig1.jpg`). Never prefix `papers/<id>/`.
-   - For PDF figures in `source/`, convert first with:
-     `pdftoppm -jpeg -r 200 -singlefile <input>.pdf <output_without_ext>`
-     and reference the generated `.jpg` relative to `{paper}/`.
+   - Prefer PNG crops returned by `paper regions` (`images/figures/...`, `images/tables/...`, `images/algorithms/...`, `images/formulas/...`), relative to `{paper}/`. Never prefix `papers/<id>/`.
+   - When layout slices are unavailable, fall back to raster/SVG files in `source/figures/` or `assets/`, or render via `agentero paper render <paper> --page <n> [--box x,y,w,h] --output <paper>/assets/<name>.png`.
 6. **Factual fidelity**:
    - Never fabricate metrics, ablations, hyperparameters, author names, or citations.
    - If a detail is absent from the paper, state `"Not specified in paper"` (or `"原文未明确说明"`).

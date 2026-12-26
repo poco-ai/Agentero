@@ -10,7 +10,7 @@
   1. 本地 PDF：首页作者块常带 email 与机构；通讯作者常标 `*` / `†` / “Corresponding author”。
   2. `source/**/*.{tex,ltx}`：`\author`、`\thanks{...}`、`\email{...}`、`\corresponding` 等宏常含邮箱。
   3. `{paper}/PAPER.md`、`{paper}/NOTES.md`：已有标题 / DOI / arXiv id 可直接喂给下面的 API。
-- 不要删除或改写 `marks/`、`source/`、`assets/`、`attachments/` 及二进制文件。
+- 不要删除或改写 `marks/`、`source/`、`images/`、`assets/`、`attachments/` 及二进制文件。
 
 ## 需要产出的字段
 

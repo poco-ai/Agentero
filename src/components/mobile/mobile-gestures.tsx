@@ -173,20 +173,24 @@ export function MobileTabs({
 
 export function EdgeSwipeBack({
 	active,
+	swipeEnabled = true,
+	className = "mobile-reader-layer absolute inset-0 z-40 flex min-h-0 flex-col bg-background",
 	onBack,
 	children,
 }: {
 	active: boolean;
+	swipeEnabled?: boolean;
+	className?: string;
 	onBack: () => void;
 	children: ReactNode;
 }) {
 	const { x, events } = useSwipe(0, 1, onBack);
 	return (
 		<motion.div
-			{...events}
+			{...(swipeEnabled ? events : undefined)}
 			style={{ x }}
 			inert={!active}
-			className={`mobile-reader-layer absolute inset-0 z-40 flex min-h-0 flex-col bg-background ${active ? "" : "invisible pointer-events-none"}`}
+			className={`${className} ${active ? "" : "invisible pointer-events-none"}`}
 		>
 			{children}
 		</motion.div>

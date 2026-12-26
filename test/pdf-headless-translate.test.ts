@@ -88,7 +88,19 @@ const request = (patch = {}) => ({
 	report: vi.fn(),
 	...patch,
 });
-const cached = (pages: number[]) => ({
+const cached = (
+	pages: number[],
+	sourcePatch: Record<string, unknown> = {},
+) => ({
+	source: {
+		mode: "pdf-layout-translate",
+		generatedAt: "2026-12-25T00:00:00.000Z",
+		providerId: "tencenttransmart",
+		sourceLang: "en",
+		targetLang: "zh-CN",
+		serviceKey: "tencenttransmart",
+		...sourcePatch,
+	},
 	items: pages.map((page) => ({
 		id: `p${page}`,
 		source: `Source ${page}`,
@@ -181,27 +193,95 @@ it("publishes a complete cache without requesting translations or rewriting it",
 	expect(mocks.close).toHaveBeenCalledTimes(1);
 });
 
-it("an explicit retranslation keeps prior successful text when a block fails", async () => {
-	mocks.sidecar = cached([0, 1]);
-	mocks.run.mockImplementation(async ({ items }) =>
-		items.map((item: LayoutTranslateItem) => ({
+it("publishes a different-provider same-language cache without requesting or rewriting it", async () => {
+	mocks.sidecar = cached([0], {
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:https://old.example::old-model",
+	});
+	const onItems = vi.fn();
+	const result = await translatePaperLayoutHeadless(request({ onItems }));
+	expect(result.skipped).toBe(true);
+	expect(result.reason).toBe("different provider cache");
+	expect(onItems).toHaveBeenCalledTimes(1);
+	expect(onItems.mock.calls[0][0]).toMatchObject({
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:https://old.example::old-model",
+	});
+	expect(onItems.mock.calls[0][1][0].translated).toBe("Cached 0");
+	expect(mocks.run).not.toHaveBeenCalled();
+	expect(mocks.flush).not.toHaveBeenCalled();
+	expect(mocks.progress).not.toHaveBeenCalled();
+});
+
+it("an explicit retranslation keeps prior text and disk sidecar untouched when a block fails", async () => {
+	mocks.sidecar = cached([0, 1], {
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:old",
+	});
+	const onItems = vi.fn();
+	mocks.run.mockImplementation(async ({ items, onUpdate }) => {
+		const next = items.map((item: LayoutTranslateItem, idx: number) => ({
 			...item,
-			status: "error",
-			translated: undefined,
-			error: "failed",
-		})),
+			status: idx === 0 ? "done" : "error",
+			translated: idx === 0 ? "New 0" : undefined,
+			error: idx === 0 ? undefined : "failed",
+		}));
+		onUpdate(next);
+		return next;
+	});
+	const result = await translatePaperLayoutHeadless(
+		request({ force: true, onItems }),
 	);
-	const result = await translatePaperLayoutHeadless(request({ force: true }));
 	expect(
 		mocks.run.mock.calls[0][0].items.every(
 			(item: LayoutTranslateItem) => item.status === "pending",
 		),
 	).toBe(true);
+	expect(mocks.progress).not.toHaveBeenCalled();
+	expect(mocks.flush).not.toHaveBeenCalled();
+	expect(result.pending).toBe(1);
+	expect(result.translated).toBe(1);
+	expect(result.error).toBeTruthy();
+	// Retained items stayed visible with the old key throughout and after failure.
+	expect(
+		onItems.mock.calls.every(
+			(call) =>
+				call[0].providerId === "openaiCompatible" &&
+				call[1][0].translated === "Cached 0",
+		),
+	).toBe(true);
+	expect(onItems.mock.calls[0][3]?.retranslating).toBe(true);
+	expect(onItems.mock.calls.at(-1)?.[3]?.retranslating).toBe(false);
+});
+
+it("an explicit retranslation atomically swaps items and sidecar only after all blocks succeed", async () => {
+	mocks.sidecar = cached([0, 1], {
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:old",
+	});
+	const onItems = vi.fn();
+	const result = await translatePaperLayoutHeadless(
+		request({ force: true, onItems }),
+	);
+	expect(result.error).toBeUndefined();
 	expect(result.pending).toBe(0);
 	expect(result.translated).toBe(2);
-	expect(
-		mocks.flush.mock.calls[0][2].map(
-			(item: LayoutTranslateItem) => item.translated,
-		),
-	).toEqual(["Cached 0", "Cached 1"]);
+	expect(mocks.progress).not.toHaveBeenCalled();
+	expect(mocks.flush).toHaveBeenCalledTimes(1);
+	expect(mocks.flush).toHaveBeenCalledWith(
+		"/vault/papers/a",
+		expect.objectContaining({ providerId: "tencenttransmart" }),
+		expect.arrayContaining([expect.objectContaining({ translated: "New" })]),
+		expect.objectContaining({ preserveExisting: false }),
+	);
+	// Every emission before completion kept the old translation and key.
+	for (const call of onItems.mock.calls.slice(0, -1)) {
+		expect(call[0].providerId).toBe("openaiCompatible");
+		expect(call[1][0].translated).toBe("Cached 0");
+		expect(call[3]?.retranslating).toBe(true);
+	}
+	const finalCall = onItems.mock.calls.at(-1);
+	expect(finalCall?.[0].providerId).toBe("tencenttransmart");
+	expect(finalCall?.[1][0].translated).toBe("New");
+	expect(finalCall?.[3]?.retranslating).toBe(false);
 });

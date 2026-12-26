@@ -1,9 +1,9 @@
 import { commands, type VaultTreeNode_Serialize } from "@/generated/bindings";
-import { errorText } from "@/lib/core/error";
 import { toVaultRelative } from "@/lib/core/path";
 import { compareNaturalName } from "@/lib/core/sort";
 import { callCommand } from "@/lib/platform/ipc";
 import { perfOp } from "@/lib/platform/perf";
+import { isPathMissingError } from "@/lib/vault/fs";
 import { normalizePathKey } from "@/lib/vault/path";
 import { isWikiTargetPath } from "@/lib/vault/path-kinds";
 import {
@@ -196,30 +196,7 @@ type TreeAdapter = {
 	list(dirPath: string, rel: string): Promise<TreeListEntry[]>;
 };
 
-/**
- * True when an FS / SFTP error means the path is gone (or never existed).
- * Matches Host local tree semantics: missing dirs list as empty, not hard fail.
- */
-export function isPathMissingError(error: unknown): boolean {
-	const msg = errorText(error).toLowerCase();
-	if (
-		msg.includes("no such file") ||
-		msg.includes("nosuchfile") ||
-		msg.includes("not found") ||
-		msg.includes("enoent") ||
-		msg.includes("does not exist")
-	) {
-		return true;
-	}
-	// Windows: the FS plugin forwards Rust's io error text, which is localized
-	// (`系统找不到指定的文件。 (os error 2)`) except for the numeric code.
-	// 2 = ERROR_FILE_NOT_FOUND, 3 = ERROR_PATH_NOT_FOUND.
-	return (
-		/\bos error:? ?(2|3)\b/.test(msg) ||
-		msg.includes("cannot find the file specified") ||
-		msg.includes("cannot find the path specified")
-	);
-}
+export { isPathMissingError };
 
 function remoteTreeAdapter(handle: string): TreeAdapter {
 	const sessionId = remoteSessionIdFromHandle(handle);

@@ -18,6 +18,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
+import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import { bridgeRpc } from "@/lib/bridge/client";
 import { cn } from "@/lib/core/utils";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
@@ -376,6 +377,7 @@ function NoteConflict({
 }
 
 type NoteProps = {
+	active: boolean;
 	note: Notes;
 	title: string;
 	version?: string;
@@ -483,11 +485,15 @@ function NoteEditor({ note, raw, ...source }: NoteProps & { raw: boolean }) {
 }
 
 export function MobileReaderNotes(props: NoteProps) {
-	const { note } = props;
+	const { active, note } = props;
 	const { t } = useTranslation("mobile");
 	const { phase, remote, draft, saving, undoMerge } = note;
 	const [raw, setRaw] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
+	useOverlayRegistration("mobile-reader-notes-menu", active && menuOpen, () =>
+		setMenuOpen(false),
+	);
 	useEffect(() => {
 		if (!copied) return;
 		const timer = setTimeout(() => setCopied(false), 1500);
@@ -534,7 +540,7 @@ export function MobileReaderNotes(props: NoteProps) {
 						<RefreshCw />
 					</Button>
 				)}
-				<DropdownMenu>
+				<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
 					<DropdownMenuTrigger asChild>
 						<Button
 							variant="ghost"

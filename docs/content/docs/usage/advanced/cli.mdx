@@ -39,7 +39,7 @@ agentero search "method" --in papers/demo --kind body --limit 5 --json
 agentero help paper --json
 ```
 
-用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认只列直接子命令，需要完整命令树时传 `--full`；任意列表和对象输出都能用 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格。章节起始页只定位标题，具体数字还要核对所在段落。
+用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认只列直接子命令，需要完整命令树时传 `--full`；任意列表和对象输出都能用 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格；图、表、算法与编号公式会自动落盘到 `images/{figures,tables,algorithms,formulas}/<id>.png` 并在 `image` 字段返回路径，缺失时自动补齐。旧论文、裁框偏移或无版面分析时，用 `paper render papers/demo --page 3 --box x,y,w,h --output out.png` 按需渲染兜底。章节起始页只定位标题，具体数字还要核对所在段落。
 
 ## 联网查找与导入
 

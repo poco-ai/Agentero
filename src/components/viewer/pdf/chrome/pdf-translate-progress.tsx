@@ -1,8 +1,10 @@
 import { useTranslation } from "react-i18next";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { PDF_CHROME_CHIP } from "@/components/viewer/pdf/chrome/pdf-chrome-surface";
 import { PdfTranslateExportButton } from "@/components/viewer/pdf/chrome/pdf-translate-export-button";
 import { PdfTranslateMeterReadout } from "@/components/viewer/pdf/chrome/pdf-translate-meter";
 import { PdfTranslatePartialButton } from "@/components/viewer/pdf/chrome/pdf-translate-partial-button";
+import { PdfTranslateStaleButton } from "@/components/viewer/pdf/chrome/pdf-translate-stale-button";
 import type { PdfLayoutTranslatePartial } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
 import { useTranslateMeter } from "@/components/viewer/pdf/hooks/use-translate-meter";
 import { cn } from "@/lib/core/utils";
@@ -11,6 +13,8 @@ import { PdfReflowRetryButton } from "./pdf-reflow-retry-button";
 type PdfTranslateProgressChipProps = {
 	onRetryReflow?: () => void;
 	layoutTranslateRunning: boolean;
+	layoutTranslateRetranslating?: boolean;
+	onRetranslateWithCurrent?: () => void;
 	layoutTranslatePreparing?: boolean;
 	layoutTranslateWaiting?: boolean;
 	layoutTranslateQueued?: boolean;
@@ -39,6 +43,8 @@ type PdfTranslateProgressChipProps = {
  */
 export function PdfTranslateProgressChip({
 	layoutTranslateRunning,
+	layoutTranslateRetranslating = false,
+	onRetranslateWithCurrent,
 	layoutTranslatePreparing = false,
 	layoutTranslateWaiting = false,
 	layoutTranslateQueued = false,
@@ -69,7 +75,14 @@ export function PdfTranslateProgressChip({
 		layoutTranslatePageCounts,
 	});
 	const showPartial = layoutTranslatePartial?.visible;
-	if (!open && !showPartial && !onExport && !onRetryReflow) return null;
+	if (
+		!open &&
+		!showPartial &&
+		!onExport &&
+		!onRetryReflow &&
+		!onRetranslateWithCurrent
+	)
+		return null;
 	// The stop square belongs to the meter, not to one stage: queued, waiting
 	// and local page generation all have to be cancellable, exactly like the
 	// reader toolbar's meter. The readout still swaps it for the completed check
@@ -80,47 +93,55 @@ export function PdfTranslateProgressChip({
 
 	return (
 		<div className="pointer-events-none absolute top-2 right-3 z-20 flex select-none items-center gap-1">
-			<div
-				data-pdf-chrome
-				className={cn(
-					"pointer-events-auto flex h-7 items-center gap-0.5 rounded-lg p-0.5",
-					PDF_CHROME_CHIP,
-				)}
-			>
-				{showPartial ? (
-					<div className="shrink-0">
-						<PdfTranslatePartialButton partial={layoutTranslatePartial} />
-					</div>
-				) : null}
-				{onRetryReflow ? (
-					<PdfReflowRetryButton onClick={onRetryReflow} />
-				) : null}
-				{onExport ? <PdfTranslateExportButton onExport={onExport} /> : null}
-				{open ? (
-					<PdfTranslateMeterReadout
-						stage={stage}
-						pagesLabel={pagesLabel}
-						percent={percent}
-						indeterminate={indeterminate}
-						width={width}
-						retracting={retracting}
-						lingerFull={lingerFull}
-						showStop
-						stopLabel={stopLabel}
-						onStop={onStop}
-					/>
-				) : null}
-				{open ? (
-					<span
-						role="progressbar"
-						className="sr-only"
-						aria-label={stage}
-						aria-valuemin={0}
-						aria-valuemax={100}
-						aria-valuenow={indeterminate ? undefined : Math.round(ratio * 100)}
-					/>
-				) : null}
-			</div>
+			<TooltipProvider delayDuration={200}>
+				<div
+					data-pdf-chrome
+					className={cn(
+						"pointer-events-auto flex h-7 items-center gap-0.5 rounded-lg p-0.5",
+						PDF_CHROME_CHIP,
+					)}
+				>
+					{showPartial ? (
+						<div className="shrink-0">
+							<PdfTranslatePartialButton partial={layoutTranslatePartial} />
+						</div>
+					) : null}
+					{!open && onRetranslateWithCurrent ? (
+						<PdfTranslateStaleButton onClick={onRetranslateWithCurrent} />
+					) : null}
+					{onRetryReflow ? (
+						<PdfReflowRetryButton onClick={onRetryReflow} />
+					) : null}
+					{onExport ? <PdfTranslateExportButton onExport={onExport} /> : null}
+					{open ? (
+						<PdfTranslateMeterReadout
+							stage={stage}
+							pagesLabel={pagesLabel}
+							percent={percent}
+							indeterminate={indeterminate}
+							width={width}
+							retracting={retracting}
+							lingerFull={lingerFull}
+							showStop
+							spinner={layoutTranslateRetranslating}
+							stopLabel={stopLabel}
+							onStop={onStop}
+						/>
+					) : null}
+					{open ? (
+						<span
+							role="progressbar"
+							className="sr-only"
+							aria-label={stage}
+							aria-valuemin={0}
+							aria-valuemax={100}
+							aria-valuenow={
+								indeterminate ? undefined : Math.round(ratio * 100)
+							}
+						/>
+					) : null}
+				</div>
+			</TooltipProvider>
 		</div>
 	);
 }

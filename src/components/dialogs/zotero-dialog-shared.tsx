@@ -83,12 +83,14 @@ export function Toggle({
 	onChange,
 	disabled,
 	label,
+	subtle = false,
 }: {
 	id: string;
 	checked: boolean;
 	onChange: (v: boolean) => void;
 	disabled?: boolean;
 	label: string;
+	subtle?: boolean;
 }) {
 	return (
 		<div className="flex items-center gap-2">
@@ -98,7 +100,14 @@ export function Toggle({
 				onCheckedChange={(v) => onChange(v === true)}
 				disabled={disabled}
 			/>
-			<label htmlFor={id} className="cursor-pointer text-sm">
+			<label
+				htmlFor={id}
+				className={
+					subtle
+						? "cursor-pointer text-muted-foreground text-xs"
+						: "cursor-pointer text-sm"
+				}
+			>
 				{label}
 			</label>
 		</div>

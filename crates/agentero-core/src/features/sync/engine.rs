@@ -2342,6 +2342,7 @@ mod tests {
             source: true,
             attachments: true,
             translation: false,
+            images: true,
         }
     }
 

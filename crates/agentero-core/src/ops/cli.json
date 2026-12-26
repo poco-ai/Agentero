@@ -1095,8 +1095,78 @@
 			}
 		],
 		"about_en": "List figures, tables, sections and other layout regions",
-		"behavior": "kind 可重复，按物理页与阅读顺序排列；条目提供 region、cite 与坐标。版面缺失返回 missing_layout。",
+		"behavior": "kind 可重复，按物理页与阅读顺序排列；条目提供 region、cite 与坐标；若已生成或可自动补齐切片，同时返回 Vault 相对的 image 路径及完整 caption。版面缺失返回 missing_layout。",
 		"returns": "Regions · items, next_cursor"
+	},
+	{
+		"path": "paper render",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "stable",
+		"about": "按区域 ID 或页码与归一化坐标把 PDF 渲染为 PNG",
+		"example": "agentero paper render papers/atlas --region figure-1 --output notes/assets/atlas-fig1.png\nagentero paper render papers/atlas --page 3 --box 0.08,0.12,0.84,0.36 --output notes/assets/atlas-p3.png",
+		"tool": "paper_render",
+		"result": "RenderedPage",
+		"args": [
+			{
+				"name": "paper",
+				"help": "论文 ID 或论文在知识库中的目录",
+				"positional": true,
+				"required": true,
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "region",
+				"help": "版面区域 ID（来自 paper regions）；与 --page 互斥",
+				"help_en": "Region ID from paper regions (mutually exclusive with --page)"
+			},
+			{
+				"name": "page",
+				"help": "物理页码，从 1 开始；与 --region 互斥",
+				"kind": "integer",
+				"min": 1,
+				"max": 2147483647,
+				"help_en": "One-based physical page (mutually exclusive with --region)"
+			},
+			{
+				"name": "box",
+				"binding": {
+					"field": "box",
+					"decode": "box"
+				},
+				"help": "归一化裁剪框 x,y,w,h（0..1，左上原点，需配合 --page）",
+				"help_en": "Normalized crop box x,y,w,h (0..1 top-left origin, with --page)"
+			},
+			{
+				"name": "padding",
+				"help": "在裁剪框四周增加的归一化留白（0..0.25）",
+				"kind": "number",
+				"default": "0",
+				"min": 0.0,
+				"max": 0.25,
+				"help_en": "Normalized padding added around the crop box (0..0.25)"
+			},
+			{
+				"name": "max-px",
+				"help": "输出 PNG 长边目标像素（256..2400）",
+				"kind": "integer",
+				"default": "1568",
+				"min": 256,
+				"max": 2400,
+				"help_en": "Target max side length in pixels (256..2400)"
+			},
+			{
+				"name": "output",
+				"binding": {
+					"decode": "omit"
+				},
+				"help": "可选：将 PNG 写入指定本地路径（同时从输出 JSON 省略 data_base64）",
+				"help_en": "Optional local path to write the PNG (omits data_base64 from JSON)"
+			}
+		],
+		"about_en": "Render a PDF page or normalized region to PNG",
+		"behavior": "用于无切片旧论文、裁框偏移重切或无版面分析的整页预览。--region 与 --page 互斥且必选其一；--box 需与 --page 同用。MCP 直接返回 image/png ContentBlock 与元数据。",
+		"returns": "RenderedPage · paper, pdf, page, page_count, width, height, bytes, mime_type, cite, pdf_link, box, region, kind, title, output"
 	},
 	{
 		"path": "paper download",
@@ -2012,7 +2082,7 @@
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,
-				"choices": ["pdf", "source", "attachments"],
+				"choices": ["pdf", "source", "attachments", "images", "translation"],
 				"help_en": "Asset category to exclude from sync"
 			},
 			{
@@ -2063,7 +2133,7 @@
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,
-				"choices": ["pdf", "source", "attachments"],
+				"choices": ["pdf", "source", "attachments", "images", "translation"],
 				"help_en": "Asset category to exclude from sync"
 			},
 			{
@@ -2114,7 +2184,7 @@
 				"name": "exclude",
 				"help": "跳过同步的资产类别",
 				"many": true,
-				"choices": ["pdf", "source", "attachments"],
+				"choices": ["pdf", "source", "attachments", "images", "translation"],
 				"help_en": "Asset category to exclude from sync"
 			}
 		],
@@ -2210,6 +2280,137 @@
 		"about_en": "Force the remote or the local side to win",
 		"behavior": "先计算影响预览再确认。remote-to-local 直接丢弃本地分歧内容；local-to-remote 发布本地全量为新 HEAD，旧清单保留在远端，GC 前可恢复。",
 		"returns": "Receipt · changed, items, preview"
+	},
+	{
+		"path": "writing",
+		"about": "管理写作项目及其同步配置",
+		"example": "agentero writing sync status",
+		"args": [],
+		"about_en": "Manage writing projects and their sync settings",
+		"returns": "sync          配置并运行单个写作项目的 GitHub 仓库同步"
+	},
+	{
+		"path": "writing sync",
+		"about": "配置并运行单个写作项目的 GitHub 同步",
+		"example": "agentero writing sync status",
+		"args": [],
+		"about_en": "Configure and run per-project GitHub sync for writing projects",
+		"returns": "status        查看写作项目的 GitHub 同步配置\n  connect       为写作项目绑定独立的 GitHub 仓库与同步选项\n  disconnect    解除写作项目的 GitHub 仓库绑定\n  run           提交并推送写作项目到已绑定的 GitHub 仓库"
+	},
+	{
+		"path": "writing sync status",
+		"sideEffects": "read",
+		"permission": "vault:read",
+		"stability": "internal",
+		"about": "查看一个或全部写作项目的 GitHub 同步配置",
+		"example": "agentero writing sync status thesis/my-paper",
+		"result": "WritingSyncState",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId；省略时列出全部",
+				"positional": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId; omit to list all"
+			}
+		],
+		"about_en": "Show GitHub sync settings for one or all writing projects",
+		"returns": "WritingSyncState · path, project_id, name, main_file, compiler, github_sync"
+	},
+	{
+		"path": "writing sync connect",
+		"sideEffects": "write",
+		"permission": "sync",
+		"stability": "internal",
+		"about": "为写作项目绑定独立的 GitHub 仓库与同步选项",
+		"example": "agentero writing sync connect thesis/my-paper https://github.com/owner/paper --branch main --mode onCompile",
+		"result": "WritingSyncState",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId",
+				"positional": true,
+				"required": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId"
+			},
+			{
+				"name": "remote",
+				"help": "GitHub 仓库地址（https://github.com/owner/repo、git@github.com:owner/repo.git 或 github.com/owner/repo）",
+				"positional": true,
+				"required": true,
+				"help_en": "GitHub repository URL (https://github.com/owner/repo, git@github.com:owner/repo.git, or github.com/owner/repo)"
+			},
+			{
+				"name": "branch",
+				"help": "同步分支；更新已有绑定时省略则保留原值，新建默认为 main",
+				"help_en": "Git branch; preserves existing value on update, defaults to main for new bindings"
+			},
+			{
+				"name": "mode",
+				"help": "上传时机：manual、onCompile 或 interval",
+				"choices": ["manual", "onCompile", "interval"],
+				"help_en": "Upload schedule: manual, onCompile, or interval"
+			},
+			{
+				"name": "interval",
+				"help": "定时上传间隔分钟数（5、15、30 或 60）",
+				"kind": "integer",
+				"min": 5.0,
+				"max": 60.0,
+				"help_en": "Interval upload cadence in minutes (5, 15, 30, or 60)"
+			}
+		],
+		"about_en": "Bind a writing project to its own GitHub repository",
+		"behavior": "写入项目目录下的 agentero.project.json（githubSync 字段），保留其他字段；不立即推送。",
+		"returns": "WritingSyncState · path, project_id, name, main_file, compiler, github_sync"
+	},
+	{
+		"path": "writing sync disconnect",
+		"sideEffects": "destructive",
+		"permission": "sync",
+		"stability": "internal",
+		"about": "解除写作项目的 GitHub 仓库绑定",
+		"example": "agentero writing sync disconnect thesis/my-paper --yes",
+		"result": "Receipt",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId",
+				"positional": true,
+				"required": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId"
+			},
+			{
+				"name": "yes",
+				"help": "确认本命令描述的删除或解绑",
+				"kind": "bool",
+				"help_en": "Confirm this operation in non-interactive mode"
+			}
+		],
+		"about_en": "Unbind a writing project from its GitHub repository",
+		"behavior": "仅移除 agentero.project.json 中的 githubSync 字段，不删除本地文件或远端仓库；非交互需要 --yes。",
+		"returns": "Receipt · changed, items, preview"
+	},
+	{
+		"path": "writing sync run",
+		"sideEffects": "write",
+		"permission": "sync",
+		"stability": "internal",
+		"online": true,
+		"about": "提交并推送写作项目到已绑定的 GitHub 仓库",
+		"example": "agentero writing sync run thesis/my-paper",
+		"result": "WritingSyncRun",
+		"args": [
+			{
+				"name": "project",
+				"help": "写作项目路径（如 thesis/my-paper）、目录名、项目名或 projectId",
+				"positional": true,
+				"required": true,
+				"help_en": "Writing project path (e.g. thesis/my-paper), folder name, name, or projectId"
+			}
+		],
+		"about_en": "Commit and sync a writing project with its GitHub repository",
+		"behavior": "读取项目 agentero.project.json 的 githubSync 并执行 Git 提交、拉取变基与推送；自动维护 .gitignore 忽略编译产物。",
+		"returns": "WritingSyncRun · path, project_id, repository, branch, committed, pushed, has_remote, code, detail"
 	},
 	{
 		"path": "app",

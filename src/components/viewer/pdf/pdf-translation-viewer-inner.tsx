@@ -196,6 +196,8 @@ export function PdfTranslationViewerInner({
 		layoutTranslatePageStateByPage,
 		layoutTranslateActive,
 		layoutTranslateRunning,
+		layoutTranslateRetranslating,
+		retranslateWithCurrent,
 		layoutTranslatePreparing,
 		layoutTranslateWaiting,
 		layoutTranslateQueued,
@@ -673,6 +675,8 @@ export function PdfTranslationViewerInner({
 			/>
 			<PdfTranslateProgressChip
 				layoutTranslateRunning={layoutTranslateRunning}
+				layoutTranslateRetranslating={layoutTranslateRetranslating}
+				onRetranslateWithCurrent={retranslateWithCurrent}
 				layoutTranslatePreparing={layoutTranslatePreparing}
 				layoutTranslateWaiting={layoutTranslateWaiting}
 				layoutTranslateQueued={layoutTranslateQueued}

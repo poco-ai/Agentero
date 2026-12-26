@@ -378,6 +378,13 @@ fn rebuild_index_if_stale(
     cached: &crate::features::pdf::layout_region::LayoutSidecar,
 ) -> Result<usize, AppError> {
     if let Some(items) = current_index_item_count(paper_dir, &cached.source.generated_at) {
+        if let Ok(report) =
+            crate::features::pdf::layout_images::sync_layout_index_images(paper_dir, false)
+        {
+            for warning in &report.warnings {
+                log::warn!(target: "agentero::layout", "{warning}");
+            }
+        }
         return Ok(items);
     }
     crate::features::pdf::layout_sidebar::write_layout_index(

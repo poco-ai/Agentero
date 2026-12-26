@@ -741,20 +741,27 @@ pub fn build_index_items(merged: &[LayoutRegion]) -> Vec<LayoutIndexItem> {
             score: region.score,
             title,
             layout_region_id: region.id.clone(),
+            image: None,
         });
     }
     items
 }
 
 /// Build and write `{paper}/source/layout-index.json` from RAW sidecar
-/// regions (merge happens here). Returns the written item count.
+/// regions (merge happens here) and materialize per-category region PNGs under
+/// `{paper}/images/{figures,tables,algorithms,formulas}/`. Returns the written
+/// item count.
 pub fn write_layout_index(
     paper_dir: &Path,
     raw_regions: &[LayoutRegion],
     generated_at: &str,
 ) -> Result<usize, AppError> {
     let merged = merge_regions(raw_regions);
-    let items = build_index_items(&merged);
+    let mut items = build_index_items(&merged);
+    let report = super::layout_images::materialize_index_items(paper_dir, &mut items, true);
+    for warning in &report.warnings {
+        log::warn!(target: "agentero::layout", "{warning}");
+    }
 
     let payload = LayoutIndexFile {
         schema_version: LAYOUT_INDEX_SCHEMA_VERSION,

@@ -1,5 +1,5 @@
 ---
-version: 11
+version: 12
 ---
 
 # AGENTS.md
@@ -10,7 +10,7 @@ For Markdown and KaTeX in notes, see [.agents/skills/agentero-cli/note-syntax.md
 
 ## Layout
 
-- `papers/` — paper folders at any depth (`papers/<id>/`): `NOTES.md` (working notes), optional extra `<note>.md|html`, `metadata.json` (catalog projection, do not hand-invent), main `<id>.pdf`, `PAPER.md` (derived when no TeX), `source/` (TeX / layout only — never dump extras here), `marks/` (use CLI `mark`), `assets/` (note images), and `attachments/` (supporting files; create only when needed).
+- `papers/` — paper folders at any depth (`papers/<id>/`): `NOTES.md` (working notes), optional extra `<note>.md|html`, `metadata.json` (catalog projection, do not hand-invent), main `<id>.pdf`, `PAPER.md` (derived when no TeX), `source/` (TeX / layout only — never dump extras here), `images/` (read-only derived images: `figures/`, `tables/`, `algorithms/`, `formulas/` from layout analysis, plus body-parse images at root), `marks/` (use CLI `mark`), `assets/` (note images), and `attachments/` (supporting files; create only when needed).
 - `notes/` — concept notes (`[[wikilinks]]`, embeds, Mermaid, callouts).
 - `thesis/` — LaTeX manuscripts (`thesis/<project>/main.tex`).
 - `.agents/skills/` — vault-local skills (`<id>/SKILL.md`).

@@ -1138,6 +1138,20 @@ function VaultSyncForm({
 						/>
 					</span>
 				</SettingsRow>
+				<SettingsRow label={t("sync.scopeImages")} htmlFor="sync-scope-images">
+					<span className="flex items-center gap-2">
+						{scopeSizes ? (
+							<span className="text-muted-foreground text-xs tabular-nums">
+								{formatBytes(scopeSizes.images)}
+							</span>
+						) : null}
+						<Switch
+							id="sync-scope-images"
+							checked={scope.images}
+							onCheckedChange={(checked) => patchScope("images", checked)}
+						/>
+					</span>
+				</SettingsRow>
 			</SettingsGroup>
 
 			{form.backend === "s3" ? (

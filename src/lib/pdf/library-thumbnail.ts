@@ -1,13 +1,18 @@
-import { AsyncQueuer } from "@tanstack/pacer";
 import { stat } from "@tauri-apps/plugin-fs";
+import { createKeyedWorkQueue } from "@/lib/core/keyed-work-queue";
 import { LruCache } from "@/lib/core/lru-cache";
-import { normalizeLocalPath } from "@/lib/core/path";
+import { normalizeLocalPath, vaultPathKey } from "@/lib/core/path";
+import { createLinkedAbortController } from "@/lib/lifecycle/scope";
 import { findLocalPdfPath, localFileToArrayBuffer } from "@/lib/paper/media";
 import { withBackgroundPdfDocument } from "@/lib/pdf/background-engine";
+import { currentVaultSession } from "@/lib/vault/store";
 
 const covers = new LruCache<string, Blob>(96);
-const coverQueue = new AsyncQueuer((job: () => Promise<void>) => job(), {
+const coverQueue = createKeyedWorkQueue<Blob | null>({
 	concurrency: 2,
+	failureCooldownMs: 5_000,
+	maxCooldownEntries: 512,
+	shouldBackOff: (cover) => !cover,
 });
 
 async function renderCover(paperPath: string, signal: AbortSignal) {
@@ -15,12 +20,13 @@ async function renderCover(paperPath: string, signal: AbortSignal) {
 	const path = await findLocalPdfPath(paperPath);
 	if (!path || signal.aborted) return null;
 	const info = await stat(normalizeLocalPath(path));
+	if (!info.isFile || signal.aborted) return null;
 	const key = JSON.stringify([path, info.size, info.mtime?.getTime()]);
 	const cached = covers.get(key);
 	if (cached) return cached;
 	signal.throwIfAborted();
 	const content = await localFileToArrayBuffer(path);
-	if (!content) return null;
+	if (!content || signal.aborted) return null;
 	const cover = await withBackgroundPdfDocument(
 		{ id: `library-cover-${crypto.randomUUID()}`, content },
 		signal,
@@ -40,14 +46,26 @@ async function renderCover(paperPath: string, signal: AbortSignal) {
 				.toPromise();
 		},
 	);
-	if (cover) covers.set(key, cover);
+	if (cover && !signal.aborted) covers.set(key, cover);
 	return cover;
 }
 
-export function loadLibraryThumbnail(paperPath: string, signal: AbortSignal) {
-	return new Promise<Blob | null>((resolve) => {
-		coverQueue.addItem(async () => {
-			resolve(await renderCover(paperPath, signal).catch(() => null));
-		});
-	});
+export function loadLibraryThumbnail(
+	paperPath: string,
+	signal: AbortSignal,
+): Promise<Blob | null> {
+	const session = currentVaultSession();
+	const linked = createLinkedAbortController(signal, session.signal);
+	if (linked.signal.aborted) {
+		linked.dispose();
+		return Promise.resolve(null);
+	}
+	const key = JSON.stringify([session.generation, vaultPathKey(paperPath)]);
+	return coverQueue
+		.enqueue(
+			key,
+			(jobSignal) => renderCover(paperPath, jobSignal),
+			linked.signal,
+		)
+		.finally(linked.dispose);
 }

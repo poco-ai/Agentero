@@ -21,9 +21,11 @@ import {
 	type LayoutTranslateSidecar,
 	layoutRegionSourceText,
 	layoutTranslatePendingPageRange,
+	layoutTranslateSidecarCacheKey,
 	listTranslatableLayoutRegions,
 	parseLayoutTranslateSidecar,
 	persistLayoutTranslateSidecarBestEffort,
+	sameLayoutTranslateCacheKey,
 	toLayoutTranslateItems,
 	translateServiceKey,
 	writeLayoutTranslateSidecar,
@@ -1164,6 +1166,55 @@ describe("layout translate sidecar cache", () => {
 				{ ...item("a"), translated: "甲", status: "done" },
 			]),
 		).toBe(false);
+	});
+
+	it("accepts a different provider when matchLanguageOnly is set, and rejects language mismatches", () => {
+		const raw = {
+			schemaVersion: 2,
+			source: {
+				mode: "pdf-layout-translate",
+				generatedAt: "2026-08-10T00:00:00.000Z",
+				providerId: "openaiCompatible",
+				sourceLang: "auto",
+				targetLang: "zh-CN",
+				serviceKey: "openaiCompatible:https://old.example::old",
+			},
+			items: [
+				{
+					id: "a",
+					pageIndex: 0,
+					bbox: { x: 0.1, y: 0.1, w: 0.5, h: 0.05 },
+					kind: "text",
+					readingOrder: 0,
+					source: "source a",
+					translated: "甲",
+				},
+			],
+		};
+		expect(parseLayoutTranslateSidecar(raw, key)).toBeNull();
+		const relaxed = parseLayoutTranslateSidecar(raw, key, {
+			matchLanguageOnly: true,
+		});
+		expect(relaxed).not.toBeNull();
+		if (!relaxed) return;
+		const sidecarKey = layoutTranslateSidecarCacheKey(relaxed);
+		expect(sidecarKey).toEqual({
+			providerId: "openaiCompatible",
+			sourceLang: "auto",
+			targetLang: "zh-CN",
+			serviceKey: "openaiCompatible:https://old.example::old",
+		});
+		expect(sameLayoutTranslateCacheKey(sidecarKey, key)).toBe(false);
+		expect(
+			parseLayoutTranslateSidecar(
+				{
+					...raw,
+					source: { ...raw.source, targetLang: "en" },
+				},
+				key,
+				{ matchLanguageOnly: true },
+			),
+		).toBeNull();
 	});
 
 	it("rejects a schema 1 file", () => {

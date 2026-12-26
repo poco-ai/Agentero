@@ -38,6 +38,7 @@ type PdfTranslatePartialDialogProps = {
 	layoutPageCount: number | null;
 	translatedPageCount: number;
 	confirming: boolean;
+	staleProvider?: boolean;
 	onConfirmingChange: (confirming: boolean) => void;
 	onCompleteMissing: () => void;
 	onRetranslateAll: () => void;
@@ -82,6 +83,7 @@ export function PdfTranslatePartialDialog({
 	layoutPageCount,
 	translatedPageCount,
 	confirming,
+	staleProvider = false,
 	onConfirmingChange,
 	onCompleteMissing,
 	onRetranslateAll,
@@ -202,7 +204,7 @@ export function PdfTranslatePartialDialog({
 							{t("pdf.layoutTranslate.reparseAndTranslate")}
 						</Button>
 					) : null}
-					{pendingRequired > 0 ? (
+					{pendingRequired > 0 && !staleProvider ? (
 						<Button type="button" size="sm" onClick={onCompleteMissing}>
 							{t("pdf.layoutTranslate.completeMissing", {
 								count: pendingRequired,
@@ -213,10 +215,18 @@ export function PdfTranslatePartialDialog({
 						<Button
 							type="button"
 							size="sm"
-							variant="outline"
-							onClick={() => onConfirmingChange(true)}
+							variant={staleProvider ? "default" : "outline"}
+							onClick={
+								staleProvider
+									? onRetranslateAll
+									: () => onConfirmingChange(true)
+							}
 						>
-							{t("pdf.layoutTranslate.retranslateAll")}
+							{t(
+								staleProvider
+									? "pdf.layoutTranslate.retranslateWithCurrent"
+									: "pdf.layoutTranslate.retranslateAll",
+							)}
 						</Button>
 					) : null}
 				</div>
@@ -246,6 +256,7 @@ export const PdfTranslatePartialButton = memo(
 			layoutPageCount,
 			translatedPageCount,
 			onOpenChange,
+			staleProvider,
 			onCompleteMissing,
 			onRetranslateAll,
 			onReparseAndTranslate,
@@ -346,6 +357,7 @@ export const PdfTranslatePartialButton = memo(
 						layoutPageCount={layoutPageCount}
 						translatedPageCount={translatedPageCount}
 						confirming={confirming}
+						staleProvider={staleProvider}
 						onConfirmingChange={setConfirming}
 						onCompleteMissing={handleComplete}
 						onRetranslateAll={handleRetranslate}

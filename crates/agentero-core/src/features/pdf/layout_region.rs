@@ -315,6 +315,9 @@ pub struct LayoutIndexItem {
     pub title: Option<String>,
     /// Post-merge `LayoutRegion.id`.
     pub layout_region_id: String,
+    /// Paper-relative PNG crop path under `images/{figures,tables,algorithms,formulas}/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// `source` block of `layout.json`.

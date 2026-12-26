@@ -1,17 +1,12 @@
-import { readDir } from "@tauri-apps/plugin-fs";
 import { errorText } from "@/lib/core/error";
 import { basenameOf, joinPath } from "@/lib/core/path";
 import { arxivUrls } from "@/lib/paper/arxiv";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
-import { readVaultBytes, vaultPathExists } from "@/lib/vault";
-import {
-	parseRemoteJoinedPath,
-	remoteList,
-} from "@/lib/vault/remote/remote-vault";
-
-const PDF_NAME_RE = /\.pdf$/i;
+import { listVaultDir, readVaultBytes, vaultFileExists } from "@/lib/vault/fs";
+import { isPdfPath } from "@/lib/vault/path-kinds";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 /**
  * In-process leases for `blob:` viewer URLs.
@@ -178,13 +173,8 @@ export async function findCanonicalPaperPdfPath(
 ): Promise<string | null> {
 	const path = canonicalPaperPdfPath(paperDir);
 	if (!path || !isTauri()) return null;
-	try {
-		if (await vaultPathExists(path)) return path;
-	} catch (e) {
-		logger.warn("pdf: canonical paper pdf check failed", {
-			path,
-			error: errorText(e),
-		});
+	if (!isRemoteVaultHandle(path)) {
+		if (await vaultFileExists(path).catch(() => false)) return path;
 	}
 	return findLocalPdfPath(paperDir);
 }
@@ -198,47 +188,21 @@ export async function findLocalPdfPath(
 ): Promise<string | null> {
 	if (!isTauri() || !paperDir?.trim()) return null;
 	const root = paperDir.replace(/[/\\]+$/, "");
-	// Remote joined path: list via Host SFTP
-	const parsed = parseRemoteJoinedPath(root);
-	if (parsed) {
-		const { sessionId, rel } = parsed;
-		const handle = `remote:${sessionId}`;
-		try {
-			const entries = await remoteList(sessionId, rel);
-			const pdfs = entries
-				.filter((e) => e.isFile && PDF_NAME_RE.test(e.name))
-				.map((e) => `${handle}/${e.path}`)
-				.sort((a, b) => a.localeCompare(b));
-			const canonical = canonicalPaperPdfPath(root);
-			return pdfs.find((path) => path === canonical) ?? pdfs[0] ?? null;
-		} catch {
-			return null;
-		}
-	}
 	try {
-		const entries = await readDir(root);
-		const rootPdfs: string[] = [];
-		for (const e of entries) {
-			if (!e.name || !e.isFile) continue;
-			if (PDF_NAME_RE.test(e.name)) {
-				rootPdfs.push(joinPath(root, e.name));
-			}
-		}
-		if (rootPdfs.length > 0) {
-			// Prefer shorter names / id-like: stable sort
-			rootPdfs.sort((a, b) => a.localeCompare(b));
-			return (
-				rootPdfs.find((path) => path === canonicalPaperPdfPath(root)) ??
-				rootPdfs[0] ??
-				null
-			);
-		}
-		return null;
+		const entries = await listVaultDir(root);
+		const pdfs = entries
+			.filter((entry) => entry.isFile && isPdfPath(entry.name))
+			.map((entry) => joinPath(root, entry.name))
+			.sort((a, b) => a.localeCompare(b));
+		const canonical = canonicalPaperPdfPath(root);
+		return pdfs.find((path) => path === canonical) ?? pdfs[0] ?? null;
 	} catch (e) {
-		logger.warn("pdf: list paper dir failed", {
-			dir: root,
-			error: errorText(e),
-		});
+		if (!isRemoteVaultHandle(root)) {
+			logger.warn("pdf: list paper dir failed", {
+				dir: root,
+				error: errorText(e),
+			});
+		}
 		return null;
 	}
 }

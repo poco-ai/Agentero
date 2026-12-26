@@ -124,6 +124,7 @@
 			"openLayoutSettings": "Open layout settings",
 			"completeMissing": "Translate {{count}} missing blocks",
 			"retranslateAll": "Retranslate all",
+			"retranslateWithCurrent": "Retranslate with current service",
 			"close": "Close",
 			"cancel": "Cancel",
 			"retranslateConfirmTitle": "Retranslate all?",
