@@ -732,7 +732,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					const laneTop = 48;
 					const laneBottom = Math.max(laneTop + 40, canvasH - 46);
 					const laneH = laneBottom - laneTop;
-					const laneMinLeft = 72;
+					const laneMinLeft = 78;
 					for (const col of lineage.columns) {
 						const entry = columnTones.get(col.id);
 						if (!entry) continue;
@@ -987,13 +987,16 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 					ctx.textAlign = "left";
 					ctx.textBaseline = "middle";
 
-					for (const { band, count, sy } of visibleBands) {
+					for (let vIdx = 0; vIdx < visibleBands.length; vIdx++) {
+						const item = visibleBands[vIdx];
+						if (!item) continue;
+						const { band, count, sy } = item;
 						const isMajor = band.isYearStart !== false;
 						if (isMajor) {
 							ctx.beginPath();
 							ctx.arc(railX, sy, 2.2, 0, Math.PI * 2);
 							ctx.fillStyle = palette.yearText;
-							ctx.globalAlpha = 0.78;
+							ctx.globalAlpha = 0.85;
 							ctx.fill();
 						} else {
 							ctx.beginPath();
@@ -1005,16 +1008,24 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 							ctx.stroke();
 						}
 
-						const labelText =
-							band.month != null
+						const showYear = hasPartitions && (isMajor || vIdx === 0);
+						const labelText = showYear
+							? band.year != null
+								? band.month != null
+									? `${band.year}.${String(band.month).padStart(2, "0")}`
+									: String(band.year)
+								: "—"
+							: band.month != null
 								? MONTH_ABBR[band.month - 1]
 								: hasPartitions && band.year != null
 									? String(band.year)
 									: null;
 						if (labelText) {
-							ctx.fillStyle = palette.yearText;
-							ctx.globalAlpha = isMajor ? 0.85 : 0.72;
+							ctx.font = `${showYear ? 600 : 500} 10px ${palette.fontMono}`;
+							ctx.fillStyle = showYear ? palette.fg : palette.yearText;
+							ctx.globalAlpha = showYear ? 0.68 : isMajor ? 0.85 : 0.72;
 							ctx.fillText(labelText, railX + 8, sy - (hasPartitions ? 3 : 0));
+							ctx.font = `500 10px ${palette.fontMono}`;
 						}
 
 						if (hasPartitions && count > 0) {
@@ -1445,7 +1456,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 			// ---- Sticky-top Partition Column Headers (quiet neutral typography, no dots) ----
 			if (hasPartitions) {
 				ctx.save();
-				const clipLeft = 72;
+				const clipLeft = 78;
 				const clipRight = lineage.hasNotes
 					? Math.max(
 							clipLeft + 10,
