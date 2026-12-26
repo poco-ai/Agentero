@@ -1,0 +1,40 @@
+crates/agentero-core/src/features/paper/zotero/sync/push.rs
+  s_3a21d9da865994::t_283a1c240c4449 12-16,114-115,139-157,160,162,165-168,170-171,173,177-187,189,191-234,236-239,241-242,244-246,248,250-283,289,294,305,315,320,323-326,385-395,397-401,403,419-429,439-449,451-453,455-458,461-469,471,474-491,494,496,498,501-502,504,513,518,520-521,533,544,553-568,570,573-574,577-599,602-610,616-638,640,647-649,654,689-692,696,766,798,802
+  s_3a21d9da865994::t_6c18d18deff57e 641-646,799-801,803-806
+crates/agentero-core/src/features/paper/zotero/sync/mod.rs
+  s_3a21d9da865994::t_6c18d18deff57e 141-145
+  s_3a21d9da865994::t_0f5a5d75cfb633 139-140,146
+crates/agentero-core/src/features/paper/import/sources/zotero/codec.rs
+  s_3a21d9da865994::t_6c18d18deff57e 73
+  s_3a21d9da865994::t_860d54dd8ff6f6 69-70
+  s_3a21d9da865994::t_61b682c6c3a8ec 21-24,48-68,71-72,74-109,191-210
+  s_3a21d9da865994::t_28ce42be4ce86e 211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "aac4d6bfd0ba2dd298f20b944c3e61a20237fec4",
+  "prompts": {},
+  "sessions": {
+    "s_3a21d9da865994": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "3f2753b7-92d2-4c08-9730-f5975627b457",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0338b07021b773": 2,
+    "t_0f5a5d75cfb633": 2,
+    "t_283a1c240c4449": 2,
+    "t_61b682c6c3a8ec": 2,
+    "t_69bb638aab0685": 2,
+    "t_6b5299e22ee166": 2,
+    "t_6c18d18deff57e": 2,
+    "t_860d54dd8ff6f6": 2,
+    "t_8ad89881e9290e": 2,
+    "t_b8f4e566978c4a": 2
+  }
+}
