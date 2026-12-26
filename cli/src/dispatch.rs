@@ -182,7 +182,13 @@ fn normalize(operation: &Operation, mut a: Value) -> Result<Value, CliError> {
 
 pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliError> {
     let render_output = if op.tool == Some("paper_render") {
-        string(&a, "output").map(str::to_owned)
+        match string(&a, "output") {
+            Some(raw) if raw.trim().is_empty() => {
+                return Err(CliError::usage("--output path cannot be empty"));
+            }
+            Some(raw) => Some(raw.to_owned()),
+            None => None,
+        }
     } else {
         None
     };

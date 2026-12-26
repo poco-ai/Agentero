@@ -225,16 +225,29 @@ pub(crate) fn regions(vault: &Path, path: &str, a: &Value) -> Result<Value> {
 pub(crate) fn render(vault: &Path, path: &str, a: &Value) -> Result<Value> {
     let root = vault.canonicalize()?;
     let paper_abs = vault.join(path);
-    let caps = crate::features::paper::capabilities::probe_paper_caps(&paper_abs);
+    let canonical_paper = paper_abs.canonicalize()?;
+    if !canonical_paper.starts_with(&root) {
+        return Err(AppError::domain("permission_denied", "Paper outside vault"));
+    }
+    let caps = crate::features::paper::capabilities::probe_paper_caps(&canonical_paper);
     let Some(pdf_abs) = caps.pdf_path else {
         return Err(AppError::domain(
             "asset_missing",
             format!("no local PDF found for {path}"),
         ));
     };
+    if std::fs::symlink_metadata(&pdf_abs)?.is_symlink() {
+        return Err(AppError::domain(
+            "permission_denied",
+            "PDF cannot be a symbolic link",
+        ));
+    }
     let canonical_pdf = pdf_abs.canonicalize()?;
-    if !canonical_pdf.starts_with(&root) {
-        return Err(AppError::domain("permission_denied", "PDF outside vault"));
+    if !canonical_pdf.starts_with(&canonical_paper) {
+        return Err(AppError::domain(
+            "permission_denied",
+            "PDF outside paper folder",
+        ));
     }
     let pdf_rel = canonical_pdf
         .strip_prefix(&root)
@@ -243,17 +256,41 @@ pub(crate) fn render(vault: &Path, path: &str, a: &Value) -> Result<Value> {
         .replace('\\', "/");
 
     let padding = a["padding"].as_f64().unwrap_or(0.0) as f32;
+    if !padding.is_finite() || !(0.0..=0.25).contains(&padding) {
+        return Err(usage("padding must be between 0.0 and 0.25"));
+    }
     let max_px = a["max_px"].as_u64().map(|v| v as u32);
 
-    let (page, crop, meta_region, meta_kind, meta_title) = if let Some(region_id) =
-        a["region"].as_str()
-    {
+    let region_id = match a.get("region").filter(|v| !v.is_null()) {
+        Some(v) => Some(
+            v.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| usage("region must be a non-empty string"))?,
+        ),
+        None => None,
+    };
+    let has_page = a.get("page").is_some_and(|v| !v.is_null());
+    let has_box = a.get("box").is_some_and(|v| !v.is_null());
+    if region_id.is_some() && (has_page || has_box) {
+        return Err(usage(
+            "Provide either region or page (with optional box), not both",
+        ));
+    }
+
+    let (page, crop, meta_region, meta_kind, meta_title) = if let Some(region_id) = region_id {
         for suffix in ["source/layout.json", "source/layout-index.json"] {
-            let asset = paper_abs.join(suffix);
-            if asset.exists() && !asset.canonicalize()?.starts_with(&root) {
+            let asset = canonical_paper.join(suffix);
+            if std::fs::symlink_metadata(&asset).is_ok_and(|m| m.is_symlink()) {
                 return Err(AppError::domain(
                     "permission_denied",
-                    "Layout outside vault",
+                    "Layout cannot be a symbolic link",
+                ));
+            }
+            if asset.exists() && !asset.canonicalize()?.starts_with(&canonical_paper) {
+                return Err(AppError::domain(
+                    "permission_denied",
+                    "Layout outside paper folder",
                 ));
             }
         }
@@ -286,6 +323,19 @@ pub(crate) fn render(vault: &Path, path: &str, a: &Value) -> Result<Value> {
                 arr[2].as_f64().ok_or_else(|| usage("invalid box w"))? as f32,
                 arr[3].as_f64().ok_or_else(|| usage("invalid box h"))? as f32,
             ];
+            let [x, y, w, h] = coords;
+            if ![x, y, w, h].iter().all(|v| v.is_finite())
+                || !(0.0..=1.0).contains(&x)
+                || !(0.0..=1.0).contains(&y)
+                || w <= 0.0
+                || h <= 0.0
+                || w > 1.0
+                || h > 1.0
+            {
+                return Err(usage(
+                    "box [x, y, w, h] must use normalized 0..1 coordinates with positive width and height",
+                ));
+            }
             Some(crate::features::pdf::render::validate_and_pad_crop(
                 coords, padding,
             )?)

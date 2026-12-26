@@ -51,7 +51,13 @@ pub fn validate_and_pad_crop(crop_xywh: [f32; 4], padding: f32) -> Result<[f32; 
             "crop box [x, y, w, h] must have finite positive width and height",
         ));
     }
-    let pad = padding.clamp(0.0, 0.25);
+    if !(0.0..=0.25).contains(&padding) {
+        return Err(AppError::domain(
+            "usage",
+            "padding must be between 0.0 and 0.25",
+        ));
+    }
+    let pad = padding;
     let x0 = (x - pad).clamp(0.0, 0.99);
     let y0 = (y - pad).clamp(0.0, 0.99);
     let x1 = (x + w + pad).clamp(x0 + 0.01, 1.0);
@@ -351,5 +357,38 @@ mod tests {
             .png
             .starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
         assert_eq!(batch[1].as_ref().unwrap_err().code(), "page_out_of_range");
+    }
+
+    #[test]
+    fn validate_and_pad_crop_rejects_invalid_padding_and_dimensions() {
+        assert_eq!(
+            validate_and_pad_crop([0.1, 0.2, 0.5, 0.4], -0.01)
+                .unwrap_err()
+                .code(),
+            "usage"
+        );
+        assert_eq!(
+            validate_and_pad_crop([0.1, 0.2, 0.5, 0.4], 0.3)
+                .unwrap_err()
+                .code(),
+            "usage"
+        );
+        assert_eq!(
+            validate_and_pad_crop([0.1, 0.2, 0.0, 0.4], 0.0)
+                .unwrap_err()
+                .code(),
+            "usage"
+        );
+        assert_eq!(
+            validate_and_pad_crop([0.1, 0.2, 0.5, f32::NAN], 0.0)
+                .unwrap_err()
+                .code(),
+            "usage"
+        );
+        let padded = validate_and_pad_crop([0.1, 0.2, 0.5, 0.4], 0.05).unwrap();
+        assert!((padded[0] - 0.05).abs() < 1e-5);
+        assert!((padded[1] - 0.15).abs() < 1e-5);
+        assert!((padded[2] - 0.6).abs() < 1e-5);
+        assert!((padded[3] - 0.5).abs() < 1e-5);
     }
 }

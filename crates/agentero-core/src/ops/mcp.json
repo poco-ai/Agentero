@@ -1721,7 +1721,9 @@
 					"box": {
 						"type": "array",
 						"items": {
-							"type": "number"
+							"type": "number",
+							"minimum": 0,
+							"maximum": 1
 						},
 						"minItems": 4,
 						"maxItems": 4,

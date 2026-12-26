@@ -105,6 +105,28 @@ pub struct MaterializeReport {
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn read_contained_pdf(paper_dir: &Path, pdf_path: &Path) -> Result<Vec<u8>, AppError> {
+    if fs::symlink_metadata(pdf_path)?.is_symlink() {
+        return Err(AppError::domain(
+            "permission_denied",
+            format!(
+                "refusing to read layout images from symlinked PDF: {}",
+                pdf_path.display()
+            ),
+        ));
+    }
+    let canonical_paper = paper_dir.canonicalize()?;
+    let canonical_pdf = pdf_path.canonicalize()?;
+    if !canonical_pdf.starts_with(&canonical_paper) {
+        return Err(AppError::domain(
+            "permission_denied",
+            format!("PDF escapes paper directory: {}", pdf_path.display()),
+        ));
+    }
+    Ok(fs::read(&canonical_pdf)?)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn ensure_safe_subdir(paper_dir: &Path, rel: &str) -> Result<std::path::PathBuf, AppError> {
     let target = paper_dir.join(rel);
     let mut cur = paper_dir.to_path_buf();
@@ -233,7 +255,7 @@ pub fn materialize_index_items(
         return report;
     }
 
-    let pdf_bytes = match fs::read(&pdf_path) {
+    let pdf_bytes = match read_contained_pdf(paper_dir, &pdf_path) {
         Ok(bytes) => bytes,
         Err(err) => {
             report
@@ -372,7 +394,7 @@ pub fn sync_layout_index_images(
                     .warnings
                     .push(format!("layout image extraction skipped: {err}"));
             } else {
-                let pdf_bytes = fs::read(&pdf_path)?;
+                let pdf_bytes = read_contained_pdf(paper_dir, &pdf_path)?;
                 let requests: Vec<_> = targets.iter().map(|(_, _, r)| *r).collect();
                 match super::render::render_regions_png(&pdf_bytes, &requests) {
                     Ok(rendered) => {
@@ -553,5 +575,51 @@ mod tests {
             saved["source"]["generatedAt"].as_str(),
             Some("2026-12-25T00:00:00.000Z")
         );
+    }
+
+    #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
+    #[test]
+    fn refuses_symlinked_pdf_during_backfill() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        let paper = dir.path().join("paper");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(paper.join("source")).unwrap();
+        let secret_pdf = outside.join("secret.pdf");
+        fs::write(&secret_pdf, tiny_pdf("Secret content")).unwrap();
+        std::os::unix::fs::symlink(&secret_pdf, paper.join("paper.pdf")).unwrap();
+
+        let index = json!({
+            "schemaVersion": 1,
+            "source": {
+                "mode": "sidebar",
+                "from": "layout.json",
+                "generatedAt": "2026-12-25T00:00:00.000Z",
+                "minScore": 0.3
+            },
+            "items": [
+                {
+                    "id": "figure-1",
+                    "stableKey": "p1:figure:1",
+                    "kind": "image",
+                    "section": "figure",
+                    "page": 1,
+                    "pageIndex": 0,
+                    "bbox": { "x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5 },
+                    "score": 0.9,
+                    "title": "Figure 1",
+                    "layoutRegionId": "r1"
+                }
+            ]
+        });
+        fs::write(
+            paper.join("source/layout-index.json"),
+            serde_json::to_string_pretty(&index).unwrap(),
+        )
+        .unwrap();
+
+        let err = sync_layout_index_images(&paper, false).unwrap_err();
+        assert_eq!(err.code(), "permission_denied");
+        assert!(!paper.join("images/figures/figure-1.png").exists());
     }
 }

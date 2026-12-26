@@ -138,6 +138,11 @@ impl ResearchServer {
             permissions.full_text = args["cite"]
                 .as_str()
                 .is_some_and(|cite| key.verified(cite).is_some());
+        } else if excerpt_only && op.id == ToolId::PaperRender {
+            return Err(AppError::domain(
+                "full_text_required",
+                "Rendering PDF pages requires the full-text grant",
+            ));
         }
         let mut value = execute::run(self.controller.clone(), vault, op, args, permissions).await?;
         if excerpt_only && op.id == ToolId::EvidenceSearch {

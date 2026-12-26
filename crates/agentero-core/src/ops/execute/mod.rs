@@ -375,8 +375,15 @@ async fn dispatch(
                 | PaperNoteAppend | PaperNoteReplace => {
                     documents::execute(host.as_ref(), &vault, name, &args, receipt.as_ref(), p)
                 }
-                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
-                | PaperTagAdd | PaperTagRemove | PaperTagSet => {
+                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperTagList | PaperTagAdd
+                | PaperTagRemove | PaperTagSet => catalog::execute(&vault, name, &args),
+                PaperRender => {
+                    if !p.full_text {
+                        return Err(AppError::domain(
+                            "full_text_required",
+                            "Rendering PDF pages requires the full-text grant",
+                        ));
+                    }
                     catalog::execute(&vault, name, &args)
                 }
                 PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
