@@ -382,12 +382,20 @@ function renderCompactPillNode(
 	// Pill surface
 	drawRoundedRect(ctx, rx, ry, pill.width, pill.height, pill.radius);
 	if (node.kind === "ghost") {
-		ctx.fillStyle = palette.pillGhostFill;
+		const isCitingGhost =
+			node.direction === "citing" || node.direction === "both";
+		ctx.fillStyle = isCitingGhost
+			? palette.pillGhostCitingFill
+			: palette.pillGhostFill;
 		ctx.fill();
 		ctx.strokeStyle =
 			active || activeEmphasis > 0.35
-				? accentColor
-				: (accentOverride ?? palette.ghostStroke);
+				? isCitingGhost
+					? palette.ghostCitingStroke
+					: accentColor
+				: isCitingGhost
+					? palette.ghostCitingStroke
+					: (accentOverride ?? palette.ghostStroke);
 		ctx.lineWidth = active || activeEmphasis > 0.35 ? 1.35 : 1.1;
 		ctx.setLineDash([3, 2.5]);
 		ctx.stroke();
@@ -1112,7 +1120,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						: strokeColor;
 				ctx.lineWidth = baseLineWidth + (1.95 - baseLineWidth) * edgeHighlight;
 
-				if (edge.kind === "paper_note_link" || targetNode?.kind === "ghost") {
+				const sourceNode = nodeMap.get(edge.source);
+				if (
+					edge.kind === "paper_note_link" ||
+					sourceNode?.kind === "ghost" ||
+					targetNode?.kind === "ghost"
+				) {
 					ctx.setLineDash([3.5, 3]);
 				}
 
@@ -1335,10 +1348,14 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 						);
 					} else if (node.kind === "ghost" && shape.kind === "circle") {
 						const r = shape.radius;
+						const isCitingGhost =
+							node.direction === "citing" || node.direction === "both";
 						if (haloAmount > 0.02) {
 							ctx.beginPath();
 							ctx.arc(p.x, p.y, r + 3.6, 0, Math.PI * 2);
-							ctx.strokeStyle = palette.brand;
+							ctx.strokeStyle = isCitingGhost
+								? palette.ghostCitingStroke
+								: palette.brand;
 							ctx.globalAlpha = displayAlpha * haloAmount * 0.34;
 							ctx.lineWidth = 1.4;
 							ctx.stroke();
@@ -1347,12 +1364,18 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
 
 						ctx.beginPath();
 						ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-						ctx.fillStyle = palette.yearBubbleGhostFill;
+						ctx.fillStyle = isCitingGhost
+							? palette.yearBubbleGhostCitingFill
+							: palette.yearBubbleGhostFill;
 						ctx.fill();
 						ctx.strokeStyle =
 							active || activeEmphasis > 0.35
-								? palette.brand
-								: palette.ghostStroke;
+								? isCitingGhost
+									? palette.ghostCitingStroke
+									: palette.brand
+								: isCitingGhost
+									? palette.ghostCitingStroke
+									: palette.ghostStroke;
 						ctx.lineWidth = 1.25 + (active ? 0.3 : 0);
 						ctx.setLineDash([3, 2.5]);
 						ctx.stroke();

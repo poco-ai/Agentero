@@ -1,6 +1,7 @@
 import type {
 	VaultGraphEdge,
 	VaultGraphEdgeKind,
+	VaultGraphGhostDirection,
 	VaultGraphGhostNode,
 	VaultGraphNode_Serialize as VaultGraphNode,
 	VaultGraphNoteNode,
@@ -12,6 +13,7 @@ import type {
 export type {
 	VaultGraphEdge,
 	VaultGraphEdgeKind,
+	VaultGraphGhostDirection,
 	VaultGraphGhostNode,
 	VaultGraphNode,
 	VaultGraphNoteNode,

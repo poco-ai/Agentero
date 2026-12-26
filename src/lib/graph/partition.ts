@@ -410,11 +410,16 @@ export function resolvePartitionAssignment(
 		}
 	}
 
-	// Assign unimported ghost nodes by majority vote of their citing library papers.
+	// Assign unimported ghost nodes by majority vote of their linked library papers
+	// (both citing sources for referenced ghosts and cited targets for citing ghosts).
 	const explicitOrder = new Map(explicitSpecs.map((c, idx) => [c.id, idx]));
 	for (const ghost of ghosts) {
 		const votes = new Map<string, number>();
-		for (const linkedId of ghost.coCitedBy ?? []) {
+		const linkedPapers = [
+			...(ghost.coCitedBy ?? []),
+			...(ghost.citesLibrary ?? []),
+		];
+		for (const linkedId of linkedPapers) {
 			const colId = nodeColumn.get(linkedId);
 			if (!colId || colId === PARTITION_UNASSIGNED_ID) continue;
 			if (!explicitOrder.has(colId)) continue;

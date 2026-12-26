@@ -12,12 +12,15 @@ export interface GraphCanvasPalette {
 	paperSoft: string;
 	bridge: string;
 	ghostStroke: string;
+	ghostCitingStroke: string;
 	pillGhostFill: string;
+	pillGhostCitingFill: string;
 	pillShadow: string;
 	yearBubbleNote: string;
 	yearScale: { old: string; recent: string; unknown: string };
 	origin: string;
 	yearBubbleGhostFill: string;
+	yearBubbleGhostCitingFill: string;
 	labelBg: string;
 	yearLine: string;
 	yearText: string;
@@ -93,9 +96,19 @@ export function resolveGraphCanvasPalette(
 			: highContrast
 				? "#64748b"
 				: "#94a3b8",
+		ghostCitingStroke: isDark
+			? highContrast
+				? "#5eead4"
+				: "#2dd4bf"
+			: highContrast
+				? "#0f766e"
+				: "#0d9488",
 		pillGhostFill: isDark
 			? "rgba(35, 38, 45, 0.74)"
 			: "rgba(255, 255, 255, 0.78)",
+		pillGhostCitingFill: isDark
+			? "rgba(19, 78, 74, 0.24)"
+			: "rgba(240, 253, 250, 0.84)",
 		pillShadow: isDark ? "rgba(0, 0, 0, 0.35)" : "rgba(15, 23, 42, 0.08)",
 		yearScale: {
 			old: readToken(cs, "--map-old", mutedFg),
@@ -107,6 +120,9 @@ export function resolveGraphCanvasPalette(
 		yearBubbleGhostFill: isDark
 			? "rgba(148, 163, 184, 0.12)"
 			: "rgba(148, 163, 184, 0.16)",
+		yearBubbleGhostCitingFill: isDark
+			? "rgba(45, 212, 191, 0.14)"
+			: "rgba(13, 148, 136, 0.12)",
 		labelBg: isDark ? "rgba(24, 24, 29, 0.82)" : "rgba(255, 255, 255, 0.84)",
 		yearLine: isDark
 			? highContrast

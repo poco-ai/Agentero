@@ -1,4 +1,4 @@
-import { nodeCanvasLabel } from "./model";
+import { ghostLinkCount, nodeCanvasLabel } from "./model";
 import type {
 	ActiveGraph,
 	CameraTarget,
@@ -83,7 +83,7 @@ export function computeNodeRadius(
 	if (node.kind === "ghost") {
 		const coCiteBoost = Math.min(
 			3,
-			Math.max(0, node.coCitedBy.length - 2) * 0.8,
+			Math.max(0, ghostLinkCount(node) - 2) * 0.8,
 		);
 		return 14 + coCiteBoost;
 	}
@@ -412,13 +412,13 @@ export function computeLineageLayout(
 				a.kind === "paper"
 					? (a.citationCount ?? 0)
 					: a.kind === "ghost"
-						? a.coCitedBy.length
+						? ghostLinkCount(a)
 						: 0;
 			const bScore =
 				b.kind === "paper"
 					? (b.citationCount ?? 0)
 					: b.kind === "ghost"
-						? b.coCitedBy.length
+						? ghostLinkCount(b)
 						: 0;
 			if (bScore !== aScore) return bScore - aScore;
 			return a.id.localeCompare(b.id);

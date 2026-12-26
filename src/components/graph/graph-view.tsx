@@ -82,8 +82,12 @@ export interface GraphViewProps {
 	onOpenPaperNote?: (node: GraphPaperNode | GraphPaperNoteNode) => void;
 	/** Open a vault Markdown note in the main workspace. */
 	onOpenNote?: (node: GraphNoteNode) => void;
-	/** Import an unimported co-cited ghost paper into the library. */
+	/** Import an unimported ghost paper into the library. */
 	onImportGhostPaper?: (node: GraphGhostNode) => void;
+	/** Whether a reverse-citation scan is currently running. */
+	citingScanBusy?: boolean;
+	/** Trigger a background reverse-citation scan for citing ghost nodes. */
+	onScanCiting?: () => void;
 	/** Manual retry/refresh callback. */
 	onRefresh?: () => void;
 	initialSelection?: string | null;
@@ -124,6 +128,8 @@ export function GraphView({
 	onOpenPaperNote,
 	onOpenNote,
 	onImportGhostPaper,
+	citingScanBusy = false,
+	onScanCiting,
 	initialSelection = null,
 	onSelection,
 	onRefresh,
@@ -284,7 +290,7 @@ export function GraphView({
 					parsePaperMonth(record?.date, node.arxivId ?? record?.arxiv_id),
 				);
 			} else if (node.kind === "ghost") {
-				map.set(node.id, parsePaperMonth(null, node.arxivId));
+				map.set(node.id, parsePaperMonth(node.date, node.arxivId));
 			}
 		}
 		return map;
@@ -751,6 +757,23 @@ export function GraphView({
 							onPartitionModeChange={setPartitionMode}
 							customProperties={customProperties}
 							onAddProperty={onAddProperty}
+							citingScanBusy={citingScanBusy}
+							citingScanUpdatedAt={snapshot?.citingScanUpdatedAt ?? null}
+							citingScanSeeds={snapshot?.citingScanSeeds ?? 0}
+							onScanCiting={
+								onScanCiting
+									? () => {
+											if (!filters.showGhosts || !filters.showCitingGhosts) {
+												setFilters((prev) => ({
+													...prev,
+													showGhosts: true,
+													showCitingGhosts: true,
+												}));
+											}
+											onScanCiting();
+										}
+									: undefined
+							}
 							hasActiveFilters={activeFiltersFlag}
 						/>
 					</div>
@@ -764,8 +787,10 @@ export function GraphView({
 				viewportWidth={viewportWidth}
 			/>
 
-			{/* Bottom-Left Compact Legend (code link + ghost indicator) */}
-			{!compact && hasVisibleNodes && (partition || nodeHasCode.size > 0) ? (
+			{/* Bottom-Left Compact Legend (code link + ghost direction indicators) */}
+			{!compact &&
+			hasVisibleNodes &&
+			(partition || nodeHasCode.size > 0 || filters.showGhosts) ? (
 				<div className="apple-glass-dock pointer-events-none absolute bottom-2.5 left-2.5 z-10 hidden items-center gap-2.5 rounded-lg px-2.5 py-1 text-[10.5px] text-muted-foreground sm:flex">
 					{nodeHasCode.size > 0 ? (
 						<>
@@ -785,13 +810,22 @@ export function GraphView({
 							</span>
 						</>
 					) : null}
-					{filters.showGhosts ? (
+					{filters.showGhosts && filters.showReferencedGhosts ? (
 						<span className="flex items-center gap-1.5">
 							<span
 								aria-hidden
 								className="inline-block h-2.5 w-3.5 rounded-full border border-muted-foreground/75 border-dashed"
 							/>
-							{t("sidebarGraph.kindGhost")}
+							{t("sidebarGraph.legendGhostReferenced")}
+						</span>
+					) : null}
+					{filters.showGhosts && filters.showCitingGhosts ? (
+						<span className="flex items-center gap-1.5">
+							<span
+								aria-hidden
+								className="inline-block h-2.5 w-3.5 rounded-full border border-[#0d9488] border-dashed dark:border-[#2dd4bf]"
+							/>
+							{t("sidebarGraph.legendGhostCiting")}
 						</span>
 					) : null}
 				</div>

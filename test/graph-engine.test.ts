@@ -19,6 +19,7 @@ import {
 	extractPaperTitleShortName,
 	GRAPH_NODE_STYLE_STORAGE_KEY,
 	GRAPH_NODE_STYLES,
+	ghostLinkCount,
 	hasNonDefaultFilters,
 	hitTestNodeShape,
 	isGraphNodeStyle,
@@ -45,6 +46,8 @@ import {
 function makeFixtureSnapshot(): VaultGraphSnapshot {
 	return {
 		totalGhostCandidates: 2,
+		citingScanUpdatedAt: null,
+		citingScanSeeds: 0,
 		nodes: [
 			{
 				kind: "paper",
@@ -123,12 +126,16 @@ function makeFixtureSnapshot(): VaultGraphSnapshot {
 				title: "Online normalizer calculation for softmax",
 				authors: ["Maxim Milakov", "Natalia Gimelshein"],
 				year: 2018,
+				date: null,
 				venue: "arXiv",
+				citationCount: null,
 				doi: null,
 				arxivId: "1805.02867",
 				url: null,
 				identifier: "arXiv:1805.02867",
+				direction: "referenced",
 				coCitedBy: ["papers/flash2-2023", "papers/flash3-2024"],
+				citesLibrary: [],
 			},
 			{
 				kind: "note",
@@ -370,6 +377,88 @@ describe("graph model — Local BFS, folding, and filtering", () => {
 		expect(withGhosts.nodes.some((n) => n.kind === "ghost")).toBe(true);
 		expect(
 			withGhosts.edges.some((e) => e.target === "ghost:milakov-2018"),
+		).toBe(true);
+	});
+
+	it("filters ghost nodes by citation direction (referenced, citing, both) and counts unique linked library papers", () => {
+		const snapshot = makeFixtureSnapshot();
+		snapshot.nodes.push(
+			{
+				kind: "ghost",
+				id: "ghost:citing-2026",
+				title: "Follow-up Citing Library",
+				authors: [],
+				year: 2026,
+				date: "2026-06-15",
+				venue: null,
+				citationCount: 8,
+				doi: null,
+				arxivId: "2606.00001",
+				url: null,
+				identifier: "arXiv:2606.00001",
+				direction: "citing",
+				coCitedBy: [],
+				citesLibrary: ["papers/flash2-2023", "papers/flash3-2024"],
+			},
+			{
+				kind: "ghost",
+				id: "ghost:both-2025",
+				title: "Bidirectional Survey",
+				authors: [],
+				year: 2025,
+				date: "2025-02-01",
+				venue: null,
+				citationCount: 30,
+				doi: null,
+				arxivId: "2502.00001",
+				url: null,
+				identifier: "arXiv:2502.00001",
+				direction: "both",
+				coCitedBy: ["papers/flash2-2023", "papers/flash3-2024"],
+				citesLibrary: ["papers/flash2-2023", "papers/vaswani-2017"],
+			},
+		);
+		const bothNode = snapshot.nodes.find((n) => n.id === "ghost:both-2025");
+		expect(bothNode?.kind === "ghost" && ghostLinkCount(bothNode)).toBe(3);
+
+		const onlyRef = computeActiveGraph(snapshot, {
+			filters: {
+				...DEFAULT_GRAPH_FILTERS,
+				showGhosts: true,
+				showReferencedGhosts: true,
+				showCitingGhosts: false,
+			},
+			scope: "global",
+			focusNodeId: null,
+			depth: 1,
+			searchQuery: "",
+		});
+		const refIds = new Set(onlyRef.nodes.map((n) => n.id));
+		expect(refIds.has("ghost:milakov-2018")).toBe(true);
+		expect(refIds.has("ghost:both-2025")).toBe(true);
+		expect(refIds.has("ghost:citing-2026")).toBe(false);
+
+		const onlyCiting = computeActiveGraph(snapshot, {
+			filters: {
+				...DEFAULT_GRAPH_FILTERS,
+				showGhosts: true,
+				showReferencedGhosts: false,
+				showCitingGhosts: true,
+			},
+			scope: "global",
+			focusNodeId: null,
+			depth: 1,
+			searchQuery: "",
+		});
+		const citingIds = new Set(onlyCiting.nodes.map((n) => n.id));
+		expect(citingIds.has("ghost:milakov-2018")).toBe(false);
+		expect(citingIds.has("ghost:both-2025")).toBe(true);
+		expect(citingIds.has("ghost:citing-2026")).toBe(true);
+		expect(
+			hasNonDefaultFilters(
+				{ ...DEFAULT_GRAPH_FILTERS, showCitingGhosts: false },
+				"",
+			),
 		).toBe(true);
 	});
 

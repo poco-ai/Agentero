@@ -52,7 +52,6 @@ vi.mock("@/lib/paper/library-store", () => ({
 	clearPaperSearchDraft: vi.fn(),
 	addPaperSearchDraft: mocks.addPaperSearchDraft,
 	refreshLibrary: vi.fn(),
-	setCitingScanDraft: vi.fn(),
 	setLibraryIoBusy: vi.fn(),
 }));
 vi.mock("@/lib/paper/lookup", () => ({

@@ -22,7 +22,6 @@ import {
 	addPaperSearchDraft,
 	clearPaperSearchDraft,
 	libraryStore,
-	setCitingScanDraft,
 	setLibraryIoBusy,
 	setSkillImportDraft,
 	settlePaperSearchDraft,
@@ -610,20 +609,6 @@ export function cancelSkillImport(): void {
 	for (const discovery of draft ?? []) {
 		void discardSkillDiscovery(discovery.discoveryId);
 	}
-}
-
-/** Import the checked reverse-citation candidates via the batch importer. */
-export async function confirmCitingImport(
-	identifiers: string[],
-): Promise<void> {
-	setCitingScanDraft(null);
-	if (identifiers.length === 0) return;
-	await lookupSubmit(identifiers, { parentDir: currentLookupParentDir() });
-}
-
-/** Nothing is staged for citing candidates, so closing is enough. */
-export function cancelCitingImport(): void {
-	setCitingScanDraft(null);
 }
 
 /**

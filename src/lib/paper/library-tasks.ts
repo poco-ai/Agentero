@@ -33,7 +33,7 @@ import {
 	currentLookupParentDir,
 	resolvedMetaPatch,
 } from "@/lib/paper/library-actions";
-import { refreshLibrary, setCitingScanDraft } from "@/lib/paper/library-store";
+import { refreshLibrary } from "@/lib/paper/library-store";
 import { libraryCitingScan } from "@/lib/paper/refs";
 import { logger } from "@/lib/platform/logger";
 import { notifyWarning } from "@/lib/platform/notify";
@@ -49,7 +49,8 @@ export function registerLibraryTaskExecutors(): void {
 async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
 	await reportTaskPhase(ctx, i18n.t("app:tasks.citingScanPhaseMeta"));
 	// The Host routes the per-seed counter to the job id and polls it for
-	// cancellation (bridged from the job's cancel token).
+	// cancellation (bridged from the job's cancel token). Completion emits a
+	// job event that refreshes the Timeline graph from `.agentero/citing-scan.json`.
 	const result = await libraryCitingScan(ctx.vaultPath, { taskId: ctx.jobId });
 	if (result.cancelled) throw new BackgroundTaskCancelledError();
 	await reportTaskPhase(
@@ -58,9 +59,6 @@ async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
 			count: result.candidates.length,
 		}),
 	);
-	// The result describes the vault it was scanned from; a switch mid-scan
-	// means the dialog would be about the wrong library.
-	if (matchesVault(getVaultPath(), ctx.vaultPath)) setCitingScanDraft(result);
 }
 
 /** Wire guard for the export job's `selection` param (JSON job params). */

@@ -16,7 +16,6 @@ import type {
 	PaperSearchGroup,
 	SkillDiscovery,
 } from "@/lib/paper/lookup";
-import type { CitingScanResult } from "@/lib/paper/refs";
 import type { PaperTagInput } from "@/lib/paper/tags";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
 import { perfWait } from "@/lib/platform/perf";
@@ -66,8 +65,6 @@ type LibraryStore = {
 	ioBusy: LibraryIoBusy;
 	/** Paper being edited in the Edit Metadata dialog (null = closed). */
 	editMetaDraft: PaperMetadata | null;
-	/** Finished reverse-citation scan shown in its dialog (null = closed). */
-	citingScanDraft: CitingScanResult | null;
 	/** Bump to force RecycleBinView reload after Empty Recycle Bin. */
 	trashReloadSignal: number;
 	/**
@@ -96,7 +93,6 @@ export const libraryStore = createStore<LibraryStore>(() => ({
 	rescanning: false,
 	ioBusy: null,
 	editMetaDraft: null,
-	citingScanDraft: null,
 	skillImportDraft: null,
 	paperSearchDraft: null,
 	trashReloadSignal: 0,
@@ -206,10 +202,6 @@ export function setLibraryIoBusy(ioBusy: LibraryIoBusy): void {
 
 export function setEditMetaDraft(draft: PaperMetadata | null): void {
 	libraryStore.setState({ editMetaDraft: draft });
-}
-
-export function setCitingScanDraft(draft: CitingScanResult | null): void {
-	libraryStore.setState({ citingScanDraft: draft });
 }
 
 export function bumpTrashReloadSignal(): void {
@@ -332,7 +324,6 @@ export function clearLibraryVaultState(): void {
 		papers: [],
 		paperMetaByRelPath: new Map(),
 		editMetaDraft: null,
-		citingScanDraft: null,
 		skillImportDraft: null,
 		paperSearchDraft: null,
 		loading: false,

@@ -22,6 +22,7 @@ import type {
 } from "@/lib/graph";
 import { importGraphPaper } from "@/lib/graph/import-paper";
 import { lifecycle } from "@/lib/lifecycle";
+import { scanCitingPapers } from "@/lib/paper/library-actions";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
@@ -38,6 +39,7 @@ const GRAPH_RELEVANT_JOB_KINDS: ReadonlySet<JobKind> = new Set<JobKind>([
 	"downloadAssets",
 	"libraryIo",
 	"metadataRefresh",
+	"citingScan",
 ]);
 
 function ghostImportIdentifier(node: GraphGhostNode): string {
@@ -81,6 +83,7 @@ export function KnowledgeGraph({
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const wikiIndexRevision = useWikiStore((s) => s.wikiIndexRevision);
 	const libraryPapers = useLibraryStore((s) => s.papers);
+	const ioBusy = useLibraryStore((s) => s.ioBusy);
 	const customProperties = useCustomProperties();
 	const [snapshot, setSnapshot] = useState<VaultGraphSnapshot | null>(null);
 	const [loading, setLoading] = useState(false);
@@ -388,6 +391,8 @@ export function KnowledgeGraph({
 				onOpenPaperNote={handleOpenPaperNote}
 				onOpenNote={handleOpenNote}
 				onImportGhostPaper={handleImportGhostPaper}
+				citingScanBusy={ioBusy === "citing"}
+				onScanCiting={vaultPath ? () => void scanCitingPapers() : undefined}
 				onRefresh={handleRefresh}
 				scope={scope}
 				onScopeChange={onScopeChange}

@@ -9825,39 +9825,67 @@ export type VaultGraphEdge_Serialize = {
 	weight: number,
 };
 
-/**  Unimported paper co-cited by multiple library papers. */
+/**  Citation direction of an unimported ghost paper relative to the library. */
+export type VaultGraphGhostDirection =
+/**  Co-cited by library papers (`library -> ghost`). */
+"referenced" |
+/**  Cites library papers (`ghost -> library`). */
+"citing" |
+/**  Both co-cited by and citing library papers. */
+"both";
+
+/**
+ *  Unimported paper linked to multiple library papers (either co-cited as a
+ *  reference or citing library papers according to the reverse-citation cache).
+ */
 export type VaultGraphGhostNode = VaultGraphGhostNode_Serialize | VaultGraphGhostNode_Deserialize;
 
-/**  Unimported paper co-cited by multiple library papers. */
+/**
+ *  Unimported paper linked to multiple library papers (either co-cited as a
+ *  reference or citing library papers according to the reverse-citation cache).
+ */
 export type VaultGraphGhostNode_Deserialize = {
 	id: string,
 	title: string,
 	authors: string[],
 	year?: number | null,
+	date?: string | null,
 	venue?: string | null,
+	citationCount?: number | null,
 	doi?: string | null,
 	arxivId?: string | null,
 	url?: string | null,
 	/**  Ready-to-import identifier (DOI → arXiv → URL → title). */
 	identifier: string,
+	direction?: VaultGraphGhostDirection,
 	/**  Sorted vault-relative paths of library papers citing this ghost paper. */
 	coCitedBy: string[],
+	/**  Sorted vault-relative paths of library papers cited by this ghost paper. */
+	citesLibrary?: string[],
 };
 
-/**  Unimported paper co-cited by multiple library papers. */
+/**
+ *  Unimported paper linked to multiple library papers (either co-cited as a
+ *  reference or citing library papers according to the reverse-citation cache).
+ */
 export type VaultGraphGhostNode_Serialize = {
 	id: string,
 	title: string,
 	authors: string[],
 	year: number | null,
+	date: string | null,
 	venue: string | null,
+	citationCount: number | null,
 	doi: string | null,
 	arxivId: string | null,
 	url: string | null,
 	/**  Ready-to-import identifier (DOI → arXiv → URL → title). */
 	identifier: string,
+	direction: VaultGraphGhostDirection,
 	/**  Sorted vault-relative paths of library papers citing this ghost paper. */
 	coCitedBy: string[],
+	/**  Sorted vault-relative paths of library papers cited by this ghost paper. */
+	citesLibrary: string[],
 };
 
 /**  Unified discriminated node union for the Vault graph. */
@@ -10007,16 +10035,24 @@ export type VaultGraphSnapshotArgs_Serialize = {
 export type VaultGraphSnapshot_Deserialize = {
 	nodes: VaultGraphNode_Deserialize[],
 	edges: VaultGraphEdge_Deserialize[],
-	/**  Total qualifying co-cited ghost candidates before `max_ghost_nodes` capping. */
+	/**  Total qualifying ghost candidates before per-direction `max_ghost_nodes` capping. */
 	totalGhostCandidates: number,
+	/**  Timestamp of the last reverse-citation scan cache (`citing-scan.json`), if any. */
+	citingScanUpdatedAt?: string | null,
+	/**  Number of library seeds stored in the reverse-citation scan cache. */
+	citingScanSeeds?: number,
 };
 
 /**  Complete graph snapshot returned to the desktop frontend. */
 export type VaultGraphSnapshot_Serialize = {
 	nodes: VaultGraphNode_Serialize[],
 	edges: VaultGraphEdge_Serialize[],
-	/**  Total qualifying co-cited ghost candidates before `max_ghost_nodes` capping. */
+	/**  Total qualifying ghost candidates before per-direction `max_ghost_nodes` capping. */
 	totalGhostCandidates: number,
+	/**  Timestamp of the last reverse-citation scan cache (`citing-scan.json`), if any. */
+	citingScanUpdatedAt: string | null,
+	/**  Number of library seeds stored in the reverse-citation scan cache. */
+	citingScanSeeds: number,
 };
 
 export type VaultOpenErrorEvent = {

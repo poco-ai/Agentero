@@ -1,4 +1,11 @@
-import { Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import {
+	LoaderCircle,
+	Plus,
+	RefreshCw,
+	Search,
+	SlidersHorizontal,
+	X,
+} from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -39,6 +46,10 @@ export interface GraphFilterPopoverProps {
 	onPartitionModeChange?: (mode: GraphPartitionMode) => void;
 	customProperties?: readonly PartitionCustomProperty[];
 	onAddProperty?: () => void;
+	citingScanBusy?: boolean;
+	citingScanUpdatedAt?: string | null;
+	citingScanSeeds?: number;
+	onScanCiting?: () => void;
 	hasActiveFilters: boolean;
 }
 
@@ -90,9 +101,19 @@ export function GraphFilterPopover({
 	onPartitionModeChange,
 	customProperties = [],
 	onAddProperty,
+	citingScanBusy = false,
+	citingScanUpdatedAt = null,
+	citingScanSeeds = 0,
+	onScanCiting,
 	hasActiveFilters,
 }: GraphFilterPopoverProps) {
 	const { t } = useTranslation("app");
+	const citingStatusText = citingScanUpdatedAt
+		? t("sidebarGraph.citingScanLast", {
+				date: citingScanUpdatedAt.slice(0, 10),
+				seeds: citingScanSeeds,
+			})
+		: t("sidebarGraph.citingScanNever");
 	const selectProperties = customProperties.filter(
 		(prop) => prop.type !== "text",
 	);
@@ -274,6 +295,82 @@ export function GraphFilterPopover({
 						checked={filters.showGhosts}
 						onCheckedChange={() => onToggleFilter("showGhosts")}
 					/>
+
+					{filters.showGhosts ? (
+						<div className="my-0.5 ml-2 space-y-0.5 border-border/70 border-l pl-2.5">
+							<FilterSwitchRow
+								swatch={
+									<span
+										aria-hidden
+										className="inline-block size-2 rounded-full border border-muted-foreground/80 border-dashed"
+									/>
+								}
+								label={
+									<span className="text-[11px] text-muted-foreground">
+										{t("sidebarGraph.layerGhostsReferenced")}
+									</span>
+								}
+								checked={filters.showReferencedGhosts}
+								onCheckedChange={() => onToggleFilter("showReferencedGhosts")}
+							/>
+							<div className="-mx-1.5 flex items-center justify-between gap-1 rounded-md px-1.5 py-1 transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/60">
+								<label
+									htmlFor="graph-ghost-citing-toggle"
+									className="flex min-w-0 flex-1 cursor-pointer items-center gap-2"
+								>
+									<span
+										aria-hidden
+										className="inline-block size-2 shrink-0 rounded-full border border-[#0d9488] border-dashed dark:border-[#2dd4bf]"
+									/>
+									<span className="truncate text-[11px] text-muted-foreground">
+										{t("sidebarGraph.layerGhostsCiting")}
+									</span>
+								</label>
+								<div className="flex shrink-0 items-center gap-1">
+									{onScanCiting ? (
+										<Button
+											type="button"
+											variant="ghost"
+											size={citingScanUpdatedAt ? "icon-xs" : "xs"}
+											disabled={citingScanBusy}
+											title={citingStatusText}
+											aria-label={
+												citingScanBusy
+													? t("sidebarGraph.citingScanning")
+													: citingScanUpdatedAt
+														? t("sidebarGraph.citingScanRefresh")
+														: t("sidebarGraph.citingScanStart")
+											}
+											onClick={onScanCiting}
+											className="h-5 gap-1 px-1.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+										>
+											{citingScanBusy ? (
+												<LoaderCircle
+													className="size-3 shrink-0 motion-safe:animate-spin"
+													aria-hidden
+												/>
+											) : (
+												<RefreshCw className="size-3 shrink-0" aria-hidden />
+											)}
+											{citingScanUpdatedAt ? null : (
+												<span>
+													{citingScanBusy
+														? t("sidebarGraph.citingScanning")
+														: t("sidebarGraph.citingScanStart")}
+												</span>
+											)}
+										</Button>
+									) : null}
+									<Switch
+										id="graph-ghost-citing-toggle"
+										size="sm"
+										checked={filters.showCitingGhosts}
+										onCheckedChange={() => onToggleFilter("showCitingGhosts")}
+									/>
+								</div>
+							</div>
+						</div>
+					) : null}
 
 					<FilterSwitchRow
 						swatch={

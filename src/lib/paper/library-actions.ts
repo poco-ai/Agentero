@@ -54,11 +54,11 @@ export function editPaperMetaFromTree(paperDir: string): void {
 }
 
 /**
- * Find new papers that cite this library but are not imported yet, and open
- * the candidate list. Online-only and slow enough to need the task panel:
- * runs as a `citingScan` renderer job (executor in `library-tasks.ts`).
+ * Scan the library for papers that cite it and refresh the reverse-citation
+ * cache consumed by the Timeline graph's unimported citing-paper layer.
+ * Runs as a `citingScan` renderer job (executor in `library-tasks.ts`).
  */
-export async function discoverCitingPapers(): Promise<void> {
+export async function scanCitingPapers(): Promise<void> {
 	const vaultPath = getVaultPath();
 	if (!vaultPath || libraryStore.getState().ioBusy) return;
 	setLibraryIoBusy("citing");

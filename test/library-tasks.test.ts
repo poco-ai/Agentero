@@ -140,7 +140,6 @@ const deps = vi.hoisted(() => ({
 	noteCommittedLibraryList: vi.fn(),
 	flushCommittedLibraryList: vi.fn(async () => undefined),
 	scheduleSilentCitationBackfillAllMissing: vi.fn(),
-	setCitingScanDraft: vi.fn(),
 	currentLookupParentDir: vi.fn(() => "papers"),
 	resolvedMetaPatch: vi.fn(() => ({ title: "Resolved" })),
 	getSettings: vi.fn(() => ({})),
@@ -170,8 +169,6 @@ vi.mock("@/lib/lifecycle/refresh-port", () => ({
 }));
 vi.mock("@/lib/paper/library-store", () => ({
 	refreshLibrary: deps.refreshLibrary,
-
-	setCitingScanDraft: deps.setCitingScanDraft,
 }));
 
 vi.mock("@/lib/paper/library-actions", () => ({
@@ -250,7 +247,6 @@ describe("library task executors", () => {
 		await flush();
 		await flush();
 
-		expect(deps.setCitingScanDraft).not.toHaveBeenCalled();
 		const reports = reportCalls("job-citing-2");
 		expect(reports.at(-1)).toEqual({
 			jobId: "job-citing-2",

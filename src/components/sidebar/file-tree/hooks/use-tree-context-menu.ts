@@ -131,14 +131,12 @@ export function useTreeContextMenu({
 	createDraft,
 	renameDraft,
 	libraryExportBusy,
-	citingScanBusy,
 	pathsForAction,
 	prepareContextSelection,
 	openMovePicker,
 	onExportLibrary,
 	onRescanLibrary,
 	libraryRescanning,
-	onDiscoverCiting,
 	onDownloadAllMissing,
 	onEmptyTrash,
 	onOpenPaperNotes,
@@ -166,7 +164,6 @@ export function useTreeContextMenu({
 	createDraft: TreeCreateDraft | null;
 	renameDraft?: TreeRenameDraft | null;
 	libraryExportBusy: boolean;
-	citingScanBusy: boolean;
 	pathsForAction: (path: string) => string[];
 	/** Right-click keeps an existing group, otherwise makes this the sole target. */
 	prepareContextSelection: (path: string) => void;
@@ -174,7 +171,6 @@ export function useTreeContextMenu({
 	onExportLibrary?: () => void | Promise<void>;
 	onRescanLibrary?: () => void | Promise<void>;
 	libraryRescanning?: boolean;
-	onDiscoverCiting?: () => void | Promise<void>;
 	/** Papers root menu: download assets for every incomplete paper. */
 	onDownloadAllMissing?: () => void | Promise<void>;
 	onEmptyTrash?: () => void | Promise<void>;
@@ -270,7 +266,6 @@ export function useTreeContextMenu({
 				isLibraryMenu: false,
 				createKinds: [],
 				libraryExportBusy: false,
-				citingScanBusy: false,
 				canPasteAtTarget: false,
 				zoteroReference: {
 					locate: () => {
@@ -345,7 +340,6 @@ export function useTreeContextMenu({
 		createKinds: kinds,
 		libraryExportBusy,
 		libraryRescanning,
-		citingScanBusy,
 		canPasteAtTarget,
 		plazaSources:
 			menu.path === PLAZA_VIRTUAL_PATH
@@ -367,12 +361,6 @@ export function useTreeContextMenu({
 			? () => {
 					setMenu(null);
 					void onExportLibrary();
-				}
-			: undefined,
-		onDiscoverCiting: onDiscoverCiting
-			? () => {
-					setMenu(null);
-					void onDiscoverCiting();
 				}
 			: undefined,
 		onDownloadAllMissing: onDownloadAllMissing

@@ -7,9 +7,10 @@ use crate::features::markdown::frontmatter::split_off_frontmatter;
 use crate::features::markdown::wiki::index::{is_derived_paper_body, is_markdown, WikiIndex};
 use crate::features::markdown::wiki::models::{LinkFragment, ResolvedLink, WikiDocument};
 use crate::features::markdown::wiki::util::stem_of;
-use crate::features::paper::analyze::refs::{self, latex, CiteSidecar};
+use crate::features::paper::analyze::refs::{self, citing, latex, CiteSidecar};
 use crate::features::paper::catalog::catalog_db_path;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
+use crate::features::paper::citations::arxiv_id_from_doi;
 use crate::features::paper::identity::is_paper_internal_dir;
 use crate::features::paper::scholar_api::identifiers::{clean_doi, strip_arxiv_version};
 use crate::fs::normalize_rel_lexical;
@@ -87,7 +88,21 @@ pub struct VaultGraphPaperNoteNode {
     pub excerpt: Option<String>,
 }
 
-/// Unimported paper co-cited by multiple library papers.
+/// Citation direction of an unimported ghost paper relative to the library.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultGraphGhostDirection {
+    /// Co-cited by library papers (`library -> ghost`).
+    #[default]
+    Referenced,
+    /// Cites library papers (`ghost -> library`).
+    Citing,
+    /// Both co-cited by and citing library papers.
+    Both,
+}
+
+/// Unimported paper linked to multiple library papers (either co-cited as a
+/// reference or citing library papers according to the reverse-citation cache).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultGraphGhostNode {
@@ -95,14 +110,23 @@ pub struct VaultGraphGhostNode {
     pub title: String,
     pub authors: Vec<String>,
     pub year: Option<i32>,
+    #[serde(default)]
+    pub date: Option<String>,
     pub venue: Option<String>,
+    #[serde(default)]
+    pub citation_count: Option<i64>,
     pub doi: Option<String>,
     pub arxiv_id: Option<String>,
     pub url: Option<String>,
     /// Ready-to-import identifier (DOI → arXiv → URL → title).
     pub identifier: String,
+    #[serde(default)]
+    pub direction: VaultGraphGhostDirection,
     /// Sorted vault-relative paths of library papers citing this ghost paper.
     pub co_cited_by: Vec<String>,
+    /// Sorted vault-relative paths of library papers cited by this ghost paper.
+    #[serde(default)]
+    pub cites_library: Vec<String>,
 }
 
 /// Unified discriminated node union for the Vault graph.
@@ -168,8 +192,14 @@ pub struct VaultGraphEdge {
 pub struct VaultGraphSnapshot {
     pub nodes: Vec<VaultGraphNode>,
     pub edges: Vec<VaultGraphEdge>,
-    /// Total qualifying co-cited ghost candidates before `max_ghost_nodes` capping.
+    /// Total qualifying ghost candidates before per-direction `max_ghost_nodes` capping.
     pub total_ghost_candidates: u32,
+    /// Timestamp of the last reverse-citation scan cache (`citing-scan.json`), if any.
+    #[serde(default)]
+    pub citing_scan_updated_at: Option<String>,
+    /// Number of library seeds stored in the reverse-citation scan cache.
+    #[serde(default)]
+    pub citing_scan_seeds: u32,
 }
 
 /// Lightweight detached projection copied out of [`WikiIndex`] so the global
@@ -542,6 +572,39 @@ pub fn build_vault_graph_snapshot_from_inputs(
         );
     }
 
+    // 4b. Ingest cached reverse citations (`.agentero/citing-scan.json`) so
+    //     high-frequency unimported papers citing the library also appear as
+    //     ghost nodes without making network requests during snapshot build.
+    let citing_cache = citing::graph_citing_cache(vault_root);
+    let citing_scan_updated_at = citing_cache.generated_at;
+    let citing_scan_seeds = citing_cache.seed_count as u32;
+    for (cited_paper_path, entry) in citing_cache.edges {
+        if !paper_records.contains_key(&cited_paper_path) {
+            continue;
+        }
+        let year = entry
+            .date
+            .as_deref()
+            .and_then(|d| d.get(..4))
+            .and_then(|y| y.parse::<i32>().ok());
+        let meta = refs::CitationMeta {
+            title: entry.title.clone(),
+            authors: Vec::new(),
+            year,
+            venue: None,
+            doi: entry.doi.clone(),
+            arxiv_id: entry.arxiv_id.clone(),
+            url: entry.url.clone(),
+        };
+        if catalog_matcher
+            .match_citation(&meta, &cited_paper_path)
+            .is_some()
+        {
+            continue;
+        }
+        ghost_aggregator.ingest_citing(&cited_paper_path, &entry, meta);
+    }
+
     let (ghost_nodes, total_ghost_candidates) =
         ghost_aggregator.finalize(min_co_citations, max_ghost_nodes, &mut edge_acc);
 
@@ -569,6 +632,8 @@ pub fn build_vault_graph_snapshot_from_inputs(
         nodes,
         edges,
         total_ghost_candidates,
+        citing_scan_updated_at,
+        citing_scan_seeds,
     })
 }
 
@@ -779,11 +844,16 @@ impl CatalogMatcher {
     }
 
     fn match_citation(&self, meta: &refs::CitationMeta, self_paper_path: &str) -> Option<&str> {
-        let candidate = meta
-            .doi
+        let doi_norm = meta.doi.as_deref().and_then(normalize_doi_key);
+        let candidate = doi_norm
             .as_deref()
-            .and_then(normalize_doi_key)
-            .and_then(|doi| self.by_doi.get(&doi))
+            .and_then(|doi| self.by_doi.get(doi))
+            .or_else(|| {
+                doi_norm
+                    .as_deref()
+                    .and_then(arxiv_id_from_doi)
+                    .and_then(|arxiv| self.by_arxiv.get(&arxiv))
+            })
             .or_else(|| {
                 meta.arxiv_id
                     .as_deref()
@@ -852,9 +922,14 @@ struct GhostCluster {
     title: Option<String>,
     authors: Vec<String>,
     year: Option<i32>,
+    date: Option<String>,
     venue: Option<String>,
+    citation_count: Option<i64>,
     url: Option<String>,
+    /// Library papers that cite this ghost (`library -> ghost`).
     citing_papers: BTreeMap<String, Option<String>>,
+    /// Library papers that this ghost cites (`ghost -> library`).
+    cited_library_papers: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Default)]
@@ -866,7 +941,7 @@ struct GhostAggregator {
 }
 
 impl GhostAggregator {
-    fn ingest(&mut self, citing_paper: &str, meta: &refs::CitationMeta, label: Option<String>) {
+    fn upsert_cluster(&mut self, meta: &refs::CitationMeta) -> Option<usize> {
         let clean_doi_val = meta
             .doi
             .as_deref()
@@ -878,7 +953,8 @@ impl GhostAggregator {
             .arxiv_id
             .as_deref()
             .map(strip_arxiv_version)
-            .filter(|s| !s.is_empty());
+            .filter(|s| !s.is_empty())
+            .or_else(|| doi_key.as_deref().and_then(arxiv_id_from_doi));
         let arxiv_key = arxiv_val.as_deref().map(|a| a.to_ascii_lowercase());
 
         let title_val = non_empty_trimmed(meta.title.as_deref());
@@ -889,7 +965,7 @@ impl GhostAggregator {
 
         // Require at least one stable identity key; skip noisy titleless stubs.
         if doi_key.is_none() && arxiv_key.is_none() && title_key.is_none() {
-            return;
+            return None;
         }
 
         let mut matched: Vec<usize> = Vec::with_capacity(3);
@@ -953,15 +1029,6 @@ impl GhostAggregator {
         if cluster.url.is_none() {
             cluster.url = non_empty_trimmed(meta.url.as_deref());
         }
-        cluster
-            .citing_papers
-            .entry(citing_paper.to_string())
-            .and_modify(|existing_label| {
-                if existing_label.is_none() && label.is_some() {
-                    *existing_label = label.clone();
-                }
-            })
-            .or_insert(label);
 
         if let Some(k) = doi_key {
             self.doi_index.insert(k, target_idx);
@@ -972,6 +1039,50 @@ impl GhostAggregator {
         if let Some(k) = title_key {
             self.title_index.insert(k, target_idx);
         }
+        Some(target_idx)
+    }
+
+    fn ingest(&mut self, citing_paper: &str, meta: &refs::CitationMeta, label: Option<String>) {
+        let Some(target_idx) = self.upsert_cluster(meta) else {
+            return;
+        };
+        let cluster = &mut self.clusters[target_idx];
+        cluster
+            .citing_papers
+            .entry(citing_paper.to_string())
+            .and_modify(|existing_label| {
+                if existing_label.is_none() && label.is_some() {
+                    *existing_label = label.clone();
+                }
+            })
+            .or_insert(label);
+    }
+
+    fn ingest_citing(
+        &mut self,
+        cited_library_paper: &str,
+        entry: &citing::GraphCitingEntry,
+        meta: refs::CitationMeta,
+    ) {
+        let Some(target_idx) = self.upsert_cluster(&meta) else {
+            return;
+        };
+        let cluster = &mut self.clusters[target_idx];
+        if let Some(date) = non_empty_trimmed(entry.date.as_deref()) {
+            let replace = match &cluster.date {
+                None => true,
+                Some(existing) => date.len() > existing.len(),
+            };
+            if replace {
+                cluster.date = Some(date);
+            }
+        }
+        let count = i64::from(entry.citation_count);
+        cluster.citation_count = Some(cluster.citation_count.map_or(count, |prev| prev.max(count)));
+        cluster
+            .cited_library_papers
+            .entry(cited_library_paper.to_string())
+            .or_insert(None);
     }
 
     fn merge_clusters(&mut self, into: usize, from: usize) {
@@ -1001,14 +1112,37 @@ impl GhostAggregator {
         if dst.year.is_none() {
             dst.year = absorbed.year;
         }
+        if let Some(other_date) = absorbed.date {
+            let replace = match &dst.date {
+                None => true,
+                Some(existing) => other_date.len() > existing.len(),
+            };
+            if replace {
+                dst.date = Some(other_date);
+            }
+        }
         if dst.venue.is_none() {
             dst.venue = absorbed.venue;
         }
+        dst.citation_count = match (dst.citation_count, absorbed.citation_count) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
         if dst.url.is_none() {
             dst.url = absorbed.url;
         }
         for (paper, label) in absorbed.citing_papers {
             dst.citing_papers
+                .entry(paper)
+                .and_modify(|existing| {
+                    if existing.is_none() && label.is_some() {
+                        *existing = label.clone();
+                    }
+                })
+                .or_insert(label);
+        }
+        for (paper, label) in absorbed.cited_library_papers {
+            dst.cited_library_papers
                 .entry(paper)
                 .and_modify(|existing| {
                     if existing.is_none() && label.is_some() {
@@ -1041,11 +1175,26 @@ impl GhostAggregator {
         max_ghost_nodes: usize,
         edge_acc: &mut EdgeAccumulator,
     ) -> (Vec<VaultGraphGhostNode>, u32) {
-        let mut candidates: Vec<(VaultGraphGhostNode, BTreeMap<String, Option<String>>)> = self
+        struct FinalCandidate {
+            node: VaultGraphGhostNode,
+            ref_edges: BTreeMap<String, Option<String>>,
+            citing_edges: BTreeMap<String, Option<String>>,
+            ref_ok: bool,
+            citing_ok: bool,
+        }
+
+        let candidates: Vec<FinalCandidate> = self
             .clusters
             .into_iter()
-            .filter(|c| c.alive && c.citing_papers.len() >= min_co_citations)
             .filter_map(|c| {
+                if !c.alive {
+                    return None;
+                }
+                let ref_ok = c.citing_papers.len() >= min_co_citations;
+                let citing_ok = c.cited_library_papers.len() >= min_co_citations;
+                if !ref_ok && !citing_ok {
+                    return None;
+                }
                 let id = ghost_stable_id(&c)?;
                 let identifier = c
                     .doi
@@ -1054,45 +1203,120 @@ impl GhostAggregator {
                     .or_else(|| c.url.clone())
                     .or_else(|| c.title.clone())?;
                 let title = c.title.clone().unwrap_or_else(|| identifier.clone());
-                let co_cited_by = c.citing_papers.keys().cloned().collect::<Vec<_>>();
+                let direction = match (ref_ok, citing_ok) {
+                    (true, true) => VaultGraphGhostDirection::Both,
+                    (true, false) => VaultGraphGhostDirection::Referenced,
+                    (false, true) => VaultGraphGhostDirection::Citing,
+                    (false, false) => unreachable!(),
+                };
+                let ref_edges = if ref_ok {
+                    c.citing_papers
+                } else {
+                    BTreeMap::new()
+                };
+                let citing_edges = if citing_ok {
+                    c.cited_library_papers
+                } else {
+                    BTreeMap::new()
+                };
+                let co_cited_by = ref_edges.keys().cloned().collect::<Vec<_>>();
+                let cites_library = citing_edges.keys().cloned().collect::<Vec<_>>();
                 let node = VaultGraphGhostNode {
                     id,
                     title,
                     authors: c.authors,
                     year: c.year,
+                    date: c.date,
                     venue: c.venue,
+                    citation_count: c.citation_count,
                     doi: c.doi,
                     arxiv_id: c.arxiv_id,
                     url: c.url,
                     identifier,
+                    direction,
                     co_cited_by,
+                    cites_library,
                 };
-                Some((node, c.citing_papers))
+                Some(FinalCandidate {
+                    node,
+                    ref_edges,
+                    citing_edges,
+                    ref_ok,
+                    citing_ok,
+                })
             })
             .collect();
 
         let total_candidates = candidates.len() as u32;
-        candidates.sort_by(|(a, _), (b, _)| {
-            b.co_cited_by
-                .len()
-                .cmp(&a.co_cited_by.len())
-                .then_with(|| b.year.unwrap_or(0).cmp(&a.year.unwrap_or(0)))
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        candidates.truncate(max_ghost_nodes);
 
-        let mut nodes = Vec::with_capacity(candidates.len());
-        for (node, citing_papers) in candidates {
-            for (citing_paper, label) in citing_papers {
+        // Cap each direction independently so classic co-cited references never
+        // crowd out recent unimported papers citing the library.
+        let mut ref_order: Vec<usize> = candidates
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, c)| c.ref_ok.then_some(idx))
+            .collect();
+        ref_order.sort_by(|&a, &b| {
+            let ca = &candidates[a].node;
+            let cb = &candidates[b].node;
+            cb.co_cited_by
+                .len()
+                .cmp(&ca.co_cited_by.len())
+                .then_with(|| cb.year.unwrap_or(0).cmp(&ca.year.unwrap_or(0)))
+                .then_with(|| ca.id.cmp(&cb.id))
+        });
+        ref_order.truncate(max_ghost_nodes);
+
+        let mut citing_order: Vec<usize> = candidates
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, c)| c.citing_ok.then_some(idx))
+            .collect();
+        citing_order.sort_by(|&a, &b| {
+            let ca = &candidates[a].node;
+            let cb = &candidates[b].node;
+            cb.cites_library
+                .len()
+                .cmp(&ca.cites_library.len())
+                .then_with(|| cb.date.as_deref().unwrap_or("").cmp(ca.date.as_deref().unwrap_or("")))
+                .then_with(|| cb.year.unwrap_or(0).cmp(&ca.year.unwrap_or(0)))
+                .then_with(|| {
+                    cb.citation_count
+                        .unwrap_or(0)
+                        .cmp(&ca.citation_count.unwrap_or(0))
+                })
+                .then_with(|| ca.id.cmp(&cb.id))
+        });
+        citing_order.truncate(max_ghost_nodes);
+
+        let mut keep = HashSet::with_capacity(ref_order.len() + citing_order.len());
+        keep.extend(ref_order);
+        keep.extend(citing_order);
+
+        let mut nodes = Vec::with_capacity(keep.len());
+        for (idx, candidate) in candidates.into_iter().enumerate() {
+            if !keep.contains(&idx) {
+                continue;
+            }
+            for (citing_paper, label) in candidate.ref_edges {
                 edge_acc.add(
                     citing_paper,
-                    node.id.clone(),
+                    candidate.node.id.clone(),
                     VaultGraphEdgeKind::Citation,
                     label,
                     None,
                 );
             }
-            nodes.push(node);
+            for (cited_paper, label) in candidate.citing_edges {
+                edge_acc.add(
+                    candidate.node.id.clone(),
+                    cited_paper,
+                    VaultGraphEdgeKind::Citation,
+                    label,
+                    None,
+                );
+            }
+            nodes.push(candidate.node);
         }
 
         (nodes, total_candidates)
@@ -2051,5 +2275,204 @@ mod tests {
             .edges
             .iter()
             .any(|e| e.source == "papers/flash2" && e.target == "papers/flash2"));
+    }
+
+    #[test]
+    fn builds_citing_and_bidirectional_ghosts_from_citing_cache() {
+        let dir = tempdir().unwrap();
+        seed_paper(
+            dir.path(),
+            SeedPaper {
+                path: "papers/p1",
+                id: "2301.00001",
+                title: "Base Method One",
+                year: Some(2023),
+                doi: Some("10.1000/base1"),
+                arxiv_id: Some("2301.00001"),
+                tags: &[],
+            },
+        );
+        seed_paper(
+            dir.path(),
+            SeedPaper {
+                path: "papers/p2",
+                id: "2302.00002",
+                title: "Base Method Two",
+                year: Some(2023),
+                doi: Some("10.1000/base2"),
+                arxiv_id: Some("2302.00002"),
+                tags: &[],
+            },
+        );
+        seed_paper(
+            dir.path(),
+            SeedPaper {
+                path: "papers/p3",
+                id: "2401.00003",
+                title: "Imported Followup Paper",
+                year: Some(2024),
+                doi: None,
+                arxiv_id: Some("2401.00003"),
+                tags: &[],
+            },
+        );
+
+        // Sidecars make `shared-ref` a referenced ghost AND `both-ghost` co-cited by p1 & p2.
+        let shared_ref_meta = CitationMeta {
+            title: Some("Shared Classic Reference".into()),
+            doi: Some("10.1000/classic-ref".into()),
+            year: Some(2019),
+            ..Default::default()
+        };
+        let both_meta = CitationMeta {
+            title: Some("Mutual Survey Paper".into()),
+            arxiv_id: Some("2405.12345".into()),
+            year: Some(2024),
+            ..Default::default()
+        };
+        write_sidecar(
+            dir.path(),
+            "papers/p1",
+            vec![
+                make_citation("r1", Some("[1]"), shared_ref_meta.clone(), None),
+                make_citation("b1", Some("[2]"), both_meta.clone(), None),
+            ],
+        );
+        write_sidecar(
+            dir.path(),
+            "papers/p2",
+            vec![
+                make_citation("r2", Some("[1]"), shared_ref_meta, None),
+                make_citation("b2", Some("[2]"), both_meta, None),
+            ],
+        );
+
+        // `.agentero/citing-scan.json` includes:
+        // - `new-citer` citing p1 and p2 (qualifies as Citing ghost)
+        // - `both-ghost` citing p1 and p2 (merges with referenced ghost -> Both)
+        // - `p3` matched via arXiv DataCite DOI (must be skipped as already in library)
+        // - `single-citer` citing only p1 (below threshold 2)
+        write_file(
+            dir.path(),
+            ".agentero/citing-scan.json",
+            r#"{
+              "schemaVersion": 1,
+              "generatedAt": "2026-12-01T00:00:00Z",
+              "seeds": {
+                "papers/p1": {
+                  "s2Id": "s2-p1",
+                  "citationCount": 10,
+                  "fetchedAt": "2026-12-01T00:00:00Z",
+                  "citing": [
+                    {"s2Id":"c-new","title":"Newer Follow-up Study","date":"2026-08-15","arxivId":"2608.00010","citationCount":4},
+                    {"s2Id":"c-both","title":"Mutual Survey Paper","date":"2025-03-01","doi":"10.48550/arXiv.2405.12345","citationCount":42},
+                    {"s2Id":"c-p3","title":"Imported Followup Paper","date":"2024-01-20","doi":"10.48550/arXiv.2401.00003","citationCount":7},
+                    {"s2Id":"c-one","title":"Single Citer Paper","date":"2026-09-01","doi":"10.1000/single-citer","citationCount":1}
+                  ]
+                },
+                "papers/p2": {
+                  "s2Id": "s2-p2",
+                  "citationCount": 8,
+                  "fetchedAt": "2026-12-01T00:00:00Z",
+                  "citing": [
+                    {"s2Id":"c-new","title":"Newer Follow-up Study","date":"2026-08-15","arxivId":"2608.00010","citationCount":6},
+                    {"s2Id":"c-both","title":"Mutual Survey Paper","date":"2025-03-01","arxivId":"2405.12345v2","citationCount":45},
+                    {"s2Id":"c-p3","title":"Imported Followup Paper","date":"2024-01-20","doi":"10.48550/arXiv.2401.00003","citationCount":7}
+                  ]
+                }
+              }
+            }"#,
+        );
+
+        let mut index = WikiIndex::default();
+        index.rebuild(dir.path().to_str().unwrap()).unwrap();
+
+        let snapshot =
+            build_vault_graph_snapshot(dir.path(), &index, &VaultGraphSnapshotOptions::default())
+                .unwrap();
+
+        assert_eq!(
+            snapshot.citing_scan_updated_at.as_deref(),
+            Some("2026-12-01T00:00:00Z")
+        );
+        assert_eq!(snapshot.citing_scan_seeds, 2);
+        assert_eq!(snapshot.total_ghost_candidates, 3);
+
+        let ghosts: Vec<&VaultGraphGhostNode> = snapshot
+            .nodes
+            .iter()
+            .filter_map(|n| match n {
+                VaultGraphNode::Ghost(g) => Some(g),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ghosts.len(), 3);
+
+        let ref_ghost = ghosts
+            .iter()
+            .find(|g| g.title == "Shared Classic Reference")
+            .unwrap();
+        assert_eq!(ref_ghost.direction, VaultGraphGhostDirection::Referenced);
+        assert_eq!(ref_ghost.co_cited_by, vec!["papers/p1", "papers/p2"]);
+        assert!(ref_ghost.cites_library.is_empty());
+
+        let citing_ghost = ghosts
+            .iter()
+            .find(|g| g.title == "Newer Follow-up Study")
+            .unwrap();
+        assert_eq!(citing_ghost.direction, VaultGraphGhostDirection::Citing);
+        assert_eq!(citing_ghost.date.as_deref(), Some("2026-08-15"));
+        assert_eq!(citing_ghost.year, Some(2026));
+        assert_eq!(citing_ghost.citation_count, Some(6));
+        assert!(citing_ghost.co_cited_by.is_empty());
+        assert_eq!(citing_ghost.cites_library, vec!["papers/p1", "papers/p2"]);
+        assert!(snapshot.edges.iter().any(|e| {
+            e.kind == VaultGraphEdgeKind::Citation
+                && e.source == citing_ghost.id
+                && e.target == "papers/p1"
+        }));
+
+        let both_ghost = ghosts
+            .iter()
+            .find(|g| g.title == "Mutual Survey Paper")
+            .unwrap();
+        assert_eq!(both_ghost.direction, VaultGraphGhostDirection::Both);
+        assert_eq!(both_ghost.co_cited_by, vec!["papers/p1", "papers/p2"]);
+        assert_eq!(both_ghost.cites_library, vec!["papers/p1", "papers/p2"]);
+        assert_eq!(both_ghost.citation_count, Some(45));
+        assert!(snapshot.edges.iter().any(|e| {
+            e.kind == VaultGraphEdgeKind::Citation
+                && e.source == "papers/p1"
+                && e.target == both_ghost.id
+        }));
+        assert!(snapshot.edges.iter().any(|e| {
+            e.kind == VaultGraphEdgeKind::Citation
+                && e.source == both_ghost.id
+                && e.target == "papers/p2"
+        }));
+
+        // Cap applies per direction so a classic reference does not crowd out a citing ghost.
+        let capped = build_vault_graph_snapshot(
+            dir.path(),
+            &index,
+            &VaultGraphSnapshotOptions {
+                min_ghost_co_citations: Some(2),
+                max_ghost_nodes: Some(1),
+            },
+        )
+        .unwrap();
+        let mut capped_titles: Vec<&str> = capped
+            .nodes
+            .iter()
+            .filter_map(|n| match n {
+                VaultGraphNode::Ghost(g) => Some(g.title.as_str()),
+                _ => None,
+            })
+            .collect();
+        capped_titles.sort();
+        assert_eq!(
+            capped_titles,
+            vec!["Mutual Survey Paper", "Newer Follow-up Study"]
+        );
     }
 }
