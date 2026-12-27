@@ -31,6 +31,7 @@ const CLOUD_JOBS_URL: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs
 const CLOUD_MODEL: &str = "PP-StructureV3";
 /// Default body-parse model (shared with `body_engines::paddle` so layout and
 /// body agree on whether they target the same model for job deduplication).
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) const DEFAULT_PADDLE_BODY_MODEL: &str = "PaddleOCR-VL-1.8";
 const CLOUD_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const CLOUD_JOB_DEADLINE: Duration = Duration::from_secs(600);
@@ -43,6 +44,7 @@ fn resolve_layout_model(model: Option<&str>) -> &str {
         .unwrap_or(CLOUD_MODEL)
 }
 
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) fn resolve_body_model(model: Option<&str>) -> &str {
     model
         .map(str::trim)
@@ -53,6 +55,7 @@ pub(crate) fn resolve_body_model(model: Option<&str>) -> &str {
 /// Share the `BodyParse` pipeline when both layout and body target Paddle with
 /// the same resolved model, so concurrent requests coalesce into a single job
 /// and subsequent runs hit Paddle's payload-scoped cache.
+#[cfg(any(test, not(any(target_os = "ios", target_os = "android"))))]
 fn select_layout_job_purpose(
     layout_model: &str,
     layout_backend: &str,
@@ -69,6 +72,13 @@ fn select_layout_job_purpose(
     }
 }
 
+// Mobile builds have no body parser to share the layout job with.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn layout_job_purpose(_: &str) -> PaddleJobPurpose {
+    PaddleJobPurpose::Layout
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn layout_job_purpose(layout_model: &str) -> PaddleJobPurpose {
     let config = crate::features::paper::analyze::parse::engines::current_parser_config();
     let body_model = config
