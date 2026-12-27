@@ -21,6 +21,9 @@ use crate::features::paper::analyze::layout::hosted::{
     LayoutRemoteProbeArgs, LayoutRemoteProbeResult,
 };
 use crate::features::paper::import::CANCELLED_MESSAGE;
+use crate::features::pdf::layout_images::{
+    body_image_subdir_for_label, body_image_subdir_for_name, REGION_IMAGE_SUBDIRS,
+};
 use crate::http;
 use async_trait::async_trait;
 use regex::Regex;
@@ -49,7 +52,8 @@ pub(crate) const MAX_BODY_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_NESTED_ITEM_DEPTH: usize = 16;
 
 /// Markdown and figure assets produced by a LlamaParse v2 body parse.
-/// Asset paths are always safe relative paths under `images/<safe_name>`.
+/// Asset paths are safe relative paths under `images/{subdir}/<safe_name>`
+/// (or `images/<safe_name>` when unclassified).
 pub struct LlamaParseMarkdownBundle {
     pub markdown: String,
     pub assets: Vec<LlamaParseMarkdownAsset>,
@@ -815,9 +819,19 @@ pub fn assemble_llamaparse_markdown(result: &Value) -> String {
 }
 
 /// Validate and sanitize an untrusted remote image filename into a flat, safe
-/// `images/<safe_name>` path. Rejects path traversal (`..`, absolute paths,
-/// null bytes, Windows drive/stream colons).
-fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
+/// `images/<safe_name>` or `images/<subdir>/<safe_name>` path. Rejects path
+/// traversal (`..`, absolute paths, null bytes, Windows drive/stream colons).
+fn safe_llamaparse_image_path_in_subdir(
+    raw_name: &str,
+    subdir: Option<&str>,
+) -> Result<String, AppError> {
+    if let Some(sub) = subdir {
+        if !REGION_IMAGE_SUBDIRS.contains(&sub) {
+            return Err(AppError::message(format!(
+                "OCR result contains an invalid image subdirectory `{sub}`"
+            )));
+        }
+    }
     let trimmed = raw_name.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
         return Err(AppError::message(
@@ -840,6 +854,11 @@ fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
         ));
     }
     let stripped = match parts.as_slice() {
+        ["images", maybe_sub, rest @ ..]
+            if subdir.is_some() && !rest.is_empty() && REGION_IMAGE_SUBDIRS.contains(maybe_sub) =>
+        {
+            rest.join("_")
+        }
         ["images", rest @ ..] if !rest.is_empty() => rest.join("_"),
         _ => parts.join("_"),
     };
@@ -859,27 +878,40 @@ fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
             "OCR result contains an invalid image filename",
         ));
     }
-    Ok(format!("images/{sanitized}"))
+    match subdir {
+        Some(sub) => Ok(format!("images/{sub}/{sanitized}")),
+        None => Ok(format!("images/{sanitized}")),
+    }
 }
 
-/// Allocate a unique (case-insensitive) `images/<safe_name>` path, suffixing
-/// duplicates with `-2`, `-3`, … before the extension.
-pub(crate) fn allocate_unique_image_path(
+#[cfg(test)]
+fn safe_llamaparse_image_path(raw_name: &str) -> Result<String, AppError> {
+    safe_llamaparse_image_path_in_subdir(raw_name, None)
+}
+
+/// Allocate a unique (case-insensitive) `images/<subdir>/<safe_name>` (or
+/// `images/<safe_name>` when `subdir` is `None`) path, suffixing duplicates
+/// with `-2`, `-3`, … before the extension.
+pub(crate) fn allocate_unique_image_path_in_subdir(
     raw_name: &str,
+    subdir: Option<&str>,
     used_lower: &mut HashSet<String>,
 ) -> Result<String, AppError> {
-    let base_path = safe_llamaparse_image_path(raw_name)?;
+    let base_path = safe_llamaparse_image_path_in_subdir(raw_name, subdir)?;
     if used_lower.insert(base_path.to_ascii_lowercase()) {
         return Ok(base_path);
     }
-    let file_part = base_path.strip_prefix("images/").unwrap_or(&base_path);
+    let (prefix, file_part) = match base_path.rsplit_once('/') {
+        Some((dir, file)) => (dir, file),
+        None => ("images", base_path.as_str()),
+    };
     let (stem, ext) = match file_part.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem, format!(".{ext}")),
         _ => (file_part, String::new()),
     };
     let mut counter = 2u32;
     loop {
-        let candidate = format!("images/{stem}-{counter}{ext}");
+        let candidate = format!("{prefix}/{stem}-{counter}{ext}");
         if used_lower.insert(candidate.to_ascii_lowercase()) {
             return Ok(candidate);
         }
@@ -887,11 +919,147 @@ pub(crate) fn allocate_unique_image_path(
     }
 }
 
+#[cfg(test)]
+fn allocate_unique_image_path(
+    raw_name: &str,
+    used_lower: &mut HashSet<String>,
+) -> Result<String, AppError> {
+    allocate_unique_image_path_in_subdir(raw_name, None, used_lower)
+}
+
+/// Intersection-over-union for `[x1, y1, x2, y2]` boxes.
+pub(crate) fn bbox_iou(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let ix1 = a[0].max(b[0]);
+    let iy1 = a[1].max(b[1]);
+    let ix2 = a[2].min(b[2]);
+    let iy2 = a[3].min(b[3]);
+    let inter = (ix2 - ix1).max(0.0) * (iy2 - iy1).max(0.0);
+    if inter <= 0.0 {
+        return 0.0;
+    }
+    let area_a = (a[2] - a[0]).max(0.0) * (a[3] - a[1]).max(0.0);
+    let area_b = (b[2] - b[0]).max(0.0) * (b[3] - b[1]).max(0.0);
+    let union = area_a + area_b - inter;
+    if union <= 0.0 {
+        0.0
+    } else {
+        inter / union
+    }
+}
+
+/// Fraction of `inner` covered by `outer` for `[x1, y1, x2, y2]` boxes.
+pub(crate) fn bbox_contains_ratio(outer: [f64; 4], inner: [f64; 4]) -> f64 {
+    let inner_area = (inner[2] - inner[0]).max(0.0) * (inner[3] - inner[1]).max(0.0);
+    if inner_area <= 0.0 {
+        return 0.0;
+    }
+    let ix1 = outer[0].max(inner[0]);
+    let iy1 = outer[1].max(inner[1]);
+    let ix2 = outer[2].min(inner[2]);
+    let iy2 = outer[3].min(inner[3]);
+    let inter = (ix2 - ix1).max(0.0) * (iy2 - iy1).max(0.0);
+    inter / inner_area
+}
+
+/// True when `target` appears inside `text` as a standalone image reference or
+/// filename token (not merely a substring of a longer identifier).
+pub(crate) fn text_references_image(text: &str, target: &str) -> bool {
+    let needle = target.trim();
+    if text.is_empty() || needle.is_empty() {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    let is_boundary = |b: u8| {
+        b.is_ascii_whitespace()
+            || matches!(
+                b,
+                b'"' | b'\''
+                    | b'('
+                    | b')'
+                    | b'<'
+                    | b'>'
+                    | b'['
+                    | b']'
+                    | b'{'
+                    | b'}'
+                    | b','
+                    | b';'
+                    | b'/'
+                    | b'\\'
+            )
+    };
+    let mut start = 0;
+    while let Some(offset) = text[start..].find(needle) {
+        let abs = start + offset;
+        let end = abs + needle.len();
+        let left_ok = abs == 0 || is_boundary(bytes[abs - 1]);
+        let right_ok = end == bytes.len() || is_boundary(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + needle.chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+fn html_table_span_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)<table\b[^>]*>|</table>").expect("valid table tag regex"))
+}
+
+/// Return `true` when any image reference in `targets` appears inside an HTML
+/// `<table>...</table>` block in `markdown`.
+pub(crate) fn is_referenced_inside_html_table(markdown: &str, targets: &[&str]) -> bool {
+    if markdown.is_empty() || targets.is_empty() {
+        return false;
+    }
+    let normalized_targets: Vec<String> = targets
+        .iter()
+        .map(|t| t.trim().replace('\\', "/"))
+        .filter(|t| !t.is_empty())
+        .collect();
+    if normalized_targets.is_empty() {
+        return false;
+    }
+
+    let mut depth = 0usize;
+    let mut block_start = 0usize;
+    for m in html_table_span_regex().find_iter(markdown) {
+        let tag = m.as_str();
+        if tag.len() >= 2 && tag.as_bytes()[1] == b'/' {
+            if depth == 1 {
+                let slice = &markdown[block_start..m.end()];
+                if normalized_targets.iter().any(|target| {
+                    let without_dot = target.trim_start_matches("./");
+                    let without_images = without_dot.strip_prefix("images/").unwrap_or(without_dot);
+                    let base = without_dot.rsplit('/').next().unwrap_or(without_dot);
+                    text_references_image(slice, target)
+                        || text_references_image(slice, without_dot)
+                        || text_references_image(slice, without_images)
+                        || (!base.is_empty() && text_references_image(slice, base))
+                }) {
+                    return true;
+                }
+            }
+            depth = depth.saturating_sub(1);
+        } else {
+            if depth == 0 {
+                block_start = m.start();
+            }
+            depth += 1;
+        }
+    }
+    false
+}
+
 #[derive(Debug, Clone)]
 struct ImageDescriptor {
     raw_name: String,
     presigned_url: String,
     declared_size: Option<u64>,
+    subdir_hint: Option<&'static str>,
+    page_number: Option<u64>,
+    bbox: Option<[f64; 4]>,
 }
 
 fn infer_extension_from_url(url: &str) -> &'static str {
@@ -908,6 +1076,24 @@ fn infer_extension_from_url(url: &str) -> &'static str {
     } else {
         ".png"
     }
+}
+
+fn extract_descriptor_subdir_hint(img: &Value) -> Option<&'static str> {
+    for key in [
+        "label",
+        "element_type",
+        "block_type",
+        "kind",
+        "type",
+        "image_type",
+    ] {
+        if let Some(val) = img.get(key).and_then(Value::as_str) {
+            if let Some(sub) = body_image_subdir_for_label(val) {
+                return Some(sub);
+            }
+        }
+    }
+    None
 }
 
 fn extract_image_descriptors(result: &Value) -> Vec<ImageDescriptor> {
@@ -939,13 +1125,219 @@ fn extract_image_descriptors(result: &Value) -> Vec<ImageDescriptor> {
             .map(str::to_string)
             .unwrap_or_else(|| format!("image-{}{}", index + 1, infer_extension_from_url(url)));
         let declared_size = img.get("size_bytes").and_then(Value::as_u64);
+        let subdir_hint = extract_descriptor_subdir_hint(img);
+        let page_number = img
+            .get("page_number")
+            .or_else(|| img.get("page"))
+            .and_then(Value::as_u64);
+        let bbox = img
+            .get("bbox")
+            .or_else(|| img.get("bBox"))
+            .and_then(parse_bbox_value);
         out.push(ImageDescriptor {
             raw_name,
             presigned_url: url.to_string(),
             declared_size,
+            subdir_hint,
+            page_number,
+            bbox,
         });
     }
     out
+}
+
+#[derive(Default)]
+struct LlamaParseItemImageIndex {
+    /// Exact ref key (filename / normalized path / URL) -> subdir.
+    by_ref: HashMap<String, &'static str>,
+    /// Basename -> subdir (only unambiguous basenames).
+    by_basename: HashMap<String, Option<&'static str>>,
+    /// Per-page semantic items with bboxes for geometric fallback.
+    by_page_bbox: HashMap<u64, Vec<([f64; 4], &'static str)>>,
+    /// Page item text snippets paired with their enclosing semantic subdir.
+    text_spans: Vec<(String, &'static str)>,
+}
+
+impl LlamaParseItemImageIndex {
+    fn record_ref(&mut self, raw: &str, subdir: &'static str) {
+        let normalized = raw.trim().replace('\\', "/");
+        if normalized.is_empty() {
+            return;
+        }
+        let without_dot = normalized.trim_start_matches("./");
+        let without_images = without_dot.strip_prefix("images/").unwrap_or(without_dot);
+        for key in [normalized.as_str(), without_dot, without_images] {
+            if !key.is_empty() {
+                self.by_ref.entry(key.to_string()).or_insert(subdir);
+            }
+        }
+        if let Some(base) = without_dot.rsplit('/').next().filter(|s| !s.is_empty()) {
+            self.by_basename
+                .entry(base.to_string())
+                .and_modify(|slot| {
+                    if *slot != Some(subdir) {
+                        *slot = None;
+                    }
+                })
+                .or_insert(Some(subdir));
+        }
+    }
+
+    fn from_result(result: &Value) -> Self {
+        let mut index = Self::default();
+        let Some(raw_pages) = result
+            .get("items")
+            .and_then(|items| items.get("pages"))
+            .and_then(Value::as_array)
+        else {
+            return index;
+        };
+        for (idx, page) in raw_pages.iter().enumerate() {
+            let page_num = page
+                .get("page_number")
+                .or_else(|| page.get("page"))
+                .and_then(Value::as_u64)
+                .unwrap_or((idx + 1) as u64);
+            if let Some(items) = page.get("items").and_then(Value::as_array) {
+                for item in items {
+                    index.visit_item(item, page_num, None, 0);
+                }
+            }
+        }
+        index
+    }
+
+    fn visit_item(
+        &mut self,
+        item: &Value,
+        page_num: u64,
+        parent_subdir: Option<&'static str>,
+        depth: usize,
+    ) {
+        let own_subdir = item
+            .get("type")
+            .and_then(Value::as_str)
+            .and_then(body_image_subdir_for_label);
+        let subdir = match (parent_subdir, own_subdir) {
+            (Some(parent), Some("figures")) if parent != "figures" => Some(parent),
+            (_, Some(own)) => Some(own),
+            (Some(parent), None) => Some(parent),
+            (None, None) => None,
+        };
+        if let Some(sub) = subdir {
+            if own_subdir.is_some() {
+                if let Some(bbox) = item
+                    .get("bbox")
+                    .or_else(|| item.get("bBox"))
+                    .and_then(parse_bbox_value)
+                {
+                    self.by_page_bbox
+                        .entry(page_num)
+                        .or_default()
+                        .push((bbox, sub));
+                }
+            }
+            for key in [
+                "filename",
+                "name",
+                "image",
+                "image_name",
+                "img_path",
+                "image_url",
+                "url",
+                "presigned_url",
+            ] {
+                if let Some(value) = item.get(key).and_then(Value::as_str) {
+                    self.record_ref(value, sub);
+                }
+            }
+            for key in ["md", "value", "text"] {
+                if let Some(text) = item.get(key).and_then(Value::as_str) {
+                    let trimmed = text.trim();
+                    if !trimmed.is_empty() {
+                        self.text_spans.push((trimmed.to_string(), sub));
+                    }
+                }
+            }
+        }
+        if depth >= MAX_NESTED_ITEM_DEPTH {
+            return;
+        }
+        if let Some(children) = item.get("items").and_then(Value::as_array) {
+            for child in children {
+                self.visit_item(child, page_num, subdir, depth + 1);
+            }
+        }
+    }
+
+    fn classify(&self, descriptor: &ImageDescriptor) -> Option<&'static str> {
+        let normalized = descriptor.raw_name.trim().replace('\\', "/");
+        let without_dot = normalized.trim_start_matches("./");
+        let without_images = without_dot.strip_prefix("images/").unwrap_or(without_dot);
+        for key in [
+            descriptor.presigned_url.as_str(),
+            normalized.as_str(),
+            without_dot,
+            without_images,
+        ] {
+            if let Some(&sub) = self.by_ref.get(key) {
+                return Some(sub);
+            }
+        }
+        if let Some(base) = without_dot.rsplit('/').next().filter(|s| !s.is_empty()) {
+            if let Some(Some(sub)) = self.by_basename.get(base) {
+                return Some(*sub);
+            }
+        }
+        let base = without_dot.rsplit('/').next().unwrap_or(without_dot);
+        for (text, sub) in &self.text_spans {
+            if (!descriptor.presigned_url.is_empty() && text.contains(&descriptor.presigned_url))
+                || text_references_image(text, without_dot)
+                || text_references_image(text, without_images)
+                || (!base.is_empty() && text_references_image(text, base))
+            {
+                return Some(*sub);
+            }
+        }
+        if let (Some(page_num), Some(bbox)) = (descriptor.page_number, descriptor.bbox) {
+            if let Some(candidates) = self.by_page_bbox.get(&page_num) {
+                let best = candidates
+                    .iter()
+                    .filter_map(|&(cand_bbox, sub)| {
+                        let iou = bbox_iou(cand_bbox, bbox);
+                        (iou >= 0.7).then_some((iou, sub))
+                    })
+                    .max_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((_, sub)) = best {
+                    return Some(sub);
+                }
+            }
+        }
+        None
+    }
+}
+
+fn classify_llamaparse_image_subdir(
+    item_index: &LlamaParseItemImageIndex,
+    raw_markdown: &str,
+    descriptor: &ImageDescriptor,
+) -> Option<&'static str> {
+    if let Some(sub) = descriptor.subdir_hint {
+        return Some(sub);
+    }
+    if let Some(sub) = item_index.classify(descriptor) {
+        return Some(sub);
+    }
+    if is_referenced_inside_html_table(
+        raw_markdown,
+        &[
+            descriptor.raw_name.as_str(),
+            descriptor.presigned_url.as_str(),
+        ],
+    ) {
+        return Some("tables");
+    }
+    body_image_subdir_for_name(&descriptor.raw_name)
 }
 
 #[derive(Debug, Clone)]
@@ -991,6 +1383,10 @@ fn build_rewrite_lookup(rewrites: &[ImageRewrite]) -> HashMap<String, String> {
             if !candidate.is_empty() {
                 map.entry(candidate).or_insert_with(|| target.clone());
             }
+        }
+        if without_dot.starts_with("imgs/") {
+            map.entry(format!("/{without_dot}"))
+                .or_insert_with(|| target.clone());
         }
 
         if let Some(base) = normalized.rsplit('/').next().filter(|s| !s.is_empty()) {
@@ -1291,8 +1687,9 @@ pub(crate) async fn download_capped_image(
 
 /// Build a portable Markdown + `images/` bundle from an expanded LlamaParse v2
 /// result: joins `markdown.pages[]`, downloads presigned images under strict
-/// size caps, sanitizes paths to `images/<safe_name>`, and rewrites markdown
-/// image references so `PAPER.md` works offline after presigned URLs expire.
+/// size caps, places categorized assets under `images/{figures,tables,algorithms,formulas}/`
+/// (falling back to `images/<safe_name>` when unclassified), and rewrites
+/// markdown image references so `PAPER.md` works offline after presigned URLs expire.
 pub async fn read_llamaparse_markdown_bundle(
     result: &Value,
     cancel: super::CancelFn<'_>,
@@ -1321,6 +1718,7 @@ async fn read_llamaparse_markdown_bundle_with_limits(
         });
     }
 
+    let item_index = LlamaParseItemImageIndex::from_result(result);
     let client = http::client(LLAMAPARSE_REQUEST_TIMEOUT)?;
     let mut assets = Vec::new();
     let mut rewrites = Vec::new();
@@ -1331,7 +1729,9 @@ async fn read_llamaparse_markdown_bundle_with_limits(
         if cancel() {
             return Err(AppError::message(CANCELLED_MESSAGE));
         }
-        let relative_path = allocate_unique_image_path(&descriptor.raw_name, &mut used_lower)?;
+        let subdir = classify_llamaparse_image_subdir(&item_index, &raw_markdown, &descriptor);
+        let relative_path =
+            allocate_unique_image_path_in_subdir(&descriptor.raw_name, subdir, &mut used_lower)?;
         let Some(bytes) = download_capped_image(
             &client,
             &descriptor.presigned_url,
@@ -1803,11 +2203,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(bundle.assets.len(), 2);
-        assert_eq!(bundle.assets[0].relative_path, "images/img1.png");
-        assert_eq!(bundle.assets[1].relative_path, "images/img2.png");
+        assert_eq!(bundle.assets[0].relative_path, "images/figures/img1.png");
+        assert_eq!(bundle.assets[1].relative_path, "images/figures/img2.png");
         assert_eq!(
             bundle.markdown,
-            "![A](images/img1.png)\n\n![B](images/img2.png)"
+            "![A](images/figures/img1.png)\n\n![B](images/figures/img2.png)"
         );
 
         // Single-entry size cap exceeded (10 > 8).
@@ -1841,6 +2241,84 @@ mod tests {
             .err()
             .expect("aggregate cap must fail");
         assert!(err.to_string().contains("too large"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn categorizes_llamaparse_assets_into_subfolders_and_rewrites_links() {
+        let base = spawn_static_image_server(vec![
+            ("/page_1_img_0.png", vec![1u8; 4]),
+            ("/page_2_img_0.png", vec![2u8; 4]),
+            ("/bbox_table.png", vec![3u8; 4]),
+            ("/alg_1.png", vec![4u8; 4]),
+            ("/eq_1.png", vec![5u8; 4]),
+            ("/page_1.jpg", vec![6u8; 4]),
+            ("/deadbeef.png", vec![7u8; 4]),
+        ]);
+        let result = json!({
+            "markdown": {
+                "pages": [
+                    {
+                        "page_number": 1,
+                        "markdown": format!(
+                            "![Fig]({base}/page_1_img_0.png)\n\n![Tab](page_2_img_0.png)\n\n![BBoxTab](bbox_table.png)\n\n![Alg](alg_1.png)\n\n![Eq](eq_1.png)\n\n![Shot](page_1.jpg)\n\n![Raw](deadbeef.png)"
+                        )
+                    }
+                ]
+            },
+            "items": {
+                "pages": [
+                    {
+                        "page_number": 1,
+                        "items": [
+                            { "type": "image", "md": "![Fig](page_1_img_0.png)" },
+                            { "type": "table", "md": "![Tab](page_2_img_0.png)" },
+                            { "type": "table", "bbox": { "x": 10.0, "y": 20.0, "w": 100.0, "h": 50.0 } },
+                            { "type": "code", "md": "![Alg](alg_1.png)" },
+                            { "type": "equation", "md": "![Eq](eq_1.png)" }
+                        ]
+                    }
+                ]
+            },
+            "images_content_metadata": {
+                "images": [
+                    { "filename": "page_1_img_0.png", "image_type": "layout", "presigned_url": format!("{base}/page_1_img_0.png") },
+                    { "filename": "page_2_img_0.png", "image_type": "layout", "presigned_url": format!("{base}/page_2_img_0.png") },
+                    { "filename": "bbox_table.png", "page_number": 1, "bbox": { "x": 10.0, "y": 20.0, "w": 100.0, "h": 50.0 }, "presigned_url": format!("{base}/bbox_table.png") },
+                    { "filename": "alg_1.png", "presigned_url": format!("{base}/alg_1.png") },
+                    { "filename": "eq_1.png", "presigned_url": format!("{base}/eq_1.png") },
+                    { "filename": "page_1.jpg", "image_type": "screenshot", "presigned_url": format!("{base}/page_1.jpg") },
+                    { "filename": "deadbeef.png", "presigned_url": format!("{base}/deadbeef.png") }
+                ]
+            }
+        });
+
+        let bundle = read_llamaparse_markdown_bundle_with_limits(&result, &|| false, 32, 64)
+            .await
+            .unwrap();
+        let paths: Vec<&str> = bundle
+            .assets
+            .iter()
+            .map(|a| a.relative_path.as_str())
+            .collect();
+        assert_eq!(
+            paths,
+            vec![
+                "images/figures/page_1_img_0.png",
+                "images/tables/page_2_img_0.png",
+                "images/tables/bbox_table.png",
+                "images/algorithms/alg_1.png",
+                "images/formulas/eq_1.png",
+                "images/page_1.jpg",
+                "images/deadbeef.png",
+            ]
+        );
+        for path in paths {
+            assert!(
+                bundle.markdown.contains(&format!("({path})")),
+                "missing link `{path}` in:\n{}",
+                bundle.markdown
+            );
+        }
     }
 
     #[tokio::test]

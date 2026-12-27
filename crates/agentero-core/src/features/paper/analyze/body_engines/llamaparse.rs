@@ -1,6 +1,7 @@
 //! LlamaParse body-parse engine: run the shared LlamaCloud v2 extraction,
 //! join per-page markdown, download presigned figure assets under strict caps,
-//! and rewrite image references to portable `images/<safe_name>` paths.
+//! place categorized assets under `images/{figures,tables,algorithms,formulas}/`
+//! (falling back to `images/`), and rewrite image references accordingly.
 
 use crate::error::AppError;
 use crate::features::paper::analyze::layout::hosted::engine::HostedProviderCredentials;

@@ -1,5 +1,6 @@
-//! MinerU body-parse engine: run the shared cloud extract and read the
-//! `full.md` markdown and its `images/` assets from the result zip.
+//! MinerU body-parse engine: run the shared cloud extract, organize its
+//! `images/` assets under `images/{figures,tables,algorithms,formulas}/`
+//! (keeping unclassified files under `images/`), and rewrite `full.md` links.
 
 use crate::error::AppError;
 use crate::features::paper::analyze::layout::hosted::engine::HostedProviderCredentials;

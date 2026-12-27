@@ -17,11 +17,18 @@ use crate::error::AppError;
 use crate::features::paper::analyze::layout::hosted::engine::{
     HostedLayoutAnalyzer, HostedProviderCredentials, LayoutAnalyzeContext,
 };
+use crate::features::paper::analyze::layout::hosted::llamaparse::{
+    allocate_unique_image_path_in_subdir, is_referenced_inside_html_table,
+    rewrite_markdown_image_refs, ImageRewrite,
+};
 use crate::features::paper::analyze::layout::hosted::{
     emit_cloud_progress, emit_cloud_progress_segment, LayoutRemoteAnalyzePdfResult,
     LayoutRemoteBox, LayoutRemotePageResult, LayoutRemoteProbeArgs, LayoutRemoteProbeResult,
 };
 use crate::features::paper::import::CANCELLED_MESSAGE;
+use crate::features::pdf::layout_images::{
+    body_image_subdir_for_label, body_image_subdir_for_name, REGION_IMAGE_SUBDIRS,
+};
 use crate::http;
 use async_trait::async_trait;
 use reqwest::StatusCode;
@@ -59,8 +66,9 @@ const MAX_JSON_ENTRY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_BODY_IMAGE_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_BODY_IMAGE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// The Markdown and figure files required to materialize a MinerU body parse.
-/// Paths remain relative to `PAPER.md`, for example `images/figure-1.jpg`.
+/// The Markdown and figure/table/algorithm/formula files required to
+/// materialize a MinerU body parse. Paths remain relative to `PAPER.md`, for
+/// example `images/figures/figure-1.jpg` or `images/tables/tab-1.jpg`.
 pub struct MineruMarkdownBundle {
     pub markdown: String,
     pub assets: Vec<MineruMarkdownAsset>,
@@ -712,18 +720,201 @@ fn safe_mineru_image_path(name: &str) -> Result<Option<String>, AppError> {
     Ok(Some(format!("images/{}", image_parts.join("/"))))
 }
 
-/// Extract the Markdown and the `images/` files it references by relative path.
-/// The caller writes them beside `PAPER.md`, preserving MinerU's portable
-/// Markdown instead of rewriting the links to application-specific URLs.
+#[derive(Default)]
+struct MineruImageSubdirMap {
+    by_ref: std::collections::HashMap<String, &'static str>,
+    by_basename: std::collections::HashMap<String, Option<&'static str>>,
+}
+
+impl MineruImageSubdirMap {
+    fn record_ref(&mut self, raw: &str, subdir: &'static str) {
+        let normalized = raw.trim().replace('\\', "/");
+        if normalized.is_empty() {
+            return;
+        }
+        let without_dot = normalized.trim_start_matches("./");
+        let under_images = if let Some(pos) = without_dot.find("/images/") {
+            &without_dot[pos + 1..]
+        } else {
+            without_dot
+        };
+        let without_images = under_images.strip_prefix("images/").unwrap_or(under_images);
+        let images_key = format!("images/{without_images}");
+        for key in [
+            normalized.as_str(),
+            without_dot,
+            under_images,
+            without_images,
+            images_key.as_str(),
+        ] {
+            if !key.is_empty() {
+                self.by_ref.entry(key.to_string()).or_insert(subdir);
+            }
+        }
+        if let Some(base) = without_images.rsplit('/').next().filter(|s| !s.is_empty()) {
+            self.by_basename
+                .entry(base.to_string())
+                .and_modify(|slot| {
+                    if *slot != Some(subdir) {
+                        *slot = None;
+                    }
+                })
+                .or_insert(Some(subdir));
+        }
+    }
+
+    fn lookup(&self, orig_rel: &str) -> Option<&'static str> {
+        let without_images = orig_rel.strip_prefix("images/").unwrap_or(orig_rel);
+        for key in [orig_rel, without_images] {
+            if let Some(&sub) = self.by_ref.get(key) {
+                return Some(sub);
+            }
+        }
+        let base = without_images.rsplit('/').next().unwrap_or(without_images);
+        if let Some(Some(sub)) = self.by_basename.get(base) {
+            return Some(*sub);
+        }
+        None
+    }
+
+    fn record_html_img_srcs(&mut self, html: &str, subdir: &'static str) {
+        let lower = html.to_ascii_lowercase();
+        let mut cursor = 0;
+        while let Some(offset) = lower[cursor..].find("src=") {
+            let start = cursor + offset + 4;
+            let rest = &html[start..];
+            let trimmed = rest.trim_start();
+            let quoted = if let Some(after) = trimmed.strip_prefix('"') {
+                after.split_once('"').map(|(v, _)| v)
+            } else if let Some(after) = trimmed.strip_prefix('\'') {
+                after.split_once('\'').map(|(v, _)| v)
+            } else {
+                None
+            };
+            if let Some(src) = quoted {
+                self.record_ref(src, subdir);
+            }
+            cursor = start;
+        }
+    }
+
+    fn visit_json_value(&mut self, value: &Value, parent_subdir: Option<&'static str>) {
+        match value {
+            Value::Array(items) => {
+                for item in items {
+                    self.visit_json_value(item, parent_subdir);
+                }
+            }
+            Value::Object(map) => {
+                let own_subdir = map
+                    .get("sub_type")
+                    .and_then(Value::as_str)
+                    .and_then(body_image_subdir_for_label)
+                    .or_else(|| {
+                        map.get("type")
+                            .and_then(Value::as_str)
+                            .and_then(body_image_subdir_for_label)
+                    });
+                let subdir = match (parent_subdir, own_subdir) {
+                    (Some(parent), Some("figures")) if parent != "figures" => Some(parent),
+                    (_, Some(own)) => Some(own),
+                    (Some(parent), None) => Some(parent),
+                    (None, None) => None,
+                };
+                if let Some(sub) = subdir {
+                    for key in [
+                        "img_path",
+                        "image_path",
+                        "table_img_path",
+                        "chart_img_path",
+                        "equation_img_path",
+                        "src",
+                    ] {
+                        if let Some(path) = map.get(key).and_then(Value::as_str) {
+                            self.record_ref(path, sub);
+                        }
+                    }
+                    if let Some(body) = map.get("table_body").and_then(Value::as_str) {
+                        self.record_html_img_srcs(body, sub);
+                    }
+                    if let Some(path) = map.get("path").and_then(Value::as_str) {
+                        if path.contains("images/")
+                            || path.ends_with(".png")
+                            || path.ends_with(".jpg")
+                            || path.ends_with(".jpeg")
+                            || path.ends_with(".webp")
+                            || path.ends_with(".gif")
+                        {
+                            self.record_ref(path, sub);
+                        }
+                    }
+                }
+                for child_key in [
+                    "blocks",
+                    "content",
+                    "lines",
+                    "spans",
+                    "para_blocks",
+                    "preproc_blocks",
+                ] {
+                    if let Some(child) = map.get(child_key) {
+                        self.visit_json_value(child, subdir);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn from_zip(bytes: &[u8]) -> Self {
+        let mut map = Self::default();
+        if let Ok(raw) = read_zip_entry_by_candidates(bytes, &["content_list.json"]) {
+            if let Ok(json) = serde_json::from_str::<Value>(&raw) {
+                map.visit_json_value(&json, None);
+            }
+        }
+        if let Ok(raw) = read_zip_entry_by_candidates(bytes, &["middle_json.json"]) {
+            if let Ok(json) = serde_json::from_str::<Value>(&raw) {
+                if let Some(pages) = json.get("pages") {
+                    map.visit_json_value(pages, None);
+                }
+            }
+        }
+        if let Ok(raw) = read_zip_entry_by_candidates(bytes, MIDDLE_CANDIDATES) {
+            if let Ok(json) = serde_json::from_str::<Value>(&raw) {
+                if let Some(pages) = json.get("pdf_info") {
+                    map.visit_json_value(pages, None);
+                }
+            }
+        }
+        map
+    }
+}
+
+fn is_already_categorized_image_path(orig_rel: &str) -> bool {
+    let Some(rest) = orig_rel.strip_prefix("images/") else {
+        return false;
+    };
+    let Some((first, tail)) = rest.split_once('/') else {
+        return false;
+    };
+    !tail.is_empty() && REGION_IMAGE_SUBDIRS.contains(&first)
+}
+
+/// Extract the Markdown and its `images/` assets, organizing categorized files
+/// into `images/{figures,tables,algorithms,formulas}/` (keeping unclassified
+/// files under `images/`) and rewriting Markdown/HTML references accordingly.
 /// Entry names differ per protocol: `full.md` (cloud v4), `markdown.md`
 /// (self-hosted 4.0) and `<stem>.md` (3.x).
 pub fn read_mineru_markdown_bundle(bytes: &[u8]) -> Result<MineruMarkdownBundle, AppError> {
     let markdown = read_zip_entry_by_candidates(bytes, &["full.md", "markdown.md", ".md"])?;
+    let subdir_map = MineruImageSubdirMap::from_zip(bytes);
     let cursor = std::io::Cursor::new(bytes);
     let mut archive = zip::ZipArchive::new(cursor)
         .map_err(|e| AppError::message(format!("MinerU result zip open failed: {e}")))?;
-    let mut assets = Vec::new();
-    let mut paths = HashSet::new();
+    let mut raw_assets: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut seen_zip_paths = HashSet::new();
+    let mut used_target_lower = HashSet::new();
     let mut total_bytes = 0u64;
 
     for index in 0..archive.len() {
@@ -736,17 +927,17 @@ pub fn read_mineru_markdown_bundle(bytes: &[u8]) -> Result<MineruMarkdownBundle,
         let name = entry
             .name()
             .map_err(|e| AppError::message(format!("MinerU result zip entry name failed: {e}")))?;
-        let Some(relative_path) = safe_mineru_image_path(name.as_ref())? else {
+        let Some(orig_rel) = safe_mineru_image_path(name.as_ref())? else {
             continue;
         };
-        if !paths.insert(relative_path.clone()) {
+        if !seen_zip_paths.insert(orig_rel.clone()) {
             return Err(AppError::message(format!(
-                "MinerU result zip contains duplicate image `{relative_path}`"
+                "MinerU result zip contains duplicate image `{orig_rel}`"
             )));
         }
         if entry.size() > MAX_BODY_IMAGE_ENTRY_BYTES {
             return Err(AppError::message(format!(
-                "MinerU result image `{relative_path}` is too large"
+                "MinerU result image `{orig_rel}` is too large"
             )));
         }
         let mut image = Vec::with_capacity(entry.size() as usize);
@@ -756,7 +947,7 @@ pub fn read_mineru_markdown_bundle(bytes: &[u8]) -> Result<MineruMarkdownBundle,
             .map_err(|e| AppError::message(format!("MinerU result image read failed: {e}")))?;
         if image.len() as u64 > MAX_BODY_IMAGE_ENTRY_BYTES {
             return Err(AppError::message(format!(
-                "MinerU result image `{relative_path}` is too large"
+                "MinerU result image `{orig_rel}` is too large"
             )));
         }
         total_bytes = total_bytes
@@ -765,12 +956,54 @@ pub fn read_mineru_markdown_bundle(bytes: &[u8]) -> Result<MineruMarkdownBundle,
         if total_bytes > MAX_BODY_IMAGE_BYTES {
             return Err(AppError::message("MinerU result images are too large"));
         }
+        if is_already_categorized_image_path(&orig_rel) {
+            used_target_lower.insert(orig_rel.to_ascii_lowercase());
+        }
+        raw_assets.push((orig_rel, image));
+    }
+
+    let mut assets = Vec::with_capacity(raw_assets.len());
+    let mut rewrites = Vec::new();
+    for (orig_rel, bytes) in raw_assets {
+        let relative_path = if is_already_categorized_image_path(&orig_rel) {
+            orig_rel.clone()
+        } else {
+            let rel_after_images = orig_rel.strip_prefix("images/").unwrap_or(&orig_rel);
+            let subdir = subdir_map
+                .lookup(&orig_rel)
+                .or_else(|| body_image_subdir_for_name(rel_after_images))
+                .or_else(|| {
+                    is_referenced_inside_html_table(
+                        &markdown,
+                        &[orig_rel.as_str(), rel_after_images],
+                    )
+                    .then_some("tables")
+                });
+            if subdir.is_some() {
+                allocate_unique_image_path_in_subdir(
+                    rel_after_images,
+                    subdir,
+                    &mut used_target_lower,
+                )?
+            } else {
+                used_target_lower.insert(orig_rel.to_ascii_lowercase());
+                orig_rel.clone()
+            }
+        };
+        if relative_path != orig_rel {
+            rewrites.push(ImageRewrite {
+                raw_name: orig_rel,
+                presigned_url: String::new(),
+                relative_path: relative_path.clone(),
+            });
+        }
         assets.push(MineruMarkdownAsset {
             relative_path,
-            bytes: image,
+            bytes,
         });
     }
 
+    let markdown = rewrite_markdown_image_refs(&markdown, &rewrites);
     Ok(MineruMarkdownBundle { markdown, assets })
 }
 
@@ -2389,13 +2622,135 @@ mod tests {
                 ("model.json", b"{}"),
             ]);
             let bundle = read_mineru_markdown_bundle(&bytes).unwrap();
-            assert!(bundle.markdown.contains("images/figure-1.jpg"), "{entry}");
+            assert!(
+                bundle.markdown.contains("images/figures/figure-1.jpg"),
+                "{entry}: {}",
+                bundle.markdown
+            );
             assert_eq!(bundle.assets.len(), 1, "{entry}");
             assert_eq!(
-                bundle.assets[0].relative_path, "images/figure-1.jpg",
+                bundle.assets[0].relative_path, "images/figures/figure-1.jpg",
                 "{entry}"
             );
             assert_eq!(bundle.assets[0].bytes, b"jpeg-bytes", "{entry}");
+        }
+    }
+
+    #[test]
+    fn categorizes_mineru_assets_from_content_list_middle_and_docvortex() {
+        // Cloud v4 / 3.x: opaque hashes classified by content_list.json, middle.json, HTML table, and fallback.
+        let content_list = serde_json::json!([
+            { "type": "image", "img_path": "images/h_img.jpg", "page_idx": 0 },
+            { "type": "chart", "img_path": "images/h_chart.jpg", "page_idx": 0 },
+            { "type": "table", "img_path": "images/h_table.jpg", "page_idx": 0 },
+            { "type": "equation", "img_path": "images/h_eq.jpg", "page_idx": 0 },
+            { "type": "code", "sub_type": "algorithm", "img_path": "images/h_alg.jpg", "page_idx": 0 }
+        ])
+        .to_string();
+        let middle = serde_json::json!({
+            "pdf_info": [{
+                "page_idx": 0,
+                "para_blocks": [{
+                    "type": "table_body",
+                    "lines": [{ "spans": [{ "type": "table", "image_path": "h_mid_tab.jpg" }] }]
+                }]
+            }]
+        })
+        .to_string();
+        let md = concat!(
+            "![](images/h_img.jpg)\n",
+            "![](images/h_chart.jpg)\n",
+            "![](images/h_table.jpg)\n",
+            "![](images/h_eq.jpg)\n",
+            "![](images/h_alg.jpg)\n",
+            "![](images/h_mid_tab.jpg)\n",
+            "<table><tr><td><img src=\"images/h_html_tab.jpg\" /></td></tr></table>\n",
+            "![](images/tables/existing.jpg)\n",
+            "![](images/deadbeef.jpg)\n",
+        );
+        let bytes = zip_fixture(&[
+            ("task/full.md", md.as_bytes()),
+            ("task/content_list.json", content_list.as_bytes()),
+            ("task/middle.json", middle.as_bytes()),
+            ("task/images/h_img.jpg", b"1"),
+            ("task/images/h_chart.jpg", b"2"),
+            ("task/images/h_table.jpg", b"3"),
+            ("task/images/h_eq.jpg", b"4"),
+            ("task/images/h_alg.jpg", b"5"),
+            ("task/images/h_mid_tab.jpg", b"6"),
+            ("task/images/h_html_tab.jpg", b"7"),
+            ("task/images/tables/existing.jpg", b"8"),
+            ("task/images/deadbeef.jpg", b"9"),
+        ]);
+        let bundle = read_mineru_markdown_bundle(&bytes).unwrap();
+        let paths: HashSet<&str> = bundle
+            .assets
+            .iter()
+            .map(|a| a.relative_path.as_str())
+            .collect();
+        for expected in [
+            "images/figures/h_img.jpg",
+            "images/figures/h_chart.jpg",
+            "images/tables/h_table.jpg",
+            "images/formulas/h_eq.jpg",
+            "images/algorithms/h_alg.jpg",
+            "images/tables/h_mid_tab.jpg",
+            "images/tables/h_html_tab.jpg",
+            "images/tables/existing.jpg",
+            "images/deadbeef.jpg",
+        ] {
+            assert!(
+                paths.contains(expected),
+                "missing `{expected}` in {paths:?}"
+            );
+            assert!(
+                bundle.markdown.contains(expected),
+                "markdown missing `{expected}`:\n{}",
+                bundle.markdown
+            );
+        }
+
+        // Self-hosted 4.0/4.1 docvortex: middle_json.json + page_0_<type>_0 naming.
+        let docvortex = serde_json::json!({
+            "pages": [{
+                "page_idx": 0,
+                "blocks": [{
+                    "type": "equation",
+                    "content": [{ "type": "image", "image_path": "images/dv_eq.png" }]
+                }]
+            }]
+        })
+        .to_string();
+        let dv_bytes = zip_fixture(&[
+            (
+                "markdown.md",
+                b"![](images/page_0_table_0.jpg)\n![](images/page_0_image_0.jpg)\n![](images/dv_eq.png)\n",
+            ),
+            ("middle_json.json", docvortex.as_bytes()),
+            ("images/page_0_table_0.jpg", b"t"),
+            ("images/page_0_image_0.jpg", b"i"),
+            ("images/dv_eq.png", b"e"),
+        ]);
+        let dv_bundle = read_mineru_markdown_bundle(&dv_bytes).unwrap();
+        let dv_paths: HashSet<&str> = dv_bundle
+            .assets
+            .iter()
+            .map(|a| a.relative_path.as_str())
+            .collect();
+        for expected in [
+            "images/tables/page_0_table_0.jpg",
+            "images/figures/page_0_image_0.jpg",
+            "images/formulas/dv_eq.png",
+        ] {
+            assert!(
+                dv_paths.contains(expected),
+                "missing `{expected}` in {dv_paths:?}"
+            );
+            assert!(
+                dv_bundle.markdown.contains(expected),
+                "docvortex markdown missing `{expected}`:\n{}",
+                dv_bundle.markdown
+            );
         }
     }
 

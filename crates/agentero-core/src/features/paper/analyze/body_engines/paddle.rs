@@ -1,12 +1,14 @@
 //! Paddle body-parse engine: run the shared AI Studio OCR job, join the
-//! per-page markdown carried in the JSONL result, and save the figures it
-//! links to under `images/`.
+//! per-page markdown carried in the JSONL result, and save returned images
+//! under `images/{figures,tables,algorithms,formulas}/` (falling back to
+//! `images/` when unclassified).
 
 use super::super::parse::scan::{Hints, Region};
 use crate::error::AppError;
 use crate::features::paper::analyze::layout::hosted::llamaparse::{
-    allocate_unique_image_path, download_capped_image, rewrite_markdown_image_refs, ImageRewrite,
-    MAX_BODY_IMAGE_BYTES, MAX_BODY_IMAGE_ENTRY_BYTES,
+    allocate_unique_image_path_in_subdir, bbox_contains_ratio, bbox_iou, download_capped_image,
+    is_referenced_inside_html_table, rewrite_markdown_image_refs, text_references_image,
+    ImageRewrite, MAX_BODY_IMAGE_BYTES, MAX_BODY_IMAGE_ENTRY_BYTES,
 };
 use crate::features::paper::analyze::layout::hosted::paddle::{
     run_paddle_ocr_job, PaddleJobPurpose,
@@ -15,6 +17,9 @@ use crate::features::paper::analyze::parse::engines::{
     BodyParseCtx, BodyParseEngine, BodyParseOutcome,
 };
 use crate::features::paper::analyze::parse::{BodyParseAsset, CANCELLED_MESSAGE};
+use crate::features::pdf::layout_images::{
+    body_image_subdir_for_label, body_image_subdir_for_name,
+};
 use crate::http;
 use async_trait::async_trait;
 use base64::Engine;
@@ -90,16 +95,26 @@ fn markdown_from_jsonl(jsonl: &str) -> String {
     texts.join("\n\n")
 }
 
-/// One page of markdown and the figures it links to: `(link target, URL or
-/// base64 data)`. Targets are named after the figure's box, so two pages can
-/// use the same name for different figures.
+/// One semantic visual block from a page's `prunedResult` used to classify
+/// images returned in `markdown.images`.
+struct PageVisualBlock {
+    subdir: &'static str,
+    bbox: Option<[f64; 4]>,
+    content: String,
+}
+
+/// One page of markdown and the images it links to: `(link target, URL or
+/// base64 data)`. Targets are named after the block's box, so two pages can
+/// use the same name for different images.
 struct PageBody {
     text: String,
     images: Vec<(String, String)>,
+    blocks: Vec<PageVisualBlock>,
 }
 
-/// Fetch every figure and point the page's links at `images/<name>`. The text
-/// matters more than its figures: one that cannot be saved keeps its original
+/// Fetch every image, place it under `images/{subdir}/<name>` (or
+/// `images/<name>` when unclassified), and rewrite the page's links. The text
+/// matters more than its images: one that cannot be saved keeps its original
 /// link instead of failing the parse.
 async fn save_page_images(
     pages: Vec<PageBody>,
@@ -114,7 +129,7 @@ async fn save_page_images(
     let mut skipped = 0usize;
     for page in pages {
         let mut rewrites = Vec::new();
-        for (name, source) in page.images {
+        for (name, source) in &page.images {
             if cancel() {
                 return Err(AppError::message(CANCELLED_MESSAGE));
             }
@@ -122,10 +137,11 @@ async fn save_page_images(
                 skipped += 1;
                 continue;
             }
-            match fetch_image(&client, &name, &source, &mut used, &mut total_bytes).await {
+            let subdir = classify_paddle_image(&page, name);
+            match fetch_image(&client, name, source, subdir, &mut used, &mut total_bytes).await {
                 Ok(Some(asset)) => {
                     rewrites.push(ImageRewrite {
-                        raw_name: name,
+                        raw_name: name.clone(),
                         presigned_url: String::new(),
                         relative_path: asset.relative_path.clone(),
                     });
@@ -153,11 +169,15 @@ async fn fetch_image(
     client: &reqwest::Client,
     name: &str,
     source: &str,
+    subdir: Option<&str>,
     used: &mut HashSet<String>,
     total_bytes: &mut u64,
 ) -> Result<Option<BodyParseAsset>, AppError> {
-    let file_name = name.strip_prefix("imgs/").unwrap_or(name);
-    let relative_path = allocate_unique_image_path(file_name, used)?;
+    let file_name = name
+        .strip_prefix("imgs/")
+        .or_else(|| name.strip_prefix("/imgs/"))
+        .unwrap_or(name);
+    let relative_path = allocate_unique_image_path_in_subdir(file_name, subdir, used)?;
     let bytes = if source.starts_with("https://") || source.starts_with("http://") {
         download_capped_image(
             client,
@@ -197,6 +217,134 @@ fn page_images(page: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+fn parse_box_array(value: &Value) -> Option<[f64; 4]> {
+    let [l, t, r, b] = serde_json::from_value::<[f64; 4]>(value.clone()).ok()?;
+    if l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite() && r > l && b > t {
+        Some([l, t, r, b])
+    } else {
+        None
+    }
+}
+
+fn page_visual_blocks(pruned: &Value) -> Vec<PageVisualBlock> {
+    let mut blocks = Vec::new();
+    for block in pruned["parsing_res_list"].as_array().into_iter().flatten() {
+        let Some(subdir) = block["block_label"]
+            .as_str()
+            .and_then(body_image_subdir_for_label)
+        else {
+            continue;
+        };
+        blocks.push(PageVisualBlock {
+            subdir,
+            bbox: parse_box_array(&block["block_bbox"]),
+            content: block["block_content"].as_str().unwrap_or("").to_string(),
+        });
+    }
+    for det in pruned["layout_det_res"]["boxes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let Some(subdir) = det["label"].as_str().and_then(body_image_subdir_for_label) else {
+            continue;
+        };
+        blocks.push(PageVisualBlock {
+            subdir,
+            bbox: parse_box_array(&det["coordinate"]),
+            content: String::new(),
+        });
+    }
+    blocks
+}
+
+fn parse_trailing_bbox(name: &str) -> Option<[f64; 4]> {
+    let normalized = name.replace('\\', "/");
+    let file = normalized.rsplit('/').next().unwrap_or(&normalized);
+    let stem = match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => file,
+    };
+    let parts: Vec<&str> = stem.split('_').collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let tail = &parts[parts.len() - 4..];
+    let nums: Option<Vec<f64>> = tail.iter().map(|p| p.parse::<f64>().ok()).collect();
+    let nums = nums?;
+    let [x1, y1, x2, y2] = [nums[0], nums[1], nums[2], nums[3]];
+    if x1 >= 0.0 && y1 >= 0.0 && x2 > x1 && y2 > y1 {
+        Some([x1, y1, x2, y2])
+    } else {
+        None
+    }
+}
+
+fn box_area(bbox: [f64; 4]) -> f64 {
+    (bbox[2] - bbox[0]).max(0.0) * (bbox[3] - bbox[1]).max(0.0)
+}
+
+fn classify_paddle_image(page: &PageBody, name: &str) -> Option<&'static str> {
+    let file_name = name
+        .strip_prefix("imgs/")
+        .or_else(|| name.strip_prefix("/imgs/"))
+        .unwrap_or(name);
+    let base = file_name.rsplit('/').next().unwrap_or(file_name);
+
+    // 1. Direct reference inside a labeled block's content.
+    for block in &page.blocks {
+        if !block.content.is_empty()
+            && (text_references_image(&block.content, name)
+                || text_references_image(&block.content, file_name)
+                || text_references_image(&block.content, base))
+        {
+            return Some(block.subdir);
+        }
+    }
+
+    // 2. Coordinate match against `parsing_res_list` / `layout_det_res` blocks.
+    // Prefer a tight IoU match; fall back to the smallest containing visual
+    // block so cropped subpanels inherit their parent float's folder.
+    if let Some(img_bbox) = parse_trailing_bbox(name) {
+        let best_iou = page
+            .blocks
+            .iter()
+            .filter_map(|block| {
+                let bbox = block.bbox?;
+                let iou = bbox_iou(bbox, img_bbox);
+                (iou >= 0.7).then_some((iou, box_area(bbox), block.subdir))
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
+        if let Some((_, _, subdir)) = best_iou {
+            return Some(subdir);
+        }
+        let smallest_container = page
+            .blocks
+            .iter()
+            .filter_map(|block| {
+                let bbox = block.bbox?;
+                let ratio = bbox_contains_ratio(bbox, img_bbox);
+                (ratio >= 0.85).then_some((box_area(bbox), block.subdir))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, subdir)) = smallest_container {
+            return Some(subdir);
+        }
+    }
+
+    // 3. Paddle's `img_in_<label>_box_<coords>` (or other structured) naming.
+    if let Some(subdir) = body_image_subdir_for_name(name) {
+        return Some(subdir);
+    }
+
+    // 4. HTML table containment in this page's markdown.
+    if is_referenced_inside_html_table(&page.text, &[name, file_name]) {
+        return Some("tables");
+    }
+
+    None
+}
+
 // A JSONL record can contain several pages. The rendered sizes in its
 // dataInfo are record-local, while the index must span the entire PDF.
 fn parse_body(jsonl: &str, info: Option<&Value>) -> (Vec<PageBody>, Hints) {
@@ -216,13 +364,14 @@ fn parse_body(jsonl: &str, info: Option<&Value>) -> (Vec<PageBody>, Hints) {
         let local = result.get("dataInfo");
         let local_sizes = parse_rendered_pages(local);
         for (i, page) in results.iter().enumerate() {
+            let pruned = &page["prunedResult"];
             if let Some(text) = page_markdown(page).filter(|t| !t.trim().is_empty()) {
                 pages.push(PageBody {
                     text: text.trim().to_owned(),
                     images: page_images(page),
+                    blocks: page_visual_blocks(pruned),
                 });
             }
-            let pruned = &page["prunedResult"];
             let size = pruned["width"]
                 .as_u64()
                 .zip(pruned["height"].as_u64())
@@ -345,6 +494,73 @@ mod tests {
     fn ignores_invalid_lines_and_missing_fields() {
         let jsonl = "not-json\n{\"result\":{}}\n{\"result\":{\"layoutParsingResults\":[{}]}}";
         assert_eq!(markdown_from_jsonl(jsonl), "");
+    }
+
+    #[tokio::test]
+    async fn saves_paddle_images_into_category_subfolders_and_dedupes_across_pages() {
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let jsonl = serde_json::json!({
+            "result": {
+                "layoutParsingResults": [
+                    {
+                        "markdown": {
+                            "text": "![](imgs/img_in_image_box_10_20_200_180.jpg)\n\n<table><tr><td><img src=\"imgs/crop_20_300_220_420.png\" /></td></tr></table>\n\n![](imgs/img_in_formula_box_30_450_180_490.png)\n\n![](imgs/img_in_algorithm_box_40_520_240_650.png)\n\n![](imgs/panel_25_310_90_360.png)\n\n![](imgs/misc_asset.png)",
+                            "images": {
+                                "imgs/img_in_image_box_10_20_200_180.jpg": b64(b"fig1"),
+                                "imgs/crop_20_300_220_420.png": b64(b"tab1"),
+                                "imgs/img_in_formula_box_30_450_180_490.png": b64(b"eq1"),
+                                "imgs/img_in_algorithm_box_40_520_240_650.png": b64(b"alg1"),
+                                "imgs/panel_25_310_90_360.png": b64(b"tab1-panel"),
+                                "imgs/misc_asset.png": b64(b"misc"),
+                                "imgs/../escape.png": b64(b"bad")
+                            }
+                        },
+                        "prunedResult": {
+                            "parsing_res_list": [
+                                { "block_label": "table", "block_bbox": [20, 300, 220, 420], "block_content": "" }
+                            ]
+                        }
+                    },
+                    {
+                        "markdown": {
+                            "text": "![](/imgs/img_in_image_box_10_20_200_180.jpg)",
+                            "images": {
+                                "imgs/img_in_image_box_10_20_200_180.jpg": b64(b"fig2")
+                            }
+                        },
+                        "prunedResult": {}
+                    }
+                ]
+            }
+        })
+        .to_string();
+
+        let (pages, _) = parse_body(&jsonl, None);
+        let (markdown, assets) = save_page_images(pages, &|| false).await.unwrap();
+        let saved: HashSet<String> = assets.iter().map(|a| a.relative_path.clone()).collect();
+        for expected in [
+            "images/figures/img_in_image_box_10_20_200_180.jpg",
+            "images/figures/img_in_image_box_10_20_200_180-2.jpg",
+            "images/tables/crop_20_300_220_420.png",
+            "images/tables/panel_25_310_90_360.png",
+            "images/formulas/img_in_formula_box_30_450_180_490.png",
+            "images/algorithms/img_in_algorithm_box_40_520_240_650.png",
+            "images/misc_asset.png",
+        ] {
+            assert!(
+                saved.contains(expected),
+                "missing `{expected}` in {saved:?}"
+            );
+        }
+        assert_eq!(assets.len(), 7);
+        assert!(markdown.contains("![](images/figures/img_in_image_box_10_20_200_180.jpg)"));
+        assert!(markdown.contains("![](images/figures/img_in_image_box_10_20_200_180-2.jpg)"));
+        assert!(markdown.contains("<img src=\"images/tables/crop_20_300_220_420.png\" />"));
+        assert!(markdown.contains("![](images/tables/panel_25_310_90_360.png)"));
+        assert!(markdown.contains("![](images/formulas/img_in_formula_box_30_450_180_490.png)"));
+        assert!(markdown.contains("![](images/algorithms/img_in_algorithm_box_40_520_240_650.png)"));
+        assert!(markdown.contains("![](images/misc_asset.png)"));
+        assert!(!markdown.contains("imgs/"));
     }
 
     /// Live end-to-end AI Studio OCR job; dumps the raw JSONL so the markdown
