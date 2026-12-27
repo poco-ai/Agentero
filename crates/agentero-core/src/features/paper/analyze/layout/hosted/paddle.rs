@@ -1,5 +1,5 @@
-//! Paddle remote layout engine: the AI Studio hosted PP-StructureV3 OCR
-//! service — an asynchronous whole-document job:
+//! Paddle remote layout engine: the AI Studio hosted OCR jobs service — an
+//! asynchronous whole-document job:
 //! `POST {base}/api/v2/ocr/jobs` (multipart PDF upload) → poll
 //! `GET {base}/api/v2/ocr/jobs/{jobId}` → download the JSONL result.
 
@@ -22,11 +22,101 @@ static BACKOFF: super::queue::Backoff = super::queue::Backoff::new();
 
 /// Fixed AI Studio PaddleOCR jobs endpoint (not configurable).
 const CLOUD_JOBS_URL: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
-/// Layout-analysis model: the only one that returns `layout_det_res` boxes.
+/// Default layout-analysis model when `credentials.model` is unset or empty.
+/// `PP-StructureV3` stays the fallback because it groups composite figures
+/// into whole-figure boxes, whereas `PaddleOCR-VL-1.6` / `1.8` also return
+/// `layout_det_res.boxes` but tend to split multi-panel figures into sub-boxes.
 const CLOUD_MODEL: &str = "PP-StructureV3";
 const CLOUD_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const CLOUD_JOB_DEADLINE: Duration = Duration::from_secs(600);
 const CLOUD_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn resolve_layout_model(model: Option<&str>) -> &str {
+    model
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .unwrap_or(CLOUD_MODEL)
+}
+
+fn extract_trace_id(value: &Value) -> Option<String> {
+    value
+        .get("traceId")
+        .or_else(|| value.get("logId"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn format_extract_progress(extracted: Option<u64>, total: Option<u64>) -> Option<String> {
+    match (extracted, total) {
+        (Some(done), Some(all)) => Some(format!("{done}/{all}")),
+        (Some(done), None) => Some(format!("{done}/?")),
+        (None, Some(all)) => Some(format!("?/{all}")),
+        (None, None) => None,
+    }
+}
+
+fn paddle_error_context(
+    endpoint: &str,
+    model: &str,
+    job_id: Option<&str>,
+    trace_id: Option<&str>,
+    progress: Option<&str>,
+) -> String {
+    let mut parts = vec![format!("endpoint={endpoint}"), format!("model={model}")];
+    if let Some(id) = job_id.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push(format!("jobId={id}"));
+    }
+    if let Some(id) = trace_id.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push(format!("traceId={id}"));
+    }
+    if let Some(p) = progress.map(str::trim).filter(|s| !s.is_empty()) {
+        parts.push(format!("progress={p}"));
+    }
+    parts.join(", ")
+}
+
+fn format_paddle_error(
+    headline: &str,
+    endpoint: &str,
+    model: &str,
+    job_id: Option<&str>,
+    trace_id: Option<&str>,
+    progress: Option<&str>,
+) -> String {
+    let ctx = paddle_error_context(endpoint, model, job_id, trace_id, progress);
+    format!("{headline} ({ctx})")
+}
+
+fn with_paddle_context(
+    error: AppError,
+    endpoint: &str,
+    model: &str,
+    job_id: Option<&str>,
+    trace_id: Option<&str>,
+    progress: Option<&str>,
+) -> AppError {
+    let message = format_paddle_error(&error.to_string(), endpoint, model, job_id, trace_id, progress);
+    super::wrap_preserving_code(&error, message)
+}
+
+fn classify_paddle_job_failure(
+    msg: &str,
+    endpoint: &str,
+    model: &str,
+    job_id: &str,
+    trace_id: Option<&str>,
+    progress: Option<&str>,
+    error_code: Option<&Value>,
+) -> AppError {
+    let classified = super::classify_job_failure("Paddle job failed", msg);
+    let mut ctx = paddle_error_context(endpoint, model, Some(job_id), trace_id, progress);
+    if let Some(code) = error_code.filter(|v| !v.is_null() && v.as_i64() != Some(0)) {
+        ctx.push_str(&format!(", errorCode={code}"));
+    }
+    super::wrap_preserving_code(&classified, format!("{classified} ({ctx})"))
+}
 
 pub struct PaddleEngine;
 
@@ -232,7 +322,7 @@ fn layout_optional_payload() -> String {
     .to_string()
 }
 
-/// Submit one OCR job (multipart file upload) and return the job id.
+/// Submit one OCR job (multipart file upload) and return `(job_id, trace_id)`.
 #[allow(clippy::too_many_arguments)]
 async fn submit_job(
     client: &reqwest::Client,
@@ -243,7 +333,7 @@ async fn submit_job(
     mime: &str,
     model: &str,
     purpose: PaddleJobPurpose,
-) -> Result<String, AppError> {
+) -> Result<(String, Option<String>), AppError> {
     let form = reqwest::multipart::Form::new()
         .part(
             "file",
@@ -260,30 +350,84 @@ async fn submit_job(
         .multipart(form)
         .send()
         .await
-        .map_err(|e| super::reqwest_error("Paddle job submit failed", e))?;
+        .map_err(|e| {
+            let err = super::reqwest_error("Paddle job submit failed", e);
+            let err = with_paddle_context(err, jobs_url, model, None, None, None);
+            log::warn!(target: "agentero::layout::hosted", "{err}");
+            err
+        })?;
     BACKOFF.observe(&response);
     let status = response.status();
-    let text = response
-        .text()
-        .await
-        .map_err(|e| super::reqwest_error("Paddle response read failed", e))?;
+    let text = response.text().await.map_err(|e| {
+        let err = super::reqwest_error("Paddle response read failed", e);
+        let err = with_paddle_context(err, jobs_url, model, None, None, None);
+        log::warn!(target: "agentero::layout::hosted", "{err}");
+        err
+    })?;
     if !status.is_success() {
+        let trace_id = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| extract_trace_id(&v));
         let snippet = http::http_err_snippet(&text);
-        let msg = format!("Paddle job submit failed (HTTP {status}): {snippet}");
+        let msg = format_paddle_error(
+            &format!("Paddle job submit failed (HTTP {status}): {snippet}"),
+            jobs_url,
+            model,
+            None,
+            trace_id.as_deref(),
+            None,
+        );
+        log::warn!(target: "agentero::layout::hosted", "{msg}");
         return Err(if super::is_failover_http_status(status) {
             super::provider_unavailable(msg)
         } else {
             AppError::message(msg)
         });
     }
-    let created: Value = serde_json::from_str(&text)
-        .map_err(|e| AppError::message(format!("Unexpected Paddle response: {e}")))?;
-    created
+    let created: Value = serde_json::from_str(&text).map_err(|e| {
+        let snippet = http::http_err_snippet(&text);
+        let msg = format_paddle_error(
+            &format!("Unexpected Paddle response: {e}: {snippet}"),
+            jobs_url,
+            model,
+            None,
+            None,
+            None,
+        );
+        log::warn!(target: "agentero::layout::hosted", "{msg}");
+        AppError::message(msg)
+    })?;
+    let trace_id = extract_trace_id(&created);
+    let job_id = created
         .get("data")
         .and_then(|d| d.get("jobId"))
         .and_then(Value::as_str)
         .map(str::to_string)
-        .ok_or_else(|| AppError::message("Unexpected Paddle response: missing jobId"))
+        .ok_or_else(|| {
+            let snippet = http::http_err_snippet(&text);
+            let msg = format_paddle_error(
+                &format!("Unexpected Paddle response: missing jobId: {snippet}"),
+                jobs_url,
+                model,
+                None,
+                trace_id.as_deref(),
+                None,
+            );
+            log::warn!(target: "agentero::layout::hosted", "{msg}");
+            AppError::message(msg)
+        })?;
+    log::info!(
+        target: "agentero::layout::hosted",
+        "Paddle job submitted ({})",
+        paddle_error_context(
+            jobs_url,
+            model,
+            Some(&job_id),
+            trace_id.as_deref(),
+            None,
+        )
+    );
+    Ok((job_id, trace_id))
 }
 
 fn resolve_cloud_target(api_key: Option<&str>) -> Result<(String, String), AppError> {
@@ -320,7 +464,7 @@ pub async fn run_paddle_ocr_job(
     let (_slot, accepted) = BACKOFF.enter(cancel).await?;
     // 1) Submit the whole-document job (multipart file upload).
     progress("uploading", None, None);
-    let job_id = submit_job(
+    let (job_id, mut last_trace_id) = submit_job(
         &client, &jobs_url, &auth, file_bytes, file_name, mime, model, purpose,
     )
     .await?;
@@ -329,12 +473,33 @@ pub async fn run_paddle_ocr_job(
     // 2) Poll until done (deadline guards a stuck job).
     let job_url = format!("{}/{}", jobs_url.trim_end_matches('/'), job_id);
     let started = Instant::now();
+    let mut last_progress: Option<String> = None;
     let (json_url, data_info) = loop {
         if cancel() {
+            log::info!(
+                target: "agentero::layout::hosted",
+                "Paddle job cancelled locally ({})",
+                paddle_error_context(
+                    &jobs_url,
+                    model,
+                    Some(&job_id),
+                    last_trace_id.as_deref(),
+                    last_progress.as_deref(),
+                )
+            );
             return Err(AppError::message(CANCELLED_MESSAGE));
         }
         if started.elapsed() > CLOUD_JOB_DEADLINE {
-            return Err(super::provider_unavailable("Paddle job timed out"));
+            let msg = format_paddle_error(
+                "Paddle job timed out",
+                &jobs_url,
+                model,
+                Some(&job_id),
+                last_trace_id.as_deref(),
+                last_progress.as_deref(),
+            );
+            log::warn!(target: "agentero::layout::hosted", "{msg}");
+            return Err(super::provider_unavailable(msg));
         }
         tokio::time::sleep(CLOUD_POLL_INTERVAL).await;
         let poll = super::queue::get(
@@ -342,23 +507,70 @@ pub async fn run_paddle_ocr_job(
             cancel,
             "Paddle job poll failed",
         )
-        .await?;
+        .await
+        .map_err(|e| {
+            let err = with_paddle_context(
+                e,
+                &jobs_url,
+                model,
+                Some(&job_id),
+                last_trace_id.as_deref(),
+                last_progress.as_deref(),
+            );
+            log::warn!(target: "agentero::layout::hosted", "{err}");
+            err
+        })?;
         let poll_status = poll.status();
-        let poll_text = poll
-            .text()
-            .await
-            .map_err(|e| super::reqwest_error("Paddle poll read failed", e))?;
+        let poll_text = poll.text().await.map_err(|e| {
+            let err = super::reqwest_error("Paddle poll read failed", e);
+            let err = with_paddle_context(
+                err,
+                &jobs_url,
+                model,
+                Some(&job_id),
+                last_trace_id.as_deref(),
+                last_progress.as_deref(),
+            );
+            log::warn!(target: "agentero::layout::hosted", "{err}");
+            err
+        })?;
         if !poll_status.is_success() {
+            let trace_id = serde_json::from_str::<Value>(&poll_text)
+                .ok()
+                .and_then(|v| extract_trace_id(&v))
+                .or_else(|| last_trace_id.clone());
             let snippet = http::http_err_snippet(&poll_text);
-            let msg = format!("Paddle job poll failed (HTTP {poll_status}): {snippet}");
+            let msg = format_paddle_error(
+                &format!("Paddle job poll failed (HTTP {poll_status}): {snippet}"),
+                &jobs_url,
+                model,
+                Some(&job_id),
+                trace_id.as_deref(),
+                last_progress.as_deref(),
+            );
+            log::warn!(target: "agentero::layout::hosted", "{msg}");
             return Err(if super::is_failover_http_status(poll_status) {
                 super::provider_unavailable(msg)
             } else {
                 AppError::message(msg)
             });
         }
-        let poll_value: Value = serde_json::from_str(&poll_text)
-            .map_err(|e| AppError::message(format!("Unexpected Paddle poll response: {e}")))?;
+        let poll_value: Value = serde_json::from_str(&poll_text).map_err(|e| {
+            let snippet = http::http_err_snippet(&poll_text);
+            let msg = format_paddle_error(
+                &format!("Unexpected Paddle poll response: {e}: {snippet}"),
+                &jobs_url,
+                model,
+                Some(&job_id),
+                last_trace_id.as_deref(),
+                last_progress.as_deref(),
+            );
+            log::warn!(target: "agentero::layout::hosted", "{msg}");
+            AppError::message(msg)
+        })?;
+        if let Some(trace_id) = extract_trace_id(&poll_value) {
+            last_trace_id = Some(trace_id);
+        }
         let data = poll_value.get("data").cloned().unwrap_or_default();
         let state = data
             .get("state")
@@ -372,46 +584,112 @@ pub async fn run_paddle_ocr_job(
         let total = extract_progress
             .and_then(|p| p.get("totalPages"))
             .and_then(Value::as_u64);
+        if let Some(formatted) = format_extract_progress(extracted, total) {
+            last_progress = Some(formatted);
+        }
         match state.as_str() {
             "done" => {
                 let url = data
                     .get("resultUrl")
                     .and_then(|r| r.get("jsonUrl"))
                     .and_then(Value::as_str)
-                    .ok_or_else(|| AppError::message("Paddle job done without result URL"))?
+                    .ok_or_else(|| {
+                        let msg = format_paddle_error(
+                            "Paddle job done without result URL",
+                            &jobs_url,
+                            model,
+                            Some(&job_id),
+                            last_trace_id.as_deref(),
+                            last_progress.as_deref(),
+                        );
+                        log::warn!(target: "agentero::layout::hosted", "{msg}");
+                        AppError::message(msg)
+                    })?
                     .to_string();
                 progress("done", extracted, total);
                 break (url, data.get("dataInfo").cloned());
             }
             "cancelled" | "canceled" => {
-                return Err(AppError::message("Paddle job cancelled"));
+                let msg = format_paddle_error(
+                    "Paddle job cancelled",
+                    &jobs_url,
+                    model,
+                    Some(&job_id),
+                    last_trace_id.as_deref(),
+                    last_progress.as_deref(),
+                );
+                log::warn!(target: "agentero::layout::hosted", "{msg}");
+                return Err(AppError::message(msg));
             }
             "failed" => {
                 let msg = data
                     .get("errorMsg")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown error");
-                return Err(super::classify_job_failure("Paddle job failed", msg));
+                let error_code = data
+                    .get("errorCode")
+                    .or_else(|| poll_value.get("code"));
+                let err = classify_paddle_job_failure(
+                    msg,
+                    &jobs_url,
+                    model,
+                    &job_id,
+                    last_trace_id.as_deref(),
+                    last_progress.as_deref(),
+                    error_code,
+                );
+                log::warn!(target: "agentero::layout::hosted", "{err}");
+                return Err(err);
             }
             _ => progress(&state, extracted, total),
         }
     };
 
     // 3) Download the JSONL result; each line carries page results.
+    // Never include the signed `jsonUrl` in logs or errors.
     progress("downloading", None, None);
     let result_response = super::queue::get(
         || client.get(&json_url),
         cancel,
         "Paddle result download failed",
     )
-    .await?;
+    .await
+    .map_err(|e| {
+        let err = with_paddle_context(
+            e,
+            &jobs_url,
+            model,
+            Some(&job_id),
+            last_trace_id.as_deref(),
+            last_progress.as_deref(),
+        );
+        log::warn!(target: "agentero::layout::hosted", "{err}");
+        err
+    })?;
     let result_status = result_response.status();
-    let result_text = result_response
-        .text()
-        .await
-        .map_err(|e| super::reqwest_error("Paddle result read failed", e))?;
+    let result_text = result_response.text().await.map_err(|e| {
+        let err = super::reqwest_error("Paddle result read failed", e);
+        let err = with_paddle_context(
+            err,
+            &jobs_url,
+            model,
+            Some(&job_id),
+            last_trace_id.as_deref(),
+            last_progress.as_deref(),
+        );
+        log::warn!(target: "agentero::layout::hosted", "{err}");
+        err
+    })?;
     if !result_status.is_success() {
-        let msg = format!("Paddle result download failed (HTTP {result_status})");
+        let msg = format_paddle_error(
+            &format!("Paddle result download failed (HTTP {result_status})"),
+            &jobs_url,
+            model,
+            Some(&job_id),
+            last_trace_id.as_deref(),
+            last_progress.as_deref(),
+        );
+        log::warn!(target: "agentero::layout::hosted", "{msg}");
         return Err(if super::is_failover_http_status(result_status) {
             super::provider_unavailable(msg)
         } else {
@@ -452,6 +730,7 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
         ..
     } = ctx;
 
+    let model = resolve_layout_model(credentials.model.as_deref());
     let request_id = args.request_id.clone();
     let emit_progress = move |phase: &str, extracted: Option<u64>, total: Option<u64>| {
         emit_cloud_progress(&app, phase, extracted, total, request_id.clone());
@@ -462,7 +741,7 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
         pdf_bytes,
         file_name,
         "application/pdf",
-        CLOUD_MODEL,
+        model,
         PaddleJobPurpose::Layout,
         &emit_progress,
         &|| false,
@@ -529,7 +808,7 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
     let unknown = dim_sources.iter().filter(|s| **s == "none").count();
     log::info!(
         target: "agentero::layout::hosted",
-        "cloud result: pages={} rendered_size_known={} unknown={}{}",
+        "cloud result: model={model} pages={} rendered_size_known={} unknown={}{}",
         pages.len(),
         pages.len() - unknown,
         unknown,
@@ -560,14 +839,15 @@ async fn probe(
     let client = http::client(Duration::from_secs(30))?;
     // Probe with the same payload the real layout analysis sends, so a green
     // probe also validates that preset against the service.
-    let job_id = submit_job(
+    let model = resolve_layout_model(credentials.model.as_deref());
+    let (job_id, _trace_id) = submit_job(
         &client,
         &jobs_url,
         &auth,
         image_bytes,
         "probe.jpg".to_string(),
         "image/jpeg",
-        CLOUD_MODEL,
+        model,
         PaddleJobPurpose::Layout,
     )
     .await?;
@@ -663,6 +943,72 @@ mod tests {
         assert_eq!(
             PaddleJobPurpose::BodyParse.optional_payload(),
             body_parse_optional_payload()
+        );
+    }
+
+    #[test]
+    fn resolve_layout_model_honors_configured_value_and_defaults() {
+        assert_eq!(resolve_layout_model(None), CLOUD_MODEL);
+        assert_eq!(resolve_layout_model(Some("   ")), CLOUD_MODEL);
+        assert_eq!(
+            resolve_layout_model(Some("  PaddleOCR-VL-1.8 ")),
+            "PaddleOCR-VL-1.8"
+        );
+        assert_eq!(
+            resolve_layout_model(Some("PaddleOCR-VL-1.6")),
+            "PaddleOCR-VL-1.6"
+        );
+    }
+
+    #[test]
+    fn classify_paddle_job_failure_includes_diagnostics_and_preserves_code() {
+        let transient = classify_paddle_job_failure(
+            "OCR服务请求失败，状态码 500",
+            CLOUD_JOBS_URL,
+            "PaddleOCR-VL-1.8",
+            "130540926587211776",
+            Some("c469c23a-f50f-468f-9900-6ba707af16c5"),
+            Some("0/20"),
+            Some(&json!(0)),
+        );
+        assert_eq!(
+            transient.code(),
+            super::super::LAYOUT_PROVIDER_UNAVAILABLE_CODE
+        );
+        let msg = transient.to_string();
+        assert!(msg.starts_with("Paddle job failed: OCR服务请求失败，状态码 500 ("));
+        assert!(msg.contains("endpoint=https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"));
+        assert!(msg.contains("model=PaddleOCR-VL-1.8"));
+        assert!(msg.contains("jobId=130540926587211776"));
+        assert!(msg.contains("traceId=c469c23a-f50f-468f-9900-6ba707af16c5"));
+        assert!(msg.contains("progress=0/20"));
+        assert!(!msg.contains("errorCode=0"));
+
+        let permanent = classify_paddle_job_failure(
+            "invalid file",
+            CLOUD_JOBS_URL,
+            "PP-StructureV3",
+            "42",
+            None,
+            None,
+            Some(&json!(10007)),
+        );
+        assert_ne!(
+            permanent.code(),
+            super::super::LAYOUT_PROVIDER_UNAVAILABLE_CODE
+        );
+        assert!(permanent.to_string().contains("errorCode=10007"));
+        assert_eq!(
+            extract_trace_id(&json!({"logId": "abc-123"})).as_deref(),
+            Some("abc-123")
+        );
+        assert_eq!(
+            extract_trace_id(&json!({"traceId": "t-1", "logId": "abc-123"})).as_deref(),
+            Some("t-1")
+        );
+        assert_eq!(
+            format_extract_progress(Some(3), Some(10)).as_deref(),
+            Some("3/10")
         );
     }
 }
