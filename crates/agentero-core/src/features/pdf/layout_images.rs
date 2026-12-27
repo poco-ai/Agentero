@@ -1,7 +1,8 @@
 //! Materialize per-category PNG crops for `source/layout-index.json` items
 //! under `{paper}/images/{figures,tables,algorithms,formulas}/<id>.png`.
 //!
-//! Files at the root of `{paper}/images/` (written by MinerU / LlamaParse for
+//! Files at the root of `{paper}/images/` and body-parse assets recorded in
+//! `source/.paper-md-assets.json` (written by Paddle / MinerU / LlamaParse for
 //! `PAPER.md`) are never modified or pruned here.
 
 use super::layout_region::{LayoutIndexItem, LayoutIndexSection, LAYOUT_INDEX_FILE};
@@ -14,6 +15,10 @@ use std::path::Path;
 /// Subdirectories under `{paper}/images/` owned by layout region extraction.
 pub const REGION_IMAGE_SUBDIRS: &[&str] = &["figures", "tables", "algorithms", "formulas"];
 
+/// Sidecar under `{paper}/source/` recording body-parse assets saved under
+/// `{paper}/images/` so layout rebuild pruning never removes them.
+pub const PAPER_MD_ASSETS_FILE: &str = ".paper-md-assets.json";
+
 /// Subdirectory name for one sidebar layout section.
 pub fn section_subdir(section: &str) -> Option<&'static str> {
     match section {
@@ -23,6 +28,94 @@ pub fn section_subdir(section: &str) -> Option<&'static str> {
         "formula" => Some("formulas"),
         _ => None,
     }
+}
+
+/// Map a parser or layout block label (Paddle, MinerU, LlamaParse, or layout
+/// sidecar vocabulary) to one of the four managed `images/` subdirectories.
+pub fn body_image_subdir_for_label(label: &str) -> Option<&'static str> {
+    let key = label.trim().to_ascii_lowercase();
+    let normalized = key.strip_suffix("_body").unwrap_or(&key);
+    match normalized {
+        "image" | "figure" | "fig" | "chart" | "picture" | "diagram" | "img" | "header_image"
+        | "footer_image" | "figure_image" | "seal" => Some("figures"),
+        "table" | "tab" => Some("tables"),
+        "algorithm" | "code" | "pseudocode" => Some("algorithms"),
+        "formula" | "display_formula" | "inline_formula" | "equation" | "interline_equation"
+        | "formula_number" => Some("formulas"),
+        _ => None,
+    }
+}
+
+/// Infer one of the four managed `images/` subdirectories from a structured
+/// parser filename (e.g. Paddle's `img_in_table_box_*.jpg`, MinerU's
+/// `page_0_table_0.jpg`, LlamaParse's `page_1_img_0.png`).
+///
+/// Returns `None` for opaque hashes, full-page screenshots (`page_1.jpg`), or
+/// unrecognized names so callers keep them at the root of `images/`.
+pub fn body_image_subdir_for_name(name: &str) -> Option<&'static str> {
+    let base = name.replace('\\', "/");
+    let file = base.rsplit('/').next().unwrap_or(&base);
+    let stem = match file.rsplit_once('.') {
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => file,
+    }
+    .to_ascii_lowercase();
+
+    // Paddle names cropped blocks `img_in_<label>_box_<x1>_<y1>_<x2>_<y2>`.
+    // Treat that marker as authoritative so an unknown box label does not fall
+    // through to the generic `img` token.
+    if let Some(pos) = stem.find("img_in_") {
+        let rest = &stem[pos + "img_in_".len()..];
+        if let Some(box_idx) = rest.find("_box") {
+            return body_image_subdir_for_label(&rest[..box_idx]);
+        }
+        return None;
+    }
+
+    let tokens: Vec<&str> = stem
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(|t| t.trim_end_matches(|c: char| c.is_ascii_digit()))
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if tokens.iter().any(|t| matches!(*t, "table" | "tables")) {
+        return Some("tables");
+    }
+    if tokens.iter().any(|t| {
+        matches!(
+            *t,
+            "algorithm" | "algorithms" | "pseudocode" | "alg" | "code"
+        )
+    }) {
+        return Some("algorithms");
+    }
+    if tokens.iter().any(|t| {
+        matches!(
+            *t,
+            "formula" | "formulas" | "equation" | "equations" | "eqn"
+        )
+    }) {
+        return Some("formulas");
+    }
+    if tokens.iter().any(|t| {
+        matches!(
+            *t,
+            "figure"
+                | "figures"
+                | "fig"
+                | "chart"
+                | "charts"
+                | "diagram"
+                | "plot"
+                | "image"
+                | "images"
+                | "img"
+        )
+    }) {
+        return Some("figures");
+    }
+    None
 }
 
 /// Sanitize a region identifier into a safe PNG file stem.
@@ -133,12 +226,29 @@ fn ensure_safe_subdir(paper_dir: &Path, rel: &str) -> Result<std::path::PathBuf,
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+fn load_protected_body_assets(paper_dir: &Path) -> HashSet<String> {
+    let manifest = paper_dir.join("source").join(PAPER_MD_ASSETS_FILE);
+    if fs::symlink_metadata(&manifest).is_ok_and(|m| m.is_symlink()) || !manifest.is_file() {
+        return HashSet::new();
+    }
+    let Ok(raw) = fs::read_to_string(&manifest) else {
+        return HashSet::new();
+    };
+    serde_json::from_str::<Vec<String>>(&raw)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|rel| rel.starts_with("images/"))
+        .collect()
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn prune_stale_images(paper_dir: &Path, keep: &HashSet<String>) -> usize {
     let mut pruned = 0usize;
     let images_root = paper_dir.join("images");
     if fs::symlink_metadata(&images_root).is_ok_and(|m| m.is_symlink()) || !images_root.is_dir() {
         return 0;
     }
+    let protected = load_protected_body_assets(paper_dir);
     for subdir in REGION_IMAGE_SUBDIRS {
         let dir = images_root.join(subdir);
         if fs::symlink_metadata(&dir).is_ok_and(|m| m.is_symlink()) || !dir.is_dir() {
@@ -159,7 +269,7 @@ fn prune_stale_images(paper_dir: &Path, keep: &HashSet<String>) -> usize {
                 continue;
             }
             let rel = format!("images/{subdir}/{name}");
-            if !keep.contains(&rel) && fs::remove_file(&path).is_ok() {
+            if !keep.contains(&rel) && !protected.contains(&rel) && fs::remove_file(&path).is_ok() {
                 pruned += 1;
             }
         }
@@ -553,5 +663,81 @@ mod tests {
             saved["source"]["generatedAt"].as_str(),
             Some("2026-12-25T00:00:00.000Z")
         );
+    }
+
+    #[test]
+    fn classifies_body_image_labels_and_names() {
+        for (label, expected) in [
+            ("image", Some("figures")),
+            ("chart", Some("figures")),
+            ("figure", Some("figures")),
+            ("header_image", Some("figures")),
+            ("footer_image", Some("figures")),
+            ("seal", Some("figures")),
+            ("table", Some("tables")),
+            ("table_body", Some("tables")),
+            ("algorithm", Some("algorithms")),
+            ("code", Some("algorithms")),
+            ("formula", Some("formulas")),
+            ("display_formula", Some("formulas")),
+            ("interline_equation", Some("formulas")),
+            ("layout", None),
+            ("embedded", None),
+            ("screenshot", None),
+            ("text", None),
+        ] {
+            assert_eq!(body_image_subdir_for_label(label), expected, "{label}");
+        }
+
+        for (name, expected) in [
+            ("imgs/img_in_image_box_10_20_30_40.jpg", Some("figures")),
+            ("imgs/img_in_chart_box_10_20_30_40.jpg", Some("figures")),
+            ("imgs/img_in_table_box_10_20_30_40.jpg", Some("tables")),
+            ("imgs/img_in_formula_box_10_20_30_40.jpg", Some("formulas")),
+            (
+                "imgs/img_in_display_formula_box_1_2_3_4.png",
+                Some("formulas"),
+            ),
+            (
+                "imgs/img_in_algorithm_box_10_20_30_40.jpg",
+                Some("algorithms"),
+            ),
+            ("imgs/img_in_unknown_box_10_20_30_40.jpg", None),
+            ("page_0_table_0.jpg", Some("tables")),
+            ("page_0_image_0.jpg", Some("figures")),
+            ("page_0_chart_0.jpg", Some("figures")),
+            ("page_0_equation_0.jpg", Some("formulas")),
+            ("page_0_code_0.jpg", Some("algorithms")),
+            ("page_1_table_img_0.png", Some("tables")),
+            ("page_1_img_0.png", Some("figures")),
+            ("img1.png", Some("figures")),
+            ("figure-1.jpg", Some("figures")),
+            ("page_1.jpg", None),
+            ("a3f9c12b8d4e.jpg", None),
+            ("encoder.png", None),
+            ("tablet_notes.png", None),
+        ] {
+            assert_eq!(body_image_subdir_for_name(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn preserves_manifest_body_assets_during_layout_prune() {
+        let dir = tempfile::tempdir().unwrap();
+        let paper = dir.path();
+        fs::create_dir_all(paper.join("source")).unwrap();
+        fs::create_dir_all(paper.join("images/tables")).unwrap();
+        fs::write(paper.join("images/tables/body-table.png"), b"body-table").unwrap();
+        fs::write(paper.join("images/tables/stale.png"), b"stale-crop").unwrap();
+        fs::write(
+            paper.join("source").join(PAPER_MD_ASSETS_FILE),
+            serde_json::to_string(&["images/tables/body-table.png"]).unwrap(),
+        )
+        .unwrap();
+
+        let pruned = prune_stale_images(paper, &HashSet::new());
+        assert_eq!(pruned, 1);
+        assert!(paper.join("images/tables/body-table.png").is_file());
+        assert!(!paper.join("images/tables/stale.png").exists());
     }
 }
