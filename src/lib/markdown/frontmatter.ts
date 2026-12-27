@@ -106,10 +106,24 @@ function stripInlineComment(raw: string): string {
 	let inDouble = false;
 	for (let i = 0; i < raw.length; i++) {
 		const ch = raw[i];
-		if (ch === "'" && !inDouble) inSingle = !inSingle;
-		else if (ch === '"' && !inSingle) {
-			if (i === 0 || raw[i - 1] !== "\\") inDouble = !inDouble;
-		} else if (ch === "#" && !inSingle && !inDouble) {
+		if (inSingle) {
+			if (ch === "'") {
+				if (raw[i + 1] === "'") i += 1;
+				else inSingle = false;
+			}
+			continue;
+		}
+		if (inDouble) {
+			if (ch === "\\") i += 1;
+			else if (ch === '"') inDouble = false;
+			continue;
+		}
+		const prev = i === 0 ? "" : raw[i - 1];
+		const atStart =
+			i === 0 || prev === " " || prev === "\t" || prev === "[" || prev === ",";
+		if (ch === "'" && atStart) inSingle = true;
+		else if (ch === '"' && atStart) inDouble = true;
+		else if (ch === "#" && (i === 0 || prev === " " || prev === "\t")) {
 			return raw.slice(0, i).trimEnd();
 		}
 	}
@@ -167,17 +181,27 @@ function parseInlineList(raw: string): string[] | null {
 	let inDouble = false;
 	for (let i = 0; i < inner.length; i++) {
 		const ch = inner[i];
-		if (ch === "'" && !inDouble) {
-			inSingle = !inSingle;
+		if (inSingle) {
+			current += ch;
+			if (ch === "'") {
+				if (inner[i + 1] === "'") current += inner[++i];
+				else inSingle = false;
+			}
+			continue;
+		}
+		if (inDouble) {
+			current += ch;
+			if (ch === "\\" && i + 1 < inner.length) current += inner[++i];
+			else if (ch === '"') inDouble = false;
+			continue;
+		}
+		if ((ch === "'" || ch === '"') && current.trim() === "") {
+			if (ch === "'") inSingle = true;
+			else inDouble = true;
 			current += ch;
 			continue;
 		}
-		if (ch === '"' && !inSingle) {
-			if (i === 0 || inner[i - 1] !== "\\") inDouble = !inDouble;
-			current += ch;
-			continue;
-		}
-		if (ch === "," && !inSingle && !inDouble) {
+		if (ch === ",") {
 			const item = unquoteYamlScalar(current);
 			if (item) items.push(item);
 			current = "";
