@@ -1,7 +1,6 @@
 /**
  * Anchors Quick Chat and the sidebar send to the host context resolver.
- * The host writes the minimum evidence and decides whether this session may
- * expand it. These surfaces no longer paste paper paths or quotes into the prompt.
+ * Attachments describe the material relevant to this question.
  */
 import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
 import { isVaultSelection } from "@/lib/agent/selection-source-kind";
@@ -32,7 +31,6 @@ export type ContextRequest = {
 	surface: ContextSurface;
 	question: string;
 	anchors: ContextAnchor[];
-	mode?: "read_only";
 };
 
 /** The Host clips a quote to this many characters (`PROMPT_QUOTE_CHARS`). */
@@ -94,7 +92,6 @@ export function textAskContextRequest(
 	return {
 		surface: "quick_chat",
 		question: "",
-		mode: "read_only",
 		anchors: [
 			{
 				kind: "selection",
@@ -139,7 +136,6 @@ export function sidebarContextRequest(input: {
 	return {
 		surface: "sidebar",
 		question: "",
-		mode: "read_only",
 		anchors,
 	};
 }

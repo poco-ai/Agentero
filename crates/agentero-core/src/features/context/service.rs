@@ -88,7 +88,6 @@ fn vault_with_paper() -> (tempfile::TempDir, ContextGrant, PaperRecord) {
         schema_version: GRANT_SCHEMA_VERSION,
         session_id: "s".into(),
         vault_path: dir.path().display().to_string(),
-        fingerprint: "fp".into(),
         allowed: vec![AllowedSource {
             kind: AllowedSourceKind::Paper,
             path: "papers/attention".into(),
@@ -96,7 +95,6 @@ fn vault_with_paper() -> (tempfile::TempDir, ContextGrant, PaperRecord) {
             title: Some(stored.title.clone()),
         }],
         budget: ContextBudget::default(),
-        mode: ContextMode::ReadOnly,
     };
 
     (dir, grant, stored)
@@ -107,7 +105,6 @@ fn grant_at(dir: &std::path::Path, rel: &str, kind: AllowedSourceKind) -> Contex
         schema_version: GRANT_SCHEMA_VERSION,
         session_id: "s".into(),
         vault_path: dir.display().to_string(),
-        fingerprint: "fp".into(),
         allowed: vec![AllowedSource {
             kind,
             path: rel.into(),
@@ -115,7 +112,6 @@ fn grant_at(dir: &std::path::Path, rel: &str, kind: AllowedSourceKind) -> Contex
             title: None,
         }],
         budget: ContextBudget::default(),
-        mode: ContextMode::ReadOnly,
     }
 }
 fn read(grant: &ContextGrant, args: Value) -> Value {

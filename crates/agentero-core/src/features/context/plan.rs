@@ -1,13 +1,11 @@
 //! Turn a request plus catalog facts into a [`ContextPlan`] and a prompt block.
 
 use super::types::*;
-use super::TOOL_PROFILE;
 use crate::error::AppError;
 use crate::features::evidence;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
 use crate::fs::{normalize_rel, sanitize_vault_rel};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// Catalog facts the resolver needs. The prompt does not receive the abstract.
@@ -50,7 +48,7 @@ pub fn resolve_in_vault(
             facts.push(fact);
         }
     }
-    Ok(plan_from_facts(request, &facts, expansion))
+    Ok(plan_from_facts(&facts, expansion))
 }
 
 /// Anchors kept when the catalog cannot be opened. The quote and path still
@@ -82,11 +80,7 @@ pub fn facts_from_anchors(anchors: &[ContextAnchor]) -> Vec<AnchorFacts> {
 }
 
 /// Pure planner. Tests build [`AnchorFacts`] without a catalog.
-pub fn plan_from_facts(
-    request: &ContextRequest,
-    facts: &[AnchorFacts],
-    mut expansion: ContextExpansion,
-) -> ContextPlan {
+pub fn plan_from_facts(facts: &[AnchorFacts], mut expansion: ContextExpansion) -> ContextPlan {
     let mut allowed: Vec<AllowedSource> = Vec::new();
     let mut immediate = Vec::new();
     for fact in facts {
@@ -127,14 +121,11 @@ pub fn plan_from_facts(
         expansion = ContextExpansion::PromptOnly;
     }
     let budget = ContextBudget::default();
-    let fingerprint = fingerprint_of(&allowed, &budget, expansion);
     ContextPlan {
-        mode: request.mode,
         expansion,
         immediate,
         allowed,
         budget,
-        fingerprint,
     }
 }
 
@@ -203,43 +194,6 @@ fn nonempty(value: Option<&str>) -> Option<String> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
         .map(str::to_string)
-}
-
-fn fingerprint_of(
-    allowed: &[AllowedSource],
-    budget: &ContextBudget,
-    expansion: ContextExpansion,
-) -> String {
-    let mut allowed = allowed.to_vec();
-    allowed.sort_by(|left, right| {
-        (left.kind_key(), left.path.as_str()).cmp(&(right.kind_key(), right.path.as_str()))
-    });
-    let commands: Vec<&str> = evidence::SCOPED_OPERATIONS
-        .iter()
-        .map(|(_, cli)| *cli)
-        .collect();
-    let payload = serde_json::json!({
-        "profile": TOOL_PROFILE,
-        "commands": commands,
-        "expansion": expansion,
-        "allowed": allowed.iter().map(|source| serde_json::json!({
-            "kind": source.kind,
-            "path": source.path,
-        })).collect::<Vec<_>>(),
-        "budget": budget,
-    });
-    let bytes = serde_json::to_vec(&payload).unwrap_or_default();
-    hex::encode(Sha256::digest(bytes))
-}
-
-impl AllowedSource {
-    fn kind_key(&self) -> u8 {
-        match self.kind {
-            AllowedSourceKind::File => 0,
-            AllowedSourceKind::Paper => 1,
-            AllowedSourceKind::Directory => 2,
-        }
-    }
 }
 
 /// Prompt block inserted ahead of the user request. It names the paper and the
@@ -567,22 +521,9 @@ mod tests {
         }
     }
 
-    fn request() -> ContextRequest {
-        ContextRequest {
-            surface: ContextSurface::QuickChat,
-            question: "what does this mean?".into(),
-            anchors: vec![],
-            mode: ContextMode::ReadOnly,
-        }
-    }
-
     #[test]
     fn prompt_has_ref_title_page_and_quote_but_not_the_body() {
-        let plan = plan_from_facts(
-            &request(),
-            &[paper_fact("scaled dot-product")],
-            ContextExpansion::Cli,
-        );
+        let plan = plan_from_facts(&[paper_fact("scaled dot-product")], ContextExpansion::Cli);
         let block = render_prompt_block(&plan);
         assert!(block.contains("Paper ref: attention"));
         assert!(block.contains("Title: Attention Is All You Need"));
@@ -597,28 +538,8 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_ignores_the_quote_and_changes_with_the_grant() {
-        let first = plan_from_facts(&request(), &[paper_fact("one")], ContextExpansion::Cli);
-        let same = plan_from_facts(&request(), &[paper_fact("two")], ContextExpansion::Cli);
-        assert_eq!(first.fingerprint, same.fingerprint);
-        let mut extra = paper_fact("one");
-        extra.paper = Some(PaperBrief {
-            id: "other".into(),
-            path: "papers/other".into(),
-            title: "Other".into(),
-        });
-        let wider = plan_from_facts(
-            &request(),
-            &[paper_fact("one"), extra],
-            ContextExpansion::Cli,
-        );
-        assert_ne!(first.fingerprint, wider.fingerprint);
-        let remote = plan_from_facts(
-            &request(),
-            &[paper_fact("one")],
-            ContextExpansion::PromptOnly,
-        );
-        assert_ne!(first.fingerprint, remote.fingerprint);
+    fn prompt_only_describes_available_evidence() {
+        let remote = plan_from_facts(&[paper_fact("one")], ContextExpansion::PromptOnly);
         let fallback = render_prompt_block(&remote);
         assert!(fallback.contains("Context expansion is unavailable"));
         assert!(!fallback.contains("context_search"));
@@ -637,7 +558,7 @@ mod tests {
             directory_path: None,
             citation_uri: None,
         };
-        let plan = plan_from_facts(&request(), &[quote_only], ContextExpansion::Cli);
+        let plan = plan_from_facts(&[quote_only], ContextExpansion::Cli);
         assert!(plan.allowed.is_empty());
         assert_eq!(plan.expansion, ContextExpansion::PromptOnly);
         assert!(render_prompt_block(&plan).contains("orphan quote"));
@@ -652,7 +573,7 @@ mod tests {
         let request = ContextRequest {
             surface: ContextSurface::Sidebar,
             question: String::new(),
-            mode: ContextMode::ReadOnly,
+
             anchors: vec![
                 ContextAnchor {
                     kind: ContextAnchorKind::Mention,

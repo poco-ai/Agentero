@@ -33,7 +33,7 @@ export function buildPdfAskPrompt(
 
 	const parts = [
 		"You are helping the user read a research paper PDF in Agentero.",
-		"The paper ref, title, page, and quoted passage are in the research context above this question. Do not assume you can read the rest of the paper unless that context says the context tools are available.",
+		"The paper ref, title, page, and quoted passage are in the research context above this question. Use available tools if more context is needed and flag any missing evidence.",
 	];
 	if (thread.anchor.visualKind === "formula") {
 		parts.push(
@@ -66,7 +66,6 @@ export function pdfAskContextRequest(thread: PdfAskThread): ContextRequest {
 	return {
 		surface: "quick_chat",
 		question: "",
-		mode: "read_only",
 		anchors: [
 			{
 				kind: "selection",

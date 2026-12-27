@@ -13,14 +13,6 @@ pub enum ContextSurface {
     Sidebar,
 }
 
-/// First phase is read-only. Write tools are not part of this grant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ContextMode {
-    #[default]
-    ReadOnly,
-}
-
 /// How an anchor entered the turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
 #[serde(rename_all = "snake_case")]
@@ -73,8 +65,6 @@ pub struct ContextRequest {
     pub question: String,
     #[serde(default)]
     pub anchors: Vec<ContextAnchor>,
-    #[serde(default)]
-    pub mode: ContextMode,
 }
 
 /// A paper folder, a vault directory, or a single vault file this turn may read.
@@ -169,19 +159,14 @@ pub struct ImmediateEvidence {
     pub citation_uri: Option<String>,
 }
 
-/// One turn's context: what goes in the prompt, what the tools may open, and
-/// the fingerprint that decides whether an ACP session may be resumed.
+/// Research material resolved for the current question.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextPlan {
-    pub mode: ContextMode,
     pub expansion: ContextExpansion,
     pub immediate: Vec<ImmediateEvidence>,
     pub allowed: Vec<AllowedSource>,
     pub budget: ContextBudget,
-    /// Stable hash of the tool profile, allowed sources, budget, and expansion.
-    /// A quote edit does not change it. A new source does.
-    pub fingerprint: String,
 }
 
 /// Read-only evidence grant kept in the hosting desktop process.
@@ -191,10 +176,8 @@ pub struct ContextGrant {
     pub schema_version: u32,
     pub session_id: String,
     pub vault_path: String,
-    pub fingerprint: String,
     pub allowed: Vec<AllowedSource>,
     pub budget: ContextBudget,
-    pub mode: ContextMode,
 }
 
 pub const GRANT_SCHEMA_VERSION: u32 = 1;

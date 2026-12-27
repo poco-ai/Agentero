@@ -58,7 +58,7 @@ it("turns sidebar selections and mentions into anchors without plaza paths", () 
 	]);
 });
 
-it("keeps web, plaza and chat evidence out of file access grants", () => {
+it("keeps web, plaza and chat evidence out of vault anchors", () => {
 	const selections = [
 		{
 			sourcePath: "https://example.org/paper",

@@ -3838,9 +3838,6 @@ export type ContextAnchor_Serialize = {
 	annotation?: number,
 };
 
-/**  First phase is read-only. Write tools are not part of this grant. */
-export type ContextMode = "read_only";
-
 /**  What the host knows before it resolves a turn. */
 export type ContextRequest = ContextRequest_Serialize | ContextRequest_Deserialize;
 
@@ -3849,7 +3846,6 @@ export type ContextRequest_Deserialize = {
 	surface: ContextSurface,
 	question?: string,
 	anchors?: ContextAnchor_Deserialize[],
-	mode?: ContextMode,
 };
 
 /**  What the host knows before it resolves a turn. */
@@ -3857,7 +3853,6 @@ export type ContextRequest_Serialize = {
 	surface: ContextSurface,
 	question: string,
 	anchors: ContextAnchor_Serialize[],
-	mode: ContextMode,
 };
 
 /**  Where the turn started. Quick Chat and the sidebar share one resolver. */

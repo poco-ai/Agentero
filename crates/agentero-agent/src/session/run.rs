@@ -15,7 +15,7 @@ use crate::acp::updates::{
     ToolUpdateState,
 };
 use crate::budget::ACP_TIMEOUT;
-use crate::context_turn::{insert_context_block, insert_resume_transcript, prepare_context};
+use crate::context_turn::{insert_context_block, prepare_context};
 use crate::hosted_turn::{HostedTurn, TurnLease};
 use crate::models::{
     AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent,
@@ -93,8 +93,7 @@ pub struct RunOnceParams {
     pub warm_pool: Option<Arc<AgentWarmPool>>,
     /// Vault anchors for this turn. Empty means the historical prompt path.
     pub context: Option<agentero_core::features::context::ContextRequest>,
-    /// Earlier chat turns. Used only when the context fingerprint refuses to
-    /// resume `resume_session_id`, so the new session still sees the conversation.
+    /// Earlier chat turns available if the provider cannot continue the session.
     pub resume_transcript: Option<String>,
 }
 
@@ -230,11 +229,10 @@ struct RunTurnPrep {
     prompt_images: Vec<PromptImage>,
     cwd: PathBuf,
     mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
-    /// Provider session to continue after the context fingerprint check.
+    /// Provider session to continue.
     resume_session_id: Option<String>,
-    context_fingerprint: Option<String>,
+    prompt_only: bool,
     prefetched_sources: Vec<String>,
-    context_vault: Option<PathBuf>,
     skip_warm_pool: bool,
     turn: Option<Arc<TurnLease>>,
     turn_cli_dir: Option<PathBuf>,
@@ -399,23 +397,16 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         params.is_acp_command,
     );
     let mut prepared = if params.is_acp_command {
-        prepare_context(
-            &params.session_id,
-            None,
-            None,
-            None,
-            params.resume_session_id.clone(),
-        )
+        prepare_context(&params.session_id, None, None, None)
     } else {
         prepare_context(
             &params.session_id,
             params.vault_path.as_deref(),
             cli.as_deref(),
             params.context.as_ref(),
-            params.resume_session_id.clone(),
         )
     };
-    let resumed_chat_fallback = prepared.resume_session_id.is_some()
+    let resumed_chat_fallback = params.resume_session_id.is_some()
         && !params.is_acp_command
         && static_system_prompt.is_some()
         && matches!(params.workflow.as_deref(), None | Some("free" | "qa"));
@@ -482,15 +473,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     } else {
         None
     };
-    let effective_resume_transcript =
-        if params.resume_session_id.is_some() && prepared.resume_session_id.is_none() {
-            params
-                .resume_transcript
-                .as_deref()
-                .filter(|text| !text.trim().is_empty())
-        } else {
-            None
-        };
     let fallback_user_prompt = if resumed_chat_fallback {
         let mut ctx_parts = Vec::new();
         if !prepared.block.trim().is_empty() {
@@ -529,9 +511,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             prompt = insert_context_block(&prompt, inst);
         }
         prompt = insert_context_block(&prompt, &prepared.block);
-        if let Some(transcript) = effective_resume_transcript {
-            prompt = insert_resume_transcript(&prompt, transcript);
-        }
         prompt
     };
     let slim_user_prompt = if params.is_acp_command || static_system_prompt.is_none() {
@@ -541,7 +520,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             &activated_user_prompt,
             params.target.as_deref(),
             &prepared.block,
-            effective_resume_transcript,
+            None,
             &skill_instructions,
             turn_footer.as_deref(),
         )
@@ -558,12 +537,11 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         prompt_images,
         cwd,
         mcp_servers,
-        resume_session_id: prepared.resume_session_id,
-        context_fingerprint: prepared.fingerprint,
+        resume_session_id: params.resume_session_id.clone(),
+        prompt_only: prepared.prompt_only,
         prefetched_sources: prepared.prefetched_sources,
         turn,
         turn_cli_dir,
-        context_vault: prepared.vault,
         skip_warm_pool: prepared.skip_warm_pool,
     })
 }
@@ -593,9 +571,8 @@ pub(crate) struct RunOnceContext {
     tools: Arc<Mutex<ToolUpdateState>>,
     /// Terminal capability: headless command execution on behalf of the agent.
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
-    context_fingerprint: Option<String>,
+    prompt_only: bool,
     prefetched_sources: Vec<String>,
-    context_vault: Option<PathBuf>,
     turn: Option<Arc<HostedTurn>>,
     workflow: String,
     vault_path: Option<String>,
@@ -867,9 +844,8 @@ impl RunOnceContext {
             stop_reason: Arc::new(Mutex::new(None)),
             tools: Arc::new(Mutex::new(ToolUpdateState::default())),
             terminals: acp_terminals(Some(cwd)),
-            context_fingerprint: None,
+            prompt_only: false,
             prefetched_sources: Vec::new(),
-            context_vault: None,
             turn: None,
             workflow: params
                 .workflow
@@ -893,10 +869,9 @@ impl RunOnceContext {
     }
 
     fn bind_context(&mut self, prep: &RunTurnPrep) {
-        self.context_fingerprint = prep.context_fingerprint.clone();
+        self.prompt_only = prep.prompt_only;
         self.prefetched_sources = prep.prefetched_sources.clone();
         self.turn = prep.turn.as_ref().map(|lease| lease.0.clone());
-        self.context_vault = prep.context_vault.clone();
         if prep.resume_session_id.is_none() {
             self.live_stream.store(true, Ordering::SeqCst);
         }
@@ -1650,18 +1625,6 @@ impl RunOnceContext {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default();
-        if let (Some(vault), Some(fingerprint)) = (
-            self.context_vault.as_deref(),
-            self.context_fingerprint.as_deref(),
-        ) {
-            if let Err(error) = agentero_core::features::context::remember_session_fingerprint(
-                vault,
-                &acp_session_id.to_string(),
-                fingerprint,
-            ) {
-                log::warn!(target: "agentero::agent", "remember context fingerprint: {error}");
-            }
-        }
         let telemetry = self
             .telemetry
             .lock()
@@ -1677,8 +1640,7 @@ impl RunOnceContext {
             } else {
                 Some(reasoning)
             },
-            prompt_only: self.context_fingerprint.is_some()
-                && self.turn.as_ref().is_none_or(|turn| turn.grant.is_none()),
+            prompt_only: self.prompt_only,
             sources: self.prefetched_sources.clone(),
             artifacts: Vec::new(),
             changed_files: Vec::new(),
@@ -2084,11 +2046,7 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
 
     // Phase 1.5 — pooled warm connection: skip spawn → initialize →
     // session/new entirely when a healthy slot matches this run.
-    if reuse_warm_pool(
-        prep.skip_warm_pool,
-        params.resume_session_id.as_deref(),
-        prep.resume_session_id.as_deref(),
-    ) {
+    if !prep.skip_warm_pool {
         if let Some(pool) = params.warm_pool.clone() {
             // Pi only reads its project-trust decision while starting up; a
             // slot created under another decision must not serve this turn.
@@ -2223,17 +2181,6 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
     }
 }
 
-pub(crate) fn reuse_warm_pool(
-    skip_warm_pool: bool,
-    requested_resume: Option<&str>,
-    granted_resume: Option<&str>,
-) -> bool {
-    if skip_warm_pool {
-        return false;
-    }
-    !(requested_resume.is_some() && granted_resume.is_none())
-}
-
 pub fn new_ids() -> (String, String) {
     (Uuid::new_v4().to_string(), Uuid::new_v4().to_string())
 }
@@ -2242,14 +2189,6 @@ pub fn new_ids() -> (String, String) {
 mod cancelled_payload_tests {
     use crate::acp::client::cancelled_payload;
     use std::sync::{Arc, Mutex};
-
-    #[test]
-    fn refused_resume_does_not_reuse_the_warm_socket() {
-        assert!(!super::reuse_warm_pool(false, Some("old"), None));
-        assert!(!super::reuse_warm_pool(true, None, None));
-        assert!(super::reuse_warm_pool(false, Some("same"), Some("same")));
-        assert!(super::reuse_warm_pool(false, None, None));
-    }
 
     #[test]
     fn undelivered_prompt_is_retryable() {
