@@ -30,6 +30,8 @@ pub fn available(op: &Operation) -> Vec<String> {
         "paper render" => fields.push("output".into()),
         "paper export" => fields.push("path".into()),
         "search" | "paper regions" if crate::commands::desktop::turn_token().is_some() => {
+            // HostedTurn replaces individual search revisions with turn references.
+            fields.retain(|name| name != "revision");
             fields.push("read_ref".into());
         }
         "read" if crate::commands::desktop::turn_token().is_some() => {

@@ -42,7 +42,7 @@ agentero paper get papers/demo --json --fields path,state,revision,assets.pdf
 
 ## 选择输出格式
 
-终端和桌面 Agent 的 `read`、`search`、`paper list/get/update/regions/relations/render` 和 `annotation list` 默认返回简洁文本。其他托管命令仍默认返回 JSON。依赖旧版托管默认格式的脚本请加 `--json`，或设置 `AGENTERO_OUTPUT=json`。显式的 `--text` 和 `--plain` 优先于环境设置。`--fields` 单独使用会选择 JSON，脚本建议同时写明 `--json`。
+终端和桌面 Agent 的 `read`、`search`、`paper list/get/update/regions/relations/render` 和 `annotation list` 默认返回简洁文本。其他托管命令仍默认返回 JSON。依赖旧版托管默认格式的脚本请加 `--json`，或设置 `AGENTERO_OUTPUT=json`。显式的 `--text` 和 `--plain` 优先于环境设置。`--fields` 用于 JSON 输出，单独使用会选择 JSON，与 `--text` 或 `--plain` 混用会在执行前报错。脚本建议同时写明 `--json`。
 
 桌面 Agent 使用本轮提供的完整前缀（含 `--hosted`）替换下列示例里的 `agentero`。托管调用不会在终端询问，写入仍由桌面审批。独立脚本可用 `--no-input` 禁止交互，用 `--quiet` 关闭进度信息。
 

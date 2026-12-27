@@ -154,9 +154,11 @@ fn main() -> ExitCode {
     let has = |flag: &str| {
         argv.iter()
             .take_while(|a| a.as_os_str() != "--")
-            .any(|a| a == flag)
+            .filter_map(|a| a.to_str())
+            .any(|a| a.split('=').next() == Some(flag))
     };
-    let json_mode = has("--json") || (!has("--text") && !has("--plain") && env_prefers_json());
+    let json_mode = has("--json")
+        || (!has("--text") && !has("--plain") && (has("--fields") || env_prefers_json()));
     if let Some((route, cmd)) = help_target(&argv) {
         if has("--json") {
             return display_help(interface::json_help(&route.join(" "), has("--full")), true);
@@ -215,6 +217,14 @@ fn main() -> ExitCode {
     }
     let desktop_turn = commands::desktop::turn_token().is_some();
     let plain = m.try_get_one::<bool>("plain").ok().flatten() == Some(&true);
+    // clap checks conflicts per subcommand. Global flags on opposite sides
+    // of a subcommand are only available together on the final matches.
+    if (explicit_text || plain) && (explicit_json || m.contains_id("fields")) {
+        return fail(
+            CliError::usage("--json and --fields cannot be combined with --text or --plain"),
+            explicit_json,
+        );
+    }
     let json = explicit_json
         || (!explicit_text
             && !plain
@@ -278,8 +288,13 @@ fn main() -> ExitCode {
     agentero_core::cancel::install_cancel_probe(move |id| {
         id == CLI_TASK_ID && probe.load(Ordering::Acquire)
     });
-    let source = args["source"].as_str().map(str::to_owned);
-    let (interrupted,result)=runtime.block_on(async {
+    let source = m.try_get_one::<String>("source").ok().flatten();
+    let part = m
+        .try_get_one::<String>("part")
+        .ok()
+        .flatten()
+        .map(String::as_str);
+    let (interrupted,mut result)=runtime.block_on(async {
         let work=dispatch::run(op,args,&g);
         tokio::pin!(work);
         if path == "mcp serve" { return (false, Some(work.await)); }
@@ -293,6 +308,12 @@ fn main() -> ExitCode {
             }
         }
     });
+    // Only the normal text renderer needs the private change list.
+    if (json || interrupted) && path == "paper update" {
+        if let Some(Ok(serde_json::Value::Object(receipt))) = &mut result {
+            receipt.remove("_changed_fields");
+        }
+    }
     if interrupted {
         let details = match result {
             Some(Ok(receipt)) => json!({"completed":receipt}),
@@ -333,15 +354,20 @@ fn main() -> ExitCode {
                 Err(e) => fail(e.into(), json),
             }
         }
-        Err(e) => fail_command(e, json, source.as_deref()),
+        Err(e) => fail_command(e, json, source.map(String::as_str), part),
     }
 }
 
 fn fail(e: CliError, json_mode: bool) -> ExitCode {
-    fail_command(e, json_mode, None)
+    fail_command(e, json_mode, None, None)
 }
 
-fn fail_command(e: CliError, json_mode: bool, source: Option<&str>) -> ExitCode {
+fn fail_command(
+    e: CliError,
+    json_mode: bool,
+    source: Option<&str>,
+    part: Option<&str>,
+) -> ExitCode {
     let exit = e.exit_code();
     let hint = match e.code.as_str() {
         "paper_ambiguous" | "ambiguous" if !json_mode => {
@@ -388,7 +414,7 @@ fn fail_command(e: CliError, json_mode: bool, source: Option<&str>) -> ExitCode 
         eprintln!("{}", json!({"error":error}))
     } else {
         eprintln!("{} ({})", e.message, e.code);
-        if output::show_candidates(&e.details, source) {
+        if output::show_candidates(&e.details, source, part) {
             return ExitCode::from(exit as u8);
         }
         if !hint.is_empty() {

@@ -30,7 +30,7 @@ fn position(locator: &Value) -> String {
     parts.join(" · ")
 }
 
-pub fn show_candidates(details: &Value, source: Option<&str>) -> bool {
+pub fn show_candidates(details: &Value, source: Option<&str>, part: Option<&str>) -> bool {
     let Some(rows) = details["candidates"]
         .as_array()
         .filter(|rows| !rows.is_empty())
@@ -56,7 +56,11 @@ pub fn show_candidates(details: &Value, source: Option<&str>) -> bool {
                 .all(|c| c.is_alphanumeric() || "/._-".contains(c))
                 && path != "-"
             {
-                first.get_or_insert_with(|| format!("{prefix} read {path} {lines}"));
+                let part = part
+                    .filter(|part| *part != "auto")
+                    .map(|s| format!(" --part {s}"))
+                    .unwrap_or_default();
+                first.get_or_insert_with(|| format!("{prefix} read {path}{part} {lines}"));
             } else {
                 label.push_str(&format!(" · {lines}"));
             }
@@ -90,11 +94,6 @@ pub fn print(
     let lines = data.as_object_mut().and_then(|obj| obj.remove("lines"));
     let mut stdout = io::stdout().lock();
     if json_mode {
-        if path == "paper update" {
-            if let Some(obj) = data.as_object_mut() {
-                obj.remove("_changed_fields");
-            }
-        }
         return writeln!(stdout, "{data}");
     }
     if let Some(cursor) = data["next_cursor"].as_str() {
