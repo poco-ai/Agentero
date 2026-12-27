@@ -1,6 +1,6 @@
 ---
 name: vault-normalizer
-version: 6
+version: 7
 description: Normalize an existing research directory into an Agentero vault layout. Use when reorganizing files, papers, notes, PDFs, TeX sources, marks, assets, attachments, or legacy Zotero/Obsidian-style folders to match Agentero directory and catalog conventions.
 ---
 
@@ -57,7 +57,7 @@ agentero-vault/
 - Catalog identity is the Vault-relative paper folder path, e.g. `papers/nlp/transformers/1706.03762`, not just the leaf directory name.
 - Local PDFs for a paper should live at the paper folder root, not inside `source/`. Extra PDFs (supplement, slides, reviews) belong in `{paper}/attachments/`, not the paper root.
 - TeX, arXiv e-print contents, and original source archives belong in `{paper}/source/`. Do not put user extras there.
-- Layout-extracted region PNGs live under `{paper}/images/{figures,tables,algorithms,formulas}/` and body-parse images live at `{paper}/images/`; keep them in place rather than moving them into `assets/`.
+- Layout-extracted region PNGs and categorized body-parse images live under `{paper}/images/{figures,tables,algorithms,formulas}/` (unclassified body-parse images stay at `{paper}/images/`); keep them in place rather than moving them into `assets/`.
 - Supporting materials (code repos, datasets, extra PDFs) belong in `{paper}/attachments/`. Create that directory only when adding files; do not create empty `attachments/` folders. `attachments/` is not a paper-identity marker.
 - User notes about one paper belong in `{paper}/NOTES.md`.
 - For new organization, prefer `notes/` for concept notes and cross-paper notes, and `plans/` for research plans, TODOs, and drafts; do not force-move existing folders that already work for the user.
