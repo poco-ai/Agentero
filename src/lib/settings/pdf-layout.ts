@@ -111,12 +111,7 @@ export const LAYOUT_PROVIDER_DEFAULT_BASE_URLS: Partial<
 export const PROVIDER_MODEL_PRESETS: Partial<
 	Record<LayoutProviderId, readonly string[]>
 > = {
-	paddle: [
-		"PaddleOCR-VL-1.8",
-		"PaddleOCR-VL-1.6",
-		"PaddleOCR-VL-1.5",
-		"PP-StructureV3",
-	],
+	paddle: ["PaddleOCR-VL-1.8", "PaddleOCR-VL-1.6"],
 	llamaparse: ["cost_effective", "agentic", "agentic_plus", "fast"],
 	openaiCompatible: [
 		"PaddlePaddle/PaddleOCR-VL-1.5",
