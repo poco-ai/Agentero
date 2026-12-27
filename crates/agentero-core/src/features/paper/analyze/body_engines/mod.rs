@@ -69,6 +69,7 @@ pub fn refresh_parser_config(store: &AppSettingsStore) {
     engines::configure_parser(engines::ParserEngineConfig {
         auto_failover: store.body_auto_failover(),
         backend: store.parser_backend(),
+        layout_backend: store.layout_backend(),
         credentials: parser_credentials(store),
     });
 }
@@ -173,6 +174,7 @@ mod tests {
             backend: "mineru".to_string(),
             auto_failover: false,
             credentials: HashMap::from([("mineru".to_string(), EngineCredentials::default())]),
+            ..Default::default()
         });
 
         let mut messages = Vec::new();

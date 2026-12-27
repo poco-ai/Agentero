@@ -11,7 +11,11 @@ use crate::features::paper::analyze::layout::hosted::llamaparse::{
     ImageRewrite, MAX_BODY_IMAGE_BYTES, MAX_BODY_IMAGE_ENTRY_BYTES,
 };
 use crate::features::paper::analyze::layout::hosted::paddle::{
-    run_paddle_ocr_job, PaddleJobPurpose,
+    resolve_body_model, run_paddle_ocr_job_shared, PaddleJobPurpose,
+};
+#[cfg(test)]
+use crate::features::paper::analyze::layout::hosted::paddle::{
+    run_paddle_ocr_job, DEFAULT_PADDLE_BODY_MODEL,
 };
 use crate::features::paper::analyze::parse::engines::{
     BodyParseCtx, BodyParseEngine, BodyParseOutcome,
@@ -26,11 +30,6 @@ use base64::Engine;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
-
-/// Markdown-producing model. `PP-StructureV3` is the layout-analysis model
-/// (it returns `layout_det_res` boxes for the figures panel); the VL models
-/// are the ones that emit `markdown.text`.
-pub(crate) const DEFAULT_PADDLE_BODY_MODEL: &str = "PaddleOCR-VL-1.8";
 
 const IMAGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Stop fetching figures after this long so a stalled CDN cannot hold up the text.
@@ -53,14 +52,8 @@ impl BodyParseEngine for PaddleBodyEngine {
             .and_then(|n| n.to_str())
             .unwrap_or("paper.pdf")
             .to_string();
-        let model = ctx
-            .credentials
-            .model
-            .as_deref()
-            .map(str::trim)
-            .filter(|m| !m.is_empty())
-            .unwrap_or(DEFAULT_PADDLE_BODY_MODEL);
-        let (jsonl, data_info) = run_paddle_ocr_job(
+        let model = resolve_body_model(ctx.credentials.model.as_deref());
+        let shared = run_paddle_ocr_job_shared(
             ctx.credentials.api_key.as_deref(),
             pdf_bytes,
             file_name,
@@ -71,7 +64,7 @@ impl BodyParseEngine for PaddleBodyEngine {
             &|| ctx.is_cancelled(),
         )
         .await?;
-        let (pages, hints) = parse_body(&jsonl, data_info.as_ref());
+        let (pages, hints) = parse_body(&shared.0, shared.1.as_ref());
         let (markdown, assets) = save_page_images(pages, &|| ctx.is_cancelled()).await?;
         if markdown.trim().is_empty() {
             return Err(AppError::message(format!(

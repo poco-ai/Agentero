@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 static BACKOFF: super::queue::Backoff = super::queue::Backoff::new();
 
+mod extract;
+
 /// Fixed AI Studio PaddleOCR jobs endpoint (not configurable).
 const CLOUD_JOBS_URL: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs";
 /// Default layout-analysis model when `credentials.model` is unset or empty.
@@ -27,6 +29,9 @@ const CLOUD_JOBS_URL: &str = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs
 /// into whole-figure boxes, whereas `PaddleOCR-VL-1.6` / `1.8` also return
 /// `layout_det_res.boxes` but tend to split multi-panel figures into sub-boxes.
 const CLOUD_MODEL: &str = "PP-StructureV3";
+/// Default body-parse model (shared with `body_engines::paddle` so layout and
+/// body agree on whether they target the same model for job deduplication).
+pub(crate) const DEFAULT_PADDLE_BODY_MODEL: &str = "PaddleOCR-VL-1.8";
 const CLOUD_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const CLOUD_JOB_DEADLINE: Duration = Duration::from_secs(600);
 const CLOUD_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
@@ -36,6 +41,46 @@ fn resolve_layout_model(model: Option<&str>) -> &str {
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .unwrap_or(CLOUD_MODEL)
+}
+
+pub(crate) fn resolve_body_model(model: Option<&str>) -> &str {
+    model
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .unwrap_or(DEFAULT_PADDLE_BODY_MODEL)
+}
+
+/// Share the `BodyParse` pipeline when both layout and body target Paddle with
+/// the same resolved model, so concurrent requests coalesce into a single job
+/// and subsequent runs hit Paddle's payload-scoped cache.
+fn select_layout_job_purpose(
+    layout_model: &str,
+    layout_backend: &str,
+    parser_backend: &str,
+    body_model: Option<&str>,
+) -> PaddleJobPurpose {
+    if layout_backend.eq_ignore_ascii_case("paddle")
+        && parser_backend.eq_ignore_ascii_case("paddle")
+        && layout_model == resolve_body_model(body_model)
+    {
+        PaddleJobPurpose::BodyParse
+    } else {
+        PaddleJobPurpose::Layout
+    }
+}
+
+fn layout_job_purpose(layout_model: &str) -> PaddleJobPurpose {
+    let config = crate::features::paper::analyze::parse::engines::current_parser_config();
+    let body_model = config
+        .credentials
+        .get("paddle")
+        .and_then(|c| c.model.as_deref());
+    select_layout_job_purpose(
+        layout_model,
+        &config.layout_backend,
+        &config.backend,
+        body_model,
+    )
 }
 
 fn extract_trace_id(value: &Value) -> Option<String> {
@@ -97,7 +142,14 @@ fn with_paddle_context(
     trace_id: Option<&str>,
     progress: Option<&str>,
 ) -> AppError {
-    let message = format_paddle_error(&error.to_string(), endpoint, model, job_id, trace_id, progress);
+    let message = format_paddle_error(
+        &error.to_string(),
+        endpoint,
+        model,
+        job_id,
+        trace_id,
+        progress,
+    );
     super::wrap_preserving_code(&error, message)
 }
 
@@ -448,7 +500,42 @@ fn resolve_cloud_target(api_key: Option<&str>) -> Result<(String, String), AppEr
 /// layout analysis disables the sub-pipelines it never reads (#1153). Returns
 /// the raw JSONL text plus the job-level `dataInfo` (rendered page sizes).
 #[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_paddle_ocr_job_shared(
+    api_key: Option<&str>,
+    file_bytes: Vec<u8>,
+    file_name: String,
+    mime: &str,
+    model: &str,
+    purpose: PaddleJobPurpose,
+    progress: super::ProgressFn<'_>,
+    cancel: super::CancelFn<'_>,
+) -> Result<std::sync::Arc<(String, Option<Value>)>, AppError> {
+    extract::run(
+        api_key, file_bytes, file_name, mime, model, purpose, progress, cancel,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn run_paddle_ocr_job(
+    api_key: Option<&str>,
+    file_bytes: Vec<u8>,
+    file_name: String,
+    mime: &str,
+    model: &str,
+    purpose: PaddleJobPurpose,
+    progress: super::ProgressFn<'_>,
+    cancel: super::CancelFn<'_>,
+) -> Result<(String, Option<Value>), AppError> {
+    let shared = run_paddle_ocr_job_shared(
+        api_key, file_bytes, file_name, mime, model, purpose, progress, cancel,
+    )
+    .await?;
+    Ok((*shared).clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_paddle_ocr_job_unshared(
     api_key: Option<&str>,
     file_bytes: Vec<u8>,
     file_name: String,
@@ -626,9 +713,7 @@ pub async fn run_paddle_ocr_job(
                     .get("errorMsg")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown error");
-                let error_code = data
-                    .get("errorCode")
-                    .or_else(|| poll_value.get("code"));
+                let error_code = data.get("errorCode").or_else(|| poll_value.get("code"));
                 let err = classify_paddle_job_failure(
                     msg,
                     &jobs_url,
@@ -731,22 +816,24 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
     } = ctx;
 
     let model = resolve_layout_model(credentials.model.as_deref());
+    let purpose = layout_job_purpose(model);
     let request_id = args.request_id.clone();
     let emit_progress = move |phase: &str, extracted: Option<u64>, total: Option<u64>| {
         emit_cloud_progress(&app, phase, extracted, total, request_id.clone());
     };
 
-    let (result_text, data_info) = run_paddle_ocr_job(
+    let shared = run_paddle_ocr_job_shared(
         credentials.api_key.as_deref(),
         pdf_bytes,
         file_name,
         "application/pdf",
         model,
-        PaddleJobPurpose::Layout,
+        purpose,
         &emit_progress,
         &|| false,
     )
     .await?;
+    let (result_text, data_info) = (shared.0.as_str(), shared.1.as_ref());
 
     let mut pages: Vec<LayoutRemotePageResult> = Vec::new();
     let mut dim_sources: Vec<&'static str> = Vec::new();
@@ -768,7 +855,7 @@ async fn analyze_pdf(ctx: LayoutAnalyzeContext) -> Result<LayoutRemoteAnalyzePdf
         let Some(results) = result.get("layoutParsingResults").and_then(Value::as_array) else {
             continue;
         };
-        let info = result.get("dataInfo").or(data_info.as_ref()).cloned();
+        let info = result.get("dataInfo").or(data_info).cloned();
         if rendered_pages.is_empty() {
             rendered_pages = parse_rendered_pages(info.as_ref());
         }
@@ -840,6 +927,7 @@ async fn probe(
     // Probe with the same payload the real layout analysis sends, so a green
     // probe also validates that preset against the service.
     let model = resolve_layout_model(credentials.model.as_deref());
+    let purpose = layout_job_purpose(model);
     let (job_id, _trace_id) = submit_job(
         &client,
         &jobs_url,
@@ -848,7 +936,7 @@ async fn probe(
         "probe.jpg".to_string(),
         "image/jpeg",
         model,
-        PaddleJobPurpose::Layout,
+        purpose,
     )
     .await?;
     Ok(LayoutRemoteProbeResult {
@@ -957,6 +1045,58 @@ mod tests {
         assert_eq!(
             resolve_layout_model(Some("PaddleOCR-VL-1.6")),
             "PaddleOCR-VL-1.6"
+        );
+    }
+
+    #[test]
+    fn layout_reuses_body_parse_only_when_both_use_same_paddle_model() {
+        assert_eq!(
+            select_layout_job_purpose(
+                "PaddleOCR-VL-1.8",
+                "paddle",
+                "paddle",
+                Some("PaddleOCR-VL-1.8")
+            ),
+            PaddleJobPurpose::BodyParse
+        );
+        assert_eq!(
+            select_layout_job_purpose("PaddleOCR-VL-1.8", "Paddle", "paddle", None),
+            PaddleJobPurpose::BodyParse
+        );
+        assert_eq!(
+            select_layout_job_purpose("PP-StructureV3", "paddle", "paddle", None),
+            PaddleJobPurpose::Layout
+        );
+        assert_eq!(
+            select_layout_job_purpose("PP-StructureV3", "paddle", "paddle", Some("PP-StructureV3")),
+            PaddleJobPurpose::BodyParse
+        );
+        assert_eq!(
+            select_layout_job_purpose(
+                "PaddleOCR-VL-1.8",
+                "mineru",
+                "paddle",
+                Some("PaddleOCR-VL-1.8")
+            ),
+            PaddleJobPurpose::Layout
+        );
+        assert_eq!(
+            select_layout_job_purpose(
+                "PaddleOCR-VL-1.8",
+                "paddle",
+                "mineru",
+                Some("PaddleOCR-VL-1.8")
+            ),
+            PaddleJobPurpose::Layout
+        );
+        assert_eq!(
+            select_layout_job_purpose(
+                "PaddleOCR-VL-1.6",
+                "paddle",
+                "paddle",
+                Some("PaddleOCR-VL-1.8")
+            ),
+            PaddleJobPurpose::Layout
         );
     }
 

@@ -127,6 +127,10 @@ pub fn provider_for_backend(backend: &str) -> Option<&'static str> {
 pub struct ParserEngineConfig {
     pub auto_failover: bool,
     pub backend: String,
+    /// Selected layout backend (`local` | `paddle` | `mineru` | `llamaparse`),
+    /// used so Paddle layout analysis can coalesce onto a shared `BodyParse`
+    /// job when both paths run Paddle with the same model.
+    pub layout_backend: String,
     pub credentials: HashMap<String, EngineCredentials>,
 }
 
@@ -142,7 +146,7 @@ pub fn configure_parser(config: ParserEngineConfig) {
     }
 }
 
-fn current_parser_config() -> ParserEngineConfig {
+pub(crate) fn current_parser_config() -> ParserEngineConfig {
     parser_config_slot()
         .read()
         .map(|guard| guard.clone())
