@@ -90,6 +90,11 @@ pub fn print(
     let lines = data.as_object_mut().and_then(|obj| obj.remove("lines"));
     let mut stdout = io::stdout().lock();
     if json_mode {
+        if path == "paper update" {
+            if let Some(obj) = data.as_object_mut() {
+                obj.remove("_changed_fields");
+            }
+        }
         return writeln!(stdout, "{data}");
     }
     if let Some(cursor) = data["next_cursor"].as_str() {
@@ -102,7 +107,7 @@ pub fn print(
     } else if data["truncated"] == true {
         eprintln!("Output truncated. Narrow the selection to a page or section.");
     }
-    if data["preview"] == true {
+    if data["preview"] == true && path != "paper update" {
         eprintln!("Preview only — no changes written.");
     } else if data["changed"] == false {
         eprintln!("No changes.");
@@ -206,6 +211,7 @@ pub fn compact(path: &str) -> bool {
             | "search"
             | "paper list"
             | "paper get"
+            | "paper update"
             | "paper regions"
             | "paper relations"
             | "annotation list"
@@ -240,6 +246,35 @@ fn render(out: &mut impl Write, path: &str, data: &Value, style: Style) -> io::R
     match path {
         "read" => return read(out, data),
         "paper get" => return paper(out, data, style),
+        "paper update" => {
+            let preview = data["preview"] == true;
+            let edits = data["_changed_fields"].as_array();
+            let label = match (preview, edits) {
+                (true, _) => "Preview only — no changes written.",
+                (false, Some(v)) if v.is_empty() => "Metadata unchanged",
+                (false, Some(_)) => "Updated",
+                (false, None) => "Saved",
+            };
+            writeln!(out, "{label} {}", style.path(text(data, "path")))?;
+            if let Some(keys) = edits {
+                if preview && keys.is_empty() {
+                    writeln!(out, "  Metadata unchanged")?;
+                }
+                for key in keys.iter().filter_map(Value::as_str) {
+                    let val = if key == "authors" {
+                        strings(&data[key])
+                    } else {
+                        text(data, key).to_owned()
+                    };
+                    writeln!(
+                        out,
+                        "  {key}: {}",
+                        if val.is_empty() { "(cleared)" } else { &val }
+                    )?;
+                }
+            }
+            return Ok(());
+        }
         "paper render" => {
             if let Some(file) = data["output"].as_str() {
                 writeln!(out, "Saved {}", style.path(file))?;

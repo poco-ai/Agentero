@@ -6,7 +6,7 @@ use crate::runtime::{events::AgentEventEmitter, gates::PermissionGate};
 use crate::session::RunOnceParams;
 use agentero_core::ops::{
     self,
-    execute::{self, LocalHost, Permissions},
+    execute::{self, Permissions},
     OpSideEffect,
 };
 use agentero_core::{
@@ -329,16 +329,7 @@ impl HostedTurn {
             }
         }
         self.ensure_active()?;
-        let response = execute::run(
-            Arc::new(LocalHost {
-                translator_url: None,
-            }),
-            self.vault.clone(),
-            op,
-            args,
-            permissions,
-        )
-        .await;
+        let response = execute::run_cli(self.vault.clone(), op, args, permissions, None).await;
         self.ensure_active()?;
         let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = match response {

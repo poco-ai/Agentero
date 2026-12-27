@@ -189,12 +189,18 @@ pub trait OperationHost: Send + Sync + 'static {
         }
     }
     async fn after_delete(&self, _vault: &Path, _rels: &[String]) {}
+    fn paper_changes(&self, _fields: Vec<&'static str>) {}
 }
 
-pub struct LocalHost {
-    pub translator_url: Option<String>,
+struct LocalHost {
+    translator_url: Option<String>,
+    changes: std::sync::OnceLock<Vec<&'static str>>,
 }
 impl OperationHost for LocalHost {
+    fn paper_changes(&self, fields: Vec<&'static str>) {
+        let _ = self.changes.set(fields);
+    }
+
     fn translator_url(&self) -> Option<String> {
         self.translator_url.clone()
     }
@@ -218,14 +224,33 @@ pub async fn run_local(
     translator_url: Option<String>,
 ) -> Result<Value> {
     let op = operation(name, Permissions::all())?;
-    run(
-        Arc::new(LocalHost { translator_url }),
+    run_cli(
         vault.to_owned(),
         op,
         args,
         Permissions::all(),
+        translator_url,
     )
     .await
+}
+
+// Keep presentation metadata outside the validated MCP result and operation receipts.
+pub async fn run_cli(
+    vault: PathBuf,
+    op: &'static ResearchOperation,
+    args: Value,
+    permissions: Permissions,
+    translator_url: Option<String>,
+) -> Result<Value> {
+    let host = Arc::new(LocalHost {
+        translator_url,
+        changes: Default::default(),
+    });
+    let mut result = run(host.clone(), vault, op, args, permissions).await?;
+    if let Some(fields) = host.changes.get() {
+        result["_changed_fields"] = json!(fields);
+    }
+    Ok(result)
 }
 
 pub async fn run(
@@ -376,7 +401,9 @@ async fn dispatch(
                 }
                 PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
                 | PaperTagAdd | PaperTagRemove | PaperTagSet | PaperPropertyList
-                | PaperPropertyCreate | PaperPropertySet => catalog::execute(&vault, name, &args),
+                | PaperPropertyCreate | PaperPropertySet => {
+                    catalog::execute(host.as_ref(), &vault, name, &args)
+                }
                 PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
                 | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
                     unreachable!("asynchronous operation handled above")

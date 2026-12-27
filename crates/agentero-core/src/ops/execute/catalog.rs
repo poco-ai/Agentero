@@ -14,7 +14,12 @@ use crate::features::zotero;
 use std::collections::HashSet;
 
 use evidence::{paper_brief as brief, paper_detail as detail};
-pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
+pub(super) fn execute(
+    host: &dyn OperationHost,
+    vault: &Path,
+    name: &str,
+    a: &Value,
+) -> Result<Value> {
     let internal = flag(a, "include_internal");
     if name == "paper_list" {
         let mut rows = papers::list_all(vault)?;
@@ -172,28 +177,45 @@ pub(super) fn execute(vault: &Path, name: &str, a: &Value) -> Result<Value> {
                 date: fields["date"].as_str().map(str::to_owned),
                 ..Default::default()
             };
-            if flag(a, "dry_run") {
-                let row = papers::preview_meta_checked(
-                    vault,
-                    &r.path,
-                    &patch,
-                    fields["state"].as_str().map(|s| s == "read"),
-                    fields["status"].as_str(),
-                    check,
-                )?;
-                let mut out = detail(vault, &row, internal)?;
-                out["preview"] = json!(true);
-                return Ok(out);
+            let preview = flag(a, "dry_run");
+            let state = fields["state"].as_str().map(|s| s == "read");
+            let status = fields["status"].as_str();
+            // Compare the record used for the revision check. A successful save
+            // stamps updated_at even when the requested fields already match.
+            let mut before = None;
+            let check_update = |current: &PaperRecord| {
+                check(current)?;
+                before = Some(current.clone());
+                Ok(())
+            };
+            let row = if preview {
+                papers::preview_meta_checked(vault, &r.path, &patch, state, status, check_update)?
+            } else {
+                papers::update_meta_checked(vault, &r.path, &patch, state, status, check_update)?
+            };
+            if let Some(old) = before {
+                let changes = [
+                    ("state", old.is_read != row.is_read),
+                    ("title", old.title != row.title),
+                    ("authors", old.authors != row.authors),
+                    ("venue", old.publication != row.publication),
+                    ("date", old.date != row.date),
+                    ("doi", old.doi != row.doi),
+                    ("arxiv", old.arxiv_id != row.arxiv_id),
+                    ("status", old.status != row.status),
+                ];
+                host.paper_changes(
+                    changes
+                        .into_iter()
+                        .filter_map(|(k, changed)| changed.then_some(k))
+                        .collect(),
+                );
             }
-            let row = papers::update_meta_checked(
-                vault,
-                &r.path,
-                &patch,
-                fields["state"].as_str().map(|s| s == "read"),
-                fields["status"].as_str(),
-                check,
-            )?;
-            detail(vault, &row, internal)
+            let mut out = detail(vault, &row, internal)?;
+            if preview {
+                out["preview"] = json!(true);
+            }
+            Ok(out)
         }
         "paper_tag_add" | "paper_tag_remove" | "paper_tag_set" => {
             let tags = strings(a, "tags");

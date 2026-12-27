@@ -42,7 +42,7 @@ agentero paper get papers/demo --json --fields path,state,revision,assets.pdf
 
 ## 选择输出格式
 
-终端和桌面 Agent 的 `read`、`search`、`paper list/get/regions/relations/render` 和 `annotation list` 默认返回简洁文本。其他托管命令仍默认返回 JSON。依赖旧版托管默认格式的脚本请加 `--json`，或设置 `AGENTERO_OUTPUT=json`。显式的 `--text` 和 `--plain` 优先于环境设置。`--fields` 单独使用会选择 JSON，脚本建议同时写明 `--json`。
+终端和桌面 Agent 的 `read`、`search`、`paper list/get/update/regions/relations/render` 和 `annotation list` 默认返回简洁文本。其他托管命令仍默认返回 JSON。依赖旧版托管默认格式的脚本请加 `--json`，或设置 `AGENTERO_OUTPUT=json`。显式的 `--text` 和 `--plain` 优先于环境设置。`--fields` 单独使用会选择 JSON，脚本建议同时写明 `--json`。
 
 桌面 Agent 使用本轮提供的完整前缀（含 `--hosted`）替换下列示例里的 `agentero`。托管调用不会在终端询问，写入仍由桌面审批。独立脚本可用 `--no-input` 禁止交互，用 `--quiet` 关闭进度信息。
 
@@ -69,6 +69,17 @@ agentero paper render papers/demo --page 3 --box 0.08,0.12,0.84,0.36 --output no
 ```
 
 已有版面分析时，先查看第一条命令返回的图片路径。图、表、算法与编号公式缺失的 PNG 会自动补齐。需要重新裁剪或缺少版面分析时，再用第二条命令指定输出文件。未指定路径的文本结果会提示如何保存。显式使用 `--json` 且不指定 `--output` 会返回较大的 Base64 图片数据。
+
+## 预览和保存
+
+```sh
+agentero paper get papers/demo --json --fields path,state,revision
+agentero paper update papers/demo --state read --if-revision "$revision" --dry-run
+```
+
+将第一条命令返回的版本赋给 `revision`。预览会标明未写入，去掉 `--dry-run` 后才会保存。文本列出发生变化的字段，重复保存相同值时会显示元数据未变。结构化预览可用 `--json --fields path,state,preview`。版本冲突时重新读取并核对改动。
+
+写入内容可用 `--input` 读取文件或通过 `--content`、`--json-input` 传入。批量操作请检查退出码和各条结果，只重试失败项。
 
 ## 联网查找与导入
 
