@@ -28,6 +28,18 @@ agentero vault info --vault ./research-vault
 
 [![终端里的 agentero：版本号和知识库的名称、论文数、路径](/assets/screenshots/cli-terminal.webp)](/assets/screenshots/cli-terminal.webp)
 
+## 找到命令和输出字段
+
+运行 `agentero -h` 查看命令组，`agentero paper -h` 查看论文操作，`agentero paper regions -h` 查看常用参数和示例。把 `-h` 换成 `--help` 可查看全局选项和有明确输出定义的命令支持的字段。
+
+```sh
+agentero help paper regions --json
+agentero paper regions papers/demo --kind figure --json --fields region,page,title,image
+agentero paper get papers/demo --json --fields path,state,revision,assets.pdf
+```
+
+`help paper --json` 只列直接子命令，完整命令树用 `help paper --full --json`。对列表使用 `--fields` 会逐条选择字段，保留外层分页信息。嵌套字段用点号连接，输出键也保留点号。已定义的可选字段在当前记录中缺失时会被略过。命令有字段清单时，拼错字段会在执行前报错，写操作也不会落盘。
+
 ## 核实本地论文
 
 在知识库目录运行以下命令，把 `papers/demo` 换成实际论文目录。先看摘要、材料状态和可用标题，再查正文。
@@ -39,7 +51,7 @@ agentero search "method" --in papers/demo --kind body --limit 5 --json
 agentero help paper --json
 ```
 
-用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。`help <group> --json` 默认只列直接子命令，需要完整命令树时传 `--full`；任意列表和对象输出都能用 `--fields a,b,c` 裁剪字段；写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格；图、表、算法与编号公式会自动落盘到 `images/{figures,tables,algorithms,formulas}/<id>.png` 并在 `image` 字段返回路径，缺失时自动补齐。旧论文、裁框偏移或无版面分析时，用 `paper render papers/demo --page 3 --box x,y,w,h --output out.png` 按需渲染兜底。章节起始页只定位标题，具体数字还要核对所在段落。
+用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格；图、表、算法与编号公式会自动落盘到 `images/{figures,tables,algorithms,formulas}/<id>.png` 并在 `image` 字段返回路径，缺失时自动补齐。旧论文、裁框偏移或无版面分析时，用 `paper render papers/demo --page 3 --box x,y,w,h --output out.png` 按需渲染兜底。章节起始页只定位标题，具体数字还要核对所在段落。
 
 ## 联网查找与导入
 

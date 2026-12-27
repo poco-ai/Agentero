@@ -3,6 +3,7 @@ mod commands;
 mod config;
 mod dispatch;
 mod error;
+mod fields;
 mod interface;
 mod output;
 mod prompt;
@@ -160,7 +161,18 @@ fn main() -> ExitCode {
                 .any(|x| x.as_os_str() == "--full");
             return display_help(interface::json_help(&route.join(" "), full), true);
         }
-        return display_help(cmd.render_long_help(), false);
+        let long = argv
+            .iter()
+            .take_while(|a| a.as_os_str() != "--")
+            .any(|a| a == "--help");
+        return display_help(
+            if long {
+                cmd.render_long_help()
+            } else {
+                cmd.render_help()
+            },
+            false,
+        );
     }
     let root = interface::root();
     let matches = match root.clone().try_get_matches_from(
@@ -208,7 +220,15 @@ fn main() -> ExitCode {
             let full = path == "help" && m.get_flag("full") && !m.get_flag("brief");
             return display_help(interface::json_help(&prefix, full), true);
         } else {
-            return display_help(cmd.clone().render_long_help(), false);
+            let mut cmd = cmd.clone();
+            return display_help(
+                if path == "help" && m.get_flag("full") {
+                    cmd.render_long_help()
+                } else {
+                    cmd.render_help()
+                },
+                false,
+            );
         }
     }
     let args = match interface::arguments(op, m) {
@@ -217,23 +237,13 @@ fn main() -> ExitCode {
     };
     let plain = args["plain"] == true;
     let json = explicit_json || (!explicit_text && !plain && env_prefers_json());
-    let fields: Option<Vec<String>> = match m.get_one::<String>("fields") {
-        Some(raw) => {
-            let cols: Vec<String> = raw
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect();
-            if cols.is_empty() {
-                return fail(
-                    CliError::usage("--fields requires at least one field name"),
-                    json,
-                );
-            }
-            Some(cols)
-        }
-        None => None,
+    let fields = match m
+        .get_one::<String>("fields")
+        .map(|s| fields::parse(op, s))
+        .transpose()
+    {
+        Ok(fields) => fields,
+        Err(err) => return fail(err, json),
     };
     if aliased_paper_read && !json && !m.get_flag("quiet") {
         eprintln!("note: `paper read` is an alias for top-level `read`");
@@ -280,6 +290,7 @@ fn main() -> ExitCode {
     agentero_core::cancel::install_cancel_probe(move |id| {
         id == CLI_TASK_ID && probe.load(Ordering::Acquire)
     });
+    let source = args["source"].as_str().map(str::to_owned);
     let (interrupted,result)=runtime.block_on(async {
         let work=dispatch::run(op,args,&g);
         tokio::pin!(work);
@@ -321,7 +332,7 @@ fn main() -> ExitCode {
     match result {
         Ok(result) => {
             let result = match fields.as_deref() {
-                Some(cols) => project_fields(result, cols),
+                Some(cols) => fields::project(result, cols),
                 None => result,
             };
             match print_result(&path, result, json, plain, g.style) {
@@ -334,50 +345,8 @@ fn main() -> ExitCode {
                 Err(e) => fail(e.into(), json),
             }
         }
-        Err(e) => fail(e, json),
+        Err(e) => fail_command(e, json, source.as_deref()),
     }
-}
-
-fn lookup_field<'a>(obj: &'a serde_json::Map<String, Value>, field: &str) -> Option<&'a Value> {
-    if let Some(v) = obj.get(field) {
-        return Some(v);
-    }
-    if !field.contains('.') {
-        return None;
-    }
-    let mut parts = field.split('.');
-    let mut current = obj.get(parts.next()?)?;
-    for part in parts {
-        current = current.as_object()?.get(part)?;
-    }
-    Some(current)
-}
-
-fn project_object(obj: &serde_json::Map<String, Value>, fields: &[String]) -> Value {
-    let mut out = serde_json::Map::new();
-    for field in fields {
-        if let Some(val) = lookup_field(obj, field) {
-            out.insert(field.clone(), val.clone());
-        }
-    }
-    Value::Object(out)
-}
-
-fn project_fields(mut data: Value, fields: &[String]) -> Value {
-    let Some(obj) = data.as_object_mut() else {
-        return data;
-    };
-    for list_key in ["items", "tools"] {
-        if let Some(rows) = obj.get_mut(list_key).and_then(Value::as_array_mut) {
-            for row in rows.iter_mut() {
-                if let Some(map) = row.as_object() {
-                    *row = project_object(map, fields);
-                }
-            }
-            return data;
-        }
-    }
-    project_object(obj, fields)
 }
 
 fn print_result(
@@ -476,8 +445,15 @@ fn print_result(
 }
 
 fn fail(e: CliError, json_mode: bool) -> ExitCode {
+    fail_command(e, json_mode, None)
+}
+
+fn fail_command(e: CliError, json_mode: bool, source: Option<&str>) -> ExitCode {
     let exit = e.exit_code();
     let hint = match e.code.as_str() {
+        "paper_ambiguous" | "ambiguous" if !json_mode => {
+            "Retry with the exact vault-relative path."
+        }
         "ambiguous_quote" | "ambiguous_section" | "paper_ambiguous" | "ambiguous" => {
             "Choose one of the candidates in details and retry with its citation, locator, or path."
         }
@@ -519,6 +495,9 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
         eprintln!("{}", json!({"error":error}))
     } else {
         eprintln!("{} ({})", e.message, e.code);
+        if output::show_candidates(&e.details, source) {
+            return ExitCode::from(exit as u8);
+        }
         if !hint.is_empty() {
             eprintln!("{hint}")
         }

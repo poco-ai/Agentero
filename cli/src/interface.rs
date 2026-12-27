@@ -117,6 +117,10 @@ static HOSTED_PREFIX: LazyLock<Option<String>> = LazyLock::new(|| {
     ))
 });
 
+pub fn prefix() -> &'static str {
+    HOSTED_PREFIX.as_deref().unwrap_or("agentero")
+}
+
 pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     let mut catalog: Vec<Operation> = serde_json::from_str(agentero_core::ops::CLI_INTERFACE_JSON)
         .expect("valid built-in command catalog");
@@ -200,6 +204,10 @@ pub fn compact_operation(op: &Operation) -> Value {
     if let Some(spec) = agentero_core::ops::get(&op.path.replace(' ', ".")) {
         map.insert("permission".into(), serde_json::json!(spec.permission));
     }
+    let fields = crate::fields::available(op);
+    if !fields.is_empty() {
+        map.insert("fields".into(), serde_json::json!(fields));
+    }
     if !op.args.is_empty() {
         map.insert(
             "args".into(),
@@ -245,6 +253,14 @@ pub fn json_help(prefix: &str, full: bool) -> Value {
         .filter(|op| {
             prefix.is_empty() || op.path == prefix || op.path.starts_with(&format!("{prefix} "))
         })
+        .map(|op| {
+            let mut command = serde_json::json!(op);
+            let fields = crate::fields::available(op);
+            if !fields.is_empty() {
+                command["fields"] = serde_json::json!(fields);
+            }
+            command
+        })
         .collect();
     serde_json::json!({"path": prefix, "commands": children})
 }
@@ -269,13 +285,47 @@ fn build(op: &Operation, chinese: bool) -> Command {
             if chinese { "结果" } else { "Result" }
         ));
     }
+    let fields = crate::fields::available(op);
+    if !fields.is_empty() {
+        let label = if chinese {
+            "可选字段（列表按条目选择）"
+        } else {
+            "Fields (per item for lists)"
+        };
+        footer.push_str(&format!(
+            "\n\n{label} · --json --fields\n  {}",
+            fields.join(", ")
+        ));
+    }
+    let mut brief = String::new();
+    if op.path == "paper regions" {
+        brief.push_str(if chinese {
+            "需要版面分析，缺失的 PNG 可能自动生成。\n"
+        } else {
+            "Requires layout. May generate missing PNGs.\n"
+        });
+    }
+    if op.result.is_some() {
+        if let Some(example) = op.example.lines().next() {
+            brief.push_str(&format!("  {example}\n"));
+        }
+    } else {
+        let target = format!("{} {}", prefix(), op.path);
+        brief.push_str(&format!("  {} <command> -h\n", target.trim_end()));
+    }
+    brief.push_str(if chinese {
+        "使用 --help 查看完整参数和输出字段。"
+    } else {
+        "See --help for all options and output fields."
+    });
     let mut cmd = Command::new(name)
         .about(if chinese {
             op.about.clone()
         } else {
             op.about_en.clone()
         })
-        .after_help(footer)
+        .after_help(brief)
+        .after_long_help(footer)
         .disable_help_subcommand(true);
     if op.hidden {
         cmd = cmd.hide(true);
@@ -287,6 +337,7 @@ fn build(op: &Operation, chinese: bool) -> Command {
     for param in &op.args {
         let mut arg = Arg::new(param.name)
             .global(op.path.is_empty())
+            .hide_short_help(op.path.is_empty())
             .help(if chinese {
                 param.help.clone()
             } else {
