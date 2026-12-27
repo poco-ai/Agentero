@@ -40,18 +40,35 @@ agentero paper get papers/demo --json --fields path,state,revision,assets.pdf
 
 `help paper --json` 只列直接子命令，完整命令树用 `help paper --full --json`。对列表使用 `--fields` 会逐条选择字段，保留外层分页信息。嵌套字段用点号连接，输出键也保留点号。已定义的可选字段在当前记录中缺失时会被略过。命令有字段清单时，拼错字段会在执行前报错，写操作也不会落盘。
 
+## 选择输出格式
+
+终端和桌面 Agent 的 `read`、`search`、`paper list/get/regions/relations/render` 和 `annotation list` 默认返回简洁文本。其他托管命令仍默认返回 JSON。依赖旧版托管默认格式的脚本请加 `--json`，或设置 `AGENTERO_OUTPUT=json`。显式的 `--text` 和 `--plain` 优先于环境设置。`--fields` 单独使用会选择 JSON，脚本建议同时写明 `--json`。
+
+桌面 Agent 使用本轮提供的完整前缀（含 `--hosted`）替换下列示例里的 `agentero`。托管调用不会在终端询问，写入仍由桌面审批。独立脚本可用 `--no-input` 禁止交互，用 `--quiet` 关闭进度信息。
+
 ## 核实本地论文
 
-在知识库目录运行以下命令，把 `papers/demo` 换成实际论文目录。先看摘要、材料状态和可用标题，再查正文。
+本地 Markdown 和 TeX 可以直接用编辑器或 Shell 查看。需要论文目录、精确引用、PDF 页码或版面区域时，在知识库目录运行以下命令。把 `papers/demo` 换成实际论文目录。
 
 ```sh
-agentero read papers/demo --json
-agentero read papers/demo --section "Method" --section "Experiments" --max-chars 6000 --json
-agentero search "method" --in papers/demo --kind body --limit 5 --json
-agentero help paper --json
+agentero read papers/demo
+agentero read papers/demo --section "Method" --section "Experiments" --max-chars 6000
+agentero read papers/demo --page 3 > page.txt
+agentero search "method" --in papers/demo --kind body --limit 1 --plain | agentero read -
 ```
 
-用 `agentero read "完整引用" --json` 核对命中，保留 `agentero://cite/` 前缀。写入命令支持 `--input` 文件或内联 `--content` / `--json-input`，破坏性写入可用 `--dry-run` 先预览。已有版面分析时，用 `paper regions papers/demo --kind table --page 8` 查表格；图、表、算法与编号公式会自动落盘到 `images/{figures,tables,algorithms,formulas}/<id>.png` 并在 `image` 字段返回路径，缺失时自动补齐。旧论文、裁框偏移或无版面分析时，用 `paper render papers/demo --page 3 --box x,y,w,h --output out.png` 按需渲染兜底。章节起始页只定位标题，具体数字还要核对所在段落。
+重定向正文时，来源、页码和续读提示写入标准错误，正文可直接存进文件。若有下一页，保留原命令及筛选条件，添加或替换提示中的 `--cursor`。脚本可读取 JSON 的 `next_cursor`。章节起始页只定位标题，引用数字前还要核对段落。
+
+桌面返回的 `hit:1` 等短引用仅在本轮有效。需要长期保存时，从 JSON 的 `cite` 字段取得完整的 `agentero://cite/` 引用，之后可用 `agentero read "完整引用"` 核对原文。
+
+## 获取图片
+
+```sh
+agentero paper regions papers/demo --kind table --page 8
+agentero paper render papers/demo --page 3 --box 0.08,0.12,0.84,0.36 --output notes/assets/demo.png
+```
+
+已有版面分析时，先查看第一条命令返回的图片路径。图、表、算法与编号公式缺失的 PNG 会自动补齐。需要重新裁剪或缺少版面分析时，再用第二条命令指定输出文件。未指定路径的文本结果会提示如何保存。显式使用 `--json` 且不指定 `--output` 会返回较大的 Base64 图片数据。
 
 ## 联网查找与导入
 

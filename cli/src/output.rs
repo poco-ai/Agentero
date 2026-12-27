@@ -4,8 +4,9 @@ pub enum OutputFormat {
     Json,
 }
 
-use crate::interface;
+use crate::{interface, style::Style};
 use serde_json::Value;
+use std::io::{self, IsTerminal, Write};
 
 /// Use only positions that the operation actually returned.
 pub fn position(locator: &Value) -> String {
@@ -74,4 +75,343 @@ pub fn show_candidates(details: &Value, source: Option<&str>) -> bool {
         eprintln!("Choose a location or use --json to inspect candidate details.");
     }
     true
+}
+
+pub fn print(
+    path: &str,
+    mut data: Value,
+    json_mode: bool,
+    plain: bool,
+    style: crate::style::Style,
+) -> io::Result<()> {
+    if path == "mcp serve" {
+        return Ok(());
+    }
+    let lines = data.as_object_mut().and_then(|obj| obj.remove("lines"));
+    let mut stdout = io::stdout().lock();
+    if json_mode {
+        return writeln!(stdout, "{data}");
+    }
+    if let Some(cursor) = data["next_cursor"].as_str() {
+        let state = if data["truncated"] == true {
+            "Output truncated"
+        } else {
+            "More results"
+        };
+        eprintln!("{state}. Repeat the same command with --cursor {cursor}");
+    } else if data["truncated"] == true {
+        eprintln!("Output truncated. Narrow the selection to a page or section.");
+    }
+    if data["preview"] == true {
+        eprintln!("Preview only — no changes written.");
+    } else if data["changed"] == false {
+        eprintln!("No changes.");
+    }
+    if plain {
+        // `search` and `paper regions` print a turn `read_ref` when hosted or
+        // the durable `cite` otherwise; `paper search`/`discover` print the
+        // importable identifier for piping into `paper import id`.
+        for item in data["items"].as_array().into_iter().flatten() {
+            let value = match path {
+                "search" | "paper regions" => {
+                    item["read_ref"].as_str().or_else(|| item["cite"].as_str())
+                }
+                "paper search" | "paper discover" => item["identifier"].as_str(),
+                _ => item["id"].as_str(),
+            };
+            if let Some(id) = value {
+                writeln!(stdout, "{id}")?;
+            }
+        }
+        Ok(())
+    } else if compact(path) {
+        render(&mut stdout, path, &data, style)
+    } else if let Some(raw) = data["text"].as_str().or_else(|| data["content"].as_str()) {
+        write!(stdout, "{raw}")
+    } else if let Some(lines) = lines.as_ref().and_then(Value::as_array) {
+        for line in lines.iter().filter_map(Value::as_str) {
+            writeln!(stdout, "{line}")?;
+        }
+        Ok(())
+    } else if let Some(items) = data["items"]
+        .as_array()
+        .or_else(|| data["tools"].as_array())
+    {
+        for item in items {
+            if item["outcome"] == "failed" {
+                writeln!(
+                    stdout,
+                    "Failed: {}",
+                    join(&[text(item, "id"), text(item, "path"), text(item, "message")])
+                )?;
+                continue;
+            }
+            // `identifier` beats `source` as a label: for search/discover
+            // candidates the identifier is what the user pastes into
+            // `paper import id`, while the source is supporting metadata.
+            let label = ["id", "path", "identifier", "region", "name", "source"]
+                .iter()
+                .find_map(|k| item[k].as_str());
+            let detail = [
+                "title",
+                "excerpt",
+                "outcome",
+                "description",
+                "name",
+                "message",
+            ]
+            .iter()
+            .find_map(|k| item[k].as_str())
+            .unwrap_or("");
+            if let Some(label) = label {
+                write!(stdout, "{}", style.path(label))?;
+                if !detail.is_empty() && detail != label {
+                    write!(stdout, "  {detail}")?;
+                }
+                writeln!(stdout)?;
+                if let Some(image) = item["image"].as_str() {
+                    writeln!(stdout, "  {}", style.dim(image))?;
+                }
+                if let Some(cite) = item["cite"].as_str() {
+                    writeln!(stdout, "  {}", style.dim(cite))?;
+                }
+            } else {
+                writeln!(stdout, "{item}")?;
+            }
+        }
+        Ok(())
+    } else if let Some(obj) = data.as_object() {
+        for (key, value) in obj {
+            if value.is_null() || key == "data_base64" {
+                continue;
+            }
+            write!(stdout, "{}  ", style.bold(key))?;
+            if let Some(text) = value.as_str() {
+                writeln!(stdout, "{text}")?;
+            } else {
+                writeln!(stdout, "{value}")?;
+            }
+        }
+        Ok(())
+    } else {
+        writeln!(stdout, "{data}")
+    }
+}
+
+// Only switch hosted defaults when the text view carries the next-step data.
+pub fn compact(path: &str) -> bool {
+    matches!(
+        path,
+        "read"
+            | "search"
+            | "paper list"
+            | "paper get"
+            | "paper regions"
+            | "paper relations"
+            | "annotation list"
+            | "paper render"
+    )
+}
+
+fn text<'a>(data: &'a Value, key: &str) -> &'a str {
+    data[key].as_str().unwrap_or("").trim()
+}
+
+fn join(values: &[&str]) -> String {
+    values
+        .iter()
+        .copied()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+fn strings(value: &Value) -> String {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn render(out: &mut impl Write, path: &str, data: &Value, style: Style) -> io::Result<()> {
+    match path {
+        "read" => return read(out, data),
+        "paper get" => return paper(out, data, style),
+        "paper render" => {
+            if let Some(file) = data["output"].as_str() {
+                writeln!(out, "Saved {}", style.path(file))?;
+            } else {
+                eprintln!("No file saved. Repeat with --output PATH to save the PNG or --json for inline data.");
+            }
+            return writeln!(
+                out,
+                "Page {} · {} × {} · PNG",
+                data["page"], data["width"], data["height"]
+            );
+        }
+        "paper relations" => writeln!(
+            out,
+            "Coverage: {} · {}",
+            text(data, "coverage"),
+            text(data, "cache_state")
+        )?,
+        _ => {}
+    }
+    for item in data["items"].as_array().into_iter().flatten() {
+        let title = text(item, "title");
+        let location = position(&item["locator"]);
+        let handle = text(item, "read_ref");
+        let row = match path {
+            "paper list" => join(&[&style.path(text(item, "path")), title, text(item, "state")]),
+            "paper regions" => {
+                writeln!(
+                    out,
+                    "{}",
+                    join(&[
+                        text(item, "region"),
+                        &format!("p.{}", item["page"]),
+                        handle,
+                        if title.is_empty() {
+                            text(item, "caption")
+                        } else {
+                            title
+                        }
+                    ])
+                )?;
+                if let Some(image) = item["image"].as_str() {
+                    writeln!(out, "  {}", style.path(image))?;
+                }
+                continue;
+            }
+            "paper relations" => join(&[title, text(item, "paper"), text(item, "identifier")]),
+            "annotation list" => {
+                let excerpt = ["quote", "comment", "question", "translation"]
+                    .iter()
+                    .map(|k| text(item, k))
+                    .find(|v| !v.is_empty())
+                    .unwrap_or("");
+                let mut chars = excerpt.chars();
+                let mut preview = chars.by_ref().take(160).collect::<String>();
+                if chars.next().is_some() {
+                    preview.push('…');
+                }
+                join(&[text(item, "id"), text(item, "kind"), &location, &preview])
+            }
+            "search" => join(&[
+                text(item, "source"),
+                &location,
+                handle,
+                text(item, "excerpt"),
+            ]),
+            _ => unreachable!("missing list presentation"),
+        };
+        writeln!(out, "{row}")?;
+    }
+    Ok(())
+}
+
+fn read(out: &mut impl Write, data: &Value) -> io::Result<()> {
+    let source = text(data, "source");
+    let terminal = io::stdout().is_terminal();
+    let mut info = |line: &str| -> io::Result<()> {
+        if terminal {
+            writeln!(out, "{line}")
+        } else {
+            writeln!(io::stderr().lock(), "{line}")
+        }
+    };
+    let locations = data["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| join(&[&position(&e["locator"]), text(e, "read_ref")]))
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    if !source.is_empty() {
+        info(&join(&[source, &locations.join(", ")]))?;
+    }
+    if let Some(coverage) = data["coverage"].as_object() {
+        let available = coverage
+            .iter()
+            .filter_map(|(k, v)| (v == true).then_some(k.as_str()))
+            .collect::<Vec<_>>();
+        let pages = coverage
+            .get("page_count")
+            .and_then(Value::as_u64)
+            .map(|n| format!(" · {n} page{}", if n == 1 { "" } else { "s" }))
+            .unwrap_or_default();
+        info(&format!(
+            "Available: {}{pages}",
+            if available.is_empty() {
+                "metadata only".into()
+            } else {
+                available.join(", ")
+            }
+        ))?;
+    }
+    let outline = strings(&data["outline"]);
+    if !outline.is_empty() {
+        info(&format!("Sections: {outline}"))?;
+    }
+    let start = &data["section_start"];
+    if let Some(page) = start["page"].as_u64() {
+        info(&join(&[
+            &format!("Heading on p.{page}"),
+            text(start, "read_ref"),
+        ]))?;
+    }
+    for entry in data["entries"].as_array().into_iter().flatten() {
+        writeln!(out, "{}", text(entry, "path"))?;
+    }
+    if let Some(body) = data["text"].as_str() {
+        write!(out, "{body}")?;
+    }
+    Ok(())
+}
+
+fn paper(out: &mut impl Write, data: &Value, style: Style) -> io::Result<()> {
+    writeln!(
+        out,
+        "{}",
+        join(&[
+            &style.bold(text(data, "title")),
+            &style.path(text(data, "path"))
+        ])
+    )?;
+    let publication = join(&[
+        &strings(&data["authors"]),
+        text(data, "venue"),
+        text(data, "date"),
+    ]);
+    if !publication.is_empty() {
+        writeln!(out, "{publication}")?;
+    }
+    for (label, key) in [
+        ("DOI", "doi"),
+        ("arXiv", "arxiv"),
+        ("State", "state"),
+        ("Status", "status"),
+    ] {
+        let val = text(data, key);
+        if !val.is_empty() {
+            writeln!(out, "{label}: {val}")?;
+        }
+    }
+    let tags = strings(&data["tags"]);
+    if !tags.is_empty() {
+        writeln!(out, "Tags: {tags}")?;
+    }
+    if let Some(assets) = data["assets"].as_object() {
+        for (kind, file) in assets {
+            if kind != "folder" {
+                if let Some(file) = file.as_str() {
+                    writeln!(out, "{kind}: {}", style.path(file))?;
+                }
+            }
+        }
+    }
+    Ok(())
 }

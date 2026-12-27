@@ -14,7 +14,7 @@ use clap::Command;
 use error::CliError;
 use output::OutputFormat;
 use resolve::GlobalOpts;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -26,11 +26,7 @@ use std::sync::{
 pub const CLI_TASK_ID: &str = "agentero-cli-task";
 
 fn env_prefers_json() -> bool {
-    use agentero_core::features::context::TURN_ENV;
-    std::env::var_os(TURN_ENV).is_some_and(|v| !v.is_empty())
-        || std::env::var("AGENTERO_OUTPUT")
-            .ok()
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("json"))
+    std::env::var("AGENTERO_OUTPUT").is_ok_and(|v| v.trim().eq_ignore_ascii_case("json"))
 }
 
 fn rewrite_paper_read_alias(argv: &mut Vec<OsString>) -> bool {
@@ -231,12 +227,17 @@ fn main() -> ExitCode {
             );
         }
     }
+    let plain = m.try_get_one::<bool>("plain").ok().flatten() == Some(&true);
+    let json = explicit_json
+        || (!explicit_text
+            && !plain
+            && (env_prefers_json()
+                || m.contains_id("fields")
+                || (commands::desktop::turn_token().is_some() && !output::compact(path.as_str()))));
     let args = match interface::arguments(op, m) {
         Ok(v) => v,
-        Err(e) => return fail(e, json_mode),
+        Err(e) => return fail(e, json),
     };
-    let plain = args["plain"] == true;
-    let json = explicit_json || (!explicit_text && !plain && env_prefers_json());
     let fields = match m
         .get_one::<String>("fields")
         .map(|s| fields::parse(op, s))
@@ -335,7 +336,7 @@ fn main() -> ExitCode {
                 Some(cols) => fields::project(result, cols),
                 None => result,
             };
-            match print_result(&path, result, json, plain, g.style) {
+            match output::print(&path, result, json, plain, g.style) {
                 Ok(()) if partial => fail(
                     CliError::message("Some items failed. Retry only the failed items."),
                     json,
@@ -346,101 +347,6 @@ fn main() -> ExitCode {
             }
         }
         Err(e) => fail_command(e, json, source.as_deref()),
-    }
-}
-
-fn print_result(
-    path: &str,
-    mut data: Value,
-    json_mode: bool,
-    plain: bool,
-    style: style::Style,
-) -> io::Result<()> {
-    if path == "mcp serve" {
-        return Ok(());
-    }
-    let lines = data.as_object_mut().and_then(|obj| obj.remove("lines"));
-    let mut stdout = io::stdout().lock();
-    if json_mode {
-        writeln!(stdout, "{data}")
-    } else if plain {
-        // `search` and `paper regions` print a turn `read_ref` when hosted or
-        // the durable `cite` otherwise; `paper search`/`discover` print the
-        // importable identifier for piping into `paper import id`.
-        for item in data["items"].as_array().into_iter().flatten() {
-            let value = match path {
-                "search" | "paper regions" => {
-                    item["read_ref"].as_str().or_else(|| item["cite"].as_str())
-                }
-                "paper search" | "paper discover" => item["identifier"].as_str(),
-                _ => item["id"].as_str(),
-            };
-            if let Some(id) = value {
-                writeln!(stdout, "{id}")?;
-            }
-        }
-        Ok(())
-    } else if let Some(raw) = data["text"].as_str().or_else(|| data["content"].as_str()) {
-        write!(stdout, "{raw}")
-    } else if let Some(lines) = lines.as_ref().and_then(Value::as_array) {
-        for line in lines.iter().filter_map(Value::as_str) {
-            writeln!(stdout, "{line}")?;
-        }
-        Ok(())
-    } else if let Some(items) = data["items"]
-        .as_array()
-        .or_else(|| data["tools"].as_array())
-    {
-        for item in items {
-            // `identifier` beats `source` as a label: for search/discover
-            // candidates the identifier is what the user pastes into
-            // `paper import id`, while the source is supporting metadata.
-            let label = ["id", "path", "identifier", "region", "name", "source"]
-                .iter()
-                .find_map(|k| item[k].as_str());
-            let detail = [
-                "title",
-                "excerpt",
-                "outcome",
-                "description",
-                "name",
-                "message",
-            ]
-            .iter()
-            .find_map(|k| item[k].as_str())
-            .unwrap_or("");
-            if let Some(label) = label {
-                write!(stdout, "{}", style.path(label))?;
-                if !detail.is_empty() && detail != label {
-                    write!(stdout, "  {detail}")?;
-                }
-                writeln!(stdout)?;
-                if let Some(image) = item["image"].as_str() {
-                    writeln!(stdout, "  {}", style.dim(image))?;
-                }
-                if let Some(cite) = item["cite"].as_str() {
-                    writeln!(stdout, "  {}", style.dim(cite))?;
-                }
-            } else {
-                writeln!(stdout, "{item}")?;
-            }
-        }
-        Ok(())
-    } else if let Some(obj) = data.as_object() {
-        for (key, value) in obj {
-            if value.is_null() || key == "data_base64" {
-                continue;
-            }
-            write!(stdout, "{}  ", style.bold(key))?;
-            if let Some(text) = value.as_str() {
-                writeln!(stdout, "{text}")?;
-            } else {
-                writeln!(stdout, "{value}")?;
-            }
-        }
-        Ok(())
-    } else {
-        writeln!(stdout, "{data}")
     }
 }
 
