@@ -617,6 +617,7 @@
 			"desktopBundledTitle": "Driven by the CLI bundled with a desktop app ({{path}}). A PATH install always wins."
 		},
 		"permission": {
+			"description": "Controls agent permission requests and writes through the desktop CLI. Attachments do not limit searches. The agent’s sandbox still applies.",
 			"label": "Permission mode",
 			"restricted": {
 				"label": "Restricted (default)"

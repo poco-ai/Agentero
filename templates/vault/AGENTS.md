@@ -1,5 +1,5 @@
 ---
-version: 13
+version: 15
 ---
 
 # AGENTS.md
@@ -19,9 +19,9 @@ For Markdown and KaTeX in notes, see [.agents/skills/agentero-cli/note-syntax.md
 
 Answer explanations, comparisons and result checks in chat. Write lecture notes only for an explicit save request or the paper-reader workflow. Protect user notes and use them only as background.
 
-- Desktop evidence turns follow the supplied scope, executable and binding (JSON output is automatic in hosted turns). Use sufficient selections immediately. With expansion unavailable, state any gaps. Never bypass limits by switching tools, downloading or reading files directly.
-- When independently authorized, start from the known folder. Prefer TeX, then PAPER.md, then the local PDF. Avoid catalog scans and automatic parsing.
-- Append these arguments to the turn executable. Replace `<paper>` with the authorized paper path and `<cite_or_ref>` with a same-turn `read_ref` (e.g. `hit:1`) or the complete unchanged `agentero://cite/` URI.
+- Attachments provide context. Respect the user's source limits and the agent's sandbox. Use native file tools for Markdown, PAPER.md and TeX. If the selection answers the question, use it directly.
+- Use Agentero CLI for catalog and online literature searches, PDF pages and regions, precise citations and authorized changes. In desktop chat, use the command prefix supplied for this turn, including `--hosted`. If the binding is unavailable, report the gap and stop using the CLI.
+- Append these arguments to the CLI prefix. Replace `<paper>` with the paper folder and `<cite_or_ref>` with a same-turn `read_ref` (e.g. `hit:1`) or the complete unchanged `agentero://cite/` URI.
 
 ```text
 read "<paper>" --json
@@ -32,7 +32,7 @@ read "<cite_or_ref>" --json
 help read --json
 ```
 
-Use `help <group> --json` for compact command discovery (`--full` for the full tree). Use agentero-cli for advanced retrieval or authorized management and paper-reader for saved lecture notes. If a skill is missing, use command-specific help within the granted scope.
+Use `help <group> --json` for compact command discovery (`--full` for the full tree). Use agentero-cli for advanced retrieval or authorized management and paper-reader for saved lecture notes. If a skill is missing, use command-specific help.
 
 ## Chat rules
 
