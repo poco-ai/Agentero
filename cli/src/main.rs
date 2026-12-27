@@ -492,7 +492,11 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
     if json_mode {
         let retryable = matches!(
             e.code.as_str(),
-            "busy" | "rate_limited" | "service_unavailable" | "provider_unavailable"
+            "busy"
+                | "rate_limited"
+                | "service_unavailable"
+                | "provider_unavailable"
+                | "layout_provider_unavailable"
         );
         let mut details = *e.details;
         let next = details.as_object_mut().and_then(|map| map.remove("next"));
