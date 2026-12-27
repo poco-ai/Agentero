@@ -27,12 +27,8 @@ pub enum PutCondition {
     IfNoneMatch,
     /// Replace-only when unchanged (`If-Match: <etag>`).
     IfMatch(String),
-    /// Plain PUT, no precondition. Only the opt-in degraded protocol may use
-    /// it, and only for keys whose safety does not rest on CAS (the HEAD
-    /// publish under the publish lock, per-device lock files, and first-contact
-    /// `vault.json` with read-back verification). Content-addressed blobs and unique-key
-    /// manifests keep `IfNoneMatch` even in degraded mode: ignoring servers
-    /// treat it as a plain PUT, enforcing servers save re-uploads.
+    /// Plain PUT. The caller supplies the safety guarantee (unique key,
+    /// verified identity or publication under the device lock).
     Unconditional,
 }
 
@@ -41,24 +37,30 @@ impl PutCondition {
         match self {
             Self::Unconditional => Ok(None),
             Self::IfNoneMatch => Ok(Some(("If-None-Match", "*".into()))),
-            Self::IfMatch(tag)
-                if tag
-                    .strip_prefix('"')
-                    .and_then(|value| value.strip_suffix('"'))
-                    .is_some_and(|opaque| {
-                        opaque
-                            .bytes()
-                            .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte))
-                    }) =>
-            {
+            Self::IfMatch(tag) => {
+                validate_etag(&tag)?;
                 Ok(Some(("If-Match", tag)))
             }
-            Self::IfMatch(_) => Err(AppError::message("remote did not supply a strong ETag")),
         }
     }
 }
 
-/// Outcome of a degraded-mode publish-lock attempt.
+pub(super) fn validate_etag(tag: &str) -> Result<(), AppError> {
+    let strong = tag
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .is_some_and(|opaque| {
+            opaque
+                .bytes()
+                .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte))
+        });
+    if !strong {
+        return Err(AppError::message("remote did not supply a strong ETag"));
+    }
+    Ok(())
+}
+
+/// Outcome of a publish-lock attempt.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LockOutcome {
     /// This device holds the lock and may publish HEAD.
@@ -71,75 +73,101 @@ pub enum LockOutcome {
 
 pub(super) const PUBLISH_LOCK_PREFIX: &str = "locks/";
 
-/// One lock file's arbitration evidence: device id plus its timestamp in
-/// server-clock seconds (when available), falling back to the
-/// lock content's `acquiredAt` when the server omits the property.
+/// Compare server timestamps from the same listing, independent of each
+/// device's clock. A competitor with an unknown age must be treated as live.
 pub(super) struct LockCandidate {
     pub(super) device_id: String,
-    pub(super) ts: i64,
+    pub(super) modified_at: Option<i64>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct LockInfo {
-    pub(super) device_id: String,
-    pub(super) acquired_at: String,
+pub(super) fn lock_id(name: &str) -> Option<&str> {
+    name.strip_suffix(".json").filter(|id| {
+        !id.is_empty()
+            && id.len() <= 64
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
 }
 
-/// Lock files live at `locks/<deviceId>.json`; the id is a persisted UUID,
-/// but validate anyway so a hostile value cannot escape the directory.
-pub(super) fn lock_key(device_id: &str) -> Result<String, AppError> {
-    if device_id.is_empty()
-        || device_id.len() > 64
-        || !device_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    {
-        return Err(AppError::message("invalid sync device id"));
+pub(super) fn lock_key(id: &str) -> String {
+    format!("{PUBLISH_LOCK_PREFIX}{id}.json")
+}
+
+// Use a fresh id for each attempt. Cloned vaults and delayed cleanup must
+// never share a lock. Even a later contender with the same timestamp waits.
+pub(super) async fn acquire_lock<S: RemoteStore>(
+    store: &S,
+    id: &str,
+    list: impl Future<Output = Result<Vec<LockCandidate>, AppError>>,
+) -> Result<LockOutcome, AppError> {
+    let key = lock_key(id);
+    let body = serde_json::to_vec(&serde_json::json!({
+        "deviceId": id,
+        "acquiredAt": crate::time::now_rfc3339_millis(),
+    }))?;
+    if store.put(&key, body, PutCondition::Unconditional).await? != PutOutcome::Ok {
+        return Err(AppError::message("publish lock PUT was rejected"));
     }
-    Ok(format!("{PUBLISH_LOCK_PREFIX}{device_id}.json"))
+    let result = list.await.and_then(|locks| {
+        let ours = locks
+            .iter()
+            .find(|lock| lock.device_id == id)
+            .ok_or_else(|| AppError::message("publish lock missing from remote listing"))?;
+        let busy = locks.iter().any(|other| {
+            other.device_id != id
+                && ours
+                    .modified_at
+                    .zip(other.modified_at)
+                    .is_none_or(|(a, b)| a.saturating_sub(b) <= PUBLISH_LOCK_TTL_SECS)
+        });
+        Ok(if busy {
+            LockOutcome::Busy
+        } else {
+            LockOutcome::Acquired
+        })
+    });
+    if !matches!(result, Ok(LockOutcome::Acquired)) {
+        let _ = store.release_publish_lock(id).await;
+    }
+    result
 }
 
-/// Deterministic winner among live locks: oldest timestamp first, ties by
-/// lexicographic device id. Expired locks are ignored. Pure so arbitration
-/// is unit-testable without HTTP.
-pub(super) fn arbitrate_locks(candidates: &[LockCandidate], now: i64, ttl: i64) -> Option<String> {
-    candidates
-        .iter()
-        .filter(|c| now.saturating_sub(c.ts) < ttl && c.ts <= now.saturating_add(ttl))
-        .min_by(|a, b| a.ts.cmp(&b.ts).then_with(|| a.device_id.cmp(&b.device_id)))
-        .map(|c| c.device_id.clone())
-}
-
-pub(super) async fn probe_conditions(
-    store: &impl RemoteStore,
-    key: &str,
+pub(super) async fn probe_conditions<S: RemoteStore>(
+    store: &S,
+    delete: impl AsyncFnOnce(&S, &str) -> Result<(), AppError>,
 ) -> Result<bool, AppError> {
-    // The safety-critical guarantee is the If-Match CAS on HEAD. Create the
-    // probe object (If-None-Match is honored or ignored — both create it),
-    // then verify a current-etag replace succeeds and a stale-etag replace
-    // is refused. Ignoring If-None-Match alone (Nutstore) is harmless: blobs
-    // are content-addressed and manifest keys are unique random, so the
-    // create-only puts degrade to idempotent plain PUTs without losing CAS.
-    if store.put(key, vec![1], PutCondition::IfNoneMatch).await? != PutOutcome::Ok {
+    let key = format!(".sync-probe-{}", uuid::Uuid::new_v4().simple());
+    if store.put(&key, vec![1], PutCondition::IfNoneMatch).await? != PutOutcome::Ok {
+        return Err(AppError::message(
+            "unexpected conflict creating the sync probe",
+        ));
+    }
+    let result = probe_replace(store, &key).await;
+    delete(store, &key).await?;
+    result
+}
+
+// A current If-Match must succeed and a stale one must fail. The first
+// HEAD is serialized separately, so ignoring If-None-Match alone is safe.
+async fn probe_replace(store: &impl RemoteStore, key: &str) -> Result<bool, AppError> {
+    let (_, tag) = store
+        .get(key)
+        .await?
+        .filter(|(bytes, _)| bytes == &[1])
+        .ok_or_else(|| AppError::message("sync probe missing or changed after creation"))?;
+    if let Some(weak) = tag.strip_prefix("W/") {
+        validate_etag(weak)?;
         return Ok(false);
     }
-    let Some((_, tag)) = store.get(key).await? else {
-        return Ok(false);
-    };
-    // A weak or missing ETag cannot express If-Match at all. That is the
-    // same verdict as a server that ignores it (conditional publication is
-    // unavailable), so the degraded opt-in stays reachable instead of the
-    // pass failing on a header that cannot be built.
-    if PutCondition::IfMatch(tag.clone()).header().is_err() {
+    if tag.is_empty() {
         return Ok(false);
     }
+    validate_etag(&tag)?;
     if store
         .put(key, vec![2], PutCondition::IfMatch(tag.clone()))
         .await?
         != PutOutcome::Ok
     {
-        return Ok(false);
+        return Err(AppError::message("sync probe rejected its current ETag"));
     }
     Ok(
         store.put(key, vec![3], PutCondition::IfMatch(tag)).await?
@@ -226,11 +254,10 @@ pub trait RemoteStore: Send + Sync {
             Ok(outcome)
         }
     }
-    /// Connection-test probe: whether conditional PUTs actually enforce. A
-    /// store whose GET carries no strong ETag cannot express `If-Match`, so
-    /// it reports `false` rather than failing.
+    /// A rejected or ignored precondition, absent ETag or weak ETag means
+    /// unsupported. Transport failures and malformed responses are errors.
     fn probe_conditional_writes(&self) -> impl Future<Output = Result<bool, AppError>> + Send;
-    /// Degraded-mode publish lock: try to become the sole HEAD publisher.
+    /// Publish lock: try to become the sole HEAD publisher.
     /// S3 and WebDAV implement it; the default is unsupported.
     fn try_acquire_publish_lock(
         &self,
@@ -639,6 +666,20 @@ pub(crate) async fn response_to_file_with_progress(
     file.flush().await?;
     on_bytes(done, total.or(Some(done)));
     Ok(())
+}
+
+// A 412 only proves the condition failed when we actually sent one.
+// On a plain PUT it must never count as an already-present blob.
+pub(super) async fn check_put(
+    resp: reqwest::Response,
+    key: &str,
+    conditional: bool,
+) -> Result<PutOutcome, AppError> {
+    if conditional && resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
+        return Ok(PutOutcome::PreconditionFailed);
+    }
+    check(resp, "PUT", key).await?;
+    Ok(PutOutcome::Ok)
 }
 
 /// Turn a non-success response into an error with a short body excerpt.

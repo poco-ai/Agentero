@@ -248,7 +248,6 @@ const CATALOG = {
 				"sync.scopeSource",
 				"sync.scopeAttachments",
 				"sync.scopeTranslation",
-				"sync.allowDegradedSync",
 			],
 		},
 	],

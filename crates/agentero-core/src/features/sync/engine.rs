@@ -1,17 +1,18 @@
 //! Sync engine: content-addressed blobs + immutable manifests + one mutable
-//! `HEAD` pointer advanced with compare-and-swap.
+//! `HEAD` pointer advanced with compare-and-swap or a publish lock.
 //!
 //! Remote layout under the configured prefix:
 //!
 //! ```text
 //! vault.json                  { vaultId, formatVersion, encryption }
-//! HEAD                        { version, manifestKey, updatedAt }   ← CAS
+//! HEAD                        { version, manifestKey, updatedAt }   ← guarded publication
 //! manifests/<v>-<nonce>.json.gz
 //! blobs/<aa>/<sha256>         gzip(file content)
 //! ```
 //!
 //! One pass = scan → three-way merge against the last synced manifest →
-//! stage verified bytes → upload blobs and manifest → CAS `HEAD` → apply locally. A lost CAS re-runs the merge against the winner's manifest.
+//! stage verified bytes → upload blobs and manifest → publish `HEAD` → apply
+//! locally. Losing a race re-runs the merge against the winner's manifest.
 //!
 //! Passes that would change nothing stop early: an up-to-date vault returns
 //! after the single `HEAD` read, and a pass whose merged manifest matches the
@@ -44,11 +45,14 @@ use std::sync::Mutex;
 mod apply;
 mod journal;
 mod progress;
+mod protocol;
 mod recovery;
 use apply::prepare_local;
 pub use journal::configure_webdav_journal;
 use progress::{emit_throttled, map_file_bytes, ProgressThrottle, PROGRESS_EMIT_INTERVAL};
 pub use progress::{ByteTotals, Progress, ProgressSample};
+use protocol::Target;
+pub use protocol::WriteMode;
 
 pub const FORMAT_VERSION: u32 = 1;
 const HEAD_KEY: &str = "HEAD";
@@ -65,7 +69,7 @@ struct RemoteVaultInfo {
     encryption: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct HeadPointer {
     version: u64,
@@ -84,28 +88,27 @@ pub struct SyncOutcome {
     pub conflict_copies: Vec<String>,
 }
 
-/// Test the configured endpoint and its conditional-write semantics.
-pub async fn test_connection(vault: &Path, cfg: &SyncBackendConfig) -> Result<bool, AppError> {
+/// Check the protocol without initializing a remote vault. Git and the
+/// independent WebDAV journal do not publish an object-store HEAD.
+pub async fn test_connection(
+    vault: &Path,
+    cfg: &SyncBackendConfig,
+) -> Result<Option<WriteMode>, AppError> {
     crate::features::sync::ensure_vault_sync_available(vault)?;
     if let Some(state) = journal::binding(vault, cfg)? {
         let client = super::webdav::WebdavClient::new(cfg)?;
         state.verify_remote(&client).await?;
         client.test_journal().await?;
-        return Ok(false);
+        return Ok(None);
     }
     if cfg.backend == SyncBackendKind::Git {
         crate::features::sync::git::test_connection(vault, cfg).await?;
-        return Ok(true);
+        return Ok(None);
     }
-    // The probe must measure the server, not echo the persisted verdict: a
-    // config re-saved with a different address (or after the server's
-    // behavior changed) must re-evaluate conditional-write support instead
-    // of preserving a stale `conditional_writes = false`.
     let mut probe = cfg.clone();
-    crate::features::sync::config::hydrate_agentero(&mut probe);
+    config::hydrate_agentero(&mut probe);
     let client = SyncStore::new(&probe, vault)?;
-    client.ensure_root().await?;
-    client.probe_conditional_writes().await
+    Target::Primary.test(&client).await.map(Some)
 }
 
 async fn sync_vault(
@@ -161,7 +164,7 @@ async fn run_sync<S: RemoteStore>(
 ) -> Result<SyncOutcome, AppError> {
     progress(ProgressSample::phase("scan", 0, 0));
     // Pin both the merge baseline and the pushed-blob log to this store.
-    let store_id = snapshot::hash_bytes(cfg.remote_identity().as_bytes());
+    let store_id = config::backend_identity(cfg);
     local::clear_staged(vault)?;
     recovery::resume(vault, &store_id, client).await?;
     let meta = local::read_meta(vault)?;
@@ -190,86 +193,61 @@ async fn run_sync<S: RemoteStore>(
     let local_files = scan_local(vault, scan_cache, cfg.scope, progress).await?;
 
     let mut outcome = SyncOutcome::default();
-    // Resolve opt-in degraded sync from the live probe on the first attempt;
-    // keep that decision across CAS retries.
-    let mut degraded = false;
-    for attempt in 0..MAX_CAS_RETRIES {
+    let read_current_head = async || {
         progress(ProgressSample::phase("pull", 0, 0));
-        let (head_ptr, head_etag) = read_head(client).await?;
-
+        let (head, etag) = read_head(client).await?;
         if !repointed
             && meta.manifest_key.is_some()
-            && !head_ptr.as_ref().is_some_and(|head| {
-                head.version > meta.last_version
-                    || (head.version == meta.last_version
-                        && Some(&head.manifest_key) == meta.manifest_key.as_ref())
+            && !head.as_ref().is_some_and(|p| {
+                p.version > meta.last_version
+                    || (p.version == meta.last_version
+                        && Some(&p.manifest_key) == meta.manifest_key.as_ref())
             })
         {
             return Err(AppError::message(
                 "remote HEAD diverged from the last sync; refusing to infer deletions",
             ));
         }
+        Ok((head, etag))
+    };
+    let (mut head_ptr, mut head_etag) = read_current_head().await?;
 
-        // A later attempt is a CAS retry, which always has work in flight.
-        if attempt == 0 {
-            // Up to date: HEAD still points at the manifest this vault last
-            // agreed on, no local file changed content since, and this
-            // device is using the same scope as before. One request
-            // instead of a full pull/merge/publish pass — backends meter
-            // requests per account (Nutstore allows 600 per 30 min on a free
-            // plan), so the steady state has to be cheap. Sync history is
-            // required because a first pass must establish the remote
-            // identity; a no-op pass writes nothing, so skipping the
-            // handshake below is what makes the single request possible.
-            let up_to_date = !meta.needs_merge
-                && meta.last_sync_at.is_some()
-                && meta.store_id.as_deref() == Some(store_id.as_str())
-                && head_ptr.as_ref().is_some_and(|p| {
-                    p.version == meta.last_version
-                        && p.version == base_version
-                        && meta.manifest_key.as_deref() == Some(p.manifest_key.as_str())
-                })
-                && base_scope == cfg.scope
-                && same_content(&local_files, &base_files);
-            if up_to_date {
-                outcome.version = meta.last_version;
-                // The pass succeeded (nothing to do); a stale failure note
-                // from an earlier pass must not survive it.
-                if meta.last_error.is_some() {
-                    let mut cleared = meta.clone();
-                    cleared.last_error = None;
-                    local::write_meta(vault, &cleared)?;
-                }
-                return Ok(outcome);
-            }
-            degraded = resolve_degraded(cfg, client).await?;
-            ensure_remote_identity(vault, client, degraded).await?;
-            // A new or reset store has no baseline against which it could
-            // have deleted local files. Start by publishing the local scan.
-            if head_ptr.is_none() {
-                base_files.clear();
-            }
+    // An idle pass costs one HEAD read, without a probe or a write.
+    if !meta.needs_merge
+        && meta.last_sync_at.is_some()
+        && meta.store_id.as_deref() == Some(store_id.as_str())
+        && head_ptr.as_ref().is_some_and(|p| {
+            p.version == meta.last_version
+                && p.version == base_version
+                && meta.manifest_key.as_deref() == Some(p.manifest_key.as_str())
+        })
+        && base_scope == cfg.scope
+        && same_content(&local_files, &base_files)
+    {
+        outcome.version = meta.last_version;
+        if meta.last_error.is_some() {
+            let mut cleared = meta.clone();
+            cleared.last_error = None;
+            local::write_meta(vault, &cleared)?;
         }
+        return Ok(outcome);
+    }
 
-        // Conditional publication needs a usable strong ETag; the degraded
-        // protocol takes the publish lock instead and ignores ETags entirely.
-        if !degraded {
-            if let Some(tag) = &head_etag {
-                PutCondition::IfMatch(tag.clone()).header()?;
-            }
+    let mode = Target::Primary.open(vault, client).await?;
+    // A reset store has no baseline from which to infer local deletions.
+    if head_ptr.is_none() {
+        base_files.clear();
+    }
+    for attempt in 0..MAX_CAS_RETRIES {
+        if attempt > 0 {
+            (head_ptr, head_etag) = read_current_head().await?;
         }
+        mode.validate_head(head_etag.as_deref())?;
         // Keep the authoritative remote manifest intact. A device that skips
         // an asset carries its remote entry forward without transferring it.
-        let remote_manifest = match &head_ptr {
-            Some(ptr) => Some(load_manifest(client, ptr).await?),
-            None => None,
-        };
-        let remote_scope = remote_manifest
-            .as_ref()
-            .map(|m| m.scope)
-            .unwrap_or_default();
-        let empty = BTreeMap::new();
-        let remote_files = remote_manifest.as_ref().map_or(&empty, |m| &m.files);
+        let remote = current_manifest(client, head_ptr.as_ref()).await?;
+        let remote_scope = remote.scope;
+        let remote_files = &remote.files;
 
         let plan = merge(
             &base_files,
@@ -298,12 +276,13 @@ async fn run_sync<S: RemoteStore>(
             head.clone()
         } else {
             outcome.uploaded += plan
-                .upload_missing(vault, &store_id, client, remote_files, progress)
+                .upload_missing(vault, Some(&store_id), client, mode, remote_files, progress)
                 .await?;
             progress(ProgressSample::phase("finalize", 0, 0));
             // Preserve the remote scope, including legacy omissions.
-            let Some(next_head) =
-                upload_manifest(client, head_ptr.as_ref(), merged, remote_scope, None).await?
+            let Some(next_head) = mode
+                .upload_manifest(client, head_ptr.as_ref(), merged, remote_scope)
+                .await?
             else {
                 continue;
             };
@@ -316,15 +295,9 @@ async fn run_sync<S: RemoteStore>(
                 &local_files,
                 false,
             )?;
-            if !publish_head(
-                vault,
-                client,
-                &next_head,
-                head_ptr.as_ref(),
-                head_etag,
-                degraded,
-            )
-            .await?
+            if !mode
+                .publish_head(client, &next_head, head_ptr.as_ref(), head_etag.take())
+                .await?
             {
                 recovery::discard(vault)?;
                 continue;
@@ -337,7 +310,15 @@ async fn run_sync<S: RemoteStore>(
             .keys()
             .filter(|path| !merged.contains_key(*path))
             .count();
-        record_sync(vault, &store_id, &accepted, &cfg.scope, plan.merged, false)?;
+        record_sync(
+            vault,
+            &store_id,
+            &accepted,
+            &cfg.scope,
+            plan.merged,
+            false,
+            mode,
+        )?;
         recovery::finish(vault)?;
         local::clear_pushed(vault);
         refresh_catalog_if_needed(vault)?;
@@ -432,6 +413,9 @@ async fn overwrite_preview_with<S: RemoteStore>(
     client: &S,
     direction: OverwriteDirection,
 ) -> Result<OverwritePreview, AppError> {
+    if let Some(info) = RemoteVaultInfo::read(client).await? {
+        info.mode()?;
+    }
     let local_files = visible_files(scan_local_read_only(vault, cfg.scope).await?, &cfg.scope);
     let (head_ptr, _) = read_head(client).await?;
     if direction == OverwriteDirection::RemoteToLocal && head_ptr.is_none() {
@@ -440,12 +424,8 @@ async fn overwrite_preview_with<S: RemoteStore>(
             "Remote sync history is missing; local files were left untouched",
         ));
     }
-    let remote_manifest = match &head_ptr {
-        Some(ptr) => Some(load_manifest(client, ptr).await?),
-        None => None,
-    };
-    let empty = BTreeMap::new();
-    let remote_files = remote_manifest.as_ref().map_or(&empty, |m| &m.files);
+    let remote = current_manifest(client, head_ptr.as_ref()).await?;
+    let remote_files = &remote.files;
     let mut preview = OverwritePreview {
         remote_version: head_ptr.as_ref().map_or(0, |p| p.version),
         ..Default::default()
@@ -514,9 +494,8 @@ async fn force_pull<S: RemoteStore>(
     client: &S,
     progress: Progress<'_>,
 ) -> Result<SyncOutcome, AppError> {
-    let store_id = snapshot::hash_bytes(cfg.remote_identity().as_bytes());
+    let store_id = config::backend_identity(cfg);
     local::clear_staged(vault)?;
-    ensure_remote_identity(vault, client, false).await?;
     progress(ProgressSample::phase("pull", 0, 0));
     let Some((head_bytes, _)) = client.get(HEAD_KEY).await? else {
         return Err(AppError::domain(
@@ -524,6 +503,11 @@ async fn force_pull<S: RemoteStore>(
             "Remote sync history is missing; local files were left untouched",
         ));
     };
+    let info = RemoteVaultInfo::read(client)
+        .await?
+        .ok_or_else(|| AppError::message("remote HEAD exists without vault.json"))?;
+    let mode = info.mode()?;
+    info.bind(vault, Target::Primary)?;
     let head_ptr: HeadPointer = serde_json::from_slice(&head_bytes)?;
     let remote_manifest = load_manifest(client, &head_ptr).await?;
     let scanned = scan_local(vault, Manifest::default(), cfg.scope, progress).await?;
@@ -536,7 +520,15 @@ async fn force_pull<S: RemoteStore>(
         vault, &store_id, &head_ptr, &cfg.scope, &plan, &scanned, true,
     )?;
     prepared.apply(vault, &plan, &scanned, &mut outcome)?;
-    record_sync(vault, &store_id, &head_ptr, &cfg.scope, plan.merged, false)?;
+    record_sync(
+        vault,
+        &store_id,
+        &head_ptr,
+        &cfg.scope,
+        plan.merged,
+        false,
+        mode,
+    )?;
     recovery::finish(vault)?;
     local::clear_pushed(vault);
     refresh_catalog_if_needed(vault)?;
@@ -555,57 +547,38 @@ async fn force_push<S: RemoteStore>(
     client: &S,
     progress: Progress<'_>,
 ) -> Result<SyncOutcome, AppError> {
-    let store_id = snapshot::hash_bytes(cfg.remote_identity().as_bytes());
+    let store_id = config::backend_identity(cfg);
     local::clear_staged(vault)?;
-    let degraded = resolve_degraded(cfg, client).await?;
-    ensure_remote_identity(vault, client, degraded).await?;
+    let mode = Target::Primary.open(vault, client).await?;
     let scanned = scan_local(vault, Manifest::default(), cfg.scope, progress).await?;
-    let merged = visible_files(scanned, &cfg.scope);
-    validate_tree(&merged)?;
     let plan = MergePlan {
-        merged: merged.clone(),
+        merged: visible_files(scanned, &cfg.scope),
         ..Default::default()
     };
+    let merged = &plan.merged;
+    validate_tree(merged)?;
     let mut outcome = SyncOutcome::default();
-    let empty = BTreeMap::new();
     for attempt in 0..MAX_CAS_RETRIES {
         if attempt > 0 {
             progress(ProgressSample::phase("pull", 0, 0));
         }
         let (head_ptr, head_etag) = read_head(client).await?;
-        let remote_manifest = match &head_ptr {
-            Some(ptr) => Some(load_manifest(client, ptr).await?),
-            None => None,
-        };
-        let remote_files = remote_manifest.as_ref().map_or(&empty, |m| &m.files);
-        let remote_scope = remote_manifest
-            .as_ref()
-            .map(|m| m.scope)
-            .unwrap_or_default();
+        mode.validate_head(head_etag.as_deref())?;
+        let remote = current_manifest(client, head_ptr.as_ref()).await?;
+        let remote_files = &remote.files;
+        let remote_scope = remote.scope;
         outcome.uploaded += plan
-            .upload_missing(vault, &store_id, client, remote_files, progress)
+            .upload_missing(vault, Some(&store_id), client, mode, remote_files, progress)
             .await?;
-        // Force-push timestamps the snapshot before uploading its manifest.
-        let Some(next_head) = upload_manifest(
-            client,
-            head_ptr.as_ref(),
-            &merged,
-            remote_scope,
-            Some(now()),
-        )
-        .await?
+        let Some(next_head) = mode
+            .upload_manifest(client, head_ptr.as_ref(), merged, remote_scope)
+            .await?
         else {
             continue;
         };
-        if !publish_head(
-            vault,
-            client,
-            &next_head,
-            head_ptr.as_ref(),
-            head_etag,
-            degraded,
-        )
-        .await?
+        if !mode
+            .publish_head(client, &next_head, head_ptr.as_ref(), head_etag)
+            .await?
         {
             continue;
         }
@@ -618,8 +591,9 @@ async fn force_push<S: RemoteStore>(
             &store_id,
             &next_head,
             &cfg.scope,
-            merged.clone(),
+            plan.merged,
             false,
+            mode,
         )?;
         local::clear_pushed(vault);
         outcome.version = next_head.version;
@@ -637,119 +611,6 @@ async fn read_head(
         Some((bytes, etag)) => Ok((Some(serde_json::from_slice(&bytes)?), Some(etag))),
         None => Ok((None, None)),
     }
-}
-
-// A collision on the create-only manifest key is retried by the caller.
-// Keep publication separate: normal sync persists recovery state in between.
-async fn upload_manifest(
-    client: &impl RemoteStore,
-    previous: Option<&HeadPointer>,
-    files: &BTreeMap<String, FileEntry>,
-    scope: SyncScope,
-    updated_at: Option<String>,
-) -> Result<Option<HeadPointer>, AppError> {
-    let version = previous
-        .map_or(0, |p| p.version)
-        .checked_add(1)
-        .ok_or_else(|| AppError::message("sync version exhausted"))?;
-    let manifest_key = format!(
-        "manifests/{version:010}-{}.json.gz",
-        &uuid::Uuid::new_v4().simple().to_string()[..8]
-    );
-    let manifest = Manifest {
-        version,
-        files: files.clone(),
-        scope,
-    };
-    validate_manifest(&manifest)?;
-    let bytes = gzip(&serde_json::to_vec(&manifest)?)?;
-    if client
-        .put(&manifest_key, bytes, PutCondition::IfNoneMatch)
-        .await?
-        != PutOutcome::Ok
-    {
-        return Ok(None);
-    }
-    Ok(Some(HeadPointer {
-        version,
-        manifest_key,
-        updated_at: updated_at.unwrap_or_else(now),
-    }))
-}
-
-async fn publish_head(
-    vault: &Path,
-    client: &impl RemoteStore,
-    next: &HeadPointer,
-    previous: Option<&HeadPointer>,
-    etag: Option<String>,
-    degraded: bool,
-) -> Result<bool, AppError> {
-    let bytes = serde_json::to_vec(next)?;
-    if degraded {
-        return publish_head_locked(vault, client, &bytes, previous).await;
-    }
-    let condition = etag.map_or(PutCondition::IfNoneMatch, PutCondition::IfMatch);
-    Ok(client.put(HEAD_KEY, bytes, condition).await? == PutOutcome::Ok)
-}
-
-/// Degraded-mode HEAD publication: acquire the publish lock, re-read HEAD
-/// (a changed pointer rebases like a lost CAS), plain-PUT, read back, release.
-/// `Ok(false)` means "lost the race or could not hold the lock" — the caller
-/// rebases and retries; transport failures propagate as errors.
-async fn publish_head_locked<S: RemoteStore>(
-    vault: &Path,
-    client: &S,
-    head_bytes: &[u8],
-    expected_head: Option<&HeadPointer>,
-) -> Result<bool, AppError> {
-    use crate::features::sync::store::LockOutcome;
-    let device_id = local::ensure_device_id(vault)?;
-    for attempt in 0..MAX_CAS_RETRIES {
-        if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(300 * attempt as u64)).await;
-        }
-        match client.try_acquire_publish_lock(&device_id).await? {
-            LockOutcome::Acquired => {}
-            LockOutcome::Busy => continue,
-            LockOutcome::Unsupported => {
-                return Err(AppError::message(
-                    "degraded sync is not supported for this backend",
-                ));
-            }
-        }
-        let acquired = std::time::Instant::now();
-        let result = async {
-            let (current, _) = read_head(client).await?;
-            let unchanged = match (&current, expected_head) {
-                (Some(a), Some(b)) => a.version == b.version && a.manifest_key == b.manifest_key,
-                (None, None) => true,
-                _ => false,
-            };
-            if !unchanged {
-                return Ok(false);
-            }
-            // The lock's server timestamp predates arbitration round-trips;
-            // abort with half the TTL as margin so an expired lock can never
-            // reach the publication (Joplin rule: own lock expired — cancel).
-            if acquired.elapsed().as_secs() >= (super::store::PUBLISH_LOCK_TTL_SECS as u64) / 2 {
-                return Ok(false);
-            }
-            client
-                .put(HEAD_KEY, head_bytes.to_vec(), PutCondition::Unconditional)
-                .await?;
-            // Best-effort detection of a concurrent publisher that slipped
-            // through arbitration; a mismatch rebases like a lost CAS.
-            match client.get(HEAD_KEY).await? {
-                Some((bytes, _)) if bytes == head_bytes => Ok(true),
-                _ => Ok(false),
-            }
-        }
-        .await;
-        let _ = client.release_publish_lock(&device_id).await;
-        return result;
-    }
-    Ok(false)
 }
 
 /// Which side wins a manual overwrite. `RemoteToLocal` mirrors the remote
@@ -777,27 +638,6 @@ pub struct OverwritePreview {
     /// Blobs force push uploads (local content the remote lacks).
     pub will_upload: usize,
     pub remote_version: u64,
-}
-
-/// Resolve the degraded protocol from a live probe: supported store — false;
-/// ignoring S3 or WebDAV store + per-device opt-in — true; otherwise the
-/// localized hard stop.
-async fn resolve_degraded<S: RemoteStore>(
-    cfg: &SyncBackendConfig,
-    client: &S,
-) -> Result<bool, AppError> {
-    if client.probe_conditional_writes().await? {
-        return Ok(false);
-    }
-    if cfg.allow_degraded_sync
-        && matches!(cfg.backend, SyncBackendKind::S3 | SyncBackendKind::Webdav)
-    {
-        return Ok(true);
-    }
-    Err(AppError::domain(
-        super::SYNC_NO_CONDITIONAL_WRITES,
-        "remote does not enforce conditional writes; sync stopped without changing vault files",
-    ))
 }
 
 /// Force-pull plan: remote membership wins wholesale within the sync scope.
@@ -855,6 +695,7 @@ fn record_sync(
     sync_scope: &SyncScope,
     files: BTreeMap<String, FileEntry>,
     needs_merge: bool,
+    mode: WriteMode,
 ) -> Result<(), AppError> {
     local::write_base(
         vault,
@@ -868,6 +709,7 @@ fn record_sync(
         vault,
         &SyncMeta {
             needs_merge,
+            compatibility_mode: mode == WriteMode::Locked,
             last_sync_at: Some(now()),
             last_version: head.version,
             store_id: Some(store_id.to_owned()),
@@ -875,6 +717,16 @@ fn record_sync(
             last_error: None,
         },
     )
+}
+
+async fn current_manifest(
+    client: &impl RemoteStore,
+    head: Option<&HeadPointer>,
+) -> Result<Manifest, AppError> {
+    match head {
+        Some(ptr) => load_manifest(client, ptr).await,
+        None => Ok(Manifest::default()),
+    }
 }
 
 async fn load_manifest(client: &impl RemoteStore, ptr: &HeadPointer) -> Result<Manifest, AppError> {
@@ -896,103 +748,6 @@ async fn load_manifest(client: &impl RemoteStore, ptr: &HeadPointer) -> Result<M
         ));
     }
     Ok(manifest)
-}
-
-/// First contact: create or verify the remote store identity.
-/// A vault that never synced adopts an existing remote id (joining a store);
-/// a vault with sync history refuses a foreign store.
-async fn ensure_remote_identity<S: RemoteStore>(
-    vault: &Path,
-    client: &S,
-    degraded: bool,
-) -> Result<String, AppError> {
-    let vault_id = local::ensure_vault_id(vault)?;
-    match client.get(VAULT_KEY).await? {
-        Some((bytes, _)) => {
-            let info: RemoteVaultInfo = serde_json::from_slice(&bytes)
-                .map_err(|_| AppError::message("remote vault.json is not a sync store"))?;
-            if info.format_version > FORMAT_VERSION {
-                return Err(AppError::message(
-                    "remote sync store uses a newer format; update the app",
-                ));
-            }
-            if info.vault_id == vault_id {
-                return Ok(vault_id);
-            }
-            if local::read_base(vault)?.version == 0
-                && local::read_meta(vault)?.last_sync_at.is_none()
-            {
-                local::set_vault_id(vault, &info.vault_id)?;
-                return Ok(info.vault_id);
-            }
-            Err(AppError::message(
-                "remote sync store belongs to a different vault",
-            ))
-        }
-        None => {
-            let info = RemoteVaultInfo {
-                vault_id: vault_id.clone(),
-                format_version: FORMAT_VERSION,
-                encryption: "none".into(),
-            };
-            // Lost create race → re-verify against the winner.
-            if degraded {
-                // No create-if-absent guarantee on this store: plain PUT, then
-                // read back so a foreign vault id is detected instead of
-                // silently adopted.
-                client
-                    .put(
-                        VAULT_KEY,
-                        serde_json::to_vec_pretty(&info)?,
-                        PutCondition::Unconditional,
-                    )
-                    .await?;
-                let Some((bytes, _)) = client.get(VAULT_KEY).await? else {
-                    return Err(AppError::message(
-                        "remote vault.json vanished after creation",
-                    ));
-                };
-                let stored: RemoteVaultInfo = serde_json::from_slice(&bytes)
-                    .map_err(|_| AppError::message("remote vault.json is not a sync store"))?;
-                if stored.vault_id != vault_id {
-                    return Err(AppError::message(
-                        "remote sync store belongs to a different vault",
-                    ));
-                }
-                return Ok(vault_id);
-            }
-            match client
-                .put(
-                    VAULT_KEY,
-                    serde_json::to_vec_pretty(&info)?,
-                    PutCondition::IfNoneMatch,
-                )
-                .await?
-            {
-                PutOutcome::Ok => {
-                    // Stores that ignore If-None-Match (Nutstore) let two
-                    // concurrent creators both succeed; read back so a foreign
-                    // vault id is detected instead of silently adopted.
-                    let Some((bytes, _)) = client.get(VAULT_KEY).await? else {
-                        return Err(AppError::message(
-                            "remote vault.json vanished after creation",
-                        ));
-                    };
-                    let stored: RemoteVaultInfo = serde_json::from_slice(&bytes)
-                        .map_err(|_| AppError::message("remote vault.json is not a sync store"))?;
-                    if stored.vault_id != vault_id {
-                        return Err(AppError::message(
-                            "remote sync store belongs to a different vault",
-                        ));
-                    }
-                    Ok(vault_id)
-                }
-                PutOutcome::PreconditionFailed => {
-                    Box::pin(ensure_remote_identity(vault, client, degraded)).await
-                }
-            }
-        }
-    }
 }
 
 /// Remote manifests are untrusted input: paths feed `vault.join` for
@@ -1059,22 +814,22 @@ impl MergePlan {
     async fn upload_missing(
         &self,
         vault: &Path,
-        store_id: &str,
+        resume_store: Option<&str>,
         client: &impl RemoteStore,
+        mode: WriteMode,
         remote_files: &BTreeMap<String, FileEntry>,
         progress: Progress<'_>,
     ) -> Result<usize, AppError> {
-        let remote_hashes: HashSet<&str> = remote_files.values().map(|e| e.hash.as_str()).collect();
-        let pushed = local::read_pushed(vault, store_id);
-        // Deduplicate by content hash: two paths with identical bytes share
-        // one blob, and uploading it twice would race on the same key.
-        let mut seen = HashSet::new();
+        // Seed the same deduplication set from the remote manifest and, for
+        // the primary, the blobs uploaded before an interrupted publication.
+        let pushed = resume_store
+            .map(|id| local::read_pushed(vault, id))
+            .unwrap_or_default();
+        let mut seen: HashSet<&str> = remote_files.values().map(|e| e.hash.as_str()).collect();
+        seen.extend(pushed.iter().map(String::as_str));
         let mut uploads = Vec::new();
         for (rel, entry) in &self.merged {
-            if remote_hashes.contains(entry.hash.as_str()) || pushed.contains(&entry.hash) {
-                continue;
-            }
-            if !seen.insert(entry.hash.as_str()) {
+            if !seen.insert(&entry.hash) {
                 continue;
             }
             // A preserved conflict copy is staged by `prepare_local` and applied only
@@ -1105,17 +860,9 @@ impl MergePlan {
         };
         let mut uploaded = 0;
         let mut pending = stream::iter(uploads.into_iter().map(|(source, entry)| async move {
-            let hash = entry.hash.clone();
-            let outcome = upload_one(
-                client,
-                vault,
-                &source,
-                &entry,
-                PutCondition::IfNoneMatch,
-                &shared,
-            )
-            .await?;
-            Ok::<_, AppError>((hash, outcome))
+            let outcome =
+                upload_one(client, vault, &source, &entry, mode.create(), &shared).await?;
+            Ok::<_, AppError>((entry.hash, outcome))
         }))
         .buffer_unordered(UPLOAD_CONCURRENCY);
         // One failed blob must not abandon the rest of the pass: every blob
@@ -1124,15 +871,18 @@ impl MergePlan {
         let mut first_err: Option<AppError> = None;
         while let Some(result) = pending.next().await {
             match result {
-                Ok((hash, _)) => {
-                    local::record_pushed(vault, store_id, &hash);
+                Ok((hash, outcome)) => {
+                    // Mirrors count only newly created blobs.
+                    if let Some(id) = resume_store {
+                        local::record_pushed(vault, id, &hash);
+                    } else if outcome == PutOutcome::PreconditionFailed {
+                        continue;
+                    }
                     uploaded += 1;
                 }
                 Err(e) => {
                     log::warn!(target: "agentero::sync", "blob upload failed: {e}");
-                    if first_err.is_none() {
-                        first_err = Some(e);
-                    }
+                    first_err.get_or_insert(e);
                 }
             }
         }
@@ -1486,18 +1236,13 @@ fn conflict_name(path: &str, hash: &str, index: u64) -> String {
 /// not apply: a Git mirror branch is only a push target (the vault's own branch
 /// and `origin` stay untouched), and object-store mirrors just need a usable
 /// root with conditional writes for the HEAD CAS.
-pub async fn test_mirror_connection(
-    vault: &Path,
-    cfg: &SyncBackendConfig,
-) -> Result<bool, AppError> {
+pub async fn test_mirror_connection(vault: &Path, cfg: &SyncBackendConfig) -> Result<(), AppError> {
     crate::features::sync::ensure_vault_sync_available(vault)?;
     if cfg.backend == SyncBackendKind::Git {
-        crate::features::sync::git::test_mirror_connection(vault, cfg).await?;
-        return Ok(true);
+        return crate::features::sync::git::test_mirror_connection(vault, cfg).await;
     }
-    let client = SyncStore::new(cfg, vault)?;
-    client.ensure_root().await?;
-    client.probe_conditional_writes().await
+    Target::Mirror.test(&SyncStore::new(cfg, vault)?).await?;
+    Ok(())
 }
 
 /// One pass that publishes `cfg` as a read-only mirror of `vault`.
@@ -1529,117 +1274,48 @@ async fn run_mirror<S: RemoteStore>(
     progress(ProgressSample::phase("scan", 0, 0));
     let base = local::read_base_at(&state_dir)?;
     // The base doubles as the scan cache: unchanged files keep their mtime/hash.
-    let files = visible_files(
-        scan_local(vault, base.clone(), cfg.scope, progress).await?,
-        &cfg.scope,
-    );
-    validate_tree(&files)?;
+    let plan = MergePlan {
+        merged: visible_files(
+            scan_local(vault, base.clone(), cfg.scope, progress).await?,
+            &cfg.scope,
+        ),
+        ..Default::default()
+    };
+    let files = &plan.merged;
+    validate_tree(files)?;
     let mut outcome = SyncOutcome::default();
     // Idle pass: the last published manifest still matches the local tree, so
     // nothing is uploaded and no request is made.
-    if base.version > 0 && same_content(&files, &base.files) {
+    if base.version > 0 && same_content(files, &base.files) {
         outcome.version = base.version;
         return Ok(outcome);
     }
-    ensure_mirror_identity(vault, client).await?;
+    let mode = Target::Mirror.open(vault, client).await?;
 
     for _ in 0..MAX_CAS_RETRIES {
         progress(ProgressSample::phase("pull", 0, 0));
         let (head_ptr, head_etag) = read_head(client).await?;
-        // A mirror has no degraded protocol, so a HEAD without a strong
-        // ETag can never be replaced. Stop here instead of uploading blobs
-        // and a manifest that no HEAD would reference.
-        if let Some(tag) = &head_etag {
-            PutCondition::IfMatch(tag.clone()).header()?;
-        }
+        mode.validate_head(head_etag.as_deref())?;
         // What the mirror can already have. Without a HEAD (fresh, wiped, or
         // hand-edited mirror) nothing can be assumed and everything is re-sent.
-        let known: HashSet<&str> = if head_ptr.is_some() {
-            base.files
-                .values()
-                .map(|entry| entry.hash.as_str())
-                .collect()
-        } else {
-            HashSet::new()
-        };
-        let mut seen = HashSet::new();
-        let mut uploads = Vec::new();
-        for (rel, entry) in &files {
-            if known.contains(entry.hash.as_str()) {
-                continue;
-            }
-            // Two paths with identical content share one blob.
-            if !seen.insert(entry.hash.as_str()) {
-                continue;
-            }
-            uploads.push((rel.clone(), entry.clone()));
-        }
-        let total = uploads.len();
-        let mut uploaded = 0;
-        if total > 0 {
-            let bytes_total = uploads.iter().map(|(_, entry)| entry.size).sum();
-            let done = AtomicUsize::new(0);
-            let bytes_done = AtomicU64::new(0);
-            let throttle = Mutex::new(ProgressThrottle::new(PROGRESS_EMIT_INTERVAL));
-            let shared = UploadProgress {
-                done: &done,
-                bytes_done: &bytes_done,
-                total,
-                bytes_total,
-                throttle: &throttle,
-                progress,
-            };
-            let mut pending = stream::iter(uploads.into_iter().map(|(rel, entry)| async move {
-                upload_one(
-                    client,
-                    vault,
-                    &rel,
-                    &entry,
-                    PutCondition::IfNoneMatch,
-                    &shared,
-                )
-                .await
-            }))
-            .buffer_unordered(UPLOAD_CONCURRENCY);
-            // Same resilience as the primary pass: a failed blob does not
-            // abandon its siblings; the first error fails the pass at the end.
-            let mut first_err: Option<AppError> = None;
-            while let Some(result) = pending.next().await {
-                match result {
-                    Ok(PutOutcome::Ok) => uploaded += 1,
-                    // Already present (a previous pass uploaded it before publishing).
-                    Ok(PutOutcome::PreconditionFailed) => {}
-                    Err(e) => {
-                        log::warn!(target: "agentero::sync", "mirror blob upload failed: {e}");
-                        if first_err.is_none() {
-                            first_err = Some(e);
-                        }
-                    }
-                }
-            }
-            if let Some(e) = first_err {
-                return Err(e);
-            }
-        }
-        outcome.uploaded += uploaded;
+        let empty = BTreeMap::new();
+        let known = head_ptr.as_ref().map_or(&empty, |_| &base.files);
+        outcome.uploaded += plan
+            .upload_missing(vault, None, client, mode, known, progress)
+            .await?;
 
         progress(ProgressSample::phase("finalize", 0, 0));
         // A published mirror retains its original scope.
         let scope = head_ptr.as_ref().map_or(cfg.scope, |_| base.scope);
-        let Some(next_head) =
-            upload_manifest(client, head_ptr.as_ref(), &files, scope, None).await?
+        let Some(next_head) = mode
+            .upload_manifest(client, head_ptr.as_ref(), files, scope)
+            .await?
         else {
             continue;
         };
-        if !publish_head(
-            vault,
-            client,
-            &next_head,
-            head_ptr.as_ref(),
-            head_etag,
-            false,
-        )
-        .await?
+        if !mode
+            .publish_head(client, &next_head, head_ptr.as_ref(), head_etag)
+            .await?
         {
             continue;
         }
@@ -1655,6 +1331,7 @@ async fn run_mirror<S: RemoteStore>(
             &state_dir,
             &SyncMeta {
                 needs_merge: false,
+                compatibility_mode: false,
                 last_sync_at: Some(now()),
                 last_version: next_head.version,
                 store_id: Some(store_id.clone()),
@@ -1673,43 +1350,6 @@ async fn run_mirror<S: RemoteStore>(
     Err(AppError::message(
         "mirror contention: too many concurrent updates, try again",
     ))
-}
-
-/// Bind a mirror store to this vault. A mirror that already holds another
-/// vault's id is refused instead of being overwritten: pointing two vaults at
-/// one mirror would make the second pass silently erase the first one.
-async fn ensure_mirror_identity<S: RemoteStore>(vault: &Path, client: &S) -> Result<(), AppError> {
-    let vault_id = local::ensure_vault_id(vault)?;
-    match client.get(VAULT_KEY).await? {
-        Some((bytes, _)) => {
-            let info: RemoteVaultInfo = serde_json::from_slice(&bytes)
-                .map_err(|_| AppError::message("mirror store is not an Agentero sync store"))?;
-            if info.format_version > FORMAT_VERSION {
-                return Err(AppError::message(
-                    "mirror sync store uses a newer format; update the app",
-                ));
-            }
-            if info.vault_id != vault_id {
-                return Err(AppError::message(
-                    "mirror store belongs to a different vault; pick an empty prefix",
-                ));
-            }
-        }
-        None => {
-            client
-                .put(
-                    VAULT_KEY,
-                    serde_json::to_vec(&RemoteVaultInfo {
-                        vault_id,
-                        format_version: FORMAT_VERSION,
-                        encryption: "none".into(),
-                    })?,
-                    PutCondition::IfNoneMatch,
-                )
-                .await?;
-        }
-    }
-    Ok(())
 }
 
 /// Per-mirror pass state. Progress phases stay vault-level (both passes share
@@ -2137,6 +1777,14 @@ mod tests {
 
                 let mut guard = state_srv.lock().unwrap();
                 let resp: Vec<u8> = match method {
+                    "GET" if target.contains("list-type=2") => {
+                        let mut xml = String::from("<ListBucketResult><IsTruncated>false</IsTruncated>");
+                        for key in guard.objects.keys().filter_map(|k| k.strip_prefix("/vault/")) {
+                            xml.push_str(&format!("<Contents><Key>{key}</Key></Contents>"));
+                        }
+                        xml.push_str("</ListBucketResult>");
+                        format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{xml}", xml.len()).into_bytes()
+                    }
                     "GET" => match guard.objects.get(&path) {
                         Some((data, etag)) => {
                             let mut out = format!(
@@ -2514,7 +2162,6 @@ mod tests {
             force_path_style: true,
             auto_sync: false,
             interval_minutes: 30,
-            conditional_writes: true,
             scope: snapshot::SyncScope::all(),
             ..SyncBackendConfig::default()
         };
@@ -2580,10 +2227,6 @@ mod tests {
     /// Nutstore caps top-level folder name length, so keep it short); clean
     /// it up afterwards by deleting the directory (Nutstore requires deleting
     /// files before their parent collection).
-    ///
-    /// Set `AGENTERO_SYNC_WEBDAV_TEST_DEGRADED=1` to opt into the degraded
-    /// protocol (required for servers that ignore conditional headers, e.g.
-    /// fnOS built-in WebDAV; the probe result is printed either way).
     #[tokio::test]
     #[ignore = "requires a live WebDAV server (see doc comment)"]
     async fn two_device_roundtrip_against_webdav() {
@@ -2593,7 +2236,7 @@ mod tests {
         let base = std::env::var("AGENTERO_SYNC_WEBDAV_TEST_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:9001".into());
         let nonce = &Uuid::new_v4().simple().to_string()[..12];
-        let mut cfg = SyncBackendConfig {
+        let cfg = SyncBackendConfig {
             backend: SyncBackendKind::Webdav,
             webdav_url: format!("{}/agentero-it-{nonce}", base.trim_end_matches('/')),
             webdav_username: std::env::var("AGENTERO_SYNC_WEBDAV_TEST_USERNAME")
@@ -2602,20 +2245,13 @@ mod tests {
                 .unwrap_or_default(),
             auto_sync: false,
             interval_minutes: 30,
-            conditional_writes: true,
             scope: snapshot::SyncScope::all(),
             ..SyncBackendConfig::default()
         };
-        // Mirror sync_configure: reachability (creates the directory) plus
-        // the conditional-write probe that seeds the persisted flag.
-        let probed = test_connection(Path::new("."), &cfg)
+        let mode = test_connection(Path::new("."), &cfg)
             .await
             .expect("webdav test_connection");
-        cfg.conditional_writes = probed;
-        cfg.allow_degraded_sync = std::env::var("AGENTERO_SYNC_WEBDAV_TEST_DEGRADED")
-            .map(|v| v == "1")
-            .unwrap_or(false);
-        eprintln!("webdav conditional writes: {probed}");
+        eprintln!("webdav publication mode: {mode:?}");
 
         let noop: Progress<'_> = &|_| {};
 

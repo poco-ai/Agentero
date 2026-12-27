@@ -107,15 +107,6 @@ pub struct SyncBackendConfig {
     pub auto_sync: bool,
     #[serde(default = "default_interval_minutes")]
     pub interval_minutes: u32,
-    /// Last conditional-write probe result. Unsafe stores cannot publish.
-    #[serde(default = "default_true")]
-    pub conditional_writes: bool,
-    /// Explicit per-device opt-in to the degraded protocol for stores that
-    /// ignore conditional writes (publish lock + plain HEAD PUT + read-back
-    /// verification). Off by default; the engine still hard-stops without it.
-    /// Available for S3-compatible storage and WebDAV.
-    #[serde(default)]
-    pub allow_degraded_sync: bool,
     /// Which bulky paper assets take part in sync. Notes, sidecars and marks
     /// always sync. PDF, source, and attachments default on. Translations
     /// default off.

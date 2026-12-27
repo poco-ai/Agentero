@@ -4,11 +4,10 @@ import {
 	ChevronRight,
 	CircleQuestionMark,
 	CloudUpload,
+	Info,
 	Link2,
 	LoaderCircle,
-	TriangleAlert,
 	Unplug,
-	X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -72,7 +71,6 @@ import {
 	notifySuccess,
 } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenEventSafe } from "@/lib/platform/tauri-events";
 import {
@@ -102,13 +100,11 @@ import { syncPhaseDetail } from "@/lib/sync/progress";
 import {
 	BACKEND_OPTIONS,
 	classifySyncError,
-	DEGRADED_NOTICE_DISMISSED_KEY,
 	defaultSyncConfig,
 	hasCustomS3AdvancedOptions,
 	hasSyncConfigChanged,
 	isCloudSyncBlocked,
 	localVaultChoices,
-	shouldShowDegradedSyncToggle,
 	visibleSyncStatus,
 } from "@/lib/sync/sync-config-controller";
 import { vaultDisplayName } from "@/lib/vault/path";
@@ -189,9 +185,6 @@ function VaultSyncForm({
 	const [progress, setProgress] = useState<SyncProgressEvent | null>(null);
 	const [syncError, setSyncError] = useState<string | null>(null);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
-	const [degradedNoticeDismissed, setDegradedNoticeDismissed] = useState(() =>
-		readJsonStorage<boolean>(DEGRADED_NOTICE_DISMISSED_KEY, false),
-	);
 	const [overwriteDialog, setOverwriteDialog] = useState<{
 		direction: SyncOverwriteDirection;
 		preview: SyncOverwritePreview;
@@ -684,25 +677,6 @@ function VaultSyncForm({
 				? "bg-success"
 				: "bg-muted-foreground/35";
 	const configChanged = hasSyncConfigChanged(form, mirrors, status);
-	const showDegradedSync = shouldShowDegradedSyncToggle(form, status);
-	const degradedSyncRow = showDegradedSync ? (
-		<SettingsRow
-			label={
-				<HelpLabel
-					label={t("sync.allowDegradedSync")}
-					help={t("sync.degradedSyncRisk")}
-				/>
-			}
-			htmlFor="sync-allowDegradedSync"
-		>
-			<Switch
-				id="sync-allowDegradedSync"
-				checked={form.allowDegradedSync}
-				onCheckedChange={(value) => patch({ allowDegradedSync: value })}
-				disabled={syncing || saving}
-			/>
-		</SettingsRow>
-	) : null;
 	const primaryAction =
 		!status?.configured || configChanged ? (
 			<Button
@@ -751,8 +725,25 @@ function VaultSyncForm({
 							/>
 						</span>
 						{statusText ? (
-							<span className="ml-2 font-normal text-muted-foreground text-xs">
+							<span className="ml-2 inline-flex items-center font-normal text-muted-foreground text-xs">
 								{statusText}
+								{status?.compatibilityMode ? (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												aria-label={t("sync.compatibilityMode")}
+											>
+												<Info className="size-3.5" aria-hidden />
+											</Button>
+										</TooltipTrigger>
+										<TooltipContent side="bottom">
+											{t("sync.compatibilityModeHint")}
+										</TooltipContent>
+									</Tooltip>
+								) : null}
 							</span>
 						) : null}
 					</>
@@ -871,29 +862,6 @@ function VaultSyncForm({
 				</div>
 			</div>
 
-			{showDegradedSync && !degradedNoticeDismissed ? (
-				<div className="mb-3 flex items-center gap-2 rounded-lg border border-warning-border bg-warning-surface px-3.5 py-2 text-xs">
-					<TriangleAlert
-						className="size-4 shrink-0 text-warning-ink"
-						aria-hidden
-					/>
-					<span className="min-w-0 flex-1">
-						{t("sync.noConditionalWritesShort")}
-					</span>
-					<button
-						type="button"
-						className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-						aria-label={t("sync.dismissNotice")}
-						onClick={() => {
-							writeJsonStorage(DEGRADED_NOTICE_DISMISSED_KEY, true);
-							setDegradedNoticeDismissed(true);
-						}}
-					>
-						<X className="size-3.5" aria-hidden />
-					</button>
-				</div>
-			) : null}
-
 			{isAgentero ? (
 				<SettingsGroup>
 					<SettingsRow label={t("sync.space")} htmlFor="sync-space">
@@ -994,7 +962,6 @@ function VaultSyncForm({
 					<SettingsRow label={t("sync.password")} htmlFor="sync-webdavPassword">
 						{field("webdavPassword", { type: "password" })}
 					</SettingsRow>
-					{degradedSyncRow}
 					{status?.configured && !configChanged ? (
 						<div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
 							<Button
@@ -1034,7 +1001,6 @@ function VaultSyncForm({
 					<SettingsRow label={t("sync.secretKey")} htmlFor="sync-secretKey">
 						{field("secretKey", { type: "password" })}
 					</SettingsRow>
-					{degradedSyncRow}
 				</SettingsGroup>
 			)}
 

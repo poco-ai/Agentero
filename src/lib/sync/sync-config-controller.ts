@@ -7,7 +7,6 @@
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import type { ApiError } from "@/lib/platform/ipc";
 import { errorMessage } from "@/lib/platform/notify";
-import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	emptySyncConfig,
 	type SyncBackendConfig,
@@ -27,10 +26,6 @@ export const ALL_BACKEND_OPTIONS = [
 export const BACKEND_OPTIONS = ALL_BACKEND_OPTIONS.filter(
 	(option) => option.value !== "agentero" || accountSurfaceEnabled,
 );
-
-/** Dismissing the conditional-writes notice is a permanent, device-local choice. */
-export const DEGRADED_NOTICE_DISMISSED_KEY =
-	STORAGE_KEYS.syncDegradedNoticeDismissed;
 
 export function defaultSyncConfig(): SyncBackendConfig {
 	return emptySyncConfig(accountSurfaceEnabled ? "agentero" : "s3");
@@ -80,19 +75,6 @@ export function hasSyncConfigChanged(
 		JSON.stringify(form) !== JSON.stringify(status?.config) ||
 		JSON.stringify(mirrors) !==
 			JSON.stringify((status?.mirrors ?? []).map((mirror) => mirror.config))
-	);
-}
-
-/** Whether the degraded-sync override toggle should be shown. */
-export function shouldShowDegradedSyncToggle(
-	form: SyncBackendConfig,
-	status: SyncStatus | null,
-): boolean {
-	return Boolean(
-		status?.configured &&
-			status.config?.backend === form.backend &&
-			(form.backend === "webdav" || form.backend === "s3") &&
-			!form.conditionalWrites,
 	);
 }
 

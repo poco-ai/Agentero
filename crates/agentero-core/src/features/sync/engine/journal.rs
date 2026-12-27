@@ -50,21 +50,12 @@ pub(super) fn binding(vault: &Path, cfg: &SyncBackendConfig) -> Result<Option<Jo
 
 impl Journal {
     pub(super) async fn verify_remote(&self, client: &WebdavClient) -> Result<(), AppError> {
-        let info = remote_info(client).await?;
+        let info = RemoteVaultInfo::read(client).await?;
         if !info.is_some_and(|info| info.format_version == 2 && info.vault_id == self.vault_id) {
             return Err(AppError::message("WebDAV journal identity changed"));
         }
         Ok(())
     }
-}
-
-async fn remote_info(client: &WebdavClient) -> Result<Option<RemoteVaultInfo>, AppError> {
-    client
-        .get(VAULT_KEY)
-        .await?
-        .map(|(bytes, _)| serde_json::from_slice(&bytes))
-        .transpose()
-        .map_err(Into::into)
 }
 
 /// Explicitly initialize a new journal or join one on another device.
@@ -93,7 +84,7 @@ pub async fn configure_webdav_journal(
             "use a fresh test vault or explicitly disconnect its previous sync binding",
         ));
     }
-    let vault_id = match remote_info(&client).await? {
+    let vault_id = match RemoteVaultInfo::read(&client).await? {
         Some(info) if info.format_version == 2 && uuid::Uuid::parse_str(&info.vault_id).is_ok() => {
             info.vault_id
         }

@@ -37,7 +37,6 @@ export const STORAGE_KEYS = {
 	plazaStarredCardVisible: "plaza:ccf-starred-card-visible:v1",
 	plazaHuggingFacePreferences: "plaza:huggingface:prefs",
 	sidebarLauncherPins: "agentero-sidebar-launcher-pins-v1",
-	syncDegradedNoticeDismissed: "agentero.sync.degradedNoticeDismissed.v1",
 	texProjects: "agentero.texProjects.v1",
 	texEngineByRoot: "agentero.texEngineByRoot",
 	instructionsPrefix: "agentero-instructions::",

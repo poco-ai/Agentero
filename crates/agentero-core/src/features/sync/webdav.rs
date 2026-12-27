@@ -4,19 +4,19 @@
 //! Implements the [`RemoteStore`] contract; retry/error plumbing is shared
 //! in `store.rs`.
 //!
-//! The HEAD protocol requires conditional writes. The opt-in journal writes
-//! immutable records and blobs with plain PUT in a separate store.
+//! HEAD publication uses conditional writes or a publish lock.
+//! The opt-in journal writes immutable records in a separate store.
 
 use crate::error::AppError;
 use crate::features::sync::config::{normalize_webdav_url, SyncBackendConfig};
 use crate::features::sync::store::{
-    arbitrate_locks, bulk_client, check, control_client, etag_of, file_body, lock_key,
-    percent_encode, response_to_file_with_progress, send_once_with_progress, send_with_retries,
-    ByteProgress, LockCandidate, LockInfo, LockOutcome, PutCondition, PutOutcome, RemoteStore,
-    PUBLISH_LOCK_TTL_SECS,
+    acquire_lock, bulk_client, check, check_put, control_client, etag_of, file_body, lock_id,
+    lock_key, percent_encode, response_to_file_with_progress, send_once_with_progress,
+    send_with_retries, ByteProgress, LockCandidate, LockOutcome, PutCondition, PutOutcome,
+    RemoteStore,
 };
 use crate::http;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -418,15 +418,11 @@ impl RemoteStore for WebdavClient {
         condition: PutCondition,
     ) -> Result<PutOutcome, AppError> {
         self.ensure_parent_dirs(key).await?;
-        let headers: Vec<(&str, String)> = condition.header()?.into_iter().collect();
+        let header = condition.header()?;
         let resp = self
-            .send(method("PUT")?, &self.url_for(key), &headers, body)
+            .send(method("PUT")?, &self.url_for(key), header.as_slice(), body)
             .await?;
-        if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
-            return Ok(PutOutcome::PreconditionFailed);
-        }
-        check(resp, "PUT", key).await?;
-        Ok(PutOutcome::Ok)
+        check_put(resp, key, header.is_some()).await
     }
 
     async fn put_file_with_progress(
@@ -439,7 +435,7 @@ impl RemoteStore for WebdavClient {
         on_bytes: ByteProgress<'_>,
     ) -> Result<PutOutcome, AppError> {
         self.ensure_parent_dirs(key).await?;
-        let headers: Vec<(&str, String)> = condition.header()?.into_iter().collect();
+        let header = condition.header()?;
         let url = self.url_for(key);
         let counter = Arc::new(AtomicU64::new(0));
         let body = file_body(file, counter.clone()).await?;
@@ -449,8 +445,8 @@ impl RemoteStore for WebdavClient {
             .basic_auth(&self.username, Some(&self.password))
             .header(reqwest::header::CONTENT_LENGTH, len)
             .body(body);
-        for (name, value) in headers {
-            request = request.header(name, value);
+        if let Some((name, value)) = &header {
+            request = request.header(*name, value);
         }
         let resp = send_once_with_progress(
             reqwest::Method::PUT,
@@ -462,53 +458,19 @@ impl RemoteStore for WebdavClient {
             on_bytes,
         )
         .await?;
-        if resp.status() == reqwest::StatusCode::PRECONDITION_FAILED {
-            return Ok(PutOutcome::PreconditionFailed);
-        }
-        check(resp, "PUT", key).await?;
-        Ok(PutOutcome::Ok)
+        check_put(resp, key, header.is_some()).await
     }
 
     async fn probe_conditional_writes(&self) -> Result<bool, AppError> {
-        let key = format!(".sync-probe-{}", uuid::Uuid::new_v4().simple());
-        let result = super::store::probe_conditions(self, &key).await;
-        let cleanup = self.delete(&key).await;
-        result.and_then(|supported| cleanup.map(|_| supported))
+        super::store::probe_conditions(self, Self::delete).await
     }
 
-    /// Joplin-style soft lock: PUT this device's lock file, list `locks/`,
-    /// and let deterministic arbitration (oldest live lock wins, ties by
-    /// device id) decide the holder. Only needs PUT + PROPFIND — both work
-    /// on servers that ignore conditional headers (fnOS built-in WebDAV).
     async fn try_acquire_publish_lock(&self, device_id: &str) -> Result<LockOutcome, AppError> {
-        let key = lock_key(device_id)?;
-        self.ensure_parent_dirs(&key).await?;
-        let body = serde_json::to_vec(&LockInfo {
-            device_id: device_id.to_string(),
-            acquired_at: crate::time::now_rfc3339_millis(),
-        })?;
-        self.put(&key, body, PutCondition::Unconditional).await?;
-        let listed = self.list_locks().await;
-        let candidates = match listed {
-            Ok(c) => c,
-            Err(e) => {
-                // Cannot arbitrate without a listing; leave no lock behind.
-                let _ = self.delete(&key).await;
-                return Err(e);
-            }
-        };
-        let now = chrono::Utc::now().timestamp();
-        match arbitrate_locks(&candidates, now, PUBLISH_LOCK_TTL_SECS) {
-            Some(winner) if winner == device_id => Ok(LockOutcome::Acquired),
-            _ => {
-                let _ = self.delete(&key).await;
-                Ok(LockOutcome::Busy)
-            }
-        }
+        acquire_lock(self, device_id, self.list_locks()).await
     }
 
     async fn release_publish_lock(&self, device_id: &str) -> Result<(), AppError> {
-        self.delete(&lock_key(device_id)?).await
+        self.delete(&lock_key(device_id)).await
     }
 }
 
@@ -524,61 +486,19 @@ impl WebdavClient {
                 PROPFIND_LOCKS_BODY.to_vec(),
             )
             .await?;
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(Vec::new());
+        if resp.status() != reqwest::StatusCode::MULTI_STATUS {
+            check(resp, "PROPFIND", "locks").await?;
+            return Err(AppError::message("incomplete WebDAV lock listing"));
         }
-        let resp = check(resp, "PROPFIND", "locks").await?;
-        let xml = resp
-            .text()
-            .await
-            .map_err(|e| AppError::message(format!("PROPFIND locks: {e}")))?;
+        let bytes = read_limited(resp, 4 * 1024 * 1024).await?;
         let mut out = Vec::new();
-        let doc = roxmltree::Document::parse(&xml)
-            .map_err(|e| AppError::message(format!("PROPFIND locks: invalid XML: {e}")))?;
-        for response in doc.descendants().filter(|n| n.has_tag_name("response")) {
-            let href = response
-                .children()
-                .find(|n| n.has_tag_name("href"))
-                .and_then(|n| n.text())
-                .unwrap_or_default();
-            // The collection itself and anything but lock files are noise.
-            if href.ends_with('/') {
-                continue;
+        for (name, modified_at) in collection_rows(&url, &bytes)? {
+            if let Some(id) = lock_id(&percent_decode(&name)) {
+                out.push(LockCandidate {
+                    device_id: id.to_owned(),
+                    modified_at,
+                });
             }
-            let name = percent_decode(href.rsplit('/').find(|s| !s.is_empty()).unwrap_or_default());
-            let Some(device_id) = name.strip_suffix(".json") else {
-                continue;
-            };
-            if lock_key(device_id).is_err() {
-                continue;
-            }
-            let mtime = response
-                .descendants()
-                .find(|n| n.has_tag_name("getlastmodified"))
-                .and_then(|n| n.text())
-                .and_then(parse_http_date);
-            let ts = match mtime {
-                Some(ts) => ts,
-                None => {
-                    // Server omits getlastmodified: fall back to the lock's
-                    // own content timestamp (client clock; documented risk).
-                    let key = format!("locks/{name}");
-                    match self.get(&key).await? {
-                        Some((bytes, _)) => serde_json::from_slice::<LockInfo>(&bytes)
-                            .ok()
-                            .and_then(|info| {
-                                chrono::DateTime::parse_from_rfc3339(&info.acquired_at).ok()
-                            })
-                            .map(|dt| dt.timestamp())
-                            .unwrap_or(0),
-                        None => continue,
-                    }
-                }
-            };
-            out.push(LockCandidate {
-                device_id: device_id.to_string(),
-                ts,
-            });
         }
         Ok(out)
     }
@@ -616,6 +536,10 @@ fn lower_hex(b: u8) -> bool {
 }
 
 fn collection_entries(url: &str, bytes: &[u8]) -> Result<BTreeSet<String>, AppError> {
+    Ok(collection_rows(url, bytes)?.into_keys().collect())
+}
+
+fn collection_rows(url: &str, bytes: &[u8]) -> Result<BTreeMap<String, Option<i64>>, AppError> {
     let invalid = || AppError::message("incomplete WebDAV directory listing");
     let document = roxmltree::Document::parse(std::str::from_utf8(bytes).map_err(|_| invalid())?)
         .map_err(|_| invalid())?;
@@ -625,7 +549,7 @@ fn collection_entries(url: &str, bytes: &[u8]) -> Result<BTreeSet<String>, AppEr
     if !root.has_tag_name(dav("multistatus")) {
         return Err(invalid());
     }
-    let mut names = BTreeSet::new();
+    let mut names = BTreeMap::new();
     let mut saw_self = false;
     for row in root.children().filter(|n| n.is_element()) {
         if !row.has_tag_name(dav("response")) {
@@ -672,7 +596,12 @@ fn collection_entries(url: &str, bytes: &[u8]) -> Result<BTreeSet<String>, AppEr
                 .strip_prefix(base.path())
                 .filter(|s| !s.is_empty() && !s.contains('/'))
                 .ok_or_else(invalid)?;
-            if !names.insert(name.to_owned()) {
+            let modified_at = row
+                .descendants()
+                .find(|n| n.has_tag_name(dav("getlastmodified")))
+                .and_then(|n| n.text())
+                .and_then(parse_http_date);
+            if names.insert(name.to_owned(), modified_at).is_some() {
                 return Err(invalid());
             }
         }

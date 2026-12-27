@@ -15,9 +15,9 @@ use self::sigv4::SigV4Signer;
 use crate::error::AppError;
 use crate::features::sync::config::SyncBackendConfig;
 use crate::features::sync::store::{
-    bulk_client, check, control_client, etag_of, lock_key, response_to_file_with_progress,
-    ByteProgress, LockInfo, LockOutcome, MultipartFailure, PutCondition, PutOutcome, RemoteStore,
-    PUBLISH_LOCK_PREFIX, PUBLISH_LOCK_TTL_SECS,
+    acquire_lock, bulk_client, check, check_put, control_client, etag_of, lock_id, lock_key,
+    response_to_file_with_progress, ByteProgress, LockCandidate, LockOutcome, MultipartFailure,
+    PutCondition, PutOutcome, RemoteStore, PUBLISH_LOCK_PREFIX,
 };
 use crate::features::sync::transport::{
     try_multipart_upload, BufferedResponse, MultipartInit, MultipartUpload, RateLimitController,
@@ -35,11 +35,6 @@ pub struct S3Client {
     signer: SigV4Signer,
     rate_limit: RateLimitController,
     multipart_unsupported: AtomicBool,
-}
-
-struct S3LockCandidate {
-    device_id: String,
-    modified_at: Option<i64>,
 }
 
 impl S3Client {
@@ -120,7 +115,7 @@ impl S3Client {
         resp.check("DELETE", key)
     }
 
-    async fn list_locks(&self) -> Result<Vec<S3LockCandidate>, AppError> {
+    async fn list_locks(&self) -> Result<Vec<LockCandidate>, AppError> {
         let prefix = self.signer.full_prefix(PUBLISH_LOCK_PREFIX);
         let query = [
             ("list-type".to_owned(), "2".to_owned()),
@@ -238,19 +233,21 @@ impl MultipartUpload for S3Client {
                 xml.clone().into_bytes(),
             )
             .await?;
-        // AWS honors If-None-Match on Complete; R2 and some gateways reject it.
+        if cond.is_some() && resp.status == StatusCode::PRECONDITION_FAILED {
+            return Ok(PutOutcome::PreconditionFailed);
+        }
+        // Some gateways reject If-None-Match only on multipart completion,
+        // without naming the header. This retry is confined to immutable blobs.
         if cond.is_some()
-            && matches!(
-                resp.status,
-                StatusCode::BAD_REQUEST | StatusCode::NOT_IMPLEMENTED
-            )
+            && not_implemented(&resp).is_some_and(|error| {
+                error
+                    .header
+                    .is_none_or(|h| h.eq_ignore_ascii_case("If-None-Match"))
+            })
         {
             resp = self
                 .send_via(&self.bulk, "POST", key, &query, None, xml.into_bytes())
                 .await?;
-        }
-        if resp.status == StatusCode::PRECONDITION_FAILED {
-            return Ok(PutOutcome::PreconditionFailed);
         }
         resp.check("CompleteMultipartUpload", key)?;
         ensure_complete_body_ok(resp.text()?, key)?;
@@ -328,11 +325,21 @@ impl RemoteStore for S3Client {
         body: Vec<u8>,
         condition: PutCondition,
     ) -> Result<PutOutcome, AppError> {
-        let resp = self
-            .send("PUT", key, &[], condition.header()?, body)
-            .await?;
-        if resp.status == StatusCode::PRECONDITION_FAILED {
+        let header = condition.header()?;
+        let name = header.as_ref().map(|(name, _)| *name);
+        let resp = self.send("PUT", key, &[], header, body).await?;
+        if name.is_some() && resp.status == StatusCode::PRECONDITION_FAILED {
             return Ok(PutOutcome::PreconditionFailed);
+        }
+        let rejected = not_implemented(&resp).and_then(|error| error.header);
+        if name
+            .zip(rejected)
+            .is_some_and(|(sent, rejected)| sent.eq_ignore_ascii_case(&rejected))
+        {
+            return Err(AppError::domain(
+                super::SYNC_NO_CONDITIONAL_WRITES,
+                format!("PUT {key}: remote does not support conditional writes"),
+            ));
         }
         resp.check("PUT", key)?;
         Ok(PutOutcome::Ok)
@@ -370,68 +377,57 @@ impl RemoteStore for S3Client {
                         .body(body);
                     Ok((signed.url, req))
                 },
-                |resp| async move {
-                    if resp.status() == StatusCode::PRECONDITION_FAILED {
-                        return Ok(PutOutcome::PreconditionFailed);
-                    }
-                    check(resp, "PUT", key).await?;
-                    Ok(PutOutcome::Ok)
-                },
+                |resp| check_put(resp, key, extra_header.is_some()),
             )
             .await
     }
 
     async fn probe_conditional_writes(&self) -> Result<bool, AppError> {
-        let key = format!(".sync-probe-{}", uuid::Uuid::new_v4().simple());
-        let result = super::store::probe_conditions(self, &key).await;
-        let cleanup = self.delete(&key).await;
-        result.and_then(|supported| cleanup.map(|_| supported))
+        match super::store::probe_conditions(self, Self::delete).await {
+            Err(e) if e.code() == super::SYNC_NO_CONDITIONAL_WRITES => Ok(false),
+            result => result,
+        }
     }
 
     async fn try_acquire_publish_lock(&self, device_id: &str) -> Result<LockOutcome, AppError> {
-        let key = lock_key(device_id)?;
-        let body = serde_json::to_vec(&LockInfo {
-            device_id: device_id.to_string(),
-            acquired_at: crate::time::now_rfc3339_millis(),
-        })?;
-        let started = std::time::Instant::now();
-        let result = async {
-            if self.put(&key, body, PutCondition::Unconditional).await? != PutOutcome::Ok {
-                return Err(AppError::message("S3 publish lock PUT was rejected"));
-            }
-            let candidates = self.list_locks().await?;
-            let Some(ours) = candidates.iter().find(|lock| lock.device_id == device_id) else {
-                return Ok(LockOutcome::Busy);
-            };
-            let has_competitor = candidates.iter().any(|lock| {
-                lock.device_id != device_id
-                    && match (ours.modified_at, lock.modified_at) {
-                        (Some(ours), Some(other)) => {
-                            ours.saturating_sub(other) <= PUBLISH_LOCK_TTL_SECS
-                        }
-                        _ => true,
-                    }
-            });
-            if has_competitor || started.elapsed().as_secs() >= (PUBLISH_LOCK_TTL_SECS as u64) / 2 {
-                return Ok(LockOutcome::Busy);
-            }
-            Ok(LockOutcome::Acquired)
-        }
-        .await;
-        if !matches!(result, Ok(LockOutcome::Acquired)) {
-            let _ = self.delete(&key).await;
-        }
-        result
+        acquire_lock(self, device_id, self.list_locks()).await
     }
 
     async fn release_publish_lock(&self, device_id: &str) -> Result<(), AppError> {
-        self.delete(&lock_key(device_id)?).await
+        self.delete(&lock_key(device_id)).await
     }
 }
 
 // ---- S3 XML codecs & file hashing ----------------------------------------
 
-fn parse_lock_listing(xml: &str, prefix: &str) -> Result<Vec<S3LockCandidate>, AppError> {
+struct NotImplemented {
+    header: Option<String>,
+}
+
+// Inspect the complete response before check() shortens it for display.
+fn not_implemented(resp: &BufferedResponse) -> Option<NotImplemented> {
+    if !matches!(
+        resp.status,
+        StatusCode::BAD_REQUEST | StatusCode::NOT_IMPLEMENTED
+    ) {
+        return None;
+    }
+    let doc = roxmltree::Document::parse(resp.text().ok()?).ok()?;
+    let root = doc.root_element();
+    let field = |name| {
+        root.children()
+            .find(|n| n.has_tag_name(name))
+            .and_then(|n| n.text())
+            .map(str::trim)
+    };
+    (root.has_tag_name("Error") && field("Code") == Some("NotImplemented")).then(|| {
+        NotImplemented {
+            header: field("Header").map(str::to_owned),
+        }
+    })
+}
+
+fn parse_lock_listing(xml: &str, prefix: &str) -> Result<Vec<LockCandidate>, AppError> {
     let doc = roxmltree::Document::parse(xml)
         .map_err(|e| AppError::message(format!("LIST {prefix}: invalid XML: {e}")))?;
     let root = doc.root_element();
@@ -457,19 +453,13 @@ fn parse_lock_listing(xml: &str, prefix: &str) -> Result<Vec<S3LockCandidate>, A
         let full_key = field("Key").ok_or_else(|| {
             AppError::message(format!("LIST {prefix}: object is missing its key"))
         })?;
-        let Some(device_id) = full_key
-            .strip_prefix(prefix)
-            .and_then(|key| key.strip_suffix(".json"))
-        else {
+        let Some(device_id) = full_key.strip_prefix(prefix).and_then(lock_id) else {
             continue;
         };
-        if lock_key(device_id).is_err() {
-            continue;
-        }
         let modified_at = field("LastModified")
             .and_then(|value| chrono::DateTime::parse_from_rfc3339(value.trim()).ok())
             .map(|dt| dt.timestamp());
-        candidates.push(S3LockCandidate {
+        candidates.push(LockCandidate {
             device_id: device_id.to_owned(),
             modified_at,
         });

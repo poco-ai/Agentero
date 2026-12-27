@@ -50,6 +50,7 @@ pub struct SyncMirrorStatus {
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
     pub configured: bool,
+    pub compatibility_mode: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config: Option<SyncBackendConfig>,
     pub running: bool,
@@ -230,6 +231,11 @@ pub async fn sync_get_status(
         .unwrap_or_default();
     Ok(SyncStatus {
         configured: config.is_some(),
+        compatibility_mode: meta.compatibility_mode
+            && config.as_ref().is_some_and(|binding| {
+                meta.store_id.as_deref()
+                    == Some(config::backend_identity(&binding.primary).as_str())
+            }),
         config: config.map(|binding| binding.primary.masked()),
         running,
         last_sync_at: meta.last_sync_at,
@@ -285,19 +291,16 @@ pub async fn sync_configure(
                 "the same remote is configured twice; each backend needs its own store",
             ));
         }
-        binding.primary.conditional_writes =
-            engine::test_connection(&dir, &binding.primary).await?;
-        for mirror in &mut binding.mirrors {
-            // Mirrors only need a reachable target: a Git mirror branch is a
-            // push target, not the vault's own branch, and object stores need
-            // conditional writes for the HEAD CAS.
-            mirror.conditional_writes = engine::test_mirror_connection(&dir, mirror).await?;
+        let mode = engine::test_connection(&dir, &binding.primary).await?;
+        for mirror in &binding.mirrors {
+            engine::test_mirror_connection(&dir, mirror).await?;
         }
         let meta = local::read_meta(&dir)?;
         config::set(&key, binding.clone())?;
         let mirrors = mirror_statuses(&dir, &binding);
         Ok::<_, AppError>(SyncStatus {
             configured: true,
+            compatibility_mode: mode == Some(engine::WriteMode::Locked),
             config: Some(binding.primary.masked()),
             running: false,
             last_sync_at: meta.last_sync_at,
@@ -789,7 +792,7 @@ pub async fn sync_join_cloud_vault(
             local::set_vault_id(&dir, &vault_id)?;
         }
         let join = async {
-            primary.conditional_writes = engine::test_connection(&dir, &primary).await?;
+            engine::test_connection(&dir, &primary).await?;
             // Drop the previous binding plus base/state/pushed so the merge
             // starts from a clean union instead of the old vault's history.
             config::disconnect(&key, &lock)?;
@@ -801,6 +804,7 @@ pub async fn sync_join_cloud_vault(
             let meta = local::read_meta(&dir)?;
             Ok::<_, AppError>(SyncStatus {
                 configured: true,
+                compatibility_mode: false,
                 config: Some(binding.primary.masked()),
                 running: false,
                 last_sync_at: meta.last_sync_at,

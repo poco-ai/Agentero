@@ -67,11 +67,6 @@ export type SyncBackendConfig = {
 	/** Background sync: on open, after 30s quiet, and every intervalMinutes. */
 	autoSync: boolean;
 	intervalMinutes: number;
-	/** Detected on connect: false when the backend rejects conditional PUTs. */
-	conditionalWrites: boolean;
-	/** Per-device opt-in for S3-compatible storage and WebDAV without conditional
-	 * writes. Off by default; every device must enable it. */
-	allowDegradedSync: boolean;
 	/** Sync scope for bulky paper assets. Translations default off. */
 	scope: SyncScope;
 };
@@ -85,6 +80,7 @@ export type SyncMirrorStatus = {
 
 export type SyncStatus = {
 	configured: boolean;
+	compatibilityMode?: boolean;
 	config?: SyncBackendConfig;
 	running: boolean;
 	lastSyncAt?: string;
@@ -156,8 +152,6 @@ export const emptySyncConfig = (
 	agenteroApi: "",
 	autoSync: true,
 	intervalMinutes: 30,
-	conditionalWrites: true,
-	allowDegradedSync: false,
 	scope: {
 		pdf: true,
 		source: true,
@@ -184,6 +178,7 @@ function statusFromWire(status: SyncStatus_Serialize): SyncStatus {
 	const config = status.config;
 	return {
 		configured: status.configured,
+		compatibilityMode: status.compatibilityMode,
 		config: config ? configFromWire(config) : undefined,
 		running: status.running,
 		lastSyncAt: status.lastSyncAt ?? undefined,
@@ -225,8 +220,6 @@ function configFromWire(config: SyncBackendConfigWire): SyncBackendConfig {
 		agenteroApi: config.agenteroApi ?? "",
 		autoSync: config.autoSync ?? true,
 		intervalMinutes: config.intervalMinutes ?? 30,
-		conditionalWrites: config.conditionalWrites ?? true,
-		allowDegradedSync: config.allowDegradedSync ?? false,
 		scope: {
 			pdf: config.scope?.pdf ?? true,
 			source: config.scope?.source ?? true,

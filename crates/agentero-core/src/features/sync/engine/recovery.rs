@@ -117,6 +117,10 @@ pub(super) async fn resume(
             }
         }
     }
-    record_sync(vault, store, &intent.head, &intent.scope, files, true)?;
+    let mode = super::RemoteVaultInfo::read(client)
+        .await?
+        .ok_or_else(|| AppError::message("remote vault.json missing during recovery"))?
+        .mode()?;
+    record_sync(vault, store, &intent.head, &intent.scope, files, true, mode)?;
     finish(vault)
 }

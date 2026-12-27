@@ -215,11 +215,9 @@ fn sync_test_and_disconnect_without_binding_fail_fast() {
     }
 }
 
-/// Minimal loopback S3 stub supporting ListObjectsV2 and conditional-write probe
-/// (`PUT` / `GET` / `DELETE`), recording every incoming `User-Agent` header.
-fn spawn_loopback_s3_stub(
-    expected_requests: usize,
-) -> (String, std::thread::JoinHandle<Vec<Option<String>>>) {
+/// S3 connection tests read the vault identity, exercise conditional writes
+/// on a temporary key and check the lock used to initialize an empty prefix.
+fn spawn_loopback_s3_stub() -> (String, impl FnOnce() -> Vec<Option<String>>) {
     use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -227,13 +225,22 @@ fn spawn_loopback_s3_stub(
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
     let handle = std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
         let mut objects: HashMap<String, (Vec<u8>, String)> = HashMap::new();
         let mut rev = 0usize;
         let mut recorded_uas = Vec::new();
 
-        for _ in 0..expected_requests {
-            let (mut stream, _) = listener.accept().unwrap();
+        while matches!(
+            stopped.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
@@ -285,7 +292,11 @@ fn spawn_loopback_s3_stub(
 
             let resp = match method {
                 "GET" if target.contains("list-type=2") => {
-                    let xml = "<?xml version=\"1.0\"?><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
+                    let mut xml = String::from("<ListBucketResult><IsTruncated>false</IsTruncated>");
+                    for key in objects.keys().filter_map(|k| k.strip_prefix(path)) {
+                        xml.push_str(&format!("<Contents><Key>{key}</Key></Contents>"));
+                    }
+                    xml.push_str("</ListBucketResult>");
                     format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{xml}",
                         xml.len()
@@ -332,7 +343,10 @@ fn spawn_loopback_s3_stub(
         }
         recorded_uas
     });
-    (format!("{}://{addr}", "http"), handle)
+    (format!("http://{addr}"), move || {
+        drop(stop);
+        handle.join().unwrap()
+    })
 }
 
 #[test]
@@ -369,9 +383,7 @@ fn sync_connect_s3_honors_and_reports_custom_user_agent() {
         .stderr(predicate::str::contains("\"code\":\"sync_config_invalid\""))
         .stderr(predicate::str::contains("User-Agent"));
 
-    // test_connection performs 6 S3 requests:
-    // 1 LIST (ensure_root) + PUT + GET + PUT(match) + PUT(stale->412) + DELETE.
-    let (endpoint, server) = spawn_loopback_s3_stub(12);
+    let (endpoint, finish) = spawn_loopback_s3_stub();
 
     agentero()
         .env("HOME", &home)
@@ -435,12 +447,14 @@ fn sync_connect_s3_honors_and_reports_custom_user_agent() {
         .success()
         .stdout(predicate::str::contains("\"user_agent\"").not());
 
-    let uas = server.join().unwrap();
-    assert_eq!(uas.len(), 12);
-    assert!(uas[..6]
+    let uas = finish();
+    // LIST + vault.json + 5 conditional probe requests + 3 lock requests.
+    const PER_CONNECTION: usize = 10;
+    assert_eq!(uas.len(), PER_CONNECTION * 2);
+    assert!(uas[..PER_CONNECTION]
         .iter()
         .all(|ua| ua.as_deref() == Some("rclone/v1.70.0")));
-    assert!(uas[6..].iter().all(Option::is_none));
+    assert!(uas[PER_CONNECTION..].iter().all(Option::is_none));
 }
 
 #[test]
@@ -472,141 +486,12 @@ fn sync_connect_s3_rejects_min_request_interval_ms_above_limit() {
 
 #[test]
 fn sync_connect_s3_sets_updates_and_clears_min_request_interval_ms_and_surfaces_in_status() {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    };
-
-    // Minimal loopback S3 mock that handles ListObjectsV2, PUT, GET, DELETE for test_connection.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_srv = stop.clone();
-    let server = std::thread::spawn(move || {
-        listener.set_nonblocking(true).unwrap();
-        let mut objects: std::collections::HashMap<String, (Vec<u8>, String)> =
-            std::collections::HashMap::new();
-        let mut rev = 0usize;
-        while !stop_srv.load(Ordering::SeqCst) {
-            let Ok((mut stream, _)) = listener.accept() else {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-                continue;
-            };
-            stream.set_nonblocking(false).unwrap();
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-                .unwrap();
-            let mut raw = Vec::new();
-            let mut buf = [0u8; 8192];
-            let header_end = loop {
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break 0;
-                }
-                raw.extend_from_slice(&buf[..n]);
-                if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break pos + 4;
-                }
-            };
-            if header_end == 0 {
-                continue;
-            }
-            let head = String::from_utf8_lossy(&raw[..header_end]).into_owned();
-            let mut lines = head.lines();
-            let first = lines.next().unwrap_or("");
-            let mut parts = first.split_whitespace();
-            let method = parts.next().unwrap_or("");
-            let target = parts.next().unwrap_or("");
-            let (path, query) = target.split_once('?').unwrap_or((target, ""));
-            let mut headers = std::collections::HashMap::new();
-            for line in lines {
-                if let Some((k, v)) = line.split_once(':') {
-                    headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-                }
-            }
-            let content_len = headers
-                .get("content-length")
-                .and_then(|v| v.parse::<usize>().ok())
-                .unwrap_or(0);
-            while raw.len() < header_end + content_len {
-                let n = stream.read(&mut buf).unwrap_or(0);
-                if n == 0 {
-                    break;
-                }
-                raw.extend_from_slice(&buf[..n]);
-            }
-            let body = raw[header_end..header_end + content_len].to_vec();
-
-            let resp: Vec<u8> = match method {
-                "GET" if query.contains("list-type=2") => {
-                    let xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
-                    let mut out = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        xml.len()
-                    )
-                    .into_bytes();
-                    out.extend_from_slice(xml);
-                    out
-                }
-                "GET" => match objects.get(path) {
-                    Some((data, etag)) => {
-                        let mut out = format!(
-                            "HTTP/1.1 200 OK\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            data.len()
-                        )
-                        .into_bytes();
-                        out.extend_from_slice(data);
-                        out
-                    }
-                    None => {
-                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                            .to_vec()
-                    }
-                },
-                "PUT" => {
-                    let existing_etag = objects.get(path).map(|(_, etag)| etag.as_str());
-                    let precondition_failed = match (
-                        headers.get("if-none-match").map(String::as_str),
-                        headers.get("if-match").map(String::as_str),
-                    ) {
-                        (Some("*"), _) => existing_etag.is_some(),
-                        (_, Some(expected)) => existing_etag != Some(expected),
-                        _ => false,
-                    };
-                    if precondition_failed {
-                        b"HTTP/1.1 412 Precondition Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                            .to_vec()
-                    } else {
-                        rev += 1;
-                        let etag = format!("\"r{rev}\"");
-                        objects.insert(path.to_string(), (body, etag.clone()));
-                        format!(
-                            "HTTP/1.1 200 OK\r\nETag: {etag}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        )
-                        .into_bytes()
-                    }
-                }
-                "DELETE" => {
-                    objects.remove(path);
-                    b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        .to_vec()
-                }
-                _ => b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    .to_vec(),
-            };
-            let _ = stream.write_all(&resp);
-            let _ = stream.flush();
-        }
-    });
-
+    let (endpoint, finish) = spawn_loopback_s3_stub();
     let tmp = tempdir().unwrap();
     let vault = tmp.path().join("vault");
     create_vault(&vault);
     let home = tmp.path().join(".test-home");
     let config_home = home.join(".config");
-    let endpoint = format!("http://{addr}");
     let creds = r#"{"access_key":"ak","secret_key":"sk"}"#;
 
     // 1. Initial connect with --min-request-interval-ms 1200.
@@ -722,6 +607,5 @@ fn sync_connect_s3_sets_updates_and_clears_min_request_interval_ms_and_surfaces_
         .success()
         .stdout(predicate::str::contains("\"minRequestIntervalMs\":1500"));
 
-    stop.store(true, Ordering::SeqCst);
-    let _ = server.join();
+    finish();
 }

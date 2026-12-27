@@ -1,7 +1,7 @@
 //! Vault sync over official Agentero cloud, S3-compatible object storage,
 //! WebDAV, or a Git remote.
 //!
-//! S3/WebDAV use content-addressed blobs, immutable manifests, and a CAS `HEAD`
+//! S3/WebDAV use content-addressed blobs, immutable manifests, and a guarded `HEAD`
 //! pointer. Git uses a separate full-vault work-tree sync (`git.rs`).
 //! Credentials live in XDG `sync.json` (never inside the vault).
 //!
@@ -10,9 +10,7 @@
 //! and the headless CLI (`agentero sync …`), so both sides get the same
 //! merge, conflict and failure-recovery semantics.
 
-/// Wire code for the conditional-write hard stop: the store ignores
-/// `If-Match` / `If-None-Match` and the device has not opted into the
-/// degraded protocol. Localized by the settings pane.
+/// A standard vault cannot be published without conditional writes.
 pub const SYNC_NO_CONDITIONAL_WRITES: &str = "sync_no_conditional_writes";
 
 mod agentero;

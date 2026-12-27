@@ -58,11 +58,8 @@ pub struct ConfigureArgs {
     pub git_allow_insecure_http: Option<String>,
     /// Absolute PEM CA bundle for a self-signed HTTPS Git remote.
     pub git_ssl_ca_info: Option<String>,
-    /// Opt in to degraded sync for S3 or WebDAV stores without conditional
-    /// writes: publish lock + plain HEAD PUT. Conflict copies and
-    /// resurrected deletions are possible; every device sharing the store must
-    /// opt in separately.
-    pub allow_degraded_sync: Option<String>,
+    /// Old scripts may pass this flag alone to update a saved S3 target.
+    pub legacy_sync_flag: bool,
     /// Optional minimum interval between S3 requests in milliseconds (0 disables pacing).
     pub min_request_interval_ms: Option<u32>,
     /// Bulky asset categories to keep out of sync (comma list of
@@ -209,24 +206,10 @@ async fn configure(
     })?;
     if args.webdav_journal {
         engine::configure_webdav_journal(&lock, &cfg).await?;
-        cfg.conditional_writes = false;
     } else {
-        cfg.conditional_writes = engine::test_connection(vault, &cfg).await?;
+        engine::test_connection(vault, &cfg).await?;
     }
-    sync_config::set(&key, VaultSyncConfig::new(cfg.clone()))?;
-
-    if !globals.quiet
-        && !matches!(globals.format, OutputFormat::Json)
-        && cfg.backend == SyncBackendKind::S3
-        && !cfg.conditional_writes
-    {
-        let detail = if cfg.allow_degraded_sync {
-            "no (degraded sync enabled)"
-        } else {
-            "no (sync blocked; use --allow-degraded-sync to opt in)"
-        };
-        eprintln!("{} {detail}", globals.style.key("conditional writes"));
-    }
+    sync_config::set(&key, VaultSyncConfig::new(cfg))?;
     Ok(())
 }
 
@@ -263,12 +246,11 @@ fn assemble_config(
             "amazonaws.com"
         }
     );
-    // Updating S3 options (degraded sync, User-Agent or request pacing) does not require
-    // re-entering the saved S3 target.
+    // Updating S3 options does not require re-entering the saved target.
     let saved_s3_target = existing.as_ref().filter(|cfg| {
         cfg.backend == SyncBackendKind::S3
             && args.backend == BackendKind::S3
-            && (args.allow_degraded_sync.is_some()
+            && (args.legacy_sync_flag
                 || args.user_agent.is_some()
                 || args.min_request_interval_ms.is_some())
             && args.endpoint.is_none()
@@ -342,9 +324,6 @@ fn assemble_config(
     }
     if let Some(v) = &args.git_allow_insecure_http {
         cfg.git_allow_insecure_http = parse_bool_flag("git-allow-insecure-http", v)?;
-    }
-    if let Some(v) = &args.allow_degraded_sync {
-        cfg.allow_degraded_sync = parse_bool_flag("allow-degraded-sync", v)?;
     }
     if let Some(v) = args.min_request_interval_ms {
         cfg.min_request_interval_ms = Some(v);
@@ -461,11 +440,8 @@ async fn test(vault: &Path) -> Result<Value, CliError> {
     let _lock = SyncLock::acquire(vault)?;
     let (_, cfg) = entry_for(vault);
     let cfg = cfg.ok_or_else(sync_not_configured)?;
-    let conditional = engine::test_connection(vault, &cfg).await?;
-    Ok(json!({
-        "ok": true,
-        "conditionalWrites": conditional,
-    }))
+    engine::test_connection(vault, &cfg).await?;
+    Ok(json!({"ok": true, "checks": [{"outcome": "passed", "id": "connection"}]}))
 }
 
 async fn now(
@@ -619,10 +595,7 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
     let vault = resolve_vault(g)?;
     match route {
         "sync status" => return status(&vault),
-        "sync test" => {
-            test(&vault).await?;
-            return Ok(json!({"ok":true,"checks":[{"outcome":"passed","id":"connection"}]}));
-        }
+        "sync test" => return test(&vault).await,
         "sync run" => {
             let selected = a.get("backend").and_then(|v| v.as_str());
             return now(&vault, selected, g).await;
@@ -670,7 +643,7 @@ pub async fn dispatch(route: &str, a: &Value, g: &GlobalOpts) -> Result<Value, C
         git_branch: string(a, "branch").map(str::to_owned),
         git_allow_insecure_http: a["allow_insecure_http"].as_bool().map(|v| v.to_string()),
         git_ssl_ca_info: string(a, "ca_file").map(str::to_owned),
-        allow_degraded_sync: a["allow_degraded_sync"].as_bool().map(|v| v.to_string()),
+        legacy_sync_flag: a["allow_degraded_sync"].is_boolean(),
         min_request_interval_ms: a["min_request_interval_ms"]
             .as_u64()
             .map(|v| {

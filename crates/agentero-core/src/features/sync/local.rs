@@ -26,6 +26,9 @@ struct VaultIdentity {
 pub struct SyncMeta {
     #[serde(default)]
     pub needs_merge: bool,
+    /// Display only. The remote format determines how to publish.
+    #[serde(default)]
+    pub compatibility_mode: bool,
     #[serde(default)]
     pub last_sync_at: Option<String>,
     #[serde(default)]
@@ -119,31 +122,6 @@ pub fn set_vault_id(vault: &Path, id: &str) -> Result<(), AppError> {
 /// Drop `.agentero/vault.json` (used when rolling back a failed first join).
 pub fn clear_vault_id(vault: &Path) {
     let _ = fs::remove_file(identity_path(vault));
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DeviceIdentity {
-    id: String,
-    created_at: String,
-}
-
-/// Durable per-device UUID for the degraded-mode publish lock, created on
-/// first use. Per vault (not per installation): lock arbitration only needs
-/// identities to be unique among the devices sharing one store.
-pub fn ensure_device_id(vault: &Path) -> Result<String, AppError> {
-    let path = sync_dir(vault).join("device.json");
-    if let Some(identity) = read_json::<DeviceIdentity>(&path)? {
-        if !identity.id.trim().is_empty() {
-            return Ok(identity.id);
-        }
-    }
-    let identity = DeviceIdentity {
-        id: uuid::Uuid::new_v4().simple().to_string(),
-        created_at: crate::time::now_rfc3339_millis(),
-    };
-    write_json(&path, &identity)?;
-    Ok(identity.id)
 }
 
 pub fn read_base(vault: &Path) -> Result<Manifest, AppError> {

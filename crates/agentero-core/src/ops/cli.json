@@ -2185,9 +2185,9 @@
 			},
 			{
 				"name": "allow-degraded-sync",
-				"help": "允许在不支持条件写入的 S3 兼容存储上使用发布锁降级同步",
+				"help": "旧版兼容参数，已忽略。同步协议自动选择。",
 				"kind": "bool",
-				"help_en": "Allow lock-guarded degraded sync on S3-compatible storage without conditional writes"
+				"help_en": "Deprecated and ignored. The sync protocol is selected automatically."
 			},
 			{
 				"name": "min-request-interval-ms",
@@ -2244,9 +2244,9 @@
 			},
 			{
 				"name": "allow-degraded-sync",
-				"help": "允许在不支持条件写入的 WebDAV 上使用发布锁降级同步",
+				"help": "旧版兼容参数，已忽略。同步协议自动选择。",
 				"kind": "bool",
-				"help_en": "Allow lock-guarded degraded sync on WebDAV without conditional writes"
+				"help_en": "Deprecated and ignored. The sync protocol is selected automatically."
 			},
 			{
 				"name": "exclude",

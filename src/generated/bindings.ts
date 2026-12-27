@@ -8807,15 +8807,6 @@ export type SyncBackendConfig_Deserialize = {
 	 */
 	autoSync?: boolean,
 	intervalMinutes?: number,
-	/**  Last conditional-write probe result. Unsafe stores cannot publish. */
-	conditionalWrites?: boolean,
-	/**
-	 *  Explicit per-device opt-in to the degraded protocol for stores that
-	 *  ignore conditional writes (publish lock + plain HEAD PUT + read-back
-	 *  verification). Off by default; the engine still hard-stops without it.
-	 *  Available for S3-compatible storage and WebDAV.
-	 */
-	allowDegradedSync?: boolean,
 	/**
 	 *  Which bulky paper assets take part in sync. Notes, sidecars and marks
 	 *  always sync. PDF, source, and attachments default on. Translations
@@ -8892,15 +8883,6 @@ export type SyncBackendConfig_Serialize = {
 	 */
 	autoSync: boolean,
 	intervalMinutes: number,
-	/**  Last conditional-write probe result. Unsafe stores cannot publish. */
-	conditionalWrites: boolean,
-	/**
-	 *  Explicit per-device opt-in to the degraded protocol for stores that
-	 *  ignore conditional writes (publish lock + plain HEAD PUT + read-back
-	 *  verification). Off by default; the engine still hard-stops without it.
-	 *  Available for S3-compatible storage and WebDAV.
-	 */
-	allowDegradedSync: boolean,
 	/**
 	 *  Which bulky paper assets take part in sync. Notes, sidecars and marks
 	 *  always sync. PDF, source, and attachments default on. Translations
@@ -9193,6 +9175,7 @@ export type SyncStatus = SyncStatus_Serialize | SyncStatus_Deserialize;
 
 export type SyncStatus_Deserialize = {
 	configured: boolean,
+	compatibilityMode: boolean,
 	config?: SyncBackendConfig_Deserialize | null,
 	running: boolean,
 	lastSyncAt?: string | null,
@@ -9203,6 +9186,7 @@ export type SyncStatus_Deserialize = {
 
 export type SyncStatus_Serialize = {
 	configured: boolean,
+	compatibilityMode: boolean,
 	config?: SyncBackendConfig_Serialize,
 	running: boolean,
 	lastSyncAt?: string,
