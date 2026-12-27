@@ -7,9 +7,11 @@ fn collect(schema: &Value, prefix: &str, fields: &mut Vec<String>) {
     if let Some(properties) = schema["properties"].as_object() {
         for (name, child) in properties {
             let path = format!("{prefix}{name}");
-            fields.push(path.clone());
             if child.get("properties").is_some() {
+                fields.push(path.clone());
                 collect(child, &format!("{path}."), fields);
+            } else {
+                fields.push(path);
             }
         }
     }
@@ -64,9 +66,6 @@ pub fn parse(op: &Operation, raw: &str) -> Result<Vec<String>, CliError> {
 fn lookup_field<'a>(obj: &'a serde_json::Map<String, Value>, field: &str) -> Option<&'a Value> {
     if let Some(v) = obj.get(field) {
         return Some(v);
-    }
-    if !field.contains('.') {
-        return None;
     }
     let mut parts = field.split('.');
     let mut current = obj.get(parts.next()?)?;

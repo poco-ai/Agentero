@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::io::{self, IsTerminal, Write};
 
 /// Use only positions that the operation actually returned.
-pub fn position(locator: &Value) -> String {
+fn position(locator: &Value) -> String {
     let mut parts = vec![];
     if let Some(page) = locator["page"].as_u64() {
         parts.push(format!("p.{page}"));
@@ -82,7 +82,7 @@ pub fn print(
     mut data: Value,
     json_mode: bool,
     plain: bool,
-    style: crate::style::Style,
+    style: Style,
 ) -> io::Result<()> {
     if path == "mcp serve" {
         return Ok(());

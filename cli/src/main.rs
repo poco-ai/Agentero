@@ -89,6 +89,17 @@ fn help_target(args: &[OsString]) -> Option<(Vec<String>, Command)> {
     Some((route, current))
 }
 
+fn text_help(mut cmd: Command, long: bool) -> ExitCode {
+    display_help(
+        if long {
+            cmd.render_long_help()
+        } else {
+            cmd.render_help()
+        },
+        false,
+    )
+}
+
 fn display_help(body: impl std::fmt::Display, json: bool) -> ExitCode {
     match writeln!(io::stdout().lock(), "{body}") {
         Ok(()) => ExitCode::SUCCESS,
@@ -140,35 +151,17 @@ fn main() -> ExitCode {
         argv.remove(0);
     }
     let aliased_paper_read = rewrite_paper_read_alias(&mut argv);
-    let explicit_json = argv
-        .iter()
-        .take_while(|x| x.as_os_str() != "--")
-        .any(|x| x.as_os_str() == "--json");
-    let explicit_text_or_plain = argv
-        .iter()
-        .take_while(|x| x.as_os_str() != "--")
-        .any(|x| x.as_os_str() == "--text" || x.as_os_str() == "--plain");
-    let json_mode = explicit_json || (!explicit_text_or_plain && env_prefers_json());
-    if let Some((route, mut cmd)) = help_target(&argv) {
-        if explicit_json {
-            let full = argv
-                .iter()
-                .take_while(|x| x.as_os_str() != "--")
-                .any(|x| x.as_os_str() == "--full");
-            return display_help(interface::json_help(&route.join(" "), full), true);
-        }
-        let long = argv
-            .iter()
+    let has = |flag: &str| {
+        argv.iter()
             .take_while(|a| a.as_os_str() != "--")
-            .any(|a| a == "--help");
-        return display_help(
-            if long {
-                cmd.render_long_help()
-            } else {
-                cmd.render_help()
-            },
-            false,
-        );
+            .any(|a| a == flag)
+    };
+    let json_mode = has("--json") || (!has("--text") && !has("--plain") && env_prefers_json());
+    if let Some((route, cmd)) = help_target(&argv) {
+        if has("--json") {
+            return display_help(interface::json_help(&route.join(" "), has("--full")), true);
+        }
+        return text_help(cmd, has("--help"));
     }
     let root = interface::root();
     let matches = match root.clone().try_get_matches_from(
@@ -211,29 +204,23 @@ fn main() -> ExitCode {
             };
             cmd = child;
         }
+        let full = path == "help" && m.get_flag("full");
         if explicit_json {
-            let prefix = target.join(" ");
-            let full = path == "help" && m.get_flag("full") && !m.get_flag("brief");
-            return display_help(interface::json_help(&prefix, full), true);
-        } else {
-            let mut cmd = cmd.clone();
             return display_help(
-                if path == "help" && m.get_flag("full") {
-                    cmd.render_long_help()
-                } else {
-                    cmd.render_help()
-                },
-                false,
+                interface::json_help(&target.join(" "), full && !m.get_flag("brief")),
+                true,
             );
         }
+        return text_help(cmd.clone(), full);
     }
+    let desktop_turn = commands::desktop::turn_token().is_some();
     let plain = m.try_get_one::<bool>("plain").ok().flatten() == Some(&true);
     let json = explicit_json
         || (!explicit_text
             && !plain
             && (env_prefers_json()
                 || m.contains_id("fields")
-                || (commands::desktop::turn_token().is_some() && !output::compact(path.as_str()))));
+                || (desktop_turn && !output::compact(&path))));
     let args = match interface::arguments(op, m) {
         Ok(v) => v,
         Err(e) => return fail(e, json),
@@ -263,7 +250,7 @@ fn main() -> ExitCode {
         vault_flag: m.get_one::<String>("vault").map(Into::into),
         yes: args["yes"] == true,
         // A hosted command may have a terminal. Only the desktop can request approval.
-        no_input: m.get_flag("no-input") || json || commands::desktop::turn_token().is_some(),
+        no_input: m.get_flag("no-input") || json || desktop_turn,
         quiet: m.get_flag("quiet"),
         translator_url: None,
         format,
