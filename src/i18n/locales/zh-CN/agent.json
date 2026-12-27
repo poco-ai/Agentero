@@ -5,7 +5,8 @@
 		"toSide": "切换到左右分栏",
 		"toBottom": "切换到底部内嵌"
 	},
-	"promptOnlySources": "此 Agent 只能使用随消息附上的资料，无法自行查找更多来源。",
+	"sessionReplaced": "Agent 无法恢复原会话，已在新会话中接续当前对话的历史。",
+	"promptOnlySources": "当前回合未连接 Agentero CLI，已随消息提供可用资料。",
 	"acpStatus": {
 		"ready": "ACP 就绪",
 		"failed": "检测失败",

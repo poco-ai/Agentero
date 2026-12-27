@@ -33,6 +33,16 @@ fn directory(vault: &Path, agent: &str, session: &str) -> Result<PathBuf, AppErr
         .join(hash(&key)))
 }
 
+/// Sessions imported from older releases may retain instructions even without
+/// a local fingerprint. Remember only successful delivery of the new rules.
+pub(super) fn context_marker(
+    vault: &Path,
+    agent: &str,
+    session: &str,
+) -> Result<PathBuf, AppError> {
+    Ok(directory(vault, agent, session)?.join("context-v2"))
+}
+
 pub(crate) struct ReceiptFile {
     dir: PathBuf,
     turn: Uuid,

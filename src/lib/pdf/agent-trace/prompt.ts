@@ -1,3 +1,4 @@
+import { replayText } from "@/lib/agent/replay";
 /**
  * Build the multimodal visual-annotation prompt for ACP runOnce.
  * Images are sent separately in Annotation 1…N order via `images`.
@@ -71,7 +72,10 @@ export function buildVisualTraceContinuePrompt(input: {
 	const history = input.messages
 		.filter((m) => m.role === "user" || m.role === "assistant")
 		.slice(0, -1)
-		.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+		.map(
+			(m) =>
+				`${m.role === "user" ? "User" : "Assistant"}: ${replayText(m.content, m.role === "user")}`,
+		)
 		.join("\n\n");
 	const parts = [
 		"You are helping the user discuss a visual region from a research paper PDF in Agentero.",

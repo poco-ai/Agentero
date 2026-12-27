@@ -1,4 +1,5 @@
 import { type ContextRequest, hostQuote } from "@/lib/agent/context-request";
+import { replayText } from "@/lib/agent/replay";
 import { cleanPdfText } from "@/lib/core/pdf-text";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 
@@ -28,7 +29,10 @@ export function buildPdfAskPrompt(
 		.filter((m) => m.role === "user" || m.role === "assistant")
 		// exclude the just-appended user message if it matches latest
 		.slice(0, -1)
-		.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+		.map(
+			(m) =>
+				`${m.role === "user" ? "User" : "Assistant"}: ${replayText(m.content, m.role === "user")}`,
+		)
 		.join("\n\n");
 
 	const parts = [

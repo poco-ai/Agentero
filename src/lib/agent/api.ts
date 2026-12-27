@@ -689,7 +689,7 @@ export async function runOnce(request: {
 	 */
 	context?: ContextRequest;
 	/**
-	 * Earlier turns to insert only if the host refuses to resume the session.
+	 * Earlier turns to insert only if the provider cannot resume the session.
 	 * Omit when `prompt` already starts with that transcript.
 	 */
 	resumeTranscript?: string;

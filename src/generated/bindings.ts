@@ -8038,9 +8038,8 @@ export type RunOnceRequest_Deserialize = {
 	 */
 	context?: ContextRequest_Deserialize | null,
 	/**
-	 *  Earlier on-screen turns. The host inserts them only when the context
-	 *  fingerprint refuses to resume `session_id`. Omit when the prompt already
-	 *  contains that transcript.
+	 *  Earlier turns for providers that cannot continue the original session.
+	 *  Omit when the prompt already contains the transcript.
 	 */
 	resumeTranscript?: string | null,
 };
@@ -8108,9 +8107,8 @@ export type RunOnceRequest_Serialize = {
 	 */
 	context?: ContextRequest_Serialize,
 	/**
-	 *  Earlier on-screen turns. The host inserts them only when the context
-	 *  fingerprint refuses to resume `session_id`. Omit when the prompt already
-	 *  contains that transcript.
+	 *  Earlier turns for providers that cannot continue the original session.
+	 *  Omit when the prompt already contains the transcript.
 	 */
 	resumeTranscript?: string,
 };

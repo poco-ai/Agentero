@@ -170,7 +170,7 @@ pub(crate) fn insert_context_block(prompt: &str, block: &str) -> String {
             out.push_str(&prompt[index..]);
             out
         }
-        None => format!("{block}\n\n{prompt}"),
+        None => format!("{block}\n\n{MARKER}{prompt}"),
     }
 }
 

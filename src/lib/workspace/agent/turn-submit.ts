@@ -40,7 +40,7 @@ import {
 	errorText,
 	type PendingSessionEvent,
 	type PendingTerminalEvent,
-	shouldAttachLocalTranscript,
+	planTranscript,
 	upsertChatSessionTurn,
 } from "@/lib/agent/chat-state";
 import {
@@ -89,7 +89,7 @@ import {
 	visualTraceHistoryId,
 } from "@/lib/pdf/agent-trace";
 import { bindAskThreadsForTurn } from "@/lib/pdf/ask";
-import { notifyError } from "@/lib/platform/notify";
+import { notifyError, notifyInfo } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 import { assembleTurnPrompt } from "@/lib/workspace/agent/turn-prompt";
@@ -813,23 +813,11 @@ export async function executeSendTurn(
 				plazaScratchByPath,
 				t,
 			});
-		const attachTranscript =
-			!isAcpCommand &&
-			shouldAttachLocalTranscript({
-				resumeAllowed: target.resumeAllowed,
-				historyStatus: target.activeHistory?.status,
-			});
-		const priorTranscript = isAcpCommand
-			? ""
-			: buildLocalTranscriptPrompt(target.priorLines);
-		const promptWithHistory =
-			attachTranscript && priorTranscript
-				? `${priorTranscript}\n\n${prompt}`
-				: prompt;
-		// Resume is decided before the host sees the context fingerprint.
-		// Hold the transcript aside so a refused resume can still show it.
-		const resumeTranscript =
-			!attachTranscript && priorTranscript ? priorTranscript : undefined;
+		const { prompt: promptWithHistory, resumeTranscript } = planTranscript(
+			prompt,
+			isAcpCommand ? "" : buildLocalTranscriptPrompt(target.priorLines),
+			target.resumeAllowed,
+		);
 		const workflow = isAcpCommand ? undefined : options?.workflow;
 		const userLine: ChatLine = {
 			id: nextLineId("user"),
@@ -900,6 +888,14 @@ export async function executeSendTurn(
 			refs.pendingPaperRefBySessionRef.current.delete(accepted.sessionId);
 			void cancelAgentRun(accepted.sessionId).catch(() => undefined);
 			return false;
+		}
+		if (
+			!isAcpCommand &&
+			!target.resumeAllowed &&
+			target.providerContinueId &&
+			target.activeHistory?.resumeable === false
+		) {
+			notifyInfo(t("sessionReplaced"));
 		}
 		refs.knownSessionIdsRef.current.add(accepted.sessionId);
 		refs.pendingSubmissionSessionIdRef.current = accepted.sessionId;
