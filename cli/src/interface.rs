@@ -109,9 +109,38 @@ pub enum NativeCommand {
     Help,
 }
 
+static HOSTED_PREFIX: LazyLock<Option<String>> = LazyLock::new(|| {
+    crate::commands::desktop::turn_token()?;
+    let exe = std::env::args_os().next().unwrap_or_default();
+    Some(agentero_core::features::context::hosted_cli_prefix(
+        std::path::Path::new(&exe),
+    ))
+});
+
 pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     let mut catalog: Vec<Operation> = serde_json::from_str(agentero_core::ops::CLI_INTERFACE_JSON)
         .expect("valid built-in command catalog");
+    if let Some(prefix) = HOSTED_PREFIX.as_deref() {
+        let example_prefix = format!("{prefix} ");
+        catalog.retain_mut(|op| {
+            if agentero_core::ops::get(&op.path.replace(' ', "."))
+                .is_some_and(|spec| spec.requires_standalone_cli())
+            {
+                return false;
+            }
+            op.args
+                .retain(|p| !matches!(p.name, "to-vault" | "allow-vault"));
+            if op.path == "mcp" {
+                op.example = "agentero mcp tools --json".into();
+            } else if op.path == "mcp tools" {
+                op.example = "agentero mcp tools --allow write --json".into();
+            } else if op.path == "file move" {
+                op.behavior = Some("在当前知识库内移动文件或论文。dry-run 返回受影响条目。".into());
+            }
+            op.example = op.example.replace("agentero ", &example_prefix);
+            true
+        });
+    }
     for op in &mut catalog {
         if op.result.is_some() && op.tool.is_none() {
             let route = Value::String(op.path.replace(' ', "_"));
@@ -123,12 +152,6 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     }
     catalog
 });
-
-fn is_turn_allowed_path(path: &str, tool: Option<&str>) -> bool {
-    tool.is_some_and(agentero_core::features::evidence::scoped_operation)
-        || path == "app present"
-        || path.starts_with("app ")
-}
 
 fn compact_param(p: &Parameter) -> Value {
     let mut map = Map::new();
@@ -162,7 +185,6 @@ fn compact_param(p: &Parameter) -> Value {
 }
 
 pub fn compact_operation(op: &Operation) -> Value {
-    let scoped = std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some();
     let mut map = Map::new();
     map.insert("path".into(), Value::String(op.path.into()));
     map.insert("about".into(), Value::String(op.about_en.clone()));
@@ -178,16 +200,6 @@ pub fn compact_operation(op: &Operation) -> Value {
     if let Some(spec) = agentero_core::ops::get(&op.path.replace(' ', ".")) {
         map.insert("permission".into(), serde_json::json!(spec.permission));
     }
-    if scoped {
-        let evidence = op
-            .tool
-            .is_some_and(agentero_core::features::evidence::scoped_operation);
-        map.insert("evidence".into(), Value::Bool(evidence));
-        map.insert(
-            "turn_allowed".into(),
-            Value::Bool(is_turn_allowed_path(op.path, op.tool)),
-        );
-    }
     if !op.args.is_empty() {
         map.insert(
             "args".into(),
@@ -198,7 +210,6 @@ pub fn compact_operation(op: &Operation) -> Value {
 }
 
 pub fn brief_help(prefix: &str) -> Value {
-    let scoped = std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some();
     let mut children = Vec::new();
     for op in OPERATIONS
         .iter()
@@ -212,39 +223,6 @@ pub fn brief_help(prefix: &str) -> Value {
             "summary": op.about_en,
             "example": op.example.lines().next(),
         });
-        let child_prefix = format!("{} ", op.path);
-        let is_group = op.result.is_none();
-        if scoped {
-            if is_group {
-                let ev_cmds: Vec<&str> = OPERATIONS
-                    .iter()
-                    .filter(|c| {
-                        !c.hidden
-                            && c.path.starts_with(&child_prefix)
-                            && c.tool
-                                .is_some_and(agentero_core::features::evidence::scoped_operation)
-                    })
-                    .map(|c| c.path)
-                    .collect();
-                let group_allowed = !ev_cmds.is_empty()
-                    || OPERATIONS.iter().any(|c| {
-                        !c.hidden
-                            && c.path.starts_with(&child_prefix)
-                            && is_turn_allowed_path(c.path, c.tool)
-                    });
-                child["evidence"] = Value::Bool(!ev_cmds.is_empty());
-                child["turn_allowed"] = Value::Bool(group_allowed);
-                if !ev_cmds.is_empty() {
-                    child["evidence_commands"] = serde_json::json!(ev_cmds);
-                }
-            } else {
-                child["evidence"] = Value::Bool(
-                    op.tool
-                        .is_some_and(agentero_core::features::evidence::scoped_operation),
-                );
-                child["turn_allowed"] = Value::Bool(is_turn_allowed_path(op.path, op.tool));
-            }
-        }
         if let Some(spec) = agentero_core::ops::get(&op.path.replace(' ', ".")) {
             child["permission"] = serde_json::json!(spec.permission);
         }
@@ -365,6 +343,9 @@ pub fn root() -> Command {
         .find(|v| !v.is_empty())
         .is_some_and(|v| v.to_string_lossy().to_ascii_lowercase().starts_with("zh"));
     let mut cmd = build(&OPERATIONS[0], chinese);
+    if let Some(prefix) = HOSTED_PREFIX.as_deref() {
+        cmd = cmd.bin_name(prefix);
+    }
     cmd.build();
     cmd
 }

@@ -77,7 +77,7 @@ pub struct WarmPromptConfig {
 #[allow(clippy::too_many_arguments)]
 pub async fn warm_agent(
     app: AgentEventEmitter,
-    desc: AgentDescriptor,
+    mut desc: AgentDescriptor,
     vault_path: Option<String>,
     preferred_model_id: Option<String>,
     force_model: bool,
@@ -169,6 +169,12 @@ pub async fn warm_agent(
         };
     }
 
+    let turn_env = cli
+        .as_deref()
+        .map(|exe| crate::acp::terminal::TurnEnv::new(exe, &cwd));
+    if let Some(env) = &turn_env {
+        env.apply(&mut desc.env);
+    }
     let acp = match to_acp_agent(&desc, Some(&cwd), remote.as_deref()) {
         Ok(a) => a,
         Err(e) => {
@@ -221,6 +227,7 @@ pub async fn warm_agent(
         terminals: terminals.clone(),
         registry: registry.clone(),
         task_id: task.id,
+        turn_env,
         cancellation: cancellation.clone(),
         created: Mutex::new(None),
         mcp_servers,
@@ -324,6 +331,7 @@ pub async fn warm_agent(
 /// closure passed to `connect_with` stays a thin move wrapper.
 struct WarmSetupCtx {
     task_id: Uuid,
+    turn_env: Option<crate::acp::terminal::TurnEnv>,
     cancellation: tokio_util::sync::CancellationToken,
     app: AgentEventEmitter,
     key: PoolKey,
@@ -503,6 +511,7 @@ impl WarmSetupCtx {
         let used = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.pool.publish(PooledSlot {
             task_id: self.task_id,
+            turn_env: self.turn_env.clone(),
             cancellation: self.cancellation.clone(),
             key: self.key.clone(),
             connection: connection.clone(),

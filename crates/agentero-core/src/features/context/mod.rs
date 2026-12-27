@@ -12,10 +12,21 @@ pub use plan::{
 };
 pub use types::*;
 
-/// Set only in the process environment of a locally scoped agent turn.
-pub const CLI_GRANT_ENV: &str = "AGENTERO_CONTEXT_GRANT";
-
-/// Vault root of a locally scoped agent turn. Hosted CLI calls drop their
-/// request into `<vault>/.agentero/ipc`, so an isolated shell needs this to
-/// find that mailbox without inferring the vault from its own cwd.
+/// Vault root bound by the desktop for the current turn.
 pub const VAULT_ENV: &str = "AGENTERO_VAULT";
+
+/// Require the inherited desktop binding even if the shell drops the entire environment.
+pub const HOSTED_FLAG: &str = "--hosted";
+
+/// The bundled sidecar and the managed CLI have different names on PATH.
+pub fn hosted_cli_prefix(executable: &std::path::Path) -> String {
+    let name = if executable
+        .file_stem()
+        .is_some_and(|name| name == "agentero")
+    {
+        "agentero"
+    } else {
+        "agentero-cli"
+    };
+    format!("{name} {HOSTED_FLAG}")
+}

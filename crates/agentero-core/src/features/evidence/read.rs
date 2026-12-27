@@ -1106,21 +1106,10 @@ fn layout_sections(
     }))
 }
 
-pub fn read(vault: &Path, input: ReadInput, full_text: bool) -> Result<Value> {
-    read_bounded(vault, input, full_text, usize::MAX)
-}
-
-// The per-read limit controls the slice, never the identity or
-// coordinates of the passage being paged.
-pub(super) fn read_bounded(
-    vault: &Path,
-    mut input: ReadInput,
-    full_text: bool,
-    cap: usize,
-) -> Result<Value> {
+pub fn read(vault: &Path, mut input: ReadInput, full_text: bool) -> Result<Value> {
     let cursor = input.cursor.take();
     let key = query_key(vault, &input)?;
-    let budget = input.max_chars.unwrap_or(4000).min(cap);
+    let budget = input.max_chars.unwrap_or(4000);
     if !(1..=20_000).contains(&budget) {
         return Err(usage("max_chars must be 1..20000"));
     }

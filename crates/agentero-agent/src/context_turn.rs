@@ -1,54 +1,19 @@
-//! Attach one turn's context plan to the ACP prompt and bind its local evidence CLI.
+//! Attach one turn's context plan to the ACP prompt.
 
 use agentero_core::features::context::{
     facts_from_anchors, plan_from_facts, render_prompt_block, resolve_in_vault, ContextExpansion,
-    ContextGrant, ContextRequest, GRANT_SCHEMA_VERSION,
+    ContextRequest, ContextSourceKind,
 };
 use std::path::{Path, PathBuf};
 
 /// What `run_once` needs from the context layer. Absent when the turn has no anchors.
 pub(crate) struct PreparedContext {
     pub block: String,
-    pub grant: Option<ContextGrant>,
-    pub whole_paper: bool,
     pub prefetched_sources: Vec<String>,
     pub prompt_only: bool,
-    /// A warm ACP process cannot acquire a new environment. Do not reuse it.
-    pub skip_warm_pool: bool,
-}
-
-pub(crate) fn first_read(exe: &Path, vault: &str, token: &str, paper: &str) -> String {
-    use agentero_core::features::context::{CLI_GRANT_ENV, VAULT_ENV};
-    #[cfg(not(windows))]
-    let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-    #[cfg(windows)]
-    let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
-    let short_cmd = exe
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("agentero-cli");
-    #[cfg(not(windows))]
-    let isolated = format!(
-        "{CLI_GRANT_ENV}={} {VAULT_ENV}={} {}",
-        quote(token),
-        quote(vault),
-        quote(&exe.to_string_lossy()),
-    );
-    #[cfg(windows)]
-    let isolated = format!(
-        "$env:{CLI_GRANT_ENV}={}; $env:{VAULT_ENV}={}; & {}",
-        quote(token),
-        quote(vault),
-        quote(&exe.to_string_lossy()),
-    );
-    format!(
-        "{short_cmd} read {} --json\n(Env and CLI are pre-loaded; only if your shell isolates env/PATH, prefix: {isolated})",
-        quote(paper)
-    )
 }
 
 pub(crate) fn prepare_context(
-    runtime_session_id: &str,
     vault_path: Option<&str>,
     cli: Option<&Path>,
     request: Option<&ContextRequest>,
@@ -56,11 +21,8 @@ pub(crate) fn prepare_context(
     let Some(request) = request.filter(|request| !request.anchors.is_empty()) else {
         return PreparedContext {
             block: String::new(),
-            grant: None,
-            whole_paper: false,
             prefetched_sources: Vec::new(),
             prompt_only: false,
-            skip_warm_pool: false,
         };
     };
     let vault = vault_path.map(PathBuf::from).filter(|path| path.is_dir());
@@ -82,36 +44,21 @@ pub(crate) fn prepare_context(
             ContextExpansion::PromptOnly,
         ),
     };
-    let grant = vault
-        .as_ref()
-        .filter(|_| !plan.allowed.is_empty())
-        .map(|vault| ContextGrant {
-            schema_version: GRANT_SCHEMA_VERSION,
-            session_id: runtime_session_id.to_owned(),
-            vault_path: vault.display().to_string(),
-            allowed: plan.allowed.clone(),
-            budget: plan.budget.clone(),
-        });
     let mut block = render_prompt_block(&plan);
     let mut prefetched_sources = Vec::new();
-    let grant = if plan.expansion == ContextExpansion::PromptOnly {
-        if let Some(authority) = &grant {
-            prefetched_sources = prefetch(authority, &plan, &request.question, &mut block);
+    if let Some(vault) = vault.as_deref() {
+        if plan.expansion == ContextExpansion::PromptOnly {
+            prefetched_sources = prefetch(vault, &plan, &request.question, &mut block);
         }
-        None
-    } else {
-        grant
-    };
-    if let Some(grant) = &grant {
-        for source in &grant.allowed {
-            if source.kind != agentero_core::features::context::AllowedSourceKind::Paper {
+        for source in &plan.sources {
+            if source.kind != ContextSourceKind::Paper {
                 continue;
             }
-            let dir = Path::new(&grant.vault_path).join(&source.path);
+            let dir = vault.join(&source.path);
             if dir.is_dir() {
                 let caps = agentero_core::features::paper::capabilities::probe_paper_caps(&dir);
                 let layout = dir.join("source/layout.json").is_file();
-                let label = if grant.allowed.len() == 1 {
+                let label = if plan.sources.len() == 1 {
                     "Assets"
                 } else {
                     &source.path
@@ -130,25 +77,20 @@ pub(crate) fn prepare_context(
     }
     PreparedContext {
         block,
-        whole_paper: plan.allowed.len() == 1
-            && !plan.immediate.is_empty()
-            && plan.immediate.iter().all(|item| item.is_whole_paper()),
-        grant,
         prefetched_sources,
         prompt_only: plan.expansion == ContextExpansion::PromptOnly,
-        skip_warm_pool: plan.expansion == ContextExpansion::Cli,
     }
 }
 
 /// Include a small amount of real text for prompt-only providers with a local vault.
 fn prefetch(
-    grant: &ContextGrant,
+    vault: &Path,
     plan: &agentero_core::features::context::ContextPlan,
     question: &str,
     block: &mut String,
 ) -> Vec<String> {
-    use agentero_core::features::evidence::execute_scoped;
-    use serde_json::json;
+    use agentero_core::features::evidence;
+    const EXCERPT: usize = 280;
     let mut sources = Vec::new();
     for item in plan.immediate.iter().take(2) {
         let is_directory = item.directory_path.is_some();
@@ -160,27 +102,38 @@ fn prefetch(
         else {
             continue;
         };
-        let (name, args, cards) = if is_directory {
+        let (result, cards) = if is_directory {
             if question.trim().is_empty() {
                 continue;
             }
             (
-                "evidence_search",
-                json!({"query":question,"in":[path],"limit":1}),
+                evidence::search(
+                    vault,
+                    evidence::SearchInput {
+                        query: question.into(),
+                        scope: vec![path.clone()],
+                        limit: Some(1),
+                        ..Default::default()
+                    },
+                ),
                 "items",
             )
         } else {
-            let mut args = json!({"source":path,"max_chars":grant.budget.card_chars});
+            let mut input = evidence::ReadInput {
+                source: path.clone(),
+                max_chars: Some(EXCERPT),
+                ..Default::default()
+            };
             if let Some(line) = item.line_from {
-                args["lines"] = json!(format!("{line}-{}", item.line_to.unwrap_or(line)));
+                input.lines = Some(format!("{line}-{}", item.line_to.unwrap_or(line)));
             } else if let Some(page) = item.page {
-                args["pages"] = json!([page]);
-            } else if let Some(section) = &item.section {
-                args["section"] = json!(section);
+                input.pages = Some(vec![page]);
+            } else {
+                input.section = item.section.clone();
             }
-            ("evidence_read", args, "evidence")
+            (evidence::read(vault, input, true), "evidence")
         };
-        let Ok((value, _)) = execute_scoped(grant, name, args) else {
+        let Ok(value) = result else {
             continue;
         };
         if let Some(card) = value[cards].as_array().and_then(|rows| rows.first()) {
@@ -188,10 +141,7 @@ fn prefetch(
                 if excerpt.is_empty() || sources.iter().any(|s| s == cite) {
                     continue;
                 }
-                let excerpt = excerpt
-                    .chars()
-                    .take(grant.budget.card_chars as usize)
-                    .collect::<String>();
+                let excerpt = excerpt.chars().take(EXCERPT).collect::<String>();
                 block.push_str(&format!(
                     "\nEvidence from {path} ({cite}):\n> {}\n",
                     excerpt.replace('\n', "\n> ")

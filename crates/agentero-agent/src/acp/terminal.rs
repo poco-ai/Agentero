@@ -34,9 +34,36 @@ pub struct AcpTerminalManager {
     turn: Option<TurnEnv>,
 }
 
+#[derive(Clone)]
 pub(crate) struct TurnEnv {
     pub token: String,
-    pub scoped: bool,
+    pub vault: PathBuf,
+    pub cli: PathBuf,
+}
+
+impl TurnEnv {
+    pub fn new(cli: &std::path::Path, vault: &std::path::Path) -> Self {
+        Self {
+            token: Uuid::new_v4().to_string(),
+            vault: agentero_core::fs::canonicalize_best_effort(vault),
+            cli: cli.to_owned(),
+        }
+    }
+
+    pub fn apply(&self, env: &mut HashMap<String, String>) {
+        use agentero_core::features::context::{TURN_ENV, VAULT_ENV};
+        env.insert(TURN_ENV.into(), self.token.clone());
+        env.insert(VAULT_ENV.into(), self.vault.display().to_string());
+        if let Some(dir) = self.cli.parent() {
+            let mut entries = vec![dir.to_owned()];
+            if let Some(old) = env.get("PATH") {
+                crate::env::extend_path_unique(&mut entries, std::env::split_paths(old));
+            }
+            if let Ok(path) = std::env::join_paths(entries) {
+                env.insert("PATH".into(), path.to_string_lossy().into_owned());
+            }
+        }
+    }
 }
 
 struct AcpTerminal {
@@ -132,7 +159,13 @@ impl AcpTerminalManager {
             request.cwd,
             request.env.len()
         );
-        let (command, args) = command_and_args(&request.command, &request.args);
+        let (command, args) = match (&self.turn, request.command.as_str()) {
+            (Some(turn), "agentero" | "agentero.exe" | "agentero-cli" | "agentero-cli.exe") => (
+                turn.cli.to_string_lossy().into_owned(),
+                request.args.clone(),
+            ),
+            _ => command_and_args(&request.command, &request.args),
+        };
 
         let mut cmd = tokio::process::Command::new(&command);
         cmd.args(args)
@@ -151,10 +184,18 @@ impl AcpTerminalManager {
         // whatever environment launched Agentero; never leak an AppImage's
         // loader paths into them (#1002).
         if let Some(turn) = &self.turn {
-            cmd.env(agentero_core::features::context::TURN_ENV, &turn.token);
-            if turn.scoped {
-                cmd.env(agentero_core::features::context::CLI_GRANT_ENV, &turn.token);
+            let mut env = HashMap::new();
+            if let Some(path) = request
+                .env
+                .iter()
+                .find(|v| v.name == "PATH")
+                .map(|v| v.value.clone())
+                .or_else(|| std::env::var("PATH").ok())
+            {
+                env.insert("PATH".into(), path);
             }
+            turn.apply(&mut env);
+            cmd.envs(env);
         }
         cmd.sanitize_appimage_env();
 

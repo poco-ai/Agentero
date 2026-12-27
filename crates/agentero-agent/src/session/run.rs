@@ -7,7 +7,7 @@ use crate::acp::client::{
 };
 use crate::acp::interaction::PermissionPolicy;
 use crate::acp::probe::sync_steering_capability;
-use crate::acp::terminal::AcpTerminalManager;
+use crate::acp::terminal::{AcpTerminalManager, TurnEnv};
 use crate::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
     extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
@@ -233,9 +233,7 @@ struct RunTurnPrep {
     resume_session_id: Option<String>,
     prompt_only: bool,
     prefetched_sources: Vec<String>,
-    skip_warm_pool: bool,
-    turn: Option<Arc<TurnLease>>,
-    turn_cli_dir: Option<PathBuf>,
+    cli: Option<PathBuf>,
 }
 
 /// Everything the connection turn needs beyond the shared state.
@@ -383,9 +381,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         params.remote.as_deref(),
         params.is_acp_command,
     );
-    let turn_cli_dir = cli
-        .as_ref()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
     let static_system_prompt = resolve_session_static_prompt(
         &params.desc,
         params.workflow.as_deref(),
@@ -396,11 +391,10 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         cli.as_deref(),
         params.is_acp_command,
     );
-    let mut prepared = if params.is_acp_command {
-        prepare_context(&params.session_id, None, None, None)
+    let prepared = if params.is_acp_command {
+        prepare_context(None, None, None)
     } else {
         prepare_context(
-            &params.session_id,
             params.vault_path.as_deref(),
             cli.as_deref(),
             params.context.as_ref(),
@@ -410,120 +404,36 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         && !params.is_acp_command
         && static_system_prompt.is_some()
         && matches!(params.workflow.as_deref(), None | Some("free" | "qa"));
-    let mut fallback_instruction: Option<String> = None;
-    let mut turn_footer: Option<String> = None;
-    let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
-        let lease = HostedTurn::begin(
-            Path::new(vault),
-            params.app.window_binding(),
-            params.cancellation.clone(),
-            prepared.grant,
-        );
-        let binding = if lease.0.grant.is_some() {
-            agentero_core::features::context::CLI_GRANT_ENV
-        } else {
-            agentero_core::features::context::TURN_ENV
-        };
-        // Hosted CLI calls drop their request into `<vault>/.agentero/ipc`, so
-        // the CLI has to know the vault without guessing from its own cwd: an
-        // isolated shell (the agent sandbox) often starts elsewhere, and the
-        // config-dir fallback is exactly what a sandbox cannot reach (#1234).
-        let vault_env = agentero_core::features::context::VAULT_ENV;
-        let vault_path = lease.0.vault().display().to_string();
-        let short_cmd = exe
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("agentero-cli");
-        let first_command = lease
-            .0
-            .grant
-            .as_ref()
-            .filter(|_| prepared.whole_paper)
-            .map(|grant| {
-                super::super::context_turn::first_read(
-                    exe,
-                    &vault_path,
-                    &lease.0.token,
-                    &grant.allowed[0].path,
-                )
-            });
-        let instructions = if let Some(cmd) = first_command {
-            prepared.block.push_str(&format!(
-                "\nFor paper questions start here (keep turn handles private):\n{cmd}"
-            ));
-            "After writing a requested deliverable, call app present FILE.".to_owned()
-        } else {
-            format!(
-                "Use `{short_cmd}` (full path `{}`; env is pre-loaded; in isolated shells set {binding}={} and {vault_env}={vault_path}). Keep the handle private. After writing a requested deliverable, call app present FILE.",
-                exe.display(),
-                lease.0.token
-            )
-        };
-        fallback_instruction = Some(format!(
-            "{instructions}\n{}{}",
-            super::receipts::MARKER,
-            params.message_id
-        ));
-        turn_footer = Some(format_turn_footer(
-            binding,
-            &lease.0.token,
-            &params.message_id,
-        ));
-        Some(lease)
-    } else {
-        None
-    };
-    let fallback_user_prompt = if resumed_chat_fallback {
-        let mut ctx_parts = Vec::new();
-        if !prepared.block.trim().is_empty() {
-            ctx_parts.push(prepared.block.trim().to_owned());
-        }
-        if let Some(inst) = fallback_instruction.as_deref() {
-            ctx_parts.push(inst.to_owned());
-        }
-        build_slim_user_prompt(
-            &activated_user_prompt,
-            params.target.as_deref(),
-            &ctx_parts.join("\n\n"),
-            None,
-            &skill_instructions,
-            None,
-        )
-    } else {
-        let mut prompt = if params.is_acp_command {
-            params.prompt.clone()
-        } else {
-            format!(
-                "{}{}",
-                build_prompt(
-                    params.workflow.as_deref(),
-                    &activated_user_prompt,
-                    params.target.as_deref(),
-                    skill_style,
-                    &params.skill_ids,
-                    params.response_language.as_deref(),
-                    params.personal_prompt.as_deref(),
-                ),
-                skill_instructions
-            )
-        };
-        if let Some(inst) = fallback_instruction.as_deref() {
-            prompt = insert_context_block(&prompt, inst);
-        }
-        prompt = insert_context_block(&prompt, &prepared.block);
-        prompt
-    };
-    let slim_user_prompt = if params.is_acp_command || static_system_prompt.is_none() {
-        fallback_user_prompt.clone()
-    } else {
+    let slim_user_prompt = static_system_prompt.as_ref().map(|_| {
         build_slim_user_prompt(
             &activated_user_prompt,
             params.target.as_deref(),
             &prepared.block,
             None,
             &skill_instructions,
-            turn_footer.as_deref(),
+            None,
         )
+    });
+    let slim_user_prompt = slim_user_prompt.unwrap_or_default();
+    let fallback_user_prompt = if resumed_chat_fallback {
+        slim_user_prompt.clone()
+    } else if params.is_acp_command {
+        params.prompt.clone()
+    } else {
+        let prompt = format!(
+            "{}{}",
+            build_prompt(
+                params.workflow.as_deref(),
+                &activated_user_prompt,
+                params.target.as_deref(),
+                skill_style,
+                &params.skill_ids,
+                params.response_language.as_deref(),
+                params.personal_prompt.as_deref(),
+            ),
+            skill_instructions
+        );
+        insert_context_block(&prompt, &prepared.block)
     };
     let prompts = TurnPrompts {
         static_system_prompt,
@@ -540,9 +450,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         resume_session_id: params.resume_session_id.clone(),
         prompt_only: prepared.prompt_only,
         prefetched_sources: prepared.prefetched_sources,
-        turn,
-        turn_cli_dir,
-        skip_warm_pool: prepared.skip_warm_pool,
+        cli,
     })
 }
 
@@ -573,7 +481,7 @@ pub(crate) struct RunOnceContext {
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
     prompt_only: bool,
     prefetched_sources: Vec<String>,
-    turn: Option<Arc<HostedTurn>>,
+    pub(crate) turn: Option<Arc<HostedTurn>>,
     workflow: String,
     vault_path: Option<String>,
     target: Option<String>,
@@ -868,13 +776,18 @@ impl RunOnceContext {
         }
     }
 
-    fn bind_context(&mut self, prep: &RunTurnPrep) {
+    async fn bind_context(
+        &mut self,
+        params: &RunOnceParams,
+        prep: &RunTurnPrep,
+        env: Option<TurnEnv>,
+    ) -> Option<Arc<TurnLease>> {
         self.prompt_only = prep.prompt_only;
         self.prefetched_sources = prep.prefetched_sources.clone();
-        self.turn = prep.turn.as_ref().map(|lease| lease.0.clone());
-        if prep.resume_session_id.is_none() {
-            self.live_stream.store(true, Ordering::SeqCst);
-        }
+        let lease = env.as_ref().map(|env| HostedTurn::begin(params, env));
+        self.turn = lease.as_ref().map(|lease| lease.0.clone());
+        self.terminals.lock().await.bind_turn(env);
+        lease
     }
 
     /// Pooled-path constructor: share the terminal manager (and cwd default)
@@ -1244,7 +1157,7 @@ impl RunOnceContext {
         session: ConnectedSession,
         config: &SessionConfigState,
         preferences: &RunPreferences,
-        full_prompt: String,
+        mut full_prompt: String,
         prompt_images: Vec<PromptImage>,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
         let Some(config_options) = preferences
@@ -1281,6 +1194,8 @@ impl RunOnceContext {
             }
         }
         if let Some(turn) = &self.turn {
+            full_prompt.push_str("\n\n");
+            full_prompt.push_str(&format_turn_footer(&self.message_id, &turn.cli_prefix));
             turn.bind_history(
                 &self.agent_id,
                 &session.acp_session_id.to_string(),
@@ -1809,15 +1724,13 @@ async fn run_on_pooled(
     let mut cancellation = params.cancellation.clone();
     let mut state =
         RunOnceContext::with_terminals(params, prep.cwd.clone(), slot.terminals.clone());
-    state
-        .terminals
-        .lock()
-        .await
-        .bind_turn(prep.turn.as_ref().map(|t| crate::acp::terminal::TurnEnv {
-            token: t.0.token.clone(),
-            scoped: t.0.grant.is_some(),
-        }));
-    state.bind_context(prep);
+    if slot.turn_env.is_some() != prep.cli.is_some() {
+        pool.evict(&slot);
+        return PooledOutcome::Handoff;
+    }
+    let _lease = state
+        .bind_context(params, prep, slot.turn_env.clone())
+        .await;
 
     let prev = install_turn(
         &registry,
@@ -2046,51 +1959,46 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
 
     // Phase 1.5 — pooled warm connection: skip spawn → initialize →
     // session/new entirely when a healthy slot matches this run.
-    if !prep.skip_warm_pool {
-        if let Some(pool) = params.warm_pool.clone() {
-            // Pi only reads its project-trust decision while starting up; a
-            // slot created under another decision must not serve this turn.
-            let variant = if params.remote.is_none() {
-                crate::pi_trust::pool_variant(&params.desc, &prep.cwd)
-            } else {
-                None
-            };
-            let prompt_hash =
-                system_prompt_fingerprint(prep.prompts.static_system_prompt.as_deref());
-            let key = pool_key(
-                &params.desc.id,
-                prep.cwd.clone(),
-                params.remote.as_ref(),
-                variant,
-                prompt_hash,
-            );
-            if let Some(slot) = pool.take(&key).await {
-                match run_on_pooled(&pool, slot, &params, &prep).await {
-                    PooledOutcome::Done(result) => {
-                        return match result {
-                            Ok(payload) => Ok(payload),
-                            Err(e) => {
-                                let msg = e.to_string();
-                                emit_run_failed(&params.app, &params.session_id, &msg);
-                                Err(AppError::domain("acp", format!("acp: {msg}")))
-                            }
-                        };
-                    }
-                    PooledOutcome::Handoff => {
-                        log::warn!(
-                            target: "agentero::agent",
-                            "agent={} pooled connection failed pre-prompt; retrying cold",
-                            params.desc.id
-                        );
-                    }
+    if let Some(pool) = params.warm_pool.clone() {
+        // Pi only reads its project-trust decision while starting up; a
+        // slot created under another decision must not serve this turn.
+        let variant = if params.remote.is_none() {
+            crate::pi_trust::pool_variant(&params.desc, &prep.cwd)
+        } else {
+            None
+        };
+        let prompt_hash = system_prompt_fingerprint(prep.prompts.static_system_prompt.as_deref());
+        let key = pool_key(
+            &params.desc.id,
+            prep.cwd.clone(),
+            params.remote.as_ref(),
+            variant,
+            prompt_hash,
+        );
+        if let Some(slot) = pool.take(&key).await {
+            match run_on_pooled(&pool, slot, &params, &prep).await {
+                PooledOutcome::Done(result) => {
+                    return match result {
+                        Ok(payload) => Ok(payload),
+                        Err(e) => {
+                            let msg = e.to_string();
+                            emit_run_failed(&params.app, &params.session_id, &msg);
+                            Err(AppError::domain("acp", format!("acp: {msg}")))
+                        }
+                    };
+                }
+                PooledOutcome::Handoff => {
+                    log::warn!(
+                        target: "agentero::agent",
+                        "agent={} pooled connection failed pre-prompt; retrying cold",
+                        params.desc.id
+                    );
                 }
             }
         }
     }
 
-    // Cold path: if this turn will resume an existing session on a freshly
-    // spawned process (e.g. `skip_warm_pool` for a CLI-scoped context turn, or
-    // a warm pool miss), close and retire any idle warm slot still holding the
+    // Before cold resume, retire any idle warm slot holding the
     // same session so exclusive writer locks (such as Codex's
     // `thread_active_writer`) do not block the cold `session/resume`.
     if let (Some(pool), Some(rid)) = (params.warm_pool.as_ref(), prep.resume_session_id.as_deref())
@@ -2098,42 +2006,9 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
         pool.release_idle_session(&params.desc.id, rid).await;
     }
 
-    if let Some(turn) = &prep.turn {
-        params.desc.env.insert(
-            agentero_core::features::context::TURN_ENV.into(),
-            turn.0.token.clone(),
-        );
-        if turn.0.grant.is_some() {
-            params.desc.env.insert(
-                agentero_core::features::context::CLI_GRANT_ENV.into(),
-                turn.0.token.clone(),
-            );
-        }
-        // The CLI resolves its vault-mailbox path from this, so a hosted call
-        // doesn't depend on the agent shell's cwd or on reaching the
-        // config-dir endpoint (a file sandbox denies both, see #1234).
-        params.desc.env.insert(
-            agentero_core::features::context::VAULT_ENV.into(),
-            turn.0.vault().display().to_string(),
-        );
-        // Prepend the bundled CLI directory to PATH so hosted shell calls can
-        // invoke `agentero-cli` directly without repeating the full app path.
-        if let Some(cli_dir) = &prep.turn_cli_dir {
-            let mut entries = vec![cli_dir.clone()];
-            if let Some(existing) = params.desc.env.get("PATH") {
-                for entry in std::env::split_paths(existing) {
-                    if !entry.as_os_str().is_empty() && !entries.iter().any(|p| p == &entry) {
-                        entries.push(entry);
-                    }
-                }
-            }
-            if let Ok(joined) = std::env::join_paths(&entries) {
-                params
-                    .desc
-                    .env
-                    .insert("PATH".into(), joined.to_string_lossy().into_owned());
-            }
-        }
+    let env = prep.cli.as_deref().map(|cli| TurnEnv::new(cli, &prep.cwd));
+    if let Some(binding) = &env {
+        binding.apply(&mut params.desc.env);
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).
@@ -2148,15 +2023,7 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
     // Phase 3 — connect, stream one turn, and finalize.
     let warm_pool = params.warm_pool.clone();
     let mut state = RunOnceContext::new(&params, prep.cwd.clone());
-    state
-        .terminals
-        .lock()
-        .await
-        .bind_turn(prep.turn.as_ref().map(|t| crate::acp::terminal::TurnEnv {
-            token: t.0.token.clone(),
-            scoped: t.0.grant.is_some(),
-        }));
-    state.bind_context(&prep);
+    let _lease = state.bind_context(&params, &prep, env).await;
     let run_result = state.run(acp, params, prep).await;
 
     match run_result {

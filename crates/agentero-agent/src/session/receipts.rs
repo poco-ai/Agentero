@@ -261,9 +261,8 @@ mod tests {
             .unwrap();
 
         let footer = super::super::super::prompt::envelope::format_turn_footer(
-            "AGENTERO_TURN",
-            "tok-1",
             &turn_id,
+            "agentero-cli --hosted",
         );
         let mut lines = vec![AcpHistoryLine {
             id: "u1".into(),

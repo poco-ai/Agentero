@@ -186,36 +186,30 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
     } else {
         None
     };
-    if std::env::var_os("AGENTERO_CONTEXT_GRANT").is_some() {
-        if op
-            .tool
-            .is_some_and(agentero_core::features::evidence::scoped_operation)
-        {
-            desktop::validate_hosted_vault(g)?;
-            let name = op.tool.unwrap();
-            let result = desktop::run_granted(name, normalize(op, a)?, g).await?;
-            return write_render_output(result, render_output.as_deref());
-        }
-        if op.path != "app present" && !op.path.starts_with("app ") {
-            let mut allowed_commands: Vec<&str> = evidence::SCOPED_OPERATIONS
-                .iter()
-                .map(|(_, cli)| *cli)
-                .collect();
-            allowed_commands.push("app present");
-            let mut err = CliError::with_details(
-                "context_scope",
-                format!("operation `{}` is outside the current turn grant", op.path),
-                json!({
-                    "operation": op.path,
-                    "allowed_commands": allowed_commands,
-                }),
-                ExitCode::NeedsConfirmation,
-            );
-            if matches!(op.path, "paper get" | "paper list" | "file list") {
-                err = err.with_next("read");
+    if desktop::turn_token().is_some() && !op.path.starts_with("app ") {
+        desktop::validate_hosted_vault(g)?;
+        if let Some(tool) = op.tool {
+            let export_output = string(&a, "output").unwrap_or("-").to_owned();
+            let mut result = desktop::run(tool, normalize(op, a)?, g).await?;
+            // Hosted output files use the same permission and path checks as other writes.
+            let (path, field, encoding) = match (tool, render_output) {
+                ("paper_export", _) if export_output != "-" => (export_output, "content", "utf8"),
+                ("paper_render", Some(path)) => (path, "data_base64", "base64"),
+                _ => return Ok(result),
+            };
+            let mut write = json!({"path":path,"content":result[field].take(),"mode":"create"});
+            if encoding == "base64" {
+                write["encoding"] = json!(encoding);
             }
-            return Err(err);
+            desktop::run("file_write", write, g).await?;
+            if tool == "paper_export" {
+                return Ok(json!({"format":result["format"],"count":result["count"],"path":path}));
+            }
+            result.as_object_mut().unwrap().remove(field);
+            result["output"] = json!(path);
+            return Ok(result);
         }
+        desktop::run(&op.path.replace(' ', "."), a.clone(), g).await?;
     }
     if op.path == "vault list" {
         return vault::inventory(g);

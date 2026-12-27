@@ -28,7 +28,6 @@ const env = {
 };
 delete env.PDFIUM_LIB_PATH;
 delete env.AGENTERO_VAULT;
-delete env.AGENTERO_CONTEXT_GRANT;
 
 function cli(executable, ...args) {
 	return execFileSync(executable, args, {

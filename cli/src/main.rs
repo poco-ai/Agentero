@@ -25,9 +25,8 @@ use std::sync::{
 pub const CLI_TASK_ID: &str = "agentero-cli-task";
 
 fn env_prefers_json() -> bool {
-    use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV};
-    std::env::var_os(CLI_GRANT_ENV).is_some_and(|v| !v.is_empty())
-        || std::env::var_os(TURN_ENV).is_some_and(|v| !v.is_empty())
+    use agentero_core::features::context::TURN_ENV;
+    std::env::var_os(TURN_ENV).is_some_and(|v| !v.is_empty())
         || std::env::var("AGENTERO_OUTPUT")
             .ok()
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("json"))
@@ -108,12 +107,8 @@ fn main() -> ExitCode {
     let mut argv: Vec<_> = std::env::args_os().skip(1).collect();
     // Private desktop transport, deliberately excluded from the public command tree.
     if argv.first().is_some_and(|arg| arg == "--instructions-v1") {
-        use agentero_core::features::{
-            context::{CLI_GRANT_ENV, TURN_ENV},
-            vault::instructions,
-        };
+        use agentero_core::features::{context::TURN_ENV, vault::instructions};
         if argv.len() != 3
-            || std::env::var_os(CLI_GRANT_ENV).is_some()
             || std::env::var_os(TURN_ENV).is_some()
             || argv[1].to_str() != Some(instructions::bundle_id().as_str())
         {
@@ -137,6 +132,16 @@ fn main() -> ExitCode {
     if let Some(code) = commands::acp_wrap::try_run(&argv) {
         return ExitCode::from(code as u8);
     }
+    // Private prefix supplied by the desktop. It conveys no authority by itself.
+    let hosted = argv
+        .first()
+        .is_some_and(|arg| arg == agentero_core::features::context::HOSTED_FLAG);
+    if let Err(err) = commands::desktop::check_binding(hosted) {
+        return fail(err, true);
+    }
+    if hosted {
+        argv.remove(0);
+    }
     let aliased_paper_read = rewrite_paper_read_alias(&mut argv);
     let explicit_json = argv
         .iter()
@@ -158,10 +163,9 @@ fn main() -> ExitCode {
         return display_help(cmd.render_long_help(), false);
     }
     let root = interface::root();
-    let matches = match root
-        .clone()
-        .try_get_matches_from(std::iter::once(OsString::from("agentero")).chain(argv))
-    {
+    let matches = match root.clone().try_get_matches_from(
+        std::iter::once(OsString::from(root.get_bin_name().unwrap_or("agentero"))).chain(argv),
+    ) {
         Ok(m) => m,
         Err(err) if !err.use_stderr() => {
             let _ = err.print();
@@ -477,12 +481,19 @@ fn fail(e: CliError, json_mode: bool) -> ExitCode {
             "Choose one of the candidates in details and retry with its citation, locator, or path."
         }
         "revision_conflict" => "Read the current revision before retrying.",
-        "context_scope" if e.message.contains("selects its vault") => "Remove --vault and keep the desktop binding.",
-        "context_scope" => "Use the bound read SOURCE --json for metadata or search QUERY --in SOURCE --json for evidence. Do not retry unbound.",
-        "invalid_citation" => "Copy the read_ref or complete agentero://cite/ URI unchanged, or read the authorized path.",
-        "missing_layout" | "layout_index_missing" => "Use an available text section or body search. Do not infer PDF locations.",
-        "source_not_found" => "Check the authorized source, outline and available assets.",
-        "scope_denied" | "permission_denied" => "Select a source in the authorized scope.",
+        "context_scope" => "Remove --vault and keep the desktop binding.",
+        "invalid_citation" => {
+            "Copy the read_ref or complete agentero://cite/ URI unchanged, or read the source path."
+        }
+        "missing_layout" | "layout_index_missing" => {
+            "Use an available text section or body search. Do not infer PDF locations."
+        }
+        "source_not_found" => "Check the source path, outline and available assets.",
+        "scope_denied" => "Check the active Vault, path and desktop turn.",
+        "permission_denied" => "Check the operation's permissions before retrying.",
+        "vault_required" | "vault_not_found" if commands::desktop::turn_token().is_some() => {
+            "Check the desktop vault binding."
+        }
         "vault_required" | "vault_not_found" => "Run agentero vault list or specify --vault.",
         "stale_citation" | "stale_cursor" => "Repeat the original search or listing.",
         "usage" if e.details.get("next").is_some() => "See help read --json.",

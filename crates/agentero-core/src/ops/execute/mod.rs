@@ -4,7 +4,6 @@ mod annotations;
 mod catalog;
 mod registry;
 pub use catalog::export_selection;
-pub(crate) use catalog::{regions, render};
 pub use registry::{operation, Permissions, ResearchOperation, ToolId};
 mod documents;
 
