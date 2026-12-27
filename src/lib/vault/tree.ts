@@ -90,6 +90,7 @@ const PAPER_SOURCE_ARTIFACT_NAMES = new Set([
 	"layout-index.json",
 	"layout-translate.json",
 	".paper-md-revision",
+	".paper-md-assets.json",
 ]);
 
 /** Last segment of a vault-relative path (`""` at the vault root). */

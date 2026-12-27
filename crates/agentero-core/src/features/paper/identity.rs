@@ -38,6 +38,7 @@ const PAPER_SOURCE_ARTIFACTS: &[&str] = &[
     "layout-index.json",
     "layout-translate.json",
     ".paper-md-revision",
+    ".paper-md-assets.json",
 ];
 
 /// One directory entry. `name` is the file name only, never a path.

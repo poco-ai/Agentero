@@ -101,7 +101,11 @@ pub(super) fn publish(stage: &Path, dir: &Path, pdf: bool, tex: bool) -> Result<
             && rel.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
                 !matches!(
                     n,
-                    source::STATE_FILE | ".paper-md-revision" | "layout.json" | "layout-index.json"
+                    source::STATE_FILE
+                        | ".paper-md-revision"
+                        | ".paper-md-assets.json"
+                        | "layout.json"
+                        | "layout-index.json"
                 )
             });
         if !(pdf && is_pdf || tex && is_tex) {

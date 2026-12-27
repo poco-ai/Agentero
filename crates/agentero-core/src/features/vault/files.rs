@@ -359,6 +359,7 @@ pub fn reject_managed(rel: &str) -> Result<(), AppError> {
     let managed = rel.split('/').any(|s| s == "marks")
         || rel.ends_with("/.agentero-downloads.json")
         || rel.ends_with("/source/.paper-md-revision")
+        || rel.ends_with("/source/.paper-md-assets.json")
         || rel.ends_with("/metadata.json")
         || rel.ends_with("/source/agentero-cite.json")
         || rel == "catalog.sqlite"

@@ -1395,24 +1395,37 @@ fn write_paper_body_bundle(
     markdown: &str,
     assets: &[BodyParseAsset],
 ) -> Result<(), String> {
+    let mut asset_paths = Vec::with_capacity(assets.len());
     for asset in assets {
         let relative = safe_body_asset_path(&asset.relative_path).map_err(|e| e.to_string())?;
-        let destination = paper_dir.join(relative);
+        let destination = paper_dir.join(&relative);
         let parent = destination
             .parent()
             .ok_or_else(|| "body parse asset has no parent directory".to_string())?;
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         fs::write(destination, &asset.bytes).map_err(|e| e.to_string())?;
+        asset_paths.push(relative.to_string_lossy().replace('\\', "/"));
     }
+    asset_paths.sort();
+    asset_paths.dedup();
     crate::fs::atomic_write(&paper_dir.join(PAPER_MD), markdown.as_bytes())
         .map_err(|e| e.to_string())?;
-    fs::create_dir_all(paper_dir.join("source")).map_err(|e| e.to_string())?;
+    let source_dir = paper_dir.join("source");
+    fs::create_dir_all(&source_dir).map_err(|e| e.to_string())?;
     let revision = crate::features::evidence::content_revision(markdown.as_bytes());
-    crate::fs::atomic_write(
-        &paper_dir.join("source/.paper-md-revision"),
-        revision.as_bytes(),
-    )
-    .map_err(|e| e.to_string())
+    crate::fs::atomic_write(&source_dir.join(".paper-md-revision"), revision.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let manifest_path = source_dir.join(crate::features::pdf::layout_images::PAPER_MD_ASSETS_FILE);
+    if asset_paths.is_empty() {
+        if manifest_path.is_file() {
+            let _ = fs::remove_file(&manifest_path);
+        }
+    } else {
+        let mut body = serde_json::to_string_pretty(&asset_paths).map_err(|e| e.to_string())?;
+        body.push('\n');
+        crate::fs::atomic_write(&manifest_path, body.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 fn update_catalog_body(
@@ -1591,21 +1604,47 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_paper_body_bundle(
             dir.path(),
-            "# Paper\n\n![](images/figure.jpg)\n",
-            &[BodyParseAsset {
-                relative_path: "images/figure.jpg".into(),
-                bytes: b"image-bytes".to_vec(),
-            }],
+            "# Paper\n\n![](images/figures/figure.jpg)\n\n![](images/tables/table-1.png)\n",
+            &[
+                BodyParseAsset {
+                    relative_path: "images/figures/figure.jpg".into(),
+                    bytes: b"image-bytes".to_vec(),
+                },
+                BodyParseAsset {
+                    relative_path: "images/tables/table-1.png".into(),
+                    bytes: b"table-bytes".to_vec(),
+                },
+            ],
         )
         .unwrap();
 
         assert_eq!(
             fs::read_to_string(dir.path().join(PAPER_MD)).unwrap(),
-            "# Paper\n\n![](images/figure.jpg)\n"
+            "# Paper\n\n![](images/figures/figure.jpg)\n\n![](images/tables/table-1.png)\n"
         );
         assert_eq!(
-            fs::read(dir.path().join("images/figure.jpg")).unwrap(),
+            fs::read(dir.path().join("images/figures/figure.jpg")).unwrap(),
             b"image-bytes"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("images/tables/table-1.png")).unwrap(),
+            b"table-bytes"
+        );
+        let manifest: Vec<String> = serde_json::from_str(
+            &fs::read_to_string(
+                dir.path()
+                    .join("source")
+                    .join(crate::features::pdf::layout_images::PAPER_MD_ASSETS_FILE),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            manifest,
+            vec![
+                "images/figures/figure.jpg".to_string(),
+                "images/tables/table-1.png".to_string(),
+            ]
         );
     }
 
