@@ -70,6 +70,57 @@ fn cjk_font_candidates() -> Vec<PathBuf> {
     out
 }
 
+/// Installed CJK fonts in fontconfig's preference order. Distributions such as
+/// Arch and Fedora use directories that the fixed list above does not cover.
+#[cfg(target_os = "linux")]
+fn fontconfig_cjk_font_candidates() -> Vec<PathBuf> {
+    use agentero_core::process::SanitizeAppImageEnv;
+
+    let output = std::process::Command::new("fc-match")
+        .sanitize_appimage_env()
+        .args([
+            "-a",
+            "--format",
+            "%{file}\t%{lang}\n",
+            "sans-serif:lang=zh-cn",
+        ])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => parse_fontconfig_candidates(&output.stdout),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fontconfig_cjk_font_candidates() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// `fc-match` lists every font, so keep the ones that cover a CJK language.
+/// Simplified Chinese comes first; otherwise fontconfig's order is unchanged.
+#[cfg(target_os = "linux")]
+fn parse_fontconfig_candidates(stdout: &[u8]) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut fonts: Vec<(bool, PathBuf)> = stdout
+        .split(|&byte| byte == b'\n')
+        .filter_map(|line| {
+            let tab = line.iter().position(|&byte| byte == b'\t')?;
+            let path = Path::new(std::ffi::OsStr::from_bytes(&line[..tab]));
+            let covers = |lang: &str| {
+                line[tab + 1..]
+                    .split(|&byte| byte == b'|')
+                    .any(|entry| entry == lang.as_bytes())
+            };
+            let simplified = covers("zh-cn");
+            (simplified || ["zh-tw", "ja", "ko"].into_iter().any(covers))
+                .then(|| (!simplified, path.to_path_buf()))
+        })
+        .collect();
+    fonts.sort_by_key(|&(other, _)| other);
+    fonts.into_iter().map(|(_, path)| path).collect()
+}
+
 fn is_likely_font_file(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -117,7 +168,9 @@ pub(crate) fn load_system_cjk_font() -> Result<ExportFontPayload, AppError> {
         }
     });
 
-    for path in ordered {
+    // Only ask fontconfig when none of the fixed paths is usable.
+    let installed = std::iter::once_with(fontconfig_cjk_font_candidates).flatten();
+    for path in ordered.into_iter().chain(installed) {
         if !is_likely_font_file(&path) || !path.is_file() {
             continue;
         }

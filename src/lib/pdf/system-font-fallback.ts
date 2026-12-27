@@ -6,8 +6,14 @@ import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 
+type SystemFont = { url: string; weight: number };
 type SystemFontFallback = {
-	fonts: { [FontCharset.GB2312]: { url: string; weight: number } };
+	fonts: {
+		[FontCharset.GB2312]: SystemFont;
+		[FontCharset.CHINESEBIG5]: SystemFont;
+		[FontCharset.SHIFTJIS]: SystemFont;
+		[FontCharset.HANGEUL]: SystemFont;
+	};
 };
 let fontFallbackPromise: Promise<SystemFontFallback | null> | null = null;
 
@@ -115,9 +121,14 @@ export function loadSystemCjkFontFallback(): Promise<SystemFontFallback | null> 
 				path: payload.path,
 				bytes: bytes.byteLength,
 			});
+			// PDFium asks by the charset of the missing font, not by glyph.
+			const font: SystemFont = { url, weight: 400 };
 			return {
 				fonts: {
-					[FontCharset.GB2312]: { url, weight: 400 },
+					[FontCharset.GB2312]: font,
+					[FontCharset.CHINESEBIG5]: font,
+					[FontCharset.SHIFTJIS]: font,
+					[FontCharset.HANGEUL]: font,
 				},
 			} satisfies FontFallbackConfig;
 		})
