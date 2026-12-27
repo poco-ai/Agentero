@@ -95,7 +95,7 @@ pub fn build_static_system_prompt(
 
     if let Some(cli) = cli {
         system.push_str(&format!(
-            "\n\nUse `{}` for every Agentero command. The host binds AGENTERO_VAULT to `{}`. Native tools can read and edit ordinary files. Use the CLI for research operations, precise citations and `app present FILE` after writing a requested deliverable.",
+            "\n\nUse `{}` for every Agentero command. The host binds AGENTERO_VAULT to `{}`. Use native tools for ordinary files. Use the CLI for paper metadata, PDF locations, annotations and citations. Start with `-h`. Use `--help` for options, `--json --fields` for specific data and `--output` for images. Deliver requested files with `app present FILE`.",
             agentero_core::features::context::hosted_cli_prefix(cli.cli_exe),
             cli.vault_path.display(),
         ));
@@ -125,7 +125,7 @@ pub fn acp_system_prompt(static_prompt: Option<&str>) -> Option<SystemPrompt> {
 
 /// Repeat the prefix on resumed sessions and providers without a system prompt.
 pub fn format_turn_footer(receipt_id: &str, cli_prefix: &str) -> String {
-    format!("{TURN_TAG_OPEN}{TURN_RECEIPT_KEY}{receipt_id} Prefix every Agentero command with `{cli_prefix}`, including skill examples and `app present FILE`. If the binding is unavailable, report it and stop using the CLI.{TURN_TAG_CLOSE}")
+    format!("{TURN_TAG_OPEN}{TURN_RECEIPT_KEY}{receipt_id} Prefix every Agentero command with `{cli_prefix}`, including skill examples and `app present FILE`. Prefer default text for reading. If the binding is unavailable, report it and stop using the CLI.{TURN_TAG_CLOSE}")
 }
 
 /// Build the per-turn `user` prompt when static session instructions are
