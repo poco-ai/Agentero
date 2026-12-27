@@ -565,7 +565,7 @@ async fn overwrite(
         return Err(CliError::needs_confirmation("overwrite cancelled"));
     }
     let lock = SyncLock::acquire(vault)?;
-    let show_progress = !matches!(globals.format, OutputFormat::Json);
+    let show_progress = !globals.quiet && !matches!(globals.format, OutputFormat::Json);
     let progress = move |sample: engine::ProgressSample<'_>| {
         if show_progress {
             match sample.bytes {

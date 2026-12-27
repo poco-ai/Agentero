@@ -251,7 +251,8 @@ fn main() -> ExitCode {
     let g = GlobalOpts {
         vault_flag: m.get_one::<String>("vault").map(Into::into),
         yes: args["yes"] == true,
-        no_input: m.get_flag("no-input"),
+        // A hosted command may have a terminal. Only the desktop can request approval.
+        no_input: m.get_flag("no-input") || json || commands::desktop::turn_token().is_some(),
         quiet: m.get_flag("quiet"),
         translator_url: None,
         format,
