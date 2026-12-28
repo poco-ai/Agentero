@@ -3,12 +3,14 @@ use agentero_core::features::open_request::desktop::*;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
 use crate::app::events_contract::{emit_window, WorkspaceCliRequestEvent};
 use crate::core::vault_session::VaultHolders;
+use crate::integration::mcp::McpController;
 
 type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
 static PENDING: std::sync::LazyLock<
@@ -277,7 +279,10 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
                 .await
                 .map_err(|e| e.to_string())?
         } else {
-            turn.execute(&route, args).await
+            // Only share desktop integrations. The turn owns the vault and
+            // approval policy, independently of the external MCP listener.
+            let host = app.state::<Arc<McpController>>().inner().clone();
+            turn.execute(host, &route, args).await
         };
         return Ok(match response {
             Ok(data) => data,

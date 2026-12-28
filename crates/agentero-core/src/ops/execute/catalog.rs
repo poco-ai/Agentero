@@ -15,10 +15,10 @@ use std::collections::HashSet;
 
 use evidence::{paper_brief as brief, paper_detail as detail};
 pub(super) fn execute(
-    host: &dyn OperationHost,
     vault: &Path,
     name: &str,
     a: &Value,
+    changed_fields: &mut Option<Vec<&'static str>>,
 ) -> Result<Value> {
     let internal = flag(a, "include_internal");
     if name == "paper_list" {
@@ -204,7 +204,7 @@ pub(super) fn execute(
                     ("arxiv", old.arxiv_id != row.arxiv_id),
                     ("status", old.status != row.status),
                 ];
-                host.paper_changes(
+                *changed_fields = Some(
                     changes
                         .into_iter()
                         .filter_map(|(k, changed)| changed.then_some(k))

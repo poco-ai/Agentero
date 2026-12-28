@@ -6,7 +6,7 @@ use crate::runtime::{events::AgentEventEmitter, gates::PermissionGate};
 use crate::session::RunOnceParams;
 use agentero_core::ops::{
     self,
-    execute::{self, Permissions},
+    execute::{self, OperationHost, Permissions},
     OpSideEffect,
 };
 use agentero_core::{
@@ -285,7 +285,12 @@ impl HostedTurn {
         Ok(())
     }
 
-    pub async fn execute(&self, name: &str, mut args: Value) -> Result<Value, AppError> {
+    pub async fn execute(
+        &self,
+        host: Arc<dyn OperationHost>,
+        name: &str,
+        mut args: Value,
+    ) -> Result<Value, AppError> {
         self.ensure_active()?;
         let spec =
             ops::get(name).ok_or_else(|| AppError::domain("unknown_tool", "Unknown operation"))?;
@@ -329,7 +334,7 @@ impl HostedTurn {
             }
         }
         self.ensure_active()?;
-        let response = execute::run_cli(self.vault.clone(), op, args, permissions, None).await;
+        let response = execute::run_cli(host, self.vault.clone(), op, args, permissions).await;
         self.ensure_active()?;
         let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = match response {

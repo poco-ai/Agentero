@@ -14,6 +14,7 @@ pub(super) fn execute(
     a: &Value,
     receipt: Option<&Receipt>,
     permissions: Permissions,
+    deleted: &mut Vec<String>,
 ) -> Result<Value> {
     let root = vault.canonicalize()?;
     let preview = flag(a, "dry_run");
@@ -117,7 +118,12 @@ pub(super) fn execute(
                     json!({"preview":true,"items":paths.iter().map(|p|json!({"path":p,"id":null})).collect::<Vec<_>>()}),
                 );
             }
-            let out = files::delete_paths(&root, &paths, false)?;
+            let out = files::delete_paths(&root, &paths, false).inspect_err(|err| {
+                if err.code() == "trash_catalog" {
+                    deleted.extend(paths.iter().filter(|rel| !root.join(rel).exists()).cloned());
+                }
+            })?;
+            *deleted = out.paths;
             let items = trash::list_trash(&root)?
                 .into_iter()
                 .filter(|e| Some(&e.batch_id) == out.batch_id.as_ref())

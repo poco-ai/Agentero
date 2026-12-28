@@ -189,18 +189,12 @@ pub trait OperationHost: Send + Sync + 'static {
         }
     }
     async fn after_delete(&self, _vault: &Path, _rels: &[String]) {}
-    fn paper_changes(&self, _fields: Vec<&'static str>) {}
 }
 
 struct LocalHost {
     translator_url: Option<String>,
-    changes: std::sync::OnceLock<Vec<&'static str>>,
 }
 impl OperationHost for LocalHost {
-    fn paper_changes(&self, fields: Vec<&'static str>) {
-        let _ = self.changes.set(fields);
-    }
-
     fn translator_url(&self) -> Option<String> {
         self.translator_url.clone()
     }
@@ -225,32 +219,35 @@ pub async fn run_local(
 ) -> Result<Value> {
     let op = operation(name, Permissions::all())?;
     run_cli(
+        Arc::new(LocalHost { translator_url }),
         vault.to_owned(),
         op,
         args,
         Permissions::all(),
-        translator_url,
     )
     .await
 }
 
-// Keep presentation metadata outside the validated MCP result and operation receipts.
+// The desktop host is shared across turns. Keep per-command metadata
+// separate from both the host and validated MCP results / stored receipts.
+#[derive(Default)]
+struct OperationEffects {
+    changed_fields: Option<Vec<&'static str>>,
+    deleted: Vec<String>,
+}
+
 pub async fn run_cli(
+    host: Arc<dyn OperationHost>,
     vault: PathBuf,
     op: &'static ResearchOperation,
     args: Value,
-    permissions: Permissions,
-    translator_url: Option<String>,
+    p: Permissions,
 ) -> Result<Value> {
-    let host = Arc::new(LocalHost {
-        translator_url,
-        changes: Default::default(),
-    });
-    let mut result = run(host.clone(), vault, op, args, permissions).await?;
-    if let Some(fields) = host.changes.get() {
-        result["_changed_fields"] = json!(fields);
+    let (mut value, effects) = run_operation(host, vault, op, args, p).await?;
+    if let Some(fields) = effects.changed_fields {
+        value["_changed_fields"] = json!(fields);
     }
-    Ok(result)
+    Ok(value)
 }
 
 pub async fn run(
@@ -260,13 +257,24 @@ pub async fn run(
     args: Value,
     p: Permissions,
 ) -> Result<Value> {
+    let (value, _) = run_operation(host, vault, op, args, p).await?;
+    Ok(value)
+}
+
+async fn run_operation(
+    host: Arc<dyn OperationHost>,
+    vault: PathBuf,
+    op: &'static ResearchOperation,
+    args: Value,
+    p: Permissions,
+) -> Result<(Value, OperationEffects)> {
     op.authorize(p)?;
     op.validate_input(&args)?;
     // Cancellation must not release the vault lock while a blocking write still runs.
-    let output = tokio::spawn(async move { dispatch(host, vault, op, args, p).await })
+    let (output, effects) = tokio::spawn(async move { dispatch(host, vault, op, args, p).await })
         .await
         .map_err(|e| AppError::message(e.to_string()))??;
-    op.checked_output(output)
+    Ok((op.checked_output(output)?, effects))
 }
 
 /// Check the private store before reading the catalog in a canonical Vault root.
@@ -300,11 +308,15 @@ async fn dispatch(
     op: &ResearchOperation,
     args: Value,
     p: Permissions,
-) -> Result<Value> {
+) -> Result<(Value, OperationEffects)> {
     use ToolId::*;
+    let mut effects = OperationEffects::default();
     let name = op.id.as_str();
     if matches!(op.id, PaperDiscover | PaperSearch) && vault.as_os_str().is_empty() {
-        return catalog::network(host.as_ref(), &vault, name, &args).await;
+        return Ok((
+            catalog::network(host.as_ref(), &vault, name, &args).await?,
+            effects,
+        ));
     }
     let root = vault.canonicalize()?;
     check_private_store(&root)?;
@@ -351,7 +363,7 @@ async fn dispatch(
             input: fingerprint,
         };
         if let Some(result) = receipt.replay(&vault)? {
-            return Ok(result);
+            return Ok((result, effects));
         }
         Some(receipt)
     } else {
@@ -377,49 +389,76 @@ async fn dispatch(
         }
         id => {
             let receipt = stored.clone();
-            let args = args.clone();
-            let vault = vault.clone();
-            let host = host.clone();
-            tokio::task::spawn_blocking(move || match id {
-                EvidenceSearch => evidence::search(&vault, serde_json::from_value(args)?),
-                EvidenceRead => evidence::read(&vault, serde_json::from_value(args)?, p.full_text),
-                PaperRelations => evidence::relations_page(
+            let worker = Arc::clone(&host);
+            let (result, completed) = tokio::task::spawn_blocking(move || {
+                let result = effects.execute_blocking(
+                    worker.as_ref(),
                     &vault,
-                    text(&args, "paper")?,
-                    args["direction"].as_str().unwrap_or("references"),
-                    flag(&args, "local_only"),
-                    args["limit"].as_u64().unwrap_or(50) as usize,
-                    args["cursor"].as_str(),
-                ),
-                VaultList => {
-                    let name = vault.file_name().unwrap_or_default().to_string_lossy();
-                    Ok(json!({"items":[{"id":vault_id(&vault),"name":name,"current":true}]}))
-                }
-                FileList | FileWrite | FileMove | FileRemove | TrashList | TrashRestore
-                | PaperNoteAppend | PaperNoteReplace => {
-                    documents::execute(host.as_ref(), &vault, name, &args, receipt.as_ref(), p)
-                }
-                PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
-                | PaperTagAdd | PaperTagRemove | PaperTagSet | PaperPropertyList
-                | PaperPropertyCreate | PaperPropertySet => {
-                    catalog::execute(host.as_ref(), &vault, name, &args)
-                }
-                PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
-                | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
-                    unreachable!("asynchronous operation handled above")
-                }
+                    id,
+                    args,
+                    receipt.as_ref(),
+                    p,
+                );
+                (result, effects)
             })
             .await
-            .map_err(|e| AppError::message(e.to_string()))??
+            .map_err(|e| AppError::message(e.to_string()))?;
+            effects = completed;
+            // A trash operation can move files before catalog or receipt I/O fails.
+            if !effects.deleted.is_empty() {
+                host.after_delete(&root, &effects.deleted).await;
+            }
+            result?
         }
     };
     if let Some(receipt) = stored {
         receipt.save(json!({"result":result}))?;
     }
-    if name == "file_remove" && !flag(&args, "dry_run") {
-        host.after_delete(&vault, &strings(&args, "paths")).await;
+    Ok((result, effects))
+}
+
+impl OperationEffects {
+    fn execute_blocking(
+        &mut self,
+        host: &dyn OperationHost,
+        vault: &Path,
+        id: ToolId,
+        args: Value,
+        receipt: Option<&Receipt>,
+        p: Permissions,
+    ) -> Result<Value> {
+        use ToolId::*;
+        let name = id.as_str();
+        match id {
+            EvidenceSearch => evidence::search(vault, serde_json::from_value(args)?),
+            EvidenceRead => evidence::read(vault, serde_json::from_value(args)?, p.full_text),
+            PaperRelations => evidence::relations_page(
+                vault,
+                text(&args, "paper")?,
+                args["direction"].as_str().unwrap_or("references"),
+                flag(&args, "local_only"),
+                args["limit"].as_u64().unwrap_or(50) as usize,
+                args["cursor"].as_str(),
+            ),
+            VaultList => {
+                let name = vault.file_name().unwrap_or_default().to_string_lossy();
+                Ok(json!({"items":[{"id":vault_id(vault),"name":name,"current":true}]}))
+            }
+            FileList | FileWrite | FileMove | FileRemove | TrashList | TrashRestore
+            | PaperNoteAppend | PaperNoteReplace => {
+                documents::execute(host, vault, name, &args, receipt, p, &mut self.deleted)
+            }
+            PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
+            | PaperTagAdd | PaperTagRemove | PaperTagSet | PaperPropertyList
+            | PaperPropertyCreate | PaperPropertySet => {
+                catalog::execute(vault, name, &args, &mut self.changed_fields)
+            }
+            PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
+            | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
+                unreachable!("asynchronous operation handled above")
+            }
+        }
     }
-    Ok(result)
 }
 
 struct WriteGuard {
