@@ -75,3 +75,45 @@ it("keeps web, plaza and chat evidence out of vault anchors", () => {
 	}));
 	expect(sidebarContextRequest({ contextPaths: [], selections })).toBeNull();
 });
+
+it("orders numbered inline sources ahead of passive open file and avoids duplicating them", () => {
+	const request = sidebarContextRequest({
+		contextPaths: ["notes/example.md", "papers/2607.13705"],
+		selections: [],
+		sourceNumbers: new Map([["papers/2607.13705", 1]]),
+		passiveFilePath: "notes/example.md",
+	});
+	expect(request?.anchors).toEqual([
+		{ kind: "mention", filePath: "papers/2607.13705", source: 1 },
+		{ kind: "mention", filePath: "notes/example.md", passive: true },
+	]);
+});
+
+it("gives swapped inline mentions distinct [Source 1]/[Source 2] bindings even when one is passively open", () => {
+	const aToB = sidebarContextRequest({
+		contextPaths: ["notes/b.md", "papers/a"],
+		selections: [],
+		sourceNumbers: new Map([
+			["papers/a", 1],
+			["notes/b.md", 2],
+		]),
+		passiveFilePath: "notes/b.md",
+	});
+	const bToA = sidebarContextRequest({
+		contextPaths: ["notes/b.md", "papers/a"],
+		selections: [],
+		sourceNumbers: new Map([
+			["notes/b.md", 1],
+			["papers/a", 2],
+		]),
+		passiveFilePath: "notes/b.md",
+	});
+	expect(aToB?.anchors).toEqual([
+		{ kind: "mention", filePath: "papers/a", source: 1 },
+		{ kind: "mention", filePath: "notes/b.md", source: 2 },
+	]);
+	expect(bToA?.anchors).toEqual([
+		{ kind: "mention", filePath: "notes/b.md", source: 1 },
+		{ kind: "mention", filePath: "papers/a", source: 2 },
+	]);
+});

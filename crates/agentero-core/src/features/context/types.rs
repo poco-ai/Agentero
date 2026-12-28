@@ -54,6 +54,16 @@ pub struct ContextAnchor {
     /// Composer annotation number, when the quote sits inline as `[Annotation N]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotation: Option<u32>,
+    /// Composer source number, when an `@` mention sits inline as `[Source N]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<u32>,
+    /// True when this anchor was passively auto-attached (e.g. open file) rather than explicitly `@`-mentioned.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub passive: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// What the host knows before it resolves a turn.
@@ -78,6 +88,12 @@ pub struct ContextSource {
     pub paper_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Composer source number matching `[Source N]` in the user prompt, when explicitly mentioned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<u32>,
+    /// True when auto-attached as background context rather than explicitly mentioned.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub passive: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -106,6 +122,10 @@ pub enum ContextExpansion {
 pub struct ImmediateEvidence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotation: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub passive: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
