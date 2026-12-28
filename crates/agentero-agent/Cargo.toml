@@ -38,6 +38,10 @@ which = { workspace = true }
 zip = { workspace = true }
 # Read Dsh's existing compressed transcripts when its ACP bridge cannot replay them.
 zstd = { version = "0.14.5", default-features = false }
+shell-words = "1.1.1"
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
+tree-sitter-python = "0.25.0"
 
 [target.'cfg(windows)'.dependencies]
 encoding_rs = "0.8.44"

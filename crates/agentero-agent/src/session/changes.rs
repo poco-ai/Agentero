@@ -1,4 +1,5 @@
 //! One tracker per live prompt. Replay and permission requests never enter here.
+mod commands;
 
 use crate::models::AgentTurnFileChange;
 use agent_client_protocol::v1::schema::{
@@ -93,6 +94,13 @@ impl Call {
                 .or_else(|| self.input["workdir"].as_str())
                 .unwrap_or(""),
         );
+        if self.kind == ToolKind::Execute
+            || matches!(self.name.as_str(), "bash" | "shell" | "exec_command")
+        {
+            for path in commands::targets(&self.input, &cwd) {
+                self.target(vault, writes, &path);
+            }
+        }
         // Replayed notifications repeat a batch, but two distinct hunks in
         // the same batch can replace identical text at different positions.
         let mut batches = HashMap::<&Path, Vec<_>>::new();
