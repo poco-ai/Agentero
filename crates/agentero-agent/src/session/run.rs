@@ -1,5 +1,6 @@
 //! Single-turn ACP run orchestration (prompt → session → stream → complete).
 
+use super::changes::TurnChangeTracker;
 use crate::acp::client::{
     acp_err, acp_terminals, agent_spawn_cwd, cancelled_payload, client_initialize_request,
     close_acp_session_best_effort, timed_acp_initialize, timed_acp_load_session,
@@ -10,17 +11,16 @@ use crate::acp::probe::sync_steering_capability;
 use crate::acp::terminal::{AcpTerminalManager, TurnEnv};
 use crate::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
-    extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
-    normalized_available_command_names, should_drop_codex_instruction_warning, stream_from_update,
-    ToolUpdateState,
+    is_pi_startup_banner, models_from_config_options, normalized_available_command_names,
+    should_drop_codex_instruction_warning, stream_from_update, ToolUpdateState,
 };
 use crate::budget::ACP_TIMEOUT;
 use crate::context_turn::{insert_context_block, prepare_context};
 use crate::hosted_turn::{HostedTurn, TurnLease};
 use crate::models::{
     AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent,
-    AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate, AgentTurnFileChange,
-    AgentTurnTelemetry, PromptImage,
+    AgentSteerOutcome, AgentStreamEvent, AgentStreamKind, AgentTemplate, AgentTurnTelemetry,
+    PromptImage,
 };
 use crate::prompt::envelope::{
     acp_system_prompt, build_prompt, build_slim_user_prompt, build_static_system_prompt,
@@ -520,99 +520,6 @@ pub(crate) struct RunOnceContext {
     command_scope: CommandScopeKey,
 }
 
-#[derive(Default)]
-struct TurnChangeTracker {
-    local_vault: Option<PathBuf>,
-    before_map: Option<
-        std::collections::HashMap<String, agentero_core::features::vault::review::TurnFileSnapshot>,
-    >,
-    acp_signals: Vec<agentero_core::features::vault::review::AcpFileSignal>,
-    finalized: Option<Vec<AgentTurnFileChange>>,
-}
-
-impl TurnChangeTracker {
-    fn new(local_vault: Option<PathBuf>) -> Self {
-        Self {
-            local_vault,
-            ..Self::default()
-        }
-    }
-
-    fn begin(&mut self) {
-        let Some(vault) = self.local_vault.as_deref() else {
-            return;
-        };
-        match agentero_core::features::vault::review::capture_turn_start(vault) {
-            Ok(map) => {
-                self.before_map = Some(map);
-                self.acp_signals.clear();
-                self.finalized = None;
-            }
-            Err(error) => {
-                log::warn!(target: "agentero::agent", "capture turn start snapshot: {error}");
-            }
-        }
-    }
-
-    fn note_acp_signals(
-        &mut self,
-        signals: Vec<agentero_core::features::vault::review::AcpFileSignal>,
-    ) {
-        if signals.is_empty() {
-            return;
-        }
-        if let Some(vault) = self.local_vault.as_deref() {
-            for sig in &signals {
-                if sig.old_text.is_some() {
-                    let _ = agentero_core::features::vault::review::record_acp_pre_edit_baseline(
-                        vault,
-                        &sig.path,
-                        sig.old_text.as_deref(),
-                    );
-                }
-            }
-        }
-        self.acp_signals.extend(signals);
-    }
-
-    fn finish(&mut self) -> Vec<AgentTurnFileChange> {
-        if let Some(existing) = &self.finalized {
-            return existing.clone();
-        }
-        let Some(vault) = self.local_vault.as_deref() else {
-            return Vec::new();
-        };
-        let Some(before) = self.before_map.as_ref() else {
-            return Vec::new();
-        };
-        let changes = match agentero_core::features::vault::review::finalize_turn_changes(
-            vault,
-            before,
-            &self.acp_signals,
-        ) {
-            Ok(list) => list
-                .into_iter()
-                .map(|item| AgentTurnFileChange {
-                    path: item.rel_path,
-                    status: item.status.as_str().to_string(),
-                    added_lines: item.added_lines,
-                    removed_lines: item.removed_lines,
-                    added_words: Some(item.added_words),
-                    removed_words: Some(item.removed_words),
-                    before_snapshot_id: Some(item.before_snapshot_id),
-                    after_snapshot_id: Some(item.after_snapshot_id),
-                })
-                .collect(),
-            Err(error) => {
-                log::warn!(target: "agentero::agent", "finalize turn file changes: {error}");
-                Vec::new()
-            }
-        };
-        self.finalized = Some(changes.clone());
-        changes
-    }
-}
-
 const MAX_PLAUSIBLE_TPS: f64 = 5000.0;
 
 #[derive(Default)]
@@ -861,12 +768,6 @@ impl RunOnceContext {
                 | SessionUpdate::UsageUpdate(_)
                 | SessionUpdate::Notice(_)
                 | SessionUpdate::SessionInfoUpdate(_) => {
-                    let acp_signals = extract_acp_tool_file_signals(&notification.update);
-                    if !acp_signals.is_empty() {
-                        if let Ok(mut tracker) = self.turn_changes.lock() {
-                            tracker.note_acp_signals(acp_signals);
-                        }
-                    }
                     emit_rich_session_update(
                         &self.app,
                         &self.session_id,
@@ -969,10 +870,12 @@ impl RunOnceContext {
                 _ => {}
             }
         }
-        let acp_signals = extract_acp_tool_file_signals(&notification.update);
-        if !acp_signals.is_empty() {
+        if matches!(
+            notification.update,
+            SessionUpdate::ToolCall(_) | SessionUpdate::ToolCallUpdate(_)
+        ) {
             if let Ok(mut tracker) = self.turn_changes.lock() {
-                tracker.note_acp_signals(acp_signals);
+                tracker.update(&notification.session_id, &notification.update);
             }
         }
         emit_rich_session_update(
@@ -1290,7 +1193,7 @@ impl RunOnceContext {
             tracker.start(active_model);
         }
         if let Ok(mut tracker) = self.turn_changes.lock() {
-            tracker.begin();
+            tracker.begin(session_id.clone());
         }
         // Status: the prompt is on the wire; the next signal is model output.
         self.app.emit(crate::host::AgentWindowEvent::Status(

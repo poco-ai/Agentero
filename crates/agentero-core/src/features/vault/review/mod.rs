@@ -17,7 +17,7 @@ use walkdir::WalkDir;
 pub const MAX_TRACKED_FILE_BYTES: u64 = 1_500_000;
 /// Maximum number of recently confirmed entries retained per vault.
 pub const MAX_CONFIRMED_HISTORY: usize = 30;
-/// Sentinel snapshot ID representing missing or empty file content.
+/// Sentinel for an absent file. Older records also used it for empty text.
 pub const EMPTY_SNAPSHOT_ID: &str = "empty";
 /// Event name emitted when a vault's reviewable pending/confirmed state changes.
 pub const VAULT_REVIEW_CHANGED_EVENT: &str = "vault:review-changed";
@@ -129,21 +129,8 @@ pub struct VaultReviewChangedPayload {
     pub touched_paths: Vec<String>,
 }
 
-/// ACP tool-call file signal used as a pre-edit baseline fallback during turns.
-#[derive(Debug, Clone)]
-pub struct AcpFileSignal {
-    pub path: String,
-    pub old_text: Option<String>,
-}
-
-/// Per-file snapshot captured at the start of an Agent turn.
-#[derive(Debug, Clone)]
-pub struct TurnFileSnapshot {
-    pub hash: String,
-    pub size: u64,
-    pub mtime_ms: i64,
-    pub snapshot_id: String,
-}
+mod turn;
+pub use turn::{note_disk_changes, ObservedFile, TurnWrites};
 
 /// One file changed during an Agent turn (turn-local diff).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,14 +202,6 @@ fn mtime_ms_of(modified: std::io::Result<std::time::SystemTime>) -> i64 {
 
 pub fn content_hash(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
-}
-
-fn snapshot_id_for_text(text: &str) -> String {
-    if text.is_empty() {
-        EMPTY_SNAPSHOT_ID.to_string()
-    } else {
-        content_hash(text)
-    }
 }
 
 fn is_valid_snapshot_id(id: &str) -> bool {
@@ -366,10 +345,7 @@ fn save_state(dir: &Path, state: &ReviewStoreState) -> Result<(), AppError> {
 }
 
 fn store_blob(dir: &Path, text: &str) -> Result<String, AppError> {
-    let id = snapshot_id_for_text(text);
-    if id == EMPTY_SNAPSHOT_ID {
-        return Ok(id);
-    }
+    let id = content_hash(text);
     let path = blob_path(dir, &id);
     if path.exists() {
         return Ok(id);
@@ -826,7 +802,7 @@ fn compute_pending_locked(
             let before_text = load_blob(dir, &base.snapshot_id)?;
             let (added_lines, removed_lines) = compute_line_stats(&before_text, &text);
             let (added_words, removed_words) = compute_text_change_stats(&before_text, &text);
-            let after_snapshot_id = snapshot_id_for_text(&text);
+            let after_snapshot_id = current_hash;
             pending.push(ReviewFileChange {
                 rel_path: rel.clone(),
                 status: ReviewChangeStatus::Modified,
@@ -834,7 +810,7 @@ fn compute_pending_locked(
                 removed_lines,
                 added_words,
                 removed_words,
-                before_snapshot_id: base.snapshot_id.clone(),
+                before_snapshot_id: base.hash.clone(),
                 after_snapshot_id,
                 updated_at_ms: mtime_ms,
             });
@@ -844,7 +820,7 @@ fn compute_pending_locked(
             };
             let (added_lines, removed_lines) = compute_line_stats("", &text);
             let (added_words, removed_words) = compute_text_change_stats("", &text);
-            let after_snapshot_id = snapshot_id_for_text(&text);
+            let after_snapshot_id = content_hash(&text);
             pending.push(ReviewFileChange {
                 rel_path: rel.clone(),
                 status: ReviewChangeStatus::Added,
@@ -878,7 +854,7 @@ fn compute_pending_locked(
             removed_lines,
             added_words,
             removed_words,
-            before_snapshot_id: base.snapshot_id.clone(),
+            before_snapshot_id: base.hash.clone(),
             after_snapshot_id: EMPTY_SNAPSHOT_ID.to_string(),
             updated_at_ms: base.updated_at_ms,
         });
@@ -949,7 +925,7 @@ pub fn get_file_diff(
             if loaded.is_empty() {
                 disk_text
                     .as_deref()
-                    .filter(|t| snapshot_id_for_text(t) == after_id)
+                    .filter(|t| content_hash(t) == after_id)
                     .unwrap_or("")
                     .to_string()
             } else {
@@ -983,17 +959,17 @@ pub fn get_file_diff(
     let (status, before_id, before_text, after_id, after_text) = match (baseline, disk_text) {
         (Some(base), Some(disk)) => {
             let before = load_blob(&dir, &base.snapshot_id)?;
-            let after_id = snapshot_id_for_text(&disk);
+            let after_id = content_hash(&disk);
             (
                 ReviewChangeStatus::Modified,
-                base.snapshot_id.clone(),
+                base.hash.clone(),
                 before,
                 after_id,
                 disk,
             )
         }
         (None, Some(disk)) => {
-            let after_id = snapshot_id_for_text(&disk);
+            let after_id = content_hash(&disk);
             (
                 ReviewChangeStatus::Added,
                 EMPTY_SNAPSHOT_ID.to_string(),
@@ -1006,7 +982,7 @@ pub fn get_file_diff(
             let before = load_blob(&dir, &base.snapshot_id)?;
             (
                 ReviewChangeStatus::Deleted,
-                base.snapshot_id.clone(),
+                base.hash.clone(),
                 before,
                 EMPTY_SNAPSHOT_ID.to_string(),
                 String::new(),
@@ -1234,6 +1210,7 @@ pub fn note_user_save(
     if !is_tracked_rel_path(&rel) || content.len() as u64 > MAX_TRACKED_FILE_BYTES {
         return Ok(false);
     }
+    turn::mark_user_write(vault_root, &rel, Some(content));
     let key = vault_storage_key(vault_root);
     let lock = vault_lock(&key);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -1271,246 +1248,10 @@ pub fn note_user_save(
     Ok(true)
 }
 
-/// Record a fallback pre-edit baseline from an ACP `ToolCall` / `ToolCallUpdate`
-/// (`ToolCallContent::Diff` `old_text` or `locations`) when no baseline exists yet.
-pub fn record_acp_pre_edit_baseline(
-    vault_root: &Path,
-    raw_path: &str,
-    old_text: Option<&str>,
-) -> Result<Option<String>, AppError> {
-    let Some(rel) = rel_path_from_vault(vault_root, Path::new(raw_path)) else {
-        return Ok(None);
-    };
-    if !is_tracked_rel_path(&rel) {
-        return Ok(None);
-    }
-    let key = vault_storage_key(vault_root);
-    let lock = vault_lock(&key);
-    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = review_vault_dir(vault_root);
-    let mut state = load_state(&dir);
-    ensure_initialized_locked(vault_root, &dir, &mut state)?;
-
-    if !state.baselines.contains_key(&rel) {
-        if let Some(old) = old_text {
-            if !old.is_empty() && old.len() as u64 <= MAX_TRACKED_FILE_BYTES {
-                let hash = content_hash(old);
-                let snapshot_id = store_blob(&dir, old)?;
-                state.baselines.insert(
-                    rel.clone(),
-                    BaselineEntry {
-                        hash,
-                        size: old.len() as u64,
-                        mtime_ms: 0,
-                        snapshot_id,
-                        updated_at_ms: now_ms(),
-                    },
-                );
-                save_state(&dir, &state)?;
-            }
-        }
-    }
-    Ok(Some(rel))
-}
-
 /// Read a stored snapshot blob by ID (for safe frontend revert/undo).
 pub fn read_snapshot(vault_root: &Path, snapshot_id: &str) -> Result<String, AppError> {
     let dir = review_vault_dir(vault_root);
     load_blob(&dir, snapshot_id)
-}
-
-/// Capture the current tracked vault files right before an Agent turn begins.
-pub fn capture_turn_start(
-    vault_root: &Path,
-) -> Result<HashMap<String, TurnFileSnapshot>, AppError> {
-    let key = vault_storage_key(vault_root);
-    let lock = vault_lock(&key);
-    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = review_vault_dir(vault_root);
-    let mut state = load_state(&dir);
-    ensure_initialized_locked(vault_root, &dir, &mut state)?;
-
-    let disk_files = walk_tracked_files(vault_root);
-    let mut snap = HashMap::with_capacity(disk_files.len());
-    for (rel, meta) in disk_files {
-        // Fast path: reuse baseline snapshot when disk mtime+size matches.
-        if let Some(base) = state.baselines.get(&rel) {
-            if base.mtime_ms > 0 && base.size == meta.size && base.mtime_ms == meta.mtime_ms {
-                snap.insert(
-                    rel,
-                    TurnFileSnapshot {
-                        hash: base.hash.clone(),
-                        size: base.size,
-                        mtime_ms: base.mtime_ms,
-                        snapshot_id: base.snapshot_id.clone(),
-                    },
-                );
-                continue;
-            }
-        }
-        let Some((text, size, mtime_ms)) = read_tracked_text(&meta.abs_path) else {
-            continue;
-        };
-        let hash = content_hash(&text);
-        let snapshot_id = store_blob(&dir, &text)?;
-        snap.insert(
-            rel,
-            TurnFileSnapshot {
-                hash,
-                size,
-                mtime_ms,
-                snapshot_id,
-            },
-        );
-    }
-    Ok(snap)
-}
-
-/// Compute all vault files added, modified, or deleted during one Agent turn,
-/// combining turn start/end disk diff with ACP tool signals (catching both ACP
-/// edit tools and shell/script writes). Persists before/after blobs so turn cards
-/// remain inspectable after later turns or confirmations.
-pub fn finalize_turn_changes(
-    vault_root: &Path,
-    before_map: &HashMap<String, TurnFileSnapshot>,
-    acp_signals: &[AcpFileSignal],
-) -> Result<Vec<TurnChangedFile>, AppError> {
-    let key = vault_storage_key(vault_root);
-    let lock = vault_lock(&key);
-    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = review_vault_dir(vault_root);
-    let mut state = load_state(&dir);
-    ensure_initialized_locked(vault_root, &dir, &mut state)?;
-
-    // Apply any ACP `old_text` fallback baselines for files not previously in baselines.
-    let mut acp_old_by_rel: HashMap<String, String> = HashMap::new();
-    let mut state_dirty = false;
-    for sig in acp_signals {
-        let Some(rel) = rel_path_from_vault(vault_root, Path::new(&sig.path)) else {
-            continue;
-        };
-        if !is_tracked_rel_path(&rel) {
-            continue;
-        }
-        if let Some(old) = &sig.old_text {
-            acp_old_by_rel
-                .entry(rel.clone())
-                .or_insert_with(|| old.clone());
-            if !state.baselines.contains_key(&rel)
-                && !old.is_empty()
-                && old.len() as u64 <= MAX_TRACKED_FILE_BYTES
-            {
-                let hash = content_hash(old);
-                let snapshot_id = store_blob(&dir, old)?;
-                state.baselines.insert(
-                    rel,
-                    BaselineEntry {
-                        hash,
-                        size: old.len() as u64,
-                        mtime_ms: 0,
-                        snapshot_id,
-                        updated_at_ms: now_ms(),
-                    },
-                );
-                state_dirty = true;
-            }
-        }
-    }
-    if state_dirty {
-        save_state(&dir, &state)?;
-    }
-
-    let disk_after = walk_tracked_files(vault_root);
-    let mut changed = Vec::new();
-    let mut seen = HashSet::with_capacity(disk_after.len());
-
-    for (rel, meta) in &disk_after {
-        seen.insert(rel.as_str());
-        if let Some(before) = before_map.get(rel) {
-            if before.mtime_ms > 0 && before.size == meta.size && before.mtime_ms == meta.mtime_ms {
-                continue;
-            }
-            let Some((after_text, _, _)) = read_tracked_text(&meta.abs_path) else {
-                continue;
-            };
-            let after_hash = content_hash(&after_text);
-            if after_hash == before.hash {
-                continue;
-            }
-            let before_text = load_blob(&dir, &before.snapshot_id)?;
-            let after_snapshot_id = store_blob(&dir, &after_text)?;
-            let (added_lines, removed_lines) = compute_line_stats(&before_text, &after_text);
-            let (added_words, removed_words) = compute_text_change_stats(&before_text, &after_text);
-            changed.push(TurnChangedFile {
-                rel_path: rel.clone(),
-                status: ReviewChangeStatus::Modified,
-                added_lines,
-                removed_lines,
-                added_words,
-                removed_words,
-                before_snapshot_id: before.snapshot_id.clone(),
-                after_snapshot_id,
-            });
-        } else {
-            let Some((after_text, _, _)) = read_tracked_text(&meta.abs_path) else {
-                continue;
-            };
-            let after_snapshot_id = store_blob(&dir, &after_text)?;
-            if let Some(old_text) = acp_old_by_rel.get(rel).filter(|s| !s.is_empty()) {
-                let before_snapshot_id = store_blob(&dir, old_text)?;
-                let (added_lines, removed_lines) = compute_line_stats(old_text, &after_text);
-                let (added_words, removed_words) = compute_text_change_stats(old_text, &after_text);
-                changed.push(TurnChangedFile {
-                    rel_path: rel.clone(),
-                    status: ReviewChangeStatus::Modified,
-                    added_lines,
-                    removed_lines,
-                    added_words,
-                    removed_words,
-                    before_snapshot_id,
-                    after_snapshot_id,
-                });
-            } else {
-                let (added_lines, removed_lines) = compute_line_stats("", &after_text);
-                let (added_words, removed_words) = compute_text_change_stats("", &after_text);
-                changed.push(TurnChangedFile {
-                    rel_path: rel.clone(),
-                    status: ReviewChangeStatus::Added,
-                    added_lines,
-                    removed_lines,
-                    added_words,
-                    removed_words,
-                    before_snapshot_id: EMPTY_SNAPSHOT_ID.to_string(),
-                    after_snapshot_id,
-                });
-            }
-        }
-    }
-
-    for (rel, before) in before_map {
-        if seen.contains(rel.as_str()) {
-            continue;
-        }
-        if vault_root.join(rel).exists() {
-            continue;
-        }
-        let before_text = load_blob(&dir, &before.snapshot_id)?;
-        let (added_lines, removed_lines) = compute_line_stats(&before_text, "");
-        let (added_words, removed_words) = compute_text_change_stats(&before_text, "");
-        changed.push(TurnChangedFile {
-            rel_path: rel.clone(),
-            status: ReviewChangeStatus::Deleted,
-            added_lines,
-            removed_lines,
-            added_words,
-            removed_words,
-            before_snapshot_id: before.snapshot_id.clone(),
-            after_snapshot_id: EMPTY_SNAPSHOT_ID.to_string(),
-        });
-    }
-
-    changed.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-    Ok(changed)
 }
 
 #[cfg(test)]
@@ -1661,17 +1402,22 @@ mod tests {
     }
 
     #[test]
-    fn turn_capture_catches_shell_edits_and_acp_fallback_baselines() {
+    fn turn_capture_persists_only_observed_writes() {
         let vault = temp_vault();
         let existing = vault.path().join("intro.md");
         std::fs::write(&existing, "Hello world\n").unwrap();
 
-        let before = capture_turn_start(vault.path()).unwrap();
+        let turn = TurnWrites::new(vault.path()).unwrap();
+        let intro = turn.observe("intro.md").unwrap();
+        let results = turn.observe("results.md").unwrap();
         // Simulate shell script editing intro.md + creating results.md
         std::fs::write(&existing, "Hello world\nAdded line\n").unwrap();
         std::fs::write(vault.path().join("results.md"), "Table 1\n").unwrap();
 
-        let changes = finalize_turn_changes(vault.path(), &before, &[]).unwrap();
+        std::fs::write(vault.path().join("elsewhere.md"), "unrelated").unwrap();
+        intro.finish(|_, _| true);
+        results.finish(|_, _| true);
+        let changes = turn.changes().unwrap();
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0].rel_path, "intro.md");
         assert_eq!(changes[0].status, ReviewChangeStatus::Modified);

@@ -161,6 +161,10 @@ impl FsWatchController {
                                     if owner.strong_count() == 0 {
                                         return;
                                     }
+                                    super::review::note_disk_changes(
+                                        std::path::Path::new(&watch_root),
+                                        &payload.paths,
+                                    );
                                     invalidate_caps_for_paths(&app, &watch_root, &payload.paths);
                                     // Watch-folder auto-ingest (papers/
                                     // adoption); schedules work, never blocks
