@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Pencil, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
 import {
 	Queue,
 	QueueItem,
@@ -14,13 +15,18 @@ import {
 } from "@/components/agent/elements/queue";
 import { InlineChipText } from "@/components/agent/inline-chip-text";
 import type { QueuedPrompt } from "@/components/agent/types";
+import { useVaultStore } from "@/hooks/use-app-stores";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import {
+	displaySkillName,
+	extractVisualIds,
 	hasTranscriptChips,
 	inlineMarkupToPlain,
+	mentionChipLabel,
 	retainTranscriptChips,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import { toPathSet } from "@/lib/agent/context-path-icon";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { isQueuedPromptSteerable } from "@/lib/agent/steering";
 import { cn } from "@/lib/core/utils";
@@ -51,40 +57,54 @@ export function ComposerQueue({
 	const { t } = useTranslation("agent");
 	const [editingId, setEditingId] = useState<string | null>(null);
 	const [editingDraft, setEditingDraft] = useState("");
+	const [editingWithChips, setEditingWithChips] = useState(false);
 	const editInputRef = useRef<HTMLInputElement | null>(null);
 	const { isBlockedByIme, compositionProps } = useImeGuard();
+	const vaultDirPaths = useVaultStore((state) => state.vaultDirPaths);
+	const vaultPaperPaths = useVaultStore((state) => state.vaultPaperPaths);
+	const directoryPaths = useMemo(
+		() => toPathSet(vaultDirPaths),
+		[vaultDirPaths],
+	);
+	const paperPaths = useMemo(
+		() => toPathSet(vaultPaperPaths),
+		[vaultPaperPaths],
+	);
 
 	useEffect(() => {
 		if (!editingId) return;
 		if (!messageQueue.some((item) => item.id === editingId)) {
 			setEditingId(null);
 			setEditingDraft("");
+			setEditingWithChips(false);
 			return;
 		}
-		editInputRef.current?.focus();
-	}, [editingId, messageQueue]);
+		if (!editingWithChips) {
+			editInputRef.current?.focus();
+		}
+	}, [editingId, editingWithChips, messageQueue]);
 
 	if (messageQueue.length === 0) return null;
 
 	const startEdit = (item: QueuedPrompt) => {
-		const initial = hasTranscriptChips(item.text)
-			? stripInlineTokens(item.text).trim()
-			: item.text;
+		const withChips = hasTranscriptChips(item.text);
 		setEditingId(item.id);
-		setEditingDraft(initial);
+		setEditingDraft(item.text);
+		setEditingWithChips(withChips);
 	};
 
 	const cancelEdit = () => {
 		setEditingId(null);
 		setEditingDraft("");
+		setEditingWithChips(false);
 	};
 
 	const commitEdit = (item: QueuedPrompt, canSave: boolean) => {
 		if (!canSave) return;
-		onUpdateQueuedMessage?.(
-			item.id,
-			retainTranscriptChips(editingDraft.trim(), item.text),
-		);
+		const nextText = editingWithChips
+			? editingDraft.trim()
+			: retainTranscriptChips(editingDraft.trim(), item.text);
+		onUpdateQueuedMessage?.(item.id, nextText);
 		cancelEdit();
 	};
 
@@ -139,10 +159,15 @@ export function ComposerQueue({
 									passiveFilePath,
 								});
 							const isEditing = editingId === item.id;
-							const hasNonTextPayload =
-								Boolean(chipMarkup) ||
-								item.visualDrafts.length > 0 ||
-								imageCount > 0;
+							const prevInlineVisualIds = new Set(extractVisualIds(item.text));
+							const looseVisualCount = item.visualDrafts.filter(
+								(draft) => !prevInlineVisualIds.has(draft.id),
+							).length;
+							const hasNonTextPayload = editingWithChips
+								? looseVisualCount > 0 || imageCount > 0
+								: Boolean(chipMarkup) ||
+									item.visualDrafts.length > 0 ||
+									imageCount > 0;
 							const canSaveEdit =
 								editingDraft.trim().length > 0 || hasNonTextPayload;
 
@@ -154,34 +179,71 @@ export function ComposerQueue({
 									<div className="flex w-full items-center gap-2">
 										{isEditing ? (
 											<>
-												<input
-													ref={editInputRef}
-													type="text"
-													aria-label={t("composer.queueEdit")}
-													className={cn(
-														"min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 py-0.5 text-foreground outline-none focus:border-ring",
-														compact ? "text-xs" : "text-sm",
-													)}
-													value={editingDraft}
-													onChange={(event) =>
-														setEditingDraft(event.target.value)
-													}
-													{...compositionProps}
-													onKeyDown={(event) => {
-														if (
-															event.key === "Enter" &&
-															!isBlockedByIme(event)
-														) {
-															event.preventDefault();
-															commitEdit(item, canSaveEdit);
-															return;
+												{editingWithChips ? (
+													<div className="min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 py-0.5 focus-within:border-ring">
+														<ComposerInlineInput
+															standalone
+															compact
+															autoFocus
+															aria-label={t("composer.queueEdit")}
+															value={editingDraft}
+															onValueChange={setEditingDraft}
+															labelForPath={mentionChipLabel}
+															skillLabel={displaySkillName}
+															directoryPaths={directoryPaths}
+															paperPaths={paperPaths}
+															visualDrafts={item.visualDrafts}
+															className={cn(
+																"text-foreground",
+																compact ? "text-xs" : "text-sm",
+															)}
+															onKeyDown={(event) => {
+																if (
+																	event.key === "Enter" &&
+																	!event.shiftKey &&
+																	!isBlockedByIme(event)
+																) {
+																	event.preventDefault();
+																	commitEdit(item, canSaveEdit);
+																	return;
+																}
+																if (event.key === "Escape") {
+																	event.preventDefault();
+																	cancelEdit();
+																}
+															}}
+														/>
+													</div>
+												) : (
+													<input
+														ref={editInputRef}
+														type="text"
+														aria-label={t("composer.queueEdit")}
+														className={cn(
+															"min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 py-0.5 text-foreground outline-none focus:border-ring",
+															compact ? "text-xs" : "text-sm",
+														)}
+														value={editingDraft}
+														onChange={(event) =>
+															setEditingDraft(event.target.value)
 														}
-														if (event.key === "Escape") {
-															event.preventDefault();
-															cancelEdit();
-														}
-													}}
-												/>
+														{...compositionProps}
+														onKeyDown={(event) => {
+															if (
+																event.key === "Enter" &&
+																!isBlockedByIme(event)
+															) {
+																event.preventDefault();
+																commitEdit(item, canSaveEdit);
+																return;
+															}
+															if (event.key === "Escape") {
+																event.preventDefault();
+																cancelEdit();
+															}
+														}}
+													/>
+												)}
 												<QueueItemActions>
 													<QueueItemAction
 														aria-label={t("composer.queueSave")}

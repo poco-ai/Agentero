@@ -487,6 +487,7 @@ export function retainTranscriptChips(
 	markup: string | undefined,
 ): string {
 	if (!markup || !hasTranscriptChips(markup)) return prose;
+	if (hasTranscriptChips(prose)) return prose;
 	if (stripInlineTokens(markup).trim() === prose.trim()) return markup;
 	const tokens = parseInlineTokenParts(markup)
 		.map(chipTokenSource)

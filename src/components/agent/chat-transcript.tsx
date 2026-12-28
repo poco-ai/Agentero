@@ -27,6 +27,7 @@ import {
 	ChatVisualAnnotations,
 	formatUserLineForCopy,
 } from "@/components/agent/chat-visual-annotations";
+import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
 import { ContextSourceLinks } from "@/components/agent/context-source-links";
 import {
 	Conversation,
@@ -104,7 +105,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PresentedFile } from "@/generated/bindings";
 import { useActiveChatLines } from "@/hooks/use-agent-scope";
-import { useMessageSelectionStore } from "@/hooks/use-app-stores";
+import {
+	useMessageSelectionStore,
+	useVaultStore,
+} from "@/hooks/use-app-stores";
 import {
 	annotationSnapshotsForMarkers,
 	formatAnnotationSnapshotsForCopy,
@@ -124,22 +128,81 @@ import {
 	toolPartState,
 } from "@/lib/agent/chat-state";
 import {
+	displaySkillName,
 	extractSelectionTokens,
 	extractVisualIds,
 	hasTranscriptChips,
 	inlineMarkupToPlain,
+	mentionChipLabel,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import { toPathSet } from "@/lib/agent/context-path-icon";
 import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
+import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { cn } from "@/lib/core/utils";
 import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 import { workspaceStore } from "@/lib/workspace/store";
 import { isTexPath } from "@/lib/workspace/viewer";
+
+/** Standalone inline-chip editor for editing a sent user bubble without losing chip positions. */
+function InlineTranscriptEditBox({
+	value,
+	onValueChange,
+	visualDrafts,
+	onCancel,
+	onResend,
+	isEditBlockedByIme,
+}: {
+	value: string;
+	onValueChange: (text: string) => void;
+	visualDrafts: readonly VisualDraft[];
+	onCancel: () => void;
+	onResend: () => void;
+	isEditBlockedByIme: (event: React.KeyboardEvent) => boolean;
+}) {
+	const vaultDirPaths = useVaultStore((state) => state.vaultDirPaths);
+	const vaultPaperPaths = useVaultStore((state) => state.vaultPaperPaths);
+	const directoryPaths = useMemo(
+		() => toPathSet(vaultDirPaths),
+		[vaultDirPaths],
+	);
+	const paperPaths = useMemo(
+		() => toPathSet(vaultPaperPaths),
+		[vaultPaperPaths],
+	);
+	return (
+		<ComposerInlineInput
+			standalone
+			autoFocus
+			value={value}
+			onValueChange={onValueChange}
+			labelForPath={mentionChipLabel}
+			skillLabel={displaySkillName}
+			directoryPaths={directoryPaths}
+			paperPaths={paperPaths}
+			visualDrafts={visualDrafts}
+			className="max-h-60 min-h-16 w-full text-sm leading-6"
+			onKeyDown={(event) => {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					onCancel();
+				} else if (
+					event.key === "Enter" &&
+					!event.shiftKey &&
+					!isEditBlockedByIme(event)
+				) {
+					event.preventDefault();
+					onResend();
+				}
+			}}
+		/>
+	);
+}
 
 /** Compact note: interactive form is docked below, not inside the tool card. */
 function AskUserToolPendingNote() {
@@ -533,20 +596,19 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 		const chipMarkup =
 			line.markup && hasTranscriptChips(line.markup) ? line.markup : undefined;
 		if (isEditing) {
+			const editInlineWithChips =
+				Boolean(chipMarkup) || hasTranscriptChips(editingText);
+			const editVisualDrafts: VisualDraft[] = visuals.map((visual) =>
+				visual.kind === "browser"
+					? visual
+					: {
+							...visual,
+							paperPath: visual.paperPath ?? "",
+							rects: visual.rects ?? [],
+						},
+			);
 			return (
 				<Message from="user">
-					{/* Chips sit above the bubble, matching composer context chips. */}
-					{chipMarkup ? (
-						<div className="ml-auto flex w-fit max-w-full flex-wrap justify-end">
-							<InlineChipText
-								markup={chipMarkup}
-								onOpenPath={openMentionTarget}
-								chipsOnly
-								visuals={visuals}
-								annotationSnapshots={line.annotationSnapshots}
-							/>
-						</div>
-					) : null}
 					{looseVisuals.length > 0 ? (
 						<ChatVisualAnnotations annotations={looseVisuals} />
 					) : null}
@@ -554,28 +616,39 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						<ChatAttachedImages images={attachedImages} />
 					) : null}
 					<div className="ml-auto flex w-full flex-col gap-2 rounded-lg bg-black/5 px-3 py-2.5 ring-1 ring-black/10 dark:bg-white/10 dark:ring-white/15">
-						<textarea
-							ref={editTextareaRef}
-							className="max-h-60 min-h-16 w-full resize-none overflow-y-auto bg-transparent text-foreground text-sm leading-6 outline-none"
-							value={editingText}
-							onChange={(event) =>
-								handlers.onEditingTextChange(event.currentTarget.value)
-							}
-							{...handlers.editCompositionProps}
-							onKeyDown={(event) => {
-								if (event.key === "Escape") {
-									event.preventDefault();
-									handlers.onCancelEditing();
-								} else if (
-									event.key === "Enter" &&
-									!event.shiftKey &&
-									!handlers.isEditBlockedByIme(event)
-								) {
-									event.preventDefault();
-									handlers.onResendEdited(line.id);
+						{editInlineWithChips ? (
+							<InlineTranscriptEditBox
+								value={editingText}
+								onValueChange={handlers.onEditingTextChange}
+								visualDrafts={editVisualDrafts}
+								onCancel={handlers.onCancelEditing}
+								onResend={() => handlers.onResendEdited(line.id)}
+								isEditBlockedByIme={handlers.isEditBlockedByIme}
+							/>
+						) : (
+							<textarea
+								ref={editTextareaRef}
+								className="max-h-60 min-h-16 w-full resize-none overflow-y-auto bg-transparent text-foreground text-sm leading-6 outline-none"
+								value={editingText}
+								onChange={(event) =>
+									handlers.onEditingTextChange(event.currentTarget.value)
 								}
-							}}
-						/>
+								{...handlers.editCompositionProps}
+								onKeyDown={(event) => {
+									if (event.key === "Escape") {
+										event.preventDefault();
+										handlers.onCancelEditing();
+									} else if (
+										event.key === "Enter" &&
+										!event.shiftKey &&
+										!handlers.isEditBlockedByIme(event)
+									) {
+										event.preventDefault();
+										handlers.onResendEdited(line.id);
+									}
+								}}
+							/>
+						)}
 						<div className="flex items-center justify-end gap-2">
 							<Button
 								type="button"
@@ -697,17 +770,19 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						) : null}
 						{/* Hovers beside the bubble's bottom-left, outside the box. */}
 						<MessageActions className="absolute right-full bottom-0 mr-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-							{activeTabIsRunning || !userDisplay ? null : (
+							{activeTabIsRunning || (!userDisplay && !chipMarkup) ? null : (
 								<MessageAction
 									tooltip={t("edit.action")}
 									label={t("edit.action")}
 									disabled={submitting || switching}
-									onClick={() => handlers.onStartEditing(line.id, userDisplay)}
+									onClick={() =>
+										handlers.onStartEditing(line.id, chipMarkup ?? userDisplay)
+									}
 								>
 									<Pencil className="size-3.5" />
 								</MessageAction>
 							)}
-							{handlers.onForkFromMessage && userDisplay ? (
+							{handlers.onForkFromMessage && (userDisplay || chipMarkup) ? (
 								<MessageAction
 									tooltip={t("fork.fromUser")}
 									label={t("fork.fromUser")}

@@ -1037,6 +1037,21 @@ export function useAgentComposer({
 			selectionEnd: isBrowsing ? 0 : composerText.trim() === "" ? 0 : 1,
 		};
 
+		const sanitizeRecalledPrompt = (raw: string) => {
+			let next = raw;
+			for (const id of extractVisualIds(next)) {
+				if (!visualDrafts.some((draft) => draft.id === id)) {
+					next = removeVisualToken(next, id);
+				}
+			}
+			return next.trim();
+		};
+		const applyRecalledPrompt = (recalled: string) => {
+			setComposerText(recalled);
+			setMentionedPaths(extractMentionPaths(recalled));
+			setSelectedSkillIds(extractSkillIds(recalled));
+		};
+
 		if (shouldNavigateHistoryUp(event, historyTarget, isBrowsing)) {
 			if (history.length === 0) return;
 			event.preventDefault();
@@ -1048,10 +1063,10 @@ export function useAgentComposer({
 				promptHistoryIndexRef.current,
 			);
 			if (nextIndex === null) return;
-			const text = history[nextIndex] ?? "";
+			const text = sanitizeRecalledPrompt(history[nextIndex] ?? "");
 			promptHistoryIndexRef.current = nextIndex;
 			promptHistoryAppliedRef.current = text;
-			setComposerText(text);
+			applyRecalledPrompt(text);
 			return;
 		}
 
@@ -1071,13 +1086,13 @@ export function useAgentComposer({
 				promptHistoryIndexRef.current = null;
 				promptHistoryDraftRef.current = "";
 				promptHistoryAppliedRef.current = null;
-				setComposerText(draft);
+				applyRecalledPrompt(draft);
 				return;
 			}
-			const text = history[nextIndex] ?? "";
+			const text = sanitizeRecalledPrompt(history[nextIndex] ?? "");
 			promptHistoryIndexRef.current = nextIndex;
 			promptHistoryAppliedRef.current = text;
-			setComposerText(text);
+			applyRecalledPrompt(text);
 		}
 	};
 

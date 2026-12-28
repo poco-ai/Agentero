@@ -56,6 +56,7 @@ import type { PaperMetadata } from "@/lib/paper";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AgentTurnConfig,
+	applyQueuedPromptEdit,
 	buildQueuedPromptItem,
 	executeExternalTurnRequest,
 	executeSendTurn,
@@ -462,7 +463,9 @@ export function useAgentSend({
 
 	const updateQueuedMessage = useCallback((id: string, text: string) => {
 		setMessageQueue((prev) =>
-			prev.map((item) => (item.id === id ? { ...item, text } : item)),
+			prev.map((item) =>
+				item.id === id ? applyQueuedPromptEdit(item, text) : item,
+			),
 		);
 	}, []);
 

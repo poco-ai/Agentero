@@ -13,7 +13,12 @@ export type PromptRecallCaretTarget = {
 	selectionEnd: number | null;
 };
 
-type RoleLike = { role?: string; kind?: string; text?: string };
+type RoleLike = {
+	role?: string;
+	kind?: string;
+	text?: string;
+	markup?: string;
+};
 
 /**
  * Whether ArrowUp should start / continue prompt history navigation.
@@ -74,7 +79,8 @@ export function findLastUserMessageIndex(
 
 /**
  * Collect user-visible prompt texts in chronological order (oldest first).
- * `displayText` strips host envelopes when provided.
+ * Prefers raw composer `markup` when present so inline chips survive recall;
+ * `displayText` strips host envelopes for plain text turns.
  */
 export function collectUserPromptTexts(
 	messages: readonly RoleLike[],
@@ -83,6 +89,11 @@ export function collectUserPromptTexts(
 	const out: string[] = [];
 	for (const m of messages) {
 		if (m.role !== "user" && m.kind !== "user") continue;
+		const markup = typeof m.markup === "string" ? m.markup.trim() : "";
+		if (markup) {
+			out.push(markup);
+			continue;
+		}
 		const raw = typeof m.text === "string" ? m.text : "";
 		const text = (displayText ? displayText(raw) : raw).trim();
 		if (text) out.push(text);

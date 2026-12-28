@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	encodeCommandToken,
 	encodeMentionToken,
+	encodeSelectionToken,
 	encodeSkillToken,
+	encodeVisualToken,
 } from "@/lib/agent/composer-inline-tokens";
 import {
 	extractLeadingSlashCommand,
 	formatSwarmInput,
 	matchAcpCommandDraft,
 } from "@/lib/agent/prompt-references";
+import type { SelectionContext } from "@/lib/agent/selection-store";
 import { mapAcpCommands } from "@/lib/agent/slash-commands";
 
 const runOnceMock = vi.fn();
@@ -44,9 +47,12 @@ vi.mock("@/lib/pdf/ask", () => ({
 }));
 
 import {
+	applyQueuedPromptEdit,
 	buildQueuedPromptItem,
 	type ExecuteSendTurnContext,
 	executeSendTurn,
+	prepareEditedResendPayload,
+	type QueuedPrompt,
 	resolveWorkflowTarget,
 } from "@/lib/workspace/agent/turn-submit";
 
@@ -360,6 +366,118 @@ describe("prompt-references command and swarm helpers", () => {
 			`$deep-research ${encodeMentionToken("papers/a")}`,
 		);
 		expect(matchAcpCommandDraft(commands, "/review{foo}")).toBeNull();
+	});
+
+	it("prunes deleted inline mentions, skills, selections, and visuals on queued edit", () => {
+		const selA: SelectionContext = {
+			id: "sel-a",
+			text: "quote A",
+			sourcePath: "papers/a/paper.pdf",
+			origin: "pdf",
+			page: 1,
+			pinned: true,
+		};
+		const looseSel: SelectionContext = {
+			id: "sel-loose",
+			text: "loose quote",
+			sourcePath: "papers/b/paper.pdf",
+			origin: "pdf",
+			page: 2,
+			pinned: true,
+		};
+		const item: QueuedPrompt = {
+			id: "q1",
+			text: `读 ${encodeMentionToken("papers/a")} ${encodeSkillToken("paper-reader")} ${encodeSelectionToken(selA)} ${encodeVisualToken("vis-1")}`,
+			contextPaths: ["papers/a", "notes/open.md"],
+			passiveFilePath: "notes/open.md",
+			skillIds: ["paper-reader"],
+			selections: [selA, looseSel],
+			visualDrafts: [
+				{
+					id: "vis-1",
+					page: 1,
+					paperPath: "papers/a",
+					rects: [],
+					comment: "crop",
+					image: { data: "img", mimeType: "image/png" },
+				},
+			],
+		};
+
+		const edited = applyQueuedPromptEdit(
+			item,
+			`只读 ${encodeMentionToken("notes/b.md")}`,
+		);
+		expect(edited.contextPaths).toEqual(["notes/b.md", "notes/open.md"]);
+		expect(edited.passiveFilePath).toBe("notes/open.md");
+		expect(edited.skillIds).toEqual([]);
+		expect(edited.selections).toEqual([looseSel]);
+		expect(edited.visualDrafts).toEqual([]);
+	});
+
+	it("isolates edited resends from live composer drafts and drops deleted inline chips", async () => {
+		const selA: SelectionContext = {
+			id: "sel-a",
+			text: "quote A",
+			sourcePath: "papers/a/paper.pdf",
+			origin: "pdf",
+			page: 1,
+			pinned: true,
+		};
+		const origMarkup = `看 ${encodeMentionToken("papers/a")} ${encodeSelectionToken(selA)} ${encodeVisualToken("vis-1")}`;
+		const prepared = prepareEditedResendPayload({
+			original: {
+				id: "u1",
+				kind: "user",
+				text: "看",
+				markup: origMarkup,
+				selections: [selA],
+				visualAnnotations: [
+					{
+						id: "vis-1",
+						page: 1,
+						paperPath: "papers/a",
+						comment: "crop",
+						image: { data: "img", mimeType: "image/png" },
+					},
+				],
+			},
+			editingText: `改看 ${encodeMentionToken("papers/a")}`,
+			editingStartedWithMarkup: true,
+		});
+		expect(prepared.contextPaths).toEqual(["papers/a"]);
+		expect(prepared.skillIds).toEqual([]);
+		expect(prepared.selections).toEqual([]);
+		expect(prepared.visualDrafts).toEqual([]);
+		expect(prepared.images).toBeUndefined();
+
+		// Passing prepared options into executeSendTurn must NOT inherit unrelated live composer chips.
+		runOnceMock.mockReset();
+		runOnceMock.mockResolvedValue({
+			sessionId: "sess-edit",
+			messageId: "msg-edit",
+			agentId: "codex",
+		});
+		const ctxWithLiveDraft = makeSendContext({
+			selectedVaultPath: "notes/unrelated-open.md",
+			includeSelectedFile: true,
+			mentionedPaths: ["notes/unrelated-draft.md"],
+			selectedSkillIds: ["unrelated-skill"],
+		});
+		await executeSendTurn(ctxWithLiveDraft, prepared.payload, {
+			contextPaths: prepared.contextPaths,
+			passiveFilePath: null,
+			skillIds: prepared.skillIds,
+			selections: prepared.selections,
+			visualDrafts: prepared.visualDrafts,
+			...(prepared.images ? { images: prepared.images } : {}),
+		});
+		const req = runOnceMock.mock.calls[0]?.[0];
+		expect(req.prompt).toBe("改看 [Source 1]");
+		expect(req.skillIds).toEqual([]);
+		expect(req.context?.anchors).toEqual([
+			{ kind: "mention", filePath: "papers/a", source: 1 },
+		]);
 	});
 
 	it("extracts leading /fork and /swarm commands while preserving inline chips", () => {

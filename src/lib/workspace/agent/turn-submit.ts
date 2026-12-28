@@ -47,7 +47,10 @@ import {
 	extractMentionPaths,
 	extractSelectionTokens,
 	extractSkillIds,
+	extractVisualIds,
+	hasTranscriptChips,
 	inlineMarkupToPlain,
+	retainTranscriptChips,
 	stripInlineTokens,
 	transcriptMarkup,
 } from "@/lib/agent/composer-inline-tokens";
@@ -439,6 +442,135 @@ export function buildQueuedPromptItem(args: {
 			inlineSelections.length > 0 ? inlineSelections : consumeSelections(),
 		visualDrafts: frozenVisualDrafts,
 		...(attached.length ? { images: attached } : {}),
+	};
+}
+
+/**
+ * Reconcile a queued prompt's frozen context/skills/selections/visuals after
+ * an inline edit, preserving loose (non-inline) attachments while pruning any
+ * inline chips the user deleted.
+ */
+export function applyQueuedPromptEdit(
+	item: QueuedPrompt,
+	nextText: string,
+): QueuedPrompt {
+	if (!hasTranscriptChips(item.text) && !hasTranscriptChips(nextText)) {
+		return { ...item, text: nextText };
+	}
+	const nextMentions = extractMentionPaths(nextText);
+	const passive =
+		item.passiveFilePath && !nextMentions.includes(item.passiveFilePath)
+			? item.passiveFilePath
+			: null;
+	const prevInlineSelectionIds = new Set(
+		extractSelectionTokens(item.text).map((selection) => selection.id),
+	);
+	const looseSelections = item.selections.filter(
+		(selection) => !prevInlineSelectionIds.has(selection.id),
+	);
+	const nextSelections = [
+		...extractSelectionTokens(nextText),
+		...looseSelections,
+	];
+	const prevInlineVisualIds = new Set(extractVisualIds(item.text));
+	const nextInlineVisualIds = new Set(extractVisualIds(nextText));
+	const nextVisualDrafts = item.visualDrafts.filter(
+		(draft) =>
+			!prevInlineVisualIds.has(draft.id) || nextInlineVisualIds.has(draft.id),
+	);
+	return {
+		...item,
+		text: nextText,
+		contextPaths: [...nextMentions, ...(passive ? [passive] : [])],
+		passiveFilePath: passive,
+		skillIds: extractSkillIds(nextText),
+		selections: nextSelections,
+		visualDrafts: nextVisualDrafts,
+	};
+}
+
+/**
+ * Build the `send()` payload + isolated options for editing and resending a
+ * sent user message without leaking unrelated live composer drafts or
+ * resurrecting inline chips deleted during the edit.
+ */
+export function prepareEditedResendPayload(args: {
+	original: ChatLine | undefined;
+	editingText: string;
+	editingStartedWithMarkup: boolean;
+}): {
+	payload: string;
+	contextPaths: string[];
+	skillIds: string[];
+	selections: SelectionContext[];
+	visualDrafts: VisualDraft[];
+	images: PromptImage[] | undefined;
+} {
+	const { original, editingText, editingStartedWithMarkup } = args;
+	const text = editingText.trim();
+	const originalMarkup =
+		original?.kind === "user" ? (original.markup ?? "") : "";
+	const payload =
+		original?.kind === "user" && !editingStartedWithMarkup
+			? retainTranscriptChips(text, original.markup)
+			: text;
+	const origInlineVisualIds = new Set(extractVisualIds(originalMarkup));
+	const origInlineSelectionIds = new Set(
+		extractSelectionTokens(originalMarkup).map((selection) => selection.id),
+	);
+	const payloadVisualIds = new Set(extractVisualIds(payload));
+	const resendImages =
+		original?.kind === "user" && original.images?.length
+			? original.images
+			: undefined;
+	const visualDrafts: VisualDraft[] =
+		original?.kind === "user"
+			? (original.visualAnnotations ?? [])
+					.filter(
+						(visual) =>
+							payloadVisualIds.has(visual.id) ||
+							(visual.kind === "browser" &&
+								!origInlineVisualIds.has(visual.id)),
+					)
+					.map((visual) =>
+						visual.kind === "browser"
+							? visual
+							: {
+									...visual,
+									paperPath: visual.paperPath ?? "",
+									rects: visual.rects ?? [],
+								},
+					)
+			: [];
+	const visualAsImages =
+		original?.kind === "user"
+			? (original.visualAnnotations ?? [])
+					.filter(
+						(item) =>
+							item.kind !== "browser" &&
+							!origInlineVisualIds.has(item.id) &&
+							!payloadVisualIds.has(item.id),
+					)
+					.map((item) => item.image)
+			: [];
+	const mergedImages = [
+		...(resendImages ?? []),
+		...visualAsImages.filter((img) => img.data.trim().length > 0),
+	];
+	const looseSelections =
+		original?.kind === "user"
+			? (original.selections ?? []).filter(
+					(selection) => !origInlineSelectionIds.has(selection.id),
+				)
+			: [];
+	const payloadSelections = extractSelectionTokens(payload);
+	return {
+		payload,
+		contextPaths: extractMentionPaths(payload),
+		skillIds: extractSkillIds(payload),
+		selections: [...payloadSelections, ...looseSelections],
+		visualDrafts,
+		images: mergedImages.length ? mergedImages : undefined,
 	};
 }
 

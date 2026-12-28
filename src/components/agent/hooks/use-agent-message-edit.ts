@@ -8,10 +8,8 @@ import type { AgentPanelRefs } from "@/components/agent/hooks/use-agent-panel-co
 import type { SendOptions } from "@/components/agent/hooks/use-agent-send";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import type { ChatLine } from "@/lib/agent/chat-state";
-import {
-	extractVisualIds,
-	retainTranscriptChips,
-} from "@/lib/agent/composer-inline-tokens";
+import { hasTranscriptChips } from "@/lib/agent/composer-inline-tokens";
+import { prepareEditedResendPayload } from "@/lib/workspace/agent/turn-submit";
 
 export type UseAgentMessageEditOptions = {
 	refs: Pick<
@@ -57,6 +55,8 @@ export function useAgentMessageEdit({
 }: UseAgentMessageEditOptions): AgentMessageEdit {
 	const [editingLineId, setEditingLineId] = useState<string | null>(null);
 	const [editingText, setEditingText] = useState("");
+	const [editingStartedWithMarkup, setEditingStartedWithMarkup] =
+		useState(false);
 	const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const {
 		isBlockedByIme: isEditBlockedByIme,
@@ -70,6 +70,7 @@ export function useAgentMessageEdit({
 		// reopens under a different line that reused the same id.
 		setEditingLineId(null);
 		setEditingText("");
+		setEditingStartedWithMarkup(false);
 		promptHistoryIndexRef.current = null;
 		promptHistoryDraftRef.current = "";
 		promptHistoryAppliedRef.current = null;
@@ -95,11 +96,13 @@ export function useAgentMessageEdit({
 			return;
 		setEditingLineId(lineId);
 		setEditingText(text);
+		setEditingStartedWithMarkup(hasTranscriptChips(text));
 	};
 
 	const cancelEditingMessage = () => {
 		setEditingLineId(null);
 		setEditingText("");
+		setEditingStartedWithMarkup(false);
 	};
 
 	// Resend an edited user message: drop everything from that message onward
@@ -120,56 +123,22 @@ export function useAgentMessageEdit({
 		if (index < 0) return;
 		const original = lines[index];
 		const baseLines = lines.slice(0, index);
-		const resendImages =
-			original?.kind === "user" && original.images?.length
-				? original.images
-				: undefined;
-		// Preserve inline visual references and send each crop once. Older messages
-		// without reference positions retain their plain image attachment path.
-		const visualIds = new Set(
-			extractVisualIds(
-				original?.kind === "user" ? (original.markup ?? "") : "",
-			),
-		);
-		const visualDrafts =
-			original?.kind === "user"
-				? (original.visualAnnotations ?? [])
-						.filter(
-							(visual) => visual.kind === "browser" || visualIds.has(visual.id),
-						)
-						.map((visual) =>
-							visual.kind === "browser"
-								? visual
-								: {
-										...visual,
-										paperPath: visual.paperPath ?? "",
-										rects: visual.rects ?? [],
-									},
-						)
-				: [];
-		const visualAsImages =
-			original?.kind === "user"
-				? (original.visualAnnotations ?? [])
-						.filter(
-							(item) => item.kind !== "browser" && !visualIds.has(item.id),
-						)
-						.map((item) => item.image)
-				: [];
-		const mergedImages = [
-			...(resendImages ?? []),
-			...visualAsImages.filter((img) => img.data.trim().length > 0),
-		];
+		const prepared = prepareEditedResendPayload({
+			original,
+			editingText: text,
+			editingStartedWithMarkup,
+		});
 		setEditingLineId(null);
 		setEditingText("");
-		const payload =
-			original?.kind === "user"
-				? retainTranscriptChips(text, original.markup)
-				: text;
-		await send(payload, {
+		setEditingStartedWithMarkup(false);
+		await send(prepared.payload, {
 			baseLines,
-			visualDrafts,
-			selections: original?.kind === "user" ? (original.selections ?? []) : [],
-			...(mergedImages.length ? { images: mergedImages } : {}),
+			contextPaths: prepared.contextPaths,
+			passiveFilePath: null,
+			skillIds: prepared.skillIds,
+			visualDrafts: prepared.visualDrafts,
+			selections: prepared.selections,
+			...(prepared.images ? { images: prepared.images } : {}),
 		});
 	};
 

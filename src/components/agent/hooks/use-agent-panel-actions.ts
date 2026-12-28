@@ -335,7 +335,7 @@ export function useAgentPanelActions({
 				getActiveSession(),
 				lines,
 				kind === "user" ? idx : idx + 1,
-				target.kind === "user" ? target.text : undefined,
+				target.kind === "user" ? (target.markup ?? target.text) : undefined,
 			);
 		},
 		[forkConversation, getActiveLines, getActiveSession],

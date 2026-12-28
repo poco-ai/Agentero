@@ -64,6 +64,8 @@ describe("composer inline tokens", () => {
 		expect(retainTranscriptChips("see this please", text)).toBe(
 			`see this please ${encodeMentionToken(path)}`,
 		);
+		const editedWithChips = `read ${encodeMentionToken(path)} carefully`;
+		expect(retainTranscriptChips(editedWithChips, text)).toBe(editedWithChips);
 	});
 
 	it("expands command markers to the advertised prefix", () => {

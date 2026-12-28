@@ -146,6 +146,20 @@ describe("collectUserPromptTexts", () => {
 			"second",
 		]);
 	});
+
+	it("prefers raw composer markup so recalled prompts retain inline reference chips", () => {
+		const markup = "把 {{m:papers%2FpaperA}} 的结论写到 {{m:notes%2FnoteB.md}}";
+		const chipOnlyMarkup = "{{m:papers%2FpaperA}}";
+		const lines = [
+			{ kind: "user", text: "把 的结论写到", markup },
+			{ kind: "agent", text: "done" },
+			{ kind: "user", text: "", markup: chipOnlyMarkup },
+		];
+		expect(collectUserPromptTexts(lines, (s) => s.trim())).toEqual([
+			markup,
+			chipOnlyMarkup,
+		]);
+	});
 });
 
 describe("findLastUserMessageIndex", () => {
