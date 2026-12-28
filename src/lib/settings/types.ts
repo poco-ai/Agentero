@@ -82,10 +82,13 @@ export const DEFAULT_LIBRARY_COLUMNS: LibraryColumnPref[] =
 	LIBRARY_COLUMN_KEYS.map((key) => ({ key, visible: key !== "addedAt" }));
 
 /**
- * How Agentero responds to agent permission escalations.
- * - `restricted`: decline requests (Codex uses workspace-write).
- * - `ask`: forward each request to the user for an explicit decision.
- * - `auto`: auto-approve every request (YOLO; Codex uses danger-full-access).
+ * How Agentero responds to ACP permission escalations and syncs compatible
+ * ACP adapter permission/sandbox modes.
+ * - `restricted`: automatically decline permission requests and request the
+ *   adapter's read-only / default sandbox mode when advertised.
+ * - `ask`: forward each permission request to the user for an explicit decision.
+ * - `auto`: auto-approve permission requests and request the adapter's
+ *   full-access / bypass mode when advertised.
  */
 export type AgentPermissionMode = "restricted" | "ask" | "auto";
 
@@ -441,6 +444,12 @@ export type AppSettings = {
 	// Agent (local UI prefs; registry lives in Host agents.json)
 	/** Global permission handling applied to every agent run. */
 	agentPermissionMode: AgentPermissionMode;
+	/**
+	 * Opt-in strict read-only context isolation for sidebar turns. When off
+	 * (default), focused/mentioned files provide advisory context without
+	 * locking CLI tools via `AGENTERO_CONTEXT_GRANT`. Quick Chat stays read-only.
+	 */
+	agentStrictContextScope: boolean;
 	/** Language forced onto every agent response and generated notes. */
 	aiResponseLanguage: AiResponseLanguage;
 	/**

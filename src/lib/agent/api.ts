@@ -316,6 +316,8 @@ export type AgentTurnPhase = "starting" | "waiting-model" | "reconnecting";
  * assistant message.
  */
 export const CODEX_INSTRUCTION_BUDGET_PHASE = "codex-instruction-budget";
+export const PERMISSION_DECLINED_RESTRICTED_PHASE =
+	"permission-declined-restricted";
 export const STEERING_STATUS_PHASE = "steering";
 
 export type AgentStatusEvent = {
@@ -323,6 +325,7 @@ export type AgentStatusEvent = {
 	phase:
 		| AgentTurnPhase
 		| typeof CODEX_INSTRUCTION_BUDGET_PHASE
+		| typeof PERMISSION_DECLINED_RESTRICTED_PHASE
 		| typeof STEERING_STATUS_PHASE
 		| "notice-info"
 		| "notice-warning"

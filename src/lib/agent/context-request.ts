@@ -10,6 +10,8 @@ import { capQuoteMath, quoteMathSegments } from "@/lib/math/quote-math";
 
 export type ContextSurface = "quick_chat" | "sidebar";
 
+export type ContextMode = "read_only" | "workspace";
+
 export type ContextAnchorKind = "selection" | "paper" | "mention";
 
 export type ContextAnchor = {
@@ -32,7 +34,7 @@ export type ContextRequest = {
 	surface: ContextSurface;
 	question: string;
 	anchors: ContextAnchor[];
-	mode?: "read_only";
+	mode?: ContextMode;
 };
 
 /** The Host clips a quote to this many characters (`PROMPT_QUOTE_CHARS`). */
@@ -116,6 +118,7 @@ export function sidebarContextRequest(input: {
 	selections: SelectionContext[];
 	selectionAnnotations?: ReadonlyMap<string, number>;
 	formulaCrops?: readonly FormulaCropAnchor[];
+	mode?: ContextMode;
 }): ContextRequest | null {
 	const anchors: ContextAnchor[] = input.selections
 		.filter(isVaultSelection)
@@ -139,7 +142,7 @@ export function sidebarContextRequest(input: {
 	return {
 		surface: "sidebar",
 		question: "",
-		mode: "read_only",
+		mode: input.mode ?? "workspace",
 		anchors,
 	};
 }

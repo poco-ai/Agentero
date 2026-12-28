@@ -701,6 +701,9 @@ function normalizePartial(
 	) {
 		merged.agentPermissionMode = DEFAULT_SETTINGS.agentPermissionMode;
 	}
+	if (typeof parsed.agentStrictContextScope !== "boolean") {
+		merged.agentStrictContextScope = DEFAULT_SETTINGS.agentStrictContextScope;
+	}
 	if (
 		merged.aiResponseLanguage !== "auto" &&
 		merged.aiResponseLanguage !== "en" &&

@@ -874,6 +874,9 @@ export async function executeSendTurn(
 				: sidebarContextRequest({
 						contextPaths: resolvedContextPaths,
 						selections: resolvedSelections,
+						mode: loadSettings().agentStrictContextScope
+							? "read_only"
+							: "workspace",
 						formulaCrops: formulaCrops.map((crop) => ({
 							paperPath: crop.sourcePath,
 							page: crop.page,
