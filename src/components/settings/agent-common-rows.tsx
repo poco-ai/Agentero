@@ -336,11 +336,16 @@ export function AgentCommonRows({
 }) {
 	const { t } = useTranslation("settings");
 	const permId = `agent-perm${idSuffix}`;
+	const strictScopeId = `agent-strict-context-scope${idSuffix}`;
 	const langId = `agent-response-language${idSuffix}`;
 
 	return (
 		<>
-			<SettingsRow label={t("agent.permission.label")} htmlFor={permId}>
+			<SettingsRow
+				label={t("agent.permission.label")}
+				description={t("agent.permission.description")}
+				htmlFor={permId}
+			>
 				<Select
 					value={settings.agentPermissionMode}
 					onValueChange={(v) =>
@@ -362,6 +367,17 @@ export function AgentCommonRows({
 						</SelectItem>
 					</SelectContent>
 				</Select>
+			</SettingsRow>
+			<SettingsRow
+				label={t("agent.strictContextScope.label")}
+				description={t("agent.strictContextScope.description")}
+				htmlFor={strictScopeId}
+			>
+				<Switch
+					id={strictScopeId}
+					checked={settings.agentStrictContextScope}
+					onCheckedChange={(v) => patch({ agentStrictContextScope: v })}
+				/>
 			</SettingsRow>
 			<SettingsRow label={t("agent.responseLanguage.label")} htmlFor={langId}>
 				<Select

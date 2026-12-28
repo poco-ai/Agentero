@@ -31,6 +31,38 @@
 		"title": "Agent permission request",
 		"remoteHost": "Remote host: {{host}}",
 		"deny": "Close and deny",
+		"defaultAction": "agent action",
+		"restrictedDeclinedTitle": "Blocked in Restricted mode: {{action}}",
+		"restrictedDeclinedHint": "Switch to “Ask every time” or “Auto-approve” in the Agent bar or Settings → Agent.",
+		"control": {
+			"aria": "Permission mode: {{mode}}",
+			"tooltip": "Permission mode: {{mode}} (click to change)",
+			"tooltipStrict": "Permission mode: {{mode}} · Strict read-only scope on (click to change)",
+			"title": "Permissions & scope",
+			"short": {
+				"restricted": "Restricted",
+				"ask": "Ask",
+				"auto": "Auto"
+			},
+			"modes": {
+				"restricted": {
+					"label": "Restricted (default)",
+					"description": "Auto-decline permission escalations and sync read-only sandbox"
+				},
+				"ask": {
+					"label": "Ask every time",
+					"description": "Prompt you before approving each escalation"
+				},
+				"auto": {
+					"label": "Auto-approve",
+					"description": "Auto-approve permission requests and sync full-access mode"
+				}
+			},
+			"strictScope": {
+				"label": "Strict read-only context scope",
+				"description": "Lock CLI tools to read-only when files are attached (blocks online search and library writes)"
+			}
+		},
 		"kind": {
 			"allowOnce": "Allow once",
 			"allowAlways": "Always allow",

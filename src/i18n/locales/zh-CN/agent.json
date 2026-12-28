@@ -31,6 +31,38 @@
 		"title": "Agent 权限请求",
 		"remoteHost": "远程主机：{{host}}",
 		"deny": "关闭并拒绝",
+		"defaultAction": "工具操作",
+		"restrictedDeclinedTitle": "受限模式已自动拒绝：{{action}}",
+		"restrictedDeclinedHint": "可在 Agent 工具栏或「设置 → Agent」中切换为「每次询问」或「自动批准」。",
+		"control": {
+			"aria": "权限模式：{{mode}}",
+			"tooltip": "权限模式：{{mode}}（点击切换）",
+			"tooltipStrict": "权限模式：{{mode}} · 严格只读隔离已开启（点击切换）",
+			"title": "权限与作用域",
+			"short": {
+				"restricted": "受限",
+				"ask": "询问",
+				"auto": "自动"
+			},
+			"modes": {
+				"restricted": {
+					"label": "受限（默认）",
+					"description": "自动拒绝权限升级请求，并同步为只读沙箱模式"
+				},
+				"ask": {
+					"label": "每次询问",
+					"description": "每次权限升级弹窗由你手动确认"
+				},
+				"auto": {
+					"label": "自动批准",
+					"description": "自动批准权限请求，并同步为完全访问模式"
+				}
+			},
+			"strictScope": {
+				"label": "严格只读上下文隔离",
+				"description": "附带论文或 @ 引用时锁定只读，阻止 CLI 联网与修改论文状态"
+			}
+		},
 		"kind": {
 			"allowOnce": "本次允许",
 			"allowAlways": "始终允许",

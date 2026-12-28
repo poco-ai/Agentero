@@ -617,6 +617,7 @@
 		},
 		"permission": {
 			"label": "权限模式",
+			"description": "控制 Agentero 如何处理 Agent 的权限审批，并同步到兼容的 ACP 权限模式（与「通用 → MCP」外部 HTTP 服务的权限开关相互独立）。若外部 Agent CLI 自身配置了更严格的沙箱或禁网，仍需在其自身配置中调整。",
 			"restricted": {
 				"label": "受限（默认）"
 			},
@@ -626,6 +627,10 @@
 			"auto": {
 				"label": "自动批准"
 			}
+		},
+		"strictContextScope": {
+			"label": "严格只读上下文隔离",
+			"description": "开启后，在侧边栏对话中附带当前文档或 @ 引用文件时将启用只读上下文锁，阻止 CLI 联网检索与修改论文状态（PDF / 文本划词快问始终保持只读隔离）。"
 		},
 		"responseLanguage": {
 			"label": "回答语言",

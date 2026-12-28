@@ -19,6 +19,7 @@ import { AgentComposer } from "@/components/agent/agent-composer";
 import {
 	AgentConfigBar,
 	ComposerFastToggle,
+	ComposerPermissionToggle,
 } from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
@@ -682,6 +683,7 @@ export const AgentPanel = memo(function AgentPanel({
 
 	const workspaceFooterEnd = workspace ? (
 		<div className="flex min-w-0 shrink items-center gap-1">
+			<ComposerPermissionToggle side="top" />
 			<ComposerFastToggle
 				fastAvailable={fastAvailable}
 				fastEnabled={fastEnabled}

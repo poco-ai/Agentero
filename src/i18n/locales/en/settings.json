@@ -618,6 +618,7 @@
 		},
 		"permission": {
 			"label": "Permission mode",
+			"description": "Controls how Agentero handles Agent permission escalations and syncs compatible ACP permission modes (separate from external HTTP MCP switches in General → MCP). Stricter sandbox or network rules inside the external Agent CLI still apply.",
 			"restricted": {
 				"label": "Restricted (default)"
 			},
@@ -627,6 +628,10 @@
 			"auto": {
 				"label": "Auto-approve"
 			}
+		},
+		"strictContextScope": {
+			"label": "Strict read-only context scope",
+			"description": "When enabled, attaching the open document or @-mentioned files in chat locks CLI tools to a read-only scope, blocking online search and library writes (Quick Chat always stays read-only)."
 		},
 		"responseLanguage": {
 			"label": "Response language",
