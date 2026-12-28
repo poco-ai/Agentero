@@ -61,6 +61,7 @@ import { nextLineId } from "@/lib/agent/ids";
 import {
 	displayHistoryTitle,
 	hasAgenteroTurnTag,
+	hasTrailingResearchContext,
 	stripPromptEnvelopeForDisplay,
 } from "@/lib/agent/prompt-display";
 import {
@@ -113,6 +114,7 @@ export const sanitizeChatLines = (
 							normalizeTurnPlainForMatch(text),
 							savedTurnMarkups,
 							used,
+							hasTrailingResearchContext(line.text),
 						)
 					: undefined;
 			const markup = hasExistingChips ? line.markup : matchedMarkup;

@@ -314,4 +314,44 @@ describe("stripPromptEnvelopeForDisplay — ACP systemPrompt slim turns & legacy
 		expect(cards).toHaveLength(1);
 		expect(cards[0]?.comment).toBe("the figure");
 	});
+
+	it("preserves user request when fallback envelope carries Research context before User request", () => {
+		const fallbackWithContext = [
+			"You are an assistant working inside a Agentero research Vault (cwd is the vault root). Follow vault AGENTS.md.",
+			"",
+			"Research context for this turn. Attachments are starting points. Respect any source limits the user specifies.",
+			"Attached vault sources:",
+			"- [Source 1] paper `papers/2607.13705` (id 2607.13705) — AgentCompass",
+			"- file `notes/example.md` (currently open; background context)",
+			"",
+			"User request:",
+			"阅读 [Source 1]，一句话总结核心方法。",
+		].join("\n");
+		expect(stripPromptEnvelopeForDisplay(fallbackWithContext)).toBe(
+			"阅读 [Source 1]，一句话总结核心方法。",
+		);
+	});
+
+	it("strips trailing Research context on ACP commands and trailing Plaza blocks on normal turns", () => {
+		const acpWithTrailingContext = [
+			"/review [Source 1]",
+			"",
+			"Research context for this turn. Attachments are starting points.",
+			"Attached vault sources:",
+			"- [Source 1] file `src/main.ts`",
+		].join("\n");
+		expect(stripPromptEnvelopeForDisplay(acpWithTrailingContext)).toBe(
+			"/review [Source 1]",
+		);
+
+		const withPlaza = [
+			"User request:",
+			"对比 [Source 1]",
+			"",
+			"Plaza entries referenced with @ (not yet in the Vault):",
+			"",
+			"### [Source 1] Scaling Laws",
+		].join("\n");
+		expect(stripPromptEnvelopeForDisplay(withPlaza)).toBe("对比 [Source 1]");
+	});
 });

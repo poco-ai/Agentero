@@ -747,7 +747,7 @@ describe("saved turn markups on session reload", () => {
 		expect(saved).toHaveLength(1);
 		expect(saved[0]).toEqual({
 			userIndex: 0,
-			plain: "简单介绍 这个 paper.",
+			plain: "简单介绍 [Source 1] 这个 paper.",
 			markup,
 		});
 
@@ -765,7 +765,7 @@ describe("saved turn markups on session reload", () => {
 						"You are an assistant working inside a Agentero research Vault.",
 						"",
 						"User request:",
-						"简单介绍 这个 paper.",
+						"简单介绍 [Source 1] 这个 paper.",
 					].join("\n"),
 				},
 			],
@@ -776,7 +776,25 @@ describe("saved turn markups on session reload", () => {
 		expect(reloaded[0]).toMatchObject({
 			id: "r1",
 			kind: "user",
-			text: "简单介绍 这个 paper.",
+			text: "简单介绍 [Source 1] 这个 paper.",
+			markup,
+		});
+
+		// Legacy pre-fix transcripts (without [Source 1]) still restore saved chips.
+		const reloadedLegacy = sanitizeChatLines(
+			[
+				{
+					id: "r-legacy",
+					kind: "user",
+					text: "You are an assistant working inside a Agentero research Vault.\n\nUser request:\n简单介绍 这个 paper.",
+				},
+			],
+			saved,
+		);
+		expect(reloadedLegacy).toHaveLength(1);
+		expect(reloadedLegacy[0]).toMatchObject({
+			id: "r-legacy",
+			kind: "user",
 			markup,
 		});
 	});
@@ -791,7 +809,7 @@ describe("saved turn markups on session reload", () => {
 				markup,
 			},
 		]);
-		expect(saved).toEqual([{ userIndex: 0, plain: "", markup }]);
+		expect(saved).toEqual([{ userIndex: 0, plain: "[Source 1]", markup }]);
 
 		const reloaded = sanitizeChatLines(
 			[
@@ -803,7 +821,7 @@ describe("saved turn markups on session reload", () => {
 				{
 					id: "r1",
 					kind: "user",
-					text: "You are helping with a research vault.\n\nUser request:\n",
+					text: "You are helping with a research vault.\n\nUser request:\n[Source 1]",
 				},
 			],
 			saved,
@@ -813,7 +831,7 @@ describe("saved turn markups on session reload", () => {
 		expect(reloaded[0]).toMatchObject({
 			id: "r1",
 			kind: "user",
-			text: "",
+			text: "[Source 1]",
 			markup,
 		});
 	});
@@ -838,7 +856,7 @@ describe("saved turn markups on session reload", () => {
 						"You are an assistant working inside a Agentero research Vault.",
 						"",
 						"User request:",
-						"$paper-reader 请总结",
+						"$paper-reader\n\n请总结 [Source 1] [Skill: paper-reader]",
 					].join("\n"),
 				},
 			],

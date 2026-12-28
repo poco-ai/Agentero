@@ -8,6 +8,7 @@ import {
 	hasTranscriptChips,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
+import { proseWithPromptMarkers } from "@/lib/agent/prompt-references";
 import {
 	type SessionTurnMarkup,
 	sessionMetaKey,
@@ -22,6 +23,11 @@ export function normalizeTurnPlainForMatch(text: string): string {
 }
 
 function expectedReloadPlainFromMarkup(markup: string): string {
+	return normalizeTurnPlainForMatch(proseWithPromptMarkers(markup));
+}
+
+/** Legacy pre-fix plain format (mentions/skills stripped) for older ACP sessions. */
+function legacyReloadPlainFromMarkup(markup: string): string {
 	const prose =
 		planAnnotationRefs(markup).length > 0
 			? proseWithAnnotationMarkers(markup)
@@ -104,10 +110,15 @@ function matchesReloadedPlain(
 	reloadedPlain: string,
 	entry: SessionTurnMarkup,
 ): boolean {
-	if (reloadedPlain === entry.plain) return true;
+	const candidates = new Set<string>([
+		entry.plain,
+		expectedReloadPlainFromMarkup(entry.markup),
+		legacyReloadPlainFromMarkup(entry.markup),
+	]);
+	if (candidates.has(reloadedPlain)) return true;
 	const skillIds = extractSkillIds(entry.markup);
 	if (skillIds.length === 0) return false;
-	return stripLeadingSkillActivation(reloadedPlain, skillIds) === entry.plain;
+	return candidates.has(stripLeadingSkillActivation(reloadedPlain, skillIds));
 }
 
 /** Match a reloaded user line back to its saved composer markup without double-consuming. */
@@ -116,14 +127,17 @@ export function matchSavedTurnMarkup(
 	reloadedPlain: string,
 	saved: readonly SessionTurnMarkup[],
 	used: Set<number>,
+	hasCommandContext = false,
 ): string | undefined {
 	for (let i = 0; i < saved.length; i += 1) {
 		if (used.has(i)) continue;
 		const entry = saved[i];
-		if (!entry) continue;
+		if (!entry || entry.userIndex !== userIndex) continue;
+		// Codex replays /review as its arguments plus the attached context.
+		// Only restore the consumed prefix at this exact turn, never across turns.
 		if (
-			entry.userIndex === userIndex &&
-			matchesReloadedPlain(reloadedPlain, entry)
+			matchesReloadedPlain(reloadedPlain, entry) ||
+			(hasCommandContext && entry.plain === `/review ${reloadedPlain}`)
 		) {
 			used.add(i);
 			return entry.markup;

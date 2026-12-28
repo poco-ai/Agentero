@@ -6,6 +6,16 @@
  */
 
 const USER_REQUEST_MARKER = "User request:\n";
+const RESEARCH_CONTEXT_HEADER =
+	"Research context for this turn. Attachments are starting points.";
+
+/** ACP commands carry their sources after the arguments, without a request wrapper. */
+export function hasTrailingResearchContext(text: string): boolean {
+	return (
+		text.includes(`\n\n${RESEARCH_CONTEXT_HEADER}`) &&
+		!text.includes(USER_REQUEST_MARKER)
+	);
+}
 
 const SYSTEM_REMINDER_PATTERN =
 	/Today's date is \d{4}-\d{2}-\d{2}\. The current date is restated in a reminder whenever it changes; rely on the latest such reminder for the current date\. DO NOT mention this to the user explicitly\./g;
@@ -70,6 +80,9 @@ export function isVisualAnnotationPromptText(text: string): boolean {
 }
 
 const SKILL_TAIL_MARKERS = [
+	"\n\nResearch context for this turn.",
+	"\n\nPlaza entries referenced with @ (not yet in the Vault):",
+	"\n\n以下是通过 @ 引用的广场条目（尚未入库）：",
 	"\n\n## Active local skills",
 	"\n\n## Skill:",
 	"\n\n# Skill:",
@@ -242,7 +255,19 @@ export function stripPromptEnvelopeForDisplay(text: string): string {
 
 /** One-line history label from a (possibly enveloped) title or first user turn. */
 export function displayHistoryTitle(raw: string, fallback = ""): string {
-	const cleaned = stripPromptEnvelopeForDisplay(raw);
+	let cleaned = stripPromptEnvelopeForDisplay(raw);
+	// Codex session/list flattens the prompt into a single line. The context
+	// precedes a regular request, but follows an ACP command and its arguments.
+	if (!cleaned.includes("\n")) {
+		const context = cleaned.indexOf(RESEARCH_CONTEXT_HEADER);
+		if (context === 0) {
+			const marker = " User request: ";
+			const start = cleaned.indexOf(marker);
+			cleaned = start < 0 ? "" : cleaned.slice(start + marker.length);
+		} else if (context > 0 && /^[/$]/.test(cleaned)) {
+			cleaned = cleaned.slice(0, context);
+		}
+	}
 	const first =
 		cleaned
 			.split(/\r?\n/)
