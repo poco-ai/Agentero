@@ -488,9 +488,17 @@ describe("mergeImportedSessions", () => {
 				lines: [{ id: "l1", kind: "user", text: "一段话总结 AgentCompass" }],
 				providerSessionId: "s-local",
 			}),
+			makeRecord({
+				id: "s-stale",
+				source: "external",
+				title: truncated,
+				lines: [],
+				providerSessionId: "s-stale",
+			}),
 		];
 		const chatSessions = [
 			makeAcpSession({ sessionId: "s-local", title: truncated }),
+			makeAcpSession({ sessionId: "s-stale", title: truncated }),
 			makeAcpSession({ sessionId: "s-ext", title: truncated }),
 		];
 
@@ -505,8 +513,9 @@ describe("mergeImportedSessions", () => {
 		expect(sessions.find((s) => s.id === "s-local")?.title).toBe(
 			"一段话总结 AgentCompass",
 		);
+		expect(sessions.find((s) => s.id === "s-stale")?.title).toBe("");
 		expect(sessions.find((s) => s.id === "s-ext")?.title).toBe("");
-		expect(hydrationCandidates.map((s) => s.id)).toEqual(["s-ext"]);
+		expect(hydrationCandidates.map((s) => s.id)).toEqual(["s-stale", "s-ext"]);
 	});
 });
 

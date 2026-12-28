@@ -250,7 +250,7 @@ export function sessionsNeedingTitleHydration(
 		if (session.lines.length > 0 && titleFromSessionLines(session.lines)) {
 			return false;
 		}
-		const title = session.title.trim();
+		const title = displayHistoryTitle(session.title, "");
 		if (!title) return true;
 		const providerId = providerSessionIdForHistoryLoad(session);
 		return (
@@ -417,12 +417,14 @@ export function mergeImportedSessions(
 			(current?.titleLocked && priorTitle && !priorIsIdPlaceholder
 				? priorTitle
 				: null);
+		const cleanedPriorTitle =
+			priorTitle && !priorIsIdPlaceholder
+				? displayHistoryTitle(priorTitle, "")
+				: "";
 		const cleanedAcpTitle = acpTitle ? displayHistoryTitle(acpTitle, "") : "";
 		const title = overridden
 			? overridden
-			: cleanedAcpTitle ||
-				fromLines ||
-				(priorTitle && !priorIsIdPlaceholder ? priorTitle : "");
+			: cleanedAcpTitle || fromLines || cleanedPriorTitle;
 
 		if (current) {
 			const record: AgentSessionRecord = {

@@ -462,7 +462,17 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     });
     let slim_user_prompt = slim_user_prompt.unwrap_or_default();
     let fallback_user_prompt = if resumed_chat_fallback {
-        slim_user_prompt.clone()
+        // Providers without `sessionCapabilities.systemPrompt` never receive
+        // `build_static_system_prompt`, so keep the full `prepared.block` prose
+        // (including static context/CLI/citation guidance) on resumed turns.
+        build_slim_user_prompt(
+            &activated_user_prompt,
+            params.target.as_deref(),
+            &prepared.block,
+            None,
+            &skill_instructions,
+            None,
+        )
     } else if params.is_acp_command {
         format_acp_command_prompt(&params.prompt, &prepared.block, &skill_instructions)
     } else {
@@ -491,7 +501,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     let is_compact_command = params.is_acp_command
         && params
             .prompt
-            .trim()
             .split_whitespace()
             .next()
             .is_some_and(|cmd| cmd.eq_ignore_ascii_case("/compact"));
@@ -1955,7 +1964,8 @@ async fn run_on_pooled(
 
     clear_turn(&registry);
     let prompted = state.prompt_sent.load(Ordering::SeqCst);
-    if prompted {
+    let delivered = prompted && !matches!(&result, Err(e) if e.pre_prompt);
+    if delivered {
         let session_str = used_session_id.to_string();
         if prep.is_compact_command {
             pool.clear_passive_context(&params.desc.id, &session_str);
@@ -2072,6 +2082,7 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
     let is_acp_command = params.is_acp_command;
     let is_compact_command = prep.is_compact_command;
     let next_recorded_passive = prep.next_recorded_passive.clone();
+    let requested_resume_id = prep.resume_session_id.clone();
     let mut state = RunOnceContext::new(&params, prep.cwd.clone());
     let _lease = state.bind_context(&params, &prep, env).await;
     let run_result = state.run(acp, params, prep).await;
@@ -2088,11 +2099,19 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                             if is_compact_command {
                                 pool.clear_passive_context(&agent_id_for_pool, id);
                             } else if !is_acp_command {
-                                pool.record_passive_context(
-                                    &agent_id_for_pool,
-                                    id,
-                                    next_recorded_passive,
-                                );
+                                // Only record passive delta state when this turn started a
+                                // fresh session or continued the requested session. If the
+                                // provider rejected resume and opened a replacement session,
+                                // leave its passive state unset so the next turn re-announces it.
+                                let session_replaced =
+                                    requested_resume_id.as_deref().is_some_and(|rid| rid != id);
+                                if !session_replaced {
+                                    pool.record_passive_context(
+                                        &agent_id_for_pool,
+                                        id,
+                                        next_recorded_passive,
+                                    );
+                                }
                             }
                         }
                     }

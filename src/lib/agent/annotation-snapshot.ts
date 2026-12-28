@@ -139,7 +139,7 @@ export function annotationSnapshotsFromMessage(
 	if (appendixAt >= 0) {
 		parseAppendixSections(cutSkillTail(appendixSource.slice(appendixAt)), byN);
 	}
-	parseHostAnnotationBlocks(text, byN);
+	parseHostAnnotationBlocks(text, appendixSource, byN);
 	return [...byN.values()].sort((a, b) => a.n - b.n);
 }
 
@@ -395,14 +395,15 @@ function translationFrom(tail: string): string | undefined {
 
 function parseHostAnnotationBlocks(
 	text: string,
+	withoutContextTags: string,
 	byN: Map<number, AnnotationSnapshot>,
 ) {
 	for (const block of extractAgenteroContextBlocks(text)) {
 		parseHostAnnotationRegion(block, byN);
 	}
-	const markerAt = text.lastIndexOf(USER_REQUEST_MARKER);
+	const markerAt = withoutContextTags.lastIndexOf(USER_REQUEST_MARKER);
 	if (markerAt >= 0) {
-		parseHostAnnotationRegion(text.slice(0, markerAt), byN);
+		parseHostAnnotationRegion(withoutContextTags.slice(0, markerAt), byN);
 	}
 }
 

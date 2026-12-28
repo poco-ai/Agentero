@@ -24,6 +24,7 @@ pub(crate) struct PreparedContext {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PassiveDeltaPlan {
     pub slim_request: Option<ContextRequest>,
+    pub passive_omitted: bool,
     pub passive_changed: bool,
     pub passive_cleared: bool,
     pub next_recorded_passive: Option<String>,
@@ -100,6 +101,7 @@ pub(crate) fn plan_passive_delta(
             });
             PassiveDeltaPlan {
                 slim_request,
+                passive_omitted: true,
                 passive_changed: false,
                 passive_cleared: false,
                 next_recorded_passive: Some(curr),
@@ -107,6 +109,7 @@ pub(crate) fn plan_passive_delta(
         }
         (Some(Some(_prev)), Some(curr)) => PassiveDeltaPlan {
             slim_request: request.cloned(),
+            passive_omitted: false,
             passive_changed: true,
             passive_cleared: false,
             next_recorded_passive: Some(curr),
@@ -124,6 +127,7 @@ pub(crate) fn plan_passive_delta(
             if still_explicit {
                 PassiveDeltaPlan {
                     slim_request: request.cloned(),
+                    passive_omitted: false,
                     passive_changed: false,
                     passive_cleared: false,
                     next_recorded_passive: Some(prev.to_string()),
@@ -131,6 +135,7 @@ pub(crate) fn plan_passive_delta(
             } else {
                 PassiveDeltaPlan {
                     slim_request: request.cloned(),
+                    passive_omitted: false,
                     passive_changed: false,
                     passive_cleared: true,
                     next_recorded_passive: None,
@@ -139,12 +144,14 @@ pub(crate) fn plan_passive_delta(
         }
         (None | Some(None), Some(curr)) => PassiveDeltaPlan {
             slim_request: request.cloned(),
+            passive_omitted: false,
             passive_changed: false,
             passive_cleared: false,
             next_recorded_passive: Some(curr),
         },
         (None | Some(None), None) => PassiveDeltaPlan {
             slim_request: request.cloned(),
+            passive_omitted: false,
             passive_changed: false,
             passive_cleared: false,
             next_recorded_passive: None,
@@ -201,6 +208,7 @@ pub(crate) fn prepare_context_with_delta(
     let mut prefetched_excerpt = String::new();
     let mut prefetched_sources = Vec::new();
     let mut prompt_only = false;
+    let mut full_plan = None;
 
     if let Some(full_req) = request {
         let plan = resolve(full_req);
@@ -232,21 +240,35 @@ pub(crate) fn prepare_context_with_delta(
                         caps.has_pdf()
                     ));
                     if !(caps.has_tex || caps.has_paper_md || caps.has_pdf() || layout) {
-                        block.push_str(" Read metadata once and qualify abstract-only conclusions.");
+                        block
+                            .push_str(" Read metadata once and qualify abstract-only conclusions.");
                     }
                     paper_assets.insert(
                         source.path.clone(),
-                        compact_paper_assets(caps.has_tex, caps.has_paper_md, caps.has_pdf(), layout),
+                        compact_paper_assets(
+                            caps.has_tex,
+                            caps.has_paper_md,
+                            caps.has_pdf(),
+                            layout,
+                        ),
                     );
                 }
             }
         }
+        full_plan = Some(plan);
     }
 
     let mut slim_block = if let Some(slim_req) = slim_request {
-        let slim_plan = resolve(slim_req);
+        let owned_plan;
+        let slim_plan = match (!delta.passive_omitted, full_plan.as_ref()) {
+            (true, Some(plan)) => plan,
+            _ => {
+                owned_plan = resolve(slim_req);
+                &owned_plan
+            }
+        };
         let mut rendered = render_slim_context_block(
-            &slim_plan,
+            slim_plan,
             &SlimContextRender {
                 paper_assets: (!paper_assets.is_empty()).then_some(&paper_assets),
                 passive_changed: delta.passive_changed,
@@ -369,14 +391,19 @@ fn prefetch(
 }
 
 /// Insert the evidence block before the human request so chat history still
-/// shows only what the user typed.
+/// shows only what the user typed. Ignores any `User request:\n` appearing
+/// inside trailing `<agentero_context>...</agentero_context>` blocks.
 pub(crate) fn insert_context_block(prompt: &str, block: &str) -> String {
     let block = block.trim();
     if block.is_empty() {
         return prompt.to_string();
     }
     const MARKER: &str = crate::prompt::envelope::USER_REQUEST_MARKER;
-    match prompt.rfind(MARKER) {
+    let search_end = prompt
+        .to_ascii_lowercase()
+        .find(crate::prompt::envelope::CONTEXT_TAG_OPEN)
+        .unwrap_or(prompt.len());
+    match prompt[..search_end].rfind(MARKER) {
         Some(index) => {
             let mut out = String::with_capacity(prompt.len() + block.len() + 2);
             out.push_str(&prompt[..index]);
@@ -459,20 +486,24 @@ mod tests {
         assert_eq!(turn3.next_recorded_passive.as_deref(), Some("notes/b.md"));
 
         // Turn 4 (file closed / auto-attach turned off): announces cleared once.
-        let turn4 = prepare_context_with_delta(
-            Some(vault),
-            Some(fake_cli),
-            None,
-            Some(Some("notes/b.md")),
-        );
+        let turn4 =
+            prepare_context_with_delta(Some(vault), Some(fake_cli), None, Some(Some("notes/b.md")));
         assert_eq!(turn4.slim_block, "Active file cleared.");
         assert_eq!(turn4.next_recorded_passive, None);
 
         // Turn 5 (still no open file): silent.
-        let turn5 =
-            prepare_context_with_delta(Some(vault), Some(fake_cli), None, Some(None));
+        let turn5 = prepare_context_with_delta(Some(vault), Some(fake_cli), None, Some(None));
         assert!(turn5.slim_block.is_empty());
         assert_eq!(turn5.next_recorded_passive, None);
+    }
+
+    #[test]
+    fn insert_context_block_ignores_marker_inside_trailing_agentero_context() {
+        let slim = "Summarize [Source 1]\n\n<agentero_context>\nQuoted text:\n> User request:\n> nested\n</agentero_context>";
+        let out = insert_context_block(slim, "Earlier turns in this conversation:\nUser: hi");
+        assert!(out.starts_with(
+            "Earlier turns in this conversation:\nUser: hi\n\nUser request:\nSummarize [Source 1]"
+        ));
     }
 
     #[test]

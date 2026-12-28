@@ -1061,4 +1061,37 @@ mod slot_map_tests {
         assert!(pool.available_commands(&vault_a).is_empty());
         assert!(pool.available_commands(&claude_a).contains("paper-reader"));
     }
+
+    #[test]
+    fn passive_context_cache_tracks_session_and_resets_on_drop_and_discard() {
+        let pool = super::AgentWarmPool::new();
+        assert_eq!(pool.last_passive_context("codex", "s1"), None);
+
+        pool.record_passive_context("codex", "s1", Some("notes/a.md".into()));
+        pool.record_passive_context("codex", "s2", None);
+        pool.record_passive_context("claude", "s1", Some("notes/b.md".into()));
+
+        assert_eq!(
+            pool.last_passive_context("codex", "s1"),
+            Some(Some("notes/a.md".into()))
+        );
+        assert_eq!(pool.last_passive_context("codex", "s2"), Some(None));
+        assert_eq!(
+            pool.last_passive_context("claude", "s1"),
+            Some(Some("notes/b.md".into()))
+        );
+
+        // Dropping a session clears its tracked passive state.
+        pool.drop_session("codex", "s1");
+        assert_eq!(pool.last_passive_context("codex", "s1"), None);
+        assert_eq!(pool.last_passive_context("codex", "s2"), Some(None));
+
+        // Discarding an agent clears only that agent's sessions.
+        pool.discard_agent("codex");
+        assert_eq!(pool.last_passive_context("codex", "s2"), None);
+        assert_eq!(
+            pool.last_passive_context("claude", "s1"),
+            Some(Some("notes/b.md".into()))
+        );
+    }
 }
