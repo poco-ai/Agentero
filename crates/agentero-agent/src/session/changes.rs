@@ -183,6 +183,10 @@ impl TurnChangeTracker {
         }
     }
 
+    pub(crate) fn writes(&self) -> Option<TurnWrites> {
+        self.session.as_ref().map(|(_, writes)| writes.clone())
+    }
+
     pub(crate) fn update(&mut self, session_id: &SessionId, update: &SessionUpdate) {
         let (Some(vault), Some((session, writes))) = (&self.vault, &self.session) else {
             return;

@@ -3,7 +3,7 @@ use super::models::AgentTurnFileChange;
 use super::session::receipts::ReceiptFile;
 use crate::acp::interaction::{PermissionOptionView, PermissionPolicy, PermissionRequestEvent};
 use crate::runtime::{events::AgentEventEmitter, gates::PermissionGate};
-use crate::session::RunOnceParams;
+use crate::session::{changes::TurnChangeTracker, RunOnceParams};
 use agentero_core::ops::{
     self,
     execute::{self, OperationHost, Permissions},
@@ -77,6 +77,7 @@ pub struct HostedTurn {
     cancelled: watch::Receiver<bool>,
     revoked: AtomicBool,
     usage: Mutex<Usage>,
+    changes: Arc<Mutex<TurnChangeTracker>>,
 }
 
 /// Only the running task owns the lease. In-flight requests cannot extend it.
@@ -95,6 +96,7 @@ impl HostedTurn {
     pub(crate) fn begin(
         params: &RunOnceParams,
         env: &crate::acp::terminal::TurnEnv,
+        changes: Arc<Mutex<TurnChangeTracker>>,
     ) -> Arc<TurnLease> {
         let turn = Arc::new(Self {
             token: env.token.clone(),
@@ -109,6 +111,7 @@ impl HostedTurn {
             cancelled: params.cancellation.clone(),
             revoked: AtomicBool::new(false),
             usage: Mutex::default(),
+            changes,
         });
         TURNS
             .lock()
@@ -334,7 +337,13 @@ impl HostedTurn {
             }
         }
         self.ensure_active()?;
-        let response = execute::run_cli(host, self.vault.clone(), op, args, permissions).await;
+        let writes = self
+            .changes
+            .lock()
+            .ok()
+            .and_then(|changes| changes.writes());
+        let response =
+            execute::run_cli(host, self.vault.clone(), op, args, permissions, writes).await;
         self.ensure_active()?;
         let mut usage = self.usage.lock().unwrap_or_else(|e| e.into_inner());
         let mut result = match response {

@@ -726,7 +726,9 @@ impl RunOnceContext {
     ) -> Option<Arc<TurnLease>> {
         self.prompt_only = prep.prompt_only;
         self.prefetched_sources = prep.prefetched_sources.clone();
-        let lease = env.as_ref().map(|env| HostedTurn::begin(params, env));
+        let lease = env
+            .as_ref()
+            .map(|env| HostedTurn::begin(params, env, self.turn_changes.clone()));
         self.turn = lease.as_ref().map(|lease| lease.0.clone());
         self.terminals.lock().await.bind_turn(env);
         lease

@@ -9,6 +9,7 @@ mod documents;
 
 use crate::app_handle::AppHandle;
 use crate::features::vault::files;
+use crate::features::vault::review::TurnWrites;
 use crate::features::{
     paper::{capabilities::CapsCache, import::PreparationPlan},
     vault::rename::WikiIndex,
@@ -224,6 +225,7 @@ pub async fn run_local(
         op,
         args,
         Permissions::all(),
+        None,
     )
     .await
 }
@@ -232,6 +234,7 @@ pub async fn run_local(
 // separate from both the host and validated MCP results / stored receipts.
 #[derive(Default)]
 struct OperationEffects {
+    turn: Option<TurnWrites>,
     changed_fields: Option<Vec<&'static str>>,
     deleted: Vec<String>,
 }
@@ -242,8 +245,9 @@ pub async fn run_cli(
     op: &'static ResearchOperation,
     args: Value,
     p: Permissions,
+    turn: Option<TurnWrites>,
 ) -> Result<Value> {
-    let (mut value, effects) = run_operation(host, vault, op, args, p).await?;
+    let (mut value, effects) = run_operation(host, vault, op, args, p, turn).await?;
     if let Some(fields) = effects.changed_fields {
         value["_changed_fields"] = json!(fields);
     }
@@ -257,7 +261,7 @@ pub async fn run(
     args: Value,
     p: Permissions,
 ) -> Result<Value> {
-    let (value, _) = run_operation(host, vault, op, args, p).await?;
+    let (value, _) = run_operation(host, vault, op, args, p, None).await?;
     Ok(value)
 }
 
@@ -267,13 +271,15 @@ async fn run_operation(
     op: &'static ResearchOperation,
     args: Value,
     p: Permissions,
+    turn: Option<TurnWrites>,
 ) -> Result<(Value, OperationEffects)> {
     op.authorize(p)?;
     op.validate_input(&args)?;
     // Cancellation must not release the vault lock while a blocking write still runs.
-    let (output, effects) = tokio::spawn(async move { dispatch(host, vault, op, args, p).await })
-        .await
-        .map_err(|e| AppError::message(e.to_string()))??;
+    let (output, effects) =
+        tokio::spawn(async move { dispatch(host, vault, op, args, p, turn).await })
+            .await
+            .map_err(|e| AppError::message(e.to_string()))??;
     Ok((op.checked_output(output)?, effects))
 }
 
@@ -308,9 +314,13 @@ async fn dispatch(
     op: &ResearchOperation,
     args: Value,
     p: Permissions,
+    turn: Option<TurnWrites>,
 ) -> Result<(Value, OperationEffects)> {
     use ToolId::*;
-    let mut effects = OperationEffects::default();
+    let mut effects = OperationEffects {
+        turn,
+        ..Default::default()
+    };
     let name = op.id.as_str();
     if matches!(op.id, PaperDiscover | PaperSearch) && vault.as_os_str().is_empty() {
         return Ok((
@@ -446,7 +456,7 @@ impl OperationEffects {
             }
             FileList | FileWrite | FileMove | FileRemove | TrashList | TrashRestore
             | PaperNoteAppend | PaperNoteReplace => {
-                documents::execute(host, vault, name, &args, receipt, p, &mut self.deleted)
+                documents::execute(host, vault, name, &args, receipt, p, self)
             }
             PaperList | PaperGet | PaperUpdate | PaperRegions | PaperRender | PaperTagList
             | PaperTagAdd | PaperTagRemove | PaperTagSet | PaperPropertyList

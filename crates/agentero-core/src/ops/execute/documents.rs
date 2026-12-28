@@ -14,10 +14,13 @@ pub(super) fn execute(
     a: &Value,
     receipt: Option<&Receipt>,
     permissions: Permissions,
-    deleted: &mut Vec<String>,
+    effects: &mut OperationEffects,
 ) -> Result<Value> {
     let root = vault.canonicalize()?;
     let preview = flag(a, "dry_run");
+    // These observations start inside the operation lock, after approval and
+    // receipt replay. Use resolved targets, including paper aliases and trash IDs.
+    let observe = |rel: &str| effects.turn.as_ref()?.observe(rel);
     match name {
         "file_list" => {
             let entries =
@@ -108,7 +111,11 @@ pub(super) fn execute(
                     .parent()
                     .ok_or_else(|| usage("Missing parent directory"))?,
             )?;
+            let file = observe(&rel);
             atomic_write(&target, &bytes)?;
+            if let Some(file) = file {
+                file.finish(|_, after| after.is_some_and(|text| text.as_bytes() == bytes));
+            }
             Ok(result)
         }
         "file_remove" => {
@@ -118,12 +125,19 @@ pub(super) fn execute(
                     json!({"preview":true,"items":paths.iter().map(|p|json!({"path":p,"id":null})).collect::<Vec<_>>()}),
                 );
             }
-            let out = files::delete_paths(&root, &paths, false).inspect_err(|err| {
+            let files: Vec<_> = paths.iter().filter_map(|rel| observe(rel)).collect();
+            let result = files::delete_paths(&root, &paths, false);
+            for file in files {
+                file.finish(|_, after| after.is_none());
+            }
+            let out = result.inspect_err(|err| {
                 if err.code() == "trash_catalog" {
-                    deleted.extend(paths.iter().filter(|rel| !root.join(rel).exists()).cloned());
+                    effects
+                        .deleted
+                        .extend(paths.iter().filter(|rel| !root.join(rel).exists()).cloned());
                 }
             })?;
-            *deleted = out.paths;
+            effects.deleted = out.paths;
             let items = trash::list_trash(&root)?
                 .into_iter()
                 .filter(|e| Some(&e.batch_id) == out.batch_id.as_ref())
@@ -216,12 +230,20 @@ pub(super) fn execute(
                     .as_ref()
                     .map(|h| h.lock().unwrap_or_else(|e| e.into_inner()));
                 let mut fallback = WikiIndex::default();
+                let source = observe(&from);
+                let destination = observe(&to);
                 files::move_entry(
                     &root,
                     &from,
                     &to,
                     guard.as_deref_mut().unwrap_or(&mut fallback),
                 )?;
+                if let Some(file) = source {
+                    file.finish(|_, after| after.is_none());
+                }
+                if let Some(file) = destination {
+                    file.finish(|before, after| before.is_none() && after.is_some());
+                }
                 crate::usage::rename_path_best_effort(&root.to_string_lossy(), &from, &to);
             }
             Ok(move_receipt(&to, "move", preview))
@@ -250,7 +272,11 @@ pub(super) fn execute(
                 files::contained_write_target(&root, &rel)?
             };
             files::require_canonical(&root, &rel, &resolved)?;
+            let file = observe(&rel);
             let path = trash::restore_item(&root, &entry.batch_id, &entry.stored)?;
+            if let Some(file) = file {
+                file.finish(|before, after| path == rel && before.is_none() && after.is_some());
+            }
             Ok(move_receipt(&path, "restored", false))
         }
         _ => Err(usage("Unknown document operation")),
