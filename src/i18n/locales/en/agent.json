@@ -32,6 +32,33 @@
 		"title": "Agent permission request",
 		"remoteHost": "Remote host: {{host}}",
 		"deny": "Close and deny",
+		"defaultAction": "agent action",
+		"restrictedDeclinedTitle": "Blocked in Restricted mode: {{action}}",
+		"restrictedDeclinedHint": "Switch to “Ask every time” or “Auto-approve” in the Agent bar or Settings → Agent.",
+		"control": {
+			"aria": "Permission mode: {{mode}}",
+			"tooltip": "Permission mode: {{mode}} (click to change)",
+			"title": "Permission mode",
+			"short": {
+				"restricted": "Restricted",
+				"ask": "Ask",
+				"auto": "Auto"
+			},
+			"modes": {
+				"restricted": {
+					"label": "Restricted (default)",
+					"description": "Auto-decline escalations and desktop writes, and sync read-only sandbox"
+				},
+				"ask": {
+					"label": "Ask every time",
+					"description": "Prompt you before approving each escalation or desktop write"
+				},
+				"auto": {
+					"label": "Auto-approve",
+					"description": "Auto-approve requests and desktop writes, and sync full-access mode"
+				}
+			}
+		},
 		"kind": {
 			"allowOnce": "Allow once",
 			"allowAlways": "Always allow",
