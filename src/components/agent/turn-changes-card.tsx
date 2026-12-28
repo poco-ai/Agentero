@@ -142,12 +142,8 @@ export function TurnChangesCard({
 				: null;
 		openFileInSidebarDiff(file.path, {
 			status,
-			...(isPending
-				? {}
-				: {
-						beforeSnapshotId: file.beforeSnapshotId ?? null,
-						afterSnapshotId: file.afterSnapshotId ?? null,
-					}),
+			beforeSnapshotId: file.beforeSnapshotId ?? null,
+			afterSnapshotId: file.afterSnapshotId ?? null,
 			focusChangesTab: true,
 		});
 	};
@@ -173,6 +169,13 @@ export function TurnChangesCard({
 		(sum, f) => sum + (f.removedWords ?? f.removedLines),
 		0,
 	);
+	// Interleaved turns can leave several distinct intervals for one file.
+	const occurrences = new Map<string, number>();
+	const rows = files.map((file) => {
+		const ordinal = (occurrences.get(file.path) ?? 0) + 1;
+		occurrences.set(file.path, ordinal);
+		return { file, key: `${file.path}:${ordinal}` };
+	});
 	const allReviewed = files.every((f) => !pendingSet.has(f.path));
 
 	return (
@@ -187,7 +190,9 @@ export function TurnChangesCard({
 					aria-hidden
 				/>
 				<span className="min-w-0 flex-1 truncate font-medium text-foreground/90">
-					{t("turnChanges.filesChanged", { count: files.length })}
+					{t("turnChanges.filesChanged", {
+						count: occurrences.size,
+					})}
 				</span>
 				<DiffStatCounts
 					added={totalAdded}
@@ -213,9 +218,9 @@ export function TurnChangesCard({
 				/>
 			</CollapsibleTrigger>
 			<CollapsibleContent className="divide-y divide-border/40 border-border/50 border-t bg-background/40">
-				{files.map((file) => (
+				{rows.map(({ file, key }) => (
 					<TurnChangeRow
-						key={file.path}
+						key={key}
 						file={file}
 						compact
 						isPending={pendingSet.has(file.path)}

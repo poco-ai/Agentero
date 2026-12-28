@@ -109,6 +109,7 @@ macro_rules! command_list {
             crate::features::vault::review::commands::vault_review_get_diff,
             crate::features::vault::review::commands::vault_review_accept,
             crate::features::vault::review::commands::vault_review_set_baseline,
+            crate::features::vault::review::commands::vault_review_replace,
             crate::features::vault::review::commands::vault_review_note_user_save,
             crate::features::vault::review::commands::vault_review_read_snapshot,
             crate::features::vault::rename::commands::wiki_move,

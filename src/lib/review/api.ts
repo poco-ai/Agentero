@@ -11,6 +11,7 @@ import {
 	type ReviewFileChange,
 	type ReviewFileDiff,
 	type ReviewSummary,
+	type ReviewVersion,
 } from "@/generated/bindings";
 import { callCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -22,6 +23,7 @@ export type {
 	ReviewFileChange,
 	ReviewFileDiff,
 	ReviewSummary,
+	ReviewVersion,
 };
 
 function canUseLocalReview(
@@ -69,14 +71,42 @@ export async function vaultReviewGetDiff(
 	);
 }
 
+// Never send the entire diff and its file contents for a version check.
+function version({
+	beforeSnapshotId,
+	afterSnapshotId,
+}: ReviewVersion): ReviewVersion {
+	return { beforeSnapshotId, afterSnapshotId };
+}
+
+export async function vaultReviewReplace(
+	vaultPath: string,
+	relPath: string,
+	expected: ReviewVersion,
+	text: string | null,
+): Promise<ReviewVersion> {
+	return callCommand(
+		() =>
+			commands.vaultReviewReplace(vaultPath, relPath, version(expected), text),
+		{ fallback: "Failed to restore file" },
+	);
+}
+
 export async function vaultReviewAccept(
 	vaultPath: string,
 	relPaths: string[],
 	acceptAll = false,
+	expected?: ReviewVersion,
 ): Promise<ReviewSummary | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
 	return callCommand(
-		() => commands.vaultReviewAccept(vaultPath, relPaths, acceptAll),
+		() =>
+			commands.vaultReviewAccept(
+				vaultPath,
+				relPaths,
+				acceptAll,
+				expected ? version(expected) : null,
+			),
 		{ fallback: "Failed to accept changes" },
 	);
 }
@@ -85,10 +115,17 @@ export async function vaultReviewSetBaseline(
 	vaultPath: string,
 	relPath: string,
 	baselineText: string,
+	expected?: ReviewVersion,
 ): Promise<ReviewSummary | null> {
 	if (!canUseLocalReview(vaultPath)) return null;
 	return callCommand(
-		() => commands.vaultReviewSetBaseline(vaultPath, relPath, baselineText),
+		() =>
+			commands.vaultReviewSetBaseline(
+				vaultPath,
+				relPath,
+				baselineText,
+				expected ? version(expected) : null,
+			),
 		{ fallback: "Failed to update file baseline" },
 	);
 }

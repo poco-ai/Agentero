@@ -1,74 +1,67 @@
-import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { basenameOf } from "@/lib/core/path";
-import { callCommand } from "@/lib/platform/ipc";
 import { notifyError, notifyUndo } from "@/lib/platform/notify";
-import { vaultReviewGetDiff } from "@/lib/review/api";
+import {
+	type ReviewVersion,
+	vaultReviewGetDiff,
+	vaultReviewReplace,
+} from "@/lib/review/api";
 import { refreshVaultReview } from "@/lib/review/store";
-import { writeVaultFile } from "@/lib/vault";
 import { joinVaultPath } from "@/lib/vault/path";
 import { refreshTree } from "@/lib/vault/store";
 import { applyDiskChange } from "@/lib/workspace/persistence";
 
-function offerUndo(message: string, undo: () => Promise<void>) {
-	notifyUndo(message, {
-		actionLabel: i18n.t("app:reviewDiff.undo"),
-		onAction: () => {
-			void undo().catch((error) => notifyError(errorText(error)));
-		},
-	});
-}
-
-async function trashFile(vaultPath: string, relPath: string, fallback: string) {
-	await callCommand(() => commands.pathTrash({ vaultPath, rels: [relPath] }), {
-		fallback,
-	});
-	await refreshTree(vaultPath);
-	await refreshVaultReview(vaultPath);
-}
-
-async function replaceContent(
-	vaultPath: string,
-	absPath: string,
-	text: string,
-) {
-	await writeVaultFile(absPath, text);
-	await applyDiskChange(absPath);
-	await refreshVaultReview(vaultPath);
-}
-
-export async function revertReviewFile(
+async function revert(
 	vaultPath: string,
 	relPath: string,
+	expected?: ReviewVersion,
+	hunk?: { previous: string; next: string },
 ): Promise<boolean> {
 	try {
 		const diff = await vaultReviewGetDiff(vaultPath, relPath);
-		if (!diff) return false;
-		const { relPath: path, beforeText, afterText, status } = diff;
-		const absPath = joinVaultPath(vaultPath, path);
-		const name = basenameOf(path);
-		const message = i18n.t("app:reviewDiff.revertedFile", { name });
-
-		if (status === "added") {
-			await trashFile(vaultPath, path, "Failed to revert added file");
-			offerUndo(message, async () => {
-				await writeVaultFile(absPath, afterText);
-				await refreshTree(vaultPath);
-				await refreshVaultReview(vaultPath);
-			});
-		} else if (status === "deleted") {
-			await writeVaultFile(absPath, beforeText);
-			await applyDiskChange(absPath);
-			await refreshTree(vaultPath);
-			await refreshVaultReview(vaultPath);
-			offerUndo(message, () =>
-				trashFile(vaultPath, path, "Failed to restore deletion"),
-			);
-		} else {
-			await replaceContent(vaultPath, absPath, beforeText);
-			offerUndo(message, () => replaceContent(vaultPath, absPath, afterText));
+		if (
+			!diff?.isPending ||
+			(expected &&
+				(diff.beforeSnapshotId !== expected.beforeSnapshotId ||
+					diff.afterSnapshotId !== expected.afterSnapshotId)) ||
+			(hunk && diff.afterText !== hunk.previous)
+		) {
+			notifyError(i18n.t("app:reviewDiff.changed"));
+			return false;
 		}
+		const previous = diff.status === "deleted" ? null : diff.afterText;
+		const next = hunk
+			? hunk.next
+			: diff.status === "added"
+				? null
+				: diff.beforeText;
+		const replace = async (version: ReviewVersion, text: string | null) => {
+			const result = await vaultReviewReplace(
+				vaultPath,
+				relPath,
+				version,
+				text,
+			);
+			if (text !== null)
+				await applyDiskChange(joinVaultPath(vaultPath, relPath));
+			if (previous === null || next === null) await refreshTree(vaultPath);
+			await refreshVaultReview(vaultPath);
+			return result;
+		};
+		const reverted = await replace(diff, next);
+		const message = i18n.t(
+			hunk ? "app:reviewDiff.revertedHunk" : "app:reviewDiff.revertedFile",
+			{ name: basenameOf(relPath) },
+		);
+		notifyUndo(message, {
+			actionLabel: i18n.t("app:reviewDiff.undo"),
+			onAction: () => {
+				void replace(reverted, previous).catch((error) =>
+					notifyError(errorText(error)),
+				);
+			},
+		});
 		return true;
 	} catch (error) {
 		notifyError(errorText(error));
@@ -76,22 +69,20 @@ export async function revertReviewFile(
 	}
 }
 
-export async function revertReviewHunk(
+export function revertReviewFile(
 	vaultPath: string,
 	relPath: string,
-	previousDiskContent: string,
-	nextDiskContent: string,
-): Promise<boolean> {
-	try {
-		const absPath = joinVaultPath(vaultPath, relPath);
-		const name = basenameOf(relPath);
-		await replaceContent(vaultPath, absPath, nextDiskContent);
-		offerUndo(i18n.t("app:reviewDiff.revertedHunk", { name }), () =>
-			replaceContent(vaultPath, absPath, previousDiskContent),
-		);
-		return true;
-	} catch (error) {
-		notifyError(errorText(error));
-		return false;
-	}
+	expected?: ReviewVersion,
+) {
+	return revert(vaultPath, relPath, expected);
+}
+
+export function revertReviewHunk(
+	vaultPath: string,
+	relPath: string,
+	previous: string,
+	next: string,
+	expected?: ReviewVersion,
+) {
+	return revert(vaultPath, relPath, expected, { previous, next });
 }

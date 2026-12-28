@@ -646,11 +646,12 @@ export function SidebarFilesPanel({
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 					{viewMode === "diff" && diffSelection && vaultPath ? (
 						<SidebarDiffView
-							key={`${diffSelection.relPath}:${diffSelection.beforeSnapshotId ?? "live"}:${diffSelection.afterSnapshotId ?? "live"}`}
+							key={`${diffSelection.confirmedId ?? ""}:${diffSelection.relPath}:${diffSelection.beforeSnapshotId ?? "live"}:${diffSelection.afterSnapshotId ?? "live"}`}
 							vaultPath={vaultPath}
 							relPath={diffSelection.relPath}
 							beforeSnapshotId={diffSelection.beforeSnapshotId}
 							afterSnapshotId={diffSelection.afterSnapshotId}
+							confirmed={Boolean(diffSelection.confirmedId)}
 							revision={reviewRevision}
 							onAccepted={(status) => {
 								if (status === "deleted") {

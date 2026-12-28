@@ -22,6 +22,7 @@ import {
 	type ReviewChangeStatus,
 	type ReviewFileChange,
 	type ReviewSummary,
+	type ReviewVersion,
 	vaultReviewAccept,
 	vaultReviewInit,
 	vaultReviewList,
@@ -159,9 +160,15 @@ export async function refreshVaultReview(vaultPath?: string): Promise<void> {
 export async function acceptReviewFile(
 	vaultPath: string,
 	relPath: string,
+	expected?: ReviewVersion,
 ): Promise<boolean> {
 	try {
-		const summary = await vaultReviewAccept(vaultPath, [relPath], false);
+		const summary = await vaultReviewAccept(
+			vaultPath,
+			[relPath],
+			false,
+			expected,
+		);
 		if (!summary) return false;
 		applySummary(vaultPath, summary);
 		return true;
@@ -189,12 +196,14 @@ export async function acceptReviewHunk(
 	vaultPath: string,
 	relPath: string,
 	nextBaselineText: string,
+	expected?: ReviewVersion,
 ): Promise<boolean> {
 	try {
 		const summary = await vaultReviewSetBaseline(
 			vaultPath,
 			relPath,
 			nextBaselineText,
+			expected,
 		);
 		if (!summary) return false;
 		applySummary(vaultPath, summary);

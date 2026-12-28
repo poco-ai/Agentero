@@ -32,6 +32,7 @@
 		"launcherEmpty": "No pinned items. Use the button above to pin shortcuts."
 	},
 	"reviewDiff": {
+		"changed": "This file or its review baseline has changed. Reopen Changes to review the current version.",
 		"title": "Diff",
 		"previewMode": "Preview",
 		"diffMode": "Diff",

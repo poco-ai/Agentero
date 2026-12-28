@@ -213,7 +213,7 @@ export function SidebarChangesList({
 										onClick={(e) => {
 											e.stopPropagation();
 											void runAction(item.relPath, () =>
-												revertReviewFile(vaultPath, item.relPath),
+												revertReviewFile(vaultPath, item.relPath, item),
 											);
 										}}
 										className={cn(
@@ -233,7 +233,7 @@ export function SidebarChangesList({
 										onClick={(e) => {
 											e.stopPropagation();
 											void runAction(item.relPath, () =>
-												acceptReviewFile(vaultPath, item.relPath),
+												acceptReviewFile(vaultPath, item.relPath, item),
 											);
 										}}
 										className={cn(

@@ -32,6 +32,7 @@
 		"launcherEmpty": "暂无固定项，点击右上角按钮添加常用入口。"
 	},
 	"reviewDiff": {
+		"changed": "文件或对比基准已变化，请在「变更」里重新查看。",
 		"title": "变更对比",
 		"previewMode": "预览",
 		"diffMode": "对比",

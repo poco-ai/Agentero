@@ -288,9 +288,10 @@ export const commands = {
 	/** Read the before/after diff payload for a vault-relative file (live vs baseline, or snapshot pair). */
 	vaultReviewGetDiff: (vaultPath: string, relPath: string, beforeSnapshotId: string | null, afterSnapshotId: string | null, options?: InvokeOptions) => typedError<ReviewFileDiff, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_get_diff", { vaultPath, relPath, beforeSnapshotId, afterSnapshotId }, options)),
 	/** Accept (confirm) pending changes for the specified relative paths, or all pending changes. */
-	vaultReviewAccept: (vaultPath: string, relPaths: string[], acceptAll: boolean, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_accept", { vaultPath, relPaths, acceptAll }, options)),
+	vaultReviewAccept: (vaultPath: string, relPaths: string[], acceptAll: boolean, expected: ReviewVersion | null, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_accept", { vaultPath, relPaths, acceptAll, expected }, options)),
 	/** Advance a single file's baseline directly (used for per-hunk Accept). */
-	vaultReviewSetBaseline: (vaultPath: string, relPath: string, baselineText: string, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_set_baseline", { vaultPath, relPath, baselineText }, options)),
+	vaultReviewSetBaseline: (vaultPath: string, relPath: string, baselineText: string, expected: ReviewVersion | null, options?: InvokeOptions) => typedError<ReviewSummary_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_set_baseline", { vaultPath, relPath, baselineText, expected }, options)),
+	vaultReviewReplace: (vaultPath: string, relPath: string, expected: ReviewVersion, text: string | null, options?: InvokeOptions) => typedError<ReviewVersion, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_replace", { vaultPath, relPath, expected, text }, options)),
 	/** Update baseline on a user editor save when the file has no unreviewed external/agent diff. */
 	vaultReviewNoteUserSave: (vaultPath: string, absPath: string, content: string, previousSaved: string | null, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("vault_review_note_user_save", { vaultPath, absPath, content, previousSaved }, options)),
 	/** Read a stored snapshot blob by ID (for safe frontend revert/undo). */
@@ -7928,6 +7929,12 @@ export type ReviewSummary_Deserialize = {
 export type ReviewSummary_Serialize = {
 	pending: ReviewFileChange[],
 	confirmed: ConfirmedReviewChange_Serialize[],
+};
+
+/**  Both sides of the diff that the reviewer actually saw. */
+export type ReviewVersion = {
+	beforeSnapshotId: string,
+	afterSnapshotId: string,
 };
 
 export type RtexEventEvt = RtexEventPayload;

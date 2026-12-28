@@ -5,7 +5,7 @@ use crate::core::command_util::try_vault;
 use crate::core::error::CommandError;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::features::vault::review::{
-    self, ReviewFileDiff, ReviewSummary, VaultReviewChangedPayload,
+    self, ReviewFileDiff, ReviewSummary, ReviewVersion, VaultReviewChangedPayload,
 };
 use std::path::PathBuf;
 use tauri::AppHandle;
@@ -85,6 +85,7 @@ pub async fn vault_review_accept(
     vault_path: String,
     rel_paths: Vec<String>,
     accept_all: bool,
+    expected: Option<ReviewVersion>,
 ) -> Result<ReviewSummary, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
@@ -92,7 +93,7 @@ pub async fn vault_review_accept(
             format!("count={} all={}", rel_paths.len(), accept_all),
         );
         let root = try_vault!(&vault_path, op);
-        let result = review::accept_changes(&root, &rel_paths, accept_all);
+        let result = review::accept_changes(&root, &rel_paths, accept_all, expected.as_ref());
         match result {
             Ok((summary, touched)) => {
                 if !touched.is_empty() {
@@ -113,6 +114,7 @@ pub async fn vault_review_set_baseline(
     vault_path: String,
     rel_path: String,
     baseline_text: String,
+    expected: Option<ReviewVersion>,
 ) -> Result<ReviewSummary, CommandError> {
     run_blocking(move || {
         let op = OpTimer::start_with(
@@ -120,7 +122,7 @@ pub async fn vault_review_set_baseline(
             format!("rel={}", trunc(&rel_path, 160)),
         );
         let root = try_vault!(&vault_path, op);
-        let result = review::set_file_baseline(&root, &rel_path, &baseline_text);
+        let result = review::set_file_baseline(&root, &rel_path, &baseline_text, expected.as_ref());
         match result {
             Ok(summary) => {
                 emit_review_changed(
@@ -175,6 +177,30 @@ pub async fn vault_review_read_snapshot(
         );
         let root = try_vault!(&vault_path, op);
         op.finish_result(review::read_snapshot(&root, &snapshot_id))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn vault_review_replace(
+    app: AppHandle,
+    vault_path: String,
+    rel_path: String,
+    expected: ReviewVersion,
+    text: Option<String>,
+) -> Result<ReviewVersion, CommandError> {
+    use tauri_plugin_fs::FsExt;
+    run_blocking(move || {
+        let root = try_vault!(&vault_path);
+        if !app.fs_scope().is_allowed(root.join(&rel_path)) {
+            return Err(CommandError::message("File outside allowed scope"));
+        }
+        Ok(review::replace_review_file(
+            &root,
+            &rel_path,
+            &expected,
+            text.as_deref(),
+        )?)
     })
     .await
 }

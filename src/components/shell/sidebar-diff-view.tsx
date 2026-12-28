@@ -408,6 +408,7 @@ export function SidebarDiffView({
 	relPath,
 	beforeSnapshotId = null,
 	afterSnapshotId = null,
+	confirmed = false,
 	revision,
 	onAccepted,
 	onReverted,
@@ -416,13 +417,14 @@ export function SidebarDiffView({
 	relPath: string;
 	beforeSnapshotId?: string | null;
 	afterSnapshotId?: string | null;
+	confirmed?: boolean;
 	revision: number;
 	onAccepted?: (status: ReviewChangeStatus) => void;
 	onReverted?: (status: ReviewChangeStatus) => void;
 }) {
 	const { t } = useTranslation("app");
 	const isMd = isMarkdownRelPath(relPath);
-	const isHistoricalSnapshot = Boolean(beforeSnapshotId && afterSnapshotId);
+	const pinned = Boolean(beforeSnapshotId && afterSnapshotId);
 	const [mode, setMode] = useState<DiffDisplayMode>("unified");
 	const [expandedCollapsed, setExpandedCollapsed] = useState<
 		Record<string, boolean>
@@ -592,7 +594,7 @@ export function SidebarDiffView({
 	const effectiveBeforeText = draftBeforeText ?? diff?.beforeText ?? "";
 	const effectiveAfterText = draftAfterText ?? diff?.afterText ?? "";
 	const isEditableSource = Boolean(
-		diff && !isHistoricalSnapshot && diff.status !== "deleted",
+		diff && !pinned && diff.status !== "deleted",
 	);
 	const showEditableSource = mode === "unified" && isEditableSource;
 
@@ -863,9 +865,18 @@ export function SidebarDiffView({
 		[persistBaselineChange],
 	);
 
+	// A matching turn still offers review actions. Its source stays pinned
+	// to the receipt, so editor autosave can never overwrite a later version.
+	const isHistoricalSnapshot = pinned && (confirmed || !diff?.isPending);
 	const canMutateLive = Boolean(
-		!isHistoricalSnapshot && diff && effectiveAfterText !== effectiveBeforeText,
+		!isHistoricalSnapshot &&
+			diff &&
+			(diff.isPending || effectiveAfterText !== effectiveBeforeText),
 	);
+	const expected =
+		diff && (pinned || (draftBeforeText === null && draftAfterText === null))
+			? diff
+			: undefined;
 
 	const handleAcceptFile = async () => {
 		if (!diff || busy) return;
@@ -873,7 +884,7 @@ export function SidebarDiffView({
 		try {
 			await flushPendingSave();
 			await baselineSaveQueueRef.current;
-			const ok = await acceptReviewFile(vaultPath, diff.relPath);
+			const ok = await acceptReviewFile(vaultPath, diff.relPath, expected);
 			if (ok) onAccepted?.(diff.status);
 		} finally {
 			setBusy(false);
@@ -886,7 +897,7 @@ export function SidebarDiffView({
 		try {
 			await flushPendingSave();
 			await baselineSaveQueueRef.current;
-			const ok = await revertReviewFile(vaultPath, diff.relPath);
+			const ok = await revertReviewFile(vaultPath, diff.relPath, expected);
 			if (ok) onReverted?.(diff.status);
 		} finally {
 			setBusy(false);
@@ -903,7 +914,12 @@ export function SidebarDiffView({
 				effectiveAfterText,
 				hunk,
 			);
-			const ok = await acceptReviewHunk(vaultPath, diff.relPath, nextBaseline);
+			const ok = await acceptReviewHunk(
+				vaultPath,
+				diff.relPath,
+				nextBaseline,
+				expected,
+			);
 			if (ok) await loadDiff();
 		} catch (err) {
 			notifyError(errorText(err));
@@ -922,17 +938,17 @@ export function SidebarDiffView({
 			}
 			const currentText = effectiveAfterText;
 			const nextDisk = applyHunkRevert(effectiveBeforeText, currentText, hunk);
-			dirtyDraftRef.current = null;
-			setDraftAfterText(nextDisk);
-			sourceEditorRef.current?.setDocContent(nextDisk);
+			await flushPendingSave();
 			const ok = await revertReviewHunk(
 				vaultPath,
 				diff.relPath,
 				currentText,
 				nextDisk,
+				expected,
 			);
 			if (ok) {
 				lastDiskTextRef.current = nextDisk;
+				sourceEditorRef.current?.setDocContent(nextDisk);
 				await loadDiff();
 			}
 		} catch (err) {
@@ -1007,7 +1023,7 @@ export function SidebarDiffView({
 					/>
 					{isHistoricalSnapshot ? (
 						<span className="rounded-full bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
-							{diff.isPending
+							{!confirmed
 								? t("reviewDiff.snapshotBadge")
 								: t("reviewDiff.confirmedBadge")}
 						</span>

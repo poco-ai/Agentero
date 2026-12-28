@@ -103,6 +103,34 @@ pub struct ReviewSummary {
     pub confirmed: Vec<ConfirmedReviewChange>,
 }
 
+/// Both sides of the diff that the reviewer actually saw.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewVersion {
+    pub before_snapshot_id: String,
+    pub after_snapshot_id: String,
+}
+
+fn stale_review() -> AppError {
+    AppError::domain("revision_conflict", "The file or its review baseline has changed. Reopen Changes to review the current version.")
+}
+
+fn baseline_id(base: Option<&BaselineEntry>) -> &str {
+    base.map_or(EMPTY_SNAPSHOT_ID, |b| &b.hash)
+}
+
+impl ReviewVersion {
+    fn check(&self, base: Option<&BaselineEntry>, disk: Option<&str>) -> Result<(), AppError> {
+        if self.before_snapshot_id != baseline_id(base)
+            || self.after_snapshot_id
+                != disk.map_or_else(|| EMPTY_SNAPSHOT_ID.to_owned(), content_hash)
+        {
+            return Err(stale_review());
+        }
+        Ok(())
+    }
+}
+
 /// Full text payload for rendering a file's before/after diff.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -917,6 +945,12 @@ pub fn get_file_diff(
     };
 
     if let (Some(before_id), Some(after_id)) = (before_snapshot_id, after_snapshot_id) {
+        let is_pending = is_pending
+            && before_id == baseline_id(baseline)
+            && disk_text.as_deref().map_or_else(
+                || after_id == EMPTY_SNAPSHOT_ID,
+                |text| content_hash(text) == after_id,
+            );
         let before_text = load_blob(&dir, before_id)?;
         let after_text = if after_id == EMPTY_SNAPSHOT_ID {
             String::new()
@@ -1019,6 +1053,7 @@ pub fn accept_changes(
     vault_root: &Path,
     rel_paths: &[String],
     accept_all: bool,
+    expected: Option<&ReviewVersion>,
 ) -> Result<(ReviewSummary, Vec<String>), AppError> {
     let key = vault_storage_key(vault_root);
     let lock = vault_lock(&key);
@@ -1037,6 +1072,18 @@ pub fn accept_changes(
             .collect()
     };
 
+    if let Some(version) = expected {
+        if accept_all
+            || target_set.len() != 1
+            || !pending_now.iter().any(|change| {
+                target_set.contains(&change.rel_path)
+                    && change.before_snapshot_id == version.before_snapshot_id
+                    && change.after_snapshot_id == version.after_snapshot_id
+            })
+        {
+            return Err(stale_review());
+        }
+    }
     let now = now_ms();
     let mut touched = Vec::new();
     for item in pending_now {
@@ -1046,6 +1093,9 @@ pub fn accept_changes(
         let abs = vault_root.join(&item.rel_path);
         match item.status {
             ReviewChangeStatus::Deleted => {
+                if abs.try_exists()? {
+                    return Err(stale_review());
+                }
                 state.baselines.remove(&item.rel_path);
                 state.confirmed.insert(
                     0,
@@ -1065,36 +1115,38 @@ pub fn accept_changes(
                 touched.push(item.rel_path);
             }
             ReviewChangeStatus::Modified | ReviewChangeStatus::Added => {
-                if let Some((text, size, mtime_ms)) = read_tracked_text(&abs) {
-                    let hash = content_hash(&text);
-                    let after_snapshot_id = store_blob(&dir, &text)?;
-                    state.baselines.insert(
-                        item.rel_path.clone(),
-                        BaselineEntry {
-                            hash,
-                            size,
-                            mtime_ms,
-                            snapshot_id: after_snapshot_id.clone(),
-                            updated_at_ms: now,
-                        },
-                    );
-                    state.confirmed.insert(
-                        0,
-                        ConfirmedReviewChange {
-                            id: uuid::Uuid::new_v4().to_string(),
-                            rel_path: item.rel_path.clone(),
-                            status: item.status,
-                            added_lines: item.added_lines,
-                            removed_lines: item.removed_lines,
-                            added_words: Some(item.added_words),
-                            removed_words: Some(item.removed_words),
-                            before_snapshot_id: item.before_snapshot_id,
-                            after_snapshot_id,
-                            confirmed_at_ms: now,
-                        },
-                    );
-                    touched.push(item.rel_path);
+                let (text, size, mtime_ms) = read_tracked_text(&abs).ok_or_else(stale_review)?;
+                let hash = content_hash(&text);
+                if item.after_snapshot_id != hash {
+                    return Err(stale_review());
                 }
+                let after_snapshot_id = store_blob(&dir, &text)?;
+                state.baselines.insert(
+                    item.rel_path.clone(),
+                    BaselineEntry {
+                        hash,
+                        size,
+                        mtime_ms,
+                        snapshot_id: after_snapshot_id.clone(),
+                        updated_at_ms: now,
+                    },
+                );
+                state.confirmed.insert(
+                    0,
+                    ConfirmedReviewChange {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        rel_path: item.rel_path.clone(),
+                        status: item.status,
+                        added_lines: item.added_lines,
+                        removed_lines: item.removed_lines,
+                        added_words: Some(item.added_words),
+                        removed_words: Some(item.removed_words),
+                        before_snapshot_id: item.before_snapshot_id,
+                        after_snapshot_id,
+                        confirmed_at_ms: now,
+                    },
+                );
+                touched.push(item.rel_path);
             }
         }
     }
@@ -1121,6 +1173,7 @@ pub fn set_file_baseline(
     vault_root: &Path,
     rel_path: &str,
     baseline_text: &str,
+    expected: Option<&ReviewVersion>,
 ) -> Result<ReviewSummary, AppError> {
     let norm =
         normalize_rel_path(rel_path).ok_or_else(|| AppError::message("invalid relative path"))?;
@@ -1141,6 +1194,15 @@ pub fn set_file_baseline(
     let snapshot_id = store_blob(&dir, baseline_text)?;
     let abs = vault_root.join(&norm);
     let disk = read_tracked_text(&abs);
+    if let Some(version) = expected {
+        if disk.is_none() && abs.try_exists()? {
+            return Err(stale_review());
+        }
+        version.check(
+            state.baselines.get(&norm),
+            disk.as_ref().map(|(text, _, _)| text.as_str()),
+        )?;
+    }
 
     // If the new baseline now matches disk, record a confirmed entry and cache mtime/size.
     let (size, mtime_ms) = match &disk {
@@ -1193,6 +1255,50 @@ pub fn set_file_baseline(
     Ok(ReviewSummary {
         pending,
         confirmed: state.confirmed,
+    })
+}
+
+/// Revert a file or hunk, or undo that revert. Return the version required
+/// by the inverse action so even a delayed undo cannot replace a later edit.
+pub fn replace_review_file(
+    vault_root: &Path,
+    rel_path: &str,
+    expected: &ReviewVersion,
+    text: Option<&str>,
+) -> Result<ReviewVersion, AppError> {
+    let root = vault_root.canonicalize()?;
+    let rel = super::files::relative_path(rel_path)?;
+    if !is_tracked_rel_path(&rel) || text.is_some_and(|s| s.len() as u64 > MAX_TRACKED_FILE_BYTES) {
+        return Err(stale_review());
+    }
+    let path = super::files::contained_write_target(&root, &rel)?;
+    super::files::require_canonical(&root, &rel, &path)?;
+    let lock = vault_lock(&vault_storage_key(&root));
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = review_vault_dir(&root);
+    let state = load_state(&dir);
+    let disk = turn::version(&path)?;
+    expected.check(state.baselines.get(&rel), disk.as_deref())?;
+    let after_snapshot_id = match text {
+        Some(text) => {
+            if disk.is_none() {
+                std::fs::create_dir_all(path.parent().ok_or_else(stale_review)?)?;
+            }
+            if !crate::fs::commit_text(&path, disk.as_deref(), text)? {
+                return Err(stale_review());
+            }
+            content_hash(text)
+        }
+        None => {
+            let current = disk.as_deref().ok_or_else(stale_review)?;
+            super::trash::trash_checked(&root, &[rel], Some(current))?;
+            EMPTY_SNAPSHOT_ID.to_string()
+        }
+    };
+    turn::mark_user_write(&root, rel_path, text);
+    Ok(ReviewVersion {
+        before_snapshot_id: expected.before_snapshot_id.clone(),
+        after_snapshot_id,
     })
 }
 
@@ -1324,7 +1430,7 @@ mod tests {
 
         // Accept one file -> moves to confirmed, leaves 2 pending.
         let (after_one, touched) =
-            accept_changes(vault.path(), &["notes/draft.md".to_string()], false).unwrap();
+            accept_changes(vault.path(), &["notes/draft.md".to_string()], false, None).unwrap();
         assert_eq!(touched, vec!["notes/draft.md"]);
         assert_eq!(after_one.pending.len(), 2);
         assert_eq!(after_one.confirmed.len(), 1);
@@ -1347,7 +1453,7 @@ mod tests {
         assert!(!hist_diff.is_pending);
 
         // Accept all remaining.
-        let (after_all, touched_all) = accept_changes(vault.path(), &[], true).unwrap();
+        let (after_all, touched_all) = accept_changes(vault.path(), &[], true, None).unwrap();
         assert_eq!(touched_all.len(), 2);
         assert!(after_all.pending.is_empty());
         assert_eq!(after_all.confirmed.len(), 3);
@@ -1389,14 +1495,14 @@ mod tests {
 
         std::fs::write(&note, "a1\nb\nc1\n").unwrap();
         // Partially accept first hunk only ("a" -> "a1"), leaving "c" -> "c1" pending.
-        let partial = set_file_baseline(vault.path(), "doc.md", "a1\nb\nc\n").unwrap();
+        let partial = set_file_baseline(vault.path(), "doc.md", "a1\nb\nc\n", None).unwrap();
         assert_eq!(partial.pending.len(), 1);
         let diff = get_file_diff(vault.path(), "doc.md", None, None).unwrap();
         assert_eq!(diff.before_text, "a1\nb\nc\n");
         assert_eq!(diff.after_text, "a1\nb\nc1\n");
 
         // Accepting final hunk makes it clean and adds to confirmed history.
-        let done = set_file_baseline(vault.path(), "doc.md", "a1\nb\nc1\n").unwrap();
+        let done = set_file_baseline(vault.path(), "doc.md", "a1\nb\nc1\n", None).unwrap();
         assert!(done.pending.is_empty());
         assert_eq!(done.confirmed.len(), 1);
     }

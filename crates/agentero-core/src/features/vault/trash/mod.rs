@@ -546,6 +546,14 @@ fn write_manifest(batch_dir: &Path, manifest: &TrashManifest) -> Result<(), AppE
 /// same-id row whose folder is also gone) so the library entry disappears;
 /// there is no recycle-bin item for a folder that was not there.
 pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, AppError> {
+    trash_checked(vault_root, rels, None)
+}
+
+pub(super) fn trash_checked(
+    vault_root: &Path,
+    rels: &[String],
+    expected: Option<&str>,
+) -> Result<TrashResult, AppError> {
     crate::fs::ensure_vault_dir(vault_root)?;
     let now = chrono::Utc::now();
     let batch_id = format!(
@@ -566,6 +574,12 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
         |rel| vault_root.join(rel).exists(),
         |rel| snapshots.remove(rel).unwrap_or_default(),
     )?;
+    if expected.is_some() && plan.items.len() != 1 {
+        return Err(AppError::domain(
+            "revision_conflict",
+            "File no longer available",
+        ));
+    }
     if plan.items.is_empty() {
         let removed = delete_absent_paper_rows(vault_root, rels, &[])?;
         return Ok(TrashResult {
@@ -588,6 +602,14 @@ pub fn trash_paths(vault_root: &Path, rels: &[String]) -> Result<TrashResult, Ap
         let _guard = crate::fs::EDIT_COMMIT
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        if let Some(expected) = expected {
+            if fs::read_to_string(&source)? != expected {
+                return Err(AppError::domain(
+                    "revision_conflict",
+                    "File changed before moving to trash",
+                ));
+            }
+        }
         fs::rename(source, batch_dir.join(&item.stored))?;
         drop(_guard);
         manifest.items[index].phase = TrashPhase::Trashed;
