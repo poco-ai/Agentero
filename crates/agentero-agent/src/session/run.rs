@@ -15,7 +15,7 @@ use crate::acp::updates::{
     should_drop_codex_instruction_warning, stream_from_update, ToolUpdateState,
 };
 use crate::budget::ACP_TIMEOUT;
-use crate::context_turn::{insert_context_block, prepare_context};
+use crate::context_turn::{insert_context_block, prepare_context_with_delta};
 use crate::hosted_turn::{HostedTurn, TurnLease};
 use crate::models::{
     AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent,
@@ -234,6 +234,8 @@ struct RunTurnPrep {
     prompt_only: bool,
     prefetched_sources: Vec<String>,
     cli: Option<PathBuf>,
+    next_recorded_passive: Option<String>,
+    is_compact_command: bool,
 }
 
 /// Everything the connection turn needs beyond the shared state.
@@ -428,10 +430,21 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         cli.as_deref(),
         params.is_acp_command,
     );
-    let prepared = prepare_context(
+    let prior_passive = if params.is_acp_command {
+        None
+    } else {
+        params.warm_pool.as_ref().and_then(|pool| {
+            params
+                .resume_session_id
+                .as_deref()
+                .and_then(|rid| pool.last_passive_context(&params.desc.id, rid))
+        })
+    };
+    let prepared = prepare_context_with_delta(
         params.vault_path.as_deref(),
         cli.as_deref(),
         params.context.as_ref(),
+        prior_passive.as_ref().map(|opt| opt.as_deref()),
     );
     let resumed_chat_fallback = params.resume_session_id.is_some()
         && !params.is_acp_command
@@ -475,6 +488,13 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     };
     let prompt_images = params.images.clone();
     let mcp_servers = Vec::new();
+    let is_compact_command = params.is_acp_command
+        && params
+            .prompt
+            .trim()
+            .split_whitespace()
+            .next()
+            .is_some_and(|cmd| cmd.eq_ignore_ascii_case("/compact"));
     Ok(RunTurnPrep {
         prompts,
         prompt_images,
@@ -484,6 +504,8 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         prompt_only: prepared.prompt_only,
         prefetched_sources: prepared.prefetched_sources,
         cli,
+        next_recorded_passive: prepared.next_recorded_passive,
+        is_compact_command,
     })
 }
 
@@ -1933,6 +1955,18 @@ async fn run_on_pooled(
 
     clear_turn(&registry);
     let prompted = state.prompt_sent.load(Ordering::SeqCst);
+    if prompted {
+        let session_str = used_session_id.to_string();
+        if prep.is_compact_command {
+            pool.clear_passive_context(&params.desc.id, &session_str);
+        } else if !params.is_acp_command {
+            pool.record_passive_context(
+                &params.desc.id,
+                &session_str,
+                prep.next_recorded_passive.clone(),
+            );
+        }
+    }
     match result {
         Ok(payload) => {
             // The client may resume this id even when send was cancelled
@@ -2034,6 +2068,10 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
 
     // Phase 3 — connect, stream one turn, and finalize.
     let warm_pool = params.warm_pool.clone();
+    let agent_id_for_pool = params.desc.id.clone();
+    let is_acp_command = params.is_acp_command;
+    let is_compact_command = prep.is_compact_command;
+    let next_recorded_passive = prep.next_recorded_passive.clone();
     let mut state = RunOnceContext::new(&params, prep.cwd.clone());
     let _lease = state.bind_context(&params, &prep, env).await;
     let run_result = state.run(acp, params, prep).await;
@@ -2046,6 +2084,17 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
                 if let Some(id) = payload.provider_session_id.as_deref() {
                     if let Some(pool) = warm_pool.as_ref() {
                         pool.forget_unprompted(id);
+                        if state.prompt_sent.load(Ordering::SeqCst) {
+                            if is_compact_command {
+                                pool.clear_passive_context(&agent_id_for_pool, id);
+                            } else if !is_acp_command {
+                                pool.record_passive_context(
+                                    &agent_id_for_pool,
+                                    id,
+                                    next_recorded_passive,
+                                );
+                            }
+                        }
                     }
                 }
             }
