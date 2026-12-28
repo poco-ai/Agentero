@@ -93,6 +93,7 @@ pub(crate) fn pool_key(
 /// One live warm connection available for the next turn.
 pub(crate) struct PooledSlot {
     pub task_id: Uuid,
+    pub turn_env: Option<crate::acp::terminal::TurnEnv>,
     pub cancellation: CancellationToken,
     pub key: PoolKey,
     pub connection: ConnectionTo<Agent>,
@@ -581,6 +582,11 @@ impl AgentWarmPool {
     /// Return a slot after a finished turn; a dead or displaced connection is
     /// torn down instead of pooled again.
     pub(crate) fn release(&self, slot: PooledSlot) {
+        // A child inherits its environment once. Never reactivate a spent token.
+        if slot.turn_env.is_some() {
+            slot.stop();
+            return;
+        }
         if self
             .visibility
             .contains_dismissed(&slot.acp_session_id.to_string())
@@ -835,6 +841,7 @@ mod slot_map_tests {
                 let (activity, _activity_rx) = tokio::sync::watch::channel(0);
                 pool.publish(super::PooledSlot {
                     task_id: warm.id,
+                    turn_env: None,
                     cancellation: warm.cancellation.clone(),
                     key: wanted,
                     connection,
@@ -898,6 +905,7 @@ mod slot_map_tests {
                     let (activity, _activity_rx) = tokio::sync::watch::channel(0);
                     let slot = super::PooledSlot {
                         task_id: warm.id,
+                        turn_env: None,
                         cancellation: warm.cancellation.clone(),
                         key: wanted.clone(),
                         connection: connection.clone(),

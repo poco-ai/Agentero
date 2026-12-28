@@ -1,4 +1,5 @@
 import { type ContextRequest, hostQuote } from "@/lib/agent/context-request";
+import { replayText } from "@/lib/agent/replay";
 import { cleanPdfText } from "@/lib/core/pdf-text";
 import type { PdfAskThread } from "@/lib/pdf/ask/types";
 
@@ -28,12 +29,15 @@ export function buildPdfAskPrompt(
 		.filter((m) => m.role === "user" || m.role === "assistant")
 		// exclude the just-appended user message if it matches latest
 		.slice(0, -1)
-		.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+		.map(
+			(m) =>
+				`${m.role === "user" ? "User" : "Assistant"}: ${replayText(m.content, m.role === "user")}`,
+		)
 		.join("\n\n");
 
 	const parts = [
 		"You are helping the user read a research paper PDF in Agentero.",
-		"The paper ref, title, page, and quoted passage are in the research context above this question. Do not assume you can read the rest of the paper unless that context says the context tools are available.",
+		"The paper ref, title, page, and quoted passage are in the research context above this question. Use available tools if more context is needed and flag any missing evidence.",
 	];
 	if (thread.anchor.visualKind === "formula") {
 		parts.push(
@@ -66,7 +70,6 @@ export function pdfAskContextRequest(thread: PdfAskThread): ContextRequest {
 	return {
 		surface: "quick_chat",
 		question: "",
-		mode: "read_only",
 		anchors: [
 			{
 				kind: "selection",

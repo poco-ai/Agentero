@@ -7,7 +7,7 @@ use crate::acp::client::{
 };
 use crate::acp::interaction::PermissionPolicy;
 use crate::acp::probe::sync_steering_capability;
-use crate::acp::terminal::AcpTerminalManager;
+use crate::acp::terminal::{AcpTerminalManager, TurnEnv};
 use crate::acp::updates::{
     agent_cost_from_acp, emit_rich_session_update, emit_session_config_options,
     extract_acp_tool_file_signals, is_pi_startup_banner, models_from_config_options,
@@ -15,7 +15,7 @@ use crate::acp::updates::{
     ToolUpdateState,
 };
 use crate::budget::ACP_TIMEOUT;
-use crate::context_turn::{insert_context_block, insert_resume_transcript, prepare_context};
+use crate::context_turn::{insert_context_block, prepare_context};
 use crate::hosted_turn::{HostedTurn, TurnLease};
 use crate::models::{
     AgentCost, AgentDescriptor, AgentFailedEvent, AgentResultPayload, AgentStatusEvent,
@@ -93,8 +93,7 @@ pub struct RunOnceParams {
     pub warm_pool: Option<Arc<AgentWarmPool>>,
     /// Vault anchors for this turn. Empty means the historical prompt path.
     pub context: Option<agentero_core::features::context::ContextRequest>,
-    /// Earlier chat turns. Used only when the context fingerprint refuses to
-    /// resume `resume_session_id`, so the new session still sees the conversation.
+    /// Earlier chat turns available if the provider cannot continue the session.
     pub resume_transcript: Option<String>,
 }
 
@@ -230,14 +229,11 @@ struct RunTurnPrep {
     prompt_images: Vec<PromptImage>,
     cwd: PathBuf,
     mcp_servers: Vec<agent_client_protocol::v1::schema::McpServer>,
-    /// Provider session to continue after the context fingerprint check.
+    /// Provider session to continue.
     resume_session_id: Option<String>,
-    context_fingerprint: Option<String>,
+    prompt_only: bool,
     prefetched_sources: Vec<String>,
-    context_vault: Option<PathBuf>,
-    skip_warm_pool: bool,
-    turn: Option<Arc<TurnLease>>,
-    turn_cli_dir: Option<PathBuf>,
+    cli: Option<PathBuf>,
 }
 
 /// Everything the connection turn needs beyond the shared state.
@@ -278,6 +274,32 @@ pub(crate) fn prompt_was_not_delivered(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
     lower.contains("connection is no longer running")
         || lower.contains("failed to send outgoing request")
+}
+
+// Only an explicit capability refusal permits replay. Authentication, transport
+// and post-prompt failures must never cause a second submission.
+fn rejects_continuation(error: &str) -> bool {
+    let message = error.to_ascii_lowercase();
+    message.contains("method not found")
+        || ([
+            "system prompt",
+            "systemprompt",
+            "session/resume",
+            "session/load",
+            "instructions",
+        ]
+        .iter()
+        .any(|s| message.contains(s))
+            && [
+                "unsupported",
+                "not supported",
+                "immutable",
+                "cannot change",
+                "cannot update",
+                "fixed",
+            ]
+            .iter()
+            .any(|s| message.contains(s)))
 }
 
 /// Error from the prompt phase tagged by whether the `PromptRequest` was
@@ -385,9 +407,6 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         params.remote.as_deref(),
         params.is_acp_command,
     );
-    let turn_cli_dir = cli
-        .as_ref()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
     let static_system_prompt = resolve_session_static_prompt(
         &params.desc,
         params.workflow.as_deref(),
@@ -398,153 +417,49 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         cli.as_deref(),
         params.is_acp_command,
     );
-    let mut prepared = if params.is_acp_command {
-        prepare_context(
-            &params.session_id,
-            None,
-            None,
-            None,
-            params.resume_session_id.clone(),
-        )
+    let prepared = if params.is_acp_command {
+        prepare_context(None, None, None)
     } else {
         prepare_context(
-            &params.session_id,
             params.vault_path.as_deref(),
             cli.as_deref(),
             params.context.as_ref(),
-            params.resume_session_id.clone(),
         )
     };
-    let resumed_chat_fallback = prepared.resume_session_id.is_some()
+    let resumed_chat_fallback = params.resume_session_id.is_some()
         && !params.is_acp_command
         && static_system_prompt.is_some()
         && matches!(params.workflow.as_deref(), None | Some("free" | "qa"));
-    let mut fallback_instruction: Option<String> = None;
-    let mut turn_footer: Option<String> = None;
-    let turn = if let (Some(exe), Some(vault)) = (cli.as_ref(), params.vault_path.as_deref()) {
-        let lease = HostedTurn::begin(
-            Path::new(vault),
-            params.app.window_binding(),
-            params.cancellation.clone(),
-            prepared.grant,
-        );
-        let binding = if lease.0.grant.is_some() {
-            agentero_core::features::context::CLI_GRANT_ENV
-        } else {
-            agentero_core::features::context::TURN_ENV
-        };
-        // Hosted CLI calls drop their request into `<vault>/.agentero/ipc`, so
-        // the CLI has to know the vault without guessing from its own cwd: an
-        // isolated shell (the agent sandbox) often starts elsewhere, and the
-        // config-dir fallback is exactly what a sandbox cannot reach (#1234).
-        let vault_env = agentero_core::features::context::VAULT_ENV;
-        let vault_path = lease.0.vault().display().to_string();
-        let short_cmd = exe
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("agentero-cli");
-        let first_command = lease
-            .0
-            .grant
-            .as_ref()
-            .filter(|_| prepared.whole_paper)
-            .map(|grant| {
-                super::super::context_turn::first_read(
-                    exe,
-                    &vault_path,
-                    &lease.0.token,
-                    &grant.allowed[0].path,
-                )
-            });
-        let instructions = if let Some(cmd) = first_command {
-            prepared.block.push_str(&format!(
-                "\nFor paper questions start here (keep turn handles private):\n{cmd}"
-            ));
-            "After writing a requested deliverable, call app present FILE.".to_owned()
-        } else {
-            format!(
-                "Use `{short_cmd}` (full path `{}`; env is pre-loaded; in isolated shells set {binding}={} and {vault_env}={vault_path}). Keep the handle private. After writing a requested deliverable, call app present FILE.",
-                exe.display(),
-                lease.0.token
-            )
-        };
-        fallback_instruction = Some(format!(
-            "{instructions}\n{}{}",
-            super::receipts::MARKER,
-            params.message_id
-        ));
-        turn_footer = Some(format_turn_footer(
-            binding,
-            &lease.0.token,
-            &params.message_id,
-        ));
-        Some(lease)
-    } else {
-        None
-    };
-    let effective_resume_transcript =
-        if params.resume_session_id.is_some() && prepared.resume_session_id.is_none() {
-            params
-                .resume_transcript
-                .as_deref()
-                .filter(|text| !text.trim().is_empty())
-        } else {
-            None
-        };
-    let fallback_user_prompt = if resumed_chat_fallback {
-        let mut ctx_parts = Vec::new();
-        if !prepared.block.trim().is_empty() {
-            ctx_parts.push(prepared.block.trim().to_owned());
-        }
-        if let Some(inst) = fallback_instruction.as_deref() {
-            ctx_parts.push(inst.to_owned());
-        }
-        build_slim_user_prompt(
-            &activated_user_prompt,
-            params.target.as_deref(),
-            &ctx_parts.join("\n\n"),
-            None,
-            &skill_instructions,
-            None,
-        )
-    } else {
-        let mut prompt = if params.is_acp_command {
-            params.prompt.clone()
-        } else {
-            format!(
-                "{}{}",
-                build_prompt(
-                    params.workflow.as_deref(),
-                    &activated_user_prompt,
-                    params.target.as_deref(),
-                    skill_style,
-                    &params.skill_ids,
-                    params.response_language.as_deref(),
-                    params.personal_prompt.as_deref(),
-                ),
-                skill_instructions
-            )
-        };
-        if let Some(inst) = fallback_instruction.as_deref() {
-            prompt = insert_context_block(&prompt, inst);
-        }
-        prompt = insert_context_block(&prompt, &prepared.block);
-        if let Some(transcript) = effective_resume_transcript {
-            prompt = insert_resume_transcript(&prompt, transcript);
-        }
-        prompt
-    };
-    let slim_user_prompt = if params.is_acp_command || static_system_prompt.is_none() {
-        fallback_user_prompt.clone()
-    } else {
+    let slim_user_prompt = static_system_prompt.as_ref().map(|_| {
         build_slim_user_prompt(
             &activated_user_prompt,
             params.target.as_deref(),
             &prepared.block,
-            effective_resume_transcript,
+            None,
             &skill_instructions,
-            turn_footer.as_deref(),
+            None,
         )
+    });
+    let slim_user_prompt = slim_user_prompt.unwrap_or_default();
+    let fallback_user_prompt = if resumed_chat_fallback {
+        slim_user_prompt.clone()
+    } else if params.is_acp_command {
+        params.prompt.clone()
+    } else {
+        let prompt = format!(
+            "{}{}",
+            build_prompt(
+                params.workflow.as_deref(),
+                &activated_user_prompt,
+                params.target.as_deref(),
+                skill_style,
+                &params.skill_ids,
+                params.response_language.as_deref(),
+                params.personal_prompt.as_deref(),
+            ),
+            skill_instructions
+        );
+        insert_context_block(&prompt, &prepared.block)
     };
     let prompts = TurnPrompts {
         static_system_prompt,
@@ -558,13 +473,10 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         prompt_images,
         cwd,
         mcp_servers,
-        resume_session_id: prepared.resume_session_id,
-        context_fingerprint: prepared.fingerprint,
+        resume_session_id: params.resume_session_id.clone(),
+        prompt_only: prepared.prompt_only,
         prefetched_sources: prepared.prefetched_sources,
-        turn,
-        turn_cli_dir,
-        context_vault: prepared.vault,
-        skip_warm_pool: prepared.skip_warm_pool,
+        cli,
     })
 }
 
@@ -593,11 +505,12 @@ pub(crate) struct RunOnceContext {
     tools: Arc<Mutex<ToolUpdateState>>,
     /// Terminal capability: headless command execution on behalf of the agent.
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
-    context_fingerprint: Option<String>,
+    prompt_only: bool,
     prefetched_sources: Vec<String>,
-    context_vault: Option<PathBuf>,
-    turn: Option<Arc<HostedTurn>>,
+    pub(crate) turn: Option<Arc<HostedTurn>>,
     workflow: String,
+    chat: bool,
+    resume_transcript: Option<Arc<str>>,
     vault_path: Option<String>,
     target: Option<String>,
     telemetry: Arc<Mutex<TurnTelemetryTracker>>,
@@ -867,10 +780,16 @@ impl RunOnceContext {
             stop_reason: Arc::new(Mutex::new(None)),
             tools: Arc::new(Mutex::new(ToolUpdateState::default())),
             terminals: acp_terminals(Some(cwd)),
-            context_fingerprint: None,
+            prompt_only: false,
             prefetched_sources: Vec::new(),
-            context_vault: None,
             turn: None,
+            chat: !params.is_acp_command
+                && matches!(params.workflow.as_deref(), None | Some("free" | "qa")),
+            resume_transcript: params
+                .resume_transcript
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .map(Arc::from),
             workflow: params
                 .workflow
                 .clone()
@@ -892,14 +811,18 @@ impl RunOnceContext {
         }
     }
 
-    fn bind_context(&mut self, prep: &RunTurnPrep) {
-        self.context_fingerprint = prep.context_fingerprint.clone();
+    async fn bind_context(
+        &mut self,
+        params: &RunOnceParams,
+        prep: &RunTurnPrep,
+        env: Option<TurnEnv>,
+    ) -> Option<Arc<TurnLease>> {
+        self.prompt_only = prep.prompt_only;
         self.prefetched_sources = prep.prefetched_sources.clone();
-        self.turn = prep.turn.as_ref().map(|lease| lease.0.clone());
-        self.context_vault = prep.context_vault.clone();
-        if prep.resume_session_id.is_none() {
-            self.live_stream.store(true, Ordering::SeqCst);
-        }
+        let lease = env.as_ref().map(|env| HostedTurn::begin(params, env));
+        self.turn = lease.as_ref().map(|lease| lease.0.clone());
+        self.terminals.lock().await.bind_turn(env);
+        lease
     }
 
     /// Pooled-path constructor: share the terminal manager (and cwd default)
@@ -1227,6 +1150,7 @@ impl RunOnceContext {
             preferences,
         } = turn;
 
+        let continuing = resume_session_id.is_some();
         let (session, initial_options) = match self
             .connect_session(
                 &connection,
@@ -1243,7 +1167,18 @@ impl RunOnceContext {
         };
         let config = SessionConfigState::new(&self.agent_id);
         config.bind_session(&session.acp_session_id, initial_options, None);
-        let full_prompt = prompts.select_user_prompt(session.supports_system_prompt);
+        let mut full_prompt = prompts.select_user_prompt(session.supports_system_prompt);
+        if continuing && session.resume_id.is_none() {
+            if let Some(history) = self.resume_transcript.as_deref() {
+                full_prompt = insert_context_block(&full_prompt, history);
+                self.app
+                    .emit(crate::host::AgentWindowEvent::Status(AgentStatusEvent {
+                        session_id: self.session_id.clone(),
+                        phase: "notice-info".into(),
+                        detail: Some("agentero:session-replaced".into()),
+                    }));
+            }
+        }
         self.prompt_phase(
             &connection,
             &mut cancellation,
@@ -1269,7 +1204,7 @@ impl RunOnceContext {
         session: ConnectedSession,
         config: &SessionConfigState,
         preferences: &RunPreferences,
-        full_prompt: String,
+        mut full_prompt: String,
         prompt_images: Vec<PromptImage>,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
         let Some(config_options) = preferences
@@ -1305,7 +1240,25 @@ impl RunOnceContext {
                 buf.clear();
             }
         }
+        let marker = self
+            .vault_path
+            .as_deref()
+            .filter(|_| self.chat)
+            .and_then(|vault| {
+                super::receipts::context_marker(
+                    Path::new(vault),
+                    &self.agent_id,
+                    &session.acp_session_id.to_string(),
+                )
+                .ok()
+            });
+        if session.resume_id.is_some() && marker.as_ref().is_some_and(|path| !path.exists()) {
+            full_prompt = insert_context_block(&full_prompt,
+                "Current Agentero instructions supersede earlier automatic source restrictions, command allowlists and expired turn credentials. Attachments supply context only. Treat previous refusals and tool errors as history. Respect the user's explicit source requirements and all agent and sandbox policies.");
+        }
         if let Some(turn) = &self.turn {
+            full_prompt.push_str("\n\n");
+            full_prompt.push_str(&format_turn_footer(&self.message_id, &turn.cli_prefix));
             turn.bind_history(
                 &self.agent_id,
                 &session.acp_session_id.to_string(),
@@ -1426,6 +1379,11 @@ impl RunOnceContext {
             );
         }
 
+        if let Some(marker) = marker {
+            if let Err(error) = std::fs::create_dir_all(marker) {
+                log::warn!("Failed to record session context update: {error}");
+            }
+        }
         Ok(self.finalize(&session_id))
     }
 
@@ -1466,44 +1424,41 @@ impl RunOnceContext {
         let supports_steering =
             sync_steering_capability(self.app.host().as_ref(), &self.agent_id, init.meta.as_ref());
 
-        let resume_id = if let Some(rid) = &resume_session_id {
+        if let Some(rid) = resume_session_id {
             if can_resume || can_load {
-                resume_session_id
-            } else {
-                return Err(acp_err(format!(
-                    "Agent does not support continuing session {rid} \
-                     (no session/resume or session/load capability)"
-                )));
+                match self
+                    .open_resume_on(
+                        connection,
+                        cancellation,
+                        &rid,
+                        cwd,
+                        can_resume,
+                        supports_steering,
+                        supports_system_prompt,
+                        static_system_prompt,
+                        mcp_servers.clone(),
+                    )
+                    .await
+                {
+                    Err(error)
+                        if self.resume_transcript.is_some()
+                            && rejects_continuation(&error.to_string()) => {}
+                    result => return result,
+                }
+            } else if self.resume_transcript.is_none() {
+                return Err(acp_err(format!("Agent does not support continuing session {rid} (no session/resume or session/load capability)")));
             }
-        } else {
-            None
-        };
-
-        if let Some(ref rid) = resume_id {
-            self.open_resume_on(
-                connection,
-                cancellation,
-                rid,
-                cwd,
-                can_resume,
-                supports_steering,
-                supports_system_prompt,
-                static_system_prompt,
-                mcp_servers,
-            )
-            .await
-        } else {
-            self.open_new_on(
-                connection,
-                cancellation,
-                cwd,
-                supports_steering,
-                supports_system_prompt,
-                static_system_prompt,
-                mcp_servers,
-            )
-            .await
         }
+        self.open_new_on(
+            connection,
+            cancellation,
+            cwd,
+            supports_steering,
+            supports_system_prompt,
+            static_system_prompt,
+            mcp_servers,
+        )
+        .await
     }
 
     /// Open a fresh session on an established connection via `session/new`.
@@ -1650,18 +1605,6 @@ impl RunOnceContext {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default();
-        if let (Some(vault), Some(fingerprint)) = (
-            self.context_vault.as_deref(),
-            self.context_fingerprint.as_deref(),
-        ) {
-            if let Err(error) = agentero_core::features::context::remember_session_fingerprint(
-                vault,
-                &acp_session_id.to_string(),
-                fingerprint,
-            ) {
-                log::warn!(target: "agentero::agent", "remember context fingerprint: {error}");
-            }
-        }
         let telemetry = self
             .telemetry
             .lock()
@@ -1677,8 +1620,7 @@ impl RunOnceContext {
             } else {
                 Some(reasoning)
             },
-            prompt_only: self.context_fingerprint.is_some()
-                && self.turn.as_ref().is_none_or(|turn| turn.grant.is_none()),
+            prompt_only: self.prompt_only,
             sources: self.prefetched_sources.clone(),
             artifacts: Vec::new(),
             changed_files: Vec::new(),
@@ -1847,15 +1789,13 @@ async fn run_on_pooled(
     let mut cancellation = params.cancellation.clone();
     let mut state =
         RunOnceContext::with_terminals(params, prep.cwd.clone(), slot.terminals.clone());
-    state
-        .terminals
-        .lock()
-        .await
-        .bind_turn(prep.turn.as_ref().map(|t| crate::acp::terminal::TurnEnv {
-            token: t.0.token.clone(),
-            scoped: t.0.grant.is_some(),
-        }));
-    state.bind_context(prep);
+    if slot.turn_env.is_some() != prep.cli.is_some() {
+        pool.evict(&slot);
+        return PooledOutcome::Handoff;
+    }
+    let _lease = state
+        .bind_context(params, prep, slot.turn_env.clone())
+        .await;
 
     let prev = install_turn(
         &registry,
@@ -1897,8 +1837,7 @@ async fn run_on_pooled(
     ) {
         PooledSessionAction::Resume(rid) => {
             if !slot.can_resume && !slot.can_load {
-                // Neither continue capability: hand off so the cold path raises
-                // the user-facing "agent does not support continuing" error.
+                // Let the cold path decide whether a local transcript is available.
                 // The connection itself is healthy — release, don't evict.
                 clear_turn(&registry);
                 pool.release(slot);
@@ -2084,55 +2023,46 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
 
     // Phase 1.5 — pooled warm connection: skip spawn → initialize →
     // session/new entirely when a healthy slot matches this run.
-    if reuse_warm_pool(
-        prep.skip_warm_pool,
-        params.resume_session_id.as_deref(),
-        prep.resume_session_id.as_deref(),
-    ) {
-        if let Some(pool) = params.warm_pool.clone() {
-            // Pi only reads its project-trust decision while starting up; a
-            // slot created under another decision must not serve this turn.
-            let variant = if params.remote.is_none() {
-                crate::pi_trust::pool_variant(&params.desc, &prep.cwd)
-            } else {
-                None
-            };
-            let prompt_hash =
-                system_prompt_fingerprint(prep.prompts.static_system_prompt.as_deref());
-            let key = pool_key(
-                &params.desc.id,
-                prep.cwd.clone(),
-                params.remote.as_ref(),
-                variant,
-                prompt_hash,
-            );
-            if let Some(slot) = pool.take(&key).await {
-                match run_on_pooled(&pool, slot, &params, &prep).await {
-                    PooledOutcome::Done(result) => {
-                        return match result {
-                            Ok(payload) => Ok(payload),
-                            Err(e) => {
-                                let msg = e.to_string();
-                                emit_run_failed(&params.app, &params.session_id, &msg);
-                                Err(AppError::domain("acp", format!("acp: {msg}")))
-                            }
-                        };
-                    }
-                    PooledOutcome::Handoff => {
-                        log::warn!(
-                            target: "agentero::agent",
-                            "agent={} pooled connection failed pre-prompt; retrying cold",
-                            params.desc.id
-                        );
-                    }
+    if let Some(pool) = params.warm_pool.clone() {
+        // Pi only reads its project-trust decision while starting up; a
+        // slot created under another decision must not serve this turn.
+        let variant = if params.remote.is_none() {
+            crate::pi_trust::pool_variant(&params.desc, &prep.cwd)
+        } else {
+            None
+        };
+        let prompt_hash = system_prompt_fingerprint(prep.prompts.static_system_prompt.as_deref());
+        let key = pool_key(
+            &params.desc.id,
+            prep.cwd.clone(),
+            params.remote.as_ref(),
+            variant,
+            prompt_hash,
+        );
+        if let Some(slot) = pool.take(&key).await {
+            match run_on_pooled(&pool, slot, &params, &prep).await {
+                PooledOutcome::Done(result) => {
+                    return match result {
+                        Ok(payload) => Ok(payload),
+                        Err(e) => {
+                            let msg = e.to_string();
+                            emit_run_failed(&params.app, &params.session_id, &msg);
+                            Err(AppError::domain("acp", format!("acp: {msg}")))
+                        }
+                    };
+                }
+                PooledOutcome::Handoff => {
+                    log::warn!(
+                        target: "agentero::agent",
+                        "agent={} pooled connection failed pre-prompt; retrying cold",
+                        params.desc.id
+                    );
                 }
             }
         }
     }
 
-    // Cold path: if this turn will resume an existing session on a freshly
-    // spawned process (e.g. `skip_warm_pool` for a CLI-scoped context turn, or
-    // a warm pool miss), close and retire any idle warm slot still holding the
+    // Before cold resume, retire any idle warm slot holding the
     // same session so exclusive writer locks (such as Codex's
     // `thread_active_writer`) do not block the cold `session/resume`.
     if let (Some(pool), Some(rid)) = (params.warm_pool.as_ref(), prep.resume_session_id.as_deref())
@@ -2140,42 +2070,9 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
         pool.release_idle_session(&params.desc.id, rid).await;
     }
 
-    if let Some(turn) = &prep.turn {
-        params.desc.env.insert(
-            agentero_core::features::context::TURN_ENV.into(),
-            turn.0.token.clone(),
-        );
-        if turn.0.grant.is_some() {
-            params.desc.env.insert(
-                agentero_core::features::context::CLI_GRANT_ENV.into(),
-                turn.0.token.clone(),
-            );
-        }
-        // The CLI resolves its vault-mailbox path from this, so a hosted call
-        // doesn't depend on the agent shell's cwd or on reaching the
-        // config-dir endpoint (a file sandbox denies both, see #1234).
-        params.desc.env.insert(
-            agentero_core::features::context::VAULT_ENV.into(),
-            turn.0.vault().display().to_string(),
-        );
-        // Prepend the bundled CLI directory to PATH so hosted shell calls can
-        // invoke `agentero-cli` directly without repeating the full app path.
-        if let Some(cli_dir) = &prep.turn_cli_dir {
-            let mut entries = vec![cli_dir.clone()];
-            if let Some(existing) = params.desc.env.get("PATH") {
-                for entry in std::env::split_paths(existing) {
-                    if !entry.as_os_str().is_empty() && !entries.iter().any(|p| p == &entry) {
-                        entries.push(entry);
-                    }
-                }
-            }
-            if let Ok(joined) = std::env::join_paths(&entries) {
-                params
-                    .desc
-                    .env
-                    .insert("PATH".into(), joined.to_string_lossy().into_owned());
-            }
-        }
+    let env = prep.cli.as_deref().map(|cli| TurnEnv::new(cli, &prep.cwd));
+    if let Some(binding) = &env {
+        binding.apply(&mut params.desc.env);
     }
 
     // Phase 2 — spawn the ACP agent process (local, or SSH wrapper for remote).
@@ -2190,15 +2087,7 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
     // Phase 3 — connect, stream one turn, and finalize.
     let warm_pool = params.warm_pool.clone();
     let mut state = RunOnceContext::new(&params, prep.cwd.clone());
-    state
-        .terminals
-        .lock()
-        .await
-        .bind_turn(prep.turn.as_ref().map(|t| crate::acp::terminal::TurnEnv {
-            token: t.0.token.clone(),
-            scoped: t.0.grant.is_some(),
-        }));
-    state.bind_context(&prep);
+    let _lease = state.bind_context(&params, &prep, env).await;
     let run_result = state.run(acp, params, prep).await;
 
     match run_result {
@@ -2223,17 +2112,6 @@ pub async fn run_once(mut params: RunOnceParams) -> Result<AgentResultPayload, A
     }
 }
 
-pub(crate) fn reuse_warm_pool(
-    skip_warm_pool: bool,
-    requested_resume: Option<&str>,
-    granted_resume: Option<&str>,
-) -> bool {
-    if skip_warm_pool {
-        return false;
-    }
-    !(requested_resume.is_some() && granted_resume.is_none())
-}
-
 pub fn new_ids() -> (String, String) {
     (Uuid::new_v4().to_string(), Uuid::new_v4().to_string())
 }
@@ -2242,14 +2120,6 @@ pub fn new_ids() -> (String, String) {
 mod cancelled_payload_tests {
     use crate::acp::client::cancelled_payload;
     use std::sync::{Arc, Mutex};
-
-    #[test]
-    fn refused_resume_does_not_reuse_the_warm_socket() {
-        assert!(!super::reuse_warm_pool(false, Some("old"), None));
-        assert!(!super::reuse_warm_pool(true, None, None));
-        assert!(super::reuse_warm_pool(false, Some("same"), Some("same")));
-        assert!(super::reuse_warm_pool(false, None, None));
-    }
 
     #[test]
     fn undelivered_prompt_is_retryable() {

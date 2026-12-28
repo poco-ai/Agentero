@@ -1,15 +1,15 @@
 //! Versioned research sources shared by the CLI and MCP adapters.
-mod access;
 mod metadata;
+mod sources;
 pub use metadata::{paper_brief, paper_detail};
 mod read;
 mod relations;
 mod search;
 
-pub use access::{execute_scoped, scoped_operation, SCOPED_OPERATIONS};
 pub use read::read;
 pub use relations::{relations, relations_page};
 pub use search::{search, source_kind};
+pub use sources::returned_sources;
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers::{self, PaperRecord, PaperRefLookup};
@@ -126,7 +126,6 @@ fn existing(vault: &Path, rel: &str) -> Result<PathBuf> {
             e.into()
         }
     })?;
-    access::check_resolved(&root, rel, &path)?;
     let target = path.strip_prefix(root).map_err(|_| denied())?;
     validate_rel(&target.to_string_lossy())?;
     Ok(path)

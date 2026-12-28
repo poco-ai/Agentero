@@ -1,7 +1,7 @@
 //! Execute an acknowledged command in the desktop process that owns the workspace.
 use crate::error::{CliError, ExitCode};
 use crate::resolve::{resolve_vault, GlobalOpts};
-use agentero_core::features::context::{CLI_GRANT_ENV, TURN_ENV};
+use agentero_core::features::context::{TURN_ENV, VAULT_ENV};
 use agentero_core::features::open_request::desktop::{
     active_endpoint, private_dir, write_packet, WorkspaceReply, WorkspaceRequest,
 };
@@ -13,10 +13,23 @@ fn unavailable(message: &str) -> CliError {
     CliError::new("host_unavailable", message, ExitCode::Unavailable)
 }
 
-fn turn_token() -> Option<String> {
-    std::env::var(CLI_GRANT_ENV)
-        .or_else(|_| std::env::var(TURN_ENV))
-        .ok()
+/// A hosted invocation must never reach standalone discovery or execution.
+/// VAULT_ENV alone remains a supported standalone vault selector.
+pub fn check_binding(required: bool) -> Result<(), CliError> {
+    if !required && std::env::var_os(TURN_ENV).is_none() {
+        return Ok(());
+    }
+    if turn_token().is_none_or(|token| token.trim().is_empty()) {
+        return Err(unavailable("Missing desktop turn binding"));
+    }
+    if std::env::var(VAULT_ENV).map_or(true, |vault| vault.trim().is_empty()) {
+        return Err(unavailable("Missing desktop vault binding"));
+    }
+    Ok(())
+}
+
+pub fn turn_token() -> Option<String> {
+    std::env::var(TURN_ENV).ok()
 }
 
 /// A hosted turn drops requests into its vault's fixed mailbox, the only
@@ -35,7 +48,7 @@ pub fn validate_hosted_vault(globals: &GlobalOpts) -> Result<(), CliError> {
     let Some(flag) = globals.vault_flag.as_deref() else {
         return Ok(());
     };
-    let same = std::env::var(agentero_core::features::context::VAULT_ENV)
+    let same = std::env::var(VAULT_ENV)
         .ok()
         .map(|v| v.trim().to_owned())
         .filter(|v| !v.is_empty())
@@ -63,11 +76,17 @@ pub async fn run(route: &str, args: Value, globals: &GlobalOpts) -> Result<Value
         validate_hosted_vault(globals)?;
     }
     let mailbox = if token.is_some() {
-        turn_mailbox(globals)
+        Some(
+            turn_mailbox(globals)
+                .ok_or_else(|| unavailable("Desktop vault mailbox unavailable"))?,
+        )
     } else {
         None
     };
-    let vault = if matches!(route, "app open" | "app split") || globals.vault_flag.is_some() {
+    let vault = if token.is_some()
+        || matches!(route, "app open" | "app split")
+        || globals.vault_flag.is_some()
+    {
         Some(resolve_vault(globals)?)
     } else {
         None
@@ -111,18 +130,6 @@ fn paginate_views(
     Ok(result)
 }
 
-pub async fn run_granted(name: &str, args: Value, globals: &GlobalOpts) -> Result<Value, CliError> {
-    let token = std::env::var(CLI_GRANT_ENV).map_err(|_| {
-        CliError::new(
-            "scope_denied",
-            "missing turn handle",
-            ExitCode::NeedsConfirmation,
-        )
-    })?;
-    let mailbox = turn_mailbox(globals);
-    send(name, args, None, Some(token), globals, 0, mailbox).await
-}
-
 async fn send(
     route: &str,
     args: Value,
@@ -133,7 +140,8 @@ async fn send(
     mailbox: Option<PathBuf>,
 ) -> Result<Value, CliError> {
     // Cold desktop startup may load the PDF backend and restore a workspace.
-    let deadline = Instant::now() + Duration::from_secs(65 + wait);
+    let timeout = if token.is_some() { 365 } else { 65 };
+    let deadline = Instant::now() + Duration::from_secs(timeout + wait);
     let endpoint = match mailbox {
         Some(dir) => dir,
         None => {
@@ -148,20 +156,7 @@ async fn send(
                     endpoint = active_endpoint();
                 }
             }
-            endpoint.ok_or_else(|| {
-                // A hosted turn should have resolved its vault and used the
-                // in-vault mailbox; landing here means the vault was unknown
-                // (shell outside it, no AGENTERO_VAULT) and the config-dir
-                // endpoint is unreachable — typical of an agent file sandbox.
-                if token.is_some() {
-                    unavailable(
-                        "the desktop CLI endpoint is not reachable from this shell; \
-                         set AGENTERO_VAULT to the vault root so calls use the vault mailbox",
-                    )
-                } else {
-                    unavailable("open Agentero desktop and retry")
-                }
-            })?
+            endpoint.ok_or_else(|| unavailable("open Agentero desktop and retry"))?
         }
     };
     let dir = private_dir(Some(&endpoint), "request-")?;
@@ -203,9 +198,6 @@ async fn send(
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    // Name the mailbox: a hosted call that timed out in the config dir means the
-    // vault was not resolved (no AGENTERO_VAULT, cwd outside the vault), while a
-    // timeout under `<vault>/.agentero/ipc` means the desktop never polled it.
     Err(unavailable(&format!(
         "desktop did not acknowledge the command before the timeout (mailbox: {})",
         dir.path().display()

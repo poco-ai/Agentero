@@ -81,6 +81,17 @@ pub struct OpSpec {
     pub examples: Vec<String>,
 }
 
+impl OpSpec {
+    /// These operations create or require a different Vault, or start a server
+    /// whose lifetime and client permissions are independent of a desktop turn.
+    pub fn requires_standalone_cli(&self) -> bool {
+        matches!(
+            self.id.as_str(),
+            "vault.create" | "paper.copy" | "mcp.serve"
+        )
+    }
+}
+
 fn catalog() -> &'static [OpSpec] {
     static OPS: OnceLock<Vec<OpSpec>> = OnceLock::new();
     OPS.get_or_init(catalog::build).as_slice()

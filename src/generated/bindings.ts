@@ -3838,9 +3838,6 @@ export type ContextAnchor_Serialize = {
 	annotation?: number,
 };
 
-/**  First phase is read-only. Write tools are not part of this grant. */
-export type ContextMode = "read_only";
-
 /**  What the host knows before it resolves a turn. */
 export type ContextRequest = ContextRequest_Serialize | ContextRequest_Deserialize;
 
@@ -3849,7 +3846,6 @@ export type ContextRequest_Deserialize = {
 	surface: ContextSurface,
 	question?: string,
 	anchors?: ContextAnchor_Deserialize[],
-	mode?: ContextMode,
 };
 
 /**  What the host knows before it resolves a turn. */
@@ -3857,7 +3853,6 @@ export type ContextRequest_Serialize = {
 	surface: ContextSurface,
 	question: string,
 	anchors: ContextAnchor_Serialize[],
-	mode: ContextMode,
 };
 
 /**  Where the turn started. Quick Chat and the sidebar share one resolver. */
@@ -8043,9 +8038,8 @@ export type RunOnceRequest_Deserialize = {
 	 */
 	context?: ContextRequest_Deserialize | null,
 	/**
-	 *  Earlier on-screen turns. The host inserts them only when the context
-	 *  fingerprint refuses to resume `session_id`. Omit when the prompt already
-	 *  contains that transcript.
+	 *  Earlier turns for providers that cannot continue the original session.
+	 *  Omit when the prompt already contains the transcript.
 	 */
 	resumeTranscript?: string | null,
 };
@@ -8113,9 +8107,8 @@ export type RunOnceRequest_Serialize = {
 	 */
 	context?: ContextRequest_Serialize,
 	/**
-	 *  Earlier on-screen turns. The host inserts them only when the context
-	 *  fingerprint refuses to resume `session_id`. Omit when the prompt already
-	 *  contains that transcript.
+	 *  Earlier turns for providers that cannot continue the original session.
+	 *  Omit when the prompt already contains the transcript.
 	 */
 	resumeTranscript?: string,
 };

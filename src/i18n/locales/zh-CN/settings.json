@@ -616,6 +616,7 @@
 			"desktopBundledTitle": "使用桌面应用自带的 CLI（{{path}}）。PATH 上装有同名 CLI 时优先用 PATH 的。"
 		},
 		"permission": {
+			"description": "控制 Agent 的审批请求和桌面托管 CLI 的写入。附件不限制检索范围，Agent 自身的沙箱规则仍然有效。",
 			"label": "权限模式",
 			"restricted": {
 				"label": "受限（默认）"

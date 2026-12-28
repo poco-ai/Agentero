@@ -1,31 +1,34 @@
 ---
 name: agentero-cli
-version: 29
-description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注与笔记。桌面已提供的首条读取命令可直接执行。
+version: 32
+description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注与笔记。
 ---
 
 # Agentero CLI
 
 ## Paper evidence
 
-Follow the current turn's capabilities. Env and CLI are pre-loaded in hosted turns (JSON output is automatic; pass `--text` for plain text). In isolated shells keep the supplied executable and environment bindings. Never add a different `--vault` to a bound call. If expansion is unavailable, answer from supplied evidence and name the gaps. If the selection suffices, answer immediately.
+Attachments provide context. Follow the user's source requirements and the agent's own permissions. Read local Markdown and TeX directly with native tools. Use the CLI for catalog queries, online literature search, PDF pages and regions, versioned citations and authorized writes.
 
-Append these arguments to the turn executable. Replace `<paper>` with the authorized paper folder and `<cite_or_ref>` with a same-turn `read_ref` (e.g. `hit:1`) or an unchanged `agentero://cite/` URI.
+In desktop chat, always use the supplied command prefix, including `--hosted`. The host selects the Vault and handles approvals. Never copy credentials or override the Vault. If the binding is unavailable, report the gap and stop using the CLI.
+
+Start with `-h`, then `paper -h` or `paper regions -h`. Use `--help` for options and JSON fields. Append these examples to the supplied prefix, replacing `<paper>` with the paper folder.
 
 ```text
-read "<paper>" --json
-read "<paper>" --section "Method" --section "Experiments" --max-chars 6000 --json
-search "batch size" --in "<paper>" --kind body --limit 5 --json
-read "<cite_or_ref>" --json
-read "<paper>" --page 2-3,8 --json
-paper relations "<paper>" --direction cited-by --json
+read "<paper>"
+read "<paper>" --section "Method" --section "Experiments" --max-chars 6000
+read "<paper>" --page 2-3,8
+paper regions "<paper>" --kind figure
+paper relations "<paper>" --direction cited-by
+paper get "<paper>" --json --fields path,state,revision
 ```
 
-- Use returned `coverage` (including `notes`, `page_count`) and `outline`. Abstract-only evidence supports a limited summary. `--section` accepts exact titles, unique prefixes, and multiple repeated flags in one call. A `section_start` locates the heading only.
-- When supported and granted, use `paper regions "<paper>" --kind figure|table|algorithm|formula|paragraph --page 8 --json`, then verify the region's `read_ref` or `cite`. For figures, tables, algorithms, and numbered formulas, `paper regions` automatically backfills missing PNG crops under `{paper}/images/{figures,tables,algorithms,formulas}/<id>.png` and returns the Vault-relative `image` path plus full `caption`.
-- When embedding paper visuals in Markdown notes, prefer the verified `image` path returned by `paper regions` (already PNG with merged subpanels and captions), then raster/SVG files in `source/figures/` if layout analysis has not been run, and finally fall back to `paper render "<paper>" --page <n> [--box x,y,w,h] [--padding 0.01] --output <path>` (or `--region <id>` for a fresh crop). For cross-paper notes (e.g. `notes/survey.md`), copy selected images into `{mdDir}/assets/` and link relatively (`./assets/...`), keeping source paper, figure/table number, and page provenance. For LaTeX manuscripts (`thesis/`), keep original vector files from `source/`.
-- For stale citations, repeat the original search. Use the same arguments and returned cursor to continue. Stop at zero remaining or `budget_exhausted`. On scope errors stay within `details.allowed_commands`. Use `help <cmd> --json` for compact leaf/group discovery (`--full` for the full tree) and `--fields a,b,c` to trim large lists.
-- Use local `search` for evidence. `paper search` goes online.
+- Use the default text for reading. Inspect available assets and sections before claiming full coverage. A heading page locates the heading only. For structured results use `--json --fields text,truncated,next_cursor` on reads or `--json --fields region,page,title,image` on regions.
+- For precise local matches use `search "batch size" --in "<paper>" --kind body --limit 5`. Verify a returned reference with `read hit:1` in the same turn. For durable citations request JSON and keep the full `agentero://cite/` URI. For an expired reference repeat the lookup. For pagination, keep the original options and replace or add `--cursor`. Use `paper search` for online literature.
+- Use the image path from `paper regions` directly. Layout analysis is required and missing PNGs may be generated. For a full caption request `--json --fields region,page,caption,image`. If a new crop is needed, run `paper render "<paper>" --region figure-1 --output notes/assets/figure-1.png` with the actual region ID and a new destination. Without a layout use `--page 3 --box 0.08,0.12,0.84,0.36` in place of `--region`. Avoid inline Base64 in chat.
+- Link images relative to the Markdown file. For cross-paper notes copy selected images into the note's assets folder and keep the paper, figure number and page. For LaTeX keep original vectors from `source/`.
+
+In desktop chat, append `app present outputs/comparison.md` to the supplied prefix to publish an existing file to this turn.
 
 ## Independent use
 
@@ -33,16 +36,16 @@ Standalone commands resolve the Vault from `--vault`, `AGENTERO_VAULT` or the cu
 
 Before writing Markdown notes, follow [the Vault note syntax reference](note-syntax.md).
 
-## Change an object
+## Standalone write examples
 
 ```sh
 agentero paper import id 1706.03762 --json
-agentero paper get papers/atlas --json
-agentero read papers/atlas --part notes --json
+agentero paper get papers/atlas --json --fields path,state,revision
+agentero read papers/atlas --part notes --json --fields source,revision
 agentero paper note append papers/atlas --content "- Key takeaway" --request-id note-atlas-1 --json
 agentero file remove drafts/obsolete.md --dry-run --json
 ```
 
-Write commands accept either `--input FILE` (`-` for stdin) or inline `--content TEXT` / `--json-input JSON`. Use `--dry-run` to preview destructive changes before applying. For a replacement, pass `--if-revision` from the prior read. Keep the same `--request-id` when retrying an append after a lost response. Result JSON goes to stdout, diagnostics to stderr. Check the exit status before using a result.
+Write commands accept either `--input FILE` (`-` for stdin) or inline `--content TEXT` / `--json-input JSON`. Use `--dry-run` to preview destructive changes before applying. For `paper update` previews include `preview` when selecting fields. For a replacement, pass `--if-revision` from the prior read. Keep the same `--request-id` when retrying an append after a lost response. Result JSON goes to stdout, diagnostics to stderr. Check the exit status before using a result.
 
-Inside the desktop chat, `agentero app present outputs/comparison.md` publishes an existing file to the current turn. External MCP clients can discover their available operations via `tools/list`; the local CLI works independently.
+External MCP clients can discover their available operations via `tools/list`; the local CLI works independently.

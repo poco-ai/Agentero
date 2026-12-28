@@ -1,13 +1,12 @@
-//! Regression cases from the scoped context tools, exercised through the live CLI evidence service.
-use super::*;
+//! Regression cases for research evidence and returned citations.
 use crate::features::{
-    evidence::{execute_scoped, resolve_citation},
+    evidence::{self, resolve_citation},
     paper::catalog::papers::{self, PaperRecord},
 };
 use serde_json::{json, Value};
 use std::fs;
 
-fn vault_with_paper() -> (tempfile::TempDir, ContextGrant, PaperRecord) {
+fn vault_with_paper() -> (tempfile::TempDir, PaperRecord) {
     let dir = tempfile::tempdir().unwrap();
     let paper_dir = dir.path().join("papers/attention");
     fs::create_dir_all(paper_dir.join("source")).unwrap();
@@ -84,49 +83,39 @@ fn vault_with_paper() -> (tempfile::TempDir, ContextGrant, PaperRecord) {
     record.authors = vec!["Vaswani".into()];
     record.year = Some(2017);
     let stored = papers::upsert_paper(dir.path(), &record).unwrap();
-    let grant = ContextGrant {
-        schema_version: GRANT_SCHEMA_VERSION,
-        session_id: "s".into(),
-        vault_path: dir.path().display().to_string(),
-        fingerprint: "fp".into(),
-        allowed: vec![AllowedSource {
-            kind: AllowedSourceKind::Paper,
-            path: "papers/attention".into(),
-            paper_id: Some("attention".into()),
-            title: Some(stored.title.clone()),
-        }],
-        budget: ContextBudget::default(),
-        mode: ContextMode::ReadOnly,
+    (dir, stored)
+}
+
+fn execute(
+    vault: &std::path::Path,
+    name: &str,
+    args: Value,
+) -> Result<(Value, Vec<String>), crate::error::AppError> {
+    let value = match name {
+        "evidence_read" => evidence::read(vault, serde_json::from_value(args)?, true)?,
+        "evidence_search" => evidence::search(vault, serde_json::from_value(args)?)?,
+        "paper_relations" => evidence::relations_page(
+            vault,
+            args["paper"].as_str().unwrap(),
+            args["direction"].as_str().unwrap_or("references"),
+            false,
+            50,
+            None,
+        )?,
+        _ => unreachable!(),
     };
-
-    (dir, grant, stored)
+    let sources = evidence::returned_sources(vault, name, &value)?;
+    Ok((value, sources))
 }
-
-fn grant_at(dir: &std::path::Path, rel: &str, kind: AllowedSourceKind) -> ContextGrant {
-    ContextGrant {
-        schema_version: GRANT_SCHEMA_VERSION,
-        session_id: "s".into(),
-        vault_path: dir.display().to_string(),
-        fingerprint: "fp".into(),
-        allowed: vec![AllowedSource {
-            kind,
-            path: rel.into(),
-            paper_id: None,
-            title: None,
-        }],
-        budget: ContextBudget::default(),
-        mode: ContextMode::ReadOnly,
-    }
-}
-fn read(grant: &ContextGrant, args: Value) -> Value {
-    execute_scoped(grant, "evidence_read", args).unwrap().0
+fn read(vault: &std::path::Path, args: Value) -> Value {
+    execute(vault, "evidence_read", args).unwrap().0
 }
 
 #[test]
 fn search_returns_a_card_not_the_note_body() {
-    let (dir, grant, _) = vault_with_paper();
-    let (out, uris) = execute_scoped(
-        &grant,
+    let (dir, _) = vault_with_paper();
+    let (out, uris) = execute(
+        dir.path(),
         "evidence_search",
         json!({"query":"scaled-dot-product","limit":3}),
     )
@@ -149,18 +138,18 @@ fn search_returns_a_card_not_the_note_body() {
 }
 #[test]
 fn tex_full_section_and_search_supersede_old_ocr() {
-    let (dir, grant, paper) = vault_with_paper();
+    let (dir, paper) = vault_with_paper();
     let source = dir.path().join(&paper.path).join("source");
     fs::write(source.join("main.tex"),r"\documentclass{article}\begin{document}\section{Introduction}\input{intro}\section{Method}\input{method}\end{document}").unwrap();
     fs::write(source.join("intro.tex"), "TEX-INTRO-SENTINEL").unwrap();
     fs::write(source.join("method.tex"), "TEX-METHOD-SENTINEL $x^2$.").unwrap();
-    let full = read(&grant, json!({"source":paper.path,"part":"body"}))["text"]
+    let full = read(dir.path(), json!({"source":paper.path,"part":"body"}))["text"]
         .as_str()
         .unwrap()
         .to_owned();
     assert!(full.contains("TEX-METHOD-SENTINEL") && !full.contains("FULL-BODY-SENTINEL"));
     let section = read(
-        &grant,
+        dir.path(),
         json!({"source":paper.path,"section":"Introduction"}),
     );
     assert!(section["text"]
@@ -171,8 +160,8 @@ fn tex_full_section_and_search_supersede_old_ocr() {
         .as_str()
         .unwrap()
         .contains("TEX-METHOD-SENTINEL"));
-    assert!(!execute_scoped(
-        &grant,
+    assert!(!execute(
+        dir.path(),
         "evidence_search",
         json!({"query":"TEX-METHOD-SENTINEL"}),
     )
@@ -183,7 +172,7 @@ fn tex_full_section_and_search_supersede_old_ocr() {
         .is_empty());
 }
 #[test]
-fn directory_grant_searches_notes_and_lists_names() {
+fn directory_searches_notes_and_lists_names() {
     let dir = tempfile::tempdir().unwrap();
     let _ = papers::list_all(dir.path()).unwrap();
     fs::create_dir_all(dir.path().join("notes")).unwrap();
@@ -192,20 +181,19 @@ fn directory_grant_searches_notes_and_lists_names() {
         "the token is directory-needle",
     )
     .unwrap();
-    let grant = grant_at(dir.path(), "notes", AllowedSourceKind::Directory);
-    let found = execute_scoped(
-        &grant,
+    let found = execute(
+        dir.path(),
         "evidence_search",
         json!({"query":"directory-needle"}),
     )
     .unwrap()
     .0;
     assert_eq!(found["items"][0]["source"], "notes/idea.md");
-    let listed = read(&grant, json!({"source":"notes"}));
+    let listed = read(dir.path(), json!({"source":"notes"}));
     assert_eq!(listed["entries"][0]["name"], "idea.md");
     assert!(!listed.to_string().contains("directory-needle"));
     assert!(read(
-        &grant,
+        dir.path(),
         json!({"source":"notes/idea.md","quote":"directory-needle"})
     )["text"]
         .as_str()
@@ -220,9 +208,8 @@ fn excerpt_finds_a_quote_past_the_full_text_cap() {
         format!("{} LATE-QUOTE-MARKER", "x".repeat(20_000)),
     )
     .unwrap();
-    let grant = grant_at(dir.path(), "long.md", AllowedSourceKind::File);
     let out = read(
-        &grant,
+        dir.path(),
         json!({"source":"long.md","quote":"LATE-QUOTE-MARKER"}),
     );
     let text = out["text"].as_str().unwrap();
@@ -236,15 +223,14 @@ fn capped_read_stops_at_max_bytes() {
         format!("{}TAIL-MARKER", "a".repeat(512 * 1024)),
     )
     .unwrap();
-    let grant = grant_at(dir.path(), "big.txt", AllowedSourceKind::File);
-    let out = read(&grant, json!({"source":"big.txt","max_chars":1000}));
+    let out = read(dir.path(), json!({"source":"big.txt","max_chars":1000}));
     assert_eq!(out["text"], "a".repeat(1000));
     assert!(out["next_cursor"].is_string());
 }
 #[test]
-fn read_defaults_to_metadata_and_refuses_other_papers() {
-    let (dir, grant, paper) = vault_with_paper();
-    let meta = read(&grant, json!({"source":paper.path}));
+fn read_defaults_to_metadata_and_can_open_other_sources() {
+    let (dir, paper) = vault_with_paper();
+    let meta = read(dir.path(), json!({"source":paper.path}));
     assert!(meta["text"]
         .as_str()
         .unwrap()
@@ -252,19 +238,23 @@ fn read_defaults_to_metadata_and_refuses_other_papers() {
     assert!(meta["text"].as_str().unwrap().contains("Vaswani"));
     assert!(!meta.to_string().contains("FULL-BODY-SENTINEL"));
     fs::create_dir_all(dir.path().join("papers/other")).unwrap();
-    assert!(execute_scoped(&grant, "evidence_read", json!({"source":"papers/other"})).is_err());
+    fs::write(dir.path().join("papers/other/NOTES.md"), "cross-paper").unwrap();
+    assert_eq!(
+        read(dir.path(), json!({"source":"papers/other/NOTES.md"}))["text"],
+        "cross-paper"
+    );
 }
 #[test]
 fn read_opens_section_and_page_without_dumping_the_paper() {
-    let (dir, grant, paper) = vault_with_paper();
+    let (dir, paper) = vault_with_paper();
     let section = read(
-        &grant,
+        dir.path(),
         json!({"source":paper.path,"section":"2.1 Model Architecture"}),
     );
     assert!(section["text"].as_str().unwrap().contains("encoder stack"));
     assert!(!section["text"].as_str().unwrap().contains("3 Experiments"));
-    let (page, uris) = execute_scoped(
-        &grant,
+    let (page, uris) = execute(
+        dir.path(),
         "evidence_read",
         json!({"source":paper.path,"pages":[3]}),
     )
@@ -278,16 +268,16 @@ fn read_opens_section_and_page_without_dumping_the_paper() {
 }
 #[test]
 fn relations_use_the_sidecar_and_citing_cache() {
-    let (dir, grant, paper) = vault_with_paper();
+    let (dir, paper) = vault_with_paper();
     fs::create_dir_all(dir.path().join("papers/other")).unwrap();
-    let refs = execute_scoped(&grant, "paper_relations", json!({"paper":paper.path}))
+    let refs = execute(dir.path(), "paper_relations", json!({"paper":paper.path}))
         .unwrap()
         .0;
     assert!(refs.to_string().contains("Attention Is All You Need"));
     assert!(refs.to_string().contains("No Locator"));
-    assert!(refs["items"][0]["paper"].is_null());
-    let cited = execute_scoped(
-        &grant,
+    assert_eq!(refs["items"][0]["paper"], "papers/other");
+    let cited = execute(
+        dir.path(),
         "paper_relations",
         json!({"paper":paper.path,"direction":"cited-by"}),
     )
@@ -299,20 +289,14 @@ fn relations_use_the_sidecar_and_citing_cache() {
 }
 #[test]
 fn cited_by_uses_a_catalog_match_instead_of_the_seed() {
-    let (dir, mut grant, paper) = vault_with_paper();
+    let (dir, paper) = vault_with_paper();
     fs::create_dir_all(dir.path().join("papers/follow")).unwrap();
     let mut follow =
         PaperRecord::local_pdf("follow".into(), "A Follow-up".into()).at_path("papers/follow");
     follow.doi = Some("10.9/follow".into());
     papers::upsert_paper(dir.path(), &follow).unwrap();
-    grant.allowed.push(AllowedSource {
-        kind: AllowedSourceKind::Paper,
-        path: follow.path.clone(),
-        paper_id: None,
-        title: None,
-    });
-    let (cited, sources) = execute_scoped(
-        &grant,
+    let (cited, sources) = execute(
+        dir.path(),
         "paper_relations",
         json!({"paper":paper.path,"direction":"cited-by"}),
     )

@@ -14,8 +14,7 @@ pub struct StaticCliContext<'a> {
     pub vault_path: &'a Path,
 }
 
-/// Delimiters for the compact per-turn dynamic footer sent on the ACP
-/// `systemPrompt` path (`AGENTERO_TURN` / `AGENTERO_GRANT` + receipt ID).
+/// Delimiters for the receipt and hosted CLI instruction on both ACP prompt paths.
 pub const TURN_TAG_OPEN: &str = "<agentero_turn>";
 pub const TURN_TAG_CLOSE: &str = "</agentero_turn>";
 pub const TURN_RECEIPT_KEY: &str = "receipt=";
@@ -95,14 +94,9 @@ pub fn build_static_system_prompt(
     );
 
     if let Some(cli) = cli {
-        let vault_env = agentero_core::features::context::VAULT_ENV;
-        let turn_env = agentero_core::features::context::TURN_ENV;
-        let grant_env = agentero_core::features::context::CLI_GRANT_ENV;
         system.push_str(&format!(
-            "\n\nAgentero CLI: `{}`. When invoking it from an isolated shell, keep `{vault_env}` set to `{}` \
-             and keep the per-turn `{turn_env}` or `{grant_env}` value from `{TURN_TAG_OPEN}...{TURN_TAG_CLOSE}` set. \
-             After writing a requested deliverable under this vault, call `app present FILE`. Keep turn handles private.",
-            cli.cli_exe.display(),
+            "\n\nUse `{}` for every Agentero command. The host binds AGENTERO_VAULT to `{}`. Use native tools for ordinary files. Use the CLI for paper metadata, PDF locations, annotations and citations. Start with `-h`. Use `--help` for options, `--json --fields` for specific data and `--output` for images. Deliver requested files with `app present FILE`.",
+            agentero_core::features::context::hosted_cli_prefix(cli.cli_exe),
             cli.vault_path.display(),
         ));
     }
@@ -129,9 +123,9 @@ pub fn acp_system_prompt(static_prompt: Option<&str>) -> Option<SystemPrompt> {
     Some(SystemPrompt::new(vec![ContentBlock::from(text)]).mode(SystemPromptMode::Append))
 }
 
-/// Format the ultra-concise per-turn dynamic footer for the ACP `systemPrompt` path.
-pub fn format_turn_footer(env_name: &str, token: &str, receipt_id: &str) -> String {
-    format!("{TURN_TAG_OPEN}{env_name}={token} {TURN_RECEIPT_KEY}{receipt_id}{TURN_TAG_CLOSE}")
+/// Repeat the prefix on resumed sessions and providers without a system prompt.
+pub fn format_turn_footer(receipt_id: &str, cli_prefix: &str) -> String {
+    format!("{TURN_TAG_OPEN}{TURN_RECEIPT_KEY}{receipt_id} Prefix every Agentero command with `{cli_prefix}`, including skill examples and `app present FILE`. Prefer default text for reading. If the binding is unavailable, report it and stop using the CLI.{TURN_TAG_CLOSE}")
 }
 
 /// Build the per-turn `user` prompt when static session instructions are
@@ -274,7 +268,7 @@ fn strip_environment_context_blocks(text: &str) -> String {
 }
 
 /// Strip `<agentero_turn>...</agentero_turn>` footer tags injected on the ACP
-/// `systemPrompt` path so chat UI never displays host turn leases or receipt IDs.
+/// ACP system prompt path (receipt ID and CLI location).
 fn strip_agentero_turn_blocks(text: &str) -> String {
     strip_tagged_blocks(text, TURN_TAG_OPEN, TURN_TAG_CLOSE)
 }
@@ -783,7 +777,7 @@ hello world"#;
         assert!(static_text.contains("Simplified Chinese"));
         assert!(static_text.contains("Prefer concise bullet points."));
         assert!(static_text.contains(UI_BLOCKS_GUIDANCE.trim()));
-        assert!(static_text.contains("/opt/agentero-cli"));
+        assert!(static_text.contains("agentero-cli --hosted"));
         assert!(static_text.contains("AGENTERO_VAULT"));
         assert!(static_text.contains("/vault"));
 
@@ -863,7 +857,7 @@ hello world"#;
     #[test]
     fn slim_user_prompt_is_prefix_free_for_plain_turns_and_strips_cleanly() {
         let receipt = Uuid::new_v4();
-        let footer = format_turn_footer("AGENTERO_TURN", "tok-123", &receipt.to_string());
+        let footer = format_turn_footer(&receipt.to_string(), "agentero-cli --hosted");
         let slim =
             build_slim_user_prompt("Summarize this paper", None, "", None, "", Some(&footer));
 
@@ -882,7 +876,7 @@ hello world"#;
     #[test]
     fn slim_user_prompt_keeps_context_block_above_user_request_marker() {
         let receipt = Uuid::new_v4();
-        let footer = format_turn_footer("AGENTERO_GRANT", "tok-456", &receipt.to_string());
+        let footer = format_turn_footer(&receipt.to_string(), "agentero-cli --hosted");
         let slim = build_slim_user_prompt(
             "Explain [Annotation 1]",
             Some("papers/1706.03762"),
@@ -905,7 +899,7 @@ hello world"#;
     #[test]
     fn slim_user_prompt_handles_footer_only_and_skill_tail_without_marker() {
         let receipt = Uuid::new_v4();
-        let footer = format_turn_footer("AGENTERO_TURN", "tok-789", &receipt.to_string());
+        let footer = format_turn_footer(&receipt.to_string(), "agentero-cli --hosted");
         let footer_only = build_slim_user_prompt("", None, "", None, "", Some(&footer));
         assert_eq!(footer_only, footer);
         assert_eq!(strip_prompt_envelope_for_display(&footer_only), "");
@@ -928,7 +922,7 @@ hello world"#;
     #[test]
     fn strip_removes_structured_agentero_skill_blocks_and_preserves_user_request() {
         let receipt = Uuid::new_v4();
-        let footer = format_turn_footer("AGENTERO_TURN", "tok-abc", &receipt.to_string());
+        let footer = format_turn_footer(&receipt.to_string(), "agentero-cli --hosted");
         let skill_blocks = "\n\n\
 <agentero_skill id=\"paper-reader\" path=\".agents/skills/paper-reader/SKILL.md\" base_dir=\".agents/skills/paper-reader\">\n\
 If these instructions reference relative files (such as `references/`, `scripts/`, or `assets/`), read them on demand relative to `.agents/skills/paper-reader`.\n\n\

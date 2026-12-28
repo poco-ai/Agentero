@@ -82,11 +82,6 @@ impl CliError {
         Self::with_details(code, message, details, exit)
     }
 
-    pub fn with_next(mut self, command: &str) -> Self {
-        self.details["next"] = json!({"argv":["help",command,"--json"]});
-        self
-    }
-
     pub fn exit_code(&self) -> ExitCode {
         self.exit
     }

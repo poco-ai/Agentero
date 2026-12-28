@@ -468,7 +468,11 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 									: ev.phase === "notice-warning"
 										? notifyWarning
 										: notifyInfo;
-							show(ev.detail);
+							show(
+								ev.detail === "agentero:session-replaced"
+									? i18n.t("agent:sessionReplaced")
+									: ev.detail,
+							);
 						}
 						continue;
 					}

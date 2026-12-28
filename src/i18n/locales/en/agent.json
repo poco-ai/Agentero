@@ -5,7 +5,8 @@
 		"toSide": "Move chat to right sidebar",
 		"toBottom": "Move chat to bottom"
 	},
-	"promptOnlySources": "This Agent only uses the sources attached to your message — it can't look up more on its own.",
+	"sessionReplaced": "The agent could not resume its previous session. A new session is using this conversation’s history.",
+	"promptOnlySources": "Agentero CLI is unavailable for this turn. Available context is included in the message.",
 	"acpStatus": {
 		"ready": "ACP ready",
 		"failed": "Probe failed",

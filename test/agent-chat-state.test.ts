@@ -21,12 +21,12 @@ import {
 	isStaleDshOfficialPref,
 	mergeModelChoices,
 	parseAskUserQuestions,
+	planTranscript,
 	providerSessionIdForHistoryLoad,
 	questionsFromAskUserDtos,
 	questionsFromElicitationFields,
 	resolveSelected,
 	sanitizeDshCachedCatalog,
-	shouldAttachLocalTranscript,
 	shouldDeferSessionEvent,
 	upsertChatSessionTurn,
 	upsertPlanPart,
@@ -1138,32 +1138,22 @@ describe("buildLocalTranscriptPrompt", () => {
 	});
 });
 
-describe("shouldAttachLocalTranscript", () => {
-	it("attaches when the provider session cannot be resumed", () => {
-		expect(
-			shouldAttachLocalTranscript({
-				resumeAllowed: false,
-				historyStatus: "completed",
-			}),
-		).toBe(true);
+describe("planTranscript", () => {
+	it("includes prior history once when no session can resume", () => {
+		expect(planTranscript("continue", "earlier", false)).toEqual({
+			prompt: "earlier\n\nUser request:\ncontinue",
+		});
 	});
 
-	it("attaches after a failed turn so a dead connection does not drop the chat", () => {
-		expect(
-			shouldAttachLocalTranscript({
-				resumeAllowed: true,
-				historyStatus: "failed",
-			}),
-		).toBe(true);
+	it("holds history for fallback on every native resume, including retries", () => {
+		expect(planTranscript("retry", "earlier", true)).toEqual({
+			prompt: "retry",
+			resumeTranscript: "earlier",
+		});
 	});
 
-	it("omits the transcript on a healthy resume", () => {
-		expect(
-			shouldAttachLocalTranscript({
-				resumeAllowed: true,
-				historyStatus: "completed",
-			}),
-		).toBe(false);
+	it("leaves a first message alone", () => {
+		expect(planTranscript("hello", "", false)).toEqual({ prompt: "hello" });
 	});
 });
 

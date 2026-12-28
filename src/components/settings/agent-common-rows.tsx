@@ -340,7 +340,11 @@ export function AgentCommonRows({
 
 	return (
 		<>
-			<SettingsRow label={t("agent.permission.label")} htmlFor={permId}>
+			<SettingsRow
+				label={t("agent.permission.label")}
+				description={t("agent.permission.description")}
+				htmlFor={permId}
+			>
 				<Select
 					value={settings.agentPermissionMode}
 					onValueChange={(v) =>

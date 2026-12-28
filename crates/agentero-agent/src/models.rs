@@ -475,9 +475,8 @@ pub struct RunOnceRequest {
     /// Omit when the turn has no vault anchor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<agentero_core::features::context::ContextRequest>,
-    /// Earlier on-screen turns. The host inserts them only when the context
-    /// fingerprint refuses to resume `session_id`. Omit when the prompt already
-    /// contains that transcript.
+    /// Earlier turns for providers that cannot continue the original session.
+    /// Omit when the prompt already contains the transcript.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_transcript: Option<String>,
 }

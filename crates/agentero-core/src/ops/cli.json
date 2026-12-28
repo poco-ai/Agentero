@@ -18,13 +18,13 @@
 			{
 				"name": "text",
 				"kind": "bool",
-				"help": "输出人类可读文本（覆盖托管会话与环境变量的自动 JSON）",
-				"help_en": "Emit human-readable text (overrides hosted/env JSON defaults)"
+				"help": "输出可读文本，覆盖默认格式",
+				"help_en": "Use text even when JSON is the default"
 			},
 			{
 				"name": "fields",
 				"help": "仅保留指定的输出字段（逗号分隔），例如 id,path,title",
-				"help_en": "Comma-separated fields to keep in JSON output"
+				"help_en": "Select JSON fields by name, separated by commas"
 			},
 			{
 				"name": "no-input",
@@ -1280,7 +1280,7 @@
 					"decode": "omit"
 				},
 				"help": "可选：将 PNG 写入指定本地路径（同时从输出 JSON 省略 data_base64）",
-				"help_en": "Optional local path to write the PNG (omits data_base64 from JSON)"
+				"help_en": "Save the PNG to a file. Use --json without --output for inline data"
 			}
 		],
 		"about_en": "Render a PDF page or normalized region to PNG",

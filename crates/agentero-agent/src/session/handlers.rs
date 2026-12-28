@@ -263,14 +263,17 @@ macro_rules! agentero_turn_builder {
                     async move |request: agent_client_protocol::v1::schema::RequestPermissionRequest, responder, _cx| {
                         let response = match $crate::session::handlers::snapshot_turn(&registry) {
                             Some(turn) => {
-                                $crate::session::handlers::decide_permission(
+                                let decision=$crate::session::handlers::decide_permission(
                                     &turn.ctx.app,
                                     &turn.ctx.session_id,
                                     &turn.permission_policy,
                                     &turn.permission_gate,
                                     &request,
-                                )
-                                .await
+                                ).await;
+                                if let Some(hosted)=&turn.ctx.turn {
+                                    hosted.record_permission(&request,&decision);
+                                }
+                                decision
                             }
                             // Warm-idle: deny so an unsupervised agent never acts.
                             None => $crate::acp::interaction::permission_response(&request, false),

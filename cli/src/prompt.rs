@@ -1,19 +1,18 @@
 //! Interactive prompts via `inquire` (Inquirer-style).
 //!
 //! Interaction rules:
-//! - Never prompt in `--json` / machine mode.
+//! - Hosted calls, JSON and --no-input disable terminal prompts at argument resolution.
 //! - Destructive confirms: `-y` auto-approves; non-TTY without `-y` → `needs_confirmation`.
 //! - Prompts only when stdin is a TTY.
 
 use crate::error::CliError;
-use crate::output::OutputFormat;
 use crate::resolve::GlobalOpts;
 use inquire::{Confirm, InquireError, Select};
 use std::io::{stdin, IsTerminal};
 
 /// True when interactive prompts are allowed.
 pub fn allows_interactive(globals: &GlobalOpts) -> bool {
-    !globals.no_input && !matches!(globals.format, OutputFormat::Json) && stdin().is_terminal()
+    !globals.no_input && stdin().is_terminal()
 }
 
 /// Confirm a yes/no question.

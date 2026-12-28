@@ -1,13 +1,11 @@
 //! Turn a request plus catalog facts into a [`ContextPlan`] and a prompt block.
 
 use super::types::*;
-use super::TOOL_PROFILE;
 use crate::error::AppError;
 use crate::features::evidence;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
 use crate::fs::{normalize_rel, sanitize_vault_rel};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// Catalog facts the resolver needs. The prompt does not receive the abstract.
@@ -38,7 +36,6 @@ impl PaperBrief {
 }
 
 /// Resolve anchors against the open vault. Unknown paths are dropped.
-/// An empty allow-list forces prompt-only expansion: there is nothing to grant.
 pub fn resolve_in_vault(
     vault: &Path,
     request: &ContextRequest,
@@ -50,11 +47,11 @@ pub fn resolve_in_vault(
             facts.push(fact);
         }
     }
-    Ok(plan_from_facts(request, &facts, expansion))
+    Ok(plan_from_facts(&facts, expansion))
 }
 
 /// Anchors kept when the catalog cannot be opened. The quote and path still
-/// go into the prompt; nothing is granted to a tool.
+/// go into the prompt.
 pub fn facts_from_anchors(anchors: &[ContextAnchor]) -> Vec<AnchorFacts> {
     anchors
         .iter()
@@ -82,19 +79,15 @@ pub fn facts_from_anchors(anchors: &[ContextAnchor]) -> Vec<AnchorFacts> {
 }
 
 /// Pure planner. Tests build [`AnchorFacts`] without a catalog.
-pub fn plan_from_facts(
-    request: &ContextRequest,
-    facts: &[AnchorFacts],
-    mut expansion: ContextExpansion,
-) -> ContextPlan {
-    let mut allowed: Vec<AllowedSource> = Vec::new();
+pub fn plan_from_facts(facts: &[AnchorFacts], expansion: ContextExpansion) -> ContextPlan {
+    let mut sources: Vec<ContextSource> = Vec::new();
     let mut immediate = Vec::new();
     for fact in facts {
         if let Some(paper) = &fact.paper {
             push_source(
-                &mut allowed,
-                AllowedSource {
-                    kind: AllowedSourceKind::Paper,
+                &mut sources,
+                ContextSource {
+                    kind: ContextSourceKind::Paper,
                     path: paper.path.clone(),
                     paper_id: Some(paper.id.clone()),
                     title: Some(paper.title.clone()),
@@ -102,9 +95,9 @@ pub fn plan_from_facts(
             );
         } else if let Some(dir) = &fact.directory_path {
             push_source(
-                &mut allowed,
-                AllowedSource {
-                    kind: AllowedSourceKind::Directory,
+                &mut sources,
+                ContextSource {
+                    kind: ContextSourceKind::Directory,
                     path: dir.clone(),
                     paper_id: None,
                     title: None,
@@ -112,9 +105,9 @@ pub fn plan_from_facts(
             );
         } else if let Some(file) = &fact.file_path {
             push_source(
-                &mut allowed,
-                AllowedSource {
-                    kind: AllowedSourceKind::File,
+                &mut sources,
+                ContextSource {
+                    kind: ContextSourceKind::File,
                     path: file.clone(),
                     paper_id: None,
                     title: None,
@@ -123,29 +116,21 @@ pub fn plan_from_facts(
         }
         immediate.push(immediate_from(fact));
     }
-    if allowed.is_empty() {
-        expansion = ContextExpansion::PromptOnly;
-    }
-    let budget = ContextBudget::default();
-    let fingerprint = fingerprint_of(&allowed, &budget, expansion);
     ContextPlan {
-        mode: request.mode,
         expansion,
         immediate,
-        allowed,
-        budget,
-        fingerprint,
+        sources,
     }
 }
 
-fn push_source(allowed: &mut Vec<AllowedSource>, source: AllowedSource) {
-    if allowed
+fn push_source(sources: &mut Vec<ContextSource>, source: ContextSource) {
+    if sources
         .iter()
         .any(|existing| existing.kind == source.kind && existing.path == source.path)
     {
         return;
     }
-    allowed.push(source);
+    sources.push(source);
 }
 
 fn immediate_from(fact: &AnchorFacts) -> ImmediateEvidence {
@@ -205,81 +190,24 @@ fn nonempty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn fingerprint_of(
-    allowed: &[AllowedSource],
-    budget: &ContextBudget,
-    expansion: ContextExpansion,
-) -> String {
-    let mut allowed = allowed.to_vec();
-    allowed.sort_by(|left, right| {
-        (left.kind_key(), left.path.as_str()).cmp(&(right.kind_key(), right.path.as_str()))
-    });
-    let commands: Vec<&str> = evidence::SCOPED_OPERATIONS
-        .iter()
-        .map(|(_, cli)| *cli)
-        .collect();
-    let payload = serde_json::json!({
-        "profile": TOOL_PROFILE,
-        "commands": commands,
-        "expansion": expansion,
-        "allowed": allowed.iter().map(|source| serde_json::json!({
-            "kind": source.kind,
-            "path": source.path,
-        })).collect::<Vec<_>>(),
-        "budget": budget,
-    });
-    let bytes = serde_json::to_vec(&payload).unwrap_or_default();
-    hex::encode(Sha256::digest(bytes))
-}
-
-impl AllowedSource {
-    fn kind_key(&self) -> u8 {
-        match self.kind {
-            AllowedSourceKind::File => 0,
-            AllowedSourceKind::Paper => 1,
-            AllowedSourceKind::Directory => 2,
-        }
-    }
-}
-
 /// Prompt block inserted ahead of the user request. It names the paper and the
 /// quote. It does not include the abstract or the body.
 pub fn render_prompt_block(plan: &ContextPlan) -> String {
-    if plan.immediate.is_empty() && plan.allowed.is_empty() {
+    if plan.immediate.is_empty() && plan.sources.is_empty() {
         return String::new();
     }
-    let mut lines = vec![
-        "Research context for this turn. These limits apply only to local vault and library access. \
-         Never read unauthorized vault files or use --vault, paper get, downloads or unbound retries. \
-         If the user requests external research, you may use available web search tools. \
-         Cite external sources separately from vault evidence."
-            .to_string(),
-    ];
-    match plan.expansion {
-        ContextExpansion::Cli => {
-            lines.push(format!(
-                "Use supplied passages when sufficient for vault questions. For additional vault evidence, \
-                 use only bound read, search, paper relations, paper regions (layout required) or paper render. \
-                 Pass read_ref to read this turn only. \
-                 Cite the full cite or verified location. Limits: {} characters per read, {} hits per search.",
-                plan.budget.read_chars, plan.budget.search_limit
-            ));
-        }
-        ContextExpansion::PromptOnly => {
-            lines.push(
-                "Context expansion is unavailable: there is no turn-bound CLI. Do not access the vault. \
-                 Use only the supplied passages as vault evidence and say if they are insufficient."
-                    .to_string(),
-            );
-        }
-    }
-    if !plan.allowed.is_empty() {
-        lines.push("Local vault sources for this turn:".to_string());
-        for source in &plan.allowed {
+    let mut lines = vec!["Research context for this turn. Attachments are starting points. Respect any source limits the user specifies.".to_string()];
+    lines.push(match plan.expansion {
+        ContextExpansion::Cli => "Use native tools for local files and Agentero CLI for the catalog, online literature, PDF locations and citations. A read_ref lasts one turn. Cite the full cite URI or a verified location.",
+        ContextExpansion::PromptOnly => "The Agentero CLI is unavailable. Use the supplied passages and other available evidence. Identify any gaps.",
+    }.to_string());
+    if !plan.sources.is_empty() {
+        lines.push("Attached vault sources:".to_string());
+        for source in &plan.sources {
             let kind = match source.kind {
-                AllowedSourceKind::Paper => "paper",
-                AllowedSourceKind::File => "file",
-                AllowedSourceKind::Directory => "directory",
+                ContextSourceKind::Paper => "paper",
+                ContextSourceKind::File => "file",
+                ContextSourceKind::Directory => "directory",
             };
             let title = source
                 .title
@@ -567,22 +495,9 @@ mod tests {
         }
     }
 
-    fn request() -> ContextRequest {
-        ContextRequest {
-            surface: ContextSurface::QuickChat,
-            question: "what does this mean?".into(),
-            anchors: vec![],
-            mode: ContextMode::ReadOnly,
-        }
-    }
-
     #[test]
     fn prompt_has_ref_title_page_and_quote_but_not_the_body() {
-        let plan = plan_from_facts(
-            &request(),
-            &[paper_fact("scaled dot-product")],
-            ContextExpansion::Cli,
-        );
+        let plan = plan_from_facts(&[paper_fact("scaled dot-product")], ContextExpansion::Cli);
         let block = render_prompt_block(&plan);
         assert!(block.contains("Paper ref: attention"));
         assert!(block.contains("Title: Attention Is All You Need"));
@@ -592,40 +507,20 @@ mod tests {
         assert!(block.contains("papers/attention/paper.pdf#page=3"));
         assert!(!block.contains("Abstract:"));
         assert!(!block.contains("We propose a new"));
-        assert_eq!(plan.allowed.len(), 1);
+        assert_eq!(plan.sources.len(), 1);
         assert_eq!(plan.expansion, ContextExpansion::Cli);
     }
 
     #[test]
-    fn fingerprint_ignores_the_quote_and_changes_with_the_grant() {
-        let first = plan_from_facts(&request(), &[paper_fact("one")], ContextExpansion::Cli);
-        let same = plan_from_facts(&request(), &[paper_fact("two")], ContextExpansion::Cli);
-        assert_eq!(first.fingerprint, same.fingerprint);
-        let mut extra = paper_fact("one");
-        extra.paper = Some(PaperBrief {
-            id: "other".into(),
-            path: "papers/other".into(),
-            title: "Other".into(),
-        });
-        let wider = plan_from_facts(
-            &request(),
-            &[paper_fact("one"), extra],
-            ContextExpansion::Cli,
-        );
-        assert_ne!(first.fingerprint, wider.fingerprint);
-        let remote = plan_from_facts(
-            &request(),
-            &[paper_fact("one")],
-            ContextExpansion::PromptOnly,
-        );
-        assert_ne!(first.fingerprint, remote.fingerprint);
+    fn prompt_only_describes_available_evidence() {
+        let remote = plan_from_facts(&[paper_fact("one")], ContextExpansion::PromptOnly);
         let fallback = render_prompt_block(&remote);
-        assert!(fallback.contains("Context expansion is unavailable"));
+        assert!(fallback.contains("Agentero CLI is unavailable"));
         assert!(!fallback.contains("context_search"));
     }
 
     #[test]
-    fn empty_grant_cannot_advertise_tools() {
+    fn quote_without_a_path_preserves_cli_availability() {
         let quote_only = AnchorFacts {
             anchor: ContextAnchor {
                 kind: ContextAnchorKind::Selection,
@@ -637,14 +532,14 @@ mod tests {
             directory_path: None,
             citation_uri: None,
         };
-        let plan = plan_from_facts(&request(), &[quote_only], ContextExpansion::Cli);
-        assert!(plan.allowed.is_empty());
-        assert_eq!(plan.expansion, ContextExpansion::PromptOnly);
+        let plan = plan_from_facts(&[quote_only], ContextExpansion::Cli);
+        assert!(plan.sources.is_empty());
+        assert_eq!(plan.expansion, ContextExpansion::Cli);
         assert!(render_prompt_block(&plan).contains("orphan quote"));
     }
 
     #[test]
-    fn directory_mention_is_an_allowed_source() {
+    fn directory_mention_is_a_context_source() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("notes")).unwrap();
         std::fs::write(dir.path().join("notes/idea.md"), "a note").unwrap();
@@ -652,7 +547,7 @@ mod tests {
         let request = ContextRequest {
             surface: ContextSurface::Sidebar,
             question: String::new(),
-            mode: ContextMode::ReadOnly,
+
             anchors: vec![
                 ContextAnchor {
                     kind: ContextAnchorKind::Mention,
@@ -667,13 +562,13 @@ mod tests {
             ],
         };
         let plan = resolve_in_vault(dir.path(), &request, ContextExpansion::Cli).unwrap();
-        assert!(plan.allowed.iter().any(|source| {
-            source.kind == AllowedSourceKind::Directory && source.path == "notes"
+        assert!(plan.sources.iter().any(|source| {
+            source.kind == ContextSourceKind::Directory && source.path == "notes"
         }));
         assert!(plan
-            .allowed
+            .sources
             .iter()
-            .any(|source| { source.kind == AllowedSourceKind::File && source.path == "Makefile" }));
+            .any(|source| { source.kind == ContextSourceKind::File && source.path == "Makefile" }));
         let block = render_prompt_block(&plan);
         assert!(block.contains("directory `notes`"));
         assert!(block.contains("Directory: notes"));

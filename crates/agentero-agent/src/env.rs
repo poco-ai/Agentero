@@ -84,6 +84,8 @@ pub(crate) fn build_child_env(
         agentero_core::process::AppImageEnvMode::Blank,
     );
 
+    // Old launch descriptors may still carry an expired desktop binding.
+    child_env.remove("AGENTERO_CONTEXT_GRANT");
     child_env
 }
 

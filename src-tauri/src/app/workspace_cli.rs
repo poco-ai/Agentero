@@ -3,12 +3,14 @@ use agentero_core::features::open_request::desktop::*;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 use tauri::{AppHandle, Manager};
 
 use crate::app::events_contract::{emit_window, WorkspaceCliRequestEvent};
 use crate::core::vault_session::VaultHolders;
+use crate::integration::mcp::McpController;
 
 type ReplySender = (String, tokio::sync::oneshot::Sender<WorkspaceReply>);
 static PENDING: std::sync::LazyLock<
@@ -164,7 +166,15 @@ async fn handle(app: AppHandle, dir: PathBuf, file: PathBuf, origin: Origin) {
         let info = tokio::fs::symlink_metadata(&file)
             .await
             .map_err(|e| e.to_string())?;
-        if !info.is_file() || info.len() > 2_000_000 {
+        // Hosted writes transport up to 2 MiB of decoded file content plus
+        // base64 or JSON escaping. Core enforces the decoded size on write.
+        let packet_limit = match origin {
+            Origin::Vault(_) => {
+                2 * agentero_core::features::vault::files::MAX_TEXT_BYTES as u64 + 65536
+            }
+            Origin::Endpoint => 2_000_000,
+        };
+        if !info.is_file() || info.len() > packet_limit {
             return Err("invalid desktop request".into());
         }
         let bytes = tokio::fs::read(file).await.map_err(|e| e.to_string())?;
@@ -219,6 +229,16 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
             Ok(turn) => turn,
             Err(e) => return Ok(host_error(e)),
         };
+        if request
+            .vault
+            .as_deref()
+            .is_some_and(|v| Path::new(v) != turn.vault())
+        {
+            return Ok(host_error(AppError::domain(
+                "scope_denied",
+                "turn does not own this vault",
+            )));
+        }
         let route = request.route.clone();
         let args = request.args.clone();
         if route.starts_with("app ") && route != "app present" {
@@ -238,26 +258,32 @@ async fn dispatch(app: &AppHandle, request: WorkspaceRequest) -> Result<Value, S
                 token: None,
                 args,
             };
-            if forwarded.args["window"].is_null() {
-                forwarded.args["window"] = json!(turn.window_label());
+            let owner = turn.window_label();
+            if forwarded.args["window"]
+                .as_str()
+                .is_some_and(|w| w != owner)
+            {
+                return Ok(host_error(AppError::domain(
+                    "scope_denied",
+                    "turn does not own this window",
+                )));
             }
+            forwarded.args["window"] = json!(owner);
             return Ok(match dispatch_app(app, forwarded).await {
                 Ok(data) => data,
                 Err(e) => host_error(AppError::message(e)),
             });
         }
-        let response = async move {
-            tokio::task::spawn_blocking(move || {
-                if route == "app present" {
-                    turn.present(&args)
-                } else {
-                    turn.read(&route, args)
-                }
-            })
-            .await
-            .map_err(|e| AppError::message(e.to_string()))?
-        }
-        .await;
+        let response = if route == "app present" {
+            tokio::task::spawn_blocking(move || turn.present(&args))
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            // Only share desktop integrations. The turn owns the vault and
+            // approval policy, independently of the external MCP listener.
+            let host = app.state::<Arc<McpController>>().inner().clone();
+            turn.execute(host, &route, args).await
+        };
         return Ok(match response {
             Ok(data) => data,
             Err(e) => host_error(e),
