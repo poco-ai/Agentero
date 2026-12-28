@@ -49,20 +49,43 @@ function isCloser(ch: string): boolean {
 const PROTECTED_ABBREVIATION =
 	/(?:^|[\s([(])(?:secs?|figs?|tabs?|eqs?|algs?|thm|lem|def|prop|cor|refs?|nos?|vs|dr|prof|cf|approx|e\.g|i\.e|et\s+al)$/i;
 
+/**
+ * Multi-dot abbreviations (e.g. `Ph.D.`, `M.Sc.`, `B.A.`, `U.S.`, `i.i.d.`,
+ * `w.r.t.`, `a.m.`) and `etc.` that stay inside a sentence unless the next
+ * word opens a new sentence.
+ */
+const CONTINUATION_DOTTED_ABBREVIATION =
+	/(?:^|[^A-Za-z0-9.])(?:(?:[A-Z][A-Za-z]{0,4}\.)+[A-Z][A-Za-z]{0,3}|(?:[a-z]\.)+[a-z])$/;
+const CONTINUATION_LOWER_ABBREVIATION =
+	/(?:^|[^A-Za-z0-9.])(?:etc|ph\.d|m\.sc|b\.sc|d\.sc|sc\.d|ed\.d|d\.phil|m\.phil|b\.eng|m\.eng|ll\.m|ll\.b)$/i;
+const CONTINUATION_TIME_ABBREVIATION = /(?:^|[^A-Za-z.])(?:a\.m|p\.m)$/i;
+
+function isContinuationAbbreviation(before: string): boolean {
+	return (
+		CONTINUATION_DOTTED_ABBREVIATION.test(before) ||
+		CONTINUATION_LOWER_ABBREVIATION.test(before) ||
+		CONTINUATION_TIME_ABBREVIATION.test(before)
+	);
+}
+
+function startsNewSentence(text: string, end: number): boolean {
+	const after = text.slice(end).trimStart();
+	if (!after) return true;
+	return /^["'“‘«]?\p{Lu}/u.test(after);
+}
+
 /** `1.` / `2.1.` / `A.` at the start of the block, not a sentence end. */
 function isBlockStartEnumerator(before: string): boolean {
 	return /^(?:\d+(?:\.\d+)*|[A-Z])$/.test(before);
 }
 
-/** Abbreviation, block-start enumerator, or decimal — the period stays inside. */
-function isProtectedPeriod(text: string, index: number): boolean {
+/** Abbreviation or block-start enumerator — the period stays inside. */
+function isProtectedPeriod(text: string, index: number, end: number): boolean {
 	if (text[index] !== ".") return false;
 	const before = text.slice(0, index);
 	if (PROTECTED_ABBREVIATION.test(before)) return true;
 	if (isBlockStartEnumerator(before)) return true;
-	const prev = before.at(-1);
-	const next = text[index + 1];
-	return Boolean(prev && next && /\d/.test(prev) && /\d/.test(next));
+	return isContinuationAbbreviation(before) && !startsNewSentence(text, end);
 }
 
 /**
@@ -107,12 +130,12 @@ export function splitLayoutSentences(raw: string): string[] {
 		if (!ch) continue;
 		const cjk = CJK_SENTENCE_PUNCT.has(ch);
 		if (!cjk && !LATIN_SENTENCE_PUNCT.has(ch)) continue;
-		if (!cjk && isProtectedPeriod(text, i)) continue;
 		let end = i + 1;
 		while (end < text.length && isCloser(text[end] ?? "")) end += 1;
 		if (!cjk) {
 			const next = text[end];
 			if (next !== undefined && !/\s/.test(next)) continue;
+			if (isProtectedPeriod(text, i, end)) continue;
 		}
 		cuts.push(end);
 	}
