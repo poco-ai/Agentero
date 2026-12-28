@@ -161,7 +161,28 @@ pub(crate) async fn decide_permission(
     request: &RequestPermissionRequest,
 ) -> RequestPermissionResponse {
     match policy {
-        PermissionPolicy::Restricted => permission_response(request, false),
+        PermissionPolicy::Restricted => {
+            let title = request
+                .tool_call
+                .fields
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            log::info!(
+                target: "agentero::agent",
+                "session={session_id} auto-declined permission request in restricted mode: {}",
+                title.unwrap_or("agent action")
+            );
+            app.emit(crate::host::AgentWindowEvent::Status(
+                crate::models::AgentStatusEvent {
+                    session_id: session_id.to_owned(),
+                    phase: "permission-declined-restricted".to_owned(),
+                    detail: title.map(str::to_owned),
+                },
+            ));
+            permission_response(request, false)
+        }
         PermissionPolicy::Auto => permission_response(request, true),
         PermissionPolicy::Ask => await_user_permission(app, gate, session_id, request).await,
     }

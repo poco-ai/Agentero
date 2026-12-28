@@ -1036,6 +1036,7 @@ impl RunOnceContext {
                 preferred_reasoning_effort,
                 prefer_highest_reasoning_effort,
                 fast_mode,
+                Some(permission_policy),
             ),
         };
 
@@ -1898,6 +1899,7 @@ async fn run_on_pooled(
         params.preferred_reasoning_effort.clone(),
         params.prefer_highest_reasoning_effort,
         params.fast_mode,
+        Some(params.permission_policy),
     );
     let full_prompt = prep
         .prompts

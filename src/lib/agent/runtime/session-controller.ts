@@ -32,6 +32,7 @@ import {
 	listenAgentStream,
 	listenAgentTool,
 	listenAgentUsage,
+	PERMISSION_DECLINED_RESTRICTED_PHASE,
 	STEERING_STATUS_PHASE,
 	saveCachedAcpCommands,
 } from "@/lib/agent";
@@ -199,6 +200,7 @@ export type AgentRuntimeListener = {
 	flushStreamBuffer: (sessionId: string) => void;
 	isChatOwnedSession: (sessionId: string) => boolean;
 	showCodexInstructionWarning: () => void;
+	showRestrictedPermissionDeclined: (action?: string | null) => void;
 	setPhaseBySession: StateSetter<Record<string, AgentPhaseState>>;
 	setSteeringReady: StateSetter<Set<string>>;
 	setAgentListenersReady: StateSetter<boolean>;
@@ -478,6 +480,10 @@ async function subscribeAgentRuntimeListeners(): Promise<void> {
 					}
 					if (ev.phase === CODEX_INSTRUCTION_BUDGET_PHASE) {
 						listener.showCodexInstructionWarning();
+						continue;
+					}
+					if (ev.phase === PERMISSION_DECLINED_RESTRICTED_PHASE) {
+						listener.showRestrictedPermissionDeclined(ev.detail);
 						continue;
 					}
 					const phase = ev.phase;
@@ -1051,6 +1057,17 @@ export function createAgentSessionController(
 					id: CODEX_INSTRUCTION_BUDGET_PHASE,
 					duration: Number.POSITIVE_INFINITY,
 				}),
+			showRestrictedPermissionDeclined: (action) =>
+				notifyWarning(
+					opts.t("permission.restrictedDeclinedTitle", {
+						action: action?.trim() || opts.t("permission.defaultAction"),
+					}),
+					{
+						description: opts.t("permission.restrictedDeclinedHint"),
+						id: PERMISSION_DECLINED_RESTRICTED_PHASE,
+						duration: 8000,
+					},
+				),
 			setPhaseBySession: opts.setPhaseBySession,
 			setSteeringReady: opts.setSteeringReady,
 			setAgentListenersReady: opts.setAgentListenersReady,

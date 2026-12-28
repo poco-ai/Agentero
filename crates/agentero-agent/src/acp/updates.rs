@@ -938,6 +938,142 @@ pub(crate) fn fast_mode_value_to_set(
     }
 }
 
+/// Value to write for an ACP permission/sandbox mode option, or `None` when
+/// the adapter advertises no recognized permission selector, already holds the
+/// target mode, or is currently in an explicit `plan` mode.
+pub(crate) fn permission_mode_value_to_set(
+    opts: &[SessionConfigOption],
+    policy: crate::acp::interaction::PermissionPolicy,
+) -> Option<(agent_client_protocol::v1::schema::SessionConfigId, String)> {
+    use crate::acp::interaction::PermissionPolicy;
+
+    let opt = opts.iter().find(|opt| is_permission_mode_option(opt))?;
+    let SessionConfigKind::Select(sel) = &opt.kind else {
+        return None;
+    };
+    let current = sel.current_value.0.as_ref().trim();
+    // Preserve explicit plan mode so syncing permissions never kicks the user
+    // out of a session-scoped planning workflow.
+    if current.eq_ignore_ascii_case("plan") {
+        return None;
+    }
+    let choices = collect_choices_from_select(sel);
+    let preferred: &[&str] = match policy {
+        PermissionPolicy::Auto => &[
+            "full-access",
+            "full_access",
+            "danger-full-access",
+            "danger_full_access",
+            "bypasspermissions",
+            "bypass-permissions",
+            "bypass_permissions",
+            "yolo",
+            "dontask",
+            "dont-ask",
+            "dont_ask",
+            "acceptedits",
+            "accept-edits",
+            "accept_edits",
+            "auto-edit",
+            "auto_edit",
+            "auto",
+        ],
+        PermissionPolicy::Ask => &[
+            "default",
+            "auto",
+            "on-request",
+            "on_request",
+            "ask",
+            "agent",
+            "workspace-write",
+            "workspace_write",
+        ],
+        PermissionPolicy::Restricted => &["read-only", "read_only", "readonly", "default"],
+    };
+    let target = preferred.iter().find_map(|candidate| {
+        choices
+            .iter()
+            .find(|choice| choice.id.eq_ignore_ascii_case(candidate))
+            .map(|choice| choice.id.clone())
+    })?;
+    if current.eq_ignore_ascii_case(&target) {
+        return None;
+    }
+    Some((opt.id.clone(), target))
+}
+
+fn is_permission_mode_option(opt: &SessionConfigOption) -> bool {
+    let SessionConfigKind::Select(sel) = &opt.kind else {
+        return false;
+    };
+    if is_explicit_model_category(opt) || is_effort_option(opt) || is_fast_option(opt) {
+        return false;
+    }
+    let id = opt.id.0.to_ascii_lowercase();
+    if matches!(
+        id.as_str(),
+        "collaboration_mode" | "collaboration-mode" | "session_mode" | "session-mode"
+    ) {
+        return false;
+    }
+    if let Some(SessionConfigOptionCategory::Other(cat)) = opt.category.as_ref() {
+        let cat_lower = cat.to_ascii_lowercase();
+        if matches!(
+            cat_lower.as_str(),
+            "collaboration_mode" | "collaboration-mode" | "session_mode" | "session-mode"
+        ) {
+            return false;
+        }
+    }
+    let matches_slot = matches!(
+        opt.category.as_ref(),
+        Some(SessionConfigOptionCategory::Mode)
+    ) || matches!(
+        id.as_str(),
+        "mode"
+            | "permission_mode"
+            | "permission-mode"
+            | "approval_mode"
+            | "approval-mode"
+            | "sandbox_mode"
+            | "sandbox-mode"
+    );
+    if !matches_slot {
+        return false;
+    }
+    const KNOWN_PERMISSION_VALUES: &[&str] = &[
+        "read-only",
+        "read_only",
+        "readonly",
+        "full-access",
+        "full_access",
+        "danger-full-access",
+        "danger_full_access",
+        "workspace-write",
+        "workspace_write",
+        "bypasspermissions",
+        "bypass-permissions",
+        "bypass_permissions",
+        "dontask",
+        "dont-ask",
+        "dont_ask",
+        "acceptedits",
+        "accept-edits",
+        "accept_edits",
+        "auto-edit",
+        "auto_edit",
+        "on-request",
+        "on_request",
+        "yolo",
+    ];
+    let choices = collect_choices_from_select(sel);
+    choices.iter().any(|choice| {
+        KNOWN_PERMISSION_VALUES
+            .iter()
+            .any(|known| choice.id.eq_ignore_ascii_case(known))
+    })
+}
+
 pub(crate) fn emit_session_config_options(
     app: &AgentEventEmitter,
     session_id: &str,
@@ -1672,12 +1808,113 @@ instructions. The limit applies only to project files.\n\n";
 mod config_option_tests {
     use super::{
         effort_from_config_options, fast_mode_from_config_options, fast_mode_value_to_set,
-        models_from_config_options,
+        models_from_config_options, permission_mode_value_to_set,
     };
+    use crate::acp::interaction::PermissionPolicy;
     use agent_client_protocol::v1::schema::{
         SessionConfigOption, SessionConfigOptionCategory, SessionConfigOptionValue,
         SessionConfigSelectOption,
     };
+
+    #[test]
+    fn maps_permission_policy_to_codex_and_claude_acp_mode_options() {
+        let codex_options = vec![
+            SessionConfigOption::select(
+                "mode",
+                "Session mode",
+                "auto",
+                vec![
+                    SessionConfigSelectOption::new("read-only", "Read-only"),
+                    SessionConfigSelectOption::new("auto", "Auto"),
+                    SessionConfigSelectOption::new("full-access", "Full access"),
+                ],
+            )
+            .category(SessionConfigOptionCategory::Mode),
+            SessionConfigOption::select(
+                "collaboration_mode",
+                "Collaboration mode",
+                "default",
+                vec![
+                    SessionConfigSelectOption::new("default", "Default"),
+                    SessionConfigSelectOption::new("plan", "Plan"),
+                ],
+            )
+            .category(SessionConfigOptionCategory::Other(
+                "collaboration_mode".into(),
+            )),
+        ];
+        assert_eq!(
+            permission_mode_value_to_set(&codex_options, PermissionPolicy::Auto)
+                .map(|(id, val)| (id.0.to_string(), val)),
+            Some(("mode".into(), "full-access".into()))
+        );
+        assert_eq!(
+            permission_mode_value_to_set(&codex_options, PermissionPolicy::Restricted)
+                .map(|(id, val)| (id.0.to_string(), val)),
+            Some(("mode".into(), "read-only".into()))
+        );
+        // Already at "auto" for Ask: skip redundant RPC.
+        assert_eq!(
+            permission_mode_value_to_set(&codex_options, PermissionPolicy::Ask),
+            None
+        );
+
+        let claude_options = vec![SessionConfigOption::select(
+            "mode",
+            "Permission mode",
+            "default",
+            vec![
+                SessionConfigSelectOption::new("default", "Default"),
+                SessionConfigSelectOption::new("acceptEdits", "Accept edits"),
+                SessionConfigSelectOption::new("plan", "Plan"),
+                SessionConfigSelectOption::new("dontAsk", "Don't ask"),
+                SessionConfigSelectOption::new("bypassPermissions", "Bypass permissions"),
+            ],
+        )
+        .category(SessionConfigOptionCategory::Mode)];
+        assert_eq!(
+            permission_mode_value_to_set(&claude_options, PermissionPolicy::Auto)
+                .map(|(id, val)| (id.0.to_string(), val)),
+            Some(("mode".into(), "bypassPermissions".into()))
+        );
+        assert_eq!(
+            permission_mode_value_to_set(&claude_options, PermissionPolicy::Ask),
+            None
+        );
+
+        // Active plan mode is preserved rather than overwritten.
+        let claude_in_plan = vec![SessionConfigOption::select(
+            "mode",
+            "Permission mode",
+            "plan",
+            vec![
+                SessionConfigSelectOption::new("default", "Default"),
+                SessionConfigSelectOption::new("plan", "Plan"),
+                SessionConfigSelectOption::new("bypassPermissions", "Bypass permissions"),
+            ],
+        )
+        .category(SessionConfigOptionCategory::Mode)];
+        assert_eq!(
+            permission_mode_value_to_set(&claude_in_plan, PermissionPolicy::Auto),
+            None
+        );
+
+        // Unrelated workflow selectors without recognized permission values are ignored.
+        let unrelated = vec![SessionConfigOption::select(
+            "mode",
+            "Mode",
+            "chat",
+            vec![
+                SessionConfigSelectOption::new("chat", "Chat"),
+                SessionConfigSelectOption::new("plan", "Plan"),
+            ],
+        )
+        .category(SessionConfigOptionCategory::Mode)];
+        assert_eq!(
+            permission_mode_value_to_set(&unrelated, PermissionPolicy::Auto),
+            None
+        );
+    }
 
     #[test]
     fn extracts_codex_reasoning_effort_from_thought_level() {

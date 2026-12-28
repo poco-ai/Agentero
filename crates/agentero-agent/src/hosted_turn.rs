@@ -194,7 +194,22 @@ impl HostedTurn {
             )
         };
         match self.policy {
-            PermissionPolicy::Restricted => return Err(refused()),
+            PermissionPolicy::Restricted => {
+                let action = format!("Agentero · {}", name.replace('_', " "));
+                log::info!(
+                    target: "agentero::agent",
+                    "session={} auto-declined desktop CLI write in restricted mode: {action}",
+                    self.session
+                );
+                self.app.emit(crate::host::AgentWindowEvent::Status(
+                    crate::models::AgentStatusEvent {
+                        session_id: self.session.clone(),
+                        phase: "permission-declined-restricted".to_owned(),
+                        detail: Some(action),
+                    },
+                ));
+                return Err(refused());
+            }
             PermissionPolicy::Auto => return self.ensure_active(),
             PermissionPolicy::Ask => {}
         }

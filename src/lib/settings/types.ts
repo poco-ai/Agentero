@@ -82,10 +82,13 @@ export const DEFAULT_LIBRARY_COLUMNS: LibraryColumnPref[] =
 	LIBRARY_COLUMN_KEYS.map((key) => ({ key, visible: key !== "addedAt" }));
 
 /**
- * How Agentero responds to agent permission escalations.
- * - `restricted`: decline requests (Codex uses workspace-write).
+ * How Agentero responds to ACP permission escalations, desktop CLI write
+ * approvals, and compatible ACP adapter permission/sandbox modes.
+ * - `restricted`: automatically decline requests and request the adapter's
+ *   read-only / default sandbox mode when advertised.
  * - `ask`: forward each request to the user for an explicit decision.
- * - `auto`: auto-approve every request (YOLO; Codex uses danger-full-access).
+ * - `auto`: auto-approve requests and request the adapter's full-access /
+ *   bypass mode when advertised.
  */
 export type AgentPermissionMode = "restricted" | "ask" | "auto";
 
