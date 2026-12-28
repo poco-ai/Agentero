@@ -86,6 +86,7 @@ export function builtinQuickActionIcon(id: BuiltinQuickActionId): LucideIcon {
 }
 
 export type ComposerQuickBarProps = {
+	className?: string;
 	dockToggle?: ReactNode;
 	disabled?: boolean;
 	compact?: boolean;
@@ -105,6 +106,7 @@ export type ComposerQuickBarProps = {
 };
 
 export function ComposerQuickBar({
+	className,
 	dockToggle,
 	disabled,
 	compact = false,
@@ -184,7 +186,7 @@ export function ComposerQuickBar({
 
 	if (!quickBarVisible) {
 		return dockToggle ? (
-			<div className="flex justify-end">{dockToggle}</div>
+			<div className={cn("flex justify-end", className)}>{dockToggle}</div>
 		) : null;
 	}
 
@@ -219,7 +221,7 @@ export function ComposerQuickBar({
 			<div
 				role="toolbar"
 				aria-label={t("composer.quickBar.label")}
-				className="flex min-h-7 w-full items-center"
+				className={cn("flex min-h-7 w-full items-center", className)}
 			>
 				<ContextMenu>
 					<ContextMenuTrigger asChild>
@@ -249,7 +251,7 @@ export function ComposerQuickBar({
 		<div
 			role="toolbar"
 			aria-label={t("composer.quickBar.label")}
-			className="flex min-h-7 w-full items-center gap-1"
+			className={cn("flex min-h-7 w-full items-center gap-1", className)}
 		>
 			<div
 				ref={scrollRef}

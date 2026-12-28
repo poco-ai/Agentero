@@ -20,6 +20,7 @@ import {
 } from "@/hooks/use-agent-scope";
 import { getActiveLines } from "@/lib/agent/agent-session-store";
 import type { AgentPhaseState } from "@/lib/agent/api";
+import { cn } from "@/lib/core/utils";
 
 export type BottomMode = "compact" | "editing" | "conversation";
 
@@ -118,11 +119,13 @@ export function ChatAction({
 
 export function BottomChatPreview({
 	running,
+	standalone = false,
 	phase,
 	onExpand,
 	onDismiss,
 }: {
 	running: boolean;
+	standalone?: boolean;
 	phase: AgentPhaseState | null;
 	onExpand: () => void;
 	onDismiss: () => void;
@@ -148,13 +151,19 @@ export function BottomChatPreview({
 	return (
 		<div
 			data-chat-preview
-			className="mx-3 flex shrink-0 items-center gap-1 border-b py-1"
+			className={cn(
+				"flex shrink-0 items-center gap-1",
+				standalone ? "px-2 py-1.5" : "mx-3 border-b py-1",
+			)}
 		>
 			<button
 				type="button"
 				onClick={onExpand}
 				aria-label={t("dock.expand")}
-				className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring"
+				className={cn(
+					"flex h-7 min-w-0 flex-1 items-center gap-2 text-left text-xs hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring",
+					standalone ? "rounded-lg px-2" : "rounded-md px-1",
+				)}
 			>
 				{running ? (
 					<AgentThinkingOrb streaming parts={parts} phase={phase} />

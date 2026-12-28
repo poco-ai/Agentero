@@ -200,33 +200,44 @@ function scrollActiveRowIntoView(list: HTMLDivElement | null) {
 	});
 }
 
+const EMPTY_FILTERED_SECTION_DATA = {
+	papers: [] as ComposerAddPathItem[],
+	files: [] as ComposerAddPathItem[],
+	arxiv: [] as ComposerAddPathItem[],
+	skills: [] as ComposerAddSkillItem[],
+	commands: [] as ComposerAddCommandItem[],
+	quickActionItems: [] as ComposerAddQuickActionItem[],
+};
+
 function useFilteredAddSectionData(
 	data: ComposerAddMenuData,
 	query: string,
 	quickActions: readonly ComposerCustomQuickAction[] = [],
 	formatPrompt: (markup: string) => string = inlineMarkupToPlain,
+	enabled = true,
 ) {
 	const papers = useMemo(
-		() => filterComposerAddMenuItems(data.papers, query),
-		[data.papers, query],
+		() => (enabled ? filterComposerAddMenuItems(data.papers, query) : []),
+		[data.papers, enabled, query],
 	);
 	const files = useMemo(
-		() => filterComposerAddMenuItems(data.files, query),
-		[data.files, query],
+		() => (enabled ? filterComposerAddMenuItems(data.files, query) : []),
+		[data.files, enabled, query],
 	);
 	const arxiv = useMemo(
-		() => filterComposerAddMenuItems(data.arxiv, query),
-		[data.arxiv, query],
+		() => (enabled ? filterComposerAddMenuItems(data.arxiv, query) : []),
+		[data.arxiv, enabled, query],
 	);
 	const skills = useMemo(
-		() => filterComposerAddMenuItems(data.skills, query),
-		[data.skills, query],
+		() => (enabled ? filterComposerAddMenuItems(data.skills, query) : []),
+		[data.skills, enabled, query],
 	);
 	const commands = useMemo(
-		() => filterComposerAddMenuItems(data.commands, query),
-		[data.commands, query],
+		() => (enabled ? filterComposerAddMenuItems(data.commands, query) : []),
+		[data.commands, enabled, query],
 	);
 	const quickActionItems = useMemo<ComposerAddQuickActionItem[]>(() => {
+		if (!enabled) return [];
 		const mapped = quickActions.map((action) => {
 			const hint = quickActionPreviewHint(action, formatPrompt);
 			const tokensMeta = [
@@ -242,8 +253,9 @@ function useFilteredAddSectionData(
 			};
 		});
 		return filterComposerAddMenuItems(mapped, query);
-	}, [formatPrompt, query, quickActions]);
+	}, [enabled, formatPrompt, query, quickActions]);
 
+	if (!enabled) return EMPTY_FILTERED_SECTION_DATA;
 	return { papers, files, arxiv, skills, commands, quickActionItems };
 }
 
@@ -395,7 +407,14 @@ export function ComposerAddSectionPopover({
 	const listRef = useRef<HTMLDivElement>(null);
 	const pickedRef = useRef(false);
 
-	const filtered = useFilteredAddSectionData(data, query);
+	const isOpen = !disabled && open;
+	const filtered = useFilteredAddSectionData(
+		data,
+		query,
+		undefined,
+		undefined,
+		isOpen,
+	);
 	const pathItems =
 		section === "papers"
 			? filtered.papers
@@ -492,57 +511,59 @@ export function ComposerAddSectionPopover({
 			}}
 		>
 			<PopoverTrigger asChild>{children}</PopoverTrigger>
-			<PopoverContent
-				side="top"
-				align="start"
-				sideOffset={6}
-				collisionPadding={8}
-				aria-label={sectionLabel}
-				onKeyDown={onKeyDown}
-				onOpenAutoFocus={(event) => {
-					event.preventDefault();
-					searchRef.current?.focus({ preventScroll: true });
-				}}
-				onCloseAutoFocus={(event) => {
-					if (!pickedRef.current) return;
-					pickedRef.current = false;
-					event.preventDefault();
-				}}
-				className="w-72 max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0"
-			>
-				<div className="flex shrink-0 items-center gap-2 border-border/60 border-b px-2.5 py-2">
-					<Search className="size-3.5 shrink-0 text-muted-foreground" />
-					<input
-						ref={searchRef}
-						value={query}
-						onChange={(event) => {
-							setQuery(event.target.value);
-							setActiveIndex(0);
-							scrollActiveRowIntoView(listRef.current);
-						}}
-						placeholder={t("composer.addMenu.search", {
-							section: sectionLabel,
-						})}
-						className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-					/>
-				</div>
-				<div
-					ref={listRef}
-					className="max-h-64 min-h-0 flex-1 overflow-y-auto p-1"
+			{isOpen ? (
+				<PopoverContent
+					side="top"
+					align="start"
+					sideOffset={6}
+					collisionPadding={8}
+					aria-label={sectionLabel}
+					onKeyDown={onKeyDown}
+					onOpenAutoFocus={(event) => {
+						event.preventDefault();
+						searchRef.current?.focus({ preventScroll: true });
+					}}
+					onCloseAutoFocus={(event) => {
+						if (!pickedRef.current) return;
+						pickedRef.current = false;
+						event.preventDefault();
+					}}
+					className="w-72 max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0"
 				>
-					<ComposerAddSectionList
-						section={section}
-						filtered={filtered}
-						activeIndex={safeActiveIndex}
-						directoryPaths={directoryPaths}
-						paperPaths={paperPaths}
-						onActive={setActiveIndex}
-						onPickPath={pickPath}
-						onPickSkill={pickSkill}
-						onPickCommand={pickCommand}
-					/>
-				</div>
-			</PopoverContent>
+					<div className="flex shrink-0 items-center gap-2 border-border/60 border-b px-2.5 py-2">
+						<Search className="size-3.5 shrink-0 text-muted-foreground" />
+						<input
+							ref={searchRef}
+							value={query}
+							onChange={(event) => {
+								setQuery(event.target.value);
+								setActiveIndex(0);
+								scrollActiveRowIntoView(listRef.current);
+							}}
+							placeholder={t("composer.addMenu.search", {
+								section: sectionLabel,
+							})}
+							className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+						/>
+					</div>
+					<div
+						ref={listRef}
+						className="max-h-64 min-h-0 flex-1 overflow-y-auto p-1"
+					>
+						<ComposerAddSectionList
+							section={section}
+							filtered={filtered}
+							activeIndex={safeActiveIndex}
+							directoryPaths={directoryPaths}
+							paperPaths={paperPaths}
+							onActive={setActiveIndex}
+							onPickPath={pickPath}
+							onPickSkill={pickSkill}
+							onPickCommand={pickCommand}
+						/>
+					</div>
+				</PopoverContent>
+			) : null}
 		</Popover>
 	);
 }
@@ -654,6 +675,7 @@ export function ComposerAddMenu({
 		query,
 		addMenuQuickActions,
 		formatPrompt,
+		open,
 	);
 	const pathItems =
 		section === "papers"
@@ -931,206 +953,208 @@ export function ComposerAddMenu({
 					<Plus className="size-3.5" />
 				</PromptInputButton>
 			</PopoverTrigger>
-			<PopoverContent
-				side="top"
-				align="start"
-				sideOffset={8}
-				collisionPadding={8}
-				aria-label={t("composer.addMenu.tooltip")}
-				onKeyDown={onMenuKeyDown}
-				onOpenAutoFocus={(event) => {
-					event.preventDefault();
-					menuRef.current?.focus({ preventScroll: true });
-				}}
-				onCloseAutoFocus={(event) => {
-					if (!pickedRef.current) return;
-					pickedRef.current = false;
-					event.preventDefault();
-				}}
-				className="group/add-popover pointer-events-none w-auto max-w-[calc(100vw-1rem)] gap-0 rounded-none border-0 bg-transparent p-0 shadow-none! ring-0"
-			>
-				<div
-					ref={menuRef}
-					tabIndex={-1}
-					className="flex items-end outline-none group-data-[side=bottom]/add-popover:items-start"
+			{open ? (
+				<PopoverContent
+					side="top"
+					align="start"
+					sideOffset={8}
+					collisionPadding={8}
+					aria-label={t("composer.addMenu.tooltip")}
+					onKeyDown={onMenuKeyDown}
+					onOpenAutoFocus={(event) => {
+						event.preventDefault();
+						menuRef.current?.focus({ preventScroll: true });
+					}}
+					onCloseAutoFocus={(event) => {
+						if (!pickedRef.current) return;
+						pickedRef.current = false;
+						event.preventDefault();
+					}}
+					className="group/add-popover pointer-events-none w-auto max-w-[calc(100vw-1rem)] gap-0 rounded-none border-0 bg-transparent p-0 shadow-none! ring-0"
 				>
-					<div className="pointer-events-auto w-44 shrink-0 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10">
-						{allItemsHidden ? (
-							<div className="px-2 py-2.5 text-muted-foreground text-xs">
-								{t("composer.addMenu.allHidden")}
-							</div>
-						) : null}
-						{visibleBuiltins.map((builtinId, index) => {
-							const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
-							const Icon = meta.icon;
-							const isSection = isComposerAddSection(builtinId);
-							const isImage = builtinId === "image";
-							const isImportPdf = builtinId === "importPdf";
-							const pinned = pinnedBuiltins.has(builtinId);
-							const active = safeRootIndex === index;
-							const rowDisabled = isImage
-								? disabled || picking
-								: isImportPdf
-									? disabled
-									: false;
-							const pinLabel = pinned
-								? t("composer.addMenu.unpinFromBar")
-								: t("composer.addMenu.pinToBar");
+					<div
+						ref={menuRef}
+						tabIndex={-1}
+						className="flex items-end outline-none group-data-[side=bottom]/add-popover:items-start"
+					>
+						<div className="pointer-events-auto w-44 shrink-0 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10">
+							{allItemsHidden ? (
+								<div className="px-2 py-2.5 text-muted-foreground text-xs">
+									{t("composer.addMenu.allHidden")}
+								</div>
+							) : null}
+							{visibleBuiltins.map((builtinId, index) => {
+								const meta = COMPOSER_ADD_BUILTIN_META[builtinId];
+								const Icon = meta.icon;
+								const isSection = isComposerAddSection(builtinId);
+								const isImage = builtinId === "image";
+								const isImportPdf = builtinId === "importPdf";
+								const pinned = pinnedBuiltins.has(builtinId);
+								const active = safeRootIndex === index;
+								const rowDisabled = isImage
+									? disabled || picking
+									: isImportPdf
+										? disabled
+										: false;
+								const pinLabel = pinned
+									? t("composer.addMenu.unpinFromBar")
+									: t("composer.addMenu.pinToBar");
 
-							return (
-								<div key={builtinId}>
-									{index === builtinDividerBeforeIndex ? (
+								return (
+									<div key={builtinId}>
+										{index === builtinDividerBeforeIndex ? (
+											<div className="mx-1 my-1 h-px bg-border/60" />
+										) : null}
+										<div
+											className={cn(
+												"group/add-row relative flex w-full items-center rounded-md",
+												active && "bg-muted",
+											)}
+										>
+											<button
+												type="button"
+												data-add-root-index={index}
+												data-add-active={active ? "true" : undefined}
+												disabled={rowDisabled}
+												onFocus={() => setRootIndex(index)}
+												onMouseEnter={() => previewRoot(index)}
+												onClick={() => {
+													if (isImage) activateImage();
+													else if (isImportPdf) activateImportPdf();
+													else enterSection(builtinId, index);
+												}}
+												className={cn(
+													"flex w-full items-center py-1.5 pl-2 text-left text-sm outline-none select-none disabled:pointer-events-none disabled:opacity-50",
+													isSection ? "pr-1.5" : "pr-1",
+												)}
+											>
+												<span className="flex min-w-0 flex-1 items-center gap-2 pr-1">
+													{isImage && picking ? (
+														<Spinner className="size-3.5 shrink-0" />
+													) : (
+														<Icon className="size-3.5 shrink-0 text-muted-foreground" />
+													)}
+													<span className="min-w-0 flex-1 truncate">
+														{t(meta.labelKey)}
+													</span>
+												</span>
+												<span className="size-5 shrink-0" aria-hidden="true" />
+												{isSection ? (
+													<ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" />
+												) : null}
+											</button>
+											<button
+												type="button"
+												tabIndex={-1}
+												aria-label={pinLabel}
+												aria-pressed={pinned}
+												title={pinLabel}
+												onMouseEnter={() => previewRoot(index)}
+												onClick={(event) => {
+													event.stopPropagation();
+													togglePinBuiltin(builtinId);
+												}}
+												className={cn(
+													"absolute top-1/2 flex size-5 shrink-0 -translate-y-1/2 items-center justify-center rounded transition-opacity hover:bg-foreground/[0.08] focus-visible:opacity-100 focus-visible:outline-none",
+													isSection ? "right-5" : "right-1",
+													pinned
+														? "text-primary opacity-100"
+														: "text-muted-foreground opacity-0 group-hover/add-row:opacity-100",
+												)}
+											>
+												<Pin
+													className={cn("size-3", pinned && "fill-primary/20")}
+												/>
+											</button>
+										</div>
+									</div>
+								);
+							})}
+
+							{quickActionsRootIndex !== -1 ? (
+								<>
+									{visibleBuiltins.length > 0 ? (
 										<div className="mx-1 my-1 h-px bg-border/60" />
 									) : null}
-									<div
-										className={cn(
-											"group/add-row relative flex w-full items-center rounded-md",
-											active && "bg-muted",
-										)}
+									<MenuRow
+										active={safeRootIndex === quickActionsRootIndex}
+										data-add-root-index={quickActionsRootIndex}
+										onMouseEnter={() => previewRoot(quickActionsRootIndex)}
+										onFocus={() => setRootIndex(quickActionsRootIndex)}
+										onClick={() =>
+											enterSection("quickActions", quickActionsRootIndex)
+										}
 									>
-										<button
-											type="button"
-											data-add-root-index={index}
-											data-add-active={active ? "true" : undefined}
-											disabled={rowDisabled}
-											onFocus={() => setRootIndex(index)}
-											onMouseEnter={() => previewRoot(index)}
-											onClick={() => {
-												if (isImage) activateImage();
-												else if (isImportPdf) activateImportPdf();
-												else enterSection(builtinId, index);
+										<Zap className="size-3.5 shrink-0 text-muted-foreground" />
+										<span className="min-w-0 flex-1 truncate">
+											{t("composer.addMenu.quickActions")}
+										</span>
+										<ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" />
+									</MenuRow>
+								</>
+							) : null}
+
+							<div className="mx-1 my-1 h-px bg-border/60" />
+							<MenuRow
+								active={safeRootIndex === customizeRootIndex}
+								data-add-root-index={customizeRootIndex}
+								onMouseEnter={() => previewRoot(customizeRootIndex)}
+								onFocus={() => setRootIndex(customizeRootIndex)}
+								onClick={activateCustomize}
+								className={cn(
+									"text-muted-foreground hover:text-foreground",
+									safeRootIndex === customizeRootIndex && "text-foreground",
+								)}
+							>
+								<SlidersHorizontal className="size-3.5 shrink-0" />
+								<span className="min-w-0 flex-1 truncate">
+									{t("composer.addMenu.customize")}
+								</span>
+							</MenuRow>
+						</div>
+						{section ? (
+							<div className="pointer-events-auto pl-1.5">
+								<div className="flex max-h-72 min-h-40 w-[min(18rem,calc(100vw-13rem))] flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-overlay ring-1 ring-foreground/10">
+									<div className="flex shrink-0 items-center gap-2 border-border/60 border-b px-2.5 py-2">
+										<Search className="size-3.5 shrink-0 text-muted-foreground" />
+										<input
+											ref={searchRef}
+											value={query}
+											onFocus={() => setLevel("sub")}
+											onChange={(event) => {
+												setQuery(event.target.value);
+												setActiveIndex(0);
+												scrollActiveRowIntoView(listRef.current);
 											}}
-											className={cn(
-												"flex w-full items-center py-1.5 pl-2 text-left text-sm outline-none select-none disabled:pointer-events-none disabled:opacity-50",
-												isSection ? "pr-1.5" : "pr-1",
-											)}
-										>
-											<span className="flex min-w-0 flex-1 items-center gap-2 pr-1">
-												{isImage && picking ? (
-													<Spinner className="size-3.5 shrink-0" />
-												) : (
-													<Icon className="size-3.5 shrink-0 text-muted-foreground" />
-												)}
-												<span className="min-w-0 flex-1 truncate">
-													{t(meta.labelKey)}
-												</span>
-											</span>
-											<span className="size-5 shrink-0" aria-hidden="true" />
-											{isSection ? (
-												<ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" />
-											) : null}
-										</button>
-										<button
-											type="button"
-											tabIndex={-1}
-											aria-label={pinLabel}
-											aria-pressed={pinned}
-											title={pinLabel}
-											onMouseEnter={() => previewRoot(index)}
-											onClick={(event) => {
-												event.stopPropagation();
-												togglePinBuiltin(builtinId);
-											}}
-											className={cn(
-												"absolute top-1/2 flex size-5 shrink-0 -translate-y-1/2 items-center justify-center rounded transition-opacity hover:bg-foreground/[0.08] focus-visible:opacity-100 focus-visible:outline-none",
-												isSection ? "right-5" : "right-1",
-												pinned
-													? "text-primary opacity-100"
-													: "text-muted-foreground opacity-0 group-hover/add-row:opacity-100",
-											)}
-										>
-											<Pin
-												className={cn("size-3", pinned && "fill-primary/20")}
-											/>
-										</button>
+											placeholder={t("composer.addMenu.search", {
+												section: sectionSearchLabel,
+											})}
+											className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+										/>
+									</div>
+									<div
+										ref={listRef}
+										className="min-h-0 flex-1 overflow-y-auto p-1"
+									>
+										<ComposerAddSectionList
+											section={section}
+											filtered={filtered}
+											activeIndex={safeActiveIndex}
+											directoryPaths={directoryPaths}
+											paperPaths={paperPaths}
+											onActive={setActiveIndex}
+											onPickPath={pickPath}
+											onPickSkill={pickSkill}
+											onPickCommand={pickCommand}
+											onPickQuickAction={pickQuickAction}
+										/>
 									</div>
 								</div>
-							);
-						})}
-
-						{quickActionsRootIndex !== -1 ? (
-							<>
-								{visibleBuiltins.length > 0 ? (
-									<div className="mx-1 my-1 h-px bg-border/60" />
-								) : null}
-								<MenuRow
-									active={safeRootIndex === quickActionsRootIndex}
-									data-add-root-index={quickActionsRootIndex}
-									onMouseEnter={() => previewRoot(quickActionsRootIndex)}
-									onFocus={() => setRootIndex(quickActionsRootIndex)}
-									onClick={() =>
-										enterSection("quickActions", quickActionsRootIndex)
-									}
-								>
-									<Zap className="size-3.5 shrink-0 text-muted-foreground" />
-									<span className="min-w-0 flex-1 truncate">
-										{t("composer.addMenu.quickActions")}
-									</span>
-									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" />
-								</MenuRow>
-							</>
-						) : null}
-
-						<div className="mx-1 my-1 h-px bg-border/60" />
-						<MenuRow
-							active={safeRootIndex === customizeRootIndex}
-							data-add-root-index={customizeRootIndex}
-							onMouseEnter={() => previewRoot(customizeRootIndex)}
-							onFocus={() => setRootIndex(customizeRootIndex)}
-							onClick={activateCustomize}
-							className={cn(
-								"text-muted-foreground hover:text-foreground",
-								safeRootIndex === customizeRootIndex && "text-foreground",
-							)}
-						>
-							<SlidersHorizontal className="size-3.5 shrink-0" />
-							<span className="min-w-0 flex-1 truncate">
-								{t("composer.addMenu.customize")}
-							</span>
-						</MenuRow>
-					</div>
-					{section ? (
-						<div className="pointer-events-auto pl-1.5">
-							<div className="flex max-h-72 min-h-40 w-[min(18rem,calc(100vw-13rem))] flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-overlay ring-1 ring-foreground/10">
-								<div className="flex shrink-0 items-center gap-2 border-border/60 border-b px-2.5 py-2">
-									<Search className="size-3.5 shrink-0 text-muted-foreground" />
-									<input
-										ref={searchRef}
-										value={query}
-										onFocus={() => setLevel("sub")}
-										onChange={(event) => {
-											setQuery(event.target.value);
-											setActiveIndex(0);
-											scrollActiveRowIntoView(listRef.current);
-										}}
-										placeholder={t("composer.addMenu.search", {
-											section: sectionSearchLabel,
-										})}
-										className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-									/>
-								</div>
-								<div
-									ref={listRef}
-									className="min-h-0 flex-1 overflow-y-auto p-1"
-								>
-									<ComposerAddSectionList
-										section={section}
-										filtered={filtered}
-										activeIndex={safeActiveIndex}
-										directoryPaths={directoryPaths}
-										paperPaths={paperPaths}
-										onActive={setActiveIndex}
-										onPickPath={pickPath}
-										onPickSkill={pickSkill}
-										onPickCommand={pickCommand}
-										onPickQuickAction={pickQuickAction}
-									/>
-								</div>
 							</div>
-						</div>
-					) : null}
-				</div>
-			</PopoverContent>
+						) : null}
+					</div>
+				</PopoverContent>
+			) : null}
 		</Popover>
 	);
 }

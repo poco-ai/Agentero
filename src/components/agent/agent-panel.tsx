@@ -710,6 +710,7 @@ export const AgentPanel = memo(function AgentPanel({
 		bottomDock &&
 		(bottom.mode === "conversation" || askUserActive || selectionModeActive);
 	const floating = bottomDock && !expanded;
+	const runningPreviewOnly = floating && activeTabIsRunning;
 	const bottomMode = bottomDock
 		? expanded
 			? "conversation"
@@ -764,6 +765,7 @@ export const AgentPanel = memo(function AgentPanel({
 					{preview && (
 						<BottomChatPreview
 							running={activeTabIsRunning}
+							standalone={runningPreviewOnly}
 							phase={activePhase}
 							onExpand={bottom.expand}
 							onDismiss={bottom.dismiss}
@@ -870,19 +872,17 @@ export const AgentPanel = memo(function AgentPanel({
 									</div>
 								}
 							>
-								{!floating && (
-									<AgentSwitcher
-										options={options}
-										selected={selected}
-										selectedAgentId={selectedAgentId}
-										disabled={agentSwitchDisabled}
-										onSelect={handleSelectAgent}
-										onOpenAgentSettings={onOpenAgentSettings}
-									/>
-								)}
+								<AgentSwitcher
+									options={welcomeOptions}
+									selected={selected}
+									selectedAgentId={selectedAgentId}
+									disabled={agentSwitchDisabled}
+									onSelect={handleSelectAgent}
+									onOpenAgentSettings={onOpenAgentSettings}
+								/>
 							</PaneHeader>
 
-							{!floating && (
+							<div className={floating ? "hidden" : "contents"}>
 								<AgentConfigBarMemo
 									modelSelectorOpen={modelSelectorOpen}
 									onModelSelectorOpenChange={setModelSelectorOpen}
@@ -901,11 +901,17 @@ export const AgentPanel = memo(function AgentPanel({
 									fastEnabled={fastEnabled}
 									onFastEnabledToggle={toggleFastEnabled}
 								/>
-							)}
+							</div>
 						</>
 					)}
 
-					<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
+					<div
+						ref={bodyRef}
+						className={cn(
+							"flex min-h-0 flex-1 flex-col",
+							runningPreviewOnly && "hidden",
+						)}
+					>
 						<div className={floating ? "hidden" : "contents"}>
 							<ChatTranscript
 								wide={wide}
@@ -946,7 +952,7 @@ export const AgentPanel = memo(function AgentPanel({
 								vaultPath={vaultPath}
 								activeTabId={activeTabId}
 								selectedAgentId={selectedAgentId}
-								options={options}
+								options={welcomeOptions}
 								submitting={submitting}
 								switching={switching}
 								agentReady={agentListenersReady}

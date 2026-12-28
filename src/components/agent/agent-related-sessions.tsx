@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentLogo } from "@/components/agent/agent-logo";
 import {
@@ -59,7 +59,7 @@ type RelatedSessionRow = {
  * Conversations this paper was used in, restored with one click. The edge is
  * stored per session, so the paper side is looked up on read.
  */
-export function AgentRelatedSessions({
+export const AgentRelatedSessions = memo(function AgentRelatedSessions({
 	paperId,
 	vaultPath,
 	activeTabId,
@@ -91,6 +91,7 @@ export function AgentRelatedSessions({
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: openSessionsKey is the re-read signal; dropping it would freeze the snapshot
 	const rows = useMemo<RelatedSessionRow[]>(() => {
+		if (activeTabId !== "draft") return [];
 		const openSessions = sessionStore.getState().sessions;
 		const next: RelatedSessionRow[] = [];
 		for (const key of sessionMetaKeysForPaper(entries, paperId, vaultPath)) {
@@ -144,7 +145,16 @@ export function AgentRelatedSessions({
 			if (a.pending !== b.pending) return a.pending ? -1 : 1;
 			return b.sortTime - a.sortTime;
 		});
-	}, [entries, openSessionsKey, options, paperId, sessionStore, t, vaultPath]);
+	}, [
+		activeTabId,
+		entries,
+		openSessionsKey,
+		options,
+		paperId,
+		sessionStore,
+		t,
+		vaultPath,
+	]);
 
 	const markUnavailable = useCallback((key: string) => {
 		setUnavailable((prev) => new Set(prev).add(key));
@@ -258,4 +268,4 @@ export function AgentRelatedSessions({
 			})}
 		</div>
 	);
-}
+});

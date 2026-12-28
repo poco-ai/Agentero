@@ -498,7 +498,8 @@ export function AgentComposer(props: AgentComposerProps) {
 				wide ? "px-5 lg:px-10" : "px-3",
 				compactQuickBar ? "gap-1" : "gap-2",
 				compact ? "pt-2" : "pt-3",
-				bottomDock && "gap-1 border-0 bg-transparent p-1.5",
+				bottomDock && "gap-1 bg-transparent p-1.5",
+				bottomDock && (bottomMode === "conversation" ? "border-t" : "border-0"),
 			)}
 		>
 			{hasQueuedMessages ? (
@@ -781,41 +782,42 @@ export function AgentComposer(props: AgentComposerProps) {
 					) : null}
 				</div>
 			</div>
-			{bottomMode !== "compact" && (
-				<ComposerQuickBar
-					dockToggle={props.dockToggle}
-					disabled={switching}
-					compact={compactQuickBar}
-					data={addMenuData}
-					directoryPaths={props.directoryPathSet}
-					paperPaths={props.paperPathSet}
-					imagePicking={imagePicking}
-					onAttachImage={handleQuickBarAttachImage}
-					onAttachPath={props.onAttachMention}
-					onAttachSkill={props.onAttachSkill}
-					onAttachCommand={props.onAttachSlashCommand}
-					onRunQuickAction={handleRunQuickAction}
-					onOpenCustomize={openCustomizeDialog}
-				/>
-			)}
-			<ComposerCustomizeDialog
-				open={customizeOpen}
-				onOpenChange={(open) => {
-					setCustomizeOpen(open);
-					if (!open) setCustomizeEditActionId(null);
-				}}
-				initialTab={customizeTab}
-				initialEditActionId={customizeEditActionId}
-				editorOnly={customizeEditorOnly}
-				mentionCandidates={props.mentionCandidates}
-				directoryPathSet={props.directoryPathSet}
-				paperPathSet={props.paperPathSet}
-				labelForPath={props.labelForPath}
-				plazaMentionEntries={props.plazaMentionEntries}
-				recentMentionPaths={props.recentMentionPaths}
-				skills={props.skills}
-				commands={props.slashCommands}
+			<ComposerQuickBar
+				className={bottomMode === "compact" ? "hidden" : undefined}
+				dockToggle={props.dockToggle}
+				disabled={switching}
+				compact={compactQuickBar}
+				data={addMenuData}
+				directoryPaths={props.directoryPathSet}
+				paperPaths={props.paperPathSet}
+				imagePicking={imagePicking}
+				onAttachImage={handleQuickBarAttachImage}
+				onAttachPath={props.onAttachMention}
+				onAttachSkill={props.onAttachSkill}
+				onAttachCommand={props.onAttachSlashCommand}
+				onRunQuickAction={handleRunQuickAction}
+				onOpenCustomize={openCustomizeDialog}
 			/>
+			{customizeOpen ? (
+				<ComposerCustomizeDialog
+					open={customizeOpen}
+					onOpenChange={(open) => {
+						setCustomizeOpen(open);
+						if (!open) setCustomizeEditActionId(null);
+					}}
+					initialTab={customizeTab}
+					initialEditActionId={customizeEditActionId}
+					editorOnly={customizeEditorOnly}
+					mentionCandidates={props.mentionCandidates}
+					directoryPathSet={props.directoryPathSet}
+					paperPathSet={props.paperPathSet}
+					labelForPath={props.labelForPath}
+					plazaMentionEntries={props.plazaMentionEntries}
+					recentMentionPaths={props.recentMentionPaths}
+					skills={props.skills}
+					commands={props.slashCommands}
+				/>
+			) : null}
 		</div>
 	);
 }
