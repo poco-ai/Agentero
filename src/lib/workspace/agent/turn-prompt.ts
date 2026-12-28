@@ -8,7 +8,6 @@ import type { TFunction } from "i18next";
 import {
 	annotationAppendix,
 	planAnnotationRefs,
-	proseWithAnnotationMarkers,
 	visualDraftsInAnnotationOrder,
 } from "@/lib/agent/annotation-prompt";
 import type { PromptImage } from "@/lib/agent/api";
@@ -23,6 +22,12 @@ import {
 	splitContextPaths,
 } from "@/lib/agent/plaza-mention";
 import {
+	planSourceRefs,
+	proseWithPromptMarkers,
+	type SourceRef,
+	sourceRefNumberMap,
+} from "@/lib/agent/prompt-references";
+import {
 	isPdfVisualDraft,
 	type VisualDraft,
 } from "@/lib/agent/visual-context-store";
@@ -36,6 +41,8 @@ export type AssembleTurnPromptInput = {
 	isAcpCommand: boolean;
 	/** Mention path → scratch full-text markdown path (plaza entries). */
 	plazaScratchByPath?: ReadonlyMap<string, string> | null;
+	/** Optional pre-planned inline source references (defaults to `planSourceRefs(text)`). */
+	sourceRefs?: readonly SourceRef[];
 	t: TFunction<"agent", undefined>;
 };
 
@@ -53,16 +60,18 @@ export function assembleTurnPrompt({
 	attachedImages,
 	isAcpCommand,
 	plazaScratchByPath,
+	sourceRefs: inputSourceRefs,
 	t,
 }: AssembleTurnPromptInput): AssembledTurnPrompt {
 	const displayText = stripInlineTokens(text).trim();
+	const sourceRefs = inputSourceRefs ?? planSourceRefs(text);
+	const sourceNumbers = sourceRefNumberMap(sourceRefs);
 	const annotationRefs = planAnnotationRefs(text);
-	const prose =
-		annotationRefs.length > 0 ? proseWithAnnotationMarkers(text) : displayText;
+	const prose = proseWithPromptMarkers(text, { sourceNumbers });
 	const draftsById = new Map(visualDrafts.map((draft) => [draft.id, draft]));
 	// Older browser snapshots may have no marker. Keep their provenance on
 	// resend even when other, positioned references exist in the message.
-	if (annotationRefs.length > 0) {
+	if (annotationRefs.length > 0 && !isAcpCommand) {
 		const referenced = new Set(
 			annotationRefs.flatMap((ref) => (ref.kind === "visual" ? [ref.id] : [])),
 		);
@@ -103,12 +112,19 @@ export function assembleTurnPrompt({
 	const contextBlocks: string[] = [];
 	// Plaza mentions are virtual paths with no file for the agent to read —
 	// expand their metadata inline instead of the vault read-instruction list.
-	const { plazaPaths } = splitContextPaths(contextPaths);
+	const inlinePlazaPaths = sourceRefs
+		.filter((ref) => ref.isPlaza)
+		.map((ref) => ref.path);
+	const { plazaPaths: contextPlazaPaths } = splitContextPaths(contextPaths);
+	const plazaPaths = isAcpCommand
+		? inlinePlazaPaths
+		: [...new Set([...inlinePlazaPaths, ...contextPlazaPaths])];
 	if (plazaPaths.length) {
 		contextBlocks.push(
 			plazaMentionPromptBlock({
 				plazaPaths,
 				scratchByPath: plazaScratchByPath,
+				sourceNumbers,
 				t,
 			}),
 		);
@@ -127,20 +143,18 @@ export function assembleTurnPrompt({
 
 	const promptBodyParts: string[] = [];
 	if (prose) promptBodyParts.push(prose);
-	if (!isAcpCommand && contextBlocks.length) {
+	if (contextBlocks.length) {
 		promptBodyParts.push(...contextBlocks);
 	}
 	const prompt =
-		isAcpCommand && displayText
-			? displayText
-			: promptBodyParts.join("\n\n") ||
-				(hasVisualDrafts
-					? fallbackVisualPrompt()
-					: hasAttachedImages
-						? t("composer.imageOnlyPrompt", {
-								count: attachedImages.length,
-							})
-						: "");
+		promptBodyParts.join("\n\n") ||
+		(hasVisualDrafts && !isAcpCommand
+			? fallbackVisualPrompt()
+			: hasAttachedImages
+				? t("composer.imageOnlyPrompt", {
+						count: attachedImages.length,
+					})
+				: "");
 
 	const visualImages = hasVisualDrafts
 		? orderedVisualDrafts.map((draft) => draft.image)
@@ -187,8 +201,8 @@ export function assembleTurnPrompt({
 		: undefined;
 
 	const historyTitle =
-		displayText ||
 		(hasTranscriptChips(text) ? inlineMarkupToPlain(text) : "") ||
+		displayText ||
 		orderedVisualDrafts.find((d) => d.comment.trim())?.comment.trim() ||
 		(hasVisualDrafts
 			? t("composer.visualAnnotationsTitle", {

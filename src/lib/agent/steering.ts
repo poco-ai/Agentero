@@ -7,7 +7,8 @@ import {
 	extractSkillIds,
 	stripInlineTokens,
 } from "./composer-inline-tokens";
-import { type AcpCommand, matchAcpCommandText } from "./slash-commands";
+import { matchAcpCommandDraft } from "./prompt-references";
+import type { AcpCommand } from "./slash-commands";
 
 export { findLastStreamingAgentIndex };
 
@@ -119,10 +120,7 @@ export function isQueuedPromptSteerable(
 ): boolean {
 	if (item.selections.length > 0) return false;
 	const isAcpCommand =
-		matchAcpCommandText(
-			options.slashCommands ?? [],
-			stripInlineTokens(item.text).trim(),
-		) !== null;
+		matchAcpCommandDraft(options.slashCommands ?? [], item.text) !== null;
 	const hasExplicitContextPath = item.contextPaths.some(
 		(path) => path !== options.passiveFilePath,
 	);

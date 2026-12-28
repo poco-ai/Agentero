@@ -346,8 +346,21 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         }
     };
     let skill_style = skill_mention_style(&params.desc.template);
-    let (native_skill_ids, skill_instructions) = if params.is_acp_command {
-        (Vec::new(), String::new())
+    let (native_skill_ids, injected_skill_ids) = if params.is_acp_command {
+        // ACP slash commands must keep their command prefix at byte 0, so never
+        // prepend native skill triggers ahead of them. Any explicitly attached
+        // local skills still deduplicate and inject their bodies after the command text.
+        match plan_skill_dispatch(
+            &params.skill_ids,
+            crate::prompt::SkillMentionStyle::InjectedOnly,
+            &std::collections::HashSet::new(),
+        ) {
+            Ok(plan) => (plan.native_ids, plan.injected_ids),
+            Err(error) => {
+                emit_run_failed(&params.app, &params.session_id, &error);
+                return Err(error);
+            }
+        }
     } else {
         let scope = command_scope_key(&params.desc.id, &cwd, params.remote.as_ref());
         let available_commands = params
@@ -355,35 +368,33 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
             .as_ref()
             .map(|pool| pool.available_commands(&scope))
             .unwrap_or_default();
-        let dispatch =
-            match plan_skill_dispatch(&params.skill_ids, skill_style, &available_commands) {
-                Ok(plan) => plan,
-                Err(error) => {
-                    emit_run_failed(&params.app, &params.session_id, &error);
-                    return Err(error);
-                }
-            };
-        let instructions = if dispatch.injected_ids.is_empty() {
-            String::new()
-        } else {
-            // Skills: local vault path, or remote work_root after materializing SKILL.md from SFTP.
-            let skill_vault = if let Some(ref r) = params.remote {
-                if let Err(e) = r.materialize_skills().await {
-                    log::warn!(target: "agentero::agent", "materialize remote skills: {e}");
-                }
-                Some(r.work_root().to_string_lossy().into_owned())
-            } else {
-                params.vault_path.clone()
-            };
-            match load_skill_instructions(&dispatch.injected_ids, skill_vault.as_deref()) {
-                Ok(instructions) => instructions,
-                Err(error) => {
-                    emit_run_failed(&params.app, &params.session_id, &error);
-                    return Err(error);
-                }
+        match plan_skill_dispatch(&params.skill_ids, skill_style, &available_commands) {
+            Ok(plan) => (plan.native_ids, plan.injected_ids),
+            Err(error) => {
+                emit_run_failed(&params.app, &params.session_id, &error);
+                return Err(error);
             }
+        }
+    };
+    let skill_instructions = if injected_skill_ids.is_empty() {
+        String::new()
+    } else {
+        // Skills: local vault path, or remote work_root after materializing SKILL.md from SFTP.
+        let skill_vault = if let Some(ref r) = params.remote {
+            if let Err(e) = r.materialize_skills().await {
+                log::warn!(target: "agentero::agent", "materialize remote skills: {e}");
+            }
+            Some(r.work_root().to_string_lossy().into_owned())
+        } else {
+            params.vault_path.clone()
         };
-        (dispatch.native_ids, instructions)
+        match load_skill_instructions(&injected_skill_ids, skill_vault.as_deref()) {
+            Ok(instructions) => instructions,
+            Err(error) => {
+                emit_run_failed(&params.app, &params.session_id, &error);
+                return Err(error);
+            }
+        }
     };
     let activated_user_prompt = if params.is_acp_command {
         params.prompt.clone()
@@ -417,15 +428,11 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         cli.as_deref(),
         params.is_acp_command,
     );
-    let prepared = if params.is_acp_command {
-        prepare_context(None, None, None)
-    } else {
-        prepare_context(
-            params.vault_path.as_deref(),
-            cli.as_deref(),
-            params.context.as_ref(),
-        )
-    };
+    let prepared = prepare_context(
+        params.vault_path.as_deref(),
+        cli.as_deref(),
+        params.context.as_ref(),
+    );
     let resumed_chat_fallback = params.resume_session_id.is_some()
         && !params.is_acp_command
         && static_system_prompt.is_some()
@@ -444,7 +451,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
     let fallback_user_prompt = if resumed_chat_fallback {
         slim_user_prompt.clone()
     } else if params.is_acp_command {
-        params.prompt.clone()
+        format_acp_command_prompt(&params.prompt, &prepared.block, &skill_instructions)
     } else {
         let prompt = format!(
             "{}{}",
@@ -478,6 +485,25 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         prefetched_sources: prepared.prefetched_sources,
         cli,
     })
+}
+
+/// Keep an ACP command prefix at byte 0 while attaching explicit context and
+/// fallback skill bodies underneath when present.
+fn format_acp_command_prompt(
+    prompt: &str,
+    context_block: &str,
+    skill_instructions: &str,
+) -> String {
+    let mut out = prompt.to_string();
+    let trimmed_context = context_block.trim();
+    if !trimmed_context.is_empty() {
+        out.push_str("\n\n");
+        out.push_str(trimmed_context);
+    }
+    if !skill_instructions.is_empty() {
+        out.push_str(skill_instructions);
+    }
+    out
 }
 
 /// Shared state for one `run_once` turn, cloned into the ACP notification /
@@ -2217,5 +2243,28 @@ mod cancelled_payload_tests {
             choose_pooled_session_action(Some("other-2"), "warm-1", true),
             PooledSessionAction::Resume("other-2")
         );
+    }
+
+    #[test]
+    fn format_acp_command_prompt_keeps_command_first_and_appends_explicit_context() {
+        assert_eq!(
+            super::format_acp_command_prompt("/compact", "", ""),
+            "/compact"
+        );
+        let with_context = super::format_acp_command_prompt(
+            "/review [Source 1]",
+            "Research context for this turn.\nAttached vault sources:\n- [Source 1] file `notes/a.md`",
+            "",
+        );
+        assert!(with_context.starts_with("/review [Source 1]\n\nResearch context"));
+        assert!(with_context.contains("- [Source 1] file `notes/a.md`"));
+
+        let with_skill = super::format_acp_command_prompt(
+            "/review [Source 1] [Skill: custom]",
+            "Attached vault sources:\n- [Source 1] file `notes/a.md`",
+            "\n\n<agentero_skill id=\"custom\">\nBody\n</agentero_skill>",
+        );
+        assert!(with_skill.starts_with("/review [Source 1] [Skill: custom]\n\n"));
+        assert!(with_skill.ends_with("</agentero_skill>"));
     }
 }

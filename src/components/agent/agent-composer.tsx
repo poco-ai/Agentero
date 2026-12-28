@@ -56,10 +56,7 @@ import {
 import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
-import {
-	extractVisualIds,
-	stripInlineTokens,
-} from "@/lib/agent/composer-inline-tokens";
+import { extractVisualIds } from "@/lib/agent/composer-inline-tokens";
 import type { ComposerPromptQuickAction } from "@/lib/agent/composer-quick-actions";
 import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import {
@@ -70,9 +67,9 @@ import {
 	fileUiPartToPromptImage,
 	promptImageToFile,
 } from "@/lib/agent/prompt-image";
+import { matchAcpCommandDraft } from "@/lib/agent/prompt-references";
 import {
 	type AcpCommand,
-	matchAcpCommandText,
 	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
@@ -271,11 +268,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const hasQueuedMessages = props.messageQueue.length > 0;
 	const workspaceFooter = Boolean(props.footerEnd);
 	const isAcpCommand = useMemo(
-		() =>
-			matchAcpCommandText(
-				props.slashCommands,
-				stripInlineTokens(composerText).trim(),
-			) !== null,
+		() => matchAcpCommandDraft(props.slashCommands, composerText) !== null,
 		[composerText, props.slashCommands],
 	);
 	const renderSubmitControls = (isCompact: boolean) => (

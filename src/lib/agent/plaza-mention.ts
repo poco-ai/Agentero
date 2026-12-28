@@ -131,8 +131,10 @@ export function splitContextPaths(paths: readonly string[]): SplitContextPaths {
 function entryBlock(
 	entry: PlazaMentionEntry,
 	markdownPath: string | undefined,
+	sourceNumber?: number,
 ): string {
-	const lines = [`### ${entry.title || entry.path}`];
+	const prefix = sourceNumber != null ? `[Source ${sourceNumber}] ` : "";
+	const lines = [`### ${prefix}${entry.title || entry.path}`];
 	lines.push(`- Source: ${entry.sourceLabel}`);
 	if (entry.url) lines.push(`- URL: ${entry.url}`);
 	if (entry.publishedAt) lines.push(`- Published: ${entry.publishedAt}`);
@@ -152,7 +154,7 @@ function entryBlock(
  * whole-list filtering turns. Each line prints the bare arXiv id the agent
  * can echo back in a `NEED_FULLTEXT` request.
  */
-function collectionCatalogBlock(title: string): string {
+function collectionCatalogBlock(title: string, sourceNumber?: number): string {
 	const items = [...entryByPath.values()].filter(
 		(entry) =>
 			entry.source === "arxiv-rec" && !isPlazaCollectionPath(entry.path),
@@ -162,7 +164,8 @@ function collectionCatalogBlock(title: string): string {
 		const head = `[${index + 1}] ${id} · ${entry.title}`.trim();
 		return entry.abstract ? `${head}\n${entry.abstract}` : head;
 	});
-	return [`### ${title}`, ...lines].join("\n\n");
+	const prefix = sourceNumber != null ? `[Source ${sourceNumber}] ` : "";
+	return [`### ${prefix}${title}`, ...lines].join("\n\n");
 }
 
 /**
@@ -177,17 +180,23 @@ export function plazaMentionPromptBlock(options: {
 	plazaPaths: readonly string[];
 	/** Mention path → absolute scratch markdown path (full text). */
 	scratchByPath?: ReadonlyMap<string, string> | null;
+	/** Mention path → inline `[Source N]` ordinal. */
+	sourceNumbers?: ReadonlyMap<string, number> | null;
 	t: TFunction<"agent", undefined>;
 }): string {
 	const paths = options.plazaPaths.filter(Boolean);
 	if (paths.length === 0) return "";
 	const scratch = options.scratchByPath ?? null;
+	const sourceNumbers = options.sourceNumbers ?? null;
 
 	const collectionTitle = lookupPlazaMention(
 		PLAZA_ARXIV_REC_COLLECTION_PATH,
 	)?.title;
 	if (collectionTitle && paths.includes(PLAZA_ARXIV_REC_COLLECTION_PATH)) {
-		const catalog = collectionCatalogBlock(collectionTitle);
+		const catalog = collectionCatalogBlock(
+			collectionTitle,
+			sourceNumbers?.get(PLAZA_ARXIV_REC_COLLECTION_PATH),
+		);
 		return `${catalog}\n\n${options.t("composer.plazaCollectionInstruction", {
 			max: NEED_FULLTEXT_MAX_IDS,
 		})}`;
@@ -195,9 +204,11 @@ export function plazaMentionPromptBlock(options: {
 
 	const blocks = paths.map((path) => {
 		const entry = lookupPlazaMention(path);
+		const sourceN = sourceNumbers?.get(path);
+		const prefix = sourceN != null ? `[Source ${sourceN}] ` : "";
 		return entry
-			? entryBlock(entry, scratch?.get(path))
-			: `### ${path}\n- ${options.t("composer.plazaEntryUnavailable")}`;
+			? entryBlock(entry, scratch?.get(path), sourceN)
+			: `### ${prefix}${path}\n- ${options.t("composer.plazaEntryUnavailable")}`;
 	});
 	const header = options.t("composer.plazaContextInstruction");
 	const body = `${header}\n\n${blocks.join("\n\n")}`;

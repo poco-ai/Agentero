@@ -60,7 +60,10 @@ import {
 import { useMessageSelectionStore } from "@/hooks/use-app-stores";
 import type { AgentTemplate } from "@/lib/agent/api";
 import type { AgentOption } from "@/lib/agent/chat-state";
-import { stripInlineTokens } from "@/lib/agent/composer-inline-tokens";
+import {
+	extractLeadingSlashCommand,
+	formatSwarmInput,
+} from "@/lib/agent/prompt-references";
 
 import { cn } from "@/lib/core/utils";
 
@@ -1025,25 +1028,15 @@ export const AgentPanel = memo(function AgentPanel({
 										setSlashActiveIndex(0);
 									}}
 									onSubmit={async (text, images) => {
-										const normalized = stripInlineTokens(text).trim();
-										if (
-											normalized === "/fork" ||
-											normalized.startsWith("/fork ")
-										) {
-											const followUp = normalized.slice(5).trim();
+										const fork = extractLeadingSlashCommand(text, "fork");
+										if (fork.matched) {
 											await actions.handleForkSession();
-											if (followUp) {
-												onComposerTextChangeFromUser(followUp);
-											} else {
-												onComposerTextChangeFromUser("");
-											}
+											onComposerTextChangeFromUser(fork.restRaw);
 											return;
 										}
-										if (
-											normalized === "/swarm" ||
-											normalized.startsWith("/swarm ")
-										) {
-											const goal = normalized.slice(6).trim();
+										const swarm = extractLeadingSlashCommand(text, "swarm");
+										if (swarm.matched) {
+											const goal = formatSwarmInput(swarm.restRaw, t);
 											const handled = await swarmBridge.handleSwarmSlashCommand(
 												goal,
 												{
@@ -1059,13 +1052,16 @@ export const AgentPanel = memo(function AgentPanel({
 											}
 											return;
 										}
+										const swarmFollowUp = swarmBridge.canHandleFollowUp
+											? formatSwarmInput(text, t)
+											: "";
 										if (
 											swarmBridge.canHandleFollowUp &&
-											normalized.length > 0 &&
+											swarmFollowUp.length > 0 &&
 											(!images || images.length === 0)
 										) {
 											const ok = await swarmBridge.handleSwarmFollowUp(
-												normalized,
+												swarmFollowUp,
 												{ rawMarkup: text },
 											);
 											if (ok) {

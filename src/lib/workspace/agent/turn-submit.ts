@@ -47,6 +47,7 @@ import {
 	extractMentionPaths,
 	extractSelectionTokens,
 	extractSkillIds,
+	inlineMarkupToPlain,
 	stripInlineTokens,
 	transcriptMarkup,
 } from "@/lib/agent/composer-inline-tokens";
@@ -59,6 +60,11 @@ import {
 	plazaMentionPathForArxivId,
 } from "@/lib/agent/plaza-mention";
 import { preparePlazaScratch } from "@/lib/agent/plaza-scratch";
+import {
+	matchAcpCommandDraft,
+	planSourceRefs,
+	sourceRefNumberMap,
+} from "@/lib/agent/prompt-references";
 import type {
 	MutableBox,
 	StateSetter,
@@ -69,10 +75,7 @@ import {
 	type SelectionContext,
 } from "@/lib/agent/selection-store";
 import type { SessionPaperRef } from "@/lib/agent/session-meta-store";
-import {
-	type AcpCommand,
-	matchAcpCommandText,
-} from "@/lib/agent/slash-commands";
+import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { appendInjectedSteer } from "@/lib/agent/steering";
 import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import {
@@ -101,6 +104,8 @@ export type QueuedPrompt = {
 	workflow?: string;
 	/** Vault paths frozen when the user queued the message. */
 	contextPaths: string[];
+	/** Passively auto-attached open file frozen when queued (distinct from explicit mentions). */
+	passiveFilePath?: string | null;
 	/** Skill ids frozen when the user queued the message. */
 	skillIds: string[];
 	/** Selection chips frozen when the user queued the message. */
@@ -116,6 +121,8 @@ export type SendOptions = {
 	workflow?: string;
 	/** Frozen context from a waitlisted follow-up (else live composer). */
 	contextPaths?: string[];
+	/** Frozen passively auto-attached open file (not explicitly `@`-mentioned). */
+	passiveFilePath?: string | null;
 	skillIds?: string[];
 	/** Frozen selection chips from a waitlisted follow-up (else live store). */
 	selections?: SelectionContext[];
@@ -249,12 +256,11 @@ export function resolveResumeTarget(args: {
  */
 export async function preparePlazaScratchFor(
 	resolvedContextPaths: string[],
-	isAcpCommand: boolean,
 ): Promise<Map<string, string>> {
 	const plazaContextPaths = resolvedContextPaths.filter((path) =>
 		isPlazaMentionPath(path),
 	);
-	if (plazaContextPaths.length === 0 || isAcpCommand) {
+	if (plazaContextPaths.length === 0) {
 		return new Map<string, string>();
 	}
 	return preparePlazaScratch(plazaContextPaths);
@@ -263,19 +269,25 @@ export async function preparePlazaScratchFor(
 /**
  * Workflow suggestions act on the focused paper / mentioned paths so
  * “Summarize” targets the open paper even without an explicit @mention.
- * Plaza mentions are virtual refs, never workflow filesystem targets.
+ * Ordinary chat (`workflow` omitted) leaves `target` unset so the passively
+ * open file is never marked as the operation target ahead of inline `[Source N]`.
  */
 export function resolveWorkflowTarget(
 	resolvedContextPaths: string[],
 	workflow: string | undefined,
 	selectedVaultPath: string | null,
+	explicitContextPaths?: string[],
 ): string | undefined {
-	const workflowVaultTarget = resolvedContextPaths.find(
+	if (!workflow) return undefined;
+	const explicitVaultTarget = (explicitContextPaths ?? []).find(
 		(path) => !isPlazaMentionPath(path),
 	);
-	return workflow
-		? (workflowVaultTarget ?? selectedVaultPath ?? undefined)
-		: workflowVaultTarget;
+	const fallbackVaultTarget = resolvedContextPaths.find(
+		(path) => !isPlazaMentionPath(path),
+	);
+	return (
+		explicitVaultTarget ?? fallbackVaultTarget ?? selectedVaultPath ?? undefined
+	);
 }
 
 /**
@@ -381,38 +393,48 @@ export function buildQueuedPromptItem(args: {
 		visualDraftsForSession(draftSessionKey),
 	);
 	const attached = (images ?? []).filter((img) => img.data.trim().length);
-	const hasInlineContext =
-		snap.mentionedPaths.length > 0 ||
-		snap.selectedSkillIds.length > 0 ||
-		(snap.includeSelectedFile && Boolean(selectedVaultPath));
-	if (
-		(!text &&
-			!referencedVisualDrafts.length &&
-			!attached.length &&
-			!hasInlineContext) ||
-		switching
-	) {
+	const inlineMentionPaths = extractMentionPaths(textRaw);
+	const inlineSkillIds = extractSkillIds(textRaw);
+	const inlineSelections = extractSelectionTokens(textRaw);
+	const explicitMentionPaths = [
+		...new Set([...inlineMentionPaths, ...snap.mentionedPaths]),
+	];
+	const explicitSkillIds = [
+		...new Set([...inlineSkillIds, ...snap.selectedSkillIds]),
+	];
+	const passiveFilePath =
+		snap.includeSelectedFile &&
+		selectedVaultPath &&
+		!explicitMentionPaths.includes(selectedVaultPath)
+			? selectedVaultPath
+			: null;
+	const hasExplicitContent =
+		Boolean(text) ||
+		referencedVisualDrafts.length > 0 ||
+		attached.length > 0 ||
+		explicitMentionPaths.length > 0 ||
+		explicitSkillIds.length > 0 ||
+		inlineSelections.length > 0;
+	if (!hasExplicitContent || switching) {
 		return null;
 	}
 	const paths = [
-		...(snap.includeSelectedFile && selectedVaultPath
-			? [selectedVaultPath]
-			: []),
-		...snap.mentionedPaths,
+		...explicitMentionPaths,
+		...(passiveFilePath ? [passiveFilePath] : []),
 	];
 	const frozenVisualDrafts = takeVisualDrafts(
 		referencedVisualDrafts.map((draft) => draft.id),
 		draftSessionKey,
 	);
-	const inlineSelections = extractSelectionTokens(textRaw);
 	return {
 		id: nextLineId("queue"),
-		// Keep reference tokens so a later send can put [Annotation N]
-		// back where the block sat. The queue row shows the stripped text.
+		// Keep reference tokens so a later send can put [Source N] / [Annotation N]
+		// back where each chip sat. The queue row redraws the chips from `text`.
 		text: textRaw,
 		workflow,
 		contextPaths: paths,
-		skillIds: [...snap.selectedSkillIds],
+		passiveFilePath,
+		skillIds: explicitSkillIds,
 		selections:
 			inlineSelections.length > 0 ? inlineSelections : consumeSelections(),
 		visualDrafts: frozenVisualDrafts,
@@ -701,7 +723,8 @@ export async function executeSendTurn(
 		setSubmittingFlag,
 	} = ctx;
 
-	// ACP body is plain text. `markup` keeps the chips for the user bubble.
+	// `text` keeps the stripped prose for plain-text checks; `markup` preserves
+	// raw inline tokens for the chat bubble, edit-resend, and history recall.
 	const text = stripInlineTokens(textRaw).trim();
 	const markup = transcriptMarkup(textRaw);
 	const identity = composerIdentity();
@@ -709,6 +732,11 @@ export async function executeSendTurn(
 		identity.scopeKey,
 		identity.sessionId,
 	);
+	const sourceRefs = planSourceRefs(textRaw);
+	const sourceNumbers = sourceRefNumberMap(sourceRefs);
+	const inlineMentionPaths = sourceRefs.map((ref) => ref.path);
+	const inlineSkillIds = extractSkillIds(textRaw);
+	const inlineSelections = extractSelectionTokens(textRaw);
 	const annotationRefs = planAnnotationRefs(textRaw);
 	const resolvedVisualDrafts =
 		options?.visualDrafts ??
@@ -724,18 +752,42 @@ export async function executeSendTurn(
 	const hasAttachedImages = attachedImages.length > 0;
 	const fromQueue = options?.fromQueue === true;
 	const snap = snapshotComposerState();
-	const hasInlineContext =
-		snap.mentionedPaths.length > 0 ||
-		snap.selectedSkillIds.length > 0 ||
-		(snap.includeSelectedFile && Boolean(selectedVaultPath));
-	if (
-		(!text && !hasVisualDrafts && !hasAttachedImages && !hasInlineContext) ||
-		activeTabIsRunning ||
-		refs.switchingRef.current ||
-		refs.submittingRef.current
-	) {
-		return false;
+	// Separate explicitly referenced sources from the passively open file so
+	// auto-attachment provides background context without stealing `[Source 1]`
+	// or allowing a completely empty turn to be submitted.
+	let passiveFilePath: string | null = null;
+	let explicitContextPaths: string[] = [];
+	if (options?.contextPaths !== undefined) {
+		const frozenPassive =
+			options.passiveFilePath &&
+			!inlineMentionPaths.includes(options.passiveFilePath)
+				? options.passiveFilePath
+				: null;
+		passiveFilePath = frozenPassive;
+		explicitContextPaths = [
+			...new Set([
+				...inlineMentionPaths,
+				...options.contextPaths.filter((path) => path !== frozenPassive),
+			]),
+		];
+	} else {
+		const livePassive =
+			snap.includeSelectedFile && selectedVaultPath ? selectedVaultPath : null;
+		const explicitFromState = contextPaths.filter(
+			(path) => path !== livePassive || snap.mentionedPaths.includes(path),
+		);
+		explicitContextPaths = [
+			...new Set([...inlineMentionPaths, ...explicitFromState]),
+		];
+		passiveFilePath =
+			livePassive && !explicitContextPaths.includes(livePassive)
+				? livePassive
+				: null;
 	}
+	const resolvedContextPaths = [
+		...explicitContextPaths,
+		...(passiveFilePath ? [passiveFilePath] : []),
+	];
 	const submittedComposerState: AgentComposerState = fromQueue
 		? {
 				text: textRaw,
@@ -747,26 +799,31 @@ export async function executeSendTurn(
 				...snap,
 				text: textRaw,
 			};
-	// Chips live in the draft. Union them with the composer snapshot so an
-	// edit-resend still hands the file / skill to the agent after the
-	// composer has been cleared.
-	const resolvedContextPaths = [
-		...new Set([
-			...(options?.contextPaths ?? contextPaths),
-			...extractMentionPaths(textRaw),
-		]),
-	];
-	const inlineSelections = extractSelectionTokens(textRaw);
 	const storeSelections = currentSelections();
 	const resolvedSelections =
 		options?.selections ??
 		(inlineSelections.length > 0 ? inlineSelections : storeSelections);
 	const resolvedSkillIds = [
 		...new Set([
+			...inlineSkillIds,
 			...(options?.skillIds ?? submittedComposerState.selectedSkillIds),
-			...extractSkillIds(textRaw),
 		]),
 	];
+	const hasExplicitContent =
+		Boolean(text) ||
+		hasVisualDrafts ||
+		hasAttachedImages ||
+		explicitContextPaths.length > 0 ||
+		resolvedSkillIds.length > 0 ||
+		inlineSelections.length > 0;
+	if (
+		!hasExplicitContent ||
+		activeTabIsRunning ||
+		refs.switchingRef.current ||
+		refs.submittingRef.current
+	) {
+		return false;
+	}
 	const submissionGeneration = ++refs.submissionGenRef.current;
 	const sessionContextGeneration = refs.sessionContextGenRef.current;
 	const requestVaultPath = vaultPath;
@@ -781,12 +838,13 @@ export async function executeSendTurn(
 		const agent = await resolveTurnAgentAndModel(ctx, options, forceNewSession);
 		if (!agent) return false;
 
-		const acpCommand = matchAcpCommandText(
+		const acpCommand = matchAcpCommandDraft(
 			turnConfig.acpCommandsByAgent[agent.agentId] ?? [],
-			text,
+			textRaw,
 		);
 		const isAcpCommand = acpCommand !== null;
-		const turnText = acpCommand?.text ?? text;
+		const turnText = acpCommand?.displayText ?? text;
+		const promptInputText = acpCommand?.rawText ?? textRaw;
 		if (forceNewSession) {
 			// Drop any panel-level continue target before resolving resume.
 			refs.activeConversationRef.current = null;
@@ -799,18 +857,21 @@ export async function executeSendTurn(
 			activeConversationId: refs.activeConversationRef.current,
 			lines,
 		});
+		const effectiveContextPaths = isAcpCommand
+			? inlineMentionPaths
+			: resolvedContextPaths;
 		const plazaScratchByPath = await preparePlazaScratchFor(
-			resolvedContextPaths,
-			isAcpCommand,
+			effectiveContextPaths,
 		);
 		const { prompt, images, visualAnnotations, historyTitle } =
 			assembleTurnPrompt({
-				text: isAcpCommand ? turnText : textRaw,
-				contextPaths: resolvedContextPaths,
+				text: promptInputText,
+				contextPaths: effectiveContextPaths,
 				visualDrafts: resolvedVisualDrafts,
 				attachedImages,
 				isAcpCommand,
 				plazaScratchByPath,
+				sourceRefs,
 				t,
 			});
 		const { prompt: promptWithHistory, resumeTranscript } = planTranscript(
@@ -853,30 +914,31 @@ export async function executeSendTurn(
 				resolvedContextPaths,
 				workflow,
 				selectedVaultPath,
+				explicitContextPaths,
 			),
 			modelId: agent.modelId,
 			preferredEffort: agent.preferredEffort,
 			skillIds: resolvedSkillIds,
-			context: isAcpCommand
-				? null
-				: sidebarContextRequest({
-						contextPaths: resolvedContextPaths,
-						selections: resolvedSelections,
-						formulaCrops: formulaCrops.map((crop) => ({
-							paperPath: crop.sourcePath,
-							page: crop.page,
-							annotation: annotationRefs.find(
-								(ref) => ref.kind === "visual" && ref.id === crop.id,
-							)?.n,
-						})),
-						selectionAnnotations: new Map(
-							annotationRefs.flatMap((ref) =>
-								ref.kind === "selection"
-									? [[ref.selection.id, ref.n] as const]
-									: [],
-							),
-						),
-					}),
+			context: sidebarContextRequest({
+				contextPaths: effectiveContextPaths,
+				selections: isAcpCommand ? inlineSelections : resolvedSelections,
+				formulaCrops: formulaCrops.map((crop) => ({
+					paperPath: crop.sourcePath,
+					page: crop.page,
+					annotation: annotationRefs.find(
+						(ref) => ref.kind === "visual" && ref.id === crop.id,
+					)?.n,
+				})),
+				selectionAnnotations: new Map(
+					annotationRefs.flatMap((ref) =>
+						ref.kind === "selection"
+							? [[ref.selection.id, ref.n] as const]
+							: [],
+					),
+				),
+				sourceNumbers,
+				passiveFilePath: isAcpCommand ? null : passiveFilePath,
+			}),
 			resumeTranscript,
 		});
 		if (
@@ -914,17 +976,18 @@ export async function executeSendTurn(
 		}
 		// Reference crops stay in the prompt. Only a session opened from a
 		// visual mark patches that mark when the turn completes.
+		const readableUserText = markup ? inlineMarkupToPlain(markup) : text;
 		await bindVisualTracesForTurn({
 			runtimeSessionId: accepted.sessionId,
 			messageId: accepted.messageId,
 			agentId: agent.agentId,
-			userText: text,
+			userText: readableUserText,
 			continueVisualTraceId: binding.continueVisualTraceId,
 			continuePaperAbs: binding.continuePaperAbs,
 		});
 		await bindAskThreadsForTurn({
 			runtimeSessionId: accepted.sessionId,
-			userText: text,
+			userText: readableUserText,
 			selections: [...resolvedSelections, ...formulaCrops],
 			isAcpCommand,
 		});

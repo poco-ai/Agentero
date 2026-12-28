@@ -314,6 +314,9 @@ pub fn extract_turn_receipt_id(text: &str) -> Option<Uuid> {
 
 fn cut_skill_tail(mut text: String) -> String {
     for marker in [
+        "\n\nResearch context for this turn.",
+        "\n\nPlaza entries referenced with @ (not yet in the Vault):",
+        "\n\n以下是通过 @ 引用的广场条目（尚未入库）：",
         "\n\n## Active local skills",
         "\n\n## Skill:",
         "\n\n# Skill:",
@@ -970,5 +973,14 @@ Follow these global rules.\n\
 
         // Skill-only turn renders empty.
         assert_eq!(strip_prompt_envelope_for_display(skill_blocks), "");
+    }
+
+    #[test]
+    fn strip_removes_trailing_research_context_on_acp_commands() {
+        let prompt = "/review [Source 1]\n\nResearch context for this turn. Attachments are starting points.\nAttached vault sources:\n- [Source 1] file `notes/a.md`";
+        assert_eq!(
+            strip_prompt_envelope_for_display(prompt),
+            "/review [Source 1]"
+        );
     }
 }

@@ -1,9 +1,15 @@
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 import {
+	encodeCommandToken,
 	encodeMentionToken,
+	encodeSkillToken,
 	encodeVisualToken,
 } from "@/lib/agent/composer-inline-tokens";
+import {
+	arxivRecMentionPath,
+	registerPlazaMentionEntries,
+} from "@/lib/agent/plaza-mention";
 import type {
 	BrowserVisualDraft,
 	PdfVisualDraft,
@@ -119,28 +125,99 @@ describe("assembleTurnPrompt visual sources", () => {
 });
 
 describe("assembleTurnPrompt inline chips", () => {
-	it("strips the marker from the prompt and titles a chip-only turn by the chip", () => {
+	it("preserves inline mention position as [Source N] and avoids empty chip-only prompts", () => {
 		const token = encodeMentionToken("notes/论文关系图.md");
 		const chipOnly = assembleTurnPrompt({
 			text: token,
-			contextPaths: [],
+			contextPaths: ["notes/论文关系图.md"],
 			visualDrafts: [],
 			attachedImages: [],
 			isAcpCommand: false,
 			t,
 		});
+		expect(chipOnly.prompt).toBe("[Source 1]");
 		expect(chipOnly.prompt).not.toContain("{{m:");
 		expect(chipOnly.historyTitle).toBe("@论文关系图.md");
 
 		const withProse = assembleTurnPrompt({
 			text: `帮我梳理 ${token}`,
-			contextPaths: [],
+			contextPaths: ["notes/论文关系图.md"],
 			visualDrafts: [],
 			attachedImages: [],
 			isAcpCommand: false,
 			t,
 		});
-		expect(withProse.prompt).toBe("帮我梳理");
-		expect(withProse.historyTitle).toBe("帮我梳理");
+		expect(withProse.prompt).toBe("帮我梳理 [Source 1]");
+		expect(withProse.historyTitle).toBe("帮我梳理 @论文关系图.md");
+	});
+
+	it("preserves repeated mentions with one shared [Source N] and inline skill positions", () => {
+		const paper = encodeMentionToken("papers/2607.13705");
+		const note = encodeMentionToken("notes/summary.md");
+		const skill = encodeSkillToken("paper-reader");
+		const res = assembleTurnPrompt({
+			text: `使用 ${skill} 阅读 ${paper}，将核心方法写入 ${note}，再对照 ${paper} 校验`,
+			contextPaths: ["papers/2607.13705", "notes/summary.md"],
+			visualDrafts: [],
+			attachedImages: [],
+			isAcpCommand: false,
+			t,
+		});
+		expect(res.prompt).toBe(
+			"使用 [Skill: paper-reader] 阅读 [Source 1]，将核心方法写入 [Source 2]，再对照 [Source 1] 校验",
+		);
+	});
+
+	it("numbers inline plaza mentions in the same [Source N] series as vault mentions", () => {
+		const plazaPath = arxivRecMentionPath("2409.12345");
+		registerPlazaMentionEntries([
+			{
+				path: plazaPath,
+				source: "arxiv-rec",
+				title: "Scaling Laws for Sparse Towers",
+				url: "https://arxiv.org/abs/2409.12345",
+				abstract: "Sparse transformer study.",
+				publishedAt: "2026-09-18",
+				sourceLabel: "arXiv Daily",
+			},
+		]);
+		try {
+			const res = assembleTurnPrompt({
+				text: `对比 ${encodeMentionToken("papers/local")} 和 ${encodeMentionToken(plazaPath)}`,
+				contextPaths: ["papers/local", plazaPath],
+				visualDrafts: [],
+				attachedImages: [],
+				isAcpCommand: false,
+				t,
+			});
+			expect(res.prompt).toContain("对比 [Source 1] 和 [Source 2]");
+			expect(res.prompt).toContain(
+				"### [Source 2] Scaling Laws for Sparse Towers",
+			);
+		} finally {
+			registerPlazaMentionEntries([]);
+		}
+	});
+
+	it("keeps ACP native command prefix and inline reference arguments intact", () => {
+		const bare = assembleTurnPrompt({
+			text: "/compact",
+			contextPaths: [],
+			visualDrafts: [],
+			attachedImages: [],
+			isAcpCommand: true,
+			t,
+		});
+		expect(bare.prompt).toBe("/compact");
+
+		const withMention = assembleTurnPrompt({
+			text: `${encodeCommandToken("/review")} ${encodeMentionToken("src/app.ts")}`,
+			contextPaths: ["src/app.ts"],
+			visualDrafts: [],
+			attachedImages: [],
+			isAcpCommand: true,
+			t,
+		});
+		expect(withMention.prompt).toBe("/review [Source 1]");
 	});
 });

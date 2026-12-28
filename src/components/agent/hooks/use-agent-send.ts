@@ -42,8 +42,7 @@ import {
 	errorChatLine,
 	errorText,
 } from "@/lib/agent/chat-state";
-import { stripInlineTokens } from "@/lib/agent/composer-inline-tokens";
-import { matchAcpCommandText } from "@/lib/agent/slash-commands";
+import { matchAcpCommandDraft } from "@/lib/agent/prompt-references";
 import {
 	canSteerComposerText,
 	canSteerRun,
@@ -315,10 +314,8 @@ export function useAgentSend({
 		if (!targetSessionId || targetSessionId === "draft") return false;
 		const agentId = steeringAgent?.id ?? selectedAgentIdRef.current;
 		const isAcpCommand =
-			matchAcpCommandText(
-				acpCommandsByAgent[agentId ?? ""] ?? [],
-				stripInlineTokens(textRaw).trim(),
-			) !== null;
+			matchAcpCommandDraft(acpCommandsByAgent[agentId ?? ""] ?? [], textRaw) !==
+			null;
 		const snap = snapshotComposerState();
 		const identity = composerIdentity();
 		const draftSessionKey = visualDraftSessionKey(
@@ -574,6 +571,7 @@ export function useAgentSend({
 				await sendRef.current(head.text, {
 					workflow: head.workflow,
 					contextPaths: head.contextPaths,
+					passiveFilePath: head.passiveFilePath,
 					skillIds: head.skillIds,
 					selections: head.selections,
 					visualDrafts: head.visualDrafts,
