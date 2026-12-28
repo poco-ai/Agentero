@@ -651,6 +651,99 @@ describe("ACP steering UI and send flow", () => {
 			["q-2", "Second queued"],
 		]);
 	});
+
+	it("threads skill/command metadata and mention clicks into queued previews and inline edit", async () => {
+		const onOpenMention = vi.fn();
+		const markup = `${encodeMentionToken("papers/demo/paper.pdf")} ${encodeSkillToken("paper-html-explainer")} ${encodeCommandToken("/review")} check`;
+		const queue: QueuedPrompt[] = [
+			queuedPrompt({ id: "q-chip", text: markup }),
+		];
+
+		await act(async () => {
+			root.render(
+				createElement(
+					TooltipProvider,
+					null,
+					createElement(ComposerQueue, {
+						messageQueue: queue,
+						onRemoveQueuedMessage: vi.fn(),
+						onUpdateQueuedMessage: vi.fn(),
+						onOpenMention,
+						labelForPath: (path) =>
+							path === "papers/demo/paper.pdf" ? "Demo Paper" : path,
+						skills: [
+							{
+								id: "paper-html-explainer",
+								name: "HTML Explainer",
+								description: "Generate an offline HTML walkthrough.",
+								path: ".agents/skills/paper-html-explainer/SKILL.md",
+								source: "vault",
+							},
+						],
+						slashCommands: [
+							{
+								id: "acp:review",
+								name: "review",
+								prefix: "/",
+								kind: "command",
+								title: "review",
+								description: "Review active changes",
+							},
+						],
+					}),
+				),
+			);
+		});
+
+		// Queued preview suppresses duplicate native title attribute on the row wrapper.
+		const previewRow = container.querySelector("li");
+		expect(previewRow?.querySelector("[title]")).toBeNull();
+
+		const chips = Array.from(
+			container.querySelectorAll<HTMLElement>("[data-composer-chip]"),
+		);
+		expect(chips).toHaveLength(3);
+		const [mentionChip, skillChip, commandChip] = chips;
+
+		await act(async () => {
+			mentionChip?.click();
+		});
+		expect(onOpenMention).toHaveBeenCalledWith("papers/demo/paper.pdf");
+
+		await act(async () => {
+			skillChip?.focus();
+		});
+		expect(
+			document.body.querySelector('[data-slot="tooltip-content"]')?.textContent,
+		).toContain("Generate an offline HTML walkthrough.");
+
+		await act(async () => {
+			commandChip?.focus();
+		});
+		expect(
+			document.body.querySelector('[data-slot="tooltip-content"]')?.textContent,
+		).toContain("Review active changes");
+
+		// Entering inline edit preserves mention clicks and skill label resolution.
+		const editBtn = previewRow?.querySelector<HTMLButtonElement>(
+			'button[aria-label="composer.queueEdit"]',
+		);
+		await act(async () => {
+			editBtn?.click();
+		});
+		const editMentionChip = container.querySelector<HTMLElement>(
+			'[data-composer-chip="mention"]',
+		);
+		const editSkillChip = container.querySelector<HTMLElement>(
+			'[data-composer-chip="skill"]',
+		);
+		expect(editSkillChip?.textContent).toContain("HTML Explainer");
+		onOpenMention.mockClear();
+		await act(async () => {
+			editMentionChip?.click();
+		});
+		expect(onOpenMention).toHaveBeenCalledWith("papers/demo/paper.pdf");
+	});
 });
 
 describe("ACP mid-turn steering runtime integration", () => {

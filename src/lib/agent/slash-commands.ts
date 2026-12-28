@@ -28,6 +28,25 @@ export function normalizeAcpCommandName(raw: string): string {
 	return raw.trim().replace(/^[/$]+/, "");
 }
 
+/** Resolve a non-skill slash command's description by raw or normalized name. */
+export function findCommandDescription(
+	commands: readonly AcpCommand[] | undefined,
+	name: string,
+): string | undefined {
+	if (!commands?.length) return undefined;
+	const normalized = normalizeAcpCommandName(name);
+	if (!normalized) return undefined;
+	return (
+		commands
+			.find(
+				(command) =>
+					command.kind !== "skill" &&
+					normalizeAcpCommandName(command.name) === normalized,
+			)
+			?.description?.trim() || undefined
+	);
+}
+
 /** Canonical invocation for a command: the prefix the agent advertised. */
 export function acpCommandInvocation(
 	command: Pick<AcpCommand, "name" | "prefix">,

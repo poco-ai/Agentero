@@ -949,6 +949,9 @@ export const AgentPanel = memo(function AgentPanel({
 								onEnterSelectMode={actions.handleEnterSelectMode}
 								onOpenChildSession={actions.handleOpenChildSession}
 								selectionScopeKey={actions.selectionScopeKey}
+								labelForPath={labelForPath}
+								skills={skills}
+								slashCommands={slashCommands}
 								transcriptFooter={swarmTranscriptFooter}
 							/>
 

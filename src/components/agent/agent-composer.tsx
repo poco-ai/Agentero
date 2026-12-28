@@ -70,7 +70,7 @@ import {
 import { matchAcpCommandDraft } from "@/lib/agent/prompt-references";
 import {
 	type AcpCommand,
-	normalizeAcpCommandName,
+	findCommandDescription,
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { cn } from "@/lib/core/utils";
@@ -250,14 +250,8 @@ export function AgentComposer(props: AgentComposerProps) {
 		props.selectedSkills.find((skill) => skill.id === skillId) ??
 		props.skills.find((skill) => skill.id === skillId) ??
 		props.skillOptions.find((skill) => skill.id === skillId);
-	const commandDescription = (name: string) => {
-		const normalized = normalizeAcpCommandName(name);
-		return props.slashCommands.find(
-			(command) =>
-				command.kind !== "skill" &&
-				normalizeAcpCommandName(command.name) === normalized,
-		)?.description;
-	};
+	const commandDescription = (name: string) =>
+		findCommandDescription(props.slashCommands, name);
 	const hasComposerText = Boolean(composerText.trim());
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
 		visualDrafts.some((draft) => draft.id === id),
@@ -506,6 +500,9 @@ export function AgentComposer(props: AgentComposerProps) {
 					steering={props.steering}
 					onSteerQueued={props.onSteerQueued}
 					slashCommands={props.slashCommands}
+					skills={props.skills}
+					labelForPath={props.labelForPath}
+					onOpenMention={openMentionTarget}
 					passiveFilePath={props.currentFilePath}
 				/>
 			) : null}

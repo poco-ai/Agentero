@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Pencil, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
 import {
@@ -17,6 +17,7 @@ import { InlineChipText } from "@/components/agent/inline-chip-text";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { useImeGuard } from "@/hooks/use-ime-guard";
+import type { AgentSkill } from "@/lib/agent/api";
 import {
 	displaySkillName,
 	extractVisualIds,
@@ -27,7 +28,10 @@ import {
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { toPathSet } from "@/lib/agent/context-path-icon";
-import type { AcpCommand } from "@/lib/agent/slash-commands";
+import {
+	type AcpCommand,
+	findCommandDescription,
+} from "@/lib/agent/slash-commands";
 import { isQueuedPromptSteerable } from "@/lib/agent/steering";
 import { cn } from "@/lib/core/utils";
 
@@ -39,6 +43,9 @@ export function ComposerQueue({
 	steering,
 	onSteerQueued,
 	slashCommands,
+	skills,
+	labelForPath,
+	onOpenMention,
 	passiveFilePath,
 	compact = false,
 	className,
@@ -50,6 +57,9 @@ export function ComposerQueue({
 	steering?: boolean;
 	onSteerQueued?: (id: string) => void;
 	slashCommands?: AcpCommand[];
+	skills?: readonly AgentSkill[];
+	labelForPath?: (path: string) => string;
+	onOpenMention?: (path: string) => void;
 	passiveFilePath?: string | null;
 	compact?: boolean;
 	className?: string;
@@ -69,6 +79,24 @@ export function ComposerQueue({
 	const paperPaths = useMemo(
 		() => toPathSet(vaultPaperPaths),
 		[vaultPaperPaths],
+	);
+	const skillById = useMemo(
+		() => new Map((skills ?? []).map((skill) => [skill.id, skill])),
+		[skills],
+	);
+	const skillLabel = useCallback(
+		(skillId: string) =>
+			skillById.get(skillId)?.name ?? displaySkillName(skillId),
+		[skillById],
+	);
+	const skillDescription = useCallback(
+		(skillId: string) =>
+			skillById.get(skillId)?.description?.trim() || undefined,
+		[skillById],
+	);
+	const commandDescription = useCallback(
+		(name: string) => findCommandDescription(slashCommands, name),
+		[slashCommands],
 	);
 
 	useEffect(() => {
@@ -141,7 +169,10 @@ export function ComposerQueue({
 								: undefined;
 							const queueLabel =
 								(chipMarkup
-									? inlineMarkupToPlain(chipMarkup)
+									? inlineMarkupToPlain(chipMarkup, {
+											labelForPath,
+											skillLabel,
+										})
 									: stripInlineTokens(item.text).trim()) ||
 								(item.visualDrafts.length
 									? t("composer.visualAnnotationsTitle", {
@@ -188,8 +219,11 @@ export function ComposerQueue({
 															aria-label={t("composer.queueEdit")}
 															value={editingDraft}
 															onValueChange={setEditingDraft}
-															labelForPath={mentionChipLabel}
-															skillLabel={displaySkillName}
+															labelForPath={labelForPath ?? mentionChipLabel}
+															skillLabel={skillLabel}
+															skillDescription={skillDescription}
+															commandDescription={commandDescription}
+															onOpenMention={onOpenMention}
 															directoryPaths={directoryPaths}
 															paperPaths={paperPaths}
 															visualDrafts={item.visualDrafts}
@@ -264,11 +298,18 @@ export function ComposerQueue({
 											</>
 										) : (
 											<>
-												<QueueItemContent title={queueLabel}>
+												<QueueItemContent
+													title={chipMarkup ? undefined : queueLabel}
+												>
 													{chipMarkup ? (
 														<InlineChipText
 															markup={chipMarkup}
 															visuals={item.visualDrafts}
+															onOpenPath={onOpenMention}
+															labelForPath={labelForPath}
+															skillLabel={skillLabel}
+															skillDescription={skillDescription}
+															commandDescription={commandDescription}
 														/>
 													) : (
 														queueLabel

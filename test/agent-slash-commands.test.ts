@@ -6,6 +6,7 @@ import {
 	buildSlashOptions,
 	createSwarmSlashCommand,
 	filterSlashCommands,
+	findCommandDescription,
 	mapAcpCommands,
 	mapSkillSlashCommands,
 	matchAcpCommandText,
@@ -329,5 +330,33 @@ describe("agent-slash-commands", () => {
 		]);
 		const deduped = mergeBuiltInSlashCommands(acpWithSwarm, [swarmCmd]);
 		expect(deduped.map((c) => c.id)).toEqual(["acp:swarm", "acp:summary"]);
+	});
+
+	it("resolves non-skill command descriptions by raw or normalized name", () => {
+		const commands: AcpCommand[] = [
+			...mapAcpCommands([
+				{ name: "/review", description: "Review local diff", input: null },
+			]),
+			...mapSkillSlashCommands(
+				[
+					{
+						id: "paper-html-explainer",
+						name: "paper-html-explainer",
+						description: "Skill entry should be skipped",
+					},
+				],
+				"",
+			),
+		];
+		expect(findCommandDescription(commands, "/review")).toBe(
+			"Review local diff",
+		);
+		expect(findCommandDescription(commands, "review")).toBe(
+			"Review local diff",
+		);
+		expect(
+			findCommandDescription(commands, "$paper-html-explainer"),
+		).toBeUndefined();
+		expect(findCommandDescription(undefined, "/review")).toBeUndefined();
 	});
 });

@@ -113,7 +113,11 @@ import {
 	annotationSnapshotsForMarkers,
 	formatAnnotationSnapshotsForCopy,
 } from "@/lib/agent/annotation-snapshot";
-import { type AgentPhaseState, isAgentAuthFailure } from "@/lib/agent/api";
+import {
+	type AgentPhaseState,
+	type AgentSkill,
+	isAgentAuthFailure,
+} from "@/lib/agent/api";
 import {
 	type AgentPart,
 	type AskUserQuestion,
@@ -142,6 +146,10 @@ import { stripPromptEnvelopeForDisplay } from "@/lib/agent/prompt-display";
 import { selectionNavigationStore } from "@/lib/agent/selection-navigation-state";
 import { selectionsPromptBlock } from "@/lib/agent/selection-prompt";
 import { formatDurationMs, formatTps } from "@/lib/agent/session-meta-store";
+import {
+	type AcpCommand,
+	findCommandDescription,
+} from "@/lib/agent/slash-commands";
 import { terminalToolData } from "@/lib/agent/terminal-tool";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { cn } from "@/lib/core/utils";
@@ -154,6 +162,10 @@ function InlineTranscriptEditBox({
 	value,
 	onValueChange,
 	visualDrafts,
+	labelForPath,
+	skillLabel,
+	skillDescription,
+	commandDescription,
 	onCancel,
 	onResend,
 	isEditBlockedByIme,
@@ -161,6 +173,10 @@ function InlineTranscriptEditBox({
 	value: string;
 	onValueChange: (text: string) => void;
 	visualDrafts: readonly VisualDraft[];
+	labelForPath?: (path: string) => string;
+	skillLabel: (skillId: string) => string;
+	skillDescription: (skillId: string) => string | undefined;
+	commandDescription: (name: string) => string | undefined;
 	onCancel: () => void;
 	onResend: () => void;
 	isEditBlockedByIme: (event: React.KeyboardEvent) => boolean;
@@ -181,8 +197,11 @@ function InlineTranscriptEditBox({
 			autoFocus
 			value={value}
 			onValueChange={onValueChange}
-			labelForPath={mentionChipLabel}
-			skillLabel={displaySkillName}
+			labelForPath={labelForPath ?? mentionChipLabel}
+			skillLabel={skillLabel}
+			skillDescription={skillDescription}
+			commandDescription={commandDescription}
+			onOpenMention={openMentionTarget}
 			directoryPaths={directoryPaths}
 			paperPaths={paperPaths}
 			visualDrafts={visualDrafts}
@@ -471,6 +490,10 @@ type RowHandlers = {
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	selectionScopeKey?: string;
 	editCompositionProps: AgentMessageEdit["editCompositionProps"];
+	labelForPath?: (path: string) => string;
+	skillLabel: (skillId: string) => string;
+	skillDescription: (skillId: string) => string | undefined;
+	commandDescription: (name: string) => string | undefined;
 };
 
 /** Narrowly subscribed checkbox gutter so toggling selection never re-renders the whole transcript. */
@@ -621,6 +644,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								value={editingText}
 								onValueChange={handlers.onEditingTextChange}
 								visualDrafts={editVisualDrafts}
+								labelForPath={handlers.labelForPath}
+								skillLabel={handlers.skillLabel}
+								skillDescription={handlers.skillDescription}
+								commandDescription={handlers.commandDescription}
 								onCancel={handlers.onCancelEditing}
 								onResend={() => handlers.onResendEdited(line.id)}
 								isEditBlockedByIme={handlers.isEditBlockedByIme}
@@ -752,6 +779,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 										visuals={visuals}
 										annotationSnapshots={line.annotationSnapshots}
 										onOpenPath={openMentionTarget}
+										labelForPath={handlers.labelForPath}
+										skillLabel={handlers.skillLabel}
+										skillDescription={handlers.skillDescription}
+										commandDescription={handlers.commandDescription}
 									/>
 								) : annotationCards.length > 0 ? (
 									<AnnotationMarkerText
@@ -1405,6 +1436,9 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onEnterSelectMode,
 	onOpenChildSession,
 	selectionScopeKey,
+	labelForPath,
+	skills,
+	slashCommands,
 	phase = null,
 	welcome,
 	transcriptFooter,
@@ -1440,6 +1474,9 @@ export const ChatTranscript = memo(function ChatTranscript({
 	onEnterSelectMode?: (lineId: string) => void;
 	onOpenChildSession?: (childSessionId: string, label: string) => void;
 	selectionScopeKey?: string;
+	labelForPath?: (path: string) => string;
+	skills?: readonly AgentSkill[];
+	slashCommands?: readonly AcpCommand[];
 	/** Loading phase of the in-flight turn (starting / waiting-model / reconnecting). */
 	phase?: AgentPhaseState | null;
 	/**
@@ -1475,6 +1512,25 @@ export const ChatTranscript = memo(function ChatTranscript({
 		);
 	}, []);
 
+	const skillById = useMemo(
+		() => new Map((skills ?? []).map((skill) => [skill.id, skill])),
+		[skills],
+	);
+	const resolveSkillLabel = useCallback(
+		(skillId: string) =>
+			skillById.get(skillId)?.name ?? displaySkillName(skillId),
+		[skillById],
+	);
+	const resolveSkillDescription = useCallback(
+		(skillId: string) =>
+			skillById.get(skillId)?.description?.trim() || undefined,
+		[skillById],
+	);
+	const resolveCommandDescription = useCallback(
+		(name: string) => findCommandDescription(slashCommands, name),
+		[slashCommands],
+	);
+
 	// Latest-callback ref + identity-stable wrappers: parents may pass inline
 	// closures, but memoized rows must not re-render on every parent render.
 	const latestHandlersRef = useRef<RowHandlers>({
@@ -1493,6 +1549,10 @@ export const ChatTranscript = memo(function ChatTranscript({
 		onOpenChildSession,
 		selectionScopeKey,
 		editCompositionProps,
+		labelForPath,
+		skillLabel: resolveSkillLabel,
+		skillDescription: resolveSkillDescription,
+		commandDescription: resolveCommandDescription,
 	});
 	latestHandlersRef.current = {
 		isEditBlockedByIme,
@@ -1510,6 +1570,10 @@ export const ChatTranscript = memo(function ChatTranscript({
 		onOpenChildSession,
 		selectionScopeKey,
 		editCompositionProps,
+		labelForPath,
+		skillLabel: resolveSkillLabel,
+		skillDescription: resolveSkillDescription,
+		commandDescription: resolveCommandDescription,
 	};
 	const hasOpenSource = Boolean(onOpenSource);
 	const hasOpenArtifact = Boolean(onOpenArtifact);
@@ -1570,6 +1634,10 @@ export const ChatTranscript = memo(function ChatTranscript({
 					latestHandlersRef.current.editCompositionProps.onCompositionEnd(),
 				onKeyUp: () => latestHandlersRef.current.editCompositionProps.onKeyUp(),
 			},
+			labelForPath,
+			skillLabel: resolveSkillLabel,
+			skillDescription: resolveSkillDescription,
+			commandDescription: resolveCommandDescription,
 		}),
 		[
 			hasEnterSelectMode,
@@ -1578,7 +1646,11 @@ export const ChatTranscript = memo(function ChatTranscript({
 			hasOpenChildSession,
 			hasOpenSource,
 			hasSaveMessageToNote,
+			labelForPath,
 			onAgentLogin,
+			resolveCommandDescription,
+			resolveSkillDescription,
+			resolveSkillLabel,
 			selectionScopeKey,
 		],
 	);
