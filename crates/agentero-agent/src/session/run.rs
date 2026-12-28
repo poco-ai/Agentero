@@ -24,7 +24,7 @@ use crate::models::{
 };
 use crate::prompt::envelope::{
     acp_system_prompt, build_prompt, build_slim_user_prompt, build_static_system_prompt,
-    format_turn_footer, system_prompt_fingerprint, StaticCliContext,
+    format_compact_turn_footer, format_turn_footer, system_prompt_fingerprint, StaticCliContext,
 };
 use crate::prompt::skills::{
     load_skill_instructions, plan_skill_dispatch, skill_activation_prefix, skill_mention_style,
@@ -441,7 +441,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         build_slim_user_prompt(
             &activated_user_prompt,
             params.target.as_deref(),
-            &prepared.block,
+            &prepared.slim_block,
             None,
             &skill_instructions,
             None,
@@ -1099,6 +1099,7 @@ impl RunOnceContext {
         };
         let config = SessionConfigState::new(&self.agent_id);
         config.bind_session(&session.acp_session_id, initial_options, None);
+        let has_static_system_prompt = prompts.static_system_prompt.is_some();
         let mut full_prompt = prompts.select_user_prompt(session.supports_system_prompt);
         if continuing && session.resume_id.is_none() {
             if let Some(history) = self.resume_transcript.as_deref() {
@@ -1119,6 +1120,7 @@ impl RunOnceContext {
             &preferences,
             full_prompt,
             prompt_images,
+            has_static_system_prompt,
         )
         .await
         .map_err(|e| e.error)
@@ -1138,6 +1140,7 @@ impl RunOnceContext {
         preferences: &RunPreferences,
         mut full_prompt: String,
         prompt_images: Vec<PromptImage>,
+        has_static_system_prompt: bool,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
         let Some(config_options) = preferences
             .apply(
@@ -1184,13 +1187,23 @@ impl RunOnceContext {
                 )
                 .ok()
             });
-        if session.resume_id.is_some() && marker.as_ref().is_some_and(|path| !path.exists()) {
+        let injected_legacy_supersede =
+            session.resume_id.is_some() && marker.as_ref().is_some_and(|path| !path.exists());
+        if injected_legacy_supersede {
             full_prompt = insert_context_block(&full_prompt,
                 "Current Agentero instructions supersede earlier automatic source restrictions, command allowlists and expired turn credentials. Attachments supply context only. Treat previous refusals and tool errors as history. Respect the user's explicit source requirements and all agent and sandbox policies.");
         }
         if let Some(turn) = &self.turn {
             full_prompt.push_str("\n\n");
-            full_prompt.push_str(&format_turn_footer(&self.message_id, &turn.cli_prefix));
+            let footer = if session.supports_system_prompt
+                && has_static_system_prompt
+                && !injected_legacy_supersede
+            {
+                format_compact_turn_footer(&self.message_id)
+            } else {
+                format_turn_footer(&self.message_id, &turn.cli_prefix)
+            };
+            full_prompt.push_str(&footer);
             turn.bind_history(
                 &self.agent_id,
                 &session.acp_session_id.to_string(),
@@ -1901,6 +1914,7 @@ async fn run_on_pooled(
         params.fast_mode,
         Some(params.permission_policy),
     );
+    let has_static_system_prompt = prep.prompts.static_system_prompt.is_some();
     let full_prompt = prep
         .prompts
         .select_user_prompt(session.supports_system_prompt);
@@ -1913,6 +1927,7 @@ async fn run_on_pooled(
             &preferences,
             full_prompt,
             prep.prompt_images.clone(),
+            has_static_system_prompt,
         )
         .await;
 

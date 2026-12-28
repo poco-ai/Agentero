@@ -1,13 +1,17 @@
 //! Attach one turn's context plan to the ACP prompt.
 
 use agentero_core::features::context::{
-    facts_from_anchors, plan_from_facts, render_prompt_block, resolve_in_vault, ContextExpansion,
-    ContextRequest, ContextSourceKind,
+    facts_from_anchors, plan_from_facts, render_prompt_block, render_slim_context_block,
+    resolve_in_vault, ContextExpansion, ContextRequest, ContextSourceKind, SlimContextRender,
 };
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// What `run_once` needs from the context layer. Absent when the turn has no anchors.
 pub(crate) struct PreparedContext {
+    /// Compact context block for trailing `<agentero_context>` when ACP `systemPrompt` is active.
+    pub slim_block: String,
+    /// Full context block with static prose for fallback / ACP-command paths.
     pub block: String,
     pub prefetched_sources: Vec<String>,
     pub prompt_only: bool,
@@ -18,8 +22,18 @@ pub(crate) fn prepare_context(
     cli: Option<&Path>,
     request: Option<&ContextRequest>,
 ) -> PreparedContext {
+    prepare_context_with_options(vault_path, cli, request, false)
+}
+
+pub(crate) fn prepare_context_with_options(
+    vault_path: Option<&str>,
+    cli: Option<&Path>,
+    request: Option<&ContextRequest>,
+    passive_changed: bool,
+) -> PreparedContext {
     let Some(request) = request.filter(|request| !request.anchors.is_empty()) else {
         return PreparedContext {
+            slim_block: String::new(),
             block: String::new(),
             prefetched_sources: Vec::new(),
             prompt_only: false,
@@ -45,10 +59,13 @@ pub(crate) fn prepare_context(
         ),
     };
     let mut block = render_prompt_block(&plan);
+    let mut paper_assets: HashMap<String, String> = HashMap::new();
+    let mut prefetched_excerpt = String::new();
     let mut prefetched_sources = Vec::new();
     if let Some(vault) = vault.as_deref() {
         if plan.expansion == ContextExpansion::PromptOnly {
-            prefetched_sources = prefetch(vault, &plan, &request.question, &mut block);
+            prefetched_sources = prefetch(vault, &plan, &request.question, &mut prefetched_excerpt);
+            block.push_str(&prefetched_excerpt);
         }
         for source in &plan.sources {
             if source.kind != ContextSourceKind::Paper {
@@ -72,13 +89,49 @@ pub(crate) fn prepare_context(
                 if !(caps.has_tex || caps.has_paper_md || caps.has_pdf() || layout) {
                     block.push_str(" Read metadata once and qualify abstract-only conclusions.");
                 }
+                paper_assets.insert(
+                    source.path.clone(),
+                    compact_paper_assets(caps.has_tex, caps.has_paper_md, caps.has_pdf(), layout),
+                );
             }
         }
     }
+    let mut slim_block = render_slim_context_block(
+        &plan,
+        &SlimContextRender {
+            paper_assets: (!paper_assets.is_empty()).then_some(&paper_assets),
+            passive_changed,
+        },
+    );
+    if !prefetched_excerpt.is_empty() {
+        slim_block.push_str(&prefetched_excerpt);
+    }
     PreparedContext {
+        slim_block,
         block,
         prefetched_sources,
         prompt_only: plan.expansion == ContextExpansion::PromptOnly,
+    }
+}
+
+fn compact_paper_assets(has_tex: bool, has_paper_md: bool, has_pdf: bool, layout: bool) -> String {
+    let mut present = Vec::new();
+    if has_tex {
+        present.push("TeX");
+    }
+    if has_paper_md {
+        present.push("PAPER.md");
+    }
+    if has_pdf {
+        present.push("PDF");
+    }
+    if layout {
+        present.push("layout");
+    }
+    if present.is_empty() {
+        "abstract-only; read metadata once and qualify conclusions".to_string()
+    } else {
+        present.join(", ")
     }
 }
 

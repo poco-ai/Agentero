@@ -19,6 +19,10 @@ pub const TURN_TAG_OPEN: &str = "<agentero_turn>";
 pub const TURN_TAG_CLOSE: &str = "</agentero_turn>";
 pub const TURN_RECEIPT_KEY: &str = "receipt=";
 
+/// Delimiters for trailing per-turn dynamic research context on the ACP `systemPrompt` path.
+pub const CONTEXT_TAG_OPEN: &str = "<agentero_context>";
+pub const CONTEXT_TAG_CLOSE: &str = "</agentero_context>";
+
 fn build_workflow_system_text(
     workflow: &str,
     skill_style: SkillMentionStyle,
@@ -93,9 +97,21 @@ pub fn build_static_system_prompt(
         personal_prompt,
     );
 
+    system.push_str(
+        "\n\nPer-turn vault sources, quotes, and active background context appear in a trailing \
+         `<agentero_context>...</agentero_context>` block when present. Attachments are starting \
+         points; respect any source limits the user specifies.",
+    );
+
     if let Some(cli) = cli {
         system.push_str(&format!(
-            "\n\nUse `{}` for every Agentero command. The host binds AGENTERO_VAULT to `{}`. Use native tools for ordinary files. Use the CLI for paper metadata, PDF locations, annotations and citations. Start with `-h`. Use `--help` for options, `--json --fields` for specific data and `--output` for images. Deliver requested files with `app present FILE`.",
+            "\n\nUse `{}` for every Agentero command, including skill examples and `app present FILE`. \
+             The host binds AGENTERO_VAULT to `{}`. Use native tools for local files and the CLI for \
+             the catalog, online literature, paper metadata, PDF locations, annotations and citations. \
+             Start with `-h`; use `--help` for options, `--json --fields` for specific data and \
+             `--output` for images. Prefer default text for reading. A `read_ref` lasts one turn. \
+             Cite the full cite URI or a verified location. If the binding is unavailable, report it \
+             and stop using the CLI.",
             agentero_core::features::context::hosted_cli_prefix(cli.cli_exe),
             cli.vault_path.display(),
         ));
@@ -123,6 +139,12 @@ pub fn acp_system_prompt(static_prompt: Option<&str>) -> Option<SystemPrompt> {
     Some(SystemPrompt::new(vec![ContentBlock::from(text)]).mode(SystemPromptMode::Append))
 }
 
+/// Compact per-turn receipt footer used when static CLI guidance is already
+/// delivered via ACP `sessionCapabilities.systemPrompt`.
+pub fn format_compact_turn_footer(receipt_id: &str) -> String {
+    format!("{TURN_TAG_OPEN}{TURN_RECEIPT_KEY}{receipt_id}{TURN_TAG_CLOSE}")
+}
+
 /// Repeat the prefix on resumed sessions and providers without a system prompt.
 pub fn format_turn_footer(receipt_id: &str, cli_prefix: &str) -> String {
     format!("{TURN_TAG_OPEN}{TURN_RECEIPT_KEY}{receipt_id} Prefix every Agentero command with `{cli_prefix}`, including skill examples and `app present FILE`. Prefer default text for reading. If the binding is unavailable, report it and stop using the CLI.{TURN_TAG_CLOSE}")
@@ -131,10 +153,11 @@ pub fn format_turn_footer(receipt_id: &str, cli_prefix: &str) -> String {
 /// Build the per-turn `user` prompt when static session instructions are
 /// delivered via ACP `sessionCapabilities.systemPrompt`.
 ///
-/// Plain chat turns stay prefix-free so external clients see the real user
-/// message first. When leading host context (`target` or `context_block`) is
-/// present, `User request:\n` remains as the delimiter so host annotation cards
-/// and history display stripping continue to work cleanly.
+/// The real human request always starts at byte 0 so provider title derivation
+/// and external history views see the user's message first. Dynamic host
+/// context (`target` and `context_block`) is appended inside a trailing
+/// `<agentero_context>...</agentero_context>` block before any fallback skill
+/// bodies and the receipt footer.
 pub fn build_slim_user_prompt(
     user_prompt: &str,
     target: Option<&str>,
@@ -143,27 +166,44 @@ pub fn build_slim_user_prompt(
     skill_instructions: &str,
     turn_footer: Option<&str>,
 ) -> String {
-    let target_line = target
-        .map(|t| format!("Target path (Vault-relative): `{t}`\n"))
-        .unwrap_or_default();
-    let context_block = context_block.trim();
+    let mut context_parts: Vec<String> = Vec::new();
+    if let Some(t) = target.map(str::trim).filter(|t| !t.is_empty()) {
+        context_parts.push(format!("Target path (Vault-relative): `{t}`"));
+    }
+    let trimmed_context = context_block.trim();
+    if !trimmed_context.is_empty() {
+        context_parts.push(trimmed_context.to_string());
+    }
+    let context_tag = if context_parts.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "{CONTEXT_TAG_OPEN}\n{}\n{CONTEXT_TAG_CLOSE}",
+            context_parts.join("\n")
+        ))
+    };
+
     let resume_transcript = resume_transcript
         .map(str::trim)
         .filter(|text| !text.is_empty());
-    let user_body = format!("{user_prompt}{skill_instructions}");
-    let body_with_resume = match resume_transcript {
-        Some(transcript) if user_body.is_empty() => transcript.to_string(),
-        Some(transcript) => format!("{transcript}\n\n{user_body}"),
-        None => user_body,
+    let mut out = match resume_transcript {
+        Some(transcript) if user_prompt.trim().is_empty() => transcript.to_string(),
+        Some(transcript) => format!("{transcript}\n\n{USER_REQUEST_MARKER}{user_prompt}"),
+        None => user_prompt.to_string(),
     };
 
-    let mut out = if !context_block.is_empty() {
-        format!("{context_block}\n\n{target_line}{USER_REQUEST_MARKER}{body_with_resume}")
-    } else if !target_line.is_empty() {
-        format!("{target_line}{USER_REQUEST_MARKER}{body_with_resume}")
-    } else {
-        body_with_resume
-    };
+    if let Some(tag) = context_tag {
+        if out.trim().is_empty() {
+            out = tag;
+        } else {
+            out.push_str("\n\n");
+            out.push_str(&tag);
+        }
+    }
+
+    if !skill_instructions.is_empty() {
+        out.push_str(skill_instructions);
+    }
 
     if let Some(footer) = turn_footer.map(str::trim).filter(|f| !f.is_empty()) {
         if out.trim().is_empty() {
@@ -267,8 +307,14 @@ fn strip_environment_context_blocks(text: &str) -> String {
     strip_tagged_blocks(text, "<environment_context", "</environment_context>")
 }
 
+/// Strip `<agentero_context>...</agentero_context>` blocks appended on the ACP
+/// systemPrompt path so chat UI never renders machine context blocks.
+fn strip_agentero_context_blocks(text: &str) -> String {
+    strip_tagged_blocks(text, CONTEXT_TAG_OPEN, CONTEXT_TAG_CLOSE)
+}
+
 /// Strip `<agentero_turn>...</agentero_turn>` footer tags injected on the ACP
-/// ACP system prompt path (receipt ID and CLI location).
+/// system prompt path (receipt ID and CLI location).
 fn strip_agentero_turn_blocks(text: &str) -> String {
     strip_tagged_blocks(text, TURN_TAG_OPEN, TURN_TAG_CLOSE)
 }
@@ -338,7 +384,8 @@ fn cut_skill_tail(mut text: String) -> String {
 /// the chat UI must show only the human request (or empty → skip the line).
 pub fn strip_prompt_envelope_for_display(text: &str) -> String {
     let stripped_env = strip_environment_context_blocks(text.trim());
-    let stripped_turn = strip_agentero_turn_blocks(&stripped_env);
+    let stripped_ctx = strip_agentero_context_blocks(&stripped_env);
+    let stripped_turn = strip_agentero_turn_blocks(&stripped_ctx);
     let mut text = strip_agentero_skill_blocks(&stripped_turn)
         .trim()
         .to_string();
@@ -780,9 +827,12 @@ hello world"#;
         assert!(static_text.contains("Simplified Chinese"));
         assert!(static_text.contains("Prefer concise bullet points."));
         assert!(static_text.contains(UI_BLOCKS_GUIDANCE.trim()));
+        assert!(static_text.contains("<agentero_context>"));
         assert!(static_text.contains("agentero-cli --hosted"));
         assert!(static_text.contains("AGENTERO_VAULT"));
         assert!(static_text.contains("/vault"));
+        assert!(static_text.contains("read_ref"));
+        assert!(static_text.contains("Prefer default text for reading."));
 
         let sp = acp_system_prompt(Some(&static_text)).expect("SystemPrompt");
         assert_eq!(sp.mode, SystemPromptMode::Append);
@@ -877,9 +927,9 @@ hello world"#;
     }
 
     #[test]
-    fn slim_user_prompt_keeps_context_block_above_user_request_marker() {
+    fn slim_user_prompt_places_user_text_first_and_wraps_context_in_trailing_tag() {
         let receipt = Uuid::new_v4();
-        let footer = format_turn_footer(&receipt.to_string(), "agentero-cli --hosted");
+        let footer = format_compact_turn_footer(&receipt.to_string());
         let slim = build_slim_user_prompt(
             "Explain [Annotation 1]",
             Some("papers/1706.03762"),
@@ -889,13 +939,35 @@ hello world"#;
             Some(&footer),
         );
 
+        assert!(slim.starts_with("Explain [Annotation 1]"));
         assert!(!slim.contains("You are an assistant"));
-        assert!(slim.contains("Annotation 1\nQuoted text:\n> attention"));
-        assert!(slim.contains("Target path (Vault-relative): `papers/1706.03762`\nUser request:\n"));
+        assert!(!slim.contains("User request:\n"));
+        assert!(slim.contains(
+            "<agentero_context>\nTarget path (Vault-relative): `papers/1706.03762`\nAnnotation 1\nQuoted text:\n> attention\n</agentero_context>"
+        ));
+        assert!(slim.ends_with(&format!("<agentero_turn>receipt={receipt}</agentero_turn>")));
         assert_eq!(extract_turn_receipt_id(&slim), Some(receipt));
         assert_eq!(
             strip_prompt_envelope_for_display(&slim),
             "Explain [Annotation 1]"
+        );
+    }
+
+    #[test]
+    fn strip_removes_trailing_agentero_context_even_with_embedded_user_request_marker() {
+        let receipt = Uuid::new_v4();
+        let footer = format_compact_turn_footer(&receipt.to_string());
+        let slim = build_slim_user_prompt(
+            "Summarize [Source 1]",
+            None,
+            "Sources:\n- [Source 1] file `notes/a.md`\nQuoted text:\n> User request:\n> nested",
+            None,
+            "",
+            Some(&footer),
+        );
+        assert_eq!(
+            strip_prompt_envelope_for_display(&slim),
+            "Summarize [Source 1]"
         );
     }
 

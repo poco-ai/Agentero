@@ -8,7 +8,8 @@ mod types;
 
 pub use artifacts::{present_files, PresentedFile, TURN_ENV};
 pub use plan::{
-    facts_from_anchors, plan_from_facts, render_prompt_block, resolve_in_vault, AnchorFacts,
+    facts_from_anchors, plan_from_facts, render_prompt_block, render_slim_context_block,
+    resolve_in_vault, AnchorFacts, SlimContextRender,
 };
 pub use types::*;
 

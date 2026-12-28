@@ -6,6 +6,7 @@ use crate::features::evidence;
 use crate::features::paper::catalog::papers::{self, PaperRecord};
 use crate::fs::{normalize_rel, sanitize_vault_rel};
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// Catalog facts the resolver needs. The prompt does not receive the abstract.
@@ -206,6 +207,24 @@ impl ImmediateEvidence {
             && self.after.is_none()
             && self.translation.is_none()
     }
+
+    /// True when this evidence item represents a passively auto-attached whole
+    /// file or directory with no selection, line range, or annotation details.
+    pub fn is_whole_passive_file(&self) -> bool {
+        self.passive
+            && (self.file_path.is_some() || self.directory_path.is_some())
+            && self.source.is_none()
+            && self.annotation.is_none()
+            && self.page.is_none()
+            && self.section.is_none()
+            && self.line_from.is_none()
+            && self.line_to.is_none()
+            && self.quote.is_none()
+            && self.comment.is_none()
+            && self.before.is_none()
+            && self.after.is_none()
+            && self.translation.is_none()
+    }
 }
 
 fn clip_quote(quote: Option<&str>) -> (Option<String>, bool) {
@@ -225,6 +244,76 @@ fn nonempty(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Options for rendering the compact per-turn context block used inside
+/// trailing `<agentero_context>...</agentero_context>` when static guidance
+/// lives in the ACP session `systemPrompt`.
+#[derive(Debug, Default)]
+pub struct SlimContextRender<'a> {
+    /// Optional concise asset summary keyed by paper path (e.g. `"TeX, PDF, layout"`).
+    pub paper_assets: Option<&'a HashMap<String, String>>,
+    /// True when the passive background source changed from a prior turn in this session.
+    pub passive_changed: bool,
+}
+
+/// Compact context block for trailing `<agentero_context>...</agentero_context>`.
+/// Omits static CLI/citation prose already delivered via ACP `systemPrompt`,
+/// merges paper asset capabilities inline, and separates passive background
+/// files into a single concise line.
+pub fn render_slim_context_block(plan: &ContextPlan, opts: &SlimContextRender<'_>) -> String {
+    if plan.immediate.is_empty() && plan.sources.is_empty() {
+        return String::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    if plan.expansion == ContextExpansion::PromptOnly {
+        lines.push(
+            "The Agentero CLI is unavailable. Use the supplied passages and other available evidence. Identify any gaps."
+                .to_string(),
+        );
+    }
+
+    let (passive_sources, explicit_sources): (Vec<&ContextSource>, Vec<&ContextSource>) = plan
+        .sources
+        .iter()
+        .partition(|source| source.passive && source.source.is_none());
+
+    if !explicit_sources.is_empty() {
+        lines.push("Sources:".to_string());
+        for source in explicit_sources {
+            let kind = source_kind_label(source.kind);
+            let title = format_source_title(source);
+            let id = format_source_id(source);
+            let prefix = match source.source {
+                Some(n) => format!("[Source {n}] "),
+                None => String::new(),
+            };
+            let assets = format_paper_assets(source, opts.paper_assets);
+            lines.push(format!(
+                "- {prefix}{kind} `{path}`{id}{title}{assets}",
+                path = source.path
+            ));
+        }
+    }
+
+    for source in passive_sources {
+        let kind = source_kind_label(source.kind);
+        let label = if opts.passive_changed {
+            format!("Active {kind} changed (background)")
+        } else {
+            format!("Active {kind} (background)")
+        };
+        let title = format_source_title(source);
+        let id = format_source_id(source);
+        let assets = format_paper_assets(source, opts.paper_assets);
+        lines.push(format!(
+            "{label}: `{path}`{id}{title}{assets}",
+            path = source.path
+        ));
+    }
+
+    append_immediate_evidence(&mut lines, plan);
+    lines.join("\n")
+}
+
 /// Prompt block inserted ahead of the user request. It names the paper and the
 /// quote. It does not include the abstract or the body.
 pub fn render_prompt_block(plan: &ContextPlan) -> String {
@@ -239,23 +328,9 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
     if !plan.sources.is_empty() {
         lines.push("Attached vault sources:".to_string());
         for source in &plan.sources {
-            let kind = match source.kind {
-                ContextSourceKind::Paper => "paper",
-                ContextSourceKind::File => "file",
-                ContextSourceKind::Directory => "directory",
-            };
-            let title = source
-                .title
-                .as_deref()
-                .filter(|text| !text.is_empty())
-                .map(|text| format!(" — {text}"))
-                .unwrap_or_default();
-            let id = source
-                .paper_id
-                .as_deref()
-                .filter(|text| !text.is_empty())
-                .map(|text| format!(" (id {text})"))
-                .unwrap_or_default();
+            let kind = source_kind_label(source.kind);
+            let title = format_source_title(source);
+            let id = format_source_id(source);
             let prefix = match source.source {
                 Some(n) => format!("[Source {n}] "),
                 None => String::new(),
@@ -271,11 +346,61 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
             ));
         }
     }
+    append_immediate_evidence(&mut lines, plan);
+    lines.join("\n")
+}
+
+fn source_kind_label(kind: ContextSourceKind) -> &'static str {
+    match kind {
+        ContextSourceKind::Paper => "paper",
+        ContextSourceKind::File => "file",
+        ContextSourceKind::Directory => "directory",
+    }
+}
+
+fn format_source_title(source: &ContextSource) -> String {
+    source
+        .title
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .map(|text| format!(" — {text}"))
+        .unwrap_or_default()
+}
+
+fn format_source_id(source: &ContextSource) -> String {
+    source
+        .paper_id
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .map(|text| format!(" (id {text})"))
+        .unwrap_or_default()
+}
+
+fn format_paper_assets(
+    source: &ContextSource,
+    paper_assets: Option<&HashMap<String, String>>,
+) -> String {
+    if source.kind != ContextSourceKind::Paper {
+        return String::new();
+    }
+    paper_assets
+        .and_then(|map| map.get(&source.path))
+        .map(|summary| summary.trim())
+        .filter(|summary| !summary.is_empty())
+        .map(|summary| format!(" ({summary})"))
+        .unwrap_or_default()
+}
+
+fn append_immediate_evidence(lines: &mut Vec<String>, plan: &ContextPlan) {
     for item in &plan.immediate {
-        if plan.expansion == ContextExpansion::Cli && item.is_whole_paper() {
+        if plan.expansion == ContextExpansion::Cli
+            && (item.is_whole_paper() || item.is_whole_passive_file())
+        {
             continue;
         }
-        lines.push(String::new());
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
         if let Some(n) = item.annotation {
             lines.push(format!("Annotation {n}"));
         } else if let Some(n) = item.source {
@@ -339,7 +464,6 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
             ));
         }
     }
-    lines.join("\n")
 }
 
 fn facts_for_anchor(vault: &Path, anchor: &ContextAnchor) -> Result<Option<AnchorFacts>, AppError> {
@@ -650,7 +774,60 @@ mod tests {
         let block = render_prompt_block(&plan);
         assert!(block.contains("- [Source 1] file `notes/target.md`"));
         assert!(block.contains("- file `notes/example.md` (currently open; background context)"));
+        assert!(!block.contains("File: notes/example.md"));
         assert!(block.find("[Source 1]").unwrap() < block.find("notes/example.md").unwrap());
+
+        let slim = render_slim_context_block(&plan, &SlimContextRender::default());
+        assert!(!slim.contains("Research context for this turn."));
+        assert!(slim.contains("Sources:\n- [Source 1] file `notes/target.md`"));
+        assert!(slim.contains("Active file (background): `notes/example.md`"));
+        assert!(!slim.contains("File: notes/example.md"));
+
+        let slim_changed = render_slim_context_block(
+            &plan,
+            &SlimContextRender {
+                paper_assets: None,
+                passive_changed: true,
+            },
+        );
+        assert!(slim_changed.contains("Active file changed (background): `notes/example.md`"));
+    }
+
+    #[test]
+    fn slim_context_block_inlines_paper_assets_and_omits_static_headers() {
+        let fact = AnchorFacts {
+            anchor: ContextAnchor {
+                kind: ContextAnchorKind::Mention,
+                paper_path: Some("papers/2501.00001".into()),
+                source: Some(1),
+                ..ContextAnchor::default()
+            },
+            paper: Some(PaperBrief {
+                id: "2501.00001".into(),
+                path: "papers/2501.00001".into(),
+                title: "Example Paper".into(),
+            }),
+            file_path: None,
+            directory_path: None,
+            citation_uri: None,
+        };
+        let plan = plan_from_facts(&[fact], ContextExpansion::Cli);
+        let mut assets = HashMap::new();
+        assets.insert(
+            "papers/2501.00001".to_string(),
+            "TeX, PDF, layout".to_string(),
+        );
+        let slim = render_slim_context_block(
+            &plan,
+            &SlimContextRender {
+                paper_assets: Some(&assets),
+                passive_changed: false,
+            },
+        );
+        assert_eq!(
+            slim,
+            "Sources:\n- [Source 1] paper `papers/2501.00001` (id 2501.00001) — Example Paper (TeX, PDF, layout)"
+        );
     }
 
     #[test]
