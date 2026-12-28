@@ -2,11 +2,17 @@
  * Sent-message view of composer chips and annotation snapshots.
  * The ACP body is plain text; this redraws the chips from the stored draft.
  */
-import { Sparkles } from "lucide-react";
+import { Sparkles, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import { ContextPathIcon } from "@/components/agent/context-path-icon";
-import { SENT_MESSAGE_CHIP_CLASS } from "@/components/agent/reference-chip-style";
+import {
+	CHIP_TOOLTIP_CONTENT_CLASS,
+	CHIP_TOOLTIP_DELAY_MS,
+	CHIP_TOOLTIP_DESCRIPTION_CLASS,
+	CHIP_TOOLTIP_ICON_CLASS,
+	SENT_MESSAGE_CHIP_CLASS,
+} from "@/components/agent/reference-chip-style";
 import {
 	SentAnnotationChip,
 	selectionSnapshot,
@@ -26,49 +32,77 @@ import {
 	commandInvocationLabel,
 	commandPrefix,
 	displaySkillName,
-	mentionChipLabel,
 	parseInlineTokenParts,
 } from "@/lib/agent/composer-inline-tokens";
 import { toPathSet } from "@/lib/agent/context-path-icon";
-import { isPlazaMentionPath } from "@/lib/agent/plaza-mention";
+import {
+	isPlazaMentionPath,
+	lookupPlazaMention,
+	plazaMentionTitle,
+} from "@/lib/agent/plaza-mention";
+import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 
 function ChipShell({
 	label,
 	title,
+	description,
+	ariaLabel,
 	prefix,
+	tooltipIcon,
 	onOpen,
 }: {
 	label: string;
 	title: string;
+	description?: string;
+	ariaLabel?: string;
 	prefix: ReactNode;
+	tooltipIcon: ReactNode;
 	onOpen?: () => void;
 }) {
 	const chip = onOpen ? (
 		<button
 			type="button"
 			data-composer-chip="true"
-			className={cn(
-				SENT_MESSAGE_CHIP_CLASS,
-				"cursor-pointer hover:bg-primary/10",
-			)}
-			aria-label={title || label}
+			className={cn(SENT_MESSAGE_CHIP_CLASS, "cursor-pointer")}
+			aria-label={ariaLabel || title || label}
 			onClick={onOpen}
 		>
 			{prefix}
 			<span className="min-w-0 truncate">{label}</span>
 		</button>
 	) : (
-		<span data-composer-chip="true" className={SENT_MESSAGE_CHIP_CLASS}>
+		<span
+			data-composer-chip="true"
+			className={cn(SENT_MESSAGE_CHIP_CLASS, "focus-visible:outline-ring")}
+		>
 			{prefix}
 			<span className="min-w-0 truncate">{label}</span>
 		</span>
 	);
 	if (!title) return chip;
+	const trimmedDescription = description?.trim();
 	return (
 		<Tooltip>
-			<TooltipTrigger asChild>{chip}</TooltipTrigger>
-			<TooltipContent side="top">{title}</TooltipContent>
+			<TooltipTrigger asChild tabIndex={onOpen ? undefined : 0}>
+				{chip}
+			</TooltipTrigger>
+			<TooltipContent
+				side="top"
+				sideOffset={6}
+				hideArrow
+				className={cn("block", CHIP_TOOLTIP_CONTENT_CLASS)}
+			>
+				<div className="flex items-center gap-1.5">
+					{tooltipIcon}
+					<span className="min-w-0 break-words font-medium">{title}</span>
+				</div>
+				{trimmedDescription ? (
+					<div className={CHIP_TOOLTIP_DESCRIPTION_CLASS}>
+						{trimmedDescription}
+					</div>
+				) : null}
+			</TooltipContent>
 		</Tooltip>
 	);
 }
@@ -76,12 +110,20 @@ function ChipShell({
 export function InlineChipText({
 	markup,
 	onOpenPath,
+	labelForPath,
+	skillLabel,
+	skillDescription,
+	commandDescription,
 	visuals = [],
 	annotationSnapshots = [],
 	chipsOnly = false,
 }: {
 	markup: string;
 	onOpenPath?: (path: string) => void;
+	labelForPath?: (path: string) => string;
+	skillLabel?: (skillId: string) => string;
+	skillDescription?: (skillId: string) => string | undefined;
+	commandDescription?: (name: string) => string | undefined;
 	/** Send-time crops, used to label `{{vis}}` chips. */
 	visuals?: readonly ChatVisualAnnotation[];
 	/** Reloaded annotation snapshots used when session-local crops are absent. */
@@ -121,7 +163,26 @@ export function InlineChipText({
 			return;
 		}
 		if (part.type === "mention") {
-			const label = mentionChipLabel(part.path);
+			const plazaEntry = lookupPlazaMention(part.path);
+			const plazaTitle = plazaMentionTitle(part.path);
+			const label =
+				plazaTitle ||
+				basenameOf(part.path) ||
+				labelForPath?.(part.path) ||
+				part.path;
+			const fullTitle =
+				plazaEntry?.title.trim() ||
+				plazaTitle ||
+				labelForPath?.(part.path) ||
+				basenameOf(part.path) ||
+				part.path;
+			const description = plazaEntry
+				? plazaEntry.abstract?.trim() ||
+					plazaEntry.url?.trim() ||
+					plazaEntry.sourceLabel
+				: part.path !== fullTitle
+					? part.path
+					: undefined;
 			const open =
 				onOpenPath && !isPlazaMentionPath(part.path)
 					? () => onOpenPath(part.path)
@@ -130,7 +191,9 @@ export function InlineChipText({
 				<ChipShell
 					key={key}
 					label={label}
-					title={isPlazaMentionPath(part.path) ? label : part.path}
+					title={fullTitle}
+					description={description}
+					ariaLabel={isPlazaMentionPath(part.path) ? fullTitle : part.path}
 					prefix={
 						<ContextPathIcon
 							path={part.path}
@@ -139,19 +202,32 @@ export function InlineChipText({
 							className="size-3 shrink-0"
 						/>
 					}
+					tooltipIcon={
+						<ContextPathIcon
+							path={part.path}
+							directoryPaths={directoryPaths}
+							paperPaths={paperPaths}
+							className={CHIP_TOOLTIP_ICON_CLASS}
+						/>
+					}
 					onOpen={open}
 				/>,
 			);
 			return;
 		}
 		if (part.type === "skill") {
-			const label = displaySkillName(part.skillId);
+			const rawName = skillLabel?.(part.skillId) ?? part.skillId;
+			const label = displaySkillName(rawName) || part.skillId;
 			nodes.push(
 				<ChipShell
 					key={key}
 					label={label}
-					title={part.skillId}
-					prefix={<Sparkles className="size-3 shrink-0" />}
+					title={label}
+					description={skillDescription?.(part.skillId)?.trim() || undefined}
+					prefix={<Sparkles className="size-3 shrink-0" aria-hidden />}
+					tooltipIcon={
+						<Sparkles className={CHIP_TOOLTIP_ICON_CLASS} aria-hidden />
+					}
 				/>,
 			);
 			return;
@@ -159,12 +235,17 @@ export function InlineChipText({
 		if (part.type === "command") {
 			const label = displaySkillName(part.name);
 			if (!label) return;
+			const title = commandInvocationLabel(part.name) || part.name;
 			nodes.push(
 				<ChipShell
 					key={key}
 					label={label}
-					title={commandInvocationLabel(part.name)}
+					title={title}
+					description={commandDescription?.(part.name)?.trim() || undefined}
 					prefix={<span className="font-mono">{commandPrefix(part.name)}</span>}
+					tooltipIcon={
+						<Terminal className={CHIP_TOOLTIP_ICON_CLASS} aria-hidden />
+					}
 				/>,
 			);
 			return;
@@ -215,7 +296,7 @@ export function InlineChipText({
 	});
 	if (nodes.length === 0) return null;
 	return (
-		<TooltipProvider delayDuration={300}>
+		<TooltipProvider delayDuration={CHIP_TOOLTIP_DELAY_MS}>
 			<span className="whitespace-pre-wrap break-words text-base leading-relaxed">
 				{nodes}
 			</span>

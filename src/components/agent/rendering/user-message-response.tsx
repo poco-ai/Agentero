@@ -1,6 +1,12 @@
 import { FileText } from "lucide-react";
 import { useMemo } from "react";
-import { SENT_MESSAGE_CHIP_CLASS } from "@/components/agent/reference-chip-style";
+import {
+	CHIP_TOOLTIP_CONTENT_CLASS,
+	CHIP_TOOLTIP_DELAY_MS,
+	CHIP_TOOLTIP_DESCRIPTION_CLASS,
+	CHIP_TOOLTIP_ICON_CLASS,
+	SENT_MESSAGE_CHIP_CLASS,
+} from "@/components/agent/reference-chip-style";
 import {
 	Tooltip,
 	TooltipContent,
@@ -24,7 +30,7 @@ export function UserMessageResponse({
 		return <MessageResponse {...props}>{children}</MessageResponse>;
 	}
 	return (
-		<TooltipProvider delayDuration={300}>
+		<TooltipProvider delayDuration={CHIP_TOOLTIP_DELAY_MS}>
 			<div className="min-w-0 max-w-full space-y-2">
 				{parts.map((part) => {
 					if (!part.path)
@@ -48,8 +54,28 @@ export function UserMessageResponse({
 										<span className="min-w-0 truncate">{name}</span>
 									</span>
 								</TooltipTrigger>
-								<TooltipContent sideOffset={4}>
-									<span className="min-w-0 break-all">{part.path}</span>
+								<TooltipContent
+									side="top"
+									sideOffset={6}
+									hideArrow
+									className={cn("block", CHIP_TOOLTIP_CONTENT_CLASS)}
+								>
+									<div className="flex items-center gap-1.5">
+										<FileText aria-hidden className={CHIP_TOOLTIP_ICON_CLASS} />
+										<span className="min-w-0 break-words font-medium">
+											{name}
+										</span>
+									</div>
+									{part.path !== name ? (
+										<div
+											className={cn(
+												CHIP_TOOLTIP_DESCRIPTION_CLASS,
+												"break-all",
+											)}
+										>
+											{part.path}
+										</div>
+									) : null}
 								</TooltipContent>
 							</Tooltip>
 						</div>
