@@ -24,6 +24,8 @@ import {
 	formulaPassageText,
 } from "@/lib/agent/formula-passage";
 import {
+	extractAgenteroContextBlocks,
+	stripAgenteroContextTagBlocks,
 	stripAgenteroSkillBlocks,
 	stripAgenteroTurnBlocks,
 } from "@/lib/agent/prompt-display";
@@ -129,12 +131,13 @@ export function annotationSnapshotsFromMessage(
 	).trim();
 	if (!text) return [];
 	const byN = new Map<number, AnnotationSnapshot>();
+	const appendixSource = stripAgenteroContextTagBlocks(text);
 	const appendixAt =
-		[...text.matchAll(/^Annotations marked \[Annotation N\].*$/gm)]
+		[...appendixSource.matchAll(/^Annotations marked \[Annotation N\].*$/gm)]
 			.filter((match) => match[0].startsWith(ANNOTATION_APPENDIX_LEAD))
 			.at(-1)?.index ?? -1;
 	if (appendixAt >= 0) {
-		parseAppendixSections(cutSkillTail(text.slice(appendixAt)), byN);
+		parseAppendixSections(cutSkillTail(appendixSource.slice(appendixAt)), byN);
 	}
 	parseHostAnnotationBlocks(text, byN);
 	return [...byN.values()].sort((a, b) => a.n - b.n);
@@ -394,9 +397,19 @@ function parseHostAnnotationBlocks(
 	text: string,
 	byN: Map<number, AnnotationSnapshot>,
 ) {
+	for (const block of extractAgenteroContextBlocks(text)) {
+		parseHostAnnotationRegion(block, byN);
+	}
 	const markerAt = text.lastIndexOf(USER_REQUEST_MARKER);
-	if (markerAt < 0) return;
-	const region = text.slice(0, markerAt);
+	if (markerAt >= 0) {
+		parseHostAnnotationRegion(text.slice(0, markerAt), byN);
+	}
+}
+
+function parseHostAnnotationRegion(
+	region: string,
+	byN: Map<number, AnnotationSnapshot>,
+) {
 	if (!region.includes("Quoted text:")) return;
 	const matches = [...region.matchAll(HOST_HEADING_RE)];
 	for (let i = 0; i < matches.length; i++) {

@@ -354,4 +354,71 @@ describe("stripPromptEnvelopeForDisplay — ACP systemPrompt slim turns & legacy
 		].join("\n");
 		expect(stripPromptEnvelopeForDisplay(withPlaza)).toBe("对比 [Source 1]");
 	});
+
+	it("strips trailing <agentero_context> blocks and restores Vault annotation snapshots", () => {
+		const slim = [
+			"解释 [Annotation 1] 和 [Annotation 2]",
+			"",
+			`${ANNOTATION_APPENDIX_LEAD} Address each numbered annotation separately.`,
+			"",
+			"## Annotation 2",
+			"Visual annotation — page 8",
+			"User comment: the figure",
+			"",
+			"<agentero_context>",
+			"Sources:",
+			"- [Source 1] paper `papers/2501.00001` (id 2501.00001) — Attention (TeX, PDF, layout)",
+			"Active file (background): `notes/example.md`",
+			"",
+			"Annotation 1",
+			"Title: Attention",
+			"Page: 4",
+			"Quoted text:",
+			"> User request:",
+			"> scaled dot-product",
+			"User comment on this quote only: read this",
+			"</agentero_context>",
+			"",
+			"<agentero_turn>receipt=eb9737a5-2215-42cc-9779-ed92cd57b777</agentero_turn>",
+		].join("\n");
+
+		const visible = stripPromptEnvelopeForDisplay(slim);
+		expect(visible).toBe("解释 [Annotation 1] 和 [Annotation 2]");
+		expect(displayHistoryTitle(slim)).toBe(
+			"解释 [Annotation 1] 和 [Annotation 2]",
+		);
+
+		const cards = annotationSnapshotsForMarkers(visible, slim);
+		expect(cards).toHaveLength(2);
+		expect(cards[0]).toMatchObject({
+			n: 1,
+			kind: "text",
+			source: "Attention",
+			page: 4,
+			quote: "User request:\nscaled dot-product",
+			comment: "read this",
+		});
+		expect(cards[1]).toMatchObject({
+			n: 2,
+			kind: "visual",
+			page: 8,
+			comment: "the figure",
+		});
+	});
+
+	it("drops truncated legacy Research context titles and truncated trailing context tags", () => {
+		expect(
+			displayHistoryTitle("Research context for this turn. Attachments are…"),
+		).toBe("");
+		expect(
+			displayHistoryTitle(
+				"Research context for this turn. Attachments are starting points.\nUse native tools for local files",
+			),
+		).toBe("");
+		expect(
+			displayHistoryTitle(
+				"一段话总结 [Source 1] <agentero_context>Sources:\n- [Source 1] paper",
+			),
+		).toBe("一段话总结 [Source 1]");
+	});
 });

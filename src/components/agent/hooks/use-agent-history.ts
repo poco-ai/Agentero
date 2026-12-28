@@ -60,6 +60,7 @@ import {
 import { nextLineId } from "@/lib/agent/ids";
 import {
 	displayHistoryTitle,
+	hasAgenteroContextTag,
 	hasAgenteroTurnTag,
 	hasTrailingResearchContext,
 	stripPromptEnvelopeForDisplay,
@@ -104,7 +105,8 @@ export const sanitizeChatLines = (
 				!text &&
 				(line.text.includes("User request:\n") ||
 					line.text.trimEnd().endsWith("User request:") ||
-					hasAgenteroTurnTag(line.text));
+					hasAgenteroTurnTag(line.text) ||
+					hasAgenteroContextTag(line.text));
 			const matchedMarkup =
 				!hasExistingChips &&
 				savedTurnMarkups?.length &&
@@ -415,11 +417,12 @@ export function mergeImportedSessions(
 			(current?.titleLocked && priorTitle && !priorIsIdPlaceholder
 				? priorTitle
 				: null);
+		const cleanedAcpTitle = acpTitle ? displayHistoryTitle(acpTitle, "") : "";
 		const title = overridden
 			? overridden
-			: acpTitle
-				? displayHistoryTitle(acpTitle, "")
-				: fromLines || (priorTitle && !priorIsIdPlaceholder ? priorTitle : "");
+			: cleanedAcpTitle ||
+				fromLines ||
+				(priorTitle && !priorIsIdPlaceholder ? priorTitle : "");
 
 		if (current) {
 			const record: AgentSessionRecord = {
@@ -434,7 +437,7 @@ export function mergeImportedSessions(
 				startedAt: current.startedAt || startedAt,
 				providerSessionId: session.sessionId,
 			};
-			if (!acpTitle && !title && current.lines.length === 0) {
+			if (!cleanedAcpTitle && !title && current.lines.length === 0) {
 				hydrationCandidates.push(record);
 			}
 			return record;
@@ -452,7 +455,7 @@ export function mergeImportedSessions(
 			status: "completed" as const,
 			providerSessionId: session.sessionId,
 		};
-		if (!acpTitle && !overridden) {
+		if (!cleanedAcpTitle && !overridden) {
 			hydrationCandidates.push(record);
 		}
 		return record;

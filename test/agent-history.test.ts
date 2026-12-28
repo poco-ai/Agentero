@@ -477,6 +477,37 @@ describe("mergeImportedSessions", () => {
 		expect(hydrationCandidates).toHaveLength(0);
 		vi.mocked(titleCache.getOverriddenHistoryTitle).mockRestore();
 	});
+
+	it("falls back to local title or hydrates when ACP title is a truncated Research context prefix", () => {
+		const truncated = "Research context for this turn. Attachments are…";
+		const prev = [
+			makeRecord({
+				id: "s-local",
+				source: "local",
+				title: "一段话总结 AgentCompass",
+				lines: [{ id: "l1", kind: "user", text: "一段话总结 AgentCompass" }],
+				providerSessionId: "s-local",
+			}),
+		];
+		const chatSessions = [
+			makeAcpSession({ sessionId: "s-local", title: truncated }),
+			makeAcpSession({ sessionId: "s-ext", title: truncated }),
+		];
+
+		const { sessions, hydrationCandidates } = mergeImportedSessions(
+			prev,
+			chatSessions,
+			"agent-1",
+			"Agent",
+			"zh-CN",
+		);
+
+		expect(sessions.find((s) => s.id === "s-local")?.title).toBe(
+			"一段话总结 AgentCompass",
+		);
+		expect(sessions.find((s) => s.id === "s-ext")?.title).toBe("");
+		expect(hydrationCandidates.map((s) => s.id)).toEqual(["s-ext"]);
+	});
 });
 
 describe("sessionsNeedingTitleHydration", () => {

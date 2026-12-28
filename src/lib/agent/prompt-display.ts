@@ -6,6 +6,7 @@
  */
 
 const USER_REQUEST_MARKER = "User request:\n";
+const RESEARCH_CONTEXT_PREFIX = "Research context for this turn.";
 const RESEARCH_CONTEXT_HEADER =
 	"Research context for this turn. Attachments are starting points.";
 
@@ -93,6 +94,8 @@ const SKILL_TAIL_MARKERS = [
 	"\n\nAgentero injects skill instructions",
 ] as const;
 
+const AGENTERO_CONTEXT_OPEN = "<agentero_context>";
+const AGENTERO_CONTEXT_CLOSE = "</agentero_context>";
 const AGENTERO_TURN_OPEN = "<agentero_turn>";
 const AGENTERO_TURN_CLOSE = "</agentero_turn>";
 const AGENTERO_SKILL_OPEN = "<agentero_skill";
@@ -113,6 +116,35 @@ function stripTaggedBlocks(
 		out = out.slice(0, start) + out.slice(end);
 	}
 	return out;
+}
+
+/** True when `text` carries a trailing `<agentero_context>` block. */
+export function hasAgenteroContextTag(text: string): boolean {
+	return text.toLowerCase().includes(AGENTERO_CONTEXT_OPEN);
+}
+
+/** Strip `<agentero_context>...</agentero_context>` blocks appended on the ACP systemPrompt path. */
+export function stripAgenteroContextTagBlocks(text: string): string {
+	return stripTaggedBlocks(text, AGENTERO_CONTEXT_OPEN, AGENTERO_CONTEXT_CLOSE);
+}
+
+/** Extract inner bodies of `<agentero_context>...</agentero_context>` blocks in order. */
+export function extractAgenteroContextBlocks(text: string): string[] {
+	const blocks: string[] = [];
+	const lower = text.toLowerCase();
+	let cursor = 0;
+	while (cursor < text.length) {
+		const start = lower.indexOf(AGENTERO_CONTEXT_OPEN, cursor);
+		if (start < 0) break;
+		const contentStart = start + AGENTERO_CONTEXT_OPEN.length;
+		const closeRel = lower.indexOf(AGENTERO_CONTEXT_CLOSE, contentStart);
+		const contentEnd = closeRel >= 0 ? closeRel : text.length;
+		const body = text.slice(contentStart, contentEnd).trim();
+		if (body) blocks.push(body);
+		cursor =
+			closeRel >= 0 ? closeRel + AGENTERO_CONTEXT_CLOSE.length : text.length;
+	}
+	return blocks;
 }
 
 /** True when `text` carries the compact per-turn Agentero lease/receipt footer tag. */
@@ -213,7 +245,9 @@ function stripVisualAnnotationEnvelope(raw: string): string | null {
 /** Recover the human-visible user text from a stored Agentero / Codex turn. */
 export function stripPromptEnvelopeForDisplay(text: string): string {
 	const raw = stripAgenteroSkillBlocks(
-		stripAgenteroTurnBlocks(stripEnvironmentContextBlocks(text.trim())),
+		stripAgenteroTurnBlocks(
+			stripAgenteroContextTagBlocks(stripEnvironmentContextBlocks(text.trim())),
+		),
 	).trim();
 	if (!raw || looksLikeMachineOnlyUserTurn(raw)) return "";
 
@@ -256,15 +290,17 @@ export function stripPromptEnvelopeForDisplay(text: string): string {
 /** One-line history label from a (possibly enveloped) title or first user turn. */
 export function displayHistoryTitle(raw: string, fallback = ""): string {
 	let cleaned = stripPromptEnvelopeForDisplay(raw);
-	// Codex session/list flattens the prompt into a single line. The context
-	// precedes a regular request, but follows an ACP command and its arguments.
-	if (!cleaned.includes("\n")) {
+	// Legacy turns placed host research context before `User request:`.
+	// Providers (e.g. Codex) may flatten or truncate that prefix before the
+	// human request appears; recover the request if present, otherwise drop
+	// the truncated machine prefix so callers fall back cleanly.
+	if (cleaned.startsWith(RESEARCH_CONTEXT_PREFIX)) {
+		const marker = " User request: ";
+		const start = cleaned.indexOf(marker);
+		cleaned = start < 0 ? "" : cleaned.slice(start + marker.length);
+	} else if (!cleaned.includes("\n")) {
 		const context = cleaned.indexOf(RESEARCH_CONTEXT_HEADER);
-		if (context === 0) {
-			const marker = " User request: ";
-			const start = cleaned.indexOf(marker);
-			cleaned = start < 0 ? "" : cleaned.slice(start + marker.length);
-		} else if (context > 0 && /^[/$]/.test(cleaned)) {
+		if (context > 0 && /^[/$]/.test(cleaned)) {
 			cleaned = cleaned.slice(0, context);
 		}
 	}

@@ -6,6 +6,19 @@ export function replayText(raw: string, user: boolean): string {
 			/(?:^|\n+)<agentero_turn>(?:AGENTERO_(?:CONTEXT_GRANT|GRANT|TURN)=|receipt=)[^\n]*<\/agentero_turn>$/i,
 			"",
 		);
+		text = text.replace(
+			/(?:^|\n+)<agentero_context>\n?([\s\S]*?)\n?<\/agentero_context>/gi,
+			(_match, inner: string) => {
+				const kept = inner
+					.split("\n")
+					.filter((line) =>
+						/^(?:Sources:$|- (?:\[Source \d+\] )?(?:paper|file|directory) `|Annotation \d+$|(?:Paper ref|Paper path|File|Directory|Title|Page|Section|Lines?|Citation|Quoted text|User comment on this quote only|Before quote \(excerpt\)|After quote \(excerpt\)|Translation of the quoted sentences):|> )/.test(
+							line,
+						),
+					);
+				return kept.length > 0 ? `\n${kept.join("\n")}` : "";
+			},
+		);
 		const marker = "User request:\n";
 		const split = text.indexOf(marker);
 		const header = text.slice(0, split);
