@@ -5,9 +5,11 @@
 //! session-scoped state owned inside ACP rather than client preferences.
 
 use crate::acp::client::{timed_acp_request, wait_for_cancellation};
+use crate::acp::interaction::PermissionPolicy;
 use crate::acp::updates::{
     effort_from_config_options, fast_mode_value_to_set, is_fast_option, models_from_config_options,
-    resolve_dsh_model_preference, richer_models_event, store_richer_models,
+    permission_mode_value_to_set, resolve_dsh_model_preference, richer_models_event,
+    store_richer_models,
 };
 use crate::models::AgentModelsEvent;
 use agent_client_protocol::v1::schema::{
@@ -128,11 +130,15 @@ pub(crate) struct RunPreferences {
     /// a closed transform. Ignored when an explicit effort is set.
     pub prefer_lowest_reasoning_effort: bool,
     pub fast_mode: Option<bool>,
+    /// Best-effort ACP session permission/sandbox mode sync (e.g. Codex `mode`
+    /// `read-only` / `auto` / `full-access` or Claude `default` / `bypassPermissions`).
+    pub permission_policy: Option<PermissionPolicy>,
 }
 
 impl RunPreferences {
     /// Translation is a closed transform: do not request the agent's highest
     /// reasoning effort. An explicit user effort still wins.
+    #[allow(clippy::too_many_arguments)]
     pub fn for_workflow(
         workflow: Option<&str>,
         model_id: Option<String>,
@@ -140,6 +146,7 @@ impl RunPreferences {
         reasoning_effort: Option<String>,
         prefer_highest_reasoning_effort: bool,
         fast_mode: Option<bool>,
+        permission_policy: Option<PermissionPolicy>,
     ) -> Self {
         let prefer_lowest = workflow == Some("translate") && reasoning_effort.is_none();
         Self {
@@ -149,6 +156,7 @@ impl RunPreferences {
             prefer_highest_reasoning_effort: prefer_highest_reasoning_effort && !prefer_lowest,
             prefer_lowest_reasoning_effort: prefer_lowest,
             fast_mode,
+            permission_policy,
         }
     }
 
@@ -369,7 +377,7 @@ impl RunPreferences {
                 "set fast mode",
                 id,
                 value,
-                cancellation,
+                cancellation.as_deref_mut(),
             )
             .await?
             {
@@ -378,6 +386,26 @@ impl RunPreferences {
                     target: "agentero::agent",
                     "agent={agent_id} set fast mode failed: enabled={enabled} err={error}"
                 ),
+            }
+        }
+        if let Some(policy) = self.permission_policy {
+            if let Some((id, value_id)) = permission_mode_value_to_set(&config.options(), policy) {
+                match set_option(
+                    connection,
+                    session_id,
+                    "set permission mode",
+                    id,
+                    SessionConfigOptionValue::value_id(value_id.clone()),
+                    cancellation,
+                )
+                .await?
+                {
+                    Ok(response) => config.update_options(session_id, response.config_options),
+                    Err(error) => log::warn!(
+                        target: "agentero::agent",
+                        "agent={agent_id} set permission mode failed: policy={policy:?} value={value_id} err={error}"
+                    ),
+                }
             }
         }
         Some(config.options())
@@ -497,7 +525,8 @@ mod tests {
 
     #[test]
     fn translate_workflow_requests_the_lowest_advertised_effort() {
-        let prefs = RunPreferences::for_workflow(Some("translate"), None, false, None, true, None);
+        let prefs =
+            RunPreferences::for_workflow(Some("translate"), None, false, None, true, None, None);
         assert!(prefs.prefer_lowest_reasoning_effort);
         assert!(!prefs.prefer_highest_reasoning_effort);
         assert_eq!(
@@ -528,6 +557,7 @@ mod tests {
             Some("high".into()),
             false,
             None,
+            None,
         );
         assert!(!prefs.prefer_lowest_reasoning_effort);
         assert_eq!(
@@ -536,5 +566,22 @@ mod tests {
                 .as_deref(),
             Some("high")
         );
+    }
+
+    #[test]
+    fn workflow_preserves_permission_policy_for_acp_sync() {
+        let prefs = RunPreferences::for_workflow(
+            Some("free"),
+            None,
+            false,
+            None,
+            false,
+            None,
+            Some(crate::acp::interaction::PermissionPolicy::Auto),
+        );
+        assert!(matches!(
+            prefs.permission_policy,
+            Some(crate::acp::interaction::PermissionPolicy::Auto)
+        ));
     }
 }

@@ -13,12 +13,19 @@ pub enum ContextSurface {
     Sidebar,
 }
 
-/// First phase is read-only. Write tools are not part of this grant.
+/// Vault tool access policy for a context-anchored turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ContextMode {
+    /// Strict per-turn read-only evidence grant (`AGENTERO_CONTEXT_GRANT`).
+    /// Limits CLI access to anchored sources and read-only evidence operations.
     #[default]
     ReadOnly,
+    /// Advisory context only: resolved paper/file anchors, quotes, and citations
+    /// are attached to the prompt without binding `AGENTERO_CONTEXT_GRANT`, so
+    /// normal Vault CLI, online search, and write tools stay available according
+    /// to the user's permission mode.
+    Workspace,
 }
 
 /// How an anchor entered the turn.

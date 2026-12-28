@@ -127,7 +127,7 @@ pub fn plan_from_facts(
         expansion = ContextExpansion::PromptOnly;
     }
     let budget = ContextBudget::default();
-    let fingerprint = fingerprint_of(&allowed, &budget, expansion);
+    let fingerprint = fingerprint_of(&allowed, &budget, expansion, request.mode);
     ContextPlan {
         mode: request.mode,
         expansion,
@@ -209,6 +209,7 @@ fn fingerprint_of(
     allowed: &[AllowedSource],
     budget: &ContextBudget,
     expansion: ContextExpansion,
+    mode: ContextMode,
 ) -> String {
     let mut allowed = allowed.to_vec();
     allowed.sort_by(|left, right| {
@@ -220,6 +221,7 @@ fn fingerprint_of(
         .collect();
     let payload = serde_json::json!({
         "profile": TOOL_PROFILE,
+        "mode": mode,
         "commands": commands,
         "expansion": expansion,
         "allowed": allowed.iter().map(|source| serde_json::json!({
@@ -248,31 +250,49 @@ pub fn render_prompt_block(plan: &ContextPlan) -> String {
     if plan.immediate.is_empty() && plan.allowed.is_empty() {
         return String::new();
     }
-    let mut lines = vec![
-        "Research context for this turn. These limits apply only to local vault and library access. \
-         Never read unauthorized vault files or use --vault, paper get, downloads or unbound retries. \
-         If the user requests external research, you may use available web search tools. \
-         Cite external sources separately from vault evidence."
-            .to_string(),
-    ];
-    match plan.expansion {
-        ContextExpansion::Cli => {
-            lines.push(format!(
-                "Use supplied passages when sufficient for vault questions. For additional vault evidence, \
-                 use only bound read, search, paper relations, paper regions (layout required) or paper render. \
-                 Pass read_ref to read this turn only. \
-                 Cite the full cite or verified location. Limits: {} characters per read, {} hits per search.",
-                plan.budget.read_chars, plan.budget.search_limit
-            ));
-        }
-        ContextExpansion::PromptOnly => {
-            lines.push(
-                "Context expansion is unavailable: there is no turn-bound CLI. Do not access the vault. \
-                 Use only the supplied passages as vault evidence and say if they are insufficient."
+    let mut lines = match plan.mode {
+        ContextMode::ReadOnly => {
+            let mut out = vec![
+                "Research context for this turn. These limits apply only to local vault and library access. \
+                 Never read unauthorized vault files or use --vault, paper get, downloads or unbound retries. \
+                 If the user requests external research, you may use available web search tools. \
+                 Cite external sources separately from vault evidence."
                     .to_string(),
-            );
+            ];
+            match plan.expansion {
+                ContextExpansion::Cli => {
+                    out.push(format!(
+                        "Use supplied passages when sufficient for vault questions. For additional vault evidence, \
+                         use only bound read, search, paper relations, paper regions (layout required) or paper render. \
+                         Pass read_ref to read this turn only. \
+                         Cite the full cite or verified location. Limits: {} characters per read, {} hits per search.",
+                        plan.budget.read_chars, plan.budget.search_limit
+                    ));
+                }
+                ContextExpansion::PromptOnly => {
+                    out.push(
+                        "Context expansion is unavailable: there is no turn-bound CLI. Do not access the vault. \
+                         Use only the supplied passages as vault evidence and say if they are insufficient."
+                            .to_string(),
+                    );
+                }
+            }
+            out
         }
-    }
+        ContextMode::Workspace => match plan.expansion {
+            ContextExpansion::Cli => vec![
+                "Context attached for this turn (focus sources in this vault). \
+                 Standard vault CLI commands, library management, and available web tools remain enabled \
+                 according to your permission mode; cite local vault evidence and external sources separately."
+                    .to_string(),
+            ],
+            ContextExpansion::PromptOnly => vec![
+                "Context attached for this turn. There is no turn-bound local CLI; use the supplied passages \
+                 as local vault evidence and say if they are insufficient."
+                    .to_string(),
+            ],
+        },
+    };
     if !plan.allowed.is_empty() {
         lines.push("Local vault sources for this turn:".to_string());
         for source in &plan.allowed {
@@ -678,5 +698,30 @@ mod tests {
         assert!(block.contains("directory `notes`"));
         assert!(block.contains("Directory: notes"));
         assert!(block.contains("File: Makefile"));
+    }
+
+    #[test]
+    fn workspace_mode_attaches_focus_context_without_readonly_cli_lock() {
+        let mut req = request();
+        req.surface = ContextSurface::Sidebar;
+        req.mode = ContextMode::Workspace;
+        let ws = plan_from_facts(
+            &req,
+            &[paper_fact("scaled dot-product")],
+            ContextExpansion::Cli,
+        );
+        let ro = plan_from_facts(
+            &request(),
+            &[paper_fact("scaled dot-product")],
+            ContextExpansion::Cli,
+        );
+        assert_ne!(ws.fingerprint, ro.fingerprint);
+        let block = render_prompt_block(&ws);
+        assert!(block.contains("Context attached for this turn"));
+        assert!(block.contains("Standard vault CLI commands"));
+        assert!(!block.contains("Never read unauthorized vault files"));
+        assert!(!block.contains("use only bound read"));
+        assert!(block.contains("Paper ref: attention"));
+        assert!(block.contains("> scaled dot-product"));
     }
 }

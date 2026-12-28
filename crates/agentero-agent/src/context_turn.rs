@@ -2,7 +2,8 @@
 
 use agentero_core::features::context::{
     facts_from_anchors, plan_from_facts, render_prompt_block, resolve_in_vault, resume_allowed,
-    session_fingerprint, ContextExpansion, ContextGrant, ContextRequest, GRANT_SCHEMA_VERSION,
+    session_fingerprint, ContextExpansion, ContextGrant, ContextMode, ContextRequest,
+    GRANT_SCHEMA_VERSION,
 };
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,7 @@ pub(crate) struct PreparedContext {
     pub whole_paper: bool,
     pub prefetched_sources: Vec<String>,
     pub fingerprint: Option<String>,
+    pub prompt_only: bool,
     pub vault: Option<PathBuf>,
     /// A warm ACP process cannot acquire a new environment. Do not reuse it.
     pub skip_warm_pool: bool,
@@ -63,6 +65,7 @@ pub(crate) fn prepare_context(
             whole_paper: false,
             prefetched_sources: Vec::new(),
             fingerprint: None,
+            prompt_only: false,
             vault: None,
             skip_warm_pool: false,
             resume_session_id,
@@ -89,7 +92,8 @@ pub(crate) fn prepare_context(
             ContextExpansion::PromptOnly,
         ),
     };
-    let grant = vault
+    let strict_readonly = plan.mode == ContextMode::ReadOnly;
+    let authority = vault
         .as_ref()
         .filter(|_| !plan.allowed.is_empty())
         .map(|vault| ContextGrant {
@@ -101,31 +105,38 @@ pub(crate) fn prepare_context(
             budget: plan.budget.clone(),
             mode: plan.mode,
         });
-    let fingerprint = plan.fingerprint.clone();
+    let fingerprint = strict_readonly.then(|| plan.fingerprint.clone());
     let resume_session_id = match vault.as_deref() {
-        Some(vault) => gate_resume(vault, resume_session_id, &fingerprint),
+        Some(vault) => gate_resume(vault, resume_session_id, fingerprint.as_deref()),
         None => resume_session_id,
     };
     let mut block = render_prompt_block(&plan);
     let mut prefetched_sources = Vec::new();
-    let grant = if plan.expansion == ContextExpansion::PromptOnly {
-        if let Some(authority) = &grant {
+    let prompt_only = plan.expansion == ContextExpansion::PromptOnly;
+    let grant = if prompt_only {
+        if let Some(authority) = &authority {
             prefetched_sources = prefetch(authority, &plan, &request.question, &mut block);
         }
         None
+    } else if strict_readonly {
+        authority
     } else {
-        grant
+        None
     };
-    if let Some(grant) = &grant {
-        for source in &grant.allowed {
-            if source.kind != agentero_core::features::context::AllowedSourceKind::Paper {
-                continue;
-            }
-            let dir = Path::new(&grant.vault_path).join(&source.path);
+    if let Some(vault_dir) = vault.as_deref().filter(|_| !prompt_only) {
+        let papers: Vec<_> = plan
+            .allowed
+            .iter()
+            .filter(|source| {
+                source.kind == agentero_core::features::context::AllowedSourceKind::Paper
+            })
+            .collect();
+        for source in &papers {
+            let dir = vault_dir.join(&source.path);
             if dir.is_dir() {
                 let caps = agentero_core::features::paper::capabilities::probe_paper_caps(&dir);
                 let layout = dir.join("source/layout.json").is_file();
-                let label = if grant.allowed.len() == 1 {
+                let label = if papers.len() == 1 {
                     "Assets"
                 } else {
                     &source.path
@@ -144,14 +155,16 @@ pub(crate) fn prepare_context(
     }
     PreparedContext {
         block,
-        whole_paper: plan.allowed.len() == 1
+        whole_paper: grant.is_some()
+            && plan.allowed.len() == 1
             && !plan.immediate.is_empty()
             && plan.immediate.iter().all(|item| item.is_whole_paper()),
+        skip_warm_pool: grant.is_some(),
         grant,
         prefetched_sources,
-        fingerprint: Some(fingerprint),
+        fingerprint,
+        prompt_only,
         vault,
-        skip_warm_pool: plan.expansion == ContextExpansion::Cli,
         resume_session_id,
     }
 }
@@ -222,18 +235,35 @@ fn prefetch(
 fn gate_resume(
     vault: &Path,
     resume_session_id: Option<String>,
-    fingerprint: &str,
+    fingerprint: Option<&str>,
 ) -> Option<String> {
     let resume = resume_session_id?;
     let stored = session_fingerprint(vault, &resume);
-    if resume_allowed(stored.as_deref(), fingerprint) {
-        Some(resume)
-    } else {
-        log::info!(
-            target: "agentero::agent",
-            "context fingerprint changed; starting a new ACP session"
-        );
-        None
+    match fingerprint {
+        Some(fp) => {
+            if resume_allowed(stored.as_deref(), fp) {
+                Some(resume)
+            } else {
+                log::info!(
+                    target: "agentero::agent",
+                    "context fingerprint changed; starting a new ACP session"
+                );
+                None
+            }
+        }
+        None => {
+            // Unrestricted workspace turn: preserve conversation continuity across
+            // normal sessions, but refuse to inherit a previously read-only scoped session.
+            if stored.is_some() {
+                log::info!(
+                    target: "agentero::agent",
+                    "leaving read-only scoped context; starting a new ACP session"
+                );
+                None
+            } else {
+                Some(resume)
+            }
+        }
     }
 }
 
@@ -283,7 +313,13 @@ pub(crate) fn insert_resume_transcript(prompt: &str, transcript: &str) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::{insert_context_block, insert_resume_transcript};
+    use super::{insert_context_block, insert_resume_transcript, prepare_context};
+    use agentero_core::features::context::{
+        remember_session_fingerprint, ContextAnchor, ContextAnchorKind, ContextMode,
+        ContextRequest, ContextSurface,
+    };
+    use agentero_core::features::paper::catalog::papers::{self, PaperRecord};
+    use std::path::Path;
 
     #[test]
     fn evidence_stays_above_the_user_request() {
@@ -310,5 +346,72 @@ mod tests {
         let question = out.find("what next?").unwrap();
         assert!(out.find("Paper ref: attention").unwrap() < request);
         assert!(request < earlier && earlier < question);
+    }
+
+    #[test]
+    fn workspace_mode_skips_readonly_grant_and_keeps_warm_pool_and_resume() {
+        let vault = tempfile::tempdir().unwrap();
+        let paper_dir = vault.path().join("papers/demo");
+        std::fs::create_dir_all(&paper_dir).unwrap();
+        std::fs::write(paper_dir.join("PAPER.md"), "# Demo\nBody").unwrap();
+        let row = PaperRecord::local_pdf("demo".into(), "Demo Paper".into()).at_path("papers/demo");
+        papers::upsert_paper(vault.path(), &row).unwrap();
+
+        let request = ContextRequest {
+            surface: ContextSurface::Sidebar,
+            question: "update reading state".into(),
+            mode: ContextMode::Workspace,
+            anchors: vec![ContextAnchor {
+                kind: ContextAnchorKind::Mention,
+                file_path: Some("papers/demo".into()),
+                ..ContextAnchor::default()
+            }],
+        };
+
+        let prepared = prepare_context(
+            "sess-1",
+            Some(vault.path().to_str().unwrap()),
+            Some(Path::new("/usr/local/bin/agentero-cli")),
+            Some(&request),
+            Some("prev-normal-session".into()),
+        );
+        assert!(prepared.grant.is_none());
+        assert!(prepared.fingerprint.is_none());
+        assert!(!prepared.prompt_only);
+        assert!(!prepared.skip_warm_pool);
+        assert_eq!(
+            prepared.resume_session_id.as_deref(),
+            Some("prev-normal-session")
+        );
+        assert!(prepared.block.contains("papers/demo"));
+        assert!(prepared.block.contains("PAPER.md=true"));
+
+        // Leaving a previously read-only scoped session must still start a fresh session.
+        remember_session_fingerprint(vault.path(), "prev-scoped-session", "old-fp").unwrap();
+        let leaving_scoped = prepare_context(
+            "sess-2",
+            Some(vault.path().to_str().unwrap()),
+            Some(Path::new("/usr/local/bin/agentero-cli")),
+            Some(&request),
+            Some("prev-scoped-session".into()),
+        );
+        assert!(leaving_scoped.resume_session_id.is_none());
+
+        // Explicit ReadOnly mode keeps the strict grant and skips warm pool.
+        let strict_request = ContextRequest {
+            mode: ContextMode::ReadOnly,
+            ..request
+        };
+        let strict = prepare_context(
+            "sess-3",
+            Some(vault.path().to_str().unwrap()),
+            Some(Path::new("/usr/local/bin/agentero-cli")),
+            Some(&strict_request),
+            None,
+        );
+        assert!(strict.grant.is_some());
+        assert!(strict.fingerprint.is_some());
+        assert!(!strict.prompt_only);
+        assert!(strict.skip_warm_pool);
     }
 }

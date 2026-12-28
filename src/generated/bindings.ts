@@ -2185,6 +2185,12 @@ export type AppSettings_Deserialize = {
 	/**  Markdown column max width in CSS px. 0 = full pane. Presets only. */
 	markdownMaxWidth?: number,
 	agentPermissionMode?: string,
+	/**
+	 *  Opt-in: bind sidebar focused/mentioned files into a strict read-only
+	 *  `AGENTERO_CONTEXT_GRANT` sandbox. Off by default so regular Agent turns
+	 *  keep full workspace/CLI/network tools while Quick Chat stays read-only.
+	 */
+	agentStrictContextScope?: boolean,
 	aiResponseLanguage?: string,
 	agentPersonalPrompt?: string,
 	pdfAsk?: PdfAskSettings_Deserialize,
@@ -2372,6 +2378,12 @@ export type AppSettings_Serialize = {
 	/**  Markdown column max width in CSS px. 0 = full pane. Presets only. */
 	markdownMaxWidth: number,
 	agentPermissionMode: string,
+	/**
+	 *  Opt-in: bind sidebar focused/mentioned files into a strict read-only
+	 *  `AGENTERO_CONTEXT_GRANT` sandbox. Off by default so regular Agent turns
+	 *  keep full workspace/CLI/network tools while Quick Chat stays read-only.
+	 */
+	agentStrictContextScope: boolean,
 	aiResponseLanguage: string,
 	agentPersonalPrompt: string,
 	pdfAsk: PdfAskSettings_Serialize,
@@ -3838,8 +3850,20 @@ export type ContextAnchor_Serialize = {
 	annotation?: number,
 };
 
-/**  First phase is read-only. Write tools are not part of this grant. */
-export type ContextMode = "read_only";
+/**  Vault tool access policy for a context-anchored turn. */
+export type ContextMode =
+/**
+ *  Strict per-turn read-only evidence grant (`AGENTERO_CONTEXT_GRANT`).
+ *  Limits CLI access to anchored sources and read-only evidence operations.
+ */
+"read_only" |
+/**
+ *  Advisory context only: resolved paper/file anchors, quotes, and citations
+ *  are attached to the prompt without binding `AGENTERO_CONTEXT_GRANT`, so
+ *  normal Vault CLI, online search, and write tools stay available according
+ *  to the user's permission mode.
+ */
+"workspace";
 
 /**  What the host knows before it resolves a turn. */
 export type ContextRequest = ContextRequest_Serialize | ContextRequest_Deserialize;

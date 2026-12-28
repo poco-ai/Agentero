@@ -15,8 +15,9 @@ use agent_client_protocol::v1::schema::{
 };
 use std::collections::{BTreeMap, HashSet};
 
-/// Default to cancelling permission requests. A provider's persisted YOLO preference
-/// is applied to each prompt run and explicitly opts into the first offered option.
+/// Default to cancelling permission requests. When `auto_approve` is enabled,
+/// select the first `AllowOnce` option and fall back to `AllowAlways` if the
+/// adapter only offers persistent approval (never selecting a reject option).
 pub(crate) fn permission_response(
     request: &RequestPermissionRequest,
     auto_approve: bool,
@@ -26,6 +27,12 @@ pub(crate) fn permission_response(
             .options
             .iter()
             .find(|option| option.kind == PermissionOptionKind::AllowOnce)
+            .or_else(|| {
+                request
+                    .options
+                    .iter()
+                    .find(|option| option.kind == PermissionOptionKind::AllowAlways)
+            })
             .map_or(RequestPermissionOutcome::Cancelled, |opt| {
                 RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(
                     opt.option_id.clone(),
@@ -38,11 +45,11 @@ pub(crate) fn permission_response(
 }
 
 /// How ACP permission requests are handled for a run.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionPolicy {
     /// Decline every request (safe default).
     Restricted,
-    /// Approve every request (first AllowOnce option).
+    /// Approve every request (prefer AllowOnce, fall back to AllowAlways).
     Auto,
     /// Forward each request to the user and await their choice.
     Ask,
@@ -557,5 +564,41 @@ mod elicitation_tests {
             fields[0].options[0].description.as_deref(),
             Some("Show commands")
         );
+    }
+
+    fn permission_req(options: serde_json::Value) -> RequestPermissionRequest {
+        serde_json::from_value(json!({
+            "sessionId": "session",
+            "toolCall": { "toolCallId": "tc-1", "title": "Run shell command" },
+            "options": options
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn auto_approve_prefers_allow_once_and_falls_back_to_allow_always() {
+        let both = permission_req(json!([
+            { "optionId": "always", "name": "Allow always", "kind": "allow_always" },
+            { "optionId": "once", "name": "Allow once", "kind": "allow_once" },
+            { "optionId": "deny", "name": "Reject", "kind": "reject_once" }
+        ]));
+        let wire_both = serde_json::to_value(permission_response(&both, true)).unwrap();
+        assert_eq!(wire_both["outcome"]["optionId"], "once");
+
+        let only_always = permission_req(json!([
+            { "optionId": "always", "name": "Allow always", "kind": "allow_always" },
+            { "optionId": "deny", "name": "Reject", "kind": "reject_once" }
+        ]));
+        let wire_always = serde_json::to_value(permission_response(&only_always, true)).unwrap();
+        assert_eq!(wire_always["outcome"]["optionId"], "always");
+
+        let reject_only = permission_req(json!([
+            { "optionId": "deny", "name": "Reject", "kind": "reject_once" }
+        ]));
+        let wire_reject = serde_json::to_value(permission_response(&reject_only, true)).unwrap();
+        assert_eq!(wire_reject["outcome"]["outcome"], "cancelled");
+
+        let restricted = serde_json::to_value(permission_response(&both, false)).unwrap();
+        assert_eq!(restricted["outcome"]["outcome"], "cancelled");
     }
 }

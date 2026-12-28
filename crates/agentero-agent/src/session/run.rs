@@ -233,6 +233,7 @@ struct RunTurnPrep {
     /// Provider session to continue after the context fingerprint check.
     resume_session_id: Option<String>,
     context_fingerprint: Option<String>,
+    prompt_only: bool,
     prefetched_sources: Vec<String>,
     context_vault: Option<PathBuf>,
     skip_warm_pool: bool,
@@ -560,6 +561,7 @@ async fn prepare_run_turn(params: &RunOnceParams) -> Result<RunTurnPrep, AppErro
         mcp_servers,
         resume_session_id: prepared.resume_session_id,
         context_fingerprint: prepared.fingerprint,
+        prompt_only: prepared.prompt_only,
         prefetched_sources: prepared.prefetched_sources,
         turn,
         turn_cli_dir,
@@ -594,6 +596,7 @@ pub(crate) struct RunOnceContext {
     /// Terminal capability: headless command execution on behalf of the agent.
     terminals: Arc<tokio::sync::Mutex<AcpTerminalManager>>,
     context_fingerprint: Option<String>,
+    prompt_only: bool,
     prefetched_sources: Vec<String>,
     context_vault: Option<PathBuf>,
     turn: Option<Arc<HostedTurn>>,
@@ -868,6 +871,7 @@ impl RunOnceContext {
             tools: Arc::new(Mutex::new(ToolUpdateState::default())),
             terminals: acp_terminals(Some(cwd)),
             context_fingerprint: None,
+            prompt_only: false,
             prefetched_sources: Vec::new(),
             context_vault: None,
             turn: None,
@@ -894,6 +898,7 @@ impl RunOnceContext {
 
     fn bind_context(&mut self, prep: &RunTurnPrep) {
         self.context_fingerprint = prep.context_fingerprint.clone();
+        self.prompt_only = prep.prompt_only;
         self.prefetched_sources = prep.prefetched_sources.clone();
         self.turn = prep.turn.as_ref().map(|lease| lease.0.clone());
         self.context_vault = prep.context_vault.clone();
@@ -1182,6 +1187,7 @@ impl RunOnceContext {
                 preferred_reasoning_effort,
                 prefer_highest_reasoning_effort,
                 fast_mode,
+                Some(permission_policy),
             ),
         };
 
@@ -1677,8 +1683,7 @@ impl RunOnceContext {
             } else {
                 Some(reasoning)
             },
-            prompt_only: self.context_fingerprint.is_some()
-                && self.turn.as_ref().is_none_or(|turn| turn.grant.is_none()),
+            prompt_only: self.prompt_only,
             sources: self.prefetched_sources.clone(),
             artifacts: Vec::new(),
             changed_files: Vec::new(),
@@ -2028,6 +2033,7 @@ async fn run_on_pooled(
         params.preferred_reasoning_effort.clone(),
         params.prefer_highest_reasoning_effort,
         params.fast_mode,
+        Some(params.permission_policy),
     );
     let full_prompt = prep
         .prompts
