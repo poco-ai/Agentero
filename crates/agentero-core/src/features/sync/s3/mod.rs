@@ -72,6 +72,11 @@ impl S3Client {
         self
     }
 
+    #[cfg(test)]
+    fn cooldown_until(&self) -> Option<std::time::Instant> {
+        self.rate_limit.cooldown_until()
+    }
+
     async fn send(
         &self,
         method: &str,

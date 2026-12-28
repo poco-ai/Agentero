@@ -491,7 +491,7 @@ async fn shared_cooldown_pauses_concurrent_callers_when_any_request_gets_429() {
     let client = Arc::new(
         S3Client::new(&cfg)
             .unwrap()
-            .with_backoff_delays([Duration::from_millis(120), Duration::from_millis(240)]),
+            .with_backoff_delays([Duration::from_millis(200), Duration::from_millis(400)]),
     );
 
     let c1 = client.clone();
@@ -500,34 +500,47 @@ async fn shared_cooldown_pauses_concurrent_callers_when_any_request_gets_429() {
             .await
             .unwrap()
     });
-    // Let t1 hit the 429 and install the shared 120ms cooldown.
-    tokio::time::sleep(Duration::from_millis(25)).await;
-    let t2_queued_at = Instant::now();
+    // Wait deterministically for t1 to receive the 429 and install the shared
+    // cooldown instead of racing a fixed sleep against runner scheduling.
+    let wait_started = Instant::now();
+    let cooldown_deadline = loop {
+        if let Some(deadline) = client.cooldown_until() {
+            break deadline;
+        }
+        assert!(
+            wait_started.elapsed() < Duration::from_secs(5),
+            "timed out waiting for t1 to install shared cooldown"
+        );
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    };
+
     let c2 = client.clone();
     let t2 = tokio::spawn(async move {
-        c2.put("blobs/bb/2", b"two".to_vec(), PutCondition::IfNoneMatch)
+        let outcome = c2
+            .put("blobs/bb/2", b"two".to_vec(), PutCondition::IfNoneMatch)
             .await
-            .unwrap()
+            .unwrap();
+        (outcome, Instant::now())
     });
 
     let (o1, o2) = tokio::join!(t1, t2);
     assert_eq!(o1.unwrap(), PutOutcome::Ok);
-    assert_eq!(o2.unwrap(), PutOutcome::Ok);
-    let t2_elapsed = t2_queued_at.elapsed();
+    let (o2_outcome, t2_finished_at) = o2.unwrap();
+    assert_eq!(o2_outcome, PutOutcome::Ok);
     assert!(
-        t2_elapsed >= Duration::from_millis(75),
-        "second caller should pause for the shared cooldown instead of hammering immediately, got {t2_elapsed:?}"
+        t2_finished_at + Duration::from_millis(15) >= cooldown_deadline,
+        "second caller should pause until the shared cooldown expires instead of hammering immediately"
     );
 
     let captured = server.join().unwrap();
     assert_eq!(captured.len(), 3);
-    let gap = captured[1]
-        .started_at
-        .duration_since(captured[0].started_at);
-    assert!(
-        gap >= Duration::from_millis(100),
-        "expected >=100ms shared cooldown gap after 429, got {gap:?}"
-    );
+    for (idx, req) in captured.iter().enumerate().skip(1) {
+        let gap = req.started_at.duration_since(captured[0].started_at);
+        assert!(
+            gap >= Duration::from_millis(160),
+            "expected request #{idx} to wait >=160ms for shared cooldown after 429, got {gap:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -560,7 +573,7 @@ async fn concurrent_unpaced_429_wave_shares_one_cooldown_without_tripping_breake
     let client = Arc::new(
         S3Client::new(&cfg)
             .unwrap()
-            .with_backoff_delays([Duration::from_millis(10), Duration::from_millis(20)]),
+            .with_backoff_delays([Duration::from_millis(150), Duration::from_millis(300)]),
     );
 
     let mut tasks = Vec::new();
@@ -583,13 +596,24 @@ async fn concurrent_unpaced_429_wave_shares_one_cooldown_without_tripping_breake
 
     let captured = server.join().unwrap();
     assert_eq!(captured.len(), 8);
-    // Attempt 0 wave and attempt 1 wave are separated by the shared cooldown.
+    // All 4 distinct attempt-0 requests finish before attempt 1 begins.
+    let wave0_targets: std::collections::HashSet<&str> = captured[..4]
+        .iter()
+        .map(|req| req.target.as_str())
+        .collect();
+    let wave1_targets: std::collections::HashSet<&str> = captured[4..]
+        .iter()
+        .map(|req| req.target.as_str())
+        .collect();
+    assert_eq!(wave0_targets.len(), 4);
+    assert_eq!(wave1_targets, wave0_targets);
+    // Attempt 1 waits for the shared cooldown installed after the first 429.
     let wave_gap = captured[4]
         .started_at
-        .duration_since(captured[3].started_at);
+        .duration_since(captured[0].started_at);
     assert!(
-        wave_gap >= Duration::from_millis(5),
-        "expected the second wave to wait for the shared cooldown, got {wave_gap:?}"
+        wave_gap >= Duration::from_millis(120),
+        "expected the second wave to wait >=120ms for the shared cooldown, got {wave_gap:?}"
     );
 }
 

@@ -131,6 +131,14 @@ impl RateLimitController {
         self.backoff_delays = delays;
     }
 
+    #[cfg(test)]
+    pub(super) fn cooldown_until(&self) -> Option<Instant> {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cooldown_until
+    }
+
     /// Execute one logical HTTP transaction under pacing, `429`/`503` retry
     /// backoff, and circuit-breaker control. The pacing permit stays held while
     /// `handle_response` consumes the body and is always dropped before return.
