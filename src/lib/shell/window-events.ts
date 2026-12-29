@@ -100,6 +100,10 @@ export type AgentSessionHandoffReady = {
 export type AgentSessionHandoffMessage =
 	| AgentSessionHandoffSnapshot
 	| AgentSessionHandoffAck
+	| (Omit<AgentSessionHandoffAck, "kind"> & {
+			kind: "queue-result";
+			accepted: boolean;
+	  })
 	| AgentSessionHandoffReady;
 
 export type ComposerAttachment = {

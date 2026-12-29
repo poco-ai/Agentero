@@ -38,7 +38,6 @@ import {
 } from "@/lib/agent";
 import {
 	type AgentSessionRecord,
-	applyAgentSessionHandoffOnce,
 	getActiveLines,
 	isActiveTabRunning,
 } from "@/lib/agent/agent-session-store";
@@ -63,6 +62,7 @@ import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { featureWindowLabel } from "@/lib/workspace/feature-window";
 import { currentWindowLabel } from "@/lib/workspace/store";
 import {
+	createAgentHandoffReceiver,
 	listenAgentSessionHandoff,
 	matchesHandoffVault,
 	newDeliveryId,
@@ -592,36 +592,28 @@ export function useAgentPanel({
 			"source_label",
 		);
 		if (!sourceLabel || sourceLabel === targetLabel) return;
-		const targetInstance = newDeliveryId();
+		const ready = {
+			kind: "ready" as const,
+			sourceLabel,
+			targetLabel,
+			targetInstance: newDeliveryId(),
+			vaultPath,
+		};
+		const receiver = createAgentHandoffReceiver(ready);
 		let active = true;
 		const pending = listenAgentSessionHandoff((payload) => {
-			if (
-				!active ||
-				payload.kind !== "snapshot" ||
-				payload.targetLabel !== targetLabel ||
-				payload.targetInstance !== targetInstance ||
-				payload.sourceLabel !== sourceLabel ||
-				!matchesHandoffVault(vaultPath, payload.vaultPath)
-			)
-				return;
-			applyAgentSessionHandoffOnce(payload);
+			if (active) receiver.receive(payload);
 		});
 		const dispose = toSafeDisposer(pending);
 		void pending.then(
 			() => {
-				if (active)
-					sendAgentSessionHandoff({
-						kind: "ready",
-						sourceLabel,
-						targetLabel,
-						targetInstance,
-						vaultPath,
-					});
+				if (active) sendAgentSessionHandoff(ready);
 			},
 			() => undefined,
 		);
 		return () => {
 			active = false;
+			receiver.dispose();
 			dispose();
 		};
 	}, [isRailScope, agentListenersReady, vaultPath]);

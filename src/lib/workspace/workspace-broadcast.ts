@@ -5,15 +5,18 @@
  * Agent session handoff uses the same `agent:session-handoff` event for the
  * target's ready signal, the one snapshot, and the ack. The snapshot is sent
  * once, after the feature window is listening. Host events stay on the source
- * window until that snapshot is acked.
+ * window until that snapshot is acked. Queued prompts need a final ownership
+ * decision because an idle receiver could otherwise send before the rebind.
  */
 
 import { commands } from "@/generated/bindings";
 import {
 	type AgentSessionRecord,
 	agentSessionStore,
+	applyAgentSessionHandoffOnce,
 	getAgentSessionState,
 	getMessageQueue,
+	isQueueSending,
 } from "@/lib/agent/agent-session-store";
 import type {
 	AskUserRequest,
@@ -119,12 +122,14 @@ export function matchesHandoffVault(
 	return (!local && !remote) || matchesVault(local, remote);
 }
 
-/** Emit one handoff message (snapshot, ready, or ack). */
+/** The snapshot and the final queue decision travel to the popout. */
 export function sendAgentSessionHandoff(
 	payload: AgentSessionHandoffMessage,
 ): void {
 	const recipient =
-		payload.kind === "snapshot" ? payload.targetLabel : payload.sourceLabel;
+		payload.kind === "snapshot" || payload.kind === "queue-result"
+			? payload.targetLabel
+			: payload.sourceLabel;
 	void emitWindowEventTo(recipient, WINDOW_EVENTS.agentSessionHandoff, payload);
 }
 
@@ -243,10 +248,8 @@ async function pauseQueueForHandoff(scope: DisposableScope) {
 	const dispatching = () => {
 		const state = getAgentSessionState();
 		return (
-			state.draftQueue[0]?.delivery === "sending" ||
-			state.sessions.some(
-				(row) => row.queuedPrompts?.[0]?.delivery === "sending",
-			)
+			isQueueSending(state.draftQueue) ||
+			state.sessions.some((row) => isQueueSending(row.queuedPrompts))
 		);
 	};
 	if (!dispatching()) return;
@@ -261,7 +264,14 @@ async function pauseQueueForHandoff(scope: DisposableScope) {
 	});
 }
 
-/** Release only the captured follow-ups after the host confirms the transfer. */
+function hasQueuedPrompts(snapshot: AgentSessionHandoffSnapshot) {
+	return (
+		snapshot.queue.length > 0 ||
+		snapshot.sessions.some((row) => row.queuedPrompts?.length)
+	);
+}
+
+/** Release only the transferred prompts in the window that no longer owns them. */
 function releaseHandedOffQueues(snapshot: AgentSessionHandoffSnapshot) {
 	const state = getAgentSessionState();
 	const release = (id: string, queue: AgentSessionHandoffSnapshot["queue"]) => {
@@ -277,6 +287,65 @@ function releaseHandedOffQueues(snapshot: AgentSessionHandoffSnapshot) {
 	}
 }
 
+/** The target can render the queue immediately but must not send or edit it
+ * until the host confirms which window owns the running sessions. */
+export function createAgentHandoffReceiver(address: AgentSessionHandoffReady) {
+	let held: AgentSessionHandoffSnapshot | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const finish = (accepted?: boolean) => {
+		clearTimeout(timer);
+		const snapshot = held;
+		held = undefined;
+		const state = getAgentSessionState();
+		if (!snapshot || state.handoff?.deliveryId !== snapshot.deliveryId) return;
+		if (accepted === false) {
+			releaseHandedOffQueues(snapshot);
+		} else if (accepted === undefined) {
+			// A missing decision is ambiguous. Keep the text recoverable and
+			// require a deliberate retry instead of risking a duplicate send.
+			for (const id of [
+				"draft",
+				...state.sessions
+					.filter((row) => row.queuedPrompts?.length)
+					.map((row) => row.id),
+			]) {
+				state.updateQueue(id, (queue) =>
+					queue.length
+						? [{ ...queue[0], delivery: "failed" }, ...queue.slice(1)]
+						: queue,
+				);
+			}
+		}
+		agentSessionStore.setState({ handingOff: false });
+	};
+	const receive = (payload: AgentSessionHandoffMessage) => {
+		if (
+			payload.targetLabel !== address.targetLabel ||
+			payload.targetInstance !== address.targetInstance ||
+			payload.sourceLabel !== address.sourceLabel
+		)
+			return;
+		if (payload.kind === "queue-result") {
+			if (held?.deliveryId === payload.deliveryId) finish(payload.accepted);
+			return;
+		}
+		if (
+			payload.kind !== "snapshot" ||
+			!matchesHandoffVault(address.vaultPath, payload.vaultPath)
+		)
+			return;
+		const holdQueues = hasQueuedPrompts(payload);
+		if (
+			!applyAgentSessionHandoffOnce({ ...payload, holdQueues }) ||
+			!holdQueues
+		)
+			return;
+		held = payload;
+		timer = setTimeout(finish, 20_000);
+	};
+	return { receive, dispose: () => finish() };
+}
+
 /** The source stays mounted until the matching target has attached its
  * runtime listeners, accepted the snapshot and rebound any live sessions. */
 export async function beginAgentSessionHandoff(targetLabel: string) {
@@ -285,6 +354,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 	const deliveryId = newDeliveryId();
 	let phase: HandoffPhase = "waiting-ready";
 	let snapshot: AgentSessionHandoffSnapshot | undefined;
+	let transferred = false;
 	let finish!: (accepted: boolean) => void;
 	const delivered = new Promise<boolean>((resolve) => {
 		finish = resolve;
@@ -300,7 +370,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 		}),
 	);
 	const receive = async (message: AgentSessionHandoffMessage) => {
-		if (!scope.isActive()) return;
+		if (!scope.isActive() || message.kind === "queue-result") return;
 		if (
 			message.kind === "ready" &&
 			(message.sourceLabel !== currentWindowLabel() ||
@@ -327,7 +397,21 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 				message.targetInstance,
 				deliveryId,
 			);
-			if (scope.isActive()) sendAgentSessionHandoff(snapshot);
+			if (!scope.isActive()) return;
+			if (hasQueuedPrompts(snapshot)) {
+				const { sourceLabel, targetInstance } = snapshot;
+				scope.onDispose(() =>
+					sendAgentSessionHandoff({
+						kind: "queue-result",
+						deliveryId,
+						targetLabel,
+						targetInstance,
+						sourceLabel,
+						accepted: transferred,
+					}),
+				);
+			}
+			sendAgentSessionHandoff(snapshot);
 			return;
 		}
 		if (step.effect !== "rebind" || !snapshot) return;
@@ -348,7 +432,10 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 			(await callCommand(() =>
 				commands.agentRebindEventWindow(sourceLabel, targetLabel, running),
 			));
-		if (scope.isActive() && rebound) releaseHandedOffQueues(snapshot);
+		if (scope.isActive() && rebound) {
+			transferred = true;
+			releaseHandedOffQueues(snapshot);
+		}
 		if (scope.isActive()) finish(rebound);
 		stop();
 	};

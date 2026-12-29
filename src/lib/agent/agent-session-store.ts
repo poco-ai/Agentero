@@ -116,11 +116,17 @@ export type AgentSessionHandoffSlice = {
 export type AgentSessionHandoffApplyInput = {
 	sessions: AgentSessionRecord[];
 	activeTabId: string;
+	holdQueues?: boolean;
 	draftLines?: ChatLine[];
 	permissionRequest?: PermissionRequest | null;
 } & Partial<AgentSessionHandoffSlice>;
 
 const EMPTY_QUEUE: QueuedPrompt[] = [];
+
+/** Normal sends claim the head. Steering can claim any plain-text item. */
+export function isQueueSending(queue: QueuedPrompt[] | undefined): boolean {
+	return queue?.some((item) => item.delivery === "sending") ?? false;
+}
 
 /** Select only the active queue so a streamed chunk cannot re-render the composer. */
 export function getMessageQueue(s: AgentSessionStore): QueuedPrompt[] {
@@ -548,6 +554,7 @@ export function applyAgentSessionHandoff(
 			: sessions,
 		activeTabId,
 		hydratingSessionId: null,
+		handingOff: payload.holdQueues === true,
 		draftLines,
 		draftQueue: activeTabId === "draft" ? handoff.queue : EMPTY_QUEUE,
 		handoff,

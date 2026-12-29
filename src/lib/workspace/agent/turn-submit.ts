@@ -28,6 +28,7 @@ import {
 	type AgentTurnRequest,
 	getMessageQueue,
 	isActiveTabRunning,
+	isQueueSending,
 	type QueuedPrompt,
 } from "@/lib/agent/agent-session-store";
 import {
@@ -1251,6 +1252,7 @@ export async function dispatchQueuedPrompt(
 	send: (text: string, options: SendOptions) => Promise<boolean>,
 ): Promise<void> {
 	const live = store.getState();
+	const queue = getMessageQueue(live);
 	if (
 		head.delivery ||
 		head.editText !== undefined ||
@@ -1258,7 +1260,8 @@ export async function dispatchQueuedPrompt(
 		live.activeTabId !== owner ||
 		live.pendingDeleteId === owner ||
 		live.hydratingSessionId === owner ||
-		getMessageQueue(live)[0] !== head ||
+		queue[0] !== head ||
+		isQueueSending(queue) ||
 		isActiveTabRunning(live)
 	)
 		return;

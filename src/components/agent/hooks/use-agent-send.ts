@@ -30,6 +30,7 @@ import {
 	type AgentTurnRequest,
 	getMessageQueue,
 	isActiveTabRunning,
+	isQueueSending,
 } from "@/lib/agent/agent-session-store";
 import {
 	planAnnotationRefs,
@@ -350,11 +351,15 @@ export function useAgentSend({
 	};
 
 	const steerQueued = async (id: string): Promise<void> => {
-		const head = messageQueue.find((item) => item.id === id);
+		const state = sessionStore.getState();
+		const queue = getMessageQueue(state);
+		const entry = queue.find((item) => item.id === id);
 		const targetSessionId = activeTabId;
 		if (
-			!head ||
-			!targetSessionId ||
+			!entry ||
+			state.activeTabId !== targetSessionId ||
+			state.handingOff ||
+			isQueueSending(queue) ||
 			!canSteerCurrentRun ||
 			switchingRef.current
 		) {
@@ -362,19 +367,23 @@ export function useAgentSend({
 		}
 		const agentId = steeringAgent?.id ?? selectedAgentIdRef.current;
 		if (
-			!isQueuedPromptSteerable(head, {
+			!isQueuedPromptSteerable(entry, {
 				slashCommands: acpCommandsByAgent[agentId ?? ""] ?? [],
 				passiveFilePath: selectedVaultPath,
 			})
 		) {
 			return;
 		}
-		const result = await steerText(head.text, targetSessionId);
-		if (result === "injected") {
-			updateQueue(targetSessionId, (prev) =>
-				prev.filter((item) => item.id !== id),
-			);
-		}
+		const pending: QueuedPrompt = { ...entry, delivery: "sending" };
+		updateQueue(targetSessionId, (prev) =>
+			prev.map((item) => (item === entry ? pending : item)),
+		);
+		const result = await steerText(entry.text, targetSessionId);
+		updateQueue(targetSessionId, (prev) =>
+			result === "injected"
+				? prev.filter((item) => item !== pending)
+				: prev.map((item) => (item === pending ? entry : item)),
+		);
 	};
 
 	/** Submit now, or append to the waitlist when the active run is still open. */
@@ -553,7 +562,7 @@ export function useAgentSend({
 		sessionStore,
 	]);
 
-	const head = messageQueue[0];
+	const head = isQueueSending(messageQueue) ? undefined : messageQueue[0];
 	useEffect(() => {
 		if (
 			!head ||
