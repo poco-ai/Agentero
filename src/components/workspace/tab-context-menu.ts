@@ -155,6 +155,9 @@ export function buildTabContextMenu({
 	const closableOthers = group.panels.filter(
 		(candidate) => candidate !== panel && isPanelClosable(candidate.id),
 	).length;
+	const closableAll = group.panels.filter((candidate) =>
+		isPanelClosable(candidate.id),
+	).length;
 	menu.push(
 		buildTabContextMenuItem({
 			label: labels.close,
@@ -166,7 +169,7 @@ export function buildTabContextMenu({
 			label: labels.closeOthers,
 			disabled: closableOthers === 0,
 			action: () => {
-				for (const candidate of group.panels) {
+				for (const candidate of [...group.panels]) {
 					if (candidate !== panel && isPanelClosable(candidate.id)) {
 						onClosePanel(candidate.id);
 					}
@@ -175,6 +178,7 @@ export function buildTabContextMenu({
 		},
 		{
 			label: labels.closeAll,
+			disabled: closableAll === 0,
 			action: () => {
 				for (const candidate of [...group.panels]) {
 					if (isPanelClosable(candidate.id)) onClosePanel(candidate.id);
