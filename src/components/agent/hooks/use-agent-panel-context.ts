@@ -66,6 +66,56 @@ export type AgentPanelRefs = {
 	promptHistoryAppliedRef: RefObject<string | null>;
 };
 
+export type ResetSessionContextOptions = {
+	/** Keep in-flight session tracking (stream parsers, paper refs, known ids) for these sessions. */
+	preserveSessionIds?: ReadonlySet<string>;
+};
+
+export function resetSessionContextRefs(
+	refs: Pick<
+		AgentPanelRefs,
+		| "sessionContextGenRef"
+		| "historyGenRef"
+		| "historyHydrationGenRef"
+		| "pendingTerminalEventsRef"
+		| "pendingSessionEventsRef"
+		| "pendingSubmissionSessionIdRef"
+		| "pendingPaperRefBySessionRef"
+		| "knownSessionIdsRef"
+		| "thinkParsersRef"
+	>,
+	opts?: ResetSessionContextOptions,
+): void {
+	refs.sessionContextGenRef.current += 1;
+	refs.historyGenRef.current += 1;
+	refs.historyHydrationGenRef.current += 1;
+	refs.pendingSubmissionSessionIdRef.current = null;
+	const keep = opts?.preserveSessionIds;
+	if (!keep || keep.size === 0) {
+		refs.pendingTerminalEventsRef.current.clear();
+		refs.pendingSessionEventsRef.current.clear();
+		refs.pendingPaperRefBySessionRef.current.clear();
+		refs.knownSessionIdsRef.current.clear();
+		refs.thinkParsersRef.current.clear();
+		return;
+	}
+	for (const id of [...refs.pendingTerminalEventsRef.current.keys()]) {
+		if (!keep.has(id)) refs.pendingTerminalEventsRef.current.delete(id);
+	}
+	for (const id of [...refs.pendingSessionEventsRef.current.keys()]) {
+		if (!keep.has(id)) refs.pendingSessionEventsRef.current.delete(id);
+	}
+	for (const id of [...refs.pendingPaperRefBySessionRef.current.keys()]) {
+		if (!keep.has(id)) refs.pendingPaperRefBySessionRef.current.delete(id);
+	}
+	for (const id of [...refs.knownSessionIdsRef.current]) {
+		if (!keep.has(id)) refs.knownSessionIdsRef.current.delete(id);
+	}
+	for (const id of [...refs.thinkParsersRef.current.keys()]) {
+		if (!keep.has(id)) refs.thinkParsersRef.current.delete(id);
+	}
+}
+
 export type AgentPanelContext = {
 	/** Focused document as Vault-relative context path (paper folder minimum). */
 	selectedVaultPath: string | null;
@@ -82,9 +132,10 @@ export type AgentPanelContext = {
 	refs: AgentPanelRefs;
 	/**
 	 * Invalidate the shared session context (gens, pending events, known ids,
-	 * think parsers). Vault switch additionally resets submission state.
+	 * think parsers). Pass `preserveSessionIds` when switching agents while
+	 * background turns remain running.
 	 */
-	resetSessionContext: () => void;
+	resetSessionContext: (opts?: ResetSessionContextOptions) => void;
 };
 
 export function useAgentPanelContext({
@@ -239,17 +290,25 @@ export function useAgentPanelContext({
 		promptHistoryAppliedRef,
 	};
 
-	const resetSessionContext = useCallback(() => {
-		sessionContextGenRef.current += 1;
-		historyGenRef.current += 1;
-		historyHydrationGenRef.current += 1;
-		pendingTerminalEventsRef.current.clear();
-		pendingSessionEventsRef.current.clear();
-		pendingSubmissionSessionIdRef.current = null;
-		pendingPaperRefBySessionRef.current.clear();
-		knownSessionIdsRef.current.clear();
-		thinkParsersRef.current.clear();
-	}, []);
+	const resetSessionContext = useCallback(
+		(opts?: ResetSessionContextOptions) => {
+			resetSessionContextRefs(
+				{
+					sessionContextGenRef,
+					historyGenRef,
+					historyHydrationGenRef,
+					pendingTerminalEventsRef,
+					pendingSessionEventsRef,
+					pendingSubmissionSessionIdRef,
+					pendingPaperRefBySessionRef,
+					knownSessionIdsRef,
+					thinkParsersRef,
+				},
+				opts,
+			);
+		},
+		[],
+	);
 
 	return {
 		selectedVaultPath,

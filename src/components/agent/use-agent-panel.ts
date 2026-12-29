@@ -37,6 +37,7 @@ import {
 	setDefaultAgent,
 } from "@/lib/agent";
 import {
+	type AgentSessionRecord,
 	applyAgentSessionHandoffOnce,
 	getActiveLines,
 	isActiveTabRunning,
@@ -97,6 +98,19 @@ export type UseAgentPanelArgs = Pick<
 	/** Skip the per-panel ACP session import (Zen rail owns the history list). */
 	suppressHistoryImport?: boolean;
 };
+
+/**
+ * Keep in-flight background sessions (and any sessions already belonging to
+ * the target agent) when switching the active harness.
+ */
+export function retainSessionsAcrossAgentSwitch(
+	sessions: AgentSessionRecord[],
+	nextAgentId: string,
+): AgentSessionRecord[] {
+	return sessions.filter(
+		(item) => item.status === "running" || item.agentId === nextAgentId,
+	);
+}
 
 export function useAgentPanel({
 	vaultPath,
@@ -349,10 +363,15 @@ export function useAgentPanel({
 
 	const activeTabIsRunning = useAgentSessionStore(isActiveTabRunning);
 	const activeUsage = usageBySession[activeTabId] ?? usage;
-	// Primitive selector: the sessions array identity changes per streamed
-	// chunk, so subscribe to the boolean the UI actually needs.
-	const hasRunningSessions = useAgentSessionStore((s) =>
-		s.sessions.some((session) => session.status === "running"),
+	// Primitive selector: only disable agent-scoped actions (e.g. Pi trust)
+	// when the currently selected agent itself has an in-flight turn.
+	const selectedAgentHasRunningSessions = useAgentSessionStore(
+		(s) =>
+			selectedAgentId !== null &&
+			s.sessions.some(
+				(session) =>
+					session.status === "running" && session.agentId === selectedAgentId,
+			),
 	);
 
 	const runtime = useAgentSessionRuntime({
@@ -728,7 +747,7 @@ export function useAgentPanel({
 		if (
 			!isTauri() ||
 			switchingRef.current ||
-			hasRunningSessions ||
+			isActiveTabRunning(sessionStore.getState()) ||
 			submittingRef.current
 		)
 			return;
@@ -774,13 +793,21 @@ export function useAgentPanel({
 					),
 				);
 			} else {
-				resetSessionContext();
+				const runningIds = new Set(
+					sessionStore
+						.getState()
+						.sessions.filter((item) => item.status === "running")
+						.map((item) => item.id),
+				);
+				resetSessionContext({ preserveSessionIds: runningIds });
 				activateComposerSession("draft");
 				activeTabRef.current = "draft";
 				setActiveTabId("draft");
 				setHydratingSessionId(null);
 				setLines([]);
-				setSessionHistory([]);
+				setSessionHistory((prev) =>
+					retainSessionsAcrossAgentSwitch(prev, agentId),
+				);
 				clearMessageQueue();
 			}
 			setSelectedAgentId(agentId);
@@ -891,7 +918,7 @@ export function useAgentPanel({
 		// Agent switcher
 		options,
 		selectedAgentId,
-		hasRunningSessions,
+		selectedAgentHasRunningSessions,
 		selectAgent,
 		agentListenersReady,
 		// Composer

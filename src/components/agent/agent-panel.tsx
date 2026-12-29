@@ -417,7 +417,7 @@ export const AgentPanel = memo(function AgentPanel({
 		historyStatus,
 		options,
 		selectedAgentId,
-		hasRunningSessions,
+		selectedAgentHasRunningSessions,
 		selectAgent,
 		agentListenersReady,
 		composerText,
@@ -594,7 +594,7 @@ export const AgentPanel = memo(function AgentPanel({
 	const welcomeOptions = useMemo(() => options, [optionsKey]);
 	const selectedAgentName = selected?.name ?? null;
 	const selectedAgentTemplate = selected?.template ?? null;
-	const agentSwitchDisabled = hasRunningSessions || switching || submitting;
+	const agentSwitchDisabled = activeTabIsRunning || switching || submitting;
 	const latestSelectAgentRef = useRef(selectAgent);
 	latestSelectAgentRef.current = selectAgent;
 	const handleSelectAgent = useCallback(
@@ -993,7 +993,7 @@ export const AgentPanel = memo(function AgentPanel({
 									vaultPath={vaultPath}
 									agentId={selected?.id}
 									template={selected?.template}
-									disabled={hasRunningSessions}
+									disabled={selectedAgentHasRunningSessions}
 								/>
 								{fixedComposerHeight || bottomDock ? null : (
 									<button
