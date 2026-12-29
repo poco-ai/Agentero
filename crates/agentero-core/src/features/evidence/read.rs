@@ -1486,9 +1486,6 @@ pub fn read(vault: &Path, mut input: ReadInput, full_text: bool) -> Result<Value
     } else if part != "auto" {
         return Err(usage("part applies to paper directories"));
     }
-    if input.region.is_some() || input.pages.is_some() {
-        return Err(usage("physical page and region selectors require a paper"));
-    }
     if !permitted_file(&source) {
         return Err(denied());
     }
@@ -1496,6 +1493,54 @@ pub fn read(vault: &Path, mut input: ReadInput, full_text: bool) -> Result<Value
     source = relative(vault, &path)?;
     if !permitted_file(&source) {
         return Err(denied());
+    }
+    let is_pdf = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+    if is_pdf {
+        if input.region.is_some() {
+            return Err(usage("region selector requires a paper"));
+        }
+        let kind = source_kind(vault, &source)?;
+        if kind == "body" && !full_text {
+            return Err(AppError::domain(
+                "full_text_required",
+                "paper asset requires full-text access",
+            ));
+        }
+        let Some(pages) = input.pages.as_deref() else {
+            return Err(usage("read a PDF file by page: pass --page (pages)"));
+        };
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            let bytes = std::fs::read(&path)?;
+            let revision = content_revision(&bytes);
+            let extracted =
+                crate::features::pdf::text::extract_text(&bytes, Some(pages), usize::MAX)?;
+            if pages.iter().any(|n| *n > extracted.page_count) {
+                return Err(missing("page outside PDF"));
+            }
+            let mut fragments: Vec<Fragment> = extracted
+                .pages
+                .into_iter()
+                .map(|page| Fragment::new(page.text, json!({"page": page.page})))
+                .collect();
+            if locator.get("char_from").is_some() {
+                let [fragment] = fragments.as_mut_slice() else {
+                    return Err(usage("a character span selects one page or region"));
+                };
+                *fragment = selected_text(&fragment.text, &input, locator)?;
+            }
+            return window.render(&source, kind, &revision, fragments);
+        }
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            let _ = pages;
+            return Err(missing("native PDF text is unavailable on this platform"));
+        }
+    }
+    if input.region.is_some() || input.pages.is_some() {
+        return Err(usage("physical page and region selectors require a paper"));
     }
     let kind = source_kind(vault, &source)?;
     if kind == "body" && !full_text {

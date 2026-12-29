@@ -615,6 +615,12 @@
 									"images": {
 										"type": "string"
 									},
+									"attachment_pdfs": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
 									"folder": {
 										"type": "string"
 									}
@@ -863,6 +869,12 @@
 							"images": {
 								"type": "string"
 							},
+							"attachment_pdfs": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
 							"folder": {
 								"type": "string"
 							}
@@ -1078,6 +1090,12 @@
 							},
 							"images": {
 								"type": "string"
+							},
+							"attachment_pdfs": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
 							},
 							"folder": {
 								"type": "string"
@@ -2101,6 +2119,12 @@
 							"images": {
 								"type": "string"
 							},
+							"attachment_pdfs": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
 							"folder": {
 								"type": "string"
 							}
@@ -2231,6 +2255,12 @@
 							},
 							"images": {
 								"type": "string"
+							},
+							"attachment_pdfs": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
 							},
 							"folder": {
 								"type": "string"
@@ -2396,6 +2426,12 @@
 							},
 							"images": {
 								"type": "string"
+							},
+							"attachment_pdfs": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
 							},
 							"folder": {
 								"type": "string"

@@ -507,6 +507,20 @@ mod tests {
         let record = PaperRecord::local_pdf("p1".into(), "Demo Paper".into()).at_path("papers/p1");
         papers::upsert_paper(vault, &record).unwrap();
 
+        // Papers without attachment PDFs omit attachment_pdfs from assets.
+        let overview = read(
+            vault,
+            ReadInput {
+                source: "papers/p1".into(),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert!(overview["metadata"]["assets"]
+            .get("attachment_pdfs")
+            .is_none());
+
         let page_read = read(
             vault,
             ReadInput {
@@ -571,5 +585,144 @@ mod tests {
         let items = searched["items"].as_array().unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["locator"]["region"], "p1-hi");
+    }
+
+    #[test]
+    fn attachment_pdf_supports_page_read_and_explicit_file_search() {
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+        let paper_dir = vault.join("papers/p1");
+        fs::create_dir_all(paper_dir.join("attachments")).unwrap();
+        fs::write(
+            paper_dir.join("p1.pdf"),
+            crate::features::pdf::tiny_pdf("Main paper body text"),
+        )
+        .unwrap();
+        fs::write(paper_dir.join("PAPER.md"), "# Main\nMain paper body text\n").unwrap();
+        let appendix_rel = "papers/p1/attachments/Online Appendix.pdf";
+        fs::write(
+            vault.join(appendix_rel),
+            crate::features::pdf::tiny_pdf("Robustness table in online appendix"),
+        )
+        .unwrap();
+        let record = PaperRecord::local_pdf("p1".into(), "Demo Paper".into()).at_path("papers/p1");
+        papers::upsert_paper(vault, &record).unwrap();
+
+        // Paper overview exposes attachment_pdfs in metadata.assets.
+        let overview = read(
+            vault,
+            ReadInput {
+                source: "papers/p1".into(),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            overview["metadata"]["assets"]["attachment_pdfs"],
+            json!([appendix_rel])
+        );
+
+        // Reading a PDF without --page explains how to read it.
+        let no_page_err = read(
+            vault,
+            ReadInput {
+                source: appendix_rel.into(),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(no_page_err.code(), "usage");
+        assert!(no_page_err.to_string().contains("--page"));
+
+        // Out-of-range page reports source_not_found.
+        let oob_err = read(
+            vault,
+            ReadInput {
+                source: appendix_rel.into(),
+                pages: Some(vec![99]),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(oob_err.code(), "source_not_found");
+        assert!(oob_err.to_string().contains("page outside PDF"));
+
+        // Reading page 1 extracts the attachment PDF's native text and issues a valid citation.
+        let page_read = read(
+            vault,
+            ReadInput {
+                source: appendix_rel.into(),
+                pages: Some(vec![1]),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(page_read["source"], appendix_rel);
+        assert!(page_read["text"]
+            .as_str()
+            .unwrap()
+            .contains("Robustness table in online appendix"));
+        let page_cite = page_read["evidence"][0]["cite"].as_str().unwrap();
+        let reread = read(
+            vault,
+            ReadInput {
+                source: page_cite.into(),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(reread["source"], appendix_rel);
+        assert!(reread["text"]
+            .as_str()
+            .unwrap()
+            .contains("Robustness table in online appendix"));
+
+        // Unscoped and folder-scoped searches do not scan attachment PDFs.
+        let folder_search = search(
+            vault,
+            SearchInput {
+                query: "Robustness table".into(),
+                scope: vec!["papers/p1".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(folder_search["items"].as_array().unwrap().is_empty());
+
+        // Explicit file-scoped search scans the attachment PDF and its citation reads back.
+        let pdf_search = search(
+            vault,
+            SearchInput {
+                query: "Robustness table".into(),
+                scope: vec![appendix_rel.into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let hits = pdf_search["items"].as_array().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["source"], appendix_rel);
+        assert_eq!(hits[0]["kind"], "body");
+        assert_eq!(hits[0]["locator"]["page"], 1);
+        let hit_cite = hits[0]["cite"].as_str().unwrap();
+        let hit_read = read(
+            vault,
+            ReadInput {
+                source: hit_cite.into(),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(hit_read["source"], appendix_rel);
+        assert!(hit_read["text"]
+            .as_str()
+            .unwrap()
+            .contains("Robustness table in online appendix"));
     }
 }

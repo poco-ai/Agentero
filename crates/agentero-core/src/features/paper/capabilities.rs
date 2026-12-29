@@ -148,6 +148,42 @@ pub fn has_local_tex(paper_dir: &Path) -> bool {
     probe_paper_caps(paper_dir).has_tex
 }
 
+/// List top-level regular `.pdf` files under `{paper_dir}/attachments/`,
+/// returned as sorted paper-relative paths (`attachments/<name>.pdf`).
+///
+/// Symlinks (including `attachments/` itself), subdirectories, hidden files
+/// (such as macOS `._*` AppleDouble entries), and non-PDF files are ignored.
+pub fn list_attachment_pdfs(paper_dir: &Path) -> Vec<String> {
+    let dir = paper_dir.join("attachments");
+    let Ok(meta) = fs::symlink_metadata(&dir) else {
+        return Vec::new();
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        if Path::new(&name)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        {
+            out.push(format!("attachments/{name}"));
+        }
+    }
+    out.sort();
+    out
+}
+
 pub fn has_paper_md(paper_dir: &Path) -> bool {
     paper_dir.join("PAPER.md").is_file()
 }
@@ -438,5 +474,27 @@ mod tests {
             has_paper_md: true,
         };
         assert!(!with_md.needs_asset_download(None)); // PAPER.md present
+    }
+
+    #[test]
+    fn list_attachment_pdfs_filters_hidden_nested_and_non_pdf_entries() {
+        let dir = temp_paper_dir("list-attachment-pdfs");
+        let att = dir.join("attachments");
+        fs::create_dir_all(att.join("nested")).expect("nested dir");
+        fs::write(att.join("Online Appendix.pdf"), b"%PDF").expect("appendix");
+        fs::write(att.join("SI.PDF"), b"%PDF").expect("uppercase pdf");
+        fs::write(att.join("._Online Appendix.pdf"), b"%PDF").expect("appledouble");
+        fs::write(att.join("data.csv"), b"a,b\n").expect("csv");
+        fs::write(att.join("nested/inner.pdf"), b"%PDF").expect("nested pdf");
+
+        let found = list_attachment_pdfs(&dir);
+        assert_eq!(
+            found,
+            vec![
+                "attachments/Online Appendix.pdf".to_string(),
+                "attachments/SI.PDF".to_string(),
+            ]
+        );
+        fs::remove_dir_all(&dir).ok();
     }
 }

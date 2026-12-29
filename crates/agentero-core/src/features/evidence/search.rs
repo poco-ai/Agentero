@@ -118,10 +118,10 @@ impl Matcher {
     fn excerpt(&self, text: &str) -> String {
         self.excerpt_span(text).1
     }
-    fn body_card(
+    fn span_card(
         &self,
         vault: &Path,
-        source: &str,
+        (source, kind): (&str, &str),
         revision: &str,
         mut locator: Value,
         content: &str,
@@ -131,7 +131,18 @@ impl Matcher {
         let start = offset + local_start;
         locator["char_from"] = json!(start);
         locator["char_to"] = json!(start + excerpt.chars().count());
-        card(vault, source, "body", locator, revision, &excerpt)
+        card(vault, source, kind, locator, revision, &excerpt)
+    }
+    fn body_card(
+        &self,
+        vault: &Path,
+        source: &str,
+        revision: &str,
+        locator: Value,
+        content: &str,
+        offset: usize,
+    ) -> Result<Value> {
+        self.span_card(vault, (source, "body"), revision, locator, content, offset)
     }
 }
 pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
@@ -293,19 +304,53 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
         .filter(|e| e.file_type().is_file())
     {
         let rel = relative(&vault, entry.path())?;
-        if !permitted_file(&rel)
-            || entry
-                .path()
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-        {
-            // PDF hits use the physical page returned by the text engine.
+        if !permitted_file(&rel) {
             continue;
         }
         let parent = Path::new(&rel)
             .ancestors()
             .find_map(|x| by_path.get(x).copied());
         let kind = kind_for(&rel, parent);
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        {
+            // Explicit file scopes can search an individual PDF (e.g. an appendix
+            // under attachments/); unscoped or folder-scoped searches skip PDFs here.
+            if scope.contains(&rel)
+                && accepts(kind, &input.kind)
+                && (input.tag.is_empty()
+                    || parent.is_some_and(|p| papers::paper_has_all_tags(p, &input.tag)))
+            {
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                if let Ok(pdf) = std::fs::read(entry.path()) {
+                    if let Ok(pages) =
+                        crate::features::pdf::text::extract_text(&pdf, None, usize::MAX)
+                    {
+                        let mut revision = None;
+                        for page in pages.pages {
+                            let score = matcher.score(&page.text);
+                            if score > 0 {
+                                let rev = revision.get_or_insert_with(|| content_revision(&pdf));
+                                hits.push((
+                                    score,
+                                    matcher.span_card(
+                                        &vault,
+                                        (&rel, kind),
+                                        rev,
+                                        json!({"page": page.page}),
+                                        &page.text,
+                                        0,
+                                    )?,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         // Explicit file scopes can intentionally target a bibliography or appendix.
         if kind == "body" && !scope.contains(&rel) {
             let ext = entry
@@ -518,6 +563,11 @@ pub fn search(vault: &Path, mut input: SearchInput) -> Result<Value> {
     hits.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1["source"].as_str().cmp(&b.1["source"].as_str()))
+            .then_with(|| {
+                a.1["locator"]["page"]
+                    .as_u64()
+                    .cmp(&b.1["locator"]["page"].as_u64())
+            })
             .then_with(|| {
                 a.1["locator"]["line_from"]
                     .as_u64()

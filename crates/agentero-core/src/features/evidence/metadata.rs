@@ -1,5 +1,5 @@
 use super::*;
-use crate::features::paper::capabilities::probe_paper_caps;
+use crate::features::paper::capabilities::{list_attachment_pdfs, probe_paper_caps};
 
 pub fn paper_brief(r: &PaperRecord, internal: bool) -> Result<Value> {
     let tags = r
@@ -44,6 +44,14 @@ pub fn paper_detail(vault: &Path, r: &PaperRecord, internal: bool) -> Result<Val
                     assets["pdf"] = json!(rel);
                 }
             }
+        }
+        let attachment_pdfs: Vec<String> = list_attachment_pdfs(&dir)
+            .into_iter()
+            .map(|rel| format!("{}/{rel}", r.path))
+            .filter(|rel| existing(vault, rel).is_ok())
+            .collect();
+        if !attachment_pdfs.is_empty() {
+            assets["attachment_pdfs"] = json!(attachment_pdfs);
         }
     }
     let extra = json!({"authors":r.authors,"venue":r.publication,"date":r.date,"doi":r.doi,"arxiv":r.arxiv_id,"status":r.status,"abstract":r.abstract_text,"assets":assets});

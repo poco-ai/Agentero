@@ -228,6 +228,11 @@ pub(crate) fn prepare_context_with_delta(
                 if dir.is_dir() {
                     let caps = agentero_core::features::paper::capabilities::probe_paper_caps(&dir);
                     let layout = dir.join("source/layout.json").is_file();
+                    let attachment_pdfs: Vec<String> =
+                        agentero_core::features::paper::capabilities::list_attachment_pdfs(&dir)
+                            .into_iter()
+                            .map(|rel| format!("{}/{rel}", source.path))
+                            .collect();
                     let label = if plan.sources.len() == 1 {
                         "Assets"
                     } else {
@@ -239,6 +244,12 @@ pub(crate) fn prepare_context_with_delta(
                         caps.has_paper_md,
                         caps.has_pdf()
                     ));
+                    if !attachment_pdfs.is_empty() {
+                        block.push_str(&format!(
+                            " Attachment PDFs: {}.",
+                            attachment_pdfs.join(", ")
+                        ));
+                    }
                     if !(caps.has_tex || caps.has_paper_md || caps.has_pdf() || layout) {
                         block
                             .push_str(" Read metadata once and qualify abstract-only conclusions.");
@@ -250,6 +261,7 @@ pub(crate) fn prepare_context_with_delta(
                             caps.has_paper_md,
                             caps.has_pdf(),
                             layout,
+                            &attachment_pdfs,
                         ),
                     );
                 }
@@ -298,7 +310,13 @@ pub(crate) fn prepare_context_with_delta(
     }
 }
 
-fn compact_paper_assets(has_tex: bool, has_paper_md: bool, has_pdf: bool, layout: bool) -> String {
+fn compact_paper_assets(
+    has_tex: bool,
+    has_paper_md: bool,
+    has_pdf: bool,
+    layout: bool,
+    attachment_pdfs: &[String],
+) -> String {
     let mut present = Vec::new();
     if has_tex {
         present.push("TeX");
@@ -312,11 +330,18 @@ fn compact_paper_assets(has_tex: bool, has_paper_md: bool, has_pdf: bool, layout
     if layout {
         present.push("layout");
     }
-    if present.is_empty() {
+    let mut summary = if present.is_empty() {
         "abstract-only; read metadata once and qualify conclusions".to_string()
     } else {
         present.join(", ")
+    };
+    if !attachment_pdfs.is_empty() {
+        summary.push_str(&format!(
+            "; attachment PDFs: {}",
+            attachment_pdfs.join(", ")
+        ));
     }
+    summary
 }
 
 /// Include a small amount of real text for prompt-only providers with a local vault.
@@ -523,5 +548,32 @@ mod tests {
         assert!(!delta.passive_cleared);
         assert!(!delta.passive_changed);
         assert_eq!(delta.next_recorded_passive.as_deref(), Some("notes/a.md"));
+    }
+
+    #[test]
+    fn paper_context_lists_attachment_pdfs_when_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let paper_dir = dir.path().join("papers/p1");
+        std::fs::create_dir_all(paper_dir.join("attachments")).unwrap();
+        std::fs::write(paper_dir.join("p1.pdf"), b"%PDF").unwrap();
+        std::fs::write(paper_dir.join("PAPER.md"), "# Demo\n").unwrap();
+        std::fs::write(paper_dir.join("attachments/Online Appendix.pdf"), b"%PDF").unwrap();
+        let record = agentero_core::features::paper::catalog::papers::PaperRecord::local_pdf(
+            "p1".into(),
+            "Demo Paper".into(),
+        )
+        .at_path("papers/p1");
+        agentero_core::features::paper::catalog::papers::upsert_paper(dir.path(), &record).unwrap();
+
+        let vault = dir.path().to_str().unwrap();
+        let fake_cli = std::path::Path::new("/usr/local/bin/agentero-cli");
+        let req = passive_file_req("papers/p1");
+        let ctx = prepare_context_with_delta(Some(vault), Some(fake_cli), Some(&req), None);
+        assert!(ctx
+            .block
+            .contains("Attachment PDFs: papers/p1/attachments/Online Appendix.pdf."));
+        assert!(ctx
+            .slim_block
+            .contains("attachment PDFs: papers/p1/attachments/Online Appendix.pdf"));
     }
 }

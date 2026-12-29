@@ -390,6 +390,10 @@ fn read(out: &mut impl Write, data: &Value) -> io::Result<()> {
     if !outline.is_empty() {
         info(&format!("Sections: {outline}"))?;
     }
+    let attachment_pdfs = strings(&data["metadata"]["assets"]["attachment_pdfs"]);
+    if !attachment_pdfs.is_empty() {
+        info(&format!("Attachment PDFs: {attachment_pdfs}"))?;
+    }
     let start = &data["section_start"];
     if let Some(page) = start["page"].as_u64() {
         info(&join(&[
@@ -439,10 +443,21 @@ fn paper(out: &mut impl Write, data: &Value, style: Style) -> io::Result<()> {
         writeln!(out, "Tags: {tags}")?;
     }
     if let Some(assets) = data["assets"].as_object() {
-        for (kind, file) in assets {
-            if kind != "folder" {
-                if let Some(file) = file.as_str() {
-                    writeln!(out, "{kind}: {}", style.path(file))?;
+        for (kind, value) in assets {
+            if kind == "folder" {
+                continue;
+            }
+            if let Some(file) = value.as_str() {
+                writeln!(out, "{kind}: {}", style.path(file))?;
+            } else if let Some(files) = value.as_array() {
+                let list = files
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|file| style.path(file))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if !list.is_empty() {
+                    writeln!(out, "{kind}: {list}")?;
                 }
             }
         }
