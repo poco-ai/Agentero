@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	draftChainSentences,
+	draftReflowSentences,
 	joinMemberQuotes,
 	joinTranslatedDisplays,
 	layoutTranslateSentenceNodes,
@@ -11,6 +12,13 @@ import {
 	splitLayoutSentences,
 	tintedSentenceIndexes,
 } from "@/lib/pdf/layout/layout-sentences";
+import { paragraphFromCharacters } from "@/lib/pdf/reflow/extract";
+import type { Character, CharacterStyle } from "@/lib/pdf/reflow/types";
+import {
+	parseTocSourceLines,
+	reassembleTocTranslation,
+	splitTocTranslationParts,
+} from "@/lib/pdf/toc";
 
 describe("splitLayoutSentences", () => {
 	it("returns one quote when the text has no sentence end", () => {
@@ -109,6 +117,37 @@ describe("splitLayoutSentences", () => {
 			splitLayoutSentences("A. The appendix holds the proof. Next."),
 		).toEqual(["A. The appendix holds the proof.", "Next."]);
 	});
+
+	it("splits TOC dot-leader blocks by entry instead of slicing every dot", () => {
+		const toc = [
+			"1 Introduction. . . . . . . . . . 1",
+			"1.1 Importance of Nonlinear Optics . . . . . . 1",
+			"1.1.3 Nonlinear Optics Is a Basis of Photonic Technology . . . . 3",
+			"References . . . . . . . . 21",
+		].join(" ");
+		expect(splitLayoutSentences(toc)).toEqual([
+			"1 Introduction. . . . . . . . . . 1",
+			"1.1 Importance of Nonlinear Optics . . . . . . 1",
+			"1.1.3 Nonlinear Optics Is a Basis of Photonic Technology . . . . 3",
+			"References . . . . . . . . 21",
+		]);
+	});
+
+	it("splits dotless chapter entries preceding leader sub-entries in a TOC block", () => {
+		const toc =
+			"1 Introduction 1 1.1 Importance of Nonlinear Optics . . . . . 1 1.2 Summary . . . . . 5";
+		expect(splitLayoutSentences(toc)).toEqual([
+			"1 Introduction 1",
+			"1.1 Importance of Nonlinear Optics . . . . . 1",
+			"1.2 Summary . . . . . 5",
+		]);
+	});
+
+	it("never cuts spaced dot runs into standalone single-period sentences", () => {
+		expect(splitLayoutSentences("Wait . . . and continue.")).toEqual([
+			"Wait . . . and continue.",
+		]);
+	});
 });
 
 describe("joinMemberQuotes", () => {
@@ -166,6 +205,21 @@ describe("layoutTranslateSentenceNodes", () => {
 			nodes: [
 				{ index: 0, text: "First." },
 				{ index: 1, text: "Second." },
+			],
+		});
+	});
+
+	it("matches newline-joined TOC sentence slices", () => {
+		expect(
+			layoutTranslateSentenceNodes("1 引言 ... 1\n参考文献 ... 21", [
+				{ translated: "1 引言 ... 1" },
+				{ translated: "参考文献 ... 21" },
+			]),
+		).toEqual({
+			gap: "\n",
+			nodes: [
+				{ index: 0, text: "1 引言 ... 1" },
+				{ index: 1, text: "参考文献 ... 21" },
 			],
 		});
 	});
@@ -324,5 +378,169 @@ describe("paintSentenceTranslations", () => {
 		expect(painted[1]?.sentences?.[0]?.quote).toBe(
 			painted[0]?.sentences?.[0]?.quote,
 		);
+	});
+
+	it("joins multi-entry TOC translations with newlines so page and chapter numbers stay separated", () => {
+		const drafts = draftChainSentences([
+			{
+				source:
+					"1 Introduction . . . . . 1 1.1 Importance of Nonlinear Optics . . . . . 1 References . . . . . 21",
+				kind: "text",
+			},
+		]);
+		expect(drafts.every((d) => d.tocEntry)).toBe(true);
+		const painted = paintSentenceTranslations(
+			drafts,
+			["1 引言 ... 1", "1.1 非线性光学的重要性 ... 1", "参考文献 ... 21"],
+			1,
+			"zh-CN",
+		);
+		expect(painted[0]?.translated).toBe(
+			"1 引言 ... 1\n1.1 非线性光学的重要性 ... 1\n参考文献 ... 21",
+		);
+		expect(
+			layoutTranslateSentenceNodes(
+				painted[0]?.translated ?? "",
+				painted[0]?.sentences,
+			)?.gap,
+		).toBe("\n");
+	});
+});
+
+describe("TOC parsing and translation framing", () => {
+	it("merges wrapped continuation lines and keeps unnumbered entries whole", () => {
+		const entries = parseTocSourceLines([
+			{ text: "1 Introduction . . . . . . 1", bold: true },
+			{ text: "1.1.3 Nonlinear Optics Is a Basis of Photonic" },
+			{ text: "Technology . . . . . . 3" },
+			{ text: "References . . . . . . 21" },
+			{ text: "2.1 Maxwell's Equations and Wave Equations in a" },
+			{ text: "Nonlinear Medium . . . . . . 25" },
+			{ text: "Appendix A Mathematical Tools . . . . . . 301" },
+			{ text: "A.1 Vector Calculus . . . . . . 301" },
+		]);
+		expect(
+			entries.map(({ number, title, page, level, hasLeader }) => ({
+				number,
+				title,
+				page,
+				level,
+				hasLeader,
+			})),
+		).toEqual([
+			{
+				number: "1",
+				title: "Introduction",
+				page: "1",
+				level: 0,
+				hasLeader: true,
+			},
+			{
+				number: "1.1.3",
+				title: "Nonlinear Optics Is a Basis of Photonic Technology",
+				page: "3",
+				level: 2,
+				hasLeader: true,
+			},
+			{
+				number: "",
+				title: "References",
+				page: "21",
+				level: 0,
+				hasLeader: true,
+			},
+			{
+				number: "2.1",
+				title: "Maxwell's Equations and Wave Equations in a Nonlinear Medium",
+				page: "25",
+				level: 1,
+				hasLeader: true,
+			},
+			{
+				number: "",
+				title: "Appendix A Mathematical Tools",
+				page: "301",
+				level: 0,
+				hasLeader: true,
+			},
+			{
+				number: "A.1",
+				title: "Vector Calculus",
+				page: "301",
+				level: 1,
+				hasLeader: true,
+			},
+		]);
+	});
+
+	it("decomposes and reassembles TOC entries while preserving reflow style tags", () => {
+		const styled = splitTocTranslationParts(
+			"⟪S0⟫1 Introduction⟪/S0⟫ . . . . . . 1",
+		);
+		expect(styled).toEqual({
+			prefix: "⟪S0⟫1 ",
+			title: "Introduction",
+			suffix: "⟪/S0⟫ ... 1",
+			sourceTitleHadTerminalStop: false,
+		});
+		expect(styled).not.toBeNull();
+		if (styled) {
+			expect(reassembleTocTranslation(styled, "引言。")).toBe(
+				"⟪S0⟫1 引言⟪/S0⟫ ... 1",
+			);
+		}
+
+		const unnumbered = splitTocTranslationParts("References . . . . . 21");
+		expect(unnumbered).toEqual({
+			prefix: "",
+			title: "References",
+			suffix: " ... 21",
+			sourceTitleHadTerminalStop: false,
+		});
+		expect(unnumbered).not.toBeNull();
+		if (unnumbered) {
+			expect(reassembleTocTranslation(unnumbered, "参考文献。")).toBe(
+				"参考文献 ... 21",
+			);
+		}
+	});
+
+	it("drafts one reflow sentence per logical TOC entry including wrapped lines", () => {
+		const style: CharacterStyle = {
+			font: "Times",
+			size: 10,
+			bold: false,
+			italic: false,
+			color: { r: 0, g: 0, b: 0 },
+		};
+		const rawLines = [
+			"1.1.3 Nonlinear Optics Is a Basis of Photonic",
+			"Technology . . . . . . 3",
+			"References . . . . . . 21",
+		];
+		let idx = 0;
+		const characters: Character[] = rawLines.flatMap((line, row) =>
+			Array.from(line, (ch, col) => ({
+				index: idx++,
+				text: ch,
+				box: { x: 10 + col * 5, y: 10 + row * 14, w: 5, h: 10 },
+				visualBox: { x: 10 + col * 5, y: 12 + row * 14, w: 5, h: 7 },
+				style,
+			})),
+		);
+		const p = paragraphFromCharacters(
+			"toc",
+			7,
+			{ x: 10, y: 10, w: 300, h: 60 },
+			characters,
+			[],
+			false,
+		);
+		const drafts = draftReflowSentences(p);
+		expect(drafts.map((d) => d.quote)).toEqual([
+			"1.1.3 Nonlinear Optics Is a Basis of Photonic Technology . . . . . . 3",
+			"References . . . . . . 21",
+		]);
+		expect(drafts.every((d) => d.tocEntry)).toBe(true);
 	});
 });

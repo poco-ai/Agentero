@@ -64,6 +64,9 @@ function stripEdgeNumbers(text: string): string {
 	return out.replace(
 		/([.!?。！？])\s+\d{1,4}\s*$/u,
 		(full, end: string, offset: number) => {
+			if (end === "." && /(?:\.\s*){2,}$/u.test(out.slice(0, offset))) {
+				return full;
+			}
 			const lastWord = out.slice(0, offset).trimEnd().split(/\s+/).pop() ?? "";
 			return REF_WORD_BEFORE_NUMBER.test(lastWord) ? full : end;
 		},

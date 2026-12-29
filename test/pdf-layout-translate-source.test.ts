@@ -53,6 +53,15 @@ describe("normalizeLayoutSourceText", () => {
 		).toBe("This completes the proof.");
 	});
 
+	it("keeps a TOC page number preceded by dot leaders", () => {
+		expect(
+			normalizeLayoutSourceText(
+				"1.1 Importance of Nonlinear Optics . . . . . 1",
+				"text",
+			),
+		).toBe("1.1 Importance of Nonlinear Optics . . . . . 1");
+	});
+
 	it("keeps numbers that belong to a cross-reference", () => {
 		expect(normalizeLayoutSourceText("Results are in Table 2", "text")).toBe(
 			"Results are in Table 2",
