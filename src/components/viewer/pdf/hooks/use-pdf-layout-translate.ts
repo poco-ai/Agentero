@@ -693,7 +693,9 @@ export function usePdfLayoutTranslate({
 			const page = run.mode === "page" ? run.pageIndex : null;
 			const writeOptions: LayoutTranslateWriteOptions = {
 				signal: ac.signal,
-				preserveExisting: page !== null,
+				preserveExisting:
+					page !== null ||
+					(run.mode === "retry" && Boolean(run.preserveExisting)),
 			};
 			const stagedRetry = run.mode === "retry" && Boolean(run.staged);
 			const publishes = createTranslatePublishCoalescer((next) => {
@@ -800,16 +802,35 @@ export function usePdfLayoutTranslate({
 					run.mode === "retry"
 						? restoreTranslatedItems(final, run.snapshot)
 						: final;
-				await flushLayoutTranslateSidecar(
-					paperAbsPath,
-					cacheKey,
-					settled,
-					writeOptions,
-				);
+				const newlyTranslated =
+					run.mode === "retry" && run.retainedCacheKey
+						? settled.some(
+								(item) =>
+									item.status === "done" &&
+									Boolean(item.translated?.trim()) &&
+									!run.snapshot.has(item.id),
+							)
+						: true;
+				if (newlyTranslated) {
+					await flushLayoutTranslateSidecar(
+						paperAbsPath,
+						cacheKey,
+						settled,
+						writeOptions,
+					);
+				}
 				if (!current()) return;
 				setLayoutTranslateJob((prev) => {
 					if (page !== null) return withPageItems(prev, page, settled, false);
-					if (run.mode === "retry") return settleRetry(prev, settled, false);
+					if (run.mode === "retry") {
+						const next = settleRetry(prev, settled, false);
+						return {
+							...next,
+							cacheKey: newlyTranslated
+								? cacheKey
+								: (run.retainedCacheKey ?? next.cacheKey),
+						};
+					}
 					return {
 						...prev,
 						status: hasPendingLayoutTranslateItems(settled)
@@ -1042,14 +1063,6 @@ export function usePdfLayoutTranslate({
 			if (job.status === "running" || job.status === "waitingLayout") return;
 			if (mode === "pending" && layoutTranslateQueuedRef.current) return;
 			const targetCacheKey = currentLayoutTranslateCacheKey();
-			if (
-				mode === "pending" &&
-				job.cacheKey &&
-				sameLayoutTranslateLanguage(job.cacheKey, targetCacheKey) &&
-				!sameLayoutTranslateCacheKey(job.cacheKey, targetCacheKey)
-			) {
-				return;
-			}
 			const scopeIds = layoutTranslateScopeIds(job.items, mode === "pending");
 			if (!scopeIds.length) return;
 			if (canShareDocument) {
@@ -1094,12 +1107,21 @@ export function usePdfLayoutTranslate({
 				});
 				return;
 			}
-			const cacheKey =
-				mode === "all" ? targetCacheKey : (job.cacheKey ?? targetCacheKey);
+			const crossProviderPending =
+				mode === "pending" &&
+				hasRetained &&
+				job.cacheKey !== null &&
+				!sameLayoutTranslateCacheKey(job.cacheKey, targetCacheKey);
+			const cacheKey: LayoutTranslateCacheKey =
+				mode === "all"
+					? targetCacheKey
+					: crossProviderPending
+						? { ...targetCacheKey, mixed: true }
+						: (job.cacheKey ?? targetCacheKey);
 			const { seed, running } = buildRetrySeedAndJob(
 				job,
 				mode,
-				cacheKey,
+				crossProviderPending && job.cacheKey ? job.cacheKey : cacheKey,
 				scopeIds,
 			);
 			layoutTranslateJobRef.current = running;
@@ -1107,6 +1129,9 @@ export function usePdfLayoutTranslate({
 			void runLocalTranslate(ac, cacheKey, seed, {
 				mode: "retry",
 				snapshot: snapshotTranslatedItems(job.items),
+				preserveExisting: mode === "pending",
+				retainedCacheKey:
+					crossProviderPending && job.cacheKey ? job.cacheKey : undefined,
 			});
 		},
 		[

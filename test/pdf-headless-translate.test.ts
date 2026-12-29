@@ -282,6 +282,75 @@ it("an explicit retranslation atomically swaps items and sidecar only after all 
 	}
 	const finalCall = onItems.mock.calls.at(-1);
 	expect(finalCall?.[0].providerId).toBe("tencenttransmart");
+	expect(finalCall?.[0].mixed).toBeUndefined();
 	expect(finalCall?.[1][0].translated).toBe("New");
 	expect(finalCall?.[3]?.retranslating).toBe(false);
+});
+
+it("completes only missing blocks across providers when purpose is complete and marks mixed", async () => {
+	mocks.sidecar = cached([0], {
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:old",
+	});
+	const onItems = vi.fn();
+	const result = await translatePaperLayoutHeadless(
+		request({ purpose: "complete", onItems }),
+	);
+	expect(result.skipped).toBe(false);
+	expect(result.pending).toBe(0);
+	expect(result.translated).toBe(2);
+	expect(
+		mocks.run.mock.calls[0][0].items.map(
+			(item: LayoutTranslateItem) => item.status,
+		),
+	).toEqual(["done", "pending"]);
+	expect(onItems.mock.calls[0][0]).toMatchObject({
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:old",
+	});
+	expect(onItems.mock.calls.at(-1)?.[0]).toMatchObject({
+		providerId: "tencenttransmart",
+		mixed: true,
+	});
+	expect(mocks.flush).toHaveBeenCalledWith(
+		"/vault/papers/a",
+		expect.objectContaining({
+			providerId: "tencenttransmart",
+			mixed: true,
+		}),
+		expect.arrayContaining([
+			expect.objectContaining({ id: "p0", translated: "Cached 0" }),
+			expect.objectContaining({ id: "p1", translated: "New" }),
+		]),
+		expect.objectContaining({ preserveExisting: true }),
+	);
+});
+
+it("keeps original provider provenance untouched when cross-provider completion fails on every missing block", async () => {
+	mocks.sidecar = cached([0], {
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:old",
+	});
+	mocks.run.mockImplementation(async ({ items, onUpdate }) => {
+		const next = items.map((item: LayoutTranslateItem) =>
+			item.status === "done"
+				? item
+				: { ...item, status: "error", error: "provider down" },
+		);
+		onUpdate(next);
+		return next;
+	});
+	const onItems = vi.fn();
+	const result = await translatePaperLayoutHeadless(
+		request({ purpose: "complete", onItems }),
+	);
+	expect(result.pending).toBe(1);
+	expect(result.translated).toBe(1);
+	expect(mocks.progress).not.toHaveBeenCalled();
+	expect(mocks.flush).not.toHaveBeenCalled();
+	expect(onItems.mock.calls.at(-1)?.[0]).toMatchObject({
+		providerId: "openaiCompatible",
+		serviceKey: "openaiCompatible:old",
+	});
+	expect(onItems.mock.calls.at(-1)?.[0].mixed).toBeUndefined();
 });

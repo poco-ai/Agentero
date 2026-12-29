@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PdfTranslatePartialDialog } from "@/components/viewer/pdf/chrome/pdf-translate-partial-button";
 import {
 	type UsePdfLayoutTranslateOptions,
 	usePdfLayoutTranslate,
@@ -1657,7 +1659,7 @@ it("loads a different-provider same-language cache without auto-retranslating an
 	expect(io.flushes[0]?.[3]).toMatchObject({ preserveExisting: false });
 });
 
-it("does not auto-complete missing blocks when the cached sidecar belongs to another provider", async () => {
+it("does not auto-complete across providers, but allows manual completion with mixed provenance and later full retranslation", async () => {
 	io.translateSidecar = {
 		schemaVersion: 2,
 		source: {
@@ -1673,11 +1675,151 @@ it("does not auto-complete missing blocks when the cached sidecar belongs to ano
 	const h = await mountHarness();
 	await h.run(() => h.view.ensureLayoutTranslate({ completePending: true }));
 	await h.flush();
+	// Passive open must not auto-complete or auto-retranslate.
 	expect(io.runs.length).toBe(0);
 	expect(pageText(h, 0)).toBe("旧译文 0");
 	expect(h.partial.staleProvider).toBe(true);
 	expect(h.view.retranslateWithCurrent).toBeTypeOf("function");
+
+	// Failed manual completion keeps old provenance and does not rewrite sidecar.
 	await h.run(() => h.partial.onCompleteMissing());
 	await h.flush();
-	expect(io.runs.length).toBe(0);
+	expect(io.runs.length).toBe(1);
+	expect(io.runs[0].items[0]).toMatchObject({
+		status: "done",
+		translated: "旧译文 0",
+	});
+	expect(io.runs[0].items[1]?.status).toBe("running");
+	await settleRun(h, io.runs[0], [io.runs[0].items[0], errorItem(1)]);
+	expect(io.flushes.length).toBe(0);
+	expect(h.partial.visible).toBe(true);
+	expect(h.partial.staleProvider).toBe(true);
+
+	// Successful manual completion fills only missing blocks and marks mixed so
+	// unified retranslation remains available even after pendingRequired reaches 0.
+	await h.run(() => h.partial.onCompleteMissing());
+	await h.flush();
+	expect(io.runs.length).toBe(2);
+	await settleRun(h, io.runs[1], [
+		io.runs[1].items[0],
+		doneItem(1, "新补译文 1"),
+	]);
+	expect(pageText(h, 0)).toBe("旧译文 0");
+	expect(pageText(h, 1)).toBe("新补译文 1");
+	expect(h.view.layoutTranslateStatus).toBe("done");
+	expect(h.partial.visible).toBe(false);
+	expect(h.partial.staleProvider).toBe(true);
+	expect(h.view.retranslateWithCurrent).toBeTypeOf("function");
+	expect(io.flushes.length).toBe(1);
+	expect(io.flushes[0]?.[1]).toMatchObject({
+		providerId: io.cacheKey.providerId,
+		serviceKey: io.cacheKey.serviceKey,
+		mixed: true,
+	});
+	expect(io.flushes[0]?.[3]).toMatchObject({ preserveExisting: true });
+
+	// Full retranslation clears mixed provenance once all blocks succeed.
+	await h.run(() => h.view.retranslateWithCurrent?.());
+	await h.flush();
+	expect(io.runs.length).toBe(3);
+	await settleRun(h, io.runs[2], [
+		doneItem(0, "统一译文 0"),
+		doneItem(1, "统一译文 1"),
+	]);
+	expect(h.partial.staleProvider).toBe(false);
+	expect(h.view.retranslateWithCurrent).toBeUndefined();
+	expect(io.flushes[1]?.[1]).toMatchObject({
+		providerId: io.cacheKey.providerId,
+		serviceKey: io.cacheKey.serviceKey,
+	});
+	expect(
+		(io.flushes[1]?.[1] as LayoutTranslateCacheKey | undefined)?.mixed,
+	).toBeUndefined();
+	expect(io.flushes[1]?.[3]).toMatchObject({ preserveExisting: false });
+});
+
+it("queues a shared complete job when manually completing a stale-provider partial cache", async () => {
+	setCachedLayout([region(0), region(1)]);
+	io.translateSidecar = {
+		schemaVersion: 2,
+		source: {
+			mode: "pdf-layout-translate",
+			generatedAt: "cached",
+			providerId: "openaiCompatible",
+			sourceLang: "en",
+			targetLang: "zh",
+			serviceKey: "openaiCompatible:old",
+		},
+		items: [{ ...region(0), ...entry(0, "旧译文 0") }],
+	};
+	setSharedItems("running", doneItem(0, "旧译文 0"), runningItem(1));
+	const h = await mountHarness({ vaultPath: "/vault" });
+	await h.run(() => h.view.ensureLayoutTranslate({ completePending: true }));
+	await h.flush();
+	expect(io.observers.length).toBe(0);
+	expect(h.partial.staleProvider).toBe(true);
+
+	await h.run(() => h.partial.onCompleteMissing());
+	await h.flush();
+	expect(io.observers.length).toBe(1);
+	expect(io.observers[0]?.purpose).toBe("complete");
+	expect(io.observers[0]?.force).toBe(false);
+	expect(io.observers[0]?.start).toBe(true);
+});
+
+it("keeps both complete-missing and confirmed retranslate actions visible in partial dialog when staleProvider is true", async () => {
+	const container = document.createElement("div");
+	document.body.appendChild(container);
+	const root = createRoot(container);
+	const onCompleteMissing = vi.fn();
+	const onRetranslateAll = vi.fn();
+	const onConfirmingChange = vi.fn();
+	try {
+		await act(async () => {
+			root.render(
+				createElement(PdfTranslatePartialDialog, {
+					translatedCount: 10,
+					totalCount: 12,
+					pendingRequired: 2,
+					pages: "1-2",
+					completionFailed: false,
+					failureMessage: null,
+					layoutWarningPages: null,
+					layoutWarningCount: 0,
+					layoutPageCount: 2,
+					translatedPageCount: 2,
+					confirming: false,
+					staleProvider: true,
+					onConfirmingChange,
+					onCompleteMissing,
+					onRetranslateAll,
+					onReparseAndTranslate: vi.fn(),
+					onClose: vi.fn(),
+				}),
+			);
+		});
+		const buttons = Array.from(container.querySelectorAll("button"));
+		const completeBtn = buttons.find((b) =>
+			b.textContent?.includes("pdf.layoutTranslate.completeMissing"),
+		);
+		const retranslateBtn = buttons.find((b) =>
+			b.textContent?.includes("pdf.layoutTranslate.retranslateWithCurrent"),
+		);
+		expect(completeBtn).toBeDefined();
+		expect(retranslateBtn).toBeDefined();
+		await act(async () => {
+			completeBtn?.click();
+		});
+		expect(onCompleteMissing).toHaveBeenCalledTimes(1);
+		await act(async () => {
+			retranslateBtn?.click();
+		});
+		expect(onConfirmingChange).toHaveBeenCalledWith(true);
+		expect(onRetranslateAll).not.toHaveBeenCalled();
+	} finally {
+		await act(async () => {
+			root.unmount();
+		});
+		container.remove();
+	}
 });

@@ -77,6 +77,13 @@ export type RetryRun = {
 	 * succeeds, then replace both atomically.
 	 */
 	staged?: boolean;
+	/** Preserve existing same-language blocks on disk (used by pending completion). */
+	preserveExisting?: boolean;
+	/**
+	 * Original cache key retained if a cross-provider completion translates no
+	 * new blocks, keeping sidecar provenance untouched.
+	 */
+	retainedCacheKey?: LayoutTranslateCacheKey;
 };
 
 export function layoutTranslateJobPatch(

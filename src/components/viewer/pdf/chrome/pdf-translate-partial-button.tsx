@@ -204,7 +204,7 @@ export function PdfTranslatePartialDialog({
 							{t("pdf.layoutTranslate.reparseAndTranslate")}
 						</Button>
 					) : null}
-					{pendingRequired > 0 && !staleProvider ? (
+					{pendingRequired > 0 ? (
 						<Button type="button" size="sm" onClick={onCompleteMissing}>
 							{t("pdf.layoutTranslate.completeMissing", {
 								count: pendingRequired,
@@ -215,12 +215,10 @@ export function PdfTranslatePartialDialog({
 						<Button
 							type="button"
 							size="sm"
-							variant={staleProvider ? "default" : "outline"}
-							onClick={
-								staleProvider
-									? onRetranslateAll
-									: () => onConfirmingChange(true)
+							variant={
+								staleProvider && pendingRequired === 0 ? "default" : "outline"
 							}
+							onClick={() => onConfirmingChange(true)}
 						>
 							{t(
 								staleProvider

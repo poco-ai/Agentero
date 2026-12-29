@@ -100,6 +100,13 @@ async function runLayoutTranslateExecutor(
 
 	const paperAbsPath = joinVaultPath(vaultPath, paperPath);
 	const publisher = createTranslationPublisher(report, jobId);
+	const purpose =
+		ctx.params &&
+		typeof ctx.params === "object" &&
+		!Array.isArray(ctx.params) &&
+		(ctx.params as { purpose?: unknown }).purpose === "complete"
+			? "complete"
+			: undefined;
 
 	try {
 		const result = await translatePaperLayoutHeadless({
@@ -110,6 +117,7 @@ async function runLayoutTranslateExecutor(
 			signal,
 			report: (args) => report(args),
 			force: ctx.force,
+			purpose,
 			onItems: (key, items, layout, retranslate) =>
 				publisher.publish(key, items, layout, retranslate),
 		});
@@ -152,6 +160,8 @@ export async function translatePaperLayoutHeadless(opts: {
 	signal?: AbortSignal;
 	report: (args: TaskReportArgs) => Promise<void> | void;
 	force?: boolean;
+	/** Explicit user gap-fill action; allows completing missing blocks across providers. */
+	purpose?: "complete";
 	onItems?: (
 		key: LayoutTranslateCacheKey,
 		items: LayoutTranslateItem[],
@@ -292,7 +302,12 @@ export async function translatePaperLayoutHeadless(opts: {
 			.map((item) => [item.id, item]),
 	);
 	const hasPrevious = previous.size > 0;
-	if (!opts.force && !sameProvider && hasPrevious) {
+	if (
+		!opts.force &&
+		opts.purpose !== "complete" &&
+		!sameProvider &&
+		hasPrevious
+	) {
 		opts.onItems?.(retainedKey, hydration.items, layoutReady);
 		report({ progress: 100 });
 		return skipped(
@@ -301,7 +316,28 @@ export async function translatePaperLayoutHeadless(opts: {
 			hydration.pendingRequired,
 		);
 	}
+	if (!opts.force && hydration.pendingRequired === 0) {
+		// Complete sidecar: the job is a no-op, no rewrite and no PDF build.
+		opts.onItems?.(
+			sameProvider ? cacheKey : retainedKey,
+			hydration.items,
+			layoutReady,
+		);
+		report({ progress: 100 });
+		return skipped("complete cache", total, 0);
+	}
 	const stagedRetranslate = Boolean(opts.force && hasPrevious);
+	const crossProviderComplete = !opts.force && !sameProvider && hasPrevious;
+	const completionWriteKey: LayoutTranslateCacheKey = crossProviderComplete
+		? { ...cacheKey, mixed: true }
+		: cacheKey;
+	const hasNewlyTranslated = (list: readonly LayoutTranslateItem[]) =>
+		list.some(
+			(item) =>
+				item.status === "done" &&
+				Boolean(item.translated?.trim()) &&
+				!previous.has(item.id),
+		);
 	const retainedItems = hydration.items;
 	const runItems = opts.force
 		? hydration.items.map((item) => ({
@@ -317,12 +353,11 @@ export async function translatePaperLayoutHeadless(opts: {
 			retranslatePages: null,
 		});
 	} else {
-		opts.onItems?.(cacheKey, runItems, layoutReady);
-	}
-	if (!opts.force && hydration.pendingRequired === 0) {
-		// Complete sidecar: the job is a no-op, no rewrite and no PDF build.
-		report({ progress: 100 });
-		return skipped("complete cache", total, 0);
+		opts.onItems?.(
+			crossProviderComplete ? retainedKey : cacheKey,
+			runItems,
+			layoutReady,
+		);
 	}
 
 	report({
@@ -347,15 +382,22 @@ export async function translatePaperLayoutHeadless(opts: {
 						: null,
 				});
 			} else {
-				opts.onItems?.(cacheKey, next, layoutReady);
+				const hasNew = !crossProviderComplete || hasNewlyTranslated(next);
+				opts.onItems?.(
+					hasNew ? completionWriteKey : retainedKey,
+					next,
+					layoutReady,
+				);
 				// Persist completed blocks for crash recovery while viewers
 				// consume the shared in-memory progress.
-				persistLayoutTranslateSidecarBestEffort(
-					opts.paperAbsPath,
-					cacheKey,
-					next,
-					writeOptions,
-				);
+				if (hasNew) {
+					persistLayoutTranslateSidecarBestEffort(
+						opts.paperAbsPath,
+						completionWriteKey,
+						next,
+						writeOptions,
+					);
+				}
 			}
 			const done = countTranslated(next);
 			const percent = 5 + Math.floor((85 * done) / Math.max(1, total));
@@ -446,17 +488,21 @@ export async function translatePaperLayoutHeadless(opts: {
 	}
 	const translated = countTranslated(items);
 	const pending = total - translated;
-	opts.onItems?.(cacheKey, items, layoutReady);
-	await flushLayoutTranslateSidecar(
-		opts.paperAbsPath,
-		cacheKey,
-		items,
-		writeOptions,
-	);
+	const hasNew = !crossProviderComplete || hasNewlyTranslated(items);
+	const settledKey = hasNew ? completionWriteKey : retainedKey;
+	opts.onItems?.(settledKey, items, layoutReady);
+	if (hasNew) {
+		await flushLayoutTranslateSidecar(
+			opts.paperAbsPath,
+			completionWriteKey,
+			items,
+			writeOptions,
+		);
+	}
 	signal?.throwIfAborted();
 
 	logger.info("pdf.translate.headless", {
-		result: "written",
+		result: hasNew ? "written" : "unchanged",
 		paper: opts.paperKey,
 		path: layoutTranslateSidecarPath(opts.paperAbsPath),
 		translated,
@@ -466,7 +512,8 @@ export async function translatePaperLayoutHeadless(opts: {
 	if (
 		!signal?.aborted &&
 		loadSettings().translate.cacheReflowFinal &&
-		translated > 0
+		translated > 0 &&
+		hasNew
 	) {
 		await withDocument((engine, doc) =>
 			buildFinalCache({
