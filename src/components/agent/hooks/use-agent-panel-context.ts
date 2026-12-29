@@ -71,6 +71,15 @@ export type ResetSessionContextOptions = {
 	preserveSessionIds?: ReadonlySet<string>;
 };
 
+function pruneExcept(
+	collection: { keys(): Iterable<string>; delete(key: string): boolean },
+	keep: ReadonlySet<string>,
+): void {
+	for (const id of collection.keys()) {
+		if (!keep.has(id)) collection.delete(id);
+	}
+}
+
 export function resetSessionContextRefs(
 	refs: Pick<
 		AgentPanelRefs,
@@ -99,21 +108,11 @@ export function resetSessionContextRefs(
 		refs.thinkParsersRef.current.clear();
 		return;
 	}
-	for (const id of [...refs.pendingTerminalEventsRef.current.keys()]) {
-		if (!keep.has(id)) refs.pendingTerminalEventsRef.current.delete(id);
-	}
-	for (const id of [...refs.pendingSessionEventsRef.current.keys()]) {
-		if (!keep.has(id)) refs.pendingSessionEventsRef.current.delete(id);
-	}
-	for (const id of [...refs.pendingPaperRefBySessionRef.current.keys()]) {
-		if (!keep.has(id)) refs.pendingPaperRefBySessionRef.current.delete(id);
-	}
-	for (const id of [...refs.knownSessionIdsRef.current]) {
-		if (!keep.has(id)) refs.knownSessionIdsRef.current.delete(id);
-	}
-	for (const id of [...refs.thinkParsersRef.current.keys()]) {
-		if (!keep.has(id)) refs.thinkParsersRef.current.delete(id);
-	}
+	pruneExcept(refs.pendingTerminalEventsRef.current, keep);
+	pruneExcept(refs.pendingSessionEventsRef.current, keep);
+	pruneExcept(refs.pendingPaperRefBySessionRef.current, keep);
+	pruneExcept(refs.knownSessionIdsRef.current, keep);
+	pruneExcept(refs.thinkParsersRef.current, keep);
 }
 
 export type AgentPanelContext = {

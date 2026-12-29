@@ -115,7 +115,7 @@ function sessionListFingerprint(sessions: ChatSessionHistoryItem[]): string {
 	return sessions
 		.map(
 			(item) =>
-				`${item.agentId}\t${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${firstUserLineText(item)}`,
+				`${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${firstUserLineText(item)}`,
 		)
 		.join("\n");
 }
