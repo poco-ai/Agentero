@@ -92,6 +92,8 @@ export function sameLayoutTranslateCacheIdentity(
 ): boolean {
 	return (
 		a !== null &&
+		!a.mixed &&
+		!b.mixed &&
 		a.providerId === b.providerId &&
 		a.sourceLang === b.sourceLang &&
 		a.targetLang === b.targetLang &&

@@ -164,6 +164,8 @@ export type LayoutTranslateCacheKey = {
 	serviceKey: string;
 	/** Previous development key, computed from the same user configuration. Read-only. */
 	legacyServiceKey?: string;
+	/** True when the cached document retains blocks translated by another provider/config. */
+	mixed?: boolean;
 };
 
 export type LayoutTranslateSidecarItem = {
@@ -189,6 +191,8 @@ export type LayoutTranslateSidecar = {
 		sourceLang: string;
 		targetLang: string;
 		serviceKey: string;
+		/** Present and true when blocks come from more than one provider/service config. */
+		mixed?: boolean;
 	};
 	items: LayoutTranslateSidecarItem[];
 };
@@ -332,6 +336,8 @@ export function sameLayoutTranslateCacheKey(
 	b: LayoutTranslateCacheKey,
 ): boolean {
 	return (
+		!a.mixed &&
+		!b.mixed &&
 		a.providerId === b.providerId &&
 		sameLayoutTranslateLanguage(a, b) &&
 		(a.serviceKey === b.serviceKey || a.serviceKey === b.legacyServiceKey)
@@ -346,6 +352,7 @@ export function layoutTranslateSidecarCacheKey(
 		sourceLang: sidecar.source.sourceLang,
 		targetLang: sidecar.source.targetLang,
 		serviceKey: sidecar.source.serviceKey,
+		...(sidecar.source.mixed ? { mixed: true } : {}),
 	};
 }
 
@@ -450,11 +457,13 @@ export function parseLayoutTranslateSidecar(
 	) {
 		return null;
 	}
+	const mixed = raw.source.mixed === true;
 	const key: LayoutTranslateCacheKey = {
 		providerId: providerId as TranslateProviderId,
 		sourceLang,
 		targetLang,
 		serviceKey,
+		...(mixed ? { mixed: true } : {}),
 	};
 	if (expectedKey) {
 		const matched = options?.matchLanguageOnly
@@ -488,6 +497,7 @@ export function parseLayoutTranslateSidecar(
 			sourceLang,
 			targetLang,
 			serviceKey,
+			...(mixed ? { mixed: true } : {}),
 		},
 		items,
 	};
@@ -739,17 +749,32 @@ export async function writeLayoutTranslateSidecar(
 			return written;
 		});
 	const merged = new Map<string, LayoutTranslateSidecarItem>();
-	// Include compatible historical keys before the Host atomically merges writes
-	// under the new stable key, including page-only completion of an old file.
+	const doneIds = new Set(done.map((item) => item.id));
+	let retainedExistingOnly = false;
+	let existingKey: LayoutTranslateCacheKey | null = null;
+	// Include same-language blocks from prior runs (including another provider)
+	// when preserving existing entries; full retranslations pass preserveExisting: false.
 	if (options.preserveExisting) {
-		const existing = await readLayoutTranslateSidecar(paperAbsPath, key);
+		const existing = await readLayoutTranslateSidecar(paperAbsPath, key, {
+			matchLanguageOnly: true,
+		});
+		if (existing?.source) {
+			existingKey = layoutTranslateSidecarCacheKey(existing);
+		}
 		for (const item of existing?.items ?? []) {
+			if (!doneIds.has(item.id)) retainedExistingOnly = true;
 			merged.set(item.id, item);
 		}
 	}
 	for (const item of done) {
 		merged.set(item.id, item);
 	}
+	const mixed =
+		Boolean(key.mixed) ||
+		(Boolean(options.preserveExisting) &&
+			retainedExistingOnly &&
+			existingKey !== null &&
+			!sameLayoutTranslateCacheKey(existingKey, key));
 	const sidecar: LayoutTranslateSidecar = {
 		schemaVersion: LAYOUT_TRANSLATE_SIDECAR_SCHEMA_VERSION,
 		source: {
@@ -759,6 +784,7 @@ export async function writeLayoutTranslateSidecar(
 			sourceLang: key.sourceLang,
 			targetLang: key.targetLang,
 			serviceKey: key.serviceKey,
+			...(mixed ? { mixed: true } : {}),
 		},
 		items: [...merged.values()].sort(
 			(a, b) =>
@@ -813,7 +839,7 @@ function mergePendingSidecarWrite(
 	key: LayoutTranslateCacheKey,
 	items: readonly LayoutTranslateItem[],
 	options: LayoutTranslateWriteOptions,
-): readonly LayoutTranslateItem[] {
+): { key: LayoutTranslateCacheKey; items: readonly LayoutTranslateItem[] } {
 	const pending = pendingSidecarWrites.get(paper);
 	if (
 		!pending ||
@@ -821,17 +847,28 @@ function mergePendingSidecarWrite(
 		pending.options.target?.identity !== options.target?.identity ||
 		!options.preserveExisting ||
 		!pending.options.preserveExisting ||
-		!sameLayoutTranslateCacheKey(pending.key, key)
+		!sameLayoutTranslateLanguage(pending.key, key)
 	)
-		return items;
-	const merged = new Map(
-		pending.items
-			.filter((item) => item.status === "done")
-			.map((item) => [item.id, item]),
+		return { key, items };
+	const incomingDoneIds = new Set(
+		items.filter((item) => item.status === "done").map((item) => item.id),
 	);
+	let retainedPendingOnly = false;
+	const merged = new Map<string, LayoutTranslateItem>();
+	for (const item of pending.items) {
+		if (item.status !== "done") continue;
+		if (!incomingDoneIds.has(item.id)) retainedPendingOnly = true;
+		merged.set(item.id, item);
+	}
 	for (const item of items)
 		if (item.status === "done") merged.set(item.id, item);
-	return [...merged.values()];
+	const mixed =
+		Boolean(key.mixed) ||
+		(retainedPendingOnly && !sameLayoutTranslateCacheKey(pending.key, key));
+	return {
+		key: mixed && !key.mixed ? { ...key, mixed: true } : key,
+		items: [...merged.values()],
+	};
 }
 
 export function persistLayoutTranslateSidecarBestEffort(
@@ -845,7 +882,11 @@ export function persistLayoutTranslateSidecarBestEffort(
 	const pending = translateSidecarWriteTimers.get(owner);
 	if (pending) clearTimeout(pending);
 	const merged = mergePendingSidecarWrite(owner, key, items, options);
-	pendingSidecarWrites.set(owner, { key, items: merged, options });
+	pendingSidecarWrites.set(owner, {
+		key: merged.key,
+		items: merged.items,
+		options,
+	});
 	const timer = setTimeout(() => {
 		translateSidecarWriteTimers.delete(owner);
 		const pending = pendingSidecarWrites.get(owner);
@@ -883,14 +924,17 @@ export async function flushLayoutTranslateSidecar(
 	translateSidecarWriteTimers.delete(owner);
 	const merged = mergePendingSidecarWrite(owner, key, items, options);
 	pendingSidecarWrites.delete(owner);
-	await writeLayoutTranslateSidecar(paperAbsPath, key, merged, options).catch(
-		(error) => {
-			if (options.target?.jobId) throw error;
-			logger.warn("layout translate cache write failed", {
-				error: errorText(error),
-			});
-		},
-	);
+	await writeLayoutTranslateSidecar(
+		paperAbsPath,
+		merged.key,
+		merged.items,
+		options,
+	).catch((error) => {
+		if (options.target?.jobId) throw error;
+		logger.warn("layout translate cache write failed", {
+			error: errorText(error),
+		});
+	});
 }
 
 /** Paint-relevant identity of one bucket slot (id, progress, partial text). */

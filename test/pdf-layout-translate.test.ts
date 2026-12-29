@@ -1217,6 +1217,42 @@ describe("layout translate sidecar cache", () => {
 		).toBeNull();
 	});
 
+	it("preserves mixed-provider marker on parse and marks it stale against any single provider", () => {
+		const raw = {
+			schemaVersion: 2,
+			source: {
+				mode: "pdf-layout-translate",
+				generatedAt: "2026-08-10T00:00:00.000Z",
+				providerId: key.providerId,
+				sourceLang: key.sourceLang,
+				targetLang: key.targetLang,
+				serviceKey: key.serviceKey,
+				mixed: true,
+			},
+			items: [
+				{
+					id: "a",
+					pageIndex: 0,
+					bbox: { x: 0.1, y: 0.1, w: 0.5, h: 0.05 },
+					kind: "text",
+					readingOrder: 0,
+					source: "source a",
+					translated: "甲",
+				},
+			],
+		};
+		expect(parseLayoutTranslateSidecar(raw, key)).toBeNull();
+		const relaxed = parseLayoutTranslateSidecar(raw, key, {
+			matchLanguageOnly: true,
+		});
+		expect(relaxed?.source.mixed).toBe(true);
+		const sidecarKey = relaxed ? layoutTranslateSidecarCacheKey(relaxed) : null;
+		expect(sidecarKey?.mixed).toBe(true);
+		expect(
+			sidecarKey ? sameLayoutTranslateCacheKey(sidecarKey, key) : true,
+		).toBe(false);
+	});
+
 	it("rejects a schema 1 file", () => {
 		expect(
 			parseLayoutTranslateSidecar(
@@ -1645,6 +1681,66 @@ describe("persistLayoutTranslateSidecarBestEffort debounce", () => {
 		]);
 		await vi.runAllTimersAsync();
 		expect(vault.writeVaultFile).toHaveBeenCalledTimes(1);
+	});
+
+	it("merges same-language blocks across providers when preserveExisting is true and marks mixed", async () => {
+		const vault = await import("@/lib/vault");
+		vi.mocked(vault.writeVaultFile).mockReset();
+		vi.mocked(vault.readVaultFile).mockResolvedValue(
+			JSON.stringify({
+				schemaVersion: 2,
+				source: {
+					mode: "pdf-layout-translate",
+					generatedAt: "2026-08-10T00:00:00.000Z",
+					providerId: "openaiCompatible",
+					sourceLang: key.sourceLang,
+					targetLang: key.targetLang,
+					serviceKey: "openaiCompatible:old",
+				},
+				items: [
+					{
+						id: "a",
+						pageIndex: 0,
+						bbox: { x: 0.1, y: 0.1, w: 0.5, h: 0.05 },
+						kind: "text",
+						readingOrder: 0,
+						source: "source a",
+						translated: "旧译文",
+					},
+				],
+			}),
+		);
+		await flushLayoutTranslateSidecar(
+			"/vault/mixed",
+			key,
+			[{ ...doneItem, id: "b", pageIndex: 1, translated: "新译文" }],
+			{ preserveExisting: true },
+		);
+		expect(vault.writeVaultFile).toHaveBeenCalledTimes(1);
+		const written = JSON.parse(
+			vi.mocked(vault.writeVaultFile).mock.calls[0][1],
+		);
+		expect(written.items.map((item: { id: string }) => item.id)).toEqual([
+			"a",
+			"b",
+		]);
+		expect(written.source.providerId).toBe(key.providerId);
+		expect(written.source.mixed).toBe(true);
+
+		vi.mocked(vault.writeVaultFile).mockReset();
+		await flushLayoutTranslateSidecar(
+			"/vault/mixed",
+			key,
+			[{ ...doneItem, id: "b", pageIndex: 1, translated: "全量新译文" }],
+			{ preserveExisting: false },
+		);
+		const replaced = JSON.parse(
+			vi.mocked(vault.writeVaultFile).mock.calls[0][1],
+		);
+		expect(replaced.items.map((item: { id: string }) => item.id)).toEqual([
+			"b",
+		]);
+		expect(replaced.source.mixed).toBeUndefined();
 	});
 
 	it("keeps a separate debounce timer per paper", async () => {
