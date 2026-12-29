@@ -656,11 +656,24 @@ export function usePdfLayoutTranslate({
 			const { items, fromCache, pendingRequired } = hydration;
 			if (run.mode === "page") {
 				const needsRun = hasPendingLayoutTranslateItems(items);
+				const crossProviderPage = fromCache && !sameProvider;
 				setCacheOnly(!needsRun);
-				setLayoutTranslateJob((prev) =>
-					withPageItems(prev, run.pageIndex, items, needsRun),
-				);
-				return needsRun ? items : null;
+				setLayoutTranslateJob((prev) => {
+					const next = withPageItems(prev, run.pageIndex, items, needsRun);
+					return crossProviderPage ? { ...next, cacheKey: sidecarKey } : next;
+				});
+				if (!needsRun) return null;
+				return {
+					items,
+					writeKey: crossProviderPage ? { ...cacheKey, mixed: true } : cacheKey,
+					retainedIds: crossProviderPage
+						? new Set(
+								items
+									.filter((item) => Boolean(item.translated?.trim()))
+									.map((item) => item.id),
+							)
+						: undefined,
+				};
 			}
 			setCacheOnly(fromCache);
 			const painted: LayoutTranslateJobState = {
@@ -673,7 +686,7 @@ export function usePdfLayoutTranslate({
 			};
 			layoutTranslateJobRef.current = painted;
 			setLayoutTranslateJob(painted);
-			if (!fromCache) return items;
+			if (!fromCache) return { items, writeKey: cacheKey };
 			if (sameProvider && run.completePending && pendingRequired > 0)
 				beginPendingCompletionRef.current(painted);
 			return null;
@@ -698,6 +711,18 @@ export function usePdfLayoutTranslate({
 					(run.mode === "retry" && Boolean(run.preserveExisting)),
 			};
 			const stagedRetry = run.mode === "retry" && Boolean(run.staged);
+			let effectiveWriteKey = cacheKey;
+			let pageRetainedIds: ReadonlySet<string> | undefined;
+			const hasNewBeyondRetained = (
+				list: readonly LayoutTranslateItem[],
+				retained: ReadonlySet<string> | ReadonlyMap<string, unknown>,
+			) =>
+				list.some(
+					(item) =>
+						item.status === "done" &&
+						Boolean(item.translated?.trim()) &&
+						!retained.has(item.id),
+				);
 			const publishes = createTranslatePublishCoalescer((next) => {
 				if (!current()) return;
 				if (stagedRetry) {
@@ -712,10 +737,13 @@ export function usePdfLayoutTranslate({
 					}));
 					return;
 				}
-				if (run.mode !== "retry")
+				if (
+					run.mode !== "retry" &&
+					(!pageRetainedIds || hasNewBeyondRetained(next, pageRetainedIds))
+				)
 					persistLayoutTranslateSidecarBestEffort(
 						paperAbsPath,
-						cacheKey,
+						effectiveWriteKey,
 						next,
 						writeOptions,
 					);
@@ -736,10 +764,17 @@ export function usePdfLayoutTranslate({
 				}
 				writeOptions.target = await captureLayoutTarget(paperAbsPath);
 				if (!current()) return;
-				const items =
-					run.mode !== "retry"
-						? await prepareLocalRun(ac, cacheKey, seed, run)
-						: seed;
+				let items: LayoutTranslateItem[] | null;
+				if (run.mode !== "retry") {
+					const prepared = await prepareLocalRun(ac, cacheKey, seed, run);
+					items = prepared?.items ?? null;
+					if (prepared) {
+						effectiveWriteKey = prepared.writeKey;
+						pageRetainedIds = prepared.retainedIds;
+					}
+				} else {
+					items = seed;
+				}
 				if (!items || !current()) return;
 				const final = await runLayoutRegionTranslate({
 					items,
@@ -804,30 +839,32 @@ export function usePdfLayoutTranslate({
 						: final;
 				const newlyTranslated =
 					run.mode === "retry" && run.retainedCacheKey
-						? settled.some(
-								(item) =>
-									item.status === "done" &&
-									Boolean(item.translated?.trim()) &&
-									!run.snapshot.has(item.id),
-							)
-						: true;
+						? hasNewBeyondRetained(settled, run.snapshot)
+						: pageRetainedIds
+							? hasNewBeyondRetained(settled, pageRetainedIds)
+							: true;
 				if (newlyTranslated) {
 					await flushLayoutTranslateSidecar(
 						paperAbsPath,
-						cacheKey,
+						effectiveWriteKey,
 						settled,
 						writeOptions,
 					);
 				}
 				if (!current()) return;
 				setLayoutTranslateJob((prev) => {
-					if (page !== null) return withPageItems(prev, page, settled, false);
+					if (page !== null) {
+						const next = withPageItems(prev, page, settled, false);
+						return newlyTranslated
+							? { ...next, cacheKey: effectiveWriteKey }
+							: next;
+					}
 					if (run.mode === "retry") {
 						const next = settleRetry(prev, settled, false);
 						return {
 							...next,
 							cacheKey: newlyTranslated
-								? cacheKey
+								? effectiveWriteKey
 								: (run.retainedCacheKey ?? next.cacheKey),
 						};
 					}
@@ -1063,6 +1100,14 @@ export function usePdfLayoutTranslate({
 			if (job.status === "running" || job.status === "waitingLayout") return;
 			if (mode === "pending" && layoutTranslateQueuedRef.current) return;
 			const targetCacheKey = currentLayoutTranslateCacheKey();
+			if (
+				mode === "pending" &&
+				job.cacheKey &&
+				!sameLayoutTranslateLanguage(job.cacheKey, targetCacheKey)
+			) {
+				startLayoutTranslate();
+				return;
+			}
 			const scopeIds = layoutTranslateScopeIds(job.items, mode === "pending");
 			if (!scopeIds.length) return;
 			if (canShareDocument) {
@@ -1111,6 +1156,7 @@ export function usePdfLayoutTranslate({
 				mode === "pending" &&
 				hasRetained &&
 				job.cacheKey !== null &&
+				sameLayoutTranslateLanguage(job.cacheKey, targetCacheKey) &&
 				!sameLayoutTranslateCacheKey(job.cacheKey, targetCacheKey);
 			const cacheKey: LayoutTranslateCacheKey =
 				mode === "all"
@@ -1138,6 +1184,7 @@ export function usePdfLayoutTranslate({
 			beginRun,
 			canShareDocument,
 			runLocalTranslate,
+			startLayoutTranslate,
 			startSharedDocumentTranslate,
 		],
 	);

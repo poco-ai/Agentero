@@ -198,7 +198,6 @@ export async function translatePaperLayoutHeadless(opts: {
 	};
 
 	const target = await captureLayoutTarget(opts.paperAbsPath, opts.jobId);
-	const writeOptions = { preserveExisting: true, target, signal };
 	let layout = await readLayoutSidecar(opts.paperAbsPath);
 	signal?.throwIfAborted();
 	if (!layout) throw new Error("Layout analysis is missing");
@@ -327,6 +326,11 @@ export async function translatePaperLayoutHeadless(opts: {
 		return skipped("complete cache", total, 0);
 	}
 	const stagedRetranslate = Boolean(opts.force && hasPrevious);
+	const writeOptions = {
+		preserveExisting: !opts.force && (sameProvider || hasPrevious),
+		target,
+		signal,
+	};
 	const crossProviderComplete = !opts.force && !sameProvider && hasPrevious;
 	const completionWriteKey: LayoutTranslateCacheKey = crossProviderComplete
 		? { ...cacheKey, mixed: true }

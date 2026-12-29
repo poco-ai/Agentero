@@ -354,3 +354,43 @@ it("keeps original provider provenance untouched when cross-provider completion 
 	});
 	expect(onItems.mock.calls.at(-1)?.[0].mixed).toBeUndefined();
 });
+
+it("replaces an unmatched stale-provider sidecar without preserveExisting when no prior blocks match", async () => {
+	mocks.sidecar = {
+		source: {
+			mode: "pdf-layout-translate",
+			generatedAt: "2026-12-25T00:00:00.000Z",
+			providerId: "openaiCompatible",
+			sourceLang: "en",
+			targetLang: "zh-CN",
+			serviceKey: "openaiCompatible:old",
+			mixed: true,
+		},
+		items: [
+			{
+				id: "orphan-old-region",
+				source: "Old Source",
+				translated: "Old Translated",
+			},
+		],
+	};
+	const onItems = vi.fn();
+	const result = await translatePaperLayoutHeadless(
+		request({ force: false, onItems }),
+	);
+	expect(result.skipped).toBe(false);
+	expect(result.pending).toBe(0);
+	expect(mocks.progress).toHaveBeenCalledWith(
+		"/vault/papers/a",
+		expect.objectContaining({ providerId: "tencenttransmart" }),
+		expect.anything(),
+		expect.objectContaining({ preserveExisting: false }),
+	);
+	expect(mocks.flush).toHaveBeenCalledWith(
+		"/vault/papers/a",
+		expect.objectContaining({ providerId: "tencenttransmart" }),
+		expect.anything(),
+		expect.objectContaining({ preserveExisting: false }),
+	);
+	expect(mocks.flush.mock.calls[0]?.[1]?.mixed).toBeUndefined();
+});
