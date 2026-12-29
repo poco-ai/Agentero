@@ -367,7 +367,9 @@
 		"keyboardHint": "↑↓ 选项 · Space 选择 · Enter 确认",
 		"keyboardHintMulti": "↑↓ 选项 · Space 选择 · Enter 下一题 · ←→ 切题",
 		"collapse": "收起问卷",
-		"expand": "展开问卷"
+		"expand": "展开问卷",
+		"title": "等待你的回答",
+		"multiSelect": "可多选"
 	},
 	"citation": {
 		"resolveFailed": "无法打开引用：{{source}}",
@@ -402,7 +404,8 @@
 		"desktopOnly": "请打开桌面应用以运行 Agent。",
 		"noAgent": "没有可用的 Agent。请在 设置 → Agent 中配置。",
 		"sessionUnavailable": "无法恢复该 Agent 会话。如有已保存的回答，会一并展示。",
-		"sessionEmpty": "该会话没有可回放的消息。"
+		"sessionEmpty": "该会话没有可回放的消息。",
+		"responseFailed": "回复未能发送，请重试。"
 	},
 	"artifacts": {
 		"actions": "文件操作",

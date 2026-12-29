@@ -403,7 +403,6 @@ export function useAgentPanel({
 		askUserRequest,
 		setAskUserRequest,
 	} = useAgentPermissionSurfaces({
-		toolAskUserRequest,
 		setToolAskUserRequest,
 		ownsSession: isChatOwnedSession,
 	});

@@ -367,7 +367,9 @@
 		"keyboardHint": "↑↓ options · Space select · Enter confirm",
 		"keyboardHintMulti": "↑↓ options · Space select · Enter next · ←→ pages",
 		"collapse": "Collapse questionnaire",
-		"expand": "Expand questionnaire"
+		"expand": "Expand questionnaire",
+		"title": "Waiting for your answer",
+		"multiSelect": "Select all that apply"
 	},
 	"citation": {
 		"resolveFailed": "Could not open citation: {{source}}",
@@ -402,7 +404,8 @@
 		"desktopOnly": "Open the desktop app to run Agents.",
 		"noAgent": "No available Agent. Open Settings → Agent to configure one.",
 		"sessionUnavailable": "Could not restore this Agent session. Showing saved answers when available.",
-		"sessionEmpty": "This session has no replayable messages."
+		"sessionEmpty": "This session has no replayable messages.",
+		"responseFailed": "Couldn’t send your response. Please try again."
 	},
 	"artifacts": {
 		"actions": "File actions",
