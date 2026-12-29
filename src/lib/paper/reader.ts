@@ -91,7 +91,7 @@ export function buildPaperReaderUserPrompt(
 ): string {
 	return [
 		`Paper folder (Vault-relative): \`${paperRel}\`.`,
-		"Prefer TeX under source/, else PAPER.md, else local PDF.",
+		"Prefer TeX under source/, else PAPER.md, else local PDF. If appendix or supplement PDFs exist under attachments/, check them before reporting missing details and cite them with #page=N.",
 		`Write structured lecture notes into \`${paperRel}/NOTES.md\`.`,
 		"Do not change the paper's catalog read mark. Agentero updates it only after verifying the notes.",
 		"Embed figures with Markdown image syntax whose src is relative to the paper folder (e.g. `source/figures/fig1.png`); never vault-prefix image srcs.",

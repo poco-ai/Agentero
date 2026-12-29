@@ -1,6 +1,6 @@
 ---
 name: paper-reader
-version: 16
+version: 17
 description: 将所选论文精读成中文讲义并保存到 NOTES.md。用于明确要求保存或启动精读工作流。仅聊天讲解时无需加载。
 ---
 
@@ -10,7 +10,7 @@ description: 将所选论文精读成中文讲义并保存到 NOTES.md。用于�
 
 仅在用户要求保存或启动精读工作流时写入。遵循本轮材料与工具授权，优先使用已提供的证据和读取命令。材料不足时列出缺口。无写入权限时只在聊天中给出草稿。先读现有笔记，保留作者内容和 frontmatter，覆盖前先提供草稿并取得确认。
 
-- [关键] 遇到论文中未明确说明的细节（如具体的训练超参数、硬件型号等），必须回答"Not explicitly specified in text"，严禁依靠大模型幻觉编造数据。
+- [关键] 遇到论文中未明确说明的细节（如具体的训练超参数、硬件型号等），若论文 `attachments/` 下存在附录或补充材料 PDF，先用 `search ... --in "<paper>/attachments/<file>.pdf"` 与 `read "<paper>/attachments/<file>.pdf" --page <N>` 核对；两者都未报告时必须回答"Not explicitly specified in text"，严禁依靠大模型幻觉编造数据。
 - [关键] 强聚焦问题与创新：必须明确指出该论文解决了领域内的什么顽疾，以及它凭什么能超越 Baseline。
 - 对照原文解释关键配图、表格、算法与核心公式。优先使用 `paper regions` 返回的 `image` 路径（`images/{figures,tables,algorithms,formulas}/<id>.png`，相对 `NOTES.md` 写如 `![Figure 1](images/figures/figure-1.png)`）；无切片时再看 `source/figures/` 里的现成栅格/SVG 图，或用 `paper render` 配合 `--output` 保存新图片。没有可用图片时引用已验证的图或页码。不要为插图改写源文件或 `images/`。
 - [关键] 输出内容的详略必须和论文叙述的详略一致。对于作者重点呈现的创新点详细阐述，对于论文中较简略的部分不花大篇输出。
@@ -24,6 +24,7 @@ description: 将所选论文精读成中文讲义并保存到 NOTES.md。用于�
   `[Section 2.3](papers/<id>/<id>.pdf#section=2.3)`,
   `[Figure 1](papers/<id>/<id>.pdf#figure=1)`,
   `[p.11](papers/<id>/<id>.pdf#page=11)`,
+  attachment PDF page links `[Appendix A1](papers/<id>/attachments/Online%20Appendix.pdf#page=3)` (`#page=` only),
   or notes `[[papers/<id>/NOTES]]` / `[[papers/<id>/NOTES|short title]]`.
   If a path segment contains a space, percent-encode it as `%20` (preferred) or wrap the destination in angle brackets. Do not leave a raw space outside `<>`.
   `[p.4](papers/Quantum%20Error%20Correcting/<id>/<id>.pdf#page=4)`

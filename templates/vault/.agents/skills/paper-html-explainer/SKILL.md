@@ -1,6 +1,6 @@
 ---
 name: paper-html-explainer
-version: 2
+version: 3
 description: >-
   Create a concise, vivid, style-consistent standalone HTML explainer for a
   research paper in Agentero. Use when turning a paper into an interactive
@@ -35,6 +35,7 @@ Agentero previews vault `.html` files inside a sandboxed `agentero-html://` fram
    2. `{paper}/PAPER.md`
    3. Parse with `agentero` CLI if neither exists
    4. Local PDF under `{paper}/` as last resort
+   - If appendix or supplement PDFs exist under `{paper}/attachments/`, inspect them via `agentero search "<query>" --in "<paper>/attachments/<file>.pdf"` and `agentero read "<paper>/attachments/<file>.pdf" --page <n>` before concluding a detail is absent.
    - Read `{paper}/NOTES.md` if present for user focus/context, but never overwrite `NOTES.md` and never treat it as a substitute for the source paper.
 5. **Original paper figures**:
    - Prefer PNG crops returned by `paper regions` (`images/figures/...`, `images/tables/...`, `images/algorithms/...`, `images/formulas/...`), relative to `{paper}/`. Never prefix `papers/<id>/`.

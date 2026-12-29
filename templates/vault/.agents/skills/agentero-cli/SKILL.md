@@ -1,6 +1,6 @@
 ---
 name: agentero-cli
-version: 32
+version: 33
 description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注与笔记。
 ---
 
@@ -18,12 +18,14 @@ Start with `-h`, then `paper -h` or `paper regions -h`. Use `--help` for options
 read "<paper>"
 read "<paper>" --section "Method" --section "Experiments" --max-chars 6000
 read "<paper>" --page 2-3,8
+search "robustness" --in "<paper>/attachments/Online Appendix.pdf"
+read "<paper>/attachments/Online Appendix.pdf" --page 1-3
 paper regions "<paper>" --kind figure
 paper relations "<paper>" --direction cited-by
 paper get "<paper>" --json --fields path,state,revision
 ```
 
-- Use the default text for reading. Inspect available assets and sections before claiming full coverage. A heading page locates the heading only. For structured results use `--json --fields text,truncated,next_cursor` on reads or `--json --fields region,page,title,image` on regions.
+- Use the default text for reading. Inspect available assets and sections before claiming full coverage (`paper get` and `read "<paper>"` list attachment PDFs when present; standalone PDFs are searched with `--in "<file>.pdf"` and read by `--page`). A heading page locates the heading only. For structured results use `--json --fields text,truncated,next_cursor` on reads or `--json --fields region,page,title,image` on regions.
 - For precise local matches use `search "batch size" --in "<paper>" --kind body --limit 5`. Verify a returned reference with `read hit:1` in the same turn. For durable citations request JSON and keep the full `agentero://cite/` URI. For an expired reference repeat the lookup. For pagination, keep the original options and replace or add `--cursor`. Use `paper search` for online literature.
 - Use the image path from `paper regions` directly. Layout analysis is required and missing PNGs may be generated. For a full caption request `--json --fields region,page,caption,image`. If a new crop is needed, run `paper render "<paper>" --region figure-1 --output notes/assets/figure-1.png` with the actual region ID and a new destination. Without a layout use `--page 3 --box 0.08,0.12,0.84,0.36` in place of `--region`. Avoid inline Base64 in chat.
 - Link images relative to the Markdown file. For cross-paper notes copy selected images into the note's assets folder and keep the paper, figure number and page. For LaTeX keep original vectors from `source/`.

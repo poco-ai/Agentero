@@ -1,5 +1,5 @@
 ---
-version: 16
+version: 17
 ---
 
 # AGENTS.md
@@ -20,6 +20,7 @@ For Markdown and KaTeX in notes, see [.agents/skills/agentero-cli/note-syntax.md
 Answer explanations, comparisons and result checks in chat. Write lecture notes only for an explicit save request or the paper-reader workflow. Protect user notes and use them only as background.
 
 - Attachments provide context. Respect the user's source limits and the agent's sandbox. Use native file tools for Markdown, PAPER.md and TeX. If the selection answers the question, use it directly.
+- When a paper has appendix or supplement PDFs under `attachments/` (listed in paper assets), check them with `search "<query>" --in "<paper>/attachments/<file>.pdf"` and `read "<paper>/attachments/<file>.pdf" --page <N>` before concluding a detail is not reported.
 - Use Agentero CLI for catalog and online literature searches, PDF pages and regions, precise citations and authorized changes. In desktop chat, use the command prefix supplied for this turn, including `--hosted`. If the binding is unavailable, report the gap and stop using the CLI.
 - Append commands to that prefix. Start with `-h` or `paper -h`. Use `--help` for all options and output fields. Prefer the default text for reading. Use `--json --fields` for specific data.
 
@@ -45,6 +46,7 @@ Use agentero-cli for advanced retrieval or authorized management and paper-reade
   `[Section 2.3](papers/<id>/<id>.pdf#section=2.3)`,
   `[Figure 1](papers/<id>/<id>.pdf#figure=1)`,
   `[p.11](papers/<id>/<id>.pdf#page=11)`,
+  attachment PDF page links `[Appendix A1](papers/<id>/attachments/Online%20Appendix.pdf#page=3)` (`#page=` only),
   or notes `[[papers/<id>/NOTES]]` / `[[papers/<id>/NOTES|short title]]`.
   If a path segment contains a space, percent-encode it as `%20` (preferred) or wrap the destination in angle brackets. Do not leave a raw space outside `<>`.
   `[p.4](papers/Quantum%20Error%20Correcting/<id>/<id>.pdf#page=4)`
