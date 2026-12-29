@@ -64,6 +64,7 @@
 		"exitFullscreen": "退出全屏"
 	},
 	"code": {
+		"wrap": "自动换行",
 		"copy": "复制代码",
 		"download": "下载代码"
 	},

@@ -297,6 +297,7 @@
 		"collapseProcess": "Collapse live process"
 	},
 	"copy": "Copy",
+	"copyFailed": "Could not copy. Select the text and try again.",
 	"copied": "Copied",
 	"transcript": {
 		"annotationLabel": "Annotation {{n}}",

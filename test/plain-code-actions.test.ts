@@ -38,14 +38,15 @@ it("copies and downloads the original code through the application actions", asy
 				} as never),
 			),
 		);
-		await act(() =>
-			host
-				.querySelector<HTMLButtonElement>('[aria-label="code.copy"]')
-				?.click(),
+		const copy = host.querySelector<HTMLButtonElement>(
+			'[aria-label="code.copy"]',
 		);
+		await act(() => copy?.click());
 		expect(copyTextToClipboard).toHaveBeenCalledWith("print('original')", {
-			successMessage: "code.copy",
+			errorMessage: "agent:copyFailed",
 		});
+		expect(copy?.getAttribute("data-copied")).toBe("true");
+		expect(copy?.getAttribute("aria-label")).toBe("agent:copied");
 		await act(() =>
 			host
 				.querySelector<HTMLButtonElement>('[aria-label="code.download"]')

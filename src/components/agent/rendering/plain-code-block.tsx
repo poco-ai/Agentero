@@ -1,31 +1,23 @@
 "use client";
 
-import { Copy, Download } from "lucide-react";
+import { Download, WrapText } from "lucide-react";
 import {
 	type ComponentPropsWithoutRef,
 	isValidElement,
 	type ReactNode,
-	useCallback,
-	useMemo,
+	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { BundledLanguage } from "shiki";
 import { CodeBlockContent } from "@/components/agent/rendering/code-block";
 import { Button } from "@/components/ui/button";
 import {
 	CodeBlock,
 	CodeBlockActions,
+	CodeBlockCopyButton,
 	CodeBlockHeader,
 	CodeBlockTitle,
 } from "@/components/ui/code-block";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { cn } from "@/lib/core/utils";
-import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 export function downloadText(filename: string, text: string) {
 	const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
@@ -93,10 +85,6 @@ type PlainCodeBlockProps = ComponentPropsWithoutRef<"code"> & {
 	node?: unknown;
 };
 
-/**
- * Streamdown fenced-code renderer aligned with {@link PlainTable}:
- * hover copy / download, no outer card chrome, no fullscreen.
- */
 export function PlainCodeBlock({
 	children,
 	className,
@@ -133,77 +121,50 @@ export function PlainCodeBlockView({
 	language: string;
 }) {
 	const { t } = useTranslation("aiElements");
-	const lang = (language || "text") as BundledLanguage;
+	const lang = language || "text";
 
-	const filename = useMemo(() => `code.${extensionFor(language)}`, [language]);
-
-	const handleCopy = useCallback(() => {
-		void copyTextToClipboard(code, {
-			successMessage: t("code.copy"),
-		});
-	}, [code, t]);
-
-	const handleDownload = useCallback(() => {
-		downloadText(filename, code);
-	}, [code, filename]);
-
-	const iconButtonClass =
-		"size-7 opacity-70 hover:opacity-100 focus-visible:opacity-100";
+	const [wrap, setWrap] = useState(false);
 	const label = (language || "text").toLowerCase();
-
 	return (
-		<CodeBlock className="group/code my-4 rounded-md bg-background">
-			<CodeBlockHeader className="h-8 justify-between border-b border-border/60 bg-muted/30 px-2.5 pt-0">
+		<CodeBlock className="my-3 overflow-clip bg-background">
+			<CodeBlockHeader className="sticky top-0 z-10 border-b bg-muted py-2">
 				<CodeBlockTitle
-					className="font-mono text-[11px] lowercase leading-none text-muted-foreground"
+					className="font-mono text-xs text-muted-foreground"
 					title={label}
 				>
 					{label}
 				</CodeBlockTitle>
-				<CodeBlockActions
-					className={cn(
-						"my-0 mr-0 gap-0.5",
-						"opacity-0 transition-opacity group-hover/code:opacity-100",
-						"focus-within:opacity-100 pointer-coarse:opacity-100",
-					)}
-				>
-					<TooltipProvider>
-						{[
-							{
-								key: "copy",
-								label: t("code.copy"),
-								Icon: Copy,
-								onClick: handleCopy,
-							},
-							{
-								key: "download",
-								label: t("code.download"),
-								Icon: Download,
-								onClick: handleDownload,
-							},
-						].map(({ key, label: actionLabel, Icon, onClick }) => (
-							<Tooltip key={key}>
-								<TooltipTrigger asChild>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										className={iconButtonClass}
-										aria-label={actionLabel}
-										onClick={onClick}
-									>
-										<Icon className="size-4" />
-									</Button>
-								</TooltipTrigger>
-								<TooltipContent>
-									<p>{actionLabel}</p>
-								</TooltipContent>
-							</Tooltip>
-						))}
-					</TooltipProvider>
+				<CodeBlockActions>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-pressed={wrap}
+						aria-label={t("code.wrap")}
+						title={t("code.wrap")}
+						onClick={() => setWrap(!wrap)}
+					>
+						<WrapText />
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-xs"
+						aria-label={t("code.download")}
+						title={t("code.download")}
+						onClick={() => downloadText(`code.${extensionFor(language)}`, code)}
+					>
+						<Download />
+					</Button>
+					<CodeBlockCopyButton value={code} title={t("code.copy")} />
 				</CodeBlockActions>
 			</CodeBlockHeader>
-			<CodeBlockContent code={code} language={lang} showLineNumbers={false} />
+			<CodeBlockContent
+				code={code}
+				language={lang}
+				wrap={wrap}
+				className="data-wrap:wrap-anywhere"
+			/>
 		</CodeBlock>
 	);
 }

@@ -65,6 +65,7 @@
 		"exitFullscreen": "Exit fullscreen"
 	},
 	"code": {
+		"wrap": "Wrap lines",
 		"copy": "Copy code",
 		"download": "Download code"
 	},

@@ -8,6 +8,14 @@ export type TerminalToolData = {
 	metadata?: Record<string, unknown>;
 };
 
+/** ACP may complete the tool call even when the command exits unsuccessfully. */
+export function toolFailed(
+	tool: ToolUiState,
+	terminal: TerminalToolData | null,
+) {
+	return tool.status === "failed" || Boolean(terminal?.exitCode);
+}
+
 function record(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }

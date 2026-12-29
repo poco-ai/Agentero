@@ -3,7 +3,9 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	CodeBlock,
+	CodeBlockActions,
 	CodeBlockContent,
+	CodeBlockCopyButton,
 	CodeBlockFooter,
 } from "@/components/ui/code-block";
 import {
@@ -16,7 +18,7 @@ import {
 	TraceTitle,
 } from "@/components/ui/trace";
 import type { ToolUiState } from "@/lib/agent/chat-state";
-import type { TerminalToolData } from "@/lib/agent/terminal-tool";
+import { type TerminalToolData, toolFailed } from "@/lib/agent/terminal-tool";
 import { cn } from "@/lib/core/utils";
 
 /** Terminal pattern composed from upstream primitives; ACP remains in business code. */
@@ -34,9 +36,7 @@ export function TerminalTool({
 	compact: boolean;
 }) {
 	const { t } = useTranslation("aiElements");
-	const failed =
-		tool.status === "failed" ||
-		(data.exitCode !== undefined && data.exitCode !== 0);
+	const failed = toolFailed(tool, data);
 	const running = tool.status === "pending" || tool.status === "in_progress";
 	const status = failed ? "error" : running ? "running" : undefined;
 	const receivedOutput = useRef(false);
@@ -58,7 +58,7 @@ export function TerminalTool({
 						<TraceTitle className="font-mono text-xs">
 							{data.command}
 						</TraceTitle>
-						<span className="sr-only">
+						<span className="sr-only" aria-live="polite">
 							{t(
 								failed
 									? "tool.status.error"
@@ -78,6 +78,11 @@ export function TerminalTool({
 						</p>
 					) : null}
 					<CodeBlock size="sm" variant={failed ? "destructive" : "default"}>
+						<CodeBlockActions>
+							<CodeBlockCopyButton
+								value={[data.command, data.output].filter(Boolean).join("\n")}
+							/>
+						</CodeBlockActions>
 						<CodeBlockContent wrap className="max-h-64 data-wrap:wrap-anywhere">
 							<span className="text-foreground">{data.command}</span>
 							{data.output ? (
