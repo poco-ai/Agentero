@@ -1,0 +1,109 @@
+src/i18n/locales/zh-CN/settings.json
+  s_bb3f3e5b0f044f::t_a71ef16b228fbf 1198-1199
+  s_bb3f3e5b0f044f::t_c40a84191ef8dc 1200
+src/components/settings/panes/sync-pane.tsx
+  s_bb3f3e5b0f044f::t_a71ef16b228fbf 7,728,730-746
+src/i18n/locales/en/settings.json
+  s_bb3f3e5b0f044f::t_a71ef16b228fbf 1201-1202
+  s_bb3f3e5b0f044f::t_c40a84191ef8dc 1203
+cli/tests/cli_sync.rs
+  s_bb3f3e5b0f044f::t_f3c9a396cec093 235-238
+  s_bb3f3e5b0f044f::t_814d8eeef96327 451-452
+  s_bb3f3e5b0f044f::t_170ee976422b56 218-220,228,230,239-243,295-299,346-349,386,450,453-454,457,489,610
+docs/content/docs/usage/vault/sync.mdx
+  s_bb3f3e5b0f044f::t_a71ef16b228fbf 26,28-31,40-41,49
+  s_bb3f3e5b0f044f::t_6a62c8fb1ed25c 27
+crates/agentero-core/src/features/sync/local.rs
+  s_bb3f3e5b0f044f::t_d0ee22087bfaf5 29-31
+cli/src/commands/sync.rs
+  s_bb3f3e5b0f044f::t_ff66ba908ce90c 61-62,210,212,253,646
+  s_bb3f3e5b0f044f::t_d1356e7c003028 249,443-444,598
+crates/agentero-core/src/features/sync/webdav.rs
+  s_bb3f3e5b0f044f::t_649628d7475865 8
+  s_bb3f3e5b0f044f::t_d0ee22087bfaf5 7,13-15,489-491,493,495-496
+  s_bb3f3e5b0f044f::t_addb8b07f8908d 448
+  s_bb3f3e5b0f044f::t_024953670c14c4 16,19,421,423,425,438,449,461,465,469,473,497-500,539-542,552,599-604
+crates/agentero-core/src/features/sync/engine.rs
+  s_bb3f3e5b0f044f::t_c7b09f08b8bd0b 2,8,48,72,91-92,102,106,109,111,167,236,416-418,497,508-510,550,552,580,698,712,1242,1244-1245,1293,1317,1334,1780-1787,2239,2254
+  s_bb3f3e5b0f044f::t_649628d7475865 14-15,284,574,1311
+  s_bb3f3e5b0f044f::t_8ce5df055fca6b 245,279,555,558-559,566,571,817,823-829,832,865,874,876-877,880,885,1277-1285,1289,1298,1301-1305
+  s_bb3f3e5b0f044f::t_e7de39b26dd96e 196,198,201-204,211-231,233-234,237-243,248-250,427-428,567-569,722-729,875,878-879
+  s_bb3f3e5b0f044f::t_bf7b267d7cf1c1 283,285,298,300,573,575,579,581,819,863-864,1310,1312,1316,1318
+  s_bb3f3e5b0f044f::t_814d8eeef96327 54-55,93-96,299,313-321,506-507,523-531,594,596,1239,2251
+  s_bb3f3e5b0f044f::t_1e156f8430e974 730-731
+crates/agentero-core/src/features/sync/engine/protocol.rs
+  s_bb3f3e5b0f044f::t_795ef219c56954 73,75-84,89,97-99,109,112-114,121-126,132-136,140-141,148-161,167,174-175,183,189-190,195-196,200,206-212
+  s_bb3f3e5b0f044f::t_c7b09f08b8bd0b 1-24,32-38,45-54,59-60,64-67,74,88,90-96,100-102,108,110-111,115-117,127-131,137-139,181-182,184-188,193-194,201-202,213-271,283,293,314-315
+  s_bb3f3e5b0f044f::t_814d8eeef96327 25-31,39-44,55-58,61-63,68-72,85-87,103-107,118-120,142-147,162-166,168-173,176-180,191-192,197-199,203-205,272-282,284-292,294-313
+src-tauri/src/integration/sync/commands.rs
+  s_bb3f3e5b0f044f::t_ff66ba908ce90c 53,234-238,294
+  s_bb3f3e5b0f044f::t_464b77705e5507 295-296,303,795,807
+crates/agentero-core/src/features/sync/engine/journal.rs
+  s_bb3f3e5b0f044f::t_c7b09f08b8bd0b 53,87
+crates/agentero-core/src/features/sync/s3/mod.rs
+  s_bb3f3e5b0f044f::t_addb8b07f8908d 236-240,242,246,331,380,403-406,408,413-415,427
+  s_bb3f3e5b0f044f::t_649628d7475865 334,339-342
+  s_bb3f3e5b0f044f::t_24d1fb2a4e502b 328-330,343,386-389,407,416,428
+  s_bb3f3e5b0f044f::t_7988d7ddbcc96d 335-337
+  s_bb3f3e5b0f044f::t_bf7b267d7cf1c1 409-412,417-422
+  s_bb3f3e5b0f044f::t_d0ee22087bfaf5 18-20,118,393,397,430,456,462
+  s_bb3f3e5b0f044f::t_1b3fb90e1d337a 243-245,338,423-426
+  s_bb3f3e5b0f044f::t_6eb440fad7883d 429
+crates/agentero-core/src/features/sync/store.rs
+  s_bb3f3e5b0f044f::t_24d1fb2a4e502b 30-31,134-136,138-139,144-148
+  s_bb3f3e5b0f044f::t_795ef219c56954 157-158,160-161,257-258
+  s_bb3f3e5b0f044f::t_addb8b07f8908d 671-684
+  s_bb3f3e5b0f044f::t_814d8eeef96327 85-86,111-113,116-120,122-126,140-142,149-150,152-154
+  s_bb3f3e5b0f044f::t_bf7b267d7cf1c1 151
+  s_bb3f3e5b0f044f::t_d0ee22087bfaf5 63,76-77,80,83-84,87-88,91-92,95-110,114-115,121,127-131,155-156,164,170,260
+  s_bb3f3e5b0f044f::t_e7de39b26dd96e 40-41,48-62
+crates/agentero-core/src/features/sync/mod.rs
+  s_bb3f3e5b0f044f::t_d0ee22087bfaf5 4,13
+crates/agentero-core/src/ops/cli.json
+  s_bb3f3e5b0f044f::t_ff66ba908ce90c 2188,2190,2247,2249
+src/lib/sync/api.ts
+  s_bb3f3e5b0f044f::t_a71ef16b228fbf 83,181
+crates/agentero-core/src/features/sync/engine/recovery.rs
+  s_bb3f3e5b0f044f::t_c7b09f08b8bd0b 120-122
+  s_bb3f3e5b0f044f::t_5897526d317555 123-124
+src/generated/bindings.ts
+  s_bb3f3e5b0f044f::t_d4b333e6206678 9178,9189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "66e931baa985bc98d4c0e202c2a00b995493f821",
+  "prompts": {},
+  "sessions": {
+    "s_bb3f3e5b0f044f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b7d6-26cb-7453-b483-25419594a6d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_170ee976422b56": 4,
+    "t_1b3fb90e1d337a": 2,
+    "t_24d1fb2a4e502b": 2,
+    "t_2e928f93390084": 2,
+    "t_649628d7475865": 2,
+    "t_6a62c8fb1ed25c": 2,
+    "t_795ef219c56954": 4,
+    "t_7988d7ddbcc96d": 2,
+    "t_814d8eeef96327": 4,
+    "t_8ce5df055fca6b": 2,
+    "t_a71ef16b228fbf": 4,
+    "t_addb8b07f8908d": 2,
+    "t_bf7b267d7cf1c1": 2,
+    "t_c40a84191ef8dc": 4,
+    "t_c7b09f08b8bd0b": 4,
+    "t_d0ee22087bfaf5": 4,
+    "t_d1356e7c003028": 4,
+    "t_e7de39b26dd96e": 2,
+    "t_f3c9a396cec093": 4,
+    "t_ff66ba908ce90c": 4
+  }
+}

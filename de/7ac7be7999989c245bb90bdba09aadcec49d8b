@@ -1,0 +1,37 @@
+src/components/dialogs/zotero-sync-dialog.tsx
+  s_3a21d9da865994::t_d16634c93f2f1d 245-249,318-321,328,330-334
+src/i18n/locales/en/sidebar.json
+  s_3a21d9da865994::t_1c92a8aa6f5e77 690,693-695,698-699,705-713,715-719
+crates/agentero-core/src/features/paper/zotero/sync/pull.rs
+  s_3a21d9da865994::t_85f7612414ec5a 124
+src/i18n/locales/zh-CN/sidebar.json
+  s_3a21d9da865994::t_7481b9df2deab6 659-660,663-665,668-669,675-685
+docs/content/docs/usage/import-papers/zotero.mdx
+  s_3a21d9da865994::t_bfe53cfc423488 61,64
+src/components/dialogs/zotero-dialog-shared.tsx
+  s_3a21d9da865994::t_001d69242bc17d 86,93,103-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "de7ac7be7999989c245bb90bdba09aadcec49d8b",
+  "prompts": {},
+  "sessions": {
+    "s_3a21d9da865994": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "3f2753b7-92d2-4c08-9730-f5975627b457",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_001d69242bc17d": 4,
+    "t_1c92a8aa6f5e77": 4,
+    "t_7481b9df2deab6": 4,
+    "t_85f7612414ec5a": 4,
+    "t_bfe53cfc423488": 4,
+    "t_d16634c93f2f1d": 4
+  }
+}

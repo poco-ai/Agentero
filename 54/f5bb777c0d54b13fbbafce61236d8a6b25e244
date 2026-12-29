@@ -1,0 +1,52 @@
+src/components/ui/code-block.tsx
+  s_23779d6dea433d::t_6832214bc7b70c 1,89
+  s_23779d6dea433d::t_62d02df283e8a4 5-8,10,13,17-18,90-99,102-103,106,108-122,129-140,160-161,247
+  s_23779d6dea433d::t_a3885e57c51268 124-126
+  s_23779d6dea433d::t_e4577acb5a167f 100-101,104-105,107,128
+  s_23779d6dea433d::t_32ca38843cca67 123,127
+src/i18n/locales/zh-CN/aiElements.json
+  s_23779d6dea433d::t_62d02df283e8a4 67
+src/components/agent/rendering/terminal-tool.tsx
+  s_23779d6dea433d::t_62d02df283e8a4 6,8,81-85
+  s_23779d6dea433d::t_0b0f599d121027 21,39,61
+test/plain-code-actions.test.ts
+  s_23779d6dea433d::t_a3885e57c51268 41-42
+  s_23779d6dea433d::t_e2282718ca18a1 44,46,48-49
+src/components/agent/rendering/plain-code-block.tsx
+  s_23779d6dea433d::t_19bf1dd557c01b 129-130,166
+  s_23779d6dea433d::t_32ca38843cca67 159
+  s_23779d6dea433d::t_62d02df283e8a4 3,8,16,126,132,137-158,162-165,167
+  s_23779d6dea433d::t_1c723f43df2998 124
+src/components/agent/rendering/code-block.tsx
+  s_23779d6dea433d::t_62d02df283e8a4 7,48,58-74,85-88,100-109
+  s_23779d6dea433d::t_1c723f43df2998 24,55,83
+src/i18n/locales/en/aiElements.json
+  s_23779d6dea433d::t_62d02df283e8a4 68
+src/lib/agent/terminal-tool.ts
+  s_23779d6dea433d::t_0b0f599d121027 11-18
+src/components/shared/highlighter.tsx
+  s_23779d6dea433d::t_b228cad8071057 20,65
+src/i18n/locales/en/agent.json
+  s_23779d6dea433d::t_1ee3191dc51cc3 300
+src/i18n/locales/zh-CN/agent.json
+  s_23779d6dea433d::t_b2fa86a84d7200 300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "54f5bb777c0d54b13fbbafce61236d8a6b25e244",
+  "prompts": {},
+  "sessions": {
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f858120cd999a9": 4
+  }
+}

@@ -1,0 +1,32 @@
+src-tauri/src/features/pdf/export/mod.rs
+  s_31e4ae1aee134f::t_7a5d2f8da37220 63,75-98,103-104,111-114,119-120,168
+  s_31e4ae1aee134f::t_2795b411250db8 99-102,105-110,115-118,170-172
+  s_31e4ae1aee134f::t_538b3eb5d3dbe6 74,169
+src/lib/pdf/system-font-fallback.ts
+  s_31e4ae1aee134f::t_7a5d2f8da37220 9-13,15,123,126-129
+docs/content/docs/usage/help/papers.mdx
+  s_31e4ae1aee134f::t_1aa5cc2671be9b 16-19,22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e97fe41058b3e9ab6b3a18f9821c6a9063c2752a",
+  "prompts": {},
+  "sessions": {
+    "s_31e4ae1aee134f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1fe-ff43-7223-a5db-15b558163784",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15a0ec20460f65": 1,
+    "t_1aa5cc2671be9b": 1,
+    "t_2795b411250db8": 1,
+    "t_7a5d2f8da37220": 1,
+    "t_9f3e9d91caeec7": 1
+  }
+}

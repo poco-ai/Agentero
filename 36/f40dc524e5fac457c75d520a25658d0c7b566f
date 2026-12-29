@@ -1,0 +1,26 @@
+src-tauri/src/integration/word/driver.rs
+  s_31e4ae1aee134f::t_19116e97725e3e 68-70,86
+src-tauri/src/integration/word/win-word.ps1
+  s_31e4ae1aee134f::t_19116e97725e3e 63,123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "36f40dc524e5fac457c75d520a25658d0c7b566f",
+  "prompts": {},
+  "sessions": {
+    "s_31e4ae1aee134f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1fe-ff43-7223-a5db-15b558163784",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_19116e97725e3e": 1,
+    "t_23fb189d2f6c03": 1,
+    "t_d874a42cc012c0": 1
+  }
+}

@@ -1,0 +1,37 @@
+crates/agentero-agent/src/session/pool.rs
+  s_fecd5ddf4dd1fe::t_6de048698d5e46 15,17,19,30,102-104,126,613-617,623,625,842,905
+crates/agentero-agent/src/host.rs
+  s_fecd5ddf4dd1fe::t_8665fbbb7ba8a1 13-15
+crates/agentero-agent/src/acp/updates.rs
+  s_fecd5ddf4dd1fe::t_f08fc66e8a7707 2-5,924,1728-1729
+src/lib/workspace/agent/turn-submit.ts
+  s_fecd5ddf4dd1fe::t_72d33746cf15e1 532
+src/generated/bindings.ts
+  s_fecd5ddf4dd1fe::t_8abdad87dc971a 1779-1782,1785-1788,1804-1807
+crates/agentero-agent/src/session/warm.rs
+  s_fecd5ddf4dd1fe::t_7794b5d6cf5fd7 15,17,21,142,187,219,231,237-238,240,272,339,479-484,489,510
+crates/agentero-agent/src/session/config.rs
+  s_fecd5ddf4dd1fe::t_37607ce08f2717 1-5,9-10,18,21-116,292-294,302,306,326,332-333,339,344,349-353,357,359-363,365-366,376-380,383,387,389,394,409,500
+src/components/agent/hooks/use-agent-config.ts
+  s_fecd5ddf4dd1fe::t_20951d478696a7 2-4,439
+crates/agentero-agent/src/session/run.rs
+  s_fecd5ddf4dd1fe::t_1a76a48e742f94 37,1203,1230,1241,1244-1245,1251,1270,1281,1442-1448,1482-1494,1496-1506,1522-1528,1545-1553,1571-1577,1596-1604,1628-1636,1921,1947-1948,1991,1993-1994,2040
+crates/agentero-agent/src/session/handlers.rs
+  s_fecd5ddf4dd1fe::t_2fae7890fe428d 16-17,19,143,171-175,177,179,185,197-206,229,232-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "2804c663f1bdb5a06748da1cd89259ee6be66e6b",
+  "prompts": {},
+  "sessions": {
+    "s_fecd5ddf4dd1fe": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "56a661d8-40df-4e42-ab13-5aa45c2783a9",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

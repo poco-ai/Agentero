@@ -1,0 +1,54 @@
+src/components/mobile/mobile-app.tsx
+  s_0f3f95c0677af3::t_ff53517e70d4bc 4,31,35,42,192-206,362,390
+src/components/mobile/mobile-gestures.tsx
+  s_0f3f95c0677af3::t_fce539e1fc037c 176-177,182-183,190,193
+src/components/mobile/mobile-agent-history.tsx
+  s_0f3f95c0677af3::t_6cdf40388592d5 136-139
+src/components/mobile/mobile-sidebar.tsx
+  s_0f3f95c0677af3::t_24165b5adc6de0 15,49-59,84-87
+src/components/mobile/hooks/use-android-back-sync.ts
+  s_0f3f95c0677af3::t_46387827d1bf09 1-69
+src/components/mobile/mobile-agent-activity.tsx
+  s_0f3f95c0677af3::t_f2c4c950e473cd 318-324
+src/components/mobile/mobile-reader-page.tsx
+  s_0f3f95c0677af3::t_6fa42338208917 18,23-24,37,58,75-80,104,127,158-166,187,203,404
+src/components/mobile/mobile-reader-notes.tsx
+  s_0f3f95c0677af3::t_212cd20f27a333 21,380,488,492,496,543
+  s_0f3f95c0677af3::t_aa6f5f0f759ec6 494-495
+src/components/mobile/mobile-reader-controls.tsx
+  s_0f3f95c0677af3::t_043b1dbd58a680 29,33,161,173,225-233
+src/components/mobile/mobile-pairing.tsx
+  s_0f3f95c0677af3::t_5b3e21a0db69dd 8,10,93-102,189-191
+  s_1da4c22a6c74e6::t_5c9befd4948796 192
+src/components/mobile/mobile-header-actions.tsx
+  s_0f3f95c0677af3::t_28238e20190f9d 10,20,92-95,98
+src/components/mobile/mobile-inbox.tsx
+  s_0f3f95c0677af3::t_0f4301a1a5ed95 304-310
+src/components/mobile/mobile-sheet.tsx
+  s_0f3f95c0677af3::t_cc93d74a790b7d 7,17
+  s_0f3f95c0677af3::t_8ebc221c0502d9 3,5,13-16,28,36-39,41-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "18166236b237a0da96b8bb6d4f0b0fb9e223b79e",
+  "prompts": {},
+  "sessions": {
+    "s_0f3f95c0677af3": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "f6a3ab4c-8d03-4984-a3b8-2f79994114ba",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_1da4c22a6c74e6": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "8efb93bd-3709-4123-8708-f827ad48f9fc",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}

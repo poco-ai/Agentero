@@ -1,0 +1,46 @@
+src/components/agent/hooks/use-agent-permission-surfaces.ts
+  s_23779d6dea433d::t_d68bbfe27619d2 6-7,9,11,14-16
+  s_23779d6dea433d::t_44cef1e6e2e9ea 17
+src/components/agent/ask-user-question-form.tsx
+  s_23779d6dea433d::t_db1810aa803615 1-2,4-6,8-13,30-31,43,50-51,54-67,77,79-80,85,89,91,94-104,106-126,128-154,156-158,160,162-176,178-279
+src/components/agent/hooks/use-agent-response.ts
+  s_23779d6dea433d::t_d68bbfe27619d2 1-80
+src/components/agent/agent-permission-dialog.tsx
+  s_23779d6dea433d::t_7f6d53aa30fad3 4-5,15-16,24,28-41,43-44,46-54,56-102,104,109-116,118-119,121,124-126,129-139,141-146,148-155,157-169
+  s_23779d6dea433d::t_e51ae62a433905 103,105,127
+  s_06df1d8187dcfd::t_6646cdae4d1292 1,106-108,128
+src/components/agent/agent-ask-user-surface.tsx
+  s_23779d6dea433d::t_36c61c6b51009f 5,90-95,97-110,112-172
+src/i18n/locales/en/agent.json
+  s_23779d6dea433d::t_c6e2bfceb867aa 370-372,407-408
+src/i18n/locales/zh-CN/agent.json
+  s_23779d6dea433d::t_cede206d0b9818 370-372,407-408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "46d5edbfdbf62cd5fdc789c1103bcbabfd3b9442",
+  "prompts": {},
+  "sessions": {
+    "s_06df1d8187dcfd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b2cc-874f-7502-9f4d-03bb7f5f8774",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c75e1c51246c8c": 2,
+    "t_e4ab34e266f21d": 2
+  }
+}

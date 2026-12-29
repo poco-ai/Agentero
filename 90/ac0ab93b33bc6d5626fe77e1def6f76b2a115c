@@ -1,0 +1,94 @@
+crates/agentero-core/src/features/paper/import/recognize/pdf_recognize.rs
+  s_7dd49620b61e77::t_2a0fd3387cb718 1164-1165,1167-1169,1171-1173
+crates/agentero-core/src/features/paper/scholar_api/identifiers/parsers.rs
+  s_7dd49620b61e77::t_59b6ee308b8903 88,194-273
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  s_7dd49620b61e77::t_437e9a9933cad7 615-619,625,631-635,645-646,649-727,729-743,3215
+  s_7dd49620b61e77::t_2108e0806d7dd8 3184-3190,3195-3214
+  s_7dd49620b61e77::t_1b2728e985fa26 3216
+crates/agentero-core/src/features/paper/scholar_api/identifiers/mod.rs
+  s_7dd49620b61e77::t_8d5e360d27a0d8 19-21
+crates/agentero-core/src/features/paper/import/api_mapper.rs
+  s_7dd49620b61e77::t_4294e7a714d065 8,16-21,26-46,408-420,472-476,479-504
+crates/agentero-core/src/features/paper/import/paper_import/mod.rs
+  s_7dd49620b61e77::t_2b638263816d31 16,34-37,39-40,127,146-156,159-160,162-163,165-167,345-371,520-534,538,548-561,564,574-579,587-597,603-611,613,616-623,625-627,1119-1279,1281-1282
+  s_2933650f0d806e::t_7120f37721d6a3 1280
+crates/agentero-core/src/features/paper/identity.rs
+  s_7dd49620b61e77::t_9a86c531aa152e 11,13-22,215-291
+  s_2933650f0d806e::t_809955311284ed 292
+crates/agentero-remote/src/import_bridge.rs
+  s_7dd49620b61e77::t_84808f1580b16a 13-17,78-100,403-407,409-410,539-612
+  s_7dd49620b61e77::t_8716dcba7d6b29 613
+src-tauri/src/integration/connector/import.rs
+  s_7dd49620b61e77::t_d16861cb6b06bb 9-10,94,181,712,791,795,799
+crates/agentero-core/src/features/paper/import/search_router.rs
+  s_7dd49620b61e77::t_d4c9ea5b19a9e9 470-490
+crates/agentero-core/src/features/paper/scholar_api/search.rs
+  s_7dd49620b61e77::t_56c3ea4dd72bd5 617-652
+  s_7dd49620b61e77::t_05e1375f8af8d3 11-13,15,22,426-439,445-448,452-477,615-616,653-654
+  s_2933650f0d806e::t_6bd2734935443c 655
+crates/agentero-core/src/features/paper/scholar_api/scoring.rs
+  s_7dd49620b61e77::t_9401e5830c08ba 29-35,129-170
+  s_7dd49620b61e77::t_d5f344b1bf8472 171
+crates/agentero-core/src/features/paper/import/mod.rs
+  s_7dd49620b61e77::t_d1e55e8f42ae90 35-37,40,1126-1127
+src-tauri/src/features/paper/discovery/coolpapers/page.rs
+  s_7dd49620b61e77::t_01cadb4a75ff29 168
+crates/agentero-core/src/features/paper/zotero/sync/link.rs
+  s_7dd49620b61e77::t_d91ea5d7cce44c 9-11,39,43-63,86,94,104-120,129,185,228-230
+  s_2933650f0d806e::t_7e8d3e07101ce8 231
+crates/agentero-core/src/features/paper/scholar_api/identifiers/resolver.rs
+  s_7dd49620b61e77::t_e61a4b430dfe27 108-109,111,213-214,225
+crates/agentero-core/src/features/paper/zotero/db.rs
+  s_7dd49620b61e77::t_daffd9f214f431 774-780,786,793,800-805,809-810,816-828,835-838,840-841,845-850
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "90ac0ab93b33bc6d5626fe77e1def6f76b2a115c",
+  "prompts": {},
+  "sessions": {
+    "s_2933650f0d806e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b215-0071-7310-86ba-cca7d036ec89",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    },
+    "s_7dd49620b61e77": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "c4aec184-2a67-4128-9642-ff99cc9183a2",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01cadb4a75ff29": 2,
+    "t_05e1375f8af8d3": 2,
+    "t_10ccda124978bd": 2,
+    "t_2108e0806d7dd8": 2,
+    "t_2a0fd3387cb718": 2,
+    "t_2b638263816d31": 2,
+    "t_3aaaa0967991fa": 2,
+    "t_4294e7a714d065": 2,
+    "t_437e9a9933cad7": 2,
+    "t_4ff27de6fbb40c": 1,
+    "t_56c3ea4dd72bd5": 2,
+    "t_59b6ee308b8903": 2,
+    "t_63ef48409e8d04": 1,
+    "t_84808f1580b16a": 2,
+    "t_8d5e360d27a0d8": 2,
+    "t_9401e5830c08ba": 2,
+    "t_9a86c531aa152e": 2,
+    "t_d16861cb6b06bb": 2,
+    "t_d1e55e8f42ae90": 2,
+    "t_d4c9ea5b19a9e9": 2,
+    "t_d91ea5d7cce44c": 2,
+    "t_daffd9f214f431": 2,
+    "t_e61a4b430dfe27": 2,
+    "t_ece9f19a8703a7": 1
+  }
+}

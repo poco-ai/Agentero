@@ -1,0 +1,52 @@
+crates/agentero-core/src/features/evidence/search.rs
+  s_58e3453a367899::t_4dcefed4e0d05a 213-214,216-219,221,227-229,238-264
+  s_58e3453a367899::t_c661d151cd8416 265-267
+crates/agentero-core/src/ops/cli.json
+  s_58e3453a367899::t_7dd183a2225ab8 200
+crates/agentero-core/src/ops/execute/annotations.rs
+  s_58e3453a367899::t_dad4656759b8d3 128-132
+  s_58e3453a367899::t_72dd12236c8fed 108,127,133,158,162,183,221,227,443,456
+crates/agentero-core/src/features/evidence/read.rs
+  s_58e3453a367899::t_fffeab0f1e53af 8-14,18-20,26-39,43-89,126,130-141,452,454,483-542,545-613,615-652,654-657,659-668,671-674,677-678,1081,1297,1304-1330,1333-1339,1346-1347,1350,1352-1361,1398-1399,1446-1448
+crates/agentero-core/src/ops/mcp.json
+  s_58e3453a367899::t_b0fa8bf4fbd54c 160
+crates/agentero-core/src/ops/execute/catalog.rs
+  s_58e3453a367899::t_d558259bd29b0c 327,334,451
+crates/agentero-core/src/features/evidence/mod.rs
+  s_58e3453a367899::t_060e2767d29e3f 10,163-164,177,181-189,214-244,246-288,290-293,302-374
+  s_58e3453a367899::t_039252f0474240 379-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "09c7ab9203cac3bc1dd753ee9e27f82701db31d4",
+  "prompts": {},
+  "sessions": {
+    "s_58e3453a367899": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "d372a88e-eb35-46e4-ad12-c991143348b7",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_060e2767d29e3f": 2,
+    "t_29729e6f7f34e0": 2,
+    "t_2dda6eb989a7d6": 2,
+    "t_45924f34a8363a": 2,
+    "t_4d88e42c45b50a": 2,
+    "t_4dcefed4e0d05a": 2,
+    "t_72dd12236c8fed": 2,
+    "t_7dd183a2225ab8": 2,
+    "t_a8a37420deda86": 2,
+    "t_b0fa8bf4fbd54c": 2,
+    "t_b181ca3534064a": 2,
+    "t_d558259bd29b0c": 2,
+    "t_dad4656759b8d3": 2,
+    "t_ee066d892b7b7a": 2,
+    "t_fb926366ad5110": 2,
+    "t_fffeab0f1e53af": 2
+  }
+}

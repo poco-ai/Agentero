@@ -1,0 +1,22 @@
+crates/agentero-core/src/features/paper/zotero/sync/pull.rs
+  s_31e4ae1aee134f::t_e594960ef2bab3 78-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "38c5e0eaef35452d4006ab7bc281692d8c5b8557",
+  "prompts": {},
+  "sessions": {
+    "s_31e4ae1aee134f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b1fe-ff43-7223-a5db-15b558163784",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e594960ef2bab3": 1
+  }
+}

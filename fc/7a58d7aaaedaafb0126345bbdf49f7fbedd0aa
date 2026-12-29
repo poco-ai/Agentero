@@ -1,0 +1,96 @@
+crates/agentero-core/src/features/paper/date.rs
+  s_fc774744d7fe86::t_ae022f85638618 691-692
+  s_fc774744d7fe86::t_b54aacaf25ba24 1-80,82-522,524-525,527-528,530-548,550-551,553-554,556-690,693-705,707-712,714-724,726-774
+  s_fc774744d7fe86::t_d1b92ebee9f9cc 725
+  s_fc774744d7fe86::t_e075ec58cd7b22 81,523,526,529,549,552,555,706,713
+crates/agentero-core/src/features/paper/mod.rs
+  s_fc774744d7fe86::t_35333d8e49e8ac 9
+crates/agentero-core/src/features/paper/scholar_api/sources/alphaxiv.rs
+  s_fc774744d7fe86::t_1024a795d79a4f 13,109-110
+crates/agentero-core/src/features/paper/scholar_api/sources/semantic_scholar.rs
+  s_fc774744d7fe86::t_fa8513f8cead43 7,173-177
+crates/agentero-core/src/features/paper/import/api_mapper.rs
+  s_fc774744d7fe86::t_af496580a4b1b4 7,24-25,49,62-63,169-175,267-290,292-294,366-367,372-373
+crates/agentero-core/src/features/paper/import/recognize/pdf_recognize.rs
+  s_fc774744d7fe86::t_75075881deea97 20,102-103
+crates/agentero-core/src/features/paper/discovery/pwc.rs
+  s_fc774744d7fe86::t_444c928ac52add 259
+  s_fc774744d7fe86::t_43608e8cba1fae 28
+src/lib/paper/publication-date.ts
+  s_fc774744d7fe86::t_64df5616aa788a 101,209,308-309,324,326-327
+  s_fc774744d7fe86::t_51f96549e8944b 5-9,23-100,102-109,119-208,210-307,310-323,325,328-508,514-523,525,555-556
+  s_fc774744d7fe86::t_5e1241bf9a6950 110-118
+crates/agentero-core/src/features/paper/scholar_api/sources/pubmed.rs
+  s_fc774744d7fe86::t_6f4dc7c4cc73ee 8,155,159-173
+crates/agentero-core/src/features/paper/scholar_api/sources/openalex.rs
+  s_fc774744d7fe86::t_c87c711bf388de 7,392,396-405,513
+crates/agentero-core/src/features/paper/scholar_api/sources/translator.rs
+  s_fc774744d7fe86::t_7271ec36af6f97 8,204
+crates/agentero-core/src/features/paper/import/webpage.rs
+  s_fc774744d7fe86::t_b50a6b0ba59e0c 11,518-524
+crates/agentero-core/src/features/paper/zotero/db.rs
+  s_fc774744d7fe86::t_166725f7b5fcc8 13,215-220
+crates/agentero-core/src/features/paper/export/mod.rs
+  s_fc774744d7fe86::t_61b8fe2422a96b 28,259,261-270,275-279
+crates/agentero-core/src/features/paper/catalog/papers.rs
+  s_fc774744d7fe86::t_c1f2e0f6c3aedd 5,1299,1304
+crates/agentero-core/src/features/paper/scholar_api/sources/crossref.rs
+  s_fc774744d7fe86::t_802eba542a7f64 7,154-160,164-169,179-180,193,294,302-303
+crates/agentero-core/src/features/paper/import/mod.rs
+  s_fc774744d7fe86::t_628651d05d85f8 943-946,948
+crates/agentero-core/src/features/paper/scholar_api/sources/arxiv.rs
+  s_fc774744d7fe86::t_cc2bd1234ed9d2 5,142,154
+crates/agentero-core/src/features/paper/export/citations.rs
+  s_fc774744d7fe86::t_dd7da4a5321d55 15,45,47-48
+crates/agentero-core/src/features/paper/scholar_api/sources/biorxiv.rs
+  s_fc774744d7fe86::t_bc6290dd73a2f5 13,95
+src-tauri/src/integration/word/citation.rs
+  s_fc774744d7fe86::t_2accfd20019cd3 2,66-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "fc7a58d7aaaedaafb0126345bbdf49f7fbedd0aa",
+  "prompts": {},
+  "sessions": {
+    "s_fc774744d7fe86": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "4f3d7655-32c9-4f22-9a7e-ce457e19b3af",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1024a795d79a4f": 2,
+    "t_166725f7b5fcc8": 2,
+    "t_2accfd20019cd3": 2,
+    "t_35333d8e49e8ac": 2,
+    "t_444c928ac52add": 2,
+    "t_51f96549e8944b": 2,
+    "t_5e1241bf9a6950": 2,
+    "t_61b8fe2422a96b": 2,
+    "t_628651d05d85f8": 2,
+    "t_64df5616aa788a": 2,
+    "t_6f4dc7c4cc73ee": 2,
+    "t_7271ec36af6f97": 2,
+    "t_75075881deea97": 2,
+    "t_802eba542a7f64": 2,
+    "t_aba2d39ad61d3a": 2,
+    "t_ae022f85638618": 2,
+    "t_af496580a4b1b4": 2,
+    "t_b50a6b0ba59e0c": 2,
+    "t_b54aacaf25ba24": 2,
+    "t_bc6290dd73a2f5": 2,
+    "t_befda4180d5137": 2,
+    "t_bfdb5aa89b60ab": 2,
+    "t_c1f2e0f6c3aedd": 2,
+    "t_c87c711bf388de": 2,
+    "t_cc2bd1234ed9d2": 2,
+    "t_cc5b966b48fb6d": 2,
+    "t_d1b92ebee9f9cc": 2,
+    "t_dd7da4a5321d55": 2,
+    "t_fa8513f8cead43": 2
+  }
+}

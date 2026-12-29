@@ -1,0 +1,22 @@
+src-tauri/src/integration/remote/commands.rs
+  s_ee32dc3e1ec082::t_ac6c96fd2e9b06 442
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "cffa88dd9ac81c080a76263a2b2adb962d495e31",
+  "prompts": {},
+  "sessions": {
+    "s_ee32dc3e1ec082": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "3328173e-6bc6-47ad-b988-a9da6c32e59c",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ac6c96fd2e9b06": 2
+  }
+}
