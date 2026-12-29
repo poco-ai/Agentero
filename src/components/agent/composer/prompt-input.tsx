@@ -77,7 +77,10 @@ const convertBlobUrlToDataUrl = async (url: string): Promise<string | null> => {
 
 export interface AttachmentsContext {
 	files: (FileUIPart & { id: string })[];
-	add: (files: File[] | FileList) => void;
+	add: (
+		files: File[] | FileList,
+		preferredIds?: readonly (string | undefined)[],
+	) => void;
 	remove: (id: string) => void;
 	clear: () => void;
 	openFileDialog: () => void;
@@ -107,7 +110,7 @@ export const usePromptInputAttachments = () => {
 
 export interface PromptInputMessage {
 	text: string;
-	files: FileUIPart[];
+	files: (FileUIPart & { id?: string })[];
 }
 
 export type PromptInputProps = Omit<
@@ -129,6 +132,11 @@ export type PromptInputProps = Omit<
 	 * When false, file paste / drop / open dialog are disabled. Default true.
 	 */
 	attachmentsEnabled?: boolean;
+	/**
+	 * Optional ordered subset of attachment IDs to include on submit (and clear
+	 * afterwards). Preserves attachments belonging to other sessions' drafts.
+	 */
+	submitFileIds?: readonly string[];
 	/** Class applied to the inner InputGroup. */
 	inputGroupClassName?: string;
 	onError?: (err: {
@@ -150,6 +158,7 @@ export const PromptInput = ({
 	maxFiles,
 	maxFileSize,
 	attachmentsEnabled = true,
+	submitFileIds,
 	inputGroupClassName,
 	onError,
 	onSubmit,
@@ -183,10 +192,16 @@ export const PromptInput = ({
 	);
 
 	const add = useCallback(
-		(fileList: File[] | FileList) => {
+		(
+			fileList: File[] | FileList,
+			preferredIds?: readonly (string | undefined)[],
+		) => {
 			if (!attachmentsEnabled) return;
-			const incoming = [...fileList];
-			const accepted = incoming.filter((f) => matchesAccept(f));
+			const incoming = [...fileList].map((file, index) => ({
+				file,
+				preferredId: preferredIds?.[index]?.trim() || undefined,
+			}));
+			const accepted = incoming.filter(({ file }) => matchesAccept(file));
 			if (incoming.length && accepted.length === 0) {
 				onError?.({
 					code: "accept",
@@ -196,7 +211,7 @@ export const PromptInput = ({
 			}
 			const withinSize = (f: File) =>
 				maxFileSize ? f.size <= maxFileSize : true;
-			const sized = accepted.filter(withinSize);
+			const sized = accepted.filter(({ file }) => withinSize(file));
 			if (accepted.length > 0 && sized.length === 0) {
 				onError?.({
 					code: "max_file_size",
@@ -218,11 +233,15 @@ export const PromptInput = ({
 						message: t("promptInput.error.maxFiles"),
 					});
 				}
+				const usedIds = new Set(prev.map((item) => item.id));
 				const next: (FileUIPart & { id: string })[] = [];
-				for (const file of capped) {
+				for (const { file, preferredId } of capped) {
+					const id =
+						preferredId && !usedIds.has(preferredId) ? preferredId : nanoid();
+					usedIds.add(id);
 					next.push({
 						filename: file.name,
-						id: nanoid(),
+						id,
 						mediaType: file.type,
 						type: "file",
 						url: URL.createObjectURL(file),
@@ -381,41 +400,67 @@ export const PromptInput = ({
 			// where user input during async blob conversion would be lost
 			form.reset();
 
+			const selectedItems = submitFileIds
+				? submitFileIds
+						.map((id) => items.find((item) => item.id === id))
+						.filter((item): item is FileUIPart & { id: string } =>
+							Boolean(item),
+						)
+				: items;
+
 			try {
 				// Convert blob URLs to data URLs asynchronously
-				const convertedFiles: FileUIPart[] = await Promise.all(
-					items.map(async ({ id: _id, ...item }) => {
-						if (item.url?.startsWith("blob:")) {
-							const dataUrl = await convertBlobUrlToDataUrl(item.url);
-							// If conversion failed, keep the original blob URL
-							return {
-								...item,
-								url: dataUrl ?? item.url,
-							};
-						}
-						return item;
-					}),
-				);
+				const convertedFiles: (FileUIPart & { id: string })[] =
+					await Promise.all(
+						selectedItems.map(async (item) => {
+							if (item.url?.startsWith("blob:")) {
+								const dataUrl = await convertBlobUrlToDataUrl(item.url);
+								// If conversion failed, keep the original blob URL
+								return {
+									...item,
+									url: dataUrl ?? item.url,
+								};
+							}
+							return item;
+						}),
+					);
 
 				const result = onSubmit({ files: convertedFiles, text }, event);
+
+				const clearSubmitted = () => {
+					if (!submitFileIds) {
+						clearAttachments();
+						return;
+					}
+					const submittedIds = new Set(selectedItems.map((item) => item.id));
+					if (submittedIds.size === 0) return;
+					setItems((prev) => {
+						for (const file of prev) {
+							if (submittedIds.has(file.id) && file.url) {
+								URL.revokeObjectURL(file.url);
+							}
+						}
+						return prev.filter((file) => !submittedIds.has(file.id));
+					});
+				};
 
 				// Handle both sync and async onSubmit
 				if (result instanceof Promise) {
 					try {
 						await result;
-						clearAttachments();
+						clearSubmitted();
 					} catch {
 						// Don't clear on error - user may want to retry
 					}
 				} else {
 					// Sync function completed without throwing, clear inputs
-					clearAttachments();
+					clearSubmitted();
 				}
 			} catch {
 				// Don't clear on error - user may want to retry
 			}
 		},
-		[items, onSubmit, clearAttachments],
+		[items, onSubmit, clearAttachments, submitFileIds],
 	);
 
 	// Provide LocalAttachmentsContext so children get validated add function

@@ -2,7 +2,7 @@
  * Composer pieces that read the `usePromptInputAttachments` context — they must
  * stay rendered inside the `PromptInput` provider subtree.
  */
-import { ImageIcon, SendHorizontal, X } from "lucide-react";
+import { SendHorizontal } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -11,13 +11,6 @@ import {
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
 import {
-	Attachment,
-	AttachmentContent,
-	AttachmentMedia,
-	AttachmentTitle,
-	AttachmentTrigger,
-} from "@/components/ui/attachment";
-import {
 	COMPOSER_IMAGE_MAX_BYTES,
 	COMPOSER_IMAGE_MAX_FILES,
 	pickComposerImageFiles,
@@ -25,71 +18,6 @@ import {
 import { canSteerComposerText } from "@/lib/agent/steering";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
-
-/** Pending image attachment chips (inside PromptInput attachment context). */
-export function ComposerImageAttachments({
-	compact = false,
-}: {
-	compact?: boolean;
-}) {
-	const { t } = useTranslation("agent");
-	const attachments = usePromptInputAttachments();
-	if (attachments.files.length === 0) return null;
-	return (
-		<div
-			className={cn(
-				"mb-2 flex flex-wrap gap-1.5",
-				compact &&
-					"mb-0 max-w-[30%] shrink-0 flex-nowrap gap-1 overflow-hidden",
-			)}
-		>
-			{attachments.files.map((file) => {
-				const label = file.filename?.trim() || t("composer.attachedImage");
-				const thumb = file.url || null;
-				return (
-					<Attachment
-						key={file.id}
-						size="xs"
-						className={cn(
-							"inline-flex items-center border bg-muted/20 text-foreground text-xs transition-colors hover:bg-muted",
-							compact
-								? "size-7 min-w-0 shrink-0 justify-center rounded-full p-0"
-								: "h-8 max-w-full gap-1.5 rounded-full px-1.5 pr-2",
-						)}
-						title={t("composer.removeAttachedImage")}
-					>
-						<AttachmentTrigger
-							aria-label={t("composer.removeAttachedImage")}
-							onClick={() => attachments.remove(file.id)}
-						/>
-						<AttachmentMedia variant="image" className="size-5!">
-							{thumb ? (
-								<img
-									src={thumb}
-									alt=""
-									className={cn(
-										"shrink-0 object-cover",
-										compact ? "size-5 rounded-full" : "size-5 rounded",
-									)}
-								/>
-							) : (
-								<ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />
-							)}
-						</AttachmentMedia>
-						{compact ? null : (
-							<>
-								<AttachmentContent className="max-w-[10rem]">
-									<AttachmentTitle title={label}>{label}</AttachmentTitle>
-								</AttachmentContent>
-								<X className="size-3 shrink-0 text-muted-foreground" />
-							</>
-						)}
-					</Attachment>
-				);
-			})}
-		</div>
-	);
-}
 
 /** Shared by the "+" menu image row; must run inside the PromptInput subtree. */
 export function useComposerImageAttach(disabled?: boolean) {
@@ -152,6 +80,7 @@ export function useComposerImageAttach(disabled?: boolean) {
 export function ComposerSubmitControl({
 	showStopWhileQueuing,
 	canSubmitBase,
+	activeImageIds,
 	switching,
 	submitting,
 	activeTabIsRunning,
@@ -161,6 +90,7 @@ export function ComposerSubmitControl({
 }: {
 	showStopWhileQueuing?: boolean;
 	canSubmitBase: boolean;
+	activeImageIds?: readonly string[];
 	switching: boolean;
 	submitting: boolean;
 	activeTabIsRunning: boolean;
@@ -169,7 +99,10 @@ export function ComposerSubmitControl({
 	onCancelRun: () => void;
 }) {
 	const attachments = usePromptInputAttachments();
-	const canSubmit = canSubmitBase || attachments.files.length > 0;
+	const hasActiveImages = activeImageIds
+		? attachments.files.some((file) => activeImageIds.includes(file.id))
+		: attachments.files.length > 0;
+	const canSubmit = canSubmitBase || hasActiveImages;
 	// Streaming + empty composer → stop; with text/images/drafts → queue follow-up.
 	const stop = activeTabIsRunning && !canSubmit;
 	const idleEmpty = !stop && !canSubmit;
@@ -216,6 +149,7 @@ export function ComposerSubmitControl({
 export function ComposerSteerControl({
 	canSteerRun,
 	composerText,
+	activeImageIds,
 	hasMentionedPaths,
 	hasSelectedSkills,
 	hasVisualDrafts,
@@ -225,6 +159,7 @@ export function ComposerSteerControl({
 }: {
 	canSteerRun: boolean;
 	composerText: string;
+	activeImageIds?: readonly string[];
 	hasMentionedPaths: boolean;
 	hasSelectedSkills: boolean;
 	hasVisualDrafts: boolean;
@@ -234,13 +169,16 @@ export function ComposerSteerControl({
 }) {
 	const { t } = useTranslation("agent");
 	const attachments = usePromptInputAttachments();
+	const hasAttachments = activeImageIds
+		? attachments.files.some((file) => activeImageIds.includes(file.id))
+		: attachments.files.length > 0;
 	if (
 		!canSteerRun ||
 		!canSteerComposerText(composerText, {
 			hasMentionedPaths,
 			hasSelectedSkills,
 			hasVisualDrafts,
-			hasAttachments: attachments.files.length > 0,
+			hasAttachments,
 			isAcpCommand,
 		})
 	) {
