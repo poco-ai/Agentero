@@ -97,7 +97,7 @@ export type UseAgentPanelArgs = Pick<
 };
 
 /**
- * Keep in-flight background sessions (and any sessions already belonging to
+ * Keep running or queued sessions (and any sessions already belonging to
  * the target agent) when switching the active harness.
  */
 export function retainSessionsAcrossAgentSwitch(
@@ -105,7 +105,10 @@ export function retainSessionsAcrossAgentSwitch(
 	nextAgentId: string,
 ): AgentSessionRecord[] {
 	return sessions.filter(
-		(item) => item.status === "running" || item.agentId === nextAgentId,
+		(item) =>
+			item.status === "running" ||
+			item.queuedPrompts?.length ||
+			item.agentId === nextAgentId,
 	);
 }
 
@@ -186,7 +189,6 @@ export function useAgentPanel({
 	const setSessionHistory = useAgentSessionStore((s) => s.setSessions);
 	const activeTabId = useAgentSessionStore((s) => s.activeTabId);
 	const hydratingSessionId = useAgentSessionStore((s) => s.hydratingSessionId);
-	const setActiveTabId = useAgentSessionStore((s) => s.setActiveTabId);
 	const startDraft = useAgentSessionStore((s) => s.startDraft);
 	const setHydratingSessionId = useAgentSessionStore(
 		(s) => s.setHydratingSessionId,
@@ -198,7 +200,9 @@ export function useAgentPanel({
 	const [selectedAgentId, setSelectedAgentId] = useState<string | null>(
 		initialAgentId,
 	);
-	const [switching, setSwitching] = useState(false);
+	const [switchingAgent, setSwitching] = useState(false);
+	const handingOff = useAgentSessionStore((s) => s.handingOff);
+	const switching = switchingAgent || handingOff;
 	const [submitting, setSubmitting] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -419,8 +423,8 @@ export function useAgentPanel({
 		messageQueue,
 		removeQueuedMessage,
 		updateQueuedMessage,
-		clearMessageQueue,
-		replaceMessageQueue,
+		retryQueuedMessage,
+		setEditingQueuedId,
 		cancelCurrentRun,
 		canSteerCurrentRun,
 		steering,
@@ -533,7 +537,7 @@ export function useAgentPanel({
 		resetSessionContext();
 		submissionGenRef.current += 1;
 		setSubmittingFlag(false);
-		setLines([]);
+		startDraft();
 		setSessionHistory([]);
 		setUsage(null);
 		setUsageBySession({});
@@ -541,18 +545,12 @@ export function useAgentPanel({
 		setComposerMenuDismissed(false);
 		setMentionActiveIndex(0);
 		setSkillActiveIndex(0);
-		setActiveTabId("draft");
-		setHydratingSessionId(null);
 		activeTabRef.current = "draft";
 		activeConversationRef.current = null;
-		clearMessageQueue();
 	}, [
 		vaultPath,
-		clearMessageQueue,
-		setLines,
+		startDraft,
 		setSessionHistory,
-		setActiveTabId,
-		setHydratingSessionId,
 		resetSessionContext,
 		setUsage,
 		setUsageBySession,
@@ -566,16 +564,14 @@ export function useAgentPanel({
 		sessionHistoryRef.current,
 	]);
 
-	// Publish unsent composer / queue / asks so a popout snapshot can copy them.
+	// Publish unsent composer / asks so a popout snapshot can copy them.
 	// localStorage is per webview, so the payload is the copy the feature window gets.
 	const handoffLiveRef = useRef({
-		queue: messageQueue,
 		elicitationRequest,
 		askUserRequest,
 		selectedAgentId,
 	});
 	handoffLiveRef.current = {
-		queue: messageQueue,
 		elicitationRequest,
 		askUserRequest,
 		selectedAgentId,
@@ -584,7 +580,6 @@ export function useAgentPanel({
 		if (!isRailScope) return;
 		return registerAgentHandoffReaders({
 			composer: snapshotComposer,
-			queue: () => handoffLiveRef.current.queue,
 			elicitationRequest: () => handoffLiveRef.current.elicitationRequest,
 			askUserRequest: () => handoffLiveRef.current.askUserRequest,
 			selectedAgentId: () => handoffLiveRef.current.selectedAgentId,
@@ -669,9 +664,10 @@ export function useAgentPanel({
 				excludedFilePath: handoff.excludedFilePath,
 			},
 		);
-		replaceMessageQueue(handoff.queue);
+
 		activeTabRef.current = tabId;
-		activeConversationRef.current = tabId === "draft" ? null : tabId;
+		activeConversationRef.current =
+			tabId === "draft" ? null : handoff.providerSessionId;
 		knownSessionIdsRef.current = new Set(
 			sessionStore.getState().sessions.map((session) => session.id),
 		);
@@ -701,7 +697,6 @@ export function useAgentPanel({
 		handoff,
 		isRailScope,
 		knownSessionIdsRef,
-		replaceMessageQueue,
 		restoreComposerSession,
 		selectedAgentIdRef,
 		sessionStore,
@@ -772,13 +767,10 @@ export function useAgentPanel({
 				resetSessionContext({ preserveSessionIds: runningIds });
 				activateComposerSession("draft");
 				activeTabRef.current = "draft";
-				setActiveTabId("draft");
-				setHydratingSessionId(null);
-				setLines([]);
+				startDraft();
 				setSessionHistory((prev) =>
 					retainSessionsAcrossAgentSwitch(prev, agentId),
 				);
-				clearMessageQueue();
 			}
 			setSelectedAgentId(agentId);
 			await refresh({ forceCatalog: true });
@@ -797,7 +789,6 @@ export function useAgentPanel({
 		resetComposerSession("draft");
 		activeTabRef.current = "draft";
 		activeConversationRef.current = null;
-		clearMessageQueue();
 	};
 
 	const {
@@ -819,7 +810,6 @@ export function useAgentPanel({
 		activateComposerSession,
 		setHistoryOpen,
 		historyOpen,
-		clearMessageQueue,
 		importHistory: !suppressHistoryImport,
 		agentListenersReady,
 		onOpenHistoryError,
@@ -877,6 +867,8 @@ export function useAgentPanel({
 		messageQueue,
 		removeQueuedMessage,
 		updateQueuedMessage,
+		retryQueuedMessage,
+		setEditingQueuedId,
 		// History
 		historyOpen,
 		setHistoryOpen,

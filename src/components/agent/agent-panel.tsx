@@ -277,6 +277,8 @@ export const AgentPanel = memo(function AgentPanel({
 		messageQueue,
 		removeQueuedMessage,
 		updateQueuedMessage,
+		retryQueuedMessage,
+		setEditingQueuedId,
 		historyOpen,
 		setHistoryOpen,
 		newConversation,
@@ -927,6 +929,8 @@ export const AgentPanel = memo(function AgentPanel({
 									messageQueue={messageQueue}
 									onRemoveQueuedMessage={removeQueuedMessage}
 									onUpdateQueuedMessage={updateQueuedMessage}
+									onRetryQueuedMessage={retryQueuedMessage}
+									onQueueEditChange={setEditingQueuedId}
 									currentFilePath={currentFilePath}
 									contextFile={contextFile}
 									onIncludeFileChange={setIncludeSelectedFile}

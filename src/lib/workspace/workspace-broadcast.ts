@@ -9,11 +9,12 @@
  */
 
 import { commands } from "@/generated/bindings";
-import type {
-	AgentHandoffQueuedPrompt,
-	AgentSessionRecord,
+import {
+	type AgentSessionRecord,
+	agentSessionStore,
+	getAgentSessionState,
+	getMessageQueue,
 } from "@/lib/agent/agent-session-store";
-import { getAgentSessionState } from "@/lib/agent/agent-session-store";
 import type {
 	AskUserRequest,
 	ElicitationRequest,
@@ -31,7 +32,10 @@ import {
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
 import { matchesVault } from "@/lib/core/path";
 import { lifecycle } from "@/lib/lifecycle";
-import { createDisposableScope } from "@/lib/lifecycle/scope";
+import {
+	createDisposableScope,
+	type DisposableScope,
+} from "@/lib/lifecycle/scope";
 import { callCommand } from "@/lib/platform/ipc";
 import { currentWindowLabel } from "@/lib/platform/window-label";
 import {
@@ -64,7 +68,6 @@ export type {
 type AgentHandoffReaders = {
 	composer: () => AgentComposerState;
 	images: () => Promise<PromptImage[]>;
-	queue: () => AgentHandoffQueuedPrompt[];
 	elicitationRequest: () => ElicitationRequest | null;
 	askUserRequest: () => AskUserRequest | null;
 	selectedAgentId: () => string | null;
@@ -187,7 +190,12 @@ async function captureAgentSessionHandoffSnapshot(
 	// state must never fall back to an older value from storage.
 	const composer =
 		handoffReaders.composer?.() ?? readComposerFallback(agentId, activeTabId);
-	const queue = handoffReaders.queue?.() ?? [];
+	// Keep the active queue in the existing wire field. Don't serialize its
+	// attachments again on both copies of the active session.
+	const queue = getMessageQueue(state);
+	const active = session?.queuedPrompts
+		? { ...session, queuedPrompts: undefined }
+		: session;
 	const elicitationRequest = handoffReaders.elicitationRequest?.() ?? null;
 	const askUserRequest = handoffReaders.askUserRequest?.() ?? null;
 	const permissionRequest = state.permissionRequest;
@@ -202,9 +210,12 @@ async function captureAgentSessionHandoffSnapshot(
 		providerSessionId: session?.providerSessionId ?? null,
 		localSessionId: activeTabId,
 		agentId,
-		session,
+		session: active,
 		running,
-		sessions: state.sessions,
+		sessions:
+			active && active !== session
+				? state.sessions.map((row) => (row === session ? active : row))
+				: state.sessions,
 		activeTabId,
 		draftLines: state.draftLines,
 		composerText: composer?.text ?? "",
@@ -223,6 +234,47 @@ async function captureAgentSessionHandoffSnapshot(
 		elicitationRequest,
 		askUserRequest,
 	});
+}
+
+/** Don't copy a claimed prompt while the host is deciding whether to accept it. */
+async function pauseQueueForHandoff(scope: DisposableScope) {
+	agentSessionStore.setState({ handingOff: true });
+	scope.onDispose(() => agentSessionStore.setState({ handingOff: false }));
+	const dispatching = () => {
+		const state = getAgentSessionState();
+		return (
+			state.draftQueue[0]?.delivery === "sending" ||
+			state.sessions.some(
+				(row) => row.queuedPrompts?.[0]?.delivery === "sending",
+			)
+		);
+	};
+	if (!dispatching()) return;
+	await new Promise<void>((resolve) => {
+		const off = agentSessionStore.subscribe(() => {
+			if (!dispatching()) resolve();
+		});
+		scope.onDispose(() => {
+			off();
+			resolve();
+		});
+	});
+}
+
+/** Release only the captured follow-ups after the host confirms the transfer. */
+function releaseHandedOffQueues(snapshot: AgentSessionHandoffSnapshot) {
+	const state = getAgentSessionState();
+	const release = (id: string, queue: AgentSessionHandoffSnapshot["queue"]) => {
+		if (!queue.length) return;
+		const transferred = new Set(queue.map((item) => item.id));
+		state.updateQueue(id, (live) =>
+			live.filter((item) => !transferred.has(item.id)),
+		);
+	};
+	release(snapshot.activeTabId, snapshot.queue);
+	for (const row of snapshot.sessions) {
+		if (row.queuedPrompts) release(row.id, row.queuedPrompts);
+	}
 }
 
 /** The source stays mounted until the matching target has attached its
@@ -268,6 +320,8 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 		});
 		phase = step.phase;
 		if (step.effect === "send-snapshot" && message.kind === "ready") {
+			await pauseQueueForHandoff(scope);
+			if (!scope.isActive()) return;
 			snapshot = await captureAgentSessionHandoffSnapshot(
 				targetLabel,
 				message.targetInstance,
@@ -294,6 +348,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 			(await callCommand(() =>
 				commands.agentRebindEventWindow(sourceLabel, targetLabel, running),
 			));
+		if (scope.isActive() && rebound) releaseHandedOffQueues(snapshot);
 		if (scope.isActive()) finish(rebound);
 		stop();
 	};

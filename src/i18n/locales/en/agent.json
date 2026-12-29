@@ -151,6 +151,9 @@
 	"composer": {
 		"placeholder": "Ask, @ sources, / commands",
 		"queueLabel": "Queued",
+		"queueSending": "Sending",
+		"queuePaused": "Unsent",
+		"queueRetry": "Retry queued message",
 		"queueToggle": "Toggle queued messages",
 		"queueEdit": "Edit queued message",
 		"queueSave": "Save",

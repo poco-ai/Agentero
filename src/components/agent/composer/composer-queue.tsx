@@ -3,6 +3,7 @@ import {
 	ImageIcon,
 	ListOrdered,
 	Pencil,
+	RotateCw,
 	SendHorizontal,
 	Trash2,
 	X,
@@ -12,6 +13,7 @@ import {
 	useCallback,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -35,6 +37,7 @@ import {
 	ItemMedia,
 } from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	TraceCollapsible,
 	TraceCollapsibleTrigger,
@@ -65,6 +68,8 @@ export function ComposerQueue({
 	messageQueue,
 	onRemoveQueuedMessage,
 	onUpdateQueuedMessage,
+	onRetryQueuedMessage,
+	onQueueEditChange,
 	canSteer,
 	steering,
 	onSteerQueued,
@@ -79,6 +84,8 @@ export function ComposerQueue({
 	messageQueue: QueuedPrompt[];
 	onRemoveQueuedMessage: (id: string) => void;
 	onUpdateQueuedMessage?: (id: string, text: string) => void;
+	onRetryQueuedMessage?: (id: string) => void;
+	onQueueEditChange?: (id: string | null) => void;
 	canSteer?: boolean;
 	steering?: boolean;
 	onSteerQueued?: (id: string) => void;
@@ -130,9 +137,23 @@ export function ComposerQueue({
 			setEdit(null);
 	}, [edit?.id, messageQueue]);
 
+	// Hold a turn while its text is being edited, even if the previous run
+	// completes. Saving or cancelling the edit releases it.
+	useLayoutEffect(() => {
+		if (!edit?.id || !onQueueEditChange) return;
+		onQueueEditChange(edit.id);
+		return () => onQueueEditChange(null);
+	}, [edit?.id, onQueueEditChange]);
+
+	useEffect(() => {
+		if (messageQueue[0]?.delivery === "failed") setExpanded(true);
+	}, [messageQueue]);
+
 	if (!messageQueue.length) return null;
 
 	const single = messageQueue.length === 1;
+	const paused = messageQueue[0]?.delivery === "failed";
+	const queueLabel = t(paused ? "composer.queuePaused" : "composer.queueLabel");
 	const labels = {
 		labelForPath: labelForPath ?? mentionChipLabel,
 		skillLabel,
@@ -211,8 +232,11 @@ export function ComposerQueue({
 				>
 					{single && !editing && (
 						<ItemMedia>
-							<Badge shape="chip" variant="secondary">
-								{t("composer.queueLabel")}
+							<Badge
+								shape="chip"
+								variant={paused ? "destructive" : "secondary"}
+							>
+								{queueLabel}
 							</Badge>
 						</ItemMedia>
 					)}
@@ -276,7 +300,12 @@ export function ComposerQueue({
 						</Badge>
 					)}
 					<ItemActions className="shrink-0 gap-0.5 text-muted-foreground pointer-coarse:[&>button]:size-11">
-						{editing ? (
+						{item.delivery === "sending" ? (
+							<Spinner
+								aria-label={t("composer.queueSending")}
+								className="m-1 size-3.5"
+							/>
+						) : editing ? (
 							<>
 								<PromptInputButton
 									size="icon-xs"
@@ -299,6 +328,16 @@ export function ComposerQueue({
 							</>
 						) : (
 							<>
+								{item.delivery === "failed" && onRetryQueuedMessage && (
+									<PromptInputButton
+										size="icon-xs"
+										aria-label={t("composer.queueRetry")}
+										tooltip={t("composer.queueRetry")}
+										onClick={() => onRetryQueuedMessage(item.id)}
+									>
+										<RotateCw className="size-3.5" />
+									</PromptInputButton>
+								)}
 								{steerable && (
 									<PromptInputButton
 										size="icon-xs"
@@ -365,7 +404,7 @@ export function ComposerQueue({
 							<ListOrdered className="size-3.5" />
 						</TraceIcon>
 						<TraceTitle className="[@media(max-height:460px)]:group-aria-expanded/trace-collapsible-trigger:sr-only">
-							{t("composer.queueLabel")}
+							{queueLabel}
 						</TraceTitle>
 						<Badge
 							id={countId}
@@ -381,7 +420,7 @@ export function ComposerQueue({
 			<CollapsibleContent className="min-w-0 grow">
 				<ScrollArea className="[&_[data-slot=scroll-area-viewport]]:overscroll-contain [&_[data-slot=scroll-area-viewport]>div]:block!">
 					<ol
-						aria-label={t("composer.queueLabel")}
+						aria-label={queueLabel}
 						className={cn(
 							"max-h-[clamp(2.5rem,18dvh,9rem)] [@media(max-height:460px)]:max-h-[2.125rem] pointer-coarse:min-h-[3.125rem]",
 							compact && "max-h-[clamp(2.5rem,12dvh,7rem)]",

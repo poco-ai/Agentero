@@ -151,6 +151,9 @@
 	"composer": {
 		"placeholder": "输入问题，@ 引用材料，/ 使用命令",
 		"queueLabel": "等待发送",
+		"queueSending": "正在发送",
+		"queuePaused": "未发送",
+		"queueRetry": "重试发送队列消息",
 		"queueToggle": "展开或收起队列",
 		"queueEdit": "编辑队列消息",
 		"queueSave": "保存",

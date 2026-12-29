@@ -33,6 +33,7 @@ import {
 	SessionDeleteDialog,
 	SessionRenameDialog,
 } from "@/components/agent/session-dialogs";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import {
@@ -98,6 +99,16 @@ function isHistoryDialog(target: EventTarget | null): boolean {
 const ACTIVITY = ["pending", "running", "failed"] as const;
 export type SessionActivity = (typeof ACTIVITY)[number];
 export type HistoryFilter = SessionActivity | "all";
+
+export function sessionActivity(
+	status: AgentSessionRecord["status"] | null,
+	needsApproval: boolean,
+	queueFailed = false,
+): SessionActivity | null {
+	if (needsApproval) return "pending";
+	if (queueFailed) return "failed";
+	return status === "running" || status === "failed" ? status : null;
+}
 
 const MARKERS = {
 	pending: [ShieldQuestion, "text-warning-ink"],
@@ -313,11 +324,11 @@ function historyRowLabel(
  * so the popover list skips those re-renders; create/delete/rename/status and
  * label-fallback changes still produce a new string.
  */
-function sessionListFingerprint(sessions: ChatSessionHistoryItem[]): string {
+function sessionListFingerprint(sessions: AgentSessionRecord[]): string {
 	return sessions
 		.map(
 			(item) =>
-				`${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${item.updatedAt ?? ""}\t${firstUserLineText(item)}`,
+				`${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.queuedPrompts?.length ?? 0}\t${item.queuedPrompts?.[0]?.delivery ?? ""}\t${item.startedAt}\t${item.updatedAt ?? ""}\t${firstUserLineText(item)}`,
 		)
 		.join("\n");
 }
@@ -354,7 +365,7 @@ export function HistorySessionList({
 	onOpen,
 	onDelete,
 }: {
-	sessionHistory: ChatSessionHistoryItem[];
+	sessionHistory: AgentSessionRecord[];
 	activeTabId: string;
 	submitting: boolean;
 	onOpen: (item: ChatSessionHistoryItem) => void;
@@ -380,19 +391,19 @@ export function HistorySessionList({
 	const rows = useMemo(
 		() =>
 			sessionHistory.map((item) => {
-				const status: SessionActivity | null =
-					permissionId === item.id
-						? "pending"
-						: item.status === "running" || item.status === "failed"
-							? item.status
-							: null;
+				const queueFailed = item.queuedPrompts?.[0]?.delivery === "failed";
+				const status = sessionActivity(
+					item.status,
+					permissionId === item.id,
+					queueFailed,
+				);
 				const label = historyRowLabel(item, untitled);
 				const date = item.updatedAt || item.startedAt;
 				const timestamp =
 					/^\d{4}-\d\d-\d\dT/.test(date) && Number.isFinite(Date.parse(date))
 						? formatLocaleTimestamp(date, i18n.language)
 						: item.startedAt;
-				return { item, status, label, timestamp };
+				return { item, status, label, timestamp, queueFailed };
 			}),
 		[sessionHistory, untitled, permissionId, i18n.language],
 	);
@@ -440,7 +451,7 @@ export function HistorySessionList({
 					</Empty>
 				)}
 				<ItemGroup className="gap-0.5 has-data-[size=xs]:gap-0.5">
-					{visible.map(({ item, label, status, timestamp }) => {
+					{visible.map(({ item, label, status, timestamp, queueFailed }) => {
 						const isActive = item.id === activeTabId;
 						return (
 							<Item
@@ -472,11 +483,24 @@ export function HistorySessionList({
 										) : null}
 										<span className="min-w-0 truncate text-sm">{label}</span>
 									</span>
-									{timestamp && (
-										<span className="max-w-full truncate text-xs font-normal tabular-nums text-muted-foreground">
-											{timestamp}
+									{timestamp || item.queuedPrompts?.length ? (
+										<span className="flex max-w-full items-center gap-1.5 text-xs font-normal tabular-nums text-muted-foreground">
+											{item.queuedPrompts?.length ? (
+												<Badge
+													shape="chip"
+													variant={queueFailed ? "destructive" : "secondary"}
+												>
+													{t(
+														queueFailed
+															? "composer.queuePaused"
+															: "composer.queueLabel",
+													)}{" "}
+													{item.queuedPrompts.length}
+												</Badge>
+											) : null}
+											<span className="truncate">{timestamp}</span>
 										</span>
-									)}
+									) : null}
 								</Button>
 								<ItemActions className="shrink-0 gap-0 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:opacity-100">
 									<Button

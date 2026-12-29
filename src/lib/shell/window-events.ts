@@ -8,8 +8,8 @@
  */
 
 import type {
-	AgentHandoffQueuedPrompt,
 	AgentSessionRecord,
+	QueuedPrompt,
 } from "@/lib/agent/agent-session-store";
 import type {
 	AskUserRequest,
@@ -72,7 +72,7 @@ export type AgentSessionHandoffSnapshot = {
 	excludedFilePath?: string;
 	images: PromptImage[];
 	visualRefs: VisualDraft[];
-	queue: AgentHandoffQueuedPrompt[];
+	queue: QueuedPrompt[];
 	permissionRequestId: string | null;
 	elicitationRequestId: string | null;
 	askUserRequestId: string | null;

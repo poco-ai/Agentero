@@ -193,18 +193,21 @@ export function ComposerSubmitControl({
 	switching,
 	submitting,
 	activeTabIsRunning,
+	hasQueuedMessages,
 	onCancelRun,
 }: {
 	canSubmitBase: boolean;
 	switching: boolean;
 	submitting: boolean;
 	activeTabIsRunning: boolean;
+	hasQueuedMessages?: boolean;
 	onCancelRun: () => void;
 }) {
 	const { t } = useTranslation(["agent", "aiElements"]);
 	const attachments = usePromptInputAttachments();
 	const canSubmit = canSubmitBase || attachments.files.length > 0;
-	const action = activeTabIsRunning
+	const willQueue = activeTabIsRunning || hasQueuedMessages;
+	const action = willQueue
 		? t("composer.queueSubmit")
 		: t("aiElements:promptInput.submit");
 	return (
@@ -226,7 +229,7 @@ export function ComposerSubmitControl({
 					aria-label={action}
 					title={action}
 				>
-					{activeTabIsRunning ? <ListPlus aria-hidden /> : undefined}
+					{willQueue ? <ListPlus aria-hidden /> : undefined}
 				</PromptInputSubmit>
 			)}
 		</>

@@ -14,6 +14,7 @@ import {
 	Folder,
 	FolderOpen,
 	GitFork,
+	ListOrdered,
 	Pencil,
 	Pin,
 	PinOff,
@@ -39,6 +40,7 @@ import {
 	HistorySearch,
 	navigateHistoryRows,
 	type SessionActivity,
+	sessionActivity,
 } from "@/components/agent/agent-history";
 import { AgentLogo } from "@/components/agent/agent-logo";
 import { deleteHistorySession } from "@/components/agent/hooks/use-agent-history";
@@ -127,6 +129,7 @@ type SidebarSessionRow = {
 	durableId: string;
 	title: string;
 	status: SessionActivity | null;
+	queuedCount?: number;
 	/** A finished reply the user has not opened yet: the row shows a green dot. */
 	unviewed: boolean;
 	sortAt: number;
@@ -608,6 +611,17 @@ function SidebarSessionRowView({
 					>
 						{label}
 					</span>
+					{row.queuedCount ? (
+						<Badge
+							shape="chip"
+							variant="secondary"
+							className="shrink-0 tabular-nums"
+						>
+							<ListOrdered aria-hidden />
+							<span className="sr-only">{t("composer.queueLabel")}</span>
+							{row.queuedCount}
+						</Badge>
+					) : null}
 					{trailingStatus && marker ? <HistoryMarker status={marker} /> : null}
 					{row.forkedFrom ? (
 						<GitFork className="size-2.5 shrink-0 text-muted-foreground/65" />
@@ -1004,11 +1018,8 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 				metaKey,
 				durableId,
 				title: row.title,
-				status: row.needsApproval
-					? "pending"
-					: row.status === "running" || row.status === "failed"
-						? row.status
-						: null,
+				queuedCount: row.queuedCount,
+				status: sessionActivity(row.status, row.needsApproval, row.queueFailed),
 				unviewed: hasPendingCompletion(meta),
 				sortAt: openSessionSortTime(row, multiSections),
 				active: row.slotId === activeSlotId && row.activeTab,

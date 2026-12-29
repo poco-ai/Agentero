@@ -496,15 +496,18 @@ export function mergeImportedSessions(
 			!importedIds.has(providerId) &&
 			!isBackgroundWorkflowHistoryTitle(item.title) &&
 			(item.status === "running" ||
+				item.queuedPrompts?.length ||
 				(item.source === "local" && item.lines.length > 0))
 		);
 	});
-	const otherAgentRunning = prev.filter(
-		(item) => item.agentId !== selectedAgentId && item.status === "running",
+	const otherAgentPending = prev.filter(
+		(item) =>
+			item.agentId !== selectedAgentId &&
+			(item.status === "running" || item.queuedPrompts?.length),
 	);
 
 	return {
-		sessions: [...localOnly, ...imported, ...otherAgentRunning],
+		sessions: [...localOnly, ...imported, ...otherAgentPending],
 		hydrationCandidates,
 	};
 }
@@ -542,7 +545,6 @@ export type UseAgentHistoryOptions = {
 	setHistoryOpen: Dispatch<SetStateAction<boolean>>;
 	/** When true, finish hydrating any still-untitled rows in the open drawer. */
 	historyOpen: boolean;
-	clearMessageQueue: () => void;
 	/**
 	 * Import the harness's ACP session list into this store (default true).
 	 * Zen panels disable it: the rail already lists every session, and the
@@ -604,7 +606,6 @@ export function useAgentHistory({
 	activateComposerSession,
 	setHistoryOpen,
 	historyOpen,
-	clearMessageQueue,
 	importHistory = true,
 	agentListenersReady = false,
 	onOpenHistoryError,
@@ -758,7 +759,7 @@ export function useAgentHistory({
 		if (focusOwnedAgentSession(item, scope)) return true;
 		const providerSessionId = providerSessionIdForHistoryLoad(item);
 		const hydrationGeneration = ++historyHydrationGenRef.current;
-		clearMessageQueue();
+
 		if (item.lines.length > 0 || item.resumeable === false) {
 			const localLines = sanitizeChatLines(item.lines);
 			setHydratingSessionId(null);
@@ -981,7 +982,6 @@ export function useAgentHistory({
 				throw error;
 			});
 			if (active && sessionStore.getState().activeTabId === "draft") {
-				clearMessageQueue();
 				activeConversationRef.current = null;
 				activeTabRef.current = "draft";
 				activateComposerSession("draft");
@@ -992,7 +992,6 @@ export function useAgentHistory({
 			activateComposerSession,
 			activeConversationRef,
 			activeTabRef,
-			clearMessageQueue,
 			sessionStore,
 			vaultPathRef,
 		],

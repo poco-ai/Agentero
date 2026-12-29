@@ -2,7 +2,7 @@
  * Thin React lifecycle binding over the headless Agent turn submission
  * pipeline (`src/lib/workspace/agent/turn-submit.ts`).
  *
- * Owns the React waitlist state + reactive drain effect, `NEED_FULLTEXT`
+ * Binds the session waitlist to the reactive drain effect, `NEED_FULLTEXT`
  * continuation effect, external turn-bridge registration, and composer
  * cancel / tool-ask callbacks.
  */
@@ -28,6 +28,7 @@ import type { SessionComposerStateApi } from "@/hooks/use-session-composer-state
 import { cancelAgentRun, type PromptImage } from "@/lib/agent";
 import {
 	type AgentTurnRequest,
+	getMessageQueue,
 	isActiveTabRunning,
 } from "@/lib/agent/agent-session-store";
 import {
@@ -58,6 +59,7 @@ import {
 	type AgentTurnConfig,
 	applyQueuedPromptEdit,
 	buildQueuedPromptItem,
+	dispatchQueuedPrompt,
 	executeExternalTurnRequest,
 	executeSendTurn,
 	executeSteerText,
@@ -122,8 +124,8 @@ export type AgentSend = {
 	messageQueue: QueuedPrompt[];
 	removeQueuedMessage: (id: string) => void;
 	updateQueuedMessage: (id: string, text: string) => void;
-	clearMessageQueue: () => void;
-	replaceMessageQueue: (next: QueuedPrompt[]) => void;
+	retryQueuedMessage: (id: string) => void;
+	setEditingQueuedId: (id: string | null) => void;
 	cancelCurrentRun: () => Promise<void>;
 	canSteerCurrentRun: boolean;
 	steering: boolean;
@@ -211,24 +213,11 @@ export function useAgentSend({
 	const [steering, setSteering] = useState(false);
 	const steeringRef = useRef(false);
 
-	/** Follow-ups typed while the active session is still running. */
-	const [messageQueue, setMessageQueue] = useState<QueuedPrompt[]>([]);
-	const queueOwner = useRef<string | null>(null);
-	/** Prevents overlapping drain of the follow-up waitlist. */
-	const drainInFlightRef = useRef(false);
-
-	const clearMessageQueue = useCallback(() => {
-		setMessageQueue([]);
-		drainInFlightRef.current = false;
-	}, []);
-
-	const replaceMessageQueue = useCallback(
-		(next: QueuedPrompt[]) => {
-			queueOwner.current = sessionStore.getState().activeTabId;
-			setMessageQueue(next);
-			drainInFlightRef.current = false;
-		},
-		[sessionStore],
+	const messageQueue = useAgentSessionStore(getMessageQueue);
+	const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
+	const updateQueue = useAgentSessionStore((s) => s.updateQueue);
+	const hydrating = useAgentSessionStore(
+		(s) => s.hydratingSessionId === s.activeTabId,
 	);
 
 	const send = (textRaw: string, options?: SendOptions): Promise<boolean> =>
@@ -247,14 +236,10 @@ export function useAgentSend({
 				composerIdentity,
 				snapshotComposerState,
 				completeComposerSubmission,
+				getDraftQueue: () => sessionStore.getState().draftQueue,
 				setLines,
 				setSessionHistory,
-				setActiveTabId: (id) => {
-					// Each accepted continuation gets a new runtime id, but the
-					// remaining follow-ups still belong to this conversation.
-					if (queueOwner.current === activeTabId) queueOwner.current = id;
-					setActiveTabId(id);
-				},
+				setActiveTabId,
 				setSubmittingFlag,
 				setSelectedAgentId,
 			},
@@ -264,6 +249,7 @@ export function useAgentSend({
 
 	const enqueueMessage = useCallback(
 		(textRaw: string, workflow?: string, images?: PromptImage[]): boolean => {
+			if (sessionStore.getState().handingOff) return false;
 			const snap = snapshotComposerState();
 			const item = buildQueuedPromptItem({
 				textRaw,
@@ -275,8 +261,8 @@ export function useAgentSend({
 				switching: switchingRef.current,
 			});
 			if (!item) return false;
-			queueOwner.current = sessionStore.getState().activeTabId;
-			setMessageQueue((prev) => [...prev, item]);
+			const owner = sessionStore.getState().activeTabId;
+			updateQueue(owner, (prev) => [...prev, item]);
 			// Mirror post-submit composer cleanup for the queued turn.
 			setComposerText((current) => (current === textRaw ? "" : current));
 			setSelectedSkillIds((prev) =>
@@ -290,6 +276,7 @@ export function useAgentSend({
 		[
 			composerIdentity,
 			sessionStore,
+			updateQueue,
 			selectedVaultPath,
 			setComposerText,
 			setMentionedPaths,
@@ -387,7 +374,9 @@ export function useAgentSend({
 		}
 		const result = await steerText(head.text, targetSessionId);
 		if (result === "injected") {
-			setMessageQueue((prev) => prev.filter((item) => item.id !== id));
+			updateQueue(targetSessionId, (prev) =>
+				prev.filter((item) => item.id !== id),
+			);
 		}
 	};
 
@@ -399,7 +388,7 @@ export function useAgentSend({
 	): Promise<boolean> => {
 		if (switchingRef.current || submittingRef.current) return false;
 		resetPromptHistoryBrowse();
-		if (activeTabIsRunning) {
+		if (activeTabIsRunning || getMessageQueue(sessionStore.getState()).length) {
 			return enqueueMessage(textRaw, workflow, images);
 		}
 		return send(textRaw, { workflow, images });
@@ -469,17 +458,36 @@ export function useAgentSend({
 		[sessionStore],
 	);
 
-	const removeQueuedMessage = useCallback((id: string) => {
-		setMessageQueue((prev) => prev.filter((item) => item.id !== id));
-	}, []);
+	const removeQueuedMessage = useCallback(
+		(id: string) => {
+			updateQueue(activeTabId, (prev) => prev.filter((item) => item.id !== id));
+		},
+		[activeTabId, updateQueue],
+	);
 
-	const updateQueuedMessage = useCallback((id: string, text: string) => {
-		setMessageQueue((prev) =>
-			prev.map((item) =>
-				item.id === id ? applyQueuedPromptEdit(item, text) : item,
-			),
-		);
-	}, []);
+	const updateQueuedMessage = useCallback(
+		(id: string, text: string) => {
+			updateQueue(activeTabId, (prev) =>
+				prev.map((item) =>
+					item.id === id ? applyQueuedPromptEdit(item, text) : item,
+				),
+			);
+		},
+		[activeTabId, updateQueue],
+	);
+
+	const retryQueuedMessage = useCallback(
+		(id: string) => {
+			updateQueue(activeTabId, (prev) =>
+				prev.map((item) =>
+					item.id === id && item.delivery === "failed"
+						? { ...item, delivery: undefined }
+						: item,
+				),
+			);
+		},
+		[activeTabId, updateQueue],
+	);
 
 	const sendRef = useRef(send);
 	sendRef.current = send;
@@ -571,47 +579,31 @@ export function useAgentSend({
 		sessionStore,
 	]);
 
-	/** Reactive follow-up waitlist drain. */
+	const head = messageQueue[0];
 	useEffect(() => {
-		if (messageQueue.length === 0) return;
-		// The workspace can close a session directly from the left sidebar.
-		// Never send its queued prompts into the tab that takes its place.
-		if (queueOwner.current !== activeTabId) {
-			clearMessageQueue();
+		if (
+			!head ||
+			head.id === editingQueuedId ||
+			activeTabIsRunning ||
+			submitting ||
+			switching ||
+			steering ||
+			deleting ||
+			hydrating
+		)
 			return;
-		}
-		if (activeTabIsRunning || submitting || switching || deleting) return;
-		if (drainInFlightRef.current) return;
-
-		const head = messageQueue[0];
-		if (!head) return;
-		drainInFlightRef.current = true;
-		setMessageQueue((prev) => prev.filter((item) => item.id !== head.id));
-
-		void (async () => {
-			try {
-				await sendRef.current(head.text, {
-					workflow: head.workflow,
-					contextPaths: head.contextPaths,
-					passiveFilePath: head.passiveFilePath,
-					skillIds: head.skillIds,
-					selections: head.selections,
-					visualDrafts: head.visualDrafts,
-					images: head.images,
-					fromQueue: true,
-				});
-			} finally {
-				drainInFlightRef.current = false;
-			}
-		})();
+		void dispatchQueuedPrompt(sessionStore, activeTabId, head, sendRef.current);
 	}, [
 		activeTabId,
 		activeTabIsRunning,
 		submitting,
 		switching,
+		steering,
 		deleting,
-		messageQueue,
-		clearMessageQueue,
+		hydrating,
+		head,
+		sessionStore,
+		editingQueuedId,
 	]);
 
 	const cancelCurrentRun = async () => {
@@ -633,8 +625,8 @@ export function useAgentSend({
 		messageQueue,
 		removeQueuedMessage,
 		updateQueuedMessage,
-		clearMessageQueue,
-		replaceMessageQueue,
+		retryQueuedMessage,
+		setEditingQueuedId,
 		cancelCurrentRun,
 		canSteerCurrentRun,
 		steering,

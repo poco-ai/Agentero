@@ -292,6 +292,8 @@ export type AgentComposerProps = {
 	messageQueue: QueuedPrompt[];
 	onRemoveQueuedMessage: (id: string) => void;
 	onUpdateQueuedMessage?: (id: string, text: string) => void;
+	onRetryQueuedMessage: (id: string) => void;
+	onQueueEditChange: (id: string | null) => void;
 	currentFilePath: string | null;
 	contextFile: string | null;
 	onIncludeFileChange: (include: boolean) => void;
@@ -423,6 +425,7 @@ export function AgentComposer(props: AgentComposerProps) {
 				switching={switching}
 				submitting={submitting}
 				activeTabIsRunning={activeTabIsRunning}
+				hasQueuedMessages={hasQueuedMessages}
 				onCancelRun={onCancelRun}
 			/>
 		</div>
@@ -612,6 +615,8 @@ export function AgentComposer(props: AgentComposerProps) {
 					messageQueue={props.messageQueue}
 					onRemoveQueuedMessage={props.onRemoveQueuedMessage}
 					onUpdateQueuedMessage={props.onUpdateQueuedMessage}
+					onRetryQueuedMessage={props.onRetryQueuedMessage}
+					onQueueEditChange={props.onQueueEditChange}
 					canSteer={props.canSteerCurrentRun}
 					steering={props.steering}
 					onSteerQueued={props.onSteerQueued}
@@ -853,7 +858,7 @@ export function AgentComposer(props: AgentComposerProps) {
 															: undefined
 											}
 											placeholder={
-												activeTabIsRunning
+												activeTabIsRunning || hasQueuedMessages
 													? t("composer.followUpPlaceholder")
 													: t("composer.placeholder")
 											}
