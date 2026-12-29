@@ -321,6 +321,214 @@ describe("character-level PDF reflow", () => {
 			layout.units[comma - 1].x + layout.units[comma - 1].width,
 		);
 	});
+
+	it("lays out continuation TOC pages without a Contents heading paragraph", () => {
+		const tocLines = [
+			"2.1.3 Time-Domain Wave Equation in an Isotropic Nonlinear Medium . . . . . . 26",
+			"2.1.4 Frequency-Domain Wave Equation in an Anisotropic Nonlinear Medium . . . . . . 28",
+			"2.1.5 Slowly Varying Envelope Approximation . . . . . . 30",
+		];
+		let idx = 0;
+		const lineChars: Character[] = tocLines.flatMap((line, row) =>
+			Array.from(line, (ch, col) => ({
+				index: idx++,
+				text: ch,
+				box: { x: 40 + col * 4, y: 80 + row * 18, w: 4, h: 10 },
+				visualBox: { x: 40 + col * 4, y: 82 + row * 18, w: 4, h: 7 },
+				style,
+			})),
+		);
+		const p = paragraphFromCharacters(
+			"toc-page-x",
+			8,
+			{ x: 40, y: 80, w: 340, h: 60 },
+			lineChars,
+			[],
+			false,
+		);
+		const page: ReflowPage = {
+			index: 8,
+			width: 450,
+			height: 650,
+			paragraphs: [p],
+			obstacles: [],
+		};
+		const translated = [
+			"2.1.3 各向同性非线性介质中的时域波动方程 ... 26",
+			"2.1.4 各向异性非线性介质中的频域波动方程 ... 28",
+			"2.1.5 慢变包络近似 ... 30",
+		].join("\n");
+		const layout = layoutParagraph(p, translated, page, fonts);
+		const rows = new Map<number, string[]>();
+		for (const unit of layout.units) {
+			const y = Math.round(unit.y);
+			rows.set(y, [...(rows.get(y) ?? []), unit.text]);
+		}
+		expect(rows.size).toBe(3);
+		const texts = [...rows.values()];
+		expect(texts[0]).toContain("2.1.3");
+		expect(texts[0]).toContain("各向同性非线性介质中的时域波动方程");
+		expect(texts[0]?.at(-1)).toBe("26");
+		expect(texts[1]).toContain("2.1.4");
+		expect(texts[1]?.at(-1)).toBe("28");
+		expect(texts[2]).toContain("2.1.5");
+		expect(texts[2]?.at(-1)).toBe("30");
+		expect(layout.fits).toBe(true);
+	});
+
+	it("merges wrapped TOC titles and keeps unnumbered entries without splitting first letters", () => {
+		const tocLines = [
+			{ text: "1 Introduction . . . . . . 1", bold: true },
+			{ text: "1.1.3 Nonlinear Optics Is a Basis of Photonic", bold: false },
+			{ text: "Technology . . . . . . 3", bold: false },
+			{ text: "References . . . . . . 21", bold: false },
+			{
+				text: "2.1 Maxwell's Equations and Wave Equations in a",
+				bold: false,
+			},
+			{ text: "Nonlinear Medium . . . . . . 25", bold: false },
+			{
+				text: "Appendix A Mathematical Identities . . . . . . 301",
+				bold: false,
+			},
+		];
+		let idx = 0;
+		const lineChars: Character[] = tocLines.flatMap(({ text, bold }, row) =>
+			Array.from(text, (ch, col) => ({
+				index: idx++,
+				text: ch,
+				box: { x: 40 + col * 4, y: 60 + row * 16, w: 4, h: 10 },
+				visualBox: { x: 40 + col * 4, y: 62 + row * 16, w: 4, h: 7 },
+				style: { ...style, bold },
+			})),
+		);
+		const p = paragraphFromCharacters(
+			"toc-page-ix",
+			7,
+			{ x: 40, y: 60, w: 340, h: 120 },
+			lineChars,
+			[],
+			false,
+		);
+		const page: ReflowPage = {
+			index: 7,
+			width: 450,
+			height: 650,
+			paragraphs: [p],
+			obstacles: [],
+		};
+		const translated = [
+			"1 引言 ... 1",
+			"1.1.3 非线性光学是光子技术的基础 ... 3",
+			"参考文献 ... 21",
+			"2.1 非线性介质中的麦克斯韦方程与波动方程 ... 25",
+			"附录 A 数学恒等式 ... 301",
+		].join("\n");
+		const layout = layoutParagraph(p, translated, page, fonts);
+		const unitTexts = layout.units.map((u) => u.text);
+		expect(unitTexts).not.toContain("T");
+		expect(unitTexts).not.toContain("echnology");
+		expect(unitTexts).not.toContain("R");
+		expect(unitTexts).not.toContain("eferences");
+		expect(unitTexts).not.toContain("N");
+		expect(unitTexts).not.toContain("onlinear Medium");
+		expect(unitTexts).not.toContain("A");
+		expect(unitTexts).toContain("1.1.3");
+		expect(unitTexts).toContain("非线性光学是光子技术的基础");
+		expect(unitTexts).toContain("参考文献");
+		expect(unitTexts).toContain("2.1");
+		expect(unitTexts).toContain("非线性介质中的麦克斯韦方程与波动方程");
+		expect(unitTexts).toContain("附录 A 数学恒等式");
+		// Unnumbered References starts flush at box.x with no empty number slot.
+		const refUnit = layout.units.find((u) => u.text === "参考文献");
+		expect(refUnit?.x).toBeCloseTo(p.box.x);
+		// Five logical entries (wrapped 1.1.3 and 2.1 each occupy one row).
+		const uniqueRows = new Set(layout.units.map((u) => Math.round(u.y)));
+		expect(uniqueRows.size).toBe(5);
+		expect(layout.fits).toBe(true);
+	});
+
+	it("handles legacy flat translations with unnumbered TOC entries cleanly", () => {
+		const tocLines = [
+			"1.1.3 Nonlinear Optics Is a Basis of Photonic",
+			"Technology . . . . . . 3",
+			"References . . . . . . 21",
+			"2 Wave Propagation . . . . . . 23",
+		];
+		let idx = 0;
+		const lineChars: Character[] = tocLines.flatMap((line, row) =>
+			Array.from(line, (ch, col) => ({
+				index: idx++,
+				text: ch,
+				box: { x: 40 + col * 4, y: 60 + row * 16, w: 4, h: 10 },
+				visualBox: { x: 40 + col * 4, y: 62 + row * 16, w: 4, h: 7 },
+				style,
+			})),
+		);
+		const p = paragraphFromCharacters(
+			"toc-flat",
+			7,
+			{ x: 40, y: 60, w: 340, h: 80 },
+			lineChars,
+			[],
+			false,
+		);
+		const page: ReflowPage = {
+			index: 7,
+			width: 450,
+			height: 650,
+			paragraphs: [p],
+			obstacles: [],
+		};
+		const legacyFlat =
+			"1.1.3 非线性光学是光子技术的基础 ... 3 参考文献 ... 21 2 波的传播 ... 23";
+		const layout = layoutParagraph(p, legacyFlat, page, fonts);
+		const unitTexts = layout.units.map((u) => u.text);
+		expect(unitTexts).toContain("非线性光学是光子技术的基础");
+		expect(unitTexts).toContain("参考文献");
+		expect(unitTexts).toContain("波的传播");
+	});
+
+	it("does not misclassify ordinary prose with numbered lists as a TOC page", () => {
+		const proseLines = [
+			"1. First item in a regular list.",
+			"2. Second item in a regular list.",
+			"3. Third item in a regular list.",
+		];
+		let idx = 0;
+		const lineChars: Character[] = proseLines.flatMap((line, row) =>
+			Array.from(line, (ch, col) => ({
+				index: idx++,
+				text: ch,
+				box: { x: 40 + col * 4, y: 60 + row * 16, w: 4, h: 10 },
+				visualBox: { x: 40 + col * 4, y: 62 + row * 16, w: 4, h: 7 },
+				style,
+			})),
+		);
+		const p = paragraphFromCharacters(
+			"prose",
+			1,
+			{ x: 40, y: 60, w: 200, h: 80 },
+			lineChars,
+			[],
+			false,
+		);
+		const page: ReflowPage = {
+			index: 1,
+			width: 450,
+			height: 650,
+			paragraphs: [p],
+			obstacles: [],
+		};
+		const layout = layoutParagraph(
+			p,
+			"1. 第一项。2. 第二项。3. 第三项。",
+			page,
+			fonts,
+		);
+		// Normal prose layout emits per-character units rather than TOC entry units.
+		expect(layout.units.some((u) => u.text === "第")).toBe(true);
+	});
 });
 
 describe("reflow PDF navigation", () => {
