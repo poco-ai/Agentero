@@ -96,29 +96,17 @@ import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 import { registerAgentHandoffReaders } from "@/lib/workspace/workspace-broadcast";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */
-function PublishHandoffImages({
-	activeImageIds,
-}: {
-	activeImageIds: readonly string[];
-}) {
-	const attachments = usePromptInputAttachments();
+function PublishHandoffImages() {
+	const { files } = usePromptInputAttachments();
 	const { scopeId } = useAgentSessionScope();
-	const filesRef = useRef(attachments.files);
-	filesRef.current = attachments.files;
-	const activeIdsRef = useRef(activeImageIds);
-	activeIdsRef.current = activeImageIds;
+	const filesRef = useRef(files);
+	filesRef.current = files;
 	useEffect(() => {
 		if (scopeId !== null) return;
 		return registerAgentHandoffReaders({
 			images: async () => {
-				const byId = new Map(filesRef.current.map((file) => [file.id, file]));
-				const ordered = activeIdsRef.current
-					.map((id) => byId.get(id))
-					.filter((file): file is (typeof filesRef.current)[number] =>
-						Boolean(file),
-					);
 				const images: PromptImage[] = [];
-				for (const file of ordered) {
+				for (const file of filesRef.current) {
 					const image = await fileUiPartToPromptImage(file);
 					if (image) images.push(image);
 				}
@@ -180,7 +168,7 @@ function ComposerImageBridge({
 			};
 		}
 		const textIds = extractImageIds(composerText);
-		const storeIds = attachments.files.map((file) => file.id);
+		const storeIds = attachments.allFileIds;
 		const plan = planVisualMarkerSync({
 			identity: sessionIdentity,
 			textIds,
@@ -276,6 +264,7 @@ function BindComposerImageAttach({
 }
 
 export type AgentComposerProps = {
+	draftKey: string;
 	autoFocus: boolean;
 	heightPx?: number;
 	bottomMode?: BottomMode;
@@ -380,9 +369,6 @@ export function AgentComposer(props: AgentComposerProps) {
 		onCancelRun,
 	} = props;
 	const { t } = useTranslation("agent");
-	const { scopeId } = useAgentSessionScope();
-	const activeTabId = useAgentSessionStore((s) => s.activeTabId);
-	const imageSessionIdentity = `${scopeId ?? "main"}::${activeTabId ?? "draft"}`;
 	const bottomDock = bottomMode !== undefined;
 	const manualHeight = heightPx != null && !bottomDock && !wide;
 	const compact = bottomMode === "compact";
@@ -424,7 +410,6 @@ export function AgentComposer(props: AgentComposerProps) {
 				<ComposerSteerControl
 					canSteerRun={Boolean(props.canSteerCurrentRun)}
 					composerText={composerText}
-					activeImageIds={inlineImageIds}
 					hasMentionedPaths={props.mentionChipPaths.length > 0}
 					hasSelectedSkills={props.selectedSkills.length > 0}
 					hasVisualDrafts={hasVisualDrafts}
@@ -435,7 +420,6 @@ export function AgentComposer(props: AgentComposerProps) {
 			) : null}
 			<ComposerSubmitControl
 				canSubmitBase={canSubmitBase}
-				activeImageIds={inlineImageIds}
 				switching={switching}
 				submitting={submitting}
 				activeTabIsRunning={activeTabIsRunning}
@@ -676,6 +660,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						multiple
 						maxFiles={COMPOSER_IMAGE_MAX_FILES}
 						maxFileSize={COMPOSER_IMAGE_MAX_BYTES}
+						draftKey={props.draftKey}
 						submitFileIds={inlineImageIds}
 						onError={(err) => {
 							if (err.code === "accept") {
@@ -694,9 +679,9 @@ export function AgentComposer(props: AgentComposerProps) {
 							await onSubmit(composerText, images.length ? images : undefined);
 						}}
 					>
-						<PublishHandoffImages activeImageIds={inlineImageIds} />
+						<PublishHandoffImages />
 						<ComposerImageBridge
-							sessionIdentity={imageSessionIdentity}
+							sessionIdentity={props.draftKey}
 							composerText={composerText}
 							onComposerTextChange={onComposerTextChange}
 							composerInputRef={props.composerInputRef}

@@ -190,14 +190,12 @@ export function useComposerImageAttach(disabled?: boolean) {
 
 export function ComposerSubmitControl({
 	canSubmitBase,
-	activeImageIds,
 	switching,
 	submitting,
 	activeTabIsRunning,
 	onCancelRun,
 }: {
 	canSubmitBase: boolean;
-	activeImageIds?: readonly string[];
 	switching: boolean;
 	submitting: boolean;
 	activeTabIsRunning: boolean;
@@ -205,10 +203,7 @@ export function ComposerSubmitControl({
 }) {
 	const { t } = useTranslation(["agent", "aiElements"]);
 	const attachments = usePromptInputAttachments();
-	const hasActiveImages = activeImageIds
-		? attachments.files.some((file) => activeImageIds.includes(file.id))
-		: attachments.files.length > 0;
-	const canSubmit = canSubmitBase || hasActiveImages;
+	const canSubmit = canSubmitBase || attachments.files.length > 0;
 	const action = activeTabIsRunning
 		? t("composer.queueSubmit")
 		: t("aiElements:promptInput.submit");
@@ -242,7 +237,6 @@ export function ComposerSubmitControl({
 export function ComposerSteerControl({
 	canSteerRun,
 	composerText,
-	activeImageIds,
 	hasMentionedPaths,
 	hasSelectedSkills,
 	hasVisualDrafts,
@@ -252,7 +246,6 @@ export function ComposerSteerControl({
 }: {
 	canSteerRun: boolean;
 	composerText: string;
-	activeImageIds?: readonly string[];
 	hasMentionedPaths: boolean;
 	hasSelectedSkills: boolean;
 	hasVisualDrafts: boolean;
@@ -262,9 +255,7 @@ export function ComposerSteerControl({
 }) {
 	const { t } = useTranslation("agent");
 	const attachments = usePromptInputAttachments();
-	const hasAttachments = activeImageIds
-		? attachments.files.some((file) => activeImageIds.includes(file.id))
-		: attachments.files.length > 0;
+	const hasAttachments = attachments.files.length > 0;
 	if (
 		!canSteerRun ||
 		!canSteerComposerText(composerText, {

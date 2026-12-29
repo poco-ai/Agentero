@@ -892,6 +892,7 @@ export function useAgentPanel({
 		selectAgent,
 		agentListenersReady,
 		// Composer
+		draftKey: composerState.draftKey,
 		composerText,
 		setComposerText,
 		setComposerCaret,

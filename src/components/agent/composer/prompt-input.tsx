@@ -23,6 +23,7 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -59,6 +60,9 @@ import { imageMimeFromPath } from "@/lib/vault/path-kinds";
 type LocalAttachment = FileUIPart & { id: string; source: Blob };
 
 export interface AttachmentsContext {
+	/** The marker bridge needs IDs for pending picks, including before insertion. */
+	allFileIds: readonly string[];
+	/** Only the current draft can preview or submit the selected bytes. */
 	files: (FileUIPart & { id: string })[];
 	add: (
 		files: File[] | FileList,
@@ -120,6 +124,8 @@ export type PromptInputProps = Omit<
 	 * afterwards). Preserves attachments belonging to other sessions' drafts.
 	 */
 	submitFileIds?: readonly string[];
+	/** Reject a late picker result or read if the owner of the form changed. */
+	draftKey?: string;
 	/** Class applied to the inner InputGroup. */
 	inputGroupClassName?: string;
 	onError?: (err: {
@@ -142,6 +148,7 @@ export const PromptInput = ({
 	maxFileSize,
 	attachmentsEnabled = true,
 	submitFileIds,
+	draftKey,
 	inputGroupClassName,
 	onError,
 	onSubmit,
@@ -156,6 +163,22 @@ export const PromptInput = ({
 
 	// ----- Local attachments
 	const [items, setItems] = useState<LocalAttachment[]>([]);
+
+	const selectedFiles = useMemo(
+		() =>
+			submitFileIds
+				? submitFileIds
+						.map((id) => items.find((item) => item.id === id))
+						.filter((item): item is LocalAttachment => Boolean(item))
+				: items,
+		[items, submitFileIds],
+	);
+	const activeDraft = useRef(draftKey);
+	const reading = useRef<symbol | null>(null);
+	useLayoutEffect(() => {
+		activeDraft.current = draftKey;
+		reading.current = null;
+	}, [draftKey]);
 
 	// Keep changes synchronous across overlapping picks, drops and async submits.
 	// Allocate/release object URLs outside React's replayable state updaters.
@@ -180,7 +203,12 @@ export const PromptInput = ({
 			fileList: File[] | FileList,
 			preferredIds?: readonly (string | undefined)[],
 		) => {
-			if (!attachmentsEnabled || !formRef.current) return;
+			if (
+				!attachmentsEnabled ||
+				!formRef.current ||
+				activeDraft.current !== draftKey
+			)
+				return;
 			const incoming = [...fileList].map((file, index) => ({
 				file,
 				preferredId: preferredIds?.[index]?.trim() || undefined,
@@ -205,9 +233,14 @@ export const PromptInput = ({
 			}
 
 			const current = filesRef.current;
+			// Other drafts keep their images without using this draft's quota.
+			// Count additional picks that haven't reached a render yet.
+			const used = current.filter(
+				(file) => selectedFiles.includes(file) || !items.includes(file),
+			).length;
 			const capacity =
 				typeof maxFiles === "number"
-					? Math.max(0, maxFiles - current.length)
+					? Math.max(0, maxFiles - used)
 					: sized.length;
 			if (sized.length > capacity) {
 				onError?.({
@@ -242,6 +275,9 @@ export const PromptInput = ({
 		},
 		[
 			attachmentsEnabled,
+			draftKey,
+			items,
+			selectedFiles,
 			matchesAccept,
 			maxFiles,
 			maxFileSize,
@@ -375,17 +411,26 @@ export const PromptInput = ({
 			clear: clearAttachments,
 			enabled: attachmentsEnabled,
 			fileInputRef: inputRef,
-			files: items.map(({ source: _source, ...item }) => item),
+			allFileIds: items.map((item) => item.id),
+			files: selectedFiles.map(({ source: _source, ...item }) => item),
 			openFileDialog,
 			remove,
 		}),
-		[items, add, remove, clearAttachments, openFileDialog, attachmentsEnabled],
+		[
+			items,
+			selectedFiles,
+			add,
+			remove,
+			clearAttachments,
+			openFileDialog,
+			attachmentsEnabled,
+		],
 	);
 
 	const handleSubmit: FormEventHandler<HTMLFormElement> = useCallback(
 		async (event) => {
 			event.preventDefault();
-
+			if (reading.current) return;
 			const form = event.currentTarget;
 			const formData = new FormData(form);
 			const text = (formData.get("message") as string) || "";
@@ -394,38 +439,44 @@ export const PromptInput = ({
 			// where user input during async blob conversion would be lost
 			form.reset();
 
-			const submitted = submitFileIds
-				? submitFileIds
-						.map((id) => items.find((item) => item.id === id))
-						.filter((item): item is LocalAttachment => Boolean(item))
-				: items;
+			// Two quick Enter presses must not enqueue the same image twice.
+			const attempt = Symbol();
+			reading.current = attempt;
 			let convertedFiles: PromptInputMessage["files"];
 			try {
 				// Read the original bytes, independent of the preview URL's lifetime.
 				convertedFiles = await Promise.all(
-					submitted.map(async ({ source, ...item }) => ({
+					selectedFiles.map(async ({ source, ...item }) => ({
 						...item,
 						url: await readBlobAsDataUrl(source),
 					})),
 				);
+				// Removing an image or leaving the draft cancels the pending read.
+				if (
+					reading.current !== attempt ||
+					formRef.current !== form ||
+					selectedFiles.some((file) => !filesRef.current.includes(file))
+				)
+					return;
 			} catch {
-				if (formRef.current === form)
+				if (formRef.current === form && reading.current === attempt)
 					notifyError(t("agent:composer.attachmentReadFailed"));
 				return;
+			} finally {
+				if (reading.current === attempt) reading.current = null;
 			}
 
-			if (formRef.current !== form) return;
 			try {
 				await onSubmit({ files: convertedFiles, text }, event);
 				// A new draft may already have attachments, including files with
 				// the same name. Only release the IDs in this submission.
-				if (submitted.length)
-					removeFiles(new Set(submitted.map((item) => item.id)));
+				if (selectedFiles.length)
+					removeFiles(new Set(selectedFiles.map((item) => item.id)));
 			} catch {
 				// Keep attachments for retry when the caller rejects a submission.
 			}
 		},
-		[items, onSubmit, removeFiles, submitFileIds, t],
+		[onSubmit, removeFiles, selectedFiles, t],
 	);
 
 	// Provide LocalAttachmentsContext so children get validated add function

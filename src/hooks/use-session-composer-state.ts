@@ -54,6 +54,8 @@ function browserStorage(): Storage | null {
 
 /** Live composer state plus the session-scoped persistence API around it. */
 export type SessionComposerStateApi = AgentComposerState & {
+	/** Key paired with the rendered text, including while a tab switch commits. */
+	draftKey: string;
 	activateSession: (sessionId: string) => void;
 	restoreSession: (
 		identity: ComposerIdentity,
@@ -114,15 +116,18 @@ export function useSessionComposerState({
 
 	// Dockview unmounts invisible panels. The initial identity can already
 	// point to a saved draft, in which case no identity change effect will run.
-	const [state, setState] = useState<AgentComposerState>(() =>
-		readState(identityRef.current),
-	);
+	// A tab can change one render before its saved draft is loaded. Publish
+	// identity and text together so switching tabs never looks like deleting chips.
+	const [{ draft: state, owner }, setView] = useState(() => ({
+		draft: readState(identityRef.current),
+		owner: identityRef.current,
+	}));
 	const stateRef = useRef(state);
 
 	const commitState = useCallback(
 		(next: AgentComposerState, previousSessionId?: string) => {
 			stateRef.current = next;
-			setState(next);
+			setView({ draft: next, owner: identityRef.current });
 			const storage = browserStorage();
 			const identity = identityRef.current;
 			if (storage && identity.scopeKey) {
@@ -257,7 +262,7 @@ export function useSessionComposerState({
 			);
 			const next = readState(nextIdentity);
 			stateRef.current = next;
-			setState(next);
+			setView({ draft: next, owner: identityRef.current });
 		},
 		[activateVisualDraftSession, readState],
 	);
@@ -358,7 +363,7 @@ export function useSessionComposerState({
 			return;
 		}
 		stateRef.current = next;
-		setState(next);
+		setView({ draft: next, owner: identityRef.current });
 	}, [
 		activateVisualDraftSession,
 		commitState,
@@ -397,6 +402,7 @@ export function useSessionComposerState({
 
 	return {
 		...state,
+		draftKey: visualDraftSessionKey(owner.scopeKey, owner.sessionId),
 		setStarter,
 		activateSession,
 		restoreSession,
