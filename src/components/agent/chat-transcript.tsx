@@ -29,7 +29,10 @@ import {
 	ChatVisualAnnotations,
 	formatUserLineForCopy,
 } from "@/components/agent/chat-visual-annotations";
-import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
+import {
+	type ComposerInlineImage,
+	ComposerInlineInput,
+} from "@/components/agent/composer/composer-inline-input";
 import { ContextSourceLinks } from "@/components/agent/context-source-links";
 import {
 	Conversation,
@@ -119,6 +122,7 @@ import {
 } from "@/lib/agent/chat-state";
 import {
 	displaySkillName,
+	extractImageIds,
 	extractSelectionTokens,
 	extractVisualIds,
 	hasTranscriptChips,
@@ -151,6 +155,7 @@ function InlineTranscriptEditBox({
 	value,
 	onValueChange,
 	visualDrafts,
+	attachedImages,
 	labelForPath,
 	skillLabel,
 	skillDescription,
@@ -162,6 +167,7 @@ function InlineTranscriptEditBox({
 	value: string;
 	onValueChange: (text: string) => void;
 	visualDrafts: readonly VisualDraft[];
+	attachedImages: readonly ComposerInlineImage[];
 	labelForPath?: (path: string) => string;
 	skillLabel: (skillId: string) => string;
 	skillDescription: (skillId: string) => string | undefined;
@@ -194,6 +200,7 @@ function InlineTranscriptEditBox({
 			directoryPaths={directoryPaths}
 			paperPaths={paperPaths}
 			visualDrafts={visualDrafts}
+			attachedImages={attachedImages}
 			className="max-h-60 min-h-16 w-full text-sm leading-6"
 			onKeyDown={(event) => {
 				if (event.key === "Escape") {
@@ -549,6 +556,10 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 		const looseVisuals = visuals.filter(
 			(visual) => !markupVisualIds.has(visual.id),
 		);
+		const markupImageIds = new Set(extractImageIds(line.markup ?? ""));
+		const looseImages = attachedImages.filter(
+			(image) => !image.id || !markupImageIds.has(image.id),
+		);
 		const chipMarkup =
 			line.markup && hasTranscriptChips(line.markup) ? line.markup : undefined;
 		if (isEditing) {
@@ -563,13 +574,16 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 							rects: visual.rects ?? [],
 						},
 			);
+			const editAttachedImages: ComposerInlineImage[] = attachedImages.filter(
+				(image): image is typeof image & { id: string } => Boolean(image.id),
+			);
 			return (
 				<Message from="user">
 					{looseVisuals.length > 0 ? (
 						<ChatVisualAnnotations annotations={looseVisuals} />
 					) : null}
-					{attachedImages.length > 0 ? (
-						<ChatAttachedImages images={attachedImages} />
+					{looseImages.length > 0 ? (
+						<ChatAttachedImages images={looseImages} />
 					) : null}
 					<div className="ml-auto flex w-full flex-col gap-2 rounded-lg bg-black/5 px-3 py-2.5 ring-1 ring-black/10 dark:bg-white/10 dark:ring-white/15">
 						{editInlineWithChips ? (
@@ -577,6 +591,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 								value={editingText}
 								onValueChange={handlers.onEditingTextChange}
 								visualDrafts={editVisualDrafts}
+								attachedImages={editAttachedImages}
 								labelForPath={handlers.labelForPath}
 								skillLabel={handlers.skillLabel}
 								skillDescription={handlers.skillDescription}
@@ -686,8 +701,8 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 						<ChatVisualAnnotations annotations={looseVisuals} />
 					) : null}
 					<div className="ml-auto flex w-fit max-w-full flex-col items-end">
-						{attachedImages.length > 0 ? (
-							<ChatAttachedImages images={attachedImages} />
+						{looseImages.length > 0 ? (
+							<ChatAttachedImages images={looseImages} />
 						) : null}
 						{/* Free-text only: skip empty bubble when the turn is image/visual-only. */}
 						{chipMarkup || userDisplay || looseSelections.length > 0 ? (
@@ -704,6 +719,7 @@ const ChatTranscriptRow = memo(function ChatTranscriptRow({
 									<InlineChipText
 										markup={chipMarkup}
 										visuals={visuals}
+										images={attachedImages}
 										annotationSnapshots={line.annotationSnapshots}
 										onOpenPath={openMentionTarget}
 										labelForPath={handlers.labelForPath}

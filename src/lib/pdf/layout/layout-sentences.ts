@@ -13,6 +13,7 @@ import {
 	normalizeLayoutSourceText,
 	splitChainTranslation,
 } from "@/lib/pdf/layout/layout-translate-source";
+import { groupReadingLines } from "@/lib/pdf/layout/reading-order";
 import type {
 	LayoutTranslateSentence,
 	PdfLayoutKind,
@@ -23,6 +24,13 @@ import {
 	reflowStructureForText,
 	validReflowTranslation,
 } from "@/lib/pdf/reflow/types";
+import {
+	isTocHeadingText,
+	lineHasTrailingPageGap,
+	parseTocSourceLines,
+	splitTocQuotes,
+	type TocSourceLineInput,
+} from "@/lib/pdf/toc";
 
 const LATIN_SENTENCE_PUNCT = new Set([".", "!", "?"]);
 /** CJK stops are unambiguous, so they end a sentence without a following space. */
@@ -89,9 +97,13 @@ function isBlockStartEnumerator(before: string): boolean {
 	return /^(?:\d+(?:\.\d+)*|[A-Z])$/.test(before);
 }
 
-/** Abbreviation or block-start enumerator — the period stays inside. */
+/** Abbreviation, dot-leader run, or block-start enumerator — the period stays inside. */
 function isProtectedPeriod(text: string, index: number, end: number): boolean {
 	if (text[index] !== ".") return false;
+	// Never split inside spaced dot runs (`. . .`) or trailing dots of ellipses/leaders.
+	if (/^\s+\./.test(text.slice(end)) || /\.\s+$/.test(text.slice(0, index))) {
+		return true;
+	}
 	const before = text.slice(0, index);
 	if (PROTECTED_ABBREVIATION.test(before)) return true;
 	if (isBlockStartEnumerator(before)) return true;
@@ -130,6 +142,8 @@ export function withHoverSentences<
 export function splitLayoutSentences(raw: string): string[] {
 	const text = raw.replace(/\s+/g, " ").trim();
 	if (!text) return [];
+	const tocQuotes = splitTocQuotes(text);
+	if (tocQuotes) return tocQuotes;
 	const cuts: number[] = [];
 	const formulas = proseMathMatches(text);
 	let math = formulas.next().value;
@@ -248,6 +262,7 @@ export function layoutTranslateSentenceNodes(
 	const trimmed = text.trim();
 	if (pieces.join("") === trimmed) return { nodes, gap: "" };
 	if (pieces.join(" ") === trimmed) return { nodes, gap: " " };
+	if (pieces.join("\n") === trimmed) return { nodes, gap: "\n" };
 	return null;
 }
 
@@ -386,6 +401,8 @@ export type LayoutSentenceDraft = {
 	/** Style tags immediately outside this sentence in the same paragraph. */
 	openStyleBefore?: string;
 	closeStyleAfter?: string;
+	/** True when this draft came from a recognized table-of-contents block. */
+	tocEntry?: boolean;
 };
 
 export function reflowSentenceValidator(
@@ -406,16 +423,86 @@ export function reflowSentenceValidator(
 		validReflowTranslation(structure, prefix + text + suffix);
 }
 
+function reflowParagraphLines(p: Paragraph): TocSourceLineInput[] {
+	if (!p.characters.length) return [];
+	const lines = groupReadingLines(p.characters, (c) => ({
+		x: c.box.x,
+		y: c.box.y,
+		width: c.box.w,
+		height: c.box.h,
+		size: c.style.size,
+	}));
+	return lines
+		.map((line) => {
+			let text = "";
+			let previous: (typeof line.items)[number] | undefined;
+			for (const c of line.items) {
+				if (
+					previous &&
+					c.box.x - (previous.box.x + previous.box.w) > p.style.size * 0.16 &&
+					!/\s$/u.test(text) &&
+					!/^\s/u.test(c.text)
+				) {
+					text += " ";
+				}
+				text += c.text;
+				previous = c;
+			}
+			return {
+				text: text.replace(/\s+/gu, " ").trim(),
+				hasPageGap: lineHasTrailingPageGap(line.items, p.style.size),
+			};
+		})
+		.filter((line) => line.text.length > 0);
+}
+
+function reflowTocQuotes(p: Paragraph): { quotes: string[]; toc: boolean } {
+	const flatToc = splitTocQuotes(p.source.replace(/\s+/gu, " ").trim());
+	const lines = reflowParagraphLines(p);
+	if (lines.length >= 2) {
+		const parsed = parseTocSourceLines(lines);
+		const leaderCount = parsed.filter((entry) => entry.hasLeader).length;
+		const isTocBlock =
+			leaderCount >= 2 ||
+			(parsed.length >= 3 &&
+				parsed.every(
+					(entry) =>
+						Boolean(entry.number) &&
+						Boolean(entry.hasPageGap) &&
+						/^\d+$/.test(entry.page),
+				));
+		if (isTocBlock) {
+			const quotes: string[] = [];
+			const firstLine = lines[0]?.text.trim() ?? "";
+			if (firstLine && isTocHeadingText(firstLine)) quotes.push(firstLine);
+			for (const entry of parsed) quotes.push(entry.raw);
+			const compact = (value: string) => value.replace(/\s/gu, "");
+			if (compact(quotes.join("")) === compact(p.source)) {
+				return { quotes, toc: true };
+			}
+		}
+	}
+	if (flatToc) return { quotes: flatToc, toc: true };
+	return { quotes: splitLayoutSentences(p.source), toc: false };
+}
+
 /** Cut the original reflow paragraph while keeping formula and style tokens
  * attached to the matching sentence. An indivisible structure stays a block. */
 export function draftReflowSentences(p: Paragraph): LayoutSentenceDraft[] {
-	const draft = (quote: string, source: string): LayoutSentenceDraft => ({
+	const draft = (
+		quote: string,
+		source: string,
+		tocEntry?: boolean,
+	): LayoutSentenceDraft => ({
 		quote,
 		source,
 		spans: [{ memberIndex: 0, rawLength: quote.length }],
+		...(tocEntry ? { tocEntry: true } : {}),
 	});
-	const whole = [draft(p.source, p.protectedText)];
-	const quotes = splitLayoutSentences(p.source);
+	const { quotes, toc } = reflowTocQuotes(p);
+	const whole = [
+		draft(p.source, p.protectedText, toc && !isTocHeadingText(p.source)),
+	];
 	if (quotes.filter((quote) => /[\p{L}\p{N}]/u.test(quote)).length < 2)
 		return whole;
 
@@ -450,7 +537,7 @@ export function draftReflowSentences(p: Paragraph): LayoutSentenceDraft[] {
 		for (const tag of source.matchAll(/⟪(\/?)S(\d+)⟫/gu))
 			activeStyle = tag[1] ? undefined : tag[2];
 		const sentence = {
-			...draft(quote, source),
+			...draft(quote, source, toc && !isTocHeadingText(quote)),
 			openStyleBefore,
 			closeStyleAfter: activeStyle,
 		};
@@ -479,7 +566,8 @@ export function draftChainSentences(
 	if (members.length === 0) return [];
 	const { text, ranges } = joinMemberQuotes(members.map(memberQuoteText));
 	if (!text) return [];
-	const quotes = splitLayoutSentences(text);
+	const tocQuotes = splitTocQuotes(text);
+	const quotes = tocQuotes ?? splitLayoutSentences(text);
 	const drafts: LayoutSentenceDraft[] = [];
 	let cursor = 0;
 	for (const quote of quotes) {
@@ -496,7 +584,12 @@ export function draftChainSentences(
 		}
 		const kind = members[spans[0]?.memberIndex ?? 0]?.kind;
 		const source = normalizeLayoutSourceText(quote, kind).trim() || quote;
-		drafts.push({ quote, source, spans });
+		drafts.push({
+			quote,
+			source,
+			spans,
+			...(tocQuotes && !isTocHeadingText(quote) ? { tocEntry: true } : {}),
+		});
 		cursor = Math.max(cursor, end);
 	}
 	return drafts;
@@ -548,8 +641,15 @@ export function paintSentenceTranslations(
 			sentences[span.memberIndex]?.push(sentence);
 		});
 	});
+	const joinTocLines =
+		drafts.length > 1 && drafts.some((draft) => draft.tocEntry);
 	return slices.map((parts, index) => ({
-		translated: joinTranslatedDisplays(parts, targetLang),
+		translated: joinTocLines
+			? parts
+					.map((part) => part.trim())
+					.filter(Boolean)
+					.join("\n")
+			: joinTranslatedDisplays(parts, targetLang),
 		sentences: sentences[index] ?? [],
 	}));
 }

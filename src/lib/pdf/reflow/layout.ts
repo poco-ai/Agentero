@@ -1,4 +1,13 @@
 import type { PDFFont } from "pdf-lib";
+import { groupReadingLines } from "../layout/reading-order";
+import {
+	isTocHeadingText,
+	lineHasTrailingPageGap,
+	type ParsedTocSourceEntry,
+	parseTocSourceLines,
+	splitTocQuotes,
+	type TocSourceLineInput,
+} from "../toc";
 import {
 	type Box,
 	type FontKey,
@@ -10,6 +19,7 @@ import {
 	type PlacedUnit,
 	type ReflowDocument,
 	type ReflowPage,
+	reflowDisplayText,
 } from "./types";
 export type ReflowFonts = Record<FontKey, PDFFont>;
 const cjk =
@@ -18,109 +28,293 @@ const opening = /^[“‘（《「『【([{]$/u;
 const closing = /^[”’，。！？；：、）》」』】)\]},.!?;:]$/u;
 type Unit = Omit<PlacedUnit, "x" | "y"> & { cjk: boolean; space: boolean };
 /** Rebuild TOC rows when layout.json merges a whole section into one region. */
-type TocEntry = { number: string; title: string; page: string; level: number };
+type TocEntry = {
+	number: string;
+	title: string;
+	page: string;
+	level: number;
+	hasLeader: boolean;
+	bold: boolean;
+	translatedOffset: number;
+};
 
-/** The source text layer still carries one box per TOC row even when MinerU merges the text. */
-function sourceLines(p: Paragraph): string[] {
-	const grouped = new Map<number, { x: number; text: string }[]>();
-	for (const character of p.characters) {
-		const key = Math.round(character.box.y * 2) / 2;
-		const line = grouped.get(key) ?? [];
-		line.push({ x: character.box.x, text: character.text });
-		grouped.set(key, line);
-	}
-	return [...grouped.entries()]
-		.sort(([a], [b]) => a - b)
-		.map(([, line]) =>
-			line
-				.sort((a, b) => a.x - b.x)
-				.map((part) => part.text)
-				.join("")
-				.replace(/\s+/gu, " ")
-				.trim(),
-		)
-		.filter(Boolean);
+const FLAT_TOC_CANDIDATE_RE =
+	/(^|\s)((?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)+|[A-Z]\.)\.?)(?=\s|$|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/gu;
+
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function entryParts(line: string): { number: string; page: string } | null {
-	const number = /^((?:[A-Z](?:\.\d+)*|\d+(?:\.\d+)*))/u.exec(line)?.[1];
-	const page = /(\d{1,3})\s*$/u.exec(line)?.[1];
-	return number && page ? { number, page } : null;
+/** The source text layer still carries one visual line per TOC row even when MinerU merges the text. */
+function sourceLines(p: Paragraph): TocSourceLineInput[] {
+	if (!p.characters.length) {
+		const flat = splitTocQuotes(p.source.replace(/\s+/gu, " ").trim());
+		return flat ? flat.map((text) => ({ text })) : [];
+	}
+	const lines = groupReadingLines(p.characters, (c) => ({
+		x: c.box.x,
+		y: c.box.y,
+		width: c.box.w,
+		height: c.box.h,
+		size: c.style.size,
+	}));
+	return lines
+		.map((line) => {
+			let text = "";
+			let previous: (typeof line.items)[number] | undefined;
+			let letterCount = 0;
+			let boldLetters = 0;
+			for (const c of line.items) {
+				if (
+					previous &&
+					c.box.x - (previous.box.x + previous.box.w) > p.style.size * 0.16 &&
+					!/\s$/u.test(text) &&
+					!/^\s/u.test(c.text)
+				) {
+					text += " ";
+				}
+				text += c.text;
+				if (/\p{L}/u.test(c.text)) {
+					letterCount += 1;
+					if (c.style.bold) boldLetters += 1;
+				}
+				previous = c;
+			}
+			const cleaned = text.replace(/\s+/gu, " ").trim();
+			return {
+				text: cleaned,
+				bold: letterCount > 0 ? boldLetters * 2 >= letterCount : undefined,
+				hasPageGap: lineHasTrailingPageGap(line.items, p.style.size),
+			};
+		})
+		.filter((line) => line.text.length > 0);
+}
+
+function sourceTocEntries(p: Paragraph): ParsedTocSourceEntry[] {
+	return parseTocSourceLines(sourceLines(p));
+}
+
+function normalizeSectionKey(number: string): string {
+	return number.replace(/\.$/u, "");
+}
+
+function cleanTocTranslatedTitle(
+	raw: string,
+	entry: ParsedTocSourceEntry,
+): string {
+	let title = raw.trim();
+	if (entry.number) {
+		const key = escapeRegExp(normalizeSectionKey(entry.number));
+		title = title.replace(new RegExp(`^${key}\\.?\\s*`, "u"), "");
+	}
+	const leaderTailRe =
+		/(?:\s*(?:(?:\.\s*){3,}|(?:[·․⋯]\s*){3,}|(?:…\s*){2,})).*$/u;
+	if (leaderTailRe.test(title)) {
+		title = title.replace(leaderTailRe, "").trim();
+	} else {
+		const pagePattern = escapeRegExp(entry.page);
+		title = title
+			.replace(new RegExp(`\\s+${pagePattern}\\s*$`, "u"), "")
+			.trim();
+	}
+	if (entry.number) {
+		title = title.replace(/^[一二三四五六七八九十百]+[、.．]\s*/u, "");
+	}
+	if (!/[.!?。！？]\s*$/u.test(entry.title)) {
+		title = title.replace(/[。.．]\s*$/u, "");
+	}
+	return title.trim() || entry.title;
+}
+
+function sliceUpToPage(
+	segment: string,
+	page: string,
+): { matched: string; consumed: number } | null {
+	const re = new RegExp(
+		`(?:\\s*(?:(?:\\.\\s*){2,}|(?:[·․⋯]\\s*){2,}|(?:…\\s*){2,})|\\s+)${escapeRegExp(page)}(?=\\s|$)`,
+		"iu",
+	);
+	const hit = re.exec(segment);
+	if (!hit) return null;
+	const end = hit.index + hit[0].length;
+	return { matched: segment.slice(0, end), consumed: end };
 }
 
 function tocEntries(p: Paragraph, text: string): TocEntry[] | null {
-	const lines = sourceLines(p);
-	if (!lines.length) return null;
-	const clean = text
-		.replace(/⟪\/?S\d+⟫/gu, "")
-		.replace(/⟪F\d+⟫/gu, "")
-		.trim();
-	const candidates = [
-		...clean.matchAll(
-			/(^|\s)((?:[A-Z](?:\.\d+)*|\d+(?:\.\d+)*))(?=\s|[^\d.])/gu,
-		),
-	].map((match) => ({
-		number: match[2],
-		index: (match.index ?? 0) + match[1].length,
-	}));
-	// Match translated labels by section number; source page numbers remain authoritative.
-	const entries: TocEntry[] = [];
-	let cursor = 0;
-	for (const line of lines) {
-		const parts = entryParts(line);
-		if (!parts) continue;
-		let candidate = -1;
-		for (let index = cursor; index < candidates.length; index++) {
-			if (candidates[index]?.number === parts.number) {
-				candidate = index;
-				break;
-			}
+	const parsed = sourceTocEntries(p);
+	if (!parsed.length) return null;
+
+	const translatedLines: { text: string; offset: number }[] = [];
+	for (const match of text.matchAll(/[^\r\n]+/gu)) {
+		const display = reflowDisplayText(p, match[0]).trim();
+		if (display) {
+			translatedLines.push({ text: display, offset: match.index ?? 0 });
 		}
-		const sourceTitle = line
-			.slice(line.indexOf(parts.number) + parts.number.length)
-			.replace(/(?:\.\s*){2,}.*$/u, "")
-			.replace(new RegExp(`${parts.page}\\s*$`, "u"), "")
-			.trim();
-		let title = sourceTitle;
-		if (candidate >= 0) {
-			const start = candidates[candidate].index;
-			const end = candidates[candidate + 1]?.index ?? clean.length;
-			const segment = clean.slice(start, end);
-			title =
-				segment
-					.replace(new RegExp(`^${parts.number}`, "u"), "")
-					.replace(/(?:\.\s*){2,}.*$/u, "")
-					.replace(new RegExp(`${parts.page}\\s*$`, "u"), "")
-					.trim() || sourceTitle;
-			cursor = candidate + 1;
-		} else if (!candidates.length) {
-			title =
-				clean
-					.replace(/(?:\.\s*){2,}.*$/u, "")
-					.replace(new RegExp(`${parts.page}\\s*$`, "u"), "")
-					.trim() || sourceTitle;
-		}
-		title = title
-			.replace(/^[一二三四五六七八九十百]+[、.．]\s*/u, "")
-			.replace(/[。.]\s*$/u, "")
-			.trim();
-		entries.push({
-			number: parts.number,
-			title,
-			page: parts.page,
-			level: (parts.number.match(/\./gu) ?? []).length,
+	}
+	if (
+		translatedLines.length === parsed.length + 1 &&
+		isTocHeadingText(translatedLines[0]?.text ?? "")
+	) {
+		translatedLines.shift();
+	}
+
+	const toEntry = (
+		entry: ParsedTocSourceEntry,
+		title: string,
+		translatedOffset: number,
+	): TocEntry => ({
+		number: entry.number,
+		title,
+		page: entry.page,
+		level: entry.level,
+		hasLeader: entry.hasLeader,
+		bold: entry.bold ?? (entry.level === 0 && entry.number !== ""),
+		translatedOffset,
+	});
+
+	if (translatedLines.length === parsed.length) {
+		return parsed.map((entry, index) => {
+			const line = translatedLines[index];
+			return toEntry(
+				entry,
+				cleanTocTranslatedTitle(line?.text ?? "", entry),
+				line?.offset ?? 0,
+			);
 		});
 	}
+
+	const clean = reflowDisplayText(p, text).replace(/\s+/gu, " ").trim();
+	if (parsed.length === 1 && parsed[0]) {
+		return [toEntry(parsed[0], cleanTocTranslatedTitle(clean, parsed[0]), 0)];
+	}
+
+	const candidates = [...clean.matchAll(FLAT_TOC_CANDIDATE_RE)]
+		.map((match) => ({
+			number: match[2] ?? "",
+			index: (match.index ?? 0) + (match[1]?.length ?? 0),
+		}))
+		.filter(
+			(candidate) =>
+				!/(?:(?:\.\s*){2,}|(?:[·․⋯]\s*){2,}|(?:…\s*){2,})\s*$/u.test(
+					clean.slice(0, candidate.index),
+				),
+		);
+
+	const findCandidateIndex = (number: string, from: number): number => {
+		const want = normalizeSectionKey(number);
+		for (let idx = from; idx < candidates.length; idx++) {
+			if (normalizeSectionKey(candidates[idx]?.number ?? "") === want) {
+				return idx;
+			}
+		}
+		return -1;
+	};
+
+	// Match translated labels by section number (or inter-section slice for
+	// unnumbered entries like References); source page numbers remain authoritative.
+	const entries: TocEntry[] = [];
+	let candidateCursor = 0;
+	let textCursor = 0;
+
+	for (let entryIndex = 0; entryIndex < parsed.length; entryIndex++) {
+		const entry = parsed[entryIndex];
+		if (!entry) continue;
+		const nextNumbered = parsed.slice(entryIndex + 1).find((e) => e.number);
+		if (entry.number) {
+			const matchedCandidate = findCandidateIndex(
+				entry.number,
+				candidateCursor,
+			);
+			if (matchedCandidate >= 0) {
+				const start = candidates[matchedCandidate]?.index ?? textCursor;
+				const nextNumIdx = nextNumbered
+					? findCandidateIndex(nextNumbered.number, matchedCandidate + 1)
+					: -1;
+				const nextBoundary =
+					nextNumIdx >= 0
+						? (candidates[nextNumIdx]?.index ?? clean.length)
+						: clean.length;
+				const rawSlice = clean.slice(start, nextBoundary);
+				const nextEntry = parsed[entryIndex + 1];
+				const bounded =
+					nextEntry && !nextEntry.number
+						? sliceUpToPage(rawSlice, entry.page)
+						: null;
+				const segment = bounded ? bounded.matched : rawSlice;
+				textCursor = bounded ? start + bounded.consumed : nextBoundary;
+				candidateCursor = matchedCandidate + 1;
+				entries.push(
+					toEntry(entry, cleanTocTranslatedTitle(segment, entry), 0),
+				);
+				continue;
+			}
+		}
+
+		// Unnumbered entry (e.g. References, Appendix) or unmatched fallback.
+		const nextNumIdx = nextNumbered
+			? findCandidateIndex(nextNumbered.number, candidateCursor)
+			: -1;
+		const limit =
+			nextNumIdx >= 0
+				? (candidates[nextNumIdx]?.index ?? clean.length)
+				: clean.length;
+		const available = clean.slice(textCursor, limit).trim();
+		const bounded = available ? sliceUpToPage(available, entry.page) : null;
+		const segment = bounded ? bounded.matched : available;
+		if (bounded) {
+			const rel = clean.indexOf(available, textCursor);
+			if (rel >= 0) textCursor = rel + bounded.consumed;
+		} else if (available) {
+			textCursor = limit;
+		}
+		entries.push(
+			toEntry(
+				entry,
+				segment ? cleanTocTranslatedTitle(segment, entry) : entry.title,
+				0,
+			),
+		);
+	}
+
 	return entries.length ? entries : null;
 }
 
-function tocPage(page: ReflowPage): boolean {
-	return page.paragraphs.some((paragraph) =>
-		/^(contents|table of contents|目录)$/iu.test(paragraph.source.trim()),
+function hasMonotonicNumberedTocEntries(
+	entries: readonly ParsedTocSourceEntry[],
+): boolean {
+	const numbered = entries.filter(
+		(entry) =>
+			entry.number !== "" &&
+			(entry.hasLeader || entry.hasPageGap) &&
+			/^\d{1,4}$/.test(entry.page),
 	);
+	if (numbered.length < 3) return false;
+	let prev = -1;
+	for (const entry of numbered) {
+		const pageNum = Number.parseInt(entry.page, 10);
+		if (pageNum < prev) return false;
+		prev = pageNum;
+	}
+	return true;
 }
 
-/** Lay out a TOC without prose wrapping; only pages with a Contents heading take this path. */
+/**
+ * Detect a TOC page from either an explicit Contents heading or structural
+ * TOC rows across its paragraphs (so running headers excluded as page furniture
+ * do not drop continuation TOC pages back to prose wrapping).
+ */
+function tocPage(page: ReflowPage): boolean {
+	if (page.paragraphs.some((paragraph) => isTocHeadingText(paragraph.source))) {
+		return true;
+	}
+	const entries = page.paragraphs.flatMap(sourceTocEntries);
+	if (entries.filter((entry) => entry.hasLeader).length >= 2) {
+		return true;
+	}
+	return hasMonotonicNumberedTocEntries(entries);
+}
+
+/** Lay out a TOC without prose wrapping; only confirmed TOC pages take this path. */
 function tocLayout(
 	p: Paragraph,
 	text: string,
@@ -134,48 +328,74 @@ function tocLayout(
 	const base = p.style.size;
 	const width = (value: string, key: FontKey, size: number) =>
 		fonts[key].widthOfTextAtSize(value, size);
-	const fontForEntry = (value: string, bold: boolean): FontKey =>
-		cjk.test(value) ? (bold ? "cjkBold" : "cjk") : bold ? "bold" : "regular";
+	const fontForEntry = (value: string, bold: boolean): FontKey => {
+		const cjkKey: FontKey = bold ? "cjkBold" : "cjk";
+		if (cjk.test(value)) return cjkKey;
+		const latinKey: FontKey = bold ? "bold" : "regular";
+		try {
+			fonts[latinKey].encodeText(value);
+			return latinKey;
+		} catch {
+			return cjkKey;
+		}
+	};
 	let scale = 1;
 	for (const entry of entries) {
-		const bold = entry.level === 0;
-		const titleFont = fontForEntry(entry.title, bold);
+		const titleFont = fontForEntry(entry.title, entry.bold);
+		const numberFont: FontKey = entry.bold ? "bold" : "regular";
+		const indentAtBase =
+			entry.level * base * 1.5 + Math.max(0, entry.level - 1) * base * 0.8;
+		const numberSpaceAtBase = entry.number
+			? width(entry.number, numberFont, base) + base * 0.9
+			: 0;
 		const needed =
-			width(`${entry.number} ${entry.title}`, titleFont, base) +
-			width(entry.page, "regular", base) +
-			base * 2;
+			indentAtBase +
+			numberSpaceAtBase +
+			width(entry.title, titleFont, base) +
+			width(entry.page, numberFont, base) +
+			base * 1.5;
 		if (needed > box.w) scale = Math.min(scale, box.w / needed);
 	}
-	scale = Math.max(0.6, scale);
+	if (entries.length > 1) {
+		const rowHeight = box.h / entries.length;
+		if (rowHeight < base * 1.05) {
+			scale = Math.min(scale, (rowHeight * 0.9) / base);
+		}
+	}
+	scale = Math.max(0.5, scale);
 	const em = base * scale;
-	const lineHeight = box.h / entries.length;
+	const lineHeight =
+		entries.length === 1 ? Math.min(box.h, em * 1.6) : box.h / entries.length;
 	const units: PlacedUnit[] = [];
-	// Chapters have no leaders; sub-entries keep leaders and an indented label.
 	entries.forEach((entry, index) => {
-		const bold = entry.level === 0;
-		const titleFont = fontForEntry(entry.title, bold);
+		const titleFont = fontForEntry(entry.title, entry.bold);
+		const numberFont: FontKey = entry.bold ? "bold" : "regular";
 		const indent =
 			entry.level * em * 1.5 + Math.max(0, entry.level - 1) * em * 0.8;
 		const x = box.x + indent;
 		const baseline = box.y + lineHeight * (index + 0.8);
-		const pageWidth = width(entry.page, "regular", em);
+		const pageWidth = width(entry.page, numberFont, em);
 		const pageX = box.x + box.w - pageWidth;
-		units.push({
-			text: entry.number,
-			translatedOffset: 0,
-			x,
-			y: baseline,
-			width: width(entry.number, "regular", em),
-			height: fonts.regular.heightAtSize(em),
-			font: "regular",
-			fontSize: em,
-			color: p.style.color,
-		});
-		const titleX = x + width(entry.number, "regular", em) + em * 0.9;
+		let titleX = x;
+		if (entry.number) {
+			const numberWidth = width(entry.number, numberFont, em);
+			units.push({
+				text: entry.number,
+				translatedOffset: entry.translatedOffset,
+				x,
+				y: baseline,
+				width: numberWidth,
+				height: fonts[numberFont].heightAtSize(em),
+				font: numberFont,
+				fontSize: em,
+				color: p.style.color,
+			});
+			titleX = x + numberWidth + em * 0.9;
+		}
 		const titleWidth = width(entry.title, titleFont, em);
 		units.push({
 			text: entry.title,
-			translatedOffset: 0,
+			translatedOffset: entry.translatedOffset,
 			x: titleX,
 			y: baseline,
 			width: titleWidth,
@@ -184,7 +404,7 @@ function tocLayout(
 			fontSize: em,
 			color: p.style.color,
 		});
-		if (entry.level > 0) {
+		if (entry.hasLeader || entry.level > 0) {
 			const start = titleX + titleWidth + em * 0.3;
 			const end = pageX - em * 0.3;
 			let dots = "";
@@ -196,7 +416,7 @@ function tocLayout(
 			if (dots)
 				units.push({
 					text: dots.trimEnd(),
-					translatedOffset: 0,
+					translatedOffset: entry.translatedOffset,
 					x: start,
 					y: baseline,
 					width: width(dots.trimEnd(), "regular", em),
@@ -208,12 +428,12 @@ function tocLayout(
 		}
 		units.push({
 			text: entry.page,
-			translatedOffset: 0,
+			translatedOffset: entry.translatedOffset,
 			x: pageX,
 			y: baseline,
 			width: pageWidth,
-			height: fonts.regular.heightAtSize(em),
-			font: "regular",
+			height: fonts[numberFont].heightAtSize(em),
+			font: numberFont,
 			fontSize: em,
 			color: p.style.color,
 		});

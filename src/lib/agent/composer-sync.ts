@@ -1,4 +1,4 @@
-const INLINE_TOKEN_RE = /\{\{(?:m|s|c|sel|vis):[^}]+\}\}/;
+const INLINE_TOKEN_RE = /\{\{(?:m|s|c|sel|vis|img):[^}]+\}\}/;
 const TRAILING_INLINE_TRIGGER_RE = /(^|\s)[@/$][^\s]*$/;
 
 export type ComposerExternalValueSyncDecision = "apply" | "skip" | "defer";
@@ -22,7 +22,7 @@ function looksLikeInlineTokenCommit(
 	);
 }
 
-const REFERENCE_MARKER_RE = /\{\{(?:sel|vis):[^}]+\}\}/g;
+const REFERENCE_MARKER_RE = /\{\{(?:sel|vis|img):[^}]+\}\}/g;
 
 function selectionMarkerCount(text: string): number {
 	return text.match(REFERENCE_MARKER_RE)?.length ?? 0;

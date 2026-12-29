@@ -88,8 +88,8 @@ describe("fileUiPartsToPromptImages", () => {
 			},
 		];
 		expect(fileUiPartsToPromptImages(files)).toEqual([
-			{ data: "YWJj", mimeType: "image/png" },
-			{ data: "ZGVm", mimeType: "image/jpeg" },
+			{ data: "YWJj", mimeType: "image/png", filename: "a.png" },
+			{ data: "ZGVm", mimeType: "image/jpeg", filename: "c.jpg" },
 		]);
 	});
 

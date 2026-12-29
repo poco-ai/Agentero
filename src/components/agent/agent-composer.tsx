@@ -7,6 +7,7 @@ import {
 	useCallback,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -46,7 +47,10 @@ import {
 	PromptInputTools,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
-import { VisualReferenceCard } from "@/components/agent/composer/visual-reference-card";
+import {
+	ImageReferenceCard,
+	VisualReferenceCard,
+} from "@/components/agent/composer/visual-reference-card";
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
 import type { QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
@@ -58,7 +62,14 @@ import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
 import type { SuggestionKey } from "@/lib/agent/chat-state";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
-import { extractVisualIds } from "@/lib/agent/composer-inline-tokens";
+import {
+	encodeImageToken,
+	extractImageIds,
+	extractVisualIds,
+	insertTokensAt,
+	referenceInsertionOffset,
+	removeImageToken,
+} from "@/lib/agent/composer-inline-tokens";
 import type { ComposerPromptQuickAction } from "@/lib/agent/composer-quick-actions";
 import type { PlazaMentionEntry } from "@/lib/agent/plaza-mention";
 import {
@@ -75,23 +86,39 @@ import {
 	findCommandDescription,
 } from "@/lib/agent/slash-commands";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
+import {
+	planVisualMarkerSync,
+	type VisualMarkerBaseline,
+} from "@/lib/agent/visual-marker-sync";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
 import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
 import { registerAgentHandoffReaders } from "@/lib/workspace/workspace-broadcast";
 
 /** Copies live attachments into the handoff snapshot (blob URLs die with this webview). */
-function PublishHandoffImages() {
+function PublishHandoffImages({
+	activeImageIds,
+}: {
+	activeImageIds: readonly string[];
+}) {
 	const attachments = usePromptInputAttachments();
 	const { scopeId } = useAgentSessionScope();
 	const filesRef = useRef(attachments.files);
 	filesRef.current = attachments.files;
+	const activeIdsRef = useRef(activeImageIds);
+	activeIdsRef.current = activeImageIds;
 	useEffect(() => {
 		if (scopeId !== null) return;
 		return registerAgentHandoffReaders({
 			images: async () => {
+				const byId = new Map(filesRef.current.map((file) => [file.id, file]));
+				const ordered = activeIdsRef.current
+					.map((id) => byId.get(id))
+					.filter((file): file is (typeof filesRef.current)[number] =>
+						Boolean(file),
+					);
 				const images: PromptImage[] = [];
-				for (const file of filesRef.current) {
+				for (const file of ordered) {
 					const image = await fileUiPartToPromptImage(file);
 					if (image) images.push(image);
 				}
@@ -102,22 +129,127 @@ function PublishHandoffImages() {
 	return null;
 }
 
-/** Restores snapshot images into this webview's composer. */
-function SeedHandoffImages() {
+/**
+ * Syncs PromptInput's image attachments with inline `{{img:id}}` tokens in the
+ * active session's draft and renders the floating preview card on chip hover.
+ */
+function ComposerImageBridge({
+	sessionIdentity,
+	composerText,
+	onComposerTextChange,
+	composerInputRef,
+	imageHover,
+	onHoverHold,
+	onHoverRelease,
+}: {
+	sessionIdentity: string;
+	composerText: string;
+	onComposerTextChange: (text: string) => void;
+	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
+	imageHover: { id: string; anchor: HTMLElement } | null;
+	onHoverHold: () => void;
+	onHoverRelease: () => void;
+}) {
 	const attachments = usePromptInputAttachments();
 	const { scopeId } = useAgentSessionScope();
-	const images = useAgentSessionStore((s) => s.handoff?.images);
-	const deliveryId = useAgentSessionStore((s) => s.handoff?.deliveryId);
-	const seededRef = useRef<string | null>(null);
+	const handoff = useAgentSessionStore((s) =>
+		scopeId === null ? s.handoff : null,
+	);
+	const seeded = useRef<string | null>(null);
+	const syncRef = useRef<VisualMarkerBaseline | null>(null);
+
+	useLayoutEffect(() => {
+		// A child layout effect can run before the form ref is attached. Restore
+		// the original ids after the commit, before pruning unmatched tokens.
+		if (
+			handoff?.deliveryId &&
+			handoff.images.length &&
+			seeded.current !== handoff.deliveryId
+		) {
+			let cancelled = false;
+			queueMicrotask(() => {
+				if (cancelled) return;
+				seeded.current = handoff.deliveryId;
+				attachments.add(
+					handoff.images.map(promptImageToFile),
+					handoff.images.map((image) => image.id),
+				);
+			});
+			return () => {
+				cancelled = true;
+			};
+		}
+		const textIds = extractImageIds(composerText);
+		const storeIds = attachments.files.map((file) => file.id);
+		const plan = planVisualMarkerSync({
+			identity: sessionIdentity,
+			textIds,
+			storeIds,
+			prev: syncRef.current,
+		});
+		syncRef.current = { identity: sessionIdentity, textIds, storeIds };
+
+		for (const id of plan.removeDraftIds) {
+			attachments.remove(id);
+		}
+
+		let next = composerText;
+		if (plan.stripMarkerIds.length > 0) {
+			next = plan.stripMarkerIds.reduce(
+				(text, id) => removeImageToken(text, id),
+				next,
+			);
+		}
+		if (plan.insertDraftIds.length > 0) {
+			const have = new Set(extractImageIds(next));
+			const tokens = plan.insertDraftIds
+				.filter((id) => !have.has(id))
+				.map((id) => encodeImageToken(id))
+				.join("");
+			if (tokens) {
+				const caret = composerInputRef.current?.getCaretOffset() ?? null;
+				const result = insertTokensAt(
+					next,
+					referenceInsertionOffset(next, caret),
+					tokens,
+				);
+				next = result.text;
+				composerInputRef.current?.setPendingCaret(result.caret, result.text);
+			}
+		}
+		if (next !== composerText) {
+			onComposerTextChange(next);
+		}
+	}, [
+		attachments,
+		composerInputRef,
+		composerText,
+		handoff,
+		onComposerTextChange,
+		sessionIdentity,
+	]);
+
+	const hoveredImage = imageHover
+		? (attachments.files.find((file) => file.id === imageHover.id) ?? null)
+		: null;
 	useEffect(() => {
-		if (scopeId !== null || !deliveryId || !images?.length) return;
-		if (seededRef.current === deliveryId) return;
-		seededRef.current = deliveryId;
-		attachments.add(
-			images.map((image, index) => promptImageToFile(image, index)),
-		);
-	}, [attachments, deliveryId, images, scopeId]);
-	return null;
+		if (imageHover && !hoveredImage) onHoverRelease();
+	}, [hoveredImage, imageHover, onHoverRelease]);
+
+	if (!imageHover || !hoveredImage) return null;
+	return (
+		<ImageReferenceCard
+			image={hoveredImage}
+			anchor={imageHover.anchor}
+			onHoverHold={onHoverHold}
+			onHoverRelease={onHoverRelease}
+			onRemove={(id) => {
+				attachments.remove(id);
+				const next = removeImageToken(composerText, id);
+				if (next !== composerText) onComposerTextChange(next);
+			}}
+		/>
+	);
 }
 
 /** Bridges PromptInput's image-attach action to controls outside the form card. */
@@ -216,7 +348,7 @@ export type AgentComposerProps = {
 };
 
 type ReferenceHover = {
-	kind: "selection" | "visual";
+	kind: "selection" | "visual" | "image";
 	id: string;
 	anchor: HTMLElement;
 };
@@ -248,6 +380,9 @@ export function AgentComposer(props: AgentComposerProps) {
 		onCancelRun,
 	} = props;
 	const { t } = useTranslation("agent");
+	const { scopeId } = useAgentSessionScope();
+	const activeTabId = useAgentSessionStore((s) => s.activeTabId);
+	const imageSessionIdentity = `${scopeId ?? "main"}::${activeTabId ?? "draft"}`;
 	const bottomDock = bottomMode !== undefined;
 	const manualHeight = heightPx != null && !bottomDock && !wide;
 	const compact = bottomMode === "compact";
@@ -259,6 +394,10 @@ export function AgentComposer(props: AgentComposerProps) {
 		props.skillOptions.find((skill) => skill.id === skillId);
 	const commandDescription = (name: string) =>
 		findCommandDescription(props.slashCommands, name);
+	const inlineImageIds = useMemo(
+		() => extractImageIds(composerText),
+		[composerText],
+	);
 	const hasComposerText = Boolean(composerText.trim());
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
 		visualDrafts.some((draft) => draft.id === id),
@@ -285,6 +424,7 @@ export function AgentComposer(props: AgentComposerProps) {
 				<ComposerSteerControl
 					canSteerRun={Boolean(props.canSteerCurrentRun)}
 					composerText={composerText}
+					activeImageIds={inlineImageIds}
 					hasMentionedPaths={props.mentionChipPaths.length > 0}
 					hasSelectedSkills={props.selectedSkills.length > 0}
 					hasVisualDrafts={hasVisualDrafts}
@@ -295,6 +435,7 @@ export function AgentComposer(props: AgentComposerProps) {
 			) : null}
 			<ComposerSubmitControl
 				canSubmitBase={canSubmitBase}
+				activeImageIds={inlineImageIds}
 				switching={switching}
 				submitting={submitting}
 				activeTabIsRunning={activeTabIsRunning}
@@ -454,6 +595,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	const selectionHover: SelectionHoverAnchor | null =
 		referenceHover?.kind === "selection" ? referenceHover : null;
 	const visualHover = referenceHover?.kind === "visual" ? referenceHover : null;
+	const imageHover = referenceHover?.kind === "image" ? referenceHover : null;
 	const hoveredVisual = visualHover
 		? (visualDrafts.find((draft) => draft.id === visualHover.id) ?? null)
 		: null;
@@ -534,6 +676,7 @@ export function AgentComposer(props: AgentComposerProps) {
 						multiple
 						maxFiles={COMPOSER_IMAGE_MAX_FILES}
 						maxFileSize={COMPOSER_IMAGE_MAX_BYTES}
+						submitFileIds={inlineImageIds}
 						onError={(err) => {
 							if (err.code === "accept") {
 								notifyError(t("composer.imageAcceptError"));
@@ -551,8 +694,16 @@ export function AgentComposer(props: AgentComposerProps) {
 							await onSubmit(composerText, images.length ? images : undefined);
 						}}
 					>
-						<PublishHandoffImages />
-						<SeedHandoffImages />
+						<PublishHandoffImages activeImageIds={inlineImageIds} />
+						<ComposerImageBridge
+							sessionIdentity={imageSessionIdentity}
+							composerText={composerText}
+							onComposerTextChange={onComposerTextChange}
+							composerInputRef={props.composerInputRef}
+							imageHover={imageHover}
+							onHoverHold={holdReferenceHover}
+							onHoverRelease={releaseReferenceHover}
+						/>
 						<BindComposerImageAttach
 							disabled={switching}
 							attachRef={imageAttachRef}
@@ -682,6 +833,9 @@ export function AgentComposer(props: AgentComposerProps) {
 											}
 											onVisualPointer={(phase, id, anchor) =>
 												onReferencePointer("visual", phase, id, anchor)
+											}
+											onImagePointer={(phase, id, anchor) =>
+												onReferencePointer("image", phase, id, anchor)
 											}
 											onOpenMention={openMentionTarget}
 											skillLabel={(skillId) =>

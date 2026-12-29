@@ -17,7 +17,10 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
+import {
+	type ComposerInlineImage,
+	ComposerInlineInput,
+} from "@/components/agent/composer/composer-inline-input";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import { InlineChipText } from "@/components/agent/inline-chip-text";
 import type { QueuedPrompt } from "@/components/agent/types";
@@ -44,6 +47,7 @@ import { useImeGuard } from "@/hooks/use-ime-guard";
 import type { AgentSkill } from "@/lib/agent/api";
 import {
 	displaySkillName,
+	extractImageIds,
 	extractVisualIds,
 	hasTranscriptChips,
 	mentionChipLabel,
@@ -151,7 +155,18 @@ export function ComposerQueue({
 	const renderPrompt = (item: QueuedPrompt) => {
 		const editing = edit?.id === item.id;
 		const chips = hasTranscriptChips(item.text);
-		const imageCount = item.images?.length ?? 0;
+		const inlineImageIds = item.images?.length
+			? extractImageIds(item.text)
+			: [];
+		const imageCount =
+			item.images?.filter(
+				(image) => !image.id || !inlineImageIds.includes(image.id),
+			).length ?? 0;
+		const inlineImages: ComposerInlineImage[] | undefined = editing
+			? item.images?.filter((image): image is typeof image & { id: string } =>
+					Boolean(image.id),
+				)
+			: undefined;
 		const imagesLabel = t("composer.attachedImagesTitle", {
 			count: imageCount,
 		});
@@ -218,6 +233,7 @@ export function ComposerQueue({
 										directoryPaths={directoryPaths}
 										paperPaths={paperPaths}
 										visualDrafts={item.visualDrafts}
+										attachedImages={inlineImages}
 										className="h-auto max-h-[min(4lh,12dvh)] flex-none wrap-anywhere text-[13px]"
 									/>
 								</InputGroup>
@@ -237,6 +253,7 @@ export function ComposerQueue({
 								<InlineChipText
 									markup={item.text}
 									visuals={item.visualDrafts}
+									images={item.images}
 									onOpenPath={onOpenMention}
 									{...labels}
 								/>

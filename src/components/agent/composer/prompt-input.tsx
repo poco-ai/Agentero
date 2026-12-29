@@ -60,7 +60,10 @@ type LocalAttachment = FileUIPart & { id: string; source: Blob };
 
 export interface AttachmentsContext {
 	files: (FileUIPart & { id: string })[];
-	add: (files: File[] | FileList) => void;
+	add: (
+		files: File[] | FileList,
+		preferredIds?: readonly (string | undefined)[],
+	) => void;
 	remove: (id: string) => void;
 	clear: () => void;
 	openFileDialog: () => void;
@@ -90,7 +93,7 @@ export const usePromptInputAttachments = () => {
 
 export interface PromptInputMessage {
 	text: string;
-	files: FileUIPart[];
+	files: (FileUIPart & { id?: string })[];
 }
 
 export type PromptInputProps = Omit<
@@ -112,6 +115,11 @@ export type PromptInputProps = Omit<
 	 * When false, file paste / drop / open dialog are disabled. Default true.
 	 */
 	attachmentsEnabled?: boolean;
+	/**
+	 * Optional ordered subset of attachment IDs to include on submit (and clear
+	 * afterwards). Preserves attachments belonging to other sessions' drafts.
+	 */
+	submitFileIds?: readonly string[];
 	/** Class applied to the inner InputGroup. */
 	inputGroupClassName?: string;
 	onError?: (err: {
@@ -133,6 +141,7 @@ export const PromptInput = ({
 	maxFiles,
 	maxFileSize,
 	attachmentsEnabled = true,
+	submitFileIds,
 	inputGroupClassName,
 	onError,
 	onSubmit,
@@ -167,10 +176,16 @@ export const PromptInput = ({
 	);
 
 	const add = useCallback(
-		(fileList: File[] | FileList) => {
+		(
+			fileList: File[] | FileList,
+			preferredIds?: readonly (string | undefined)[],
+		) => {
 			if (!attachmentsEnabled || !formRef.current) return;
-			const incoming = [...fileList];
-			const accepted = incoming.filter((f) => matchesAccept(f));
+			const incoming = [...fileList].map((file, index) => ({
+				file,
+				preferredId: preferredIds?.[index]?.trim() || undefined,
+			}));
+			const accepted = incoming.filter(({ file }) => matchesAccept(file));
 			if (incoming.length && accepted.length === 0) {
 				onError?.({
 					code: "accept",
@@ -180,7 +195,7 @@ export const PromptInput = ({
 			}
 			const withinSize = (f: File) =>
 				maxFileSize ? f.size <= maxFileSize : true;
-			const sized = accepted.filter(withinSize);
+			const sized = accepted.filter(({ file }) => withinSize(file));
 			if (accepted.length > 0 && sized.length === 0) {
 				onError?.({
 					code: "max_file_size",
@@ -200,7 +215,11 @@ export const PromptInput = ({
 					message: t("promptInput.error.maxFiles"),
 				});
 			}
-			const next = sized.slice(0, capacity).map((file) => {
+			const usedIds = new Set(current.map((item) => item.id));
+			const next = sized.slice(0, capacity).map(({ file, preferredId }) => {
+				const id =
+					preferredId && !usedIds.has(preferredId) ? preferredId : nanoid();
+				usedIds.add(id);
 				// WebKit can provide a platform type identifier or no MIME type.
 				const inferred =
 					!file.type ||
@@ -212,7 +231,7 @@ export const PromptInput = ({
 					: file;
 				return {
 					filename: file.name,
-					id: nanoid(),
+					id,
 					mediaType: source.type,
 					source,
 					type: "file" as const,
@@ -375,11 +394,16 @@ export const PromptInput = ({
 			// where user input during async blob conversion would be lost
 			form.reset();
 
-			let convertedFiles: FileUIPart[];
+			const submitted = submitFileIds
+				? submitFileIds
+						.map((id) => items.find((item) => item.id === id))
+						.filter((item): item is LocalAttachment => Boolean(item))
+				: items;
+			let convertedFiles: PromptInputMessage["files"];
 			try {
 				// Read the original bytes, independent of the preview URL's lifetime.
 				convertedFiles = await Promise.all(
-					items.map(async ({ id: _id, source, ...item }) => ({
+					submitted.map(async ({ source, ...item }) => ({
 						...item,
 						url: await readBlobAsDataUrl(source),
 					})),
@@ -395,12 +419,13 @@ export const PromptInput = ({
 				await onSubmit({ files: convertedFiles, text }, event);
 				// A new draft may already have attachments, including files with
 				// the same name. Only release the IDs in this submission.
-				if (items.length) removeFiles(new Set(items.map((item) => item.id)));
+				if (submitted.length)
+					removeFiles(new Set(submitted.map((item) => item.id)));
 			} catch {
 				// Keep attachments for retry when the caller rejects a submission.
 			}
 		},
-		[items, onSubmit, removeFiles, t],
+		[items, onSubmit, removeFiles, submitFileIds, t],
 	);
 
 	// Provide LocalAttachmentsContext so children get validated add function

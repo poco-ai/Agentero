@@ -14,11 +14,13 @@ import { planAnnotationRefs } from "@/lib/agent/annotation-prompt";
 import {
 	commandInvocationLabel,
 	decodeCommandTokenPayload,
+	decodeImageTokenPayload,
 	decodeMentionTokenPayload,
 	decodeSelectionTokenPayload,
 	decodeSkillTokenPayload,
 	decodeVisualTokenPayload,
 	displaySkillName,
+	extractImageIds,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import {
@@ -32,7 +34,7 @@ import {
 	normalizeAcpCommandName,
 } from "@/lib/agent/slash-commands";
 
-const ANY_INLINE_TOKEN_RE = /\{\{(m|s|c|sel|vis):([^}]+)\}\}/g;
+const ANY_INLINE_TOKEN_RE = /\{\{(m|s|c|sel|vis|img):([^}]+)\}\}/g;
 const MENTION_TOKEN_RE = /\{\{m:([^}]+)\}\}/g;
 const LEADING_COMMAND_TOKEN_RE =
 	/^\{\{c:([^}]+)\}\}(?:([\s\u200B][\s\S]*)|(\{\{[\s\S]*)|)$/;
@@ -98,6 +100,10 @@ export function proseWithPromptMarkers(
 		if (ref.kind === "selection") selectionN.set(ref.selection.id, ref.n);
 		else visualN.set(ref.id, ref.n);
 	}
+	const imageN = new Map<string, number>();
+	extractImageIds(text).forEach((id, index) => {
+		imageN.set(id, index + 1);
+	});
 	const expanded = text.replace(
 		ANY_INLINE_TOKEN_RE,
 		(_token, kind: string, payload: string) => {
@@ -121,6 +127,11 @@ export function proseWithPromptMarkers(
 				const id = decodeVisualTokenPayload(payload).trim();
 				const n = id ? visualN.get(id) : undefined;
 				return n ? `[Annotation ${n}]` : "";
+			}
+			if (kind === "img") {
+				const id = decodeImageTokenPayload(payload).trim();
+				const n = id ? imageN.get(id) : undefined;
+				return n ? `[Image ${n}]` : "";
 			}
 			return "";
 		},
@@ -249,6 +260,10 @@ export function formatSwarmInput(
 		if (ref.kind === "selection") selectionN.set(ref.selection.id, ref.n);
 		else visualN.set(ref.id, ref.n);
 	}
+	const imageN = new Map<string, number>();
+	extractImageIds(textRaw).forEach((id, index) => {
+		imageN.set(id, index + 1);
+	});
 
 	const body = normalizePromptSpacing(
 		textRaw.replace(
@@ -278,6 +293,11 @@ export function formatSwarmInput(
 					const id = decodeVisualTokenPayload(payload).trim();
 					const n = id ? visualN.get(id) : undefined;
 					return n ? `[Annotation ${n}]` : "";
+				}
+				if (kind === "img") {
+					const id = decodeImageTokenPayload(payload).trim();
+					const n = id ? imageN.get(id) : undefined;
+					return n ? `[Image ${n}]` : "";
 				}
 				return "";
 			},
