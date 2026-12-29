@@ -1,7 +1,10 @@
 import { ArrowRight, Check, Pencil, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
+import {
+	type ComposerInlineImage,
+	ComposerInlineInput,
+} from "@/components/agent/composer/composer-inline-input";
 import {
 	Queue,
 	QueueItem,
@@ -20,6 +23,7 @@ import { useImeGuard } from "@/hooks/use-ime-guard";
 import type { AgentSkill } from "@/lib/agent/api";
 import {
 	displaySkillName,
+	extractImageIds,
 	extractVisualIds,
 	hasTranscriptChips,
 	inlineMarkupToPlain,
@@ -194,8 +198,24 @@ export function ComposerQueue({
 							const looseVisualCount = item.visualDrafts.filter(
 								(draft) => !prevInlineVisualIds.has(draft.id),
 							).length;
+							const prevInlineImageIds = new Set(extractImageIds(item.text));
+							const looseImageCount = (item.images ?? []).filter(
+								(image) => !image.id || !prevInlineImageIds.has(image.id),
+							).length;
+							const inlineImages: ComposerInlineImage[] = (item.images ?? [])
+								.filter((image): image is typeof image & { id: string } =>
+									Boolean(image.id),
+								)
+								.map((image) => ({
+									id: image.id,
+									filename: image.filename,
+									mediaType: image.mimeType,
+									url: image.data
+										? `data:${image.mimeType || "image/png"};base64,${image.data}`
+										: undefined,
+								}));
 							const hasNonTextPayload = editingWithChips
-								? looseVisualCount > 0 || imageCount > 0
+								? looseVisualCount > 0 || looseImageCount > 0
 								: Boolean(chipMarkup) ||
 									item.visualDrafts.length > 0 ||
 									imageCount > 0;
@@ -227,6 +247,7 @@ export function ComposerQueue({
 															directoryPaths={directoryPaths}
 															paperPaths={paperPaths}
 															visualDrafts={item.visualDrafts}
+															attachedImages={inlineImages}
 															className={cn(
 																"text-foreground",
 																compact ? "text-xs" : "text-sm",
@@ -305,6 +326,7 @@ export function ComposerQueue({
 														<InlineChipText
 															markup={chipMarkup}
 															visuals={item.visualDrafts}
+															images={item.images}
 															onOpenPath={onOpenMention}
 															labelForPath={labelForPath}
 															skillLabel={skillLabel}

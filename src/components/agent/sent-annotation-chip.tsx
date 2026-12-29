@@ -27,6 +27,7 @@ import {
 	type AnnotationSnapshot,
 	snapshotQuotesSourceText,
 } from "@/lib/agent/annotation-snapshot";
+import type { PromptImage } from "@/lib/agent/api";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
 import { quotesSourceText } from "@/lib/agent/selection-source-kind";
 import type { SelectionContext } from "@/lib/agent/selection-store";
@@ -136,6 +137,78 @@ export function SentAnnotationChip({
 					snapshots={[
 						image?.data ? { ...snapshot, passage: undefined } : snapshot,
 					]}
+				/>
+			</HoverCardContent>
+		</HoverCard>
+	);
+}
+
+/** Read-only attached-image chip captured inline on a sent or queued message. */
+export function SentImageChip({
+	image,
+	index,
+}: {
+	image?: PromptImage;
+	index: number;
+}) {
+	const { t } = useTranslation("agent");
+	const [open, setOpen] = useState(false);
+	const label =
+		image?.filename?.trim() ||
+		t("composer.attachedImageDetailTitle", { index });
+	const src = image?.data
+		? `data:${image.mimeType || "image/png"};base64,${image.data}`
+		: null;
+	const chip = (
+		<button
+			type="button"
+			data-composer-chip="image"
+			aria-label={label}
+			className={SENT_REFERENCE_CHIP_CLASS}
+			onFocus={() => setOpen(true)}
+			onBlur={() => setOpen(false)}
+			onClick={() => setOpen(true)}
+		>
+			<span className={REFERENCE_ROW_CLASS}>
+				<ImageIcon className="size-3 shrink-0" aria-hidden />
+				<span className={REFERENCE_LABEL_CLASS}>{label}</span>
+			</span>
+		</button>
+	);
+	if (!src) {
+		return (
+			<span data-composer-chip="image" className={SENT_REFERENCE_CHIP_CLASS}>
+				<span className={REFERENCE_ROW_CLASS}>
+					<ImageIcon className="size-3 shrink-0" aria-hidden />
+					<span className={REFERENCE_LABEL_CLASS}>{label}</span>
+				</span>
+			</span>
+		);
+	}
+	return (
+		<HoverCard
+			open={open}
+			onOpenChange={setOpen}
+			openDelay={150}
+			closeDelay={180}
+		>
+			<HoverCardTrigger asChild>{chip}</HoverCardTrigger>
+			<HoverCardContent
+				data-annotation-ui
+				align="end"
+				collisionPadding={8}
+				className="max-h-[min(24rem,var(--radix-hover-card-content-available-height))] w-[min(24rem,calc(100vw-1rem))] overflow-y-auto p-3"
+			>
+				<p
+					className="mb-2 truncate text-xs text-muted-foreground"
+					title={label}
+				>
+					{label}
+				</p>
+				<img
+					src={src}
+					alt={t("composer.attachedImagePreviewAlt", { index })}
+					className="max-h-56 w-full rounded-md border border-border/70 bg-muted/30 object-contain"
 				/>
 			</HoverCardContent>
 		</HoverCard>

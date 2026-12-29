@@ -15,6 +15,7 @@ import {
 } from "@/components/agent/reference-chip-style";
 import {
 	SentAnnotationChip,
+	SentImageChip,
 	selectionSnapshot,
 } from "@/components/agent/sent-annotation-chip";
 import {
@@ -26,6 +27,7 @@ import {
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { planAnnotationRefs } from "@/lib/agent/annotation-prompt";
 import type { AnnotationSnapshot } from "@/lib/agent/annotation-snapshot";
+import type { PromptImage } from "@/lib/agent/api";
 import { browserSourceLabel } from "@/lib/agent/browser-reference";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
 import {
@@ -115,6 +117,7 @@ export function InlineChipText({
 	skillDescription,
 	commandDescription,
 	visuals = [],
+	images = [],
 	annotationSnapshots = [],
 	chipsOnly = false,
 }: {
@@ -126,6 +129,8 @@ export function InlineChipText({
 	commandDescription?: (name: string) => string | undefined;
 	/** Send-time crops, used to label `{{vis}}` chips. */
 	visuals?: readonly ChatVisualAnnotation[];
+	/** Send-time attached images, used to preview `{{img}}` chips. */
+	images?: readonly PromptImage[];
 	/** Reloaded annotation snapshots used when session-local crops are absent. */
 	annotationSnapshots?: readonly AnnotationSnapshot[];
 	/** Edit box: chips only, the textarea holds the prose. */
@@ -151,9 +156,14 @@ export function InlineChipText({
 		]),
 	);
 	const visualsById = new Map(visuals.map((item) => [item.id, item]));
+	const imagesById = new Map(
+		images.flatMap((item) => (item.id ? [[item.id, item] as const] : [])),
+	);
 	const snapshotsByN = new Map(
 		annotationSnapshots.map((snapshot) => [snapshot.n, snapshot]),
 	);
+	const imageOrdinals = new Map<string, number>();
+	let nextImageOrdinal = 1;
 	const nodes: ReactNode[] = [];
 	parts.forEach((part, index) => {
 		const key = `${part.type}-${index}`;
@@ -291,6 +301,18 @@ export function InlineChipText({
 					}
 					image={visual?.image}
 				/>,
+			);
+			return;
+		}
+		if (part.type === "image") {
+			let n = imageOrdinals.get(part.id);
+			if (n === undefined) {
+				n = nextImageOrdinal;
+				imageOrdinals.set(part.id, n);
+				nextImageOrdinal += 1;
+			}
+			nodes.push(
+				<SentImageChip key={key} image={imagesById.get(part.id)} index={n} />,
 			);
 		}
 	});
