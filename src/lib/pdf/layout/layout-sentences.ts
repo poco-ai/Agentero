@@ -47,7 +47,7 @@ function isCloser(ch: string): boolean {
  * the short forms papers actually print (`thm`, `lem`, `vs`, `e.g.`, …).
  */
 const PROTECTED_ABBREVIATION =
-	/(?:^|[\s([(])(?:secs?|figs?|tabs?|eqs?|algs?|thm|lem|def|prop|cor|refs?|nos?|vs|dr|prof|cf|approx|e\.g|i\.e|et\s+al)$/i;
+	/(?:^|[\s([(])(?:secs?|figs?|tabs?|eqs?|algs?|thm|lem|def|prop|cor|refs?|nos?|vs|dr|prof|cf|approx|e\.g|i\.e|w\.r\.t|et\s+al)$/i;
 
 /**
  * Multi-dot abbreviations (e.g. `Ph.D.`, `M.Sc.`, `B.A.`, `U.S.`, `i.i.d.`,
@@ -68,10 +68,20 @@ function isContinuationAbbreviation(before: string): boolean {
 	);
 }
 
-function startsNewSentence(text: string, end: number): boolean {
-	const after = text.slice(end).trimStart();
-	if (!after) return true;
-	return /^["'“‘«]?\p{Lu}/u.test(after);
+function continuesAfterAbbreviation(before: string, after: string): boolean {
+	// Require evidence of continuation. A year, a parenthesized sentence or
+	// an uncased script can all start a new sentence after a degree or time.
+	if (/^["'“‘«]?\p{Ll}/u.test(after)) return true;
+	// A degree embedded in Chinese prose, e.g. 他获得了 Ph.D. 学位。
+	if (/^\p{Script=Han}/u.test(after))
+		return /[\p{Script=Han}（]\s?[A-Za-z.]+$/u.test(before);
+	// Keep initialisms attached to institutional names like U.S. Department of Energy.
+	return (
+		/(?:^|[^A-Za-z0-9.])(?:[A-Z]\.)+[A-Z]$/.test(before) &&
+		/^(?:Department|Ministry|Office|Institute|Bureau|Agency) (?:of|for) \p{Lu}/u.test(
+			after,
+		)
+	);
 }
 
 /** `1.` / `2.1.` / `A.` at the start of the block, not a sentence end. */
@@ -85,7 +95,10 @@ function isProtectedPeriod(text: string, index: number, end: number): boolean {
 	const before = text.slice(0, index);
 	if (PROTECTED_ABBREVIATION.test(before)) return true;
 	if (isBlockStartEnumerator(before)) return true;
-	return isContinuationAbbreviation(before) && !startsNewSentence(text, end);
+	return (
+		isContinuationAbbreviation(before) &&
+		continuesAfterAbbreviation(before, text.slice(end).trimStart())
+	);
 }
 
 /**
