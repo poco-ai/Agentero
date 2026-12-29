@@ -1,22 +1,15 @@
-import { useMessageSelectionStore } from "@/hooks/use-app-stores";
-/**
- * Floating Apple-glass multi-message selection dock (replaces composer while
- * selecting messages for batch Copy Markdown or Save to Note).
- *
- * Concentric radius (`rounded-2xl` outer + `p-1.5` + `rounded-xl` inner buttons)
- * per `interface-details` design-1 and `apple-design` §12.
- */
-
 import { Check, CheckCheck, Copy, FilePlus2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { MessageAction } from "@/components/agent/message";
+import { Separator } from "@/components/ui/separator";
+import { useMessageSelectionStore } from "@/hooks/use-app-stores";
 import { messageSelectionStore } from "@/lib/agent/message-selection-store";
 
 export type MessageSelectionBarProps = {
 	scopeKey: string;
 	allLineIds: string[];
-	onCopySelected: (selectedIds: ReadonlySet<string>) => void;
+	onCopySelected: (selectedIds: ReadonlySet<string>) => Promise<boolean>;
 	onSaveSelectedToNote: (selectedIds: ReadonlySet<string>) => void;
 };
 
@@ -28,92 +21,96 @@ export function MessageSelectionBar({
 }: MessageSelectionBarProps) {
 	const { t } = useTranslation("agent");
 	const selectedIds = useMessageSelectionStore((s) => s.selectedIds);
-	const [copied, setCopied] = useState(false);
+	const [copiedIds, setCopiedIds] = useState<ReadonlySet<string> | null>(null);
 	const count = selectedIds.size;
+	const copied = copiedIds === selectedIds;
+	const copyLabel = copied ? t("copied") : t("selection.copyMarkdown");
 
 	useEffect(() => {
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === "Escape") {
-				e.preventDefault();
-				messageSelectionStore.getState().clear();
-			}
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+				return;
+			event.preventDefault();
+			messageSelectionStore.getState().clear();
 		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
 	}, []);
 
-	const handleCopy = () => {
-		if (count === 0) return;
-		onCopySelected(selectedIds);
-		setCopied(true);
-		setTimeout(() => {
-			setCopied(false);
-			messageSelectionStore.getState().clear();
+	// A new selection during the confirmation must survive the old timeout.
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => {
+			const selection = messageSelectionStore.getState();
+			if (
+				selection.scopeKey === scopeKey &&
+				selection.selectedIds === selectedIds
+			)
+				selection.clear();
 		}, 900);
-	};
-
-	const handleSave = () => {
-		if (count === 0) return;
-		onSaveSelectedToNote(selectedIds);
-	};
+		return () => window.clearTimeout(timer);
+	}, [copied, scopeKey, selectedIds]);
 
 	return (
-		<div className="apple-glass-dock content-arrive mx-auto flex w-full max-w-[min(56rem,calc(100%_-_2rem))] items-center justify-between gap-2 rounded-2xl p-2">
-			<div className="flex items-center gap-1.5 pl-0.5">
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon-xs"
-					aria-label={t("edit.cancel")}
-					className="apple-press rounded-xl"
-					onClick={() => messageSelectionStore.getState().clear()}
-				>
-					<X className="size-3.5" />
-				</Button>
-				<span className="px-1 text-xs font-medium tabular-nums tracking-[-0.004em] text-foreground">
-					{t("selection.count", { count })}
-				</span>
-				<Button
-					type="button"
-					variant="ghost"
-					size="xs"
-					onClick={() =>
-						messageSelectionStore.getState().selectAll(scopeKey, allLineIds)
-					}
-					className="apple-press rounded-xl text-muted-foreground hover:text-foreground"
-				>
-					<CheckCheck className="mr-1 size-3.5" />
+		<div className="@container/batch mx-auto flex w-full max-w-4xl items-center gap-1 rounded-xl border bg-card p-1.5 shadow-xs">
+			<MessageAction
+				size="icon-sm"
+				tooltip={t("edit.cancel")}
+				onClick={() => messageSelectionStore.getState().clear()}
+			>
+				<X />
+			</MessageAction>
+			<span
+				role="status"
+				className="mr-auto truncate px-1 text-xs font-medium tabular-nums"
+			>
+				{t("selection.count", { count })}
+			</span>
+			<MessageAction
+				size="sm"
+				tooltip={t("selection.selectAll")}
+				className="@max-[15rem]/batch:w-7 @max-[15rem]/batch:px-0"
+				onClick={() =>
+					messageSelectionStore.getState().selectAll(scopeKey, allLineIds)
+				}
+			>
+				<CheckCheck />
+				<span aria-hidden className="@max-[15rem]/batch:hidden">
 					{t("selection.selectAll")}
-				</Button>
-			</div>
-
-			<div className="flex items-center gap-1.5">
-				<Button
-					type="button"
-					variant="secondary"
-					size="xs"
-					className="apple-press rounded-xl"
-					disabled={count === 0}
-					onClick={handleCopy}
-				>
-					{copied ? (
-						<Check className="mr-1 size-3.5 text-success" />
-					) : (
-						<Copy className="mr-1 size-3.5" />
-					)}
-					<span>{copied ? t("copied") : t("selection.copyMarkdown")}</span>
-				</Button>
-				<Button
-					type="button"
-					size="xs"
-					className="apple-press rounded-xl"
-					disabled={count === 0}
-					onClick={handleSave}
-				>
-					<FilePlus2 className="mr-1 size-3.5" />
-					<span>{t("saveNote.action")}</span>
-				</Button>
-			</div>
+				</span>
+			</MessageAction>
+			<Separator orientation="vertical" className="mx-1 my-1" />
+			<MessageAction
+				size="sm"
+				tooltip={copyLabel}
+				className="@max-[29rem]/batch:w-7 @max-[29rem]/batch:px-0"
+				disabled={!count}
+				onClick={async () => {
+					if (
+						(await onCopySelected(selectedIds)) &&
+						messageSelectionStore.getState().selectedIds === selectedIds
+					)
+						setCopiedIds(selectedIds);
+				}}
+			>
+				{copied ? <Check className="size-3.5 text-success" /> : <Copy />}
+				<span aria-hidden className="@max-[29rem]/batch:hidden">
+					{copyLabel}
+				</span>
+			</MessageAction>
+			<MessageAction
+				size="sm"
+				variant="default"
+				tooltip={t("saveNote.action")}
+				className="@max-[29rem]/batch:w-7 @max-[29rem]/batch:px-0"
+				disabled={!count}
+				onClick={() => onSaveSelectedToNote(selectedIds)}
+			>
+				<FilePlus2 />
+				<span aria-hidden className="@max-[29rem]/batch:hidden">
+					{t("saveNote.action")}
+				</span>
+			</MessageAction>
 		</div>
 	);
 }

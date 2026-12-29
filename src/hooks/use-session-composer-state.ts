@@ -26,6 +26,7 @@ type SessionComposerStateOptions = {
 	vaultPath: string | null;
 	agentId: string | null;
 	sessionId: string;
+	selectedVaultPath: string | null;
 	defaultIncludeSelectedFile: boolean;
 };
 
@@ -54,13 +55,18 @@ function browserStorage(): Storage | null {
 /** Live composer state plus the session-scoped persistence API around it. */
 export type SessionComposerStateApi = AgentComposerState & {
 	activateSession: (sessionId: string) => void;
+	restoreSession: (
+		identity: ComposerIdentity,
+		next: AgentComposerState,
+	) => void;
 	completeSubmission: (
 		sessionId: string,
-		submitted: AgentComposerState,
+		submitted: AgentComposerState | null,
 	) => void;
 	migrateSession: (sessionId: string) => void;
 	resetSession: (sessionId: string) => void;
 	setIncludeSelectedFile: Dispatch<SetStateAction<boolean>>;
+	setStarter: (value: AgentComposerState["starter"]) => void;
 	setMentionedPaths: Dispatch<SetStateAction<string[]>>;
 	setSelectedSkillIds: Dispatch<SetStateAction<string[]>>;
 	setText: Dispatch<SetStateAction<string>>;
@@ -73,6 +79,7 @@ export function useSessionComposerState({
 	vaultPath,
 	agentId,
 	sessionId,
+	selectedVaultPath,
 	defaultIncludeSelectedFile,
 }: SessionComposerStateOptions): SessionComposerStateApi {
 	const { scopeId } = useAgentSessionScope();
@@ -94,11 +101,6 @@ export function useSessionComposerState({
 	const defaultIncludeSelectedFileRef = useRef(defaultIncludeSelectedFile);
 	defaultIncludeSelectedFileRef.current = defaultIncludeSelectedFile;
 	const identityRef = useRef<ComposerIdentity>({ scopeKey, sessionId });
-	const [state, setState] = useState<AgentComposerState>(() =>
-		emptyComposerState(defaultIncludeSelectedFile),
-	);
-	const stateRef = useRef(state);
-
 	const readState = useCallback((identity: ComposerIdentity) => {
 		const storage = browserStorage();
 		if (!storage || !identity.scopeKey) {
@@ -110,20 +112,42 @@ export function useSessionComposerState({
 		);
 	}, []);
 
-	const commitState = useCallback((next: AgentComposerState) => {
-		stateRef.current = next;
-		setState(next);
-		const storage = browserStorage();
-		const identity = identityRef.current;
-		if (storage && identity.scopeKey) {
-			saveAgentComposerState(
-				storage,
-				identity.scopeKey,
-				identity.sessionId,
-				next,
-			);
-		}
-	}, []);
+	// Dockview unmounts invisible panels. The initial identity can already
+	// point to a saved draft, in which case no identity change effect will run.
+	const [state, setState] = useState<AgentComposerState>(() =>
+		readState(identityRef.current),
+	);
+	const stateRef = useRef(state);
+
+	const commitState = useCallback(
+		(next: AgentComposerState, previousSessionId?: string) => {
+			stateRef.current = next;
+			setState(next);
+			const storage = browserStorage();
+			const identity = identityRef.current;
+			if (storage && identity.scopeKey) {
+				const saved = saveAgentComposerState(
+					storage,
+					identity.scopeKey,
+					identity.sessionId,
+					next,
+				);
+				// Keep a recoverable draft if storage rejects the migration.
+				if (
+					saved &&
+					previousSessionId &&
+					previousSessionId !== identity.sessionId
+				) {
+					removeAgentComposerState(
+						storage,
+						identity.scopeKey,
+						previousSessionId,
+					);
+				}
+			}
+		},
+		[],
+	);
 
 	const updateState = useCallback(
 		(updater: SetStateAction<AgentComposerState>) => {
@@ -157,9 +181,23 @@ export function useSessionComposerState({
 		[updateState],
 	);
 
-	const setText: Dispatch<SetStateAction<string>> = useCallback(
-		(value) => updateField("text", value),
+	const setStarter = useCallback(
+		(value: AgentComposerState["starter"]) => updateField("starter", value),
 		[updateField],
+	);
+	const setText: Dispatch<SetStateAction<string>> = useCallback(
+		(value) => {
+			updateState((current) => {
+				const text = typeof value === "function" ? value(current.text) : value;
+				if (text === current.text) return current;
+				return {
+					...current,
+					text,
+					starter: text.trim() ? current.starter : undefined,
+				};
+			});
+		},
+		[updateState],
 	);
 	const composerIdentity = useCallback(
 		(): ComposerIdentity => identityRef.current,
@@ -175,8 +213,36 @@ export function useSessionComposerState({
 		[updateField],
 	);
 	const setIncludeSelectedFile: Dispatch<SetStateAction<boolean>> = useCallback(
-		(value) => updateField("includeSelectedFile", value),
-		[updateField],
+		(value) => {
+			updateState((current) => {
+				const include =
+					typeof value === "function"
+						? value(current.includeSelectedFile)
+						: value;
+				if (include === current.includeSelectedFile) return current;
+				return {
+					...current,
+					includeSelectedFile: include,
+					excludedFilePath: include
+						? undefined
+						: (selectedVaultPath ?? undefined),
+				};
+			});
+		},
+		[selectedVaultPath, updateState],
+	);
+
+	// A handoff can select a different agent and tab in the same React batch.
+	// Bind the receiving identity before committing any of its draft fields.
+	const restoreSession = useCallback(
+		(identity: ComposerIdentity, next: AgentComposerState) => {
+			identityRef.current = identity;
+			activateVisualDraftSession(
+				visualDraftSessionKey(identity.scopeKey, identity.sessionId),
+			);
+			commitState(next);
+		},
+		[activateVisualDraftSession, commitState],
 	);
 
 	const activateSession = useCallback(
@@ -219,18 +285,6 @@ export function useSessionComposerState({
 	const rebindSession = useCallback(
 		(nextSessionId: string, next: AgentComposerState) => {
 			const previousIdentity = identityRef.current;
-			const storage = browserStorage();
-			if (
-				storage &&
-				previousIdentity.scopeKey &&
-				previousIdentity.sessionId !== nextSessionId
-			) {
-				removeAgentComposerState(
-					storage,
-					previousIdentity.scopeKey,
-					previousIdentity.sessionId,
-				);
-			}
 			// An unresolved scoped composer has no bucket to move; the null-key
 			// bucket may still belong to the default PDF composer.
 			if (scopeId === null || previousIdentity.scopeKey) {
@@ -246,7 +300,7 @@ export function useSessionComposerState({
 				scopeKey: previousIdentity.scopeKey,
 				sessionId: nextSessionId,
 			};
-			commitState(next);
+			commitState(next, previousIdentity.sessionId);
 		},
 		[commitState, rebindVisualDraftSession, scopeId],
 	);
@@ -257,8 +311,10 @@ export function useSessionComposerState({
 	);
 
 	const completeSubmission = useCallback(
-		(nextSessionId: string, submitted: AgentComposerState) => {
-			const next = clearSubmittedComposerState(stateRef.current, submitted);
+		(nextSessionId: string, submitted: AgentComposerState | null) => {
+			const next = submitted
+				? clearSubmittedComposerState(stateRef.current, submitted)
+				: stateRef.current;
 			rebindSession(nextSessionId, next);
 		},
 		[rebindSession],
@@ -272,10 +328,10 @@ export function useSessionComposerState({
 		}
 		const nextIdentity = { scopeKey, sessionId };
 		identityRef.current = nextIdentity;
+		const resolving =
+			!current.scopeKey && scopeKey && current.sessionId === sessionId;
 		if (
-			!current.scopeKey &&
-			scopeKey &&
-			current.sessionId === sessionId &&
+			resolving &&
 			(stateRef.current.text.length > 0 ||
 				stateRef.current.mentionedPaths.length > 0 ||
 				stateRef.current.selectedSkillIds.length > 0)
@@ -291,6 +347,16 @@ export function useSessionComposerState({
 		}
 		activateVisualDraftSession(visualDraftSessionKey(scopeKey, sessionId));
 		const next = readState(nextIdentity);
+		// The registry can finish loading after the user already dismissed a
+		// file. Restore any saved text without losing that newer preference.
+		if (resolving && !stateRef.current.includeSelectedFile) {
+			commitState({
+				...next,
+				includeSelectedFile: false,
+				excludedFilePath: stateRef.current.excludedFilePath,
+			});
+			return;
+		}
 		stateRef.current = next;
 		setState(next);
 	}, [
@@ -303,9 +369,37 @@ export function useSessionComposerState({
 		sessionId,
 	]);
 
+	// Document focus can arrive after the draft or briefly become null. Old
+	// drafts only have the boolean, so bind them to the first resolved file.
+	useLayoutEffect(() => {
+		if (
+			!selectedVaultPath ||
+			state.includeSelectedFile ||
+			state.excludedFilePath === selectedVaultPath
+		)
+			return;
+		updateState((current) => {
+			if (
+				current.includeSelectedFile ||
+				current.excludedFilePath === selectedVaultPath
+			)
+				return current;
+			return current.excludedFilePath
+				? { ...current, includeSelectedFile: true, excludedFilePath: undefined }
+				: { ...current, excludedFilePath: selectedVaultPath };
+		});
+	}, [
+		selectedVaultPath,
+		state.includeSelectedFile,
+		state.excludedFilePath,
+		updateState,
+	]);
+
 	return {
 		...state,
+		setStarter,
 		activateSession,
+		restoreSession,
 		completeSubmission,
 		migrateSession,
 		resetSession,

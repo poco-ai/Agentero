@@ -416,10 +416,12 @@ export const WRITING_SUGGESTION_KEYS = [
 
 export type WritingSuggestionKey = (typeof WRITING_SUGGESTION_KEYS)[number];
 
-export function suggestionItems(writing: boolean): {
-	key: SuggestionKey | WritingSuggestionKey;
-	workflow?: string;
-}[] {
+export function suggestionItems(
+	writing: boolean,
+): (
+	| { key: SuggestionKey; workflow: string }
+	| { key: WritingSuggestionKey; workflow?: undefined }
+)[] {
 	if (writing) {
 		return WRITING_SUGGESTION_KEYS.map((key) => ({ key }));
 	}

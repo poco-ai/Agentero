@@ -15,6 +15,7 @@ import { AGENT_COMPOSER_INPUT_ATTR } from "@/lib/workspace/agent/composer-focus"
 
 /** Must render inside the composer `Popover` subtree — `PopoverContent` needs its context. */
 export function ComposerMentionMenu({
+	baseId,
 	mentionBrowseRoot,
 	mentionOptions,
 	mentionActiveIndex,
@@ -26,6 +27,7 @@ export function ComposerMentionMenu({
 	onAttachMention,
 	onMentionActiveIndexChange,
 }: {
+	baseId: string;
 	mentionBrowseRoot: string | null;
 	mentionOptions: string[];
 	mentionActiveIndex: number;
@@ -118,7 +120,7 @@ export function ComposerMentionMenu({
 			) : null}
 			<div
 				ref={setList}
-				id="agent-mention-menu"
+				id={`${baseId}-mention-menu`}
 				role="listbox"
 				aria-label={t("composer.addMenu.tooltip")}
 				className="agentero-scroll min-h-0 max-h-80 overflow-y-auto overscroll-contain"
@@ -172,7 +174,7 @@ export function ComposerMentionMenu({
 								>
 									<button
 										type="button"
-										id={`agent-mention-option-${index}`}
+										id={`${baseId}-mention-option-${index}`}
 										role="option"
 										tabIndex={-1}
 										aria-setsize={mentionOptions.length}

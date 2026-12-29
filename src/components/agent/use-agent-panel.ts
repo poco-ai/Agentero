@@ -51,10 +51,7 @@ import {
 	errorText,
 	resolveSelected,
 } from "@/lib/agent/chat-state";
-import {
-	composerScopeKey,
-	saveAgentComposerState,
-} from "@/lib/agent/composer-state";
+import { composerScopeKey } from "@/lib/agent/composer-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
 	seedVisualDraftSession,
@@ -222,6 +219,7 @@ export function useAgentPanel({
 		vaultPath,
 		agentId: selectedAgentId,
 		sessionId: activeTabId,
+		selectedVaultPath,
 		// Current paper/file is always in context by default (no click-to-add).
 		defaultIncludeSelectedFile: true,
 	});
@@ -230,9 +228,10 @@ export function useAgentPanel({
 		mentionedPaths,
 		includeSelectedFile,
 		activateSession: activateComposerSession,
+		restoreSession: restoreComposerSession,
 		resetSession: resetComposerSession,
 		setText: setComposerText,
-		setMentionedPaths,
+		setStarter,
 		setSelectedSkillIds,
 		setIncludeSelectedFile,
 		snapshot: snapshotComposer,
@@ -316,13 +315,6 @@ export function useAgentPanel({
 	// memo(ChatTranscript).
 	const selectedTemplateId = selected?.templateId ?? selected?.template ?? null;
 	const currentFilePath = includeSelectedFile ? selectedVaultPath : null;
-	const contextPaths = useMemo(() => {
-		const paths = [
-			...(currentFilePath ? [currentFilePath] : []),
-			...mentionedPaths,
-		];
-		return [...new Set(paths)];
-	}, [currentFilePath, mentionedPaths]);
 	const selectedLogin = useMemo(() => {
 		const templateId = selectedTemplateId;
 		if (!templateId || templateId === "custom") return null;
@@ -450,7 +442,6 @@ export function useAgentPanel({
 		setSelectedAgentId,
 		selectedVaultPath,
 		selectedPaperMeta,
-		contextPaths,
 		composer: composerState,
 		turnConfig,
 		runtime,
@@ -504,6 +495,7 @@ export function useAgentPanel({
 		slashActiveIndex,
 		attachSlashCommand,
 		insertPromptText,
+		startPrompt,
 		handleComposerMenuKeyDown,
 		handleComposerDragOver,
 		handleComposerDrop,
@@ -517,11 +509,9 @@ export function useAgentPanel({
 		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
-		selectedVaultPath,
 		directoryPathSet,
 		paperPathSet,
 		mentionLabelsByPath,
-		contextPaths,
 		skills,
 		acpCommandsByAgent,
 		selectedAgentId,
@@ -593,10 +583,7 @@ export function useAgentPanel({
 	useEffect(() => {
 		if (!isRailScope) return;
 		return registerAgentHandoffReaders({
-			composerText: () => snapshotComposer().text,
-			mentions: () => snapshotComposer().mentionedPaths,
-			skillIds: () => snapshotComposer().selectedSkillIds,
-			includeSelectedFile: () => snapshotComposer().includeSelectedFile,
+			composer: snapshotComposer,
 			queue: () => handoffLiveRef.current.queue,
 			elicitationRequest: () => handoffLiveRef.current.elicitationRequest,
 			askUserRequest: () => handoffLiveRef.current.askUserRequest,
@@ -661,39 +648,27 @@ export function useAgentPanel({
 		if (handoffConsumedRef.current === handoff.deliveryId) return;
 		handoffConsumedRef.current = handoff.deliveryId;
 		const tabId = handoff.localSessionId || "draft";
-		const agentId = handoff.agentId;
+		const agentId = handoff.agentId ?? selectedAgentIdRef.current;
 		const scopeKey = composerScopeKey(vaultPath, agentId, null);
 		seedVisualDraftSession(
 			visualDraftSessionKey(scopeKey, tabId),
 			handoff.visualRefs,
 		);
-		if (scopeKey) {
-			try {
-				const storage =
-					typeof localStorage === "undefined" ? null : localStorage;
-				if (storage) {
-					saveAgentComposerState(storage, scopeKey, tabId, {
-						text: handoff.composerText,
-						mentionedPaths: handoff.mentions,
-						selectedSkillIds: handoff.composerSkillIds,
-						includeSelectedFile: handoff.includeSelectedFile,
-					});
-				}
-			} catch {
-				// The in-memory composer below still shows the unsent draft.
-			}
-		}
 		if (agentId) {
 			setSelectedAgentId(agentId);
 			selectedAgentIdRef.current = agentId;
 		}
-		// activate reloads this webview's storage (empty until the save above).
-		// Field setters run after it so the snapshot wins that batched update.
-		activateComposerSession(tabId);
-		setComposerText(handoff.composerText);
-		setMentionedPaths(handoff.mentions);
-		setSelectedSkillIds(handoff.composerSkillIds);
-		setIncludeSelectedFile(handoff.includeSelectedFile);
+		restoreComposerSession(
+			{ scopeKey, sessionId: tabId },
+			{
+				text: handoff.composerText,
+				starter: handoff.composerStarter,
+				mentionedPaths: handoff.mentions,
+				selectedSkillIds: handoff.composerSkillIds,
+				includeSelectedFile: handoff.includeSelectedFile,
+				excludedFilePath: handoff.excludedFilePath,
+			},
+		);
 		replaceMessageQueue(handoff.queue);
 		activeTabRef.current = tabId;
 		activeConversationRef.current = tabId === "draft" ? null : tabId;
@@ -721,21 +696,17 @@ export function useAgentPanel({
 		});
 	}, [
 		agentListenersReady,
-		activateComposerSession,
 		activeConversationRef,
 		activeTabRef,
 		handoff,
 		isRailScope,
 		knownSessionIdsRef,
 		replaceMessageQueue,
+		restoreComposerSession,
 		selectedAgentIdRef,
 		sessionStore,
 		setAskUserRequest,
-		setComposerText,
 		setElicitationRequest,
-		setIncludeSelectedFile,
-		setMentionedPaths,
-		setSelectedSkillIds,
 		vaultPath,
 	]);
 
@@ -934,6 +905,15 @@ export function useAgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
+		// Explicit @ references stay in the editor and take precedence over auto-context.
+		contextFile:
+			selectedVaultPath && !mentionedPaths.includes(selectedVaultPath)
+				? selectedVaultPath
+				: null,
+		setIncludeSelectedFile,
+		registryReady: registry != null || catalog != null,
+		starter: composerState.starter,
+		setStarter,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -965,6 +945,7 @@ export function useAgentPanel({
 		slashActiveIndex,
 		attachSlashCommand,
 		insertPromptText,
+		startPrompt,
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		models,

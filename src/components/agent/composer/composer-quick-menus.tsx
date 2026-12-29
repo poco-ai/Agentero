@@ -36,11 +36,13 @@ const menuContentProps: Pick<
 
 /** Both menus must render inside the composer `Popover` subtree — `PopoverContent` needs its context. */
 export function ComposerSkillMenu({
+	baseId,
 	skillOptions,
 	skillActiveIndex,
 	onAttachSkill,
 	onSkillActiveIndexChange,
 }: {
+	baseId: string;
 	skillOptions: AgentSkill[];
 	skillActiveIndex: number;
 	onAttachSkill: (skill: AgentSkill) => void;
@@ -48,7 +50,7 @@ export function ComposerSkillMenu({
 }) {
 	return (
 		<PopoverContent
-			id="agent-skill-menu"
+			id={`${baseId}-skill-menu`}
 			role="listbox"
 			side="top"
 			align="start"
@@ -59,7 +61,7 @@ export function ComposerSkillMenu({
 			{skillOptions.map((skill, index) => (
 				<button
 					key={skill.id}
-					id={`agent-skill-option-${index}`}
+					id={`${baseId}-skill-option-${index}`}
 					type="button"
 					role="option"
 					aria-selected={skillActiveIndex === index}
@@ -89,11 +91,13 @@ export function ComposerSkillMenu({
 }
 
 export function ComposerSlashMenu({
+	baseId,
 	slashOptions,
 	slashActiveIndex,
 	onAttachSlashCommand,
 	onSlashActiveIndexChange,
 }: {
+	baseId: string;
 	slashOptions: AcpCommand[];
 	slashActiveIndex: number;
 	onAttachSlashCommand: (command: AcpCommand) => void;
@@ -103,16 +107,14 @@ export function ComposerSlashMenu({
 
 	useEffect(() => {
 		if (slashOptions.length === 0) return;
-		const activeItem = listRef.current?.querySelector<HTMLElement>(
-			`#agent-slash-option-${slashActiveIndex}`,
-		);
+		const activeItem = listRef.current?.children[slashActiveIndex];
 		activeItem?.scrollIntoView({ block: "nearest" });
 	}, [slashActiveIndex, slashOptions.length]);
 
 	return (
 		<PopoverContent
 			ref={listRef}
-			id="agent-slash-menu"
+			id={`${baseId}-slash-menu`}
 			role="listbox"
 			side="top"
 			align="start"
@@ -128,7 +130,7 @@ export function ComposerSlashMenu({
 				return (
 					<button
 						key={command.id}
-						id={`agent-slash-option-${index}`}
+						id={`${baseId}-slash-option-${index}`}
 						type="button"
 						role="option"
 						aria-selected={slashActiveIndex === index}

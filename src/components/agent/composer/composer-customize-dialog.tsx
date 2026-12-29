@@ -1040,6 +1040,7 @@ export function ComposerCustomizeDialog({
 						<div className="rounded-lg border border-input bg-background transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25 dark:bg-background/45">
 							{showMentionMenu ? (
 								<ComposerMentionMenu
+									baseId={baseId}
 									mentionBrowseRoot={mentionBrowseRoot}
 									mentionOptions={mentionOptions}
 									mentionActiveIndex={mentionActiveIndex}
@@ -1054,6 +1055,7 @@ export function ComposerCustomizeDialog({
 							) : null}
 							{showSkillMenu ? (
 								<ComposerSkillMenu
+									baseId={baseId}
 									skillOptions={skillOptions}
 									skillActiveIndex={skillActiveIndex}
 									onAttachSkill={attachTemplateSkill}
@@ -1062,6 +1064,7 @@ export function ComposerCustomizeDialog({
 							) : null}
 							{showSlashMenu ? (
 								<ComposerSlashMenu
+									baseId={baseId}
 									slashOptions={slashOptions}
 									slashActiveIndex={slashActiveIndex}
 									onAttachSlashCommand={attachTemplateSlashCommand}
@@ -1099,20 +1102,20 @@ export function ComposerCustomizeDialog({
 									aria-autocomplete="list"
 									aria-controls={
 										showMentionMenu
-											? "agent-mention-menu"
+											? `${baseId}-mention-menu`
 											: showSkillMenu
-												? "agent-skill-menu"
+												? `${baseId}-skill-menu`
 												: showSlashMenu
-													? "agent-slash-menu"
+													? `${baseId}-slash-menu`
 													: undefined
 									}
 									aria-activedescendant={
 										showMentionMenu && mentionOptions.length > 0
-											? `agent-mention-option-${mentionActiveIndex}`
+											? `${baseId}-mention-option-${mentionActiveIndex}`
 											: showSkillMenu
-												? `agent-skill-option-${skillActiveIndex}`
+												? `${baseId}-skill-option-${skillActiveIndex}`
 												: showSlashMenu
-													? `agent-slash-option-${slashActiveIndex}`
+													? `${baseId}-slash-option-${slashActiveIndex}`
 													: undefined
 									}
 								/>

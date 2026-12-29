@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -34,15 +35,17 @@ export function ComposerReasoningEffort({
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<DropdownMenuTrigger asChild>
-						<button
+						<Button
+							variant="ghost"
+							size="sm"
 							type="button"
 							disabled={disabled}
 							aria-label={t("composer.effort.label")}
-							className="flex h-7 min-w-0 max-w-[40%] shrink-0 items-center gap-1 rounded-md px-1.5 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+							className="min-w-0 max-w-[40%] gap-1 px-1.5 text-sm text-muted-foreground"
 						>
 							<span className="truncate">{selected?.name || value}</span>
 							<ChevronDown className="size-3 shrink-0 opacity-70" />
-						</button>
+						</Button>
 					</DropdownMenuTrigger>
 				</TooltipTrigger>
 				<TooltipContent>{t("composer.effort.label")}</TooltipContent>

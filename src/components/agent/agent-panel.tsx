@@ -1,10 +1,4 @@
-import {
-	FilePlus2,
-	GitFork,
-	Maximize2,
-	PanelBottom,
-	PanelRight,
-} from "lucide-react";
+import { ChevronDown, Maximize2, PanelBottom, PanelRight } from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -16,11 +10,7 @@ import {
 	isAskUserSurfaceActive,
 } from "@/components/agent/agent-ask-user-surface";
 import { AgentComposer } from "@/components/agent/agent-composer";
-import {
-	AgentConfigBar,
-	ComposerFastToggle,
-	ComposerPermissionToggle,
-} from "@/components/agent/agent-config-bar";
+import { AgentConfigBar } from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
 import { AgentRelatedSessions } from "@/components/agent/agent-related-sessions";
@@ -32,10 +22,12 @@ import {
 	useBottomChat,
 } from "@/components/agent/bottom-chat";
 import { ChatTranscript } from "@/components/agent/chat-transcript";
-import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { useAgentPanelActions } from "@/components/agent/hooks/use-agent-panel-actions";
 import { useSwarmChatBridge } from "@/components/agent/hooks/use-swarm-chat-bridge";
-import { MessageSelectionBar } from "@/components/agent/message-selection-bar";
+import {
+	MessageSelectionBar,
+	type MessageSelectionBarProps,
+} from "@/components/agent/message-selection-bar";
 import { PiProjectTrustNotice } from "@/components/agent/pi-project-trust-notice";
 import { SaveToNoteDialog } from "@/components/agent/save-to-note-dialog";
 import { SwarmChatTrigger } from "@/components/agent/swarm";
@@ -50,17 +42,11 @@ import {
 import { ZenWelcome } from "@/components/agent/zen/zen-welcome";
 import { PaneHeader } from "@/components/shell/pane-header";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
 	useActiveChatLines,
 	useAgentSessionStore,
 } from "@/hooks/use-agent-scope";
 import { useMessageSelectionStore } from "@/hooks/use-app-stores";
-import type { AgentTemplate } from "@/lib/agent/api";
-import type { AgentOption } from "@/lib/agent/chat-state";
+import { type AgentOption, SUGGESTION_WORKFLOW } from "@/lib/agent/chat-state";
 import {
 	extractLeadingSlashCommand,
 	formatSwarmInput,
@@ -68,17 +54,8 @@ import {
 
 import { cn } from "@/lib/core/utils";
 
-const COMPOSER_DEFAULT_HEIGHT_PX = 208;
-const COMPOSER_MIN_HEIGHT_PX = 88;
+const COMPOSER_MIN_HEIGHT_PX = 84;
 const COMPOSER_MAX_HEIGHT_PX = 360;
-const COMPOSER_COMPACT_THRESHOLD_PX = 160;
-/**
- * Workspace tabs (Agent window) use two thirds of the rail's composer
- * height, with a matching compact threshold for short windows.
- */
-const WORKSPACE_COMPOSER_SCALE = 2 / 3;
-/** Below this app window height, prefer compact as the starting composer size. */
-const WINDOW_COMPACT_THRESHOLD_PX = 600;
 const TRANSCRIPT_MIN_HEIGHT_PX = 160;
 
 // PERF: memoized at the usage site (definition file shared) — every prop is a
@@ -92,90 +69,13 @@ function toggleWorkStatusCard() {
 	else prefs.hideCard();
 }
 
-/** Isolated header subscriber so AgentPanel itself never re-renders on stream line flushes. */
-const AgentWorkspaceHeaderSlot = memo(function AgentWorkspaceHeaderSlot({
-	activeTabId,
-	agentId,
-	agentName,
-	agentTemplate,
-	compact,
-	onRename,
-	onFork,
-	onCopyMarkdown,
-	onSaveToNote,
-	onEnterSelectMode,
-	onArchive,
-	onUnarchive,
-	onDelete,
-	onOpenChildSession,
-	onReturnToParent,
-	workStatusHidden,
-	onToggleWorkStatus,
-}: {
-	activeTabId: string;
-	agentId: string | null;
-	agentName: string;
-	agentTemplate: AgentTemplate | null;
-	compact?: boolean;
-	onRename: (title: string) => void;
-	onFork: () => void;
-	onCopyMarkdown: () => void;
-	onSaveToNote: () => void;
-	onEnterSelectMode: () => void;
-	onArchive: () => void;
-	onUnarchive: () => void;
-	onDelete: () => void;
-	onOpenChildSession: (childSessionId: string, label: string) => void;
-	onReturnToParent: (parentSessionId: string) => void;
-	workStatusHidden?: boolean;
-	onToggleWorkStatus?: () => void;
-}) {
-	const lines = useActiveChatLines();
-	const title = useAgentSessionStore(
-		(s) => s.sessions.find((item) => item.id === activeTabId)?.title ?? "",
-	);
-	const providerSessionId = useAgentSessionStore(
-		(s) =>
-			s.sessions.find((item) => item.id === activeTabId)?.providerSessionId ??
-			null,
-	);
-	if (activeTabId === "draft" && lines.length === 0) return null;
-	return (
-		<AgentSessionHeader
-			agentId={agentId}
-			agentName={agentName}
-			agentTemplate={agentTemplate}
-			sessionId={activeTabId === "draft" ? null : activeTabId}
-			providerSessionId={providerSessionId}
-			title={title}
-			lines={lines}
-			compact={compact}
-			onRename={activeTabId !== "draft" ? onRename : undefined}
-			onFork={onFork}
-			onCopyMarkdown={onCopyMarkdown}
-			onSaveToNote={onSaveToNote}
-			onEnterSelectMode={onEnterSelectMode}
-			onArchive={activeTabId !== "draft" ? onArchive : undefined}
-			onUnarchive={activeTabId !== "draft" ? onUnarchive : undefined}
-			onDelete={activeTabId !== "draft" ? onDelete : undefined}
-			onOpenChildSession={onOpenChildSession}
-			onReturnToParent={onReturnToParent}
-			workStatusHidden={workStatusHidden}
-			onToggleWorkStatus={onToggleWorkStatus}
-		/>
-	);
-});
-
 /** Isolated selection bar subscriber mounted only when multi-message selection is active. */
 const AgentSelectionBarSlot = memo(function AgentSelectionBarSlot({
 	scopeKey,
+	wide,
 	onCopySelected,
 	onSaveSelectedToNote,
-}: {
-	scopeKey: string;
-	onCopySelected: (ids: ReadonlySet<string>) => void;
-	onSaveSelectedToNote: (ids: ReadonlySet<string>) => void;
-}) {
+}: Omit<MessageSelectionBarProps, "allLineIds"> & { wide: boolean }) {
 	const lines = useActiveChatLines();
 	const allIds = useMemo(
 		() =>
@@ -185,7 +85,12 @@ const AgentSelectionBarSlot = memo(function AgentSelectionBarSlot({
 		[lines],
 	);
 	return (
-		<div className="shrink-0 px-3 pb-3 pt-1">
+		<div
+			className={cn(
+				"shrink-0 px-3 pt-1 pb-3",
+				wide && "px-5 pb-4 @min-[42rem]/chat:px-11",
+			)}
+		>
 			<MessageSelectionBar
 				scopeKey={scopeKey}
 				allLineIds={allIds}
@@ -195,23 +100,6 @@ const AgentSelectionBarSlot = memo(function AgentSelectionBarSlot({
 		</div>
 	);
 });
-
-/** The rail's composer sizes, scaled down for workspace tabs. */
-function composerSizePx(railPx: number, workspace: boolean): number {
-	return workspace ? Math.round(railPx * WORKSPACE_COMPOSER_SCALE) : railPx;
-}
-
-function initialComposerHeightPx(workspace: boolean): number {
-	if (typeof window === "undefined") {
-		return composerSizePx(COMPOSER_DEFAULT_HEIGHT_PX, workspace);
-	}
-	return composerSizePx(
-		window.innerHeight < WINDOW_COMPACT_THRESHOLD_PX
-			? COMPOSER_COMPACT_THRESHOLD_PX
-			: COMPOSER_DEFAULT_HEIGHT_PX,
-		workspace,
-	);
-}
 
 export type { AgentPanelProps } from "@/components/agent/types";
 
@@ -260,58 +148,65 @@ export const AgentPanel = memo(function AgentPanel({
 		suppressHistoryImport,
 	});
 	const bodyRef = useRef<HTMLDivElement>(null);
-	const fixedComposerHeight = wide || workspace;
-	const compactThresholdPx = composerSizePx(
-		COMPOSER_COMPACT_THRESHOLD_PX,
-		workspace,
+	// By default the editor grows with the draft. A rail drag opts into a
+	// manual height until the user resets it via double-click or Home.
+	const [composerHeightPx, setComposerHeightPx] = useState<number>();
+	const composerShell = useCallback(
+		() =>
+			bodyRef.current?.querySelector<HTMLElement>("[data-composer-drop-shell]"),
+		[],
 	);
-	const [composerHeightPx, setComposerHeightPx] = useState(() =>
-		initialComposerHeightPx(workspace),
-	);
-	// Track short-window edge so we only auto-collapse once when crossing below
-	// the threshold — never lock the user out of dragging back to expanded.
-	const windowWasShortRef = useRef(
-		typeof window !== "undefined" &&
-			window.innerHeight < WINDOW_COMPACT_THRESHOLD_PX,
+	const measuredComposerHeight = () =>
+		composerShell()?.offsetHeight ?? COMPOSER_MIN_HEIGHT_PX;
+	const clampComposerHeight = useCallback(
+		(height: number) => {
+			const shell = composerShell();
+			// Reserve one line of input plus the actual footer and attachments.
+			const editor = shell?.querySelector<HTMLElement>(
+				'[data-slot="input-group-control"][contenteditable]',
+			);
+			const minimum =
+				shell && editor
+					? shell.offsetHeight -
+						editor.offsetHeight +
+						(Number.parseFloat(getComputedStyle(editor).minHeight) || 28)
+					: COMPOSER_MIN_HEIGHT_PX;
+			const body = bodyRef.current;
+			const transcript = body?.querySelector<HTMLElement>(
+				'[data-slot="message-scroller-viewport"],[data-agent-start]',
+			);
+			const available =
+				body && shell && transcript
+					? shell.offsetHeight +
+						transcript.offsetHeight -
+						TRANSCRIPT_MIN_HEIGHT_PX
+					: COMPOSER_MAX_HEIGHT_PX;
+			return Math.max(
+				minimum,
+				Math.min(height, available, COMPOSER_MAX_HEIGHT_PX),
+			);
+		},
+		[composerShell],
 	);
 
-	const clampComposerHeight = useCallback((height: number) => {
-		const bodyHeight = bodyRef.current?.getBoundingClientRect().height ?? 0;
-		const availableMax =
-			bodyHeight > 0
-				? Math.max(
-						COMPOSER_MIN_HEIGHT_PX,
-						Math.min(
-							COMPOSER_MAX_HEIGHT_PX,
-							bodyHeight - TRANSCRIPT_MIN_HEIGHT_PX,
-						),
-					)
-				: COMPOSER_MAX_HEIGHT_PX;
-		return Math.min(Math.max(height, COMPOSER_MIN_HEIGHT_PX), availableMax);
-	}, []);
-
+	const manualHeight = composerHeightPx !== undefined && !wide && !bottomDock;
 	useEffect(() => {
-		const handleResize = () => {
-			if (fixedComposerHeight) {
-				setComposerHeightPx(
-					clampComposerHeight(initialComposerHeightPx(workspace)),
-				);
-				return;
-			}
-			const short = window.innerHeight < WINDOW_COMPACT_THRESHOLD_PX;
-			const crossedIntoShort = short && !windowWasShortRef.current;
-			windowWasShortRef.current = short;
-			setComposerHeightPx((height) => {
-				const next = crossedIntoShort
-					? Math.min(height, compactThresholdPx)
-					: height;
-				return clampComposerHeight(next);
-			});
-		};
-		handleResize();
-		window.addEventListener("resize", handleResize);
-		return () => window.removeEventListener("resize", handleResize);
-	}, [clampComposerHeight, compactThresholdPx, fixedComposerHeight, workspace]);
+		const body = bodyRef.current;
+		if (!body || !manualHeight) return;
+		const observer = new ResizeObserver(() => {
+			setComposerHeightPx((current) =>
+				current === undefined ? current : clampComposerHeight(current),
+			);
+		});
+		observer.observe(body);
+		const shell = composerShell();
+		// The footer and the attachment row can change without resizing the panel.
+		const editor = shell?.querySelector<HTMLElement>(
+			'[data-slot="input-group-control"][contenteditable]',
+		);
+		if (editor) observer.observe(editor);
+		return () => observer.disconnect();
+	}, [clampComposerHeight, composerShell, manualHeight]);
 
 	// Capture belongs to the button and ends on pointerup, cancellation or unmount.
 	const composerResizeOrigin = useRef(0);
@@ -321,7 +216,7 @@ export const AgentPanel = memo(function AgentPanel({
 		if (event.button !== 0 || !event.isPrimary) return;
 		event.preventDefault();
 		event.currentTarget.setPointerCapture(event.pointerId);
-		composerResizeOrigin.current = composerHeightPx + event.clientY;
+		composerResizeOrigin.current = measuredComposerHeight() + event.clientY;
 	}
 	function onComposerResizePointerMove(
 		event: ReactPointerEvent<HTMLButtonElement>,
@@ -336,53 +231,27 @@ export const AgentPanel = memo(function AgentPanel({
 			clampComposerHeight(composerResizeOrigin.current - event.clientY),
 		);
 	}
-	const onComposerResizeKeyDown = useCallback(
-		(event: ReactKeyboardEvent<HTMLButtonElement>) => {
-			const smallStep = event.shiftKey ? 32 : 16;
-			const largeStep = 64;
-			switch (event.key) {
-				case "ArrowUp":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height + smallStep),
-					);
-					break;
-				case "ArrowDown":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height - smallStep),
-					);
-					break;
-				case "PageUp":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height + largeStep),
-					);
-					break;
-				case "PageDown":
-					event.preventDefault();
-					setComposerHeightPx((height) =>
-						clampComposerHeight(height - largeStep),
-					);
-					break;
-				case "Home":
-					event.preventDefault();
-					setComposerHeightPx(clampComposerHeight(COMPOSER_MIN_HEIGHT_PX));
-					break;
-				case "End":
-					event.preventDefault();
-					setComposerHeightPx(clampComposerHeight(COMPOSER_MAX_HEIGHT_PX));
-					break;
-			}
-		},
-		[clampComposerHeight],
-	);
-	const composerCompact = composerHeightPx <= compactThresholdPx;
-	// Compact mode hugs content (no fixed height) so the shell does not leave a
-	// empty band under the single-line input. Non-compact keeps the resize budget.
-	const composerDisplayHeightPx = composerCompact
-		? undefined
-		: composerHeightPx;
+	function onComposerResizeKeyDown(
+		event: ReactKeyboardEvent<HTMLButtonElement>,
+	) {
+		const step = event.shiftKey ? 32 : 16;
+		const delta: Record<string, number> = {
+			ArrowUp: step,
+			ArrowDown: -step,
+			PageUp: 64,
+			PageDown: -64,
+		};
+		if (event.key === "Home" || event.key === "Enter" || event.key === " ") {
+			setComposerHeightPx(undefined);
+		} else if (event.key === "End") {
+			setComposerHeightPx(clampComposerHeight(COMPOSER_MAX_HEIGHT_PX));
+		} else if (delta[event.key]) {
+			setComposerHeightPx(
+				clampComposerHeight(measuredComposerHeight() + delta[event.key]),
+			);
+		} else return;
+		event.preventDefault();
+	}
 
 	const {
 		selectedPaperMeta,
@@ -431,6 +300,11 @@ export const AgentPanel = memo(function AgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
+		contextFile,
+		setIncludeSelectedFile,
+		registryReady,
+		starter,
+		setStarter,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -462,6 +336,7 @@ export const AgentPanel = memo(function AgentPanel({
 		setSlashActiveIndex,
 		attachSlashCommand,
 		insertPromptText,
+		startPrompt,
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		models,
@@ -587,8 +462,6 @@ export const AgentPanel = memo(function AgentPanel({
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: options is keyed by its serialized rows on purpose
 	const welcomeOptions = useMemo(() => options, [optionsKey]);
-	const selectedAgentName = selected?.name ?? null;
-	const selectedAgentTemplate = selected?.template ?? null;
 	const agentSwitchDisabled = activeTabIsRunning || switching || submitting;
 	const latestSelectAgentRef = useRef(selectAgent);
 	latestSelectAgentRef.current = selectAgent;
@@ -596,34 +469,38 @@ export const AgentPanel = memo(function AgentPanel({
 		(option: AgentOption) => void latestSelectAgentRef.current(option),
 		[],
 	);
-	const handleOpenAgentSettings = useCallback(
-		() => onOpenAgentSettings?.(),
-		[onOpenAgentSettings],
+	const selectedOption = welcomeOptions.find(
+		(opt) => opt.key === selected?.key,
 	);
+	const hasContext = Boolean(currentFilePath || mentionChipPaths.length);
 	const welcome = useMemo(
-		() =>
-			workspace ? (
-				<ZenWelcome
-					vaultPath={vaultPath}
-					options={welcomeOptions}
-					selectedAgentId={selectedAgentId}
-					selectedAgentName={selectedAgentName}
-					selectedAgentTemplate={selectedAgentTemplate}
-					agentDisabled={agentSwitchDisabled}
-					onSelectAgent={handleSelectAgent}
-					onOpenAgentSettings={handleOpenAgentSettings}
-				/>
-			) : undefined,
+		() => (
+			<ZenWelcome
+				workspace={workspace}
+				vaultPath={vaultPath}
+				options={welcomeOptions}
+				selectedAgentId={selectedAgentId}
+				selected={selectedOption}
+				ready={registryReady}
+				hasContext={hasContext}
+				agentDisabled={agentSwitchDisabled}
+				onSelectAgent={handleSelectAgent}
+				onOpenAgentSettings={onOpenAgentSettings}
+				onStart={startPrompt}
+			/>
+		),
 		[
 			workspace,
 			vaultPath,
 			welcomeOptions,
 			selectedAgentId,
-			selectedAgentName,
-			selectedAgentTemplate,
+			selectedOption,
+			registryReady,
+			hasContext,
 			agentSwitchDisabled,
 			handleSelectAgent,
-			handleOpenAgentSettings,
+			onOpenAgentSettings,
+			startPrompt,
 		],
 	);
 
@@ -665,7 +542,7 @@ export const AgentPanel = memo(function AgentPanel({
 	const workStatusCardHidden = useWorkStatusCardHidden();
 	const showWorkStatusRestore = workStatusVisible && workStatusCardHidden;
 	const workStatusPanel =
-		workStatusVisible && !workStatusCardHidden ? (
+		workStatusVisible && activeTabId !== "draft" && !workStatusCardHidden ? (
 			<AgentWorkStatusPanel
 				agentId={selectedAgentId}
 				sessionId={activeTabId === "draft" ? null : activeTabId}
@@ -679,38 +556,57 @@ export const AgentPanel = memo(function AgentPanel({
 			/>
 		) : null;
 
-	const workspaceFooterEnd = workspace ? (
-		<div className="flex min-w-0 shrink items-center gap-1">
-			<ComposerPermissionToggle side="top" />
-			<ComposerFastToggle
-				fastAvailable={fastAvailable}
-				fastEnabled={fastEnabled}
-				onToggle={toggleFastEnabled}
-			/>
-			<ComposerModelSelector
-				open={modelSelectorOpen}
-				onOpenChange={setModelSelectorOpen}
-				models={models}
-				groupedModels={groupedModels}
-				modelId={modelId}
-				selectedModelName={selectedModelName}
-				favoriteIds={favoriteIds}
-				warming={warming}
-				onPickModel={handlePickModel}
-				onToggleFavorite={toggleFavorite}
-				effortOptions={effortOptions}
-				reasoningEffort={reasoningEffort}
-				onReasoningEffortChange={pickReasoningEffort}
-			/>
-		</div>
-	) : null;
+	const composerConfig = (
+		<AgentConfigBarMemo
+			modelSelectorOpen={modelSelectorOpen}
+			onModelSelectorOpenChange={setModelSelectorOpen}
+			models={models}
+			groupedModels={groupedModels}
+			modelId={modelId}
+			selectedModelName={selectedModelName}
+			favoriteIds={favoriteIds}
+			warming={warming}
+			onPickModel={handlePickModel}
+			onToggleFavorite={toggleFavorite}
+			effortOptions={effortOptions}
+			reasoningEffort={reasoningEffort}
+			onReasoningEffortChange={pickReasoningEffort}
+			fastAvailable={fastAvailable}
+			fastEnabled={fastEnabled}
+			onFastEnabledToggle={toggleFastEnabled}
+		/>
+	);
 
+	const sessionHeader =
+		activeTabId === "draft" ? null : (
+			<AgentSessionHeader
+				key={activeTabId}
+				sessionId={activeTabId}
+				compact={!workspace}
+				agentId={selectedAgentId}
+				agentName={selected?.name ?? t("defaultName")}
+				agentTemplate={selected?.template ?? null}
+				onRename={actions.handleRenameSession}
+				onFork={actions.handleForkSession}
+				onCopyMarkdown={actions.handleCopySessionMarkdown}
+				onSaveToNote={actions.handleSaveSessionToNote}
+				onEnterSelectMode={actions.handleEnterSelectMode}
+				onArchive={actions.handleArchiveSession}
+				onUnarchive={actions.handleUnarchiveSession}
+				onDelete={actions.handleDeleteActiveSession}
+				onOpenChildSession={actions.handleOpenChildSession}
+				onReturnToParent={actions.handleReturnToParent}
+				workStatusHidden={workStatusCardHidden}
+				onToggleWorkStatus={
+					workStatusVisible ? toggleWorkStatusCard : undefined
+				}
+			/>
+		);
 	const bottom = useBottomChat(bottomDock, bodyRef);
 	const expanded =
 		bottomDock &&
 		(bottom.mode === "conversation" || askUserActive || selectionModeActive);
 	const floating = bottomDock && !expanded;
-	const runningPreviewOnly = floating && activeTabIsRunning;
 	const bottomMode = bottomDock
 		? expanded
 			? "conversation"
@@ -730,7 +626,7 @@ export const AgentPanel = memo(function AgentPanel({
 		</ChatAction>
 	) : null;
 	const expandButton =
-		floating && (!preview || bottomMode === "editing") ? (
+		floating && !preview ? (
 			<ChatAction label={t("dock.expand")} onClick={bottom.expand}>
 				<Maximize2 className="size-4" />
 			</ChatAction>
@@ -741,7 +637,7 @@ export const AgentPanel = memo(function AgentPanel({
 			data-agent-panel
 			data-bottom-chat={bottomMode}
 			className={cn(
-				"flex h-full min-h-0 select-none flex-col bg-sidebar",
+				"relative flex h-full min-h-0 min-w-0 select-none flex-col bg-background",
 				workspace && "agent-workspace-panel",
 				className,
 				bottomDock && "bg-card",
@@ -758,158 +654,78 @@ export const AgentPanel = memo(function AgentPanel({
 			>
 				<div
 					className={cn(
-						"relative flex h-full min-h-0 w-full min-w-0 flex-col",
+						"@container/chat relative flex h-full min-h-0 w-full min-w-0 flex-col",
 						workspace && "agent-workspace-chat",
 					)}
 				>
 					{preview && (
 						<BottomChatPreview
 							running={activeTabIsRunning}
-							standalone={runningPreviewOnly}
 							phase={activePhase}
 							onExpand={bottom.expand}
 							onDismiss={bottom.dismiss}
 						/>
 					)}
 					{workspace ? (
-						<AgentWorkspaceHeaderSlot
-							activeTabId={activeTabId}
-							agentId={selectedAgentId}
-							agentName={selected?.name ?? t("defaultName")}
-							agentTemplate={selected?.template ?? null}
-							onRename={actions.handleRenameSession}
-							onFork={() => void actions.handleForkSession()}
-							onCopyMarkdown={actions.handleCopySessionMarkdown}
-							onSaveToNote={actions.handleSaveSessionToNote}
-							onEnterSelectMode={() => actions.handleEnterSelectMode()}
-							onArchive={actions.handleArchiveSession}
-							onUnarchive={actions.handleUnarchiveSession}
-							onDelete={() => void actions.handleDeleteActiveSession()}
-							onOpenChildSession={actions.handleOpenChildSession}
-							onReturnToParent={actions.handleReturnToParent}
-							workStatusHidden={workStatusCardHidden}
-							onToggleWorkStatus={
-								workStatusVisible ? toggleWorkStatusCard : undefined
-							}
-						/>
+						sessionHeader
 					) : (
-						<>
-							<PaneHeader
-								className={floating ? "hidden" : undefined}
-								trailing={
-									<div className="flex items-center gap-0.5">
-										{showWorkStatusRestore ? (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<button
-														type="button"
-														aria-label={t("workStatus.show")}
-														onClick={() =>
-															workStatusPrefsStore.getState().showCard()
-														}
-														className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-													>
-														<PanelRight className="size-3.5" />
-													</button>
-												</TooltipTrigger>
-												<TooltipContent side="bottom" className="text-xs">
-													{t("workStatus.show")}
-												</TooltipContent>
-											</Tooltip>
-										) : null}
-										{activeTabId !== "draft" ? (
-											<>
-												<Tooltip>
-													<TooltipTrigger asChild>
-														<button
-															type="button"
-															aria-label={t("fork.action")}
-															onClick={() => void actions.handleForkSession()}
-															className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-														>
-															<GitFork className="size-3.5" />
-														</button>
-													</TooltipTrigger>
-													<TooltipContent side="bottom" className="text-xs">
-														{t("fork.action")}
-													</TooltipContent>
-												</Tooltip>
-												<Tooltip>
-													<TooltipTrigger asChild>
-														<button
-															type="button"
-															aria-label={t("saveNote.action")}
-															onClick={actions.handleSaveSessionToNote}
-															className="apple-press flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-														>
-															<FilePlus2 className="size-3.5" />
-														</button>
-													</TooltipTrigger>
-													<TooltipContent side="bottom" className="text-xs">
-														{t("saveNote.action")}
-													</TooltipContent>
-												</Tooltip>
-											</>
-										) : null}
-										<SidebarHistoryTrailing
-											historyOpen={historyOpen}
-											separateHistory={suppressHistoryImport}
-											agentId={selectedAgentId}
-											agentName={selected?.name ?? "Agent"}
-											vaultPath={vaultPath}
-											onHistoryOpenChange={setHistoryOpen}
-											activeTabId={activeTabId}
-											submitting={submitting}
-											headerActions={headerActions}
-											onNewConversation={newConversation}
-											onOpenSession={openHistorySession}
-											onDeleteSession={removeHistorySession}
-											onRefreshHistory={() => void refreshHistory()}
-											historyStatus={historyStatus}
-										/>
-										{(!bottomDock || askUserActive || selectionModeActive) &&
-											positionButton}
-									</div>
-								}
-							>
-								<AgentSwitcher
-									options={welcomeOptions}
-									selected={selected}
-									selectedAgentId={selectedAgentId}
-									disabled={agentSwitchDisabled}
-									onSelect={handleSelectAgent}
-									onOpenAgentSettings={onOpenAgentSettings}
-								/>
-							</PaneHeader>
-
-							<div className={floating ? "hidden" : "contents"}>
-								<AgentConfigBarMemo
-									modelSelectorOpen={modelSelectorOpen}
-									onModelSelectorOpenChange={setModelSelectorOpen}
-									models={models}
-									groupedModels={groupedModels}
-									modelId={modelId}
-									selectedModelName={selectedModelName}
-									favoriteIds={favoriteIds}
-									warming={warming}
-									onPickModel={handlePickModel}
-									onToggleFavorite={toggleFavorite}
-									effortOptions={effortOptions}
-									reasoningEffort={reasoningEffort}
-									onReasoningEffortChange={pickReasoningEffort}
-									fastAvailable={fastAvailable}
-									fastEnabled={fastEnabled}
-									onFastEnabledToggle={toggleFastEnabled}
-								/>
-							</div>
-						</>
+						<PaneHeader
+							className={floating ? "hidden" : undefined}
+							trailing={
+								<div className="flex items-center gap-0.5">
+									{showWorkStatusRestore && (
+										<ChatAction
+											label={t("workStatus.show")}
+											onClick={toggleWorkStatusCard}
+										>
+											<PanelRight className="size-3.5" />
+										</ChatAction>
+									)}
+									{sessionHeader}
+									<SidebarHistoryTrailing
+										historyOpen={historyOpen}
+										separateHistory={suppressHistoryImport}
+										agentId={selectedAgentId}
+										agentName={selected?.name ?? "Agent"}
+										vaultPath={vaultPath}
+										onHistoryOpenChange={setHistoryOpen}
+										activeTabId={activeTabId}
+										submitting={submitting}
+										headerActions={headerActions}
+										onNewConversation={newConversation}
+										onOpenSession={openHistorySession}
+										onDeleteSession={removeHistorySession}
+										onRefreshHistory={() => void refreshHistory()}
+										historyStatus={historyStatus}
+									/>
+									{positionButton}
+									{expanded && !askUserActive && !selectionModeActive && (
+										<ChatAction
+											label={t("dock.collapse")}
+											onClick={bottom.collapse}
+										>
+											<ChevronDown className="size-4" />
+										</ChatAction>
+									)}
+								</div>
+							}
+						>
+							<AgentSwitcher
+								options={welcomeOptions}
+								selected={selected}
+								selectedAgentId={selectedAgentId}
+								disabled={agentSwitchDisabled}
+								onSelect={handleSelectAgent}
+								onOpenAgentSettings={onOpenAgentSettings}
+							/>
+						</PaneHeader>
 					)}
 
 					<div
 						ref={bodyRef}
 						className={cn(
 							"flex min-h-0 flex-1 flex-col",
-							runningPreviewOnly && "hidden",
+							workspace && "agent-workspace-body",
 						)}
 					>
 						<div className={floating ? "hidden" : "contents"}>
@@ -978,6 +794,7 @@ export const AgentPanel = memo(function AgentPanel({
 						{selectionModeActive ? (
 							<AgentSelectionBarSlot
 								scopeKey={actions.selectionScopeKey}
+								wide={wide}
 								onCopySelected={actions.handleCopySelectedMarkdown}
 								onSaveSelectedToNote={actions.handleSaveSelectedToNote}
 							/>
@@ -989,12 +806,13 @@ export const AgentPanel = memo(function AgentPanel({
 									template={selected?.template}
 									disabled={selectedAgentHasRunningSessions}
 								/>
-								{fixedComposerHeight || bottomDock ? null : (
+								{wide || bottomDock ? null : (
 									<button
 										type="button"
 										aria-label={t("composer.resizeHandle")}
 										title={t("composer.resizeHandle")}
-										className="group relative h-2 shrink-0 cursor-row-resize touch-none bg-muted/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+										className="group relative h-2 shrink-0 cursor-row-resize touch-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+										onDoubleClick={() => setComposerHeightPx(undefined)}
 										onPointerDown={onComposerResizePointerDown}
 										onPointerMove={onComposerResizePointerMove}
 										onKeyDown={onComposerResizeKeyDown}
@@ -1006,14 +824,15 @@ export const AgentPanel = memo(function AgentPanel({
 								<AgentComposer
 									wide={wide}
 									seamless={workspace}
-									footerEnd={workspaceFooterEnd}
+									config={composerConfig}
+									starter={starter}
+									onClearStarter={() => setStarter(undefined)}
 									autoFocus={autoFocus}
-									heightPx={composerDisplayHeightPx}
-									compact={composerCompact}
+									heightPx={composerHeightPx}
 									bottomMode={bottomMode}
 									onEdit={bottomMode === "compact" ? bottom.edit : undefined}
 									dockActions={expandButton}
-									dockToggle={bottomDock ? positionButton : null}
+									dockToggle={floating ? positionButton : null}
 									activeTabIsRunning={activeTabIsRunning}
 									switching={switching}
 									submitting={submitting}
@@ -1072,7 +891,11 @@ export const AgentPanel = memo(function AgentPanel({
 											// Keep PromptInput attachments when the submit is rejected.
 											throw new Error("composer busy");
 										}
-										const ok = await submitComposer(text, undefined, images);
+										const ok = await submitComposer(
+											text,
+											starter ? SUGGESTION_WORKFLOW[starter] : undefined,
+											images,
+										);
 										if (!ok) {
 											// Preserve pasted/picked images when send early-returns (e.g. no agent).
 											throw new Error("composer submit rejected");
@@ -1081,17 +904,17 @@ export const AgentPanel = memo(function AgentPanel({
 									}}
 									onComposerKeyDown={(event) => {
 										if (
-											event.key === "Tab" &&
+											event.ctrlKey &&
 											!event.metaKey &&
-											!event.ctrlKey &&
 											!event.altKey &&
-											!showMentionMenu &&
-											!showSkillMenu &&
-											!showSlashMenu &&
-											(event.shiftKey || composerText.trim() === "")
+											!event.shiftKey &&
+											!event.nativeEvent.isComposing &&
+											!agentSwitchDisabled &&
+											options.length > 1 &&
+											(event.key === "." || event.key === ",")
 										) {
 											event.preventDefault();
-											actions.handleCycleAgent(event.shiftKey ? -1 : 1);
+											actions.handleCycleAgent(event.key === "," ? -1 : 1);
 											return;
 										}
 										handleComposerMenuKeyDown(event);
@@ -1103,6 +926,8 @@ export const AgentPanel = memo(function AgentPanel({
 									onRemoveQueuedMessage={removeQueuedMessage}
 									onUpdateQueuedMessage={updateQueuedMessage}
 									currentFilePath={currentFilePath}
+									contextFile={contextFile}
+									onIncludeFileChange={setIncludeSelectedFile}
 									mentionChipPaths={mentionChipPaths}
 									visualDrafts={visualDrafts}
 									onRemoveVisualDraft={removeVisualDraft}
@@ -1147,7 +972,7 @@ export const AgentPanel = memo(function AgentPanel({
 						) : null}
 					</div>
 				</div>
-				{workspace ? (
+				{workspace && workStatusPanel ? (
 					<div className="agent-workspace-status flex min-w-0 justify-end">
 						{workStatusPanel}
 					</div>

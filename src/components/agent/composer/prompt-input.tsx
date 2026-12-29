@@ -41,39 +41,22 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useImeGuard } from "@/hooks/use-ime-guard";
+import { readBlobAsDataUrl } from "@/lib/agent/prompt-image";
 import { cn } from "@/lib/core/utils";
+import { notifyError } from "@/lib/platform/notify";
 import {
 	dataTransferLooksLikeOsFiles,
 	fileMatchesAccept,
 	filesFromDataTransfer,
+	isImageMimeOrUti,
 } from "@/lib/vault/file-accept";
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-const convertBlobUrlToDataUrl = async (url: string): Promise<string | null> => {
-	try {
-		const response = await fetch(url);
-		const blob = await response.blob();
-		// FileReader uses callback-based API, wrapping in Promise is necessary
-		// oxlint-disable-next-line eslint-plugin-promise(avoid-new)
-		return new Promise((resolve) => {
-			const reader = new FileReader();
-			// oxlint-disable-next-line eslint-plugin-unicorn(prefer-add-event-listener)
-			reader.onloadend = () => resolve(reader.result as string);
-			// oxlint-disable-next-line eslint-plugin-unicorn(prefer-add-event-listener)
-			reader.onerror = () => resolve(null);
-			reader.readAsDataURL(blob);
-		});
-	} catch {
-		return null;
-	}
-};
+import { imageMimeFromPath } from "@/lib/vault/path-kinds";
 
 // ============================================================================
 // Component Context & Hooks
 // ============================================================================
+
+type LocalAttachment = FileUIPart & { id: string; source: Blob };
 
 export interface AttachmentsContext {
 	files: (FileUIPart & { id: string })[];
@@ -156,21 +139,22 @@ export const PromptInput = ({
 	children,
 	...props
 }: PromptInputProps) => {
-	const { t } = useTranslation("aiElements");
+	const { t } = useTranslation(["aiElements", "agent"]);
 
 	// Refs
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const formRef = useRef<HTMLFormElement | null>(null);
 
 	// ----- Local attachments
-	const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
+	const [items, setItems] = useState<LocalAttachment[]>([]);
 
-	// Keep a ref to files for cleanup on unmount (avoids stale closure)
+	// Keep changes synchronous across overlapping picks, drops and async submits.
+	// Allocate/release object URLs outside React's replayable state updaters.
 	const filesRef = useRef(items);
-
-	useEffect(() => {
-		filesRef.current = items;
-	}, [items]);
+	const updateFiles = useCallback((files: LocalAttachment[]) => {
+		filesRef.current = files;
+		setItems(files);
+	}, []);
 
 	const openFileDialog = useCallback(() => {
 		if (!attachmentsEnabled) return;
@@ -184,7 +168,7 @@ export const PromptInput = ({
 
 	const add = useCallback(
 		(fileList: File[] | FileList) => {
-			if (!attachmentsEnabled) return;
+			if (!attachmentsEnabled || !formRef.current) return;
 			const incoming = [...fileList];
 			const accepted = incoming.filter((f) => matchesAccept(f));
 			if (incoming.length && accepted.length === 0) {
@@ -205,59 +189,68 @@ export const PromptInput = ({
 				return;
 			}
 
-			setItems((prev) => {
-				const capacity =
-					typeof maxFiles === "number"
-						? Math.max(0, maxFiles - prev.length)
+			const current = filesRef.current;
+			const capacity =
+				typeof maxFiles === "number"
+					? Math.max(0, maxFiles - current.length)
+					: sized.length;
+			if (sized.length > capacity) {
+				onError?.({
+					code: "max_files",
+					message: t("promptInput.error.maxFiles"),
+				});
+			}
+			const next = sized.slice(0, capacity).map((file) => {
+				// WebKit can provide a platform type identifier or no MIME type.
+				const inferred =
+					!file.type ||
+					(isImageMimeOrUti(file.type) && !file.type.startsWith("image/"))
+						? imageMimeFromPath(file.name)
 						: undefined;
-				const capped =
-					typeof capacity === "number" ? sized.slice(0, capacity) : sized;
-				if (typeof capacity === "number" && sized.length > capacity) {
-					onError?.({
-						code: "max_files",
-						message: t("promptInput.error.maxFiles"),
-					});
-				}
-				const next: (FileUIPart & { id: string })[] = [];
-				for (const file of capped) {
-					next.push({
-						filename: file.name,
-						id: nanoid(),
-						mediaType: file.type,
-						type: "file",
-						url: URL.createObjectURL(file),
-					});
-				}
-				return [...prev, ...next];
+				const source = inferred?.startsWith("image/")
+					? file.slice(0, file.size, inferred)
+					: file;
+				return {
+					filename: file.name,
+					id: nanoid(),
+					mediaType: source.type,
+					source,
+					type: "file" as const,
+					url: URL.createObjectURL(source),
+				};
 			});
+			if (next.length) updateFiles([...current, ...next]);
 		},
-		[attachmentsEnabled, matchesAccept, maxFiles, maxFileSize, onError, t],
+		[
+			attachmentsEnabled,
+			matchesAccept,
+			maxFiles,
+			maxFileSize,
+			onError,
+			t,
+			updateFiles,
+		],
+	);
+
+	const removeFiles = useCallback(
+		(ids?: ReadonlySet<string>) => {
+			const current = filesRef.current;
+			const remaining = current.filter((file) => {
+				if (ids && !ids.has(file.id)) return true;
+				URL.revokeObjectURL(file.url);
+				return false;
+			});
+			if (remaining.length !== current.length) updateFiles(remaining);
+		},
+		[updateFiles],
 	);
 
 	const remove = useCallback(
-		(id: string) =>
-			setItems((prev) => {
-				const found = prev.find((file) => file.id === id);
-				if (found?.url) {
-					URL.revokeObjectURL(found.url);
-				}
-				return prev.filter((file) => file.id !== id);
-			}),
-		[],
+		(id: string) => removeFiles(new Set([id])),
+		[removeFiles],
 	);
 
-	const clearAttachments = useCallback(
-		() =>
-			setItems((prev) => {
-				for (const file of prev) {
-					if (file.url) {
-						URL.revokeObjectURL(file.url);
-					}
-				}
-				return [];
-			}),
-		[],
-	);
+	const clearAttachments = useCallback(() => removeFiles(), [removeFiles]);
 
 	// Drop pending chips when capability turns off mid-session.
 	useEffect(() => {
@@ -334,16 +327,17 @@ export const PromptInput = ({
 		};
 	}, [add, globalDrop, attachmentsEnabled]);
 
-	useEffect(
-		() => () => {
-			for (const f of filesRef.current) {
-				if (f.url) {
-					URL.revokeObjectURL(f.url);
-				}
-			}
-		},
-		[],
-	);
+	useEffect(() => {
+		return () => {
+			// StrictMode remounts effects after handoff images have been seeded.
+			// The form ref is restored in the same turn on a simulated unmount.
+			queueMicrotask(() => {
+				if (formRef.current) return;
+				for (const file of filesRef.current) URL.revokeObjectURL(file.url);
+				filesRef.current = [];
+			});
+		};
+	}, []);
 
 	const handleChange: ChangeEventHandler<HTMLInputElement> = useCallback(
 		(event) => {
@@ -362,7 +356,7 @@ export const PromptInput = ({
 			clear: clearAttachments,
 			enabled: attachmentsEnabled,
 			fileInputRef: inputRef,
-			files: items.map((item) => ({ ...item, id: item.id })),
+			files: items.map(({ source: _source, ...item }) => item),
 			openFileDialog,
 			remove,
 		}),
@@ -381,41 +375,32 @@ export const PromptInput = ({
 			// where user input during async blob conversion would be lost
 			form.reset();
 
+			let convertedFiles: FileUIPart[];
 			try {
-				// Convert blob URLs to data URLs asynchronously
-				const convertedFiles: FileUIPart[] = await Promise.all(
-					items.map(async ({ id: _id, ...item }) => {
-						if (item.url?.startsWith("blob:")) {
-							const dataUrl = await convertBlobUrlToDataUrl(item.url);
-							// If conversion failed, keep the original blob URL
-							return {
-								...item,
-								url: dataUrl ?? item.url,
-							};
-						}
-						return item;
-					}),
+				// Read the original bytes, independent of the preview URL's lifetime.
+				convertedFiles = await Promise.all(
+					items.map(async ({ id: _id, source, ...item }) => ({
+						...item,
+						url: await readBlobAsDataUrl(source),
+					})),
 				);
-
-				const result = onSubmit({ files: convertedFiles, text }, event);
-
-				// Handle both sync and async onSubmit
-				if (result instanceof Promise) {
-					try {
-						await result;
-						clearAttachments();
-					} catch {
-						// Don't clear on error - user may want to retry
-					}
-				} else {
-					// Sync function completed without throwing, clear inputs
-					clearAttachments();
-				}
 			} catch {
-				// Don't clear on error - user may want to retry
+				if (formRef.current === form)
+					notifyError(t("agent:composer.attachmentReadFailed"));
+				return;
+			}
+
+			if (formRef.current !== form) return;
+			try {
+				await onSubmit({ files: convertedFiles, text }, event);
+				// A new draft may already have attachments, including files with
+				// the same name. Only release the IDs in this submission.
+				if (items.length) removeFiles(new Set(items.map((item) => item.id)));
+			} catch {
+				// Keep attachments for retry when the caller rejects a submission.
 			}
 		},
-		[items, onSubmit, clearAttachments],
+		[items, onSubmit, removeFiles, t],
 	);
 
 	// Provide LocalAttachmentsContext so children get validated add function

@@ -16,7 +16,11 @@ import type {
 	PermissionRequest,
 	PromptImage,
 } from "@/lib/agent/api";
-import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import type {
+	ChatLine,
+	ChatSessionHistoryItem,
+	SuggestionKey,
+} from "@/lib/agent/chat-state";
 import { clearSelectionChatVaultState } from "@/lib/agent/selection-chat-store";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
@@ -65,6 +69,7 @@ export type AgentHandoffQueuedPrompt = {
 	text: string;
 	workflow?: string;
 	contextPaths: string[];
+	passiveFilePath?: string | null;
 	skillIds: string[];
 	selections: SelectionContext[];
 	visualDrafts: VisualDraft[];
@@ -87,9 +92,11 @@ export type AgentSessionHandoffSlice = {
 	agentId: string | null;
 	running: boolean;
 	composerText: string;
+	composerStarter?: SuggestionKey;
 	mentions: string[];
 	composerSkillIds: string[];
 	includeSelectedFile: boolean;
+	excludedFilePath?: string;
 	images: PromptImage[];
 	visualRefs: VisualDraft[];
 	queue: AgentHandoffQueuedPrompt[];
@@ -442,9 +449,11 @@ function handoffSliceFrom(
 		// so a handoff never invents a parallel set of running ids.
 		running: session?.status === "running",
 		composerText: payload.composerText ?? "",
+		composerStarter: payload.composerStarter,
 		mentions: stringList(payload.mentions),
 		composerSkillIds: stringList(payload.composerSkillIds),
 		includeSelectedFile: payload.includeSelectedFile === true,
+		excludedFilePath: payload.excludedFilePath,
 		images: Array.isArray(payload.images) ? payload.images : [],
 		visualRefs: Array.isArray(payload.visualRefs) ? payload.visualRefs : [],
 		queue: Array.isArray(payload.queue) ? payload.queue : [],

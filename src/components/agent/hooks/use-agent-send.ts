@@ -105,7 +105,6 @@ export type UseAgentSendOptions = {
 	selectedVaultPath: string | null;
 	/** Catalog metadata for the focused paper. */
 	selectedPaperMeta: PaperMetadata | null;
-	contextPaths: string[];
 	/** Live composer state plus the session-scoped persistence API. */
 	composer: SessionComposerStateApi;
 	turnConfig: AgentTurnConfig;
@@ -160,7 +159,6 @@ export function useAgentSend({
 	setSelectedAgentId,
 	selectedVaultPath,
 	selectedPaperMeta,
-	contextPaths,
 	composer: {
 		composerIdentity,
 		snapshot: snapshotComposerState,
@@ -244,7 +242,6 @@ export function useAgentSend({
 				activeTabIsRunning,
 				selectedVaultPath,
 				selectedPaperMeta,
-				contextPaths,
 				turnConfig,
 				runtime,
 				composerIdentity,

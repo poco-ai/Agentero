@@ -11,8 +11,17 @@ import { ComposerModelSelector } from "@/components/agent/composer/composer-mode
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
 import {
+	Item,
+	ItemContent,
+	ItemDescription,
+	ItemGroup,
+	ItemMedia,
+	ItemTitle,
+} from "@/components/ui/item";
+import {
 	Popover,
 	PopoverContent,
+	PopoverTitle,
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import {
@@ -101,7 +110,9 @@ export function ComposerPermissionToggle({
 							)}
 						>
 							<PermissionModeIcon mode={mode} className="size-3.5 shrink-0" />
-							<span className="truncate">{shortLabel}</span>
+							<span className="hidden truncate @min-[18rem]/composer:inline">
+								{shortLabel}
+							</span>
 						</PromptInputButton>
 					</PopoverTrigger>
 				</TooltipTrigger>
@@ -110,58 +121,66 @@ export function ComposerPermissionToggle({
 			<PopoverContent
 				align="end"
 				side={side}
-				className="w-72 gap-2 p-2.5 text-xs"
+				collisionPadding={8}
+				aria-label={t("permission.control.title")}
+				className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] gap-1 overflow-y-auto overscroll-contain p-1.5"
 			>
-				<div className="px-1 font-medium text-foreground">
+				<PopoverTitle className="px-2 pt-0.5 text-xs">
 					{t("permission.control.title")}
-				</div>
-				<div className="flex flex-col gap-1">
+				</PopoverTitle>
+				<ItemGroup
+					role="group"
+					aria-label={t("permission.control.title")}
+					className="has-data-[size=xs]:gap-0.5"
+				>
 					{PERMISSION_MODES.map((option) => {
 						const selected = mode === option;
 						return (
-							<button
+							<Item
 								key={option}
-								type="button"
-								data-permission-mode={option}
-								aria-pressed={selected}
-								onClick={() => {
-									patchSettings({ agentPermissionMode: option });
-									setOpen(false);
-								}}
-								className={cn(
-									"flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring",
-									selected
-										? "bg-accent text-accent-foreground"
-										: "hover:bg-muted/70 text-foreground",
-								)}
+								asChild
+								size="xs"
+								className="flex-nowrap items-start px-2 py-1.5 text-left hover:bg-muted/70 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
 							>
-								<PermissionModeIcon
-									mode={option}
-									className={cn(
-										"mt-0.5 size-3.5 shrink-0",
-										option === "auto"
-											? "text-amber-600 dark:text-amber-400"
-											: "text-muted-foreground",
-									)}
-								/>
-								<span className="min-w-0 flex-1">
-									<span className="block font-medium leading-snug">
-										{t(`permission.control.modes.${option}.label`)}
-									</span>
-									<span className="block text-[11px] leading-snug text-muted-foreground">
-										{t(`permission.control.modes.${option}.description`)}
-									</span>
-								</span>
-								{selected ? (
-									<Check
-										className="mt-0.5 size-3.5 shrink-0 text-foreground"
-										aria-hidden
-									/>
-								) : null}
-							</button>
+								<button
+									type="button"
+									data-permission-mode={option}
+									aria-pressed={selected}
+									onClick={() => {
+										patchSettings({ agentPermissionMode: option });
+										setOpen(false);
+									}}
+								>
+									<ItemMedia>
+										<PermissionModeIcon
+											mode={option}
+											className={cn(
+												"size-3.5",
+												option === "auto"
+													? "text-amber-600 dark:text-amber-400"
+													: "text-muted-foreground",
+											)}
+										/>
+									</ItemMedia>
+									<ItemContent className="min-w-0">
+										<ItemTitle className="text-xs">
+											{t(`permission.control.modes.${option}.label`)}
+										</ItemTitle>
+										<ItemDescription className="line-clamp-none leading-snug">
+											{t(`permission.control.modes.${option}.description`)}
+										</ItemDescription>
+									</ItemContent>
+									{selected ? (
+										<Check
+											className="mt-0.5 size-3.5 shrink-0 text-foreground"
+											aria-hidden
+										/>
+									) : null}
+								</button>
+							</Item>
 						);
 					})}
-				</div>
+				</ItemGroup>
 			</PopoverContent>
 		</Popover>
 	);
@@ -186,11 +205,12 @@ export function ComposerFastToggle({
 				"size-7 text-foreground",
 				fastEnabled && "text-amber-500 hover:text-amber-500",
 			)}
+			aria-label={t("composer.fastToggle")}
 			aria-pressed={fastEnabled}
 			onClick={onToggle}
 			tooltip={{
 				content: t("composer.fastToggle"),
-				side: "bottom",
+				side: "top",
 			}}
 		>
 			<Zap
@@ -204,7 +224,7 @@ export function ComposerFastToggle({
 	);
 }
 
-/** Session config row under the pane header: model (including effort), fast, permission. */
+/** Model, effort and permission controls in every expanded composer. */
 export function AgentConfigBar({
 	modelSelectorOpen,
 	onModelSelectorOpenChange,
@@ -226,12 +246,11 @@ export function AgentConfigBar({
 	const { t } = useTranslation("agent");
 
 	return (
-		<div
-			role="toolbar"
-			className="flex h-9 min-w-0 shrink-0 select-none items-center gap-1 overflow-hidden border-b bg-muted/15 px-3"
+		<fieldset
+			className="flex min-w-0 flex-1 select-none items-center gap-1"
 			aria-label={t("configBar.label")}
 		>
-			<div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden">
+			<div className="flex min-w-0 flex-nowrap items-center gap-1">
 				<ComposerModelSelector
 					open={modelSelectorOpen}
 					onOpenChange={onModelSelectorOpenChange}
@@ -253,7 +272,7 @@ export function AgentConfigBar({
 					onToggle={onFastEnabledToggle}
 				/>
 			</div>
-			<ComposerPermissionToggle side="bottom" />
-		</div>
+			<ComposerPermissionToggle side="top" />
+		</fieldset>
 	);
 }

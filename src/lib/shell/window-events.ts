@@ -17,7 +17,7 @@ import type {
 	PermissionRequest,
 	PromptImage,
 } from "@/lib/agent/api";
-import type { ChatLine } from "@/lib/agent/chat-state";
+import type { ChatLine, SuggestionKey } from "@/lib/agent/chat-state";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
 import { isTauri } from "@/lib/platform/tauri";
@@ -65,9 +65,11 @@ export type AgentSessionHandoffSnapshot = {
 	activeTabId: string;
 	draftLines: ChatLine[];
 	composerText: string;
+	composerStarter?: SuggestionKey;
 	mentions: string[];
 	composerSkillIds: string[];
 	includeSelectedFile: boolean;
+	excludedFilePath?: string;
 	images: PromptImage[];
 	visualRefs: VisualDraft[];
 	queue: AgentHandoffQueuedPrompt[];

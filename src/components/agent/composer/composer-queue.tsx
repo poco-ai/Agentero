@@ -1,20 +1,44 @@
-import { ArrowRight, Check, Pencil, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	Check,
+	ImageIcon,
+	ListOrdered,
+	Pencil,
+	SendHorizontal,
+	Trash2,
+	X,
+} from "lucide-react";
+import {
+	type KeyboardEvent,
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ComposerInlineInput } from "@/components/agent/composer/composer-inline-input";
-import {
-	Queue,
-	QueueItem,
-	QueueItemAction,
-	QueueItemActions,
-	QueueItemContent,
-	QueueList,
-	QueueSection,
-	QueueSectionContent,
-	QueueSectionToggle,
-} from "@/components/agent/elements/queue";
+import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import { InlineChipText } from "@/components/agent/inline-chip-text";
 import type { QueuedPrompt } from "@/components/agent/types";
+import { Badge } from "@/components/ui/badge";
+import { CollapsibleContent } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { InputGroup } from "@/components/ui/input-group";
+import {
+	Item,
+	ItemActions,
+	ItemContent,
+	ItemMedia,
+} from "@/components/ui/item";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+	TraceCollapsible,
+	TraceCollapsibleTrigger,
+	TraceIcon,
+	TraceLine,
+	TraceTitle,
+} from "@/components/ui/trace";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { useImeGuard } from "@/hooks/use-ime-guard";
 import type { AgentSkill } from "@/lib/agent/api";
@@ -22,9 +46,7 @@ import {
 	displaySkillName,
 	extractVisualIds,
 	hasTranscriptChips,
-	inlineMarkupToPlain,
 	mentionChipLabel,
-	retainTranscriptChips,
 	stripInlineTokens,
 } from "@/lib/agent/composer-inline-tokens";
 import { toPathSet } from "@/lib/agent/context-path-icon";
@@ -65,10 +87,10 @@ export function ComposerQueue({
 	className?: string;
 }) {
 	const { t } = useTranslation("agent");
-	const [editingId, setEditingId] = useState<string | null>(null);
-	const [editingDraft, setEditingDraft] = useState("");
-	const [editingWithChips, setEditingWithChips] = useState(false);
-	const editInputRef = useRef<HTMLInputElement | null>(null);
+	const countId = useId();
+	const [expanded, setExpanded] = useState(true);
+	const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
+	const restoreFocus = useRef<string | null>(null);
 	const { isBlockedByIme, compositionProps } = useImeGuard();
 	const vaultDirPaths = useVaultStore((state) => state.vaultDirPaths);
 	const vaultPaperPaths = useVaultStore((state) => state.vaultPaperPaths);
@@ -100,259 +122,258 @@ export function ComposerQueue({
 	);
 
 	useEffect(() => {
-		if (!editingId) return;
-		if (!messageQueue.some((item) => item.id === editingId)) {
-			setEditingId(null);
-			setEditingDraft("");
-			setEditingWithChips(false);
-			return;
+		if (edit?.id && !messageQueue.some((item) => item.id === edit.id))
+			setEdit(null);
+	}, [edit?.id, messageQueue]);
+
+	if (!messageQueue.length) return null;
+
+	const single = messageQueue.length === 1;
+	const labels = {
+		labelForPath: labelForPath ?? mentionChipLabel,
+		skillLabel,
+		skillDescription,
+		commandDescription,
+	};
+	const previewText = (item: QueuedPrompt, imagesLabel: string) => {
+		const text = stripInlineTokens(item.text);
+		if (text) return text;
+		if (item.images?.length) return imagesLabel;
+		if (item.visualDrafts.length) {
+			return t("composer.visualAnnotationsTitle", {
+				count: item.visualDrafts.length,
+			});
 		}
-		if (!editingWithChips) {
-			editInputRef.current?.focus();
-		}
-	}, [editingId, editingWithChips, messageQueue]);
-
-	if (messageQueue.length === 0) return null;
-
-	const startEdit = (item: QueuedPrompt) => {
-		const withChips = hasTranscriptChips(item.text);
-		setEditingId(item.id);
-		setEditingDraft(item.text);
-		setEditingWithChips(withChips);
+		if (item.skillIds[0]) return skillLabel(item.skillIds[0]);
+		if (item.contextPaths[0]) return labels.labelForPath(item.contextPaths[0]);
+		return t("composer.selection");
 	};
+	const renderPrompt = (item: QueuedPrompt) => {
+		const editing = edit?.id === item.id;
+		const chips = hasTranscriptChips(item.text);
+		const imageCount = item.images?.length ?? 0;
+		const imagesLabel = t("composer.attachedImagesTitle", {
+			count: imageCount,
+		});
+		const preview = editing || chips ? "" : previewText(item, imagesLabel);
+		const steerable =
+			canSteer &&
+			onSteerQueued &&
+			isQueuedPromptSteerable(item, { slashCommands, passiveFilePath });
+		// Inline visual references removed during editing won't survive the edit.
+		const inlineVisuals =
+			editing && item.visualDrafts.length ? extractVisualIds(item.text) : [];
+		const canSave =
+			editing &&
+			(edit.text.trim() !== "" ||
+				imageCount > 0 ||
+				item.visualDrafts.some((draft) => !inlineVisuals.includes(draft.id)));
 
-	const cancelEdit = () => {
-		setEditingId(null);
-		setEditingDraft("");
-		setEditingWithChips(false);
+		const finish = (save: boolean) => {
+			if (!editing || (save && !canSave)) return;
+			if (save) onUpdateQueuedMessage?.(item.id, edit.text.trim());
+			restoreFocus.current = item.id;
+			setEdit(null);
+		};
+		const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+			if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey))
+				return;
+			event.stopPropagation();
+			if (isBlockedByIme(event)) return;
+			event.preventDefault();
+			finish(event.key === "Enter");
+		};
+		const onChange = (text: string) => setEdit({ id: item.id, text });
+
+		return (
+			<li key={item.id}>
+				<Item
+					size="xs"
+					className={cn(
+						"flex-nowrap gap-1.5 px-2 py-0.5 text-[13px]",
+						compact && "text-xs",
+					)}
+				>
+					{single && !editing && (
+						<ItemMedia>
+							<Badge shape="chip" variant="secondary">
+								{t("composer.queueLabel")}
+							</Badge>
+						</ItemMedia>
+					)}
+					<ItemContent className="min-w-0">
+						{editing ? (
+							chips || item.text.includes("\n") ? (
+								<InputGroup className="h-auto px-2 py-1">
+									<ComposerInlineInput
+										standalone
+										compact
+										autoFocus
+										aria-label={t("composer.queueEdit")}
+										value={edit.text}
+										onValueChange={onChange}
+										onKeyDown={onKeyDown}
+										{...labels}
+										onOpenMention={onOpenMention}
+										directoryPaths={directoryPaths}
+										paperPaths={paperPaths}
+										visualDrafts={item.visualDrafts}
+										className="h-auto max-h-[min(4lh,12dvh)] flex-none wrap-anywhere text-[13px]"
+									/>
+								</InputGroup>
+							) : (
+								<Input
+									autoFocus
+									aria-label={t("composer.queueEdit")}
+									className="h-7 px-2 text-[13px]"
+									value={edit.text}
+									onChange={(event) => onChange(event.target.value)}
+									onKeyDown={onKeyDown}
+									{...compositionProps}
+								/>
+							)
+						) : chips ? (
+							<div className="line-clamp-1 wrap-anywhere focus-within:line-clamp-none [&_[data-composer-chip]]:max-w-full">
+								<InlineChipText
+									markup={item.text}
+									visuals={item.visualDrafts}
+									onOpenPath={onOpenMention}
+									{...labels}
+								/>
+							</div>
+						) : (
+							<span className="truncate" title={preview}>
+								{preview}
+							</span>
+						)}
+					</ItemContent>
+					{imageCount > 0 && (editing || item.text.trim()) && (
+						<Badge
+							variant="secondary"
+							shape="chip"
+							title={imagesLabel}
+							aria-label={imagesLabel}
+						>
+							<ImageIcon aria-hidden />
+							{imageCount}
+						</Badge>
+					)}
+					<ItemActions className="shrink-0 gap-0.5 text-muted-foreground pointer-coarse:[&>button]:size-11">
+						{editing ? (
+							<>
+								<PromptInputButton
+									size="icon-xs"
+									variant="secondary"
+									aria-label={t("composer.queueSave")}
+									tooltip={t("composer.queueSave")}
+									disabled={!canSave}
+									onClick={() => finish(true)}
+								>
+									<Check className="size-3.5" />
+								</PromptInputButton>
+								<PromptInputButton
+									size="icon-xs"
+									aria-label={t("composer.queueCancel")}
+									tooltip={t("composer.queueCancel")}
+									onClick={() => finish(false)}
+								>
+									<X className="size-3.5" />
+								</PromptInputButton>
+							</>
+						) : (
+							<>
+								{steerable && (
+									<PromptInputButton
+										size="icon-xs"
+										aria-label={t("composer.steerNow")}
+										tooltip={t("composer.steerNow")}
+										disabled={steering}
+										onClick={() => onSteerQueued(item.id)}
+									>
+										<SendHorizontal className="size-3.5" />
+									</PromptInputButton>
+								)}
+								{onUpdateQueuedMessage && (
+									<PromptInputButton
+										ref={(node) => {
+											if (node && restoreFocus.current === item.id) {
+												restoreFocus.current = null;
+												node.focus();
+											}
+										}}
+										size="icon-xs"
+										aria-label={t("composer.queueEdit")}
+										tooltip={t("composer.queueEdit")}
+										onClick={() => {
+											setExpanded(true);
+											setEdit({ id: item.id, text: item.text });
+										}}
+									>
+										<Pencil className="size-3.5" />
+									</PromptInputButton>
+								)}
+								<PromptInputButton
+									size="icon-xs"
+									aria-label={t("composer.queueRemove")}
+									tooltip={t("composer.queueRemove")}
+									className="hover:text-destructive"
+									onClick={() => onRemoveQueuedMessage(item.id)}
+								>
+									<Trash2 className="size-3.5" />
+								</PromptInputButton>
+							</>
+						)}
+					</ItemActions>
+				</Item>
+			</li>
+		);
 	};
-
-	const commitEdit = (item: QueuedPrompt, canSave: boolean) => {
-		if (!canSave) return;
-		const nextText = editingWithChips
-			? editingDraft.trim()
-			: retainTranscriptChips(editingDraft.trim(), item.text);
-		onUpdateQueuedMessage?.(item.id, nextText);
-		cancelEdit();
-	};
-
 	return (
-		<Queue
+		<TraceCollapsible
 			className={cn(
-				"shrink-0 shadow-none",
-				compact && "gap-1 px-2.5 py-2",
+				"shrink-0 rounded-xl border bg-card py-1 [@media(max-height:460px)]:flex-row",
 				className,
 			)}
+			open={single || expanded}
+			onOpenChange={setExpanded}
 		>
-			<QueueSection defaultOpen>
-				<QueueSectionToggle aria-label={t("composer.queueToggle")}>
-					<div className="flex min-w-0 items-center gap-2">
-						<span
-							className={cn(
-								"font-medium text-foreground",
-								compact ? "text-xs" : "text-[13px]",
-							)}
-						>
+			{!single && (
+				<TraceCollapsibleTrigger
+					aria-label={t("composer.queueToggle")}
+					aria-describedby={countId}
+					className="w-full shrink-0 justify-between px-2 py-1 hover:bg-muted/60 pointer-coarse:min-h-11 [@media(max-height:460px)]:aria-expanded:w-fit"
+				>
+					<TraceLine className="gap-1.5 text-xs">
+						<TraceIcon>
+							<ListOrdered className="size-3.5" />
+						</TraceIcon>
+						<TraceTitle className="[@media(max-height:460px)]:group-aria-expanded/trace-collapsible-trigger:sr-only">
 							{t("composer.queueLabel")}
-						</span>
-						<span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-muted px-1.5 font-medium text-[11px] text-muted-foreground tabular-nums">
+						</TraceTitle>
+						<Badge
+							id={countId}
+							variant="secondary"
+							shape="chip"
+							className="tabular-nums"
+						>
 							{messageQueue.length}
-						</span>
-					</div>
-				</QueueSectionToggle>
-				<QueueSectionContent>
-					<QueueList className={cn(compact && "mt-0.5")}>
-						{messageQueue.map((item) => {
-							const imageCount = item.images?.length ?? 0;
-							const chipMarkup = hasTranscriptChips(item.text)
-								? item.text
-								: undefined;
-							const queueLabel =
-								(chipMarkup
-									? inlineMarkupToPlain(chipMarkup, {
-											labelForPath,
-											skillLabel,
-										})
-									: stripInlineTokens(item.text).trim()) ||
-								(item.visualDrafts.length
-									? t("composer.visualAnnotationsTitle", {
-											count: item.visualDrafts.length,
-										})
-									: imageCount > 0
-										? t("composer.attachedImagesTitle", {
-												count: imageCount,
-											})
-										: t("composer.visualAnnotation"));
-							const steerable =
-								Boolean(canSteer) &&
-								isQueuedPromptSteerable(item, {
-									slashCommands,
-									passiveFilePath,
-								});
-							const isEditing = editingId === item.id;
-							const prevInlineVisualIds = new Set(extractVisualIds(item.text));
-							const looseVisualCount = item.visualDrafts.filter(
-								(draft) => !prevInlineVisualIds.has(draft.id),
-							).length;
-							const hasNonTextPayload = editingWithChips
-								? looseVisualCount > 0 || imageCount > 0
-								: Boolean(chipMarkup) ||
-									item.visualDrafts.length > 0 ||
-									imageCount > 0;
-							const canSaveEdit =
-								editingDraft.trim().length > 0 || hasNonTextPayload;
-
-							return (
-								<QueueItem
-									key={item.id}
-									className={cn(compact && "py-0.5 text-xs")}
-								>
-									<div className="flex w-full items-center gap-2">
-										{isEditing ? (
-											<>
-												{editingWithChips ? (
-													<div className="min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 py-0.5 focus-within:border-ring">
-														<ComposerInlineInput
-															standalone
-															compact
-															autoFocus
-															aria-label={t("composer.queueEdit")}
-															value={editingDraft}
-															onValueChange={setEditingDraft}
-															labelForPath={labelForPath ?? mentionChipLabel}
-															skillLabel={skillLabel}
-															skillDescription={skillDescription}
-															commandDescription={commandDescription}
-															onOpenMention={onOpenMention}
-															directoryPaths={directoryPaths}
-															paperPaths={paperPaths}
-															visualDrafts={item.visualDrafts}
-															className={cn(
-																"text-foreground",
-																compact ? "text-xs" : "text-sm",
-															)}
-															onKeyDown={(event) => {
-																if (
-																	event.key === "Enter" &&
-																	!event.shiftKey &&
-																	!isBlockedByIme(event)
-																) {
-																	event.preventDefault();
-																	commitEdit(item, canSaveEdit);
-																	return;
-																}
-																if (event.key === "Escape") {
-																	event.preventDefault();
-																	cancelEdit();
-																}
-															}}
-														/>
-													</div>
-												) : (
-													<input
-														ref={editInputRef}
-														type="text"
-														aria-label={t("composer.queueEdit")}
-														className={cn(
-															"min-w-0 flex-1 rounded-md border border-border bg-background/60 px-2 py-0.5 text-foreground outline-none focus:border-ring",
-															compact ? "text-xs" : "text-sm",
-														)}
-														value={editingDraft}
-														onChange={(event) =>
-															setEditingDraft(event.target.value)
-														}
-														{...compositionProps}
-														onKeyDown={(event) => {
-															if (
-																event.key === "Enter" &&
-																!isBlockedByIme(event)
-															) {
-																event.preventDefault();
-																commitEdit(item, canSaveEdit);
-																return;
-															}
-															if (event.key === "Escape") {
-																event.preventDefault();
-																cancelEdit();
-															}
-														}}
-													/>
-												)}
-												<QueueItemActions>
-													<QueueItemAction
-														aria-label={t("composer.queueSave")}
-														tooltip={t("composer.queueSave")}
-														disabled={!canSaveEdit}
-														onClick={() => commitEdit(item, canSaveEdit)}
-													>
-														<Check className="size-3.5" />
-													</QueueItemAction>
-													<QueueItemAction
-														aria-label={t("composer.queueCancel")}
-														tooltip={t("composer.queueCancel")}
-														onClick={cancelEdit}
-													>
-														<X className="size-3.5" />
-													</QueueItemAction>
-												</QueueItemActions>
-											</>
-										) : (
-											<>
-												<QueueItemContent
-													title={chipMarkup ? undefined : queueLabel}
-												>
-													{chipMarkup ? (
-														<InlineChipText
-															markup={chipMarkup}
-															visuals={item.visualDrafts}
-															onOpenPath={onOpenMention}
-															labelForPath={labelForPath}
-															skillLabel={skillLabel}
-															skillDescription={skillDescription}
-															commandDescription={commandDescription}
-														/>
-													) : (
-														queueLabel
-													)}
-												</QueueItemContent>
-												<QueueItemActions>
-													{steerable ? (
-														<QueueItemAction
-															aria-label={t("composer.steerNow")}
-															tooltip={t("composer.steerNow")}
-															disabled={steering}
-															onClick={() => onSteerQueued?.(item.id)}
-														>
-															<ArrowRight className="size-3.5" />
-														</QueueItemAction>
-													) : null}
-													{onUpdateQueuedMessage ? (
-														<QueueItemAction
-															aria-label={t("composer.queueEdit")}
-															tooltip={t("composer.queueEdit")}
-															onClick={() => startEdit(item)}
-														>
-															<Pencil className="size-3.5" />
-														</QueueItemAction>
-													) : null}
-													<QueueItemAction
-														aria-label={t("composer.queueRemove")}
-														tooltip={t("composer.queueRemove")}
-														className="hover:text-destructive"
-														onClick={() => onRemoveQueuedMessage(item.id)}
-													>
-														<Trash2 className="size-3.5" />
-													</QueueItemAction>
-												</QueueItemActions>
-											</>
-										)}
-									</div>
-								</QueueItem>
-							);
-						})}
-					</QueueList>
-				</QueueSectionContent>
-			</QueueSection>
-		</Queue>
+						</Badge>
+					</TraceLine>
+				</TraceCollapsibleTrigger>
+			)}
+			<CollapsibleContent className="min-w-0 grow">
+				<ScrollArea className="[&_[data-slot=scroll-area-viewport]]:overscroll-contain [&_[data-slot=scroll-area-viewport]>div]:block!">
+					<ol
+						aria-label={t("composer.queueLabel")}
+						className={cn(
+							"max-h-[clamp(2.5rem,18dvh,9rem)] [@media(max-height:460px)]:max-h-[2.125rem] pointer-coarse:min-h-[3.125rem]",
+							compact && "max-h-[clamp(2.5rem,12dvh,7rem)]",
+						)}
+					>
+						{messageQueue.map(renderPrompt)}
+					</ol>
+				</ScrollArea>
+			</CollapsibleContent>
+		</TraceCollapsible>
 	);
 }

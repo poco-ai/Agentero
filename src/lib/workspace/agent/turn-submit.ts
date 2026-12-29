@@ -272,7 +272,7 @@ export async function preparePlazaScratchFor(
 /**
  * Workflow suggestions act on the focused paper / mentioned paths so
  * “Summarize” targets the open paper even without an explicit @mention.
- * Ordinary chat (`workflow` omitted) leaves `target` unset so the passively
+ * Ordinary chat (`free` or omitted) leaves `target` unset so the passively
  * open file is never marked as the operation target ahead of inline `[Source N]`.
  */
 export function resolveWorkflowTarget(
@@ -281,7 +281,7 @@ export function resolveWorkflowTarget(
 	selectedVaultPath: string | null,
 	explicitContextPaths?: string[],
 ): string | undefined {
-	if (!workflow) return undefined;
+	if (!workflow || workflow === "free") return undefined;
 	const explicitVaultTarget = (explicitContextPaths ?? []).find(
 		(path) => !isPlazaMentionPath(path),
 	);
@@ -583,14 +583,13 @@ export type ExecuteSendTurnContext = {
 	activeTabIsRunning: boolean;
 	selectedVaultPath: string | null;
 	selectedPaperMeta: PaperMetadata | null;
-	contextPaths: string[];
 	turnConfig: AgentTurnConfig;
 	runtime: RuntimeReplaySink;
 	composerIdentity: () => { scopeKey: string | null; sessionId: string };
 	snapshotComposerState: () => AgentComposerState;
 	completeComposerSubmission: (
 		sessionId: string,
-		submittedState: AgentComposerState,
+		submittedState: AgentComposerState | null,
 	) => void;
 	setLines: (update: ChatLine[] | ((prev: ChatLine[]) => ChatLine[])) => void;
 	setSessionHistory: (
@@ -748,7 +747,7 @@ function publishAcceptedTurn(
 		historyTitle: string | undefined;
 		binding: VisualTraceBinding;
 		sessionStartLines: ChatLine[];
-		submittedComposerState: AgentComposerState;
+		submittedComposerState: AgentComposerState | null;
 	},
 ): void {
 	const {
@@ -851,7 +850,6 @@ export async function executeSendTurn(
 		activeTabIsRunning,
 		selectedVaultPath,
 		selectedPaperMeta,
-		contextPaths,
 		turnConfig,
 		runtime,
 		composerIdentity,
@@ -910,11 +908,10 @@ export async function executeSendTurn(
 	} else {
 		const livePassive =
 			snap.includeSelectedFile && selectedVaultPath ? selectedVaultPath : null;
-		const explicitFromState = contextPaths.filter(
-			(path) => path !== livePassive || snap.mentionedPaths.includes(path),
-		);
+		// Use one live snapshot. Rendered context can still contain a file
+		// dismissed just before submission, or the previous session's chips.
 		explicitContextPaths = [
-			...new Set([...inlineMentionPaths, ...explicitFromState]),
+			...new Set([...inlineMentionPaths, ...snap.mentionedPaths]),
 		];
 		passiveFilePath =
 			livePassive && !explicitContextPaths.includes(livePassive)
@@ -925,17 +922,12 @@ export async function executeSendTurn(
 		...explicitContextPaths,
 		...(passiveFilePath ? [passiveFilePath] : []),
 	];
-	const submittedComposerState: AgentComposerState = fromQueue
-		? {
-				text: textRaw,
-				mentionedPaths: [],
-				selectedSkillIds: options?.skillIds ?? [],
-				includeSelectedFile: snap.includeSelectedFile,
-			}
-		: {
-				...snap,
-				text: textRaw,
-			};
+	// Queue drains, message edits and automatic follow-ups have their own
+	// inputs. Migrate the live draft untouched, even when its text matches.
+	const submittedComposerState =
+		fromQueue || options?.contextPaths !== undefined
+			? null
+			: { ...snap, text: textRaw };
 	const storeSelections = currentSelections();
 	const resolvedSelections =
 		options?.selections ??
@@ -943,7 +935,7 @@ export async function executeSendTurn(
 	const resolvedSkillIds = [
 		...new Set([
 			...inlineSkillIds,
-			...(options?.skillIds ?? submittedComposerState.selectedSkillIds),
+			...(options?.skillIds ?? submittedComposerState?.selectedSkillIds ?? []),
 		]),
 	];
 	const hasExplicitContent =
@@ -1050,7 +1042,7 @@ export async function executeSendTurn(
 			workflowTarget: resolveWorkflowTarget(
 				resolvedContextPaths,
 				workflow,
-				selectedVaultPath,
+				passiveFilePath,
 				explicitContextPaths,
 			),
 			modelId: agent.modelId,
@@ -1102,6 +1094,8 @@ export async function executeSendTurn(
 		if (
 			!binding.continueVisualTraceId &&
 			selectedPaperMeta?.id &&
+			selectedVaultPath &&
+			effectiveContextPaths.includes(selectedVaultPath) &&
 			requestVaultPath
 		) {
 			refs.pendingPaperRefBySessionRef.current.set(accepted.sessionId, {

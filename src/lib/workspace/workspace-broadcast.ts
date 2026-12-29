@@ -20,6 +20,7 @@ import type {
 	PromptImage,
 } from "@/lib/agent/api";
 import {
+	type AgentComposerState,
 	composerScopeKey,
 	loadAgentComposerState,
 } from "@/lib/agent/composer-state";
@@ -61,10 +62,7 @@ export type {
 };
 
 type AgentHandoffReaders = {
-	composerText: () => string;
-	mentions: () => string[];
-	skillIds: () => string[];
-	includeSelectedFile: () => boolean;
+	composer: () => AgentComposerState;
 	images: () => Promise<PromptImage[]>;
 	queue: () => AgentHandoffQueuedPrompt[];
 	elicitationRequest: () => ElicitationRequest | null;
@@ -151,32 +149,15 @@ function freeze<T>(value: T): T {
 function readComposerFallback(
 	agentId: string | null,
 	sessionId: string,
-): {
-	text: string;
-	mentions: string[];
-	skillIds: string[];
-	includeSelectedFile: boolean;
-} {
-	const empty = {
-		text: "",
-		mentions: [] as string[],
-		skillIds: [] as string[],
-		includeSelectedFile: false,
-	};
+): AgentComposerState | null {
 	try {
 		const storage = typeof localStorage === "undefined" ? null : localStorage;
 		const scopeKey = composerScopeKey(getVaultPath(), agentId, null);
-		if (!storage || !scopeKey) return empty;
-		const saved = loadAgentComposerState(storage, scopeKey, sessionId);
-		if (!saved) return empty;
-		return {
-			text: saved.text,
-			mentions: saved.mentionedPaths,
-			skillIds: saved.selectedSkillIds,
-			includeSelectedFile: saved.includeSelectedFile,
-		};
+		return storage && scopeKey
+			? loadAgentComposerState(storage, scopeKey, sessionId)
+			: null;
 	} catch {
-		return empty;
+		return null;
 	}
 }
 
@@ -202,12 +183,10 @@ async function captureAgentSessionHandoffSnapshot(
 		session?.agentId ??
 		state.sessions[0]?.agentId ??
 		null;
-	const fallback = readComposerFallback(agentId, activeTabId);
-	const composerText = handoffReaders.composerText?.() ?? fallback.text;
-	const mentions = handoffReaders.mentions?.() ?? fallback.mentions;
-	const composerSkillIds = handoffReaders.skillIds?.() ?? fallback.skillIds;
-	const includeSelectedFile =
-		handoffReaders.includeSelectedFile?.() ?? fallback.includeSelectedFile;
+	// Read the draft atomically. A cleared starter or file dismissal in live
+	// state must never fall back to an older value from storage.
+	const composer =
+		handoffReaders.composer?.() ?? readComposerFallback(agentId, activeTabId);
 	const queue = handoffReaders.queue?.() ?? [];
 	const elicitationRequest = handoffReaders.elicitationRequest?.() ?? null;
 	const askUserRequest = handoffReaders.askUserRequest?.() ?? null;
@@ -228,10 +207,12 @@ async function captureAgentSessionHandoffSnapshot(
 		sessions: state.sessions,
 		activeTabId,
 		draftLines: state.draftLines,
-		composerText,
-		mentions,
-		composerSkillIds,
-		includeSelectedFile,
+		composerText: composer?.text ?? "",
+		composerStarter: composer?.starter,
+		mentions: composer?.mentionedPaths ?? [],
+		composerSkillIds: composer?.selectedSkillIds ?? [],
+		includeSelectedFile: composer?.includeSelectedFile ?? true,
+		excludedFilePath: composer?.excludedFilePath,
 		images,
 		visualRefs: currentVisualDrafts(),
 		queue,
