@@ -4,7 +4,6 @@ import { replayText } from "@/lib/agent/replay";
  * Kept free of React so unit tests can cover stream merge + option building.
  */
 
-import type { ToolUIPart } from "ai";
 import type { TFunction } from "i18next";
 import type { AnnotationSnapshot } from "@/lib/agent/annotation-snapshot";
 import type {
@@ -190,6 +189,8 @@ export type ChatLine =
 
 export type ChatSessionHistoryItem = {
 	id: string;
+	/** Stable UI identity across runtime IDs, including agents without resume support. */
+	transcriptId?: string;
 	agentId: string;
 	source: "local" | "indexed" | "external";
 	title: string;
@@ -599,21 +600,6 @@ export type ToolAskUserRequest = {
 	sessionId: string;
 	questions: AskUserQuestion[];
 };
-
-export function toolPartState(
-	status: ToolUiState["status"],
-): ToolUIPart["state"] {
-	switch (status) {
-		case "in_progress":
-			return "input-available";
-		case "completed":
-			return "output-available";
-		case "failed":
-			return "output-error";
-		default:
-			return "input-streaming";
-	}
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

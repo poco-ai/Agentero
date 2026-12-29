@@ -10,6 +10,7 @@ import {
 	TraceCollapsible,
 	TraceCollapsibleContent,
 	TraceCollapsibleTrigger,
+	TraceDescription,
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
@@ -28,12 +29,14 @@ function sourceLabel(source: string): string {
 
 export function ContextSourceLinks({
 	sources,
+	promptOnly,
 	onOpenSource = openCitation,
 }: {
 	sources: string[];
+	promptOnly?: boolean;
 	onOpenSource?: (source: string) => void;
 }) {
-	const { t } = useTranslation("aiElements");
+	const { t } = useTranslation(["aiElements", "agent"]);
 	const unique = [
 		...new Set(sources.map((source) => source.trim()).filter(Boolean)),
 	];
@@ -42,17 +45,28 @@ export function ContextSourceLinks({
 		<Trace>
 			<TraceCollapsible>
 				<TraceCollapsibleTrigger>
-					<TraceLine>
+					<TraceLine className="text-[13px]">
 						<TraceIcon>
 							<Files />
 						</TraceIcon>
 						<TraceTitle>
 							{t("sources.count", { count: unique.length })}
 						</TraceTitle>
+						{promptOnly && (
+							<TraceDescription
+								className="shrink truncate text-muted-foreground text-xs"
+								title={t("agent:promptOnlySources")}
+							>
+								{t("sources.attached")}
+							</TraceDescription>
+						)}
 					</TraceLine>
 				</TraceCollapsibleTrigger>
 				<TraceCollapsibleContent>
 					<Trace>
+						{promptOnly && (
+							<p className="text-xs">{t("agent:promptOnlySources")}</p>
+						)}
 						{unique.map((source) => (
 							<Button
 								key={source}

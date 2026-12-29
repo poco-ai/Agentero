@@ -13,7 +13,7 @@ import { toVaultRelative } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
-import { vaultStore } from "@/lib/vault/store";
+import { currentVaultSession } from "@/lib/vault/store";
 
 let navigation = 0;
 let clearFlash: (() => void) | undefined;
@@ -37,11 +37,17 @@ function reveal(range: Range) {
 /** A failed/ambiguous quote never falls back to the first matching sentence. */
 export async function navigateToSelection(
 	selection: SelectionContext,
+	store = agentSessionStore,
 ): Promise<void> {
 	const nonce = ++navigation;
-	const vaultPath = vaultStore.getState().vaultPath;
+	const { vaultPath, isActive } = currentVaultSession();
+	let tabId: string | undefined;
+	const current = () =>
+		nonce === navigation &&
+		isActive() &&
+		(!tabId || tabId === store.getState().activeTabId);
 	try {
-		const live = resolveSelectionRange(selection);
+		const live = resolveSelectionRange(selection, store);
 		if (live) {
 			reveal(live);
 			return;
@@ -53,6 +59,7 @@ export async function navigateToSelection(
 		const { openVaultRel, openPaper, scheduleCitationJump } = await import(
 			"@/lib/workspace/actions"
 		);
+		if (!current()) return;
 		if (selection.origin === "pdf" && selection.page) {
 			const paper =
 				selection.paperAbsPath ||
@@ -77,9 +84,9 @@ export async function navigateToSelection(
 		}
 		if (selection.origin === "chat") {
 			if (!selection.messageId) throw new Error("missing message");
-			const state = agentSessionStore.getState();
+			const state = store.getState();
 			if (
-				!matchesChatSource(selection, `Chat ${state.activeTabId}`) ||
+				!matchesChatSource(selection, `Chat ${state.activeTabId}`, store) ||
 				!getActiveLines(
 					state.sessions,
 					state.activeTabId,
@@ -88,36 +95,42 @@ export async function navigateToSelection(
 			) {
 				const source = state.sessions.find(
 					(session) =>
-						matchesChatSource(selection, `Chat ${session.id}`) &&
+						matchesChatSource(selection, `Chat ${session.id}`, store) &&
 						session.lines.some((line) => line.id === selection.messageId),
 				);
 				if (!source) throw new Error("source conversation unavailable");
 				state.setActiveTabId(source.id);
 			}
-			selectionNavigationStore.setState({
-				messageId: selection.messageId,
-				tabId: agentSessionStore.getState().activeTabId,
-				nonce,
-			});
+			tabId = store.getState().activeTabId;
 		} else openVaultRel(selection.sourcePath);
-		const range = await new Promise<Range | null>((resolve) => {
+		const range = await new Promise<Range | null | undefined>((resolve) => {
+			let ready = !tabId;
 			const observer = new MutationObserver(check);
 			const timeout = window.setTimeout(() => finish(null), 6000);
-			function finish(found: Range | null) {
+			function finish(found?: Range | null) {
 				observer.disconnect();
 				window.clearTimeout(timeout);
 				resolve(found);
 			}
 			function check() {
-				if (
-					nonce !== navigation ||
-					vaultPath !== vaultStore.getState().vaultPath
-				) {
-					finish(null);
-					return;
-				}
-				const found = resolveSelectionRange(selection);
+				if (!current()) return finish();
+				if (!ready) return;
+				const found = resolveSelectionRange(selection, store);
 				if (found) finish(found);
+			}
+			if (tabId && selection.messageId) {
+				selectionNavigationStore.setState({
+					store,
+					tabId,
+					messageId: selection.messageId,
+					nonce,
+					onSettled(reached) {
+						// A user scroll or a superseding navigation cancels this request.
+						if (!reached) return finish();
+						ready = true;
+						check();
+					},
+				});
 			}
 			observer.observe(document.body, {
 				childList: true,
@@ -126,15 +139,17 @@ export async function navigateToSelection(
 			});
 			check();
 		});
-		if (nonce !== navigation || vaultPath !== vaultStore.getState().vaultPath)
-			return;
+		if (!current() || range === undefined) return;
 		if (!range) throw new Error("quote missing or ambiguous");
 		reveal(range);
 	} catch {
-		if (nonce === navigation && vaultPath === vaultStore.getState().vaultPath)
-			notifyError(i18n.t("viewer:selection.sourceUnavailable"));
+		if (current()) notifyError(i18n.t("viewer:selection.sourceUnavailable"));
 	} finally {
 		if (selectionNavigationStore.getState().nonce === nonce)
-			selectionNavigationStore.setState({ messageId: null });
+			selectionNavigationStore.setState({
+				store: undefined,
+				messageId: null,
+				onSettled: undefined,
+			});
 	}
 }

@@ -277,6 +277,11 @@
 		animation-duration: 1s;
 		animation-iteration-count: infinite;
 	}
+	/* An interpolated height, even for one frame, invalidates the measured
+	 * anchor when a turn moves into the virtualized history. */
+	[data-slot="message-scroller-content"] > * {
+		transition-property: none;
+	}
 	/*
 	 * These shorthands are more specific than the universal rule above, so
 	 * name them or the gleam and the arrival fade keep running.

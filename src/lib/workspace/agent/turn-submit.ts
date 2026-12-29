@@ -784,6 +784,11 @@ function publishAcceptedTurn(
 	refs.knownSessionIdsRef.current.add(turn.sessionId);
 	const nextHistoryItem: ChatSessionHistoryItem = {
 		id: turn.sessionId,
+		transcriptId:
+			turn.activeHistory?.transcriptId ??
+			turn.activeHistory?.id ??
+			turn.sessionId,
+		...(turn.activeHistory?.titleLocked ? { titleLocked: true } : {}),
 		agentId: turn.agentId,
 		source: "local",
 		title: turn.activeHistory?.title || turn.historyTitle || t("defaultName"),

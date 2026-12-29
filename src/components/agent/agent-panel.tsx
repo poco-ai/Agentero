@@ -531,20 +531,15 @@ export const AgentPanel = memo(function AgentPanel({
 	// functions whose identity changes every render. Wrappers always call
 	// the freshest handler, so stability never means stale closures.
 	const latestTranscriptHandlersRef = useRef({
-		submitComposer,
 		cancelEditingMessage,
 		resendEditedMessage,
 		startEditingMessage,
 	});
 	latestTranscriptHandlersRef.current = {
-		submitComposer,
 		cancelEditingMessage,
 		resendEditedMessage,
 		startEditingMessage,
 	};
-	const sendSuggestion = useCallback((label: string, workflow?: string) => {
-		void latestTranscriptHandlersRef.current.submitComposer(label, workflow);
-	}, []);
 	const handleCancelEditing = useCallback(
 		() => latestTranscriptHandlersRef.current.cancelEditingMessage(),
 		[],
@@ -919,11 +914,11 @@ export const AgentPanel = memo(function AgentPanel({
 					>
 						<div className={floating ? "hidden" : "contents"}>
 							<ChatTranscript
+								collapsed={floating}
 								wide={wide}
 								activeTabId={activeTabId}
 								hydratingSessionId={hydratingSessionId}
 								restoring={restoringHistory}
-								compact={composerCompact}
 								activeTabIsRunning={activeTabIsRunning}
 								phase={activePhase}
 								welcome={welcome}
@@ -938,7 +933,6 @@ export const AgentPanel = memo(function AgentPanel({
 								onCancelEditing={handleCancelEditing}
 								onResendEdited={handleResendEdited}
 								onStartEditing={handleStartEditing}
-								onSendSuggestion={sendSuggestion}
 								onAgentLogin={
 									selectedLogin ? openSelectedAgentLogin : undefined
 								}
