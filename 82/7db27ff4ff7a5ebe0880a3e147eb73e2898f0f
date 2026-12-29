@@ -1,0 +1,39 @@
+docs/content/docs/usage/agents/sessions.mdx
+  s_23779d6dea433d::t_da4cf565c2a77e 42
+src/components/agent/agent-composer.tsx
+  s_23779d6dea433d::t_879043ac72d7ea 55,293,613-614
+src/components/agent/agent-panel.tsx
+  s_23779d6dea433d::t_044417e5843685 278,927
+src/components/agent/composer/composer-queue.tsx
+  s_23779d6dea433d::t_33df6a55a09fd2 27,68-69,82-83,129-132,134-135,160-161,188,195,205,235,252,314,319,335-353,357,360,373
+src/components/agent/hooks/use-agent-send.ts
+  s_23779d6dea433d::t_f5a296cb843906 60,67,126,458-461,463,598
+src/components/agent/types.ts
+  s_23779d6dea433d::t_4a4dd5cedd6a3d 5-8,10
+src/components/agent/use-agent-panel.ts
+  s_23779d6dea433d::t_7f2a65423538b7 424,865
+src/lib/agent/agent-session-store.ts
+  s_23779d6dea433d::t_95b989139540f3 72-73
+src/lib/agent/steering.ts
+  s_23779d6dea433d::t_417cd7e3ecfe46 17-18,126-131
+src/lib/workspace/agent/turn-submit.ts
+  s_23779d6dea433d::t_c29034b78b4c10 490-523,1256
+test/agent-steering.test.ts
+  s_23779d6dea433d::t_0b34d30e1814be 82,443,537-538,658-687,690
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "827db27ff4ff7a5ebe0880a3e147eb73e2898f0f",
+  "prompts": {},
+  "sessions": {
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
