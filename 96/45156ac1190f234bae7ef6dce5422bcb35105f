@@ -1,0 +1,19 @@
+src/lib/workspace/agent/selection-navigation.ts
+  s_23779d6dea433d::t_a866ee7a936a0b 63,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9645156ac1190f234bae7ef6dce5422bcb35105f",
+  "prompts": {},
+  "sessions": {
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
