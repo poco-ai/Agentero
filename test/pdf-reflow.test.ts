@@ -529,6 +529,82 @@ describe("character-level PDF reflow", () => {
 		// Normal prose layout emits per-character units rather than TOC entry units.
 		expect(layout.units.some((u) => u.text === "第")).toBe(true);
 	});
+
+	it("does not misclassify dotless numbered headings ending in increasing digits without TOC column gaps", () => {
+		const makeHeading = (id: string, text: string, y: number) =>
+			paragraphFromCharacters(
+				id,
+				2,
+				{ x: 40, y, w: 200, h: 16 },
+				Array.from(text, (ch, col) => ({
+					index: col,
+					text: ch,
+					box: { x: 40 + col * 5, y, w: 5, h: 10 },
+					visualBox: { x: 40 + col * 5, y: y + 2, w: 5, h: 7 },
+					style,
+				})),
+				[],
+				true,
+			);
+		const p1 = makeHeading("h1", "2.1 Case 1", 60);
+		const p2 = makeHeading("h2", "2.2 Case 2", 120);
+		const p3 = makeHeading("h3", "2.3 Case 3", 180);
+		const page: ReflowPage = {
+			index: 2,
+			width: 450,
+			height: 650,
+			paragraphs: [p1, p2, p3],
+			obstacles: [],
+		};
+		const layout = layoutParagraph(p1, "2.1 情形 1", page, fonts);
+		expect(layout.units.some((u) => u.text === "情")).toBe(true);
+		expect(layout.units.some((u) => u.text.includes(". ."))).toBe(false);
+	});
+
+	it("does not truncate titles whose final characters match the entry page token", () => {
+		const tocLines = [
+			"Appendix . . . . . . x",
+			"1.1 CO2 Lasers . . . . . . 2",
+			"1.2 Phase 1 . . . . . . 1",
+		];
+		let idx = 0;
+		const lineChars: Character[] = tocLines.flatMap((line, row) =>
+			Array.from(line, (ch, col) => ({
+				index: idx++,
+				text: ch,
+				box: { x: 40 + col * 4, y: 60 + row * 16, w: 4, h: 10 },
+				visualBox: { x: 40 + col * 4, y: 62 + row * 16, w: 4, h: 7 },
+				style,
+			})),
+		);
+		const p = paragraphFromCharacters(
+			"toc-suffix-collision",
+			6,
+			{ x: 40, y: 60, w: 340, h: 60 },
+			lineChars,
+			[],
+			false,
+		);
+		const page: ReflowPage = {
+			index: 6,
+			width: 450,
+			height: 650,
+			paragraphs: [p],
+			obstacles: [],
+		};
+		const translated = [
+			"Appendix ... x",
+			"1.1 CO2 ... 2",
+			"1.2 Phase 1 ... 1",
+		].join("\n");
+		const layout = layoutParagraph(p, translated, page, fonts);
+		const unitTexts = layout.units.map((u) => u.text);
+		expect(unitTexts).toContain("Appendix");
+		expect(unitTexts).toContain("CO2");
+		expect(unitTexts).toContain("Phase 1");
+		expect(unitTexts).not.toContain("Appendi");
+		expect(unitTexts).not.toContain("CO");
+	});
 });
 
 describe("reflow PDF navigation", () => {

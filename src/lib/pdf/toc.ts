@@ -13,7 +13,7 @@ const CJK_LOOKAHEAD =
 const TOC_HEADING_RE =
 	/^(?:(?:\d{1,4}|[ivxlcdm]{1,7})\s+)?(?:contents|table of contents|list of figures|list of tables|目\s*录|图\s*目\s*录|表\s*目\s*录)(?:\s+(?:\d{1,4}|[ivxlcdm]{1,7}))?$/iu;
 
-const ROMAN_PAGE_RE = /^(?:x{1,3}(?:ix|iv|v?i{0,3})|ix|iv|vi{0,3}|i{1,3})$/i;
+const ROMAN_PAGE_RE = /^(?:l?x{0,3}(?:ix|iv|v?i{0,3})|xl(?:ix|iv|v?i{0,3}))$/i;
 
 /** Strict dot leader (4+ ASCII dots, 3+ middle dots, or 2+ ellipses). */
 const STRICT_LEADER_PATTERN =
@@ -50,7 +50,7 @@ const TOC_NUMBER_RE = new RegExp(
 const BARE_LETTER_NUMBER_RE = /^([A-Z])\s+(\S.*)$/u;
 
 const LEADING_TOC_HEADING_RE =
-	/^(contents|table of contents|list of figures|list of tables|目\s*录|图\s*目\s*录|表\s*目\s*录)\s+(.+)$/iu;
+	/^((?:(?:\d{1,4}|[ivxlcdm]{1,7})\s+)?(?:contents|table of contents|list of figures|list of tables|目\s*录|图\s*目\s*录|表\s*目\s*录)(?:\s+(?:\d{1,4}|[ivxlcdm]{1,7}))?)\s+(.+)$/iu;
 
 const DOTLESS_LEADING_ENTRY_RE = new RegExp(
 	`^(\\d+(?:\\.\\d+)*\\.?\\s+\\S.+?\\s+\\d{1,4})\\s+((?:\\d+(?:\\.\\d+)*|[A-Z](?:\\.\\d+)+|[A-Z]\\.)\\.?(?:\\s+|(?=${CJK_LOOKAHEAD})).+)$`,
@@ -62,6 +62,8 @@ const REFLOW_TOKEN_RE = /⟪(?:F|\/?S)\d+⟫/gu;
 export type TocSourceLineInput = {
 	text: string;
 	bold?: boolean;
+	/** True when character boxes show a wide TOC tab gap before a trailing page number. */
+	hasPageGap?: boolean;
 };
 
 export type ParsedTocSourceEntry = {
@@ -71,6 +73,7 @@ export type ParsedTocSourceEntry = {
 	page: string;
 	level: number;
 	hasLeader: boolean;
+	hasPageGap?: boolean;
 	bold?: boolean;
 };
 
@@ -90,10 +93,30 @@ export function isValidTocPageToken(
 	allowRoman: boolean,
 ): boolean {
 	if (/^\d{1,4}$/.test(token)) return true;
-	if (!allowRoman) return false;
+	if (!allowRoman || !token) return false;
 	const sameCase =
 		token === token.toLowerCase() || token === token.toUpperCase();
 	return sameCase && ROMAN_PAGE_RE.test(token);
+}
+
+/** True when a line ends with a 1-4 digit number separated by a wide TOC column gap. */
+export function lineHasTrailingPageGap(
+	chars: readonly { text: string; box: { x: number; w: number } }[],
+	emSize: number,
+): boolean {
+	const visible = chars.filter((c) => c.text.trim().length > 0);
+	if (visible.length < 2) return false;
+	let digitStart = visible.length;
+	while (digitStart > 0 && /^\d$/.test(visible[digitStart - 1]?.text ?? "")) {
+		digitStart -= 1;
+	}
+	const digitCount = visible.length - digitStart;
+	if (digitCount < 1 || digitCount > 4 || digitStart === 0) return false;
+	const before = visible[digitStart - 1];
+	const firstDigit = visible[digitStart];
+	if (!before || !firstDigit) return false;
+	const gap = firstDigit.box.x - (before.box.x + before.box.w);
+	return gap > Math.max(emSize * 1.2, 6);
 }
 
 /**
@@ -103,7 +126,7 @@ export function isValidTocPageToken(
  */
 export function parseTocNumber(
 	text: string,
-	allowBareLetter = false,
+	allowedBareLetters?: ReadonlySet<string>,
 ): { number: string; rest: string } | null {
 	const trimmed = text.trimStart();
 	const match = TOC_NUMBER_RE.exec(trimmed);
@@ -111,11 +134,12 @@ export function parseTocNumber(
 		const rest = match[2]?.trim() ?? "";
 		if (rest) return { number: match[1] ?? "", rest };
 	}
-	if (allowBareLetter) {
+	if (allowedBareLetters && allowedBareLetters.size > 0) {
 		const letter = BARE_LETTER_NUMBER_RE.exec(trimmed);
-		if (letter) {
+		const prefix = letter?.[1] ?? "";
+		if (letter && allowedBareLetters.has(prefix)) {
 			const rest = letter[2]?.trim() ?? "";
-			if (rest) return { number: letter[1] ?? "", rest };
+			if (rest) return { number: prefix, rest };
 		}
 	}
 	return null;
@@ -168,39 +192,37 @@ function joinWrappedTocLine(head: string, tail: string): string {
 export function parseTocSourceLines(
 	lines: readonly TocSourceLineInput[],
 ): ParsedTocSourceEntry[] {
-	const allowBareLetter = lines.some((line) =>
-		/^[A-Z]\.\d+(?:\.\d+)*\.?(?:\s|$)/u.test(line.text.trim()),
-	);
-	const merged: { text: string; bold?: boolean }[] = [];
-	let pending: { text: string; bold?: boolean } | null = null;
+	const allowedBareLetters = new Set<string>();
+	for (const line of lines) {
+		const match = /^([A-Z])\.\d+(?:\.\d+)*\.?(?:\s|$)/u.exec(line.text.trim());
+		if (match?.[1]) allowedBareLetters.add(match[1]);
+	}
+	type PendingLine = { text: string; bold?: boolean; hasPageGap?: boolean };
+	const merged: PendingLine[] = [];
+	let pending: PendingLine | null = null;
 
 	const emitOrHold = (
-		candidate: { text: string; bold?: boolean },
+		candidate: PendingLine,
 		nextLine: TocSourceLineInput | undefined,
 		fromPending: boolean,
-	) => {
+	): PendingLine | null => {
 		const tail = parseTocLineTail(candidate.text);
-		if (!tail) {
-			pending = candidate;
-			return;
-		}
+		if (!tail) return candidate;
 		if (tail.hasLeader) {
 			merged.push(candidate);
-			pending = null;
-			return;
+			return null;
 		}
-		const numbered = parseTocNumber(tail.body, allowBareLetter) !== null;
+		const numbered = parseTocNumber(tail.body, allowedBareLetters) !== null;
 		const nextContinuesWithLeader =
 			nextLine != null &&
 			!isTocHeadingText(nextLine.text) &&
-			parseTocNumber(nextLine.text, allowBareLetter) === null &&
+			parseTocNumber(nextLine.text, allowedBareLetters) === null &&
 			parseTocLineTail(nextLine.text)?.hasLeader === true;
 		if (!numbered && !fromPending && nextContinuesWithLeader) {
-			pending = candidate;
-			return;
+			return candidate;
 		}
 		merged.push(candidate);
-		pending = null;
+		return null;
 	};
 
 	for (let index = 0; index < lines.length; index++) {
@@ -213,26 +235,34 @@ export function parseTocSourceLines(
 			continue;
 		}
 		if (pending) {
-			if (parseTocNumber(text, allowBareLetter) !== null) {
-				pending = null;
-				emitOrHold({ text, bold: line?.bold }, nextLine, false);
+			if (parseTocNumber(text, allowedBareLetters) !== null) {
+				pending = emitOrHold(
+					{ text, bold: line?.bold, hasPageGap: line?.hasPageGap },
+					nextLine,
+					false,
+				);
 			} else {
-				const combined = {
+				const combined: PendingLine = {
 					text: joinWrappedTocLine(pending.text, text),
 					bold: pending.bold,
+					hasPageGap: line?.hasPageGap,
 				};
-				emitOrHold(combined, nextLine, true);
+				pending = emitOrHold(combined, nextLine, true);
 			}
 			continue;
 		}
-		emitOrHold({ text, bold: line?.bold }, nextLine, false);
+		pending = emitOrHold(
+			{ text, bold: line?.bold, hasPageGap: line?.hasPageGap },
+			nextLine,
+			false,
+		);
 	}
 
 	const entries: ParsedTocSourceEntry[] = [];
 	for (const item of merged) {
 		const tail = parseTocLineTail(item.text);
 		if (!tail) continue;
-		const numbered = parseTocNumber(tail.body, allowBareLetter);
+		const numbered = parseTocNumber(tail.body, allowedBareLetters);
 		const number = numbered?.number ?? "";
 		const title = (numbered?.rest ?? tail.body).trim();
 		if (!title || !/\p{L}/u.test(title)) continue;
@@ -243,6 +273,7 @@ export function parseTocSourceLines(
 			page: tail.page,
 			level: tocNumberLevel(number),
 			hasLeader: tail.hasLeader,
+			hasPageGap: item.hasPageGap,
 			bold: item.bold,
 		});
 	}
@@ -467,7 +498,7 @@ export function reassembleTocTranslation(
 	parts: TocTranslationParts,
 	translatedTitle: string,
 ): string {
-	let cleaned = translatedTitle.trim();
+	let cleaned = translatedTitle.replace(/[\r\n]+/gu, " ").trim();
 	if (!parts.sourceTitleHadTerminalStop) {
 		const stripped = cleaned.replace(/[。.．]+(?=(?:\s*⟪\/S\d+⟫)*$)/u, "");
 		if (stripped.trim()) cleaned = stripped.trim();

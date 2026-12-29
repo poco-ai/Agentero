@@ -26,8 +26,10 @@ import {
 } from "@/lib/pdf/reflow/types";
 import {
 	isTocHeadingText,
+	lineHasTrailingPageGap,
 	parseTocSourceLines,
 	splitTocQuotes,
+	type TocSourceLineInput,
 } from "@/lib/pdf/toc";
 
 const LATIN_SENTENCE_PUNCT = new Set([".", "!", "?"]);
@@ -421,7 +423,7 @@ export function reflowSentenceValidator(
 		validReflowTranslation(structure, prefix + text + suffix);
 }
 
-function reflowParagraphLines(p: Paragraph): string[] {
+function reflowParagraphLines(p: Paragraph): TocSourceLineInput[] {
 	if (!p.characters.length) return [];
 	const lines = groupReadingLines(p.characters, (c) => ({
 		x: c.box.x,
@@ -446,26 +448,32 @@ function reflowParagraphLines(p: Paragraph): string[] {
 				text += c.text;
 				previous = c;
 			}
-			return text.replace(/\s+/gu, " ").trim();
+			return {
+				text: text.replace(/\s+/gu, " ").trim(),
+				hasPageGap: lineHasTrailingPageGap(line.items, p.style.size),
+			};
 		})
-		.filter(Boolean);
+		.filter((line) => line.text.length > 0);
 }
 
 function reflowTocQuotes(p: Paragraph): { quotes: string[]; toc: boolean } {
 	const flatToc = splitTocQuotes(p.source.replace(/\s+/gu, " ").trim());
 	const lines = reflowParagraphLines(p);
 	if (lines.length >= 2) {
-		const parsed = parseTocSourceLines(lines.map((text) => ({ text })));
+		const parsed = parseTocSourceLines(lines);
 		const leaderCount = parsed.filter((entry) => entry.hasLeader).length;
 		const isTocBlock =
 			leaderCount >= 2 ||
 			(parsed.length >= 3 &&
 				parsed.every(
-					(entry) => Boolean(entry.number) && /^\d+$/.test(entry.page),
+					(entry) =>
+						Boolean(entry.number) &&
+						Boolean(entry.hasPageGap) &&
+						/^\d+$/.test(entry.page),
 				));
 		if (isTocBlock) {
 			const quotes: string[] = [];
-			const firstLine = lines[0]?.trim() ?? "";
+			const firstLine = lines[0]?.text.trim() ?? "";
 			if (firstLine && isTocHeadingText(firstLine)) quotes.push(firstLine);
 			for (const entry of parsed) quotes.push(entry.raw);
 			const compact = (value: string) => value.replace(/\s/gu, "");

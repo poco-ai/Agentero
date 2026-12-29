@@ -2,6 +2,7 @@ import type { PDFFont } from "pdf-lib";
 import { groupReadingLines } from "../layout/reading-order";
 import {
 	isTocHeadingText,
+	lineHasTrailingPageGap,
 	type ParsedTocSourceEntry,
 	parseTocSourceLines,
 	splitTocQuotes,
@@ -83,6 +84,7 @@ function sourceLines(p: Paragraph): TocSourceLineInput[] {
 			return {
 				text: cleaned,
 				bold: letterCount > 0 ? boldLetters * 2 >= letterCount : undefined,
+				hasPageGap: lineHasTrailingPageGap(line.items, p.style.size),
 			};
 		})
 		.filter((line) => line.text.length > 0);
@@ -105,11 +107,16 @@ function cleanTocTranslatedTitle(
 		const key = escapeRegExp(normalizeSectionKey(entry.number));
 		title = title.replace(new RegExp(`^${key}\\.?\\s*`, "u"), "");
 	}
-	const pagePattern = escapeRegExp(entry.page);
-	title = title
-		.replace(/(?:\s*(?:(?:\.\s*){3,}|(?:[·․⋯]\s*){3,}|(?:…\s*){2,})).*$/u, "")
-		.replace(new RegExp(`\\s*${pagePattern}\\s*$`, "iu"), "")
-		.trim();
+	const leaderTailRe =
+		/(?:\s*(?:(?:\.\s*){3,}|(?:[·․⋯]\s*){3,}|(?:…\s*){2,})).*$/u;
+	if (leaderTailRe.test(title)) {
+		title = title.replace(leaderTailRe, "").trim();
+	} else {
+		const pagePattern = escapeRegExp(entry.page);
+		title = title
+			.replace(new RegExp(`\\s+${pagePattern}\\s*$`, "u"), "")
+			.trim();
+	}
 	if (entry.number) {
 		title = title.replace(/^[一二三四五六七八九十百]+[、.．]\s*/u, "");
 	}
@@ -276,7 +283,10 @@ function hasMonotonicNumberedTocEntries(
 	entries: readonly ParsedTocSourceEntry[],
 ): boolean {
 	const numbered = entries.filter(
-		(entry) => entry.number !== "" && /^\d{1,4}$/.test(entry.page),
+		(entry) =>
+			entry.number !== "" &&
+			(entry.hasLeader || entry.hasPageGap) &&
+			/^\d{1,4}$/.test(entry.page),
 	);
 	if (numbered.length < 3) return false;
 	let prev = -1;
@@ -318,8 +328,17 @@ function tocLayout(
 	const base = p.style.size;
 	const width = (value: string, key: FontKey, size: number) =>
 		fonts[key].widthOfTextAtSize(value, size);
-	const fontForEntry = (value: string, bold: boolean): FontKey =>
-		cjk.test(value) ? (bold ? "cjkBold" : "cjk") : bold ? "bold" : "regular";
+	const fontForEntry = (value: string, bold: boolean): FontKey => {
+		const cjkKey: FontKey = bold ? "cjkBold" : "cjk";
+		if (cjk.test(value)) return cjkKey;
+		const latinKey: FontKey = bold ? "bold" : "regular";
+		try {
+			fonts[latinKey].encodeText(value);
+			return latinKey;
+		} catch {
+			return cjkKey;
+		}
+	};
 	let scale = 1;
 	for (const entry of entries) {
 		const titleFont = fontForEntry(entry.title, entry.bold);
