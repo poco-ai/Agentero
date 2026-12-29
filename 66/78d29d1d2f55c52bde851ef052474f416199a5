@@ -1,0 +1,96 @@
+test/prompt-image.test.ts
+  s_23779d6dea433d::t_b59d922afc01ee 91-92
+src/lib/pdf/layout/layout-sentences.ts
+  s_23779d6dea433d::t_b59d922afc01ee 16,27-33,100,103-106,145-146,265,404-405,426-488,492-496,500,502-505,540,569-570,587-592,644-645,647-652
+src/lib/agent/api-types.ts
+  s_23779d6dea433d::t_b59d922afc01ee 6-13
+src/components/agent/composer/visual-reference-card.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 30,338-445
+  s_23779d6dea433d::t_716893d76c2136 446-447
+src/lib/pdf/reflow/layout.ts
+  s_23779d6dea433d::t_b59d922afc01ee 2-10,22,31-46,48-52,54-94,97-140,144-214,216-249,252-268,270-276,278,282-289,291-298,301-317,331-341,344-350,352-356,359-365,367-368,371-372,377,379-394,398,407,419,431,435-436
+test/pdf-layout-translate-source.test.ts
+  s_23779d6dea433d::t_b59d922afc01ee 56-64
+src/lib/pdf/reflow/build-cache.ts
+  s_23779d6dea433d::t_b59d922afc01ee 42
+src/lib/agent/steering.ts
+  s_23779d6dea433d::t_b59d922afc01ee 5,65-66
+src/components/agent/composer/composer-queue.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 20-23,50
+  s_23779d6dea433d::t_16b2c9d24baf3a 158-169,236,256
+test/pdf-layout-sentences.test.ts
+  s_23779d6dea433d::t_b59d922afc01ee 5,15-21,120-150,212-226,382-545
+src/lib/agent/composer-sync.ts
+  s_23779d6dea433d::t_b59d922afc01ee 1,25
+src/lib/agent/prompt-image.ts
+  s_23779d6dea433d::t_b59d922afc01ee 159,169-175,196-197,205-216,223,237-238
+src/lib/workspace/agent/turn-submit.ts
+  s_23779d6dea433d::t_b59d922afc01ee 47,482-489,498,528,533,536-541
+src/components/agent/composer/composer-inline-dom.ts
+  s_23779d6dea433d::t_b59d922afc01ee 21,39-45,200-204,819-820,869-885,896,907,917-920,1039-1046
+  s_23779d6dea433d::t_acd7c91723ed43 1047-1048
+src/lib/agent/composer-inline-tokens.ts
+  s_23779d6dea433d::t_b59d922afc01ee 19-21,91-99,235-254,392,405,455-456,545,593-594,599,631-633
+src/lib/pdf/toc.ts
+  s_23779d6dea433d::t_b59d922afc01ee 1-507
+src/components/agent/agent-composer.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 10,50-53,65-72,89-92,99-103,108-109,114-119,121,132-152,157-196,198-226,228-234,236-252,351,383-385,397-400,427,438,598,679,697-706,837-838
+  s_23779d6dea433d::t_7ceac69972da04 155-156,197,227,839
+src/components/agent/composer/composer-attachments.tsx
+  s_23779d6dea433d::t_16b2c9d24baf3a 5,33,58,69-70,74-75,78-81,83-85,87-96,98-125,127-128
+  s_23779d6dea433d::t_b59d922afc01ee 193,200,208-211,245,255,265-267,274
+src/lib/pdf/layout/layout-translate-source.ts
+  s_23779d6dea433d::t_b59d922afc01ee 67-69
+src/lib/agent/api.ts
+  s_23779d6dea433d::t_b59d922afc01ee 718-721
+src/lib/agent/prompt-references.ts
+  s_23779d6dea433d::t_b59d922afc01ee 17,23,37,103-106,131-135,263-266,297-300
+  s_23779d6dea433d::t_9f83a516985eb0 301
+src/components/agent/chat-transcript.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 32-35,125,158,170,203,559-561,585-586,594,704-705,722
+  s_23779d6dea433d::t_16b2c9d24baf3a 577-579
+  s_23779d6dea433d::t_c94d0c707ce37f 562
+src/components/agent/inline-chip-text.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 18,30,120,132-133,159-161,165-166,305-315
+  s_23779d6dea433d::t_dbea64d835c91e 316
+src/lib/workspace/agent/turn-prompt.ts
+  s_23779d6dea433d::t_b59d922afc01ee 16-17,72-102,125,187,195-196,245
+src/components/agent/hooks/use-agent-composer.ts
+  s_23779d6dea433d::t_b59d922afc01ee 38,46,190-191,1075-1076
+  s_23779d6dea433d::t_3c582cbe4b5244 1077
+test/pdf-reflow.test.ts
+  s_23779d6dea433d::t_b59d922afc01ee 324-607
+src/components/agent/sent-annotation-chip.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 30,146-211,215
+  s_23779d6dea433d::t_806031b9ed60f5 212-214,216-217
+test/pdf-layout-translate-run.test.ts
+  s_23779d6dea433d::t_b59d922afc01ee 496-636
+src/components/agent/composer/composer-inline-input.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 34,40,50-51,100-104,117-122,159,162,172-173,262,273,358,391,551,581-594,616,626,640-644
+src/components/agent/composer/prompt-input.tsx
+  s_23779d6dea433d::t_b59d922afc01ee 63-66,96,118-122,144,179-182,184-188,198
+  s_23779d6dea433d::t_16b2c9d24baf3a 218-222,234,397-402,406,422-423,428
+src/lib/pdf/layout/layout-translate.ts
+  s_23779d6dea433d::t_b59d922afc01ee 40-43,1155,1162,1184-1205,1209-1212,1218-1220,1304-1305,1372,1390,1435,1440,1572,1635-1638
+  s_23779d6dea433d::t_40b49577999322 1639
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "6678d29d1d2f55c52bde851ef052474f416199a5",
+  "prompts": {},
+  "sessions": {
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16b2c9d24baf3a": 4,
+    "t_b59d922afc01ee": 4
+  }
+}
