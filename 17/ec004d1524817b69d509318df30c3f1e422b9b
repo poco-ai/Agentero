@@ -1,0 +1,29 @@
+src/components/agent/agent-composer.tsx
+  s_23779d6dea433d::t_0e4b672e659706 99-100,102-103,109,171,267,663,682,684
+src/components/agent/agent-panel.tsx
+  s_23779d6dea433d::t_9f7b2740441ba6 292,840
+src/components/agent/composer/composer-attachments.tsx
+  s_23779d6dea433d::t_33721af22ac488 206,258
+src/components/agent/composer/prompt-input.tsx
+  s_23779d6dea433d::t_b5ede528cac7bb 26,63-65,127-128,151,167-182,206-211,236-240,243,278-280,414-415,419-427,433,442-444,449,454-460,462,465-466,473-474,479
+src/components/agent/use-agent-panel.ts
+  s_23779d6dea433d::t_023f37ad31687a 895
+src/hooks/use-session-composer-state.ts
+  s_23779d6dea433d::t_95d0abf18e6464 57-58,119-124,130,265,366,405
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "17ec004d1524817b69d509318df30c3f1e422b9b",
+  "prompts": {},
+  "sessions": {
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
