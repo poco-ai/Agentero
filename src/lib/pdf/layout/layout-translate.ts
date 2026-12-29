@@ -37,6 +37,10 @@ import type {
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
 import { validReflowTranslation } from "@/lib/pdf/reflow/types";
+import {
+	reassembleTocTranslation,
+	splitTocTranslationParts,
+} from "@/lib/pdf/toc";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
@@ -1148,12 +1152,14 @@ export async function runLayoutRegionTranslate(options: {
 	type SentenceUnit = {
 		source: string;
 		tokens: MaskedToken[];
+		formatTranslated?: (text: string) => string;
 		validateReflow?: (text: string) => boolean;
 		job: ChainJob;
 		draftIndex: number;
 	};
 
 	const units: SentenceUnit[] = [];
+	const readyJobs: ChainJob[] = [];
 	for (const chain of buildLayoutTranslateChains(items).filter(
 		chainNeedsTranslate,
 	)) {
@@ -1175,17 +1181,43 @@ export async function runLayoutRegionTranslate(options: {
 			slots: drafts.map(() => ({ state: "pending", text: "" })),
 		};
 		drafts.forEach((draft, draftIndex) => {
-			const masked = maskInlineTokens(draft.source);
+			const tocParts = splitTocTranslationParts(draft.source, {
+				allowDotless: draft.tocEntry,
+			});
+			const payloadSource = tocParts ? tocParts.title : draft.source;
+			const masked = maskInlineTokens(payloadSource);
+			const formatTranslated = tocParts
+				? (translated: string) => reassembleTocTranslation(tocParts, translated)
+				: undefined;
+			// Pure punctuation / dot-leader / numeric fragments without protected
+			// tokens have nothing for MT to translate and often yield empty replies.
+			if (masked.tokens.length === 0 && !/\p{L}/u.test(masked.text)) {
+				const passthrough = (
+					formatTranslated ? formatTranslated(payloadSource) : draft.source
+				).trim();
+				if (passthrough) {
+					job.slots[draftIndex] = { state: "ok", text: passthrough };
+					return;
+				}
+			}
+			const validateBase = structural
+				? reflowSentenceValidator(structural, draft)
+				: undefined;
 			units.push({
 				source: masked.text,
 				tokens: masked.tokens,
-				validateReflow: structural
-					? reflowSentenceValidator(structural, draft)
+				formatTranslated,
+				validateReflow: validateBase
+					? (text: string) =>
+							validateBase(formatTranslated ? formatTranslated(text) : text)
 					: undefined,
 				job,
 				draftIndex,
 			});
 		});
+		if (job.slots.every((slot) => slot.state === "ok")) {
+			readyJobs.push(job);
+		}
 	}
 	const compareUnits = (a: SentenceUnit, b: SentenceUnit) =>
 		a.job.chain.members[0].pageIndex - b.job.chain.members[0].pageIndex ||
@@ -1269,6 +1301,8 @@ export async function runLayoutRegionTranslate(options: {
 	};
 
 	const pageOf = (unit: SentenceUnit) => unit.job.chain.members[0]?.pageIndex;
+	const formatUnitText = (unit: SentenceUnit, text: string) =>
+		unit.formatTranslated ? unit.formatTranslated(text) : text;
 
 	// Only missing translations are content-recovery candidates. HTTP, network,
 	// configuration and cancellation failures keep their existing handling.
@@ -1335,7 +1369,7 @@ export async function runLayoutRegionTranslate(options: {
 		) {
 			if (unit.validateReflow)
 				unit.job.chain.members[0].reflowFallback = "protected-spans";
-			return segmented.text;
+			return formatUnitText(unit, segmented.text);
 		}
 		throw new Error(i18n.t("viewer:pdf.layoutTranslate.invalidTokens"));
 	};
@@ -1353,7 +1387,7 @@ export async function runLayoutRegionTranslate(options: {
 			!restored.invalid &&
 			(!validateReflow || validateReflow(restored.text))
 		)
-			return restored.text;
+			return formatUnitText(unit, restored.text);
 		if (signal?.aborted) return "";
 		// A structural failure may recur with the same token spelling. Change
 		// the spelling immediately instead of repeating the same request.
@@ -1398,12 +1432,12 @@ export async function runLayoutRegionTranslate(options: {
 					!restoredAlternate.invalid &&
 					validateReflow(restoredAlternate.text)
 				)
-					return restoredAlternate.text;
+					return formatUnitText(unit, restoredAlternate.text);
 				return translateProtectedSpans(unit, tokens);
 			}
 			throw new Error(i18n.t("viewer:pdf.layoutTranslate.invalidTokens"));
 		}
-		return retry.text;
+		return formatUnitText(unit, retry.text);
 	};
 
 	const failUnit = (unit: SentenceUnit, error?: unknown) => {
@@ -1535,7 +1569,7 @@ export async function runLayoutRegionTranslate(options: {
 				retries.push({ ...masked, segment });
 				continue;
 			}
-			succeedUnit(masked.unit, restored.text);
+			succeedUnit(masked.unit, formatUnitText(masked.unit, restored.text));
 			paintJob(masked.unit.job);
 			publish();
 		}
@@ -1597,6 +1631,11 @@ export async function runLayoutRegionTranslate(options: {
 			publish();
 		}
 	};
+
+	if (readyJobs.length > 0) {
+		for (const job of readyJobs) paintJob(job);
+		publish();
+	}
 
 	const pool = Array.from(
 		{ length: Math.min(concurrency, Math.max(1, batches.length)) },

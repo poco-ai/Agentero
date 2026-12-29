@@ -493,6 +493,147 @@ describe("runLayoutRegionTranslate paragraph chains", () => {
 			),
 		).toBe(true);
 	});
+
+	it("translates TOC entries by title only without sending dot leaders or page numbers to MT", async () => {
+		const tocText = [
+			"1 Introduction. . . . . . . . . . 1",
+			"1.1 Importance of Nonlinear Optics . . . . . . 1",
+			"1.1.3 Nonlinear Optics Is a Basis of Photonic Technology . . . . 3",
+			"References . . . . . . . . 21",
+		].join(" ");
+		runTranslate.mockResolvedValueOnce(
+			[
+				"[[1]] 引言。",
+				"[[2]] 非线性光学的重要性。",
+				"[[3]] 非线性光学是光子技术的基础。",
+				"[[4]] 参考文献。",
+			].join("\n\n"),
+		);
+		const [out] = await runLayoutRegionTranslate({
+			items: [item("toc", tocText, 7)],
+			onUpdate: () => {},
+		});
+		expect(runTranslate).toHaveBeenCalledTimes(1);
+		const sent = (runTranslate.mock.calls[0]?.[0] as { text?: string })?.text;
+		expect(sent).toBe(
+			[
+				"[[1]] Introduction",
+				"[[2]] Importance of Nonlinear Optics",
+				"[[3]] Nonlinear Optics Is a Basis of Photonic Technology",
+				"[[4]] References",
+			].join("\n\n"),
+		);
+		expect(sent).not.toContain(". .");
+		expect(out?.status).toBe("done");
+		expect(out?.translated).toBe(
+			[
+				"1 引言 ... 1",
+				"1.1 非线性光学的重要性 ... 1",
+				"1.1.3 非线性光学是光子技术的基础 ... 3",
+				"参考文献 ... 21",
+			].join("\n"),
+		);
+		expect(out?.sentences).toHaveLength(4);
+	});
+
+	it("preserves reflow style and formula tags inside TOC titles", async () => {
+		const reflow = paragraphFromCharacters(
+			"toc",
+			7,
+			{ x: 0, y: 0, w: 300, h: 60 },
+			[],
+			[],
+			false,
+		);
+		reflow.source =
+			"1 Introduction . . . . . . 1 1.1 Nonlinear x Optics . . . . . . 2";
+		reflow.protectedText =
+			"⟪S0⟫1 Introduction⟪/S0⟫ . . . . . . 1 1.1 Nonlinear ⟪F0⟫ Optics . . . . . . 2";
+		reflow.styles = { "0": { ...reflow.style, bold: true } };
+		reflow.formulas = [
+			{
+				id: "0",
+				text: "x",
+				box: { x: 0, y: 0, w: 5, h: 5 },
+				characterIndexes: [],
+				baselineOffset: 0,
+			},
+		];
+		runTranslate.mockResolvedValueOnce("[[1]] 引言。\n\n[[2]] 非线性 ⟦0⟧ 光学");
+		const [out] = await runLayoutRegionTranslate({
+			items: [
+				{
+					...item("toc", reflow.protectedText, 7),
+					raw: reflow.source,
+					reflow,
+				},
+			],
+			onUpdate: () => {},
+		});
+		expect(runTranslate).toHaveBeenCalledTimes(1);
+		expect((runTranslate.mock.calls[0]?.[0] as { text?: string })?.text).toBe(
+			"[[1]] Introduction\n\n[[2]] Nonlinear ⟦0⟧ Optics",
+		);
+		expect(out?.status).toBe("done");
+		expect(out?.translated).toBe(
+			"⟪S0⟫1 引言⟪/S0⟫ ... 1\n1.1 非线性 ⟪F0⟫ 光学 ... 2",
+		);
+		expect(validReflowTranslation(reflow, out?.translated ?? "")).toBe(true);
+	});
+
+	it("passes pure punctuation or dot fragments through locally without calling MT", async () => {
+		const [dot, leader] = await runLayoutRegionTranslate({
+			items: [item("dot", ".", 0), item("leader", ". . . . .", 0)],
+			onUpdate: () => {},
+		});
+		expect(runTranslate).not.toHaveBeenCalled();
+		expect(dot).toMatchObject({ status: "done", translated: "." });
+		expect(leader).toMatchObject({ status: "done", translated: ". . . . ." });
+	});
+
+	it("invalidates stale sidecar caches whose TOC block was split into dot fragments", () => {
+		const tocText =
+			"1 Introduction. . . . . . 1 1.1 Importance of Nonlinear Optics . . . . . 1";
+		const live = { ...item("toc", tocText, 7), raw: tocText };
+		const staleSidecar: LayoutTranslateSidecar = {
+			schemaVersion: 2,
+			source: {
+				mode: "pdf-layout-translate",
+				generatedAt: "",
+				providerId: "tencenttransmart",
+				sourceLang: "en",
+				targetLang: "zh-CN",
+				serviceKey: "",
+			},
+			items: [
+				{
+					...live,
+					translated: "1 引言。.... 1 1.1 非线性光学的重要性。",
+					sentences: [
+						{
+							quote: "1 Introduction.",
+							source: "1 Introduction.",
+							translated: "1 引言。",
+						},
+						{ quote: ".", source: ".", translated: "." },
+						{
+							quote: "1 1.1 Importance of Nonlinear Optics .",
+							source: "1 1.1 Importance of Nonlinear Optics .",
+							translated: "1 1.1 非线性光学的重要性。",
+						},
+					],
+				},
+			],
+		};
+		const applied = applyLayoutTranslateSidecar([live], staleSidecar, {
+			requireReflowSentencePairs: true,
+		});
+		expect(applied[0]).toMatchObject({
+			status: "pending",
+			translated: undefined,
+			sentences: undefined,
+		});
+	});
 });
 
 it("retries structural formulas with nonnumeric placeholders when MT interprets token IDs as quantities", async () => {
