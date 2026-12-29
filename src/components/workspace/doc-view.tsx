@@ -616,6 +616,7 @@ export const DocumentContent = memo(function DocumentContent({
 						paperMeta={tab.paperMeta}
 						isActive={active}
 						isRemotePaper={isRemoteArxivPath(tab.path)}
+						pdfPath={displayedPdfPath(tab)}
 						importIdentifier={tab.paperMeta?.source_url ?? undefined}
 						onOpenSettings={pdf.onOpenSettings}
 						className="h-full w-full"

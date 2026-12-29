@@ -157,6 +157,7 @@ export function PdfTranslationViewerInner({
 	sourcePdfKey,
 	paperRelPath = null,
 	vaultPath = null,
+	pdfPath = null,
 	sourceBytes = null,
 	pdfCacheBytes = null,
 	isRemotePaper = false,
@@ -188,6 +189,12 @@ export function PdfTranslationViewerInner({
 	engineRef.current = engine;
 	const { pdfTone } = usePdfPaperTone();
 	const paperKey = paperRelPath || paperAbsPath || null;
+	const isAttachmentPdf = Boolean(sourcePdfKey?.startsWith("attachments/"));
+	const layoutPaperAbsPath = isAttachmentPdf ? null : paperAbsPath;
+	const layoutPaperRelPath = isAttachmentPdf ? null : paperRelPath;
+	const layoutPaperKey = isAttachmentPdf
+		? (pdfPath ?? (paperKey ? `${paperKey}::${sourcePdfKey}` : docId))
+		: paperKey;
 	const sourceKey = usePdfTranslationSourceId(docId);
 
 	const { layoutRawRegions, rawRegionsByPage } = usePdfLayoutRegions(docId);
@@ -223,9 +230,9 @@ export function PdfTranslationViewerInner({
 		layoutRawRegions,
 		translationPane: true,
 		translationSourceId: sourceKey,
-		paperAbsPath,
-		paperRelPath,
-		paperKey,
+		paperAbsPath: layoutPaperAbsPath,
+		paperRelPath: layoutPaperRelPath,
+		paperKey: layoutPaperKey,
 		vaultPath,
 		pdfBytes: pdfCacheBytes ?? sourceBytes,
 	});
@@ -385,11 +392,12 @@ export function PdfTranslationViewerInner({
 	// A shared job for this paper can outlive a 译文 run: switching to 对照 while
 	// 重译整篇 is still working mounts this pane on top of its cached sidecar.
 	const liveTranslateJobId = useStore(backgroundTasksStore, (store) => {
+		if (!layoutPaperRelPath) return null;
 		const task = store.tasks.find(
 			(task) =>
 				task.kind === "layoutTranslate" &&
 				(task.status === "running" || task.status === "queued") &&
-				sameRelPaperPath(task.paperPath ?? null, paperRelPath),
+				sameRelPaperPath(task.paperPath ?? null, layoutPaperRelPath),
 		);
 		return task?.id ?? null;
 	});

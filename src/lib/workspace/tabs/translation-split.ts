@@ -13,9 +13,15 @@ import type { DocTab } from "@/lib/workspace/tabs/types";
  */
 export function createTranslationSplitPane(paperTab: DocTab): DocTab | null {
 	if (!paperTab.path) return null;
-	const title = paperTab.paperMeta?.title
+	const isAttachment = Boolean(
+		paperTab.sourcePdfKey?.startsWith("attachments/"),
+	);
+	const titleSource = isAttachment
+		? paperTab.title
+		: (paperTab.paperMeta?.title ?? paperTab.title);
+	const title = titleSource
 		? i18n.t("viewer:pdf.translation.tabTitle", {
-				title: paperTab.paperMeta.title,
+				title: titleSource,
 			})
 		: i18n.t("viewer:pdf.translation.title");
 	return {

@@ -103,6 +103,8 @@ export type UsePdfLayoutTranslateOptions = {
 	vaultPath?: string | null;
 	/** Viewer PDF bytes; hashed into the reflow IR cache key. */
 	pdfBytes?: ArrayBuffer | null;
+	/** Start in-viewer layout analysis when translating a loose/attachment PDF with no layout yet. */
+	onRequestLayout?: () => void;
 };
 
 /** View model for the partial-translation button and its anchored dialog. */
@@ -218,6 +220,7 @@ export function usePdfLayoutTranslate({
 	paperKey,
 	vaultPath,
 	pdfBytes,
+	onRequestLayout,
 }: UsePdfLayoutTranslateOptions): PdfLayoutTranslate {
 	const { t, i18n } = useTranslation("viewer");
 	const translateSettings = useSettings((s) => s.translate);
@@ -398,8 +401,12 @@ export function usePdfLayoutTranslate({
 					},
 				});
 			} else if (!parsePendingForPaper) {
-				notifyError(t("pdf.layoutTranslate.needLayout"));
-				return;
+				if (onRequestLayout) {
+					onRequestLayout();
+				} else {
+					notifyError(t("pdf.layoutTranslate.needLayout"));
+					return;
+				}
 			}
 			waitingAutoStartedRef.current = false;
 			setLayoutTranslateJob((prev) => {
@@ -408,7 +415,13 @@ export function usePdfLayoutTranslate({
 				return next;
 			});
 		},
-		[parsePendingForPaper, paperAbsPath, cancelWaitingLayout, t],
+		[
+			parsePendingForPaper,
+			paperAbsPath,
+			onRequestLayout,
+			cancelWaitingLayout,
+			t,
+		],
 	);
 
 	const attachSharedTranslate = useCallback(
@@ -1293,7 +1306,7 @@ export function usePdfLayoutTranslate({
 	}, [docId]);
 
 	useEffect(() => {
-		if (translationPane || !paperAbsPath) return;
+		if (translationPane || (!paperAbsPath && !paperKey)) return;
 		if (!layoutTranslateJob.items.some((item) => item.translated?.trim()))
 			return;
 		publishComparisonTranslation(comparisonViewId, {
@@ -1304,6 +1317,7 @@ export function usePdfLayoutTranslate({
 		comparisonViewId,
 		translationPane,
 		paperAbsPath,
+		paperKey,
 		layoutTranslateJob,
 		reflowOutput,
 		reflowReady,

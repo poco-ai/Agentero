@@ -38,6 +38,7 @@ import {
 	findCanonicalTab,
 	findNotesPaneForPaper,
 	findNotesPaneForReplacement,
+	findTranslationPaneForPaper,
 	insertPlaceholderTab,
 	loadPersistedTabs,
 	loadWindowVaultLayout,
@@ -1733,6 +1734,56 @@ describe("Notes layout actions", () => {
 		} finally {
 			registerDockHandle(null);
 		}
+	});
+
+	it("titles and pairs an attachment PDF translation pane independently from the main paper", () => {
+		const mainPaper = makeTab("/vault/papers/a", {
+			kind: "paper",
+			mode: "pdf",
+			title: "Main Paper Title",
+			paperMeta: {
+				path: "papers/a",
+				title: "Main Paper Title",
+			} as DocTab["paperMeta"],
+			notesPath: "/vault/papers/a/NOTES.md",
+		});
+		const attachment = makeTab(
+			"/vault/papers/a/attachments/Supplementary_Experiments.pdf",
+			{
+				kind: "paper",
+				mode: "pdf",
+				title: "Supplementary_Experiments.pdf",
+				sourcePdfKey: "attachments/Supplementary_Experiments.pdf",
+				paperMeta: {
+					path: "papers/a",
+					title: "Main Paper Title",
+				} as DocTab["paperMeta"],
+				notesPath: "/vault/papers/a/NOTES.md",
+			},
+		);
+		const mainTranslation = createTranslationSplitPane(mainPaper);
+		const attTranslation = createTranslationSplitPane(attachment);
+		if (!mainTranslation || !attTranslation) {
+			throw new Error("Expected translation panes");
+		}
+		expect(attTranslation.sourcePdfKey).toBe(
+			"attachments/Supplementary_Experiments.pdf",
+		);
+		expect(attTranslation.title).toContain("Supplementary_Experiments.pdf");
+		expect(attTranslation.title).not.toContain("Main Paper Title");
+		expect(attTranslation.path).toBe(attachment.path);
+		expect(
+			findTranslationPaneForPaper(
+				[mainPaper, mainTranslation, attachment, attTranslation],
+				attachment,
+			)?.id,
+		).toBe(attTranslation.id);
+		expect(
+			findTranslationPaneForPaper(
+				[mainPaper, mainTranslation, attachment, attTranslation],
+				mainPaper,
+			)?.id,
+		).toBe(mainTranslation.id);
 	});
 
 	it("exits maximized panel when explicitly opening notes with setNotesSplit or openTabNotes", () => {

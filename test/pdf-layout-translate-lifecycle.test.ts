@@ -13,6 +13,7 @@ import {
 	type BackgroundTask,
 	backgroundTasksStore,
 } from "@/lib/jobs/background-tasks";
+import { comparisonTranslationsStore } from "@/lib/pdf/layout/comparison-translations-store";
 import type { PdfLayoutSidecar } from "@/lib/pdf/layout/io";
 import { LAYOUT_TEXT_ORDER_VERSION } from "@/lib/pdf/layout/io";
 import type { LayoutTranslateSidecar } from "@/lib/pdf/layout/layout-translate";
@@ -1822,4 +1823,44 @@ it("keeps both complete-missing and confirmed retranslate actions visible in par
 		});
 		container.remove();
 	}
+});
+
+it("translates an isolated attachment PDF via onRequestLayout without touching main-paper sidecars", async () => {
+	setCachedLayout([region(0), region(1), region(2)]);
+	setTranslateSidecar([entry(0, "主论文摘要"), entry(1, "主论文引言")]);
+	const onRequestLayout = vi.fn();
+	const h = await mountHarness({
+		docId: "att-pdf-1",
+		paperAbsPath: null,
+		paperRelPath: null,
+		paperKey: "/vault/papers/a/attachments/Supplementary_Experiments.pdf",
+		vaultPath: "/vault",
+		layoutRawRegions: null,
+		onRequestLayout,
+	});
+	await h.run(() => h.view.ensureLayoutTranslate({ completePending: true }));
+	await h.flush();
+	expect(onRequestLayout).toHaveBeenCalledOnce();
+	expect(io.errors).toEqual([]);
+	expect(io.observers.length).toBe(0);
+	expect(h.view.layoutTranslateStatus).toBe("waitingLayout");
+
+	// Attachment's own 2-page layout arrives: local translate runs on those pages only.
+	const attRegions = [
+		{ ...region(0), id: "att-0", text: "Section S1: Meta-path Length" },
+		{ ...region(1), id: "att-1", text: "Section S2: HetBench-50K" },
+	];
+	await h.render({ layoutRawRegions: attRegions });
+	await h.flush();
+	expect(io.runs.length).toBe(1);
+	expect(io.runs[0]?.items.map((it) => it.id)).toEqual(["att-0", "att-1"]);
+	await settleRun(h, io.runs[0], [
+		{ ...attRegions[0], status: "done", translated: "附录 S1：元路径长度" },
+		{ ...attRegions[1], status: "done", translated: "附录 S2：合成基准" },
+	]);
+	expect(pageText(h, 0)).toBe("附录 S1：元路径长度");
+	expect(pageText(h, 1)).toBe("附录 S2：合成基准");
+	expect(pageText(h, 0)).not.toContain("主论文");
+	expect(h.view.layoutTranslatePageCounts).toEqual({ done: 2, total: 2 });
+	expect(comparisonTranslationsStore.getState()["att-pdf-1"]).toBeDefined();
 });

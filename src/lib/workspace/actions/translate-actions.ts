@@ -41,7 +41,10 @@ export function openTranslationTab(
 	if (!paperTab) return;
 	paperTabId = paperTab.id;
 
-	const paperKey = normalizePath(paperAbsPath);
+	const isAttachmentPdf = Boolean(
+		paperTab.sourcePdfKey?.startsWith("attachments/"),
+	);
+	const paperKey = normalizePath(paperTab.path || paperAbsPath);
 	const existing = tabs.find(
 		(t) => t.pane === "translation" && normalizePath(t.path) === paperKey,
 	);
@@ -64,7 +67,7 @@ export function openTranslationTab(
 			...sourceLayout,
 			documentId: translationPane.id,
 		});
-	} else if (paperAbsPath) {
+	} else if (paperAbsPath && !isAttachmentPdf) {
 		// The source pane hasn't finished writing its result yet (rare race when
 		// the user clicks translate immediately after opening the paper). Read the
 		// sidecar asynchronously once it lands and seed the right pane so its auto-

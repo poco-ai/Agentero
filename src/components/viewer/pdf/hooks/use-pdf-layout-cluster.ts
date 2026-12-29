@@ -223,6 +223,16 @@ export function usePdfLayoutCluster({
 		paperKey,
 		vaultPath,
 		pdfBytes,
+		onRequestLayout:
+			isRemotePaper || plainViewer
+				? undefined
+				: () =>
+						startLayoutAnalysisRef.current({
+							force: false,
+							showOverlay: false,
+							asBackgroundTask: true,
+							notifyOnError: true,
+						}),
 	});
 
 	return {

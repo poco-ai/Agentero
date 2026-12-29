@@ -753,6 +753,18 @@ function PdfViewerInner({
 	const { zoomRef } = usePdfZoomControls(zoomLevel);
 
 	const paperKey = paperRelPath || paperAbsPath || null;
+	const isAttachmentPdf = Boolean(sourcePdfKey?.startsWith("attachments/"));
+	// Layout analysis, full-document translation, reading view mode, and outline
+	// sidecars belong to the main paper PDF; attachments run isolated in-viewer
+	// without reading or overwriting `{paper}/source/layout*.json`.
+	const layoutPaperAbsPath = isAttachmentPdf ? null : paperAbsPath;
+	const layoutPaperRelPath = isAttachmentPdf ? null : paperRelPath;
+	const layoutPaperKey = isAttachmentPdf
+		? (pdfPath ?? (paperKey ? `${paperKey}::${sourcePdfKey}` : docId))
+		: paperKey;
+	const translationPaneTarget = isAttachmentPdf
+		? (pdfPath ?? null)
+		: paperAbsPath;
 
 	// Catalog title + link for the ask card's external "open in chat" query.
 	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
@@ -763,8 +775,8 @@ function PdfViewerInner({
 	const readingViewState = usePdfReadingViewState({
 		docId,
 		baseDocId,
-		paperAbsPath,
-		paperKey,
+		paperAbsPath: translationPaneTarget,
+		paperKey: layoutPaperKey,
 		pdfPage,
 		translationPane,
 		translationOnly,
@@ -886,7 +898,7 @@ function PdfViewerInner({
 		paperRelPath,
 		currentPage,
 		totalPages,
-		enabled: !plainViewer && !translationPane,
+		enabled: !plainViewer && !translationPane && !isAttachmentPdf,
 	});
 
 	// Latest-ref wrappers: the hook's helpers close over the fresh-per-render
@@ -1268,8 +1280,8 @@ function PdfViewerInner({
 		bookmarkCap,
 		docId,
 		totalPages,
-		paperAbsPath,
-		paperRelPath,
+		paperAbsPath: layoutPaperAbsPath,
+		paperRelPath: layoutPaperRelPath,
 	});
 
 	const bookmarkEditor = usePdfBookmarkEditor({
@@ -1447,9 +1459,9 @@ function PdfViewerInner({
 		translationPane,
 		totalPages,
 		isActive,
-		paperAbsPath,
-		paperRelPath,
-		paperKey,
+		paperAbsPath: layoutPaperAbsPath,
+		paperRelPath: layoutPaperRelPath,
+		paperKey: layoutPaperKey,
 		vaultPath,
 		pdfBytes: pdfCacheBytes ?? sourceBytes,
 		layoutCap,
@@ -1573,8 +1585,8 @@ function PdfViewerInner({
 	} = usePdfReadingViewSync({
 		state: readingViewState,
 		baseDocId,
-		paperAbsPath,
-		paperKey,
+		paperAbsPath: translationPaneTarget,
+		paperKey: layoutPaperKey,
 		isActive,
 		translationPane,
 		translationOnly,
@@ -2232,7 +2244,7 @@ function PdfViewerInner({
 					layoutTranslateQueued={layoutTranslateQueued}
 					viewMode={viewMode}
 					onSelectViewMode={handleSelectViewMode}
-					canCompare={Boolean(documentSurface && paperAbsPath)}
+					canCompare={Boolean(documentSurface && translationPaneTarget)}
 					layoutTranslatePartial={layoutTranslatePartial}
 					onRetryReflow={retryReflow}
 					layoutTranslateProgress={layoutTranslateProgress}
@@ -2345,8 +2357,8 @@ function PdfViewerInner({
 			{readerDocument && engine && (
 				<BilingualReader
 					docId={docId}
-					paperAbsPath={paperAbsPath}
-					paperRelPath={paperRelPath}
+					paperAbsPath={layoutPaperAbsPath}
+					paperRelPath={layoutPaperRelPath}
 					layoutPending={
 						layoutTranslateWaiting ||
 						layoutTranslateQueued ||
@@ -2530,8 +2542,8 @@ function PdfViewerInner({
 				activePanel === "figures" && (
 					<PdfFiguresPanel
 						documentId={docId}
-						paperAbsPath={paperAbsPath}
-						paperRelPath={paperRelPath}
+						paperAbsPath={layoutPaperAbsPath}
+						paperRelPath={layoutPaperRelPath}
 						isRemotePaper={isRemotePaper}
 						onAnalyze={handleAnalyzeLayout}
 						onJump={handleFiguresJump}
