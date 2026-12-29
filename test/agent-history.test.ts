@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mergeSidebarHistorySessions } from "@/components/agent/agent-history";
 import {
 	deleteHistorySession,
 	hydrateSessionTitles,
@@ -516,6 +517,157 @@ describe("mergeImportedSessions", () => {
 		expect(sessions.find((s) => s.id === "s-stale")?.title).toBe("");
 		expect(sessions.find((s) => s.id === "s-ext")?.title).toBe("");
 		expect(hydrationCandidates.map((s) => s.id)).toEqual(["s-stale", "s-ext"]);
+	});
+
+	it("preserves running sessions from other agents while dropping their finished rows", () => {
+		const prev = [
+			makeRecord({
+				id: "other-running",
+				agentId: "agent-a",
+				source: "local",
+				title: "Long background task",
+				status: "running",
+				lines: [{ id: "u1", kind: "user", text: "Long background task" }],
+			}),
+			makeRecord({
+				id: "other-done",
+				agentId: "agent-a",
+				source: "local",
+				title: "Finished task",
+				status: "completed",
+				lines: [{ id: "u2", kind: "user", text: "Finished task" }],
+			}),
+		];
+		const chatSessions = [
+			makeAcpSession({ sessionId: "b-1", title: "Agent B chat" }),
+		];
+
+		const { sessions, hydrationCandidates } = mergeImportedSessions(
+			prev,
+			chatSessions,
+			"agent-b",
+			"Agent B",
+			"zh-CN",
+		);
+
+		expect(sessions.map((s) => s.id)).toEqual(["b-1", "other-running"]);
+		expect(sessions.find((s) => s.id === "other-running")).toMatchObject({
+			agentId: "agent-a",
+			status: "running",
+			title: "Long background task",
+		});
+		expect(hydrationCandidates).toHaveLength(0);
+	});
+});
+
+describe("applyCachedHistoryTitles cross-agent guard", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("does not overwrite titles on preserved sessions belonging to another agent", () => {
+		const storage = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (key: string) => storage.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				storage.set(key, value);
+			},
+			removeItem: (key: string) => {
+				storage.delete(key);
+			},
+		});
+		titleCache.setUserHistoryTitle("agent-b", "shared-id", "Agent B Override");
+		titleCache.setCachedHistoryTitle("agent-b", "shared-id", "Agent B Cached");
+
+		const sessions = [
+			makeRecord({
+				id: "shared-id",
+				agentId: "agent-a",
+				title: "Agent A Running",
+				status: "running",
+			}),
+			makeRecord({
+				id: "shared-id",
+				agentId: "agent-b",
+				title: "",
+				status: "completed",
+			}),
+		];
+
+		const next = titleCache.applyCachedHistoryTitles("agent-b", sessions);
+		expect(next[0]?.title).toBe("Agent A Running");
+		expect(next[0]?.titleLocked).toBeUndefined();
+		expect(next[1]?.title).toBe("Agent B Override");
+		expect(next[1]?.titleLocked).toBe(true);
+	});
+});
+
+describe("mergeSidebarHistorySessions", () => {
+	it("filters local sessions by agentId even when separateHistory is false", () => {
+		const localSessions = [
+			makeRecord({
+				id: "a-run",
+				agentId: "agent-a",
+				status: "running",
+				title: "Background A",
+			}),
+			makeRecord({
+				id: "b-local",
+				agentId: "agent-b",
+				status: "completed",
+				title: "Local B",
+			}),
+		];
+
+		const merged = mergeSidebarHistorySessions({
+			separateHistory: false,
+			localSessions,
+			listed: [],
+			agentId: "agent-b",
+		});
+
+		expect(merged.map((item) => item.id)).toEqual(["b-local"]);
+	});
+
+	it("deduplicates listed sessions against current agent local sessions when separateHistory is true", () => {
+		const localSessions = [
+			makeRecord({
+				id: "a-run",
+				agentId: "agent-a",
+				status: "running",
+				title: "Background A",
+			}),
+			makeRecord({
+				id: "b-local",
+				agentId: "agent-b",
+				providerSessionId: "b-prov",
+				status: "completed",
+				title: "Local B",
+			}),
+		];
+		const listed = [
+			makeRecord({
+				id: "b-prov",
+				agentId: "agent-b",
+				providerSessionId: "b-prov",
+				title: "Listed duplicate",
+			}),
+			makeRecord({
+				id: "b-ext",
+				agentId: "agent-b",
+				providerSessionId: "b-ext",
+				title: "Listed extra",
+			}),
+		];
+
+		const merged = mergeSidebarHistorySessions({
+			separateHistory: true,
+			localSessions,
+			listed,
+			agentId: "agent-b",
+		});
+
+		expect(merged.map((item) => item.id)).toEqual(["b-local", "b-ext"]);
 	});
 });
 

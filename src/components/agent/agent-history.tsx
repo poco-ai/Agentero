@@ -115,9 +115,34 @@ function sessionListFingerprint(sessions: ChatSessionHistoryItem[]): string {
 	return sessions
 		.map(
 			(item) =>
-				`${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${firstUserLineText(item)}`,
+				`${item.agentId}\t${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${firstUserLineText(item)}`,
 		)
 		.join("\n");
+}
+
+/** Combine local store sessions (scoped to `agentId`) with externally listed rows. */
+export function mergeSidebarHistorySessions({
+	separateHistory,
+	localSessions,
+	listed,
+	agentId,
+}: {
+	separateHistory: boolean;
+	localSessions: AgentSessionRecord[];
+	listed: AgentSessionRecord[];
+	agentId: string | null;
+}): AgentSessionRecord[] {
+	const local = localSessions.filter((item) => item.agentId === agentId);
+	if (!separateHistory) return local;
+	const ids = new Set(
+		local.flatMap((item) => [item.id, item.providerSessionId].filter(Boolean)),
+	);
+	return [
+		...local,
+		...listed.filter(
+			(item) => !ids.has(item.id) && !ids.has(item.providerSessionId),
+		),
+	];
 }
 
 export function HistorySessionList({
@@ -407,7 +432,9 @@ function SidebarHistorySessions({
 	// on each flush while the popover is open.
 	const sessionStore = useAgentSessionStoreApi();
 	const fingerprint = useAgentSessionStore((s) =>
-		sessionListFingerprint(s.sessions),
+		sessionListFingerprint(
+			s.sessions.filter((item) => item.agentId === agentId),
+		),
 	);
 	// Snapshot is safe: any store update that changes what the rows render
 	// also changes the fingerprint and re-runs this memo.
@@ -492,21 +519,16 @@ function SidebarHistorySessions({
 		historyEditSnapshot,
 	);
 	const metaEntries = useSessionMetaStore((state) => state.entries);
-	const mergedSessions = useMemo(() => {
-		if (!separateHistory) return localSessions;
-		const local = localSessions.filter((item) => item.agentId === agentId);
-		const ids = new Set(
-			local.flatMap((item) =>
-				[item.id, item.providerSessionId].filter(Boolean),
-			),
-		);
-		return [
-			...local,
-			...listed.filter(
-				(item) => !ids.has(item.id) && !ids.has(item.providerSessionId),
-			),
-		];
-	}, [separateHistory, localSessions, listed, agentId]);
+	const mergedSessions = useMemo(
+		() =>
+			mergeSidebarHistorySessions({
+				separateHistory,
+				localSessions,
+				listed,
+				agentId,
+			}),
+		[separateHistory, localSessions, listed, agentId],
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: historyRevision tracks edits outside the panel store
 	const listedHistory = useMemo(
 		() => applyHistoryEdits(mergedSessions),

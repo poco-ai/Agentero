@@ -478,9 +478,12 @@ export function mergeImportedSessions(
 				(item.source === "local" && item.lines.length > 0))
 		);
 	});
+	const otherAgentRunning = prev.filter(
+		(item) => item.agentId !== selectedAgentId && item.status === "running",
+	);
 
 	return {
-		sessions: [...localOnly, ...imported],
+		sessions: [...localOnly, ...imported, ...otherAgentRunning],
 		hydrationCandidates,
 	};
 }
@@ -656,7 +659,7 @@ export function useAgentHistory({
 				const nextSessions = applyCachedHistoryTitles(
 					selectedAgentId,
 					mergedSessions,
-				) as AgentSessionRecord[];
+				);
 				setSessionHistory(nextSessions);
 				setHistoryStatus("ready");
 

@@ -350,15 +350,15 @@ export function applyHistoryEdits<
 }
 
 /** Apply cached titles onto sessions that still lack a human label. */
-export function applyCachedHistoryTitles(
-	agentId: string,
-	sessions: Array<{
+export function applyCachedHistoryTitles<
+	T extends {
 		id: string;
+		agentId?: string;
 		title: string;
 		providerSessionId?: string | null;
 		titleLocked?: boolean;
-	}>,
-): typeof sessions {
+	},
+>(agentId: string, sessions: T[]): T[] {
 	if (sessions.length === 0) return sessions;
 	const map = readAll();
 	const overrides = readOverrides();
@@ -366,6 +366,7 @@ export function applyCachedHistoryTitles(
 		return sessions;
 	}
 	return sessions.map((session) => {
+		if (session.agentId && session.agentId !== agentId) return session;
 		const overridden = lookup(
 			overrides,
 			agentId,
