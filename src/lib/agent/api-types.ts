@@ -3,7 +3,14 @@
 import type { FormulaPassage } from "@/lib/agent/formula-passage";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
 
-export type PromptImage = { data: string; mimeType: string };
+export type PromptImage = {
+	data: string;
+	mimeType: string;
+	/** Composer-assigned id linking `{{img:id}}` tokens to sent/queued images. */
+	id?: string;
+	/** Original filename shown on inline image chips and previews. */
+	filename?: string;
+};
 
 export type BrowserVisualDraft = {
 	kind: "browser";

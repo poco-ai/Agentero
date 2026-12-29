@@ -2,6 +2,7 @@ import { nextLineId } from "@/lib/agent/ids";
 import type { AgentDescriptor } from "./api";
 import { type ChatLine, findLastStreamingAgentIndex } from "./chat-state";
 import {
+	extractImageIds,
 	extractMentionPaths,
 	extractSelectionTokens,
 	extractSkillIds,
@@ -60,7 +61,8 @@ export function canSteerComposerText(
 	if (
 		extractSelectionTokens(textRaw).length > 0 ||
 		extractMentionPaths(textRaw).length > 0 ||
-		extractSkillIds(textRaw).length > 0
+		extractSkillIds(textRaw).length > 0 ||
+		extractImageIds(textRaw).length > 0
 	) {
 		return false;
 	}

@@ -16,8 +16,9 @@ const SKILL_RE = /\{\{s:([^}]+)\}\}/g;
 const COMMAND_RE = /\{\{c:([^}]+)\}\}/g;
 const SELECTION_RE = /\{\{sel:([^}]+)\}\}/g;
 const VISUAL_RE = /\{\{vis:([^}]+)\}\}/g;
-const ANY_TOKEN_RE = /\{\{(?:m|s|c|sel|vis):[^}]+\}\}/g;
-const TOKEN_SPAN_RE = /\{\{(?:m|s|c|sel|vis):[^}]+\}\}/g;
+const IMAGE_RE = /\{\{img:([^}]+)\}\}/g;
+const ANY_TOKEN_RE = /\{\{(?:m|s|c|sel|vis|img):[^}]+\}\}/g;
+const TOKEN_SPAN_RE = /\{\{(?:m|s|c|sel|vis|img):[^}]+\}\}/g;
 
 export function encodeMentionToken(path: string): string {
 	return `{{m:${encodeURIComponent(path)}}}`;
@@ -84,6 +85,15 @@ export function encodeVisualToken(id: string): string {
 }
 
 export function decodeVisualTokenPayload(payload: string): string {
+	return decodePayload(payload);
+}
+
+/** Inline attached-image marker. The file stays in PromptInput attachments. */
+export function encodeImageToken(id: string): string {
+	return `{{img:${encodeURIComponent(id)}}}`;
+}
+
+export function decodeImageTokenPayload(payload: string): string {
 	return decodePayload(payload);
 }
 
@@ -218,6 +228,26 @@ export function extractVisualIds(text: string): string[] {
 /** Drop one visual marker and the extra space it leaves between words. */
 export function removeVisualToken(text: string, id: string): string {
 	const token = encodeVisualToken(id);
+	if (!text.includes(token)) return text;
+	return text.replaceAll(token, "").replace(/[ \t]{2,}/g, " ");
+}
+
+/** Attached image ids in document order (duplicates kept once, first wins). */
+export function extractImageIds(text: string): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const match of text.matchAll(IMAGE_RE)) {
+		const id = decodeImageTokenPayload(match[1] ?? "").trim();
+		if (!id || seen.has(id)) continue;
+		seen.add(id);
+		out.push(id);
+	}
+	return out;
+}
+
+/** Drop one attached-image marker and the extra space it leaves between words. */
+export function removeImageToken(text: string, id: string): string {
+	const token = encodeImageToken(id);
 	if (!text.includes(token)) return text;
 	return text.replaceAll(token, "").replace(/[ \t]{2,}/g, " ");
 }
@@ -359,7 +389,7 @@ export function stripInlineTokens(text: string): string {
 		.replace(COMMAND_RE, (_m, payload: string) =>
 			commandInvocationLabel(decodeCommandTokenPayload(payload)),
 		)
-		.replace(/\{\{(?:m|s|sel|vis):[^}]+\}\}/g, "")
+		.replace(/\{\{(?:m|s|sel|vis|img):[^}]+\}\}/g, "")
 		.replace(/\u200B/g, "")
 		.replace(/[ \t]+\n/g, "\n")
 		.replace(/\n[ \t]+/g, "\n")
@@ -372,7 +402,7 @@ export function stripInlineTokens(text: string): string {
  * Annotation references stay in the draft so the bubble can redraw them
  * where they sat at send time. The model prompt still uses `[Annotation N]`.
  */
-const TRANSCRIPT_CHIP_RE = /\{\{(?:m|s|c|sel|vis):[^}]+\}\}/;
+const TRANSCRIPT_CHIP_RE = /\{\{(?:m|s|c|sel|vis|img):[^}]+\}\}/;
 
 export function hasTranscriptChips(text: string): boolean {
 	return TRANSCRIPT_CHIP_RE.test(text);
@@ -422,6 +452,8 @@ function chipTokenSource(part: InlineTokenPart): string {
 			return encodeSelectionToken(part.selection);
 		case "visual":
 			return encodeVisualToken(part.id);
+		case "image":
+			return encodeImageToken(part.id);
 		default:
 			return "";
 	}
@@ -510,7 +542,7 @@ export function plainTriggerSuffix(text: string): string {
  * Start, whitespace, or an inline token. A selection/mention chip sitting
  * against `@` / `$` / `/` is still a trigger boundary.
  */
-const TRIGGER_BOUNDARY = String.raw`(?:^|\s|\{\{(?:m|s|c|sel|vis):[^}]+\}\})`;
+const TRIGGER_BOUNDARY = String.raw`(?:^|\s|\{\{(?:m|s|c|sel|vis|img):[^}]+\}\})`;
 
 /** Replace a trailing `@` / `$` / `/` trigger with an inline token + space. */
 export function replaceTrailingTriggerWithToken(
@@ -558,12 +590,13 @@ export type InlineTokenPart =
 	| { type: "skill"; skillId: string }
 	| { type: "command"; name: string }
 	| { type: "selection"; selection: SelectionContext }
-	| { type: "visual"; id: string };
+	| { type: "visual"; id: string }
+	| { type: "image"; id: string };
 
 /** Split draft text into renderable parts (text + chips). */
 export function parseInlineTokenParts(text: string): InlineTokenPart[] {
 	const parts: InlineTokenPart[] = [];
-	const re = /\{\{(m|s|c|sel|vis):([^}]+)\}\}/g;
+	const re = /\{\{(m|s|c|sel|vis|img):([^}]+)\}\}/g;
 	let last = 0;
 	for (const match of text.matchAll(re)) {
 		const index = match.index ?? 0;
@@ -595,6 +628,9 @@ export function parseInlineTokenParts(text: string): InlineTokenPart[] {
 		} else if (kind === "vis") {
 			const id = decodeVisualTokenPayload(payload).trim();
 			if (id) parts.push({ type: "visual", id });
+		} else if (kind === "img") {
+			const id = decodeImageTokenPayload(payload).trim();
+			if (id) parts.push({ type: "image", id });
 		}
 		last = index + match[0].length;
 	}

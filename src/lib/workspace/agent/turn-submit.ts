@@ -44,6 +44,7 @@ import {
 	upsertChatSessionTurn,
 } from "@/lib/agent/chat-state";
 import {
+	extractImageIds,
 	extractMentionPaths,
 	extractSelectionTokens,
 	extractSkillIds,
@@ -478,6 +479,14 @@ export function applyQueuedPromptEdit(
 		(draft) =>
 			!prevInlineVisualIds.has(draft.id) || nextInlineVisualIds.has(draft.id),
 	);
+	const prevInlineImageIds = new Set(extractImageIds(item.text));
+	const nextInlineImageIds = new Set(extractImageIds(nextText));
+	const nextImages = item.images?.filter(
+		(image) =>
+			!image.id ||
+			!prevInlineImageIds.has(image.id) ||
+			nextInlineImageIds.has(image.id),
+	);
 	return {
 		...item,
 		text: nextText,
@@ -486,6 +495,7 @@ export function applyQueuedPromptEdit(
 		skillIds: extractSkillIds(nextText),
 		selections: nextSelections,
 		visualDrafts: nextVisualDrafts,
+		...(nextImages?.length ? { images: nextImages } : { images: undefined }),
 	};
 }
 
@@ -515,13 +525,20 @@ export function prepareEditedResendPayload(args: {
 			? retainTranscriptChips(text, original.markup)
 			: text;
 	const origInlineVisualIds = new Set(extractVisualIds(originalMarkup));
+	const origInlineImageIds = new Set(extractImageIds(originalMarkup));
 	const origInlineSelectionIds = new Set(
 		extractSelectionTokens(originalMarkup).map((selection) => selection.id),
 	);
 	const payloadVisualIds = new Set(extractVisualIds(payload));
+	const payloadImageIds = new Set(extractImageIds(payload));
 	const resendImages =
 		original?.kind === "user" && original.images?.length
-			? original.images
+			? original.images.filter(
+					(image) =>
+						!image.id ||
+						!origInlineImageIds.has(image.id) ||
+						payloadImageIds.has(image.id),
+				)
 			: undefined;
 	const visualDrafts: VisualDraft[] =
 		original?.kind === "user"

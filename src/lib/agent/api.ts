@@ -715,7 +715,10 @@ export async function runOnce(request: {
 				sessionId: request.sessionId,
 				prompt: request.prompt,
 				isAcpCommand: request.isAcpCommand ?? false,
-				images: request.images ?? [],
+				images: (request.images ?? []).map(({ data, mimeType }) => ({
+					data,
+					mimeType,
+				})),
 				vaultPath: request.vaultPath,
 				workflow: request.workflow,
 				target: request.target,

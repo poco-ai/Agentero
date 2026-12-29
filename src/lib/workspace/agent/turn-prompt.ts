@@ -13,6 +13,8 @@ import {
 import type { PromptImage } from "@/lib/agent/api";
 import type { ChatVisualAnnotation } from "@/lib/agent/chat-state";
 import {
+	extractImageIds,
+	extractSkillIds,
 	hasTranscriptChips,
 	inlineMarkupToPlain,
 	stripInlineTokens,
@@ -67,7 +69,37 @@ export function assembleTurnPrompt({
 	const sourceRefs = inputSourceRefs ?? planSourceRefs(text);
 	const sourceNumbers = sourceRefNumberMap(sourceRefs);
 	const annotationRefs = planAnnotationRefs(text);
-	const prose = proseWithPromptMarkers(text, { sourceNumbers });
+	const inlineImageIds = extractImageIds(text);
+	const orderedAttachedImages = (() => {
+		if (inlineImageIds.length === 0) return attachedImages;
+		const byId = new Map<string, PromptImage>();
+		for (const image of attachedImages) {
+			if (image.id && !byId.has(image.id)) byId.set(image.id, image);
+		}
+		const ordered: PromptImage[] = [];
+		const usedIds = new Set<string>();
+		for (const id of inlineImageIds) {
+			const match = byId.get(id);
+			if (!match) continue;
+			ordered.push(match);
+			usedIds.add(id);
+		}
+		for (const image of attachedImages) {
+			if (image.id && usedIds.has(image.id)) continue;
+			ordered.push(image);
+		}
+		return ordered;
+	})();
+	const imageOnlyTokens =
+		inlineImageIds.length > 0 &&
+		!displayText &&
+		sourceRefs.length === 0 &&
+		annotationRefs.length === 0 &&
+		extractSkillIds(text).length === 0 &&
+		!isAcpCommand;
+	const prose = imageOnlyTokens
+		? ""
+		: proseWithPromptMarkers(text, { sourceNumbers });
 	const draftsById = new Map(visualDrafts.map((draft) => [draft.id, draft]));
 	// Older browser snapshots may have no marker. Keep their provenance on
 	// resend even when other, positioned references exist in the message.
@@ -90,7 +122,7 @@ export function assembleTurnPrompt({
 			? visualDraftsInAnnotationOrder(annotationRefs, visualDrafts)
 			: visualDrafts;
 	const hasVisualDrafts = orderedVisualDrafts.length > 0;
-	const hasAttachedImages = attachedImages.length > 0;
+	const hasAttachedImages = orderedAttachedImages.length > 0;
 	const fallbackVisualPrompt = () =>
 		orderedVisualDrafts.some((draft) => draft.kind === "browser")
 			? annotationAppendix(
@@ -152,7 +184,7 @@ export function assembleTurnPrompt({
 			? fallbackVisualPrompt()
 			: hasAttachedImages
 				? t("composer.imageOnlyPrompt", {
-						count: attachedImages.length,
+						count: orderedAttachedImages.length,
 					})
 				: "");
 
@@ -160,8 +192,8 @@ export function assembleTurnPrompt({
 		? orderedVisualDrafts.map((draft) => draft.image)
 		: [];
 	const images =
-		visualImages.length || attachedImages.length
-			? [...visualImages, ...attachedImages]
+		visualImages.length || orderedAttachedImages.length
+			? [...visualImages, ...orderedAttachedImages]
 			: undefined;
 
 	const visualAnnotations: ChatVisualAnnotation[] | undefined = hasVisualDrafts
@@ -210,7 +242,7 @@ export function assembleTurnPrompt({
 				})
 			: hasAttachedImages
 				? t("composer.attachedImagesTitle", {
-						count: attachedImages.length,
+						count: orderedAttachedImages.length,
 					})
 				: t("composer.visualAnnotation"));
 

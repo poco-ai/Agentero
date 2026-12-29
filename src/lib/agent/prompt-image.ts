@@ -156,7 +156,7 @@ export function dataUrlToPromptImage(
 
 /** Keep only image FileUIParts that already carry data URLs (post-submit conversion). */
 export function fileUiPartsToPromptImages(
-	files: readonly FileUIPart[] | undefined | null,
+	files: readonly (FileUIPart & { id?: string })[] | undefined | null,
 ): PromptImage[] {
 	if (!files?.length) return [];
 	const out: PromptImage[] = [];
@@ -166,7 +166,13 @@ export function fileUiPartsToPromptImages(
 		const url = file.url?.trim();
 		if (!url) continue;
 		const image = dataUrlToPromptImage(url, mediaType || undefined);
-		if (image) out.push(image);
+		if (!image) continue;
+		const filename = file.filename?.trim();
+		out.push({
+			...image,
+			...(file.id ? { id: file.id } : {}),
+			...(filename ? { filename } : {}),
+		});
 	}
 	return out;
 }
@@ -186,6 +192,8 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
  * bytes into the snapshot because the other webview cannot see this one.
  */
 export async function fileUiPartToPromptImage(file: {
+	id?: string;
+	filename?: string;
 	url?: string;
 	mediaType?: string;
 }): Promise<PromptImage | null> {
@@ -193,14 +201,25 @@ export async function fileUiPartToPromptImage(file: {
 	if (mediaType && !mediaType.startsWith("image/")) return null;
 	const url = file.url?.trim();
 	if (!url) return null;
-	if (url.startsWith("data:")) return dataUrlToPromptImage(url, mediaType);
+	const withMeta = (image: PromptImage | null): PromptImage | null => {
+		if (!image) return null;
+		const filename = file.filename?.trim();
+		return {
+			...image,
+			...(file.id ? { id: file.id } : {}),
+			...(filename ? { filename } : {}),
+		};
+	};
+	if (url.startsWith("data:")) {
+		return withMeta(dataUrlToPromptImage(url, mediaType));
+	}
 	try {
 		const response = await fetch(url);
 		const blob = await response.blob();
 		const mime = mediaType || blob.type;
 		if (mime && !mime.startsWith("image/")) return null;
 		const dataUrl = await readBlobAsDataUrl(blob);
-		return dataUrlToPromptImage(dataUrl, mime);
+		return withMeta(dataUrlToPromptImage(dataUrl, mime));
 	} catch {
 		return null;
 	}
@@ -214,7 +233,8 @@ export function promptImageToFile(image: PromptImage, index = 0): File {
 		bytes[i] = binary.charCodeAt(i);
 	}
 	const subtype = image.mimeType.split("/")[1]?.split("+")[0] || "png";
-	return new File([bytes], `handoff-${index}.${subtype}`, {
+	const name = image.filename?.trim() || `handoff-${index}.${subtype}`;
+	return new File([bytes], name, {
 		type: image.mimeType,
 	});
 }
