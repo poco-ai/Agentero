@@ -275,10 +275,7 @@ export const AgentPanel = memo(function AgentPanel({
 		selectedLogin,
 		submitComposer,
 		messageQueue,
-		removeQueuedMessage,
-		updateQueuedMessage,
-		retryQueuedMessage,
-		setEditingQueuedId,
+		handleQueueAction,
 		historyOpen,
 		setHistoryOpen,
 		newConversation,
@@ -927,10 +924,7 @@ export const AgentPanel = memo(function AgentPanel({
 									onComposerDrop={handleComposerDrop}
 									onDismissComposerMenu={() => setComposerMenuDismissed(true)}
 									messageQueue={messageQueue}
-									onRemoveQueuedMessage={removeQueuedMessage}
-									onUpdateQueuedMessage={updateQueuedMessage}
-									onRetryQueuedMessage={retryQueuedMessage}
-									onQueueEditChange={setEditingQueuedId}
+									onQueueAction={handleQueueAction}
 									currentFilePath={currentFilePath}
 									contextFile={contextFile}
 									onIncludeFileChange={setIncludeSelectedFile}

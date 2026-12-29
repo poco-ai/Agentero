@@ -69,6 +69,8 @@ export type AgentTurnRequest = {
 export type QueuedPrompt = {
 	/** Reserve the head during dispatch. Unaccepted attempts need an explicit retry. */
 	delivery?: "sending" | "failed";
+	/** Presence, including an empty string, holds this item until Save or Cancel. */
+	editText?: string;
 	id: string;
 	text: string;
 	workflow?: string;

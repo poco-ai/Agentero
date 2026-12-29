@@ -13,7 +13,6 @@ import {
 	useCallback,
 	useEffect,
 	useId,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -25,7 +24,7 @@ import {
 } from "@/components/agent/composer/composer-inline-input";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import { InlineChipText } from "@/components/agent/inline-chip-text";
-import type { QueuedPrompt } from "@/components/agent/types";
+import type { QueueAction, QueuedPrompt } from "@/components/agent/types";
 import { Badge } from "@/components/ui/badge";
 import { CollapsibleContent } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
@@ -66,10 +65,8 @@ import { cn } from "@/lib/core/utils";
 
 export function ComposerQueue({
 	messageQueue,
-	onRemoveQueuedMessage,
-	onUpdateQueuedMessage,
-	onRetryQueuedMessage,
-	onQueueEditChange,
+	onQueueAction,
+	disabled,
 	canSteer,
 	steering,
 	onSteerQueued,
@@ -82,10 +79,8 @@ export function ComposerQueue({
 	className,
 }: {
 	messageQueue: QueuedPrompt[];
-	onRemoveQueuedMessage: (id: string) => void;
-	onUpdateQueuedMessage?: (id: string, text: string) => void;
-	onRetryQueuedMessage?: (id: string) => void;
-	onQueueEditChange?: (id: string | null) => void;
+	onQueueAction: (id: string, action: QueueAction) => void;
+	disabled?: boolean;
 	canSteer?: boolean;
 	steering?: boolean;
 	onSteerQueued?: (id: string) => void;
@@ -100,7 +95,6 @@ export function ComposerQueue({
 	const { t } = useTranslation("agent");
 	const countId = useId();
 	const [expanded, setExpanded] = useState(true);
-	const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
 	const restoreFocus = useRef<string | null>(null);
 	const { isBlockedByIme, compositionProps } = useImeGuard();
 	const vaultDirPaths = useVaultStore((state) => state.vaultDirPaths);
@@ -132,27 +126,16 @@ export function ComposerQueue({
 		[slashCommands],
 	);
 
+	const paused = messageQueue[0]?.delivery === "failed";
+	const editingId = messageQueue.find(
+		(item) => item.editText !== undefined,
+	)?.id;
 	useEffect(() => {
-		if (edit?.id && !messageQueue.some((item) => item.id === edit.id))
-			setEdit(null);
-	}, [edit?.id, messageQueue]);
-
-	// Hold a turn while its text is being edited, even if the previous run
-	// completes. Saving or cancelling the edit releases it.
-	useLayoutEffect(() => {
-		if (!edit?.id || !onQueueEditChange) return;
-		onQueueEditChange(edit.id);
-		return () => onQueueEditChange(null);
-	}, [edit?.id, onQueueEditChange]);
-
-	useEffect(() => {
-		if (messageQueue[0]?.delivery === "failed") setExpanded(true);
-	}, [messageQueue]);
+		if (paused || editingId) setExpanded(true);
+	}, [paused, editingId]);
 
 	if (!messageQueue.length) return null;
-
 	const single = messageQueue.length === 1;
-	const paused = messageQueue[0]?.delivery === "failed";
 	const queueLabel = t(paused ? "composer.queuePaused" : "composer.queueLabel");
 	const labels = {
 		labelForPath: labelForPath ?? mentionChipLabel,
@@ -174,7 +157,8 @@ export function ComposerQueue({
 		return t("composer.selection");
 	};
 	const renderPrompt = (item: QueuedPrompt) => {
-		const editing = edit?.id === item.id;
+		const { editText } = item;
+		const editing = editText !== undefined;
 		const chips = hasTranscriptChips(item.text);
 		const inlineImageIds = item.images?.length
 			? extractImageIds(item.text)
@@ -201,15 +185,14 @@ export function ComposerQueue({
 			editing && item.visualDrafts.length ? extractVisualIds(item.text) : [];
 		const canSave =
 			editing &&
-			(edit.text.trim() !== "" ||
+			(editText.trim() !== "" ||
 				imageCount > 0 ||
 				item.visualDrafts.some((draft) => !inlineVisuals.includes(draft.id)));
 
 		const finish = (save: boolean) => {
 			if (!editing || (save && !canSave)) return;
-			if (save) onUpdateQueuedMessage?.(item.id, edit.text.trim());
 			restoreFocus.current = item.id;
-			setEdit(null);
+			onQueueAction(item.id, save ? "save" : "cancel");
 		};
 		const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
 			if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey))
@@ -219,7 +202,7 @@ export function ComposerQueue({
 			event.preventDefault();
 			finish(event.key === "Enter");
 		};
-		const onChange = (text: string) => setEdit({ id: item.id, text });
+		const onChange = (text: string) => onQueueAction(item.id, { edit: text });
 
 		return (
 			<li key={item.id}>
@@ -249,7 +232,7 @@ export function ComposerQueue({
 										compact
 										autoFocus
 										aria-label={t("composer.queueEdit")}
-										value={edit.text}
+										value={editText}
 										onValueChange={onChange}
 										onKeyDown={onKeyDown}
 										{...labels}
@@ -266,7 +249,7 @@ export function ComposerQueue({
 									autoFocus
 									aria-label={t("composer.queueEdit")}
 									className="h-7 px-2 text-[13px]"
-									value={edit.text}
+									value={editText}
 									onChange={(event) => onChange(event.target.value)}
 									onKeyDown={onKeyDown}
 									{...compositionProps}
@@ -328,12 +311,12 @@ export function ComposerQueue({
 							</>
 						) : (
 							<>
-								{item.delivery === "failed" && onRetryQueuedMessage && (
+								{item.delivery === "failed" && (
 									<PromptInputButton
 										size="icon-xs"
 										aria-label={t("composer.queueRetry")}
 										tooltip={t("composer.queueRetry")}
-										onClick={() => onRetryQueuedMessage(item.id)}
+										onClick={() => onQueueAction(item.id, "retry")}
 									>
 										<RotateCw className="size-3.5" />
 									</PromptInputButton>
@@ -349,31 +332,32 @@ export function ComposerQueue({
 										<SendHorizontal className="size-3.5" />
 									</PromptInputButton>
 								)}
-								{onUpdateQueuedMessage && (
-									<PromptInputButton
-										ref={(node) => {
-											if (node && restoreFocus.current === item.id) {
-												restoreFocus.current = null;
-												node.focus();
-											}
-										}}
-										size="icon-xs"
-										aria-label={t("composer.queueEdit")}
-										tooltip={t("composer.queueEdit")}
-										onClick={() => {
-											setExpanded(true);
-											setEdit({ id: item.id, text: item.text });
-										}}
-									>
-										<Pencil className="size-3.5" />
-									</PromptInputButton>
-								)}
+
+								<PromptInputButton
+									ref={(node) => {
+										if (node && restoreFocus.current === item.id) {
+											restoreFocus.current = null;
+											node.focus();
+										}
+									}}
+									size="icon-xs"
+									aria-label={t("composer.queueEdit")}
+									disabled={steering || !!editingId}
+									tooltip={t("composer.queueEdit")}
+									onClick={() => {
+										setExpanded(true);
+										onChange(item.text);
+									}}
+								>
+									<Pencil className="size-3.5" />
+								</PromptInputButton>
 								<PromptInputButton
 									size="icon-xs"
 									aria-label={t("composer.queueRemove")}
+									disabled={steering}
 									tooltip={t("composer.queueRemove")}
 									className="hover:text-destructive"
-									onClick={() => onRemoveQueuedMessage(item.id)}
+									onClick={() => onQueueAction(item.id, "remove")}
 								>
 									<Trash2 className="size-3.5" />
 								</PromptInputButton>
@@ -386,6 +370,7 @@ export function ComposerQueue({
 	};
 	return (
 		<TraceCollapsible
+			inert={disabled}
 			className={cn(
 				"shrink-0 rounded-xl border bg-card py-1 [@media(max-height:460px)]:flex-row",
 				className,

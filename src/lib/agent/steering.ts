@@ -14,6 +14,8 @@ import type { AcpCommand } from "./slash-commands";
 export { findLastStreamingAgentIndex };
 
 export type SteerableQueuedPrompt = {
+	editText?: string;
+	delivery?: "sending" | "failed";
 	text: string;
 	contextPaths: readonly string[];
 	passiveFilePath?: string | null;
@@ -121,7 +123,12 @@ export function isQueuedPromptSteerable(
 		passiveFilePath?: string | null;
 	} = {},
 ): boolean {
-	if (item.selections.length > 0) return false;
+	if (
+		item.editText !== undefined ||
+		item.delivery ||
+		item.selections.length > 0
+	)
+		return false;
 	const isAcpCommand =
 		matchAcpCommandDraft(options.slashCommands ?? [], item.text) !== null;
 	// A queued prompt keeps the open file from enqueue time, even when

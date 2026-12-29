@@ -2,9 +2,12 @@ import type { ReactNode } from "react";
 import type { PresentedFile } from "@/generated/bindings";
 import type { ChatSessionHistoryItem } from "@/lib/agent/chat-state";
 import type { PaperMetadata, PaperTreeLabelMode } from "@/lib/paper";
-import type { QueuedPrompt } from "@/lib/workspace/agent/turn-submit";
+import type {
+	QueueAction,
+	QueuedPrompt,
+} from "@/lib/workspace/agent/turn-submit";
 
-export type { QueuedPrompt };
+export type { QueueAction, QueuedPrompt };
 
 export type AgentPanelProps = {
 	vaultPath: string | null;

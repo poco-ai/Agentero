@@ -57,13 +57,14 @@ import type { PaperMetadata } from "@/lib/paper";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	type AgentTurnConfig,
-	applyQueuedPromptEdit,
+	applyQueueAction,
 	buildQueuedPromptItem,
 	dispatchQueuedPrompt,
 	executeExternalTurnRequest,
 	executeSendTurn,
 	executeSteerText,
 	extractNeedFulltextPaths,
+	type QueueAction,
 	type QueuedPrompt,
 	type SendOptions,
 } from "@/lib/workspace/agent/turn-submit";
@@ -122,10 +123,7 @@ export type AgentSend = {
 		images?: PromptImage[],
 	) => Promise<boolean>;
 	messageQueue: QueuedPrompt[];
-	removeQueuedMessage: (id: string) => void;
-	updateQueuedMessage: (id: string, text: string) => void;
-	retryQueuedMessage: (id: string) => void;
-	setEditingQueuedId: (id: string | null) => void;
+	handleQueueAction: (id: string, action: QueueAction) => void;
 	cancelCurrentRun: () => Promise<void>;
 	canSteerCurrentRun: boolean;
 	steering: boolean;
@@ -214,7 +212,6 @@ export function useAgentSend({
 	const steeringRef = useRef(false);
 
 	const messageQueue = useAgentSessionStore(getMessageQueue);
-	const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
 	const updateQueue = useAgentSessionStore((s) => s.updateQueue);
 	const hydrating = useAgentSessionStore(
 		(s) => s.hydratingSessionId === s.activeTabId,
@@ -458,35 +455,12 @@ export function useAgentSend({
 		[sessionStore],
 	);
 
-	const removeQueuedMessage = useCallback(
-		(id: string) => {
-			updateQueue(activeTabId, (prev) => prev.filter((item) => item.id !== id));
+	const handleQueueAction = useCallback(
+		(id: string, action: QueueAction) => {
+			if (sessionStore.getState().handingOff) return;
+			updateQueue(activeTabId, (prev) => applyQueueAction(prev, id, action));
 		},
-		[activeTabId, updateQueue],
-	);
-
-	const updateQueuedMessage = useCallback(
-		(id: string, text: string) => {
-			updateQueue(activeTabId, (prev) =>
-				prev.map((item) =>
-					item.id === id ? applyQueuedPromptEdit(item, text) : item,
-				),
-			);
-		},
-		[activeTabId, updateQueue],
-	);
-
-	const retryQueuedMessage = useCallback(
-		(id: string) => {
-			updateQueue(activeTabId, (prev) =>
-				prev.map((item) =>
-					item.id === id && item.delivery === "failed"
-						? { ...item, delivery: undefined }
-						: item,
-				),
-			);
-		},
-		[activeTabId, updateQueue],
+		[activeTabId, updateQueue, sessionStore],
 	);
 
 	const sendRef = useRef(send);
@@ -583,7 +557,6 @@ export function useAgentSend({
 	useEffect(() => {
 		if (
 			!head ||
-			head.id === editingQueuedId ||
 			activeTabIsRunning ||
 			submitting ||
 			switching ||
@@ -603,7 +576,6 @@ export function useAgentSend({
 		hydrating,
 		head,
 		sessionStore,
-		editingQueuedId,
 	]);
 
 	const cancelCurrentRun = async () => {
@@ -623,10 +595,7 @@ export function useAgentSend({
 		send,
 		submitComposer,
 		messageQueue,
-		removeQueuedMessage,
-		updateQueuedMessage,
-		retryQueuedMessage,
-		setEditingQueuedId,
+		handleQueueAction,
 		cancelCurrentRun,
 		canSteerCurrentRun,
 		steering,

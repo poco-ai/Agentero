@@ -52,7 +52,7 @@ import {
 	VisualReferenceCard,
 } from "@/components/agent/composer/visual-reference-card";
 import { useComposerFileDrag } from "@/components/agent/hooks/use-composer-file-drag";
-import type { QueuedPrompt } from "@/components/agent/types";
+import type { QueueAction, QueuedPrompt } from "@/components/agent/types";
 import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import {
 	useAgentSessionScope,
@@ -290,10 +290,7 @@ export type AgentComposerProps = {
 	onComposerDrop: (e: ReactDragEvent) => void;
 	onDismissComposerMenu: () => void;
 	messageQueue: QueuedPrompt[];
-	onRemoveQueuedMessage: (id: string) => void;
-	onUpdateQueuedMessage?: (id: string, text: string) => void;
-	onRetryQueuedMessage: (id: string) => void;
-	onQueueEditChange: (id: string | null) => void;
+	onQueueAction: (id: string, action: QueueAction) => void;
 	currentFilePath: string | null;
 	contextFile: string | null;
 	onIncludeFileChange: (include: boolean) => void;
@@ -613,10 +610,8 @@ export function AgentComposer(props: AgentComposerProps) {
 					className={shellRadiusClass}
 					compact={compact}
 					messageQueue={props.messageQueue}
-					onRemoveQueuedMessage={props.onRemoveQueuedMessage}
-					onUpdateQueuedMessage={props.onUpdateQueuedMessage}
-					onRetryQueuedMessage={props.onRetryQueuedMessage}
-					onQueueEditChange={props.onQueueEditChange}
+					onQueueAction={props.onQueueAction}
+					disabled={switching}
 					canSteer={props.canSteerCurrentRun}
 					steering={props.steering}
 					onSteerQueued={props.onSteerQueued}

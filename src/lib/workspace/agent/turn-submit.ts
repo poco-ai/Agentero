@@ -487,6 +487,40 @@ export function applyQueuedPromptEdit(
 	};
 }
 
+export type QueueAction =
+	| "save"
+	| "cancel"
+	| "retry"
+	| "remove"
+	| { edit: string };
+
+/** Keep the edit with its frozen prompt, including across tab and window moves. */
+export function applyQueueAction(
+	queue: QueuedPrompt[],
+	id: string,
+	action: QueueAction,
+): QueuedPrompt[] {
+	const index = queue.findIndex((item) => item.id === id);
+	const item = queue[index];
+	if (!item || item.delivery === "sending") return queue;
+	if (action === "remove") return queue.filter((entry) => entry !== item);
+	const next = queue.slice();
+	if (typeof action === "object") {
+		next[index] = { ...item, editText: action.edit };
+	} else if (action === "retry") {
+		if (item.delivery !== "failed" || item.editText !== undefined) return queue;
+		next[index] = { ...item, delivery: undefined };
+	} else {
+		const { editText, ...original } = item;
+		if (editText === undefined) return queue;
+		next[index] =
+			action === "save"
+				? applyQueuedPromptEdit(original, editText.trim())
+				: original;
+	}
+	return next;
+}
+
 /**
  * Build the `send()` payload + isolated options for editing and resending a
  * sent user message without leaking unrelated live composer drafts or
@@ -1219,6 +1253,7 @@ export async function dispatchQueuedPrompt(
 	const live = store.getState();
 	if (
 		head.delivery ||
+		head.editText !== undefined ||
 		live.handingOff ||
 		live.activeTabId !== owner ||
 		live.pendingDeleteId === owner ||
