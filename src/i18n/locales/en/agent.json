@@ -111,8 +111,13 @@
 			"running": "Running",
 			"completed": "Completed",
 			"cancelled": "Cancelled",
-			"failed": "Failed"
-		}
+			"failed": "Failed",
+			"pending": "Needs approval"
+		},
+		"all": "All",
+		"clearSearch": "Clear search",
+		"clearFilters": "Clear filters",
+		"filterByStatus": "Filter sessions by status"
 	},
 	"zen": {
 		"title": "Zen",
@@ -566,6 +571,14 @@
 		"sortRecent": "Recently updated",
 		"moveToFolder": "Move to group",
 		"removeFromFolder": "Remove from group",
+		"age": {
+			"now": "now",
+			"minute": "{{count}}m",
+			"hour": "{{count}}h",
+			"day": "{{count}}d",
+			"month": "{{count}}mo",
+			"year": "{{count}}y"
+		},
 		"time": {
 			"today": "Today",
 			"yesterday": "Yesterday",

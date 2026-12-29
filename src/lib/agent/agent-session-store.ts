@@ -125,6 +125,8 @@ export function getActiveLines(
 export type AgentSessionStore = {
 	sessions: AgentSessionRecord[];
 	activeTabId: string;
+	/** Pause follow-ups while the user confirms or retries a deletion. */
+	pendingDeleteId: string | null;
 	/** Active session id whose transcript is being restored via session/load. */
 	hydratingSessionId: string | null;
 	/**
@@ -211,6 +213,7 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 	return createStore<AgentSessionStore>((set, get) => ({
 		sessions: [],
 		activeTabId: "draft",
+		pendingDeleteId: null,
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
 		permissionRequest: null,
@@ -511,6 +514,7 @@ export function clearAgentVaultState(): void {
 	agentSessionStore.setState({
 		sessions: [],
 		activeTabId: "draft",
+		pendingDeleteId: null,
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
 		permissionRequest: null,

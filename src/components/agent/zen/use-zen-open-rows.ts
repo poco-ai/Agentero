@@ -17,6 +17,7 @@ export type ZenOpenRow = {
 	agentId: string | null;
 	title: string;
 	status: AgentSessionRecord["status"] | null;
+	needsApproval: boolean;
 	startedAt: string;
 	updatedAt?: string;
 	activeTab: boolean;
@@ -50,6 +51,7 @@ function openRowsSnapshot(slots: ZenSlot[]): ZenOpenRow[] {
 				agentId: slot.agent.id,
 				title: slot.pendingHistory?.title ?? "",
 				status: null,
+				needsApproval: false,
 				startedAt: slot.pendingHistory?.startedAt ?? "",
 				activeTab: true,
 				pendingId: slot.pendingHistory?.id ?? null,
@@ -64,6 +66,7 @@ function openRowsSnapshot(slots: ZenSlot[]): ZenOpenRow[] {
 				agentId: session.agentId ?? slot.agent.id,
 				title: session.title,
 				status: session.status,
+				needsApproval: state.permissionRequest?.sessionId === session.id,
 				startedAt: session.startedAt,
 				updatedAt: session.updatedAt,
 				activeTab: session.id === state.activeTabId,

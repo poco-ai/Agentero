@@ -194,6 +194,9 @@ export function useAgentSend({
 	const setActiveTabId = useAgentSessionStore((s) => s.setActiveTabId);
 	const activeTabId = useAgentSessionStore((s) => s.activeTabId);
 	const activeTabIsRunning = useAgentSessionStore(isActiveTabRunning);
+	const deleting = useAgentSessionStore(
+		(s) => s.pendingDeleteId === s.activeTabId,
+	);
 	const activeAgentId = useAgentSessionStore(
 		(s) =>
 			s.sessions.find((session) => session.id === s.activeTabId)?.agentId ??
@@ -212,6 +215,7 @@ export function useAgentSend({
 
 	/** Follow-ups typed while the active session is still running. */
 	const [messageQueue, setMessageQueue] = useState<QueuedPrompt[]>([]);
+	const queueOwner = useRef<string | null>(null);
 	/** Prevents overlapping drain of the follow-up waitlist. */
 	const drainInFlightRef = useRef(false);
 
@@ -220,10 +224,14 @@ export function useAgentSend({
 		drainInFlightRef.current = false;
 	}, []);
 
-	const replaceMessageQueue = useCallback((next: QueuedPrompt[]) => {
-		setMessageQueue(next);
-		drainInFlightRef.current = false;
-	}, []);
+	const replaceMessageQueue = useCallback(
+		(next: QueuedPrompt[]) => {
+			queueOwner.current = sessionStore.getState().activeTabId;
+			setMessageQueue(next);
+			drainInFlightRef.current = false;
+		},
+		[sessionStore],
+	);
 
 	const send = (textRaw: string, options?: SendOptions): Promise<boolean> =>
 		executeSendTurn(
@@ -244,7 +252,12 @@ export function useAgentSend({
 				completeComposerSubmission,
 				setLines,
 				setSessionHistory,
-				setActiveTabId,
+				setActiveTabId: (id) => {
+					// Each accepted continuation gets a new runtime id, but the
+					// remaining follow-ups still belong to this conversation.
+					if (queueOwner.current === activeTabId) queueOwner.current = id;
+					setActiveTabId(id);
+				},
 				setSubmittingFlag,
 				setSelectedAgentId,
 			},
@@ -265,6 +278,7 @@ export function useAgentSend({
 				switching: switchingRef.current,
 			});
 			if (!item) return false;
+			queueOwner.current = sessionStore.getState().activeTabId;
 			setMessageQueue((prev) => [...prev, item]);
 			// Mirror post-submit composer cleanup for the queued turn.
 			setComposerText((current) => (current === textRaw ? "" : current));
@@ -278,6 +292,7 @@ export function useAgentSend({
 		},
 		[
 			composerIdentity,
+			sessionStore,
 			selectedVaultPath,
 			setComposerText,
 			setMentionedPaths,
@@ -475,7 +490,7 @@ export function useAgentSend({
 	/** NEED_FULLTEXT auto-continuation for plaza-catalog turns. */
 	const handledNeedFulltextRef = useRef(new Set<string>());
 	useEffect(() => {
-		if (activeTabIsRunning || submitting || switching) return;
+		if (activeTabIsRunning || submitting || switching || deleting) return;
 		if (messageQueue.length > 0) return;
 		const paths = extractNeedFulltextPaths(lines);
 		if (!paths) return;
@@ -489,6 +504,7 @@ export function useAgentSend({
 	}, [
 		activeTabId,
 		activeTabIsRunning,
+		deleting,
 		lines,
 		messageQueue.length,
 		submitting,
@@ -560,8 +576,14 @@ export function useAgentSend({
 
 	/** Reactive follow-up waitlist drain. */
 	useEffect(() => {
-		if (activeTabIsRunning || submitting || switching) return;
 		if (messageQueue.length === 0) return;
+		// The workspace can close a session directly from the left sidebar.
+		// Never send its queued prompts into the tab that takes its place.
+		if (queueOwner.current !== activeTabId) {
+			clearMessageQueue();
+			return;
+		}
+		if (activeTabIsRunning || submitting || switching || deleting) return;
 		if (drainInFlightRef.current) return;
 
 		const head = messageQueue[0];
@@ -585,7 +607,15 @@ export function useAgentSend({
 				drainInFlightRef.current = false;
 			}
 		})();
-	}, [activeTabIsRunning, submitting, switching, messageQueue]);
+	}, [
+		activeTabId,
+		activeTabIsRunning,
+		submitting,
+		switching,
+		deleting,
+		messageQueue,
+		clearMessageQueue,
+	]);
 
 	const cancelCurrentRun = async () => {
 		const sessionId = activeTabIsRunning ? activeTabId : null;

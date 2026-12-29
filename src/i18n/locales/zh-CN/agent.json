@@ -111,8 +111,13 @@
 			"running": "运行中",
 			"completed": "已完成",
 			"cancelled": "已取消",
-			"failed": "失败"
-		}
+			"failed": "失败",
+			"pending": "待审批"
+		},
+		"all": "全部",
+		"clearSearch": "清空搜索",
+		"clearFilters": "清除筛选",
+		"filterByStatus": "按状态筛选会话"
 	},
 	"zen": {
 		"title": "Zen",
@@ -566,6 +571,14 @@
 		"sortRecent": "最近更新",
 		"moveToFolder": "移至分组",
 		"removeFromFolder": "移出分组",
+		"age": {
+			"now": "刚刚",
+			"minute": "{{count}}分",
+			"hour": "{{count}}小时",
+			"day": "{{count}}天",
+			"month": "{{count}}个月",
+			"year": "{{count}}年"
+		},
 		"time": {
 			"today": "今天",
 			"yesterday": "昨天",

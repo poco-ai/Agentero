@@ -1,6 +1,20 @@
-import { History, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
+	CircleAlert,
+	CircleDot,
+	CircleSlash,
+	History,
+	Pencil,
+	Plus,
+	RefreshCw,
+	Search,
+	ShieldQuestion,
+	Trash2,
+	X,
+} from "lucide-react";
+import {
+	type KeyboardEvent,
 	type ReactNode,
+	type RefObject,
 	useEffect,
 	useMemo,
 	useRef,
@@ -9,34 +23,40 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	currentHistorySession,
 	type HistoryStatus,
 	hydrateSessionTitles,
 	mergeImportedSessions,
 	renameHistorySessionTitle,
 } from "@/components/agent/hooks/use-agent-history";
-import { Button } from "@/components/ui/button";
 import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+	SessionDeleteDialog,
+	SessionRenameDialog,
+} from "@/components/agent/session-dialogs";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
+import { Item, ItemActions, ItemGroup } from "@/components/ui/item";
 import {
 	Popover,
 	PopoverContent,
-	PopoverDescription,
 	PopoverHeader,
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	useAgentSessionStore,
 	useAgentSessionStoreApi,
 } from "@/hooks/use-agent-scope";
 import { useSessionMetaStore } from "@/hooks/use-app-stores";
 import { useImeGuard } from "@/hooks/use-ime-guard";
+import { formatLocaleTimestamp } from "@/i18n";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
 import type { AcpDeleteSessionResult, AcpSessionInfo } from "@/lib/agent/api";
 import {
@@ -62,21 +82,203 @@ import {
 
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
+import { isImeKeyboardEvent } from "@/lib/platform/ime";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 
-function isHistoryDeleteConfirm(target: EventTarget | null): boolean {
+function isHistoryDialog(target: EventTarget | null): boolean {
 	return (
 		target instanceof Element &&
-		Boolean(target.closest("[data-history-delete-confirm]"))
+		Boolean(
+			target.closest("[data-history-delete-confirm], [data-history-rename]"),
+		)
 	);
 }
 
-const HISTORY_STATUS_DOT = {
-	running: "bg-primary motion-safe:animate-pulse",
-	failed: "bg-destructive",
-	cancelled: "bg-muted-foreground",
+const ACTIVITY = ["pending", "running", "failed"] as const;
+export type SessionActivity = (typeof ACTIVITY)[number];
+export type HistoryFilter = SessionActivity | "all";
+
+const MARKERS = {
+	pending: [ShieldQuestion, "text-warning-ink"],
+	running: [Spinner, "text-brand motion-reduce:animate-none"],
+	failed: [CircleAlert, "text-destructive"],
+	completed: [CircleDot, "text-success"],
+	cancelled: [CircleSlash, "text-muted-foreground"],
 } as const;
+
+export function HistoryMarker({ status }: { status: keyof typeof MARKERS }) {
+	const { t } = useTranslation("agent");
+	const [Icon, color] = MARKERS[status];
+	const label =
+		status === "completed"
+			? t("relatedSessions.unread")
+			: t(`history.status.${status}`);
+	return (
+		<span
+			title={label}
+			className="inline-flex shrink-0 items-center justify-center"
+		>
+			<Icon role="img" aria-label={label} className={cn("size-3.5", color)} />
+		</span>
+	);
+}
+
+/** Both history surfaces use the same local search and activity filters. */
+export function HistorySearch({
+	inputRef,
+	query,
+	onQuery,
+	filter,
+	onFilter,
+	rows,
+	archiveCount = 0,
+}: {
+	inputRef: RefObject<HTMLInputElement | null>;
+	query: string;
+	onQuery: (query: string) => void;
+	filter: HistoryFilter;
+	onFilter: (filter: HistoryFilter) => void;
+	rows: readonly { status: SessionActivity | null }[];
+	archiveCount?: number;
+}) {
+	const { t } = useTranslation("agent");
+	const { isBlockedByIme, compositionProps } = useImeGuard();
+	const counts: Record<HistoryFilter, number> = {
+		all: rows.length + archiveCount,
+		pending: 0,
+		running: 0,
+		failed: 0,
+	};
+	for (const row of rows) if (row.status) counts[row.status] += 1;
+	const visible = ACTIVITY.filter(
+		(status) => counts[status] || filter === status,
+	);
+	const reset = () => {
+		onQuery("");
+		inputRef.current?.focus();
+	};
+	return (
+		<>
+			<InputGroup className="h-7.5 border-border/70 bg-background/60">
+				<InputGroupAddon>
+					<Search className="size-3.5" aria-hidden />
+				</InputGroupAddon>
+				<InputGroupInput
+					ref={inputRef}
+					data-history-search=""
+					data-filtered={query || filter !== "all" ? "" : undefined}
+					placeholder={t("sidebar.searchPlaceholder")}
+					aria-label={t("sidebar.searchSessions")}
+					value={query}
+					onChange={(e) => onQuery(e.target.value)}
+					{...compositionProps}
+					onKeyDown={(e) => {
+						if (isBlockedByIme(e)) return;
+						if (e.key === "Escape" && (query || filter !== "all")) {
+							e.preventDefault();
+							e.stopPropagation();
+							if (query) reset();
+							else onFilter("all");
+						} else if (
+							e.key === "ArrowDown" ||
+							(e.key === "Enter" && (query.trim() || filter !== "all"))
+						) {
+							const first = e.currentTarget
+								.closest("[data-history-surface]")
+								?.querySelector<HTMLButtonElement>(
+									"[data-history-open]:enabled:not([inert] *)",
+								);
+							if (!first) return;
+							e.preventDefault();
+							if (e.key === "Enter") first.click();
+							else first.focus();
+						}
+					}}
+					className="h-full text-sm"
+				/>
+				{query && (
+					<InputGroupAddon align="inline-end" className="gap-0.5">
+						{!visible.length && (
+							<span className="text-xs tabular-nums">{counts.all}</span>
+						)}
+						<InputGroupButton
+							size="icon-xs"
+							aria-label={t("history.clearSearch")}
+							onClick={reset}
+						>
+							<X className="size-3.5" />
+						</InputGroupButton>
+					</InputGroupAddon>
+				)}
+			</InputGroup>
+			{visible.length > 0 && (
+				<fieldset
+					aria-label={t("history.filterByStatus")}
+					className="@container/history mt-1.5 flex min-w-0 flex-wrap gap-0.5"
+				>
+					{(["all", ...visible] as const).map((status) => {
+						const label =
+							status === "all"
+								? t("history.all")
+								: t(`history.status.${status}`);
+						return (
+							<Button
+								type="button"
+								key={status}
+								size="xs"
+								variant="ghost"
+								aria-label={`${label} ${counts[status]}`}
+								aria-pressed={filter === status}
+								title={label}
+								className="gap-1 rounded-md px-1.5 text-xs font-normal tabular-nums text-muted-foreground aria-pressed:bg-foreground/[0.07] aria-pressed:font-medium aria-pressed:text-foreground"
+								onClick={() => onFilter(status === filter ? "all" : status)}
+							>
+								{status === "all" ? (
+									<span>{label}</span>
+								) : (
+									<>
+										<HistoryMarker status={status} />
+										<span
+											className={cn(
+												"hidden",
+												visible.length === 1 && "@[192px]/history:inline",
+												visible.length === 2 &&
+													(visible.includes("pending")
+														? "@[308px]/history:inline"
+														: "@[244px]/history:inline"),
+												visible.length === 3 && "@[380px]/history:inline",
+											)}
+										>
+											{label}
+										</span>
+									</>
+								)}
+								<span>{counts[status]}</span>
+							</Button>
+						);
+					})}
+				</fieldset>
+			)}
+		</>
+	);
+}
+
+/** Arrow keys move focus without opening or changing the current session. */
+export function navigateHistoryRows(event: KeyboardEvent<HTMLButtonElement>) {
+	if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+	const surface = event.currentTarget.closest("[data-history-surface]");
+	if (!surface) return;
+	const rows = Array.from(
+		surface.querySelectorAll<HTMLButtonElement>("[data-history-open]:enabled"),
+	).filter((row) => !row.closest("[inert]"));
+	const next =
+		rows.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1);
+	event.preventDefault();
+	if (next < 0)
+		surface.querySelector<HTMLInputElement>("[data-history-search]")?.focus();
+	else rows[next]?.focus();
+}
 
 /** First user line text — the fallback label for untitled sessions. */
 function firstUserLineText(item: ChatSessionHistoryItem): string {
@@ -115,7 +317,7 @@ function sessionListFingerprint(sessions: ChatSessionHistoryItem[]): string {
 	return sessions
 		.map(
 			(item) =>
-				`${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${firstUserLineText(item)}`,
+				`${item.id}\t${item.providerSessionId ?? ""}\t${item.title}\t${item.status}\t${item.startedAt}\t${item.updatedAt ?? ""}\t${firstUserLineText(item)}`,
 		)
 		.join("\n");
 }
@@ -158,23 +360,48 @@ export function HistorySessionList({
 	onOpen: (item: ChatSessionHistoryItem) => void;
 	onDelete: (item: ChatSessionHistoryItem) => Promise<AcpDeleteSessionResult>;
 }) {
-	const { t } = useTranslation(["agent", "common"]);
+	const { t, i18n } = useTranslation(["agent", "common"]);
 	const sessionStore = useAgentSessionStoreApi();
-	const [renameTarget, setRenameTarget] =
-		useState<ChatSessionHistoryItem | null>(null);
-	const [renameTitle, setRenameTitle] = useState("");
-	const [deleteTarget, setDeleteTarget] =
-		useState<ChatSessionHistoryItem | null>(null);
-	const [deleting, setDeleting] = useState(false);
-	// compositionend can fire before the confirming Enter (see useImeGuard).
-	const { isBlockedByIme, compositionProps } = useImeGuard();
+	const permissionId = useAgentSessionStore(
+		(s) => s.permissionRequest?.sessionId,
+	);
+	const searchRef = useRef<HTMLInputElement>(null);
+	const [query, setQuery] = useState("");
+	const [filter, setFilter] = useState<HistoryFilter>("all");
+	const [dialog, setDialog] = useState<{
+		action: "rename" | "delete";
+		item: ChatSessionHistoryItem;
+		trigger: HTMLElement;
+		title: string;
+	} | null>(null);
 
 	// Rename-dialog keystrokes re-render this component; don't relabel every row.
 	const untitled = t("history.untitled");
-	const labels = useMemo(
-		() => sessionHistory.map((item) => historyRowLabel(item, untitled)),
-		[sessionHistory, untitled],
+	const rows = useMemo(
+		() =>
+			sessionHistory.map((item) => {
+				const status: SessionActivity | null =
+					permissionId === item.id
+						? "pending"
+						: item.status === "running" || item.status === "failed"
+							? item.status
+							: null;
+				const label = historyRowLabel(item, untitled);
+				const date = item.updatedAt || item.startedAt;
+				const timestamp =
+					/^\d{4}-\d\d-\d\dT/.test(date) && Number.isFinite(Date.parse(date))
+						? formatLocaleTimestamp(date, i18n.language)
+						: item.startedAt;
+				return { item, status, label, timestamp };
+			}),
+		[sessionHistory, untitled, permissionId, i18n.language],
 	);
+	const normalized = query.trim().toLowerCase();
+	const matches = normalized
+		? rows.filter(({ label }) => label.toLowerCase().includes(normalized))
+		: rows;
+	const visible =
+		filter === "all" ? matches : matches.filter((row) => row.status === filter);
 	if (sessionHistory.length === 0) {
 		return (
 			<p className="px-3 py-4 text-muted-foreground text-sm leading-none">
@@ -183,209 +410,143 @@ export function HistorySessionList({
 		);
 	}
 
-	const beginRename = (item: ChatSessionHistoryItem) => {
-		setRenameTarget(item);
-		setRenameTitle(historyRowLabel(item, t("history.untitled")));
-	};
-
-	const confirmRename = () => {
-		if (!renameTarget) return;
-		const next = renameHistorySessionTitle(
-			renameTarget,
-			renameTitle,
-			sessionStore,
-		);
-		if (!next) return;
-		setRenameTarget(null);
-	};
-
-	const confirmDelete = async () => {
-		if (!deleteTarget || deleting) return;
-		setDeleting(true);
-		try {
-			const result = await onDelete(deleteTarget);
-			setDeleteTarget(null);
-			if (result.agentError) {
-				notifyError(t("history.deleteAgentFailed"), {
-					description: result.agentError,
-				});
-			}
-		} catch (error) {
-			notifyError(errorText(error) || t("history.deleteFailed"));
-		} finally {
-			setDeleting(false);
-		}
-	};
-
 	return (
 		<>
-			<div className="max-h-72 overflow-y-auto p-1.5">
-				{sessionHistory.map((item, index) => {
-					const isActive = item.id === activeTabId;
-					const label = labels[index];
-					const statusDot =
-						item.status === "completed"
-							? null
-							: HISTORY_STATUS_DOT[item.status];
-					const statusLabel = t(`history.status.${item.status}`);
-					return (
-						<div key={item.id} className="group relative">
-							<button
-								type="button"
-								disabled={submitting}
-								className={cn(
-									"flex w-full flex-col gap-1 rounded-md py-2 pr-14 pl-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-									isActive
-										? "bg-muted text-foreground"
-										: "group-hover:bg-muted/70 focus-visible:bg-muted/70",
-								)}
-								onClick={() => onOpen(item)}
-							>
-								<span className="flex min-w-0 items-start gap-1.5">
-									{statusDot ? (
-										<span
-											className="mt-1 inline-flex size-3 shrink-0 items-center justify-center"
-											title={statusLabel}
-										>
-											<span
-												role="img"
-												aria-label={statusLabel}
-												className={cn("size-1.5 rounded-full", statusDot)}
-											/>
-										</span>
-									) : null}
-									<span className="min-w-0 truncate font-medium text-sm leading-snug">
-										{label}
-									</span>
-								</span>
-								<span className="text-muted-foreground text-xs leading-none">
-									{item.startedAt}
-								</span>
-							</button>
-							<div
-								className={cn(
-									"pointer-events-none absolute inset-y-0 right-1 z-10 my-auto flex items-center",
-									"group-hover:pointer-events-auto",
-									"has-[:focus-visible]:pointer-events-auto",
-									"has-[[data-state=open]]:pointer-events-auto",
-								)}
-							>
-								<button
-									type="button"
-									className={cn(
-										// No translate: Button's active:translate-y-px would jump the icon.
-										"flex size-6 items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
-										"group-hover:opacity-100",
-										"focus-visible:opacity-100",
-										"disabled:pointer-events-none",
-									)}
-									aria-label={t("history.rename")}
-									title={t("history.rename")}
-									disabled={submitting || deleting}
-									onClick={() => beginRename(item)}
-								>
-									<Pencil className="size-3" aria-hidden />
-								</button>
-								<Popover
-									open={deleteTarget?.id === item.id}
-									onOpenChange={(open) => {
-										if (deleting) return;
-										setDeleteTarget(open ? item : null);
-									}}
-								>
-									<PopoverTrigger asChild>
-										<button
-											type="button"
-											className={cn(
-												"flex size-6 items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:opacity-100",
-												"group-hover:opacity-100",
-												"focus-visible:opacity-100",
-												"disabled:pointer-events-none",
-											)}
-											aria-label={t("history.delete")}
-											title={t("history.delete")}
-											disabled={submitting || deleting}
-										>
-											<Trash2 className="size-3" aria-hidden />
-										</button>
-									</PopoverTrigger>
-									<PopoverContent
-										data-history-delete-confirm=""
-										side="bottom"
-										align="end"
-										className="z-(--z-modal) w-44 gap-2 p-2.5"
-									>
-										<p className="font-medium text-sm leading-snug">
-											{t("history.deleteConfirmTitle")}
-										</p>
-										<div className="flex justify-end gap-1">
-											<Button
-												type="button"
-												size="xs"
-												variant="ghost"
-												disabled={deleting}
-												onClick={() => setDeleteTarget(null)}
-											>
-												{t("common:cancel")}
-											</Button>
-											<Button
-												type="button"
-												size="xs"
-												variant="destructive"
-												disabled={deleting}
-												onClick={() => void confirmDelete()}
-											>
-												{t("history.delete")}
-											</Button>
-										</div>
-									</PopoverContent>
-								</Popover>
-							</div>
-						</div>
-					);
-				})}
+			<div className="shrink-0 px-2 pb-1">
+				<HistorySearch
+					inputRef={searchRef}
+					query={query}
+					onQuery={setQuery}
+					filter={filter}
+					onFilter={setFilter}
+					rows={matches}
+				/>
 			</div>
-			<Dialog
-				open={renameTarget !== null}
-				onOpenChange={(open) => {
-					if (!open) setRenameTarget(null);
-				}}
-			>
-				<DialogContent className="max-w-sm">
-					<DialogHeader>
-						<DialogTitle>{t("history.rename")}</DialogTitle>
-					</DialogHeader>
-					<Input
-						value={renameTitle}
-						onChange={(event) => setRenameTitle(event.target.value)}
-						{...compositionProps}
-						onKeyDown={(event) => {
-							if (event.key === "Enter" && !isBlockedByIme(event)) {
-								event.preventDefault();
-								confirmRename();
-							}
-						}}
-						autoFocus
-						aria-label={t("history.renameAria")}
-					/>
-					<DialogFooter>
+			<div className="agentero-scroll min-h-0 max-h-80 overflow-y-auto overscroll-contain p-1.5">
+				{visible.length === 0 && (
+					<Empty className="gap-1 p-3">
+						<EmptyDescription>{t("sidebar.noSearchResults")}</EmptyDescription>
 						<Button
-							type="button"
+							size="sm"
 							variant="ghost"
-							onClick={() => setRenameTarget(null)}
+							onClick={() => {
+								setQuery("");
+								setFilter("all");
+								searchRef.current?.focus();
+							}}
 						>
-							{t("common:cancel")}
+							{t("history.clearFilters")}
 						</Button>
-						<Button
-							type="button"
-							disabled={!renameTitle.trim()}
-							onClick={confirmRename}
-						>
-							{t("common:save")}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+					</Empty>
+				)}
+				<ItemGroup className="gap-0.5 has-data-[size=xs]:gap-0.5">
+					{visible.map(({ item, label, status, timestamp }) => {
+						const isActive = item.id === activeTabId;
+						return (
+							<Item
+								key={item.id}
+								role="listitem"
+								size="xs"
+								className={cn(
+									"group min-w-0 flex-nowrap gap-1 py-0 pr-1 pl-2 focus-within:bg-muted/70 hover:bg-muted/70",
+									isActive &&
+										"bg-brand/10 focus-within:bg-brand/10 hover:bg-brand/10",
+								)}
+							>
+								<Button
+									type="button"
+									variant="ghost"
+									data-history-open=""
+									aria-current={isActive ? "true" : undefined}
+									title={label}
+									disabled={submitting}
+									className="h-auto min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md border-none px-0 py-1.5 text-left font-normal hover:bg-transparent aria-[current=true]:font-medium dark:hover:bg-transparent"
+									onClick={() => onOpen(item)}
+									onKeyDown={navigateHistoryRows}
+								>
+									<span className="flex w-full items-center gap-1.5">
+										{status ? (
+											<HistoryMarker status={status} />
+										) : item.status === "cancelled" ? (
+											<HistoryMarker status="cancelled" />
+										) : null}
+										<span className="min-w-0 truncate text-sm">{label}</span>
+									</span>
+									{timestamp && (
+										<span className="max-w-full truncate text-xs font-normal tabular-nums text-muted-foreground">
+											{timestamp}
+										</span>
+									)}
+								</Button>
+								<ItemActions className="shrink-0 gap-0 text-muted-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:opacity-100">
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										aria-label={t("history.rename")}
+										title={t("history.rename")}
+										disabled={submitting}
+										onClick={(event) =>
+											setDialog({
+												action: "rename",
+												item,
+												title: label,
+												trigger: event.currentTarget,
+											})
+										}
+									>
+										<Pencil aria-hidden />
+									</Button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon-xs"
+										className="hover:bg-destructive/10 hover:text-destructive"
+										aria-label={t("history.delete")}
+										title={t("history.delete")}
+										disabled={submitting}
+										onClick={(event) =>
+											setDialog({
+												action: "delete",
+												item,
+												title: label,
+												trigger: event.currentTarget,
+											})
+										}
+									>
+										<Trash2 aria-hidden />
+									</Button>
+								</ItemActions>
+							</Item>
+						);
+					})}
+				</ItemGroup>
+			</div>
+			{dialog?.action === "rename" && (
+				<SessionRenameDialog
+					title={dialog.title}
+					returnFocus={dialog.trigger}
+					onClose={() => setDialog(null)}
+					onRename={(title) =>
+						renameHistorySessionTitle(
+							currentHistorySession(sessionStore, dialog.item),
+							title,
+							sessionStore,
+						)
+					}
+				/>
+			)}
+			{dialog?.action === "delete" && (
+				<SessionDeleteDialog
+					sessionId={dialog.item.id}
+					title={dialog.title}
+					returnFocus={dialog.trigger}
+					onClose={() => setDialog(null)}
+					onDelete={() =>
+						onDelete(currentHistorySession(sessionStore, dialog.item))
+					}
+				/>
+			)}
 		</>
 	);
 }
@@ -706,38 +867,66 @@ export function SidebarHistoryTrailing({
 				</PopoverTrigger>
 				<PopoverContent
 					align="end"
-					className="w-80 gap-0 p-0"
+					data-history-surface=""
+					collisionPadding={8}
+					className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-1rem)] gap-0 p-0"
+					onOpenAutoFocus={(event) => {
+						const target = event.currentTarget;
+						const input =
+							target instanceof HTMLElement
+								? target.querySelector<HTMLInputElement>(
+										"[data-history-search]",
+									)
+								: null;
+						if (!input) return;
+						event.preventDefault();
+						input.focus();
+					}}
+					onEscapeKeyDown={(event) => {
+						if (
+							isImeKeyboardEvent(event) ||
+							(event.target instanceof Element &&
+								event.target.matches("[data-history-search][data-filtered]"))
+						)
+							event.preventDefault();
+					}}
 					onInteractOutside={(event) => {
-						if (isHistoryDeleteConfirm(event.target)) event.preventDefault();
+						if (isHistoryDialog(event.target)) event.preventDefault();
 					}}
 					onFocusOutside={(event) => {
-						if (isHistoryDeleteConfirm(event.target)) event.preventDefault();
+						if (isHistoryDialog(event.target)) event.preventDefault();
 					}}
 				>
-					<PopoverHeader className="border-b px-3 py-2">
-						<div className="flex items-start justify-between gap-2">
-							<div className="flex min-w-0 flex-col gap-1">
-								<PopoverTitle className="font-medium text-sm leading-none">
-									{t("history.title")}
-								</PopoverTitle>
-								<PopoverDescription className="text-muted-foreground text-sm leading-snug">
-									{t("history.description")}
-								</PopoverDescription>
-							</div>
-							<button
-								type="button"
-								aria-label={t("history.refresh")}
-								title={t("history.refresh")}
-								disabled={!agentId || submitting}
-								onClick={handleRefresh}
-								className="apple-press flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								<RefreshCw
-									className={cn("size-3.5", reloading && "animate-spin")}
-									aria-hidden
-								/>
-							</button>
-						</div>
+					<PopoverHeader className="flex-row items-center justify-between gap-2 px-3 py-2">
+						<PopoverTitle className="min-w-0 truncate text-sm font-medium">
+							{t("history.title")}
+							{agentName && (
+								<span className="ml-2 text-xs font-normal text-muted-foreground">
+									{agentName}
+								</span>
+							)}
+						</PopoverTitle>
+						<Button
+							type="button"
+							variant="ghost"
+							size="icon-xs"
+							aria-label={t("history.refresh")}
+							title={t("history.refresh")}
+							disabled={
+								!agentId ||
+								submitting ||
+								reloading ||
+								historyStatus === "loading"
+							}
+							onClick={handleRefresh}
+							className="text-muted-foreground"
+						>
+							{reloading || historyStatus === "loading" ? (
+								<Spinner className="size-3.5 motion-reduce:animate-none" />
+							) : (
+								<RefreshCw className="size-3.5" aria-hidden />
+							)}
+						</Button>
 					</PopoverHeader>
 					{historyOpen && (
 						<SidebarHistorySessions

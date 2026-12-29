@@ -75,10 +75,12 @@ import {
 	sessionMetaKey,
 	sessionMetaStore,
 } from "@/lib/agent/session-meta-store";
+import { sessionMatchesRef, sessionReference } from "@/lib/agent/session-ref";
 import {
 	matchSavedTurnMarkup,
 	normalizeTurnPlainForMatch,
 } from "@/lib/agent/turn-markup-persistence";
+import { matchesVault } from "@/lib/core/path";
 import { mapLimit } from "@/lib/core/utils";
 import { isTauri } from "@/lib/platform/tauri";
 import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
@@ -260,6 +262,23 @@ export function sessionsNeedingTitleHydration(
 	});
 }
 
+/** Rows are presentation snapshots. A turn can stream, finish or change runtime id while a menu is open. */
+export function currentHistorySession(
+	store: AgentSessionStoreApi,
+	row: ChatSessionHistoryItem,
+): ChatSessionHistoryItem {
+	const ref = sessionReference(row);
+	return (
+		store
+			.getState()
+			.sessions.find((session) =>
+				ref
+					? sessionMatchesRef(session, ref)
+					: session.agentId === row.agentId && session.id === row.id,
+			) ?? row
+	);
+}
+
 /** Rename a history row and persist the title as a user override (#710). */
 export function renameHistorySessionTitle(
 	item: Pick<
@@ -299,7 +318,7 @@ export async function deleteHistorySession(
 		"id" | "agentId" | "providerSessionId" | "status"
 	>,
 	vaultPath: string | null,
-	store: AgentSessionStoreApi = agentSessionStore,
+	store: AgentSessionStoreApi | null = agentSessionStore,
 ): Promise<AcpDeleteSessionResult> {
 	const providerId = item.providerSessionId?.trim() || item.id;
 	if (item.status === "running") {
@@ -327,6 +346,8 @@ export async function deleteHistorySession(
 			.getState()
 			.removeSessionMeta(sessionMetaKey(item.agentId, item.id));
 	}
+	// A workspace row has its own closeSlotSession lifecycle.
+	if (!store) return result;
 	const state = store.getState();
 	const removed =
 		state.activeTabId === item.id || state.activeTabId === providerId;
@@ -718,14 +739,25 @@ export function useAgentHistory({
 	]);
 
 	const openHistorySession = (
-		item: ChatSessionHistoryItem,
+		row: ChatSessionHistoryItem,
 		onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
 	): boolean => {
 		if (submittingRef.current) return false;
+		const item = currentHistorySession(sessionStore, row);
+		const state = sessionStore.getState();
+		setHistoryOpen(false);
+		// Choosing the current conversation must leave its queue, live stream
+		// and any in-flight session/load untouched.
+		if (
+			state.activeTabId === item.id &&
+			(item.lines.length > 0 ||
+				item.status === "running" ||
+				state.hydratingSessionId === item.id)
+		)
+			return true;
 		if (focusOwnedAgentSession(item, scope)) return true;
 		const providerSessionId = providerSessionIdForHistoryLoad(item);
 		const hydrationGeneration = ++historyHydrationGenRef.current;
-		setHistoryOpen(false);
 		clearMessageQueue();
 		if (item.lines.length > 0 || item.resumeable === false) {
 			const localLines = sanitizeChatLines(item.lines);
@@ -770,6 +802,18 @@ export function useAgentHistory({
 			},
 			{ activate: true },
 		);
+		const stillLoading = () => {
+			const current = sessionStore.getState();
+			return (
+				hydrationGeneration === historyHydrationGenRef.current &&
+				selectedAgentIdRef.current === requestAgentId &&
+				(requestVaultPath === null
+					? vaultPathRef.current === null
+					: matchesVault(requestVaultPath, vaultPathRef.current)) &&
+				current.hydratingSessionId === item.id &&
+				current.activeTabId === item.id
+			);
+		};
 		void (async () => {
 			try {
 				const history = await loadSession({
@@ -777,13 +821,7 @@ export function useAgentHistory({
 					sessionId: providerSessionId,
 					vaultPath: requestVaultPath ?? undefined,
 				});
-				if (
-					hydrationGeneration !== historyHydrationGenRef.current ||
-					selectedAgentIdRef.current !== requestAgentId ||
-					vaultPathRef.current !== requestVaultPath
-				) {
-					return;
-				}
+				if (!stillLoading()) return;
 				const savedTurnMarkups = lookupSessionMeta(
 					sessionMetaStore.getState().entries,
 					requestAgentId,
@@ -904,13 +942,7 @@ export function useAgentHistory({
 				activeTabRef.current = item.id;
 				hydrateAndActivateSession(item, nextLines, titleFromBody);
 			} catch (error) {
-				if (
-					hydrationGeneration !== historyHydrationGenRef.current ||
-					selectedAgentIdRef.current !== requestAgentId ||
-					vaultPathRef.current !== requestVaultPath
-				) {
-					return;
-				}
+				if (!stillLoading()) return;
 				setHydratingSessionId(null);
 				setLines((prev) => [...prev, errorChatLine(errorText(error))]);
 				onLoadFailed?.(item, error);
@@ -931,16 +963,26 @@ export function useAgentHistory({
 			// Drop the continue target before the RPC returns so a queued send
 			// cannot resume the conversation being removed. The visible tab
 			// stays until the delete succeeds.
-			if (active) {
-				activeConversationRef.current = null;
-				clearMessageQueue();
-			}
+			const previous = activeConversationRef.current;
+			if (active) activeConversationRef.current = null;
 			const result = await deleteHistorySession(
 				item,
 				vaultPathRef.current,
 				sessionStore,
-			);
-			if (active) {
+			).catch((error) => {
+				if (
+					active &&
+					!activeConversationRef.current &&
+					(activeTabRef.current === item.id ||
+						activeTabRef.current === providerId)
+				) {
+					activeConversationRef.current = previous;
+				}
+				throw error;
+			});
+			if (active && sessionStore.getState().activeTabId === "draft") {
+				clearMessageQueue();
+				activeConversationRef.current = null;
 				activeTabRef.current = "draft";
 				activateComposerSession("draft");
 			}

@@ -1,15 +1,8 @@
-/**
- * Cross-Vault Multi-Project Agent Sidebar (OpenChamber-inspired):
- *  - Instant search (switches to flat ranked list + sticky Archived matches)
- *  - Grouping toggle: Project (Multi-Vault Tree) / Time / Agent
- *  - Pinned section
- *  - Custom collapsible folders per Vault with drag-and-drop filing
- *  - Nested Subagent child sessions with tree guides + visibility toggle
- *  - Hover-reveal & context menu actions: inline Rename, Pin, Move to Folder,
- *    Fork, Archive (with Undo toast), Delete
- *  - Sticky footer Archive view toggle (inspect archived read-only or Restore)
+/** Session history for the Agent workspace, grouped by Vault, Agent, or date.
+ * Live slots and listed history share the same search, archive and row actions.
  */
 
+import type { TFunction } from "i18next";
 import {
 	Archive,
 	ArchiveRestore,
@@ -25,8 +18,8 @@ import {
 	Pin,
 	PinOff,
 	Plus,
-	Search,
 	SlidersHorizontal,
+	SquarePen,
 	Trash2,
 	X,
 } from "lucide-react";
@@ -40,7 +33,16 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import {
+	type HistoryFilter,
+	HistoryMarker,
+	HistorySearch,
+	navigateHistoryRows,
+	type SessionActivity,
+} from "@/components/agent/agent-history";
 import { AgentLogo } from "@/components/agent/agent-logo";
+import { deleteHistorySession } from "@/components/agent/hooks/use-agent-history";
+import { SessionDeleteDialog } from "@/components/agent/session-dialogs";
 import { AgentRailSurfaces } from "@/components/agent/zen/agent-rail-surfaces";
 import { useZenMultiVaultHistory } from "@/components/agent/zen/use-zen-history";
 import {
@@ -50,13 +52,18 @@ import {
 import { ZenHarnessSection } from "@/components/agent/zen/zen-session-list";
 import { FileTreeDisclosureIcon } from "@/components/sidebar/file-tree/file-tree-primitives";
 import {
-	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
-	TREE_ROW_ACTION_SELECTED_STATE,
 	TREE_ROW_ACTION_STATE,
 	TREE_ROW_INDENT_STEP_PX,
 	TREE_ROW_INSET_PX,
 } from "@/components/sidebar/tree-row-styles";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -75,6 +82,10 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	Tooltip,
 	TooltipContent,
@@ -86,16 +97,10 @@ import {
 	useVaultStore,
 	useZenStore,
 } from "@/hooks/use-app-stores";
+import { useImeGuard } from "@/hooks/use-ime-guard";
 import { agentDock } from "@/lib/agent/agent-dock-registry";
-import {
-	type AcpSessionInfo,
-	type AgentTemplate,
-	deleteSession,
-} from "@/lib/agent/api";
-import {
-	rememberDismissedAcpSession,
-	setUserHistoryTitle,
-} from "@/lib/agent/history-title-cache";
+import type { AcpSessionInfo } from "@/lib/agent/api";
+import { setUserHistoryTitle } from "@/lib/agent/history-title-cache";
 import { displayHistoryTitle } from "@/lib/agent/prompt-display";
 import { invalidateHarnessHistory } from "@/lib/agent/session-history-cache";
 import {
@@ -110,8 +115,8 @@ import {
 } from "@/lib/agent/session-meta-store";
 import { sessionHistoryItem } from "@/lib/agent/session-ref";
 import { zenStore } from "@/lib/agent/zen-store";
+import { matchesVault, vaultPathKey } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
-import { notifyError } from "@/lib/platform/notify";
 import { vaultDisplayName } from "@/lib/vault";
 import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
 import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
@@ -121,7 +126,7 @@ type SidebarSessionRow = {
 	metaKey: string;
 	durableId: string;
 	title: string;
-	status: "running" | "failed" | null;
+	status: SessionActivity | null;
 	/** A finished reply the user has not opened yet: the row shows a green dot. */
 	unviewed: boolean;
 	sortAt: number;
@@ -140,6 +145,9 @@ type SidebarSessionRow = {
 	history?: AcpSessionInfo;
 	children?: SidebarSessionRow[];
 };
+
+const GROUP_CONTENT =
+	"space-y-0.5 overflow-hidden duration-(--motion-duration-fast) [--radix-accordion-content-height:var(--radix-collapsible-content-height)] motion-safe:data-open:animate-accordion-down motion-safe:data-closed:animate-accordion-up";
 
 const DRAG_MIME = "application/x-agentero-session";
 
@@ -165,18 +173,22 @@ function sidebarTreeIndentStyle(depth: number): CSSProperties {
 	};
 }
 
-function formatRelativeAge(ts: number): string {
+function formatRelativeAge(
+	ts: number,
+	now: number,
+	t: TFunction<"agent">,
+): string {
 	if (!ts || !Number.isFinite(ts)) return "";
-	const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-	if (diffSec < 60) return "now";
-	const mins = Math.floor(diffSec / 60);
-	if (mins < 60) return `${mins}m`;
+	const mins = Math.floor((now - ts) / 60_000);
+	if (mins < 1) return t("sidebar.age.now");
+	if (mins < 60) return t("sidebar.age.minute", { count: mins });
 	const hours = Math.floor(mins / 60);
-	if (hours < 24) return `${hours}h`;
+	if (hours < 24) return t("sidebar.age.hour", { count: hours });
 	const days = Math.floor(hours / 24);
-	if (days < 30) return `${days}d`;
-	const months = Math.floor(days / 30);
-	return `${months}mo`;
+	if (days < 30) return t("sidebar.age.day", { count: days });
+	if (days < 365)
+		return t("sidebar.age.month", { count: Math.floor(days / 30) });
+	return t("sidebar.age.year", { count: Math.floor(days / 365) });
 }
 
 function timeBucketKey(ts: number): "today" | "yesterday" | "week" | "earlier" {
@@ -234,6 +246,11 @@ function compareSidebarRows(
 	return b.sortAt - a.sortAt;
 }
 
+/** A fresh draft has only a transient slot id and no restorable history entry. */
+function isDraftRow(row: SidebarSessionRow) {
+	return row.slotId !== null && !row.sessionId && row.durableId === row.slotId;
+}
+
 function SessionMenuItems({
 	row,
 	folders,
@@ -263,9 +280,16 @@ function SessionMenuItems({
 	const Sep =
 		inMenu === "context" ? ContextMenuSeparator : DropdownMenuSeparator;
 
-	const vaultKey = normalizeVaultKey(row.vaultPath);
+	if (isDraftRow(row)) {
+		return (
+			<Item onSelect={onClose}>
+				<X />
+				{t("zen.close")}
+			</Item>
+		);
+	}
 	const matchingFolders = folders.filter(
-		(f) => !f.vaultPath || f.vaultPath === vaultKey,
+		(f) => !f.vaultPath || matchesVault(row.vaultPath, f.vaultPath),
 	);
 
 	return (
@@ -289,7 +313,7 @@ function SessionMenuItems({
 			{!row.archivedAt && (row.folderId || matchingFolders.length > 0) ? (
 				<>
 					<Sep />
-					<Label className="text-micro font-medium text-muted-foreground">
+					<Label className="text-xs font-medium text-muted-foreground">
 						{t("sidebar.moveToFolder")}
 					</Label>
 					{row.folderId ? (
@@ -335,8 +359,17 @@ function SessionMenuItems({
 	);
 }
 
+// A menu's default restore target can steal focus from the new inline input.
+function focusRenameInput(input: HTMLInputElement | null, event?: Event) {
+	if (!input) return;
+	event?.preventDefault();
+	input.focus();
+	input.select();
+}
+
 function SidebarSessionRowView({
 	row,
+	age,
 	depth = 0,
 	isSubagent = false,
 	showAgentLogo,
@@ -351,6 +384,7 @@ function SidebarSessionRowView({
 	reorder,
 }: {
 	row: SidebarSessionRow;
+	age: string;
 	depth?: number;
 	isSubagent?: boolean;
 	showAgentLogo: boolean;
@@ -361,25 +395,24 @@ function SidebarSessionRowView({
 	onRename: (nextTitle: string) => void;
 	onArchive: () => void;
 	onRestore: () => void;
-	onDelete: () => void;
+	onDelete: (trigger: HTMLElement | null) => void;
 	reorder?: SessionReorder;
 }) {
-	const { t } = useTranslation("agent");
+	const { t, i18n } = useTranslation("agent");
 	const label = displayHistoryTitle(row.title, "") || t("zen.untitled");
+	const menuRef = useRef<HTMLButtonElement>(null);
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(label);
 	const [dropSide, setDropSide] = useState<"before" | "after" | null>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const { isBlockedByIme, compositionProps } = useImeGuard();
 
 	useEffect(() => {
 		if (!editing) setDraft(label);
 	}, [label, editing]);
 
 	useEffect(() => {
-		if (editing) {
-			inputRef.current?.focus();
-			inputRef.current?.select();
-		}
+		if (editing) focusRenameInput(inputRef.current);
 	}, [editing]);
 
 	const commitRename = () => {
@@ -390,14 +423,11 @@ function SidebarSessionRowView({
 		}
 	};
 
-	const age = formatRelativeAge(row.sortAt);
-	const canReorder = Boolean(reorder) && !isSubagent && !row.archivedAt;
-	/**
-	 * One marker per row: an open turn's dot outranks the completion dot, which
-	 * replaces the harness mark once a reply finished while the row was off
-	 * screen (and disappears as soon as the user opens the session).
-	 */
-	const marker: "running" | "failed" | "completed" | null =
+	const draftRow = isDraftRow(row);
+	const canReorder =
+		!draftRow && Boolean(reorder) && !isSubagent && !row.archivedAt;
+	// Opening a session clears unread replies, never outstanding approvals.
+	const marker =
 		row.status ?? (row.unviewed && !row.active ? "completed" : null);
 	/**
 	 * Vault/time groupings carry a logo per row, so every row reserves the
@@ -417,11 +447,6 @@ function SidebarSessionRowView({
 						(rowIndent.paddingLeft as number) + AGENT_SECTION_LABEL_NUDGE_PX,
 				};
 
-	/** The row's own actions share one interaction tone so they invert together. */
-	const actionState = row.active
-		? TREE_ROW_ACTION_SELECTED_STATE
-		: TREE_ROW_ACTION_STATE;
-
 	const acceptsReorderDrag = (event: DragEvent<HTMLDivElement>) => {
 		if (!reorder || !canReorder) return false;
 		const source = reorder.dragRef.current;
@@ -439,7 +464,7 @@ function SidebarSessionRowView({
 	};
 
 	const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
-		if (!row.metaKey) return;
+		if (draftRow || !row.metaKey) return;
 		event.dataTransfer.setData(DRAG_MIME, row.metaKey);
 		event.dataTransfer.effectAllowed = "move";
 		if (reorder && canReorder) {
@@ -476,7 +501,9 @@ function SidebarSessionRowView({
 			role="treeitem"
 			aria-selected={row.active}
 			tabIndex={-1}
-			draggable={!editing && !row.archivedAt && Boolean(row.metaKey)}
+			draggable={
+				!draftRow && !editing && !row.archivedAt && Boolean(row.metaKey)
+			}
 			onDragStart={handleDragStart}
 			onDragOver={handleDragOver}
 			onDragLeave={() => setDropSide(null)}
@@ -486,11 +513,20 @@ function SidebarSessionRowView({
 				if (reorder) reorder.dragRef.current = null;
 			}}
 			className={cn(
-				"apple-press group/row relative flex h-7 w-full items-center gap-1.5 rounded-md pr-1.5",
-				row.active ? FILE_TREE_ROW_SELECTED_STATE : FILE_TREE_ROW_STATE,
+				"group/row relative flex w-full items-center gap-1.5 rounded-lg pr-1.5 @max-[15rem]/rail:gap-1",
+				showLeadingSlot ? "h-8" : "h-7",
+				row.active
+					? "bg-brand/10 text-foreground dark:bg-brand/15"
+					: FILE_TREE_ROW_STATE,
 			)}
 			style={rowStyle}
 		>
+			{row.active && (
+				<span
+					aria-hidden
+					className="pointer-events-none absolute left-0 h-4 w-0.5 rounded-full bg-brand"
+				/>
+			)}
 			{dropSide ? (
 				<span
 					aria-hidden
@@ -510,54 +546,31 @@ function SidebarSessionRowView({
 				/>
 			) : null}
 
-			{/* Leading column: brand mark in Vault/time groupings, status dot while
-			    a turn runs, green dot for a reply the user has not opened yet.
-			    Agent-grouped rows already carry their harness in the section
-			    header, so they skip the slot entirely and line up with that
-			    header's label instead of leaving an empty icon column. */}
-			{showLeadingSlot ? (
+			{showLeadingSlot && (
 				<span className="flex size-4 shrink-0 items-center justify-center">
 					{marker ? (
-						<span
-							role="img"
-							aria-label={t(`history.status.${marker}`)}
-							className="relative flex size-4 items-center justify-center"
-						>
-							{marker === "running" ? (
-								<span className="absolute size-2.5 animate-ping rounded-full bg-brand/35 motion-reduce:hidden" />
-							) : null}
-							<span
-								className={cn(
-									"relative size-1.5 rounded-full",
-									marker === "running"
-										? "bg-brand"
-										: marker === "failed"
-											? "bg-destructive"
-											: "bg-success",
-								)}
-							/>
-						</span>
+						<HistoryMarker status={marker} />
 					) : isSubagent ? (
-						<Bot className="size-4" />
-					) : row.agentTemplate ? (
+						<Bot className="size-3.5" />
+					) : (
 						<AgentLogo
-							template={row.agentTemplate as AgentTemplate}
+							template={row.agentTemplate}
 							plain
-							inheritColor={row.active}
+							inheritColor
 							className="size-4"
-							iconClassName="size-3.5"
 						/>
-					) : null}
+					)}
 				</span>
-			) : null}
-
+			)}
 			{editing ? (
-				<input
+				<Input
 					ref={inputRef}
+					{...compositionProps}
 					value={draft}
 					onChange={(e) => setDraft(e.target.value)}
 					onBlur={commitRename}
 					onKeyDown={(e) => {
+						if (isBlockedByIme(e)) return;
 						if (e.key === "Enter") {
 							e.preventDefault();
 							commitRename();
@@ -568,11 +581,13 @@ function SidebarSessionRowView({
 						}
 					}}
 					aria-label={t("history.renameAria")}
-					className="h-5.5 min-w-0 flex-1 rounded-md bg-background/95 px-1.5 text-xs text-foreground shadow-xs outline-none ring-1 ring-brand/60"
+					className="h-6 min-w-0 flex-1 bg-background px-1.5 text-sm text-foreground"
 				/>
 			) : (
 				<button
 					type="button"
+					data-history-open=""
+					onKeyDown={navigateHistoryRows}
 					aria-current={row.active ? "true" : undefined}
 					title={
 						row.vaultPath
@@ -580,49 +595,30 @@ function SidebarSessionRowView({
 							: label
 					}
 					onClick={onActivate}
-					onDoubleClick={() => setEditing(true)}
-					className="flex h-full min-w-0 flex-1 items-center gap-1 text-left text-xs tracking-[-0.004em] outline-none focus-visible:ring-1 focus-visible:ring-brand"
+					onDoubleClick={draftRow ? undefined : () => setEditing(true)}
+					className="flex h-full min-w-0 flex-1 items-center gap-1 text-left text-sm outline-none focus-visible:ring-1 focus-visible:ring-brand"
 				>
 					<span
 						className={cn(
-							"apple-fade-truncate min-w-0 flex-1",
-							row.active
-								? "font-medium text-inherit"
-								: row.status === "running"
-									? "font-medium text-foreground"
-									: "text-foreground/86",
+							"min-w-0 flex-1 truncate",
+							row.active || row.status === "pending" || row.unviewed
+								? "font-medium text-foreground"
+								: "text-foreground/90",
 						)}
 					>
 						{label}
 					</span>
-					{trailingStatus && marker ? (
-						<span
-							role="img"
-							aria-label={t(`history.status.${marker}`)}
-							className="relative flex size-3 shrink-0 items-center justify-center"
-						>
-							{marker === "running" ? (
-								<span className="absolute size-2 animate-ping rounded-full bg-brand/35 motion-reduce:hidden" />
-							) : null}
-							<span
-								className={cn(
-									"relative size-1.5 rounded-full",
-									marker === "running"
-										? "bg-brand"
-										: marker === "failed"
-											? "bg-destructive"
-											: "bg-success",
-								)}
-							/>
-						</span>
-					) : null}
+					{trailingStatus && marker ? <HistoryMarker status={marker} /> : null}
 					{row.forkedFrom ? (
 						<GitFork className="size-2.5 shrink-0 text-muted-foreground/65" />
 					) : null}
 					{showVaultSubtitle && row.vaultPath ? (
-						<span className="max-w-16 shrink-0 truncate rounded-full bg-foreground/[0.055] px-1.5 py-0.5 text-micro text-muted-foreground transition-opacity duration-(--motion-duration-micro) group-hover/row:opacity-0 group-focus-within/row:opacity-0">
+						<Badge
+							variant="secondary"
+							className="block max-w-16 truncate px-1.5 text-xs font-normal text-muted-foreground"
+						>
 							{vaultDisplayName(row.vaultPath)}
-						</span>
+						</Badge>
 					) : null}
 				</button>
 			)}
@@ -633,65 +629,48 @@ function SidebarSessionRowView({
 			{!editing ? (
 				<div className="grid shrink-0 items-center">
 					{age ? (
-						<span
-							className={cn(
-								"col-start-1 row-start-1 justify-self-end pr-0.5 text-caption tabular-nums transition-opacity duration-100 group-hover/row:opacity-0 group-focus-within/row:opacity-0",
-								row.active
-									? "text-sidebar-primary-foreground/70"
-									: "text-muted-foreground/70",
-							)}
+						<time
+							dateTime={new Date(row.sortAt).toISOString()}
+							title={new Date(row.sortAt).toLocaleString(i18n.language)}
+							className="pointer-events-none col-start-1 row-start-1 justify-self-end text-xs whitespace-nowrap tabular-nums text-muted-foreground transition-opacity group-hover/row:opacity-0 group-focus-within/row:opacity-0 group-has-[[data-state=open]]/row:opacity-0 pointer-coarse:hidden @max-[15rem]/rail:text-caption"
 						>
 							{age}
-						</span>
+						</time>
 					) : null}
-					<div className="col-start-1 row-start-1 flex items-center justify-self-end gap-0.5 opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100">
-						{row.archivedAt ? (
-							<button
+					<div className="col-start-1 row-start-1 flex items-center justify-self-end opacity-0 transition-opacity duration-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:opacity-100">
+						{!draftRow && (
+							<Button
 								type="button"
-								aria-label={t("archive.restore")}
-								onClick={(e) => {
-									e.stopPropagation();
-									onRestore();
-								}}
+								variant="ghost"
+								size="icon-xs"
+								aria-label={
+									row.archivedAt ? t("archive.restore") : t("archive.action")
+								}
+								onClick={row.archivedAt ? onRestore : onArchive}
 								className={cn(
-									"apple-press flex size-5.5 items-center justify-center rounded-md",
-									actionState,
+									TREE_ROW_ACTION_STATE,
+									!row.archivedAt && "hidden @[284px]/rail:inline-flex",
 								)}
 							>
-								<ArchiveRestore className="size-3" />
-							</button>
-						) : (
-							<button
-								type="button"
-								aria-label={t("archive.action")}
-								onClick={(e) => {
-									e.stopPropagation();
-									onArchive();
-								}}
-								className={cn(
-									"apple-press flex size-5.5 items-center justify-center rounded-md",
-									actionState,
-								)}
-							>
-								<Archive className="size-3" />
-							</button>
+								{row.archivedAt ? <ArchiveRestore /> : <Archive />}
+							</Button>
 						)}
 						<DropdownMenu>
 							<DropdownMenuTrigger asChild>
-								<button
+								<Button
 									type="button"
+									size="icon-xs"
+									variant="ghost"
+									ref={menuRef}
 									aria-label={t("sessionMenu.more")}
-									onClick={(e) => e.stopPropagation()}
-									className={cn(
-										"apple-press flex size-5.5 items-center justify-center rounded-md",
-										actionState,
-									)}
+									className={TREE_ROW_ACTION_STATE}
 								>
 									<Ellipsis className="size-3.5" />
-								</button>
+								</Button>
 							</DropdownMenuTrigger>
 							<DropdownMenuContent
 								align="end"
+								onCloseAutoFocus={(e) => focusRenameInput(inputRef.current, e)}
 								className="apple-glass-popover w-44 rounded-xl border-foreground/[0.08] p-1"
 							>
 								<SessionMenuItems
@@ -709,7 +688,7 @@ function SidebarSessionRowView({
 									}
 									onArchive={onArchive}
 									onRestore={onRestore}
-									onDelete={onDelete}
+									onDelete={() => onDelete(menuRef.current)}
 									onClose={onClose}
 								/>
 							</DropdownMenuContent>
@@ -723,7 +702,10 @@ function SidebarSessionRowView({
 	return (
 		<ContextMenu>
 			<ContextMenuTrigger asChild>{rowInner}</ContextMenuTrigger>
-			<ContextMenuContent className="apple-glass-popover w-44 rounded-xl border-foreground/[0.08] p-1">
+			<ContextMenuContent
+				onCloseAutoFocus={(e) => focusRenameInput(inputRef.current, e)}
+				className="apple-glass-popover w-44 rounded-xl border-foreground/[0.08] p-1"
+			>
 				<SessionMenuItems
 					row={row}
 					folders={folders}
@@ -735,7 +717,7 @@ function SidebarSessionRowView({
 					}
 					onArchive={onArchive}
 					onRestore={onRestore}
-					onDelete={onDelete}
+					onDelete={() => onDelete(menuRef.current)}
 					onClose={onClose}
 				/>
 			</ContextMenuContent>
@@ -759,16 +741,14 @@ function FolderGroupView({
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(folder.name);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const { isBlockedByIme, compositionProps } = useImeGuard();
 
 	useEffect(() => {
 		if (!editing) setDraft(folder.name);
 	}, [folder.name, editing]);
 
 	useEffect(() => {
-		if (editing) {
-			inputRef.current?.focus();
-			inputRef.current?.select();
-		}
+		if (editing) focusRenameInput(inputRef.current);
 	}, [editing]);
 
 	const commitRename = () => {
@@ -780,7 +760,11 @@ function FolderGroupView({
 	};
 
 	return (
-		<div
+		<Collapsible
+			open={!folder.collapsed}
+			onOpenChange={() =>
+				sessionMetaStore.getState().toggleFolderCollapsed(folder.id)
+			}
 			role="treeitem"
 			aria-expanded={!folder.collapsed}
 			aria-selected={false}
@@ -813,60 +797,59 @@ function FolderGroupView({
 				)}
 				style={sidebarTreeIndentStyle(depth)}
 			>
-				<button
-					type="button"
-					onClick={() =>
-						sessionMetaStore.getState().toggleFolderCollapsed(folder.id)
-					}
-					className="flex h-full min-w-0 flex-1 items-center gap-1 text-left text-xs outline-none focus-visible:ring-1 focus-visible:ring-brand"
-				>
-					<FileTreeDisclosureIcon
-						isExpanded={!folder.collapsed}
-						icon={
-							folder.collapsed ? (
-								<Folder className="size-4 text-muted-foreground" />
-							) : (
-								<FolderOpen className="size-4 text-muted-foreground" />
-							)
-						}
+				{editing ? (
+					<Input
+						ref={inputRef}
+						{...compositionProps}
+						value={draft}
+						aria-label={t("history.rename")}
+						onChange={(e) => setDraft(e.target.value)}
+						onBlur={commitRename}
+						onKeyDown={(e) => {
+							if (isBlockedByIme(e)) return;
+							if (e.key === "Enter") {
+								e.preventDefault();
+								commitRename();
+							} else if (e.key === "Escape") {
+								e.preventDefault();
+								setDraft(folder.name);
+								setEditing(false);
+							}
+						}}
+						className="h-6 min-w-0 flex-1 bg-background px-1.5 text-sm text-foreground"
 					/>
-					{editing ? (
-						<input
-							ref={inputRef}
-							value={draft}
-							onChange={(e) => setDraft(e.target.value)}
-							onClick={(e) => e.stopPropagation()}
-							onBlur={commitRename}
-							onKeyDown={(e) => {
-								if (e.key === "Enter") {
-									e.preventDefault();
-									commitRename();
-								} else if (e.key === "Escape") {
-									e.preventDefault();
-									setDraft(folder.name);
-									setEditing(false);
-								}
-							}}
-							className="h-5 min-w-0 flex-1 rounded-md bg-background/95 px-1.5 text-xs text-foreground shadow-xs outline-none ring-1 ring-brand/60"
+				) : (
+					<CollapsibleTrigger className="flex h-full min-w-0 flex-1 items-center gap-1 text-left text-xs outline-none focus-visible:ring-1 focus-visible:ring-brand">
+						<FileTreeDisclosureIcon
+							isExpanded={!folder.collapsed}
+							icon={
+								folder.collapsed ? (
+									<Folder className="size-4" />
+								) : (
+									<FolderOpen className="size-4" />
+								)
+							}
 						/>
-					) : (
-						<span className="min-w-0 flex-1 truncate font-medium tracking-[-0.004em]">
+						<span className="min-w-0 flex-1 truncate font-medium">
 							{folder.name}
 						</span>
-					)}
-				</button>
+					</CollapsibleTrigger>
+				)}
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<button
+						<Button
+							variant="ghost"
+							size="icon-xs"
 							type="button"
 							aria-label={t("sessionMenu.more")}
-							className="apple-press flex size-5 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background/80"
+							className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-background/80 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
 						>
 							<Ellipsis className="size-3" />
-						</button>
+						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
 						align="end"
+						onCloseAutoFocus={(e) => focusRenameInput(inputRef.current, e)}
 						className="apple-glass-popover w-36 rounded-xl border-foreground/[0.08] p-1"
 					>
 						<DropdownMenuItem
@@ -888,21 +871,10 @@ function FolderGroupView({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</div>
-			<div
-				className={cn(
-					"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
-					folder.collapsed
-						? "grid-rows-[0fr] opacity-0"
-						: "grid-rows-[1fr] opacity-100",
-				)}
-			>
-				<div className="overflow-hidden">
-					<div className="space-y-0.5 py-0.5">
-						{rows.map((row) => renderRow(row, depth + 1))}
-					</div>
-				</div>
-			</div>
-		</div>
+			<CollapsibleContent className={GROUP_CONTENT} inert={folder.collapsed}>
+				{rows.map((row) => renderRow(row, depth + 1))}
+			</CollapsibleContent>
+		</Collapsible>
 	);
 }
 
@@ -921,8 +893,21 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 	const collapsedGroups = useSessionMetaStore((s) => s.collapsedGroups);
 
 	const [searchQuery, setSearchQuery] = useState("");
-	const [searchOpen, setSearchOpen] = useState(false);
+	const [filter, setFilter] = useState<HistoryFilter>("all");
+	const [deleteTarget, setDeleteTarget] = useState<{
+		row: SidebarSessionRow;
+		trigger: HTMLElement | null;
+	} | null>(null);
 	const [archiveViewOpen, setArchiveViewOpen] = useState(false);
+	// Use one clock for all rows so an idle sidebar never stays on “now”.
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		if (!active) return;
+		const tick = () => setNow(Date.now());
+		tick();
+		const timer = window.setInterval(tick, 60_000);
+		return () => window.clearInterval(timer);
+	}, [active]);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const reorderDragRef = useRef<{
 		key: string;
@@ -935,7 +920,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		const out: string[] = [];
 		for (const candidate of [currentVaultPath, ...recentVaults]) {
 			if (!candidate) continue;
-			const key = normalizeVaultKey(candidate);
+			const key = vaultPathKey(candidate);
 			if (!key || seen.has(key)) continue;
 			seen.add(key);
 			out.push(candidate);
@@ -950,176 +935,171 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 	} = useZenMultiVaultHistory(vaultList, active);
 	const openRows = useZenOpenRows(slots);
 
-	// Cmd/Ctrl+F focuses sidebar search while in Agent mode.
+	// Leave find-in-document alone while another panel has focus.
 	useEffect(() => {
-		if (!active) return;
+		const input = searchInputRef.current;
+		const owner = input?.ownerDocument.defaultView;
+		if (!active || !input || !owner) return;
 		const onKeyDown = (e: KeyboardEvent) => {
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-				if (
-					searchOpen ||
-					document.activeElement?.closest("[data-agent-sidebar]")
-				) {
-					e.preventDefault();
-					setSearchOpen(true);
-				}
+			if (
+				(e.metaKey || e.ctrlKey) &&
+				!e.altKey &&
+				!e.shiftKey &&
+				!e.isComposing &&
+				e.key.toLowerCase() === "f" &&
+				input
+					.closest("[data-agent-sidebar]")
+					?.contains(input.ownerDocument.activeElement)
+			) {
+				e.preventDefault();
+				input.focus();
+				input.select();
 			}
 		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [active, searchOpen]);
-
-	useEffect(() => {
-		if (searchOpen) searchInputRef.current?.focus();
-	}, [searchOpen]);
+		owner.addEventListener("keydown", onKeyDown);
+		return () => owner.removeEventListener("keydown", onKeyDown);
+	}, [active]);
 
 	// Build unified flat row list (open tabs + multi-vault ACP history).
-	const { activeRows, archivedRows, loadingByVault, loadingByAgent } =
-		useMemo(() => {
-			const slotById = new Map(slots.map((slot) => [slot.id, slot]));
-			const agentById = new Map(agents.map((a) => [a.id, a]));
-			const loadingVaults = new Set<string>();
-			const loadingAgents = new Set<string>();
-			for (const sec of multiSections) {
-				if (sec.loading) {
-					loadingVaults.add(normalizeVaultKey(sec.vaultPath));
-					loadingAgents.add(sec.agent.id);
-				}
+	const {
+		activeRows,
+		activeFlat,
+		archivedRows,
+		loadingByVault,
+		loadingByAgent,
+	} = useMemo(() => {
+		const slotById = new Map(slots.map((slot) => [slot.id, slot]));
+		const agentById = new Map(agents.map((a) => [a.id, a]));
+		const loadingVaults = new Set<string>();
+		const loadingAgents = new Set<string>();
+		for (const sec of multiSections) {
+			if (sec.loading) {
+				loadingVaults.add(normalizeVaultKey(sec.vaultPath));
+				loadingAgents.add(sec.agent.id);
+			}
+		}
+
+		const all: SidebarSessionRow[] = [];
+		const openIds = new Set<string>();
+		for (const row of openRows) {
+			const slot = slotById.get(row.slotId);
+			const agentId = row.agentId ?? slot?.agent.id ?? null;
+			const agent = agentId ? agentById.get(agentId) : undefined;
+			const durableId =
+				row.providerSessionId?.trim() ||
+				row.pendingId ||
+				row.sessionId ||
+				row.slotId;
+			const metaKey = sessionMetaKey(agentId, durableId);
+			const meta = lookupSessionMeta(metaEntries, agentId, durableId);
+			const rowVault =
+				slot?.vaultPath ?? meta?.vaultPath ?? currentVaultPath ?? null;
+
+			for (const id of [row.sessionId, row.providerSessionId, row.pendingId]) {
+				if (id) openIds.add(sessionMetaKey(agentId, id));
 			}
 
-			const all: SidebarSessionRow[] = [];
-			const openIds = new Set<string>();
-			const historySectionsAdapter = multiSections.map((s) => ({
-				agent: s.agent,
-				sessions: s.sessions,
-				loading: s.loading,
-			}));
+			all.push({
+				key: `open:${row.slotId}:${row.sessionId ?? "draft"}`,
+				metaKey,
+				durableId,
+				title: row.title,
+				status: row.needsApproval
+					? "pending"
+					: row.status === "running" || row.status === "failed"
+						? row.status
+						: null,
+				unviewed: hasPendingCompletion(meta),
+				sortAt: openSessionSortTime(row, multiSections),
+				active: row.slotId === activeSlotId && row.activeTab,
+				slotId: row.slotId,
+				sessionId: row.sessionId,
+				agentId,
+				agentName: slot?.agent.name ?? agent?.name ?? t("defaultName"),
+				agentTemplate: slot?.agent.template ?? agent?.template ?? null,
+				vaultPath: rowVault,
+				parentSessionId: meta?.parentSessionId ?? null,
+				pinned: Boolean(meta?.pinned),
+				archivedAt: meta?.archivedAt ?? null,
+				folderId: meta?.folderId ?? null,
+				forkedFrom: meta?.forkedFromSessionId ?? null,
+			});
+		}
 
-			for (const row of openRows) {
-				const slot = slotById.get(row.slotId);
-				const agentId = row.agentId ?? slot?.agent.id ?? null;
-				const agent = agentId ? agentById.get(agentId) : undefined;
-				const durableId =
-					row.providerSessionId?.trim() || row.sessionId || row.slotId;
-				const metaKey = sessionMetaKey(agentId, durableId);
-				const meta = lookupSessionMeta(metaEntries, agentId, durableId);
-				const rowVault =
-					slot?.vaultPath ?? meta?.vaultPath ?? currentVaultPath ?? null;
+		const seenHistory = new Set<string>();
+		for (const sec of multiSections) {
+			for (const session of sec.sessions) {
+				const dedupeKey = sessionMetaKey(sec.agent.id, session.sessionId);
+				if (openIds.has(dedupeKey) || seenHistory.has(dedupeKey)) continue;
+				seenHistory.add(dedupeKey);
 
-				if (row.sessionId) openIds.add(row.sessionId);
-				if (row.providerSessionId) openIds.add(row.providerSessionId);
-				if (row.pendingId) openIds.add(row.pendingId);
-
+				const meta = lookupSessionMeta(
+					metaEntries,
+					sec.agent.id,
+					session.sessionId,
+				);
 				all.push({
-					key: `open:${row.slotId}:${row.sessionId ?? "draft"}`,
-					metaKey,
-					durableId,
-					title: row.title,
-					status:
-						row.status === "running"
-							? "running"
-							: row.status === "failed"
-								? "failed"
-								: null,
+					key: `history:${dedupeKey}`,
+					metaKey: dedupeKey,
+					durableId: session.sessionId,
+					title: session.title ?? "",
+					status: null,
 					unviewed: hasPendingCompletion(meta),
-					sortAt: openSessionSortTime(row, historySectionsAdapter),
-					active: row.slotId === activeSlotId && row.activeTab,
-					slotId: row.slotId,
-					sessionId: row.sessionId,
-					agentId,
-					agentName: slot?.agent.name ?? agent?.name ?? t("defaultName"),
-					agentTemplate: slot?.agent.template ?? agent?.template ?? null,
-					vaultPath: rowVault,
-					parentSessionId: meta?.parentSessionId ?? null,
+					sortAt: Date.parse(session.updatedAt ?? "") || 0,
+					active: false,
+					slotId: null,
+					sessionId: null,
+					agentId: sec.agent.id,
+					agentName: sec.agent.name,
+					agentTemplate: sec.agent.template,
+					vaultPath: sec.vaultPath,
+					parentSessionId:
+						session.parentSessionId ?? meta?.parentSessionId ?? null,
 					pinned: Boolean(meta?.pinned),
 					archivedAt: meta?.archivedAt ?? null,
 					folderId: meta?.folderId ?? null,
 					forkedFrom: meta?.forkedFromSessionId ?? null,
+					history: session,
 				});
 			}
+		}
 
-			const seenHistory = new Set<string>();
-			for (const sec of multiSections) {
-				for (const session of sec.sessions) {
-					if (openIds.has(session.sessionId)) continue;
-					const dedupeKey = `${sec.agent.id}::${session.sessionId}`;
-					if (seenHistory.has(dedupeKey)) continue;
-					seenHistory.add(dedupeKey);
+		all.sort((a, b) => compareSidebarRows(a, b, sortMode, manualRanks));
 
-					const meta = lookupSessionMeta(
-						metaEntries,
-						sec.agent.id,
-						session.sessionId,
-					);
-					all.push({
-						key: `history:${dedupeKey}`,
-						metaKey: dedupeKey,
-						durableId: session.sessionId,
-						title: session.title ?? "",
-						status: null,
-						unviewed: hasPendingCompletion(meta),
-						sortAt: Date.parse(session.updatedAt ?? "") || 0,
-						active: false,
-						slotId: null,
-						sessionId: null,
-						agentId: sec.agent.id,
-						agentName: sec.agent.name,
-						agentTemplate: sec.agent.template,
-						vaultPath: sec.vaultPath,
-						parentSessionId:
-							session.parentSessionId ?? meta?.parentSessionId ?? null,
-						pinned: Boolean(meta?.pinned),
-						archivedAt: meta?.archivedAt ?? null,
-						folderId: meta?.folderId ?? null,
-						forkedFrom: meta?.forkedFromSessionId ?? null,
-						history: session,
-					});
-				}
-			}
+		// Keep the sorted, deduplicated flat projection for search and counts.
+		// Filtering the tree would lose deep descendants or repeat matching children.
+		const activeFlat = all.filter((row) => !row.archivedAt);
+		const byKey = new Map(activeFlat.map((row) => [row.metaKey, row]));
+		const activeRows = activeFlat.filter((row) => {
+			if (!row.parentSessionId) return true;
+			const parent = byKey.get(
+				sessionMetaKey(row.agentId, row.parentSessionId),
+			);
+			if (!parent || parent === row) return true;
+			parent.children ??= [];
+			parent.children.push(row);
+			return false;
+		});
 
-			all.sort((a, b) => compareSidebarRows(a, b, sortMode, manualRanks));
-
-			// Nest child subagent sessions under their parent when parent is visible.
-			const byDurable = new Map<string, SidebarSessionRow>();
-			for (const row of all) {
-				if (!row.archivedAt) byDurable.set(row.durableId, row);
-			}
-			const activeRoots: SidebarSessionRow[] = [];
-			const archived: SidebarSessionRow[] = [];
-			for (const row of all) {
-				if (row.archivedAt) {
-					archived.push(row);
-					continue;
-				}
-				if (row.parentSessionId && byDurable.has(row.parentSessionId)) {
-					const parent = byDurable.get(row.parentSessionId);
-					if (parent && parent !== row) {
-						parent.children = parent.children
-							? [...parent.children, row]
-							: [row];
-						continue;
-					}
-				}
-				activeRoots.push(row);
-			}
-
-			return {
-				activeRows: activeRoots,
-				archivedRows: archived,
-				loadingByVault: loadingVaults,
-				loadingByAgent: loadingAgents,
-			};
-		}, [
-			slots,
-			agents,
-			multiSections,
-			openRows,
-			metaEntries,
-			activeSlotId,
-			currentVaultPath,
-			sortMode,
-			manualRanks,
-			t,
-		]);
+		return {
+			activeRows,
+			activeFlat,
+			archivedRows: all.filter((row) => row.archivedAt),
+			loadingByVault: loadingVaults,
+			loadingByAgent: loadingAgents,
+		};
+	}, [
+		slots,
+		agents,
+		multiSections,
+		openRows,
+		metaEntries,
+		activeSlotId,
+		currentVaultPath,
+		sortMode,
+		manualRanks,
+		t,
+	]);
 
 	/**
 	 * The session on screen counts as read: opening it, switching back to its
@@ -1129,16 +1109,14 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		if (!active) return;
 		const markOnScreen = () => {
 			if (typeof document !== "undefined" && !document.hasFocus()) return;
-			const current = activeRows
-				.flatMap((row) => [row, ...(row.children ?? [])])
-				.find((row) => row.active);
+			const current = activeFlat.find((row) => row.active);
 			if (!current?.metaKey || !current.unviewed) return;
 			sessionMetaStore.getState().markSessionSeen(current.metaKey);
 		};
 		markOnScreen();
 		window.addEventListener("focus", markOnScreen);
 		return () => window.removeEventListener("focus", markOnScreen);
-	}, [active, activeRows]);
+	}, [active, activeFlat]);
 
 	const defaultAgent = agents[0] ?? null;
 
@@ -1148,6 +1126,8 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		agentTemplate?: string | null;
 		vaultPath?: string | null;
 	}) => {
+		setSearchQuery("");
+		setFilter("all");
 		const targetAgentId = opts?.agentId ?? defaultAgent?.id ?? null;
 		const targetAgentName = opts?.agentName ?? defaultAgent?.name ?? null;
 		const targetTemplate =
@@ -1260,53 +1240,55 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 	};
 
 	const deleteRow = async (row: SidebarSessionRow) => {
+		if (!row.agentId) return;
+		const slot = zenStore.getState().slots.find((s) => s.id === row.slotId);
+		const session = slot?.store
+			.getState()
+			.sessions.find((s) => s.id === row.sessionId);
+		const result = await deleteHistorySession(
+			session ?? {
+				agentId: row.agentId,
+				id: row.durableId,
+				status: "completed",
+			},
+			row.vaultPath,
+			null,
+		);
 		if (row.slotId) closeRow(row);
-		if (row.agentId) {
-			rememberDismissedAcpSession(row.agentId, row.durableId);
-			try {
-				await deleteSession({
-					agentId: row.agentId,
-					sessionId: row.durableId,
-					vaultPath: row.vaultPath ?? undefined,
-				});
-			} catch (error) {
-				notifyError(
-					error instanceof Error ? error.message : t("history.deleteFailed"),
-				);
-			}
+		else {
 			invalidateHarnessHistory(row.agentId);
 			void refreshHistory();
 		}
+		return result;
 	};
 
-	// Search filtering (flat ranked list + archived matches at bottom).
 	const normalizedQuery = searchQuery.trim().toLowerCase();
-	const searchMatches = useMemo(() => {
-		if (!normalizedQuery) return null;
-		const matchRow = (row: SidebarSessionRow) => {
-			const title = (displayHistoryTitle(row.title, "") || "").toLowerCase();
-			const agent = row.agentName.toLowerCase();
-			const vault = row.vaultPath
-				? vaultDisplayName(row.vaultPath).toLowerCase()
-				: "";
-			return (
-				title.includes(normalizedQuery) ||
-				agent.includes(normalizedQuery) ||
-				vault.includes(normalizedQuery)
-			);
+	const { activeMatches, archiveMatches } = useMemo(() => {
+		if (!normalizedQuery)
+			return { activeMatches: activeFlat, archiveMatches: archivedRows };
+		const matches = (row: SidebarSessionRow) =>
+			[
+				displayHistoryTitle(row.title, "") || t("zen.untitled"),
+				row.agentName,
+				row.vaultPath ? vaultDisplayName(row.vaultPath) : "",
+			].some((text) => text.toLowerCase().includes(normalizedQuery));
+		return {
+			activeMatches: activeFlat.filter(matches),
+			archiveMatches: archivedRows.filter(matches),
 		};
-		const activeFlat: SidebarSessionRow[] = [];
-		for (const row of activeRows) {
-			if (matchRow(row)) activeFlat.push(row);
-			if (row.children) {
-				for (const child of row.children) {
-					if (matchRow(child)) activeFlat.push(child);
-				}
-			}
-		}
-		const archivedFlat = archivedRows.filter(matchRow);
-		return { activeFlat, archivedFlat };
-	}, [normalizedQuery, activeRows, archivedRows]);
+	}, [normalizedQuery, activeFlat, archivedRows, t]);
+
+	const flatView =
+		archiveViewOpen || Boolean(normalizedQuery) || filter !== "all";
+	const matchingRows = archiveViewOpen
+		? []
+		: filter === "all"
+			? activeMatches
+			: activeMatches.filter((row) => row.status === filter);
+	const matchingArchive =
+		archiveViewOpen || (normalizedQuery && filter === "all")
+			? archiveMatches
+			: [];
 
 	const pinnedRows = useMemo(
 		() => activeRows.filter((row) => row.pinned),
@@ -1322,7 +1304,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		return `vault:${vaultKey}:${row.folderId ?? ""}`;
 	};
 
-	const manualReorderEnabled = sortMode === "manual" && !searchMatches;
+	const manualReorderEnabled = sortMode === "manual" && !flatView;
 
 	const reorderSession = (
 		draggedKey: string,
@@ -1333,6 +1315,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		const keys = activeRows
 			.filter(
 				(row) =>
+					!isDraftRow(row) &&
 					row.metaKey &&
 					row.metaKey !== draggedKey &&
 					sessionContainerKey(row) === containerKey,
@@ -1360,6 +1343,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		<div key={row.key}>
 			<SidebarSessionRowView
 				row={row}
+				age={formatRelativeAge(row.sortAt, now, t)}
 				depth={depth}
 				isSubagent={opts?.isSubagent ?? false}
 				showAgentLogo={opts?.showAgentLogo ?? groupBy !== "agent"}
@@ -1370,7 +1354,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 				onRename={(next) => renameRow(row, next)}
 				onArchive={() => archiveRow(row)}
 				onRestore={() => restoreRow(row)}
-				onDelete={() => void deleteRow(row)}
+				onDelete={(trigger) => setDeleteTarget({ row, trigger })}
 				reorder={
 					manualReorderEnabled && !opts?.isSubagent && row.metaKey
 						? {
@@ -1382,7 +1366,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 						: undefined
 				}
 			/>
-			{row.children?.length
+			{!flatView && row.children?.length
 				? row.children.map((child) =>
 						renderRowTree(child, depth + 1, { ...opts, isSubagent: true }),
 					)
@@ -1390,156 +1374,76 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 		</div>
 	);
 
-	const cycleGroupBy = (next: SessionGroupBy) => {
-		sessionMetaStore.getState().setGroupBy(next);
-	};
+	const renderMatch = (row: SidebarSessionRow) =>
+		renderRowTree(row, 0, {
+			showAgentLogo: true,
+			showVaultSubtitle: vaultList.length > 1,
+		});
 
 	return (
 		<TooltipProvider delayDuration={300}>
+			{deleteTarget && (
+				<SessionDeleteDialog
+					sessionId={deleteTarget.row.sessionId ?? deleteTarget.row.durableId}
+					store={
+						slots.find((slot) => slot.id === deleteTarget.row.slotId)?.store ??
+						null
+					}
+					title={
+						displayHistoryTitle(deleteTarget.row.title, "") || t("zen.untitled")
+					}
+					onDelete={() => deleteRow(deleteTarget.row)}
+					returnFocus={deleteTarget.trigger}
+					onClose={() => setDeleteTarget(null)}
+				/>
+			)}
 			<section
 				data-agent-sidebar
-				className="flex h-full min-h-0 w-full flex-col bg-sidebar/60"
-				aria-label={t("zen.title")}
+				data-history-surface=""
+				className="@container/rail flex h-full min-h-0 w-full min-w-0 flex-col bg-sidebar/60"
+				aria-label={t("history.title")}
 			>
-				{archiveViewOpen ? (
-					/* Archive Drawer View */
-					<div className="content-arrive flex h-full min-h-0 flex-col">
-						<div className="apple-glass-bar flex shrink-0 items-center justify-between gap-1 px-2.5 py-2">
-							<button
-								type="button"
-								onClick={() => setArchiveViewOpen(false)}
-								className="apple-press inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium tracking-[-0.004em] text-foreground hover:bg-foreground/[0.06]"
-							>
-								<ArrowLeft className="size-3.5" />
-								<span>{t("archive.title")}</span>
-							</button>
-							<span className="rounded-full bg-foreground/[0.06] px-2 py-0.5 text-caption font-medium tabular-nums text-muted-foreground">
-								{archivedRows.length}
-							</span>
-						</div>
-						<div className="shrink-0 px-2 pt-2 pb-1">
-							<div className="relative">
-								<Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground/75" />
-								<input
-									value={searchQuery}
-									onChange={(e) => setSearchQuery(e.target.value)}
-									placeholder={t("sidebar.searchPlaceholder")}
-									className="h-7.5 w-full rounded-lg bg-foreground/[0.045] pl-7.5 pr-6 text-xs text-foreground placeholder:text-muted-foreground/75 ring-1 ring-inset ring-foreground/[0.05] outline-none transition-colors focus-visible:bg-background focus-visible:ring-brand/50"
-								/>
-								{searchQuery ? (
-									<button
-										type="button"
-										onClick={() => setSearchQuery("")}
-										className="apple-press absolute right-1.5 top-1.5 rounded-md p-0.5 text-muted-foreground hover:text-foreground"
-									>
-										<X className="size-3" />
-									</button>
-								) : null}
-							</div>
-						</div>
-						<div className="agentero-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto px-1.5 py-1.5">
-							{(searchMatches ? searchMatches.archivedFlat : archivedRows)
-								.length === 0 ? (
-								<div className="px-3 py-8 text-center text-xs text-muted-foreground">
-									{t("archive.empty")}
-								</div>
-							) : (
-								(searchMatches ? searchMatches.archivedFlat : archivedRows).map(
-									(row) =>
-										renderRowTree(row, 0, {
-											showAgentLogo: true,
-											showVaultSubtitle: vaultList.length > 1,
-										}),
-								)
-							)}
-						</div>
-					</div>
-				) : (
-					/* Primary Multi-Project Sidebar View */
-					<>
-						{/* Top Controls: new session, search toggle and view options,
-						    with the pinned surfaces underneath */}
-						<div className="shrink-0 px-1.5 pt-2.5 pb-2 [&:has(nav)]:pb-1.5">
-							<div className="flex items-center gap-1.5 px-0.5">
-								{searchOpen ? (
-									<div className="relative min-w-0 flex-1">
-										<Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-muted-foreground/75" />
-										<input
-											ref={searchInputRef}
-											value={searchQuery}
-											onChange={(e) => setSearchQuery(e.target.value)}
-											onBlur={() => {
-												if (!searchQuery.trim()) setSearchOpen(false);
-											}}
-											onKeyDown={(e) => {
-												if (e.key === "Escape") {
-													e.preventDefault();
-													setSearchQuery("");
-													setSearchOpen(false);
-												}
-											}}
-											placeholder={t("sidebar.searchPlaceholder")}
-											aria-label={t("sidebar.searchSessions")}
-											className="h-8 w-full rounded-lg bg-foreground/[0.045] pl-7.5 pr-7 text-xs text-foreground placeholder:text-muted-foreground/75 ring-1 ring-inset ring-foreground/[0.05] outline-none transition-colors focus-visible:bg-background focus-visible:ring-brand/50"
-										/>
-										{searchQuery ? (
-											<button
-												type="button"
-												aria-label={t("edit.cancel")}
-												onMouseDown={(e) => e.preventDefault()}
-												onClick={() => {
-													setSearchQuery("");
-													setSearchOpen(false);
-												}}
-												className="apple-press absolute right-1.5 top-1.5 rounded-md p-0.5 text-muted-foreground hover:text-foreground"
-											>
-												<X className="size-3" />
-											</button>
-										) : null}
-									</div>
-								) : (
-									<button
-										type="button"
-										className="apple-press flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sidebar-primary/75 px-2.5 text-xs font-semibold tracking-[-0.004em] text-sidebar-primary-foreground shadow-raised outline-none transition-[background-color,transform] duration-100 hover:bg-sidebar-primary/85 focus-visible:ring-2 focus-visible:ring-brand/70"
-										onClick={() => newSlotFor()}
-									>
-										<Plus className="size-3.5 shrink-0" aria-hidden />
-										<span className="truncate">{t("zen.newConversation")}</span>
-									</button>
-								)}
-
-								{!searchOpen ? (
-									<Tooltip>
-										<TooltipTrigger asChild>
-											<button
-												type="button"
-												aria-label={t("sidebar.searchSessions")}
-												onClick={() => setSearchOpen(true)}
-												className="apple-press flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand/70"
-											>
-												<Search className="size-4" />
-											</button>
-										</TooltipTrigger>
-										<TooltipContent side="bottom" className="text-xs">
-											{t("sidebar.searchSessions")}
-										</TooltipContent>
-									</Tooltip>
-								) : null}
-
+				<div className="shrink-0 space-y-1.5 p-2">
+					<div className="flex min-w-0 items-center gap-1">
+						{archiveViewOpen ? (
+							<>
+								<Button
+									variant="ghost"
+									className="min-w-0 flex-1 justify-start px-2"
+									onClick={() => setArchiveViewOpen(false)}
+								>
+									<ArrowLeft className="size-4" />
+									<span className="truncate">{t("archive.title")}</span>
+								</Button>
+								<Badge variant="secondary" className="tabular-nums text-xs">
+									{archivedRows.length}
+								</Badge>
+							</>
+						) : (
+							<>
+								<Button
+									variant="ghost"
+									className="min-w-0 flex-1 justify-start gap-2 px-2 text-sm font-medium"
+									onClick={() => newSlotFor()}
+								>
+									<SquarePen className="size-4" aria-hidden />
+									<span className="truncate">{t("zen.newConversation")}</span>
+								</Button>
 								<DropdownMenu>
 									<Tooltip>
 										<TooltipTrigger asChild>
 											<DropdownMenuTrigger asChild>
-												<button
-													type="button"
+												<Button
+													variant="ghost"
+													size="icon-sm"
 													aria-label={t("sidebar.viewOptions")}
-													className="apple-press flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand/70 data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground"
+													className="text-muted-foreground"
 												>
 													<SlidersHorizontal className="size-4" />
-												</button>
+												</Button>
 											</DropdownMenuTrigger>
 										</TooltipTrigger>
-										<TooltipContent side="bottom" className="text-xs">
+										<TooltipContent side="bottom">
 											{t("sidebar.viewOptions")}
 										</TooltipContent>
 									</Tooltip>
@@ -1547,14 +1451,16 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 										align="end"
 										className="apple-glass-popover w-52 rounded-xl border-foreground/[0.08] p-1"
 									>
-										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-micro font-medium tracking-label text-muted-foreground/85">
+										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-xs font-medium tracking-label text-muted-foreground/85">
 											{t("sidebar.grouping")}
 										</DropdownMenuLabel>
 										<DropdownMenuRadioGroup
 											value={groupBy}
 											aria-label={t("sidebar.grouping")}
 											onValueChange={(value) =>
-												cycleGroupBy(value as SessionGroupBy)
+												sessionMetaStore
+													.getState()
+													.setGroupBy(value as SessionGroupBy)
 											}
 										>
 											{GROUP_OPTIONS.map((opt) => {
@@ -1572,7 +1478,7 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 											})}
 										</DropdownMenuRadioGroup>
 										<DropdownMenuSeparator className="my-1" />
-										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-micro font-medium tracking-label text-muted-foreground/85">
+										<DropdownMenuLabel className="px-2 pt-1 pb-1 text-xs font-medium tracking-label text-muted-foreground/85">
 											{t("sidebar.sorting")}
 										</DropdownMenuLabel>
 										<DropdownMenuRadioGroup
@@ -1600,309 +1506,306 @@ export function AgentHistorySidebar({ active }: { active: boolean }) {
 										</DropdownMenuRadioGroup>
 									</DropdownMenuContent>
 								</DropdownMenu>
-							</div>
-							<AgentRailSurfaces className="mt-1.5" />
-						</div>
-
-						{/* Scrollable Tree / Flat Search Body */}
-						<div className="agentero-scroll min-h-0 flex-1 space-y-1 overflow-y-auto px-1.5 pb-2">
-							{searchMatches ? (
-								/* Flat Ranked Search Results + Sticky Archived Block */
-								<div className="space-y-2">
-									{searchMatches.activeFlat.length === 0 &&
-									searchMatches.archivedFlat.length === 0 ? (
-										<div className="px-3 py-8 text-center text-xs text-muted-foreground">
-											{t("sidebar.noSearchResults")}
-										</div>
-									) : (
-										<>
-											{searchMatches.activeFlat.length > 0 ? (
-												<div className="space-y-0.5">
-													{searchMatches.activeFlat.map((row) =>
-														renderRowTree(row, 0, {
-															showAgentLogo: true,
-															showVaultSubtitle: vaultList.length > 1,
-														}),
-													)}
-												</div>
-											) : null}
-											{searchMatches.archivedFlat.length > 0 ? (
-												<div className="space-y-0.5 border-t border-(--hairline) pt-2">
-													<div className="flex items-center gap-1.5 px-2 pb-1 text-caption font-medium text-muted-foreground">
-														<Archive className="size-3" />
-														<span>{t("archive.title")}</span>
-														<span className="tabular-nums">
-															({searchMatches.archivedFlat.length})
-														</span>
-													</div>
-													{searchMatches.archivedFlat.map((row) =>
-														renderRowTree(row, 0, {
-															showAgentLogo: true,
-															showVaultSubtitle: vaultList.length > 1,
-														}),
-													)}
-												</div>
-											) : null}
-										</>
+							</>
+						)}
+					</div>
+					<div>
+						<HistorySearch
+							inputRef={searchInputRef}
+							query={searchQuery}
+							onQuery={setSearchQuery}
+							filter={archiveViewOpen ? "all" : filter}
+							onFilter={setFilter}
+							rows={archiveViewOpen ? [] : activeMatches}
+							archiveCount={
+								archiveViewOpen || normalizedQuery ? archiveMatches.length : 0
+							}
+						/>
+					</div>
+					{!archiveViewOpen && !flatView && (
+						<AgentRailSurfaces className="-mx-0.5" />
+					)}
+				</div>
+				<div className="agentero-scroll min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-1.5 pb-2">
+					{flatView ? (
+						<>
+							{matchingRows.length === 0 && matchingArchive.length === 0 && (
+								<Empty className="gap-1 px-2">
+									<EmptyDescription>
+										{archiveViewOpen && !normalizedQuery
+											? t("archive.empty")
+											: t("sidebar.noSearchResults")}
+									</EmptyDescription>
+									{(normalizedQuery ||
+										(!archiveViewOpen && filter !== "all")) && (
+										<Button
+											size="sm"
+											variant="ghost"
+											onClick={() => {
+												setSearchQuery("");
+												setFilter("all");
+												searchInputRef.current?.focus();
+											}}
+										>
+											{t("history.clearFilters")}
+										</Button>
+									)}
+								</Empty>
+							)}
+							{matchingRows.map(renderMatch)}
+							{!archiveViewOpen && matchingArchive.length > 0 && (
+								<Marker className="gap-1.5 px-2 pt-2 text-xs font-medium">
+									<MarkerIcon>
+										<Archive className="size-3.5" />
+									</MarkerIcon>
+									<MarkerContent>{t("archive.title")}</MarkerContent>
+									<span className="tabular-nums">{matchingArchive.length}</span>
+								</Marker>
+							)}
+							{matchingArchive.map(renderMatch)}
+						</>
+					) : (
+						<>
+							{/* Pinned Section */}
+							{pinnedRows.length > 0 ? (
+								<div className="space-y-0.5 pb-1">
+									<Marker className="h-7 gap-1.5 px-2.5 text-xs font-medium">
+										<MarkerIcon>
+											<Pin className="size-3.5" />
+										</MarkerIcon>
+										<MarkerContent>{t("sidebar.pinned")}</MarkerContent>
+									</Marker>
+									{pinnedRows.map((row) =>
+										renderRowTree(row, 1, {
+											showAgentLogo: true,
+											showVaultSubtitle: vaultList.length > 1,
+										}),
 									)}
 								</div>
-							) : (
-								<>
-									{/* Pinned Section */}
-									{pinnedRows.length > 0 ? (
-										<div className="space-y-0.5 pb-1">
-											<div
-												className="flex h-7 items-center gap-1.5 pr-1 text-caption font-medium tracking-label text-muted-foreground/85"
-												style={sidebarTreeIndentStyle(0)}
+							) : null}
+
+							{/* Group By: Cross-Vault Project Tree */}
+							{groupBy === "project"
+								? vaultList.map((vp) => {
+										const vKey = normalizeVaultKey(vp);
+										const collapsed = Boolean(collapsedGroups[`vault:${vKey}`]);
+										const isCurrent = matchesVault(currentVaultPath, vp);
+										const vaultRows = activeRows.filter(
+											(r) =>
+												!r.pinned &&
+												(matchesVault(vp, r.vaultPath) ||
+													(!r.vaultPath && isCurrent)),
+										);
+										const vaultFolders = folders.filter(
+											(f) =>
+												matchesVault(vp, f.vaultPath) ||
+												(!f.vaultPath && isCurrent),
+										);
+										const folderIds = new Set(vaultFolders.map((f) => f.id));
+										const unfolderedRows = vaultRows.filter(
+											(r) => !r.folderId || !folderIds.has(r.folderId),
+										);
+										const isLoading = loadingByVault.has(vKey);
+
+										return (
+											<Collapsible
+												key={vKey}
+												open={!collapsed}
+												onOpenChange={() =>
+													sessionMetaStore
+														.getState()
+														.toggleGroupCollapsed(`vault:${vKey}`)
+												}
+												className="space-y-0.5"
 											>
-												<Pin className="size-3.5 shrink-0" />
-												<span>{t("sidebar.pinned")}</span>
-											</div>
-											{pinnedRows.map((row) =>
-												renderRowTree(row, 1, {
-													showAgentLogo: true,
-													showVaultSubtitle: vaultList.length > 1,
-												}),
-											)}
-										</div>
-									) : null}
-
-									{/* Group By: Cross-Vault Project Tree */}
-									{groupBy === "project"
-										? vaultList.map((vp) => {
-												const vKey = normalizeVaultKey(vp);
-												const collapsed = Boolean(
-													collapsedGroups[`vault:${vKey}`],
-												);
-												const isCurrent =
-													normalizeVaultKey(currentVaultPath) === vKey;
-												const vaultRows = activeRows.filter(
-													(r) =>
-														!r.pinned &&
-														(normalizeVaultKey(r.vaultPath) === vKey ||
-															(!r.vaultPath && isCurrent)),
-												);
-												const vaultFolders = folders.filter(
-													(f) =>
-														f.vaultPath === vKey || (!f.vaultPath && isCurrent),
-												);
-												const folderIds = new Set(
-													vaultFolders.map((f) => f.id),
-												);
-												const unfolderedRows = vaultRows.filter(
-													(r) => !r.folderId || !folderIds.has(r.folderId),
-												);
-												const isLoading = loadingByVault.has(vKey);
-
-												return (
-													<div key={vKey} className="space-y-0.5">
-														<div
-															className={cn(
-																"group flex h-7 w-full items-center gap-1 rounded-md pr-1",
-																FILE_TREE_ROW_STATE,
-															)}
-															style={sidebarTreeIndentStyle(0)}
-														>
-															<button
-																type="button"
-																onClick={() =>
-																	sessionMetaStore
-																		.getState()
-																		.toggleGroupCollapsed(`vault:${vKey}`)
+												<div
+													className={cn(
+														"group flex h-7 w-full items-center gap-1 rounded-md pr-1",
+														FILE_TREE_ROW_STATE,
+													)}
+													style={sidebarTreeIndentStyle(0)}
+												>
+													<CollapsibleTrigger className="flex h-full min-w-0 flex-1 items-center gap-1 text-left text-xs font-medium outline-none focus-visible:ring-1 focus-visible:ring-brand">
+														<FileTreeDisclosureIcon
+															isExpanded={!collapsed}
+															icon={
+																collapsed ? (
+																	<Folder className="size-4 text-muted-foreground" />
+																) : (
+																	<FolderOpen className="size-4 text-muted-foreground" />
+																)
+															}
+														/>
+														<span className="min-w-0 truncate">
+															{vaultDisplayName(vp)}
+														</span>
+														{isLoading && (
+															<Spinner className="size-3 motion-reduce:animate-none" />
+														)}
+													</CollapsibleTrigger>
+													<Button
+														variant="ghost"
+														size="icon-xs"
+														aria-label={t("zen.newConversation")}
+														onClick={() => newSlotFor({ vaultPath: vp })}
+														className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100"
+													>
+														<Plus className="size-3.5" />
+													</Button>
+												</div>
+												<CollapsibleContent
+													className={GROUP_CONTENT}
+													inert={collapsed}
+												>
+													{vaultFolders.map((folder) => {
+														const fRows = vaultRows.filter(
+															(r) => r.folderId === folder.id,
+														);
+														return (
+															<FolderGroupView
+																key={folder.id}
+																folder={folder}
+																depth={1}
+																rows={fRows}
+																renderRow={(r, d) =>
+																	renderRowTree(r, d, {
+																		showAgentLogo: true,
+																	})
 																}
-																className="flex h-full min-w-0 flex-1 items-center gap-1 text-left text-xs font-medium outline-none focus-visible:ring-1 focus-visible:ring-brand"
-															>
-																<FileTreeDisclosureIcon
-																	isExpanded={!collapsed}
-																	icon={
-																		collapsed ? (
-																			<Folder className="size-4 text-muted-foreground" />
-																		) : (
-																			<FolderOpen className="size-4 text-muted-foreground" />
-																		)
-																	}
-																/>
-																<span className="min-w-0 truncate">
-																	{vaultDisplayName(vp)}
-																</span>
-															</button>
-															<div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-100 group-hover:opacity-100">
-																<button
-																	type="button"
-																	aria-label={t("zen.newConversation")}
-																	onClick={() => newSlotFor({ vaultPath: vp })}
-																	className="apple-press flex size-5 items-center justify-center rounded-sm hover:bg-background/85"
-																>
-																	<Plus className="size-3.5" />
-																</button>
-															</div>
-														</div>
-
+															/>
+														);
+													})}
+													{unfolderedRows.map((row) =>
+														renderRowTree(row, 1, {
+															showAgentLogo: true,
+														}),
+													)}
+													{vaultRows.length === 0 &&
+													vaultFolders.length === 0 &&
+													!isLoading ? (
 														<div
-															className={cn(
-																"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
-																collapsed
-																	? "grid-rows-[0fr] opacity-0"
-																	: "grid-rows-[1fr] opacity-100",
-															)}
+															className="py-1 text-xs text-muted-foreground"
+															style={sidebarTreeIndentStyle(1)}
 														>
-															<div className="overflow-hidden">
-																<div className="space-y-0.5 pt-0.5">
-																	{vaultFolders.map((folder) => {
-																		const fRows = vaultRows.filter(
-																			(r) => r.folderId === folder.id,
-																		);
-																		return (
-																			<FolderGroupView
-																				key={folder.id}
-																				folder={folder}
-																				depth={1}
-																				rows={fRows}
-																				renderRow={(r, d) =>
-																					renderRowTree(r, d, {
-																						showAgentLogo: true,
-																					})
-																				}
-																			/>
-																		);
-																	})}
-																	{unfolderedRows.map((row) =>
-																		renderRowTree(row, 1, {
-																			showAgentLogo: true,
-																		}),
-																	)}
-																	{vaultRows.length === 0 &&
-																	vaultFolders.length === 0 &&
-																	!isLoading ? (
-																		<div
-																			className="py-1 text-caption text-muted-foreground/65"
-																			style={sidebarTreeIndentStyle(1)}
-																		>
-																			{t("history.empty")}
-																		</div>
-																	) : null}
-																</div>
-															</div>
+															{t("history.empty")}
 														</div>
-													</div>
-												);
-											})
-										: null}
+													) : null}
+												</CollapsibleContent>
+											</Collapsible>
+										);
+									})
+								: null}
 
-									{/* Group By: Time Buckets */}
-									{groupBy === "time"
-										? (["today", "yesterday", "week", "earlier"] as const).map(
-												(bucket) => {
-													const bucketRows = activeRows.filter(
-														(r) =>
-															!r.pinned && timeBucketKey(r.sortAt) === bucket,
-													);
-													if (bucketRows.length === 0) return null;
-													const collapsed = Boolean(
-														collapsedGroups[`time:${bucket}`],
-													);
-													return (
-														<div key={bucket} className="space-y-0.5">
-															<button
-																type="button"
-																onClick={() =>
-																	sessionMetaStore
-																		.getState()
-																		.toggleGroupCollapsed(`time:${bucket}`)
-																}
-																className={cn(
-																	"group flex h-7 w-full items-center gap-1 rounded-md pr-1 text-left text-xs font-medium",
-																	FILE_TREE_ROW_STATE,
-																)}
-																style={sidebarTreeIndentStyle(0)}
-															>
-																<FileTreeDisclosureIcon
-																	isExpanded={!collapsed}
-																	icon={
-																		<Clock className="size-4 text-muted-foreground" />
-																	}
-																/>
-																<span className="flex-1 truncate">
-																	{t(`sidebar.time.${bucket}`)}
-																</span>
-															</button>
-															<div
-																className={cn(
-																	"grid transition-[grid-template-rows,opacity] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none",
-																	collapsed
-																		? "grid-rows-[0fr] opacity-0"
-																		: "grid-rows-[1fr] opacity-100",
-																)}
-															>
-																<div className="overflow-hidden">
-																	<div className="space-y-0.5 pt-0.5">
-																		{bucketRows.map((row) =>
-																			renderRowTree(row, 1, {
-																				showAgentLogo: true,
-																				showVaultSubtitle: vaultList.length > 1,
-																			}),
-																		)}
-																	</div>
-																</div>
-															</div>
-														</div>
-													);
-												},
-											)
-										: null}
-
-									{/* Group By: Agent / Harness (reuses ZenHarnessSection 5-row progressive reveal) */}
-									{groupBy === "agent"
-										? agents.map((agent) => {
-												const agentRows = activeRows.filter(
-													(r) => !r.pinned && r.agentId === agent.id,
-												);
-												const isLoading = loadingByAgent.has(agent.id);
-												return (
-													<ZenHarnessSection
-														key={agent.id}
-														name={agent.name}
-														template={agent.template}
-														loading={isLoading}
-														rows={agentRows}
-														onNewSlot={() =>
-															newSlotFor({
-																agentId: agent.id,
-																agentName: agent.name,
-																agentTemplate: agent.template,
-															})
-														}
-														renderRow={(row) =>
+							{/* Group By: Time Buckets */}
+							{groupBy === "time"
+								? (["today", "yesterday", "week", "earlier"] as const).map(
+										(bucket) => {
+											const bucketRows = activeRows.filter(
+												(r) => !r.pinned && timeBucketKey(r.sortAt) === bucket,
+											);
+											if (bucketRows.length === 0) return null;
+											const collapsed = Boolean(
+												collapsedGroups[`time:${bucket}`],
+											);
+											return (
+												<Collapsible
+													key={bucket}
+													open={!collapsed}
+													onOpenChange={() =>
+														sessionMetaStore
+															.getState()
+															.toggleGroupCollapsed(`time:${bucket}`)
+													}
+													className="space-y-0.5"
+												>
+													<CollapsibleTrigger
+														className={cn(
+															"group flex h-7 w-full items-center gap-1 rounded-md pr-1 text-left text-xs font-medium",
+															FILE_TREE_ROW_STATE,
+														)}
+														style={sidebarTreeIndentStyle(0)}
+													>
+														<FileTreeDisclosureIcon
+															isExpanded={!collapsed}
+															icon={
+																<Clock className="size-4 text-muted-foreground" />
+															}
+														/>
+														<span className="flex-1 truncate">
+															{t(`sidebar.time.${bucket}`)}
+														</span>
+													</CollapsibleTrigger>
+													<CollapsibleContent
+														className={GROUP_CONTENT}
+														inert={collapsed}
+													>
+														{bucketRows.map((row) =>
 															renderRowTree(row, 1, {
-																showAgentLogo: false,
+																showAgentLogo: true,
 																showVaultSubtitle: vaultList.length > 1,
-															})
-														}
-													/>
-												);
-											})
-										: null}
-								</>
-							)}
-						</div>
+															}),
+														)}
+													</CollapsibleContent>
+												</Collapsible>
+											);
+										},
+									)
+								: null}
 
-						{/* Sticky Translucent Bottom Bar: Archive View */}
-						<div className="apple-glass-footer flex shrink-0 items-center gap-1 px-2 py-1.5">
-							<button
-								type="button"
-								onClick={() => setArchiveViewOpen(true)}
-								className="apple-press inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
-							>
-								<Archive className="size-3.5" />
-								<span>{t("archive.title")}</span>
-								{archivedRows.length > 0 ? (
-									<span className="rounded-full bg-foreground/[0.07] px-1.5 py-0.2 text-caption font-medium tabular-nums">
-										{archivedRows.length}
-									</span>
-								) : null}
-							</button>
-						</div>
-					</>
+							{/* Group By: Agent / Harness (reuses ZenHarnessSection 5-row progressive reveal) */}
+							{groupBy === "agent"
+								? agents.map((agent) => {
+										const agentRows = activeRows.filter(
+											(r) => !r.pinned && r.agentId === agent.id,
+										);
+										const isLoading = loadingByAgent.has(agent.id);
+										return (
+											<ZenHarnessSection
+												key={agent.id}
+												name={agent.name}
+												template={agent.template}
+												loading={isLoading}
+												rows={agentRows}
+												onNewSlot={() =>
+													newSlotFor({
+														agentId: agent.id,
+														agentName: agent.name,
+														agentTemplate: agent.template,
+													})
+												}
+												renderRow={(row) =>
+													renderRowTree(row, 1, {
+														showAgentLogo: false,
+														showVaultSubtitle: vaultList.length > 1,
+													})
+												}
+											/>
+										);
+									})
+								: null}
+						</>
+					)}
+				</div>
+
+				{!archiveViewOpen && (
+					<div className="shrink-0 border-t border-sidebar-border/60 px-2 py-1.5">
+						<Button
+							variant="ghost"
+							onClick={() => setArchiveViewOpen(true)}
+							className="w-full justify-start gap-2 px-2 text-sm font-normal text-muted-foreground"
+						>
+							<Archive className="size-4" />
+							{t("archive.title")}
+							{archivedRows.length > 0 && (
+								<Badge
+									variant="secondary"
+									className="ml-auto text-xs tabular-nums"
+								>
+									{archivedRows.length}
+								</Badge>
+							)}
+						</Button>
+					</div>
 				)}
 			</section>
 		</TooltipProvider>
