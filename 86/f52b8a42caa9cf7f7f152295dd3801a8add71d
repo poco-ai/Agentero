@@ -1,0 +1,70 @@
+src/components/agent/agent-composer.tsx
+  s_23779d6dea433d::t_f8252d106e86bb 295-296,428,618
+  s_23779d6dea433d::t_63c60a49b2f188 619,861
+src/lib/agent/agent-session-store.ts
+  s_23779d6dea433d::t_f8252d106e86bb 126-129,163-166,264-282,287-295,310,383,541-545
+  s_23779d6dea433d::t_373af14a499e48 31-32,68-69,106,121-125,130-131,152-153,161-162,250,538,540,546,550-551,588,591
+  s_23779d6dea433d::t_44417aaa245920 70-71,247
+src/components/agent/agent-panel.tsx
+  s_23779d6dea433d::t_f8252d106e86bb 280-281,932
+  s_23779d6dea433d::t_da299cb8cac7bf 933
+src/i18n/locales/zh-CN/agent.json
+  s_23779d6dea433d::t_f8252d106e86bb 155-156
+  s_23779d6dea433d::t_723212690c04e7 154
+src/i18n/locales/en/agent.json
+  s_23779d6dea433d::t_f8252d106e86bb 155-156
+  s_23779d6dea433d::t_e177409fa4458d 154
+src/components/agent/composer/composer-queue.tsx
+  s_23779d6dea433d::t_f8252d106e86bb 6,16,40,71,156,235-239,332-340,407,423
+  s_23779d6dea433d::t_e96d9d788d0c87 72,87-88,140-151,155,303-308,331
+src/components/agent/hooks/use-agent-send.ts
+  s_23779d6dea433d::t_f8252d106e86bb 5,31,62,127-128,216-220,239,242,252,264-265,279,377-379,391,461-466,468-482,485-490,584-585,587-593,601,603-605,628
+  s_23779d6dea433d::t_d1234bb8c4c7f8 483-484,582,586,595,606,629
+src/lib/shell/window-events.ts
+  s_23779d6dea433d::t_f8252d106e86bb 12
+  s_23779d6dea433d::t_373af14a499e48 75
+src/lib/workspace/agent/turn-submit.ts
+  s_23779d6dea433d::t_f8252d106e86bb 825-827
+  s_23779d6dea433d::t_373af14a499e48 107,137,793,820-822,836,854-855,1010-1014,1056-1057,1254
+  s_23779d6dea433d::t_a78177bab6fa98 25-31,138,595,757,785-786,823-824,828-835,852,1058,1121,1179,1208-1253,1255-1257
+src/lib/workspace/workspace-broadcast.ts
+  s_23779d6dea433d::t_f8252d106e86bb 12-16,35,196-198,215-218
+  s_23779d6dea433d::t_373af14a499e48 193-195,213
+  s_23779d6dea433d::t_f17cead92a8704 36-38,239-279,323-324,351
+src/components/agent/use-agent-panel.ts
+  s_23779d6dea433d::t_373af14a499e48 426-427,540,552,567,870
+  s_23779d6dea433d::t_f8252d106e86bb 108-111,667,669-670
+  s_23779d6dea433d::t_a7948b3f0120be 100,203-205,770,871
+src/components/agent/hooks/use-agent-history.ts
+  s_23779d6dea433d::t_f8252d106e86bb 499,503-506,510,762
+docs/content/docs/usage/agents/sessions.mdx
+  s_23779d6dea433d::t_1a265d027d709c 42-43
+src/components/agent/agent-history.tsx
+  s_23779d6dea433d::t_33e2d702e984b7 36,103-112,327,331,368,394-399,406,454,486-501,503
+src/components/agent/composer/composer-attachments.tsx
+  s_23779d6dea433d::t_9e0a9436d33ace 196,203,209-210,232
+src/components/agent/zen/agent-history-sidebar.tsx
+  s_23779d6dea433d::t_1f103e8505f45a 17,43,132,614-624,1021-1022
+src/components/agent/zen/use-zen-open-rows.ts
+  s_23779d6dea433d::t_dc0884d2d1acf9 21-22,72-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "86f52b8a42caa9cf7f7f152295dd3801a8add71d",
+  "prompts": {},
+  "sessions": {
+    "s_23779d6dea433d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c1e1-2f2f-7831-90f4-22b09a4b3b13",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_373af14a499e48": 4,
+    "t_f8252d106e86bb": 4
+  }
+}
