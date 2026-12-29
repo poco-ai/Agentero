@@ -59,8 +59,8 @@ export async function navigateToSelection(
 		const { openVaultRel, openPaper, scheduleCitationJump } = await import(
 			"@/lib/workspace/actions"
 		);
-		if (!current()) return;
 		if (selection.origin === "pdf" && selection.page) {
+			if (!current()) return;
 			const paper =
 				selection.paperAbsPath ||
 				(vaultPath ? joinVaultPath(vaultPath, selection.sourcePath) : null);
@@ -82,6 +82,7 @@ export async function navigateToSelection(
 			});
 			return;
 		}
+		if (!current()) return;
 		if (selection.origin === "chat") {
 			if (!selection.messageId) throw new Error("missing message");
 			const state = store.getState();
