@@ -117,3 +117,45 @@ it("gives swapped inline mentions distinct [Source 1]/[Source 2] bindings even w
 		{ kind: "mention", filePath: "papers/a", source: 2 },
 	]);
 });
+
+it("passes attachment PDF filePath for quick-chat and sidebar PDF selections", () => {
+	const thread = createEmptyThread({
+		paperPath: "papers/x",
+		sourcePdfKey: "attachments/Online Appendix.pdf",
+		anchor: {
+			page: 7,
+			rects: [{ x: 0, y: 0, w: 0.1, h: 0.1 }],
+			quote: "Robustness check",
+			trigger: "selection",
+		},
+	});
+	const askReq = pdfAskContextRequest(thread);
+	expect(askReq.anchors[0]).toMatchObject({
+		kind: "selection",
+		paperPath: "papers/x",
+		filePath: "papers/x/attachments/Online Appendix.pdf",
+		page: 7,
+		quote: "Robustness check",
+	});
+
+	const sidebarReq = sidebarContextRequest({
+		contextPaths: ["papers/x"],
+		selections: [
+			{
+				id: "sel-att",
+				text: "Appendix Table A1",
+				sourcePath: "papers/x",
+				origin: "pdf",
+				page: 3,
+				sourcePdfKey: "attachments/Online Appendix.pdf",
+				pinned: true,
+			},
+		],
+	});
+	expect(sidebarReq?.anchors[0]).toMatchObject({
+		kind: "selection",
+		filePath: "papers/x/attachments/Online Appendix.pdf",
+		page: 3,
+		quote: "Appendix Table A1",
+	});
+});

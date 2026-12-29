@@ -59,13 +59,25 @@ export function hostQuote(text: string): string {
 	return `${whole}${" ".repeat(HOST_QUOTE_CHARS - Array.from(whole).length)}…`;
 }
 
+function resolveSelectionFilePath(selection: SelectionContext): string {
+	if (
+		selection.origin === "pdf" &&
+		selection.sourcePdfKey?.startsWith("attachments/") &&
+		selection.sourcePath &&
+		!/\.pdf$/i.test(selection.sourcePath)
+	) {
+		return `${selection.sourcePath.replace(/\/+$/, "")}/${selection.sourcePdfKey}`;
+	}
+	return selection.sourcePath;
+}
+
 function selectionAnchor(
 	selection: SelectionContext,
 	annotation?: number,
 ): ContextAnchor {
 	return {
 		kind: "selection",
-		filePath: selection.sourcePath,
+		filePath: resolveSelectionFilePath(selection),
 		page: selection.page,
 		section: selection.context?.heading,
 		quote: hostQuote(selection.quoteMarkdown ?? selection.text),

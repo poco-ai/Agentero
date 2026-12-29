@@ -67,13 +67,21 @@ export { buildTranslatePrompt } from "@/lib/translate/prompt";
 /** PDF Quick Chat: the open paper, page, and quote. The host adds the title. */
 export function pdfAskContextRequest(thread: PdfAskThread): ContextRequest {
 	const translation = pairedAskTranslation(thread.id);
+	const paperPath = thread.paperPath || undefined;
+	const filePath =
+		paperPath &&
+		thread.sourcePdfKey?.startsWith("attachments/") &&
+		!/\.pdf$/i.test(paperPath)
+			? `${paperPath.replace(/\/+$/, "")}/${thread.sourcePdfKey}`
+			: undefined;
 	return {
 		surface: "quick_chat",
 		question: "",
 		anchors: [
 			{
 				kind: "selection",
-				paperPath: thread.paperPath || undefined,
+				paperPath,
+				...(filePath ? { filePath } : {}),
 				page: thread.anchor.page,
 				quote:
 					thread.anchor.quote && hostQuote(cleanPdfText(thread.anchor.quote)),

@@ -23,6 +23,45 @@ fn required<'a>(a: &'a Value, k: &str) -> Result<&'a str, AppError> {
     text(a, k).ok_or_else(|| usage(&format!("{k} is required")))
 }
 
+fn citation_targets_main_body(
+    vault: &Path,
+    paper_dir: &Path,
+    paper_path: &str,
+    source: &str,
+) -> bool {
+    if source == paper_path || source == format!("{paper_path}/PAPER.md") {
+        return true;
+    }
+    let Ok(rel) = Path::new(source).strip_prefix(paper_path) else {
+        return false;
+    };
+    if rel
+        .components()
+        .next()
+        .is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("attachments"))
+    {
+        return false;
+    }
+    let Ok(source_canon) = fs::canonicalize(vault.join(source)) else {
+        return false;
+    };
+    if let Some(main_pdf) = crate::features::paper::capabilities::find_local_pdf(paper_dir) {
+        if fs::canonicalize(&main_pdf).ok().as_ref() == Some(&source_canon) {
+            return true;
+        }
+    }
+    if let Some(tex) = crate::features::paper::source::read_tex(paper_dir) {
+        if tex
+            .files
+            .iter()
+            .any(|file| fs::canonicalize(file).ok().as_ref() == Some(&source_canon))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn check_child(path: &Path) -> Result<(), AppError> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_symlink() => Err(AppError::domain(
@@ -264,6 +303,11 @@ async fn add(
         let (source, loc) = evidence::resolve_citation(vault, cite)?;
         if source != paper.path && !Path::new(&source).starts_with(&paper.path) {
             return Err(usage("citation belongs to another paper"));
+        }
+        if !citation_targets_main_body(vault, dir, &paper.path, &source) {
+            return Err(usage(
+                "annotations can only cite the paper itself, its main PDF, PAPER.md, or TeX source",
+            ));
         }
         region = loc["region"].as_str().map(str::to_owned);
         page = loc["page"].as_u64().map(|n| n as u32);
@@ -576,4 +620,98 @@ fn build_translate_mark(
         "result": result,
         "geometry": "resolved",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::catalog::papers::{self, PaperRecord};
+
+    #[tokio::test]
+    async fn annotation_add_cite_rejects_attachments_and_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path();
+        let paper_dir = vault.join("papers/p1");
+        fs::create_dir_all(paper_dir.join("attachments")).unwrap();
+        fs::write(
+            paper_dir.join("p1.pdf"),
+            crate::features::pdf::tiny_pdf("Main paper body"),
+        )
+        .unwrap();
+        fs::write(paper_dir.join("PAPER.md"), "# Main\nMain paper body\n").unwrap();
+        fs::write(paper_dir.join("NOTES.md"), "# Notes\nMain paper body\n").unwrap();
+        let appendix_rel = "papers/p1/attachments/Online Appendix.pdf";
+        fs::write(
+            vault.join(appendix_rel),
+            crate::features::pdf::tiny_pdf("Main paper body"),
+        )
+        .unwrap();
+        let record = PaperRecord::local_pdf("p1".into(), "Demo Paper".into()).at_path("papers/p1");
+        papers::upsert_paper(vault, &record).unwrap();
+
+        let appendix_read = evidence::read(
+            vault,
+            evidence::ReadInput {
+                source: appendix_rel.into(),
+                pages: Some(vec![1]),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        let appendix_cite = appendix_read["evidence"][0]["cite"].as_str().unwrap();
+        let err = add(
+            vault,
+            &paper_dir,
+            &record,
+            &json!({"kind": "highlight", "cite": appendix_cite}),
+            &[],
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code(), "usage");
+
+        let notes_read = evidence::read(
+            vault,
+            evidence::ReadInput {
+                source: "papers/p1/NOTES.md".into(),
+                lines: Some("1-2".into()),
+                ..Default::default()
+            },
+            true,
+        )
+        .unwrap();
+        let notes_cite = notes_read["evidence"][0]["cite"].as_str().unwrap();
+        let err = add(
+            vault,
+            &paper_dir,
+            &record,
+            &json!({"kind": "highlight", "cite": notes_cite}),
+            &[],
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code(), "usage");
+
+        assert!(citation_targets_main_body(
+            vault,
+            &paper_dir,
+            "papers/p1",
+            "papers/p1"
+        ));
+        assert!(citation_targets_main_body(
+            vault,
+            &paper_dir,
+            "papers/p1",
+            "papers/p1/PAPER.md"
+        ));
+        assert!(citation_targets_main_body(
+            vault,
+            &paper_dir,
+            "papers/p1",
+            "papers/p1/p1.pdf"
+        ));
+    }
 }

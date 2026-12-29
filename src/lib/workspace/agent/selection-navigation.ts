@@ -50,9 +50,8 @@ export async function navigateToSelection(
 			openExternalUrl(selection.sourceUrl);
 			return;
 		}
-		const { openVaultRel, openPaper, scheduleCitationJump } = await import(
-			"@/lib/workspace/actions"
-		);
+		const { openVaultRel, openPaper, openPath, scheduleCitationJump } =
+			await import("@/lib/workspace/actions");
 		if (selection.origin === "pdf" && selection.page) {
 			const paper =
 				selection.paperAbsPath ||
@@ -63,10 +62,22 @@ export async function navigateToSelection(
 			const y = rects.length ? Math.min(...rects.map((r) => r.y)) : 0;
 			const w = rects.length ? Math.max(...rects.map((r) => r.x + r.w)) - x : 1;
 			const h = rects.length ? Math.max(...rects.map((r) => r.y + r.h)) - y : 1;
-			openPaper(paper);
-			scheduleCitationJump(paper, {
+			const isAttachment = Boolean(
+				selection.sourcePdfKey?.startsWith("attachments/"),
+			);
+			const targetAbs =
+				isAttachment && selection.sourcePdfKey
+					? paper.toLowerCase().endsWith(".pdf")
+						? paper
+						: joinVaultPath(paper, selection.sourcePdfKey)
+					: paper;
+			if (isAttachment) openPath(targetAbs);
+			else openPaper(paper);
+			scheduleCitationJump(targetAbs, {
 				paperPath: toVaultRelative(vaultPath, paper),
-				path: selection.sourcePath,
+				path: isAttachment
+					? toVaultRelative(vaultPath, targetAbs)
+					: selection.sourcePath,
 				fragment: `page=${selection.page}`,
 				pageIndex: selection.page - 1,
 				bbox: { x, y, w, h },

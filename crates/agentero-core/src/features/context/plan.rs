@@ -443,10 +443,27 @@ fn append_immediate_evidence(lines: &mut Vec<String>, plan: &ContextPlan) {
                 lines.push(format!("> {line}"));
             }
             if item.quote_truncated {
-                lines.push(
-                    "The quote above is truncated. read SOURCE --quote TEXT returns a larger window. Do not guess the rest."
-                        .to_string(),
-                );
+                let is_pdf = item
+                    .file_path
+                    .as_deref()
+                    .is_some_and(|path| path.to_ascii_lowercase().ends_with(".pdf"));
+                if is_pdf {
+                    if let (Some(file), Some(page)) = (item.file_path.as_deref(), item.page) {
+                        lines.push(format!(
+                            "The quote above is truncated. read \"{file}\" --page {page} returns the full page. Do not guess the rest."
+                        ));
+                    } else {
+                        lines.push(
+                            "The quote above is truncated. read the PDF with --page to inspect the full page. Do not guess the rest."
+                                .to_string(),
+                        );
+                    }
+                } else {
+                    lines.push(
+                        "The quote above is truncated. read SOURCE --quote TEXT returns a larger window. Do not guess the rest."
+                            .to_string(),
+                    );
+                }
             }
         }
         if let Some(comment) = item.comment.as_deref() {
@@ -511,13 +528,16 @@ fn facts_for_anchor(vault: &Path, anchor: &ContextAnchor) -> Result<Option<Ancho
     {
         return Ok(None);
     }
-    // Explicit PDF mentions keep their file path and citation. PDF selections
-    // and background context still refer to the paper and its page locators.
+    // Explicit PDF mentions and attachment PDF selections keep their file path
+    // and citation. Main PDF selections and background context still refer to
+    // the paper and its page locators.
     let file_path = file_path.or_else(|| {
         let paper = paper.as_ref()?;
         let path = vault_rel(vault, anchor.file_path.as_deref()?)?;
         (Path::new(&path).starts_with(&paper.path)
-            && (numbered_mention || !path.to_ascii_lowercase().ends_with(".pdf"))
+            && (numbered_mention
+                || !path.to_ascii_lowercase().ends_with(".pdf")
+                || is_attachment_pdf(&paper.path, &path))
             && vault.join(&path).is_file())
         .then_some(path)
     });
@@ -572,6 +592,16 @@ fn parent_rel(rel: &str) -> Option<String> {
     }
 }
 
+fn is_attachment_pdf(paper_path: &str, file_path: &str) -> bool {
+    let Ok(rel) = Path::new(file_path).strip_prefix(paper_path) else {
+        return false;
+    };
+    rel.components()
+        .next()
+        .is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("attachments"))
+        && file_path.to_ascii_lowercase().ends_with(".pdf")
+}
+
 fn citation_for(
     vault: &Path,
     paper: Option<&PaperRecord>,
@@ -580,7 +610,15 @@ fn citation_for(
 ) -> Option<String> {
     let (path, kind, locator) = if let Some(paper) = paper {
         if let Some(page) = anchor.page {
-            (paper.path.as_str(), "body", json!({"page": page}))
+            if let Some(file) = file_path.filter(|file| is_attachment_pdf(&paper.path, file)) {
+                (
+                    file,
+                    evidence::source_kind(vault, file).ok()?,
+                    json!({"page": page}),
+                )
+            } else {
+                (paper.path.as_str(), "body", json!({"page": page}))
+            }
         } else if let Some(file) = file_path {
             (
                 file,
@@ -615,11 +653,16 @@ fn citation_for(
         }
     } else {
         let path = file_path.filter(|p| vault.join(p).is_file())?;
-        (
-            path,
-            evidence::source_kind(vault, path).ok()?,
-            text_locator(anchor),
-        )
+        let locator = if path.to_ascii_lowercase().ends_with(".pdf") {
+            if let Some(page) = anchor.page {
+                json!({"page": page})
+            } else {
+                text_locator(anchor)
+            }
+        } else {
+            text_locator(anchor)
+        };
+        (path, evidence::source_kind(vault, path).ok()?, locator)
     };
     evidence::current_citation(vault, path, kind, &locator).ok()
 }
@@ -853,5 +896,57 @@ mod tests {
         assert_eq!(plan.sources.len(), 1);
         assert_eq!(plan.sources[0].source, Some(1));
         assert!(render_prompt_block(&plan).contains("- [Source 1] paper `papers/attention`"));
+    }
+
+    #[test]
+    fn attachment_pdf_selection_keeps_file_path_citation_and_page_hint() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path();
+        let paper_dir = vault.join("papers/p1");
+        std::fs::create_dir_all(paper_dir.join("attachments")).unwrap();
+        std::fs::write(
+            paper_dir.join("p1.pdf"),
+            crate::features::pdf::tiny_pdf("Main paper"),
+        )
+        .unwrap();
+        let appendix_rel = "papers/p1/attachments/Online Appendix.pdf";
+        std::fs::write(
+            vault.join(appendix_rel),
+            crate::features::pdf::tiny_pdf("Appendix page one"),
+        )
+        .unwrap();
+        let record = PaperRecord::local_pdf("p1".into(), "Demo Paper".into()).at_path("papers/p1");
+        papers::upsert_paper(vault, &record).unwrap();
+
+        let long_quote = "a".repeat(PROMPT_QUOTE_CHARS + 50);
+        let request = ContextRequest {
+            surface: ContextSurface::QuickChat,
+            question: "Explain this".into(),
+            anchors: vec![ContextAnchor {
+                kind: ContextAnchorKind::Selection,
+                paper_path: Some("papers/p1".into()),
+                file_path: Some(appendix_rel.into()),
+                page: Some(1),
+                quote: Some(long_quote),
+                ..ContextAnchor::default()
+            }],
+        };
+
+        let plan = resolve_in_vault(vault, &request, ContextExpansion::Cli).unwrap();
+        assert_eq!(plan.immediate.len(), 1);
+        assert_eq!(plan.immediate[0].file_path.as_deref(), Some(appendix_rel));
+        let cite = plan.immediate[0]
+            .citation_uri
+            .as_deref()
+            .expect("attachment pdf citation");
+        let (resolved_path, resolved_loc) = evidence::resolve_citation(vault, cite).unwrap();
+        assert_eq!(resolved_path, appendix_rel);
+        assert_eq!(resolved_loc["page"], 1);
+
+        let block = render_prompt_block(&plan);
+        assert!(block.contains(&format!("File: {appendix_rel}")));
+        assert!(block.contains(&format!(
+            "read \"{appendix_rel}\" --page 1 returns the full page"
+        )));
     }
 }
