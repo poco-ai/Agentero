@@ -80,8 +80,45 @@ const FLOATING_SURFACES = [
 	"[data-radix-popper-content-wrapper] > [data-side]",
 ].join(", ");
 
+// Radix positions content by translating its parent, often after the first
+// render. Watch those elements only, not every style change in the workspace.
+function trackFloatingSurfaces(schedule: () => void) {
+	const resize = new ResizeObserver(schedule);
+	const position = new MutationObserver(schedule);
+	const options = {
+		attributes: true,
+		attributeFilter: ["style", "hidden", "data-state"],
+	};
+	let tracked: Element[] = [];
+	const disconnect = () => {
+		resize.disconnect();
+		position.disconnect();
+		tracked = [];
+	};
+	const measure = (page: NonNullable<ReturnType<typeof boundsFor>>) => {
+		const surfaces = Array.from(document.querySelectorAll(FLOATING_SURFACES));
+		if (
+			surfaces.length !== tracked.length ||
+			surfaces.some((node, i) => node !== tracked[i])
+		) {
+			disconnect();
+			tracked = surfaces;
+			for (const node of surfaces) {
+				resize.observe(node);
+				position.observe(node, options);
+				const parent = node.parentElement;
+				if (parent && parent !== document.body)
+					position.observe(parent, options);
+			}
+		}
+		return floatingOverlays(page, surfaces, schedule);
+	};
+	return { measure, disconnect };
+}
+
 function floatingOverlays(
 	page: NonNullable<ReturnType<typeof boundsFor>>,
+	surfaces: Element[],
 	schedule: () => void,
 ) {
 	const overlays: SidebarBrowserOverlay[] = [];
@@ -117,7 +154,7 @@ function floatingOverlays(
 		);
 		overlays.push({ bounds: { x, y, width, height }, radius });
 	};
-	for (const surface of document.querySelectorAll(FLOATING_SURFACES)) {
+	for (const surface of surfaces) {
 		// Transforms during entry, exit or stacking don't trigger ResizeObserver.
 		if (surface.getAnimations?.().some((a) => a.playState === "running")) {
 			schedule();
@@ -217,7 +254,7 @@ export function SidebarBrowserPanel({
 		let frame = 0;
 		const hasOverlappingSurface = () => {
 			const page = boundsFor(element);
-			return page !== null && floatingOverlays(page, schedule).length > 0;
+			return page !== null && floating.measure(page).length > 0;
 		};
 		const obscured = () =>
 			Boolean(annotationPreview.current) ||
@@ -242,7 +279,7 @@ export function SidebarBrowserPanel({
 			const key = bounds ? JSON.stringify(bounds) : "hidden";
 			if (previousBounds === key) {
 				if (!bounds || previewOverlays) return;
-				const overlays = floatingOverlays(bounds, schedule);
+				const overlays = floating.measure(bounds);
 				const mask = overlays.length ? JSON.stringify([bounds, overlays]) : "";
 				if (mask === previousOverlays) return;
 				pending = true;
@@ -302,6 +339,7 @@ export function SidebarBrowserPanel({
 			if (!frame) frame = requestAnimationFrame(synchronize);
 		};
 		scheduleRef.current = schedule;
+		const floating = trackFloatingSurfaces(schedule);
 		const resize = new ResizeObserver(schedule);
 		resize.observe(element);
 		// The rail pins its content width while it slides (see index.css), so
@@ -340,6 +378,7 @@ export function SidebarBrowserPanel({
 			scheduleRef.current = null;
 			cancelAnimationFrame(frame);
 			clearInterval(poll);
+			floating.disconnect();
 			resize.disconnect();
 			mutations.disconnect();
 			window.removeEventListener("resize", schedule);
