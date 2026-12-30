@@ -6,15 +6,20 @@ export type SidebarBrowserTarget = { kind: "browser"; url: string | null };
 /**
  * Overlays the native web view must yield to. It is an OS-level child
  * window, so no DOM z-index can layer above it; a matching overlay hides
- * the web view until it closes. Dockview's own popovers carry no
- * `data-slot`, hence the `.dv-context-menu` entry.
+ * the web view until it closes. Dockview keeps its overflow button and
+ * empty popup anchor mounted, adding a child only while a menu is open.
  */
 export const NATIVE_WEBVIEW_OVERLAY_SELECTOR = [
 	'[data-slot="dropdown-menu-content"]',
 	'[data-slot="context-menu-content"]',
 	".dv-context-menu",
+	".dv-popover-anchor > *",
 	'[data-slot="dialog-content"]',
+	'[data-slot="dialog-overlay"]',
 	'[role="alertdialog"]',
+	'[aria-modal="true"]:not([hidden])',
+	"[data-drag-preview]:not([hidden])",
+	"#root[inert]",
 ].join(", ");
 
 export function supportsSidebarBrowser(): boolean {

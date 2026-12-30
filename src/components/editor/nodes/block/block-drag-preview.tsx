@@ -92,6 +92,7 @@ export function BlockDragPreview() {
 
 	return createPortal(
 		<div
+			data-drag-preview=""
 			className="pointer-events-none fixed z-(--z-drag)"
 			style={{
 				left: 0,

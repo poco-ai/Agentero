@@ -153,6 +153,9 @@ export function SidebarBrowserPanel({
 		const obscured = () =>
 			Boolean(annotationPreview.current) ||
 			modalOpenRef.current ||
+			// Radix locks the document for modal popovers and Select. Native
+			// children don't inherit pointer-events, even outside the menu.
+			document.body.style.pointerEvents === "none" ||
 			Boolean(document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR)) ||
 			(previewOverlays && hasOverlappingSurface());
 		const visibleBounds = () =>
@@ -242,12 +245,18 @@ export function SidebarBrowserPanel({
 		const rail = element.closest("[data-panel]");
 		if (rail) resize.observe(rail);
 		const mutations = new MutationObserver(schedule);
+		const lock = new MutationObserver(schedule);
+		lock.observe(document.body, { attributeFilter: ["style"] });
 		mutations.observe(document.body, {
 			childList: true,
 			subtree: true,
 			attributes: true,
 			attributeFilter: [
 				"class",
+				"hidden",
+				"inert",
+				"aria-modal",
+				"role",
 				"data-visible",
 				"data-expanded",
 				"data-mounted",
@@ -274,6 +283,7 @@ export function SidebarBrowserPanel({
 			clearInterval(poll);
 			floating.disconnect();
 			resize.disconnect();
+			lock.disconnect();
 			mutations.disconnect();
 			window.removeEventListener("resize", schedule);
 			document.removeEventListener("visibilitychange", schedule);
