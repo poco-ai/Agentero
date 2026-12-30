@@ -7,7 +7,7 @@ import {
 	RefreshCw,
 	Square,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenReviewChatButton } from "@/components/sidebar/openreview-chat";
 import { OpenReviewGuide } from "@/components/sidebar/openreview-guide";
@@ -81,9 +81,17 @@ export function useOpenReview(url: string | null, paperKey: string) {
 		);
 	}, [url, paperKey]);
 
+	const reportFailure = useEffectEvent((state: ReviewState | null) => {
+		if (state?.status === "failed") notifyError(t("failed"));
+		if (state?.status === "ready" && state.refreshError) {
+			notifyError(
+				t(state.refreshError === "failed" ? "refreshFailed" : "rateLimited"),
+			);
+		}
+	});
 	useEffect(() => {
-		if (current?.status === "failed") notifyError(t("failed"));
-	}, [current, t]);
+		reportFailure(current);
+	}, [current]);
 
 	// Fetch only on a user action. Ignore a late result after a switch, close
 	// or reopen, even if the user has already returned to the same paper.
