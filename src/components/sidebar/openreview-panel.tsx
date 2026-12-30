@@ -36,6 +36,7 @@ import {
 } from "@/lib/paper/openreview-translation";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { revealFilePath } from "@/lib/workspace/file-path-actions";
 
 type ReviewState = { url: string; paperKey: string } & (
@@ -446,7 +447,11 @@ export function OpenReviewPanel({
 					</div>
 				) : (
 					<div className="flex flex-col items-start gap-2 py-2 text-xs text-muted-foreground">
-						<p role="status">{t(status)}</p>
+						<p role="status">
+							{status === "verification" && supportsSidebarBrowser()
+								? t("verificationInSidebar")
+								: t(status)}
+						</p>
 						{status !== "loading" && (
 							<Button
 								type="button"
