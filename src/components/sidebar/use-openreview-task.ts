@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "@/lib/core/error";
 
 type Task<T> =
@@ -11,13 +11,24 @@ type Task<T> =
 export function useOpenReviewTask<T>() {
 	const [task, setTask] = useState<Task<T>>({ status: "idle" });
 	const active = useRef<AbortController | null>(null);
-	useEffect(() => () => active.current?.abort(), []);
-
-	function stop() {
+	const stop = useCallback(() => {
 		active.current?.abort();
 		active.current = null;
 		setTask({ status: "idle" });
-	}
+	}, []);
+
+	// Closing a webview need not unmount React. Also leave a restored page
+	// ready for a new request if the previous one was interrupted.
+	useEffect(() => {
+		const onPageHide = () => {
+			if (active.current) stop();
+		};
+		window.addEventListener("pagehide", onPageHide);
+		return () => {
+			window.removeEventListener("pagehide", onPageHide);
+			active.current?.abort();
+		};
+	}, [stop]);
 
 	async function run(work: (signal: AbortSignal) => Promise<T>) {
 		if (active.current) return;
