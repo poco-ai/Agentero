@@ -130,16 +130,18 @@ fn note_metadata(json: &serde_json::Value, id: &str, forum: Url) -> Option<Paper
         .collect();
     record.abstract_text = string("abstract").map(str::to_owned);
     record.publication = string("venue").map(str::to_owned);
-    record.year = string("venueid").and_then(|venue| {
-        venue.split('/').find_map(|part| {
-            (part.len() == 4)
-                .then(|| part.parse::<i32>().ok())
-                .flatten()
-        })
-    });
+    record.year = string("venueid")
+        .and_then(venue_year)
+        .and_then(|year| year.parse().ok());
     record.doi = string("doi").map(str::to_owned);
     record.meta_source = Some("openreview_api".into());
     Some(record)
+}
+
+pub(crate) fn venue_year(venue_id: &str) -> Option<&str> {
+    venue_id
+        .split('/')
+        .find(|part| part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(crate) async fn lookup_metadata(id: &str, forum: &Url) -> Option<PaperRecord> {

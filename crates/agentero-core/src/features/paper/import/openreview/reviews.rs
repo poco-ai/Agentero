@@ -2,7 +2,10 @@
 
 use super::{cookie_header_for, send_with_account, API_ORIGIN};
 use crate::error::AppError;
-use crate::features::paper::import::{sources::openreview::forum_url, web_verify};
+use crate::features::paper::import::{
+    sources::openreview::{forum_url, venue_year},
+    web_verify,
+};
 use reqwest::StatusCode;
 use serde::Serialize;
 use serde_json::Value;
@@ -86,8 +89,14 @@ fn prose(note: &Value, keys: &[&str]) -> Option<String> {
 
 fn venue_label(paper: &Value) -> Option<String> {
     let venue = field(paper, &["venue"]);
-    let year =
-        field(paper, &["year"]).filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()));
+    let year = field(paper, &["year"])
+        .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
+        .or_else(|| {
+            field(paper, &["venueid"])
+                .as_deref()
+                .and_then(venue_year)
+                .map(str::to_owned)
+        });
     match (venue, year) {
         // A venue label may already include the conference year, which
         // can differ from the submission year. Keep that label verbatim.
