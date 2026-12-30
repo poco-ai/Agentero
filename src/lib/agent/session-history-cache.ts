@@ -143,10 +143,10 @@ async function readHistory(
 		cursor = next.nextCursor;
 	}
 	return {
-		sessions,
+		sessions: sessions.slice(0, MAX_VISIBLE_SESSIONS),
 		supported: first.supported,
 		fetchedAt: Date.now(),
-		limited: Boolean(cursor),
+		limited: Boolean(cursor) || sessions.length > MAX_VISIBLE_SESSIONS,
 	};
 }
 
