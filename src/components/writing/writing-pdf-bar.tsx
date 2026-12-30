@@ -109,6 +109,7 @@ export function WritingPdfBar({
 	const { t } = useTranslation(["sidebar", "latexBuild", "citationAudit"]);
 	const { audit, running: auditRunning } = useCitationAuditState(rootFile);
 	const auditAlerts = auditAlertCount(audit);
+	const auditBadgeTone = auditRunning ? "text-brand-ink" : "text-destructive";
 	const cloud = useWritingCloudContext();
 	manageSync = manageSync && !cloud.session;
 	const key = normalizePath(rootFile);
@@ -471,33 +472,37 @@ export function WritingPdfBar({
 				<Button
 					type="button"
 					variant={auditOpen ? "secondary" : "ghost"}
-					size={auditAlerts > 0 ? "sm" : "icon-sm"}
+					size="sm"
 					aria-pressed={auditOpen}
-					aria-label={t("citationAudit:auditTitle")}
+					aria-label={
+						auditAlerts > 0
+							? `${t("citationAudit:auditTitle")} (${auditAlerts})`
+							: t("citationAudit:auditTitle")
+					}
 					title={t("citationAudit:auditTitle")}
-					className={cn(
-						"shrink-0 text-muted-foreground",
-						auditAlerts > 0 && "gap-1 px-1.5",
-						auditOpen && "text-foreground",
-					)}
+					className={cn("shrink-0 px-2", !auditOpen && "text-muted-foreground")}
 					onClick={onToggleAudit}
 				>
-					<ShieldCheck
-						className={cn(
-							"size-3.5",
-							auditRunning && "animate-pulse text-brand-ink",
-							!auditRunning &&
-								!auditOpen &&
-								auditAlerts > 0 &&
-								"text-destructive",
-						)}
-						aria-hidden
-					/>
-					{auditAlerts > 0 ? (
-						<span className="rounded-full bg-destructive px-1.5 py-px text-[10px] leading-tight font-semibold text-destructive-foreground tabular-nums">
-							{auditAlerts}
-						</span>
-					) : null}
+					<span className="relative inline-flex shrink-0 items-center">
+						<ShieldCheck
+							className={cn(
+								"size-3.5 shrink-0",
+								auditRunning && "animate-pulse text-brand-ink",
+							)}
+							aria-hidden
+						/>
+						{auditAlerts > 0 ? (
+							<span
+								className={cn(
+									"relative -top-1.5 -ml-0.5 text-[10px] leading-none font-semibold tabular-nums",
+									auditBadgeTone,
+								)}
+							>
+								{auditAlerts}
+							</span>
+						) : null}
+					</span>
+					<span>{t("citationAudit:auditTitle")}</span>
 				</Button>
 			) : null}
 			<span className="min-w-0 flex-1" />
