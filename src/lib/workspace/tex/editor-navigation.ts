@@ -1,4 +1,4 @@
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 import { normalizePath } from "@/lib/core/path";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
@@ -6,6 +6,12 @@ import { writingStore } from "@/lib/writing/store";
 
 export type TexSourcePoint = { line: number; column: number };
 export type TexEditorCursor = TexSourcePoint & { path: string };
+export type TexNavigateOptions = {
+	/** Active workspace panel hosting the source view; swapped in place when needed. */
+	panelId?: string;
+	/** Resolved root `.tex` file for keeping multi-file navigation inside the project. */
+	projectRoot?: string;
+};
 
 type EditorRegistration = {
 	path: string;
@@ -25,8 +31,22 @@ function remember(editor: EditorRegistration): void {
 	if (/\.tex$/i.test(editor.path)) lastActiveEditor = editor;
 }
 
+function findMapEntryByPath<T>(
+	map: Map<string, T>,
+	path: string,
+): [string, T] | undefined {
+	const exact = normalizePath(path);
+	const hit = map.get(exact);
+	if (hit !== undefined) return [exact, hit];
+	const lower = exact.toLowerCase();
+	for (const entry of map) {
+		if (entry[0].toLowerCase() === lower) return entry;
+	}
+	return undefined;
+}
+
 function editorForPath(path: string): EditorRegistration | undefined {
-	const entries = candidates(normalizePath(path));
+	const entries = candidates(path);
 	const focused = entries.find((entry) => entry.view.hasFocus);
 	if (focused) {
 		remember(focused);
@@ -41,8 +61,9 @@ function editorForPath(path: string): EditorRegistration | undefined {
 	);
 }
 
-function candidates(key: string): EditorRegistration[] {
-	const entries = [...(editors.get(key) ?? [])];
+function candidates(path: string): EditorRegistration[] {
+	const matched = findMapEntryByPath(editors, path)?.[1];
+	const entries = [...(matched ?? [])];
 	const writing = writingStore.getState().surface === "writing";
 	const preferred = entries.filter((entry) =>
 		writing ? entry.owner === "writing" : entry.owner !== "writing",
@@ -53,7 +74,7 @@ function candidates(key: string): EditorRegistration[] {
 
 export function markTexEditorActive(path: string, view?: EditorView): void {
 	const editor = view
-		? [...(editors.get(normalizePath(path)) ?? [])].find(
+		? [...(findMapEntryByPath(editors, path)?.[1] ?? [])].find(
 				(entry) => entry.view === view,
 			)
 		: editorForPath(path);
@@ -67,7 +88,10 @@ function jump(editor: EditorRegistration, line: number, column: number): void {
 		Math.min(Math.max(1, line), view.state.doc.lines),
 	);
 	const pos = Math.min(target.to, target.from + Math.max(0, column - 1));
-	view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+	view.dispatch({
+		selection: { anchor: pos },
+		effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 40 }),
+	});
 	view.focus();
 	remember(editor);
 }
@@ -94,10 +118,10 @@ export function registerTexEditor(
 	entries.add(owner);
 	editors.set(key, entries);
 	if (view.hasFocus) remember(owner);
-	const target = pending.get(key);
-	if (target && owner.canonical) {
-		pending.delete(key);
-		jump(owner, target.line, target.column);
+	const pendingEntry = findMapEntryByPath(pending, path);
+	if (pendingEntry && owner.canonical) {
+		pending.delete(pendingEntry[0]);
+		jump(owner, pendingEntry[1].line, pendingEntry[1].column);
 	}
 	return () => {
 		entries.delete(owner);
@@ -141,18 +165,28 @@ export function navigateTexSource(
 	path: string,
 	line: number,
 	column = 1,
+	options?: TexNavigateOptions,
 ): void {
 	const key = normalizePath(path);
 	const editor = editorForPath(path);
 	if (editor) {
-		pending.delete(key);
+		const stale = findMapEntryByPath(pending, path);
+		if (stale) pending.delete(stale[0]);
 		jump(editor, line, column);
 		return;
 	}
+	const stale = findMapEntryByPath(pending, path);
+	if (stale) pending.delete(stale[0]);
 	const request = { line, column };
 	pending.set(key, request);
 	void import("@/lib/workspace/navigation").then((nav) => {
 		if (pending.get(key) !== request) return;
+		if (
+			(options?.panelId || options?.projectRoot) &&
+			nav.openWritingOutlineSource(path, options)
+		) {
+			return;
+		}
 		if (isThesisPath(path)) {
 			// A writing project owns one panel: swap its source pane in place
 			// and let the newly mounted editor consume the pending jump.
@@ -160,7 +194,7 @@ export function navigateTexSource(
 			return;
 		}
 		nav.openTab(path, { preferMode: "text" });
-		const canonical = [...(editors.get(key) ?? [])].find(
+		const canonical = [...(findMapEntryByPath(editors, path)?.[1] ?? [])].find(
 			(entry) => entry.canonical,
 		);
 		if (canonical && pending.get(key) === request) {

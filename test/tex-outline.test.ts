@@ -3,8 +3,11 @@ import { latexLanguage } from "codemirror-lang-latex";
 import { describe, expect, it } from "vitest";
 import {
 	activeOutlineSectionId,
+	buildOutlineTree,
+	collectCollapsibleOutlineIds,
 	resolveTexInputPath,
 	texOutlineFromTree,
+	visibleOutlineActiveId,
 } from "@/lib/tex/outline";
 
 function outline(source: string) {
@@ -92,5 +95,115 @@ describe("tex outline", () => {
 			"/abs/root.tex",
 		);
 		expect(resolveTexInputPath("/main.tex", "chap")).toBe("/chap.tex");
+	});
+
+	it("matches active section paths case-insensitively", () => {
+		const items = outline("\\section{Intro}\n\\subsection{Motivation}").map(
+			(item) => ({ ...item, path: "/Users/Alice/Agentero/thesis/main.tex" }),
+		);
+		expect(
+			activeOutlineSectionId(items, 2, "/users/alice/agentero/thesis/main.tex"),
+		).toBe(items[1]?.id);
+	});
+
+	it("builds a collapsible heading tree that hides labels and floats by default", () => {
+		const items = outline(
+			[
+				"\\section{Introduction}",
+				"\\label{sec:intro}",
+				"\\begin{figure}",
+				"\\caption{Overview}",
+				"\\label{fig:overview}",
+				"\\end{figure}",
+				"\\section{Related Work}",
+				"\\label{sec:related}",
+				"\\subsection{Agents}",
+				"\\subsection{Tool Calls}",
+				"\\subsubsection{Latency}",
+			].join("\n"),
+		);
+
+		const defaultTree = buildOutlineTree(items);
+		expect(defaultTree.map((node) => node.item.title)).toEqual([
+			"Introduction",
+			"Related Work",
+		]);
+		expect(defaultTree[0]?.labels.map((label) => label.title)).toEqual([
+			"sec:intro",
+		]);
+		expect(defaultTree[0]?.children).toEqual([]);
+		expect(defaultTree[1]?.children.map((node) => node.item.title)).toEqual([
+			"Agents",
+			"Tool Calls",
+		]);
+		expect(
+			defaultTree[1]?.children[1]?.children.map((node) => node.item.title),
+		).toEqual(["Latency"]);
+
+		const fullTree = buildOutlineTree(items, {
+			showFloats: true,
+			showLabels: true,
+		});
+		expect(
+			fullTree[0]?.children.map((node) => [node.item.kind, node.item.title]),
+		).toEqual([
+			["label", "sec:intro"],
+			["figure", "Overview"],
+		]);
+		expect(
+			fullTree[0]?.children[1]?.children.map((node) => [
+				node.item.kind,
+				node.item.title,
+			]),
+		).toEqual([["label", "fig:overview"]]);
+
+		const collapsible = collectCollapsibleOutlineIds(defaultTree);
+		expect(collapsible).toEqual([
+			defaultTree[1]?.item.id,
+			defaultTree[1]?.children[1]?.item.id,
+		]);
+
+		const latencyId = defaultTree[1]?.children[1]?.children[0]?.item.id ?? null;
+		expect(visibleOutlineActiveId(defaultTree, latencyId, new Set())).toBe(
+			latencyId,
+		);
+		expect(
+			visibleOutlineActiveId(
+				defaultTree,
+				latencyId,
+				new Set([defaultTree[1]?.children[1]?.item.id ?? ""]),
+			),
+		).toBe(defaultTree[1]?.children[1]?.item.id);
+		expect(
+			visibleOutlineActiveId(
+				defaultTree,
+				latencyId,
+				new Set([
+					defaultTree[1]?.item.id ?? "",
+					defaultTree[1]?.children[1]?.item.id ?? "",
+				]),
+			),
+		).toBe(defaultTree[1]?.item.id);
+	});
+
+	it("preserves raw TeX titles containing code, math, and texorpdfstring", () => {
+		const items = outline(
+			[
+				String.raw`\section{Using \texttt{foo\_bar} and $\mathbf{x}$}`,
+				String.raw`\subsection{\texorpdfstring{Bound $\mathcal{O}(n)$}{Bound O(n)}}`,
+				String.raw`\newcommand{\mysec}[1]{\section{#1}}`,
+				String.raw`\mysec{API \code{get\_item()}}`,
+			].join("\n"),
+		);
+		expect(items[0]?.title).toBe(String.raw`Using foo_bar and $\mathbf{x}$`);
+		expect(items[0]?.rawTitle).toBe(
+			String.raw`Using \texttt{foo\_bar} and $\mathbf{x}$`,
+		);
+		expect(items[1]?.title).toBe("Bound O(n)");
+		expect(items[1]?.rawTitle).toBe(
+			String.raw`\texorpdfstring{Bound $\mathcal{O}(n)$}{Bound O(n)}`,
+		);
+		expect(items[2]?.title).toBe("API get_item()");
+		expect(items[2]?.rawTitle).toBe(String.raw`API \code{get\_item()}`);
 	});
 });

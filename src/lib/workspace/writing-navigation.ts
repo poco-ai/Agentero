@@ -138,18 +138,78 @@ export function openWritingPanel(
 }
 
 /**
+ * Navigate from the writing outline into `path` without spawning a new tab.
+ * Swaps the owning writing panel (or active `.tex` editor tab) in place; only
+ * focuses another tab if `path` is already open canonically. Returns `false`
+ * when no matching panel exists so the caller can fall back to standard open.
+ */
+export function openWritingOutlineSource(
+	path: string,
+	opts?: { panelId?: string; projectRoot?: string },
+): boolean {
+	const tabs = getTabs();
+	const existing = findCanonicalTab(tabs, path);
+	if (existing) {
+		const ownerRoot =
+			existing.writingRoot ??
+			(opts?.panelId
+				? tabs.find((tab) => tab.id === opts.panelId)?.writingRoot
+				: undefined);
+		if (ownerRoot) {
+			if (
+				!existing.writingRoot ||
+				normalizeTabPath(existing.writingRoot) !== normalizeTabPath(ownerRoot)
+			) {
+				updateTab(existing.id, { writingRoot: ownerRoot });
+			}
+			rememberWritingSource(path, ownerRoot);
+		}
+		setTreeSelectedPath(path);
+		cacheActiveTabBeforeDock(existing.id);
+		dockHandle()?.activatePanel(existing.id);
+		return true;
+	}
+	const candidate = opts?.panelId
+		? (tabs.find((tab) => tab.id === opts.panelId && isCanonicalView(tab)) ??
+			null)
+		: null;
+	if (candidate) {
+		if (candidate.writingRoot) {
+			swapWritingSource(candidate, path, candidate.writingRoot);
+			return true;
+		}
+		if (candidate.mode === "text" && /\.tex$/i.test(candidate.path)) {
+			swapWritingSource(candidate, path, undefined);
+			return true;
+		}
+	}
+	if (opts?.projectRoot) {
+		const panel = writingPanelForRoot(tabs, opts.projectRoot);
+		if (panel) {
+			swapWritingSource(panel, path, panel.writingRoot ?? opts.projectRoot);
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * Replace one writing panel's source pane with `target`, keeping the dockview
  * panel id and `writingRoot` (so `ProjectPdf` keyed by the root does not reload
  * and the split ratio survives). The outgoing editor flushes first, then
  * `textEpoch` remounts the source viewer on the new file.
  */
-function swapWritingSource(panel: DocTab, target: string, root: string): void {
+function swapWritingSource(
+	panel: DocTab,
+	target: string,
+	root: string | undefined,
+): void {
 	const token = Symbol();
 	writingSourceSwaps.delete(panel.id);
 	cacheActiveTabBeforeDock(panel.id);
 	dockHandle()?.activatePanel(panel.id);
 	if (normalizeTabPath(panel.path) === normalizeTabPath(target)) {
-		rememberWritingSource(target, root);
+		if (root) rememberWritingSource(target, root);
 		setTreeSelectedPath(target);
 		return;
 	}
@@ -198,7 +258,7 @@ function swapWritingSource(panel: DocTab, target: string, root: string): void {
 			...patchFromTabResources(res, latest),
 			path: target,
 			title: tabTitleForPath(target),
-			writingRoot: root,
+			...(root ? { writingRoot: root } : {}),
 			// Remount the source viewer on the new file. The dockview panel (and
 			// the compiled-PDF pane inside it) stays mounted.
 			textEpoch: latest.textEpoch + 1,
@@ -206,7 +266,7 @@ function swapWritingSource(panel: DocTab, target: string, root: string): void {
 			notesDirty: false,
 			textDirty: false,
 		});
-		rememberWritingSource(target, root);
+		if (root) rememberWritingSource(target, root);
 		setTreeSelectedPath(target);
 	})().finally(() => {
 		if (writingSourceSwaps.get(panel.id) === token)

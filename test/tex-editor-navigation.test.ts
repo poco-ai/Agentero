@@ -2,8 +2,14 @@ import { EditorState, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ open: vi.fn() }));
-vi.mock("@/lib/workspace/navigation", () => ({ openTab: mocks.open }));
+const mocks = vi.hoisted(() => ({
+	open: vi.fn(),
+	openOutline: vi.fn(() => false),
+}));
+vi.mock("@/lib/workspace/navigation", () => ({
+	openTab: mocks.open,
+	openWritingOutlineSource: mocks.openOutline,
+}));
 
 import {
 	getTexEditor,
@@ -36,6 +42,8 @@ function editor(position: number, focused: boolean) {
 afterEach(() => {
 	for (const unregister of cleanup.splice(0)) unregister();
 	mocks.open.mockClear();
+	mocks.openOutline.mockReset();
+	mocks.openOutline.mockReturnValue(false);
 });
 
 describe("TeX source editor pane registry", () => {
@@ -116,5 +124,25 @@ describe("TeX source editor pane registry", () => {
 		expect(clone.fixture.dispatch).not.toHaveBeenCalled();
 		expect(canonical.fixture.state.selection.main.head).toBe(14);
 		expect(activateCanonical).toHaveBeenCalledOnce();
+	});
+
+	it("navigates outline targets in place instead of opening a new tab", async () => {
+		mocks.openOutline.mockReturnValueOnce(true);
+		const chapter = "/vault/paper/sections/intro.tex";
+		navigateTexSource(chapter, 2, 1, {
+			panelId: "panel-1",
+			projectRoot: "/vault/paper/main.tex",
+		});
+		await vi.waitFor(() =>
+			expect(mocks.openOutline).toHaveBeenCalledWith(chapter, {
+				panelId: "panel-1",
+				projectRoot: "/vault/paper/main.tex",
+			}),
+		);
+		expect(mocks.open).not.toHaveBeenCalled();
+
+		const mounted = editor(0, false);
+		cleanup.push(registerTexEditor(chapter.toUpperCase(), mounted.view));
+		expect(mounted.fixture.state.selection.main.head).toBe(6);
 	});
 });
