@@ -27,19 +27,45 @@ import {
 	translateReviewPassages,
 } from "@/lib/paper/openreview-translation";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 
 type ReviewState = { url: string } & (
-	| { status: "loading" | "verification" | "rateLimited" | "failed" }
+	| {
+			status:
+				| "loading"
+				| "verification"
+				| "accessRequired"
+				| "rateLimited"
+				| "failed";
+	  }
 	| { status: "ready"; forum: OpenReviewForum }
 );
 
+function reviewFailure(error: unknown) {
+	switch ((error as ApiError)?.code) {
+		case "openreview_verification_required":
+			return "verification";
+		case "openreview_access_required":
+			return "accessRequired";
+		case "openreview_rate_limited":
+			return "rateLimited";
+		default:
+			return "failed";
+	}
+}
+
 export function useOpenReview(url: string | null) {
+	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const [state, setState] = useState<ReviewState | null>(null);
 	const current = state?.url === url ? state : null;
 
 	useEffect(() => {
 		setState((previous) => (previous?.url === url ? previous : null));
 	}, [url]);
+
+	useEffect(() => {
+		if (current?.status === "failed") notifyError(t("failed"));
+	}, [current, t]);
 
 	// Fetch only on a user action. Ignore a late result after a switch, close
 	// or reopen, even if the user has already returned to the same paper.
@@ -54,14 +80,7 @@ export function useOpenReview(url: string | null) {
 			);
 			result = { url, status: "ready", forum };
 		} catch (error) {
-			const code = (error as ApiError)?.code;
-			const status =
-				code === "openreview_verification_required"
-					? "verification"
-					: code === "openreview_rate_limited"
-						? "rateLimited"
-						: "failed";
-			result = { url, status };
+			result = { url, status: reviewFailure(error) };
 		}
 		setState((previous) => (previous === pending ? result : previous));
 	}

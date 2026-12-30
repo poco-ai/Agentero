@@ -243,6 +243,16 @@ fn verification_required() -> AppError {
     )
 }
 
+fn access_denied(verified: bool) -> AppError {
+    if verified {
+        // The website accepted verification but the API still refused
+        // access. Reopening the same challenge won't help the reader.
+        AppError::domain("openreview_access_required", "OpenReview access denied")
+    } else {
+        verification_required()
+    }
+}
+
 pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
     let (id, _) = forum_url(url).ok_or_else(unavailable)?;
     if verify {
@@ -269,7 +279,7 @@ pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError>
         }
     };
     match response.status() {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(verification_required()),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(access_denied(verify)),
         StatusCode::TOO_MANY_REQUESTS => Err(AppError::domain(
             "openreview_rate_limited",
             "OpenReview rate limit reached",

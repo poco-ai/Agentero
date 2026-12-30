@@ -825,6 +825,7 @@
 			"source": "View original",
 			"loading": "Loading public reviews…",
 			"verification": "OpenReview requires verification before it can show this discussion.",
+			"accessRequired": "OpenReview still denied access after verification. If an account is required, sign in under Settings → General → OpenReview and retry. Only public posts are shown.",
 			"verify": "Verify and retry",
 			"rateLimited": "OpenReview is rate limiting requests. Try again later.",
 			"failed": "Couldn’t load this paper’s public discussion.",
