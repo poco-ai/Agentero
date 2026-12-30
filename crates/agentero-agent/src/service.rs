@@ -217,8 +217,8 @@ pub async fn accept_run_once(
     };
 
     let mut events = AgentEventEmitter::for_run(host.clone(), window_label, &session_id);
-    // A background turn must never hide a pre-existing user conversation.
-    events.background = request.hide_from_chat_history && request.session_id.is_none();
+    // Resumed translation batches must not change the chat's model either.
+    events.background = request.hide_from_chat_history;
     // `starting` lands before the accepted ids return, so the webview can paint
     // a loading state for the placeholder line at t=0 (before any stream event).
     events.emit(AgentWindowEvent::Status(AgentStatusEvent::starting(
