@@ -178,7 +178,10 @@ export function openWritingOutlineSource(
 			swapWritingSource(candidate, path, candidate.writingRoot);
 			return true;
 		}
-		if (candidate.mode === "text" && /\.tex$/i.test(candidate.path)) {
+		if (
+			candidate.mode === "text" &&
+			/\.(?:tex|bib|sty|cls|bst)$/i.test(candidate.path)
+		) {
 			swapWritingSource(candidate, path, undefined);
 			return true;
 		}

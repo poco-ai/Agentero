@@ -45,6 +45,7 @@ import { getKatexHtml } from "@/lib/math/katex-cache";
 import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { trackTexProject } from "@/lib/tex/auto-build";
 import { ensureTexBuildEvents } from "@/lib/tex/build-state";
+import { texSettingsStore } from "@/lib/tex/config";
 import {
 	activeOutlineSectionId,
 	buildOutlineTree,
@@ -56,6 +57,10 @@ import {
 	type TexOutlineSnapshot,
 	texOutlineStore,
 } from "@/lib/tex/outline-bridge";
+import {
+	loadTexProjectIndex,
+	subscribeTexProjectChanges,
+} from "@/lib/tex/project-index";
 import { normalizePathKey } from "@/lib/vault/path";
 import { normalizeTabPath } from "@/lib/workspace/tabs";
 import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
@@ -214,7 +219,90 @@ export function WritingOutline({
 			(outline == null && isInsideDir(texPath, lastFullRef.current.rootDirKey)))
 			? lastFullRef.current.snapshot
 			: null;
-	const shown = outline ?? cached;
+
+	// Non-TeX files (e.g. `.bib`, `.sty`, assets) and files in project
+	// subfolders do not publish to `texOutlineStore`, so fetch the main
+	// project index directly whenever no live project snapshot is mounted.
+	const [loaded, setLoaded] = useState<{
+		targetKey: string;
+		rootKey: string;
+		rootDirKey: string;
+		snapshot: TexOutlineSnapshot;
+	} | null>(null);
+	const loadedRootDirRef = useRef("");
+	loadedRootDirRef.current = loaded?.rootDirKey ?? "";
+	const hasLiveProjectOutline = Boolean(outline?.rootPath);
+	useEffect(() => {
+		if (hasLiveProjectOutline) return;
+		let cancelled = false;
+		let generation = 0;
+		const dirKey = normalizePathKey(dirnameOf(texPath));
+		const load = () => {
+			const current = ++generation;
+			void loadTexProjectIndex(texPath)
+				.then((index) => {
+					if (cancelled || current !== generation) return;
+					const next: TexOutlineSnapshot = {
+						path: "",
+						items: index.outline,
+						cursorLine: 0,
+						rootPath: index.rootPath,
+					};
+					const rootKey = normalizePathKey(index.rootPath);
+					const rootDirKey = normalizePathKey(dirnameOf(index.rootPath));
+					loadedRootDirRef.current = rootDirKey;
+					lastFullRef.current = { rootKey, rootDirKey, snapshot: next };
+					setLoaded({
+						targetKey: texPathKey,
+						rootKey,
+						rootDirKey,
+						snapshot: next,
+					});
+				})
+				.catch(() => {
+					// Keep the panel empty cleanly when no desktop host / root exists.
+				});
+		};
+		load();
+		const unsubscribeFiles = subscribeTexProjectChanges((paths) => {
+			if (
+				paths.some(
+					(changed) =>
+						isInsideDir(changed, dirKey) ||
+						(loadedRootDirRef.current !== "" &&
+							isInsideDir(changed, loadedRootDirRef.current)),
+				)
+			) {
+				load();
+			}
+		});
+		const unsubscribeSettings = texSettingsStore.subscribe(
+			(state, previous) => {
+				if (
+					state.roots === previous.roots &&
+					state.projects === previous.projects
+				)
+					return;
+				load();
+			},
+		);
+		return () => {
+			cancelled = true;
+			unsubscribeFiles();
+			unsubscribeSettings();
+		};
+	}, [hasLiveProjectOutline, texPath, texPathKey]);
+
+	const matchingLoaded =
+		loaded != null &&
+		(loaded.targetKey === texPathKey ||
+			loaded.rootKey === texPathKey ||
+			isInsideDir(texPath, loaded.rootDirKey))
+			? loaded.snapshot
+			: null;
+	const shown = outline?.rootPath
+		? outline
+		: (cached ?? matchingLoaded ?? outline);
 	const rootPath = shown?.rootPath ?? outline?.rootPath ?? texPath;
 	const rootKey = normalizePathKey(rootPath);
 	const rootDir = dirnameOf(rootPath);
