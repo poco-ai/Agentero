@@ -172,7 +172,7 @@ export function SidebarBrowserPanel({
 
 	const title = page?.title || (current ? new URL(current).hostname : "");
 	useEffect(() => {
-		if (destination && title) updateSidebarBrowser(api.id, destination, title);
+		updateSidebarBrowser(api.id, destination, title);
 	}, [api.id, destination, title]);
 
 	const send = (command: SidebarBrowserCommand) => {
