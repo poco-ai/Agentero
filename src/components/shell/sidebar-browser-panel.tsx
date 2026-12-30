@@ -22,6 +22,7 @@ import {
 import { useUiStore } from "@/hooks/use-app-stores";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
+import { openReviewRedirect } from "@/lib/paper/external-links";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
@@ -61,7 +62,9 @@ export function SidebarBrowserPanel({
 }: IDockviewPanelProps<SidebarPanelParams>) {
 	const { t } = useTranslation("app");
 	const savedUrl = params.target.kind === "browser" ? params.target.url : null;
-	const [url, setUrl] = useState(savedUrl ?? "");
+	const [url, setUrl] = useState(() =>
+		savedUrl ? (openReviewRedirect(savedUrl) ?? savedUrl) : "",
+	);
 	const [draft, setDraft] = useState<string>();
 	const [visible, setVisible] = useState(api.isVisible);
 	const [page, setPage] = useState<SidebarBrowserState | null>(null);
@@ -113,10 +116,14 @@ export function SidebarBrowserPanel({
 	const applyPage = useCallback((state: SidebarBrowserState | null) => {
 		if (state) setPage((old) => (samePage(old, state) ? old : state));
 	}, []);
+	const current = page?.url || url;
+	// Keep the live address visible. Recreate dormant tabs at the last
+	// destination, including the original post behind an OpenReview gate.
+	const destination = openReviewRedirect(current) ?? current;
 	const supported = supportsSidebarBrowser();
 	const active = supported && visible && railOpen && Boolean(url) && !error;
-	const urlRef = useRef(url);
-	urlRef.current = url;
+	const urlRef = useRef(destination);
+	urlRef.current = destination;
 
 	useEffect(() => {
 		const subscription = api.onDidVisibilityChange(({ isVisible }) =>
@@ -163,11 +170,10 @@ export function SidebarBrowserPanel({
 		};
 	}, [active, api.id, applyPage, submit]);
 
-	const current = page?.url || url;
 	const title = page?.title || (current ? new URL(current).hostname : "");
 	useEffect(() => {
-		if (current && title) updateSidebarBrowser(api.id, current, title);
-	}, [api.id, current, title]);
+		if (destination && title) updateSidebarBrowser(api.id, destination, title);
+	}, [api.id, destination, title]);
 
 	const send = (command: SidebarBrowserCommand) => {
 		surfaceRef.current?.invalidatePreview();
@@ -291,7 +297,7 @@ export function SidebarBrowserPanel({
 					size="icon-xs"
 					aria-label={t("sidebarBrowser.external")}
 					disabled={!current}
-					onClick={() => openExternalUrl(current)}
+					onClick={() => openExternalUrl(destination)}
 				>
 					<ExternalLink aria-hidden />
 				</Button>

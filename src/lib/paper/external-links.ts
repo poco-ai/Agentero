@@ -70,6 +70,25 @@ export function openReviewDiscussionHref(value?: string | null): string | null {
 	return openReviewDestination(value)?.discussion ?? null;
 }
 
+/** Resolve only the forum links Agentero can generate. Never hand an
+ * arbitrary redirect from the address bar to the system browser. */
+export function openReviewRedirect(current: string): string | null {
+	const origin = "https://openreview.net";
+	if (
+		!current.startsWith(`${origin}/challenge?`) &&
+		!current.startsWith(`${origin}/login?`)
+	)
+		return null;
+	const redirects = new URL(current).searchParams.getAll("redirect");
+	if (redirects.length !== 1) return null;
+	const [target] = redirects;
+	if (!target.startsWith("/forum?") && !target.startsWith(`${origin}/forum?`))
+		return null;
+	const url = new URL(target, origin);
+	url.searchParams.sort();
+	return openReviewDiscussionHref(url.href) === url.href ? url.href : null;
+}
+
 export type PaperLinkTargets = {
 	/** Normalized arXiv id, when known. */
 	arxivId: string | null;

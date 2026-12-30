@@ -26,24 +26,6 @@ export function supportsSidebarBrowser(): boolean {
 	return isTauri() && !isMobileApp() && getPlatformOS() !== "other";
 }
 
-/** OpenReview redirects a forum to a verification page in the same tab.
- * Reuse that tab for its exact destination without interrupting verification. */
-export function matchesSidebarBrowserUrl(
-	current: string | null,
-	requested: string | null,
-): boolean {
-	if (!current || !requested) return false;
-	if (current === requested) return true;
-	const origin = "https://openreview.net";
-	if (
-		!current.startsWith(`${origin}/challenge?`) ||
-		!requested.startsWith(`${origin}/forum?id=`)
-	)
-		return false;
-	const redirect = new URL(current).searchParams.get("redirect");
-	return redirect === requested || redirect === requested.slice(origin.length);
-}
-
 export function sidebarBrowserUrl(
 	input: string,
 	allowBareFileName = false,
