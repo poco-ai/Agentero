@@ -811,6 +811,11 @@ impl RunOnceContext {
     /// forward rich updates (tool/plan/usage/config/commands) to the webview.
     pub(crate) fn relay_session_notification(&self, notification: &SessionNotification) {
         if let SessionUpdate::AvailableCommandsUpdate(upd) = &notification.update {
+            // A background workflow can share a remote working directory with Chat.
+            // Its commands must not replace the ones offered to the user there.
+            if self.app.background {
+                return;
+            }
             if let Some(pool) = self.warm_pool.as_ref() {
                 pool.record_available_commands(
                     self.command_scope.clone(),
