@@ -66,7 +66,21 @@ function boundsFor(element: HTMLElement) {
 	return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
-function toastOverlays(
+// These surfaces use portals, so they can cross the edge of the browser
+// even when their trigger belongs to the PDF, the library or the editor.
+const FLOATING_SURFACES = [
+	'[data-sonner-toast][data-visible="true"]',
+	'[data-slot="popover-content"]',
+	'[data-slot="select-content"]',
+	'[data-slot="hover-card-content"]',
+	'[data-slot="tooltip-content"]',
+	'[data-slot="selection-pill"]',
+	"[data-selection-menu]",
+	"[data-viewport-floating]",
+	"[data-radix-popper-content-wrapper] > [data-side]",
+].join(", ");
+
+function floatingOverlays(
 	page: NonNullable<ReturnType<typeof boundsFor>>,
 	schedule: () => void,
 ) {
@@ -92,7 +106,9 @@ function toastOverlays(
 		const card = node.matches('[data-styled="false"]')
 			? (node.querySelector("[data-title] > :first-child") ?? node)
 			: node;
-		const corner = getComputedStyle(card).borderTopLeftRadius;
+		const style = getComputedStyle(card);
+		if (style.visibility === "hidden" || style.display === "none") return;
+		const corner = style.borderTopLeftRadius;
 		const value = Number.parseFloat(corner) || 0;
 		const edge = Math.min(width, height);
 		const radius = Math.min(
@@ -101,15 +117,13 @@ function toastOverlays(
 		);
 		overlays.push({ bounds: { x, y, width, height }, radius });
 	};
-	for (const toast of document.querySelectorAll(
-		'[data-sonner-toast][data-visible="true"]',
-	)) {
-		// Sonner moves the stack with transforms, which ResizeObserver misses.
-		if (toast.getAnimations?.().some((a) => a.playState === "running")) {
+	for (const surface of document.querySelectorAll(FLOATING_SURFACES)) {
+		// Transforms during entry, exit or stacking don't trigger ResizeObserver.
+		if (surface.getAnimations?.().some((a) => a.playState === "running")) {
 			schedule();
 		}
-		add(toast);
-		const close = toast.querySelector("[data-close-button]");
+		add(surface);
+		const close = surface.querySelector("[data-close-button]");
 		if (close) add(close);
 	}
 	return overlays;
@@ -199,17 +213,17 @@ export function SidebarBrowserPanel({
 		let nativeVisible = false;
 		let previousBounds = "";
 		let previousOverlays = "";
-		let previewToasts = false;
+		let previewOverlays = false;
 		let frame = 0;
-		const hasToast = () => {
+		const hasOverlappingSurface = () => {
 			const page = boundsFor(element);
-			return page !== null && toastOverlays(page, schedule).length > 0;
+			return page !== null && floatingOverlays(page, schedule).length > 0;
 		};
 		const obscured = () =>
 			Boolean(annotationPreview.current) ||
 			modalOpenRef.current ||
 			Boolean(document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR)) ||
-			(previewToasts && hasToast());
+			(previewOverlays && hasOverlappingSurface());
 		const visibleBounds = () =>
 			document.visibilityState !== "hidden" &&
 			!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
@@ -227,8 +241,8 @@ export function SidebarBrowserPanel({
 			const bounds = visibleBounds();
 			const key = bounds ? JSON.stringify(bounds) : "hidden";
 			if (previousBounds === key) {
-				if (!bounds || previewToasts) return;
-				const overlays = toastOverlays(bounds, schedule);
+				if (!bounds || previewOverlays) return;
+				const overlays = floatingOverlays(bounds, schedule);
 				const mask = overlays.length ? JSON.stringify([bounds, overlays]) : "";
 				if (mask === previousOverlays) return;
 				pending = true;
@@ -238,7 +252,7 @@ export function SidebarBrowserPanel({
 					})
 					.catch(() => {
 						// Older hosts and surfaces without clipping still support a full-size preview.
-						previewToasts = true;
+						previewOverlays = true;
 					})
 					.finally(done);
 				return;
