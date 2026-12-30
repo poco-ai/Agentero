@@ -12,6 +12,8 @@ mod cookie_native;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod cookie_store;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+mod overlay;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod screenshot_native;
 
 #[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
@@ -28,6 +30,9 @@ pub enum SidebarBrowserCommand {
     Show {
         url: String,
         bounds: SidebarBrowserBounds,
+    },
+    SetOverlays {
+        overlays: Vec<SidebarBrowserBounds>,
     },
     Hide,
     Close,
@@ -138,6 +143,7 @@ trait BrowserSurface {
     fn go_back(&self) -> Result<(), String>;
     fn go_forward(&self) -> Result<(), String>;
     fn set_bounds(&self, rect: ValidatedBounds) -> Result<(), String>;
+    fn set_overlays(&self, overlays: &[ValidatedBounds]) -> Result<(), String>;
     fn set_visible(&self, visible: bool) -> Result<(), String>;
     fn snapshot(&self) -> SidebarBrowserState;
 }
@@ -298,6 +304,19 @@ impl<V: BrowserSurface> BrowserRegistry<V> {
                     return Ok(None);
                 };
                 match other {
+                    SidebarBrowserCommand::SetOverlays { overlays } => {
+                        if overlays.len() > 16 {
+                            return Err("Too many browser overlays".into());
+                        }
+                        if let Some(view) = entry.view.as_ref().filter(|_| entry.visible) {
+                            let rects = overlays
+                                .into_iter()
+                                .map(validate_bounds)
+                                .collect::<Result<Vec<_>, _>>()?;
+                            view.set_overlays(&rects)?;
+                        }
+                        None
+                    }
                     SidebarBrowserCommand::Hide => {
                         if entry.visible {
                             entry.hide(now)?;
@@ -592,6 +611,9 @@ mod native {
 
     struct BrowserView {
         webview: Rc<WebView>,
+        #[cfg(target_os = "macos")]
+        overlay_host: overlay::Host,
+        clipped: Cell<bool>,
         status: Arc<Mutex<PageStatus>>,
         visible: Cell<bool>,
         bounds: Cell<ValidatedBounds>,
@@ -662,11 +684,23 @@ mod native {
             Ok(())
         }
 
+        fn set_overlays(&self, overlays: &[ValidatedBounds]) -> Result<(), String> {
+            #[cfg(target_os = "macos")]
+            self.overlay_host.set(&self.webview, overlays)?;
+            #[cfg(not(target_os = "macos"))]
+            overlay::set(&self.webview, self.bounds.get(), overlays)?;
+            self.clipped.set(!overlays.is_empty());
+            Ok(())
+        }
+
         fn set_visible(&self, visible: bool) -> Result<(), String> {
             if self.visible.get() == visible {
                 return Ok(());
             }
             if !visible {
+                if self.clipped.get() {
+                    self.set_overlays(&[])?;
+                }
                 cancel_selection(&self.selection, None);
                 let _ = self
                     .webview
@@ -926,6 +960,9 @@ mod native {
         #[cfg(not(target_os = "windows"))]
         let webview = platform::build_webview(window, builder)?;
         Ok(BrowserView {
+            #[cfg(target_os = "macos")]
+            overlay_host: overlay::Host::new(&webview)?,
+            clipped: Cell::new(false),
             webview: Rc::new(webview),
             status,
             visible: Cell::new(false),
@@ -1604,6 +1641,10 @@ mod tests {
 
         fn set_bounds(&self, rect: ValidatedBounds) -> Result<(), String> {
             self.state.borrow_mut().bounds = Some(rect);
+            Ok(())
+        }
+
+        fn set_overlays(&self, _overlays: &[ValidatedBounds]) -> Result<(), String> {
             Ok(())
         }
 
