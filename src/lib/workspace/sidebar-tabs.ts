@@ -22,7 +22,7 @@ import {
 	setBottomAgentView,
 } from "@/lib/layout";
 import { isPaperNoteDocPath } from "@/lib/paper/children";
-import { openReviewRedirect } from "@/lib/paper/external-links";
+import { openReviewBrowserUrl } from "@/lib/paper/external-links";
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
@@ -191,8 +191,11 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 	if (left.kind === "browser" || right.kind === "browser") {
 		if (left.kind !== "browser" || right.kind !== "browser") return false;
 		if (!left.url || !right.url) return false;
-		// Restored layouts can still contain the verification or login URL.
-		return left.url === right.url || openReviewRedirect(left.url) === right.url;
+		return (
+			left.url === right.url ||
+			openReviewBrowserUrl(left.url, "match") ===
+				openReviewBrowserUrl(right.url)
+		);
 	}
 	if (left.kind === "files" || right.kind === "files") {
 		return left.kind === "files" && right.kind === "files";

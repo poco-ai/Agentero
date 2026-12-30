@@ -22,7 +22,7 @@ import {
 import { useUiStore } from "@/hooks/use-app-stores";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
 import { errorText } from "@/lib/core/error";
-import { openReviewRedirect } from "@/lib/paper/external-links";
+import { openReviewBrowserUrl } from "@/lib/paper/external-links";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
@@ -62,9 +62,7 @@ export function SidebarBrowserPanel({
 }: IDockviewPanelProps<SidebarPanelParams>) {
 	const { t } = useTranslation("app");
 	const savedUrl = params.target.kind === "browser" ? params.target.url : null;
-	const [url, setUrl] = useState(() =>
-		savedUrl ? (openReviewRedirect(savedUrl) ?? savedUrl) : "",
-	);
+	const [url, setUrl] = useState(() => openReviewBrowserUrl(savedUrl ?? ""));
 	const [draft, setDraft] = useState<string>();
 	const [visible, setVisible] = useState(api.isVisible);
 	const [page, setPage] = useState<SidebarBrowserState | null>(null);
@@ -121,7 +119,7 @@ export function SidebarBrowserPanel({
 	const current = page?.url ?? url;
 	// Keep the live address visible. Recreate dormant tabs at the last
 	// destination, including the original post behind an OpenReview gate.
-	const destination = openReviewRedirect(current) ?? current;
+	const destination = openReviewBrowserUrl(current);
 	const supported = supportsSidebarBrowser();
 	const active = supported && visible && railOpen && Boolean(url) && !error;
 	const urlRef = useRef(url);
