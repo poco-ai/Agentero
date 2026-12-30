@@ -298,6 +298,7 @@ export function SidebarBrowserPanel({
 			</form>
 			<div
 				ref={content}
+				data-sidebar-browser-content=""
 				className="relative min-h-0 flex-1 overflow-hidden"
 				aria-busy={page?.loading}
 			>

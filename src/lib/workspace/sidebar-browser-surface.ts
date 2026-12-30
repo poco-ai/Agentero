@@ -86,6 +86,8 @@ export function attachBrowserSurface(
 	let mask = "";
 	let previewOnly = false;
 	let previewVersion = 0;
+	let focused = false;
+	let interaction = 0;
 	const floating = trackFloatingSurfaces(schedule);
 
 	function layout() {
@@ -106,6 +108,7 @@ export function attachBrowserSurface(
 
 	async function hide() {
 		await host.submit({ kind: "hide" });
+		focused = false;
 		shown = "";
 		mask = "";
 	}
@@ -144,6 +147,7 @@ export function attachBrowserSurface(
 			});
 			if (disposed) return;
 			shown = key;
+			focused = state?.focused ?? false;
 			host.page(state);
 			if (!host.annotating()) host.backdrop(null);
 		}
@@ -224,20 +228,56 @@ export function attachBrowserSurface(
 	window.addEventListener("resize", schedule);
 	document.addEventListener("visibilitychange", schedule);
 	schedule();
+	// The native child is a sibling of the workspace webview. A real focus
+	// transfer into it never reaches Radix's document-level outside handler.
+	// Mirror only that transition on its host, without focusing the DOM
+	// (which would steal input from the page) or forwarding page clicks.
+	function parentInteraction() {
+		focused = false;
+		interaction++;
+	}
+	function childFocus() {
+		if (blocked() || host.modalOpen() || host.annotating()) return;
+		const active = document.activeElement;
+		if (
+			active instanceof HTMLElement &&
+			active.closest('[data-slot="popover-content"]')
+		)
+			active.blur();
+		element.dispatchEvent(
+			new FocusEvent("focusin", { bubbles: true, relatedTarget: active }),
+		);
+	}
 	let reading = false;
-	const poll = window.setInterval(() => {
+	function read() {
 		if (reading || pending || !shown) return;
+		const before = interaction;
 		reading = true;
 		void host
 			.submit({ kind: "read" })
 			.then((state) => {
-				if (!disposed && shown && !pending && state) host.page(state);
+				if (disposed || !shown || pending || !state) return;
+				host.page(state);
+				if (interaction === before) {
+					if (state.focused && !focused) childFocus();
+					focused = state.focused;
+				}
+				// A cookie reset can rebuild the native view without moving its
+				// DOM host. Reinstall any masks lost with the old view.
+				if (mask && state.clipped === false) {
+					mask = "";
+					schedule();
+				}
 			})
 			.catch(() => undefined)
 			.finally(() => {
 				reading = false;
 			});
-	}, 400);
+	}
+	window.addEventListener("focus", parentInteraction);
+	document.addEventListener("pointerdown", parentInteraction, true);
+	window.addEventListener("blur", read);
+	const poll = window.setInterval(read, 400);
 	return {
 		schedule,
 		invalidatePreview() {
@@ -254,6 +294,9 @@ export function attachBrowserSurface(
 			disposed = true;
 			cancelAnimationFrame(frame);
 			window.clearInterval(poll);
+			window.removeEventListener("focus", parentInteraction);
+			document.removeEventListener("pointerdown", parentInteraction, true);
+			window.removeEventListener("blur", read);
 			floating.disconnect();
 			resize.disconnect();
 			lock.disconnect();

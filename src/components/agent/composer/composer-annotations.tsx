@@ -213,17 +213,26 @@ export function QuotationHoverCard({
 			if (event.target instanceof Node && card.contains(event.target)) return;
 			onHoverRelease();
 		};
-		const onMouseDown = (event: MouseEvent) => {
+		const onMouseDown = (event: Event) => {
 			const card = cardRef.current;
 			if (!card || selectingQuoteRef.current || keepOpenRef.current) return;
 			if (event.target instanceof Node && card.contains(event.target)) return;
 			onHoverRelease();
 		};
+		const onFocus = (event: FocusEvent) => {
+			if (
+				event.target instanceof Element &&
+				event.target.hasAttribute("data-sidebar-browser-content")
+			)
+				onMouseDown(event);
+		};
 		window.addEventListener("mouseup", onMouseUp);
 		window.addEventListener("mousedown", onMouseDown);
+		window.addEventListener("focusin", onFocus);
 		return () => {
 			window.removeEventListener("mouseup", onMouseUp);
 			window.removeEventListener("mousedown", onMouseDown);
+			window.removeEventListener("focusin", onFocus);
 		};
 	}, [onHoverRelease]);
 
