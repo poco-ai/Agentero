@@ -72,6 +72,35 @@ export function trackFloatingSurfaces(schedule: () => void) {
 	return { measure, disconnect };
 }
 
+// getBoundingClientRect ignores clip-path. PDF selection cards reveal from
+// a corner and PageClip also crops them to the reading viewport. Limit this
+// to the simple CSS inset lengths used by those two components.
+function visibleRect(node: Element, style: CSSStyleDeclaration) {
+	const box = node.getBoundingClientRect();
+	let { left, top, right, bottom } = box;
+	function clip(path: string, rect: DOMRect) {
+		if (!path?.startsWith("inset(")) return;
+		const values = path.slice(6, -1).trim().split(/\s+/);
+		if (
+			values.length > 4 ||
+			!values.every((v) => /^(?:\d*\.)?\d+(?:px|%)?$/.test(v))
+		)
+			return;
+		const [t, r = t, b = t, l = r] = values;
+		const px = (v: string, size: number) =>
+			Number.parseFloat(v) * (v.endsWith("%") ? size / 100 : 1);
+		left = Math.max(left, rect.left + px(l, rect.width));
+		top = Math.max(top, rect.top + px(t, rect.height));
+		right = Math.min(right, rect.right - px(r, rect.width));
+		bottom = Math.min(bottom, rect.bottom - px(b, rect.height));
+	}
+	clip(style.clipPath, box);
+	const parent = node.parentElement;
+	if (parent?.style.clipPath)
+		clip(parent.style.clipPath, parent.getBoundingClientRect());
+	return { left, top, right, bottom };
+}
+
 function floatingOverlays(
 	page: NonNullable<ReturnType<typeof browserBounds>>,
 	surfaces: Element[],
@@ -79,10 +108,11 @@ function floatingOverlays(
 ) {
 	const overlays: SidebarBrowserOverlay[] = [];
 	const add = (node: Element) => {
-		const rect = node.getBoundingClientRect();
+		const nodeStyle = getComputedStyle(node);
+		const rect = visibleRect(node, nodeStyle);
 		if (
-			!rect.width ||
-			!rect.height ||
+			rect.left >= rect.right ||
+			rect.top >= rect.bottom ||
 			rect.bottom <= page.y ||
 			rect.right <= page.x ||
 			rect.top >= page.y + page.height ||
@@ -99,7 +129,7 @@ function floatingOverlays(
 		const card = node.matches('[data-styled="false"]')
 			? (node.querySelector("[data-title] > :first-child") ?? node)
 			: node;
-		const style = getComputedStyle(card);
+		const style = card === node ? nodeStyle : getComputedStyle(card);
 		if (
 			style.visibility === "hidden" ||
 			style.display === "none" ||
