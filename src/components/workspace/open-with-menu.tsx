@@ -4,6 +4,7 @@ import {
 	FileCode2,
 	FileText,
 	FolderOpen,
+	PanelRightOpen,
 	SquareTerminal,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -38,10 +39,12 @@ import {
 	openPaperFolderWith,
 	probeOpenWithApps,
 } from "@/lib/system/open-with";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import {
 	openFilePathInTerminal,
 	revealFilePath,
 } from "@/lib/workspace/file-path-actions";
+import { openOrActivateSidebarTarget } from "@/lib/workspace/sidebar-tabs";
 
 type OpenWithMenuProps = {
 	/** Paper body path; the Host opens its containing folder. */
@@ -231,6 +234,18 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		<OpenReviewIcon className="size-4 shrink-0" />,
 		targets.openreviewUrl,
 	);
+	// The external link may be a PDF or a manually entered URL. Only open
+	// canonical forum URLs in the rail so repeated visits reuse the same tab.
+	const forumUrl = openReviewSourceHref(targets.openreviewUrl ?? htmlUrl);
+	if (forumUrl && supportsSidebarBrowser()) {
+		links.push({
+			id: "openreview-sidebar",
+			label: t("pathBar.openReviewsInSidebar"),
+			icon: <PanelRightOpen className="size-4" aria-hidden />,
+			onSelect: () =>
+				void openOrActivateSidebarTarget({ kind: "browser", url: forumUrl }),
+		});
+	}
 
 	return (
 		<div className="flex h-7 shrink-0 items-stretch overflow-hidden rounded-md bg-background/70 ring-1 ring-foreground/10">

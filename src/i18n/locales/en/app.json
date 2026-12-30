@@ -219,6 +219,7 @@
 	"pathBar": {
 		"openFolder": "Open folder",
 		"openWith": "Open with",
+		"openReviewsInSidebar": "Reviews in sidebar",
 		"openLinks": "Open links"
 	},
 	"commandPalette": {

@@ -219,6 +219,7 @@
 	"pathBar": {
 		"openFolder": "打开文件夹",
 		"openWith": "打开方式",
+		"openReviewsInSidebar": "在侧栏查看评审",
 		"openLinks": "打开链接"
 	},
 	"commandPalette": {
