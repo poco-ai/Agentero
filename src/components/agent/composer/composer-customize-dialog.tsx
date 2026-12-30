@@ -1143,7 +1143,7 @@ export function ComposerCustomizeDialog({
 												data-composer-trigger-button="true"
 												onMouseDown={(event) => event.preventDefault()}
 												onClick={() => insertTriggerChar("/")}
-												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+												className="apple-press inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground"
 											>
 												<SquareTerminal className="size-3" />
 												<span className="font-mono">/</span>
@@ -1156,7 +1156,7 @@ export function ComposerCustomizeDialog({
 												data-composer-trigger-button="true"
 												onMouseDown={(event) => event.preventDefault()}
 												onClick={() => insertTriggerChar("$")}
-												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+												className="apple-press inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground"
 											>
 												<Sparkles className="size-3" />
 												<span className="font-mono">$</span>
@@ -1169,7 +1169,7 @@ export function ComposerCustomizeDialog({
 												data-composer-trigger-button="true"
 												onMouseDown={(event) => event.preventDefault()}
 												onClick={() => insertTriggerChar("@")}
-												className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+												className="apple-press inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground"
 											>
 												<AtSign className="size-3" />
 												<span>{t("composer.customize.triggerMention")}</span>
@@ -1625,6 +1625,28 @@ export function ComposerCustomizeDialog({
 																							},
 																						)}
 																					</div>
+																					{isBuiltinQuickAction(action) &&
+																					action.icon ? (
+																						<button
+																							type="button"
+																							onClick={() => {
+																								updateBuiltinQuickAction(
+																									action.builtinId,
+																									{ icon: null },
+																								);
+																								setIconPickerActionId(null);
+																							}}
+																							className="apple-press mt-1.5 flex w-full items-center justify-center gap-1 rounded-md border-t border-(--hairline) px-2 pt-1.5 pb-0.5 text-caption text-muted-foreground hover:text-foreground"
+																						>
+																							<RotateCcw
+																								className="size-3"
+																								aria-hidden
+																							/>
+																							{t(
+																								"composer.customize.resetIcon",
+																							)}
+																						</button>
+																					) : null}
 																				</PopoverContent>
 																			</Popover>
 																		);
@@ -1720,7 +1742,7 @@ export function ComposerCustomizeDialog({
 													</span>
 													<ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
 												</summary>
-												<div className="mt-1 space-y-2.5 rounded-lg border border-(--hairline) bg-background/40 p-2.5 dark:bg-background/30">
+												<div className="mt-1 space-y-2.5 rounded-lg border border-(--hairline) bg-background/40 p-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none dark:bg-background/30">
 													{availableBuiltinQuickActions.length > 0 ? (
 														<div className="space-y-1">
 															<p className="px-1 text-caption text-muted-foreground">

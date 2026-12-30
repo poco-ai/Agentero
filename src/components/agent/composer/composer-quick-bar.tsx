@@ -266,6 +266,7 @@ export function ComposerQuickBar({
 									type="button"
 									size="xs"
 									variant="outline"
+									title={label}
 									disabled={disabled || picking}
 									onClick={() => {
 										if (!isBuiltin) onRunQuickAction(action);

@@ -241,6 +241,7 @@
 			"quickBarToolsLabel": "输入框工具（来自 + 菜单）",
 			"quickBarAvailableEmpty": "所有可选项目都已在快捷栏中。",
 			"changeIcon": "切换图标",
+			"resetIcon": "恢复默认图标",
 			"editAction": "编辑快捷操作",
 			"newAction": "新建快捷操作",
 			"emptyQuickActions": "还没有快捷操作。可添加快捷模板，或固定 + 菜单项。",
