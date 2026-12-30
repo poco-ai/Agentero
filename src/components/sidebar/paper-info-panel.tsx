@@ -151,14 +151,19 @@ function LinkChip({
 	href,
 	label,
 	icon,
-	onClick,
+	onOpenInSidebar,
 }: {
 	href: string;
 	label: string;
 	icon: ReactNode;
-	onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+	onOpenInSidebar?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
-	const Destination = onClick ? PanelRightOpen : ExternalLink;
+	const { t } = useTranslation("sidebar");
+	const Destination = onOpenInSidebar ? PanelRightOpen : ExternalLink;
+	const hint = t(
+		onOpenInSidebar ? "paperInfo.openInSidebar" : "paperInfo.openInBrowser",
+		{ label },
+	);
 	return (
 		<Button
 			asChild
@@ -168,11 +173,11 @@ function LinkChip({
 		>
 			<a
 				href={href}
-				onClick={onClick}
+				onClick={onOpenInSidebar}
 				target="_blank"
 				rel="noreferrer"
 				aria-label={label}
-				title={label}
+				title={hint}
 			>
 				{icon}
 				<span className="truncate">{label}</span>
@@ -860,7 +865,7 @@ export function PaperInfoPanel({
 								{openreviewUrl ? (
 									<LinkChip
 										href={openreviewUrl}
-										onClick={
+										onOpenInSidebar={
 											forumUrl && supportsSidebarBrowser()
 												? openReviewInSidebar
 												: undefined

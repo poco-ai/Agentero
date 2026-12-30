@@ -799,6 +799,8 @@
 		"modelscopeInterpretation": "ModelScope explainer",
 		"codeRepo": "GitHub",
 		"huggingface": "Hugging Face",
+		"openInBrowser": "View {{label}} in your browser",
+		"openInSidebar": "View {{label}} in the right sidebar",
 
 		"openreview": "OpenReview",
 		"reviews": {
