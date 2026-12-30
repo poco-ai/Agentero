@@ -14,7 +14,6 @@ pub struct SteerRequest {
 struct ActiveRun {
     cancel: watch::Sender<bool>,
     steer: Option<mpsc::Sender<SteerRequest>>,
-    hide_from_history: bool,
 }
 
 /// In-memory controls for active one-shot ACP sessions.
@@ -36,14 +35,6 @@ impl AgentRunController {
     }
 
     pub fn register(&self, session_id: &str) -> Result<watch::Receiver<bool>, AppError> {
-        self.register_with_history(session_id, false)
-    }
-
-    pub(crate) fn register_with_history(
-        &self,
-        session_id: &str,
-        hide_from_history: bool,
-    ) -> Result<watch::Receiver<bool>, AppError> {
         let (sender, receiver) = watch::channel(false);
         let mut runs = self
             .runs
@@ -57,18 +48,9 @@ impl AgentRunController {
             ActiveRun {
                 cancel: sender,
                 steer: None,
-                hide_from_history,
             },
         );
         Ok(receiver)
-    }
-
-    pub(crate) fn hides_from_history(&self, session_id: &str) -> bool {
-        self.runs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(session_id)
-            .is_some_and(|run| run.hide_from_history)
     }
 
     pub fn cancel(&self, session_id: &str) -> Result<(), AppError> {

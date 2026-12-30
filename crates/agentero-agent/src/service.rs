@@ -207,9 +207,7 @@ pub async fn accept_run_once(
         agent_id: desc.id.clone(),
     };
 
-    // A background turn must never hide a pre-existing user conversation.
-    let hidden = request.hide_from_chat_history && request.session_id.is_none();
-    let cancellation = match runs.register_with_history(&session_id, hidden) {
+    let cancellation = match runs.register(&session_id) {
         Ok(cancellation) => cancellation,
         Err(error) => {
             op.finish_err(&error);
@@ -217,7 +215,9 @@ pub async fn accept_run_once(
         }
     };
 
-    let events = AgentEventEmitter::for_run(host.clone(), window_label, &session_id);
+    let mut events = AgentEventEmitter::for_run(host.clone(), window_label, &session_id);
+    // A background turn must never hide a pre-existing user conversation.
+    events.background = request.hide_from_chat_history && request.session_id.is_none();
     // `starting` lands before the accepted ids return, so the webview can paint
     // a loading state for the placeholder line at t=0 (before any stream event).
     events.emit(AgentWindowEvent::Status(AgentStatusEvent::starting(

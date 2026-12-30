@@ -56,6 +56,7 @@ pub fn rebind_agent_event_window(from: &str, to: &str, session_ids: &[String]) -
 pub struct AgentEventEmitter {
     host: Arc<dyn AgentHost>,
     window_label: Arc<RwLock<String>>,
+    pub(crate) background: bool,
 }
 
 impl AgentEventEmitter {
@@ -63,6 +64,7 @@ impl AgentEventEmitter {
         Self {
             host,
             window_label: Arc::new(RwLock::new(window_label.into())),
+            background: false,
         }
     }
 
@@ -74,6 +76,7 @@ impl AgentEventEmitter {
         Self {
             host,
             window_label: run_window(session_id, window_label),
+            background: false,
         }
     }
 
@@ -90,6 +93,19 @@ impl AgentEventEmitter {
     }
 
     pub fn emit(&self, event: AgentWindowEvent) {
+        // These update the window's composer by agent id, not by session.
+        // A background session can have a different model or command set.
+        if self.background
+            && matches!(
+                event,
+                AgentWindowEvent::Models(_)
+                    | AgentWindowEvent::Effort(_)
+                    | AgentWindowEvent::FastMode(_)
+                    | AgentWindowEvent::Commands(_)
+            )
+        {
+            return;
+        }
         if event.is_terminal() {
             retire_run_window(&self.window_label);
         }
