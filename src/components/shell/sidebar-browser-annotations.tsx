@@ -343,7 +343,7 @@ function BrowserAnnotationEditor({
 			<div
 				ref={editor}
 				data-annotation-ui
-				className="absolute rounded-lg border bg-popover p-2 text-popover-foreground shadow-overlay"
+				className="origin-top absolute rounded-lg border bg-popover p-2 text-popover-foreground shadow-overlay motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:slide-in-from-top-1 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none"
 				style={{
 					width,
 					left: Math.max(8, Math.min(rect.x, size.width - width - 8)),

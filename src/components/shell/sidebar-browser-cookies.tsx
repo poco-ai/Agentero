@@ -342,7 +342,7 @@ export function SidebarBrowserCookies({
 								<HoverCardTrigger asChild>
 									<button
 										type="button"
-										className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+										className="apple-press inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 										aria-label={t("settings:general.browser.importHelp")}
 									>
 										<CircleQuestionMark className="size-3.5" aria-hidden />

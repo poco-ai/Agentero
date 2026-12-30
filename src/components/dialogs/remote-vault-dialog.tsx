@@ -175,7 +175,7 @@ export function RemoteVaultDialog({
 								<div
 									id="remote-host-suggestions"
 									role="listbox"
-									className="apple-glass-popover absolute top-full right-0 left-0 z-(--z-popover) mt-1 max-h-56 overflow-y-auto rounded-(--radius-menu) p-1"
+									className="apple-glass-popover origin-top absolute top-full right-0 left-0 z-(--z-popover) mt-1 max-h-56 overflow-y-auto rounded-(--radius-menu) p-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none"
 								>
 									{filtered.map((h, i) => (
 										<button

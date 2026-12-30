@@ -187,8 +187,10 @@ export function TextEditorLintFooter({
 				{diagnostics.length ? (
 					<div
 						className={cn(
-							"pointer-events-none invisible absolute left-0 z-20 max-h-72 w-[28rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border bg-popover p-1.5 text-foreground opacity-0 shadow-overlay ring-1 ring-foreground/10 group-hover/lint:pointer-events-auto group-hover/lint:visible group-hover/lint:opacity-100 group-focus-within/lint:pointer-events-auto group-focus-within/lint:visible group-focus-within/lint:opacity-100",
-							chrome === "inline" ? "top-full mt-1" : "bottom-full",
+							"pointer-events-none invisible absolute left-0 z-20 max-h-72 w-[28rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border bg-popover p-1.5 text-foreground opacity-0 shadow-overlay ring-1 ring-foreground/10 transition-[opacity,transform,visibility] duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:transition-none group-hover/lint:pointer-events-auto group-hover/lint:visible group-hover/lint:translate-y-0 group-hover/lint:opacity-100 group-focus-within/lint:pointer-events-auto group-focus-within/lint:visible group-focus-within/lint:translate-y-0 group-focus-within/lint:opacity-100",
+							chrome === "inline"
+								? "top-full mt-1 -translate-y-1"
+								: "bottom-full translate-y-1",
 						)}
 					>
 						{diagnostics.map((diagnostic) => {

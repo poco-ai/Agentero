@@ -208,7 +208,7 @@ function AnnotatedVisualCard({
 		// biome-ignore lint/a11y/noStaticElementInteractions: pointer bridge so the card stays open between the reference and its actions
 		<div
 			data-annotation-ui
-			className="fixed z-50 max-h-[min(24rem,calc(100vh-2rem))] overflow-y-auto rounded-lg bg-popover p-1.5 text-sm text-popover-foreground shadow-overlay ring-1 ring-foreground/10"
+			className="fixed z-50 max-h-[min(24rem,calc(100vh-2rem))] overflow-y-auto rounded-lg bg-popover p-1.5 text-sm text-popover-foreground shadow-overlay ring-1 ring-foreground/10 motion-safe:animate-in motion-safe:fade-in-0 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none"
 			style={{
 				left: position.left,
 				top: position.top,
@@ -391,7 +391,7 @@ export function ImageReferenceCard({
 		// biome-ignore lint/a11y/noStaticElementInteractions: pointer bridge so the preview stays open between the chip and its actions
 		<div
 			data-annotation-ui
-			className="fixed z-50 max-h-[min(24rem,calc(100vh-2rem))] overflow-y-auto rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-overlay ring-1 ring-foreground/10"
+			className="fixed z-50 max-h-[min(24rem,calc(100vh-2rem))] overflow-y-auto rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-overlay ring-1 ring-foreground/10 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none"
 			style={{
 				left: position.left,
 				top: position.top,

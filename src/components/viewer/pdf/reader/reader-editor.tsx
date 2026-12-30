@@ -43,7 +43,7 @@ export function ReaderEditor({
 		<form
 			data-selection-ui=""
 			aria-label={t("selection.highlightMenuLabel")}
-			className="absolute right-4 bottom-14 z-50 flex w-80 max-w-[calc(100%-2rem)] flex-col gap-2 rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl"
+			className="absolute right-4 bottom-14 z-50 flex w-80 max-w-[calc(100%-2rem)] origin-bottom-right flex-col gap-2 rounded-xl border bg-popover p-3 text-popover-foreground shadow-xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:slide-in-from-bottom-2 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none"
 			onSubmit={(e) => {
 				e.preventDefault();
 				save();

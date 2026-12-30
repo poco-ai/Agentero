@@ -84,7 +84,7 @@ export function UpdateIndicator() {
 						type="button"
 						aria-label={busy ? tooltip : t("about.update.downloadInstall")}
 						className={cn(
-							"inline-flex h-5 items-center gap-1 rounded-4xl border px-2 text-xs font-medium whitespace-nowrap transition-colors",
+							"apple-press inline-flex h-5 items-center gap-1 rounded-4xl border px-2 text-xs font-medium whitespace-nowrap",
 							"[&_svg]:pointer-events-none [&_svg]:size-3",
 							busy
 								? "border-(--hairline) bg-muted/50 text-muted-foreground"

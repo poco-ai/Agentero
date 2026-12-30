@@ -314,7 +314,7 @@ export function QuickOpen() {
 					label={panelTitle}
 					className="contents"
 				>
-					<div className="flex h-6 w-full items-center gap-1.5 rounded-md border border-ring/50 bg-background px-1.5 text-foreground ring-1 ring-ring/20 transition-colors duration-(--motion-duration-micro) focus-within:border-ring/70">
+					<div className="flex h-6 w-full items-center gap-1.5 rounded-md border border-ring/50 bg-background px-1.5 text-foreground ring-1 ring-ring/20 transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-within:border-ring/70">
 						<Search className="size-3 shrink-0 text-muted-foreground" />
 						<CommandPrimitive.Input
 							ref={inputRef}
@@ -329,7 +329,7 @@ export function QuickOpen() {
 					</div>
 					{/* Results layer: anchored to the field, no scrim or dialog. */}
 					<div className="absolute top-full left-1/2 z-(--z-popover) w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 pt-1.5">
-						<div className="apple-glass-popover animate-in fade-in-0 overflow-hidden rounded-(--radius-menu) p-1 text-popover-foreground duration-(--motion-duration-micro)">
+						<div className="apple-glass-popover origin-top overflow-hidden rounded-(--radius-menu) p-1 text-popover-foreground motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none">
 							<CommandList className="max-h-[min(24rem,60vh)]">
 								{effectiveMode === "commands" ? (
 									hasCmdResults ? (
@@ -480,7 +480,7 @@ export function QuickOpen() {
 					type="button"
 					onClick={() => openPalette("go")}
 					aria-label={t("commandPalette.title")}
-					className="apple-press group flex h-6 w-full items-center gap-1.5 rounded-md border border-transparent bg-muted/40 px-1.5 text-muted-foreground text-xs transition-colors duration-(--motion-duration-micro) hover:bg-muted/70 hover:text-foreground focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none"
+					className="group flex h-6 w-full items-center gap-1.5 rounded-md border border-transparent bg-muted/40 px-1.5 text-muted-foreground text-xs transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/70 hover:text-foreground focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none"
 				>
 					<Search className="size-3 shrink-0 opacity-70" />
 					<span className="min-w-0 flex-1 truncate text-left">

@@ -972,7 +972,7 @@ function SidebarLauncher({
 					<CommandList
 						hidden={!search}
 						aria-busy={Boolean(fileSearch && !wikiHits)}
-						className="absolute inset-x-0 top-full mt-2 max-h-[min(13rem,32dvh)] rounded-xl border border-border/60 bg-popover p-1 shadow-md"
+						className="apple-glass-popover origin-top absolute inset-x-0 top-full mt-2 max-h-[min(13rem,32dvh)] rounded-xl border border-border/60 p-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 duration-(--motion-duration-fast) ease-(--motion-ease-out) motion-reduce:animate-none"
 					>
 						{webAddress ? (
 							<CommandItem
