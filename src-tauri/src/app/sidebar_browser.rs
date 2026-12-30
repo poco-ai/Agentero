@@ -441,23 +441,43 @@ pub async fn sidebar_browser_command(
 ) -> Result<Option<SidebarBrowserState>, crate::core::error::CommandError> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        let mut state = cookie_store::STATE.lock().await;
+        // Clipping touches no credential state and must keep following the
+        // portal even while another window imports cookies.
+        if matches!(command, SidebarBrowserCommand::SetOverlays { .. }) {
+            return apply_browser_native(&window, view_id, command)
+                .await
+                .map_err(Into::into);
+        }
+        let leaving = matches!(
+            command,
+            SidebarBrowserCommand::Hide | SidebarBrowserCommand::Close
+        );
+        let mut state = match cookie_store::STATE.try_lock() {
+            Ok(state) => state,
+            Err(_) => {
+                if leaving {
+                    // Take the native child off screen immediately. Replay the
+                    // requested operation under the lock because a concurrent
+                    // reset can recreate the view while we wait.
+                    apply_browser_native(&window, view_id.clone(), SidebarBrowserCommand::Hide)
+                        .await?;
+                }
+                cookie_store::STATE.lock().await
+            }
+        };
         if matches!(command, SidebarBrowserCommand::Show { .. }) {
             cookie_commands::desktop::ready(&window, &mut state).await?;
         }
-        if matches!(
-            command,
-            SidebarBrowserCommand::Read
-                | SidebarBrowserCommand::Hide
-                | SidebarBrowserCommand::Close
-        ) {
+        let sync = leaving || matches!(command, SidebarBrowserCommand::Read);
+        // The shared session anchor outlives a tab. Persist after hiding or
+        // closing it so a failed save cannot leave it on top of a dialog.
+        let result = apply_browser_native(&window, view_id, command).await?;
+        if sync {
             if let Some(store) = state.as_mut() {
                 cookie_commands::desktop::sync_if_ready(&window, store).await?;
             }
         }
-        apply_browser_native(&window, view_id, command)
-            .await
-            .map_err(Into::into)
+        Ok(result)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
