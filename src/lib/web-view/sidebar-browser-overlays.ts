@@ -20,7 +20,20 @@ const FLOATING_SURFACES = [
 	'[data-slot="selection-pill"]',
 	"[data-selection-menu]",
 	"[data-viewport-floating]",
+	"[data-floating-surface]",
 	"[data-radix-popper-content-wrapper] > [data-side]",
+].join(", ");
+
+// PDF preview/selection cards, highlight tools and Agent references are
+// portaled independently of Radix. Only the viewport-positioned roots may
+// cross into the browser. Inline toolbars and graph inspectors stay local.
+const CANDIDATES = [
+	FLOATING_SURFACES,
+	'[role="dialog"]',
+	'[role="toolbar"]',
+	'[role="tooltip"]',
+	"[data-annotation-ui]",
+	".cm-tooltip",
 ].join(", ");
 
 // Radix positions content by translating its parent, often after the first
@@ -39,7 +52,7 @@ export function trackFloatingSurfaces(schedule: () => void) {
 		tracked = [];
 	};
 	const measure = (page: NonNullable<ReturnType<typeof browserBounds>>) => {
-		const surfaces = Array.from(document.querySelectorAll(FLOATING_SURFACES));
+		const surfaces = Array.from(document.querySelectorAll(CANDIDATES));
 		if (
 			surfaces.length !== tracked.length ||
 			surfaces.some((node, i) => node !== tracked[i])
@@ -87,7 +100,13 @@ function floatingOverlays(
 			? (node.querySelector("[data-title] > :first-child") ?? node)
 			: node;
 		const style = getComputedStyle(card);
-		if (style.visibility === "hidden" || style.display === "none") return;
+		if (
+			style.visibility === "hidden" ||
+			style.display === "none" ||
+			// Sonner marks visible stack entries before their opacity transitions.
+			(style.opacity === "0" && !node.hasAttribute("data-sonner-toast"))
+		)
+			return;
 		const corner = style.borderTopLeftRadius;
 		const value = Number.parseFloat(corner) || 0;
 		const edge = Math.min(width, height);
@@ -98,6 +117,12 @@ function floatingOverlays(
 		overlays.push({ bounds: { x, y, width, height }, radius });
 	};
 	for (const surface of surfaces) {
+		if (surface.closest("[hidden]")) continue;
+		if (
+			!surface.matches(FLOATING_SURFACES) &&
+			getComputedStyle(surface).position !== "fixed"
+		)
+			continue;
 		// Transforms during entry, exit or stacking don't trigger ResizeObserver.
 		if (surface.getAnimations?.().some((a) => a.playState === "running")) {
 			schedule();

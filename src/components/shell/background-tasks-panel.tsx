@@ -729,6 +729,7 @@ export function BackgroundTasksPanel({ className }: { className?: string }) {
 			>
 				{detailMounted ? (
 					<div
+						data-floating-surface=""
 						className={cn(
 							"apple-glass-popover w-full origin-bottom-left overflow-hidden rounded-(--radius-card) text-popover-foreground",
 							"transition-[opacity,transform] ease-out",

@@ -221,6 +221,7 @@ export function ShortcutPeekProvider({ children }: { children?: ReactNode }) {
 								) : (
 									<span
 										key={target.id}
+										data-floating-surface=""
 										className={`${keycapClass} absolute`}
 										style={positionOf(target, window.innerWidth)}
 									>
