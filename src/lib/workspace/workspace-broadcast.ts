@@ -271,20 +271,31 @@ function hasQueuedPrompts(snapshot: AgentSessionHandoffSnapshot) {
 	);
 }
 
-/** Release only the transferred prompts in the window that no longer owns them. */
-function releaseHandedOffQueues(snapshot: AgentSessionHandoffSnapshot) {
+/** Update only the prompts carried by `snapshot` in their owning queues. */
+function updateHandedOffQueues(
+	snapshot: AgentSessionHandoffSnapshot,
+	update: (
+		live: AgentSessionHandoffSnapshot["queue"],
+		transferred: Set<string>,
+	) => AgentSessionHandoffSnapshot["queue"],
+) {
 	const state = getAgentSessionState();
-	const release = (id: string, queue: AgentSessionHandoffSnapshot["queue"]) => {
+	const apply = (id: string, queue: AgentSessionHandoffSnapshot["queue"]) => {
 		if (!queue.length) return;
 		const transferred = new Set(queue.map((item) => item.id));
-		state.updateQueue(id, (live) =>
-			live.filter((item) => !transferred.has(item.id)),
-		);
+		state.updateQueue(id, (live) => update(live, transferred));
 	};
-	release(snapshot.activeTabId, snapshot.queue);
+	apply(snapshot.activeTabId, snapshot.queue);
 	for (const row of snapshot.sessions) {
-		if (row.queuedPrompts) release(row.id, row.queuedPrompts);
+		if (row.queuedPrompts) apply(row.id, row.queuedPrompts);
 	}
+}
+
+/** Release only the transferred prompts in the window that no longer owns them. */
+function releaseHandedOffQueues(snapshot: AgentSessionHandoffSnapshot) {
+	updateHandedOffQueues(snapshot, (live, transferred) =>
+		live.filter((item) => !transferred.has(item.id)),
+	);
 }
 
 /** The target can render the queue immediately but must not send or edit it
@@ -301,20 +312,20 @@ export function createAgentHandoffReceiver(address: AgentSessionHandoffReady) {
 		if (accepted === false) {
 			releaseHandedOffQueues(snapshot);
 		} else if (accepted === undefined) {
-			// A missing decision is ambiguous. Keep the text recoverable and
-			// require a deliberate retry instead of risking a duplicate send.
-			for (const id of [
-				"draft",
-				...state.sessions
-					.filter((row) => row.queuedPrompts?.length)
-					.map((row) => row.id),
-			]) {
-				state.updateQueue(id, (queue) =>
-					queue.length
-						? [{ ...queue[0], delivery: "failed" }, ...queue.slice(1)]
-						: queue,
-				);
-			}
+			// A missing decision is ambiguous. Pause every transferred prompt
+			// so deleting the head cannot auto-send a follow-up the host may
+			// already have dispatched.
+			updateHandedOffQueues(snapshot, (live, transferred) => {
+				let changed = false;
+				const next = live.map((item) => {
+					if (!transferred.has(item.id) || item.delivery === "failed") {
+						return item;
+					}
+					changed = true;
+					return { ...item, delivery: "failed" as const };
+				});
+				return changed ? next : live;
+			});
 		}
 		agentSessionStore.setState({ handingOff: false });
 	};
