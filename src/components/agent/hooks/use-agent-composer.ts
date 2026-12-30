@@ -319,19 +319,32 @@ export function useAgentComposer({
 		if (inserted.length > 0) {
 			const caret = composerInputRef.current?.getCaretOffset() ?? null;
 			setComposerText((current) => {
-				const existing = new Set(
-					extractSelectionTokens(current).map((selection) => selection.id),
-				);
+				const existing = extractSelectionTokens(current);
 				let next = current;
+				let tokens = "";
 				for (const selection of inserted) {
-					if (existing.has(selection.id)) {
+					// Re-attaching the same public discussion updates its snapshot
+					// in place, preserving the reader's comment and caret.
+					const previous = existing.find(
+						(item) =>
+							item.id === selection.id ||
+							(selection.surface === "openreview" &&
+								selection.sourceUrl &&
+								item.surface === selection.surface &&
+								item.sourceUrl === selection.sourceUrl),
+					);
+					if (!previous) {
+						tokens += encodeSelectionToken(selection);
+					} else if (previous.id === selection.id) {
 						next = replaceSelectionToken(next, selection);
+					} else {
+						next = replaceSelectionToken(next, {
+							...selection,
+							id: previous.id,
+							comment: previous.comment,
+						});
 					}
 				}
-				const tokens = inserted
-					.filter((selection) => !existing.has(selection.id))
-					.map(encodeSelectionToken)
-					.join("");
 				if (!tokens) return next;
 				const result = insertTokensAt(
 					next,
