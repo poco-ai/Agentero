@@ -5,7 +5,9 @@ import {
 	ChevronRight,
 	ExternalLink,
 	FileCode2,
+	FileText,
 	Library,
+	PanelRightOpen,
 	Pencil,
 	Quote,
 	Tag,
@@ -82,6 +84,7 @@ import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 
 type PaperInfoPanelProps = {
 	meta: PaperMetadata | null;
@@ -148,41 +151,6 @@ function LinkChip({
 	href,
 	label,
 	icon,
-}: {
-	href: string;
-	label: string;
-	icon?: ReactNode;
-}) {
-	return (
-		<a
-			href={href}
-			target="_blank"
-			rel="noreferrer"
-			aria-label={label}
-			title={label}
-			className={cn(
-				"inline-flex items-center gap-1 rounded-md border bg-background px-1.5 py-0.5",
-				"h-6 min-w-0 flex-1 justify-center text-caption leading-none text-muted-foreground transition-colors",
-				"hover:bg-muted hover:text-foreground",
-				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-			)}
-		>
-			{icon}
-			<span className="min-w-0 truncate @max-[18rem]/paper-links:hidden">
-				{label}
-			</span>
-			<ExternalLink
-				className="size-2.5 shrink-0 opacity-70 @max-[18rem]/paper-links:hidden"
-				aria-hidden
-			/>
-		</a>
-	);
-}
-
-function ServiceLinkChip({
-	href,
-	label,
-	icon,
 	onClick,
 }: {
 	href: string;
@@ -190,30 +158,30 @@ function ServiceLinkChip({
 	icon: ReactNode;
 	onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
+	const Destination = onClick ? PanelRightOpen : ExternalLink;
 	return (
-		<a
-			href={href}
-			onClick={onClick}
-			target="_blank"
-			rel="noreferrer"
-			aria-label={label}
-			title={label}
-			className={cn(
-				"inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-1 rounded-md border bg-background px-1.5",
-				"text-caption leading-none text-muted-foreground transition-colors",
-				"hover:bg-muted hover:text-foreground",
-				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-			)}
+		<Button
+			asChild
+			variant="outline"
+			size="sm"
+			className="@container/paper-link min-w-0 px-1 text-caption"
 		>
-			{icon}
-			<span className="min-w-0 truncate @max-[18rem]/paper-links:hidden">
-				{label}
-			</span>
-			<ExternalLink
-				className="size-2.5 shrink-0 opacity-70 @max-[18rem]/paper-links:hidden"
-				aria-hidden
-			/>
-		</a>
+			<a
+				href={href}
+				onClick={onClick}
+				target="_blank"
+				rel="noreferrer"
+				aria-label={label}
+				title={label}
+			>
+				{icon}
+				<span className="truncate">{label}</span>
+				<Destination
+					className="size-3 text-muted-foreground @max-[7rem]/paper-link:hidden"
+					aria-hidden
+				/>
+			</a>
+		</Button>
 	);
 }
 
@@ -816,107 +784,90 @@ export function PaperInfoPanel({
 									}}
 								/>
 							</MetaRow>
-							<div className="@container/paper-links flex flex-col gap-1.5 px-3 pt-1.5">
-								<div
-									className={cn(
-										"flex items-center gap-1.5",
-										openreviewUrl ? "flex-wrap" : "flex-nowrap overflow-hidden",
-									)}
-								>
-									{targets.arxivUrl ? (
-										<LinkChip
-											href={targets.arxivUrl}
-											label={t("paperInfo.arxiv")}
-											icon={
-												<SiArxiv
-													className="size-3.5 shrink-0 text-[#B31B1B]"
-													aria-hidden
-												/>
-											}
-										/>
-									) : null}
-									{targets.doiUrl ? (
-										<LinkChip
-											href={targets.doiUrl}
-											label={t("paperInfo.doi")}
-											icon={
-												<SiDoi
-													className="size-3.5 shrink-0 text-[#FCA2BD]"
-													aria-hidden
-												/>
-											}
-										/>
-									) : null}
-									{showPdf && targets.pdfUrl ? (
-										<LinkChip
-											href={targets.pdfUrl}
-											label={t("paperInfo.pdf")}
-										/>
-									) : null}
-									{alphaXivUrl ? (
-										<ServiceLinkChip
-											href={alphaXivUrl}
-											label={t("paperInfo.alphaXiv")}
-											icon={
-												<AlphaXivIcon className="size-3.5 shrink-0 text-[#B33131]" />
-											}
-										/>
-									) : null}
-								</div>
-								{codeRepoUrl ||
-								huggingFaceUrl ||
-								openreviewUrl ||
-								targets.htmlUrl ? (
-									<div
-										className={cn(
-											"flex items-center gap-1.5",
-											openreviewUrl
-												? "flex-wrap"
-												: "flex-nowrap overflow-hidden",
-										)}
-									>
-										{targets.htmlUrl ? (
-											<ServiceLinkChip
-												href={targets.htmlUrl}
-												label="HTML"
-												icon={
-													<FileCode2
-														className="size-3.5 shrink-0"
-														aria-hidden
-													/>
-												}
+							<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-1.5 px-3 pt-1.5 empty:hidden">
+								{targets.arxivUrl ? (
+									<LinkChip
+										href={targets.arxivUrl}
+										label={t("paperInfo.arxiv")}
+										icon={
+											<SiArxiv
+												className="size-3.5 shrink-0 text-[#B31B1B]"
+												aria-hidden
 											/>
-										) : null}
-										{codeRepoUrl ? (
-											<ServiceLinkChip
-												href={codeRepoUrl}
-												label={t("paperInfo.codeRepo")}
-												icon={
-													<SiGithub className="size-3.5 shrink-0" aria-hidden />
-												}
+										}
+									/>
+								) : null}
+								{targets.doiUrl ? (
+									<LinkChip
+										href={targets.doiUrl}
+										label={t("paperInfo.doi")}
+										icon={
+											<SiDoi
+												className="size-3.5 shrink-0 text-[#FCA2BD]"
+												aria-hidden
 											/>
-										) : null}
-										{huggingFaceUrl ? (
-											<ServiceLinkChip
-												href={huggingFaceUrl}
-												label={t("paperInfo.huggingface")}
-												icon={
-													<SiHuggingface
-														className="size-3.5 shrink-0 text-[#FF9D00]"
-														aria-hidden
-													/>
-												}
+										}
+									/>
+								) : null}
+								{showPdf && targets.pdfUrl ? (
+									<LinkChip
+										href={targets.pdfUrl}
+										label={t("paperInfo.pdf")}
+										icon={
+											<FileText className="size-3.5 shrink-0" aria-hidden />
+										}
+									/>
+								) : null}
+								{alphaXivUrl ? (
+									<LinkChip
+										href={alphaXivUrl}
+										label={t("paperInfo.alphaXiv")}
+										icon={
+											<AlphaXivIcon className="size-3.5 shrink-0 text-[#B33131]" />
+										}
+									/>
+								) : null}
+								{targets.htmlUrl ? (
+									<LinkChip
+										href={targets.htmlUrl}
+										label="HTML"
+										icon={
+											<FileCode2 className="size-3.5 shrink-0" aria-hidden />
+										}
+									/>
+								) : null}
+								{codeRepoUrl ? (
+									<LinkChip
+										href={codeRepoUrl}
+										label={t("paperInfo.codeRepo")}
+										icon={
+											<SiGithub className="size-3.5 shrink-0" aria-hidden />
+										}
+									/>
+								) : null}
+								{huggingFaceUrl ? (
+									<LinkChip
+										href={huggingFaceUrl}
+										label={t("paperInfo.huggingface")}
+										icon={
+											<SiHuggingface
+												className="size-3.5 shrink-0 text-[#FF9D00]"
+												aria-hidden
 											/>
-										) : null}
-										{openreviewUrl ? (
-											<ServiceLinkChip
-												href={openreviewUrl}
-												onClick={openReviewInSidebar}
-												label={t("paperInfo.openreview")}
-												icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
-											/>
-										) : null}
-									</div>
+										}
+									/>
+								) : null}
+								{openreviewUrl ? (
+									<LinkChip
+										href={openreviewUrl}
+										onClick={
+											forumUrl && supportsSidebarBrowser()
+												? openReviewInSidebar
+												: undefined
+										}
+										label={t("paperInfo.openreview")}
+										icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
+									/>
 								) : null}
 							</div>
 							{canEditMeta ? (
