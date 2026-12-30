@@ -116,14 +116,16 @@ export function SidebarBrowserPanel({
 	const applyPage = useCallback((state: SidebarBrowserState | null) => {
 		if (state) setPage((old) => (samePage(old, state) ? old : state));
 	}, []);
-	const current = page?.url || url;
+	// An empty native address (e.g. a top-level about:blank) must not
+	// advertise or open the previous page. Keep it only for tab recovery.
+	const current = page?.url ?? url;
 	// Keep the live address visible. Recreate dormant tabs at the last
 	// destination, including the original post behind an OpenReview gate.
 	const destination = openReviewRedirect(current) ?? current;
 	const supported = supportsSidebarBrowser();
 	const active = supported && visible && railOpen && Boolean(url) && !error;
-	const urlRef = useRef(destination);
-	urlRef.current = destination;
+	const urlRef = useRef(url);
+	if (destination) urlRef.current = destination;
 
 	useEffect(() => {
 		const subscription = api.onDidVisibilityChange(({ isVisible }) =>
