@@ -164,9 +164,11 @@ function usePlainOutline({
 	pdfPath,
 	sourceBytes,
 	currentPage,
+	showChrome = true,
 }: Pick<PdfViewerProps, "pdfPath" | "sourceBytes"> & {
 	baseId: string;
 	currentPage: number;
+	showChrome?: boolean;
 }) {
 	const documents = useDocuments();
 	const stage = useStage();
@@ -220,7 +222,7 @@ function usePlainOutline({
 		bookmarkedPages,
 		handleBookmarkPage,
 		chrome:
-			!outline.length && !editor.canEdit ? null : (
+			!showChrome || (!outline.length && !editor.canEdit) ? null : (
 				<>
 					<PdfLeftToolbar
 						canEditBookmarks={editor.canEdit}
@@ -283,7 +285,13 @@ function Reader({
 	const focused = useRef(false);
 	const page = currentPageIndex + 1;
 	const { editor, bookmarkedPages, handleBookmarkPage, chrome } =
-		usePlainOutline({ baseId, currentPage: page, pdfPath, sourceBytes });
+		usePlainOutline({
+			baseId,
+			currentPage: page,
+			pdfPath,
+			sourceBytes,
+			showChrome: syncTexScope !== "writing",
+		});
 	const [field, setField] = useState(String(page));
 	useEffect(() => {
 		if (!focused.current) setField(String(page));
