@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { MathText } from "@/components/shared/math-text";
 import {
 	Tooltip,
@@ -307,7 +308,7 @@ export function GraphPaperCoverCard({
 				{/* Paper title over bottom gradient */}
 				<div className="absolute inset-x-0 bottom-0 px-3.5 pt-7 pb-3">
 					<h3 className="line-clamp-3 font-semibold text-[13.5px] text-white leading-snug tracking-tight drop-shadow-sm [overflow-wrap:anywhere]">
-						<MathText text={title} title="" />
+						<PaperTitle text={title} title="" />
 					</h3>
 				</div>
 			</div>
@@ -364,6 +365,7 @@ export function GraphPaperCoverCard({
 						</div>
 						<p className="whitespace-pre-wrap text-caption text-muted-foreground leading-relaxed">
 							<MathText
+								prose
 								text={
 									showTranslation && translation !== null
 										? translation
@@ -393,9 +395,11 @@ export function GraphPaperCoverCard({
 											onClick={peer.onClick}
 											className="apple-press min-w-0 flex-1 cursor-pointer text-left"
 										>
-											<span className="line-clamp-2 block font-medium text-foreground text-xs">
-												{peer.title}
-											</span>
+											<PaperTitle
+												text={peer.title}
+												className="line-clamp-2 block font-medium text-foreground text-xs"
+												title=""
+											/>
 											{peer.subtitle ? (
 												<span className="block truncate text-micro text-muted-foreground">
 													{peer.subtitle}

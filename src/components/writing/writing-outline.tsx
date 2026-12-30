@@ -15,9 +15,7 @@ import {
 	Table2,
 } from "lucide-react";
 import {
-	Fragment,
 	type KeyboardEvent,
-	memo,
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
 	useMemo,
@@ -26,6 +24,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
+import { MathText } from "@/components/shared/math-text";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -39,9 +38,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { basenameOf, dirnameOf, normalizePath } from "@/lib/core/path";
-import { parseTexTitle } from "@/lib/core/plain-title";
 import { cn } from "@/lib/core/utils";
-import { getKatexHtml } from "@/lib/math/katex-cache";
 import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { trackTexProject } from "@/lib/tex/auto-build";
 import { ensureTexBuildEvents } from "@/lib/tex/build-state";
@@ -655,78 +652,6 @@ export function WritingOutline({
 	);
 }
 
-const OUTLINE_KATEX_OPTIONS = {
-	displayMode: false,
-	throwOnError: false,
-	errorColor: "#cc0000",
-	strict: "ignore" as const,
-	trust: false,
-	output: "html" as const,
-};
-
-function renderInlineMath(tex: string): string {
-	try {
-		return getKatexHtml(tex, OUTLINE_KATEX_OPTIONS);
-	} catch {
-		return tex;
-	}
-}
-
-const OutlineTitle = memo(function OutlineTitle({
-	title,
-	rawTitle,
-	parseLatex,
-}: {
-	title: string;
-	rawTitle?: string;
-	parseLatex: boolean;
-}) {
-	const segments = useMemo(() => {
-		if (!parseLatex) return null;
-		const parsed = parseTexTitle(rawTitle ?? title);
-		if (parsed.length === 0) return null;
-		if (parsed.length === 1 && parsed[0]?.kind === "text") return parsed;
-		return parsed;
-	}, [parseLatex, rawTitle, title]);
-
-	if (!segments) {
-		return <span className="min-w-0 flex-1 truncate">{title}</span>;
-	}
-	if (segments.length === 1 && segments[0]?.kind === "text") {
-		return <span className="min-w-0 flex-1 truncate">{segments[0].value}</span>;
-	}
-	return (
-		<span className="min-w-0 flex-1 truncate [&_.katex]:text-[1em] [&_.katex]:leading-none [&_.katex-html]:inline">
-			{segments.map((segment, index) => {
-				const key = `${segment.kind}:${index}:${segment.value}`;
-				if (segment.kind === "text") {
-					return <Fragment key={key}>{segment.value}</Fragment>;
-				}
-				if (segment.kind === "code") {
-					return (
-						<code
-							key={key}
-							className="rounded-[3px] bg-muted/85 px-1 py-px font-mono text-[0.9em] text-foreground/90"
-						>
-							{segment.value}
-						</code>
-					);
-				}
-				const html = renderInlineMath(segment.value);
-				return (
-					<span
-						key={key}
-						className="math-text__tex"
-						// KaTeX HTML from local TeX with trust:false — not user HTML.
-						// biome-ignore lint/security/noDangerouslySetInnerHtml: KaTeX renderToString
-						dangerouslySetInnerHTML={{ __html: html }}
-					/>
-				);
-			})}
-		</span>
-	);
-});
-
 function OutlineNodeRow({
 	node,
 	isFirstTopLevel,
@@ -851,11 +776,16 @@ function OutlineNodeRow({
 								: "text-[11px] leading-snug text-muted-foreground/80 group-hover:text-foreground/90",
 					)}
 				>
-					<OutlineTitle
-						title={item.title}
-						rawTitle={item.rawTitle}
-						parseLatex={item.kind !== "label"}
-					/>
+					{item.kind !== "label" ? (
+						<MathText
+							tex
+							text={item.rawTitle ?? item.title}
+							className="min-w-0 flex-1 truncate"
+							title=""
+						/>
+					) : (
+						<span className="min-w-0 flex-1 truncate">{item.title}</span>
+					)}
 				</button>
 			</div>
 			{hasChildren && !isCollapsed ? (

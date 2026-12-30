@@ -7,6 +7,7 @@
 import { Library } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { useSettings } from "@/hooks/use-app-stores";
 import {
 	type CitedByPaper,
@@ -168,7 +169,7 @@ export function CitationExtras({
 								onOpenPaper(paper.path);
 							}}
 						>
-							{paper.title}
+							<PaperTitle text={paper.title} title="" />
 						</button>
 					))}
 					{citedBy.length > 2 ? (

@@ -15,6 +15,7 @@ import {
 	GraphPaperCoverCard,
 	type RelatedPaperItem,
 } from "@/components/graph/graph-paper-cover-card";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import type { SimilarityPaper } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
@@ -274,7 +275,7 @@ export function SimilarityGraphView({
 						title={paper.title}
 						onClick={() => open(paper)}
 					>
-						{paper.title}
+						<PaperTitle text={paper.title} title="" />
 					</button>
 				)}
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">

@@ -1,6 +1,7 @@
 import { ChevronDown, Download, FileText, LoaderCircle } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -122,12 +123,10 @@ export function BackfillReview({
 										}
 									/>
 									<span className="min-w-0 flex-1">
-										<span
+										<PaperTitle
+											text={paper.title}
 											className="block truncate text-sm font-medium leading-snug"
-											title={paper.title}
-										>
-											{paper.title}
-										</span>
+										/>
 										<span className="mt-1 flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
 											{paper.reason === "downloadSource" ? (
 												<Download className="size-3 shrink-0" />

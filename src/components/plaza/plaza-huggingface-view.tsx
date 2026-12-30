@@ -27,8 +27,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { SiGithub } from "react-icons/si";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { SelectionSurface } from "@/components/selection/selection-surface";
 import { EmptyState } from "@/components/shared/empty-state";
+import { MathText } from "@/components/shared/math-text";
 import { SegmentedControl } from "@/components/shared/segmented-control";
 import { MoveDestinationPicker } from "@/components/sidebar/file-tree/move-destination-picker";
 import { Button } from "@/components/ui/button";
@@ -740,7 +742,7 @@ function PaperCard({
 						className="line-clamp-3 break-words font-semibold text-sm text-white leading-snug tracking-tight drop-shadow-sm [overflow-wrap:anywhere]"
 						title={paper.title}
 					>
-						{paper.title}
+						<PaperTitle text={paper.title} title="" />
 					</h2>
 				</div>
 			</PaperCover>
@@ -820,7 +822,17 @@ function PaperCard({
 								!expanded && "line-clamp-3 h-[3.75rem]",
 							)}
 						>
-							{showTranslation ? translation : expanded ? fullText : summary}
+							<MathText
+								prose
+								text={
+									showTranslation && translation !== null
+										? translation
+										: expanded
+											? fullText
+											: summary
+								}
+								title=""
+							/>
 						</SelectionSurface>
 					</div>
 				) : (

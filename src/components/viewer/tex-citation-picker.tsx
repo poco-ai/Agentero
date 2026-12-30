@@ -1,6 +1,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/core/error";
@@ -104,9 +105,10 @@ export function TexCitationPicker({
 								className="w-full rounded-md px-2 py-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 								onClick={() => void insert(paper)}
 							>
-								<span className="line-clamp-2 block text-sm">
-									{paper.title}
-								</span>
+								<PaperTitle
+									text={paper.title}
+									className="line-clamp-2 block text-sm"
+								/>
 								<span className="mt-0.5 block truncate text-xs text-muted-foreground">
 									{[paper.authors.slice(0, 3).join(", "), paper.year]
 										.filter(Boolean)
