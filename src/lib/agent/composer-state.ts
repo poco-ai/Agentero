@@ -1,3 +1,8 @@
+import { SUGGESTION_KEYS, type SuggestionKey } from "@/lib/agent/chat-state";
+import {
+	extractMentionPaths,
+	extractSkillIds,
+} from "@/lib/agent/composer-inline-tokens";
 import {
 	readJsonStorage,
 	removeStorageKey,
@@ -11,55 +16,111 @@ export type AgentComposerState = {
 	mentionedPaths: string[];
 	selectedSkillIds: string[];
 	includeSelectedFile: boolean;
+	/** A manual dismissal applies to this file, including across remounts. */
+	excludedFilePath?: string;
+	starter?: SuggestionKey;
 };
+
+/** Keep the user’s text and inline references when switching starter prompts.
+ * Replace only a verbatim template prefix. An edited prompt belongs to the user.
+ */
+export function applyStarterPrompt(
+	draft: string,
+	prompt: string,
+	previous?: string,
+): string {
+	const needsSource = prompt.endsWith(" @");
+	const template = needsSource ? prompt.slice(0, -2) : prompt;
+	let rest = draft;
+	if (
+		previous &&
+		(rest === previous ||
+			rest === `${previous} @` ||
+			rest.startsWith(`${previous}\n`) ||
+			rest.startsWith(`${previous} {{m:`))
+	) {
+		rest = rest.slice(previous.length).replace(/^\n/, "");
+		if (rest === " @") rest = "";
+		else if (rest.endsWith(" @")) rest = rest.slice(0, -2);
+	}
+	const next = rest ? `${template}\n${rest}` : template;
+	return needsSource ? `${next} @` : next;
+}
 
 /** Storage surface for composer draft + mention recents (tests inject mocks). */
 export type ComposerStateStorage = StorageLike;
 
 const COMPOSER_STATE_PREFIX = STORAGE_KEYS.composerStatePrefix;
 
-function uniqueStrings(value: unknown): string[] {
-	if (!Array.isArray(value)) return [];
-	return [
-		...new Set(
-			value.filter((item): item is string => typeof item === "string"),
-		),
-	];
+/** Inline chips take priority over loose references saved by older versions. */
+function draftReferences(
+	inline: string[],
+	stored: unknown,
+	submitted: string[] = [],
+): string[] {
+	if (!Array.isArray(stored)) return inline;
+	const references = new Set(inline);
+	const consumed = new Set(submitted);
+	for (const item of stored) {
+		if (typeof item === "string" && !consumed.has(item)) references.add(item);
+	}
+	return [...references];
 }
 
 function parseState(value: unknown): AgentComposerState | null {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
 	const candidate = value as Partial<AgentComposerState>;
+	const text = typeof candidate.text === "string" ? candidate.text : "";
 	return {
-		text: typeof candidate.text === "string" ? candidate.text : "",
-		mentionedPaths: uniqueStrings(candidate.mentionedPaths),
-		selectedSkillIds: uniqueStrings(candidate.selectedSkillIds),
+		text,
+		mentionedPaths: draftReferences(
+			extractMentionPaths(text),
+			candidate.mentionedPaths,
+		),
+		selectedSkillIds: draftReferences(
+			extractSkillIds(text),
+			candidate.selectedSkillIds,
+		),
 		includeSelectedFile: candidate.includeSelectedFile === true,
+		...(candidate.includeSelectedFile === false &&
+		typeof candidate.excludedFilePath === "string" &&
+		candidate.excludedFilePath
+			? { excludedFilePath: candidate.excludedFilePath }
+			: {}),
+		...(text.trim() &&
+		candidate.starter &&
+		SUGGESTION_KEYS.includes(candidate.starter)
+			? { starter: candidate.starter }
+			: {}),
 	};
-}
-
-function removeSubmittedStrings(current: string[], submitted: string[]) {
-	const submittedSet = new Set(submitted);
-	return current.filter((value) => !submittedSet.has(value));
 }
 
 export function clearSubmittedComposerState(
 	current: AgentComposerState,
 	submitted: AgentComposerState,
 ): AgentComposerState {
+	// The user may keep editing while the provider accepts the previous turn.
+	// A reference still in the new text must stay in the menus and context.
+	const text = current.text === submitted.text ? "" : current.text;
 	return {
-		text: current.text === submitted.text ? "" : current.text,
-		mentionedPaths: removeSubmittedStrings(
+		text,
+		...(text && current.starter ? { starter: current.starter } : {}),
+		mentionedPaths: draftReferences(
+			extractMentionPaths(text),
 			current.mentionedPaths,
 			submitted.mentionedPaths,
 		),
-		selectedSkillIds: removeSubmittedStrings(
+		selectedSkillIds: draftReferences(
+			extractSkillIds(text),
 			current.selectedSkillIds,
 			submitted.selectedSkillIds,
 		),
 		// Current paper/file stays in context by default across turns; only
 		// explicit user removal (or a newer draft edit) changes this flag.
 		includeSelectedFile: current.includeSelectedFile,
+		...(current.excludedFilePath && {
+			excludedFilePath: current.excludedFilePath,
+		}),
 	};
 }
 
@@ -102,7 +163,7 @@ export function saveAgentComposerState(
 	state: AgentComposerState,
 ) {
 	// Persistence is best-effort; the in-memory Composer remains usable.
-	writeJsonStorage(storageKey(scopeKey, sessionId), state, storage);
+	return writeJsonStorage(storageKey(scopeKey, sessionId), state, storage);
 }
 
 export function removeAgentComposerState(

@@ -1,14 +1,21 @@
 import type { Virtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useConversationViewport } from "@/components/agent/conversation";
+import {
+	PREVIOUS_ITEM_PEEK,
+	useConversationViewport,
+} from "@/components/agent/conversation";
 import { contextPathIcon } from "@/components/agent/path-icon";
 import {
 	HoverCard,
 	HoverCardContent,
 	HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import {
+	useMessageScroller,
+	useMessageScrollerVisibility,
+} from "@/components/ui/message-scroller";
 import type { PresentedFile } from "@/generated/bindings";
 import { agentTextFromParts, type ChatLine } from "@/lib/agent/chat-state";
 import { basenameOf } from "@/lib/core/path";
@@ -16,19 +23,33 @@ import { cn } from "@/lib/core/utils";
 
 const MAX_TOC_ARTIFACTS = 3;
 
+// The rail can shrink when the composer grows. Only scroll the rail itself.
+function revealActiveTurn(marker: HTMLButtonElement | null) {
+	const nav = marker?.closest("nav");
+	if (!nav || !marker) return;
+	const observer = new ResizeObserver(() => {
+		const top = marker.offsetTop;
+		const bottom = top + marker.offsetHeight;
+		if (top < nav.scrollTop) nav.scrollTop = top;
+		else if (bottom > nav.scrollTop + nav.clientHeight)
+			nav.scrollTop = bottom - nav.clientHeight;
+	});
+	observer.observe(nav);
+	return () => observer.disconnect();
+}
+
 export function ConversationToc({
 	lines,
-	virtualized,
 	rowVirtualizer,
 }: {
 	lines: ChatLine[];
-	virtualized: boolean;
 	rowVirtualizer: Virtualizer<HTMLDivElement, Element>;
 }) {
 	const { t } = useTranslation("agent");
 	const viewport = useConversationViewport();
 	const [host, setHost] = useState<HTMLElement | null>(null);
-	const [visible, setVisible] = useState<number[]>([]);
+	const { scrollToMessage, scrollToStart } = useMessageScroller();
+	const { currentAnchorId, visibleMessageIds } = useMessageScrollerVisibility();
 	const [hovered, setHovered] = useState<number | null>(null);
 	const [expandedTurn, setExpandedTurn] = useState<string | null>(null);
 	const turns = useMemo(() => {
@@ -60,54 +81,52 @@ export function ConversationToc({
 		return result;
 	}, [lines]);
 	useEffect(() => {
-		const element = viewport.current;
-		if (!element || turns.length <= 2) return;
-		setHost(element.closest<HTMLElement>("[data-agent-panel]"));
+		setHost(viewport.current?.parentElement ?? null);
+	}, [viewport]);
+	// WebKit can round scrollTop down by a fractional CSS pixel. Check only
+	// while the latest question is visible and shadcn still marks an older one.
+	const latestId = turns.length > 2 ? turns.at(-1)?.id : undefined;
+	const candidate =
+		latestId &&
+		currentAnchorId !== latestId &&
+		visibleMessageIds.includes(latestId)
+			? latestId
+			: null;
+	const [atPeek, setAtPeek] = useState(false);
+	useLayoutEffect(() => {
+		const view = viewport.current;
+		if (!view || !candidate) return;
+		const item = view.querySelector(
+			`[data-message-id="${CSS.escape(candidate)}"]`,
+		);
+		if (!item) return;
 		const update = () => {
-			const bounds = element.getBoundingClientRect();
-			const indices = Array.from(
-				element.querySelectorAll<HTMLElement>("[data-toc-row]"),
-			)
-				.filter((row) => {
-					const rect = row.getBoundingClientRect();
-					return rect.bottom > bounds.top && rect.top < bounds.bottom;
-				})
-				.map((row) => Number(row.dataset.tocRow));
-			const nextVisible = turns
-				.filter((turn, index) =>
-					indices.some(
-						(row) =>
-							row >= turn.index &&
-							row < (turns[index + 1]?.index ?? lines.length),
-					),
-				)
-				.map((turn) => turn.index);
-			setVisible((previous) =>
-				previous.length === nextVisible.length &&
-				previous.every((value, index) => value === nextVisible[index])
-					? previous
-					: nextVisible,
-			);
+			const top =
+				item.getBoundingClientRect().top - view.getBoundingClientRect().top;
+			setAtPeek(Math.abs(top - PREVIOUS_ITEM_PEEK) < 1);
 		};
 		update();
-		element.addEventListener("scroll", update, { passive: true });
-		const observer = new ResizeObserver(update);
-		observer.observe(element);
-		if (element.firstElementChild) observer.observe(element.firstElementChild);
-		const mutations = new MutationObserver(update);
-		if (virtualized)
-			mutations.observe(element, { childList: true, subtree: true });
-		return () => {
-			element.removeEventListener("scroll", update);
-			observer.disconnect();
-			mutations.disconnect();
-		};
-	}, [viewport, turns, lines.length, virtualized]);
+		view.addEventListener("scroll", update);
+		return () => view.removeEventListener("scroll", update);
+	}, [viewport, candidate]);
+	// Only older turns belong to the measured canvas. The latest turn
+	// remains a real anchor, even while it streams.
+	const range = rowVirtualizer.range;
+	const historyCount = rowVirtualizer.options.count;
+	const anchor = candidate && atPeek ? candidate : currentAnchorId;
+	const activeIndex =
+		historyCount > 0 && !anchor
+			? turns.findIndex(
+					(_, index) =>
+						(turns[index + 1]?.index ?? lines.length) >
+						(range?.startIndex ?? 0),
+				)
+			: turns.findIndex((turn) => turn.id === anchor);
 	if (!host || turns.length <= 2) return null;
 	return createPortal(
 		<nav
 			aria-label={t("conversationToc.label")}
-			className="absolute top-[40%] left-4 z-20 max-h-[70%] -translate-y-1/2 overflow-y-auto [scrollbar-width:none]"
+			className="absolute top-1/2 left-1 z-20 hidden max-h-[75%] -translate-y-1/2 @min-[42rem]/conversation:block overflow-y-auto [scrollbar-width:none]"
 			onPointerLeave={() => setHovered(null)}
 			onBlur={(event) => {
 				if (!event.currentTarget.contains(event.relatedTarget))
@@ -130,34 +149,39 @@ export function ConversationToc({
 					>
 						<HoverCardTrigger asChild>
 							<button
+								ref={activeIndex === index ? revealActiveTurn : undefined}
 								type="button"
 								aria-label={
 									turn.question.trim() ||
 									t("conversationToc.turn", { number: index + 1 })
 								}
-								className="group flex h-3 w-9 items-center rounded focus-visible:outline-2 focus-visible:outline-ring"
+								aria-current={activeIndex === index ? "step" : undefined}
+								className="group flex h-5 w-8 items-center rounded pl-1.5 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 								onPointerEnter={() => setHovered(index)}
 								onFocus={() => setHovered(index)}
 								onClick={() => {
-									if (virtualized)
+									if (turn.index < historyCount) {
+										// Release the last-anchor lock before history remeasurement.
+										scrollToStart({ behavior: "instant" });
 										rowVirtualizer.scrollToIndex(turn.index, {
 											align: "start",
 										});
-									else
-										viewport.current
-											?.querySelector<HTMLElement>(
-												`[data-toc-row="${turn.index}"]`,
-											)
-											?.scrollIntoView({ block: "start" });
+									} else scrollToMessage(turn.id, { align: "start" });
 								}}
 							>
 								<span
 									className={cn(
 										"h-0.5 rounded-full bg-foreground/20 transition-[width,background-color] duration-200 ease-out group-hover:bg-foreground group-focus-visible:bg-foreground motion-reduce:transition-none",
-										visible.includes(turn.index) && "bg-foreground/50",
+										(turn.index < historyCount
+											? range &&
+												turn.index >= range.startIndex &&
+												turn.index <= range.endIndex
+											: visibleMessageIds.includes(turn.id)) &&
+											"bg-foreground/50",
+										activeIndex === index && "bg-foreground",
 									)}
 									style={{
-										width: `${hovered === null ? 8 : 8 + Math.max(0, 3 - Math.abs(index - hovered)) * 8}px`,
+										width: `${hovered === null ? (activeIndex === index ? 18 : 10) : 10 + Math.max(0, 3 - Math.abs(index - hovered)) * 5}px`,
 									}}
 								/>
 							</button>

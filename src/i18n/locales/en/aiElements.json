@@ -1,5 +1,6 @@
 {
 	"sources": {
+		"attached": "Sent with message",
 		"count_one": "{{count}} source",
 		"count_other": "{{count}} sources",
 		"link": "Link"
@@ -51,6 +52,9 @@
 		}
 	},
 	"chainOfThought": {
+		"calls_one": "1 tool call",
+		"calls_other": "{{count}} tool calls",
+		"failed": "{{count}} failed",
 		"title": "Thought process"
 	},
 	"table": {
@@ -65,6 +69,7 @@
 		"exitFullscreen": "Exit fullscreen"
 	},
 	"code": {
+		"wrap": "Wrap lines",
 		"copy": "Copy code",
 		"download": "Download code"
 	},

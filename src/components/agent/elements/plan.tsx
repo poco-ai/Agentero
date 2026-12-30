@@ -1,9 +1,6 @@
-"use client";
-
-import { Check, Circle, LoaderCircle } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
-import { createContext, useContext, useMemo } from "react";
+import { Check, Circle, ListChecks } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	Trace,
 	TraceCollapsible,
@@ -14,194 +11,85 @@ import {
 	TraceLine,
 	TraceTitle,
 } from "@/components/ui/trace";
-
+import type { AgentPlanEntry } from "@/lib/agent/api";
 import { cn } from "@/lib/core/utils";
 
-interface PlanContextValue {
-	isStreaming: boolean;
-}
-
-const PlanContext = createContext<PlanContextValue | null>(null);
-
-const usePlan = () => {
-	const context = useContext(PlanContext);
-	if (!context) {
-		throw new Error("Plan components must be used within Plan");
-	}
-	return context;
-};
-
-export type PlanProps = Omit<
-	ComponentProps<typeof TraceCollapsible>,
-	"open" | "onOpenChange"
-> & { open?: boolean; onOpenChange?: (open: boolean) => void } & {
-	isStreaming?: boolean;
-};
-
-export const Plan = ({
-	className,
-	isStreaming = false,
-	children,
+export function Plan({
+	entries,
+	streaming,
 	open,
 	onOpenChange,
-	...props
-}: PlanProps) => {
-	const contextValue = useMemo(() => ({ isStreaming }), [isStreaming]);
-
+}: {
+	entries: AgentPlanEntry[];
+	streaming: boolean;
+	open: boolean;
+	onOpenChange: (next: boolean) => void;
+}) {
+	const { t } = useTranslation(["agent", "aiElements"]);
+	const completed = entries.filter(
+		(entry) => entry.status === "completed",
+	).length;
+	if (!entries.length) return null;
 	return (
-		<PlanContext.Provider value={contextValue}>
-			<Trace className={cn("shadow-none", className)}>
-				<TraceCollapsible
-					data-slot="plan"
-					{...props}
-					{...(open === undefined
-						? { onOpenChange }
-						: { open, onOpenChange: onOpenChange ?? (() => {}) })}
-				>
-					{children}
-				</TraceCollapsible>
-			</Trace>
-		</PlanContext.Provider>
+		<Trace>
+			<TraceCollapsible open={open} onOpenChange={onOpenChange}>
+				<TraceCollapsibleTrigger className="py-1">
+					<TraceLine>
+						<TraceIcon>
+							<ListChecks />
+						</TraceIcon>
+						<TraceTitle className="font-medium text-foreground">
+							{t("plan.title")}
+						</TraceTitle>
+						<TraceDescription className="text-xs">
+							{t("plan.steps", { completed, total: entries.length })}
+						</TraceDescription>
+					</TraceLine>
+				</TraceCollapsibleTrigger>
+				<TraceCollapsibleContent>
+					<ol className="space-y-2">
+						{entries.map((entry) => {
+							const status =
+								entry.status === "completed" || entry.status === "in_progress"
+									? entry.status
+									: "pending";
+							const running = streaming && status === "in_progress";
+							return (
+								<li
+									key={`${entry.priority}:${entry.content}`}
+									data-slot="plan-step"
+								>
+									<TraceLine
+										status={running ? "running" : undefined}
+										className="items-start"
+									>
+										<TraceIcon className="mt-0.5">
+											{status === "completed" ? (
+												<Check />
+											) : running ? (
+												<Spinner className="motion-reduce:animate-none" />
+											) : (
+												<Circle className="size-2.5" />
+											)}
+										</TraceIcon>
+										<span className="sr-only">
+											{t(`aiElements:plan.status.${status}`)}
+										</span>
+										<TraceTitle
+											className={cn(
+												"overflow-visible whitespace-normal wrap-anywhere",
+												running && "text-foreground",
+											)}
+										>
+											{entry.content}
+										</TraceTitle>
+									</TraceLine>
+								</li>
+							);
+						})}
+					</ol>
+				</TraceCollapsibleContent>
+			</TraceCollapsible>
+		</Trace>
 	);
-};
-
-export type PlanHeaderProps = ComponentProps<"div">;
-
-export const PlanHeader = ({ className, ...props }: PlanHeaderProps) => (
-	<div
-		className={cn("flex items-start justify-between", className)}
-		data-slot="plan-header"
-		{...props}
-	/>
-);
-
-export type PlanTitleProps = Omit<
-	ComponentProps<typeof TraceTitle>,
-	"children"
-> & {
-	children: string;
-};
-
-export const PlanTitle = ({ children, ...props }: PlanTitleProps) => {
-	const { isStreaming } = usePlan();
-
-	return (
-		<TraceLine status={isStreaming ? "running" : undefined}>
-			<TraceTitle {...props}>{children}</TraceTitle>
-		</TraceLine>
-	);
-};
-
-export type PlanDescriptionProps = Omit<
-	ComponentProps<typeof TraceDescription>,
-	"children"
-> & {
-	children: string;
-};
-
-export const PlanDescription = ({
-	className,
-	children,
-	...props
-}: PlanDescriptionProps) => {
-	return (
-		<TraceDescription
-			className={cn("text-balance", className)}
-			data-slot="plan-description"
-			{...props}
-		>
-			{children}
-		</TraceDescription>
-	);
-};
-
-export type PlanActionProps = ComponentProps<"div">;
-
-export const PlanAction = (props: PlanActionProps) => (
-	<div data-slot="plan-action" {...props} />
-);
-
-export type PlanContentProps = ComponentProps<"div">;
-
-export const PlanContent = (props: PlanContentProps) => (
-	<TraceCollapsibleContent>
-		<Trace data-slot="plan-content" {...props} />
-	</TraceCollapsibleContent>
-);
-
-export type PlanStepStatus = "pending" | "in_progress" | "completed";
-
-export type PlanStepProps = ComponentProps<"li"> & {
-	status?: PlanStepStatus;
-	children: ReactNode;
-};
-
-export const PlanStep = ({
-	className,
-	status = "pending",
-	children,
-	...props
-}: PlanStepProps) => {
-	const { t } = useTranslation("aiElements");
-	const statusLabel = t(`plan.status.${status}`);
-	const isCompleted = status === "completed";
-
-	return (
-		<li
-			className={cn(
-				"flex min-w-0 items-start gap-2 text-sm",
-				status === "in_progress" && "text-foreground",
-				status === "pending" && "text-muted-foreground",
-				status === "completed" && "text-muted-foreground",
-				className,
-			)}
-			data-slot="plan-step"
-			{...props}
-		>
-			<TraceLine
-				status={
-					status === "in_progress"
-						? "running"
-						: status === "pending"
-							? "pending"
-							: undefined
-				}
-				className="items-start w-full"
-			>
-				<TraceIcon
-					aria-hidden="true"
-					className="mt-0.5 flex size-4 shrink-0 items-center justify-center"
-				>
-					{isCompleted ? (
-						<Check className="size-3.5 text-emerald-500" />
-					) : status === "in_progress" ? (
-						<LoaderCircle className="size-3.5 animate-spin text-amber-500" />
-					) : (
-						<Circle className="size-2.5 text-muted-foreground/50" />
-					)}
-				</TraceIcon>
-				<TraceTitle
-					className={cn(
-						"min-w-0 break-words",
-						isCompleted && "text-muted-foreground line-through",
-					)}
-				>
-					{children}
-				</TraceTitle>
-				<span className="sr-only">{statusLabel}</span>
-			</TraceLine>
-		</li>
-	);
-};
-
-export type PlanTriggerProps = ComponentProps<typeof TraceCollapsibleTrigger>;
-
-export const PlanTrigger = ({ className, ...props }: PlanTriggerProps) => {
-	const { t } = useTranslation("aiElements");
-
-	return (
-		<TraceCollapsibleTrigger className={className} {...props}>
-			<span className="sr-only">{t("plan.toggle")}</span>
-		</TraceCollapsibleTrigger>
-	);
-};
+}

@@ -22,10 +22,14 @@ import {
 	takeModelPickForce,
 } from "@/lib/agent";
 import { agentRolesStore } from "@/lib/agent/agent-roles";
-import type {
-	AgentSessionRecord,
-	AgentSessionStoreApi,
-	AgentTurnRequest,
+import {
+	type AgentSessionRecord,
+	type AgentSessionStoreApi,
+	type AgentTurnRequest,
+	getMessageQueue,
+	isActiveTabRunning,
+	isQueueSending,
+	type QueuedPrompt,
 } from "@/lib/agent/agent-session-store";
 import {
 	planAnnotationRefs,
@@ -101,24 +105,7 @@ import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
 import { assembleTurnPrompt } from "@/lib/workspace/agent/turn-prompt";
 
-/** Follow-up prompts waiting until the active run finishes. */
-export type QueuedPrompt = {
-	id: string;
-	text: string;
-	workflow?: string;
-	/** Vault paths frozen when the user queued the message. */
-	contextPaths: string[];
-	/** Passively auto-attached open file frozen when queued (distinct from explicit mentions). */
-	passiveFilePath?: string | null;
-	/** Skill ids frozen when the user queued the message. */
-	skillIds: string[];
-	/** Selection chips frozen when the user queued the message. */
-	selections: SelectionContext[];
-	/** Visual source drafts frozen when the user queued the message. */
-	visualDrafts: VisualDraft[];
-	/** Composer image attachments frozen when the user queued the message. */
-	images?: PromptImage[];
-};
+export type { QueuedPrompt };
 
 export type SendOptions = {
 	baseLines?: ChatLine[];
@@ -148,6 +135,8 @@ export type SendOptions = {
 	forceNewSession?: boolean;
 	/** When true, do not wipe the live composer (already cleared on enqueue). */
 	fromQueue?: boolean;
+	/** A waitlisted prompt stays recoverable until the host accepts it. */
+	queuedPrompt?: QueuedPrompt;
 	/**
 	 * Force this agent for the turn (e.g. visual pin continue bound to mark
 	 * session). Overrides the switcher selection so setState races cannot
@@ -273,7 +262,7 @@ export async function preparePlazaScratchFor(
 /**
  * Workflow suggestions act on the focused paper / mentioned paths so
  * “Summarize” targets the open paper even without an explicit @mention.
- * Ordinary chat (`workflow` omitted) leaves `target` unset so the passively
+ * Ordinary chat (`free` or omitted) leaves `target` unset so the passively
  * open file is never marked as the operation target ahead of inline `[Source N]`.
  */
 export function resolveWorkflowTarget(
@@ -282,7 +271,7 @@ export function resolveWorkflowTarget(
 	selectedVaultPath: string | null,
 	explicitContextPaths?: string[],
 ): string | undefined {
-	if (!workflow) return undefined;
+	if (!workflow || workflow === "free") return undefined;
 	const explicitVaultTarget = (explicitContextPaths ?? []).find(
 		(path) => !isPlazaMentionPath(path),
 	);
@@ -499,6 +488,40 @@ export function applyQueuedPromptEdit(
 	};
 }
 
+export type QueueAction =
+	| "save"
+	| "cancel"
+	| "retry"
+	| "remove"
+	| { edit: string };
+
+/** Keep the edit with its frozen prompt, including across tab and window moves. */
+export function applyQueueAction(
+	queue: QueuedPrompt[],
+	id: string,
+	action: QueueAction,
+): QueuedPrompt[] {
+	const index = queue.findIndex((item) => item.id === id);
+	const item = queue[index];
+	if (!item || item.delivery === "sending") return queue;
+	if (action === "remove") return queue.filter((entry) => entry !== item);
+	const next = queue.slice();
+	if (typeof action === "object") {
+		next[index] = { ...item, editText: action.edit };
+	} else if (action === "retry") {
+		if (item.delivery !== "failed" || item.editText !== undefined) return queue;
+		next[index] = { ...item, delivery: undefined };
+	} else {
+		const { editText, ...original } = item;
+		if (editText === undefined) return queue;
+		next[index] =
+			action === "save"
+				? applyQueuedPromptEdit(original, editText.trim())
+				: original;
+	}
+	return next;
+}
+
 /**
  * Build the `send()` payload + isolated options for editing and resending a
  * sent user message without leaking unrelated live composer drafts or
@@ -600,14 +623,14 @@ export type ExecuteSendTurnContext = {
 	activeTabIsRunning: boolean;
 	selectedVaultPath: string | null;
 	selectedPaperMeta: PaperMetadata | null;
-	contextPaths: string[];
 	turnConfig: AgentTurnConfig;
 	runtime: RuntimeReplaySink;
 	composerIdentity: () => { scopeKey: string | null; sessionId: string };
 	snapshotComposerState: () => AgentComposerState;
+	getDraftQueue?: () => QueuedPrompt[];
 	completeComposerSubmission: (
 		sessionId: string,
-		submittedState: AgentComposerState,
+		submittedState: AgentComposerState | null,
 	) => void;
 	setLines: (update: ChatLine[] | ((prev: ChatLine[]) => ChatLine[])) => void;
 	setSessionHistory: (
@@ -765,7 +788,8 @@ function publishAcceptedTurn(
 		historyTitle: string | undefined;
 		binding: VisualTraceBinding;
 		sessionStartLines: ChatLine[];
-		submittedComposerState: AgentComposerState;
+		submittedComposerState: AgentComposerState | null;
+		queuedPrompt?: QueuedPrompt;
 	},
 ): void {
 	const {
@@ -793,14 +817,21 @@ function publishAcceptedTurn(
 		}
 		return { ...line };
 	});
+	const draftQueue =
+		refs.activeTabRef.current === "draft" ? ctx.getDraftQueue?.() : undefined;
 	completeComposerSubmission(turn.sessionId, turn.submittedComposerState);
 	// Runtime session id is the stream correlation key; durable continue
 	// uses providerSessionId set on agent:completed (via session/load|resume).
 	refs.activeTabRef.current = turn.sessionId;
 	setActiveTabId(turn.sessionId);
 	refs.knownSessionIdsRef.current.add(turn.sessionId);
-	const nextHistoryItem: ChatSessionHistoryItem = {
+	const nextHistoryItem: AgentSessionRecord = {
 		id: turn.sessionId,
+		transcriptId:
+			turn.activeHistory?.transcriptId ??
+			turn.activeHistory?.id ??
+			turn.sessionId,
+		...(turn.activeHistory?.titleLocked ? { titleLocked: true } : {}),
 		agentId: turn.agentId,
 		source: "local",
 		title: turn.activeHistory?.title || turn.historyTitle || t("defaultName"),
@@ -821,8 +852,23 @@ function publishAcceptedTurn(
 			? { paperAbsPath: turn.binding.boundPaperAbs }
 			: {}),
 	};
-	setSessionHistory((prev) =>
-		upsertChatSessionTurn(
+	setSessionHistory((prev) => {
+		// A continuation has a fresh runtime ID. Read the remaining queue
+		// from the live row because it can be edited during dispatch.
+		const queue =
+			draftQueue ??
+			prev.find(
+				(row) =>
+					row.id === turn.activeHistory?.id && row.agentId === turn.agentId,
+			)?.queuedPrompts;
+		const remaining =
+			turn.queuedPrompt && queue?.[0] === turn.queuedPrompt
+				? queue.slice(1)
+				: queue;
+		const next: AgentSessionRecord = remaining?.length
+			? { ...nextHistoryItem, queuedPrompts: remaining }
+			: nextHistoryItem;
+		return upsertChatSessionTurn(
 			prev.filter(
 				(item) =>
 					!(
@@ -838,10 +884,10 @@ function publishAcceptedTurn(
 						item.id !== turn.sessionId
 					),
 			),
-			nextHistoryItem,
+			next,
 			turn.activeHistory,
-		),
-	);
+		);
+	});
 	setLines(pendingLines);
 }
 
@@ -863,7 +909,6 @@ export async function executeSendTurn(
 		activeTabIsRunning,
 		selectedVaultPath,
 		selectedPaperMeta,
-		contextPaths,
 		turnConfig,
 		runtime,
 		composerIdentity,
@@ -922,11 +967,10 @@ export async function executeSendTurn(
 	} else {
 		const livePassive =
 			snap.includeSelectedFile && selectedVaultPath ? selectedVaultPath : null;
-		const explicitFromState = contextPaths.filter(
-			(path) => path !== livePassive || snap.mentionedPaths.includes(path),
-		);
+		// Use one live snapshot. Rendered context can still contain a file
+		// dismissed just before submission, or the previous session's chips.
 		explicitContextPaths = [
-			...new Set([...inlineMentionPaths, ...explicitFromState]),
+			...new Set([...inlineMentionPaths, ...snap.mentionedPaths]),
 		];
 		passiveFilePath =
 			livePassive && !explicitContextPaths.includes(livePassive)
@@ -937,17 +981,12 @@ export async function executeSendTurn(
 		...explicitContextPaths,
 		...(passiveFilePath ? [passiveFilePath] : []),
 	];
-	const submittedComposerState: AgentComposerState = fromQueue
-		? {
-				text: textRaw,
-				mentionedPaths: [],
-				selectedSkillIds: options?.skillIds ?? [],
-				includeSelectedFile: snap.includeSelectedFile,
-			}
-		: {
-				...snap,
-				text: textRaw,
-			};
+	// Queue drains, message edits and automatic follow-ups have their own
+	// inputs. Migrate the live draft untouched, even when its text matches.
+	const submittedComposerState =
+		fromQueue || options?.contextPaths !== undefined
+			? null
+			: { ...snap, text: textRaw };
 	const storeSelections = currentSelections();
 	const resolvedSelections =
 		options?.selections ??
@@ -955,7 +994,7 @@ export async function executeSendTurn(
 	const resolvedSkillIds = [
 		...new Set([
 			...inlineSkillIds,
-			...(options?.skillIds ?? submittedComposerState.selectedSkillIds),
+			...(options?.skillIds ?? submittedComposerState?.selectedSkillIds ?? []),
 		]),
 	];
 	const hasExplicitContent =
@@ -1003,7 +1042,11 @@ export async function executeSendTurn(
 			forceNewSession,
 			sessionHistory: refs.sessionHistoryRef.current,
 			activeTabId: refs.activeTabRef.current,
-			activeConversationId: refs.activeConversationRef.current,
+			// A queued turn follows the live row, including a provider ID
+			// learned while its conversation was in the background.
+			activeConversationId: options?.queuedPrompt
+				? null
+				: refs.activeConversationRef.current,
 			lines,
 		});
 		const effectiveContextPaths = isAcpCommand
@@ -1045,7 +1088,9 @@ export async function executeSendTurn(
 			...(attachedImages.length ? { images: attachedImages } : {}),
 		};
 		const sessionStartLines = [...target.priorLines, userLine];
-		setLines(sessionStartLines);
+		// A rejected queue entry returns to the list with a retry action.
+		// Wait for acceptance before inserting it into the transcript.
+		if (!options?.queuedPrompt) setLines(sessionStartLines);
 		// Terminal/stream events are correlated by the fresh Agentero runtime
 		// id, not the provider id used to resume ACP. Keep this empty until the
 		// host accepts the request, then bind it to accepted.sessionId below.
@@ -1062,7 +1107,7 @@ export async function executeSendTurn(
 			workflowTarget: resolveWorkflowTarget(
 				resolvedContextPaths,
 				workflow,
-				selectedVaultPath,
+				passiveFilePath,
 				explicitContextPaths,
 			),
 			modelId: agent.modelId,
@@ -1108,12 +1153,15 @@ export async function executeSendTurn(
 		) {
 			notifyInfo(t("sessionReplaced"));
 		}
+
 		refs.knownSessionIdsRef.current.add(accepted.sessionId);
 		refs.pendingSubmissionSessionIdRef.current = accepted.sessionId;
 		const binding = resolveVisualTraceBinding(target.activeHistory, options);
 		if (
 			!binding.continueVisualTraceId &&
 			selectedPaperMeta?.id &&
+			selectedVaultPath &&
+			effectiveContextPaths.includes(selectedVaultPath) &&
 			requestVaultPath
 		) {
 			refs.pendingPaperRefBySessionRef.current.set(accepted.sessionId, {
@@ -1163,6 +1211,7 @@ export async function executeSendTurn(
 			binding,
 			sessionStartLines,
 			submittedComposerState,
+			queuedPrompt: options?.queuedPrompt,
 		});
 		persistSessionTurnMarkups(
 			agent.agentId,
@@ -1188,6 +1237,59 @@ export async function executeSendTurn(
 			refs.pendingSubmissionSessionIdRef.current = null;
 			setSubmittingFlag(false);
 		}
+	}
+}
+
+/**
+ * Claim one live follow-up synchronously, even when two dock panels briefly
+ * share a store. Publishing the accepted runtime replaces the claimed row.
+ * A rejected dispatch stays at the head until the user retries or removes it.
+ */
+export async function dispatchQueuedPrompt(
+	store: AgentSessionStoreApi,
+	owner: string,
+	head: QueuedPrompt,
+	send: (text: string, options: SendOptions) => Promise<boolean>,
+): Promise<void> {
+	const live = store.getState();
+	const queue = getMessageQueue(live);
+	if (
+		head.delivery ||
+		head.editText !== undefined ||
+		live.handingOff ||
+		live.activeTabId !== owner ||
+		live.pendingDeleteId === owner ||
+		live.hydratingSessionId === owner ||
+		queue[0] !== head ||
+		isQueueSending(queue) ||
+		isActiveTabRunning(live)
+	)
+		return;
+	const pending: QueuedPrompt = { ...head, delivery: "sending" };
+	live.updateQueue(owner, (prev) => [pending, ...prev.slice(1)]);
+	let sent = false;
+	try {
+		sent = await send(head.text, {
+			agentId: live.sessions.find((row) => row.id === owner)?.agentId,
+			workflow: head.workflow,
+			contextPaths: head.contextPaths,
+			passiveFilePath: head.passiveFilePath,
+			skillIds: head.skillIds,
+			selections: head.selections,
+			visualDrafts: head.visualDrafts,
+			images: head.images,
+			fromQueue: true,
+			queuedPrompt: pending,
+		});
+	} catch (error) {
+		notifyError(errorText(error));
+	}
+	if (!sent) {
+		live.updateQueue(owner, (prev) =>
+			prev[0] === pending
+				? [{ ...head, delivery: "failed" }, ...prev.slice(1)]
+				: prev,
+		);
 	}
 }
 

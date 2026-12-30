@@ -277,6 +277,11 @@
 		animation-duration: 1s;
 		animation-iteration-count: infinite;
 	}
+	/* An interpolated height, even for one frame, invalidates the measured
+	 * anchor when a turn moves into the virtualized history. */
+	[data-slot="message-scroller-content"] > * {
+		transition-property: none;
+	}
 	/*
 	 * These shorthands are more specific than the universal rule above, so
 	 * name them or the gleam and the arrival fade keep running.
@@ -2374,6 +2379,10 @@ body.agentero-dockview-dragging * {
 /* Keep the inset continuous; the shell rail owns the only resize animation. */
 .agent-workspace-layout {
 	display: grid;
+	grid-template-columns: 1fr min(56rem, 100cqw) 1fr;
+}
+
+.agent-workspace-layout:has(> .agent-workspace-status) {
 	grid-template-columns:
 		min(max(0px, calc((100cqw - 56rem) / 2)), max(0px, calc(100cqw - 71.5rem)))
 		min(56rem, 100cqw)
@@ -2383,6 +2392,20 @@ body.agentero-dockview-dragging * {
 .agent-workspace-chat {
 	grid-column: 2;
 	grid-row: 1;
+}
+
+/* Keep the fresh prompt and its editor together. The editor stays mounted
+   when the first turn arrives, including its IME state and file inputs. */
+.agent-workspace-body:has([data-agent-start]) {
+	flex: 0 1 auto;
+	width: 100%;
+	max-width: 48rem;
+	max-height: 100%;
+	margin: auto;
+}
+
+.agent-workspace-body [data-agent-start] {
+	flex: 0 1 auto;
 }
 
 .agent-workspace-status {

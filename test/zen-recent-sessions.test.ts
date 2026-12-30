@@ -28,7 +28,7 @@ vi.mock("@/components/sidebar/file-tree/file-tree-primitives", () => ({
 }));
 vi.mock("react-i18next", () => ({
 	initReactI18next: { type: "3rdParty", init: () => undefined },
-	useTranslation: () => ({ t: (key: string) => key }),
+	useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 
 function agentHistory(name: string, count: number): ZenHarnessHistory {

@@ -16,7 +16,11 @@ import type {
 	PermissionRequest,
 	PromptImage,
 } from "@/lib/agent/api";
-import type { ChatLine, ChatSessionHistoryItem } from "@/lib/agent/chat-state";
+import type {
+	ChatLine,
+	ChatSessionHistoryItem,
+	SuggestionKey,
+} from "@/lib/agent/chat-state";
 import { clearSelectionChatVaultState } from "@/lib/agent/selection-chat-store";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import type { VisualDraft } from "@/lib/agent/visual-context-store";
@@ -24,6 +28,8 @@ import type { VisualDraft } from "@/lib/agent/visual-context-store";
 export type AgentSessionRecord = ChatSessionHistoryItem & {
 	/** When set, this session is the pin-modal transcript for that mark. */
 	visualTraceId?: string;
+	/** In-memory follow-ups leave with this conversation on delete or handoff. */
+	queuedPrompts?: QueuedPrompt[];
 	/** Absolute paper path for mark projection (optional). */
 	paperAbsPath?: string;
 };
@@ -59,12 +65,17 @@ export type AgentTurnRequest = {
 	queueIfBusy?: boolean;
 };
 
-/** Follow-up frozen into a cross-window handoff. Same shape as the composer queue. */
-export type AgentHandoffQueuedPrompt = {
+/** Context and attachments are frozen at enqueue, before the live draft changes. */
+export type QueuedPrompt = {
+	/** Reserve the head during dispatch. Unaccepted attempts need an explicit retry. */
+	delivery?: "sending" | "failed";
+	/** Presence, including an empty string, holds this item until Save or Cancel. */
+	editText?: string;
 	id: string;
 	text: string;
 	workflow?: string;
 	contextPaths: string[];
+	passiveFilePath?: string | null;
 	skillIds: string[];
 	selections: SelectionContext[];
 	visualDrafts: VisualDraft[];
@@ -87,12 +98,14 @@ export type AgentSessionHandoffSlice = {
 	agentId: string | null;
 	running: boolean;
 	composerText: string;
+	composerStarter?: SuggestionKey;
 	mentions: string[];
 	composerSkillIds: string[];
 	includeSelectedFile: boolean;
+	excludedFilePath?: string;
 	images: PromptImage[];
 	visualRefs: VisualDraft[];
-	queue: AgentHandoffQueuedPrompt[];
+	queue: QueuedPrompt[];
 	permissionRequestId: string | null;
 	elicitationRequestId: string | null;
 	askUserRequestId: string | null;
@@ -103,9 +116,26 @@ export type AgentSessionHandoffSlice = {
 export type AgentSessionHandoffApplyInput = {
 	sessions: AgentSessionRecord[];
 	activeTabId: string;
+	holdQueues?: boolean;
 	draftLines?: ChatLine[];
 	permissionRequest?: PermissionRequest | null;
 } & Partial<AgentSessionHandoffSlice>;
+
+const EMPTY_QUEUE: QueuedPrompt[] = [];
+
+/** Normal sends claim the head. Steering can claim any plain-text item. */
+export function isQueueSending(queue: QueuedPrompt[] | undefined): boolean {
+	return queue?.some((item) => item.delivery === "sending") ?? false;
+}
+
+/** Select only the active queue so a streamed chunk cannot re-render the composer. */
+export function getMessageQueue(s: AgentSessionStore): QueuedPrompt[] {
+	if (s.activeTabId === "draft") return s.draftQueue;
+	return (
+		s.sessions.find((row) => row.id === s.activeTabId)?.queuedPrompts ??
+		EMPTY_QUEUE
+	);
+}
 
 /** Stable empty transcript (selector equality). */
 export const EMPTY_CHAT_LINES: ChatLine[] = [];
@@ -125,6 +155,10 @@ export function getActiveLines(
 export type AgentSessionStore = {
 	sessions: AgentSessionRecord[];
 	activeTabId: string;
+	/** Pause follow-ups while the user confirms or retries a deletion. */
+	pendingDeleteId: string | null;
+	/** Freeze new queue dispatches between the target's ready and the host rebind. */
+	handingOff: boolean;
 	/** Active session id whose transcript is being restored via session/load. */
 	hydratingSessionId: string | null;
 	/**
@@ -132,6 +166,12 @@ export type AgentSessionStore = {
 	 * returns a runtime session id). Cleared when leaving draft.
 	 */
 	draftLines: ChatLine[];
+	/** External turns may enqueue against a not-yet-accepted draft. */
+	draftQueue: QueuedPrompt[];
+	updateQueue: (
+		id: string,
+		update: (queue: QueuedPrompt[]) => QueuedPrompt[],
+	) => void;
 	/** Unanswered ask-mode permission. Survives Agent panel unmount in this window. */
 	permissionRequest: PermissionRequest | null;
 	/**
@@ -211,8 +251,11 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 	return createStore<AgentSessionStore>((set, get) => ({
 		sessions: [],
 		activeTabId: "draft",
+		pendingDeleteId: null,
+		handingOff: false,
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
+		draftQueue: EMPTY_QUEUE,
 		permissionRequest: null,
 		handoff: null,
 		turnRequest: null,
@@ -226,12 +269,38 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 				return { sessions };
 			}),
 
+		updateQueue: (id, update) =>
+			set((s) => {
+				if (id === "draft") {
+					if (s.activeTabId !== id) return s;
+					return { draftQueue: update(s.draftQueue) };
+				}
+				const index = s.sessions.findIndex((row) => row.id === id);
+				if (index < 0) return s;
+				const row = s.sessions[index];
+				const queue = update(row.queuedPrompts ?? EMPTY_QUEUE);
+				if (queue === row.queuedPrompts) return s;
+				const sessions = s.sessions.slice();
+				sessions[index] = {
+					...row,
+					queuedPrompts: queue.length ? queue : undefined,
+				};
+				return { sessions };
+			}),
+
 		setActiveTabId: (id) =>
 			set((s) => {
 				if (s.activeTabId === id) return s;
 				// Leaving draft discards optimistic draft transcript.
-				if (id !== "draft" && s.draftLines !== EMPTY_CHAT_LINES) {
-					return { activeTabId: id, draftLines: EMPTY_CHAT_LINES };
+				if (
+					id !== "draft" &&
+					(s.draftLines !== EMPTY_CHAT_LINES || s.draftQueue.length)
+				) {
+					return {
+						activeTabId: id,
+						draftLines: EMPTY_CHAT_LINES,
+						draftQueue: EMPTY_QUEUE,
+					};
 				}
 				return { activeTabId: id };
 			}),
@@ -246,6 +315,7 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 				activeTabId: "draft",
 				hydratingSessionId: null,
 				draftLines: EMPTY_CHAT_LINES,
+				draftQueue: EMPTY_QUEUE,
 			}),
 
 		setLines: (update) =>
@@ -318,6 +388,7 @@ export function createAgentSessionStore(): AgentSessionStoreApi {
 					activeTabId: hydrated.id,
 					hydratingSessionId: null,
 					draftLines: EMPTY_CHAT_LINES,
+					draftQueue: EMPTY_QUEUE,
 				};
 			});
 		},
@@ -439,9 +510,11 @@ function handoffSliceFrom(
 		// so a handoff never invents a parallel set of running ids.
 		running: session?.status === "running",
 		composerText: payload.composerText ?? "",
+		composerStarter: payload.composerStarter,
 		mentions: stringList(payload.mentions),
 		composerSkillIds: stringList(payload.composerSkillIds),
 		includeSelectedFile: payload.includeSelectedFile === true,
+		excludedFilePath: payload.excludedFilePath,
 		images: Array.isArray(payload.images) ? payload.images : [],
 		visualRefs: Array.isArray(payload.visualRefs) ? payload.visualRefs : [],
 		queue: Array.isArray(payload.queue) ? payload.queue : [],
@@ -470,12 +543,21 @@ export function applyAgentSessionHandoff(
 		Array.isArray(payload.draftLines) && payload.draftLines.length > 0
 			? payload.draftLines
 			: EMPTY_CHAT_LINES;
+	const handoff = handoffSliceFrom(payload, sessions, activeTabId);
 	agentSessionStore.setState({
-		sessions,
+		sessions: handoff.queue.length
+			? sessions.map((row) =>
+					row.id === activeTabId
+						? { ...row, queuedPrompts: handoff.queue }
+						: row,
+				)
+			: sessions,
 		activeTabId,
 		hydratingSessionId: null,
+		handingOff: payload.holdQueues === true,
 		draftLines,
-		handoff: handoffSliceFrom(payload, sessions, activeTabId),
+		draftQueue: activeTabId === "draft" ? handoff.queue : EMPTY_QUEUE,
+		handoff,
 		...(payload.permissionRequest !== undefined
 			? { permissionRequest: payload.permissionRequest }
 			: {}),
@@ -511,8 +593,11 @@ export function clearAgentVaultState(): void {
 	agentSessionStore.setState({
 		sessions: [],
 		activeTabId: "draft",
+		pendingDeleteId: null,
+		handingOff: false,
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
+		draftQueue: EMPTY_QUEUE,
 		permissionRequest: null,
 		handoff: null,
 		turnRequest: null,

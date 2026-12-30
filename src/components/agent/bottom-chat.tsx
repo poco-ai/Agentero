@@ -1,26 +1,30 @@
 import { ChevronUp, X } from "lucide-react";
+import { marked } from "marked";
 import {
 	type ReactNode,
 	type RefObject,
 	useCallback,
 	useEffect,
+	useMemo,
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentThinkingOrb } from "@/components/agent/agent-thinking-orb";
 import { QuietIconButton } from "@/components/shared/quiet-icon-button";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import {
 	useActiveChatLines,
 	useAgentSessionStore,
 } from "@/hooks/use-agent-scope";
 import { getActiveLines } from "@/lib/agent/agent-session-store";
 import type { AgentPhaseState } from "@/lib/agent/api";
-import { cn } from "@/lib/core/utils";
+import { streamingLabel } from "@/lib/agent/chat-state";
 
 export type BottomMode = "compact" | "editing" | "conversation";
 
@@ -98,17 +102,24 @@ export function useBottomChat(
 
 export function ChatAction({
 	label,
+	pressed,
 	onClick,
 	children,
 }: {
 	label: string;
+	pressed?: boolean;
 	onClick: () => void;
 	children: ReactNode;
 }) {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>
-				<QuietIconButton aria-label={label} onClick={onClick}>
+				<QuietIconButton
+					aria-label={label}
+					aria-pressed={pressed}
+					className="aria-pressed:bg-muted aria-pressed:text-foreground"
+					onClick={onClick}
+				>
 					{children}
 				</QuietIconButton>
 			</TooltipTrigger>
@@ -117,15 +128,33 @@ export function ChatAction({
 	);
 }
 
+// Read only the first block. No HTML or interactive Markdown inside the button.
+function replyPreview(markdown: string) {
+	const [block] = marked.lexer(markdown);
+	if (!block) return "";
+	if (block.type === "table")
+		return block.header.map((cell: { text: string }) => cell.text).join(" · ");
+	const text: string[] = [];
+	marked.walkTokens([block], (token) => {
+		if (token.type === "list_item" || token.type === "br") text.push(" ");
+		if (
+			(token.type === "text" && !token.tokens?.length) ||
+			token.type === "code" ||
+			token.type === "codespan" ||
+			token.type === "escape"
+		)
+			text.push(token.text);
+	});
+	return text.join("").trim().replace(/\s+/g, " ");
+}
+
 export function BottomChatPreview({
 	running,
-	standalone = false,
 	phase,
 	onExpand,
 	onDismiss,
 }: {
 	running: boolean;
-	standalone?: boolean;
 	phase: AgentPhaseState | null;
 	onExpand: () => void;
 	onDismiss: () => void;
@@ -148,33 +177,36 @@ export function BottomChatPreview({
 			toolTitle = part.tool.title;
 		if ((running && toolTitle) || (!running && text)) break;
 	}
+	const excerpt = !running && last?.kind === "agent" ? text.slice(0, 512) : "";
+	const preview = useMemo(() => replyPreview(excerpt), [excerpt]);
 	return (
 		<div
 			data-chat-preview
-			className={cn(
-				"flex shrink-0 items-center gap-1",
-				standalone ? "px-2 py-1.5" : "mx-3 border-b py-1",
-			)}
+			className="mx-3 flex shrink-0 items-center gap-1 border-b py-1"
 		>
-			<button
+			<Button
+				variant="ghost"
+				size="sm"
 				type="button"
 				onClick={onExpand}
 				aria-label={t("dock.expand")}
-				className={cn(
-					"flex h-7 min-w-0 flex-1 items-center gap-2 text-left text-xs hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring",
-					standalone ? "rounded-lg px-2" : "rounded-md px-1",
-				)}
+				className="h-7 min-w-0 flex-1 gap-2 px-1 text-left text-xs font-normal"
 			>
 				{running ? (
-					<AgentThinkingOrb streaming parts={parts} phase={phase} />
-				) : null}
-				<span className="min-w-0 flex-1 truncate">
-					{running
-						? toolTitle
-						: (text || toolTitle).trim().slice(0, 240) || t("dock.expand")}
-				</span>
+					<TraceLine status="running" className="min-w-0 flex-1 text-xs">
+						<TraceIcon>
+							<Spinner className="motion-reduce:animate-none" />
+						</TraceIcon>
+						<TraceTitle>{toolTitle || streamingLabel(phase, [], t)}</TraceTitle>
+					</TraceLine>
+				) : (
+					<span className="min-w-0 flex-1 truncate">
+						{(preview || text || toolTitle).trim().slice(0, 240) ||
+							t("dock.expand")}
+					</span>
+				)}
 				<ChevronUp className="size-3.5 shrink-0 text-muted-foreground" />
-			</button>
+			</Button>
 			{!running && (
 				<ChatAction label={t("dock.dismiss")} onClick={onDismiss}>
 					<X className="size-3.5" />

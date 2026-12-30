@@ -1,5 +1,6 @@
 {
 	"sources": {
+		"attached": "随消息提供",
 		"count_other": "{{count}} 个来源",
 		"link": "链接"
 	},
@@ -50,6 +51,8 @@
 		}
 	},
 	"chainOfThought": {
+		"calls_other": "调用了 {{count}} 次工具",
+		"failed": "{{count}} 次失败",
 		"title": "思考过程"
 	},
 	"table": {
@@ -64,6 +67,7 @@
 		"exitFullscreen": "退出全屏"
 	},
 	"code": {
+		"wrap": "自动换行",
 		"copy": "复制代码",
 		"download": "下载代码"
 	},

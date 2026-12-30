@@ -17,6 +17,7 @@ import {
 	type AgentSessionStore,
 	type AgentSessionStoreApi,
 	agentSessionStore,
+	EMPTY_CHAT_LINES,
 	getActiveLines,
 } from "@/lib/agent/agent-session-store";
 import type { ChatLine } from "@/lib/agent/chat-state";
@@ -54,8 +55,10 @@ export function useAgentSessionStore<T>(
 }
 
 /** Active transcript — derived from sessions[activeTabId].lines (or draft). */
-export function useActiveChatLines(): ChatLine[] {
+export function useActiveChatLines(enabled = true): ChatLine[] {
 	return useAgentSessionStore((s) =>
-		getActiveLines(s.sessions, s.activeTabId, s.draftLines),
+		enabled
+			? getActiveLines(s.sessions, s.activeTabId, s.draftLines)
+			: EMPTY_CHAT_LINES,
 	);
 }

@@ -1,4 +1,4 @@
-import { ChevronDown, LoaderCircle, Star } from "lucide-react";
+import { ChevronDown, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ComposerReasoningEffort } from "@/components/agent/composer/composer-reasoning-effort";
@@ -14,6 +14,8 @@ import {
 	ModelSelectorTrigger,
 } from "@/components/agent/elements/model-selector";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
 	Tooltip,
 	TooltipContent,
@@ -115,17 +117,18 @@ export function ComposerModelSelector({
 			<ModelSelectorTrigger asChild>
 				<PromptInputButton
 					type="button"
-					className="h-7 min-w-0 max-w-[min(16rem,100%)] shrink gap-1 px-1.5 text-sm font-medium text-foreground"
+					className="h-7 min-w-0 max-w-[min(16rem,100%)] shrink gap-1 px-1.5 text-xs font-medium text-foreground"
 					disabled={warming}
 					tooltip={{
 						content:
-							models.length > 0 || selectedModelName
+							selectedModelName ??
+							(models.length > 0
 								? t("models.selectTooltip")
-								: t("models.customOrReportedTooltip"),
-						side: "bottom",
+								: t("models.customOrReportedTooltip")),
+						side: "top",
 					}}
 				>
-					<span className="min-w-0 flex-1 truncate text-sm">
+					<span className="min-w-0 flex-1 truncate text-xs">
 						{selectedModelName ??
 							(warming ? t("models.loading") : t("models.button"))}
 					</span>
@@ -149,9 +152,11 @@ export function ComposerModelSelector({
 									{canLocate ? (
 										<Tooltip>
 											<TooltipTrigger asChild>
-												<button
+												<Button
+													variant="ghost"
+													size="sm"
 													type="button"
-													className="flex h-7 min-w-0 items-center rounded-sm text-left font-medium outline-none hover:text-primary focus-visible:ring-1 focus-visible:ring-ring"
+													className="min-w-0 shrink justify-start px-0 text-left text-sm hover:bg-transparent hover:text-primary"
 													onClick={() => {
 														setModelQuery("");
 														setPendingLocate(modelId);
@@ -160,7 +165,7 @@ export function ComposerModelSelector({
 													<span className="truncate">
 														{selectedModelName ?? modelId}
 													</span>
-												</button>
+												</Button>
 											</TooltipTrigger>
 											<TooltipContent>
 												{t("models.locateCurrent")}
@@ -183,8 +188,8 @@ export function ComposerModelSelector({
 										/>
 									) : null}
 									{warming ? (
-										<LoaderCircle
-											className="size-3.5 shrink-0 self-center animate-spin motion-reduce:animate-none text-muted-foreground"
+										<Spinner
+											className="size-3.5 shrink-0 self-center motion-reduce:animate-none text-muted-foreground"
 											aria-label={t("models.loading")}
 										/>
 									) : null}
@@ -200,19 +205,6 @@ export function ComposerModelSelector({
 						placeholder={t("models.searchOrCustomPlaceholder")}
 					/>
 					<ModelSelectorList className="max-h-[min(16rem,45dvh)]">
-						{canUseCustomModel ? (
-							<ModelSelectorGroup heading={t("models.customGroup")}>
-								<ModelSelectorItem
-									value={customModelId}
-									disabled={warming}
-									onSelect={() => onPickModel(customModelId)}
-								>
-									<span className="flex-1 truncate">
-										{t("models.useCustom", { id: customModelId })}
-									</span>
-								</ModelSelectorItem>
-							</ModelSelectorGroup>
-						) : null}
 						{groupedModels.map((group) => (
 							<ModelSelectorGroup key={group.id} heading={group.heading}>
 								{group.items.map((model) => {
@@ -241,7 +233,9 @@ export function ComposerModelSelector({
 											)}
 										>
 											<span className="flex-1 truncate">{model.name}</span>
-											<button
+											<Button
+												variant="ghost"
+												size="sm"
 												type="button"
 												aria-label={
 													favorited
@@ -254,7 +248,7 @@ export function ComposerModelSelector({
 														: t("models.addToFavorites")
 												}
 												className={cn(
-													"rounded p-0.5 text-muted-foreground transition hover:text-foreground",
+													"size-5 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:opacity-100",
 													favorited
 														? "opacity-100"
 														: "opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100",
@@ -273,12 +267,27 @@ export function ComposerModelSelector({
 														favorited && "fill-current text-amber-500",
 													)}
 												/>
-											</button>
+											</Button>
 										</ModelSelectorItem>
 									);
 								})}
 							</ModelSelectorGroup>
 						))}
+						{/* A custom ID is a fallback, never a better match than a catalog result. */}
+						{canUseCustomModel ? (
+							<ModelSelectorGroup forceMount heading={t("models.customGroup")}>
+								<ModelSelectorItem
+									forceMount
+									value={customModelId}
+									disabled={warming}
+									onSelect={() => onPickModel(customModelId)}
+								>
+									<span className="flex-1 truncate">
+										{t("models.useCustom", { id: customModelId })}
+									</span>
+								</ModelSelectorItem>
+							</ModelSelectorGroup>
+						) : null}
 						<ModelSelectorEmpty>
 							{canUseCustomModel
 								? null

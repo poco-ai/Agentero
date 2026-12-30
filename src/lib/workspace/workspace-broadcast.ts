@@ -5,21 +5,26 @@
  * Agent session handoff uses the same `agent:session-handoff` event for the
  * target's ready signal, the one snapshot, and the ack. The snapshot is sent
  * once, after the feature window is listening. Host events stay on the source
- * window until that snapshot is acked.
+ * window until that snapshot is acked. Queued prompts need a final ownership
+ * decision because an idle receiver could otherwise send before the rebind.
  */
 
 import { commands } from "@/generated/bindings";
-import type {
-	AgentHandoffQueuedPrompt,
-	AgentSessionRecord,
+import {
+	type AgentSessionRecord,
+	agentSessionStore,
+	applyAgentSessionHandoffOnce,
+	getAgentSessionState,
+	getMessageQueue,
+	isQueueSending,
 } from "@/lib/agent/agent-session-store";
-import { getAgentSessionState } from "@/lib/agent/agent-session-store";
 import type {
 	AskUserRequest,
 	ElicitationRequest,
 	PromptImage,
 } from "@/lib/agent/api";
 import {
+	type AgentComposerState,
 	composerScopeKey,
 	loadAgentComposerState,
 } from "@/lib/agent/composer-state";
@@ -30,7 +35,10 @@ import {
 import { currentVisualDrafts } from "@/lib/agent/visual-context-store";
 import { matchesVault } from "@/lib/core/path";
 import { lifecycle } from "@/lib/lifecycle";
-import { createDisposableScope } from "@/lib/lifecycle/scope";
+import {
+	createDisposableScope,
+	type DisposableScope,
+} from "@/lib/lifecycle/scope";
 import { callCommand } from "@/lib/platform/ipc";
 import { currentWindowLabel } from "@/lib/platform/window-label";
 import {
@@ -61,12 +69,8 @@ export type {
 };
 
 type AgentHandoffReaders = {
-	composerText: () => string;
-	mentions: () => string[];
-	skillIds: () => string[];
-	includeSelectedFile: () => boolean;
+	composer: () => AgentComposerState;
 	images: () => Promise<PromptImage[]>;
-	queue: () => AgentHandoffQueuedPrompt[];
 	elicitationRequest: () => ElicitationRequest | null;
 	askUserRequest: () => AskUserRequest | null;
 	selectedAgentId: () => string | null;
@@ -118,12 +122,14 @@ export function matchesHandoffVault(
 	return (!local && !remote) || matchesVault(local, remote);
 }
 
-/** Emit one handoff message (snapshot, ready, or ack). */
+/** The snapshot and the final queue decision travel to the popout. */
 export function sendAgentSessionHandoff(
 	payload: AgentSessionHandoffMessage,
 ): void {
 	const recipient =
-		payload.kind === "snapshot" ? payload.targetLabel : payload.sourceLabel;
+		payload.kind === "snapshot" || payload.kind === "queue-result"
+			? payload.targetLabel
+			: payload.sourceLabel;
 	void emitWindowEventTo(recipient, WINDOW_EVENTS.agentSessionHandoff, payload);
 }
 
@@ -151,32 +157,15 @@ function freeze<T>(value: T): T {
 function readComposerFallback(
 	agentId: string | null,
 	sessionId: string,
-): {
-	text: string;
-	mentions: string[];
-	skillIds: string[];
-	includeSelectedFile: boolean;
-} {
-	const empty = {
-		text: "",
-		mentions: [] as string[],
-		skillIds: [] as string[],
-		includeSelectedFile: false,
-	};
+): AgentComposerState | null {
 	try {
 		const storage = typeof localStorage === "undefined" ? null : localStorage;
 		const scopeKey = composerScopeKey(getVaultPath(), agentId, null);
-		if (!storage || !scopeKey) return empty;
-		const saved = loadAgentComposerState(storage, scopeKey, sessionId);
-		if (!saved) return empty;
-		return {
-			text: saved.text,
-			mentions: saved.mentionedPaths,
-			skillIds: saved.selectedSkillIds,
-			includeSelectedFile: saved.includeSelectedFile,
-		};
+		return storage && scopeKey
+			? loadAgentComposerState(storage, scopeKey, sessionId)
+			: null;
 	} catch {
-		return empty;
+		return null;
 	}
 }
 
@@ -202,13 +191,16 @@ async function captureAgentSessionHandoffSnapshot(
 		session?.agentId ??
 		state.sessions[0]?.agentId ??
 		null;
-	const fallback = readComposerFallback(agentId, activeTabId);
-	const composerText = handoffReaders.composerText?.() ?? fallback.text;
-	const mentions = handoffReaders.mentions?.() ?? fallback.mentions;
-	const composerSkillIds = handoffReaders.skillIds?.() ?? fallback.skillIds;
-	const includeSelectedFile =
-		handoffReaders.includeSelectedFile?.() ?? fallback.includeSelectedFile;
-	const queue = handoffReaders.queue?.() ?? [];
+	// Read the draft atomically. A cleared starter or file dismissal in live
+	// state must never fall back to an older value from storage.
+	const composer =
+		handoffReaders.composer?.() ?? readComposerFallback(agentId, activeTabId);
+	// Keep the active queue in the existing wire field. Don't serialize its
+	// attachments again on both copies of the active session.
+	const queue = getMessageQueue(state);
+	const active = session?.queuedPrompts
+		? { ...session, queuedPrompts: undefined }
+		: session;
 	const elicitationRequest = handoffReaders.elicitationRequest?.() ?? null;
 	const askUserRequest = handoffReaders.askUserRequest?.() ?? null;
 	const permissionRequest = state.permissionRequest;
@@ -223,15 +215,20 @@ async function captureAgentSessionHandoffSnapshot(
 		providerSessionId: session?.providerSessionId ?? null,
 		localSessionId: activeTabId,
 		agentId,
-		session,
+		session: active,
 		running,
-		sessions: state.sessions,
+		sessions:
+			active && active !== session
+				? state.sessions.map((row) => (row === session ? active : row))
+				: state.sessions,
 		activeTabId,
 		draftLines: state.draftLines,
-		composerText,
-		mentions,
-		composerSkillIds,
-		includeSelectedFile,
+		composerText: composer?.text ?? "",
+		composerStarter: composer?.starter,
+		mentions: composer?.mentionedPaths ?? [],
+		composerSkillIds: composer?.selectedSkillIds ?? [],
+		includeSelectedFile: composer?.includeSelectedFile ?? true,
+		excludedFilePath: composer?.excludedFilePath,
 		images,
 		visualRefs: currentVisualDrafts(),
 		queue,
@@ -244,6 +241,122 @@ async function captureAgentSessionHandoffSnapshot(
 	});
 }
 
+/** Don't copy a claimed prompt while the host is deciding whether to accept it. */
+async function pauseQueueForHandoff(scope: DisposableScope) {
+	agentSessionStore.setState({ handingOff: true });
+	scope.onDispose(() => agentSessionStore.setState({ handingOff: false }));
+	const dispatching = () => {
+		const state = getAgentSessionState();
+		return (
+			isQueueSending(state.draftQueue) ||
+			state.sessions.some((row) => isQueueSending(row.queuedPrompts))
+		);
+	};
+	if (!dispatching()) return;
+	await new Promise<void>((resolve) => {
+		const off = agentSessionStore.subscribe(() => {
+			if (!dispatching()) resolve();
+		});
+		scope.onDispose(() => {
+			off();
+			resolve();
+		});
+	});
+}
+
+function hasQueuedPrompts(snapshot: AgentSessionHandoffSnapshot) {
+	return (
+		snapshot.queue.length > 0 ||
+		snapshot.sessions.some((row) => row.queuedPrompts?.length)
+	);
+}
+
+/** Update only the prompts carried by `snapshot` in their owning queues. */
+function updateHandedOffQueues(
+	snapshot: AgentSessionHandoffSnapshot,
+	update: (
+		live: AgentSessionHandoffSnapshot["queue"],
+		transferred: Set<string>,
+	) => AgentSessionHandoffSnapshot["queue"],
+) {
+	const state = getAgentSessionState();
+	const apply = (id: string, queue: AgentSessionHandoffSnapshot["queue"]) => {
+		if (!queue.length) return;
+		const transferred = new Set(queue.map((item) => item.id));
+		state.updateQueue(id, (live) => update(live, transferred));
+	};
+	apply(snapshot.activeTabId, snapshot.queue);
+	for (const row of snapshot.sessions) {
+		if (row.queuedPrompts) apply(row.id, row.queuedPrompts);
+	}
+}
+
+/** Release only the transferred prompts in the window that no longer owns them. */
+function releaseHandedOffQueues(snapshot: AgentSessionHandoffSnapshot) {
+	updateHandedOffQueues(snapshot, (live, transferred) =>
+		live.filter((item) => !transferred.has(item.id)),
+	);
+}
+
+/** The target can render the queue immediately but must not send or edit it
+ * until the host confirms which window owns the running sessions. */
+export function createAgentHandoffReceiver(address: AgentSessionHandoffReady) {
+	let held: AgentSessionHandoffSnapshot | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const finish = (accepted?: boolean) => {
+		clearTimeout(timer);
+		const snapshot = held;
+		held = undefined;
+		const state = getAgentSessionState();
+		if (!snapshot || state.handoff?.deliveryId !== snapshot.deliveryId) return;
+		if (accepted === false) {
+			releaseHandedOffQueues(snapshot);
+		} else if (accepted === undefined) {
+			// A missing decision is ambiguous. Pause every transferred prompt
+			// so deleting the head cannot auto-send a follow-up the host may
+			// already have dispatched.
+			updateHandedOffQueues(snapshot, (live, transferred) => {
+				let changed = false;
+				const next = live.map((item) => {
+					if (!transferred.has(item.id) || item.delivery === "failed") {
+						return item;
+					}
+					changed = true;
+					return { ...item, delivery: "failed" as const };
+				});
+				return changed ? next : live;
+			});
+		}
+		agentSessionStore.setState({ handingOff: false });
+	};
+	const receive = (payload: AgentSessionHandoffMessage) => {
+		if (
+			payload.targetLabel !== address.targetLabel ||
+			payload.targetInstance !== address.targetInstance ||
+			payload.sourceLabel !== address.sourceLabel
+		)
+			return;
+		if (payload.kind === "queue-result") {
+			if (held?.deliveryId === payload.deliveryId) finish(payload.accepted);
+			return;
+		}
+		if (
+			payload.kind !== "snapshot" ||
+			!matchesHandoffVault(address.vaultPath, payload.vaultPath)
+		)
+			return;
+		const holdQueues = hasQueuedPrompts(payload);
+		if (
+			!applyAgentSessionHandoffOnce({ ...payload, holdQueues }) ||
+			!holdQueues
+		)
+			return;
+		held = payload;
+		timer = setTimeout(finish, 20_000);
+	};
+	return { receive, dispose: () => finish() };
+}
+
 /** The source stays mounted until the matching target has attached its
  * runtime listeners, accepted the snapshot and rebound any live sessions. */
 export async function beginAgentSessionHandoff(targetLabel: string) {
@@ -252,6 +365,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 	const deliveryId = newDeliveryId();
 	let phase: HandoffPhase = "waiting-ready";
 	let snapshot: AgentSessionHandoffSnapshot | undefined;
+	let transferred = false;
 	let finish!: (accepted: boolean) => void;
 	const delivered = new Promise<boolean>((resolve) => {
 		finish = resolve;
@@ -267,7 +381,7 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 		}),
 	);
 	const receive = async (message: AgentSessionHandoffMessage) => {
-		if (!scope.isActive()) return;
+		if (!scope.isActive() || message.kind === "queue-result") return;
 		if (
 			message.kind === "ready" &&
 			(message.sourceLabel !== currentWindowLabel() ||
@@ -287,12 +401,28 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 		});
 		phase = step.phase;
 		if (step.effect === "send-snapshot" && message.kind === "ready") {
+			await pauseQueueForHandoff(scope);
+			if (!scope.isActive()) return;
 			snapshot = await captureAgentSessionHandoffSnapshot(
 				targetLabel,
 				message.targetInstance,
 				deliveryId,
 			);
-			if (scope.isActive()) sendAgentSessionHandoff(snapshot);
+			if (!scope.isActive()) return;
+			if (hasQueuedPrompts(snapshot)) {
+				const { sourceLabel, targetInstance } = snapshot;
+				scope.onDispose(() =>
+					sendAgentSessionHandoff({
+						kind: "queue-result",
+						deliveryId,
+						targetLabel,
+						targetInstance,
+						sourceLabel,
+						accepted: transferred,
+					}),
+				);
+			}
+			sendAgentSessionHandoff(snapshot);
 			return;
 		}
 		if (step.effect !== "rebind" || !snapshot) return;
@@ -313,6 +443,10 @@ export async function beginAgentSessionHandoff(targetLabel: string) {
 			(await callCommand(() =>
 				commands.agentRebindEventWindow(sourceLabel, targetLabel, running),
 			));
+		if (scope.isActive() && rebound) {
+			transferred = true;
+			releaseHandedOffQueues(snapshot);
+		}
 		if (scope.isActive()) finish(rebound);
 		stop();
 	};

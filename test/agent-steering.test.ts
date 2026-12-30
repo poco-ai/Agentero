@@ -79,6 +79,7 @@ import {
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AgentSessionScopeContext } from "@/hooks/use-agent-scope";
 import { createAgentSessionStore } from "@/lib/agent/agent-session-store";
+import { applyQueueAction } from "@/lib/workspace/agent/turn-submit";
 
 function queuedPrompt(overrides: Partial<QueuedPrompt> = {}): QueuedPrompt {
 	return {
@@ -439,8 +440,7 @@ describe("ACP steering UI and send flow", () => {
 			latestApi = api;
 			return createElement(ComposerQueue, {
 				messageQueue: api.messageQueue,
-				onRemoveQueuedMessage: api.removeQueuedMessage,
-				onUpdateQueuedMessage: api.updateQueuedMessage,
+				onQueueAction: api.handleQueueAction,
 				canSteer: api.canSteerCurrentRun,
 				steering: api.steering,
 				onSteerQueued: (id) => void api.steerQueued(id),
@@ -534,12 +534,8 @@ describe("ACP steering UI and send flow", () => {
 			return createElement(ComposerQueue, {
 				className: "rounded-2xl",
 				messageQueue: queue,
-				onRemoveQueuedMessage: (id) =>
-					setQueue((prev) => prev.filter((item) => item.id !== id)),
-				onUpdateQueuedMessage: (id, text) =>
-					setQueue((prev) =>
-						prev.map((item) => (item.id === id ? { ...item, text } : item)),
-					),
+				onQueueAction: (id, action) =>
+					setQueue((prev) => applyQueueAction(prev, id, action)),
 				canSteer: true,
 				steering: false,
 				onSteerQueued: vi.fn(),
@@ -659,39 +655,39 @@ describe("ACP steering UI and send flow", () => {
 			queuedPrompt({ id: "q-chip", text: markup }),
 		];
 
+		function ChipQueue() {
+			const [items, setItems] = useState(queue);
+			return createElement(ComposerQueue, {
+				messageQueue: items,
+				onQueueAction: (id, action) =>
+					setItems((prev) => applyQueueAction(prev, id, action)),
+				onOpenMention,
+				labelForPath: (path) =>
+					path === "papers/demo/paper.pdf" ? "Demo Paper" : path,
+				skills: [
+					{
+						id: "paper-html-explainer",
+						name: "HTML Explainer",
+						description: "Generate an offline HTML walkthrough.",
+						path: ".agents/skills/paper-html-explainer/SKILL.md",
+						source: "vault",
+					},
+				],
+				slashCommands: [
+					{
+						id: "acp:review",
+						name: "review",
+						prefix: "/",
+						kind: "command",
+						title: "review",
+						description: "Review active changes",
+					},
+				],
+			});
+		}
 		await act(async () => {
 			root.render(
-				createElement(
-					TooltipProvider,
-					null,
-					createElement(ComposerQueue, {
-						messageQueue: queue,
-						onRemoveQueuedMessage: vi.fn(),
-						onUpdateQueuedMessage: vi.fn(),
-						onOpenMention,
-						labelForPath: (path) =>
-							path === "papers/demo/paper.pdf" ? "Demo Paper" : path,
-						skills: [
-							{
-								id: "paper-html-explainer",
-								name: "HTML Explainer",
-								description: "Generate an offline HTML walkthrough.",
-								path: ".agents/skills/paper-html-explainer/SKILL.md",
-								source: "vault",
-							},
-						],
-						slashCommands: [
-							{
-								id: "acp:review",
-								name: "review",
-								prefix: "/",
-								kind: "command",
-								title: "review",
-								description: "Review active changes",
-							},
-						],
-					}),
-				),
+				createElement(TooltipProvider, null, createElement(ChipQueue)),
 			);
 		});
 

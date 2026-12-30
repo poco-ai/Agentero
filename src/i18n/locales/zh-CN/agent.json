@@ -1,6 +1,7 @@
 {
 	"dock": {
 		"expand": "展开对话",
+		"collapse": "收起对话",
 		"dismiss": "隐藏最近回复",
 		"toSide": "切换到左右分栏",
 		"toBottom": "切换到底部内嵌"
@@ -81,14 +82,14 @@
 		"label": "模型与会话选项"
 	},
 	"suggestions": {
-		"summarizePaper": "总结当前论文",
-		"askLibrary": "就我的论文库提问",
-		"listClaims": "列出关键论点与证据",
-		"draftRelatedWork": "撰写相关工作（Related Work）",
-		"continueManuscript": "从稿件停下的地方续写，沿用稿件的 LaTeX 风格与语气。",
-		"tightenProse": "精简我正在编辑的这一节的文字，保留论点和引用。",
-		"pressArgument": "指出论证里站不住的地方，并说明源文件该怎么改。",
-		"citeFromLibrary": "根据我论文库里的论文，起草下一段并写上引用。"
+		"summarizePaper": "概括论文",
+		"askLibrary": "检索论文库",
+		"listClaims": "核对论点与证据",
+		"draftRelatedWork": "撰写相关工作",
+		"continueManuscript": "续写稿件",
+		"tightenProse": "精简文字",
+		"pressArgument": "检查论证",
+		"citeFromLibrary": "补充引用"
 	},
 	"history": {
 		"aria": "打开对话历史",
@@ -111,8 +112,13 @@
 			"running": "运行中",
 			"completed": "已完成",
 			"cancelled": "已取消",
-			"failed": "失败"
-		}
+			"failed": "失败",
+			"pending": "待审批"
+		},
+		"all": "全部",
+		"clearSearch": "清空搜索",
+		"clearFilters": "清除筛选",
+		"filterByStatus": "按状态筛选会话"
 	},
 	"zen": {
 		"title": "Zen",
@@ -122,7 +128,16 @@
 		"close": "关闭对话",
 		"showAllSessions": "显示全部",
 		"welcome": {
-			"headline": "在 {{vault}} 中与 {{agent}} 共建论文库"
+			"headline": "想研究什么问题？",
+			"file": "从这份材料开始",
+			"writing": "继续撰写论文",
+			"draftHint": "选择一个起点，编辑后再发送。",
+			"setup": "连接 Agent",
+			"loading": "正在查找可用的 Agent…",
+			"activity": "使用统计",
+			"removeStarter": "移除「{{task}}」工作流",
+			"sources": "引用材料",
+			"commands": "使用命令"
 		}
 	},
 	"tabs": {
@@ -134,8 +149,11 @@
 		"openSettings": "打开 Agent 设置"
 	},
 	"composer": {
-		"placeholder": "今天想做些什么？",
+		"placeholder": "输入问题，@ 引用材料，/ 使用命令",
 		"queueLabel": "等待发送",
+		"queueSending": "正在发送",
+		"queuePaused": "未发送",
+		"queueRetry": "重试发送队列消息",
 		"queueToggle": "展开或收起队列",
 		"queueEdit": "编辑队列消息",
 		"queueSave": "保存",
@@ -149,7 +167,7 @@
 		"plazaCollectionTitle": "今日推荐（{{count}} 篇）",
 		"plazaCollectionInstruction": "以上是今日推荐论文的摘要目录。请第一步仅凭摘要完成筛选：只需筛选 / 对比即可回答时，直接给出最终报告；仅当必须深读才能回答时，在回复的第一行输出「NEED_FULLTEXT <arXiv id> …」（最多 {{max}} 篇）然后停止等待，系统会自动提供所选论文的全文；不要自行联网检索或下载这些论文。",
 		"plazaFulltextFollowup": "全文已取回（见上下文），请基于它们完成最终报告。",
-		"resizeHandle": "调整输入区高度",
+		"resizeHandle": "拖动调整输入区高度，双击或按 Home 恢复自动高度",
 		"openMention": "打开 {{title}}",
 		"removeSkill": "从上下文移除 ${{skill}}",
 		"selection": "选中文本",
@@ -274,7 +292,14 @@
 		"fastToggle": "切换快速模式",
 		"effort": {
 			"label": "推理强度"
-		}
+		},
+		"label": "给 Agent 发消息",
+		"followUpPlaceholder": "输入追问，按回车加入队列…",
+		"queueSubmit": "加入队列",
+		"openContext": "已加入上下文，打开 {{file}}",
+		"removeContext": "从上下文移除 {{file}}",
+		"includeContext": "重新添加 {{file}} 到上下文",
+		"attachmentReadFailed": "无法读取附件，消息未发送。请移除附件后重新添加。"
 	},
 	"empty": {
 		"title": "与你的知识库对话",
@@ -297,6 +322,7 @@
 		"collapseProcess": "收起实时过程"
 	},
 	"copy": "复制",
+	"copyFailed": "复制失败，请选择文字后重试。",
 	"copied": "已复制",
 	"transcript": {
 		"annotationLabel": "批注 {{n}}",
@@ -367,7 +393,9 @@
 		"keyboardHint": "↑↓ 选项 · Space 选择 · Enter 确认",
 		"keyboardHintMulti": "↑↓ 选项 · Space 选择 · Enter 下一题 · ←→ 切题",
 		"collapse": "收起问卷",
-		"expand": "展开问卷"
+		"expand": "展开问卷",
+		"title": "等待你的回答",
+		"multiSelect": "可多选"
 	},
 	"citation": {
 		"resolveFailed": "无法打开引用：{{source}}",
@@ -402,7 +430,8 @@
 		"desktopOnly": "请打开桌面应用以运行 Agent。",
 		"noAgent": "没有可用的 Agent。请在 设置 → Agent 中配置。",
 		"sessionUnavailable": "无法恢复该 Agent 会话。如有已保存的回答，会一并展示。",
-		"sessionEmpty": "该会话没有可回放的消息。"
+		"sessionEmpty": "该会话没有可回放的消息。",
+		"responseFailed": "回复未能发送，请重试。"
 	},
 	"artifacts": {
 		"actions": "文件操作",
@@ -446,7 +475,7 @@
 		"save": "保存",
 		"clear": "取消角色",
 		"favorite": "收藏",
-		"shortcutHint": "Tab 快速切换",
+		"shortcutHint": "Ctrl + . 切换",
 		"activated": "已切换角色：{{role}}（{{agent}}）"
 	},
 	"subagents": {
@@ -545,7 +574,8 @@
 		"mcpOff": "未启用",
 		"port": "端口",
 		"address": "地址",
-		"mcpError": "MCP 服务异常"
+		"mcpError": "MCP 服务异常",
+		"unavailable": "所选板块暂无数据。"
 	},
 	"sidebar": {
 		"searchPlaceholder": "搜索会话…",
@@ -562,6 +592,14 @@
 		"sortRecent": "最近更新",
 		"moveToFolder": "移至分组",
 		"removeFromFolder": "移出分组",
+		"age": {
+			"now": "刚刚",
+			"minute": "{{count}}分",
+			"hour": "{{count}}小时",
+			"day": "{{count}}天",
+			"month": "{{count}}个月",
+			"year": "{{count}}年"
+		},
 		"time": {
 			"today": "今天",
 			"yesterday": "昨天",
@@ -679,5 +717,15 @@
 			"loadFailed": "加载 Swarm 列表失败。",
 			"noAgent": "没有可用的 ACP Agent，请在 设置 → Agent 中配置。"
 		}
+	},
+	"starterPrompts": {
+		"summarizePaper": "概括这篇论文的研究问题、方法和主要发现。请标注原文依据，并指出最重要的局限。",
+		"askLibrary": "在我的论文库中查找相关研究，比较它们如何回答下面的问题，并注明出处。\n我的问题是",
+		"listClaims": "列出论文中的关键论点，逐条对应到文中的证据，并指出证据不足的地方。",
+		"draftRelatedWork": "按研究方法、主要发现和局限比较相关文献，起草一段相关工作。只引用能够核实的来源。\n研究主题为",
+		"continueManuscript": "从稿件停下的地方续写，沿用稿件的 LaTeX 风格与语气。",
+		"tightenProse": "精简我正在编辑的这一节的文字，保留论点和引用。",
+		"pressArgument": "指出论证里站不住的地方，并说明源文件该怎么改。",
+		"citeFromLibrary": "根据我论文库里的论文，起草下一段并写上可核实的引用。"
 	}
 }

@@ -5,7 +5,7 @@
  * dominates memory even with row-level memoization.
  */
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConversationViewport } from "@/components/agent/conversation";
 import { useUiScale } from "@/hooks/use-ui-scale";
 import type { ChatLine } from "@/lib/agent/chat-state";
@@ -51,14 +51,17 @@ const OVERSCAN = 2;
 
 // Ignore trailing status rows so finishing, failing or cancelling a reply does
 // not replace the scroll layout under a reader.
-function needsWindowing(lines: ChatLine[]): boolean {
-	let count = lines.length;
+function needsWindowing(lines: ChatLine[], historyLength: number): boolean {
+	let count = historyLength;
 	while (count > 0) {
 		const kind = lines[count - 1].kind;
 		if (kind !== "system" && kind !== "error") break;
 		count--;
 	}
-	if (count >= VIRTUALIZE_MIN_LINES) return true;
+	// Reserve a question and answer for the live turn. Its response must not
+	// change the strategy chosen when the question was submitted.
+	if (count + (historyLength < lines.length ? 2 : 0) >= VIRTUALIZE_MIN_LINES)
+		return true;
 	if (count < VIRTUALIZE_MIN_HEAVY_LINES) return false;
 	return (
 		estimateTranscriptWeight(lines.slice(0, count)) >=
@@ -67,11 +70,14 @@ function needsWindowing(lines: ChatLine[]): boolean {
 }
 
 /**
- * Same key the plain map path uses as React key. Agent lines embed the tab id
+ * Same key the plain map path uses as React key. Agent lines embed the transcript id
  * because history line ids can collide across sessions (e.g. Codex threads).
  */
-export function transcriptLineKey(line: ChatLine, activeTabId: string): string {
-	return line.kind === "agent" ? `${activeTabId}:${line.id}` : line.id;
+export function transcriptLineKey(
+	line: ChatLine,
+	transcriptId: string,
+): string {
+	return line.kind === "agent" ? `${transcriptId}:${line.id}` : line.id;
 }
 
 /** Rough per-kind first-paint estimates to reduce initial measurement jitter. */
@@ -84,13 +90,16 @@ const ESTIMATE_BY_KIND: Record<ChatLine["kind"], number> = {
 
 export function useTranscriptVirtualizer({
 	lines,
-	activeTabId,
+	transcriptId,
 	forceVirtualize = false,
+	historyLength = lines.length,
 }: {
 	lines: ChatLine[];
-	activeTabId: string;
+	transcriptId: string;
 	/** Storybook / tests: virtualize even with few lines. */
 	forceVirtualize?: boolean;
+	/** Keep the latest user turn directly inside the shadcn scroller. */
+	historyLength?: number;
 }): {
 	rowVirtualizer: Virtualizer<HTMLDivElement, Element>;
 	virtualized: boolean;
@@ -99,24 +108,55 @@ export function useTranscriptVirtualizer({
 	// Share the upstream scroller viewport; virtualization owns row measurement.
 	const scrollRef = useConversationViewport();
 	const uiScale = useUiScale();
-	const virtualized = useMemo(
-		() => forceVirtualize || needsWindowing(lines),
-		[forceVirtualize, lines],
-	);
+	// Let the scroller observe the appended question before collapsing previous
+	// rows into the history canvas. Shrinking the list first loses the anchor.
+	const target =
+		historyLength && (forceVirtualize || needsWindowing(lines, historyLength))
+			? historyLength
+			: 0;
+	const [history, setHistory] = useState(() => ({
+		count: target,
+		heights: new Map<string, number>(),
+		scale: uiScale,
+	}));
+	useEffect(() => {
+		if (history.count === target) return;
+		const frame = requestAnimationFrame(() => {
+			// Seed only the rows crossing into the virtual list. Replacing a long
+			// answer with a fixed estimate would briefly clamp scrollTop to the
+			// wrong end of the viewport, even with a stable last-anchor.
+			const heights = new Map<string, number>();
+			const rows = scrollRef.current?.querySelectorAll<HTMLElement>(
+				"[data-transcript-index]",
+			);
+			for (const row of rows ?? []) {
+				const { messageId, transcriptIndex } = row.dataset;
+				if (messageId && Number(transcriptIndex) < target) {
+					heights.set(messageId, row.getBoundingClientRect().height);
+				}
+			}
+			setHistory({ count: target, heights, scale: uiScale });
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [history.count, target, scrollRef, uiScale]);
+	const count =
+		historyLength === lines.length ? target : Math.min(target, history.count);
+	const virtualized = count > 0;
 
 	const lineKeys = useMemo(
-		() => lines.map((line) => transcriptLineKey(line, activeTabId)),
-		[lines, activeTabId],
+		() => lines.map((line) => transcriptLineKey(line, transcriptId)),
+		[lines, transcriptId],
 	);
 
 	const estimateSize = useCallback(
 		(index: number) =>
+			(history.scale === uiScale && history.heights.get(lineKeys[index])) ||
 			Math.round(ESTIMATE_BY_KIND[lines[index]?.kind ?? "system"] * uiScale),
-		[lines, uiScale],
+		[history, lineKeys, lines, uiScale],
 	);
 
 	const rowVirtualizer = useVirtualizer({
-		count: virtualized ? lines.length : 0,
+		count,
 		getScrollElement: () => scrollRef.current,
 		estimateSize,
 		overscan: OVERSCAN,

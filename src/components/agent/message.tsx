@@ -49,7 +49,7 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
 		<MessageRoot
 			align={from === "user" ? "end" : "start"}
 			className={cn(
-				"group flex w-full max-w-[95%] flex-col gap-2 data-[align=end]:flex-col",
+				"group flex w-full flex-col gap-1.5 data-[align=end]:flex-col",
 				from === "user" ? "is-user ml-auto justify-end" : "is-assistant",
 				className,
 			)}
@@ -100,7 +100,7 @@ export const MessageContent = ({
 			<MessageBody
 				data-markdown-copy
 				className={cn(
-					"flex w-fit min-w-0 max-w-full select-text flex-col gap-2 overflow-hidden text-sm",
+					"flex w-fit min-w-0 max-w-full select-text flex-col gap-2 overflow-clip text-sm",
 					"group-[.is-assistant]:text-foreground",
 					className,
 				)}
@@ -109,7 +109,7 @@ export const MessageContent = ({
 			>
 				{from === "user" ? (
 					<Bubble align="end" variant="user" className="max-w-full">
-						<BubbleContent className="px-4 py-3">{children}</BubbleContent>
+						<BubbleContent className="px-3.5 py-2.5">{children}</BubbleContent>
 					</Bubble>
 				) : (
 					children
@@ -144,7 +144,7 @@ export const MessageAction = ({
 	children,
 	label,
 	variant = "ghost",
-	size = "icon-sm",
+	size = "icon-xs",
 	...props
 }: MessageActionProps) => {
 	const button = (

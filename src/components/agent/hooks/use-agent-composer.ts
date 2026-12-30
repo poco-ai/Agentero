@@ -27,7 +27,7 @@ import {
 } from "@/hooks/use-app-stores";
 import type { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import type { AgentSkill } from "@/lib/agent";
-import type { ChatLine } from "@/lib/agent/chat-state";
+import type { ChatLine, SuggestionKey } from "@/lib/agent/chat-state";
 import {
 	appendMissingInlineTokens,
 	encodeCommandToken,
@@ -48,7 +48,10 @@ import {
 	replaceSelectionToken,
 	replaceTrailingTriggerWithToken,
 } from "@/lib/agent/composer-inline-tokens";
-import { composerScopeKey } from "@/lib/agent/composer-state";
+import {
+	applyStarterPrompt,
+	composerScopeKey,
+} from "@/lib/agent/composer-state";
 import {
 	buildMentionCandidatePaths,
 	filterMentionOptions,
@@ -127,11 +130,9 @@ export type UseAgentComposerOptions = {
 	vaultFilePaths: string[];
 	vaultDirectoryPaths: string[];
 	vaultPaperPaths: string[];
-	selectedVaultPath: string | null;
 	directoryPathSet: ReadonlySet<string>;
 	paperPathSet: ReadonlySet<string>;
 	mentionLabelsByPath: Map<string, string>;
-	contextPaths: string[];
 	skills: AgentSkill[];
 	acpCommandsByAgent: Record<string, AcpCommand[]>;
 	selectedAgentId: string | null;
@@ -174,6 +175,7 @@ export type AgentComposer = {
 	slashOptions: AcpCommand[];
 	attachSlashCommand: (command: AcpCommand) => void;
 	insertPromptText: (text: string) => void;
+	startPrompt: (text: string, starter?: SuggestionKey) => void;
 	attachContextPaths: (rawPaths: string[]) => void;
 	handleComposerDragOver: (e: ReactDragEvent) => void;
 	handleComposerDrop: (e: ReactDragEvent) => void;
@@ -243,7 +245,7 @@ export function useAgentComposer({
 		mentionedPaths,
 		selectedSkillIds,
 		setText: setComposerText,
-		setIncludeSelectedFile,
+		setStarter,
 		setMentionedPaths,
 		setSelectedSkillIds,
 		snapshot: snapshotComposer,
@@ -253,11 +255,9 @@ export function useAgentComposer({
 	vaultFilePaths,
 	vaultDirectoryPaths,
 	vaultPaperPaths,
-	selectedVaultPath,
 	directoryPathSet,
 	paperPathSet,
 	mentionLabelsByPath,
-	contextPaths,
 	skills,
 	acpCommandsByAgent,
 	selectedAgentId,
@@ -275,16 +275,6 @@ export function useAgentComposer({
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
 	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
-
-	useEffect(() => {
-		if (!selectedVaultPath) return;
-		setIncludeSelectedFile(true);
-	}, [selectedVaultPath, setIncludeSelectedFile]);
-
-	const mentionChipPaths = useMemo(
-		() => contextPaths.filter((path) => path !== selectedVaultPath),
-		[contextPaths, selectedVaultPath],
-	);
 
 	// Ref exposed to AgentComposer so it can be wired to ComposerInlineInput.
 	const composerInputRef = useRef<ComposerInlineInputHandle>(null);
@@ -733,6 +723,13 @@ export function useAgentComposer({
 
 	// Legacy drafts: paths/skills in state but not yet embedded as inline tokens.
 	useEffect(() => {
+		const live = snapshotComposer();
+		if (
+			live.text !== composerText ||
+			live.mentionedPaths !== mentionedPaths ||
+			live.selectedSkillIds !== selectedSkillIds
+		)
+			return;
 		const next = appendMissingInlineTokens(
 			composerText,
 			mentionedPaths,
@@ -749,6 +746,7 @@ export function useAgentComposer({
 		setComposerText,
 		setMentionedPaths,
 		setSelectedSkillIds,
+		snapshotComposer,
 	]);
 
 	useEffect(() => {
@@ -842,30 +840,30 @@ export function useAgentComposer({
 	const attachSkill = useCallback(
 		(skill: AgentSkill) => {
 			setComposerMenuDismissed(true);
-			setComposerText((prev) => {
-				const token = encodeSkillToken(skill.id);
-				const next = replaceTrailingTriggerWithToken(prev, "skill", token);
-				composerInputRef.current?.setPendingCaret(next.length, next);
-				setSelectedSkillIds(extractSkillIds(next));
-				return next;
-			});
+			const token = encodeSkillToken(skill.id);
+			const next = replaceTrailingTriggerWithToken(
+				snapshotComposer().text,
+				"skill",
+				token,
+			);
+			composerInputRef.current?.setPendingCaret(next.length, next);
+			setComposerText(next);
+			setSelectedSkillIds(extractSkillIds(next));
 		},
-		[setComposerText, setSelectedSkillIds],
+		[setComposerText, setSelectedSkillIds, snapshotComposer],
 	);
 
 	const removeSkill = useCallback(
 		(skillId: string) => {
 			const token = encodeSkillToken(skillId);
-			setComposerText((prev) => {
-				const next = prev
-					.split(token)
-					.join("")
-					.replace(/[ \t]{2,}/g, " ");
-				setSelectedSkillIds(extractSkillIds(next));
-				return next;
-			});
+			const next = snapshotComposer()
+				.text.split(token)
+				.join("")
+				.replace(/[ \t]{2,}/g, " ");
+			setComposerText(next);
+			setSelectedSkillIds(extractSkillIds(next));
 		},
-		[setComposerText, setSelectedSkillIds],
+		[setComposerText, setSelectedSkillIds, snapshotComposer],
 	);
 
 	const attachSlashCommand = useCallback(
@@ -896,17 +894,19 @@ export function useAgentComposer({
 		[attachSkill, setComposerText],
 	);
 
+	const exitPromptHistory = useCallback(() => {
+		promptHistoryIndexRef.current = null;
+		promptHistoryDraftRef.current = "";
+		promptHistoryAppliedRef.current = null;
+	}, [promptHistoryAppliedRef, promptHistoryDraftRef, promptHistoryIndexRef]);
+
 	const insertPromptText = useCallback(
 		(rawText: string) => {
 			if (!rawText) {
 				composerInputRef.current?.focusAtEnd();
 				return;
 			}
-			if (promptHistoryIndexRef.current !== null) {
-				promptHistoryIndexRef.current = null;
-				promptHistoryDraftRef.current = "";
-				promptHistoryAppliedRef.current = null;
-			}
+			exitPromptHistory();
 			setComposerMenuDismissed(true);
 			const prev = snapshotComposer().text;
 			const caret = composerInputRef.current?.getCaretOffset() ?? null;
@@ -918,13 +918,39 @@ export function useAgentComposer({
 			setSelectedSkillIds(extractSkillIds(result.text));
 		},
 		[
-			promptHistoryAppliedRef,
-			promptHistoryDraftRef,
-			promptHistoryIndexRef,
+			exitPromptHistory,
 			setComposerText,
 			setMentionedPaths,
 			setSelectedSkillIds,
 			snapshotComposer,
+		],
+	);
+
+	const startPrompt = useCallback(
+		(text: string, key?: SuggestionKey) => {
+			exitPromptHistory();
+			const draft = snapshotComposer();
+			if (text === "@" || text === "/") {
+				if (draft.text.endsWith(text)) composerInputRef.current?.focusAtEnd();
+				else insertPromptText(text);
+				setComposerMenuDismissed(false);
+				return;
+			}
+			const old = draft.starter && t(`starterPrompts.${draft.starter}`);
+			const next = applyStarterPrompt(draft.text, text, old);
+			if (next === draft.text) composerInputRef.current?.focusAtEnd();
+			else composerInputRef.current?.setPendingCaret(next.length, next);
+			setComposerText(next);
+			setStarter(key);
+			setComposerMenuDismissed(!next.endsWith("@"));
+		},
+		[
+			exitPromptHistory,
+			insertPromptText,
+			setComposerText,
+			setStarter,
+			snapshotComposer,
+			t,
 		],
 	);
 
@@ -1088,9 +1114,7 @@ export function useAgentComposer({
 			);
 			if (nextIndex === null) {
 				const draft = promptHistoryDraftRef.current;
-				promptHistoryIndexRef.current = null;
-				promptHistoryDraftRef.current = "";
-				promptHistoryAppliedRef.current = null;
+				exitPromptHistory();
 				applyRecalledPrompt(draft);
 				return;
 			}
@@ -1108,17 +1132,15 @@ export function useAgentComposer({
 				promptHistoryIndexRef.current !== null &&
 				text !== promptHistoryAppliedRef.current
 			) {
-				promptHistoryIndexRef.current = null;
-				promptHistoryDraftRef.current = "";
-				promptHistoryAppliedRef.current = null;
+				exitPromptHistory();
 			}
 			setComposerText(text);
 			setMentionedPaths(extractMentionPaths(text));
 			setSelectedSkillIds(extractSkillIds(text));
 		},
 		[
+			exitPromptHistory,
 			promptHistoryAppliedRef,
-			promptHistoryDraftRef,
 			promptHistoryIndexRef,
 			setComposerText,
 			setMentionedPaths,
@@ -1136,7 +1158,7 @@ export function useAgentComposer({
 		setSkillActiveIndex,
 		slashActiveIndex,
 		setSlashActiveIndex,
-		mentionChipPaths,
+		mentionChipPaths: mentionedPaths,
 		visualDrafts,
 		removeVisualDraft,
 		updateVisualDraftComment,
@@ -1158,6 +1180,7 @@ export function useAgentComposer({
 		slashOptions,
 		attachSlashCommand,
 		insertPromptText,
+		startPrompt,
 		attachContextPaths,
 		handleComposerDragOver,
 		handleComposerDrop,
