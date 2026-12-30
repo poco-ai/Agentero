@@ -9,14 +9,14 @@ import {
 	REVIEW_FIELDS,
 } from "./openreview";
 
-// Preserve tabs in lists, tables and code. Normalize other control characters
-// so every line stays inside the composer's quoted material.
+// Preserve tabs and mathematical comparisons. Only escape Agentero's own
+// prompt delimiters, and keep every line inside the composer's quotation.
 function clean(value: string | null | undefined) {
 	return (
 		value
 			?.replace(/\r\n?|[\u2028\u2029]/g, "\n")
 			.replace(/\p{Cc}/gu, (c) => (c === "\n" || c === "\t" ? c : ""))
-			.replace(/<(?=\/?[\w!])/g, "&lt;")
+			.replace(/<(?=\/?agentero_(?:context|turn|skill)\b)/gi, "&lt;")
 			.trim() ?? ""
 	);
 }
