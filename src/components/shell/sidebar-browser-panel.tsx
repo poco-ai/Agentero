@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
 	commands,
+	type SidebarBrowserBounds,
 	type SidebarBrowserCommand,
 	type SidebarBrowserState,
 } from "@/generated/bindings";
@@ -56,7 +57,7 @@ function samePage(
 	);
 }
 
-function boundsFor(element: Element) {
+function boundsFor(element: HTMLElement) {
 	const { left, top, right, bottom } = element.getBoundingClientRect();
 	const x = Math.ceil(Math.max(0, left));
 	const y = Math.ceil(Math.max(0, top));
@@ -65,9 +66,20 @@ function boundsFor(element: Element) {
 	return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
-function toastOverlays(element: HTMLElement, schedule: () => void) {
-	const overlays = [];
-	const page = element.getBoundingClientRect();
+function toastOverlays(
+	page: NonNullable<ReturnType<typeof boundsFor>>,
+	schedule: () => void,
+) {
+	const overlays: SidebarBrowserBounds[] = [];
+	const add = (node: Element) => {
+		const rect = node.getBoundingClientRect();
+		if (!rect.width || !rect.height) return;
+		const x = Math.max(0, Math.floor(rect.left) - page.x);
+		const y = Math.max(0, Math.floor(rect.top) - page.y);
+		const width = Math.min(page.width, Math.ceil(rect.right) - page.x) - x;
+		const height = Math.min(page.height, Math.ceil(rect.bottom) - page.y) - y;
+		if (width > 0 && height > 0) overlays.push({ x, y, width, height });
+	};
 	for (const toast of document.querySelectorAll(
 		'[data-sonner-toast][data-visible="true"]',
 	)) {
@@ -75,16 +87,9 @@ function toastOverlays(element: HTMLElement, schedule: () => void) {
 		if (toast.getAnimations?.().some((a) => a.playState === "running")) {
 			schedule();
 		}
-		const rect = toast.getBoundingClientRect();
-		if (
-			rect.left >= page.right ||
-			rect.right <= page.left ||
-			rect.top >= page.bottom ||
-			rect.bottom <= page.top
-		)
-			continue;
-		const bounds = boundsFor(toast);
-		if (bounds) overlays.push(bounds);
+		add(toast);
+		const close = toast.querySelector("[data-close-button]");
+		if (close) add(close);
 	}
 	return overlays;
 }
@@ -172,12 +177,18 @@ export function SidebarBrowserPanel({
 		let pending = false;
 		let nativeVisible = false;
 		let previousBounds = "";
+		let previousOverlays = "";
+		let previewToasts = false;
 		let frame = 0;
+		const hasToast = () => {
+			const page = boundsFor(element);
+			return page !== null && toastOverlays(page, schedule).length > 0;
+		};
 		const obscured = () =>
 			Boolean(annotationPreview.current) ||
 			modalOpenRef.current ||
 			Boolean(document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR)) ||
-			toastOverlays(element, schedule).length > 0;
+			(previewToasts && hasToast());
 		const visibleBounds = () =>
 			document.visibilityState !== "hidden" &&
 			!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
@@ -185,11 +196,32 @@ export function SidebarBrowserPanel({
 			!obscured()
 				? boundsFor(element)
 				: null;
+		const done = () => {
+			pending = false;
+			if (!stopped) schedule();
+		};
 		const synchronize = () => {
 			frame = 0;
+			if (pending) return;
 			const bounds = visibleBounds();
 			const key = bounds ? JSON.stringify(bounds) : "hidden";
-			if (pending || previousBounds === key) return;
+			if (previousBounds === key) {
+				if (!bounds || previewToasts) return;
+				const overlays = toastOverlays(bounds, schedule);
+				const mask = overlays.length ? JSON.stringify([bounds, overlays]) : "";
+				if (mask === previousOverlays) return;
+				pending = true;
+				void submit({ kind: "setOverlays", overlays })
+					.then(() => {
+						previousOverlays = mask;
+					})
+					.catch(() => {
+						// Older hosts and surfaces without clipping still support a full-size preview.
+						previewToasts = true;
+					})
+					.finally(done);
+				return;
+			}
 			pending = true;
 			void (async () => {
 				if (
@@ -221,6 +253,7 @@ export function SidebarBrowserPanel({
 				);
 				if (stopped) return;
 				nativeVisible = Boolean(nextBounds);
+				if (!nativeVisible) previousOverlays = "";
 				previousBounds = nextBounds ? JSON.stringify(nextBounds) : "hidden";
 				applyPage(state);
 				if (nextBounds) setBackdrop(null);
@@ -228,10 +261,7 @@ export function SidebarBrowserPanel({
 				.catch((failure: unknown) => {
 					if (!stopped) setError(errorText(failure));
 				})
-				.finally(() => {
-					pending = false;
-					if (!stopped) schedule();
-				});
+				.finally(done);
 		};
 		const schedule = () => {
 			if (!frame) frame = requestAnimationFrame(synchronize);
@@ -268,10 +298,7 @@ export function SidebarBrowserPanel({
 					if (!stopped) applyPage(state);
 				})
 				.catch(() => undefined)
-				.finally(() => {
-					pending = false;
-					if (!stopped) schedule();
-				});
+				.finally(done);
 		}, 400);
 		return () => {
 			stopped = true;
