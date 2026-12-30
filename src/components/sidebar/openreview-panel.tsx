@@ -78,8 +78,11 @@ export function useOpenReview(url: string | null, paperKey: string) {
 		setState(pending);
 		let result: ReviewState;
 		try {
-			const forum = await callCommand(() =>
-				commands.paperOpenreviewReviews(url, verify),
+			const { forum } = await callCommand(() =>
+				commands.paperOpenreviewReviews(
+					url,
+					verify ? "verify" : current ? "refresh" : "open",
+				),
 			);
 			result = { url, paperKey, status: "ready", forum };
 		} catch (error) {

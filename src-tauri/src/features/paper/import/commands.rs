@@ -24,9 +24,9 @@ use tauri::State;
 #[tauri::command]
 pub async fn paper_openreview_reviews(
     forum_url: String,
-    verify: bool,
-) -> Result<reviews::OpenReviewForum, CommandError> {
-    reviews::fetch(&forum_url, verify).await.map_err(Into::into)
+    action: reviews::OpenReviewAction,
+) -> Result<reviews::OpenReviewResult, CommandError> {
+    reviews::fetch(&forum_url, action).await.map_err(Into::into)
 }
 
 #[derive(serde::Serialize, specta::Type)]

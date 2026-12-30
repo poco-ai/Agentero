@@ -362,7 +362,7 @@ export const commands = {
 	 */
 	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
 	/** Read public OpenReview notes. Only the explicit verification action opens a window. */
-	paperOpenreviewReviews: (forumUrl: string, verify: boolean, options?: InvokeOptions) => typedError<OpenReviewForum_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, verify }, options)),
+	paperOpenreviewReviews: (forumUrl: string, action: OpenReviewAction, options?: InvokeOptions) => typedError<OpenReviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, action }, options)),
 	/** Verify access to a PDF on the catalog entry the user chose to retry. */
 	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, ErrorBody_Serialize>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
 	/**
@@ -6294,6 +6294,8 @@ export type OpenInTerminalResult = {
 	cwd: string,
 };
 
+export type OpenReviewAction = "open" | "refresh" | "verify";
+
 export type OpenReviewForum = OpenReviewForum_Serialize | OpenReviewForum_Deserialize;
 
 export type OpenReviewForum_Deserialize = {
@@ -6350,6 +6352,20 @@ export type OpenReviewPdfIssue = "verificationRequired" | "rateLimited" | "netwo
 export type OpenReviewPdfVerification = {
 	verified: boolean,
 	url: string,
+};
+
+export type OpenReviewResult = OpenReviewResult_Serialize | OpenReviewResult_Deserialize;
+
+export type OpenReviewResult_Deserialize = {
+	forum: OpenReviewForum_Deserialize,
+	cached: boolean,
+	cachePath?: string | null,
+};
+
+export type OpenReviewResult_Serialize = {
+	forum: OpenReviewForum_Serialize,
+	cached: boolean,
+	cachePath: string | null,
 };
 
 export type OpenWithApp = OpenWithApp_Serialize | OpenWithApp_Deserialize;
