@@ -18,6 +18,7 @@ import { capQuoteMath } from "@/lib/math/quote-math";
 import type { PdfVisualNormalizedRect } from "@/lib/pdf-visual/types";
 import { vaultStore } from "@/lib/vault/store";
 import { normalizeQuoteContext, type QuoteContext } from "./selection-context";
+import { OPENREVIEW_CONTEXT_CHARS } from "./selection-source-kind";
 
 export type SelectionOrigin = "pdf" | "markdown" | "chat";
 
@@ -36,7 +37,14 @@ export type SelectionContext = {
 	sourceTitle?: string;
 	sourceUrl?: string;
 	/** Rendering surface, independent of the anchor/storage origin. */
-	surface?: "web" | "abstract" | "text" | "markdown" | "chat" | "build-log";
+	surface?:
+		| "web"
+		| "openreview"
+		| "abstract"
+		| "text"
+		| "markdown"
+		| "chat"
+		| "build-log";
 	origin: SelectionOrigin;
 	/** 1-based PDF page number. */
 	page?: number;
@@ -90,10 +98,14 @@ export function createSelectionContext(
 	input: SelectionInput,
 ): SelectionContext | null {
 	const full = stripSystemReminder(input.text.trim()).trim();
+	// The review formatter already budgets a whole discussion, including
+	// replies and their source links. Other text selections keep their cap.
+	const limit =
+		input.surface === "openreview"
+			? OPENREVIEW_CONTEXT_CHARS
+			: MAX_SELECTION_CHARS;
 	// Text can carry math too (rendered Markdown, the bilingual reader).
-	const text =
-		capQuoteMath(full, MAX_SELECTION_CHARS) ||
-		full.slice(0, MAX_SELECTION_CHARS);
+	const text = capQuoteMath(full, limit) || full.slice(0, limit);
 	if (!text) return null;
 	const quoteMarkdown =
 		capQuoteMath(

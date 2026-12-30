@@ -1,5 +1,8 @@
 const TEX_SOURCE_RE = /\.(?:tex|ltx|sty|cls|bib)(?=$|[\s)])/i;
 
+/** Shared budget for the public discussion used by both Agent entry points. */
+export const OPENREVIEW_CONTEXT_CHARS = 48_000;
+
 /**
  * Quotes of source code or log output, where `$…$` is what the reader selected.
  * `source` covers reloaded messages, which keep the path but not the surface.

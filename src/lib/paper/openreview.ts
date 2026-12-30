@@ -10,7 +10,6 @@ const order: Record<OpenReviewKind, number> = {
 
 type ReviewThread = { note: OpenReviewNote; replies: OpenReviewNote[] };
 
-export const OPENREVIEW_CONTEXT_CHARS = 48_000;
 export const REVIEW_FIELDS = [
 	"rating",
 	"confidence",

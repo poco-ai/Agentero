@@ -1,5 +1,6 @@
 import type { OpenReviewForum } from "@/generated/bindings";
-import { OPENREVIEW_CONTEXT_CHARS, openReviewContextNotes } from "./openreview";
+import { OPENREVIEW_CONTEXT_CHARS } from "@/lib/agent/selection-source-kind";
+import { openReviewContextNotes } from "./openreview";
 
 export function openReviewAnalysis(
 	forum: OpenReviewForum,

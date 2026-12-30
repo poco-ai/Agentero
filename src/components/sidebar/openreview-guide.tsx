@@ -1,6 +1,7 @@
 import { ChevronRight, Copy, Loader2, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OpenReviewChatButton } from "@/components/sidebar/openreview-chat";
 import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
@@ -44,21 +45,18 @@ function cite(guide: Guide, url: string, label: string) {
 	return { content, copy: [guide.text, "", ...references].join("\n").trim() };
 }
 
-export function OpenReviewGuide({
-	forum,
-	url,
-}: {
-	forum: OpenReviewForum;
-	url: string;
-}) {
+export function OpenReviewGuide({ forum }: { forum: OpenReviewForum }) {
 	const { t, i18n } = useTranslation("sidebar", { keyPrefix: "paperInfo" });
 	const { task, run, stop } = useOpenReviewTask<Guide>("guide");
 	const [collapsed, setCollapsed] = useState(false);
-	if (!forum.notes.some((note) => note.kind !== "decision")) return null;
+	if (!forum.notes.length) return null;
+	const canAnalyze = forum.notes.some((note) => note.kind !== "decision");
 	const ready = task.status === "ready";
 	const running = task.status === "running";
 	const guide =
-		ready && !collapsed ? cite(task.result, url, t("reviews.source")) : null;
+		ready && !collapsed
+			? cite(task.result, forum.url, t("reviews.source"))
+			: null;
 
 	function analyze() {
 		if (ready) return setCollapsed(!collapsed);
@@ -77,35 +75,38 @@ export function OpenReviewGuide({
 	return (
 		<div className="border-b py-1 text-xs">
 			<div className="flex flex-wrap items-center justify-between gap-1">
-				<Button
-					type="button"
-					size="xs"
-					variant="ghost"
-					className="-ml-1.5"
-					disabled={running}
-					aria-expanded={ready ? !collapsed : undefined}
-					title={ready ? t("reviews.guide") : t("reviews.analyzeHint")}
-					onClick={analyze}
-				>
-					{running ? (
-						<Loader2 className="animate-spin" aria-hidden />
-					) : (
-						<Sparkles aria-hidden />
-					)}
-					{t(
-						ready
-							? "reviews.guide"
-							: task.status === "failed"
-								? "reviews.retry"
-								: "reviews.analyze",
-					)}
-					{ready && (
-						<ChevronRight
-							className={collapsed ? "" : "rotate-90"}
-							aria-hidden
-						/>
-					)}
-				</Button>
+				{canAnalyze && (
+					<Button
+						type="button"
+						size="xs"
+						variant="ghost"
+						className="-ml-1.5"
+						disabled={running}
+						aria-expanded={ready ? !collapsed : undefined}
+						title={ready ? t("reviews.guide") : t("reviews.analyzeHint")}
+						onClick={analyze}
+					>
+						{running ? (
+							<Loader2 className="animate-spin" aria-hidden />
+						) : (
+							<Sparkles aria-hidden />
+						)}
+						{t(
+							ready
+								? "reviews.guide"
+								: task.status === "failed"
+									? "reviews.retry"
+									: "reviews.analyze",
+						)}
+						{ready && (
+							<ChevronRight
+								className={collapsed ? "" : "rotate-90"}
+								aria-hidden
+							/>
+						)}
+					</Button>
+				)}
+				<OpenReviewChatButton forum={forum} />
 				{running && (
 					<Button type="button" size="xs" variant="ghost" onClick={stop}>
 						{t("reviews.stop")}

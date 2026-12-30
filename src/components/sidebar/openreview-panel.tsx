@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OpenReviewChatButton } from "@/components/sidebar/openreview-chat";
 import { OpenReviewGuide } from "@/components/sidebar/openreview-guide";
 import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
@@ -164,12 +165,13 @@ function NoteText({
 function ThreadContent({
 	note,
 	replies,
-	url,
+	forum,
 }: {
 	note: OpenReviewNote;
 	replies: OpenReviewNote[];
-	url: string;
+	forum: OpenReviewForum;
 }) {
+	const { url } = forum;
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const { task, run, stop } =
 		useOpenReviewTask<Map<string, string>>("translate");
@@ -188,8 +190,8 @@ function ThreadContent({
 					: t(replies.length ? "translateThread" : "translate");
 	return (
 		<div className="flex flex-col gap-3 pb-3">
-			{passages.length > 0 && (
-				<div className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
+			<div className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
+				{passages.length > 0 && (
 					<Button
 						type="button"
 						variant="outline"
@@ -211,18 +213,19 @@ function ThreadContent({
 						)}
 						{label}
 					</Button>
-					{task.status === "running" && (
-						<span role="status">
-							{done}/{passages.length}
-						</span>
-					)}
-					{task.status === "failed" && (
-						<span role="alert" className="[overflow-wrap:anywhere]">
-							{task.message}
-						</span>
-					)}
-				</div>
-			)}
+				)}
+				<OpenReviewChatButton forum={forum} thread={[note, ...replies]} />
+				{task.status === "running" && (
+					<span role="status">
+						{done}/{passages.length}
+					</span>
+				)}
+				{task.status === "failed" && (
+					<span role="alert" className="[overflow-wrap:anywhere]">
+						{task.message}
+					</span>
+				)}
+			</div>
 			<NoteText note={note} url={url} translations={translations} />
 			{replies.map((reply) => (
 				<div key={reply.id} className="border-l-2 pl-2">
@@ -234,7 +237,7 @@ function ThreadContent({
 	);
 }
 
-function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
+function ReviewList({ forum }: { forum: OpenReviewForum }) {
 	const { t, i18n } = useTranslation("sidebar", {
 		keyPrefix: "paperInfo.reviews",
 	});
@@ -303,7 +306,7 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 						key={languageKey}
 						note={note}
 						replies={replies}
-						url={url}
+						forum={forum}
 					/>
 				</details>
 			))}
@@ -406,8 +409,8 @@ export function OpenReviewPanel({
 								)}
 							</p>
 						)}
-						<OpenReviewGuide forum={state.forum} url={url} />
-						<ReviewList forum={state.forum} url={url} />
+						<OpenReviewGuide forum={state.forum} />
+						<ReviewList forum={state.forum} />
 					</div>
 				) : (
 					<div className="flex flex-col items-start gap-2 py-2 text-xs text-muted-foreground">
