@@ -44,12 +44,50 @@ export const DEFAULT_ADD_MENU_BUILTIN_IDS: readonly ComposerAddBuiltinId[] =
 export const COMPOSER_QUICK_ACTIONS_STORAGE_KEY =
 	STORAGE_KEYS.composerQuickActions;
 
+export const QUICK_ACTION_ICON_IDS = [
+	"sparkles",
+	"bookOpenText",
+	"fileCodeCorner",
+	"lightbulb",
+	"scanText",
+	"clipboardCheck",
+	"telescope",
+	"penLine",
+	"search",
+	"fileText",
+	"notebookPen",
+	"listChecks",
+	"quote",
+	"compass",
+	"flaskConical",
+	"brain",
+	"code2",
+	"languages",
+	"messageSquare",
+	"bookmark",
+	"tag",
+	"target",
+	"zap",
+	"wandSparkles",
+] as const;
+
+export type QuickActionIconId = (typeof QUICK_ACTION_ICON_IDS)[number];
+
+const QUICK_ACTION_ICON_ID_SET = new Set<string>(QUICK_ACTION_ICON_IDS);
+
+export function isQuickActionIconId(
+	value: unknown,
+): value is QuickActionIconId {
+	return typeof value === "string" && QUICK_ACTION_ICON_ID_SET.has(value);
+}
+
 export type ComposerQuickActionPrompt = {
 	id: string;
 	label: string;
 	kind: "prompt";
 	prompt: string;
 	showInAddMenu?: boolean;
+	icon?: QuickActionIconId;
 };
 
 /**
@@ -64,6 +102,7 @@ export type ComposerBuiltinQuickAction = {
 	/** User override; absent keeps the localized default label. */
 	label?: string;
 	prompt: string;
+	icon?: QuickActionIconId;
 };
 
 export type ComposerQuickActionBuiltin = {
@@ -212,12 +251,13 @@ export function isCustomQuickAction(
 	return action.kind === "prompt" && !isBuiltinQuickAction(action);
 }
 
-/** True when the user changed the label or template away from the default. */
+/** True when the user changed the label, icon, or template away from the default. */
 export function isBuiltinQuickActionModified(
 	action: ComposerBuiltinQuickAction,
 ): boolean {
 	return (
 		Boolean(action.label?.trim()) ||
+		Boolean(action.icon) ||
 		action.prompt !== builtinQuickActionPrompt(action.builtinId)
 	);
 }
@@ -263,7 +303,11 @@ export type ComposerQuickActionsState = ComposerQuickActionsPrefs & {
 	toggleBuiltinQuickAction: (builtinId: BuiltinQuickActionId) => boolean;
 	updateBuiltinQuickAction: (
 		builtinId: BuiltinQuickActionId,
-		patch: { label?: string | null; prompt?: string },
+		patch: {
+			label?: string | null;
+			prompt?: string;
+			icon?: QuickActionIconId | null;
+		},
 	) => boolean;
 	resetBuiltinQuickAction: (builtinId: BuiltinQuickActionId) => boolean;
 	setQuickBarVisible: (visible: boolean) => void;
@@ -357,11 +401,13 @@ function sanitizeBuiltinQuickAction(
 	if (!isBuiltinQuickActionId(raw.builtinId)) return null;
 	const label = typeof raw.label === "string" ? raw.label.trim() : "";
 	const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
+	const icon = isQuickActionIconId(raw.icon) ? raw.icon : undefined;
 	return {
 		id: builtinPromptActionId(raw.builtinId),
 		kind: "prompt",
 		builtinId: raw.builtinId,
 		...(label ? { label } : {}),
+		...(icon ? { icon } : {}),
 		prompt: prompt || builtinQuickActionPrompt(raw.builtinId),
 	};
 }
@@ -379,15 +425,21 @@ function sanitizeQuickAction(
 	if (!id) return null;
 
 	const showInAddMenu = raw.showInAddMenu === true ? true : undefined;
+	const icon = isQuickActionIconId(raw.icon) ? raw.icon : undefined;
 
 	switch (raw.kind) {
 		case "prompt": {
 			const label = typeof raw.label === "string" ? raw.label.trim() : "";
 			const prompt = typeof raw.prompt === "string" ? raw.prompt : "";
 			if (!label || !prompt.trim()) return null;
-			return showInAddMenu
-				? { id, label, kind: "prompt", prompt, showInAddMenu }
-				: { id, label, kind: "prompt", prompt };
+			return {
+				id,
+				label,
+				kind: "prompt",
+				prompt,
+				...(showInAddMenu ? { showInAddMenu } : {}),
+				...(icon ? { icon } : {}),
+			};
 		}
 		case "skill": {
 			// Legacy migration: convert saved standalone skill actions to unified prompt templates.
@@ -527,6 +579,7 @@ function toStoredQuickAction(action: ComposerQuickAction): unknown {
 	};
 	const label = action.label?.trim();
 	if (label) stored.label = label;
+	if (action.icon) stored.icon = action.icon;
 	if (action.prompt !== builtinQuickActionPrompt(action.builtinId)) {
 		stored.prompt = action.prompt;
 	}
@@ -561,10 +614,16 @@ function sameQuickAction(
 	if (a.id !== b.id || a.kind !== b.kind || a.label !== b.label) return false;
 	if (isBuiltinQuickAction(a) || isBuiltinQuickAction(b)) {
 		if (!isBuiltinQuickAction(a) || !isBuiltinQuickAction(b)) return false;
-		return a.builtinId === b.builtinId && a.prompt === b.prompt;
+		return (
+			a.builtinId === b.builtinId && a.prompt === b.prompt && a.icon === b.icon
+		);
 	}
 	if (a.kind === "prompt" && b.kind === "prompt") {
-		return a.prompt === b.prompt && a.showInAddMenu === b.showInAddMenu;
+		return (
+			a.prompt === b.prompt &&
+			a.showInAddMenu === b.showInAddMenu &&
+			a.icon === b.icon
+		);
 	}
 	if (a.kind === "builtin" && b.kind === "builtin") {
 		return a.builtinId === b.builtinId;
@@ -900,6 +959,12 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 					patch.label === undefined
 						? existing.label
 						: (patch.label?.trim() ?? "");
+				const icon =
+					patch.icon === undefined
+						? existing.icon
+						: patch.icon && isQuickActionIconId(patch.icon)
+							? patch.icon
+							: undefined;
 				const quickActions = [...current.quickActions];
 				quickActions[index] = {
 					id: existing.id,
@@ -907,6 +972,7 @@ export const composerQuickActionsStore = createStore<ComposerQuickActionsState>(
 					builtinId,
 					prompt,
 					...(label ? { label } : {}),
+					...(icon ? { icon } : {}),
 				};
 				commit({ ...current, quickActions });
 				return true;

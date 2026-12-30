@@ -36,7 +36,9 @@ import {
 import { ComposerMentionMenu } from "@/components/agent/composer/composer-mention-menu";
 import {
 	builtinQuickActionIcon,
+	QUICK_ACTION_ICON_MAP,
 	quickActionIcon,
+	quickActionIconId,
 } from "@/components/agent/composer/composer-quick-bar";
 import {
 	ComposerSkillMenu,
@@ -55,7 +57,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverAnchor } from "@/components/ui/popover";
+import {
+	Popover,
+	PopoverAnchor,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useComposerQuickActions } from "@/hooks/use-app-stores";
 import type { AgentSkill } from "@/lib/agent/api";
@@ -83,6 +90,8 @@ import {
 	isBuiltinQuickAction,
 	isBuiltinQuickActionModified,
 	isCustomQuickAction,
+	QUICK_ACTION_ICON_IDS,
+	type QuickActionIconId,
 } from "@/lib/agent/composer-quick-actions";
 import {
 	filterMentionOptions,
@@ -326,6 +335,9 @@ export function ComposerCustomizeDialog({
 		useState<ComposerAddBuiltinId | null>(null);
 	const [dragOverBuiltinId, setDragOverBuiltinId] =
 		useState<ComposerAddBuiltinId | null>(null);
+	const [iconPickerActionId, setIconPickerActionId] = useState<string | null>(
+		null,
+	);
 
 	const quickListRef = useRef<HTMLDivElement>(null);
 
@@ -1517,11 +1529,104 @@ export function ComposerCustomizeDialog({
 																	/>
 																	{(() => {
 																		const RowIcon = quickActionIcon(action);
+																		if (action.kind === "builtin") {
+																			return (
+																				<RowIcon
+																					aria-hidden
+																					className="size-3.5 shrink-0 text-muted-foreground"
+																				/>
+																			);
+																		}
+																		const currentIconId =
+																			quickActionIconId(action);
 																		return (
-																			<RowIcon
-																				aria-hidden
-																				className="size-3.5 shrink-0 text-muted-foreground"
-																			/>
+																			<Popover
+																				open={iconPickerActionId === action.id}
+																				onOpenChange={(next) =>
+																					setIconPickerActionId(
+																						next ? action.id : null,
+																					)
+																				}
+																			>
+																				<PopoverTrigger asChild>
+																					<button
+																						type="button"
+																						aria-label={t(
+																							"composer.customize.changeIcon",
+																						)}
+																						title={t(
+																							"composer.customize.changeIcon",
+																						)}
+																						onClick={(event) =>
+																							event.stopPropagation()
+																						}
+																						onDragStart={(event) =>
+																							event.preventDefault()
+																						}
+																						className="apple-press flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+																					>
+																						<RowIcon
+																							aria-hidden
+																							className="size-3.5"
+																						/>
+																					</button>
+																				</PopoverTrigger>
+																				<PopoverContent
+																					side="bottom"
+																					align="start"
+																					sideOffset={6}
+																					className="w-auto p-1.5"
+																				>
+																					<div className="grid grid-cols-6 gap-1">
+																						{QUICK_ACTION_ICON_IDS.map(
+																							(iconId: QuickActionIconId) => {
+																								const OptionIcon =
+																									QUICK_ACTION_ICON_MAP[iconId];
+																								const active =
+																									iconId === currentIconId;
+																								return (
+																									<button
+																										key={iconId}
+																										type="button"
+																										aria-pressed={active}
+																										aria-label={iconId}
+																										onClick={() => {
+																											if (
+																												isBuiltinQuickAction(
+																													action,
+																												)
+																											) {
+																												updateBuiltinQuickAction(
+																													action.builtinId,
+																													{ icon: iconId },
+																												);
+																											} else {
+																												updateQuickAction(
+																													action.id,
+																													{ icon: iconId },
+																												);
+																											}
+																											setIconPickerActionId(
+																												null,
+																											);
+																										}}
+																										className={cn(
+																											"apple-press flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+																											active &&
+																												"bg-accent text-foreground ring-1 ring-ring/40",
+																										)}
+																									>
+																										<OptionIcon
+																											aria-hidden
+																											className="size-3.5"
+																										/>
+																									</button>
+																								);
+																							},
+																						)}
+																					</div>
+																				</PopoverContent>
+																			</Popover>
 																		);
 																	})()}
 																	<div className="min-w-0 flex-1">

@@ -7,22 +7,38 @@
 import {
 	ArrowLeft,
 	ArrowRight,
+	Bookmark,
 	BookOpenText,
+	Brain,
 	ClipboardCheck,
+	Code2,
+	Compass,
 	EyeOff,
 	FileCodeCorner,
+	FileText,
+	FlaskConical,
+	Languages,
 	Lightbulb,
+	ListChecks,
 	type LucideIcon,
+	MessageSquare,
+	NotebookPen,
 	Pencil,
 	PenLine,
 	PinOff,
 	Plus,
+	Quote,
 	RotateCcw,
 	ScanText,
+	Search,
 	SlidersHorizontal,
 	Sparkles,
+	Tag,
+	Target,
 	Telescope,
 	Trash2,
+	WandSparkles,
+	Zap,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -57,34 +73,73 @@ import {
 	type ComposerQuickAction,
 	isBuiltinQuickAction,
 	isBuiltinQuickActionModified,
+	type QuickActionIconId,
 } from "@/lib/agent/composer-quick-actions";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
 import { cn } from "@/lib/core/utils";
 import { importLocalPdf } from "@/lib/paper/import-actions";
 
-const BUILTIN_QUICK_ACTION_ICONS: Record<BuiltinQuickActionId, LucideIcon> = {
-	paperRead: BookOpenText,
-	paperHtmlExplainer: FileCodeCorner,
-	ideaEvaluation: Lightbulb,
-	paperSummary: ScanText,
-	evidenceCheck: ClipboardCheck,
-	literatureReview: Telescope,
-	writingPolish: PenLine,
+export const QUICK_ACTION_ICON_MAP: Record<QuickActionIconId, LucideIcon> = {
+	sparkles: Sparkles,
+	bookOpenText: BookOpenText,
+	fileCodeCorner: FileCodeCorner,
+	lightbulb: Lightbulb,
+	scanText: ScanText,
+	clipboardCheck: ClipboardCheck,
+	telescope: Telescope,
+	penLine: PenLine,
+	search: Search,
+	fileText: FileText,
+	notebookPen: NotebookPen,
+	listChecks: ListChecks,
+	quote: Quote,
+	compass: Compass,
+	flaskConical: FlaskConical,
+	brain: Brain,
+	code2: Code2,
+	languages: Languages,
+	messageSquare: MessageSquare,
+	bookmark: Bookmark,
+	tag: Tag,
+	target: Target,
+	zap: Zap,
+	wandSparkles: WandSparkles,
 };
+
+const BUILTIN_QUICK_ACTION_ICON_IDS: Record<
+	BuiltinQuickActionId,
+	QuickActionIconId
+> = {
+	paperRead: "bookOpenText",
+	paperHtmlExplainer: "fileCodeCorner",
+	ideaEvaluation: "lightbulb",
+	paperSummary: "scanText",
+	evidenceCheck: "clipboardCheck",
+	literatureReview: "telescope",
+	writingPolish: "penLine",
+};
+
+/** Resolve the selected icon id for a prompt quick action (or its default). */
+export function quickActionIconId(
+	action: ComposerPromptQuickAction,
+): QuickActionIconId {
+	if (action.icon) return action.icon;
+	if (isBuiltinQuickAction(action)) {
+		return BUILTIN_QUICK_ACTION_ICON_IDS[action.builtinId];
+	}
+	return "sparkles";
+}
 
 /** Resolve a distinct Lucide icon for built-in "+" tools, shipped prompt actions, or custom prompts. */
 export function quickActionIcon(action: ComposerQuickAction): LucideIcon {
 	if (action.kind === "builtin") {
 		return COMPOSER_ADD_BUILTIN_META[action.builtinId].icon;
 	}
-	if (isBuiltinQuickAction(action)) {
-		return BUILTIN_QUICK_ACTION_ICONS[action.builtinId];
-	}
-	return Sparkles;
+	return QUICK_ACTION_ICON_MAP[quickActionIconId(action)];
 }
 
 export function builtinQuickActionIcon(id: BuiltinQuickActionId): LucideIcon {
-	return BUILTIN_QUICK_ACTION_ICONS[id];
+	return QUICK_ACTION_ICON_MAP[BUILTIN_QUICK_ACTION_ICON_IDS[id]];
 }
 
 export type ComposerQuickBarProps = {
