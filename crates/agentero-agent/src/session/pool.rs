@@ -192,7 +192,7 @@ impl<T> SlotMap<T> {
     }
 }
 
-/// The two persisted hidden-session sets: see `session/visibility.rs`.
+/// Persisted hidden-session sets: see `session/visibility.rs`.
 use crate::session::visibility::SessionVisibility;
 
 /// Maximum number of `(agent_id, acp_session_id)` entries retained for passive
@@ -376,8 +376,8 @@ impl AgentWarmPool {
         self.visibility.forget_unprompted(session_id);
     }
 
-    pub(crate) fn unprompted_ids(&self) -> HashSet<String> {
-        self.visibility.unprompted_ids()
+    pub(crate) fn hide_workflow(&self, agent_id: &str, session_id: &str) {
+        self.visibility.hide_workflow(agent_id, session_id);
     }
 
     /// Hide `session_id` from later `session/list` results.
@@ -385,8 +385,8 @@ impl AgentWarmPool {
         self.visibility.dismiss_session(session_id);
     }
 
-    pub(crate) fn dismissed_ids(&self) -> HashSet<String> {
-        self.visibility.dismissed_ids()
+    pub(crate) fn hidden_session_ids(&self, agent_id: &str) -> HashSet<String> {
+        self.visibility.hidden_session_ids(agent_id)
     }
 
     /// Stop an idle warm slot bound to a session the user just deleted.

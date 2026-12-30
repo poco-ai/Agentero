@@ -207,7 +207,9 @@ pub async fn accept_run_once(
         agent_id: desc.id.clone(),
     };
 
-    let cancellation = match runs.register(&session_id) {
+    // A background turn must never hide a pre-existing user conversation.
+    let hidden = request.hide_from_chat_history && request.session_id.is_none();
+    let cancellation = match runs.register_with_history(&session_id, hidden) {
         Ok(cancellation) => cancellation,
         Err(error) => {
             op.finish_err(&error);
@@ -335,14 +337,10 @@ pub async fn list_sessions(
     };
     match list_acp_sessions(queries, &desc, cwd, cursor, remote_target.as_ref()).await {
         Ok(mut result) => {
-            let hidden = pool.unprompted_ids();
-            let dismissed = pool.dismissed_ids();
-            if !hidden.is_empty() || !dismissed.is_empty() {
-                result.sessions.retain(|session| {
-                    !hidden.contains(&session.session_id)
-                        && !dismissed.contains(&session.session_id)
-                });
-            }
+            let hidden = pool.hidden_session_ids(&desc.id);
+            result
+                .sessions
+                .retain(|session| !hidden.contains(&session.session_id));
             warm_gate.clear(&desc.id);
             op.finish_ok_extra(format!(
                 "agent_id={} supported={} sessions={} truncated={}",

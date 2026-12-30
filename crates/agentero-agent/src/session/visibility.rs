@@ -1,12 +1,14 @@
 //! Session visibility: which ACP sessions history listing must hide.
 //!
-//! Two persisted id sets with different owners:
+//! Persisted id sets with different owners:
 //! - **unprompted** — a warm `session/new` id that never received a user
 //!   prompt. `session/list` skips it so empty warm threads never surface in
 //!   history. The file survives restart because some agents cannot
 //!   `session/delete` their own empty session.
 //! - **dismissed** — sessions the user removed from history. They stay hidden
 //!   even when the agent cannot delete them.
+//! - **workflows** — non-composer sessions explicitly hidden at creation.
+//!   They remain resumable and do not evict dismissed or unused warm ids.
 //!
 //! The warm pool holds a [`SessionVisibility`] and delegates its
 //! `track/forget/dismiss` surface; the visibility rules live here, not in
@@ -17,11 +19,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Cap per persisted id set: bounded files, oldest entries dropped.
-const UNPROMPTED_SESSION_CAP: usize = 2000;
+const SESSION_ID_CAP: usize = 2000;
 
-/// Warm `session/new` ids that have not had a user prompt delivered.
-/// History listing skips them. The file survives restart so an agent that
-/// cannot `session/delete` does not show the empty thread again.
 /// Session ids persisted across restarts so `session/list` can skip them.
 struct PersistedSessionIds {
     ids: Mutex<Vec<String>>,
@@ -36,7 +35,7 @@ fn dismissed_sessions_path() -> PathBuf {
     agentero_core::paths::agentero_data_dir().join("dismissed-acp-sessions.json")
 }
 
-fn read_unprompted_ids(path: &Path) -> Vec<String> {
+fn read_session_ids(path: &Path) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };
@@ -51,8 +50,8 @@ fn read_unprompted_ids(path: &Path) -> Vec<String> {
         }
         out.push(id);
     }
-    if out.len() > UNPROMPTED_SESSION_CAP {
-        let overflow = out.len() - UNPROMPTED_SESSION_CAP;
+    if out.len() > SESSION_ID_CAP {
+        let overflow = out.len() - SESSION_ID_CAP;
         out.drain(0..overflow);
     }
     out
@@ -60,7 +59,7 @@ fn read_unprompted_ids(path: &Path) -> Vec<String> {
 
 impl PersistedSessionIds {
     fn open(path: PathBuf) -> Self {
-        let ids = read_unprompted_ids(&path);
+        let ids = read_session_ids(&path);
         Self {
             ids: Mutex::new(ids),
             path,
@@ -88,8 +87,8 @@ impl PersistedSessionIds {
             return;
         }
         ids.push(session_id.to_string());
-        if ids.len() > UNPROMPTED_SESSION_CAP {
-            let overflow = ids.len() - UNPROMPTED_SESSION_CAP;
+        if ids.len() > SESSION_ID_CAP {
+            let overflow = ids.len() - SESSION_ID_CAP;
             ids.drain(0..overflow);
         }
         self.persist(&ids);
@@ -121,12 +120,11 @@ impl PersistedSessionIds {
     }
 }
 
-/// The two persisted hidden-session sets behind the pool's visibility
-/// surface: `track/forget` for unprompted warm sessions, `dismiss` for
-/// user-removed ones.
+/// Visibility is independent of deleting or closing an ACP session.
 pub(crate) struct SessionVisibility {
     unprompted: PersistedSessionIds,
     dismissed: PersistedSessionIds,
+    workflows: PersistedSessionIds,
 }
 
 impl SessionVisibility {
@@ -135,6 +133,9 @@ impl SessionVisibility {
         Self {
             unprompted: PersistedSessionIds::open(unprompted_sessions_path()),
             dismissed: PersistedSessionIds::open(dismissed_sessions_path()),
+            workflows: PersistedSessionIds::open(
+                agentero_core::paths::agentero_data_dir().join("workflow-acp-sessions.json"),
+            ),
         }
     }
 
@@ -148,8 +149,10 @@ impl SessionVisibility {
         self.unprompted.forget(session_id);
     }
 
-    pub(crate) fn unprompted_ids(&self) -> HashSet<String> {
-        self.unprompted.snapshot()
+    pub(crate) fn hide_workflow(&self, agent_id: &str, session_id: &str) {
+        if !session_id.trim().is_empty() {
+            self.workflows.track(&format!("{agent_id}\0{session_id}"));
+        }
     }
 
     /// Hide `session_id` from later `session/list` results.
@@ -157,8 +160,17 @@ impl SessionVisibility {
         self.dismissed.track(session_id);
     }
 
-    pub(crate) fn dismissed_ids(&self) -> HashSet<String> {
-        self.dismissed.snapshot()
+    pub(crate) fn hidden_session_ids(&self, agent_id: &str) -> HashSet<String> {
+        let mut hidden = self.unprompted.snapshot();
+        hidden.extend(self.dismissed.snapshot());
+        // A provider's session id is not necessarily unique across agents.
+        let prefix = format!("{agent_id}\0");
+        for key in self.workflows.snapshot() {
+            if let Some(id) = key.strip_prefix(&prefix) {
+                hidden.insert(id.to_owned());
+            }
+        }
+        hidden
     }
 
     /// Whether the user removed this session. The pool stops a live slot

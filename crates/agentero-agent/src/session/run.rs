@@ -1242,6 +1242,13 @@ impl RunOnceContext {
             )
             .map_err(|e| PromptPhaseError::pre_prompt(acp_err(e.to_string())))?;
         }
+        // Both cold and pooled prompts now have the provider's real session
+        // id. Record it before dispatch, including runs cancelled mid-stream.
+        if let (Some(runs), Some(pool)) = (&self.run_controller, &self.warm_pool) {
+            if runs.hides_from_history(&self.session_id) {
+                pool.hide_workflow(&self.agent_id, &session.acp_session_id.to_string());
+            }
+        }
         self.live_stream.store(true, Ordering::SeqCst);
         self.prompt_sent.store(true, Ordering::SeqCst);
 
