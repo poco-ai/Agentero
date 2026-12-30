@@ -25,15 +25,10 @@ import { errorText } from "@/lib/core/error";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
-	browserBounds,
-	trackFloatingSurfaces,
-} from "@/lib/web-view/sidebar-browser-overlays";
-import {
-	NATIVE_WEBVIEW_OVERLAY_SELECTOR,
 	sidebarBrowserUrl,
 	supportsSidebarBrowser,
 } from "@/lib/web-view/sidebar-browser-url";
-import { DOCKVIEW_DRAGGING_CLASS } from "@/lib/workspace/dockview-drag-selection";
+import { attachBrowserSurface } from "@/lib/workspace/sidebar-browser-surface";
 import {
 	type SidebarPanelParams,
 	updateSidebarBrowser,
@@ -77,17 +72,19 @@ export function SidebarBrowserPanel({
 	);
 	const modalOpen = useAnyModalOverlayOpen();
 	const modalOpenRef = useRef(modalOpen);
-	const scheduleRef = useRef<(() => void) | null>(null);
+	const surfaceRef = useRef<ReturnType<typeof attachBrowserSurface> | null>(
+		null,
+	);
 	const [backdrop, setBackdrop] = useState<string | null>(null);
 	const annotationPreview = useRef<string | null>(null);
 	const showAnnotationPreview = useCallback((src: string | null) => {
 		annotationPreview.current = src;
 		if (src) flushSync(() => setBackdrop(src));
-		scheduleRef.current?.();
+		surfaceRef.current?.schedule();
 	}, []);
 	useEffect(() => {
 		modalOpenRef.current = modalOpen;
-		scheduleRef.current?.();
+		surfaceRef.current?.schedule();
 	}, [modalOpen]);
 	const content = useRef<HTMLDivElement>(null);
 	const address = useRef<HTMLInputElement>(null);
@@ -138,156 +135,23 @@ export function SidebarBrowserPanel({
 			setBackdrop(null);
 			return;
 		}
-		const element = content.current;
-		let stopped = false;
-		let pending = false;
-		let nativeVisible = false;
-		let previousBounds = "";
-		let previousOverlays = "";
-		let previewOverlays = false;
-		let frame = 0;
-		const hasOverlappingSurface = () => {
-			const page = browserBounds(element);
-			return page !== null && floating.measure(page).length > 0;
-		};
-		const obscured = () =>
-			Boolean(annotationPreview.current) ||
-			modalOpenRef.current ||
-			// Radix locks the document for modal popovers and Select. Native
-			// children don't inherit pointer-events, even outside the menu.
-			document.body.style.pointerEvents === "none" ||
-			Boolean(document.querySelector(NATIVE_WEBVIEW_OVERLAY_SELECTOR)) ||
-			(previewOverlays && hasOverlappingSurface());
-		const visibleBounds = () =>
-			document.visibilityState !== "hidden" &&
-			!document.body.classList.contains(DOCKVIEW_DRAGGING_CLASS) &&
-			!document.body.classList.contains("agentero-rail-dragging") &&
-			!obscured()
-				? browserBounds(element)
-				: null;
-		const done = () => {
-			pending = false;
-			if (!stopped) schedule();
-		};
-		const synchronize = () => {
-			frame = 0;
-			if (pending) return;
-			const bounds = visibleBounds();
-			const key = bounds ? JSON.stringify(bounds) : "hidden";
-			if (previousBounds === key) {
-				if (!bounds || previewOverlays) return;
-				const overlays = floating.measure(bounds);
-				const mask = overlays.length ? JSON.stringify([bounds, overlays]) : "";
-				if (mask === previousOverlays) return;
-				pending = true;
-				void submit({ kind: "setOverlays", overlays })
-					.then(() => {
-						previousOverlays = mask;
-					})
-					.catch(() => {
-						// Older hosts and surfaces without clipping still support a full-size preview.
-						previewOverlays = true;
-					})
-					.finally(done);
-				return;
-			}
-			pending = true;
-			void (async () => {
-				if (
-					!bounds &&
-					nativeVisible &&
-					obscured() &&
-					!annotationPreview.current
-				) {
-					const result = await callCommandResult(() =>
-						commands.sidebarBrowserSnapshot(api.id),
-					);
-					// A missing or undecodable preview must not prevent hiding and restoring the tab.
-					if (result.status === "ok" && result.data) {
-						const image = new Image();
-						image.src = `data:${result.data.mimeType};base64,${result.data.data}`;
-						const decoded = await image.decode().then(
-							() => true,
-							() => false,
-						);
-						if (decoded && !stopped) flushSync(() => setBackdrop(image.src));
-					}
-				}
-				if (stopped) return;
-				const nextBounds = visibleBounds();
-				const state = await submit(
-					nextBounds
-						? { kind: "show", bounds: nextBounds, url: urlRef.current }
-						: { kind: "hide" },
-				);
-				if (stopped) return;
-				nativeVisible = Boolean(nextBounds);
-				if (!nativeVisible) previousOverlays = "";
-				previousBounds = nextBounds ? JSON.stringify(nextBounds) : "hidden";
-				applyPage(state);
-				if (nextBounds) setBackdrop(null);
-			})()
-				.catch((failure: unknown) => {
-					if (!stopped) setError(errorText(failure));
-				})
-				.finally(done);
-		};
-		const schedule = () => {
-			if (!frame) frame = requestAnimationFrame(synchronize);
-		};
-		scheduleRef.current = schedule;
-		const floating = trackFloatingSurfaces(schedule);
-		const resize = new ResizeObserver(schedule);
-		resize.observe(element);
-		// The rail pins its content width while it slides (see index.css), so
-		// this element's own box is stable; track the panel's clip instead or
-		// the native web view keeps the pre-slide bounds.
-		const rail = element.closest("[data-panel]");
-		if (rail) resize.observe(rail);
-		const mutations = new MutationObserver(schedule);
-		const lock = new MutationObserver(schedule);
-		lock.observe(document.body, { attributeFilter: ["style"] });
-		mutations.observe(document.body, {
-			childList: true,
-			subtree: true,
-			attributes: true,
-			attributeFilter: [
-				"class",
-				"hidden",
-				"inert",
-				"aria-modal",
-				"role",
-				"data-visible",
-				"data-expanded",
-				"data-mounted",
-				"data-removed",
-			],
+		const surface = attachBrowserSurface(content.current, {
+			viewId: api.id,
+			url: () => urlRef.current,
+			modalOpen: () => modalOpenRef.current,
+			annotating: () => Boolean(annotationPreview.current),
+			submit,
+			page: applyPage,
+			backdrop: (src) => {
+				if (src) flushSync(() => setBackdrop(src));
+				else setBackdrop(null);
+			},
+			error: (failure) => setError(errorText(failure)),
 		});
-		window.addEventListener("resize", schedule);
-		document.addEventListener("visibilitychange", schedule);
-		schedule();
-		const poll = setInterval(() => {
-			if (pending || !previousBounds || previousBounds === "hidden") return;
-			pending = true;
-			void submit({ kind: "read" })
-				.then((state) => {
-					if (!stopped) applyPage(state);
-				})
-				.catch(() => undefined)
-				.finally(done);
-		}, 400);
+		surfaceRef.current = surface;
 		return () => {
-			stopped = true;
-			scheduleRef.current = null;
-			cancelAnimationFrame(frame);
-			clearInterval(poll);
-			floating.disconnect();
-			resize.disconnect();
-			lock.disconnect();
-			mutations.disconnect();
-			window.removeEventListener("resize", schedule);
-			document.removeEventListener("visibilitychange", schedule);
-			void submit({ kind: "hide" }).catch(() => undefined);
+			surfaceRef.current = null;
+			surface.dispose();
 		};
 	}, [active, api.id, applyPage, submit]);
 
@@ -396,12 +260,12 @@ export function SidebarBrowserPanel({
 						active={visible && railOpen}
 						onPreviewChange={showAnnotationPreview}
 						viewId={api.id}
-						disabled={!page?.url || page.loading}
+						disabled={
+							!page?.url || page.loading || !active || Boolean(backdrop)
+						}
 						prepare={async () => {
-							const bounds = content.current && browserBounds(content.current);
-							if (!bounds)
+							if (!(await surfaceRef.current?.prepareAnnotation()))
 								throw new Error(t("sidebarBrowser.annotationFailed"));
-							await submit({ kind: "show", bounds, url: current });
 						}}
 					/>
 				) : null}
