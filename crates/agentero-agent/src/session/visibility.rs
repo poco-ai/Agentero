@@ -14,11 +14,12 @@
 //! `track/forget/dismiss` surface; the visibility rules live here, not in
 //! the pool.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Cap per persisted id set: bounded files, oldest entries dropped.
+/// Cap for the existing warm and dismissed sets.
 const SESSION_ID_CAP: usize = 2000;
 
 /// Session ids persisted across restarts so `session/list` can skip them.
@@ -120,11 +121,66 @@ impl PersistedSessionIds {
     }
 }
 
+// A translation may start many sessions. Evicting an id would turn an old
+// workflow into a visible conversation. Append only the agent and opaque id,
+// without rewriting the full history or sharing an id across providers.
+struct WorkflowSessions {
+    by_agent: Mutex<HashMap<String, HashSet<String>>>,
+    path: PathBuf,
+}
+
+impl WorkflowSessions {
+    fn open(path: PathBuf) -> Self {
+        let mut by_agent: HashMap<String, HashSet<String>> = HashMap::new();
+        if let Ok(file) = std::fs::File::open(&path) {
+            for line in BufReader::new(file).lines().map_while(Result::ok) {
+                if let Ok((agent, id)) = serde_json::from_str::<(String, String)>(&line) {
+                    by_agent.entry(agent).or_default().insert(id);
+                }
+            }
+        }
+        Self {
+            by_agent: Mutex::new(by_agent),
+            path,
+        }
+    }
+
+    fn track(&self, agent_id: &str, session_id: &str) {
+        let Ok(mut ids) = self.by_agent.lock() else {
+            return;
+        };
+        if session_id.trim().is_empty()
+            || !ids
+                .entry(agent_id.to_owned())
+                .or_default()
+                .insert(session_id.to_owned())
+        {
+            return;
+        }
+        if let Err(error) = self.append(agent_id, session_id) {
+            log::warn!(target: "agentero::agent", "could not persist workflow session visibility: {error}");
+        }
+    }
+
+    fn append(&self, agent_id: &str, session_id: &str) -> std::io::Result<()> {
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&self.path)?;
+        let mut line = serde_json::to_vec(&(agent_id, session_id))?;
+        line.push(b'\n');
+        file.write_all(&line)
+    }
+}
+
 /// Visibility is independent of deleting or closing an ACP session.
 pub(crate) struct SessionVisibility {
     unprompted: PersistedSessionIds,
     dismissed: PersistedSessionIds,
-    workflows: PersistedSessionIds,
+    workflows: WorkflowSessions,
 }
 
 impl SessionVisibility {
@@ -133,8 +189,8 @@ impl SessionVisibility {
         Self {
             unprompted: PersistedSessionIds::open(unprompted_sessions_path()),
             dismissed: PersistedSessionIds::open(dismissed_sessions_path()),
-            workflows: PersistedSessionIds::open(
-                agentero_core::paths::agentero_data_dir().join("workflow-acp-sessions.json"),
+            workflows: WorkflowSessions::open(
+                agentero_core::paths::agentero_data_dir().join("workflow-acp-sessions.jsonl"),
             ),
         }
     }
@@ -150,9 +206,7 @@ impl SessionVisibility {
     }
 
     pub(crate) fn hide_workflow(&self, agent_id: &str, session_id: &str) {
-        if !session_id.trim().is_empty() {
-            self.workflows.track(&format!("{agent_id}\0{session_id}"));
-        }
+        self.workflows.track(agent_id, session_id);
     }
 
     /// Hide `session_id` from later `session/list` results.
@@ -163,11 +217,9 @@ impl SessionVisibility {
     pub(crate) fn hidden_session_ids(&self, agent_id: &str) -> HashSet<String> {
         let mut hidden = self.unprompted.snapshot();
         hidden.extend(self.dismissed.snapshot());
-        // A provider's session id is not necessarily unique across agents.
-        let prefix = format!("{agent_id}\0");
-        for key in self.workflows.snapshot() {
-            if let Some(id) = key.strip_prefix(&prefix) {
-                hidden.insert(id.to_owned());
+        if let Ok(workflows) = self.workflows.by_agent.lock() {
+            if let Some(ids) = workflows.get(agent_id) {
+                hidden.extend(ids.iter().cloned());
             }
         }
         hidden
