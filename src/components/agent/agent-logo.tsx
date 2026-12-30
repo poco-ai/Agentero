@@ -182,7 +182,7 @@ function QoderMark(props: ComponentProps<"svg">) {
 	);
 }
 
-function OpenAiMark(props: ComponentProps<"svg">) {
+export function OpenAiMark(props: ComponentProps<"svg">) {
 	return (
 		<svg
 			viewBox="0 0 24 24"
@@ -213,7 +213,7 @@ function AntigravityMark(props: ComponentProps<"svg">) {
 	);
 }
 
-function GrokMark(props: ComponentProps<"svg">) {
+export function GrokMark(props: ComponentProps<"svg">) {
 	return (
 		<svg
 			viewBox="0 0 24 24"
@@ -245,7 +245,7 @@ function PiMark(props: ComponentProps<"svg">) {
 }
 
 /** Kimi logo: near-black rounded square, white geometric "k", blue dot (#1783FF). */
-function KimiMark(props: ComponentProps<"svg">) {
+export function KimiMark(props: ComponentProps<"svg">) {
 	return (
 		<svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
 			<title>Kimi Code</title>
@@ -263,7 +263,7 @@ function KimiMark(props: ComponentProps<"svg">) {
 }
 
 /** ZCode logo: near-black rounded square, white italic "Z" with a split diagonal. */
-function ZcodeMark(props: ComponentProps<"svg">) {
+export function ZcodeMark(props: ComponentProps<"svg">) {
 	return (
 		<svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
 			<title>ZCode</title>
@@ -335,7 +335,7 @@ function CodeBuddyMark(props: ComponentProps<"svg">) {
 	);
 }
 
-function MiniMaxMark(props: ComponentProps<"svg">) {
+export function MiniMaxMark(props: ComponentProps<"svg">) {
 	return (
 		<svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
 			<title>MiniMax Code</title>
@@ -358,7 +358,7 @@ function MiniMaxMark(props: ComponentProps<"svg">) {
 }
 
 /** StepFun Step Code brand mark (from @lobehub/icons-static-svg stepfun-color). */
-function StepCodeMark(props: ComponentProps<"svg">) {
+export function StepCodeMark(props: ComponentProps<"svg">) {
 	return (
 		<svg viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
 			<title>Step Code</title>

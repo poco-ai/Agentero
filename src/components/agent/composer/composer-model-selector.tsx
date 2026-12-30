@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
+import { ModelFamilyLogo } from "@/components/agent/model-family-logo";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import type { AgentEffortChoice, AgentModelChoice } from "@/lib/agent";
+import { detectModelFamily } from "@/lib/agent/model-family";
 import { cn } from "@/lib/core/utils";
 
 export function ComposerModelSelector({
@@ -65,6 +67,20 @@ export function ComposerModelSelector({
 				m.id === customModelId ||
 				m.name.trim().toLowerCase() === normalizedQuery,
 		);
+
+	const selectedModel = useMemo(
+		() => (modelId ? (models.find((m) => m.id === modelId) ?? null) : null),
+		[modelId, models],
+	);
+	const selectedFamily = useMemo(
+		() =>
+			selectedModel
+				? detectModelFamily(selectedModel)
+				: modelId
+					? detectModelFamily({ id: modelId, name: selectedModelName })
+					: "unknown",
+		[modelId, selectedModel, selectedModelName],
+	);
 
 	const activeEffort = useMemo(() => {
 		if (!reasoningEffort || effortOptions.length === 0) return null;
@@ -151,15 +167,8 @@ export function ComposerModelSelector({
 					type="button"
 					className="h-7 min-w-0 max-w-[min(18rem,100%)] shrink gap-1 px-1.5 text-xs font-medium text-foreground"
 					disabled={warming}
-					tooltip={{
-						content:
-							selectedModelName ??
-							(models.length > 0
-								? t("models.selectTooltip")
-								: t("models.customOrReportedTooltip")),
-						side: "top",
-					}}
 				>
+					<ModelFamilyLogo family={selectedFamily} />
 					<span className="min-w-0 truncate text-xs">
 						{selectedModelName ??
 							(warming ? t("models.loading") : t("models.button"))}
@@ -219,8 +228,10 @@ export function ComposerModelSelector({
 							) : null}
 							{group.items.map((model) => {
 								const selected = modelId === model.id;
+								const family = detectModelFamily(model);
 								const rowContent = (
 									<>
+										<ModelFamilyLogo family={family} />
 										<span
 											className={cn(
 												"min-w-0 truncate text-xs",
