@@ -295,6 +295,14 @@
 		"effort": {
 			"label": "Reasoning effort"
 		},
+		"context": {
+			"title": "Context window",
+			"usedPercent": "{{percent}}% used",
+			"tokenRatio": "{{used}} / {{total}} tokens",
+			"used": "Used",
+			"available": "Available",
+			"aria": "Context window {{percent}}% used ({{used}} / {{total}})"
+		},
 		"label": "Message the agent",
 		"followUpPlaceholder": "Queue a follow-up…",
 		"queueSubmit": "Add to queue",

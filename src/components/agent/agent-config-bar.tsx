@@ -9,6 +9,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ComposerModelSelector } from "@/components/agent/composer/composer-model-selector";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
+import {
+	Context,
+	ContextContent,
+	ContextTrigger,
+} from "@/components/agent/elements/context";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
 import {
 	Item,
@@ -24,12 +29,14 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/components/ui/popover";
+import { Progress } from "@/components/ui/progress";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useSettings } from "@/hooks/use-app-stores";
+import { formatTokenCount } from "@/lib/activity/board";
 import type { AgentEffortChoice, AgentModelChoice } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 import { type AgentPermissionMode, patchSettings } from "@/lib/settings";
@@ -43,7 +50,7 @@ export type AgentConfigBarProps = {
 	selectedModelName: string | null;
 	favoriteIds: string[];
 	warming: boolean;
-	onPickModel: (id: string) => void;
+	onPickModel: (id: string, effortId?: string) => void;
 	onToggleFavorite: (id: string) => void;
 	effortOptions: AgentEffortChoice[];
 	reasoningEffort: string | null;
@@ -51,6 +58,7 @@ export type AgentConfigBarProps = {
 	fastAvailable: boolean;
 	fastEnabled: boolean;
 	onFastEnabledToggle: () => void;
+	usage: { used: number; size: number } | null;
 };
 
 const PERMISSION_MODES: readonly AgentPermissionMode[] = [
@@ -224,6 +232,132 @@ export function ComposerFastToggle({
 	);
 }
 
+const CONTEXT_RING_RADIUS = 7;
+const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_RING_RADIUS;
+
+function ComposerContextMeter({
+	usage,
+}: {
+	usage: { used: number; size: number };
+}) {
+	const { t } = useTranslation("agent");
+	const maxTokens = Math.max(0, usage.size);
+	const usedTokens = Math.max(0, usage.used);
+	if (maxTokens <= 0) return null;
+	const ratio = Math.min(1, usedTokens / maxTokens);
+	const percent = Math.round(ratio * 100);
+	const remainingTokens = Math.max(0, maxTokens - usedTokens);
+	const dashOffset = CONTEXT_RING_CIRCUMFERENCE * (1 - ratio);
+	const toneClass =
+		percent >= 90
+			? "text-destructive"
+			: percent >= 75
+				? "text-amber-500"
+				: "text-foreground/75";
+	const usedText = formatTokenCount(usedTokens);
+	const totalText = formatTokenCount(maxTokens);
+	const remainingText = formatTokenCount(remainingTokens);
+
+	return (
+		<Context usedTokens={usedTokens} maxTokens={maxTokens}>
+			<ContextTrigger>
+				<PromptInputButton
+					type="button"
+					className="size-7 shrink-0 rounded-full"
+					aria-label={t("composer.context.aria", {
+						percent,
+						used: usedText,
+						total: totalText,
+					})}
+				>
+					<svg
+						width="18"
+						height="18"
+						viewBox="0 0 18 18"
+						aria-hidden
+						className={toneClass}
+					>
+						<circle
+							cx="9"
+							cy="9"
+							r={CONTEXT_RING_RADIUS}
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							opacity="0.2"
+						/>
+						<circle
+							cx="9"
+							cy="9"
+							r={CONTEXT_RING_RADIUS}
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeDasharray={`${CONTEXT_RING_CIRCUMFERENCE} ${CONTEXT_RING_CIRCUMFERENCE}`}
+							strokeDashoffset={dashOffset}
+							style={{
+								transform: "rotate(-90deg)",
+								transformOrigin: "center",
+							}}
+						/>
+					</svg>
+				</PromptInputButton>
+			</ContextTrigger>
+			<ContextContent
+				side="top"
+				align="end"
+				sideOffset={8}
+				className="w-64 rounded-xl border border-(--hairline) bg-popover p-3 text-popover-foreground shadow-raised"
+			>
+				<div className="space-y-2.5">
+					<p className="font-medium text-muted-foreground text-xs">
+						{t("composer.context.title")}
+					</p>
+					<div className="flex items-baseline justify-between gap-3 text-xs">
+						<span className="font-medium text-foreground tabular-nums">
+							{t("composer.context.usedPercent", { percent })}
+						</span>
+						<span className="text-muted-foreground tabular-nums">
+							{t("composer.context.tokenRatio", {
+								used: usedText,
+								total: totalText,
+							})}
+						</span>
+					</div>
+					<Progress value={percent} className="h-1.5 bg-muted" />
+					<div className="space-y-1.5 pt-0.5 text-xs">
+						<div className="flex items-center justify-between gap-3">
+							<span className="flex items-center gap-2 text-foreground/90">
+								<span
+									className="size-2 shrink-0 rounded-full bg-foreground/65"
+									aria-hidden
+								/>
+								{t("composer.context.used")}
+							</span>
+							<span className="text-muted-foreground tabular-nums">
+								{usedText}
+							</span>
+						</div>
+						<div className="flex items-center justify-between gap-3">
+							<span className="flex items-center gap-2 text-foreground/90">
+								<span
+									className="size-2 shrink-0 rounded-full ring-1 ring-inset ring-foreground/45"
+									aria-hidden
+								/>
+								{t("composer.context.available")}
+							</span>
+							<span className="text-muted-foreground tabular-nums">
+								{remainingText}
+							</span>
+						</div>
+					</div>
+				</div>
+			</ContextContent>
+		</Context>
+	);
+}
+
 /** Model, effort and permission controls in every expanded composer. */
 export function AgentConfigBar({
 	modelSelectorOpen,
@@ -242,6 +376,7 @@ export function AgentConfigBar({
 	fastAvailable,
 	fastEnabled,
 	onFastEnabledToggle,
+	usage,
 }: AgentConfigBarProps) {
 	const { t } = useTranslation("agent");
 
@@ -272,7 +407,12 @@ export function AgentConfigBar({
 					onToggle={onFastEnabledToggle}
 				/>
 			</div>
-			<ComposerPermissionToggle side="top" />
+			<div className="ml-auto flex shrink-0 items-center gap-1">
+				<ComposerPermissionToggle side="top" />
+				{usage && usage.size > 0 ? (
+					<ComposerContextMeter usage={usage} />
+				) : null}
+			</div>
 		</fieldset>
 	);
 }

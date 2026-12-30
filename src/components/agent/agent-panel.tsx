@@ -574,6 +574,7 @@ export const AgentPanel = memo(function AgentPanel({
 			fastAvailable={fastAvailable}
 			fastEnabled={fastEnabled}
 			onFastEnabledToggle={toggleFastEnabled}
+			usage={activeUsage ?? null}
 		/>
 	);
 

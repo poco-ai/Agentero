@@ -295,6 +295,14 @@
 		"effort": {
 			"label": "推理强度"
 		},
+		"context": {
+			"title": "上下文窗口",
+			"usedPercent": "已用 {{percent}}%",
+			"tokenRatio": "{{used}} / {{total}} 个 token",
+			"used": "已用",
+			"available": "可用",
+			"aria": "上下文窗口已用 {{percent}}%（{{used}} / {{total}}）"
+		},
 		"label": "给 Agent 发消息",
 		"followUpPlaceholder": "输入追问，按回车加入队列…",
 		"queueSubmit": "加入队列",

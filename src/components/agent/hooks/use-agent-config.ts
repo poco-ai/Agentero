@@ -136,7 +136,7 @@ export type AgentConfig = {
 		isFavorites: boolean;
 		items: AgentModelChoice[];
 	}[];
-	pickModel: (id: string) => void;
+	pickModel: (id: string, effortId?: string) => void;
 	toggleFavorite: (id: string) => void;
 };
 
@@ -520,7 +520,7 @@ export function useAgentConfig({
 		return result;
 	}, [models, favoriteIds, t]);
 
-	const pickModel = (id: string) => {
+	const pickModel = (id: string, effortId?: string) => {
 		const next = id.trim();
 		if (!next) return;
 		// Re-picking the model shown in the UI is still meaningful: the adapter
@@ -533,13 +533,19 @@ export function useAgentConfig({
 		if (!selectedAgentId) return;
 		saveModelPref(selectedAgentId, next);
 		markModelPicked(selectedAgentId, next);
-		if (!isTauri() || !agentListenersReady) return;
+		if (effortId) {
+			saveReasoningEffortPref(selectedAgentId, effortId);
+		}
+		if (!isTauri() || !agentListenersReady) {
+			if (effortId) setReasoningEffort(effortId);
+			return;
+		}
 
 		const agentId = selectedAgentId;
 		const requestVaultPath = vaultPath;
 		const generation = ++warmGenRef.current;
 		setEffortOptions([]);
-		setReasoningEffort(loadReasoningEffortPref(agentId));
+		setReasoningEffort(effortId ?? loadReasoningEffortPref(agentId));
 		setFastAvailable(false);
 		setFastEnabled(false);
 		void runWarmAgent({

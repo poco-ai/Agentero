@@ -1,26 +1,20 @@
-import { ChevronDown, Star } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Search, Star } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ComposerReasoningEffort } from "@/components/agent/composer/composer-reasoning-effort";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
-import {
-	ModelSelector,
-	ModelSelectorContent,
-	ModelSelectorEmpty,
-	ModelSelectorGroup,
-	ModelSelectorInput,
-	ModelSelectorItem,
-	ModelSelectorList,
-	ModelSelectorTrigger,
-} from "@/components/agent/elements/model-selector";
 import type { GroupedModel } from "@/components/agent/hooks/use-agent-config";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Spinner } from "@/components/ui/spinner";
 import type { AgentEffortChoice, AgentModelChoice } from "@/lib/agent";
 import { cn } from "@/lib/core/utils";
 
@@ -47,7 +41,7 @@ export function ComposerModelSelector({
 	selectedModelName: string | null;
 	favoriteIds: string[];
 	warming: boolean;
-	onPickModel: (id: string) => void;
+	onPickModel: (id: string, effortId?: string) => void;
 	onToggleFavorite: (id: string) => void;
 	effortOptions: AgentEffortChoice[];
 	reasoningEffort: string | null;
@@ -55,69 +49,107 @@ export function ComposerModelSelector({
 }) {
 	const { t } = useTranslation("agent");
 	const searchRef = useRef<HTMLInputElement>(null);
-	const selectedItemRef = useRef<HTMLDivElement>(null);
-	const [pendingLocate, setPendingLocate] = useState<string | null>(null);
-	const [highlightedModelId, setHighlightedModelId] = useState<string | null>(
-		null,
-	);
 	/** Controlled search so free-form / third-party model ids can be entered (#216). */
 	const [modelQuery, setModelQuery] = useState("");
+	useEffect(() => {
+		if (!open) return;
+		const frame = requestAnimationFrame(() => searchRef.current?.focus());
+		return () => cancelAnimationFrame(frame);
+	}, [open]);
+	const normalizedQuery = modelQuery.trim().toLowerCase();
 	const customModelId = modelQuery.trim();
 	const canUseCustomModel =
 		customModelId.length > 0 &&
 		!models.some(
 			(m) =>
 				m.id === customModelId ||
-				m.name.trim().toLowerCase() === customModelId.toLowerCase(),
+				m.name.trim().toLowerCase() === normalizedQuery,
 		);
 
-	const canLocate = Boolean(
-		modelId &&
-			groupedModels.some(
-				(group) =>
-					!group.isFavorites &&
-					group.items.some((model) => model.id === modelId),
-			),
-	);
+	const activeEffort = useMemo(() => {
+		if (!reasoningEffort || effortOptions.length === 0) return null;
+		return (
+			effortOptions.find((option) => option.id === reasoningEffort) ?? null
+		);
+	}, [effortOptions, reasoningEffort]);
 
-	useEffect(() => {
-		if (!open || modelQuery || !pendingLocate) return;
-		// Wait for cmdk to restore rows after clearing a filter.
-		const frame = requestAnimationFrame(() => {
-			selectedItemRef.current?.scrollIntoView({
-				block: "center",
-				behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-					? "instant"
-					: "smooth",
-			});
-			setHighlightedModelId(pendingLocate);
-			setPendingLocate(null);
-		});
-		return () => cancelAnimationFrame(frame);
-	}, [open, modelQuery, pendingLocate]);
+	const activeEffortLabel =
+		activeEffort?.name || (activeEffort ? reasoningEffort : null);
 
-	useEffect(() => {
-		if (!highlightedModelId) return;
-		const timer = setTimeout(() => setHighlightedModelId(null), 1200);
-		return () => clearTimeout(timer);
-	}, [highlightedModelId]);
+	const visibleGroups = useMemo(() => {
+		if (!normalizedQuery) return groupedModels;
+		return groupedModels
+			.map((group) => ({
+				...group,
+				items: group.items.filter(
+					(model) =>
+						model.name.toLowerCase().includes(normalizedQuery) ||
+						model.id.toLowerCase().includes(normalizedQuery),
+				),
+			}))
+			.filter((group) => group.items.length > 0);
+	}, [groupedModels, normalizedQuery]);
+
+	const hasEffortSubmenu = effortOptions.length > 0;
+	const selectModel = (id: string, effortId?: string) => {
+		if (effortId) {
+			if (id === modelId) onReasoningEffortChange(effortId);
+			else onPickModel(id, effortId);
+		} else {
+			onPickModel(id);
+		}
+		onOpenChange(false);
+		setModelQuery("");
+	};
+
+	const renderFavoriteButton = (model: AgentModelChoice) => {
+		const favorited = favoriteIds.includes(model.id);
+		return (
+			<button
+				type="button"
+				aria-label={
+					favorited
+						? t("models.removeFromFavorites")
+						: t("models.addToFavorites")
+				}
+				title={
+					favorited
+						? t("models.removeFromFavorites")
+						: t("models.addToFavorites")
+				}
+				className={cn(
+					"flex size-5 shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100",
+					favorited
+						? "opacity-100"
+						: "opacity-0 group-hover/model-row:opacity-100 group-focus/model-row:opacity-100 group-data-open/model-row:opacity-100",
+				)}
+				onClick={(e) => {
+					e.stopPropagation();
+					e.preventDefault();
+					onToggleFavorite(model.id);
+				}}
+				onPointerDown={(e) => e.stopPropagation()}
+				onMouseDown={(e) => e.stopPropagation()}
+			>
+				<Star
+					className={cn("size-3", favorited && "fill-current text-amber-500")}
+				/>
+			</button>
+		);
+	};
 
 	return (
-		<ModelSelector
+		<DropdownMenu
 			open={open}
 			onOpenChange={(next) => {
 				onOpenChange(next);
-				if (!next) {
-					setModelQuery("");
-					setPendingLocate(null);
-					setHighlightedModelId(null);
-				}
+				if (!next) setModelQuery("");
 			}}
 		>
-			<ModelSelectorTrigger asChild>
+			<DropdownMenuTrigger asChild>
 				<PromptInputButton
 					type="button"
-					className="h-7 min-w-0 max-w-[min(16rem,100%)] shrink gap-1 px-1.5 text-xs font-medium text-foreground"
+					className="h-7 min-w-0 max-w-[min(18rem,100%)] shrink gap-1 px-1.5 text-xs font-medium text-foreground"
 					disabled={warming}
 					tooltip={{
 						content:
@@ -128,176 +160,172 @@ export function ComposerModelSelector({
 						side: "top",
 					}}
 				>
-					<span className="min-w-0 flex-1 truncate text-xs">
+					<span className="min-w-0 truncate text-xs">
 						{selectedModelName ??
 							(warming ? t("models.loading") : t("models.button"))}
 					</span>
+					{activeEffortLabel ? (
+						<span className="shrink-0 text-xs font-normal text-muted-foreground">
+							{activeEffortLabel}
+						</span>
+					) : null}
 					<ChevronDown className="size-3 shrink-0 opacity-70" />
 				</PromptInputButton>
-			</ModelSelectorTrigger>
-			{open ? (
-				<ModelSelectorContent
-					className="sm:max-w-md"
-					onOpenAutoFocus={(event) => {
-						event.preventDefault();
-						searchRef.current?.focus();
-					}}
-					header={
-						modelId || selectedModelName ? (
-							<div className="min-w-0 space-y-2 border-b px-3 py-3">
-								<div className="pr-8 text-xs text-muted-foreground">
-									{t("models.currentSelection")}
-								</div>
-								<div className="flex min-w-0 items-baseline gap-2">
-									{canLocate ? (
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<Button
-													variant="ghost"
-													size="sm"
-													type="button"
-													className="min-w-0 shrink justify-start px-0 text-left text-sm hover:bg-transparent hover:text-primary"
-													onClick={() => {
-														setModelQuery("");
-														setPendingLocate(modelId);
-													}}
-												>
-													<span className="truncate">
-														{selectedModelName ?? modelId}
-													</span>
-												</Button>
-											</TooltipTrigger>
-											<TooltipContent>
-												{t("models.locateCurrent")}
-											</TooltipContent>
-										</Tooltip>
-									) : (
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				side="top"
+				align="start"
+				sideOffset={6}
+				collisionPadding={8}
+				className="w-64 min-w-56 overflow-visible p-1"
+			>
+				<div className="flex items-center justify-between gap-2 px-2 py-1.5">
+					<span className="text-xs font-medium text-muted-foreground">
+						{t("models.defaultGroup")}
+					</span>
+					{warming ? (
+						<Spinner
+							className="size-3 text-muted-foreground motion-reduce:animate-none"
+							aria-label={t("models.loading")}
+						/>
+					) : null}
+				</div>
+				<div className="px-1 pb-1">
+					<div className="flex items-center gap-1.5 rounded-md border border-(--hairline) bg-background/60 px-2 py-1">
+						<Search className="size-3 shrink-0 text-muted-foreground" />
+						<input
+							ref={searchRef}
+							type="text"
+							value={modelQuery}
+							onChange={(e) => setModelQuery(e.target.value)}
+							placeholder={t("models.searchOrCustomPlaceholder")}
+							className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+							onKeyDown={(e) => {
+								if (e.key === "Escape") return;
+								e.stopPropagation();
+							}}
+							onPointerMove={(e) => e.stopPropagation()}
+						/>
+					</div>
+				</div>
+				<div className="agentero-scroll max-h-[min(18rem,50dvh)] overflow-y-auto overflow-x-hidden">
+					{visibleGroups.map((group, groupIndex) => (
+						<div key={group.id}>
+							{groupIndex > 0 ? <DropdownMenuSeparator /> : null}
+							{visibleGroups.length > 1 || group.isFavorites ? (
+								<DropdownMenuLabel className="py-1 text-[11px]">
+									{group.heading}
+								</DropdownMenuLabel>
+							) : null}
+							{group.items.map((model) => {
+								const selected = modelId === model.id;
+								const rowContent = (
+									<>
 										<span
-											className="min-w-0 truncate font-medium"
-											title={selectedModelName ?? modelId ?? undefined}
-										>
-											{selectedModelName ?? modelId}
-										</span>
-									)}
-									{effortOptions.length > 0 ? (
-										<ComposerReasoningEffort
-											options={effortOptions}
-											value={reasoningEffort}
-											disabled={warming}
-											onChange={onReasoningEffortChange}
-										/>
-									) : null}
-									{warming ? (
-										<Spinner
-											className="size-3.5 shrink-0 self-center motion-reduce:animate-none text-muted-foreground"
-											aria-label={t("models.loading")}
-										/>
-									) : null}
-								</div>
-							</div>
-						) : null
-					}
-				>
-					<ModelSelectorInput
-						ref={searchRef}
-						value={modelQuery}
-						onValueChange={setModelQuery}
-						placeholder={t("models.searchOrCustomPlaceholder")}
-					/>
-					<ModelSelectorList className="max-h-[min(16rem,45dvh)]">
-						{groupedModels.map((group) => (
-							<ModelSelectorGroup key={group.id} heading={group.heading}>
-								{group.items.map((model) => {
-									const favorited = favoriteIds.includes(model.id);
-									const selected = modelId === model.id;
-									return (
-										<ModelSelectorItem
-											key={`${group.id}-${model.id}`}
-											ref={
-												selected && !group.isFavorites
-													? selectedItemRef
-													: undefined
-											}
-											disabled={warming}
-											data-checked={selected}
-											value={`${model.name} ${model.id}${
-												group.isFavorites ? "\u200b" : ""
-											}`}
-											onSelect={() => onPickModel(model.id)}
 											className={cn(
-												highlightedModelId === model.id &&
-													!group.isFavorites &&
-													"ring-1 ring-inset ring-primary/60",
-												selected &&
-													"bg-accent font-medium text-accent-foreground data-selected:bg-accent",
+												"min-w-0 truncate text-xs",
+												selected && "font-medium",
 											)}
 										>
-											<span className="flex-1 truncate">{model.name}</span>
-											<Button
-												variant="ghost"
-												size="sm"
-												type="button"
-												aria-label={
-													favorited
-														? t("models.removeFromFavorites")
-														: t("models.addToFavorites")
-												}
-												title={
-													favorited
-														? t("models.removeFromFavorites")
-														: t("models.addToFavorites")
-												}
-												className={cn(
-													"size-5 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:opacity-100",
-													favorited
-														? "opacity-100"
-														: "opacity-0 group-hover/command-item:opacity-100 group-data-selected/command-item:opacity-100",
-												)}
-												onClick={(e) => {
-													e.stopPropagation();
-													e.preventDefault();
-													onToggleFavorite(model.id);
-												}}
-												onPointerDown={(e) => e.stopPropagation()}
-												onMouseDown={(e) => e.stopPropagation()}
+											{model.name}
+										</span>
+										{selected && activeEffortLabel ? (
+											<span className="shrink-0 text-xs font-normal text-muted-foreground">
+												{activeEffortLabel}
+											</span>
+										) : null}
+										<span className="ml-auto flex shrink-0 items-center gap-1">
+											{renderFavoriteButton(model)}
+											{!hasEffortSubmenu && selected ? (
+												<Check className="size-3.5 text-foreground" />
+											) : null}
+										</span>
+									</>
+								);
+
+								if (hasEffortSubmenu) {
+									return (
+										<DropdownMenuSub key={`${group.id}-${model.id}`}>
+											<DropdownMenuSubTrigger
+												disabled={warming}
+												onClick={() => selectModel(model.id)}
+												className="group/model-row gap-1.5 py-1.5 text-xs"
 											>
-												<Star
-													className={cn(
-														"size-3.5",
-														favorited && "fill-current text-amber-500",
-													)}
-												/>
-											</Button>
-										</ModelSelectorItem>
+												{rowContent}
+											</DropdownMenuSubTrigger>
+											<DropdownMenuSubContent
+												sideOffset={8}
+												alignOffset={-4}
+												className="min-w-36 p-1"
+											>
+												<DropdownMenuLabel className="py-1 text-[11px]">
+													{t("composer.effort.label")}
+												</DropdownMenuLabel>
+												{effortOptions.map((effort) => {
+													const effortSelected =
+														selected && reasoningEffort === effort.id;
+													return (
+														<DropdownMenuItem
+															key={effort.id}
+															disabled={warming}
+															onSelect={() => selectModel(model.id, effort.id)}
+															className="justify-between gap-3 py-1.5 text-xs"
+														>
+															<span
+																className={cn(effortSelected && "font-medium")}
+															>
+																{effort.name || effort.id}
+															</span>
+															{effortSelected ? (
+																<Check className="size-3.5 shrink-0 text-foreground" />
+															) : null}
+														</DropdownMenuItem>
+													);
+												})}
+											</DropdownMenuSubContent>
+										</DropdownMenuSub>
 									);
-								})}
-							</ModelSelectorGroup>
-						))}
-						{/* A custom ID is a fallback, never a better match than a catalog result. */}
-						{canUseCustomModel ? (
-							<ModelSelectorGroup forceMount heading={t("models.customGroup")}>
-								<ModelSelectorItem
-									forceMount
-									value={customModelId}
-									disabled={warming}
-									onSelect={() => onPickModel(customModelId)}
-								>
-									<span className="flex-1 truncate">
-										{t("models.useCustom", { id: customModelId })}
-									</span>
-								</ModelSelectorItem>
-							</ModelSelectorGroup>
-						) : null}
-						<ModelSelectorEmpty>
-							{canUseCustomModel
-								? null
-								: models.length === 0
-									? t("models.emptyNoneCustom")
-									: t("models.emptyNoMatch")}
-						</ModelSelectorEmpty>
-					</ModelSelectorList>
-				</ModelSelectorContent>
-			) : null}
-		</ModelSelector>
+								}
+
+								return (
+									<DropdownMenuItem
+										key={`${group.id}-${model.id}`}
+										disabled={warming}
+										onSelect={() => selectModel(model.id)}
+										className="group/model-row gap-1.5 py-1.5 text-xs"
+									>
+										{rowContent}
+									</DropdownMenuItem>
+								);
+							})}
+						</div>
+					))}
+					{canUseCustomModel ? (
+						<>
+							{visibleGroups.length > 0 ? <DropdownMenuSeparator /> : null}
+							<DropdownMenuLabel className="py-1 text-[11px]">
+								{t("models.customGroup")}
+							</DropdownMenuLabel>
+							<DropdownMenuItem
+								disabled={warming}
+								onSelect={() => selectModel(customModelId)}
+								className="py-1.5 text-xs"
+							>
+								<span className="truncate">
+									{t("models.useCustom", { id: customModelId })}
+								</span>
+							</DropdownMenuItem>
+						</>
+					) : null}
+					{visibleGroups.length === 0 && !canUseCustomModel ? (
+						<div className="px-2 py-3 text-center text-xs text-muted-foreground">
+							{models.length === 0
+								? t("models.emptyNoneCustom")
+								: t("models.emptyNoMatch")}
+						</div>
+					) : null}
+				</div>
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }
