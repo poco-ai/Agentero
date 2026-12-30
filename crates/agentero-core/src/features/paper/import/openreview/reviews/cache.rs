@@ -4,18 +4,39 @@ use super::{AppError, OpenReviewForum, OpenReviewResult};
 use crate::features::paper::source;
 use crate::fs::{atomic_write_with, AtomicOpts};
 use chrono::{DateTime, Duration, Utc};
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_FILES: usize = 128;
 
+// Atomic replacement leaves the old file intact on failure. If a read-only
+// directory also prevents removal, never serve that file again in this process.
+static INVALID: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+fn invalidate(path: &Path) {
+    let failed =
+        std::fs::remove_file(path).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
+    let mut invalid = INVALID.lock().unwrap_or_else(|e| e.into_inner());
+    if failed {
+        invalid.insert(path.to_owned());
+    } else {
+        invalid.remove(path);
+    }
+}
+
 fn read(path: &Path, id: &str) -> Option<OpenReviewForum> {
+    if INVALID.lock().ok()?.contains(path) {
+        invalidate(path);
+        return None;
+    }
     let meta = path.symlink_metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
     }
     let forum: OpenReviewForum = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    let mut ids = std::collections::HashSet::new();
+    let mut ids = HashSet::new();
     if forum.url != format!("https://openreview.net/forum?id={id}")
         || forum
             .notes
@@ -43,13 +64,14 @@ fn read(path: &Path, id: &str) -> Option<OpenReviewForum> {
 fn save(path: &Path, forum: &OpenReviewForum) -> Option<String> {
     let dir = path.parent()?;
     let bytes = serde_json::to_vec_pretty(forum).ok()?;
-    if bytes.len() as u64 > MAX_BYTES {
-        // Never serve the older snapshot after a successful oversized refresh.
-        let _ = std::fs::remove_file(path);
+    if bytes.len() as u64 > MAX_BYTES
+        || std::fs::create_dir_all(dir).is_err()
+        || atomic_write_with(path, &bytes, &AtomicOpts::OWNER_ONLY).is_err()
+    {
+        invalidate(path);
         return None;
     }
-    std::fs::create_dir_all(dir).ok()?;
-    atomic_write_with(path, &bytes, &AtomicOpts::OWNER_ONLY).ok()?;
+    INVALID.lock().ok()?.remove(path);
     prune(dir, path);
     Some(path.to_str()?.to_owned())
 }
@@ -112,7 +134,7 @@ pub(super) async fn load(
                     | "openreview_access_required"
                     | "openreview_verification_required"
             ) {
-                let _ = tokio::fs::remove_file(&path).await;
+                let _ = tokio::task::spawn_blocking(move || invalidate(&path)).await;
             }
             return Err(error);
         }
