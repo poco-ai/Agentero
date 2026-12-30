@@ -779,6 +779,8 @@
 			"analyzeHint": "把论文标题和公开讨论发给 PDF 问答 Agent，梳理争议、作者回应和阅读注意事项",
 			"guide": "Agent 解读",
 			"guideHint": "由 AI 生成，点击引用编号可核对原帖。",
+			"guideFailed": "未能生成评审解读，请检查 PDF 问答的 Agent 设置后重试。",
+			"translateFailed": "未能翻译这段讨论，请检查翻译设置后重试。",
 			"clipped": "AI 仅根据节选内容生成，请核对完整讨论。",
 			"copyGuide": "复制解读和来源",
 			"source": "查看原文",

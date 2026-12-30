@@ -27,7 +27,6 @@ import {
 	translateReviewPassages,
 } from "@/lib/paper/openreview-translation";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
-import { displayTranslateError } from "@/lib/translate";
 
 type ReviewState = { url: string } & (
 	| { status: "loading" | "verification" | "rateLimited" | "failed" }
@@ -130,7 +129,8 @@ function ThreadContent({
 	url: string;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
-	const { task, run, stop } = useOpenReviewTask<Map<string, string>>();
+	const { task, run, stop } =
+		useOpenReviewTask<Map<string, string>>("translate");
 	const [original, setOriginal] = useState(false);
 	const [done, setDone] = useState(0);
 	const passages = reviewPassages([note, ...replies]);
@@ -176,7 +176,7 @@ function ThreadContent({
 					)}
 					{task.status === "failed" && (
 						<span role="alert" className="[overflow-wrap:anywhere]">
-							{displayTranslateError(task.message)}
+							{task.message}
 						</span>
 					)}
 				</div>

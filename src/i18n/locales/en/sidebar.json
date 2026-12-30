@@ -818,6 +818,8 @@
 			"analyzeHint": "Send the paper title and public discussion to your PDF Ask Agent for a reading guide",
 			"guide": "Agent guide",
 			"guideHint": "AI-generated. Select a citation to check the original post.",
+			"guideFailed": "Couldn’t generate a reading guide. Check your PDF Ask Agent settings and try again.",
+			"translateFailed": "Couldn’t translate this discussion. Check your translation settings and try again.",
 			"clipped": "AI-generated from excerpts. Check the full discussion for missing details.",
 			"copyGuide": "Copy guide with sources",
 			"source": "View original",

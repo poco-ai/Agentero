@@ -53,7 +53,7 @@ export function OpenReviewGuide({
 	title?: string;
 }) {
 	const { t, i18n } = useTranslation("sidebar", { keyPrefix: "paperInfo" });
-	const { task, run, stop } = useOpenReviewTask<Guide>();
+	const { task, run, stop } = useOpenReviewTask<Guide>("guide");
 	const [collapsed, setCollapsed] = useState(false);
 	if (!forum.notes.some((note) => note.kind !== "decision")) return null;
 	const ready = task.status === "ready";
