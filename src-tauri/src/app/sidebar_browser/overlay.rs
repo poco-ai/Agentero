@@ -1,5 +1,7 @@
 //! Exclude floating DOM controls from both drawing and hit testing. Coordinates
-//! are logical pixels relative to the webview, with a top-left origin.
+//! are logical window pixels, preserving the corners beyond the webview.
+use super::SidebarBrowserOverlay;
+#[cfg(not(target_os = "macos"))]
 use super::ValidatedBounds;
 use wry::WebView;
 
@@ -11,15 +13,15 @@ mod macos {
     use super::*;
     use objc2::{define_class, msg_send, rc::Retained, ClassType, DefinedClass, MainThreadOnly};
     use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
-    use objc2_core_graphics::CGMutablePath;
-    use objc2_foundation::{NSPoint, NSPointInRect, NSRect, NSSize};
-    use objc2_quartz_core::CAShapeLayer;
+    use objc2_core_graphics::{CGMutablePath, CGPath};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2_quartz_core::{kCAFillRuleEvenOdd, CALayer, CAShapeLayer};
     use std::{cell::RefCell, ptr};
     use wry::WebViewExtMacOS;
 
     define_class!(
         #[unsafe(super(NSView))]
-        #[ivars = RefCell<Vec<NSRect>>]
+        #[ivars = RefCell<Option<Retained<CALayer>>>]
         struct AgenteroBrowserHost;
 
         impl AgenteroBrowserHost {
@@ -28,7 +30,9 @@ mod macos {
                 // SAFETY: AppKit is dispatching a hit test on the main thread.
                 let parent = unsafe { self.superview() };
                 let local = self.convertPoint_fromView(point, parent.as_deref());
-                if self.ivars().borrow().iter().any(|r| NSPointInRect(local, *r)) {
+                // Use the same rounded outline for pointer routing and the shadow.
+                let path = self.ivars().borrow().as_ref().and_then(|layer| layer.shadowPath());
+                if path.is_some_and(|path| unsafe { CGPath::contains_point(Some(&path), ptr::null(), local, false) }) {
                     None
                 } else {
                     // The transparent host must never intercept the app outside its child.
@@ -64,35 +68,65 @@ mod macos {
         pub(in super::super) fn set(
             &self,
             view: &WebView,
-            overlays: &[ValidatedBounds],
+            overlays: &[SidebarBrowserOverlay],
         ) -> Result<(), String> {
             let layer = self.0.layer().ok_or("No browser clipping layer")?;
+            if let Some(old) = self.0.ivars().take() {
+                old.removeFromSuperlayer();
+            }
             if overlays.is_empty() {
                 unsafe { layer.setMask(None) };
-                self.0.ivars().borrow_mut().clear();
                 return Ok(());
             }
             let frame = view.webview().frame();
-            let holes: Vec<_> = overlays
-                .iter()
-                .map(|r| {
-                    NSRect::new(
-                        NSPoint::new(frame.origin.x + r.x, frame.max().y - r.y - r.height),
-                        NSSize::new(r.width, r.height),
-                    )
-                })
-                .collect();
-            let path = CGMutablePath::new();
-            for rect in visible_rects(frame, &holes) {
-                // SAFETY: the new path is exclusively owned and uses the identity transform.
-                unsafe { CGMutablePath::add_rect(Some(&path), ptr::null(), rect) };
-            }
-            let mask = CAShapeLayer::layer();
+            let outline = CGMutablePath::new();
+            // Clip the native shadow to the page. The DOM draws the rest.
+            let viewport = CGMutablePath::new();
+            unsafe { CGMutablePath::add_rect(Some(&viewport), ptr::null(), frame) };
+            let mut mask = CAShapeLayer::layer();
             mask.setFrame(layer.bounds());
-            mask.setPath(Some(&path));
-            // SAFETY: a dedicated mask has no superlayer and is retained by this layer.
+            mask.setPath(Some(&viewport));
+            for overlay in overlays {
+                let r = overlay.bounds;
+                let rect = NSRect::new(
+                    NSPoint::new(r.x, layer.bounds().max().y - r.y - r.height),
+                    NSSize::new(r.width, r.height),
+                );
+                // Intersect one mask per control. A single even-odd path would
+                // paint the webview back where the close button overlaps a toast.
+                let path = CGMutablePath::new();
+                let cut = CAShapeLayer::layer();
+                cut.setFrame(layer.bounds());
+                // SAFETY: both paths are private and the new mask has no superlayer.
+                unsafe {
+                    CGMutablePath::add_rect(Some(&path), ptr::null(), layer.bounds());
+                    for target in [&path, &outline] {
+                        CGMutablePath::add_rounded_rect(
+                            Some(target),
+                            ptr::null(),
+                            rect,
+                            overlay.radius,
+                            overlay.radius,
+                        );
+                    }
+                    cut.setFillRule(kCAFillRuleEvenOdd);
+                    cut.setMask(Some(&mask));
+                }
+                cut.setPath(Some(&path));
+                mask = cut;
+            }
+            // The CSS shadow is underneath the native webview. Continue it
+            // just inside the browser, without taking a snapshot of the page.
+            let shadow = CALayer::layer();
+            shadow.setFrame(layer.bounds());
+            shadow.setZPosition(1.0);
+            shadow.setShadowOpacity(0.17);
+            shadow.setShadowOffset(NSSize::new(0.0, -3.0));
+            shadow.setShadowRadius(7.0);
+            shadow.setShadowPath(Some(&outline));
+            layer.addSublayer(&shadow);
+            self.0.ivars().replace(Some(shadow));
             unsafe { layer.setMask(Some(&mask)) };
-            self.0.ivars().replace(holes);
             Ok(())
         }
     }
@@ -102,48 +136,19 @@ mod macos {
             self.0.removeFromSuperview();
         }
     }
-
-    // Subtract each toast from the remaining pieces. Overlapping toasts must
-    // not punch a second hole through each other as an even-odd fill would.
-    fn visible_rects(frame: NSRect, holes: &[NSRect]) -> Vec<NSRect> {
-        let mut visible = vec![frame];
-        for hole in holes {
-            let mut next = Vec::new();
-            for r in visible {
-                let (lo, hi) = (r.min(), r.max());
-                let x = hole.min().x.max(lo.x);
-                let y = hole.min().y.max(lo.y);
-                let right = hole.max().x.min(hi.x);
-                let top = hole.max().y.min(hi.y);
-                if right <= x || top <= y {
-                    next.push(r);
-                    continue;
-                }
-                let mut add = |x, y, w, h| {
-                    if w > 0.0 && h > 0.0 {
-                        next.push(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
-                    }
-                };
-                add(lo.x, lo.y, r.size.width, y - lo.y);
-                add(lo.x, top, r.size.width, hi.y - top);
-                add(lo.x, y, x - lo.x, top - y);
-                add(right, y, hi.x - right, top - y);
-            }
-            visible = next;
-        }
-        visible
-    }
 }
 
 #[cfg(target_os = "windows")]
 pub(super) fn set(
     view: &WebView,
     bounds: ValidatedBounds,
-    overlays: &[ValidatedBounds],
+    overlays: &[SidebarBrowserOverlay],
 ) -> Result<(), String> {
     use windows_sys::Win32::{
         Foundation::RECT,
-        Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF},
+        Graphics::Gdi::{
+            CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF,
+        },
         UI::WindowsAndMessaging::GetClientRect,
     };
     use wry::WebViewExtWindows;
@@ -169,12 +174,17 @@ pub(super) fn set(
         if region.is_null() {
             return Err("Could not create browser region".into());
         }
-        for r in overlays {
-            let hole = CreateRectRgn(
-                (r.x * sx).floor() as i32,
-                (r.y * sy).floor() as i32,
-                ((r.x + r.width) * sx).ceil() as i32,
-                ((r.y + r.height) * sy).ceil() as i32,
+        for overlay in overlays {
+            let r = overlay.bounds;
+            let x = r.x - bounds.x;
+            let y = r.y - bounds.y;
+            let hole = CreateRoundRectRgn(
+                (x * sx).floor() as i32,
+                (y * sy).floor() as i32,
+                ((x + r.width) * sx).ceil() as i32 + 1,
+                ((y + r.height) * sy).ceil() as i32 + 1,
+                (2.0 * overlay.radius * sx).round() as i32,
+                (2.0 * overlay.radius * sy).round() as i32,
             );
             let ok = !hole.is_null() && CombineRgn(region, region, hole, RGN_DIFF) != 0;
             if !hole.is_null() {
@@ -197,7 +207,7 @@ pub(super) fn set(
 pub(super) fn set(
     view: &WebView,
     bounds: ValidatedBounds,
-    overlays: &[ValidatedBounds],
+    overlays: &[SidebarBrowserOverlay],
 ) -> Result<(), String> {
     use cairo::{RectangleInt, Region};
     use gtk::prelude::*;
@@ -228,11 +238,12 @@ pub(super) fn set(
             bounds.width.round() as i32,
             bounds.height.round() as i32,
         ));
-        for r in overlays {
+        for overlay in overlays {
+            let r = overlay.bounds;
             region
                 .subtract_rectangle(&RectangleInt::new(
-                    r.x as i32,
-                    r.y as i32,
+                    (r.x - bounds.x) as i32,
+                    (r.y - bounds.y) as i32,
                     r.width as i32,
                     r.height as i32,
                 ))

@@ -16,8 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
 	commands,
-	type SidebarBrowserBounds,
 	type SidebarBrowserCommand,
+	type SidebarBrowserOverlay,
 	type SidebarBrowserState,
 } from "@/generated/bindings";
 import { useUiStore } from "@/hooks/use-app-stores";
@@ -70,15 +70,36 @@ function toastOverlays(
 	page: NonNullable<ReturnType<typeof boundsFor>>,
 	schedule: () => void,
 ) {
-	const overlays: SidebarBrowserBounds[] = [];
+	const overlays: SidebarBrowserOverlay[] = [];
 	const add = (node: Element) => {
 		const rect = node.getBoundingClientRect();
-		if (!rect.width || !rect.height) return;
-		const x = Math.max(0, Math.floor(rect.left) - page.x);
-		const y = Math.max(0, Math.floor(rect.top) - page.y);
-		const width = Math.min(page.width, Math.ceil(rect.right) - page.x) - x;
-		const height = Math.min(page.height, Math.ceil(rect.bottom) - page.y) - y;
-		if (width > 0 && height > 0) overlays.push({ x, y, width, height });
+		if (
+			!rect.width ||
+			!rect.height ||
+			rect.bottom <= page.y ||
+			rect.right <= page.x ||
+			rect.top >= page.y + page.height ||
+			rect.left >= page.x + page.width
+		)
+			return;
+		// Keep the full outline in window coordinates. Clamping to the page
+		// would add false rounded corners at its top and left edges.
+		const x = Math.max(0, Math.floor(rect.left));
+		const y = Math.max(0, Math.floor(rect.top));
+		const width = Math.ceil(rect.right) - x;
+		const height = Math.ceil(rect.bottom) - y;
+		// Sonner leaves the outer list item unstyled for custom notices.
+		const card = node.matches('[data-styled="false"]')
+			? (node.querySelector("[data-title] > :first-child") ?? node)
+			: node;
+		const corner = getComputedStyle(card).borderTopLeftRadius;
+		const value = Number.parseFloat(corner) || 0;
+		const edge = Math.min(width, height);
+		const radius = Math.min(
+			edge / 2,
+			corner.endsWith("%") ? (edge * value) / 100 : value,
+		);
+		overlays.push({ bounds: { x, y, width, height }, radius });
 	};
 	for (const toast of document.querySelectorAll(
 		'[data-sonner-toast][data-visible="true"]',

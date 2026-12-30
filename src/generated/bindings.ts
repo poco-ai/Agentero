@@ -8272,7 +8272,12 @@ export type SidebarBrowserBounds = {
 	height: number | null,
 };
 
-export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "setOverlays"; overlays: SidebarBrowserBounds[] } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
+export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "setOverlays"; overlays: SidebarBrowserOverlay[] } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
+
+export type SidebarBrowserOverlay = {
+	bounds: SidebarBrowserBounds,
+	radius: number | null,
+};
 
 export type SidebarBrowserState = {
 	url: string,

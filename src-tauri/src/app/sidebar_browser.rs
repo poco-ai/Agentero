@@ -24,6 +24,12 @@ pub struct SidebarBrowserBounds {
     height: f64,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+pub struct SidebarBrowserOverlay {
+    bounds: SidebarBrowserBounds,
+    radius: f64,
+}
+
 #[derive(Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SidebarBrowserCommand {
@@ -32,7 +38,7 @@ pub enum SidebarBrowserCommand {
         bounds: SidebarBrowserBounds,
     },
     SetOverlays {
-        overlays: Vec<SidebarBrowserBounds>,
+        overlays: Vec<SidebarBrowserOverlay>,
     },
     Hide,
     Close,
@@ -143,7 +149,7 @@ trait BrowserSurface {
     fn go_back(&self) -> Result<(), String>;
     fn go_forward(&self) -> Result<(), String>;
     fn set_bounds(&self, rect: ValidatedBounds) -> Result<(), String>;
-    fn set_overlays(&self, overlays: &[ValidatedBounds]) -> Result<(), String>;
+    fn set_overlays(&self, overlays: &[SidebarBrowserOverlay]) -> Result<(), String>;
     fn set_visible(&self, visible: bool) -> Result<(), String>;
     fn snapshot(&self) -> SidebarBrowserState;
 }
@@ -309,11 +315,15 @@ impl<V: BrowserSurface> BrowserRegistry<V> {
                             return Err("Too many browser overlays".into());
                         }
                         if let Some(view) = entry.view.as_ref().filter(|_| entry.visible) {
-                            let rects = overlays
-                                .into_iter()
-                                .map(validate_bounds)
-                                .collect::<Result<Vec<_>, _>>()?;
-                            view.set_overlays(&rects)?;
+                            for overlay in &overlays {
+                                let rect = validate_bounds(overlay.bounds)?;
+                                if !(0.0..=rect.width.min(rect.height) / 2.0)
+                                    .contains(&overlay.radius)
+                                {
+                                    return Err("Invalid browser overlay radius".into());
+                                }
+                            }
+                            view.set_overlays(&overlays)?;
                         }
                         None
                     }
@@ -684,7 +694,7 @@ mod native {
             Ok(())
         }
 
-        fn set_overlays(&self, overlays: &[ValidatedBounds]) -> Result<(), String> {
+        fn set_overlays(&self, overlays: &[SidebarBrowserOverlay]) -> Result<(), String> {
             #[cfg(target_os = "macos")]
             self.overlay_host.set(&self.webview, overlays)?;
             #[cfg(not(target_os = "macos"))]
@@ -1644,7 +1654,7 @@ mod tests {
             Ok(())
         }
 
-        fn set_overlays(&self, _overlays: &[ValidatedBounds]) -> Result<(), String> {
+        fn set_overlays(&self, _overlays: &[SidebarBrowserOverlay]) -> Result<(), String> {
             Ok(())
         }
 
