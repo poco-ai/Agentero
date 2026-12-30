@@ -1,6 +1,5 @@
 import type { OpenReviewForum } from "@/generated/bindings";
-import { OPENREVIEW_CONTEXT_CHARS } from "@/lib/agent/selection-source-kind";
-import { openReviewContextNotes } from "./openreview";
+import { fitOpenReviewContext, openReviewContextNotes } from "./openreview";
 
 export function openReviewAnalysis(
 	forum: OpenReviewForum,
@@ -25,26 +24,17 @@ export function openReviewAnalysis(
 		questions: note.questions,
 		text: note.text,
 	}));
-	let clipped = notes.length !== forum.notes.length;
-	let limit = 8192;
-	let context: string;
-	do {
-		context = JSON.stringify(
-			{ title, venue: forum.venue, posts },
-			(key, value) => {
+	const context = fitOpenReviewContext(
+		(excerpt) =>
+			JSON.stringify({ title, venue: forum.venue, posts }, (key, value) => {
 				if (value === null) return undefined;
-				if (
-					key === "kind" ||
-					typeof value !== "string" ||
-					value.length <= limit
-				)
-					return value;
-				clipped = true;
-				return `${value.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "")}…`;
-			},
-		).replaceAll("<", "\\u003c");
-		limit = Math.floor(limit / 2);
-	} while (context.length > OPENREVIEW_CONTEXT_CHARS && limit > 0);
+				return key !== "kind" && typeof value === "string"
+					? excerpt(value)
+					: value;
+			}).replaceAll("<", "\\u003c"),
+		8192,
+	);
+	const clipped = notes.length !== forum.notes.length || context.clipped;
 
 	const prompt = [
 		"Help a reader assess this paper from its public OpenReview discussion alone.",
@@ -56,7 +46,7 @@ export function openReviewAnalysis(
 			? "This discussion is excerpted. State the limits of the evidence and do not infer that missing replies do not exist."
 			: "",
 		`Write a compact plain-text reading guide in ${language.startsWith("zh") ? "Chinese" : "English"}. Use short bullets, no tables or links.`,
-		context,
+		context.text,
 	]
 		.filter(Boolean)
 		.join("\n");

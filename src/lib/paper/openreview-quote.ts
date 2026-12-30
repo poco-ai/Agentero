@@ -4,6 +4,7 @@ import { OPENREVIEW_CONTEXT_CHARS } from "@/lib/agent/selection-source-kind";
 import type { SelectionInput } from "@/lib/agent/selection-store";
 import { openReviewPostHref } from "./external-links";
 import {
+	fitOpenReviewContext,
 	openReviewContextNotes,
 	openReviewThreads,
 	REVIEW_FIELDS,
@@ -67,27 +68,20 @@ export function openReviewQuote(
 	});
 	const scope = thread && rows[0] ? rows[0].role : t("discussion");
 	const excerptLabel = t("chatExcerpt", { scope });
-	let clipped = notes.length !== (thread ?? forum.notes).length;
-	let limit = OPENREVIEW_CONTEXT_CHARS;
-	const quote = (value: string) => {
-		if (value.length <= limit) return value;
-		clipped = true;
-		return `${value.slice(0, limit).replace(/[\uD800-\uDBFF]$/, "")}…`;
-	};
-	// Shorten long fields together so the last author response still fits.
-	let text: string;
-	do {
-		text = [
+	const context = fitOpenReviewContext((quote) =>
+		[
 			[quote(title), quote(venue), forum.fetchedAt.split("T")[0]]
 				.filter(Boolean)
 				.join(" · "),
 			...rows.map(({ heading, link, fields }) =>
 				[heading, link, ...fields.map(quote)].filter(Boolean).join("\n"),
 			),
-		].join("\n\n");
-		limit = Math.floor(limit / 2);
-	} while (text.length > OPENREVIEW_CONTEXT_CHARS && limit > 0);
-	if (text.length > OPENREVIEW_CONTEXT_CHARS) clipped = true;
+		].join("\n\n"),
+	);
+	const clipped =
+		notes.length !== (thread ?? forum.notes).length ||
+		context.clipped ||
+		context.text.length > OPENREVIEW_CONTEXT_CHARS;
 	const sourceTitle = clipped ? excerptLabel : `OpenReview · ${scope}`;
 	return {
 		origin: "markdown",
@@ -95,7 +89,7 @@ export function openReviewQuote(
 		sourcePath: sourceUrl,
 		sourceUrl,
 		sourceTitle,
-		text: text
+		text: context.text
 			.slice(0, OPENREVIEW_CONTEXT_CHARS)
 			.replace(/[\uD800-\uDBFF]$/, ""),
 		context: { status: "available", heading: t("chatEvidence") },
