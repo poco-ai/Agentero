@@ -374,26 +374,21 @@ export function useSessionComposerState({
 		sessionId,
 	]);
 
-	// Document focus can arrive after the draft or briefly become null. Old
-	// drafts only have the boolean, so bind them to the first resolved file.
+	// Keep the active document in implicit context (there is no dismiss/restore UI).
 	useLayoutEffect(() => {
-		if (
-			!selectedVaultPath ||
-			state.includeSelectedFile ||
-			state.excludedFilePath === selectedVaultPath
-		)
-			return;
-		updateState((current) => {
-			if (
-				current.includeSelectedFile ||
-				current.excludedFilePath === selectedVaultPath
-			)
-				return current;
-			return current.excludedFilePath
-				? { ...current, includeSelectedFile: true, excludedFilePath: undefined }
-				: { ...current, excludedFilePath: selectedVaultPath };
-		});
+		if (!selectedVaultPath || !defaultIncludeSelectedFile) return;
+		if (state.includeSelectedFile && !state.excludedFilePath) return;
+		updateState((current) =>
+			current.includeSelectedFile && !current.excludedFilePath
+				? current
+				: {
+						...current,
+						includeSelectedFile: true,
+						excludedFilePath: undefined,
+					},
+		);
 	}, [
+		defaultIncludeSelectedFile,
 		selectedVaultPath,
 		state.includeSelectedFile,
 		state.excludedFilePath,

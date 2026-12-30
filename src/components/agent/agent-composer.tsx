@@ -1,4 +1,4 @@
-import { FilePlus2, ImageIcon } from "lucide-react";
+import { ImageIcon } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type DragEvent as ReactDragEvent,
@@ -20,7 +20,6 @@ import {
 	type SelectionHoverAnchor,
 } from "@/components/agent/composer/composer-annotations";
 import {
-	ComposerAttachments,
 	ComposerSteerControl,
 	ComposerSubmitControl,
 	useComposerImageAttach,
@@ -42,7 +41,6 @@ import {
 import {
 	PromptInput,
 	PromptInputBody,
-	PromptInputButton,
 	PromptInputFooter,
 	PromptInputTools,
 	usePromptInputAttachments,
@@ -60,7 +58,6 @@ import {
 } from "@/hooks/use-agent-scope";
 import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
-import type { SuggestionKey } from "@/lib/agent/chat-state";
 import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
 import {
 	encodeImageToken,
@@ -274,8 +271,6 @@ export type AgentComposerProps = {
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
 	config: ReactNode;
-	starter?: SuggestionKey;
-	onClearStarter: () => void;
 	/** Workspace tab: drop the outer tinted band / top rule; only the input card remains. */
 	seamless?: boolean;
 	activeTabIsRunning: boolean;
@@ -292,8 +287,6 @@ export type AgentComposerProps = {
 	messageQueue: QueuedPrompt[];
 	onQueueAction: (id: string, action: QueueAction) => void;
 	currentFilePath: string | null;
-	contextFile: string | null;
-	onIncludeFileChange: (include: boolean) => void;
 	mentionChipPaths: string[];
 	visualDrafts: VisualDraft[];
 	onRemoveVisualDraft: (id: string) => void;
@@ -396,12 +389,6 @@ export function AgentComposer(props: AgentComposerProps) {
 		() => matchAcpCommandDraft(props.slashCommands, composerText) !== null,
 		[composerText, props.slashCommands],
 	);
-	const restoreFile =
-		!isAcpCommand && props.contextFile && !props.currentFilePath
-			? t("composer.includeContext", {
-					file: props.labelForPath(props.contextFile),
-				})
-			: null;
 	const submitControls = (
 		<div className="ml-auto flex shrink-0 items-center gap-1">
 			{props.dockActions}
@@ -716,7 +703,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											"relative flex w-full overflow-hidden *:min-w-0",
 											compact
 												? "min-h-0 flex-row items-end gap-1 px-2 py-1.5"
-												: "min-h-0 flex-auto flex-col px-3 pt-2.5",
+												: "min-h-0 flex-auto flex-col px-3 pt-2.5 pb-1",
 											expandedDock &&
 												"pt-1 @min-[30rem]/composer:flex-row @min-[30rem]/composer:items-baseline @min-[30rem]/composer:gap-2",
 										)}
@@ -724,25 +711,6 @@ export function AgentComposer(props: AgentComposerProps) {
 										onVaultPathDrop={onComposerDrop}
 									>
 										{compact ? addMenu : null}
-										<ComposerAttachments
-											compact={compact}
-											inline={expandedDock}
-											path={
-												isAcpCommand || !props.currentFilePath
-													? null
-													: props.contextFile
-											}
-											starter={
-												isAcpCommand
-													? undefined
-													: props.starter && t(`suggestions.${props.starter}`)
-											}
-											onClearStarter={props.onClearStarter}
-											onRemoveFile={() => props.onIncludeFileChange(false)}
-											labelForPath={props.labelForPath}
-											directoryPaths={props.directoryPathSet}
-											paperPaths={props.paperPathSet}
-										/>
 										{/* The three menus stay in this Popover subtree on purpose — PopoverContent needs its context. */}
 										{showMentionMenu ? (
 											<ComposerMentionMenu
@@ -791,7 +759,7 @@ export function AgentComposer(props: AgentComposerProps) {
 												compact
 													? "mb-1 h-auto max-h-[1lh] flex-none"
 													: cn(
-															"min-h-7 py-0.5 text-sm leading-6",
+															"min-h-8 scroll-pb-2 pt-0.5 pb-2 text-sm leading-6",
 															!manualHeight &&
 																"max-h-[min(11lh,30dvh)] flex-auto",
 														),
@@ -800,7 +768,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											placeholderClassName={
 												compact
 													? "truncate"
-													: "truncate py-0.5 text-sm leading-6"
+													: "truncate pt-0.5 pb-2 text-sm leading-6"
 											}
 											autoFocus={Boolean(autoFocus)}
 											compact={compact}
@@ -872,17 +840,6 @@ export function AgentComposer(props: AgentComposerProps) {
 							>
 								<PromptInputTools className="flex-nowrap">
 									{addMenu}
-									{restoreFile && (
-										<PromptInputButton
-											type="button"
-											className="size-7 shrink-0"
-											aria-label={restoreFile}
-											tooltip={restoreFile}
-											onClick={() => props.onIncludeFileChange(true)}
-										>
-											<FilePlus2 />
-										</PromptInputButton>
-									)}
 									{props.config}
 								</PromptInputTools>
 								{submitControls}

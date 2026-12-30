@@ -128,16 +128,11 @@
 		"close": "Close conversation",
 		"showAllSessions": "Show all",
 		"welcome": {
-			"headline": "What would you like to research?",
-			"file": "Ask about this document",
+			"headline": "Build your library in {{vault}} with {{agent}}",
+			"sidebarHeadline": "What would you like to research?",
+			"file": "Start researching this document",
 			"writing": "Work on your manuscript",
-			"draftHint": "Choose a starting point to edit before sending.",
-			"setup": "Connect an agent",
-			"loading": "Finding available agents…",
-			"activity": "Activity",
-			"removeStarter": "Remove the {{task}} workflow",
-			"sources": "Add sources",
-			"commands": "Commands"
+			"setup": "Connect an agent"
 		}
 	},
 	"tabs": {
@@ -306,9 +301,6 @@
 		"label": "Message the agent",
 		"followUpPlaceholder": "Queue a follow-up…",
 		"queueSubmit": "Add to queue",
-		"openContext": "Included in context. Open {{file}}",
-		"removeContext": "Remove {{file}} from context",
-		"includeContext": "Add {{file}} back to context",
 		"attachmentReadFailed": "Could not read an attachment. Your message was not sent. Remove the file and attach it again."
 	},
 	"empty": {

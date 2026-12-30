@@ -300,11 +300,8 @@ export const AgentPanel = memo(function AgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
-		contextFile,
-		setIncludeSelectedFile,
 		registryReady,
 		starter,
-		setStarter,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -336,7 +333,6 @@ export const AgentPanel = memo(function AgentPanel({
 		setSlashActiveIndex,
 		attachSlashCommand,
 		insertPromptText,
-		startPrompt,
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		models,
@@ -486,7 +482,6 @@ export const AgentPanel = memo(function AgentPanel({
 				agentDisabled={agentSwitchDisabled}
 				onSelectAgent={handleSelectAgent}
 				onOpenAgentSettings={onOpenAgentSettings}
-				onStart={startPrompt}
 			/>
 		),
 		[
@@ -500,7 +495,6 @@ export const AgentPanel = memo(function AgentPanel({
 			agentSwitchDisabled,
 			handleSelectAgent,
 			onOpenAgentSettings,
-			startPrompt,
 		],
 	);
 
@@ -826,8 +820,6 @@ export const AgentPanel = memo(function AgentPanel({
 									wide={wide}
 									seamless={workspace}
 									config={composerConfig}
-									starter={starter}
-									onClearStarter={() => setStarter(undefined)}
 									autoFocus={autoFocus}
 									heightPx={composerHeightPx}
 									bottomMode={bottomMode}
@@ -927,8 +919,6 @@ export const AgentPanel = memo(function AgentPanel({
 									messageQueue={messageQueue}
 									onQueueAction={handleQueueAction}
 									currentFilePath={currentFilePath}
-									contextFile={contextFile}
-									onIncludeFileChange={setIncludeSelectedFile}
 									mentionChipPaths={mentionChipPaths}
 									visualDrafts={visualDrafts}
 									onRemoveVisualDraft={removeVisualDraft}

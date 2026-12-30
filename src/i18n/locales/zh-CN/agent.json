@@ -128,16 +128,11 @@
 		"close": "关闭对话",
 		"showAllSessions": "显示全部",
 		"welcome": {
-			"headline": "想研究什么问题？",
-			"file": "从这份材料开始",
+			"headline": "在 {{vault}} 中与 {{agent}} 共建论文库",
+			"sidebarHeadline": "想研究什么问题？",
+			"file": "从这份材料开始研究",
 			"writing": "继续撰写论文",
-			"draftHint": "选择一个起点，编辑后再发送。",
-			"setup": "连接 Agent",
-			"loading": "正在查找可用的 Agent…",
-			"activity": "使用统计",
-			"removeStarter": "移除「{{task}}」工作流",
-			"sources": "引用材料",
-			"commands": "使用命令"
+			"setup": "连接 Agent"
 		}
 	},
 	"tabs": {
@@ -306,9 +301,6 @@
 		"label": "给 Agent 发消息",
 		"followUpPlaceholder": "输入追问，按回车加入队列…",
 		"queueSubmit": "加入队列",
-		"openContext": "已加入上下文，打开 {{file}}",
-		"removeContext": "从上下文移除 {{file}}",
-		"includeContext": "重新添加 {{file}} 到上下文",
 		"attachmentReadFailed": "无法读取附件，消息未发送。请移除附件后重新添加。"
 	},
 	"empty": {

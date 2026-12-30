@@ -2394,20 +2394,6 @@ body.agentero-dockview-dragging * {
 	grid-row: 1;
 }
 
-/* Keep the fresh prompt and its editor together. The editor stays mounted
-   when the first turn arrives, including its IME state and file inputs. */
-.agent-workspace-body:has([data-agent-start]) {
-	flex: 0 1 auto;
-	width: 100%;
-	max-width: 48rem;
-	max-height: 100%;
-	margin: auto;
-}
-
-.agent-workspace-body [data-agent-start] {
-	flex: 0 1 auto;
-}
-
 .agent-workspace-status {
 	grid-column: 3;
 	grid-row: 1;
