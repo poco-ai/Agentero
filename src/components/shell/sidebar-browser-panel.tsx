@@ -56,6 +56,43 @@ function samePage(
 	);
 }
 
+// The native webview sits above DOM notifications. Reserve space below
+// overlapping Sonner toasts so even a persistent prompt leaves a live page.
+function fitBelowToasts(
+	viewport: HTMLElement,
+	page: HTMLElement,
+	schedule: () => void,
+) {
+	const toasts = document.querySelectorAll(
+		'[data-sonner-toast][data-visible="true"]',
+	);
+	if (!toasts.length) {
+		if (page.style.top) page.style.top = "";
+		return;
+	}
+	const { left, top, right, bottom } = viewport.getBoundingClientRect();
+	let inset = 0;
+	for (const toast of toasts) {
+		const rect = toast.getBoundingClientRect();
+		if (
+			rect.width &&
+			rect.height &&
+			rect.left < right &&
+			rect.right > left &&
+			rect.top < bottom &&
+			rect.bottom > top
+		) {
+			inset = Math.max(inset, Math.ceil(rect.bottom - top) + 8);
+		}
+		// Transforms during entry and stack expansion don't fire ResizeObserver.
+		if (toast.getAnimations?.().some((a) => a.playState === "running")) {
+			schedule();
+		}
+	}
+	const offset = inset ? `${inset}px` : "";
+	if (page.style.top !== offset) page.style.top = offset;
+}
+
 function boundsFor(element: HTMLElement) {
 	const { left, top, right, bottom } = element.getBoundingClientRect();
 	const x = Math.ceil(Math.max(0, left));
@@ -94,6 +131,7 @@ export function SidebarBrowserPanel({
 		modalOpenRef.current = modalOpen;
 		scheduleRef.current?.();
 	}, [modalOpen]);
+	const viewport = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
 	const address = useRef<HTMLInputElement>(null);
 	const lifecycle = useRef(Promise.resolve());
@@ -139,10 +177,11 @@ export function SidebarBrowserPanel({
 	);
 
 	useEffect(() => {
-		if (!active || !content.current) {
+		if (!active || !viewport.current || !content.current) {
 			setBackdrop(null);
 			return;
 		}
+		const container = viewport.current;
 		const element = content.current;
 		let stopped = false;
 		let pending = false;
@@ -162,6 +201,9 @@ export function SidebarBrowserPanel({
 				: null;
 		const synchronize = () => {
 			frame = 0;
+			if (document.visibilityState !== "hidden") {
+				fitBelowToasts(container, element, schedule);
+			}
 			const bounds = visibleBounds();
 			const key = bounds ? JSON.stringify(bounds) : "hidden";
 			if (pending || previousBounds === key) return;
@@ -213,7 +255,7 @@ export function SidebarBrowserPanel({
 		};
 		scheduleRef.current = schedule;
 		const resize = new ResizeObserver(schedule);
-		resize.observe(element);
+		resize.observe(container);
 		// The rail pins its content width while it slides (see index.css), so
 		// this element's own box is stable; track the panel's clip instead or
 		// the native web view keeps the pre-slide bounds.
@@ -224,7 +266,13 @@ export function SidebarBrowserPanel({
 			childList: true,
 			subtree: true,
 			attributes: true,
-			attributeFilter: ["class"],
+			attributeFilter: [
+				"class",
+				"data-visible",
+				"data-expanded",
+				"data-mounted",
+				"data-removed",
+			],
 		});
 		window.addEventListener("resize", schedule);
 		document.addEventListener("visibilitychange", schedule);
@@ -248,6 +296,7 @@ export function SidebarBrowserPanel({
 			cancelAnimationFrame(frame);
 			clearInterval(poll);
 			resize.disconnect();
+			element.style.top = "";
 			mutations.disconnect();
 			window.removeEventListener("resize", schedule);
 			document.removeEventListener("visibilitychange", schedule);
@@ -387,32 +436,34 @@ export function SidebarBrowserPanel({
 					<ExternalLink aria-hidden />
 				</Button>
 			</form>
-			<div
-				ref={content}
-				className="relative min-h-0 flex-1 overflow-hidden"
-				aria-busy={page?.loading}
-			>
-				{backdrop ? (
-					<img
-						src={backdrop}
-						alt=""
-						aria-hidden
-						className="pointer-events-none absolute inset-0 h-full w-full select-none"
-					/>
-				) : null}
-				{(!supported || !url || error) && (
-					<EmptyState className="h-full gap-2 px-4 text-center text-sm">
-						<Globe className="size-5 text-muted-foreground" aria-hidden />
-						<span>
-							{error ||
-								t(
-									supported
-										? "sidebarBrowser.address"
-										: "sidebarBrowser.desktopOnly",
-								)}
-						</span>
-					</EmptyState>
-				)}
+			<div ref={viewport} className="relative min-h-0 flex-1 overflow-hidden">
+				<div
+					ref={content}
+					className="absolute inset-0 overflow-hidden"
+					aria-busy={page?.loading}
+				>
+					{backdrop ? (
+						<img
+							src={backdrop}
+							alt=""
+							aria-hidden
+							className="pointer-events-none absolute inset-0 h-full w-full select-none"
+						/>
+					) : null}
+					{(!supported || !url || error) && (
+						<EmptyState className="h-full gap-2 px-4 text-center text-sm">
+							<Globe className="size-5 text-muted-foreground" aria-hidden />
+							<span>
+								{error ||
+									t(
+										supported
+											? "sidebarBrowser.address"
+											: "sidebarBrowser.desktopOnly",
+									)}
+							</span>
+						</EmptyState>
+					)}
+				</div>
 			</div>
 		</div>
 	);
