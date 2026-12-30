@@ -77,6 +77,7 @@ type LinkRow = {
 	id: string;
 	label: string;
 	icon: ReactNode;
+	sidebar?: boolean;
 	onSelect: () => void;
 };
 
@@ -228,22 +229,25 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		<SiHuggingface className="size-4 shrink-0 text-[#FF9D00]" aria-hidden />,
 		targets.huggingFaceUrl,
 	);
-	pushLink(
-		"openreview",
-		tSidebar("paperInfo.openreview"),
-		<OpenReviewIcon className="size-4 shrink-0" />,
-		targets.openreviewUrl,
-	);
-	// The external link may be a PDF or a manually entered URL. Only open
-	// canonical forum URLs in the rail so repeated visits reuse the same tab.
-	const forumUrl = openReviewSourceHref(targets.openreviewUrl ?? htmlUrl);
-	if (forumUrl && supportsSidebarBrowser()) {
+	const openreviewUrl = targets.openreviewUrl ?? openReviewSourceHref(htmlUrl);
+	if (openreviewUrl) {
+		// Match PDF and attachment links to the same forum tab. Keep manually
+		// entered non-forum links and unsupported platforms in the system browser.
+		const forumUrl = supportsSidebarBrowser()
+			? openReviewSourceHref(openreviewUrl)
+			: null;
 		links.push({
-			id: "openreview-sidebar",
-			label: t("pathBar.openReviewsInSidebar"),
-			icon: <PanelRightOpen className="size-4" aria-hidden />,
-			onSelect: () =>
-				void openOrActivateSidebarTarget({ kind: "browser", url: forumUrl }),
+			id: "openreview",
+			label: tSidebar("paperInfo.openreview"),
+			icon: <OpenReviewIcon className="size-4 shrink-0" />,
+			sidebar: Boolean(forumUrl),
+			onSelect: () => {
+				if (forumUrl) {
+					void openOrActivateSidebarTarget({ kind: "browser", url: forumUrl });
+				} else {
+					openExternalUrl(openreviewUrl);
+				}
+			},
 		});
 	}
 
@@ -320,6 +324,12 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 								<DropdownMenuItem key={link.id} onSelect={link.onSelect}>
 									{link.icon}
 									<span className="min-w-0 flex-1 truncate">{link.label}</span>
+									{link.sidebar ? (
+										<PanelRightOpen
+											className="size-3.5 text-muted-foreground"
+											aria-hidden
+										/>
+									) : null}
 								</DropdownMenuItem>
 							))}
 						</>
