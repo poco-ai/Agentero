@@ -32,7 +32,10 @@ export function hasTitleMath(text: string): boolean {
  * Tokenize `input` into text / math segments. Unclosed delimiters are left as
  * plain text so a half-typed `$` does not swallow the rest of the title.
  */
-export function parseTitleMath(input: string): TitleMathSegment[] {
+export function parseTitleMath(
+	input: string,
+	mode: "title" | "prose" = "title",
+): TitleMathSegment[] {
 	if (!input) return [{ kind: "text", value: "" }];
 	if (!hasTitleMath(input)) return [{ kind: "text", value: input }];
 
@@ -50,7 +53,7 @@ export function parseTitleMath(input: string): TitleMathSegment[] {
 	};
 
 	while (cursor < input.length) {
-		const next = nextMathMatch(input, cursor);
+		const next = nextMathMatch(input, cursor, mode);
 		if (!next) {
 			pushText(input.slice(cursor));
 			break;

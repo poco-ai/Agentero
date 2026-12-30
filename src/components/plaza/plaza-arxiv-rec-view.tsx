@@ -1,4 +1,6 @@
+import { PaperTitle } from "@/components/paper/paper-title";
 import { SelectionSurface } from "@/components/selection/selection-surface";
+import { MathText } from "@/components/shared/math-text";
 /**
  * Native 广场 panel: today's arXiv papers ranked against the Vault library.
  *
@@ -61,6 +63,7 @@ import {
 	isNoEmbeddingError,
 	isProbeFailedError,
 	probeEmbedding,
+	probeErrorDetail,
 	type RecommendItem,
 	recommendArxiv,
 	recommendArxivLast,
@@ -161,7 +164,7 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 			if (token !== probeTokenRef.current) return false;
 			const message = errorText(error);
 			const probeFailed = isProbeFailedError(error);
-			setProbeError(probeFailed ? null : message);
+			setProbeError(probeFailed ? probeErrorDetail(error) : message);
 			if (isNoEmbeddingError(error)) {
 				setProbeStatus("unconfigured");
 				setEmptyReason("noEmbedding");
@@ -553,12 +556,10 @@ function RecommendCard({
 	return (
 		<div className="group rounded-(--radius-card) bg-card p-3 shadow-raised ring-1 ring-(--hairline-ring) transition-[background-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/25 hover:shadow-overlay">
 			<div className="flex items-start gap-2">
-				<span
+				<PaperTitle
+					text={item.title}
 					className="line-clamp-2 min-w-0 flex-1 pt-0.5 font-medium text-sm leading-snug"
-					title={item.title}
-				>
-					{item.title}
-				</span>
+				/>
 				<div className="flex shrink-0 items-center gap-0.5">
 					<Tooltip>
 						<TooltipTrigger asChild>
@@ -631,7 +632,7 @@ function RecommendCard({
 				}}
 				className="mt-1.5 line-clamp-3 select-text text-muted-foreground text-xs leading-snug"
 			>
-				{translation ?? item.abstract}
+				<MathText prose text={translation ?? item.abstract} title="" />
 			</SelectionSurface>
 		</div>
 	);

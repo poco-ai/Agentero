@@ -120,7 +120,53 @@ const TEXT_SYMBOLS: Record<string, string> = {
 	TeX: "TeX",
 	quad: " ",
 	qquad: " ",
+	deg: "°",
+	degree: "°",
+	textdegree: "°",
+	textendash: "–",
+	textemdash: "—",
+	texttimes: "×",
+	textpm: "±",
+	textmu: "μ",
+	textminus: "−",
+	textless: "<",
+	textgreater: ">",
+	textbar: "|",
+	textperiodcentered: "·",
+	textbullet: "•",
+	textcopyright: "©",
+	textregistered: "®",
+	texttrademark: "™",
+	textquotedblleft: "“",
+	textquotedblright: "”",
+	textquoteleft: "‘",
+	textquoteright: "’",
+	cdots: "⋯",
+	times: "×",
+	pm: "±",
+	mp: "∓",
+	cdot: "·",
+	approx: "≈",
+	leq: "≤",
+	le: "≤",
+	geq: "≥",
+	ge: "≥",
+	neq: "≠",
+	ne: "≠",
+	infty: "∞",
+	rightarrow: "→",
+	to: "→",
+	leftarrow: "←",
+	leftrightarrow: "↔",
+	Rightarrow: "⇒",
 };
+
+const TEX_TITLE_MACRO = /\\(?:[A-Za-z]+|["'^`~=.$&_%#{}])/;
+
+/** True when `text` contains a TeX command, accent, or escaped literal. */
+export function hasTexTitleMacro(text: string): boolean {
+	return Boolean(text) && TEX_TITLE_MACRO.test(text);
+}
 
 const RICH_THIN_SPACES: Record<string, string> = {
 	" ": " ",
@@ -372,6 +418,24 @@ function walkTitle(text: string, out: TexTitleSegment[], rich: boolean): void {
 			pushSegment(out, "text", " ");
 			index += 1;
 			continue;
+		}
+		if (rich && character === "{") {
+			const group = readGroup(text, index);
+			if (group) {
+				const inner: TexTitleSegment[] = [];
+				walkTitle(group.inner, inner, rich);
+				const unchanged =
+					inner.length === 1 &&
+					inner[0]?.kind === "text" &&
+					inner[0].value === group.inner;
+				if (inner.length > 0 && !unchanged) {
+					for (const segment of inner) {
+						pushSegment(out, segment.kind, segment.value);
+					}
+					index = group.end;
+					continue;
+				}
+			}
 		}
 		if (character !== "\\") {
 			pushSegment(out, "text", character ?? "");

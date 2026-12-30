@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import parse from "html-react-parser";
 import { memo, useMemo } from "react";
 import { MathText, type MathTextProps } from "@/components/shared/math-text";
+import { hasTexTitleMacro } from "@/lib/core/plain-title";
 import { hasTitleMath, parseTitleMath } from "@/lib/math/title-math";
 
 const TITLE_MARKUP = /<\/?[a-z][^>]*>|&(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);/i;
@@ -38,7 +39,9 @@ export const PaperTitle = memo(function PaperTitle({
 			replace(node) {
 				if (node.type !== "text") return;
 				plainText += node.data;
-				if (hasTitleMath(node.data)) return <MathText text={node.data} />;
+				if (hasTitleMath(node.data) || hasTexTitleMacro(node.data)) {
+					return <MathText text={node.data} title="" />;
+				}
 			},
 		});
 		return { content, plainText };
