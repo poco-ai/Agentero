@@ -2005,6 +2005,26 @@ body.agentero-dockview-dragging * {
 	background-color: color-mix(in oklch, var(--brand) 31%, transparent);
 }
 
+/* Keep interactive prompts below pickers and modal scrims. When the
+ * stack collapses behind a new error, let the error rise as usual. */
+[data-sonner-toaster]:has(
+	> [data-sonner-toast][data-dismissible="false"]:is(
+			[data-front="true"],
+			[data-expanded="true"]
+		)
+) {
+	z-index: calc(var(--z-popover) - 1);
+}
+/* Sonner shrinks the row but hides the contents only for styled toasts.
+ * A custom form would paint outside its row and the native clipping area. */
+[data-sonner-toast][data-styled="false"][data-front="false"][data-expanded="false"] {
+	visibility: hidden;
+}
+/* Custom forms can grow after Sonner measures their initial height. */
+[data-sonner-toast][data-styled="false"][data-mounted="true"][data-expanded="true"] {
+	height: auto;
+}
+
 /*
  * Config reminders (#658): Sonner lays action buttons out in the same flex row
  * as the text, which squeezes a long description into a narrow column. Stack
