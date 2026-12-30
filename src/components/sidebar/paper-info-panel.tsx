@@ -35,6 +35,10 @@ import {
 } from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { MathText } from "@/components/shared/math-text";
+import {
+	OpenReviewPanel,
+	useOpenReview,
+} from "@/components/sidebar/openreview-panel";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -56,7 +60,10 @@ import {
 	setPaperInfoLayout,
 } from "@/lib/layout";
 import type { PaperMetadata } from "@/lib/paper";
-import { paperLinkTargets } from "@/lib/paper/external-links";
+import {
+	openReviewSourceHref,
+	paperLinkTargets,
+} from "@/lib/paper/external-links";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import { publicationDateText } from "@/lib/paper/publication-date";
 import { paperHasTag, resolveTagForPaper } from "@/lib/paper/tag-catalog";
@@ -577,6 +584,9 @@ export function PaperInfoPanel({
 	const huggingFaceUrl = targets.huggingFaceUrl;
 	const codeRepoUrl = targets.codeRepoUrl;
 	const openreviewUrl = targets.openreviewUrl;
+	const forumUrl = openReviewSourceHref(openreviewUrl);
+	const reviews = useOpenReview(forumUrl);
+	const showingReviews = open && !!reviews.current;
 	const showPdf =
 		(!targets.arxivUrl && !targets.doiUrl) ||
 		(openreviewUrl && targets.pdfUrl !== targets.arxivUrl);
@@ -667,7 +677,8 @@ export function PaperInfoPanel({
 							aria-label={t("paperInfo.copyHint", { label: paperIdLabel })}
 							onClick={() => void copyField(paperId, paperIdLabel)}
 							className={cn(
-								"min-w-0 max-w-[55%] shrink truncate px-1",
+								"min-w-0 shrink truncate px-1",
+								forumUrl ? "max-w-[30%]" : "max-w-[55%]",
 								"text-caption text-muted-foreground tabular-nums transition-colors",
 								"hover:text-foreground",
 								"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
@@ -676,6 +687,30 @@ export function PaperInfoPanel({
 							{paperId}
 						</button>
 					) : null}
+					{forumUrl && (
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							aria-label={t(
+								showingReviews
+									? "paperInfo.reviews.back"
+									: "paperInfo.reviews.show",
+							)}
+							onClick={() => {
+								if (!open) setPaperInfoLayout({ open: true });
+								if (showingReviews) reviews.close();
+								else if (!reviews.current) void reviews.load();
+							}}
+						>
+							<OpenReviewIcon className="size-3.5" />
+							{t(
+								showingReviews
+									? "paperInfo.reviews.back"
+									: "paperInfo.reviews.show",
+							)}
+						</Button>
+					)}
 				</div>
 				{/* forceMount: keep body mounted so the outer height transition
 				    can clip it closed instead of unmounting on the first frame. */}
@@ -687,7 +722,9 @@ export function PaperInfoPanel({
 					)}
 					aria-hidden={!open}
 				>
-					{!meta ? (
+					{reviews.current ? (
+						<OpenReviewPanel state={reviews.current} load={reviews.load} />
+					) : !meta ? (
 						<p className="px-3 pb-3 text-muted-foreground text-xs leading-snug">
 							{t("paperInfo.selectPrompt")}
 						</p>
