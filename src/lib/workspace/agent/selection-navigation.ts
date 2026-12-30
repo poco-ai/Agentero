@@ -13,13 +13,11 @@ import { toVaultRelative } from "@/lib/core/path";
 import { openReviewDiscussionHref } from "@/lib/paper/external-links";
 import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
+import { isWorkspaceWindowLabel } from "@/lib/platform/window-label";
 import { joinVaultPath } from "@/lib/vault/path";
 import { currentVaultSession } from "@/lib/vault/store";
 import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
-import {
-	activeSidebarViewId,
-	openOrActivateSidebarTarget,
-} from "@/lib/workspace/sidebar-tabs";
+import { openOrActivateSidebarTarget } from "@/lib/workspace/sidebar-tabs";
 
 let navigation = 0;
 let clearFlash: (() => void) | undefined;
@@ -57,7 +55,7 @@ export async function navigateToSelection(
 			const url = openReviewDiscussionHref(selection.sourceUrl);
 			if (!url) throw new Error("missing discussion");
 			// A detached Agent window has no sidebar to receive the request.
-			if (supportsSidebarBrowser() && activeSidebarViewId()) {
+			if (supportsSidebarBrowser() && isWorkspaceWindowLabel()) {
 				await openOrActivateSidebarTarget({ kind: "browser", url });
 			} else openExternalUrl(url);
 			return;
