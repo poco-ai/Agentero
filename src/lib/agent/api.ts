@@ -1201,43 +1201,34 @@ export async function waitForAgentTerminal<
 		);
 	}
 
-	try {
-		unsubs = await Promise.all(subscribeTasks);
-	} catch (error) {
-		cleanup();
-		throw error;
-	}
+	async function launch() {
+		await Promise.all(
+			subscribeTasks.map(async (subscription) => {
+				const off = await subscription;
+				// A sibling may have failed, or the window may already be gone.
+				if (settled) off();
+				else unsubs.push(off);
+			}),
+		);
+		if (settled) return;
+		const accepted = await start();
+		acceptedValue = accepted;
+		sessionId = accepted.sessionId;
+		// Even after an abort, the caller needs this id to cancel an IPC
+		// request that the host accepted while the window was closing.
+		onAccepted?.(accepted);
+		if (settled) return;
 
-	if (settled) {
-		cleanup();
-		return terminalPromise;
+		const earlyFail = earlyFailed.find((ev) => ev.sessionId === sessionId);
+		if (earlyFail) return finishErr(earlyFail.error || fallbackError);
+		const earlyOk = earlyCompleted.find((ev) => ev.sessionId === sessionId);
+		if (earlyOk) return finishOk(earlyOk);
+		earlyCompleted.length = 0;
+		earlyFailed.length = 0;
 	}
-
-	let accepted: TAccepted;
-	try {
-		accepted = await start();
-	} catch (error) {
-		cleanup();
-		throw error;
-	}
-
-	acceptedValue = accepted;
-	sessionId = accepted.sessionId;
-	onAccepted?.(accepted);
-
-	const earlyFail = earlyFailed.find((ev) => ev.sessionId === sessionId);
-	if (earlyFail) {
-		finishErr(earlyFail.error || fallbackError);
-		return terminalPromise;
-	}
-	const earlyOk = earlyCompleted.find((ev) => ev.sessionId === sessionId);
-	if (earlyOk) {
-		finishOk(earlyOk);
-		return terminalPromise;
-	}
-	earlyCompleted.length = 0;
-	earlyFailed.length = 0;
-
+	// Return the terminal promise immediately so cancellation during
+	// subscription or IPC startup cannot leave a rejected promise unobserved.
+	void launch().catch(finishErr);
 	return terminalPromise;
 }
 

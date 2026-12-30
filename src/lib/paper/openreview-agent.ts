@@ -33,13 +33,11 @@ export async function runOpenReviewAgent(
 		);
 	}
 	const failed = i18n.t("viewer:pdfAsk.agentFailed");
-	// A stop can race with IPC acceptance. Keep the listeners until we know
-	// which session to cancel, including when the user has already switched papers.
-	const pending = new AbortController();
+	// Unsubscribe immediately on stop. A late acceptance still supplies the
+	// id needed to cancel the host run after the user has switched papers.
 	let sessionId: string | undefined;
 	const cancel = () => {
 		if (!sessionId) return;
-		pending.abort();
 		void cancelAgentRun(sessionId).catch(() => undefined);
 	};
 	signal.addEventListener("abort", cancel, { once: true });
@@ -58,7 +56,7 @@ export async function runOpenReviewAgent(
 				});
 			},
 			{
-				signal: pending.signal,
+				signal,
 				fallbackError: failed,
 				onAccepted: (accepted) => {
 					sessionId = accepted.sessionId;
@@ -67,7 +65,12 @@ export async function runOpenReviewAgent(
 			},
 		);
 		signal.throwIfAborted();
-		if (result.stopReason === "cancelled" || !result.content.trim())
+		// ACP reports refusal and token limits as completed events too.
+		// Older providers may omit the stop reason entirely.
+		if (
+			(result.stopReason && !/^end_?turn$/i.test(result.stopReason)) ||
+			!result.content.trim()
+		)
 			throw new Error(failed);
 		return result.content.trim();
 	} finally {
