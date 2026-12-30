@@ -12,7 +12,11 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 #[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct OpenReviewForum {
+    pub url: String,
+    pub fetched_at: String,
+    pub title: Option<String>,
     pub venue: Option<String>,
     pub notes: Vec<OpenReviewNote>,
 }
@@ -240,6 +244,9 @@ fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
             .filter(|p| ids.contains(p) && p != &note.id);
     }
     Ok(OpenReviewForum {
+        url: format!("https://openreview.net/forum?id={id}"),
+        fetched_at: crate::time::now_rfc3339_millis(),
+        title: field(paper, &["title"]),
         venue: venue_label(paper),
         notes,
     })

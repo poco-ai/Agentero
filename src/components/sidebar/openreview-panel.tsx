@@ -294,11 +294,9 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 export function OpenReviewPanel({
 	state,
 	load,
-	title,
 }: {
 	state: ReviewState;
 	load: (verify?: boolean) => Promise<void>;
-	title?: string;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const { status, url } = state;
@@ -334,7 +332,7 @@ export function OpenReviewPanel({
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
 				{status === "ready" ? (
 					<>
-						<OpenReviewGuide forum={state.forum} url={url} title={title} />
+						<OpenReviewGuide forum={state.forum} url={url} />
 						<ReviewList forum={state.forum} url={url} />
 					</>
 				) : (

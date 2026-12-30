@@ -46,11 +46,9 @@ function cite(guide: Guide, url: string, label: string) {
 export function OpenReviewGuide({
 	forum,
 	url,
-	title,
 }: {
 	forum: OpenReviewForum;
 	url: string;
-	title?: string;
 }) {
 	const { t, i18n } = useTranslation("sidebar", { keyPrefix: "paperInfo" });
 	const { task, run, stop } = useOpenReviewTask<Guide>("guide");
@@ -67,7 +65,7 @@ export function OpenReviewGuide({
 			const language = loadSettings().aiResponseLanguage;
 			const { prompt, sources, clipped } = openReviewAnalysis(
 				forum,
-				title,
+				forum.title ?? undefined,
 				language === "auto" ? i18n.language : language,
 			);
 			const ask = await prepareOpenReviewAgent("qa", signal);

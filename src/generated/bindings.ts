@@ -6297,11 +6297,17 @@ export type OpenInTerminalResult = {
 export type OpenReviewForum = OpenReviewForum_Serialize | OpenReviewForum_Deserialize;
 
 export type OpenReviewForum_Deserialize = {
+	url: string,
+	fetchedAt: string,
+	title?: string | null,
 	venue?: string | null,
 	notes: OpenReviewNote_Deserialize[],
 };
 
 export type OpenReviewForum_Serialize = {
+	url: string,
+	fetchedAt: string,
+	title: string | null,
 	venue: string | null,
 	notes: OpenReviewNote_Serialize[],
 };
