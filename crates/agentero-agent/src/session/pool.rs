@@ -707,6 +707,20 @@ impl AgentWarmPool {
         let usage = *slot.usage.lock().ok()?;
         Some((models, usage))
     }
+
+    /// Cached ACP session config options from a healthy matching slot so a
+    /// warm reuse can re-emit effort and fast-mode state alongside models.
+    pub(crate) fn snapshot_config_options(
+        &self,
+        key: &PoolKey,
+    ) -> Option<Vec<agent_client_protocol::v1::schema::SessionConfigOption>> {
+        let slots = self.slots.lock().ok()?;
+        let slot = slots.get_matching(key)?;
+        if !slot.is_alive() {
+            return None;
+        }
+        Some(slot.config.options())
+    }
 }
 
 #[cfg(test)]

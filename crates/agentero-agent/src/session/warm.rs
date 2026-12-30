@@ -147,6 +147,9 @@ pub async fn warm_agent(
             cwd.display()
         );
         let commands = pool.available_command_specs(&command_scope);
+        if let Some(opts) = pool.snapshot_config_options(&key) {
+            emit_session_config_options(&app, &session_id, &agent_id, &opts);
+        }
         if let Some(ref cmds) = commands {
             if !cmds.is_empty() {
                 app.emit(crate::host::AgentWindowEvent::Commands(

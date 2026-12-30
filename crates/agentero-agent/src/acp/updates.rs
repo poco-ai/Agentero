@@ -856,7 +856,10 @@ fn is_effort_option(opt: &SessionConfigOption) -> bool {
     matches!(
         opt.category.as_ref(),
         Some(SessionConfigOptionCategory::ThoughtLevel)
-    ) || matches!(opt.id.0.as_ref(), "reasoning_effort" | "effort")
+    ) || matches!(
+        opt.id.0.as_ref(),
+        "reasoning_effort" | "effort" | "thought_level" | "thinking_level" | "thinking"
+    )
 }
 
 pub(crate) fn is_fast_option(opt: &SessionConfigOption) -> bool {
