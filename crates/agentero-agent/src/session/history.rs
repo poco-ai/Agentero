@@ -65,6 +65,19 @@ pub async fn list_acp_sessions(
     cursor: Option<String>,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
 ) -> Result<AcpListSessionsResult, AppError> {
+    list_visible_sessions(queries, desc, cwd, cursor, remote, HashSet::new()).await
+}
+
+// Seed de-duplication with the hidden ids. A page of background translations
+// must not consume the visible-session limit and crowd out earlier chats.
+pub(crate) async fn list_visible_sessions(
+    queries: &Arc<AgentQueryPool>,
+    desc: &AgentDescriptor,
+    cwd: PathBuf,
+    cursor: Option<String>,
+    remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+    mut seen: HashSet<String>,
+) -> Result<AcpListSessionsResult, AppError> {
     let conn = queries.acquire(desc, cwd.clone(), remote).await?;
     if !conn.caps.list {
         return Ok(AcpListSessionsResult {
@@ -76,7 +89,6 @@ pub async fn list_acp_sessions(
 
     let started = std::time::Instant::now();
     let mut sessions: Vec<AcpSessionInfo> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
     let mut cursor = cursor;
     let mut pages = 0usize;
 

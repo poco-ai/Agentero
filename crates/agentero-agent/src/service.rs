@@ -18,11 +18,11 @@ use crate::remote_host::RemoteAgentHosts;
 use crate::runtime::gates::{
     AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionGate,
 };
+use crate::session::history::list_visible_sessions;
 use crate::{
-    delete_acp_session, fork_acp_session, list_acp_sessions, load_acp_session, new_ids,
-    probe_agent, run_once, warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry,
-    AgentRunController, AgentWarmGate, AgentWarmPool, PermissionPolicy, RunOnceParams,
-    WarmPromptConfig,
+    delete_acp_session, fork_acp_session, load_acp_session, new_ids, probe_agent, run_once,
+    warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController,
+    AgentWarmGate, AgentWarmPool, PermissionPolicy, RunOnceParams, WarmPromptConfig,
 };
 use agentero_core::error::AppError;
 use agentero_core::log_util::{trunc, OpTimer};
@@ -335,8 +335,18 @@ pub async fn list_sessions(
             return Err(error);
         }
     };
-    match list_acp_sessions(queries, &desc, cwd, cursor, remote_target.as_ref()).await {
+    match list_visible_sessions(
+        queries,
+        &desc,
+        cwd,
+        cursor,
+        remote_target.as_ref(),
+        pool.hidden_session_ids(&desc.id),
+    )
+    .await
+    {
         Ok(mut result) => {
+            // A workflow could start while the provider is paging.
             let hidden = pool.hidden_session_ids(&desc.id);
             result
                 .sessions

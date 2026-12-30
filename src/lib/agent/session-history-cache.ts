@@ -133,7 +133,7 @@ export function fetchHarnessHistory(request: {
 					sessions: result.supported ? result.sessions : [],
 					supported: result.supported,
 					fetchedAt: Date.now(),
-					limited: false,
+					limited: Boolean(result.nextCursor),
 				};
 				load().set(key, entry);
 				persist();
