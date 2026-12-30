@@ -406,9 +406,10 @@ export function VaultSidebar() {
 				</div>
 			</div>
 			{texProjectPath ? (
-				<div className="flex h-[35%] min-h-32 shrink-0 flex-col">
-					<WritingOutline texPath={texProjectPath} />
-				</div>
+				<WritingOutline
+					texPath={texProjectPath}
+					panelId={activeTab?.id ?? null}
+				/>
 			) : !displayedPaperMeta ? null : (
 				<PaperInfoPanel
 					meta={displayedPaperMeta}

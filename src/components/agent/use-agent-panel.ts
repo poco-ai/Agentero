@@ -38,7 +38,6 @@ import {
 } from "@/lib/agent";
 import {
 	type AgentSessionRecord,
-	applyAgentSessionHandoffOnce,
 	getActiveLines,
 	isActiveTabRunning,
 } from "@/lib/agent/agent-session-store";
@@ -51,10 +50,7 @@ import {
 	errorText,
 	resolveSelected,
 } from "@/lib/agent/chat-state";
-import {
-	composerScopeKey,
-	saveAgentComposerState,
-} from "@/lib/agent/composer-state";
+import { composerScopeKey } from "@/lib/agent/composer-state";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
 	seedVisualDraftSession,
@@ -66,6 +62,7 @@ import { toSafeDisposer } from "@/lib/platform/tauri-events";
 import { featureWindowLabel } from "@/lib/workspace/feature-window";
 import { currentWindowLabel } from "@/lib/workspace/store";
 import {
+	createAgentHandoffReceiver,
 	listenAgentSessionHandoff,
 	matchesHandoffVault,
 	newDeliveryId,
@@ -100,7 +97,7 @@ export type UseAgentPanelArgs = Pick<
 };
 
 /**
- * Keep in-flight background sessions (and any sessions already belonging to
+ * Keep running or queued sessions (and any sessions already belonging to
  * the target agent) when switching the active harness.
  */
 export function retainSessionsAcrossAgentSwitch(
@@ -108,7 +105,10 @@ export function retainSessionsAcrossAgentSwitch(
 	nextAgentId: string,
 ): AgentSessionRecord[] {
 	return sessions.filter(
-		(item) => item.status === "running" || item.agentId === nextAgentId,
+		(item) =>
+			item.status === "running" ||
+			item.queuedPrompts?.length ||
+			item.agentId === nextAgentId,
 	);
 }
 
@@ -189,7 +189,6 @@ export function useAgentPanel({
 	const setSessionHistory = useAgentSessionStore((s) => s.setSessions);
 	const activeTabId = useAgentSessionStore((s) => s.activeTabId);
 	const hydratingSessionId = useAgentSessionStore((s) => s.hydratingSessionId);
-	const setActiveTabId = useAgentSessionStore((s) => s.setActiveTabId);
 	const startDraft = useAgentSessionStore((s) => s.startDraft);
 	const setHydratingSessionId = useAgentSessionStore(
 		(s) => s.setHydratingSessionId,
@@ -201,7 +200,9 @@ export function useAgentPanel({
 	const [selectedAgentId, setSelectedAgentId] = useState<string | null>(
 		initialAgentId,
 	);
-	const [switching, setSwitching] = useState(false);
+	const [switchingAgent, setSwitching] = useState(false);
+	const handingOff = useAgentSessionStore((s) => s.handingOff);
+	const switching = switchingAgent || handingOff;
 	const [submitting, setSubmitting] = useState(false);
 	const [historyOpen, setHistoryOpen] = useState(false);
 
@@ -222,6 +223,7 @@ export function useAgentPanel({
 		vaultPath,
 		agentId: selectedAgentId,
 		sessionId: activeTabId,
+		selectedVaultPath,
 		// Current paper/file is always in context by default (no click-to-add).
 		defaultIncludeSelectedFile: true,
 	});
@@ -230,9 +232,10 @@ export function useAgentPanel({
 		mentionedPaths,
 		includeSelectedFile,
 		activateSession: activateComposerSession,
+		restoreSession: restoreComposerSession,
 		resetSession: resetComposerSession,
 		setText: setComposerText,
-		setMentionedPaths,
+		setStarter,
 		setSelectedSkillIds,
 		setIncludeSelectedFile,
 		snapshot: snapshotComposer,
@@ -316,13 +319,6 @@ export function useAgentPanel({
 	// memo(ChatTranscript).
 	const selectedTemplateId = selected?.templateId ?? selected?.template ?? null;
 	const currentFilePath = includeSelectedFile ? selectedVaultPath : null;
-	const contextPaths = useMemo(() => {
-		const paths = [
-			...(currentFilePath ? [currentFilePath] : []),
-			...mentionedPaths,
-		];
-		return [...new Set(paths)];
-	}, [currentFilePath, mentionedPaths]);
 	const selectedLogin = useMemo(() => {
 		const templateId = selectedTemplateId;
 		if (!templateId || templateId === "custom") return null;
@@ -403,7 +399,6 @@ export function useAgentPanel({
 		askUserRequest,
 		setAskUserRequest,
 	} = useAgentPermissionSurfaces({
-		toolAskUserRequest,
 		setToolAskUserRequest,
 		ownsSession: isChatOwnedSession,
 	});
@@ -426,10 +421,7 @@ export function useAgentPanel({
 		send,
 		submitComposer,
 		messageQueue,
-		removeQueuedMessage,
-		updateQueuedMessage,
-		clearMessageQueue,
-		replaceMessageQueue,
+		handleQueueAction,
 		cancelCurrentRun,
 		canSteerCurrentRun,
 		steering,
@@ -451,7 +443,6 @@ export function useAgentPanel({
 		setSelectedAgentId,
 		selectedVaultPath,
 		selectedPaperMeta,
-		contextPaths,
 		composer: composerState,
 		turnConfig,
 		runtime,
@@ -505,6 +496,7 @@ export function useAgentPanel({
 		slashActiveIndex,
 		attachSlashCommand,
 		insertPromptText,
+		startPrompt,
 		handleComposerMenuKeyDown,
 		handleComposerDragOver,
 		handleComposerDrop,
@@ -518,11 +510,9 @@ export function useAgentPanel({
 		vaultFilePaths,
 		vaultDirectoryPaths,
 		vaultPaperPaths,
-		selectedVaultPath,
 		directoryPathSet,
 		paperPathSet,
 		mentionLabelsByPath,
-		contextPaths,
 		skills,
 		acpCommandsByAgent,
 		selectedAgentId,
@@ -544,7 +534,7 @@ export function useAgentPanel({
 		resetSessionContext();
 		submissionGenRef.current += 1;
 		setSubmittingFlag(false);
-		setLines([]);
+		startDraft();
 		setSessionHistory([]);
 		setUsage(null);
 		setUsageBySession({});
@@ -552,18 +542,12 @@ export function useAgentPanel({
 		setComposerMenuDismissed(false);
 		setMentionActiveIndex(0);
 		setSkillActiveIndex(0);
-		setActiveTabId("draft");
-		setHydratingSessionId(null);
 		activeTabRef.current = "draft";
 		activeConversationRef.current = null;
-		clearMessageQueue();
 	}, [
 		vaultPath,
-		clearMessageQueue,
-		setLines,
+		startDraft,
 		setSessionHistory,
-		setActiveTabId,
-		setHydratingSessionId,
 		resetSessionContext,
 		setUsage,
 		setUsageBySession,
@@ -577,16 +561,14 @@ export function useAgentPanel({
 		sessionHistoryRef.current,
 	]);
 
-	// Publish unsent composer / queue / asks so a popout snapshot can copy them.
+	// Publish unsent composer / asks so a popout snapshot can copy them.
 	// localStorage is per webview, so the payload is the copy the feature window gets.
 	const handoffLiveRef = useRef({
-		queue: messageQueue,
 		elicitationRequest,
 		askUserRequest,
 		selectedAgentId,
 	});
 	handoffLiveRef.current = {
-		queue: messageQueue,
 		elicitationRequest,
 		askUserRequest,
 		selectedAgentId,
@@ -594,11 +576,7 @@ export function useAgentPanel({
 	useEffect(() => {
 		if (!isRailScope) return;
 		return registerAgentHandoffReaders({
-			composerText: () => snapshotComposer().text,
-			mentions: () => snapshotComposer().mentionedPaths,
-			skillIds: () => snapshotComposer().selectedSkillIds,
-			includeSelectedFile: () => snapshotComposer().includeSelectedFile,
-			queue: () => handoffLiveRef.current.queue,
+			composer: snapshotComposer,
 			elicitationRequest: () => handoffLiveRef.current.elicitationRequest,
 			askUserRequest: () => handoffLiveRef.current.askUserRequest,
 			selectedAgentId: () => handoffLiveRef.current.selectedAgentId,
@@ -614,36 +592,28 @@ export function useAgentPanel({
 			"source_label",
 		);
 		if (!sourceLabel || sourceLabel === targetLabel) return;
-		const targetInstance = newDeliveryId();
+		const ready = {
+			kind: "ready" as const,
+			sourceLabel,
+			targetLabel,
+			targetInstance: newDeliveryId(),
+			vaultPath,
+		};
+		const receiver = createAgentHandoffReceiver(ready);
 		let active = true;
 		const pending = listenAgentSessionHandoff((payload) => {
-			if (
-				!active ||
-				payload.kind !== "snapshot" ||
-				payload.targetLabel !== targetLabel ||
-				payload.targetInstance !== targetInstance ||
-				payload.sourceLabel !== sourceLabel ||
-				!matchesHandoffVault(vaultPath, payload.vaultPath)
-			)
-				return;
-			applyAgentSessionHandoffOnce(payload);
+			if (active) receiver.receive(payload);
 		});
 		const dispose = toSafeDisposer(pending);
 		void pending.then(
 			() => {
-				if (active)
-					sendAgentSessionHandoff({
-						kind: "ready",
-						sourceLabel,
-						targetLabel,
-						targetInstance,
-						vaultPath,
-					});
+				if (active) sendAgentSessionHandoff(ready);
 			},
 			() => undefined,
 		);
 		return () => {
 			active = false;
+			receiver.dispose();
 			dispose();
 		};
 	}, [isRailScope, agentListenersReady, vaultPath]);
@@ -662,42 +632,31 @@ export function useAgentPanel({
 		if (handoffConsumedRef.current === handoff.deliveryId) return;
 		handoffConsumedRef.current = handoff.deliveryId;
 		const tabId = handoff.localSessionId || "draft";
-		const agentId = handoff.agentId;
+		const agentId = handoff.agentId ?? selectedAgentIdRef.current;
 		const scopeKey = composerScopeKey(vaultPath, agentId, null);
 		seedVisualDraftSession(
 			visualDraftSessionKey(scopeKey, tabId),
 			handoff.visualRefs,
 		);
-		if (scopeKey) {
-			try {
-				const storage =
-					typeof localStorage === "undefined" ? null : localStorage;
-				if (storage) {
-					saveAgentComposerState(storage, scopeKey, tabId, {
-						text: handoff.composerText,
-						mentionedPaths: handoff.mentions,
-						selectedSkillIds: handoff.composerSkillIds,
-						includeSelectedFile: handoff.includeSelectedFile,
-					});
-				}
-			} catch {
-				// The in-memory composer below still shows the unsent draft.
-			}
-		}
 		if (agentId) {
 			setSelectedAgentId(agentId);
 			selectedAgentIdRef.current = agentId;
 		}
-		// activate reloads this webview's storage (empty until the save above).
-		// Field setters run after it so the snapshot wins that batched update.
-		activateComposerSession(tabId);
-		setComposerText(handoff.composerText);
-		setMentionedPaths(handoff.mentions);
-		setSelectedSkillIds(handoff.composerSkillIds);
-		setIncludeSelectedFile(handoff.includeSelectedFile);
-		replaceMessageQueue(handoff.queue);
+		restoreComposerSession(
+			{ scopeKey, sessionId: tabId },
+			{
+				text: handoff.composerText,
+				starter: handoff.composerStarter,
+				mentionedPaths: handoff.mentions,
+				selectedSkillIds: handoff.composerSkillIds,
+				includeSelectedFile: handoff.includeSelectedFile,
+				excludedFilePath: handoff.excludedFilePath,
+			},
+		);
+
 		activeTabRef.current = tabId;
-		activeConversationRef.current = tabId === "draft" ? null : tabId;
+		activeConversationRef.current =
+			tabId === "draft" ? null : handoff.providerSessionId;
 		knownSessionIdsRef.current = new Set(
 			sessionStore.getState().sessions.map((session) => session.id),
 		);
@@ -722,21 +681,16 @@ export function useAgentPanel({
 		});
 	}, [
 		agentListenersReady,
-		activateComposerSession,
 		activeConversationRef,
 		activeTabRef,
 		handoff,
 		isRailScope,
 		knownSessionIdsRef,
-		replaceMessageQueue,
+		restoreComposerSession,
 		selectedAgentIdRef,
 		sessionStore,
 		setAskUserRequest,
-		setComposerText,
 		setElicitationRequest,
-		setIncludeSelectedFile,
-		setMentionedPaths,
-		setSelectedSkillIds,
 		vaultPath,
 	]);
 
@@ -802,13 +756,10 @@ export function useAgentPanel({
 				resetSessionContext({ preserveSessionIds: runningIds });
 				activateComposerSession("draft");
 				activeTabRef.current = "draft";
-				setActiveTabId("draft");
-				setHydratingSessionId(null);
-				setLines([]);
+				startDraft();
 				setSessionHistory((prev) =>
 					retainSessionsAcrossAgentSwitch(prev, agentId),
 				);
-				clearMessageQueue();
 			}
 			setSelectedAgentId(agentId);
 			await refresh({ forceCatalog: true });
@@ -827,7 +778,6 @@ export function useAgentPanel({
 		resetComposerSession("draft");
 		activeTabRef.current = "draft";
 		activeConversationRef.current = null;
-		clearMessageQueue();
 	};
 
 	const {
@@ -849,7 +799,6 @@ export function useAgentPanel({
 		activateComposerSession,
 		setHistoryOpen,
 		historyOpen,
-		clearMessageQueue,
 		importHistory: !suppressHistoryImport,
 		agentListenersReady,
 		onOpenHistoryError,
@@ -905,8 +854,7 @@ export function useAgentPanel({
 		send,
 		submitComposer,
 		messageQueue,
-		removeQueuedMessage,
-		updateQueuedMessage,
+		handleQueueAction,
 		// History
 		historyOpen,
 		setHistoryOpen,
@@ -922,6 +870,7 @@ export function useAgentPanel({
 		selectAgent,
 		agentListenersReady,
 		// Composer
+		draftKey: composerState.draftKey,
 		composerText,
 		setComposerText,
 		setComposerCaret,
@@ -935,6 +884,15 @@ export function useAgentPanel({
 		handleComposerDragOver,
 		handleComposerDrop,
 		currentFilePath,
+		// Explicit @ references stay in the editor and take precedence over auto-context.
+		contextFile:
+			selectedVaultPath && !mentionedPaths.includes(selectedVaultPath)
+				? selectedVaultPath
+				: null,
+		setIncludeSelectedFile,
+		registryReady: registry != null || catalog != null,
+		starter: composerState.starter,
+		setStarter,
 		mentionChipPaths,
 		visualDrafts,
 		removeVisualDraft,
@@ -966,6 +924,7 @@ export function useAgentPanel({
 		slashActiveIndex,
 		attachSlashCommand,
 		insertPromptText,
+		startPrompt,
 		modelSelectorOpen,
 		setModelSelectorOpen,
 		models,

@@ -1,5 +1,6 @@
 import { LocateFixed } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useAgentSessionStoreApi } from "@/hooks/use-agent-scope";
 import { selectionLineLabel } from "@/lib/agent/selection-line-label";
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import { cn } from "@/lib/core/utils";
@@ -13,6 +14,7 @@ export function SelectionSourceButton({
 }) {
 	const { t } = useTranslation("viewer");
 	const { t: tAgent } = useTranslation("agent");
+	const store = useAgentSessionStoreApi();
 	const pathBase =
 		selection.origin === "chat"
 			? t("selection.chatSource")
@@ -26,7 +28,7 @@ export function SelectionSourceButton({
 				className,
 			)}
 			title={t("selection.locateSource")}
-			onClick={() => void navigateToSelection(selection)}
+			onClick={() => void navigateToSelection(selection, store)}
 		>
 			<LocateFixed className="size-3.5 shrink-0" />
 			<span className="truncate">

@@ -6,6 +6,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -49,7 +50,7 @@ export function AgentSwitcher({
 						size="sm"
 						className="h-7 min-w-0 max-w-[9rem] shrink gap-1 px-1.5 font-medium text-sm leading-none"
 						aria-label={t("switchAgent")}
-						title={t("switchAgent")}
+						title={`${t("switchAgent")} · ${t("roles.shortcutHint")}`}
 					>
 						{selected ? <AgentLogo template={selected.template} /> : null}
 						<span className="min-w-0 truncate">
@@ -60,24 +61,12 @@ export function AgentSwitcher({
 				)}
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align={align} className="min-w-[200px]">
-				{/* Match DropdownMenuLabel height (px-1.5 py-1 text-xs); keep gear inside the row. */}
-				<div className="flex h-6 items-center justify-between gap-1 px-1.5">
-					<span className="min-w-0 truncate font-medium text-muted-foreground text-xs leading-none">
-						{t("agentMenu.title")}
-					</span>
-					{onOpenAgentSettings ? (
-						<button
-							type="button"
-							className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-							aria-label={t("agentMenu.openSettings")}
-							title={t("agentMenu.openSettings")}
-							onClick={() => onOpenAgentSettings()}
-						>
-							<Settings className="size-3" />
-						</button>
-					) : null}
-				</div>
-				<DropdownMenuSeparator />
+				<DropdownMenuLabel className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+					{t("agentMenu.title")}
+					{options.length > 1 && (
+						<span className="font-normal">{t("roles.shortcutHint")}</span>
+					)}
+				</DropdownMenuLabel>
 				{options.length === 0 ? (
 					<div className="px-2 py-1.5 text-muted-foreground text-xs">
 						{t("agentMenu.empty")}
@@ -103,6 +92,15 @@ export function AgentSwitcher({
 							</DropdownMenuItem>
 						);
 					})
+				)}
+				{onOpenAgentSettings && (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onSelect={onOpenAgentSettings}>
+							<Settings />
+							{t("agentMenu.openSettings")}
+						</DropdownMenuItem>
+					</>
 				)}
 			</DropdownMenuContent>
 		</DropdownMenu>

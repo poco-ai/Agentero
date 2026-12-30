@@ -11,6 +11,7 @@ export type CustomSection = {
 	line: number;
 	level: number;
 	title: string;
+	rawTitle?: string;
 };
 
 const LEVEL: Record<string, number> = {
@@ -312,11 +313,13 @@ export function customTexSections(source: string): CustomSection[] {
 			if (!args || title == null) continue;
 			const plain = plainTexTitle(title);
 			if (!plain) continue;
+			const rawTitle = title.replace(/\s+/g, " ").trim();
 			found.push({
 				from,
 				line: lineAt(source, from),
 				level: wrapper.level,
 				title: plain,
+				...(rawTitle !== plain ? { rawTitle } : {}),
 			});
 		}
 	}
@@ -333,11 +336,13 @@ export function customTexSections(source: string): CustomSection[] {
 			if (!args || title == null) continue;
 			const plain = plainTexTitle(title);
 			if (!plain) continue;
+			const rawTitle = title.replace(/\s+/g, " ").trim();
 			found.push({
 				from,
 				line: lineAt(source, from),
 				level: wrapper.level,
 				title: plain,
+				...(rawTitle !== plain ? { rawTitle } : {}),
 			});
 		}
 	}

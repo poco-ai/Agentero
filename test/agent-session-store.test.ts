@@ -1,28 +1,44 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	agentSessionStore,
 	applyAgentSessionHandoff,
 	applyAgentSessionHandoffOnce,
 	EMPTY_CHAT_LINES,
+	type QueuedPrompt,
 	resetAgentSessionHandoffApplied,
 } from "@/lib/agent/agent-session-store";
 import {
 	shouldScheduleAgentSessionHandoff,
 	stepHandoffDelivery,
 } from "@/lib/agent/session-handoff";
+import {
+	applyQueueAction,
+	dispatchQueuedPrompt,
+} from "@/lib/workspace/agent/turn-submit";
+import {
+	type AgentSessionHandoffReady,
+	type AgentSessionHandoffSnapshot,
+	createAgentHandoffReceiver,
+} from "@/lib/workspace/workspace-broadcast";
 
 beforeEach(() => {
 	resetAgentSessionHandoffApplied();
 	agentSessionStore.setState({
 		sessions: [],
 		activeTabId: "draft",
+		handingOff: false,
 		hydratingSessionId: null,
 		draftLines: EMPTY_CHAT_LINES,
+		draftQueue: [],
 		permissionRequest: null,
 		handoff: null,
 		turnRequest: null,
 	});
+});
+
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 describe("startDraft", () => {
@@ -379,5 +395,196 @@ describe("agent session handoff delivery", () => {
 			expected,
 		);
 		expect(ackAgain.effect).toBe("none");
+	});
+});
+
+describe("createAgentHandoffReceiver", () => {
+	const address: AgentSessionHandoffReady = {
+		kind: "ready",
+		sourceLabel: "main",
+		targetLabel: "feature-agent",
+		targetInstance: "win-1",
+		vaultPath: "/vault",
+	};
+
+	const prompt = (id: string, text = id): QueuedPrompt => ({
+		id,
+		text,
+		contextPaths: [],
+		skillIds: [],
+		selections: [],
+		visualDrafts: [],
+	});
+
+	const snapshot = (
+		overrides: Partial<AgentSessionHandoffSnapshot> = {},
+	): AgentSessionHandoffSnapshot => ({
+		kind: "snapshot",
+		deliveryId: "d1",
+		targetInstance: address.targetInstance,
+		vaultPath: address.vaultPath,
+		sourceLabel: address.sourceLabel,
+		targetLabel: address.targetLabel,
+		providerSessionId: null,
+		localSessionId: "local-1",
+		agentId: "codex",
+		session: null,
+		running: false,
+		sessions: [
+			{
+				id: "local-1",
+				agentId: "codex",
+				source: "local",
+				title: "active",
+				agentName: "Codex",
+				startedAt: "",
+				lines: [],
+				status: "completed",
+			},
+			{
+				id: "bg-1",
+				agentId: "codex",
+				source: "local",
+				title: "background",
+				agentName: "Codex",
+				startedAt: "",
+				lines: [],
+				status: "completed",
+				queuedPrompts: [prompt("bg-a"), prompt("bg-b")],
+			},
+		],
+		activeTabId: "local-1",
+		draftLines: [],
+		composerText: "",
+		mentions: [],
+		composerSkillIds: [],
+		includeSelectedFile: false,
+		images: [],
+		visualRefs: [],
+		queue: [prompt("a"), prompt("b")],
+		permissionRequestId: null,
+		elicitationRequestId: null,
+		askUserRequestId: null,
+		permissionRequest: null,
+		elicitationRequest: null,
+		askUserRequest: null,
+		...overrides,
+	});
+
+	it("releases transferred prompts when queue-result(false) arrives in time", () => {
+		vi.useFakeTimers();
+		const receiver = createAgentHandoffReceiver(address);
+		receiver.receive(snapshot());
+		expect(agentSessionStore.getState().handingOff).toBe(true);
+
+		receiver.receive({
+			kind: "queue-result",
+			deliveryId: "d1",
+			sourceLabel: address.sourceLabel,
+			targetLabel: address.targetLabel,
+			targetInstance: address.targetInstance,
+			accepted: false,
+		});
+
+		const state = agentSessionStore.getState();
+		expect(state.handingOff).toBe(false);
+		expect(
+			state.sessions.find((row) => row.id === "local-1")?.queuedPrompts,
+		).toBeUndefined();
+		expect(
+			state.sessions.find((row) => row.id === "bg-1")?.queuedPrompts,
+		).toBeUndefined();
+		receiver.dispose();
+	});
+
+	it("pauses every transferred prompt on timeout so removing the head cannot auto-send the next item", async () => {
+		vi.useFakeTimers();
+		const receiver = createAgentHandoffReceiver(address);
+		receiver.receive(snapshot());
+
+		// A prompt added locally outside the snapshot must not be paused.
+		agentSessionStore
+			.getState()
+			.updateQueue("local-1", (live) => [...live, prompt("local-c")]);
+
+		vi.advanceTimersByTime(20_000);
+
+		const state = agentSessionStore.getState();
+		expect(state.handingOff).toBe(false);
+		expect(
+			state.sessions
+				.find((row) => row.id === "local-1")
+				?.queuedPrompts?.map((item) => [item.id, item.delivery]),
+		).toEqual([
+			["a", "failed"],
+			["b", "failed"],
+			["local-c", undefined],
+		]);
+		expect(
+			state.sessions
+				.find((row) => row.id === "bg-1")
+				?.queuedPrompts?.map((item) => [item.id, item.delivery]),
+		).toEqual([
+			["bg-a", "failed"],
+			["bg-b", "failed"],
+		]);
+
+		// Deleting the failed head leaves the next transferred prompt paused.
+		agentSessionStore
+			.getState()
+			.updateQueue("local-1", (live) => applyQueueAction(live, "a", "remove"));
+		const nextQueue =
+			agentSessionStore.getState().sessions.find((row) => row.id === "local-1")
+				?.queuedPrompts ?? [];
+		expect(nextQueue.map((item) => [item.id, item.delivery])).toEqual([
+			["b", "failed"],
+			["local-c", undefined],
+		]);
+		const sendMock = vi.fn(async () => true);
+		await dispatchQueuedPrompt(
+			agentSessionStore,
+			"local-1",
+			nextQueue[0],
+			sendMock,
+		);
+		expect(sendMock).not.toHaveBeenCalled();
+
+		// A late queue-result(false) after timeout is ignored.
+		receiver.receive({
+			kind: "queue-result",
+			deliveryId: "d1",
+			sourceLabel: address.sourceLabel,
+			targetLabel: address.targetLabel,
+			targetInstance: address.targetInstance,
+			accepted: false,
+		});
+		expect(
+			agentSessionStore
+				.getState()
+				.sessions.find((row) => row.id === "local-1")
+				?.queuedPrompts?.map((item) => item.id),
+		).toEqual(["b", "local-c"]);
+	});
+
+	it("pauses every transferred draft queue item on timeout", () => {
+		vi.useFakeTimers();
+		const receiver = createAgentHandoffReceiver(address);
+		receiver.receive(
+			snapshot({
+				activeTabId: "draft",
+				localSessionId: "draft",
+				sessions: [],
+				queue: [prompt("d-a"), prompt("d-b")],
+			}),
+		);
+
+		vi.advanceTimersByTime(20_000);
+
+		const state = agentSessionStore.getState();
+		expect(state.handingOff).toBe(false);
+		expect(state.draftQueue.map((item) => [item.id, item.delivery])).toEqual([
+			["d-a", "failed"],
+			["d-b", "failed"],
+		]);
 	});
 });

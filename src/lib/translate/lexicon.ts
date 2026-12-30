@@ -7,8 +7,12 @@ import { excludesAiSense, hasAiContext } from "./terminology";
 
 const cache = new Map<string, DictionaryEntry[]>();
 const MAX_ENTRIES = 256;
+// Backslash-escaped brackets would be read as TeX display math by MessageResponse.
 const escapeMarkdown = (value: string) =>
-	value.replace(/[\\`*_{}[\]<>]/g, "\\$&");
+	value
+		.replace(/[\\`*_{}<>]/g, "\\$&")
+		.replaceAll("[", "&#91;")
+		.replaceAll("]", "&#93;");
 
 function remember(key: string, entries: DictionaryEntry[]) {
 	cache.set(key, entries);

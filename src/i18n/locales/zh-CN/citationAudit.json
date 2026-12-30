@@ -14,6 +14,7 @@
 	"checkAllVerified": "全部 {{count}} 条已核验",
 	"checkCopied": "已复制",
 	"checkCopyRecord": "复制 BibTeX",
+	"checkDoiVersionNote": "arXiv 与正式版差异",
 	"checkFailed": "引用核查启动失败",
 	"checkFailedCount": "未完成 {{count}}",
 	"checkField": {
@@ -61,6 +62,7 @@
 	"checkRunning": "正在核查参考文献…",
 	"checkShowAll": "显示全部",
 	"checkShowAllIssues": "显示全部问题",
+	"checkTitleMismatch": "标题不一致",
 	"checkSource": {
 		"openalex": "OpenAlex",
 		"crossref": "Crossref",

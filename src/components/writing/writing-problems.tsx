@@ -153,16 +153,14 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 	const shown = (["error", "warning", "info"] as const).filter(
 		(severity) => counts[severity] > 0,
 	);
-	// Colour the icon itself, not the ghost button: the button's hover / open
-	// state repaints its text to foreground, which would turn a red alert white.
-	const tone =
+	// Keep severity colour on the count itself so ghost hover/open states do
+	// not repaint it to foreground.
+	const badgeTone =
 		counts.error > 0
 			? "text-destructive"
 			: counts.warning > 0
 				? "text-amber-600 dark:text-amber-500"
-				: counts.info > 0
-					? "text-sky-600 dark:text-sky-500"
-					: "text-muted-foreground";
+				: "text-sky-600 dark:text-sky-500";
 
 	// The row being inspected: the last one picked, else the first error, so the
 	// dialog always shows which problem it is looking at.
@@ -242,23 +240,39 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 				<PopoverTrigger asChild>
 					<Button
 						type="button"
-						variant="ghost"
-						size="icon-sm"
-						className="shrink-0"
+						variant={listOpen ? "secondary" : "ghost"}
+						size="sm"
+						className={cn(
+							"shrink-0 px-2",
+							!listOpen && "text-muted-foreground",
+						)}
 						aria-label={
 							shown.length
-								? shown
+								? `${t("sidebar:fileTree.compileTex")} (${shown
 										.map((severity) =>
 											t(`viewer:textEditor.${severity}Count`, {
 												count: counts[severity],
 											}),
 										)
-										.join(", ")
-								: t("problems")
+										.join(", ")})`
+								: t("sidebar:fileTree.compileTex")
 						}
 						title={t("problems")}
 					>
-						<TriangleAlert aria-hidden className={tone} />
+						<span className="relative inline-flex shrink-0 items-center">
+							<TriangleAlert aria-hidden className="size-3.5 shrink-0" />
+							{rows.length > 0 ? (
+								<span
+									className={cn(
+										"relative -top-1.5 -ml-0.5 text-[10px] leading-none font-semibold tabular-nums",
+										badgeTone,
+									)}
+								>
+									{rows.length}
+								</span>
+							) : null}
+						</span>
+						<span>{t("sidebar:fileTree.compileTex")}</span>
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent align="start" className="w-80 gap-1 p-1.5">

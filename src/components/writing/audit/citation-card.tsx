@@ -1,4 +1,5 @@
 import {
+	ArrowRight,
 	ArrowUpRight,
 	BookCheck,
 	BookText,
@@ -8,7 +9,6 @@ import {
 	CircleSlash,
 	CodeXml,
 	Copy,
-	Crosshair,
 	Database,
 	ExternalLink,
 	FileCode2,
@@ -44,6 +44,7 @@ import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type BibEntrySite,
 	type CitationCheckEntry,
+	type CitationCheckIssue,
 	citationExternalUrl,
 	citationImportIdentifier,
 	formatCheckIssueMessage,
@@ -93,6 +94,14 @@ function isKnownSource(source: string): source is KnownSource {
 	return KNOWN_SOURCES.has(source);
 }
 
+const DIFF_ISSUE_CODES = new Set([
+	"year_mismatch",
+	"venue_mismatch",
+	"first_author_mismatch",
+	"doi_conflict",
+	"doi_version",
+]);
+
 type BadgedRefKind =
 	| "blog"
 	| "code"
@@ -102,62 +111,18 @@ type BadgedRefKind =
 	| "tech-report"
 	| "preprint";
 
-const REF_KIND_STYLE: Record<
-	BadgedRefKind,
-	{ icon: typeof Globe; pillClass: string }
-> = {
-	blog: {
-		icon: Rss,
-		pillClass: "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-400",
-	},
-	code: {
-		icon: CodeXml,
-		pillClass:
-			"border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-400",
-	},
-	dataset: {
-		icon: Database,
-		pillClass:
-			"border-teal-500/25 bg-teal-500/10 text-teal-700 dark:text-teal-400",
-	},
-	docs: {
-		icon: FileCode2,
-		pillClass:
-			"border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400",
-	},
-	webpage: {
-		icon: Globe,
-		pillClass: "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-400",
-	},
-	"tech-report": {
-		icon: BookText,
-		pillClass: "border-(--hairline) bg-muted/65 text-muted-foreground",
-	},
-	preprint: {
-		icon: FileText,
-		pillClass: "border-(--hairline) bg-muted/65 text-muted-foreground",
-	},
+const REF_KIND_ICON: Record<BadgedRefKind, typeof Globe> = {
+	blog: Rss,
+	code: CodeXml,
+	dataset: Database,
+	docs: FileCode2,
+	webpage: Globe,
+	"tech-report": BookText,
+	preprint: FileText,
 };
 
 function isBadgedRefKind(kind?: string): kind is BadgedRefKind {
-	return Boolean(kind && Object.hasOwn(REF_KIND_STYLE, kind));
-}
-
-function ReferenceKindBadge({ kind }: { kind?: string }) {
-	const { t } = useTranslation("citationAudit");
-	if (!isBadgedRefKind(kind)) return null;
-	const { icon: Icon, pillClass } = REF_KIND_STYLE[kind];
-	return (
-		<span
-			className={cn(
-				"inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-micro leading-none font-medium",
-				pillClass,
-			)}
-		>
-			<Icon className="size-2.5 shrink-0" aria-hidden />
-			{t(`refKind.${kind}`)}
-		</span>
-	);
+	return Boolean(kind && Object.hasOwn(REF_KIND_ICON, kind));
 }
 
 function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
@@ -185,7 +150,7 @@ function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
 	}
 	if (entry.status === "minor") {
 		return (
-			<span className="inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-surface px-1.5 py-0.5 text-micro leading-none font-medium text-warning-ink">
+			<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning-surface px-1.5 py-0.5 text-micro leading-none font-medium text-warning-ink">
 				<TriangleAlert className="size-2.5 shrink-0" aria-hidden />
 				{t("checkFlag.minor")}
 			</span>
@@ -193,14 +158,14 @@ function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
 	}
 	if (entry.status === "major") {
 		return (
-			<span className="inline-flex items-center gap-1 rounded-full border border-destructive-border bg-destructive-surface px-1.5 py-0.5 text-micro leading-none font-medium text-destructive-ink">
+			<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-destructive-surface px-1.5 py-0.5 text-micro leading-none font-medium text-destructive-ink">
 				<CircleSlash className="size-2.5 shrink-0" aria-hidden />
 				{t("checkFlag.major")}
 			</span>
 		);
 	}
 	return (
-		<span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-micro leading-none font-medium text-muted-foreground">
+		<span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-micro leading-none font-medium text-muted-foreground">
 			<CircleAlert className="size-2.5 shrink-0 text-warning-ink" aria-hidden />
 			{isUnconfirmedEntry(entry)
 				? t("checkFlag.unconfirmed")
@@ -209,37 +174,219 @@ function ReferenceStatusBadge({ entry }: { entry: CitationCheckEntry | null }) {
 	);
 }
 
-function ReferenceCardBody({
+function diffParams(
+	issue: CitationCheckIssue,
+): { local: string; record: string } | null {
+	const local = issue.params?.local?.trim();
+	const record = issue.params?.record?.trim();
+	if (!local || !record) return null;
+	return { local, record };
+}
+
+function IssueRow({
+	issue,
+	status,
+	matchedRecord,
+	sourceLabel,
+}: {
+	issue: CitationCheckIssue;
+	status: CitationCheckEntry["status"] | undefined;
+	matchedRecord: CitationCheckEntry["matched"] | null;
+	sourceLabel: string | null;
+}) {
+	const { t } = useTranslation("citationAudit");
+	const fieldLabel = isKnownIssueField(issue.field)
+		? t(`checkField.${issue.field}`)
+		: issue.field;
+	const toneText =
+		status === "major"
+			? "text-destructive-ink"
+			: status === "minor"
+				? "text-warning-ink"
+				: "text-muted-foreground";
+
+	// Merge title mismatch directly with the matched record so neither title
+	// is repeated verbatim inside a long prose sentence.
+	if (issue.code === "title_mismatch") {
+		const pair = diffParams(issue);
+		const recordTitle = matchedRecord?.title || pair?.record;
+		const recordMeta = matchedRecord
+			? [
+					matchedRecord.year != null ? String(matchedRecord.year) : null,
+					matchedRecord.venue || null,
+				]
+					.filter(Boolean)
+					.join(" · ")
+			: "";
+		if (recordTitle) {
+			return (
+				<li className="space-y-0.5">
+					<div className="flex items-center gap-1.5 text-micro leading-4">
+						<span className={cn("font-medium", toneText)}>
+							{t("checkTitleMismatch")}
+						</span>
+						{sourceLabel ? (
+							<span className="text-muted-foreground">· {sourceLabel}</span>
+						) : null}
+					</div>
+					<p className="text-caption leading-snug font-medium text-foreground break-words">
+						{recordTitle}
+					</p>
+					{recordMeta ? (
+						<p className="text-micro leading-4 text-muted-foreground">
+							{recordMeta}
+						</p>
+					) : null}
+				</li>
+			);
+		}
+	}
+
+	// Render concise `local → record` field diffs for metadata drift.
+	if (issue.code && DIFF_ISSUE_CODES.has(issue.code)) {
+		const pair = diffParams(issue);
+		if (pair) {
+			return (
+				<li className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-caption leading-4">
+					<span className={cn("shrink-0 text-micro font-medium", toneText)}>
+						{fieldLabel}
+					</span>
+					<span className="min-w-0 break-all text-muted-foreground line-through decoration-muted-foreground/50">
+						{pair.local}
+					</span>
+					<ArrowRight
+						className="size-3 shrink-0 self-center text-muted-foreground/60"
+						aria-hidden
+					/>
+					<span className="min-w-0 break-all font-medium text-foreground">
+						{pair.record}
+					</span>
+					{issue.code === "doi_version" ? (
+						<span className="text-micro text-muted-foreground">
+							({t("checkDoiVersionNote")})
+						</span>
+					) : null}
+				</li>
+			);
+		}
+	}
+
+	const text = formatCheckIssueMessage(t, issue);
+	return (
+		<li className="flex items-baseline gap-1.5 text-caption leading-4">
+			<span className={cn("shrink-0 text-micro font-medium", toneText)}>
+				{fieldLabel}
+			</span>
+			<span className="min-w-0 flex-1 break-words text-foreground/85">
+				{text}
+			</span>
+		</li>
+	);
+}
+
+function CardIconActions({
+	citation,
+	matched,
+	importable,
+	importing,
+	link,
+	folders,
+	lastImportParentDir,
+	onOpenMatched,
+	onImport,
+	onImportOpenChange,
+}: {
+	citation: Citation;
+	matched: boolean;
+	importable: boolean;
+	importing: boolean;
+	link: string | null;
+	folders: string[];
+	lastImportParentDir: string;
+	onOpenMatched: (citation: Citation) => void;
+	onImport: (folder: string) => void;
+	onImportOpenChange: (open: boolean) => void;
+}) {
+	const { t } = useTranslation("citationAudit");
+	return (
+		<TooltipProvider delayDuration={250}>
+			{matched ? (
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<QuietIconButton
+							className="text-success-ink hover:text-success-ink"
+							aria-label={t("inLibrary")}
+							onClick={() => onOpenMatched(citation)}
+						>
+							<BookCheck className="size-3.5 shrink-0" aria-hidden />
+						</QuietIconButton>
+					</TooltipTrigger>
+					<TooltipContent side="bottom">{t("inLibrary")}</TooltipContent>
+				</Tooltip>
+			) : importable ? (
+				<CitationImportPopover
+					citationId={citation.id}
+					folders={folders}
+					lastImportParentDir={lastImportParentDir}
+					importing={importing}
+					onImport={onImport}
+					onOpenChange={onImportOpenChange}
+				>
+					<QuietIconButton aria-label={t("import")} disabled={importing}>
+						{importing ? (
+							<LoaderCircle className="size-3.5 animate-spin" />
+						) : (
+							<Import className="size-3.5" />
+						)}
+					</QuietIconButton>
+				</CitationImportPopover>
+			) : null}
+			{link ? (
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<QuietIconButton
+							aria-label={t("openLink")}
+							onClick={() => openExternalUrl(link)}
+						>
+							<ArrowUpRight className="size-3.5" />
+						</QuietIconButton>
+					</TooltipTrigger>
+					<TooltipContent side="bottom">{t("openLink")}</TooltipContent>
+				</Tooltip>
+			) : null}
+		</TooltipProvider>
+	);
+}
+
+function ReferenceCardSummary({
 	citation,
 	ordinal,
 	entry,
-	canApply,
-	applying,
-	onApply,
+	showProblemBody,
+	allIssues,
 }: {
 	citation: Citation;
 	ordinal: number;
 	entry: CitationCheckEntry | null;
-	canApply: boolean;
-	applying: boolean;
-	onApply?: (citation: Citation, content: string) => void;
+	showProblemBody: boolean;
+	allIssues: boolean;
 }) {
 	const { t } = useTranslation("citationAudit");
 	const m = citation.metadata;
-	const [copied, setCopied] = useState(false);
-	const [allIssues, setAllIssues] = useState(false);
-	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-	useEffect(
-		() => () => {
-			if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-		},
-		[],
-	);
-
-	const matched = Boolean(citation.localMatch);
 	const status = entry?.status;
 	const matchedRecord = entry?.matched ?? null;
 	const issues = entry?.issues ?? [];
+	const hasTitleMismatch = issues.some(
+		(issue) => issue.code === "title_mismatch",
+	);
+
+	const keyLabel = citation.rawKey ?? citation.display ?? `[${ordinal}]`;
+	const kindLabel = isBadgedRefKind(entry?.refKind)
+		? t(`refKind.${entry.refKind}`)
+		: null;
+	const KindIcon = isBadgedRefKind(entry?.refKind)
+		? REF_KIND_ICON[entry.refKind]
+		: null;
 
 	const metaParts = [
 		m.authors?.length
@@ -251,229 +398,100 @@ function ReferenceCardBody({
 		m.venue || null,
 	].filter(Boolean) as string[];
 
-	const recordLink = matchedRecord ? matchedRecordUrl(matchedRecord) : null;
 	const sourceLabel = matchedRecord
 		? isKnownSource(matchedRecord.source)
 			? t(`checkSource.${matchedRecord.source}`)
 			: matchedRecord.source
 		: null;
+	const showMatchedSummary =
+		matchedRecord != null && status !== "verified" && !hasTitleMismatch;
+	const matchedMeta = matchedRecord
+		? [
+				matchedRecord.year != null ? String(matchedRecord.year) : null,
+				matchedRecord.venue || null,
+			]
+				.filter(Boolean)
+				.join(" · ")
+		: "";
+	const visibleIssues = allIssues ? issues : issues.slice(0, 3);
 
 	return (
 		<>
-			<div className="flex flex-wrap items-center gap-1.5 pr-16">
-				<span className="max-w-40 shrink-0 truncate rounded-chip bg-muted/85 px-1.5 py-0.5 font-mono text-micro leading-none font-medium text-muted-foreground tabular-nums">
-					{citation.rawKey ?? citation.display ?? `[${ordinal}]`}
-				</span>
-				<ReferenceStatusBadge entry={entry} />
-				<ReferenceKindBadge kind={entry?.refKind} />
-				{matched ? (
-					<TooltipProvider delayDuration={300}>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<span
-									role="img"
-									className="inline-flex items-center text-success-ink"
-									aria-label={t("inLibrary")}
-								>
-									<BookCheck className="size-3.5 shrink-0" aria-hidden />
-								</span>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">{t("inLibrary")}</TooltipContent>
-						</Tooltip>
-					</TooltipProvider>
-				) : null}
-			</div>
-
-			<p
-				className={cn(
-					"mt-1.5 line-clamp-2 text-[13px] font-medium leading-snug",
-					m.title ? "text-foreground" : "text-muted-foreground",
-				)}
-			>
-				{m.title ?? citation.raw ?? citation.rawKey ?? citation.id}
-			</p>
-
-			{metaParts.length > 0 ? (
-				<p className="mt-0.5 truncate text-caption leading-4 text-muted-foreground">
-					{metaParts.join(" · ")}
-				</p>
-			) : null}
-
-			{issues.length > 0 || (matchedRecord && status !== "verified") ? (
-				<div
+			<div className="flex items-start justify-between gap-2">
+				<p
 					className={cn(
-						"mt-2 space-y-1.5 rounded-lg border p-2",
-						status === "major"
-							? "border-destructive-border bg-destructive-surface"
-							: status === "minor"
-								? "border-warning-border bg-warning-surface"
-								: "border-(--hairline) bg-muted/35",
+						"min-w-0 flex-1 text-[13px] leading-snug font-medium",
+						m.title ? "text-foreground" : "text-muted-foreground",
 					)}
 				>
+					<span className={cn(!m.title && "line-clamp-2")}>
+						{m.title ?? citation.raw ?? keyLabel}
+					</span>
+				</p>
+				<div
+					className={cn(
+						"flex shrink-0 items-center gap-1.5 pt-0.5",
+						!showProblemBody &&
+							"transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0",
+					)}
+				>
+					<ReferenceStatusBadge entry={entry} />
+				</div>
+			</div>
+
+			<p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption leading-4 text-muted-foreground">
+				{metaParts.length > 0 ? (
+					<span className="truncate">{metaParts.join(" · ")}</span>
+				) : null}
+				{kindLabel && KindIcon ? (
+					<>
+						{metaParts.length > 0 ? <span aria-hidden>·</span> : null}
+						<span className="inline-flex shrink-0 items-center gap-0.5">
+							<KindIcon className="size-2.5 shrink-0" aria-hidden />
+							{kindLabel}
+						</span>
+					</>
+				) : null}
+				{metaParts.length > 0 || kindLabel ? <span aria-hidden>·</span> : null}
+				<span className="max-w-40 truncate font-mono text-micro text-muted-foreground/80">
+					{keyLabel}
+				</span>
+			</p>
+
+			{showProblemBody ? (
+				<div className="mt-2 border-t border-(--hairline) pt-2">
 					{issues.length > 0 ? (
-						<ul className="space-y-1">
-							{(allIssues ? issues : issues.slice(0, 2)).map((issue) => {
-								const fieldLabel = isKnownIssueField(issue.field)
-									? t(`checkField.${issue.field}`)
-									: issue.field;
-								const text = formatCheckIssueMessage(t, issue);
-								return (
-									<li
-										key={`${issue.field}-${issue.code ?? issue.message}`}
-										className="flex items-start gap-1.5 text-caption leading-4"
-									>
-										<span
-											className={cn(
-												"mt-px shrink-0 rounded-chip px-1 py-px text-micro leading-tight font-medium",
-												status === "major"
-													? "bg-destructive/15 text-destructive-ink"
-													: status === "minor"
-														? "bg-warning/15 text-warning-ink"
-														: "bg-muted text-muted-foreground",
-											)}
-										>
-											{fieldLabel}
-										</span>
-										<span
-											className={cn(
-												"min-w-0 flex-1 break-words",
-												status === "major"
-													? "text-destructive-ink"
-													: status === "minor"
-														? "text-warning-ink"
-														: "text-muted-foreground",
-											)}
-										>
-											{text}
-										</span>
-									</li>
-								);
-							})}
-							{issues.length > 2 && !allIssues ? (
-								<li>
-									<button
-										type="button"
-										className={cn(
-											AUDIT_FOCUS_RING,
-											"text-micro font-medium text-muted-foreground hover:text-foreground hover:underline",
-										)}
-										aria-label={t("checkShowAllIssues")}
-										onClick={(event) => {
-											event.stopPropagation();
-											setAllIssues(true);
-										}}
-									>
-										+{issues.length - 2} {t("checkShowAllIssues")}
-									</button>
-								</li>
-							) : null}
+						<ul className="space-y-1.5">
+							{visibleIssues.map((issue) => (
+								<IssueRow
+									key={`${issue.field}-${issue.code ?? issue.message}`}
+									issue={issue}
+									status={status}
+									matchedRecord={matchedRecord}
+									sourceLabel={sourceLabel}
+								/>
+							))}
 						</ul>
 					) : null}
 
-					{matchedRecord && status !== "verified" ? (
-						<div className="border-t border-(--hairline) pt-1.5">
-							<div className="flex items-center gap-1.5 text-micro leading-4 text-muted-foreground">
-								{sourceLabel ? (
-									<span className="shrink-0 rounded-chip bg-background/80 px-1 py-px font-medium ring-1 ring-(--hairline-ring)">
-										{sourceLabel}
-									</span>
-								) : null}
-								<span className="truncate font-medium text-foreground/85">
-									{matchedRecord.title}
+					{showMatchedSummary && matchedRecord ? (
+						<div
+							className={cn(
+								"flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-micro leading-4 text-muted-foreground",
+								issues.length > 0 && "mt-1.5",
+							)}
+						>
+							{sourceLabel ? (
+								<span className="font-medium text-muted-foreground">
+									{sourceLabel}
 								</span>
-							</div>
-							{matchedRecord.year || matchedRecord.venue ? (
-								<p className="mt-0.5 truncate text-micro leading-4 text-muted-foreground">
-									{[
-										matchedRecord.year != null
-											? String(matchedRecord.year)
-											: null,
-										matchedRecord.venue || null,
-									]
-										.filter(Boolean)
-										.join(" · ")}
-								</p>
 							) : null}
-							<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-								{canApply && onApply ? (
-									<button
-										type="button"
-										disabled={applying}
-										title={t("applyToBibHint", {
-											key: citation.rawKey ?? "",
-										})}
-										className={cn(
-											AUDIT_FOCUS_RING,
-											"inline-flex items-center gap-1 rounded-md border border-brand-border bg-brand-surface px-1.5 py-0.5 text-micro font-medium text-brand-ink transition-colors duration-(--motion-duration-micro) hover:bg-brand/15 disabled:opacity-50",
-										)}
-										onClick={(event) => {
-											event.stopPropagation();
-											onApply(
-												citation,
-												matchedRecordBibtex(matchedRecord, citation.rawKey),
-											);
-										}}
-									>
-										{applying ? (
-											<LoaderCircle
-												className="size-2.5 animate-spin"
-												aria-hidden
-											/>
-										) : (
-											<WandSparkles className="size-2.5" aria-hidden />
-										)}
-										{t("applyToBib")}
-									</button>
-								) : null}
-								{recordLink ? (
-									<button
-										type="button"
-										className={cn(
-											AUDIT_FOCUS_RING,
-											"inline-flex items-center gap-1 rounded-md border border-(--hairline) bg-background/80 px-1.5 py-0.5 text-micro font-medium text-foreground/85 transition-colors duration-(--motion-duration-micro) hover:border-(--hairline-strong) hover:bg-background",
-										)}
-										title={matchedRecord.title}
-										onClick={(event) => {
-											event.stopPropagation();
-											openExternalUrl(recordLink);
-										}}
-									>
-										<ExternalLink className="size-2.5" aria-hidden />
-										{t("checkOpenRecord")}
-									</button>
-								) : null}
-								<button
-									type="button"
-									className={cn(
-										AUDIT_FOCUS_RING,
-										"inline-flex items-center gap-1 rounded-md border border-(--hairline) bg-background/80 px-1.5 py-0.5 text-micro font-medium text-foreground/85 transition-colors duration-(--motion-duration-micro) hover:border-(--hairline-strong) hover:bg-background",
-									)}
-									onClick={(event) => {
-										event.stopPropagation();
-										void copyTextToClipboard(
-											matchedRecordBibtex(matchedRecord, citation.rawKey),
-										).then(
-											() => {
-												setCopied(true);
-												if (copyTimerRef.current)
-													clearTimeout(copyTimerRef.current);
-												copyTimerRef.current = setTimeout(() => {
-													copyTimerRef.current = null;
-													setCopied(false);
-												}, 1500);
-											},
-											(error) => notifyError(errorText(error)),
-										);
-									}}
-								>
-									{copied ? (
-										<Check className="size-2.5 text-success-ink" aria-hidden />
-									) : (
-										<Copy className="size-2.5" aria-hidden />
-									)}
-									{copied ? t("checkCopied") : t("checkCopyRecord")}
-								</button>
-							</div>
+							{matchedMeta ? (
+								<span>
+									{sourceLabel ? "· " : ""}
+									{matchedMeta}
+								</span>
+							) : null}
 						</div>
 					) : null}
 				</div>
@@ -491,8 +509,8 @@ export function CitationCard({
 	applying,
 	folders,
 	lastImportParentDir,
-	onOpenMatched,
 	onLocateBib,
+	onOpenMatched,
 	onImport,
 	onApply,
 }: {
@@ -504,27 +522,42 @@ export function CitationCard({
 	applying: boolean;
 	folders: string[];
 	lastImportParentDir: string;
-	onOpenMatched: (citation: Citation) => void;
 	onLocateBib: (site: BibEntrySite) => void;
+	onOpenMatched: (citation: Citation) => void;
 	onImport: (citation: Citation, parentDir: string) => void;
 	onApply: (citation: Citation, content: string) => void;
 }) {
 	const { t } = useTranslation("citationAudit");
+	const [importOpen, setImportOpen] = useState(false);
+	const [copied, setCopied] = useState(false);
+	const [allIssues, setAllIssues] = useState(false);
+	const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+		},
+		[],
+	);
+
 	const matched = Boolean(citation.localMatch);
 	const matchedRecord = entry?.matched ?? null;
+	const issues = entry?.issues ?? [];
 	const link = citationExternalUrl(citation, matchedRecord);
+	const recordLink = matchedRecord ? matchedRecordUrl(matchedRecord) : null;
 	const importable =
 		!matched && citationImportIdentifier(citation, matchedRecord) != null;
+	const popoverOpen = importable && importOpen;
 	const canApply = Boolean(site && citation.rawKey);
-
-	const cardTone =
-		entry?.status === "major"
-			? "border-(--hairline) border-l-2 border-l-destructive/80 bg-destructive-surface/40"
-			: entry?.status === "minor"
-				? "border-(--hairline) border-l-2 border-l-warning/80 bg-warning-surface/40"
-				: "border-(--hairline) bg-(--surface-card-inset)";
+	const showProblemBody = Boolean(
+		issues.length > 0 || (matchedRecord && entry?.status !== "verified"),
+	);
+	const footerLink = link && recordLink && link === recordLink ? null : link;
+	const actionLink = showProblemBody ? footerLink : link;
+	const hasActions = Boolean(matched || importable || actionLink);
+	const hasHiddenIssues = showProblemBody && issues.length > 3 && !allIssues;
 
 	const handleImport = (folder: string) => {
+		setImportOpen(false);
 		const enriched: Citation =
 			matchedRecord && (!citation.metadata.doi || !citation.metadata.arxivId)
 				? {
@@ -540,87 +573,145 @@ export function CitationCard({
 		onImport(enriched, folder);
 	};
 
-	const body = (
-		<ReferenceCardBody
+	const actions = hasActions ? (
+		<CardIconActions
+			citation={citation}
+			matched={matched}
+			importable={importable}
+			importing={importing}
+			link={actionLink}
+			folders={folders}
+			lastImportParentDir={lastImportParentDir}
+			onOpenMatched={onOpenMatched}
+			onImport={handleImport}
+			onImportOpenChange={setImportOpen}
+		/>
+	) : null;
+
+	const summary = (
+		<ReferenceCardSummary
 			citation={citation}
 			ordinal={ordinal}
 			entry={entry}
-			canApply={canApply}
-			applying={applying}
-			onApply={onApply}
+			showProblemBody={showProblemBody}
+			allIssues={allIssues}
 		/>
 	);
 
-	const onActivate = matched
-		? () => onOpenMatched(citation)
-		: site
-			? () => onLocateBib(site)
-			: null;
+	const onActivate = site ? () => onLocateBib(site) : null;
 
 	return (
-		<div
-			className={cn(
-				"group relative rounded-card border px-2.5 py-2 transition-all hover:border-(--hairline-strong) hover:bg-card hover:shadow-raised",
-				cardTone,
-			)}
-		>
+		<div className="group relative rounded-card border border-(--hairline) bg-(--surface-card-inset) px-2.5 py-2 transition-all hover:border-(--hairline-strong) hover:bg-card hover:shadow-raised">
 			{onActivate ? (
-				<PanelCardButton onActivate={onActivate}>{body}</PanelCardButton>
+				<PanelCardButton onActivate={onActivate}>{summary}</PanelCardButton>
 			) : (
-				<div className="block w-full rounded-md text-left">{body}</div>
+				<div className="block w-full rounded-md text-left">{summary}</div>
 			)}
 
-			{site || importable || link ? (
-				<PanelCardActions className="top-1.5 right-1.5">
-					{site ? (
-						<TooltipProvider delayDuration={250}>
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<QuietIconButton
-										aria-label={t("locateInBib")}
-										onClick={() => onLocateBib(site)}
-									>
-										<Crosshair className="size-3.5" />
-									</QuietIconButton>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">
-									{t("locateInBib")}
-								</TooltipContent>
-							</Tooltip>
-						</TooltipProvider>
-					) : null}
-					{importable ? (
-						<CitationImportPopover
-							citationId={citation.id}
-							folders={folders}
-							lastImportParentDir={lastImportParentDir}
-							importing={importing}
-							onImport={handleImport}
-						>
-							<QuietIconButton aria-label={t("import")} disabled={importing}>
-								{importing ? (
-									<LoaderCircle className="size-3.5 animate-spin" />
-								) : (
-									<Import className="size-3.5" />
+			{hasHiddenIssues ? (
+				<button
+					type="button"
+					className={cn(
+						AUDIT_FOCUS_RING,
+						"mt-1 text-micro font-medium text-muted-foreground hover:text-foreground hover:underline",
+					)}
+					aria-label={t("checkShowAllIssues")}
+					onClick={() => setAllIssues(true)}
+				>
+					+{issues.length - 3} {t("checkShowAllIssues")}
+				</button>
+			) : null}
+
+			{showProblemBody && (matchedRecord || actions) ? (
+				<div className="mt-2 flex items-center justify-between gap-2">
+					<div className="flex flex-wrap items-center gap-1">
+						{matchedRecord && canApply ? (
+							<button
+								type="button"
+								disabled={applying}
+								title={t("applyToBibHint", {
+									key: citation.rawKey ?? "",
+								})}
+								className={cn(
+									AUDIT_FOCUS_RING,
+									"inline-flex h-6 items-center gap-1 rounded-md border border-brand-border bg-brand-surface px-2 text-micro font-medium text-brand-ink transition-colors duration-(--motion-duration-micro) hover:bg-brand/15 disabled:opacity-50",
 								)}
-							</QuietIconButton>
-						</CitationImportPopover>
+								onClick={() =>
+									onApply(
+										citation,
+										matchedRecordBibtex(matchedRecord, citation.rawKey),
+									)
+								}
+							>
+								{applying ? (
+									<LoaderCircle className="size-3 animate-spin" aria-hidden />
+								) : (
+									<WandSparkles className="size-3" aria-hidden />
+								)}
+								{t("applyToBib")}
+							</button>
+						) : null}
+						{matchedRecord ? (
+							<button
+								type="button"
+								className={cn(
+									AUDIT_FOCUS_RING,
+									"inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-micro font-medium text-muted-foreground transition-colors duration-(--motion-duration-micro) hover:bg-muted hover:text-foreground",
+								)}
+								onClick={() => {
+									void copyTextToClipboard(
+										matchedRecordBibtex(matchedRecord, citation.rawKey),
+									).then(
+										() => {
+											setCopied(true);
+											if (copyTimerRef.current)
+												clearTimeout(copyTimerRef.current);
+											copyTimerRef.current = setTimeout(() => {
+												copyTimerRef.current = null;
+												setCopied(false);
+											}, 1500);
+										},
+										(error) => notifyError(errorText(error)),
+									);
+								}}
+							>
+								{copied ? (
+									<Check className="size-3 text-success-ink" aria-hidden />
+								) : (
+									<Copy className="size-3" aria-hidden />
+								)}
+								{copied ? t("checkCopied") : t("checkCopyRecord")}
+							</button>
+						) : null}
+						{recordLink ? (
+							<button
+								type="button"
+								className={cn(
+									AUDIT_FOCUS_RING,
+									"inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-micro font-medium text-muted-foreground transition-colors duration-(--motion-duration-micro) hover:bg-muted hover:text-foreground",
+								)}
+								title={matchedRecord?.title}
+								onClick={() => openExternalUrl(recordLink)}
+							>
+								<ExternalLink className="size-3" aria-hidden />
+								{t("checkOpenRecord")}
+							</button>
+						) : null}
+					</div>
+					{actions ? (
+						<div className="flex shrink-0 items-center gap-0.5">{actions}</div>
 					) : null}
-					{link ? (
-						<TooltipProvider delayDuration={250}>
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<QuietIconButton
-										aria-label={t("openLink")}
-										onClick={() => openExternalUrl(link)}
-									>
-										<ArrowUpRight className="size-3.5" />
-									</QuietIconButton>
-								</TooltipTrigger>
-								<TooltipContent side="bottom">{t("openLink")}</TooltipContent>
-							</Tooltip>
-						</TooltipProvider>
-					) : null}
+				</div>
+			) : null}
+
+			{!showProblemBody && hasActions ? (
+				<PanelCardActions
+					className={cn(
+						"pointer-events-none top-1 right-1.5 group-focus-within:pointer-events-auto group-hover:pointer-events-auto",
+						popoverOpen && "pointer-events-auto opacity-100",
+					)}
+				>
+					{actions}
 				</PanelCardActions>
 			) : null}
 		</div>

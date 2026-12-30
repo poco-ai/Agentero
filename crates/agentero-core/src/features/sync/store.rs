@@ -45,15 +45,17 @@ impl PutCondition {
     }
 }
 
+fn is_etag_opaque(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte))
+}
+
 pub(super) fn validate_etag(tag: &str) -> Result<(), AppError> {
     let strong = tag
         .strip_prefix('"')
         .and_then(|value| value.strip_suffix('"'))
-        .is_some_and(|opaque| {
-            opaque
-                .bytes()
-                .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte))
-        });
+        .is_some_and(is_etag_opaque);
     if !strong {
         return Err(AppError::message("remote did not supply a strong ETag"));
     }
@@ -155,10 +157,12 @@ async fn probe_replace(store: &impl RemoteStore, key: &str) -> Result<bool, AppE
         .filter(|(bytes, _)| bytes == &[1])
         .ok_or_else(|| AppError::message("sync probe missing or changed after creation"))?;
     if let Some(weak) = tag.strip_prefix("W/") {
-        validate_etag(weak)?;
+        if weak.is_empty() || !is_etag_opaque(weak) {
+            validate_etag(weak)?;
+        }
         return Ok(false);
     }
-    if tag.is_empty() {
+    if tag.is_empty() || is_etag_opaque(&tag) {
         return Ok(false);
     }
     validate_etag(&tag)?;
@@ -254,8 +258,9 @@ pub trait RemoteStore: Send + Sync {
             Ok(outcome)
         }
     }
-    /// A rejected or ignored precondition, absent ETag or weak ETag means
-    /// unsupported. Transport failures and malformed responses are errors.
+    /// A rejected or ignored precondition, absent ETag, weak ETag, or unquoted
+    /// ETag means unsupported. Transport failures and malformed responses are
+    /// errors.
     fn probe_conditional_writes(&self) -> impl Future<Output = Result<bool, AppError>> + Send;
     /// Publish lock: try to become the sole HEAD publisher.
     /// S3 and WebDAV implement it; the default is unsupported.

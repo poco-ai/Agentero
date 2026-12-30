@@ -70,6 +70,7 @@ function rangeAt(
 }
 export function resolveSelectionRange(
 	selection: SelectionContext,
+	store = agentSessionStore,
 ): Range | null {
 	// Selection.toString() follows rendered text; Range.toString() also includes
 	// hidden KaTeX markup. Compare DOM anchors with their captured DOM text.
@@ -83,7 +84,11 @@ export function resolveSelectionRange(
 		surface.dataset.selectionChatOrigin === selection.origin &&
 		(selection.origin === "chat"
 			? surface.dataset.selectionChatMessage === selection.messageId &&
-				matchesChatSource(selection, surface.dataset.selectionChatSource ?? "")
+				matchesChatSource(
+					selection,
+					surface.dataset.selectionChatSource ?? "",
+					store,
+				)
 			: toVaultRelative(
 					vaultStore.getState().vaultPath,
 					surface.dataset.selectionChatSource ?? "",
@@ -98,7 +103,11 @@ export function resolveSelectionRange(
 		if (source.dataset.selectionChatOrigin !== selection.origin) continue;
 		if (selection.origin === "chat") {
 			if (
-				!matchesChatSource(selection, source.dataset.selectionChatSource ?? "")
+				!matchesChatSource(
+					selection,
+					source.dataset.selectionChatSource ?? "",
+					store,
+				)
 			)
 				continue;
 			if (
@@ -134,15 +143,17 @@ export function resolveSelectionRange(
 export function matchesChatSource(
 	selection: SelectionContext,
 	sourcePath: string,
+	store = agentSessionStore,
 ): boolean {
 	if (selection.sourcePath === sourcePath) return true;
 	if (!selection.chatSessionId) return false;
-	const target = agentSessionStore
+	const target = store
 		.getState()
 		.sessions.find((session) => `Chat ${session.id}` === sourcePath);
 	return Boolean(
 		target &&
 			(target.id === selection.chatSessionId ||
+				target.transcriptId === selection.chatSessionId ||
 				target.providerSessionId === selection.chatSessionId),
 	);
 }

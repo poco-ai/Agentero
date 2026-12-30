@@ -4,6 +4,13 @@ import type { ComponentProps, RefObject } from "react";
 import { createContext, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/components/ui/empty";
+import {
 	MessageScroller,
 	MessageScrollerButton,
 	type MessageScrollerContent,
@@ -13,12 +20,14 @@ import {
 import { cn } from "@/lib/core/utils";
 import { prefersReducedMotion } from "@/lib/platform/motion";
 
+export const PREVIOUS_ITEM_PEEK = 28;
+
 export type ConversationProps = ComponentProps<typeof MessageScroller> & {
 	/**
 	 * Where content taller than the viewport starts: `end` for a transcript,
 	 * `start` when the page opens on a home screen.
 	 */
-	defaultScrollPosition?: "start" | "end";
+	defaultScrollPosition?: "start" | "end" | "last-anchor";
 };
 
 const ConversationViewportContext =
@@ -42,6 +51,7 @@ export const Conversation = ({
 			<MessageScrollerProvider
 				autoScroll
 				defaultScrollPosition={defaultScrollPosition}
+				scrollPreviousItemPeek={PREVIOUS_ITEM_PEEK}
 			>
 				<MessageScroller
 					className={cn("relative flex-1 overflow-y-hidden", className)}
@@ -100,27 +110,17 @@ export const ConversationEmptyState = ({
 		description ?? t("conversation.empty.description");
 
 	return (
-		<div
-			className={cn(
-				"flex size-full select-none flex-col items-center justify-center gap-3 p-8 text-center",
-				className,
-			)}
-			{...props}
-		>
+		<Empty className={cn("select-none", className)} {...props}>
 			{children ?? (
-				<>
-					{icon && <div className="text-muted-foreground">{icon}</div>}
-					<div className="space-y-1">
-						<h3 className="font-medium text-sm">{resolvedTitle}</h3>
-						{resolvedDescription && (
-							<p className="text-muted-foreground text-sm">
-								{resolvedDescription}
-							</p>
-						)}
-					</div>
-				</>
+				<EmptyHeader>
+					{icon && <EmptyMedia variant="icon">{icon}</EmptyMedia>}
+					<EmptyTitle>{resolvedTitle}</EmptyTitle>
+					{resolvedDescription && (
+						<EmptyDescription>{resolvedDescription}</EmptyDescription>
+					)}
+				</EmptyHeader>
 			)}
-		</div>
+		</Empty>
 	);
 };
 

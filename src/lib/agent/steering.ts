@@ -14,8 +14,11 @@ import type { AcpCommand } from "./slash-commands";
 export { findLastStreamingAgentIndex };
 
 export type SteerableQueuedPrompt = {
+	editText?: string;
+	delivery?: "sending" | "failed";
 	text: string;
 	contextPaths: readonly string[];
+	passiveFilePath?: string | null;
 	skillIds: readonly string[];
 	selections: readonly unknown[];
 	visualDrafts: readonly unknown[];
@@ -120,11 +123,19 @@ export function isQueuedPromptSteerable(
 		passiveFilePath?: string | null;
 	} = {},
 ): boolean {
-	if (item.selections.length > 0) return false;
+	if (
+		item.editText !== undefined ||
+		item.delivery ||
+		item.selections.length > 0
+	)
+		return false;
 	const isAcpCommand =
 		matchAcpCommandDraft(options.slashCommands ?? [], item.text) !== null;
+	// A queued prompt keeps the open file from enqueue time, even when
+	// explicitly null. Only legacy snapshots lack the field entirely.
+	const { passiveFilePath = options.passiveFilePath } = item;
 	const hasExplicitContextPath = item.contextPaths.some(
-		(path) => path !== options.passiveFilePath,
+		(path) => path !== passiveFilePath,
 	);
 	return canSteerComposerText(item.text, {
 		hasMentionedPaths: hasExplicitContextPath,

@@ -6,7 +6,7 @@
  * files are not parsed into this tree.
  */
 
-import { joinPath } from "@/lib/core/path";
+import { joinPath, normalizePath } from "@/lib/core/path";
 import { plainTexTitle } from "@/lib/core/plain-title";
 import { customTexSections } from "@/lib/tex/section-defs";
 
@@ -45,6 +45,8 @@ export type TexOutlineItem = {
 	/** Heading rank for section rows: part/chapter 0 … subsubsection 3. */
 	level?: number;
 	title: string;
+	/** Raw TeX heading/caption source for rich math & code rendering. */
+	rawTitle?: string;
 	/** 1-based line of the command. */
 	line: number;
 	/** Path argument as written, for file rows. */
@@ -82,16 +84,22 @@ function displayTitle(text: string): string {
 	return plain || oneLine(text);
 }
 
-function sectionTitle(node: OutlineNode, doc: TexOutlineDoc): string {
+function sectionTitle(
+	node: OutlineNode,
+	doc: TexOutlineDoc,
+): { title: string; rawTitle?: string } {
 	const command = childNamed(node, "SectioningCommand") ?? node;
 	const arg = descendantNamed(command, "LongArg");
 	if (arg) {
-		const title = displayTitle(doc.sliceString(arg.from, arg.to));
-		if (title) return title;
+		const raw = oneLine(doc.sliceString(arg.from, arg.to));
+		const title = displayTitle(raw);
+		if (title) {
+			return { title, ...(raw && raw !== title ? { rawTitle: raw } : {}) };
+		}
 	}
 	const ctrl = command.firstChild;
-	if (ctrl) return oneLine(doc.sliceString(ctrl.from, ctrl.to));
-	return node.name;
+	if (ctrl) return { title: oneLine(doc.sliceString(ctrl.from, ctrl.to)) };
+	return { title: node.name };
 }
 
 function fileArgument(node: OutlineNode, doc: TexOutlineDoc): string {
@@ -107,7 +115,7 @@ function pushItem(
 	indent: number,
 	kind: TexOutlineItem["kind"],
 	title: string,
-	extra?: { level?: number; fileArg?: string },
+	extra?: { level?: number; fileArg?: string; rawTitle?: string },
 ) {
 	out.push({
 		id: `${kind}:${node.from}`,
@@ -115,6 +123,9 @@ function pushItem(
 		indent,
 		...(extra?.level === undefined ? {} : { level: extra.level }),
 		title,
+		...(extra?.rawTitle && extra.rawTitle !== title
+			? { rawTitle: extra.rawTitle }
+			: {}),
 		line: doc.lineAt(node.from).number,
 		...(extra?.fileArg ? { fileArg: extra.fileArg } : {}),
 	});
@@ -130,15 +141,15 @@ function walk(
 		const caption = descendantNamed(node, "Caption");
 		const arg = caption && descendantNamed(caption, "LongArg");
 		const kind = node.name === "FigureEnvironment" ? "figure" : "table";
+		const raw = arg ? oneLine(doc.sliceString(arg.from, arg.to)) : "";
 		pushItem(
 			out,
 			node,
 			doc,
 			indent,
 			kind,
-			arg
-				? displayTitle(doc.sliceString(arg.from, arg.to))
-				: `\\begin{${kind}}`,
+			arg ? displayTitle(raw) : `\\begin{${kind}}`,
+			raw ? { rawTitle: raw } : undefined,
 		);
 		for (let child = node.firstChild; child; child = child.nextSibling) {
 			walk(child, doc, indent + 1, out);
@@ -161,8 +172,10 @@ function walk(
 		return;
 	}
 	if (SECTION_NODES.has(node.name)) {
-		pushItem(out, node, doc, indent, "section", sectionTitle(node, doc), {
+		const heading = sectionTitle(node, doc);
+		pushItem(out, node, doc, indent, "section", heading.title, {
 			level: SECTION_LEVELS[node.name],
+			...(heading.rawTitle ? { rawTitle: heading.rawTitle } : {}),
 		});
 		// Only the body. The title argument can itself contain `\input`,
 		// and that belongs in the heading text, not as its own row.
@@ -216,10 +229,163 @@ export function texOutlineFromTree(
 			indent: indentFor(items, index, section.level),
 			level: section.level,
 			title: section.title,
+			...(section.rawTitle ? { rawTitle: section.rawTitle } : {}),
 			line: section.line,
 		});
 	}
 	return items;
+}
+
+export type TexOutlineTreeNode = {
+	item: TexOutlineItem;
+	depth: number;
+	/** Labels belonging directly to this section or float (used for tooltips). */
+	labels: TexOutlineItem[];
+	children: TexOutlineTreeNode[];
+};
+
+export type BuildOutlineTreeOptions = {
+	showFloats?: boolean;
+	showLabels?: boolean;
+};
+
+/**
+ * Nest headings by real rank (`part`/`chapter` → `subsubsection`) so sections
+ * can collapse cleanly. Labels attach to their owning float or section for
+ * tooltips and only render as rows when `showLabels` is enabled.
+ */
+export function buildOutlineTree(
+	items: readonly TexOutlineItem[],
+	options: BuildOutlineTreeOptions = {},
+): TexOutlineTreeNode[] {
+	const showFloats = Boolean(options.showFloats);
+	const showLabels = Boolean(options.showLabels);
+	const roots: TexOutlineTreeNode[] = [];
+	const sectionStack: { node: TexOutlineTreeNode; level: number }[] = [];
+	let floatOwner: { node: TexOutlineTreeNode | null; indent: number } | null =
+		null;
+
+	for (const item of items) {
+		if (item.kind === "file") continue;
+		if (item.kind === "section") {
+			floatOwner = null;
+			const rank = item.level ?? 1;
+			while (
+				sectionStack.length > 0 &&
+				(sectionStack.at(-1)?.level ?? -1) >= rank
+			) {
+				sectionStack.pop();
+			}
+			const parent = sectionStack.at(-1)?.node ?? null;
+			const node: TexOutlineTreeNode = {
+				item,
+				depth: sectionStack.length,
+				labels: [],
+				children: [],
+			};
+			if (parent) parent.children.push(node);
+			else roots.push(node);
+			sectionStack.push({ node, level: rank });
+			continue;
+		}
+		if (item.kind === "figure" || item.kind === "table") {
+			if (showFloats) {
+				const parent = sectionStack.at(-1)?.node ?? null;
+				const node: TexOutlineTreeNode = {
+					item,
+					depth: sectionStack.length,
+					labels: [],
+					children: [],
+				};
+				if (parent) parent.children.push(node);
+				else roots.push(node);
+				floatOwner = { node, indent: item.indent };
+			} else {
+				floatOwner = { node: null, indent: item.indent };
+			}
+			continue;
+		}
+		if (item.kind === "label") {
+			if (floatOwner && item.indent > floatOwner.indent) {
+				if (floatOwner.node) {
+					floatOwner.node.labels.push(item);
+					if (showLabels) {
+						floatOwner.node.children.push({
+							item,
+							depth: floatOwner.node.depth + 1,
+							labels: [],
+							children: [],
+						});
+					}
+				}
+				continue;
+			}
+			floatOwner = null;
+			const owner = sectionStack.at(-1)?.node ?? null;
+			if (owner) owner.labels.push(item);
+			if (showLabels) {
+				const node: TexOutlineTreeNode = {
+					item,
+					depth: owner ? owner.depth + 1 : 0,
+					labels: [],
+					children: [],
+				};
+				if (owner) owner.children.push(node);
+				else roots.push(node);
+			}
+		}
+	}
+
+	return roots;
+}
+
+/** IDs of all outline nodes that currently have collapsible children. */
+export function collectCollapsibleOutlineIds(
+	roots: readonly TexOutlineTreeNode[],
+): string[] {
+	const ids: string[] = [];
+	const walk = (nodes: readonly TexOutlineTreeNode[]) => {
+		for (const node of nodes) {
+			if (node.children.length > 0) {
+				ids.push(node.item.id);
+				walk(node.children);
+			}
+		}
+	};
+	walk(roots);
+	return ids;
+}
+
+/**
+ * If the active section is hidden inside a collapsed ancestor, return the
+ * outermost collapsed ancestor so the highlight remains visible.
+ */
+export function visibleOutlineActiveId(
+	roots: readonly TexOutlineTreeNode[],
+	activeId: string | null,
+	collapsedIds: ReadonlySet<string>,
+): string | null {
+	if (!activeId) return null;
+	const walk = (
+		nodes: readonly TexOutlineTreeNode[],
+		hiddenBy: string | null,
+	): string | null => {
+		for (const node of nodes) {
+			if (node.item.id === activeId) return hiddenBy ?? node.item.id;
+			if (node.children.length > 0) {
+				const nextHidden =
+					hiddenBy ?? (collapsedIds.has(node.item.id) ? node.item.id : null);
+				const found = walk(node.children, nextHidden);
+				if (found) return found;
+			}
+		}
+		return null;
+	};
+	return walk(roots, null);
+}
+
+function outlinePathKey(path: string): string {
+	return normalizePath(path).toLowerCase();
 }
 
 /**
@@ -231,12 +397,13 @@ export function activeOutlineSectionId(
 	cursorLine: number,
 	path?: string,
 ): string | null {
+	const pathKey = path ? outlinePathKey(path) : null;
 	let id: string | null = null;
 	for (const item of items) {
 		if (
 			item.kind === "section" &&
 			item.line <= cursorLine &&
-			(!path || !item.path || item.path === path)
+			(!pathKey || !item.path || outlinePathKey(item.path) === pathKey)
 		)
 			id = item.id;
 	}

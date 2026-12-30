@@ -2,7 +2,7 @@
  * Composer pieces that read the `usePromptInputAttachments` context — they must
  * stay rendered inside the `PromptInput` provider subtree.
  */
-import { SendHorizontal } from "lucide-react";
+import { ListPlus, SendHorizontal, Workflow, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -10,6 +10,16 @@ import {
 	PromptInputSubmit,
 	usePromptInputAttachments,
 } from "@/components/agent/composer/prompt-input";
+import { ContextPathIcon } from "@/components/agent/context-path-icon";
+import {
+	Attachment,
+	AttachmentAction,
+	AttachmentActions,
+	AttachmentContent,
+	AttachmentGroup,
+	AttachmentTitle,
+	AttachmentTrigger,
+} from "@/components/ui/attachment";
 import {
 	COMPOSER_IMAGE_MAX_BYTES,
 	COMPOSER_IMAGE_MAX_FILES,
@@ -18,6 +28,107 @@ import {
 import { canSteerComposerText } from "@/lib/agent/steering";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
+import { openMentionTarget } from "@/lib/workspace/actions/mention-open";
+
+/** Workflow and automatic file context. Images live inside the editable text. */
+export function ComposerAttachments({
+	compact,
+	inline,
+	starter,
+	onClearStarter,
+	path,
+	onRemoveFile,
+	labelForPath,
+	directoryPaths,
+	paperPaths,
+}: {
+	compact: boolean;
+	inline?: boolean;
+	starter?: string;
+	onClearStarter: () => void;
+	path: string | null;
+	onRemoveFile: () => void;
+	labelForPath: (path: string) => string;
+	directoryPaths: ReadonlySet<string>;
+	paperPaths: ReadonlySet<string>;
+}) {
+	const { t } = useTranslation("agent");
+	const file = path;
+	const task = !compact && starter;
+	if (!file && !task) return null;
+	const label = file ? labelForPath(file) : "";
+	return (
+		<AttachmentGroup
+			className={cn(
+				"mb-1.5 w-full shrink-0 snap-none gap-1.5 p-0.5",
+				compact && "mb-0 w-auto max-w-[32%] gap-1",
+				inline &&
+					"@min-[30rem]/composer:mb-0 @min-[30rem]/composer:w-auto @min-[30rem]/composer:max-w-[42%]",
+			)}
+		>
+			<div className="flex min-w-0 max-w-full shrink-0 gap-1.5">
+				{task && (
+					<Attachment
+						size="xs"
+						className={cn(
+							"h-7 min-w-0 flex-nowrap gap-1 bg-muted/40",
+							file && "max-w-[52%]",
+						)}
+					>
+						<Workflow className="size-3.5 text-muted-foreground" />
+						<AttachmentContent>
+							<AttachmentTitle>{task}</AttachmentTitle>
+						</AttachmentContent>
+						<AttachmentTrigger
+							onClick={onClearStarter}
+							aria-label={t("zen.welcome.removeStarter", { task })}
+							title={t("zen.welcome.removeStarter", { task })}
+						/>
+						<X className="size-3.5 text-muted-foreground" />
+					</Attachment>
+				)}
+				{file && (
+					<Attachment
+						size="xs"
+						className={cn(
+							"h-7 min-w-0 shrink flex-nowrap gap-1 bg-muted/40 pr-0.5!",
+							compact &&
+								"@max-[30rem]/composer:size-7 @max-[30rem]/composer:justify-center @max-[30rem]/composer:p-0!",
+						)}
+					>
+						<ContextPathIcon
+							path={file}
+							directoryPaths={directoryPaths}
+							paperPaths={paperPaths}
+						/>
+						<AttachmentContent
+							className={compact ? "@max-[30rem]/composer:hidden" : undefined}
+						>
+							<AttachmentTitle>{label}</AttachmentTitle>
+						</AttachmentContent>
+						<AttachmentTrigger
+							aria-label={t("composer.openContext", { file: label })}
+							title={file}
+							onClick={() => openMentionTarget(file)}
+						/>
+						<AttachmentActions
+							className={compact ? "@max-[30rem]/composer:hidden" : undefined}
+						>
+							<AttachmentAction
+								type="button"
+								title={t("composer.removeContext", { file: label })}
+								aria-label={t("composer.removeContext", { file: label })}
+								onClick={onRemoveFile}
+							>
+								<X className="size-3.5" />
+							</AttachmentAction>
+						</AttachmentActions>
+					</Attachment>
+				)}
+			</div>
+		</AttachmentGroup>
+	);
+}
 
 /** Shared by the "+" menu image row; must run inside the PromptInput subtree. */
 export function useComposerImageAttach(disabled?: boolean) {
@@ -78,69 +189,49 @@ export function useComposerImageAttach(disabled?: boolean) {
 }
 
 export function ComposerSubmitControl({
-	showStopWhileQueuing,
 	canSubmitBase,
-	activeImageIds,
 	switching,
 	submitting,
 	activeTabIsRunning,
-	compact = false,
-	className,
+	hasQueuedMessages,
 	onCancelRun,
 }: {
-	showStopWhileQueuing?: boolean;
 	canSubmitBase: boolean;
-	activeImageIds?: readonly string[];
 	switching: boolean;
 	submitting: boolean;
 	activeTabIsRunning: boolean;
-	compact?: boolean;
-	className?: string;
+	hasQueuedMessages?: boolean;
 	onCancelRun: () => void;
 }) {
+	const { t } = useTranslation(["agent", "aiElements"]);
 	const attachments = usePromptInputAttachments();
-	const hasActiveImages = activeImageIds
-		? attachments.files.some((file) => activeImageIds.includes(file.id))
-		: attachments.files.length > 0;
-	const canSubmit = canSubmitBase || hasActiveImages;
-	// Streaming + empty composer → stop; with text/images/drafts → queue follow-up.
-	const stop = activeTabIsRunning && !canSubmit;
-	const idleEmpty = !stop && !canSubmit;
+	const canSubmit = canSubmitBase || attachments.files.length > 0;
+	const willQueue = activeTabIsRunning || hasQueuedMessages;
+	const action = willQueue
+		? t("composer.queueSubmit")
+		: t("aiElements:promptInput.submit");
 	return (
 		<>
-			{showStopWhileQueuing && activeTabIsRunning && canSubmit && (
+			{activeTabIsRunning && (
 				<PromptInputSubmit
 					status="streaming"
 					onStop={onCancelRun}
-					size="icon-xs"
-					variant="ghost"
-					className="size-7 rounded-full"
+					title={t("aiElements:promptInput.stop")}
+					className="size-7 shrink-0 rounded-full"
 				/>
 			)}
-			<PromptInputSubmit
-				className={cn(
-					// Filled circle: match attach/context footprint (`size-7`); solid fill like ChatGPT send.
-					"size-7 shrink-0 rounded-full border-0 shadow-none disabled:opacity-100",
-					// Compact: vertically centered in the single-line row.
-					// Expanded: footer end. Shared bottom inset via py-2.5 / pb-2.5.
-					compact ? "self-center" : "ml-auto",
-					idleEmpty
-						? "bg-muted text-muted-foreground/55 hover:bg-muted"
-						: "bg-foreground text-background hover:bg-foreground/90",
-					className,
-				)}
-				size="icon-xs"
-				variant="ghost"
-				status={
-					stop
-						? "streaming"
-						: submitting && !activeTabIsRunning
-							? "submitted"
-							: "ready"
-				}
-				onStop={stop ? onCancelRun : undefined}
-				disabled={switching || (submitting && !activeTabIsRunning) || idleEmpty}
-			/>
+			{(!activeTabIsRunning || canSubmit) && (
+				<PromptInputSubmit
+					className="size-7 shrink-0 rounded-full"
+					status={submitting && !activeTabIsRunning ? "submitted" : "ready"}
+					variant={activeTabIsRunning ? "secondary" : "default"}
+					disabled={switching || submitting || !canSubmit}
+					aria-label={action}
+					title={action}
+				>
+					{willQueue ? <ListPlus aria-hidden /> : undefined}
+				</PromptInputSubmit>
+			)}
 		</>
 	);
 }
@@ -149,7 +240,6 @@ export function ComposerSubmitControl({
 export function ComposerSteerControl({
 	canSteerRun,
 	composerText,
-	activeImageIds,
 	hasMentionedPaths,
 	hasSelectedSkills,
 	hasVisualDrafts,
@@ -159,7 +249,6 @@ export function ComposerSteerControl({
 }: {
 	canSteerRun: boolean;
 	composerText: string;
-	activeImageIds?: readonly string[];
 	hasMentionedPaths: boolean;
 	hasSelectedSkills: boolean;
 	hasVisualDrafts: boolean;
@@ -169,9 +258,7 @@ export function ComposerSteerControl({
 }) {
 	const { t } = useTranslation("agent");
 	const attachments = usePromptInputAttachments();
-	const hasAttachments = activeImageIds
-		? attachments.files.some((file) => activeImageIds.includes(file.id))
-		: attachments.files.length > 0;
+	const hasAttachments = attachments.files.length > 0;
 	if (
 		!canSteerRun ||
 		!canSteerComposerText(composerText, {

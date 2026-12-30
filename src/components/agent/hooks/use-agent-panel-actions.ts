@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import { type AgentRolePreset, agentRolesStore } from "@/lib/agent/agent-roles";
 import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
-import { forkSession } from "@/lib/agent/api";
+import { type AcpDeleteSessionResult, forkSession } from "@/lib/agent/api";
 import type { AgentOption, ChatLine } from "@/lib/agent/chat-state";
 import { setUserHistoryTitle } from "@/lib/agent/history-title-cache";
 import { messageSelectionStore } from "@/lib/agent/message-selection-store";
@@ -31,7 +31,6 @@ import { persistSessionTurnMarkups } from "@/lib/agent/turn-markup-persistence";
 import { zenStore } from "@/lib/agent/zen-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { notifyError } from "@/lib/platform/notify";
 import { focusAgentComposer } from "@/lib/workspace/agent/composer-focus";
 import { focusOwnedAgentSession } from "@/lib/workspace/agent/open-owned-session";
 
@@ -73,7 +72,9 @@ export type UseAgentPanelActionsOptions = {
 		opts?: { preserveConversation?: boolean },
 	) => Promise<void>;
 	onComposerTextChange: (text: string) => void;
-	removeHistorySession: (session: AgentSessionRecord) => Promise<unknown>;
+	removeHistorySession: (
+		session: AgentSessionRecord,
+	) => Promise<AcpDeleteSessionResult>;
 	newConversation: () => void;
 	onOpenSource?: (source: string) => void;
 };
@@ -345,8 +346,10 @@ export function useAgentPanelActions({
 		const lines = getActiveLines();
 		if (!lines.length) return;
 		const md = buildMarkdownForLines(lines, { includeFrontmatter: false });
-		void copyTextToClipboard(md);
-		toast.success(t("copied"));
+		void copyTextToClipboard(md, {
+			successMessage: t("copied"),
+			errorMessage: t("copyFailed"),
+		});
 	}, [buildMarkdownForLines, getActiveLines, t]);
 
 	const handleCopySelectedMarkdown = useCallback(
@@ -356,8 +359,7 @@ export function useAgentPanelActions({
 				includeFrontmatter: false,
 				selectedIds,
 			});
-			void copyTextToClipboard(md);
-			toast.success(t("copied"));
+			return copyTextToClipboard(md, { errorMessage: t("copyFailed") });
 		},
 		[buildMarkdownForLines, getActiveLines, t],
 	);
@@ -451,7 +453,7 @@ export function useAgentPanelActions({
 
 		if (workspace && scopeId?.startsWith("zen:")) {
 			const slotId = scopeId.slice(4);
-			zenStore.getState().removeSlot(slotId);
+			zenStore.getState().closeSlotSession(slotId, session.id);
 		} else {
 			newConversation();
 		}
@@ -477,18 +479,25 @@ export function useAgentPanelActions({
 
 	const handleDeleteActiveSession = useCallback(async () => {
 		const session = getActiveSession();
-		if (!session) return;
-		try {
-			await removeHistorySession(session);
-			if (workspace && scopeId?.startsWith("zen:")) {
+		if (!session || session.id !== activeTabId) return;
+		const result = await removeHistorySession(session);
+		if (workspace && scopeId?.startsWith("zen:")) {
+			const state = sessionStore.getState();
+			if (!state.sessions.length && state.activeTabId === "draft") {
 				zenStore.getState().removeSlot(scopeId.slice(4));
+			} else if (state.activeTabId === "draft" && state.sessions[0]) {
+				state.setActiveTabId(state.sessions[0].id);
 			}
-		} catch (error) {
-			notifyError(
-				error instanceof Error ? error.message : t("history.deleteFailed"),
-			);
 		}
-	}, [getActiveSession, removeHistorySession, scopeId, t, workspace]);
+		return result;
+	}, [
+		activeTabId,
+		getActiveSession,
+		removeHistorySession,
+		scopeId,
+		sessionStore,
+		workspace,
+	]);
 
 	const handleOpenChildSession = useCallback(
 		(childSessionId: string, label: string) => {

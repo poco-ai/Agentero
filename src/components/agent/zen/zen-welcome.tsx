@@ -1,15 +1,22 @@
-/**
- * Home of a fresh Agent-window conversation: which vault, which harness, and
- * what the two have added up to lately. Both names in the headline are menus,
- * so the next conversation can be aimed at another vault or agent without
- * leaving the page. The heatmap is the Settings → Activity one, fed by the
- * same usage board.
- */
-
-import { ChevronDown } from "lucide-react";
-import { memo, type ReactNode, useState } from "react";
+import {
+	ArrowUpRight,
+	BookOpenCheck,
+	ChartNoAxesColumn,
+	ChevronDown,
+	FolderOpen,
+	Library,
+	ListChecks,
+	NotebookPen,
+	PencilLine,
+	Quote,
+	ScanText,
+	Settings2,
+	SpellCheck,
+} from "lucide-react";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentLogo } from "@/components/agent/agent-logo";
+import { useStore } from "zustand";
+import agenteroAppIcon from "@/assets/agentero-app-icon.svg";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import { StarredConferenceCard } from "@/components/agent/zen/starred-conference-card";
 import {
@@ -17,8 +24,22 @@ import {
 	durationText,
 	MetricSwitch,
 } from "@/components/settings/activity/activity-charts";
-import { settingsCardClassName } from "@/components/settings/settings-layout";
 import { VaultSwitcherMenu } from "@/components/sidebar/vault-switcher-menu";
+import { Button } from "@/components/ui/button";
+import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/components/ui/empty";
+import { Kbd } from "@/components/ui/kbd";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { useUsageBoard } from "@/hooks/use-usage-board";
 import type { UsageDayStat } from "@/lib/activity/api";
@@ -29,10 +50,15 @@ import {
 	sumDays,
 	tokensReported,
 } from "@/lib/activity/board";
-import type { AgentTemplate } from "@/lib/agent/api";
-import type { AgentOption } from "@/lib/agent/chat-state";
+
+import {
+	type AgentOption,
+	type SuggestionKey,
+	suggestionItems,
+} from "@/lib/agent/chat-state";
 import { cn } from "@/lib/core/utils";
 import { vaultDisplayName } from "@/lib/vault";
+import { workspaceStore } from "@/lib/workspace/store";
 import {
 	createNewVault,
 	openRecentVault,
@@ -40,88 +66,27 @@ import {
 	openVault,
 	removeRecent,
 } from "@/lib/workspace/vault-actions";
+import { isTexPath } from "@/lib/workspace/viewer";
 
 export type ZenWelcomeProps = {
 	vaultPath: string | null;
 	/** Harness menu rows. */
 	options: AgentOption[];
 	selectedAgentId: string | null;
-	selectedAgentName: string | null;
-	/** Template of the selected harness; drives the logo in the headline. */
-	selectedAgentTemplate: AgentTemplate | null;
+	selected: AgentOption | undefined;
+	workspace: boolean;
+	hasContext: boolean;
+	ready: boolean;
+	onStart: (text: string, key?: SuggestionKey) => void;
 	/** A run or a switch is in flight, so the harness cannot change. */
 	agentDisabled: boolean;
 	onSelectAgent: (opt: AgentOption) => void;
 	onOpenAgentSettings?: () => void;
 };
 
-/**
- * A name in the headline that doubles as the trigger of its menu. Returns the
- * `<button>` element itself rather than a component: the menu's trigger needs
- * a DOM element it can attach its props and ref to.
- *
- * With a `logo`, name and logo share one centered grid row, so the logo's
- * vertical middle is the name's whatever the font metrics are. The name comes
- * first in document order: its baseline is the baseline the button (and so the
- * headline) sits on. An icon-first flex row would hand that role to the logo,
- * whose baseline WebKit takes from its inner icon.
- */
-function headlineTrigger({
-	name,
-	label,
-	logo = null,
-	disabled = false,
-}: {
-	name: string;
-	label: string;
-	logo?: ReactNode;
-	disabled?: boolean;
-}) {
-	return (
-		<button
-			type="button"
-			title={label}
-			disabled={disabled}
-			className={cn(
-				"group inline-flex max-w-[min(100%,16rem)] items-center gap-1 rounded-md px-1.5 align-baseline font-semibold text-foreground outline-none",
-				"transition-colors duration-150",
-				"hover:bg-foreground/[0.06] data-[state=open]:bg-foreground/[0.06]",
-				"focus-visible:ring-1 focus-visible:ring-ring active:bg-foreground/10",
-				disabled && "cursor-default",
-			)}
-		>
-			{logo ? (
-				<span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2">
-					<span className="col-start-2 row-start-1 truncate">{name}</span>
-					<span className="col-start-1 row-start-1 flex items-center">
-						{logo}
-					</span>
-				</span>
-			) : (
-				<span className="truncate">{name}</span>
-			)}
-			<ChevronDown
-				aria-hidden
-				className="size-[0.55em] shrink-0 text-muted-foreground/80 transition-transform duration-150 motion-reduce:transition-none group-data-[state=open]:rotate-180"
-			/>
-		</button>
-	);
-}
-
-export const ZenWelcome = memo(function ZenWelcome({
-	vaultPath,
-	options,
-	selectedAgentId,
-	selectedAgentName,
-	selectedAgentTemplate,
-	agentDisabled,
-	onSelectAgent,
-	onOpenAgentSettings,
-}: ZenWelcomeProps) {
-	const { t } = useTranslation(["agent", "app"]);
+// Keeping the board inside PopoverContent defers its query until opened.
+function ActivitySummary({ vaultPath }: { vaultPath: string | null }) {
 	const { t: tSettings } = useTranslation("settings");
-	const recentVaults = useVaultStore((s) => s.recentVaults);
-	const vaultBusy = useVaultStore((s) => s.busy);
 	const { board, today, weekStartsOn, loaded } = useUsageBoard(vaultPath);
 	const [metric, setMetric] = useState<ActivityMetric>("reading");
 
@@ -138,86 +103,241 @@ export const ZenWelcome = memo(function ZenWelcome({
 				? formatTokenCount(periodSum((day) => day.tokens))
 				: tSettings("activity.week.unreported");
 
-	// One sentence per locale; the two names become the menu triggers.
-	const [lead, withVault = ""] = t("zen.welcome.headline").split("{{vault}}");
-	const [middle, tail = ""] = withVault.split("{{agent}}");
-	const vaultName = vaultDisplayName(vaultPath);
-	const agentName = selectedAgentName ?? t("defaultName");
-
 	return (
-		<div
+		<>
+			<div className="flex items-center justify-between gap-3">
+				<div className="flex min-w-0 items-baseline gap-2">
+					<h3 className="shrink-0 text-muted-foreground text-sm">
+						{tSettings("activity.heatmap.reading")}
+					</h3>
+					<p className="min-w-0 truncate font-semibold text-base tabular-nums">
+						{loaded ? periodValue : "\u00A0"}
+					</p>
+				</div>
+				<MetricSwitch value={metric} onChange={setMetric} />
+			</div>
+			<div className="mt-3">
+				<ActivityHeatmap
+					days={board.days}
+					today={today}
+					weekStartsOn={weekStartsOn}
+					metric={metric}
+					fill
+				/>
+			</div>
+		</>
+	);
+}
+
+const icons = {
+	summarizePaper: ScanText,
+	askLibrary: Library,
+	listClaims: ListChecks,
+	draftRelatedWork: NotebookPen,
+	continueManuscript: PencilLine,
+	tightenProse: SpellCheck,
+	pressArgument: BookOpenCheck,
+	citeFromLibrary: Quote,
+};
+
+export const ZenWelcome = memo(function ZenWelcome({
+	workspace,
+	vaultPath,
+	options,
+	selectedAgentId,
+	selected,
+	ready,
+	agentDisabled,
+	onSelectAgent,
+	onOpenAgentSettings,
+	hasContext,
+	onStart,
+}: ZenWelcomeProps) {
+	const { t } = useTranslation(["agent", "app"]);
+	const recentVaults = useVaultStore((s) => s.recentVaults);
+	const vaultBusy = useVaultStore((s) => s.busy);
+	const writing = useStore(workspaceStore, (state) => {
+		if (!hasContext) return false;
+		const tab = state.tabs.find((tab) => tab.id === state.activeTabId);
+		return Boolean(tab && (tab.texRoot || isTexPath(tab.path)));
+	});
+	const available = options.length > 0;
+	return (
+		<Empty
 			data-zen-welcome
-			className="mx-auto flex w-full max-w-3xl flex-col items-center gap-6"
+			className={cn(
+				"mx-auto w-full max-w-xl flex-none items-stretch gap-5 p-0 text-left",
+				workspace && "max-w-none gap-6",
+			)}
 		>
-			<h2 className="text-balance text-center font-medium text-2xl leading-tight tracking-tight text-foreground/75">
-				{lead}
-				<VaultSwitcherMenu
-					align="center"
-					trigger={headlineTrigger({
-						name: vaultName,
-						label: t("app:vault.switchVault"),
-						disabled: vaultBusy,
-					})}
-					recentVaults={recentVaults}
-					vaultPath={vaultPath}
-					busy={vaultBusy}
-					onOpenRecent={(path) => void openRecentVault(path)}
-					onRemoveRecent={removeRecent}
-					onOpenVault={() => void openVault()}
-					onCreateVault={() => void createNewVault()}
-					onOpenRemoteVault={openRemoteVault}
-				/>
-				{middle}
-				<AgentSwitcher
-					align="center"
-					options={options}
-					selected={null}
-					selectedAgentId={selectedAgentId}
-					disabled={agentDisabled}
-					onSelect={onSelectAgent}
-					onOpenAgentSettings={onOpenAgentSettings}
-					trigger={headlineTrigger({
-						name: agentName,
-						label: t("switchAgent"),
-						// The badge the harness menu shows, so headline and list agree.
-						logo: selectedAgentName ? (
-							<AgentLogo
-								template={selectedAgentTemplate ?? undefined}
-								className="size-6"
-								iconClassName="size-[1.125rem]"
-							/>
-						) : null,
-						disabled: agentDisabled,
-					})}
-				/>
-				{tail}
-			</h2>
-			<section
-				aria-label={tSettings("activity.title")}
-				className={cn(settingsCardClassName, "w-full p-4 sm:p-5")}
-			>
-				<div className="flex items-center justify-between gap-3">
-					<div className="flex min-w-0 items-baseline gap-2">
-						<h3 className="shrink-0 text-muted-foreground text-sm">
-							{tSettings("activity.heatmap.reading")}
-						</h3>
-						<p className="min-w-0 truncate font-semibold text-base tabular-nums">
-							{loaded ? periodValue : "\u00A0"}
-						</p>
+			<EmptyHeader className="max-w-full items-start gap-2">
+				{workspace && (
+					<EmptyMedia className="mb-1">
+						<img src={agenteroAppIcon} alt="" className="size-12" />
+					</EmptyMedia>
+				)}
+				<EmptyTitle
+					className={cn(
+						"text-lg font-semibold leading-tight",
+						workspace && "text-2xl @min-[38rem]/chat:text-[28px]",
+					)}
+				>
+					{t(
+						!available && ready
+							? "zen.welcome.setup"
+							: writing
+								? "zen.welcome.writing"
+								: hasContext
+									? "zen.welcome.file"
+									: "zen.welcome.headline",
+					)}
+				</EmptyTitle>
+				{workspace && (
+					<div className="-ml-2 flex w-full min-w-0 flex-wrap items-center gap-1 text-muted-foreground">
+						<VaultSwitcherMenu
+							align="center"
+							trigger={
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="min-w-0 max-w-52 shrink gap-1.5 px-2"
+									aria-label={t("app:vault.switchVault")}
+									disabled={vaultBusy}
+								>
+									<FolderOpen className="size-4 text-muted-foreground" />
+									<span className="truncate">
+										{vaultDisplayName(vaultPath)}
+									</span>
+									<ChevronDown className="size-3 text-muted-foreground" />
+								</Button>
+							}
+							recentVaults={recentVaults}
+							vaultPath={vaultPath}
+							busy={vaultBusy}
+							onOpenRecent={(path) => void openRecentVault(path)}
+							onRemoveRecent={removeRecent}
+							onOpenVault={() => void openVault()}
+							onCreateVault={() => void createNewVault()}
+							onOpenRemoteVault={openRemoteVault}
+						/>
+
+						<span aria-hidden className="text-border">
+							/
+						</span>
+						<AgentSwitcher
+							options={options}
+							selected={selected}
+							selectedAgentId={selectedAgentId}
+							disabled={agentDisabled}
+							onSelect={onSelectAgent}
+							onOpenAgentSettings={onOpenAgentSettings}
+						/>
+						<Popover>
+							<PopoverTrigger asChild>
+								<Button
+									type="button"
+									variant="ghost"
+									size="sm"
+									className="ml-auto text-xs text-muted-foreground"
+									aria-label={t("zen.welcome.activity")}
+									title={t("zen.welcome.activity")}
+								>
+									<ChartNoAxesColumn />
+									<span className="hidden @min-[28rem]/chat:inline">
+										{t("zen.welcome.activity")}
+									</span>
+								</Button>
+							</PopoverTrigger>
+							<PopoverContent
+								align="end"
+								className="max-h-(--radix-popover-content-available-height) w-[min(42rem,calc(100vw-2rem))] overflow-auto p-4"
+							>
+								<ActivitySummary vaultPath={vaultPath} />
+							</PopoverContent>
+						</Popover>
 					</div>
-					<MetricSwitch value={metric} onChange={setMetric} />
+				)}
+				{!workspace && available && (
+					<EmptyDescription className="text-xs">
+						{t("zen.welcome.draftHint")}
+					</EmptyDescription>
+				)}
+			</EmptyHeader>
+			{available ? (
+				<div className="grid min-w-0 grid-cols-1 gap-1.5 @min-[30rem]/chat:grid-cols-2 @min-[30rem]/chat:gap-2.5">
+					{suggestionItems(writing).map(({ key, workflow }) => {
+						const Icon = icons[key];
+						const label = t(`suggestions.${key}`);
+						const prompt = t(`starterPrompts.${key}`);
+						const selectSource =
+							!hasContext && (key === "summarizePaper" || key === "listClaims");
+						return (
+							<Button
+								key={key}
+								variant="outline"
+								type="button"
+								title={prompt}
+								disabled={agentDisabled}
+								className="group h-auto min-w-0 justify-start gap-2.5 rounded-xl border-border/80 bg-card px-3 py-2.5 text-left text-sm font-normal whitespace-normal shadow-none hover:bg-muted/60 @min-[30rem]/chat:px-4 @min-[30rem]/chat:py-3.5"
+								onClick={() =>
+									onStart(
+										selectSource ? `${prompt} @` : prompt,
+										workflow !== undefined ? key : undefined,
+									)
+								}
+							>
+								<Icon className="size-4 text-muted-foreground group-hover:text-foreground" />
+								<span className="min-w-0 flex-1">{label}</span>
+								<ArrowUpRight className="size-3.5 text-muted-foreground/60 group-hover:text-foreground" />
+							</Button>
+						);
+					})}
 				</div>
-				<div className="mt-3">
-					<ActivityHeatmap
-						days={board.days}
-						today={today}
-						weekStartsOn={weekStartsOn}
-						metric={metric}
-						fill
-					/>
+			) : ready ? (
+				<div className="space-y-4">
+					<EmptyDescription>{t("agentMenu.empty")}</EmptyDescription>
+					{onOpenAgentSettings && (
+						<Button type="button" size="sm" onClick={onOpenAgentSettings}>
+							<Settings2 />
+							{t("agentMenu.openSettings")}
+						</Button>
+					)}
 				</div>
-			</section>
-			<StarredConferenceCard />
-		</div>
+			) : (
+				<EmptyDescription className="flex items-center gap-2">
+					<Spinner />
+					{t("zen.welcome.loading")}
+				</EmptyDescription>
+			)}
+			{workspace && available && (
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+					<span className="hidden @min-[38rem]/chat:inline">
+						{t("zen.welcome.draftHint")}
+					</span>
+					<Button
+						variant="ghost"
+						size="xs"
+						type="button"
+						className="gap-1.5 text-xs font-normal"
+						onClick={() => onStart("@")}
+					>
+						<Kbd aria-hidden>@</Kbd>
+						{t("zen.welcome.sources")}
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						type="button"
+						className="gap-1.5 text-xs font-normal"
+						onClick={() => onStart("/")}
+					>
+						<Kbd aria-hidden>/</Kbd>
+						{t("zen.welcome.commands")}
+					</Button>
+				</div>
+			)}
+			{workspace && <StarredConferenceCard />}
+		</Empty>
 	);
 });

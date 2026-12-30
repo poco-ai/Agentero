@@ -2196,18 +2196,21 @@ function PdfViewerInner({
 			data-sentence-hover={pdfSentenceHover ? undefined : "off"}
 			className="content-arrive relative flex h-full min-h-0 w-full select-none flex-col"
 		>
-			{!translationOnly && !immersiveReading && !renderReadingControls && (
-				<PdfLeftToolbar
-					canEditBookmarks={bookmarkEditor.canEdit}
-					outline={outline}
-					activePanel={activePanel}
-					onTogglePanel={togglePanel}
-					paperPath={paperRelPath}
-					visible={leftChromeVisible}
-					isRemotePaper={isRemotePaper}
-					plainViewer={plainViewer}
-				/>
-			)}
+			{!translationOnly &&
+				!immersiveReading &&
+				!renderReadingControls &&
+				syncTexScope !== "writing" && (
+					<PdfLeftToolbar
+						canEditBookmarks={bookmarkEditor.canEdit}
+						outline={outline}
+						activePanel={activePanel}
+						onTogglePanel={togglePanel}
+						paperPath={paperRelPath}
+						visible={leftChromeVisible}
+						isRemotePaper={isRemotePaper}
+						plainViewer={plainViewer}
+					/>
+				)}
 			{!translationOnly && !immersiveReading && jumpBackTarget && (
 				<PdfJumpBackChip onGoBack={goBackToJumpOrigin} />
 			)}
@@ -2523,14 +2526,17 @@ function PdfViewerInner({
 			{/* Left rails paint last: they are full-height overlays, so they cover
 			    the bottom page / zoom bar and the jump-back chip instead of
 			    reserving a lane for them. One slot, so at most one is mounted. */}
-			{!translationOnly && !immersiveReading && activePanel === "outline" && (
-				<PdfOutlinePanel
-					editor={bookmarkEditor}
-					currentPage={currentPage}
-					outline={outline}
-					onGoToPage={handleGoToPage}
-				/>
-			)}
+			{!translationOnly &&
+				!immersiveReading &&
+				syncTexScope !== "writing" &&
+				activePanel === "outline" && (
+					<PdfOutlinePanel
+						editor={bookmarkEditor}
+						currentPage={currentPage}
+						outline={outline}
+						onGoToPage={handleGoToPage}
+					/>
+				)}
 			{!translationOnly &&
 				!immersiveReading &&
 				activePanel === "references" && (

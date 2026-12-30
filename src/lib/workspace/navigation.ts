@@ -115,6 +115,7 @@ export { closePlazaTabs, closeTab, closeTabsUnderPath } from "./close-tabs";
 export { syncRenamedPaperTabs, syncUpdatedPaperTabs } from "./remap-tabs";
 export { refreshOpenPaperPdf } from "./resource-loading";
 export {
+	openWritingOutlineSource,
 	rememberWritingSource,
 	writingPanelForRoot,
 } from "./writing-navigation";

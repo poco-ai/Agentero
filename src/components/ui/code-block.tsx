@@ -1,16 +1,21 @@
-/** biome-ignore-all lint/suspicious/noArrayIndexKey: code lines and tokens are stateless and identified by their source position. */
+/** biome-ignore-all lint/suspicious/noArrayIndexKey: code lines are stateless and identified by their source position. */
 "use client";
 
 import { cva, type VariantProps } from "class-variance-authority";
-import type * as React from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import * as React from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
 
 const codeBlockVariants = cva(
-	"group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg text-sm has-[>[data-slot=code-block-content]:focus-visible]:border-ring data-[size=sm]:text-xs",
+	"group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg text-sm has-[>[data-slot=code-block-content]:focus-visible]:ring-3 has-[>[data-slot=code-block-content]:focus-visible]:ring-ring/50 data-[size=sm]:text-xs",
 	{
 		variants: {
 			variant: {
-				default: "border border-input text-foreground dark:bg-input/30",
+				default:
+					"border border-input text-foreground has-[>[data-slot=code-block-content]:focus-visible]:border-ring dark:bg-input/30",
 				destructive:
 					"border border-destructive/30 text-destructive dark:border-destructive/40",
 			},
@@ -81,6 +86,58 @@ function CodeBlockActions({
 	);
 }
 
+function CodeBlockCopyButton({
+	value,
+	variant = "ghost",
+	size = "icon-xs",
+	className,
+	onClick,
+	...props
+}: React.ComponentProps<typeof Button> & {
+	value: string;
+}) {
+	const { t } = useTranslation(["aiElements", "agent"]);
+	const [copiedValue, setCopiedValue] = React.useState<string | null>(null);
+	const copied = copiedValue === value;
+
+	React.useEffect(() => {
+		if (copiedValue === null) return;
+		const timeout = setTimeout(() => setCopiedValue(null), 2000);
+		return () => clearTimeout(timeout);
+	}, [copiedValue]);
+
+	return (
+		<>
+			<Button
+				data-slot="code-block-copy-button"
+				data-copied={copied || undefined}
+				variant={variant}
+				size={size}
+				type="button"
+				aria-label={copied ? t("agent:copied") : t("code.copy")}
+				className={cn(className)}
+				onClick={async (event) => {
+					onClick?.(event);
+					if (event.defaultPrevented || copied) return;
+					// The desktop clipboard helper falls back when a PDF has focus in WKWebView.
+					if (
+						await copyTextToClipboard(value, {
+							errorMessage: t("agent:copyFailed"),
+						})
+					)
+						setCopiedValue(value);
+				}}
+				{...props}
+			>
+				{copied ? <CheckIcon /> : <CopyIcon />}
+			</Button>
+			<span aria-live="polite" className="sr-only">
+				{copied ? t("agent:copied") : ""}
+			</span>
+		</>
+	);
+}
+
 function CodeBlockContent({
 	className,
 	children,
@@ -100,6 +157,8 @@ function CodeBlockContent({
 			data-wrap={wrap || undefined}
 			data-numbered={lineNumbers || undefined}
 			dir="ltr"
+			// biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users must be able to scroll long lines.
+			tabIndex={0}
 			style={{ counterReset: `line ${startLine - 1}`, ...style }}
 			className={cn(
 				"min-h-0 min-w-0 scroll-fade-x scrollbar-thin overflow-auto px-3 py-3 text-start font-mono leading-relaxed outline-none group-has-data-[slot=code-block-footer]/code-block:pb-2 group-has-data-[slot=code-block-header]/code-block:pt-2 group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:py-2.5 group-data-[size=sm]/code-block:group-has-data-[slot=code-block-header]/code-block:pt-1.5 data-wrap:scroll-fade-y data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap",
@@ -185,6 +244,7 @@ export {
 	CodeBlock,
 	CodeBlockActions,
 	CodeBlockContent,
+	CodeBlockCopyButton,
 	CodeBlockFooter,
 	CodeBlockHeader,
 	CodeBlockLine,

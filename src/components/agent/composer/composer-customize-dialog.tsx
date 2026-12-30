@@ -761,6 +761,8 @@ export function ComposerCustomizeDialog({
 		() => addMenuOrder.filter((id) => !hasPinnedBuiltin(quickActions, id)),
 		[addMenuOrder, quickActions],
 	);
+	const availableQuickBarCount =
+		availableBuiltinQuickActions.length + availableAddMenuTools.length;
 
 	const autoScrollQuickList = useCallback(
 		(event: ReactDragEvent<HTMLElement>) => {
@@ -1040,6 +1042,7 @@ export function ComposerCustomizeDialog({
 						<div className="rounded-lg border border-input bg-background transition-colors focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25 dark:bg-background/45">
 							{showMentionMenu ? (
 								<ComposerMentionMenu
+									baseId={baseId}
 									mentionBrowseRoot={mentionBrowseRoot}
 									mentionOptions={mentionOptions}
 									mentionActiveIndex={mentionActiveIndex}
@@ -1054,6 +1057,7 @@ export function ComposerCustomizeDialog({
 							) : null}
 							{showSkillMenu ? (
 								<ComposerSkillMenu
+									baseId={baseId}
 									skillOptions={skillOptions}
 									skillActiveIndex={skillActiveIndex}
 									onAttachSkill={attachTemplateSkill}
@@ -1062,6 +1066,7 @@ export function ComposerCustomizeDialog({
 							) : null}
 							{showSlashMenu ? (
 								<ComposerSlashMenu
+									baseId={baseId}
 									slashOptions={slashOptions}
 									slashActiveIndex={slashActiveIndex}
 									onAttachSlashCommand={attachTemplateSlashCommand}
@@ -1099,20 +1104,20 @@ export function ComposerCustomizeDialog({
 									aria-autocomplete="list"
 									aria-controls={
 										showMentionMenu
-											? "agent-mention-menu"
+											? `${baseId}-mention-menu`
 											: showSkillMenu
-												? "agent-skill-menu"
+												? `${baseId}-skill-menu`
 												: showSlashMenu
-													? "agent-slash-menu"
+													? `${baseId}-slash-menu`
 													: undefined
 									}
 									aria-activedescendant={
 										showMentionMenu && mentionOptions.length > 0
-											? `agent-mention-option-${mentionActiveIndex}`
+											? `${baseId}-mention-option-${mentionActiveIndex}`
 											: showSkillMenu
-												? `agent-skill-option-${skillActiveIndex}`
+												? `${baseId}-skill-option-${skillActiveIndex}`
 												: showSlashMenu
-													? `agent-slash-option-${slashActiveIndex}`
+													? `${baseId}-slash-option-${slashActiveIndex}`
 													: undefined
 									}
 								/>
@@ -1394,8 +1399,7 @@ export function ComposerCustomizeDialog({
 													className="shrink-0 text-muted-foreground hover:text-foreground"
 													onClick={() => openDraft(createEmptyDraft())}
 												>
-													<Plus className="size-3.5" />
-													<span>{t("composer.customize.addAction")}</span>
+													{t("composer.customize.addAction")}
 												</Button>
 											</div>
 
@@ -1598,11 +1602,16 @@ export function ComposerCustomizeDialog({
 												)}
 											</div>
 
-											{/* Available built-ins stay collapsed until needed */}
-											<details className="group pt-1">
+											{/* Available built-ins and + menu tools */}
+											<details open className="group pt-1">
 												<summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
 													<span>
 														{t("composer.customize.quickBarAvailableLabel")}
+														{availableQuickBarCount > 0 ? (
+															<span className="ml-1.5 font-normal text-muted-foreground/70 tabular-nums">
+																{availableQuickBarCount}
+															</span>
+														) : null}
 													</span>
 													<ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
 												</summary>

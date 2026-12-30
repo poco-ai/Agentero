@@ -46,6 +46,7 @@ export const STORAGE_KEYS = {
 	paperNote: "agentero.paperNote.v1",
 	writingGithub: "agentero.writing.github.v1",
 	writing: "agentero.writing.v1",
+	writingOutline: "agentero.writing.outline.v1",
 	writingSyncMode: "agentero.writing.syncMode.v1",
 	sessionMetaPrefix: "agentero.agent-session-meta.v2:",
 	/** Per-window vault binding (sessionStorage — isolated across ⌘N windows). */

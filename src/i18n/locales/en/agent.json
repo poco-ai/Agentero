@@ -1,6 +1,7 @@
 {
 	"dock": {
 		"expand": "Show conversation",
+		"collapse": "Collapse conversation",
 		"dismiss": "Hide latest reply",
 		"toSide": "Move chat to right sidebar",
 		"toBottom": "Move chat to bottom"
@@ -81,14 +82,14 @@
 		"label": "Model and session options"
 	},
 	"suggestions": {
-		"summarizePaper": "Summarize the open paper",
-		"askLibrary": "Ask a question across my library",
-		"listClaims": "List key claims and evidence",
-		"draftRelatedWork": "Draft a Related Work section",
-		"continueManuscript": "Continue this manuscript from where it stops. Match its LaTeX and voice.",
-		"tightenProse": "Tighten the prose of the section I am editing. Keep the claims and the citations.",
-		"pressArgument": "Point out the weak spots in the argument and say what to change in the source.",
-		"citeFromLibrary": "Draft the next paragraph from papers in my library, and cite them."
+		"summarizePaper": "Summarize a paper",
+		"askLibrary": "Explore my library",
+		"listClaims": "Check the evidence",
+		"draftRelatedWork": "Draft related work",
+		"continueManuscript": "Continue writing",
+		"tightenProse": "Tighten the prose",
+		"pressArgument": "Review the argument",
+		"citeFromLibrary": "Add citations"
 	},
 	"history": {
 		"aria": "Open chat history",
@@ -111,8 +112,13 @@
 			"running": "Running",
 			"completed": "Completed",
 			"cancelled": "Cancelled",
-			"failed": "Failed"
-		}
+			"failed": "Failed",
+			"pending": "Needs approval"
+		},
+		"all": "All",
+		"clearSearch": "Clear search",
+		"clearFilters": "Clear filters",
+		"filterByStatus": "Filter sessions by status"
 	},
 	"zen": {
 		"title": "Zen",
@@ -122,7 +128,16 @@
 		"close": "Close conversation",
 		"showAllSessions": "Show all",
 		"welcome": {
-			"headline": "Build your library in {{vault}} with {{agent}}"
+			"headline": "What would you like to research?",
+			"file": "Ask about this document",
+			"writing": "Work on your manuscript",
+			"draftHint": "Choose a starting point to edit before sending.",
+			"setup": "Connect an agent",
+			"loading": "Finding available agents…",
+			"activity": "Activity",
+			"removeStarter": "Remove the {{task}} workflow",
+			"sources": "Add sources",
+			"commands": "Commands"
 		}
 	},
 	"tabs": {
@@ -134,8 +149,11 @@
 		"openSettings": "Open Agent settings"
 	},
 	"composer": {
-		"placeholder": "How can I help you today?",
+		"placeholder": "Ask, @ sources, / commands",
 		"queueLabel": "Queued",
+		"queueSending": "Sending",
+		"queuePaused": "Unsent",
+		"queueRetry": "Retry queued message",
 		"queueToggle": "Toggle queued messages",
 		"queueEdit": "Edit queued message",
 		"queueSave": "Save",
@@ -149,7 +167,7 @@
 		"plazaCollectionTitle": "Today's recommendations ({{count}})",
 		"plazaCollectionInstruction": "Above is the abstract catalog of today's recommended papers. Triage from the abstracts alone: if filtering / comparing is enough to answer, give the final report directly. Only when a question requires deep reading, output `NEED_FULLTEXT <arXiv id> ...` (at most {{max}} ids) as the FIRST line of your reply and stop — the system will supply those full texts automatically. Do not fetch or download these papers yourself.",
 		"plazaFulltextFollowup": "Full texts have been retrieved (see context). Please complete the final report based on them.",
-		"resizeHandle": "Resize composer height",
+		"resizeHandle": "Resize the editor. Double-click or press Home to reset.",
 		"openMention": "Open {{title}}",
 		"removeSkill": "Remove ${{skill}} from context",
 		"selection": "Selection",
@@ -220,7 +238,7 @@
 			"tabAddMenu": "Add menu",
 			"showQuickBar": "Show quick bar below composer",
 			"insertHint": "Click a quick action to insert its template into the composer for editing.",
-			"addAction": "Add",
+			"addAction": "New",
 			"quickBarEnabledLabel": "In quick bar",
 			"quickBarAvailableLabel": "Available to add",
 			"quickBarToolsLabel": "Input tools (from + menu)",
@@ -274,7 +292,14 @@
 		"fastToggle": "Toggle Fast mode",
 		"effort": {
 			"label": "Reasoning effort"
-		}
+		},
+		"label": "Message the agent",
+		"followUpPlaceholder": "Queue a follow-up…",
+		"queueSubmit": "Add to queue",
+		"openContext": "Included in context. Open {{file}}",
+		"removeContext": "Remove {{file}} from context",
+		"includeContext": "Add {{file}} back to context",
+		"attachmentReadFailed": "Could not read an attachment. Your message was not sent. Remove the file and attach it again."
 	},
 	"empty": {
 		"title": "Chat with your Vault",
@@ -297,6 +322,7 @@
 		"collapseProcess": "Collapse live process"
 	},
 	"copy": "Copy",
+	"copyFailed": "Could not copy. Select the text and try again.",
 	"copied": "Copied",
 	"transcript": {
 		"annotationLabel": "Annotation {{n}}",
@@ -367,7 +393,9 @@
 		"keyboardHint": "↑↓ options · Space select · Enter confirm",
 		"keyboardHintMulti": "↑↓ options · Space select · Enter next · ←→ pages",
 		"collapse": "Collapse questionnaire",
-		"expand": "Expand questionnaire"
+		"expand": "Expand questionnaire",
+		"title": "Waiting for your answer",
+		"multiSelect": "Select all that apply"
 	},
 	"citation": {
 		"resolveFailed": "Could not open citation: {{source}}",
@@ -402,7 +430,8 @@
 		"desktopOnly": "Open the desktop app to run Agents.",
 		"noAgent": "No available Agent. Open Settings → Agent to configure one.",
 		"sessionUnavailable": "Could not restore this Agent session. Showing saved answers when available.",
-		"sessionEmpty": "This session has no replayable messages."
+		"sessionEmpty": "This session has no replayable messages.",
+		"responseFailed": "Couldn’t send your response. Please try again."
 	},
 	"artifacts": {
 		"actions": "File actions",
@@ -446,7 +475,7 @@
 		"save": "Save",
 		"clear": "Clear",
 		"favorite": "Favorite",
-		"shortcutHint": "Tab to cycle",
+		"shortcutHint": "Ctrl + . to switch",
 		"activated": "Role: {{role}} ({{agent}})"
 	},
 	"subagents": {
@@ -545,7 +574,8 @@
 		"mcpOff": "Off",
 		"port": "Port",
 		"address": "Address",
-		"mcpError": "MCP error"
+		"mcpError": "MCP error",
+		"unavailable": "No data yet for the selected sections."
 	},
 	"sidebar": {
 		"searchPlaceholder": "Search sessions…",
@@ -562,6 +592,14 @@
 		"sortRecent": "Recently updated",
 		"moveToFolder": "Move to group",
 		"removeFromFolder": "Remove from group",
+		"age": {
+			"now": "now",
+			"minute": "{{count}}m",
+			"hour": "{{count}}h",
+			"day": "{{count}}d",
+			"month": "{{count}}mo",
+			"year": "{{count}}y"
+		},
 		"time": {
 			"today": "Today",
 			"yesterday": "Yesterday",
@@ -679,5 +717,15 @@
 			"loadFailed": "Could not load swarms.",
 			"noAgent": "No available ACP agent configured. Add one in Settings → Agent."
 		}
+	},
+	"starterPrompts": {
+		"summarizePaper": "Summarize the research question, methods and findings. Cite the relevant passages and point out the main limitation.",
+		"askLibrary": "Find relevant papers in my library and compare how they answer this question. Cite each source.\nMy question is ",
+		"listClaims": "Identify the main claims, match each to the evidence in the paper, and flag claims that need more support.",
+		"draftRelatedWork": "Draft a related work section comparing the papers by approach, findings and limitations. Cite only sources you can verify.\nTopic — ",
+		"continueManuscript": "Continue from where the manuscript leaves off. Match the existing LaTeX style and voice.",
+		"tightenProse": "Tighten the section I am editing. Keep the argument and citations intact.",
+		"pressArgument": "Identify weaknesses in the argument and propose specific edits to the source file.",
+		"citeFromLibrary": "Use papers in my library to draft the next paragraph with verifiable citations."
 	}
 }
