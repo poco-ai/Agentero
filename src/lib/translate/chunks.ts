@@ -1,3 +1,6 @@
+/** Leave headroom below the Host limit of 5,000 characters. */
+export const TRANSLATE_BATCH_CHARS = 4500;
+
 /** Lossless transport splitting. Geometry and sentence anchors stay upstream. */
 export function splitTranslationChunks(text: string, limit: number): string[] {
 	if (!Number.isInteger(limit) || limit < 32)

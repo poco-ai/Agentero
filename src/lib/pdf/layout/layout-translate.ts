@@ -29,7 +29,6 @@ import {
 	buildLayoutTranslateChains,
 	type LayoutTranslateChain,
 } from "@/lib/pdf/layout/layout-translate-source";
-import { splitTranslationChunks } from "@/lib/pdf/layout/translation-chunks";
 import type {
 	LayoutTranslateItem,
 	LayoutTranslateRegion,
@@ -50,6 +49,10 @@ import {
 	normalizeTranslateConcurrency,
 } from "@/lib/settings/translate-defaults";
 import { runTranslate } from "@/lib/translate";
+import {
+	splitTranslationChunks,
+	TRANSLATE_BATCH_CHARS,
+} from "@/lib/translate/chunks";
 import { isTranslateTransportError } from "@/lib/translate/errors";
 import { langsFromSettings } from "@/lib/translate/lang";
 import {
@@ -106,7 +109,7 @@ export const LAYOUT_TRANSLATE_PROVIDER_DOWN_FAILURES = 3;
  * 5000 chars (`MAX_TEXT_CHARS`), so keep batches comfortably below it while
  * still grouping ~one double-column page of paragraphs for shared context.
  */
-export const LAYOUT_TRANSLATE_BATCH_CHARS = 4500;
+export const LAYOUT_TRANSLATE_BATCH_CHARS = TRANSLATE_BATCH_CHARS;
 
 /**
  * Streaming batch cap. A stalled block throws away only this much source.

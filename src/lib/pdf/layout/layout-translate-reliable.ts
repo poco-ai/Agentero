@@ -6,8 +6,8 @@
 import { errorText } from "@/lib/core/error";
 import { isIndexPromptEchoError } from "@/lib/pdf/layout/index-translate-echo";
 import { runLayoutRegionTranslate as runCoreLayoutRegionTranslate } from "@/lib/pdf/layout/layout-translate";
-import { splitTranslationChunks } from "@/lib/pdf/layout/translation-chunks";
 import type { LayoutTranslateItem } from "@/lib/pdf/layout/types";
+import { splitTranslationChunks } from "@/lib/translate/chunks";
 import { isTranslateTransportError } from "@/lib/translate/errors";
 
 export {

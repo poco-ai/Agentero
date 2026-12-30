@@ -8,8 +8,8 @@ import {
 	parseLayoutSourceStyle,
 	sourceStyleFromRuns,
 } from "@/lib/pdf/layout/source-style";
-import { splitTranslationChunks } from "@/lib/pdf/layout/translation-chunks";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
+import { splitTranslationChunks } from "@/lib/translate/chunks";
 import { restoreInlineTokens } from "@/lib/translate/mask";
 
 describe("PDF translation integrity", () => {
