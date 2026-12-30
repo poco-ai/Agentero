@@ -2007,8 +2007,8 @@ body.agentero-dockview-dragging * {
 
 /* Keep interactive prompts below pickers and modal scrims. When the
  * stack collapses behind a new error, let the error rise as usual. */
-[data-sonner-toaster]:has(
-	> [data-sonner-toast][data-dismissible="false"]:is(
+[data-sonner-toaster][data-y-position="top"]:has(
+	> .cn-backfill-toast[data-visible="true"]:is(
 			[data-front="true"],
 			[data-expanded="true"]
 		)
@@ -2017,11 +2017,12 @@ body.agentero-dockview-dragging * {
 }
 /* Sonner shrinks the row but hides the contents only for styled toasts.
  * A custom form would paint outside its row and the native clipping area. */
-[data-sonner-toast][data-styled="false"][data-front="false"][data-expanded="false"] {
+.cn-backfill-toast[data-visible="false"],
+.cn-backfill-toast[data-front="false"][data-expanded="false"] {
 	visibility: hidden;
 }
 /* Custom forms can grow after Sonner measures their initial height. */
-[data-sonner-toast][data-styled="false"][data-mounted="true"][data-expanded="true"] {
+[data-sonner-toast].cn-backfill-toast[data-mounted="true"][data-expanded="true"] {
 	height: auto;
 }
 

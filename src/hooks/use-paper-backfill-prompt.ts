@@ -34,6 +34,7 @@ export function showBackfillPromptToast({
 			}),
 		{
 			id: toastId,
+			className: "cn-backfill-toast",
 			duration: Number.POSITIVE_INFINITY,
 			dismissible: false,
 			style: { width: "min(26rem, calc(100vw - 1.5rem))" },
