@@ -125,11 +125,11 @@ impl PersistedSessionIds {
 
 // The same opaque ACP id can belong to a real chat in a different vault
 // or on a different host. Do not put vault paths or host names in the log.
-fn workflow_key(scope: &CommandScopeKey) -> String {
+fn workflow_key(scope: &CommandScopeKey, cwd: &Path) -> String {
     let mut hash = Sha256::new();
     for field in [
         scope.agent_id.as_bytes(),
-        scope.cwd.as_os_str().as_encoded_bytes(),
+        cwd.as_os_str().as_encoded_bytes(),
         scope.remote_tag.as_deref().unwrap_or_default().as_bytes(),
     ] {
         hash.update((field.len() as u64).to_le_bytes());
@@ -223,7 +223,8 @@ impl SessionVisibility {
     }
 
     pub(crate) fn hide_workflow(&self, scope: &CommandScopeKey, session_id: &str) {
-        self.workflows.track(&workflow_key(scope), session_id);
+        self.workflows
+            .track(&workflow_key(scope, &scope.cwd), session_id);
     }
 
     /// Hide `session_id` from later `session/list` results.
@@ -233,16 +234,23 @@ impl SessionVisibility {
 
     /// Snapshot the two capped sets. Check workflow ids as pages arrive
     /// instead of cloning the agent's entire workflow history on every list.
-    pub(crate) fn hidden_sessions(&self, scope: &CommandScopeKey) -> impl Fn(&str) -> bool + '_ {
+    pub(crate) fn hidden_sessions(
+        &self,
+        scope: &CommandScopeKey,
+    ) -> impl Fn(&str, &Path) -> bool + '_ {
         let mut hidden = self.unprompted.snapshot();
         hidden.extend(self.dismissed.snapshot());
-        let key = workflow_key(scope);
+        let scope = scope.clone();
+        let key = workflow_key(&scope, &scope.cwd);
         // Earlier builds keyed local workflow sessions by agent alone.
         let legacy = scope.remote_tag.is_none().then(|| scope.agent_id.clone());
-        move |id| {
+        move |id, cwd| {
+            // A history query can also return sessions from nested vaults.
+            let child = (cwd != scope.cwd).then(|| workflow_key(&scope, cwd));
+            let key = child.as_ref().unwrap_or(&key);
             hidden.contains(id)
                 || self.workflows.by_scope.lock().is_ok_and(|workflows| {
-                    workflows.get(&key).is_some_and(|set| set.contains(id))
+                    workflows.get(key).is_some_and(|set| set.contains(id))
                         || legacy
                             .as_ref()
                             .and_then(|k| workflows.get(k))

@@ -65,7 +65,7 @@ pub async fn list_acp_sessions(
     cursor: Option<String>,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
 ) -> Result<AcpListSessionsResult, AppError> {
-    list_visible_sessions(queries, desc, cwd, cursor, remote, |_| false).await
+    list_visible_sessions(queries, desc, cwd, cursor, remote, |_, _| false).await
 }
 
 // A page of background translations must not consume the visible-session
@@ -76,7 +76,7 @@ pub(crate) async fn list_visible_sessions(
     cwd: PathBuf,
     cursor: Option<String>,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
-    hidden: impl Fn(&str) -> bool,
+    hidden: impl Fn(&str, &std::path::Path) -> bool,
 ) -> Result<AcpListSessionsResult, AppError> {
     let conn = queries.acquire(desc, cwd.clone(), remote).await?;
     if !conn.caps.list {
@@ -108,15 +108,15 @@ pub(crate) async fn list_visible_sessions(
         pages += 1;
 
         for s in resp.sessions {
-            let session_id = s.session_id.to_string();
-            if hidden(&session_id) || !seen.insert(session_id.clone()) {
-                continue;
-            }
             // Some ACP agents (e.g. codex-acp) return sessions whose cwd is a
             // parent or sibling of the requested vault. Filter to the requested
             // cwd and its subdirectories so history only shows this vault.
             let session_cwd = PathBuf::from(s.cwd.to_string_lossy().as_ref());
             if session_cwd != cwd && !session_cwd.starts_with(&cwd) {
+                continue;
+            }
+            let session_id = s.session_id.to_string();
+            if hidden(&session_id, &session_cwd) || !seen.insert(session_id.clone()) {
                 continue;
             }
             let parent_session_id = s.meta.as_ref().and_then(|meta| {

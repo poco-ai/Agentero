@@ -352,7 +352,7 @@ pub async fn list_sessions(
             let hidden = pool.hidden_sessions(&scope);
             result
                 .sessions
-                .retain(|session| !hidden(&session.session_id));
+                .retain(|session| !hidden(&session.session_id, std::path::Path::new(&session.cwd)));
             warm_gate.clear(&desc.id);
             op.finish_ok_extra(format!(
                 "agent_id={} supported={} sessions={} truncated={}",

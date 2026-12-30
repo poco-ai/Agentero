@@ -385,7 +385,10 @@ impl AgentWarmPool {
         self.visibility.dismiss_session(session_id);
     }
 
-    pub(crate) fn hidden_sessions(&self, scope: &CommandScopeKey) -> impl Fn(&str) -> bool + '_ {
+    pub(crate) fn hidden_sessions(
+        &self,
+        scope: &CommandScopeKey,
+    ) -> impl Fn(&str, &std::path::Path) -> bool + '_ {
         self.visibility.hidden_sessions(scope)
     }
 
