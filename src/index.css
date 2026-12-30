@@ -2013,17 +2013,46 @@ body.agentero-dockview-dragging * {
 			[data-expanded="true"]
 		)
 ) {
+	--backfill-space: calc(100dvh - var(--offset-top) - 0.75rem);
 	z-index: calc(var(--z-popover) - 1);
+
+	& > .cn-backfill-toast {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		max-height: min(34rem, var(--backfill-space));
+	}
+
+	/* Sonner positions neighbours using the form's initial height. Let the
+	 * visible rows flow around the actual selection and shrink only the form. */
+	&:has(> .cn-backfill-toast[data-expanded="true"]) {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: var(--gap);
+		max-height: var(--backfill-space);
+
+		& > [data-sonner-toast][data-visible="true"] {
+			--y: translateY(0);
+			position: relative;
+			height: auto;
+		}
+
+		& > [data-sonner-toast]:not(.cn-backfill-toast) {
+			flex-shrink: 0;
+		}
+	}
+}
+/* Pass the available height through Sonner's unstyled wrappers. */
+.cn-backfill-toast > [data-content],
+.cn-backfill-toast > [data-content] > [data-title] {
+	display: contents;
 }
 /* Sonner shrinks the row but hides the contents only for styled toasts.
  * A custom form would paint outside its row and the native clipping area. */
 .cn-backfill-toast[data-visible="false"],
 .cn-backfill-toast[data-front="false"][data-expanded="false"] {
 	visibility: hidden;
-}
-/* Custom forms can grow after Sonner measures their initial height. */
-[data-sonner-toast].cn-backfill-toast[data-mounted="true"][data-expanded="true"] {
-	height: auto;
 }
 
 /*

@@ -1,5 +1,5 @@
 import { ChevronDown, Download, FileText, LoaderCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,11 +35,13 @@ export function BackfillSummary({ preview }: { preview: BackfillPreview }) {
 }
 
 export function BackfillReview({
+	children,
 	preview,
 	onStart,
 	onLater,
 	collapsible = false,
 }: {
+	children?: ReactNode;
 	preview: BackfillPreview;
 	onStart: (paths: string[]) => Promise<void>;
 	onLater?: () => void;
@@ -60,7 +62,14 @@ export function BackfillReview({
 	});
 	return (
 		<>
-			<Collapsible defaultOpen={!collapsible}>
+			{/* Scroll the summary and papers together, keeping the actions in view. */}
+			<Collapsible
+				defaultOpen={!collapsible}
+				className={
+					collapsible ? "min-h-0 overflow-y-auto overscroll-contain" : undefined
+				}
+			>
+				{children}
 				{collapsible && (
 					<CollapsibleTrigger className="group mt-3 flex w-full items-center justify-between gap-2 rounded-lg bg-muted/30 px-3 py-2 text-xs font-medium tabular-nums outline-none transition-colors hover:bg-muted/60 data-[state=open]:bg-muted/40 focus-visible:ring-1 focus-visible:ring-ring">
 						{selectionLabel}
@@ -100,7 +109,13 @@ export function BackfillReview({
 								</span>
 							)}
 						</div>
-						<div className="max-h-[min(17rem,40vh)] overflow-y-auto overflow-x-hidden overscroll-contain">
+						<div
+							className={
+								collapsible
+									? undefined
+									: "max-h-[min(17rem,40vh)] overflow-y-auto overflow-x-hidden overscroll-contain"
+							}
+						>
 							{papers.map((paper) => (
 								<label
 									key={paper.path}
