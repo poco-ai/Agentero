@@ -1,4 +1,5 @@
 import {
+	ArrowLeft,
 	BookOpen,
 	Calendar,
 	ChevronRight,
@@ -587,6 +588,9 @@ export function PaperInfoPanel({
 	const forumUrl = openReviewSourceHref(openreviewUrl);
 	const reviews = useOpenReview(forumUrl);
 	const showingReviews = open && !!reviews.current;
+	const reviewAction = t(
+		showingReviews ? "paperInfo.reviews.back" : "paperInfo.reviews.show",
+	);
 	const showPdf =
 		(!targets.arxivUrl && !targets.doiUrl) ||
 		(openreviewUrl && targets.pdfUrl !== targets.arxivUrl);
@@ -668,9 +672,11 @@ export function PaperInfoPanel({
 							)}
 							aria-hidden
 						/>
-						<span className="truncate">{t("paperInfo.info")}</span>
+						<span className="truncate">
+							{t(showingReviews ? "paperInfo.openreview" : "paperInfo.info")}
+						</span>
 					</CollapsibleTrigger>
-					{paperId ? (
+					{paperId && !showingReviews ? (
 						<button
 							type="button"
 							title={t("paperInfo.copyHint", { label: paperIdLabel })}
@@ -692,23 +698,19 @@ export function PaperInfoPanel({
 							type="button"
 							size="xs"
 							variant="ghost"
-							aria-label={t(
-								showingReviews
-									? "paperInfo.reviews.back"
-									: "paperInfo.reviews.show",
-							)}
+							aria-label={reviewAction}
 							onClick={() => {
 								if (!open) setPaperInfoLayout({ open: true });
 								if (showingReviews) reviews.close();
 								else if (!reviews.current) void reviews.load();
 							}}
 						>
-							<OpenReviewIcon className="size-3.5" />
-							{t(
-								showingReviews
-									? "paperInfo.reviews.back"
-									: "paperInfo.reviews.show",
+							{showingReviews ? (
+								<ArrowLeft aria-hidden />
+							) : (
+								<OpenReviewIcon className="size-3.5" />
 							)}
+							{reviewAction}
 						</Button>
 					)}
 				</div>

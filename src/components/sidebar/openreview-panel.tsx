@@ -100,13 +100,13 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 	const threads = openReviewThreads(forum.notes);
 	let number = 0;
 	return (
-		<div className="divide-y">
+		<div className="@container/reviews divide-y">
 			{!threads.some(({ note }) => note.kind === "review") && (
 				<p className="py-2 text-xs text-muted-foreground">{t("empty")}</p>
 			)}
 			{threads.map(({ note, replies }) => (
 				<details key={note.id} className="group/review">
-					<summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-sm py-2 text-xs hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+					<summary className="sticky top-0 z-10 flex cursor-pointer list-none flex-wrap items-center gap-1 rounded-sm bg-sidebar py-2 text-xs hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring @[13rem]/reviews:gap-x-2 [&::-webkit-details-marker]:hidden">
 						<span className="inline-flex items-center gap-1 font-medium">
 							<ChevronRight
 								className="size-3.5 text-muted-foreground group-open/review:rotate-90"
