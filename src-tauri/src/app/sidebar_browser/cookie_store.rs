@@ -127,6 +127,11 @@ pub(crate) fn openreview_verification() -> BoxFuture<'static, Option<HeaderValue
     })
 }
 
+#[derive(Default)]
+pub(super) struct SessionChanges {
+    pub openreview_verification: bool,
+}
+
 struct Disk {
     path: PathBuf,
     // The credential store is only touched once there is a snapshot to protect
@@ -168,6 +173,10 @@ fn decrypt(cipher: &SalsaBox, bytes: &[u8]) -> Result<Snapshot, String> {
 }
 
 impl Store {
+    pub fn has_openreview_verification(&self) -> bool {
+        self.snapshot.openreview_clearance().is_some()
+    }
+
     pub async fn load(window: &WebviewWindow) -> Result<Self, String> {
         let path = window
             .path()
@@ -266,7 +275,7 @@ impl Store {
         cookies: Vec<ImportedCookie>,
         imported: BTreeSet<String>,
         clear: bool,
-    ) -> Result<(), String> {
+    ) -> Result<SessionChanges, String> {
         self.record_imports(imported);
         let now = chrono::Utc::now().timestamp();
         let mut next = Snapshot {
@@ -295,7 +304,7 @@ impl Store {
         }
         let empty = next.cookies.is_empty() && next.imported_domains.is_empty();
         if !self.dirty && next == self.snapshot && (self.disk.path.exists() || empty) {
-            return Ok(());
+            return Ok(SessionChanges::default());
         }
         let plaintext = serde_json::to_vec(&next).map_err(|_| WRITE_ERROR)?;
         if plaintext.len() + HEADER.len() + 24 + 16 > MAX_FILE_BYTES {
@@ -365,9 +374,14 @@ impl Store {
         })
         .await
         .map_err(|_| WRITE_ERROR.to_owned())??;
+        let changes = SessionChanges {
+            openreview_verification: next
+                .openreview_clearance()
+                .is_some_and(|value| self.snapshot.openreview_clearance() != Some(value)),
+        };
         self.snapshot = next;
         self.dirty = false;
-        Ok(())
+        Ok(changes)
     }
 }
 

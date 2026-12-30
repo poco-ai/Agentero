@@ -192,6 +192,14 @@ pub(super) mod desktop {
             .map_err(|_| "Browser cookie operation was interrupted".to_owned())?
     }
 
+    fn notify_openreview(window: &WebviewWindow) {
+        let _ = crate::app::events_contract::emit_window(
+            window.app_handle(),
+            window.label(),
+            &crate::app::events_contract::OpenReviewVerificationEvent(()),
+        );
+    }
+
     pub(crate) async fn ready(
         window: &WebviewWindow,
         state: &mut Option<cookie_store::Store>,
@@ -214,7 +222,13 @@ pub(super) mod desktop {
                 })
                 .await?;
             }
+            // A reader may already be waiting when the first tab restores
+            // an unexpired session from a previous launch.
+            let restored = store.hydrated.is_none() && store.has_openreview_verification();
             store.hydrated = Some(id.clone());
+            if restored {
+                notify_openreview(window);
+            }
         }
         Ok(id)
     }
@@ -237,7 +251,11 @@ pub(super) mod desktop {
             cookie_native::read_cookies(view, tx)
         })
         .await?;
-        store.save(cookies, BTreeSet::new(), clear).await
+        let changes = store.save(cookies, BTreeSet::new(), clear).await?;
+        if changes.openreview_verification {
+            notify_openreview(window);
+        }
+        Ok(())
     }
 
     pub(crate) async fn sync_if_ready(

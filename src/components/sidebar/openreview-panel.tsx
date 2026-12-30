@@ -16,12 +16,14 @@ import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
 import {
 	commands,
+	events,
 	type OpenReviewAction,
 	type OpenReviewForum,
 	type OpenReviewNote,
 	type OpenReviewResult,
 } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
+import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { openReviewPostHref } from "@/lib/paper/external-links";
 import {
 	openReviewThreads,
@@ -37,9 +39,10 @@ import { notifyError } from "@/lib/platform/notify";
 import { revealFilePath } from "@/lib/workspace/file-path-actions";
 
 type ReviewState = { url: string; paperKey: string } & (
+	| { status: "loading" }
 	| {
+			verificationAtStart: number;
 			status:
-				| "loading"
 				| "verification"
 				| "accessRequired"
 				| "notPublic"
@@ -72,8 +75,26 @@ function reviewFailure(error: unknown) {
 export function useOpenReview(url: string | null, paperKey: string) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const [state, setState] = useState<ReviewState | null>(null);
+	const [verification, setVerification] = useState(0);
 	const current =
 		state?.url === url && state.paperKey === paperKey ? state : null;
+
+	// The browser can finish verification before an earlier request returns
+	// its 403. Retry only a blocked request from before the new session.
+	useTauriEvent(
+		events.openreviewVerification,
+		() => setVerification((v) => v + 1),
+		{ scope: "window" },
+	);
+	const retry = useEffectEvent(() => void load());
+	useEffect(() => {
+		if (
+			(current?.status === "verification" ||
+				current?.status === "accessRequired") &&
+			current.verificationAtStart < verification
+		)
+			retry();
+	}, [current, verification]);
 
 	useEffect(() => {
 		setState((previous) =>
@@ -122,7 +143,7 @@ export function useOpenReview(url: string | null, paperKey: string) {
 			result =
 				last && (status === "failed" || status === "rateLimited")
 					? { ...last, refreshError: status }
-					: { url, paperKey, status };
+					: { url, paperKey, status, verificationAtStart: verification };
 		}
 		setState((previous) => (previous === pending ? result : previous));
 	}
