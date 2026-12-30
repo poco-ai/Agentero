@@ -35,6 +35,7 @@ import {
 	vaultStore,
 } from "@/lib/vault/store";
 import {
+	matchesSidebarBrowserUrl,
 	type SidebarBrowserTarget,
 	sidebarBrowserUrl,
 } from "@/lib/web-view/sidebar-browser-url";
@@ -191,8 +192,7 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 		return (
 			left.kind === "browser" &&
 			right.kind === "browser" &&
-			left.url !== null &&
-			left.url === right.url
+			matchesSidebarBrowserUrl(left.url, right.url)
 		);
 	}
 	if (left.kind === "files" || right.kind === "files") {
