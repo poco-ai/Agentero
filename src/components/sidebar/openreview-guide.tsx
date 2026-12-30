@@ -42,7 +42,13 @@ function cite(guide: Guide, url: string, label: string) {
 		cursor = match.index + match[0].length;
 	}
 	content.push(guide.text.slice(cursor));
-	return { content, copy: [guide.text, "", ...references].join("\n").trim() };
+	return {
+		content,
+		cited: references.size > 0,
+		copy: [guide.text, "", ...(references.size ? references : [url])]
+			.join("\n")
+			.trim(),
+	};
 }
 
 export function OpenReviewGuide({ forum }: { forum: OpenReviewForum }) {
@@ -141,7 +147,22 @@ export function OpenReviewGuide({ forum }: { forum: OpenReviewForum }) {
 			{guide && ready && (
 				<div className="select-text pb-2 leading-relaxed [overflow-wrap:anywhere]">
 					<p className="pb-1 text-caption text-muted-foreground">
-						{t(task.result.clipped ? "reviews.clipped" : "reviews.guideHint")}
+						{task.result.clipped
+							? t("reviews.clipped")
+							: guide.cited
+								? t("reviews.guideHint")
+								: t("reviews.noCitations")}
+						{!guide.cited && (
+							<a
+								href={forum.url}
+								onClick={openReviewInSidebar}
+								className="ml-1 underline underline-offset-2"
+								target="_blank"
+								rel="noreferrer"
+							>
+								{t("reviews.forum")}
+							</a>
+						)}
 					</p>
 					<p className="whitespace-pre-wrap">{guide.content}</p>
 				</div>
