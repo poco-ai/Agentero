@@ -9,7 +9,6 @@ import {
 	CircleSlash,
 	CodeXml,
 	Copy,
-	Crosshair,
 	Database,
 	ExternalLink,
 	FileCode2,
@@ -287,55 +286,40 @@ function IssueRow({
 
 function CardIconActions({
 	citation,
-	site,
 	matched,
 	importable,
 	importing,
 	link,
 	folders,
 	lastImportParentDir,
-	onLocateBib,
+	onOpenMatched,
 	onImport,
 	onImportOpenChange,
 }: {
 	citation: Citation;
-	site: BibEntrySite | null;
 	matched: boolean;
 	importable: boolean;
 	importing: boolean;
 	link: string | null;
 	folders: string[];
 	lastImportParentDir: string;
-	onLocateBib: (site: BibEntrySite) => void;
+	onOpenMatched: (citation: Citation) => void;
 	onImport: (folder: string) => void;
 	onImportOpenChange: (open: boolean) => void;
 }) {
 	const { t } = useTranslation("citationAudit");
 	return (
 		<TooltipProvider delayDuration={250}>
-			{site ? (
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<QuietIconButton
-							aria-label={t("locateInBib")}
-							onClick={() => onLocateBib(site)}
-						>
-							<Crosshair className="size-3.5" />
-						</QuietIconButton>
-					</TooltipTrigger>
-					<TooltipContent side="bottom">{t("locateInBib")}</TooltipContent>
-				</Tooltip>
-			) : null}
 			{matched ? (
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<span
-							role="img"
-							className="inline-flex size-6 items-center justify-center text-success-ink"
+						<QuietIconButton
+							className="text-success-ink hover:text-success-ink"
 							aria-label={t("inLibrary")}
+							onClick={() => onOpenMatched(citation)}
 						>
 							<BookCheck className="size-3.5 shrink-0" aria-hidden />
-						</span>
+						</QuietIconButton>
 					</TooltipTrigger>
 					<TooltipContent side="bottom">{t("inLibrary")}</TooltipContent>
 				</Tooltip>
@@ -526,6 +510,7 @@ export function CitationCard({
 	folders,
 	lastImportParentDir,
 	onLocateBib,
+	onOpenMatched,
 	onImport,
 	onApply,
 }: {
@@ -538,6 +523,7 @@ export function CitationCard({
 	folders: string[];
 	lastImportParentDir: string;
 	onLocateBib: (site: BibEntrySite) => void;
+	onOpenMatched: (citation: Citation) => void;
 	onImport: (citation: Citation, parentDir: string) => void;
 	onApply: (citation: Citation, content: string) => void;
 }) {
@@ -561,11 +547,13 @@ export function CitationCard({
 	const importable =
 		!matched && citationImportIdentifier(citation, matchedRecord) != null;
 	const popoverOpen = importable && importOpen;
-	const hasActions = Boolean(site || matched || importable || link);
 	const canApply = Boolean(site && citation.rawKey);
 	const showProblemBody = Boolean(
 		issues.length > 0 || (matchedRecord && entry?.status !== "verified"),
 	);
+	const footerLink = link && recordLink && link === recordLink ? null : link;
+	const actionLink = showProblemBody ? footerLink : link;
+	const hasActions = Boolean(matched || importable || actionLink);
 	const hasHiddenIssues = showProblemBody && issues.length > 3 && !allIssues;
 
 	const handleImport = (folder: string) => {
@@ -585,19 +573,16 @@ export function CitationCard({
 		onImport(enriched, folder);
 	};
 
-	const footerLink = link && recordLink && link === recordLink ? null : link;
-
 	const actions = hasActions ? (
 		<CardIconActions
 			citation={citation}
-			site={site}
 			matched={matched}
 			importable={importable}
 			importing={importing}
-			link={showProblemBody ? footerLink : link}
+			link={actionLink}
 			folders={folders}
 			lastImportParentDir={lastImportParentDir}
-			onLocateBib={onLocateBib}
+			onOpenMatched={onOpenMatched}
 			onImport={handleImport}
 			onImportOpenChange={setImportOpen}
 		/>
