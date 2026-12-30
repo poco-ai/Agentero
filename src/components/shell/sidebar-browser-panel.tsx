@@ -176,14 +176,15 @@ export function SidebarBrowserPanel({
 					const result = await callCommandResult(() =>
 						commands.sidebarBrowserSnapshot(api.id),
 					);
-					if (result.status === "error") throw new Error(result.error.message);
-					if (result.data) {
+					// A missing or undecodable preview must not prevent hiding and restoring the tab.
+					if (result.status === "ok" && result.data) {
 						const image = new Image();
 						image.src = `data:${result.data.mimeType};base64,${result.data.data}`;
-						await image.decode();
-						if (stopped) return;
-						// Native child views cover DOM overlays; paint their last frame before yielding.
-						flushSync(() => setBackdrop(image.src));
+						const decoded = await image.decode().then(
+							() => true,
+							() => false,
+						);
+						if (decoded && !stopped) flushSync(() => setBackdrop(image.src));
 					}
 				}
 				if (stopped) return;
