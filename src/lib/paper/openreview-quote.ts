@@ -49,6 +49,7 @@ export function openReviewQuote(
 					})
 				: t(note.kind);
 		return {
+			role,
 			heading: [
 				`[${i + 1}] ${role}`,
 				parent && t("replyTo", { number: parent }),
@@ -64,6 +65,8 @@ export function openReviewQuote(
 			].map(clean),
 		};
 	});
+	const scope = thread && rows[0] ? rows[0].role : t("discussion");
+	const excerptLabel = t("chatExcerpt", { scope });
 	let clipped = notes.length !== (thread ?? forum.notes).length;
 	let limit = OPENREVIEW_CONTEXT_CHARS;
 	const quote = (value: string) => {
@@ -75,7 +78,9 @@ export function openReviewQuote(
 	let text: string;
 	do {
 		text = [
-			[quote(title), quote(venue), forum.fetchedAt].filter(Boolean).join(" · "),
+			[quote(title), quote(venue), forum.fetchedAt.split("T")[0]]
+				.filter(Boolean)
+				.join(" · "),
 			...rows.map(({ heading, link, fields }) =>
 				[heading, link, ...fields.map(quote)].filter(Boolean).join("\n"),
 			),
@@ -83,12 +88,13 @@ export function openReviewQuote(
 		limit = Math.floor(limit / 2);
 	} while (text.length > OPENREVIEW_CONTEXT_CHARS && limit > 0);
 	if (text.length > OPENREVIEW_CONTEXT_CHARS) clipped = true;
+	const sourceTitle = clipped ? excerptLabel : `OpenReview · ${scope}`;
 	return {
 		origin: "markdown",
 		surface: "openreview",
 		sourcePath: sourceUrl,
 		sourceUrl,
-		sourceTitle: clipped ? t("chatExcerpt") : "OpenReview",
+		sourceTitle,
 		text: text
 			.slice(0, OPENREVIEW_CONTEXT_CHARS)
 			.replace(/[\uD800-\uDBFF]$/, ""),

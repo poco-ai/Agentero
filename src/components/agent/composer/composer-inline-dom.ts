@@ -1016,10 +1016,12 @@ export function renderChip(
 			selectionLineLabel(t, selection, name) ??
 			name;
 		const label =
-			quoteChipLabel(
-				selection.quoteMarkdown ?? selection.text,
-				quotesSourceText(selection.surface, selection.sourcePath),
-			) || source;
+			selection.surface === "openreview"
+				? source
+				: quoteChipLabel(
+						selection.quoteMarkdown ?? selection.text,
+						quotesSourceText(selection.surface, selection.sourcePath),
+					) || source;
 		const row = referenceRow();
 		if (selection.surface === "build-log") appendWarningIcon(row);
 		else appendQuoteIcon(row);

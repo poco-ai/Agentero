@@ -51,21 +51,24 @@ export function SentAnnotationChip({
 	const fallback = snapshot.page
 		? t("composer.visualAnnotationPage", { page: snapshot.page })
 		: t("transcript.annotationLabel", { n: snapshot.n });
-	const label = snapshot.browserSource
-		? snapshot.browserSource.title ||
-			snapshot.browserSource.url ||
-			t("composer.browserAnnotation")
-		: formulaCrop
-			? comment ||
-				(snapshot.page
-					? formulaReferenceLabel(t, snapshot.page, snapshot.passage)
-					: fallback)
-			: quoteChipLabel(
-					snapshot.quote ?? "",
-					snapshotQuotesSourceText(snapshot),
-				) ||
-				comment ||
-				fallback;
+	const label =
+		selection?.surface === "openreview" && selection.sourceTitle
+			? selection.sourceTitle
+			: snapshot.browserSource
+				? snapshot.browserSource.title ||
+					snapshot.browserSource.url ||
+					t("composer.browserAnnotation")
+				: formulaCrop
+					? comment ||
+						(snapshot.page
+							? formulaReferenceLabel(t, snapshot.page, snapshot.passage)
+							: fallback)
+					: quoteChipLabel(
+							snapshot.quote ?? "",
+							snapshotQuotesSourceText(snapshot),
+						) ||
+						comment ||
+						fallback;
 	const buildLog = selection?.surface === "build-log";
 	const Icon = buildLog
 		? TriangleAlert

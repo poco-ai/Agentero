@@ -73,7 +73,7 @@ export function OpenReviewGuide({ forum }: { forum: OpenReviewForum }) {
 		});
 	}
 	return (
-		<div className="border-b py-1 text-xs">
+		<div className="@container/reviews border-b py-1 text-xs">
 			<div className="flex flex-wrap items-center justify-between gap-1">
 				{canAnalyze && (
 					<Button
@@ -89,7 +89,7 @@ export function OpenReviewGuide({ forum }: { forum: OpenReviewForum }) {
 						{running ? (
 							<Loader2 className="animate-spin" aria-hidden />
 						) : (
-							<Sparkles aria-hidden />
+							<Sparkles className="hidden @[13rem]/reviews:block" aria-hidden />
 						)}
 						{t(
 							ready

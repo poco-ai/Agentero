@@ -23,8 +23,11 @@ export function OpenReviewChatButton({
 			title={t(thread ? "addThread" : "addDiscussion")}
 			onClick={() => addSelectionToChat(openReviewQuote(forum, thread, t))}
 		>
-			<MessageSquarePlus aria-hidden />
-			{i18n.t("sidebar:fileTree.addToChat")}
+			<MessageSquarePlus
+				className="hidden @[13rem]/reviews:block"
+				aria-hidden
+			/>
+			{thread ? t("quoteThread") : i18n.t("sidebar:fileTree.addToChat")}
 		</Button>
 	);
 }

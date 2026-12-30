@@ -209,7 +209,10 @@ function ThreadContent({
 						{task.status === "running" ? (
 							<Square aria-hidden />
 						) : (
-							<Languages aria-hidden />
+							<Languages
+								className="hidden @[13rem]/reviews:block"
+								aria-hidden
+							/>
 						)}
 						{label}
 					</Button>
