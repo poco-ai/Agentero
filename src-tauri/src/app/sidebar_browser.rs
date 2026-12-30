@@ -707,10 +707,17 @@ mod native {
             if self.visible.get() == visible {
                 return Ok(());
             }
-            if !visible {
-                if self.clipped.get() {
-                    self.set_overlays(&[])?;
+            if self.clipped.get() {
+                // A failed region update must not keep the page above a modal
+                // or the next tab. Leave the flag set and retry before showing.
+                if let Err(error) = self.set_overlays(&[]) {
+                    if visible {
+                        return Err(error);
+                    }
+                    log::warn!("Could not clear hidden browser overlays: {error}");
                 }
+            }
+            if !visible {
                 cancel_selection(&self.selection, None);
                 let _ = self
                     .webview
