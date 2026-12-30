@@ -221,6 +221,8 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 	const translate = useSettings((s) => s.translate);
 	const languageKey = [
 		translate.provider,
+		translate.provider === "agent" && translate.agentId,
+		translate.provider === "agent" && translate.modelId,
 		translate.sourceLang,
 		translate.targetLang,
 		i18n.language,

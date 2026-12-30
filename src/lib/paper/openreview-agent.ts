@@ -10,12 +10,11 @@ import { resolveTranslateAgent } from "@/lib/translate";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 
-/** A fresh turn, never the live composer or a paper's translation session. */
-export async function runOpenReviewAgent(
+/** Resolve the provider once per action. Each passage still gets a fresh turn. */
+export async function prepareOpenReviewAgent(
 	seat: "translate" | "qa",
-	prompt: string,
 	signal: AbortSignal,
-): Promise<string> {
+) {
 	signal.throwIfAborted();
 	const settings = loadSettings();
 	// Keep remote routing, but use the agent scratch directory locally.
@@ -36,50 +35,53 @@ export async function runOpenReviewAgent(
 			),
 		);
 	}
-	const failed = i18n.t("viewer:pdfAsk.agentFailed");
-	// Unsubscribe immediately on stop. A late acceptance still supplies the
-	// id needed to cancel the host run after the user has switched papers.
-	let sessionId: string | undefined;
-	const cancel = () => {
-		if (!sessionId) return;
-		void cancelAgentRun(sessionId).catch(() => undefined);
-	};
-	signal.addEventListener("abort", cancel, { once: true });
-	try {
-		const { result } = await waitForAgentTerminal(
-			() => {
-				signal.throwIfAborted();
-				return runOnce({
-					agentId,
-					modelId,
-					vaultPath,
-					workflow: seat === "translate" ? "translate" : "openreview",
-					personalPrompt: "",
-					responseLanguage: "auto",
-					prompt,
-					permissionMode: "restricted",
-					hideFromChatHistory: true,
-				});
-			},
-			{
-				signal,
-				fallbackError: failed,
-				onAccepted: (accepted) => {
-					sessionId = accepted.sessionId;
-					if (signal.aborted) cancel();
-				},
-			},
-		);
+	return async (prompt: string) => {
 		signal.throwIfAborted();
-		// ACP reports refusal and token limits as completed events too.
-		// Older providers may omit the stop reason entirely.
-		if (
-			(result.stopReason && !/^end_?turn$/i.test(result.stopReason)) ||
-			!result.content.trim()
-		)
-			throw new Error(failed);
-		return result.content.trim();
-	} finally {
-		signal.removeEventListener("abort", cancel);
-	}
+		const failed = i18n.t("viewer:pdfAsk.agentFailed");
+		// Unsubscribe immediately on stop. A late acceptance still supplies the
+		// id needed to cancel the host run after the user has switched papers.
+		let sessionId: string | undefined;
+		const cancel = () => {
+			if (!sessionId) return;
+			void cancelAgentRun(sessionId).catch(() => undefined);
+		};
+		signal.addEventListener("abort", cancel, { once: true });
+		try {
+			const { result } = await waitForAgentTerminal(
+				() => {
+					signal.throwIfAborted();
+					return runOnce({
+						agentId,
+						modelId,
+						vaultPath,
+						workflow: seat === "translate" ? "translate" : "openreview",
+						personalPrompt: "",
+						responseLanguage: "auto",
+						prompt,
+						permissionMode: "restricted",
+						hideFromChatHistory: true,
+					});
+				},
+				{
+					signal,
+					fallbackError: failed,
+					onAccepted: (accepted) => {
+						sessionId = accepted.sessionId;
+						if (signal.aborted) cancel();
+					},
+				},
+			);
+			signal.throwIfAborted();
+			// ACP reports refusal and token limits as completed events too.
+			// Older providers may omit the stop reason entirely.
+			if (
+				(result.stopReason && !/^end_?turn$/i.test(result.stopReason)) ||
+				!result.content.trim()
+			)
+				throw new Error(failed);
+			return result.content.trim();
+		} finally {
+			signal.removeEventListener("abort", cancel);
+		}
+	};
 }

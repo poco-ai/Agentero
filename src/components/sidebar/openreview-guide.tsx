@@ -5,7 +5,7 @@ import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
 import type { OpenReviewForum } from "@/generated/bindings";
-import { runOpenReviewAgent } from "@/lib/paper/openreview-agent";
+import { prepareOpenReviewAgent } from "@/lib/paper/openreview-agent";
 import { openReviewAnalysis } from "@/lib/paper/openreview-analysis";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { loadSettings } from "@/lib/settings";
@@ -70,7 +70,8 @@ export function OpenReviewGuide({
 				title,
 				language === "auto" ? i18n.language : language,
 			);
-			const text = await runOpenReviewAgent("qa", prompt, signal);
+			const ask = await prepareOpenReviewAgent("qa", signal);
+			const text = await ask(prompt);
 			return { text, sources, clipped };
 		});
 	}

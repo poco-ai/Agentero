@@ -1,12 +1,16 @@
 import type { OpenReviewNote } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { loadSettings } from "@/lib/settings";
-import { langsFromSettings, runTranslate } from "@/lib/translate";
+import {
+	isCommercialTranslateProvider,
+	langsFromSettings,
+	runTranslate,
+} from "@/lib/translate";
 import {
 	splitTranslationChunks,
 	TRANSLATE_BATCH_CHARS,
 } from "@/lib/translate/chunks";
-import { runOpenReviewAgent } from "./openreview-agent";
+import { prepareOpenReviewAgent } from "./openreview-agent";
 
 // Keep scores, decisions and attribution exactly as published. Use the source
 // text as the key so repeated passages in a thread need only one translation.
@@ -30,6 +34,19 @@ export async function translateReviewPassages(
 ) {
 	const settings = loadSettings().translate;
 	const { sourceLang, targetLang } = langsFromSettings(settings, i18n.language);
+	const options = {
+		providerId: settings.provider,
+		providerConfig: isCommercialTranslateProvider(settings.provider)
+			? settings.providerConfigs[settings.provider]
+			: undefined,
+		customPrompt: settings.customPrompt,
+		customSystem: settings.customSystem,
+		customUser: settings.customUser,
+		agent:
+			settings.provider === "agent"
+				? { runOnce: await prepareOpenReviewAgent("translate", signal) }
+				: undefined,
+	};
 	const translated = new Map<string, string>();
 	for (const passage of passages) {
 		const parts: string[] = [];
@@ -38,13 +55,7 @@ export async function translateReviewPassages(
 			if (!text.trim()) continue;
 			const result = await runTranslate(
 				{ text, sourceLang, targetLang, context: { surface: "openreview" } },
-				{
-					providerId: settings.provider,
-					agent: {
-						runOnce: (prompt) =>
-							runOpenReviewAgent("translate", prompt, signal),
-					},
-				},
+				options,
 			);
 			signal.throwIfAborted();
 			parts.push(result);
