@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import { openReviewSourceHref } from "@/lib/paper/external-links";
+import { openReviewDiscussionHref } from "@/lib/paper/external-links";
 import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { openOrActivateSidebarTarget } from "@/lib/workspace/sidebar-tabs";
 
@@ -16,11 +16,8 @@ export function openReviewInSidebar(event: MouseEvent<HTMLAnchorElement>) {
 		!supportsSidebarBrowser()
 	)
 		return;
-	const href = event.currentTarget.href;
-	const forum = openReviewSourceHref(href);
-	if (!forum) return;
-	const note = new URL(href).searchParams.get("noteId");
-	const url = note ? `${forum}&noteId=${encodeURIComponent(note)}` : forum;
+	const url = openReviewDiscussionHref(event.currentTarget.href);
+	if (!url) return;
 	event.preventDefault();
 	void openOrActivateSidebarTarget({ kind: "browser", url });
 }

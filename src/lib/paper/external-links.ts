@@ -32,8 +32,7 @@ export function openreviewHref(
 	}
 }
 
-/** Recover the forum link from a paper's OpenReview landing page or PDF. */
-export function openReviewSourceHref(value?: string | null): string | null {
+function openReviewDestination(value?: string | null) {
 	const href = openreviewHref(value);
 	if (!href) return null;
 	const url = new URL(href);
@@ -52,7 +51,23 @@ export function openReviewSourceHref(value?: string | null): string | null {
 	) {
 		return null;
 	}
-	return `https://openreview.net/forum?id=${id}`;
+	const note = url.searchParams.get("noteId");
+	const forum = `https://openreview.net/forum?id=${id}`;
+	return {
+		forum,
+		discussion:
+			note && /^[a-zA-Z0-9_-]+$/.test(note) ? `${forum}&noteId=${note}` : forum,
+	};
+}
+
+/** Reviews are fetched for the whole paper, even for a per-note link. */
+export function openReviewSourceHref(value?: string | null): string | null {
+	return openReviewDestination(value)?.forum ?? null;
+}
+
+/** Both paper actions and citations should open the same individual post. */
+export function openReviewDiscussionHref(value?: string | null): string | null {
+	return openReviewDestination(value)?.discussion ?? null;
 }
 
 export type PaperLinkTargets = {
@@ -102,8 +117,8 @@ export function paperLinkTargets(
 		codeRepoUrl: codeRepo ? repoHref(codeRepo) : null,
 		openreviewUrl:
 			openreviewHref(meta?.openreview_url) ??
-			openReviewSourceHref(meta?.source_url) ??
-			openReviewSourceHref(meta?.html_url) ??
-			openReviewSourceHref(meta?.pdf_url),
+			openReviewDiscussionHref(meta?.source_url) ??
+			openReviewDiscussionHref(meta?.html_url) ??
+			openReviewDiscussionHref(meta?.pdf_url),
 	};
 }

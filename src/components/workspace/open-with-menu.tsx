@@ -27,7 +27,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import type { PaperMetadata } from "@/lib/paper";
 import {
-	openReviewSourceHref,
+	openReviewDiscussionHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { notifyError } from "@/lib/platform/notify";
@@ -176,11 +176,12 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 	};
 	// Same chips as Paper Info; HTML comes first because it is a version of the
 	// paper itself rather than an external service page.
+	const resolvedForum = openReviewDiscussionHref(htmlUrl);
 	pushLink(
 		"html",
 		"HTML",
 		<FileCode2 className="size-4 shrink-0 text-[#E34F26]" aria-hidden />,
-		targets.htmlUrl ?? (openReviewSourceHref(htmlUrl) ? null : htmlUrl),
+		targets.htmlUrl ?? (resolvedForum ? null : htmlUrl),
 	);
 	pushLink(
 		"arxiv",
@@ -229,12 +230,12 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		<SiHuggingface className="size-4 shrink-0 text-[#FF9D00]" aria-hidden />,
 		targets.huggingFaceUrl,
 	);
-	const openreviewUrl = targets.openreviewUrl ?? openReviewSourceHref(htmlUrl);
+	const openreviewUrl = targets.openreviewUrl ?? resolvedForum;
 	if (openreviewUrl) {
 		// Match PDF and attachment links to the same forum tab. Keep manually
 		// entered non-forum links and unsupported platforms in the system browser.
 		const forumUrl = supportsSidebarBrowser()
-			? openReviewSourceHref(openreviewUrl)
+			? openReviewDiscussionHref(openreviewUrl)
 			: null;
 		links.push({
 			id: "openreview",
