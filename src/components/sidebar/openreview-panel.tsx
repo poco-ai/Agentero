@@ -21,8 +21,10 @@ import {
 	type OpenReviewResult,
 } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
+import { openReviewPostHref } from "@/lib/paper/external-links";
 import {
 	openReviewThreads,
+	REVIEW_FIELDS,
 	shortOpenReviewScore,
 } from "@/lib/paper/openreview";
 import {
@@ -132,17 +134,7 @@ function NoteText({
 	const render = (value: string) => translations?.get(value) ?? value;
 	return (
 		<div className="flex select-text flex-col gap-2 text-xs leading-relaxed [overflow-wrap:anywhere]">
-			{(
-				[
-					"rating",
-					"confidence",
-					"decision",
-					"summary",
-					"strengths",
-					"weaknesses",
-					"questions",
-				] as const
-			).map((key) =>
+			{REVIEW_FIELDS.map((key) =>
 				note[key] ? (
 					<div key={key}>
 						<div className="font-medium text-muted-foreground">{t(key)}</div>
@@ -157,7 +149,7 @@ function NoteText({
 			{note.text && <p className="whitespace-pre-wrap">{render(note.text)}</p>}
 			<a
 				className="inline-flex w-fit items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
-				href={`${url}&noteId=${encodeURIComponent(note.id)}`}
+				href={openReviewPostHref(url, note.id)}
 				onClick={openReviewInSidebar}
 				target="_blank"
 				rel="noreferrer"

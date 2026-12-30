@@ -56,8 +56,15 @@ function openReviewDestination(value?: string | null) {
 	return {
 		forum,
 		discussion:
-			note && /^[a-zA-Z0-9_-]+$/.test(note) ? `${forum}&noteId=${note}` : forum,
+			note && /^[a-zA-Z0-9_-]+$/.test(note)
+				? openReviewPostHref(forum, note)
+				: forum,
 	};
+}
+
+/** Build post links from the canonical forum and the public note id only. */
+export function openReviewPostHref(forum: string, noteId: string): string {
+	return `${forum}&noteId=${encodeURIComponent(noteId)}`;
 }
 
 /** Reviews are fetched for the whole paper, even for a per-note link. */

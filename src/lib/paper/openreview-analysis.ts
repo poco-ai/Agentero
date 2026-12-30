@@ -1,21 +1,12 @@
 import type { OpenReviewForum } from "@/generated/bindings";
-import { openReviewThreads } from "./openreview";
-
-// Give each reviewer a chance to be heard before spending the remaining
-// budget on replies. Keep complete JSON records even for very long forums.
-const MAX_POSTS = 64;
-const MAX_CONTEXT_CHARS = 48_000;
+import { OPENREVIEW_CONTEXT_CHARS, openReviewContextNotes } from "./openreview";
 
 export function openReviewAnalysis(
 	forum: OpenReviewForum,
 	title: string | undefined,
 	language: string,
 ) {
-	const threads = openReviewThreads(forum.notes);
-	const notes = [
-		...threads.map(({ note }) => note),
-		...threads.flatMap(({ replies }) => replies),
-	].slice(0, MAX_POSTS);
+	const notes = openReviewContextNotes(forum.notes);
 	const sources = notes.map((note) => note.id);
 	const refs = new Map(sources.map((id, i) => [id, i + 1]));
 	let review = 0;
@@ -52,7 +43,7 @@ export function openReviewAnalysis(
 			},
 		).replaceAll("<", "\\u003c");
 		limit = Math.floor(limit / 2);
-	} while (context.length > MAX_CONTEXT_CHARS && limit > 0);
+	} while (context.length > OPENREVIEW_CONTEXT_CHARS && limit > 0);
 
 	const prompt = [
 		"Help a reader assess this paper from its public OpenReview discussion alone.",

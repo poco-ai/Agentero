@@ -10,6 +10,26 @@ const order: Record<OpenReviewKind, number> = {
 
 type ReviewThread = { note: OpenReviewNote; replies: OpenReviewNote[] };
 
+export const OPENREVIEW_CONTEXT_CHARS = 48_000;
+export const REVIEW_FIELDS = [
+	"rating",
+	"confidence",
+	"decision",
+	"summary",
+	"strengths",
+	"weaknesses",
+	"questions",
+] as const;
+
+/** Include each review before spending the remaining budget on replies. */
+export function openReviewContextNotes(notes: OpenReviewNote[]) {
+	const threads = openReviewThreads(notes);
+	return [
+		...threads.map(({ note }) => note),
+		...threads.flatMap(({ replies }) => replies),
+	].slice(0, 64);
+}
+
 /** Keep the original discussion order under each review. General responses
  * and replies with no visible parent stay separate from the reviewers. */
 export function openReviewThreads(notes: OpenReviewNote[]): ReviewThread[] {

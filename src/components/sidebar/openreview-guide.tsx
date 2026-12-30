@@ -5,6 +5,7 @@ import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
 import type { OpenReviewForum } from "@/generated/bindings";
+import { openReviewPostHref } from "@/lib/paper/external-links";
 import { prepareOpenReviewAgent } from "@/lib/paper/openreview-agent";
 import { openReviewAnalysis } from "@/lib/paper/openreview-analysis";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
@@ -21,7 +22,7 @@ function cite(guide: Guide, url: string, label: string) {
 	for (const match of guide.text.matchAll(/\[([1-9]\d?)\]/g)) {
 		const id = guide.sources[Number(match[1]) - 1];
 		if (!id) continue;
-		const href = `${url}&noteId=${encodeURIComponent(id)}`;
+		const href = openReviewPostHref(url, id);
 		content.push(
 			guide.text.slice(cursor, match.index),
 			<a
