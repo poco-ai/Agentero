@@ -308,7 +308,7 @@ function ComposerContextMeter({
 				side="top"
 				align="end"
 				sideOffset={8}
-				className="w-64 rounded-xl border border-(--hairline) bg-popover p-3 text-popover-foreground shadow-raised"
+				className="w-64 rounded-xl p-3"
 			>
 				<div className="space-y-2.5">
 					<p className="font-medium text-muted-foreground text-xs">

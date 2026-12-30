@@ -423,6 +423,7 @@
 		"loading": "Loading…",
 		"button": "Model",
 		"searchOrCustomPlaceholder": "Search or type a model id…",
+		"clearSearch": "Clear search",
 		"customGroup": "Custom",
 		"useCustom": "Use “{{id}}”",
 		"emptyNoneCustom": "No models yet. Type a model id above to use a third-party model.",

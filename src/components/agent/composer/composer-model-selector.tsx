@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Search, Star } from "lucide-react";
+import { Check, ChevronDown, Search, Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
@@ -134,9 +134,9 @@ export function ComposerModelSelector({
 						: t("models.addToFavorites")
 				}
 				className={cn(
-					"flex size-5 shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100",
+					"flex size-5 shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground! transition-opacity hover:text-foreground! focus-visible:opacity-100 [&_svg]:text-inherit!",
 					favorited
-						? "opacity-100"
+						? "opacity-100 text-amber-500!"
 						: "opacity-0 group-hover/model-row:opacity-100 group-focus/model-row:opacity-100 group-data-open/model-row:opacity-100",
 				)}
 				onClick={(e) => {
@@ -147,9 +147,7 @@ export function ComposerModelSelector({
 				onPointerDown={(e) => e.stopPropagation()}
 				onMouseDown={(e) => e.stopPropagation()}
 			>
-				<Star
-					className={cn("size-3", favorited && "fill-current text-amber-500")}
-				/>
+				<Star className={cn("size-3", favorited && "fill-current")} />
 			</button>
 		);
 	};
@@ -200,7 +198,7 @@ export function ComposerModelSelector({
 					) : null}
 				</div>
 				<div className="px-1 pb-1">
-					<div className="flex items-center gap-1.5 rounded-md border border-(--hairline) bg-background/60 px-2 py-1">
+					<div className="flex items-center gap-1.5 rounded-md border border-(--hairline) bg-background/60 px-2 py-1 transition-[border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-within:border-ring/60 focus-within:ring-2 focus-within:ring-ring/25">
 						<Search className="size-3 shrink-0 text-muted-foreground" />
 						<input
 							ref={searchRef}
@@ -211,10 +209,33 @@ export function ComposerModelSelector({
 							className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
 							onKeyDown={(e) => {
 								if (e.key === "Escape") return;
+								if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+									e.preventDefault();
+									e.stopPropagation();
+									const firstMatch = visibleGroups[0]?.items[0];
+									if (firstMatch) selectModel(firstMatch.id);
+									else if (canUseCustomModel) selectModel(customModelId);
+									return;
+								}
 								e.stopPropagation();
 							}}
 							onPointerMove={(e) => e.stopPropagation()}
 						/>
+						{modelQuery ? (
+							<button
+								type="button"
+								aria-label={t("models.clearSearch")}
+								title={t("models.clearSearch")}
+								onClick={() => {
+									setModelQuery("");
+									searchRef.current?.focus();
+								}}
+								onPointerDown={(e) => e.stopPropagation()}
+								className="apple-press flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+							>
+								<X className="size-3" aria-hidden />
+							</button>
+						) : null}
 					</div>
 				</div>
 				<div className="agentero-scroll max-h-[min(18rem,50dvh)] overflow-y-auto overflow-x-hidden">
@@ -222,7 +243,7 @@ export function ComposerModelSelector({
 						<div key={group.id}>
 							{groupIndex > 0 ? <DropdownMenuSeparator /> : null}
 							{visibleGroups.length > 1 || group.isFavorites ? (
-								<DropdownMenuLabel className="py-1 text-[11px]">
+								<DropdownMenuLabel className="py-1 text-caption">
 									{group.heading}
 								</DropdownMenuLabel>
 							) : null}
@@ -269,7 +290,7 @@ export function ComposerModelSelector({
 												alignOffset={-4}
 												className="min-w-36 p-1"
 											>
-												<DropdownMenuLabel className="py-1 text-[11px]">
+												<DropdownMenuLabel className="py-1 text-caption">
 													{t("composer.effort.label")}
 												</DropdownMenuLabel>
 												{effortOptions.map((effort) => {
@@ -314,7 +335,7 @@ export function ComposerModelSelector({
 					{canUseCustomModel ? (
 						<>
 							{visibleGroups.length > 0 ? <DropdownMenuSeparator /> : null}
-							<DropdownMenuLabel className="py-1 text-[11px]">
+							<DropdownMenuLabel className="py-1 text-caption">
 								{t("models.customGroup")}
 							</DropdownMenuLabel>
 							<DropdownMenuItem

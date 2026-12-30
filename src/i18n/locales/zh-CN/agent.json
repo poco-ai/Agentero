@@ -423,6 +423,7 @@
 		"loading": "加载中…",
 		"button": "模型",
 		"searchOrCustomPlaceholder": "搜索或输入模型 id…",
+		"clearSearch": "清除搜索",
 		"customGroup": "自定义",
 		"useCustom": "使用 “{{id}}”",
 		"emptyNoneCustom": "暂无模型。可在上方输入模型 id 以使用第三方模型。",
