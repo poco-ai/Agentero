@@ -102,9 +102,10 @@ export async function openSidebarCitation(
 				});
 				if (!canOpen()) return;
 				jump = citationNavigationTarget(resolved);
-				target =
-					(await sidebarPaperPdf(vault, resolved.paperPath)) ??
-					(target?.kind === "pdf" ? target : null);
+				const paper = resolved.paperPath
+					? await sidebarPaperPdf(vault, resolved.paperPath)
+					: null;
+				target = paper ?? (target?.kind === "pdf" ? target : null);
 			}
 		} else if (!target && /^papers\//.test(rel)) {
 			target = await sidebarPaperPdf(vault, rel);

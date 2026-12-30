@@ -409,6 +409,9 @@
 		"algorithmNotFound": "找不到算法：{{source}}",
 		"formulaNotFound": "找不到公式：{{source}}",
 		"pageNotFound": "找不到页码：{{source}}",
+		"invalidPage": "页码必须是从 1 开始的整数：{{source}}",
+		"pageOutOfRange": "这份 PDF 共 {{pageCount}} 页，无法跳到第 {{page}} 页。",
+		"pdfNotFound": "找不到 PDF 文件：{{name}}",
 		"regionNotFound": "找不到区域：{{source}}",
 		"attachmentPageOnly": "附件 PDF 只支持 #page= 链接：{{source}}"
 	},

@@ -409,6 +409,9 @@
 		"algorithmNotFound": "Algorithm not found: {{source}}",
 		"formulaNotFound": "Formula not found: {{source}}",
 		"pageNotFound": "Page not found: {{source}}",
+		"invalidPage": "Use a whole page number starting at 1: {{source}}",
+		"pageOutOfRange": "Cannot go to page {{page}}. The last page of this PDF is {{pageCount}}.",
+		"pdfNotFound": "PDF not found: {{name}}",
 		"regionNotFound": "Region not found: {{source}}",
 		"attachmentPageOnly": "Attachment PDFs only support #page= links: {{source}}"
 	},

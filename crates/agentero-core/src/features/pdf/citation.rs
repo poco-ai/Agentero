@@ -7,6 +7,7 @@
 //!   `papers/<id>/<id>.pdf#region=figure-1`
 //!   `papers/<id>/<id>.pdf#page=3`
 //!   `papers/<id>/attachments/<file>.pdf#page=3` (attachments support only `page`)
+//!   `notes/<file>.pdf#page=3` (standalone PDFs support only `page`)
 //!
 //! The resolver maps those fragments to a page index and normalized bbox so the
 //! PDF viewer can jump directly to the cited location.
@@ -17,13 +18,13 @@ use crate::features::pdf::layout_index::{
 };
 use crate::fs::sanitize_vault_rel;
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CitationTarget {
-    /// Vault-relative paper folder path (`papers/<id>`).
-    pub paper_path: String,
+    /// Vault-relative paper folder path, or None for a standalone PDF.
+    pub paper_path: Option<String>,
     /// Vault-relative path from the citation link.
     pub path: String,
     /// Raw fragment (e.g. `figure=1`).
@@ -71,18 +72,12 @@ pub fn resolve_citation(vault: &Path, source: &str) -> Result<CitationTarget, Ap
             "citation has no fragment to resolve",
         ));
     }
-    let paper_dir = resolve_paper_dir(vault, &path)?;
-    let paper_rel = vault_relative(vault, &paper_dir)?;
-
+    let requested = vault.join(sanitize_vault_rel(&path).map_err(AppError::message)?);
     let decoded = urlencoding::decode(&fragment).map_err(|_| {
         AppError::domain("citation_malformed_fragment", "invalid fragment encoding")
     })?;
-    let pdf = if path.to_ascii_lowercase().ends_with(".pdf") {
-        Some(vault.join(sanitize_vault_rel(&path).map_err(AppError::message)?))
-    } else {
-        None
-    };
-    let existing_pdf = |requested: &Path| {
+    let pdf = path.to_ascii_lowercase().ends_with(".pdf");
+    let existing_pdf = || {
         if requested.is_file() {
             Ok(())
         } else {
@@ -92,10 +87,26 @@ pub fn resolve_citation(vault: &Path, source: &str) -> Result<CitationTarget, Ap
             ))
         }
     };
-    let target = if let Some(attachment) = pdf.as_deref().filter(|p| in_attachments(&paper_dir, p))
-    {
+    let Some(paper_dir) = requested
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(vault))
+        .find(|dir| is_paper_folder(dir))
+    else {
+        // Page numbers identify the file directly. Layout anchors still need a paper.
+        if let Some(page) = decoded.strip_prefix("page=").filter(|_| pdf) {
+            existing_pdf()?;
+            return Ok(resolve_page(page)?.into_target(None, path, fragment));
+        }
+        return Err(AppError::domain(
+            "citation_paper_not_found",
+            format!("cannot locate paper folder for `{path}`"),
+        ));
+    };
+    let paper_rel = vault_relative(vault, paper_dir)?;
+    let target = if pdf && in_attachments(paper_dir, &requested) {
         // The layout index covers only the main PDF; an appendix supports pages.
-        existing_pdf(attachment)?;
+        existing_pdf()?;
         let page = decoded.strip_prefix("page=").ok_or_else(|| {
             AppError::domain(
                 "citation_attachment_page_only",
@@ -103,10 +114,10 @@ pub fn resolve_citation(vault: &Path, source: &str) -> Result<CitationTarget, Ap
             )
         })?;
         resolve_page(page)?
-    } else if let Some(requested_pdf) = pdf.as_ref().filter(|_| !decoded.contains('=')) {
-        existing_pdf(requested_pdf)?;
-        if crate::features::paper::capabilities::find_local_pdf(&paper_dir).as_ref()
-            != Some(requested_pdf)
+    } else if pdf && !decoded.contains('=') {
+        existing_pdf()?;
+        if crate::features::paper::capabilities::find_local_pdf(paper_dir).as_ref()
+            != Some(&requested)
         {
             return Err(AppError::domain(
                 "citation_layout_missing",
@@ -136,15 +147,7 @@ pub fn resolve_citation(vault: &Path, source: &str) -> Result<CitationTarget, Ap
         }?
     };
 
-    Ok(CitationTarget {
-        paper_path: paper_rel,
-        path,
-        fragment,
-        page_index: target.page_index,
-        bbox: target.bbox,
-        title: target.title,
-        region_id: target.region_id,
-    })
+    Ok(target.into_target(Some(paper_rel), path, fragment))
 }
 
 #[derive(Debug)]
@@ -155,23 +158,23 @@ struct ResolvedFragment {
     region_id: String,
 }
 
-fn resolve_paper_dir(vault: &Path, path: &str) -> Result<PathBuf, AppError> {
-    let rel = sanitize_vault_rel(path).map_err(AppError::message)?;
-    let abs = vault.join(&rel);
-    let mut current = abs.as_path();
-    while let Some(parent) = current.parent() {
-        if !parent.starts_with(vault) {
-            break;
+impl ResolvedFragment {
+    fn into_target(
+        self,
+        paper_path: Option<String>,
+        path: String,
+        fragment: String,
+    ) -> CitationTarget {
+        CitationTarget {
+            paper_path,
+            path,
+            fragment,
+            page_index: self.page_index,
+            bbox: self.bbox,
+            title: self.title,
+            region_id: self.region_id,
         }
-        if is_paper_folder(parent) {
-            return Ok(parent.to_path_buf());
-        }
-        current = parent;
     }
-    Err(AppError::domain(
-        "citation_paper_not_found",
-        format!("cannot locate paper folder for `{path}`"),
-    ))
 }
 
 /// `pdf` lies under `{paper}/attachments/` (an appendix or supplement).
@@ -804,6 +807,7 @@ impl From<&LayoutIndexItem> for ResolvedFragment {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::PathBuf;
     use tempfile::tempdir;
 
     fn make_paper(vault: &Path, paper: &str) -> PathBuf {

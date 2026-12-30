@@ -207,7 +207,7 @@ export type AgentResultPayload = {
 };
 
 export type CitationTarget = {
-	paperPath: string;
+	paperPath: string | null;
 	path: string;
 	fragment: string;
 	pageIndex: number;

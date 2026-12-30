@@ -31,6 +31,7 @@ import {
 	beginPdfNavigation,
 	cancelPdfNavigation,
 	completePdfNavigation,
+	isCurrentPdfNavigation,
 	type PdfNavigationIntent,
 } from "@/lib/pdf/pending-pdf-page";
 import { callCommandResult } from "@/lib/platform/ipc";
@@ -38,6 +39,7 @@ import { notifyError } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath, vaultPathExists, vaultRelativePath } from "@/lib/vault";
+import { isPdfPath } from "@/lib/vault/path-kinds";
 import {
 	getVaultPath,
 	vaultLoadGeneration,
@@ -230,6 +232,13 @@ export function citationNavigationTarget(target: CitationTarget) {
 	};
 }
 
+/** Match the Host's positive, one-based u32 page number. */
+function citationPage(fragment: string): number | null {
+	const match = /^page=(\+?\d+)$/.exec(fragment);
+	const page = match ? Number(match[1]) : 0;
+	return page >= 1 && page <= 0xffffffff ? page : null;
+}
+
 /** Short category toast for a failed citation resolve (e.g. figure / section). */
 export function citationResolveFailedMessage(source: string): string {
 	const hash = source.indexOf("#");
@@ -247,7 +256,9 @@ export function citationResolveFailedMessage(source: string): string {
 		case "formula":
 			return i18n.t("agent:citation.formulaNotFound", { source });
 		case "page":
-			return i18n.t("agent:citation.pageNotFound", { source });
+			return citationPage(frag)
+				? i18n.t("agent:citation.pageNotFound", { source })
+				: i18n.t("agent:citation.invalidPage", { source });
 		case "region":
 			return i18n.t("agent:citation.regionNotFound", { source });
 		default:
@@ -255,24 +266,16 @@ export function citationResolveFailedMessage(source: string): string {
 	}
 }
 
-/** A PDF under `{paper}/attachments/` (an appendix or supplement). */
-function isAttachmentPdf(full: string, paperAbs: string): boolean {
-	return /\.pdf$/i.test(full) && isUnderPaperAttachments(full, paperAbs);
-}
-
 /**
- * Open an attachment PDF itself at `#page=N`.
- *
- * The Host layout index covers only the main PDF, so other fragments are
- * rejected with the same grammar as Host `resolve_citation`. A missing file or
- * an out-of-range page fails before any tab opens, never falling back to the
- * main PDF.
+ * Standalone and attachment PDFs navigate by file. Check the page before
+ * switching tabs, then let the viewer apply the jump when its layout is ready.
  */
-async function openAttachmentCitation(
+async function openPdfPageCitation(
 	vaultPath: string,
 	full: string,
 	citation: string,
 	fragment: string,
+	inferredPaper: string | null,
 ): Promise<void> {
 	if (!fragment.startsWith("page=")) {
 		notifyError(
@@ -280,9 +283,8 @@ async function openAttachmentCitation(
 		);
 		return;
 	}
-	const value = fragment.slice("page=".length);
-	const page = /^\+?\d+$/.test(value) ? Number(value) : 0;
-	if (page < 1) {
+	const page = citationPage(fragment);
+	if (!page) {
 		notifyError(citationResolveFailedMessage(citation));
 		return;
 	}
@@ -294,11 +296,27 @@ async function openAttachmentCitation(
 		i18n.t("app:errors.pdfReadFailed", { name: basenameOf(full) });
 	// Reserve now: a later click on the same PDF must win over this read.
 	let intent = beginPdfNavigation(canonicalTabId(full) ?? normalizePath(full));
-	const fail = (message: string) => {
+	const canOpen = () => {
+		if (!isCurrentPdfNavigation(intent)) return false;
+		if (sameVault()) return true;
 		cancelPdfNavigation(intent);
-		if (sameVault()) notifyError(message);
+		return false;
 	};
+	const fail = (message: string) => {
+		if (!canOpen()) return;
+		cancelPdfNavigation(intent);
+		notifyError(message);
+	};
+	// With an empty paper index, a loose PDF under papers/ also looks like
+	// a main paper. Verify that guess before opening its parent directory.
+	if (inferredPaper) {
+		const found = await detectPaperDirectory(inferredPaper);
+		if (!canOpen()) return;
+		if (found)
+			return openPaperCitation(vaultPath, inferredPaper, citation, intent);
+	}
 	const bytes = await localFileToArrayBuffer(full);
+	if (!canOpen()) return;
 	if (!bytes) return fail(readFailed());
 	let pageCount: number;
 	try {
@@ -307,14 +325,13 @@ async function openAttachmentCitation(
 		);
 		pageCount = await pdfPageCountFromBytes(bytes);
 	} catch (e) {
-		console.warn("count attachment pages failed", e);
+		console.warn("count PDF pages failed", e);
 		return fail(readFailed());
 	}
-	if (page > pageCount) return fail(citationResolveFailedMessage(citation));
-	if (!sameVault()) {
-		cancelPdfNavigation(intent);
-		return;
+	if (page > pageCount) {
+		return fail(i18n.t("agent:citation.pageOutOfRange", { page, pageCount }));
 	}
+	if (!canOpen()) return;
 	openPath(full);
 	const opened = canonicalTabId(full);
 	if (opened) intent = adoptPdfNavigationKey(intent, opened);
@@ -433,13 +450,13 @@ export function openCitation(source: string): void {
 	if (tryOpenWritingSource(path, fragment)) return;
 	if (!fragment) {
 		// Prefer opening the paper unit for PDF paths; plain notes still use graph open.
-		if (/\.pdf$/i.test(path)) {
+		if (isPdfPath(path)) {
 			const vaultPath = getVaultPath();
 			if (vaultPath) {
 				const full = joinVaultPath(vaultPath, path);
 				const paperAbs =
 					paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
-				if (paperAbs && isAttachmentPdf(full, paperAbs)) {
+				if (isUnderPaperAttachments(full, paperAbs)) {
 					openPath(full);
 					return;
 				}
@@ -460,43 +477,57 @@ export function openCitation(source: string): void {
 	}
 
 	const full = joinVaultPath(vaultPath, path);
-	const paperAbs =
-		paperDirFromPath(full, vaultStore.getState().paperFolders) ?? null;
-
-	if (!paperAbs) {
-		// Reserve before detection as well: A/B clicks can resolve out of order.
-		let intent = beginPdfNavigation(normalizePath(full));
-		void (async () => {
-			if (await detectPaperDirectory(full)) {
-				openPaper(full);
-				const opened = canonicalTabId(full);
-				if (opened) intent = adoptPdfNavigationKey(intent, opened);
-				void resolvePdfCitation(vaultPath, citation)
-					.then((target) => scheduleCitationJump(full, target, intent))
-					.catch((e) => {
-						cancelPdfNavigation(intent);
-						notifyError(citationResolveFailedMessage(citation));
-						console.warn("resolve citation failed", e);
-					});
-				return;
-			}
-			cancelPdfNavigation(intent);
-			notifyError(citationResolveFailedMessage(citation));
-		})();
-		return;
+	const { paperFolders } = vaultStore.getState();
+	const paperAbs = paperDirFromPath(full, paperFolders);
+	if (isPdfPath(full)) {
+		const attachment = isUnderPaperAttachments(full, paperAbs);
+		if (
+			attachment ||
+			(fragment.startsWith("page=") && (!paperAbs || !paperFolders.length))
+		) {
+			void openPdfPageCitation(
+				vaultPath,
+				full,
+				citation,
+				fragment,
+				attachment ? null : paperAbs,
+			);
+			return;
+		}
 	}
 
-	if (isAttachmentPdf(full, paperAbs)) {
-		void openAttachmentCitation(vaultPath, full, citation, fragment);
+	if (paperAbs) {
+		openPaperCitation(vaultPath, paperAbs, citation);
 		return;
 	}
+	// Reserve before detection as well: A/B clicks can resolve out of order.
+	const intent = beginPdfNavigation(normalizePath(full));
+	void detectPaperDirectory(full).then((found) => {
+		if (!isCurrentPdfNavigation(intent)) return;
+		if (found) {
+			openPaperCitation(vaultPath, full, citation, intent);
+			return;
+		}
+		cancelPdfNavigation(intent);
+		notifyError(citationResolveFailedMessage(citation));
+	});
+}
 
+function openPaperCitation(
+	vaultPath: string,
+	paperAbs: string,
+	citation: string,
+	reserved?: PdfNavigationIntent,
+): void {
 	openPaper(paperAbs);
 	const opened = canonicalTabId(paperAbs) ?? normalizePath(paperAbs);
-	const intent = beginPdfNavigation(opened);
+	const intent = reserved
+		? adoptPdfNavigationKey(reserved, opened)
+		: beginPdfNavigation(opened);
 	void resolvePdfCitation(vaultPath, citation)
 		.then((target) => scheduleCitationJump(paperAbs, target, intent))
 		.catch((e) => {
+			if (!isCurrentPdfNavigation(intent)) return;
 			cancelPdfNavigation(intent);
 			notifyError(citationResolveFailedMessage(citation));
 			console.warn("resolve citation failed", e);
