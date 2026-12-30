@@ -81,6 +81,13 @@ fn web_url(raw: &str) -> Option<Url> {
     .then_some(url)
 }
 
+// Wry also asks about documents created by iframes. Turnstile needs both
+// blank and inline frames. Keep addresses, popups and saved URLs on web_url.
+#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn allows_page_navigation(raw: &str) -> bool {
+    matches!(raw, "about:blank" | "about:srcdoc") || web_url(raw).is_some()
+}
+
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn validate_bounds(rect: SidebarBrowserBounds) -> Result<ValidatedBounds, String> {
     let values = [rect.x, rect.y, rect.width, rect.height];
@@ -898,7 +905,7 @@ mod native {
                     let _ = request.reply.send(Ok(Some(result)));
                 }
             })
-            .with_navigation_handler(|target| web_url(&target).is_some())
+            .with_navigation_handler(|target| allows_page_navigation(&target))
             .with_new_window_req_handler(move |target, _| {
                 if let Some(url) = web_url(&target) {
                     let window_label = window_label.clone();
