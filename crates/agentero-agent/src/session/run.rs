@@ -1177,7 +1177,7 @@ impl RunOnceContext {
         // can be cancelled before the first prompt ever reaches the agent.
         if self.app.background {
             if let Some(pool) = &self.warm_pool {
-                pool.hide_workflow(&self.agent_id, &session.acp_session_id.to_string());
+                pool.hide_workflow(&self.command_scope, &session.acp_session_id.to_string());
             }
         }
         let Some(config_options) = preferences

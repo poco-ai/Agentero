@@ -65,18 +65,18 @@ pub async fn list_acp_sessions(
     cursor: Option<String>,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
 ) -> Result<AcpListSessionsResult, AppError> {
-    list_visible_sessions(queries, desc, cwd, cursor, remote, HashSet::new()).await
+    list_visible_sessions(queries, desc, cwd, cursor, remote, |_| false).await
 }
 
-// Seed de-duplication with the hidden ids. A page of background translations
-// must not consume the visible-session limit and crowd out earlier chats.
+// A page of background translations must not consume the visible-session
+// limit and crowd out earlier chats.
 pub(crate) async fn list_visible_sessions(
     queries: &Arc<AgentQueryPool>,
     desc: &AgentDescriptor,
     cwd: PathBuf,
     cursor: Option<String>,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
-    mut seen: HashSet<String>,
+    hidden: impl Fn(&str) -> bool,
 ) -> Result<AcpListSessionsResult, AppError> {
     let conn = queries.acquire(desc, cwd.clone(), remote).await?;
     if !conn.caps.list {
@@ -89,6 +89,7 @@ pub(crate) async fn list_visible_sessions(
 
     let started = std::time::Instant::now();
     let mut sessions: Vec<AcpSessionInfo> = Vec::new();
+    let mut seen = HashSet::new();
     let mut cursor = cursor;
     let mut pages = 0usize;
 
@@ -108,7 +109,7 @@ pub(crate) async fn list_visible_sessions(
 
         for s in resp.sessions {
             let session_id = s.session_id.to_string();
-            if !seen.insert(session_id.clone()) {
+            if hidden(&session_id) || !seen.insert(session_id.clone()) {
                 continue;
             }
             // Some ACP agents (e.g. codex-acp) return sessions whose cwd is a

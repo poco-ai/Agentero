@@ -376,8 +376,8 @@ impl AgentWarmPool {
         self.visibility.forget_unprompted(session_id);
     }
 
-    pub(crate) fn hide_workflow(&self, agent_id: &str, session_id: &str) {
-        self.visibility.hide_workflow(agent_id, session_id);
+    pub(crate) fn hide_workflow(&self, scope: &CommandScopeKey, session_id: &str) {
+        self.visibility.hide_workflow(scope, session_id);
     }
 
     /// Hide `session_id` from later `session/list` results.
@@ -385,8 +385,8 @@ impl AgentWarmPool {
         self.visibility.dismiss_session(session_id);
     }
 
-    pub(crate) fn hidden_session_ids(&self, agent_id: &str) -> HashSet<String> {
-        self.visibility.hidden_session_ids(agent_id)
+    pub(crate) fn hidden_sessions(&self, scope: &CommandScopeKey) -> impl Fn(&str) -> bool + '_ {
+        self.visibility.hidden_sessions(scope)
     }
 
     /// Stop an idle warm slot bound to a session the user just deleted.

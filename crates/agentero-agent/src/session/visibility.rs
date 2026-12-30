@@ -14,6 +14,8 @@
 //! `track/forget/dismiss` surface; the visibility rules live here, not in
 //! the pool.
 
+use crate::session::pool::CommandScopeKey;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -121,48 +123,63 @@ impl PersistedSessionIds {
     }
 }
 
+// The same opaque ACP id can belong to a real chat in a different vault
+// or on a different host. Do not put vault paths or host names in the log.
+fn workflow_key(scope: &CommandScopeKey) -> String {
+    let mut hash = Sha256::new();
+    for field in [
+        scope.agent_id.as_bytes(),
+        scope.cwd.as_os_str().as_encoded_bytes(),
+        scope.remote_tag.as_deref().unwrap_or_default().as_bytes(),
+    ] {
+        hash.update((field.len() as u64).to_le_bytes());
+        hash.update(field);
+    }
+    format!("scope:{}", hex::encode(hash.finalize()))
+}
+
 // A translation may start many sessions. Evicting an id would turn an old
-// workflow into a visible conversation. Append only the agent and opaque id,
+// workflow into a visible conversation. Append only a scope key and opaque id,
 // without rewriting the full history or sharing an id across providers.
 struct WorkflowSessions {
-    by_agent: Mutex<HashMap<String, HashSet<String>>>,
+    by_scope: Mutex<HashMap<String, HashSet<String>>>,
     path: PathBuf,
 }
 
 impl WorkflowSessions {
     fn open(path: PathBuf) -> Self {
-        let mut by_agent: HashMap<String, HashSet<String>> = HashMap::new();
+        let mut by_scope: HashMap<String, HashSet<String>> = HashMap::new();
         if let Ok(file) = std::fs::File::open(&path) {
             for line in BufReader::new(file).lines().map_while(Result::ok) {
-                if let Ok((agent, id)) = serde_json::from_str::<(String, String)>(&line) {
-                    by_agent.entry(agent).or_default().insert(id);
+                if let Ok((scope, id)) = serde_json::from_str::<(String, String)>(&line) {
+                    by_scope.entry(scope).or_default().insert(id);
                 }
             }
         }
         Self {
-            by_agent: Mutex::new(by_agent),
+            by_scope: Mutex::new(by_scope),
             path,
         }
     }
 
-    fn track(&self, agent_id: &str, session_id: &str) {
-        let Ok(mut ids) = self.by_agent.lock() else {
+    fn track(&self, scope: &str, session_id: &str) {
+        let Ok(mut ids) = self.by_scope.lock() else {
             return;
         };
         if session_id.trim().is_empty()
             || !ids
-                .entry(agent_id.to_owned())
+                .entry(scope.to_owned())
                 .or_default()
                 .insert(session_id.to_owned())
         {
             return;
         }
-        if let Err(error) = self.append(agent_id, session_id) {
+        if let Err(error) = self.append(scope, session_id) {
             log::warn!(target: "agentero::agent", "could not persist workflow session visibility: {error}");
         }
     }
 
-    fn append(&self, agent_id: &str, session_id: &str) -> std::io::Result<()> {
+    fn append(&self, scope: &str, session_id: &str) -> std::io::Result<()> {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -170,7 +187,7 @@ impl WorkflowSessions {
             .append(true)
             .create(true)
             .open(&self.path)?;
-        let mut line = serde_json::to_vec(&(agent_id, session_id))?;
+        let mut line = serde_json::to_vec(&(scope, session_id))?;
         line.push(b'\n');
         file.write_all(&line)
     }
@@ -205,8 +222,8 @@ impl SessionVisibility {
         self.unprompted.forget(session_id);
     }
 
-    pub(crate) fn hide_workflow(&self, agent_id: &str, session_id: &str) {
-        self.workflows.track(agent_id, session_id);
+    pub(crate) fn hide_workflow(&self, scope: &CommandScopeKey, session_id: &str) {
+        self.workflows.track(&workflow_key(scope), session_id);
     }
 
     /// Hide `session_id` from later `session/list` results.
@@ -214,15 +231,24 @@ impl SessionVisibility {
         self.dismissed.track(session_id);
     }
 
-    pub(crate) fn hidden_session_ids(&self, agent_id: &str) -> HashSet<String> {
+    /// Snapshot the two capped sets. Check workflow ids as pages arrive
+    /// instead of cloning the agent's entire workflow history on every list.
+    pub(crate) fn hidden_sessions(&self, scope: &CommandScopeKey) -> impl Fn(&str) -> bool + '_ {
         let mut hidden = self.unprompted.snapshot();
         hidden.extend(self.dismissed.snapshot());
-        if let Ok(workflows) = self.workflows.by_agent.lock() {
-            if let Some(ids) = workflows.get(agent_id) {
-                hidden.extend(ids.iter().cloned());
-            }
+        let key = workflow_key(scope);
+        // Earlier builds keyed local workflow sessions by agent alone.
+        let legacy = scope.remote_tag.is_none().then(|| scope.agent_id.clone());
+        move |id| {
+            hidden.contains(id)
+                || self.workflows.by_scope.lock().is_ok_and(|workflows| {
+                    workflows.get(&key).is_some_and(|set| set.contains(id))
+                        || legacy
+                            .as_ref()
+                            .and_then(|k| workflows.get(k))
+                            .is_some_and(|set| set.contains(id))
+                })
         }
-        hidden
     }
 
     /// Whether the user removed this session. The pool stops a live slot

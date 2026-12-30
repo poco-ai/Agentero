@@ -19,6 +19,7 @@ use crate::runtime::gates::{
     AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionGate,
 };
 use crate::session::history::list_visible_sessions;
+use crate::session::pool::command_scope_key;
 use crate::{
     delete_acp_session, fork_acp_session, load_acp_session, new_ids, probe_agent, run_once,
     warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController,
@@ -335,22 +336,23 @@ pub async fn list_sessions(
             return Err(error);
         }
     };
+    let scope = command_scope_key(&desc.id, &cwd, remote_target.as_ref());
     match list_visible_sessions(
         queries,
         &desc,
         cwd,
         cursor,
         remote_target.as_ref(),
-        pool.hidden_session_ids(&desc.id),
+        pool.hidden_sessions(&scope),
     )
     .await
     {
         Ok(mut result) => {
             // A workflow could start while the provider is paging.
-            let hidden = pool.hidden_session_ids(&desc.id);
+            let hidden = pool.hidden_sessions(&scope);
             result
                 .sessions
-                .retain(|session| !hidden.contains(&session.session_id));
+                .retain(|session| !hidden(&session.session_id));
             warm_gate.clear(&desc.id);
             op.finish_ok_extra(format!(
                 "agent_id={} supported={} sessions={} truncated={}",
