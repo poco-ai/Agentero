@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MessageResponse } from "@/components/agent/rendering/message-response";
 import { commands } from "@/generated/bindings";
 import { isDictionaryLookup } from "@/lib/translate/dictionary";
 import { glossaryConstraint } from "@/lib/translate/glossary";
@@ -66,6 +69,30 @@ describe("bundled dictionary", () => {
 		expect(renderDictionaryEntries(first, "zh-CN")).toContain(
 			"https://github.com/skywind3000/ECDICT",
 		);
+	});
+	it.each([
+		["photonics", "[复]n.[用作单][物]光子学"],
+		["laser", "n. 激光\n[计] 激光器"],
+	])("renders bracketed labels in %s as text", (word, translation) => {
+		const markdown = renderDictionaryEntries(
+			[
+				{
+					word,
+					translation,
+					phonetic: "",
+					definition: "",
+					source: "ecdict",
+					sourceUrl: "",
+				},
+			],
+			"zh-CN",
+		);
+		const html = renderToStaticMarkup(
+			createElement(MessageResponse, null, markdown),
+		);
+		expect(html).toContain(translation.split("\n").at(-1));
+		expect(html).not.toContain("katex");
+		expect(html).toContain('href="https://github.com/skywind3000/ECDICT"');
 	});
 	it("falls back after a failed local lookup and does not cache transient errors", async () => {
 		vi.mocked(commands.dictionaryLookup).mockRejectedValueOnce(
