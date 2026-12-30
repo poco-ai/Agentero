@@ -8285,6 +8285,8 @@ export type SidebarBrowserState = {
 	loading: boolean,
 	canGoBack: boolean,
 	canGoForward: boolean,
+	focused: boolean,
+	clipped: boolean,
 };
 
 export type SidebarFilesTreeLayout = SidebarFilesTreeLayout_Serialize | SidebarFilesTreeLayout_Deserialize;

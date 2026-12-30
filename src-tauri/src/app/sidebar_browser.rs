@@ -59,6 +59,8 @@ pub struct SidebarBrowserState {
     loading: bool,
     can_go_back: bool,
     can_go_forward: bool,
+    focused: bool,
+    clipped: bool,
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -132,6 +134,8 @@ fn normalize_snapshot(
         loading,
         can_go_back,
         can_go_forward,
+        focused: false,
+        clipped: false,
     }
 }
 
@@ -188,6 +192,8 @@ impl<V: BrowserSurface> ViewEntry<V> {
                 loading: false,
                 can_go_back: false,
                 can_go_forward: false,
+                focused: false,
+                clipped: false,
             },
         }
     }
@@ -756,13 +762,16 @@ mod native {
                     (status.title.clone(), status.loading)
                 }
             };
-            normalize_snapshot(
+            let mut state = normalize_snapshot(
                 self.webview.url().ok(),
                 &title,
                 loading,
                 self.webview.can_go_back().unwrap_or(false),
                 self.webview.can_go_forward().unwrap_or(false),
-            )
+            );
+            state.focused = platform::is_view_focused(&self.webview);
+            state.clipped = self.clipped.get();
+            state
         }
     }
 
