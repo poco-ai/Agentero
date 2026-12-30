@@ -803,7 +803,7 @@
 		"openreview": "OpenReview",
 		"reviews": {
 			"show": "View reviews",
-			"back": "Back to info",
+			"back": "Back",
 			"forum": "View discussion on OpenReview",
 			"refresh": "Refresh reviews",
 			"source": "View original",
