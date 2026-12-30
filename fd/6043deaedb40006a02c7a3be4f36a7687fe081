@@ -1,0 +1,33 @@
+src/i18n/locales/zh-CN/agent.json
+  s_a00e027cf7d10d::t_b497366657d08e 241
+src/components/agent/composer/composer-quick-bar.tsx
+  s_a00e027cf7d10d::t_30c01ec17e542b 41-45,177,312,316,321-322,324-342
+src/components/agent/composer/composer-customize-dialog.tsx
+  s_a00e027cf7d10d::t_fdda057d1e093c 1402
+  s_a00e027cf7d10d::t_413b6ebe80c97e 764-765,1605-1606,1610-1614
+src/i18n/locales/en/agent.json
+  s_a00e027cf7d10d::t_459d0c52c1a121 241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "fd6043deaedb40006a02c7a3be4f36a7687fe081",
+  "prompts": {},
+  "sessions": {
+    "s_a00e027cf7d10d": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "6d5ddce4-9f95-4e42-8968-07b463da9abb",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_30c01ec17e542b": 2,
+    "t_413b6ebe80c97e": 2,
+    "t_459d0c52c1a121": 5,
+    "t_b497366657d08e": 5,
+    "t_fdda057d1e093c": 5
+  }
+}
