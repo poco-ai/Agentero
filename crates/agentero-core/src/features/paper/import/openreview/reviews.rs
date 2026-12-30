@@ -70,6 +70,39 @@ fn field(note: &Value, keys: &[&str]) -> Option<String> {
     })
 }
 
+// Venues may publish multiple sections on the same note. Apply the field
+// visibility check to each section independently, preserving display order.
+fn prose(note: &Value, keys: &[&str]) -> Option<String> {
+    let mut parts = Vec::new();
+    for key in keys {
+        if let Some(text) = field(note, &[key]) {
+            if !parts.contains(&text) {
+                parts.push(text);
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+fn venue_label(paper: &Value) -> Option<String> {
+    let venue = field(paper, &["venue"]);
+    let year =
+        field(paper, &["year"]).filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()));
+    match (venue, year) {
+        // A venue label may already include the conference year, which
+        // can differ from the submission year. Keep that label verbatim.
+        (Some(label), Some(year))
+            if !label
+                .as_bytes()
+                .windows(4)
+                .any(|part| part.iter().all(u8::is_ascii_digit)) =>
+        {
+            Some(format!("{label} {year}"))
+        }
+        (label, year) => label.or(year),
+    }
+}
+
 fn kind(note: &Value) -> Option<OpenReviewKind> {
     use OpenReviewKind::*;
     let invitations = note["invitations"]
@@ -131,21 +164,24 @@ fn review_note(note: &Value, forum: &str) -> Option<OpenReviewNote> {
         } else {
             None
         },
-        summary: get(&["summary", "paper_summary", "summary_of_the_paper"]),
+        summary: prose(note, &["summary", "paper_summary", "summary_of_the_paper"]),
         strengths: get(&["strengths"]),
         weaknesses: get(&["weaknesses"]),
-        questions: get(&["questions", "questions_for_authors"]),
-        text: get(&[
-            "review",
-            "main_review",
-            "strengths_and_weaknesses",
-            "metareview",
-            "meta_review",
-            "comment",
-            "rebuttal",
-            "response",
-            "author_response",
-        ]),
+        questions: prose(note, &["questions", "questions_for_authors"]),
+        text: prose(
+            note,
+            &[
+                "review",
+                "main_review",
+                "strengths_and_weaknesses",
+                "metareview",
+                "meta_review",
+                "comment",
+                "rebuttal",
+                "response",
+                "author_response",
+            ],
+        ),
         kind,
     };
     // Some venues expose the note but restrict all of its review fields.
@@ -195,7 +231,7 @@ fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
             .filter(|p| ids.contains(p) && p != &note.id);
     }
     Ok(OpenReviewForum {
-        venue: field(paper, &["venue"]),
+        venue: venue_label(paper),
         notes,
     })
 }
