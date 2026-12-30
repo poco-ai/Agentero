@@ -389,6 +389,10 @@ pub fn run() {
         crate::features::system::settings::commands::install_web_verification_hook(
             app.handle().clone(),
         );
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        agentero_core::features::paper::import::openreview::reviews::install_browser_verification_provider(
+            sidebar_browser::openreview_verification,
+        );
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         crate::features::paper::import::refresh_parser_config(&settings_store);
         let _ = agents.set_proxy(

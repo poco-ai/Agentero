@@ -4,6 +4,8 @@ use crypto_box::{
     aead::{Aead, AeadCore, OsRng},
     SalsaBox, SecretKey,
 };
+use futures_util::future::BoxFuture;
+use reqwest::header::HeaderValue;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -20,6 +22,7 @@ const CORRUPT: &str =
     "Browser cookie snapshot is damaged or its key has changed; it was not overwritten";
 const KEY_ERROR: &str = "Cannot access the browser cookie key in the system credential store";
 const WRITE_ERROR: &str = "Could not persist encrypted browser cookies";
+const REVIEW_CLEARANCE: &str = "openreview.clearanceToken";
 
 // All native reads/mutations, hydration, persistence and reset use this lock.
 // It is only acquired by async Host tasks, never by the native UI thread.
@@ -84,6 +87,44 @@ impl Record {
 struct Snapshot {
     cookies: Vec<Record>,
     imported_domains: BTreeSet<String>,
+}
+
+impl Snapshot {
+    // The only browser credential shared with the reader is the site's
+    // short-lived verification for https://api2.openreview.net/notes.
+    fn openreview_clearance(&self) -> Option<&str> {
+        let now = chrono::Utc::now().timestamp();
+        self.cookies.iter().find_map(|cookie| {
+            (cookie.name == REVIEW_CLEARANCE
+                && cookie.secure
+                && (cookie.domain == "api2.openreview.net"
+                    || (cookie.domain == "openreview.net" && !cookie.host_only))
+                && matches!(cookie.path.as_str(), "/" | "/notes")
+                && cookie.expires.is_none_or(|expiry| expiry > now)
+                && !cookie.value.is_empty()
+                && cookie
+                    .value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'='))
+                && agentero_core::features::paper::import::openreview::jwt_expiry(&cookie.value)
+                    .is_none_or(|expiry| expiry > now))
+            .then_some(cookie.value.as_str())
+        })
+    }
+}
+
+pub(crate) fn openreview_verification() -> BoxFuture<'static, Option<HeaderValue>> {
+    Box::pin(async {
+        let state = STATE.lock().await;
+        let store = state.as_ref()?;
+        if store.hydrated.is_none() || store.dirty || store.background_error.is_some() {
+            return None;
+        }
+        let value = store.snapshot.openreview_clearance()?;
+        let mut header = HeaderValue::from_str(&format!("{REVIEW_CLEARANCE}={value}")).ok()?;
+        header.set_sensitive(true);
+        Some(header)
+    })
 }
 
 struct Disk {
