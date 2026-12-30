@@ -24,27 +24,40 @@ type BrowserSurface = {
 	error: (failure: unknown) => void;
 };
 
-// A modal must take control even if the OS cannot capture the page.
-// Limit the entire operation (capture + decode) to one entrance transition.
-async function captureBackdrop(viewId: string) {
+// The native capture can outlive both a menu and its panel. Bound work to
+// one request per view, including when the user opens a second menu.
+const captures = new Set<string>();
+
+async function captureBackdrop(
+	viewId: string,
+	current: () => boolean,
+	display: (src: string) => void,
+) {
+	if (captures.has(viewId)) return;
+	captures.add(viewId);
 	const decode = async () => {
 		const result = await callCommandResult(() =>
 			commands.sidebarBrowserSnapshot(viewId),
 		);
-		if (result.status !== "ok" || !result.data) return null;
+		if (result.status !== "ok" || !result.data || !current()) return;
 		const image = new Image();
 		image.src = `data:${result.data.mimeType};base64,${result.data.data}`;
 		await image.decode();
-		return image.src;
+		if (current()) display(image.src);
 	};
 	let timer: number | undefined;
 	const timeout = new Promise<null>((resolve) => {
 		timer = window.setTimeout(() => resolve(null), 150);
 	});
 	try {
-		return await Promise.race([decode(), timeout]);
+		// A modal must take control even if capture is slow. A late result
+		// may still fill its backdrop if the same view and menu remain.
+		await Promise.race([
+			decode().finally(() => captures.delete(viewId)),
+			timeout,
+		]);
 	} catch {
-		return null;
+		// A failed screenshot must not block the dialog.
 	} finally {
 		window.clearTimeout(timer);
 	}
@@ -72,6 +85,7 @@ export function attachBrowserSurface(
 	let shown: string | undefined;
 	let mask = "";
 	let previewOnly = false;
+	let previewVersion = 0;
 	const floating = trackFloatingSurfaces(schedule);
 
 	function layout() {
@@ -98,12 +112,22 @@ export function attachBrowserSurface(
 
 	async function synchronize(force = false) {
 		let next = layout();
+		if (next !== "preview") previewVersion++;
 		if (typeof next === "string" && shown === "") return;
 		if (next === "preview" && shown) {
-			const src = await captureBackdrop(host.viewId);
+			const version = ++previewVersion;
+			const url = host.url();
+			await captureBackdrop(
+				host.viewId,
+				() =>
+					!disposed &&
+					version === previewVersion &&
+					host.url() === url &&
+					layout() === "preview",
+				host.backdrop,
+			);
 			if (disposed) return;
 			next = layout();
-			if (next === "preview" && src) host.backdrop(src);
 			// The menu might already be gone, or an annotation might own the cover.
 			force = true;
 		}
@@ -200,18 +224,26 @@ export function attachBrowserSurface(
 	window.addEventListener("resize", schedule);
 	document.addEventListener("visibilitychange", schedule);
 	schedule();
+	let reading = false;
 	const poll = window.setInterval(() => {
-		if (pending || !shown) return;
-		pending = host
+		if (reading || pending || !shown) return;
+		reading = true;
+		void host
 			.submit({ kind: "read" })
 			.then((state) => {
-				if (!disposed) host.page(state);
+				if (!disposed && shown && !pending && state) host.page(state);
 			})
 			.catch(() => undefined)
-			.finally(done);
+			.finally(() => {
+				reading = false;
+			});
 	}, 400);
 	return {
 		schedule,
+		invalidatePreview() {
+			previewVersion++;
+			if (!host.annotating()) host.backdrop(null);
+		},
 		async prepareAnnotation() {
 			if (pending) await pending;
 			if (disposed || typeof layout() === "string") return false;

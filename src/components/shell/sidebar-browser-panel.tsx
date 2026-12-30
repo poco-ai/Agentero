@@ -91,9 +91,17 @@ export function SidebarBrowserPanel({
 	const lifecycle = useRef(Promise.resolve());
 	const submit = useCallback(
 		(command: SidebarBrowserCommand) => {
+			// A poll can wait on another window's cookie import. Never queue
+			// masks or hide behind it, or apply its state after a newer command.
+			const previous = lifecycle.current;
 			const task = lifecycle.current.then(() =>
 				browserCommand(api.id, command),
 			);
+			if (command.kind === "read") {
+				return task.then((state) =>
+					previous === lifecycle.current ? state : null,
+				);
+			}
 			lifecycle.current = task.then(
 				() => undefined,
 				() => undefined,
@@ -162,6 +170,7 @@ export function SidebarBrowserPanel({
 	}, [api.id, current, title]);
 
 	const send = (command: SidebarBrowserCommand) => {
+		surfaceRef.current?.invalidatePreview();
 		void submit(command)
 			.then(applyPage)
 			.catch((failure: unknown) => setError(errorText(failure)));
