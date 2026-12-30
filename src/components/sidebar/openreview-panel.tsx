@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OpenReviewGuide } from "@/components/sidebar/openreview-guide";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
 import {
@@ -267,9 +268,11 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 export function OpenReviewPanel({
 	state,
 	load,
+	title,
 }: {
 	state: ReviewState;
 	load: (verify?: boolean) => Promise<void>;
+	title?: string;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const { status, url } = state;
@@ -303,7 +306,10 @@ export function OpenReviewPanel({
 			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
 				{status === "ready" ? (
-					<ReviewList forum={state.forum} url={url} />
+					<>
+						<OpenReviewGuide forum={state.forum} url={url} title={title} />
+						<ReviewList forum={state.forum} url={url} />
+					</>
 				) : (
 					<div className="flex flex-col items-start gap-2 py-2 text-xs text-muted-foreground">
 						<p role="status">{t(status)}</p>

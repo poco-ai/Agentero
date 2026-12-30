@@ -1,0 +1,148 @@
+import { ChevronRight, Copy, Loader2, Sparkles } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
+import { Button } from "@/components/ui/button";
+import type { OpenReviewForum } from "@/generated/bindings";
+import { runOpenReviewAgent } from "@/lib/paper/openreview-agent";
+import { openReviewAnalysis } from "@/lib/paper/openreview-analysis";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { loadSettings } from "@/lib/settings";
+
+type Guide = { text: string; sources: string[]; clipped: boolean };
+
+// Only a valid numeric citation gets a link. Never render model HTML or
+// navigate to model-supplied URLs. Keep references in the clipboard version.
+function cite(guide: Guide, url: string, label: string) {
+	const content: ReactNode[] = [];
+	const references = new Set<string>();
+	let cursor = 0;
+	for (const match of guide.text.matchAll(/\[([1-9]\d?)\]/g)) {
+		const id = guide.sources[Number(match[1]) - 1];
+		if (!id) continue;
+		const href = `${url}&noteId=${encodeURIComponent(id)}`;
+		content.push(
+			guide.text.slice(cursor, match.index),
+			<a
+				key={match.index}
+				href={href}
+				title={label}
+				target="_blank"
+				rel="noreferrer"
+				className="text-primary underline underline-offset-2"
+			>
+				{match[0]}
+			</a>,
+		);
+		references.add(`${match[0]} ${href}`);
+		cursor = match.index + match[0].length;
+	}
+	content.push(guide.text.slice(cursor));
+	return { content, copy: [guide.text, "", ...references].join("\n").trim() };
+}
+
+export function OpenReviewGuide({
+	forum,
+	url,
+	title,
+}: {
+	forum: OpenReviewForum;
+	url: string;
+	title?: string;
+}) {
+	const { t, i18n } = useTranslation("sidebar", { keyPrefix: "paperInfo" });
+	const { task, run, stop } = useOpenReviewTask<Guide>();
+	const [collapsed, setCollapsed] = useState(false);
+	if (!forum.notes.some((note) => note.kind !== "decision")) return null;
+	const ready = task.status === "ready";
+	const running = task.status === "running";
+	const guide =
+		ready && !collapsed ? cite(task.result, url, t("reviews.source")) : null;
+
+	function analyze() {
+		if (ready) return setCollapsed(!collapsed);
+		void run(async (signal) => {
+			const language = loadSettings().aiResponseLanguage;
+			const { prompt, sources, clipped } = openReviewAnalysis(
+				forum,
+				title,
+				language === "auto" ? i18n.language : language,
+			);
+			const text = await runOpenReviewAgent("qa", prompt, signal);
+			return { text, sources, clipped };
+		});
+	}
+	return (
+		<div className="border-b py-1 text-xs">
+			<div className="flex flex-wrap items-center justify-between gap-1">
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					className="-ml-1.5"
+					disabled={running}
+					aria-expanded={ready ? !collapsed : undefined}
+					title={ready ? t("reviews.guide") : t("reviews.analyzeHint")}
+					onClick={analyze}
+				>
+					{running ? (
+						<Loader2 className="animate-spin" aria-hidden />
+					) : (
+						<Sparkles aria-hidden />
+					)}
+					{t(
+						ready
+							? "reviews.guide"
+							: task.status === "failed"
+								? "reviews.retry"
+								: "reviews.analyze",
+					)}
+					{ready && (
+						<ChevronRight
+							className={collapsed ? "" : "rotate-90"}
+							aria-hidden
+						/>
+					)}
+				</Button>
+				{running && (
+					<Button type="button" size="xs" variant="ghost" onClick={stop}>
+						{t("reviews.stop")}
+					</Button>
+				)}
+				{guide && (
+					<Button
+						type="button"
+						size="icon-xs"
+						variant="ghost"
+						aria-label={t("reviews.copyGuide")}
+						title={t("reviews.copyGuide")}
+						onClick={() =>
+							void copyTextToClipboard(guide.copy, {
+								successMessage: t("copied", { label: t("reviews.guide") }),
+								errorMessage: t("copyFailed"),
+							})
+						}
+					>
+						<Copy aria-hidden />
+					</Button>
+				)}
+			</div>
+			{task.status === "failed" && (
+				<p
+					role="alert"
+					className="pb-1 text-muted-foreground [overflow-wrap:anywhere]"
+				>
+					{task.message}
+				</p>
+			)}
+			{guide && ready && (
+				<div className="select-text pb-2 leading-relaxed [overflow-wrap:anywhere]">
+					<p className="pb-1 text-caption text-muted-foreground">
+						{t(task.result.clipped ? "reviews.clipped" : "reviews.guideHint")}
+					</p>
+					<p className="whitespace-pre-wrap">{guide.content}</p>
+				</div>
+			)}
+		</div>
+	);
+}

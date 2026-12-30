@@ -725,7 +725,11 @@ export function PaperInfoPanel({
 					aria-hidden={!open}
 				>
 					{reviews.current ? (
-						<OpenReviewPanel state={reviews.current} load={reviews.load} />
+						<OpenReviewPanel
+							state={reviews.current}
+							load={reviews.load}
+							title={meta?.title}
+						/>
 					) : !meta ? (
 						<p className="px-3 pb-3 text-muted-foreground text-xs leading-snug">
 							{t("paperInfo.selectPrompt")}
