@@ -239,14 +239,8 @@ pub(super) fn set(
             bounds.height.round() as i32,
         ));
         for overlay in overlays {
-            let r = overlay.bounds;
             region
-                .subtract_rectangle(&RectangleInt::new(
-                    (r.x - bounds.x) as i32,
-                    (r.y - bounds.y) as i32,
-                    r.width as i32,
-                    r.height as i32,
-                ))
+                .subtract(&overlay_region(bounds, overlay))
                 .map_err(|e| e.to_string())?;
         }
         Some(region)
@@ -254,4 +248,32 @@ pub(super) fn set(
     slot.shape_combine_region(region.as_ref(), 0, 0);
     widget.input_shape_combine_region(region.as_ref());
     Ok(())
+}
+
+// GTK uses an integer region for both painting and input. Round the two
+// edges at pixel centers before intersecting with the page, so a control
+// spanning the edge of the rail doesn't acquire two extra corners.
+#[cfg(target_os = "linux")]
+fn overlay_region(bounds: ValidatedBounds, overlay: &SidebarBrowserOverlay) -> cairo::Region {
+    use cairo::{RectangleInt, Region};
+
+    let rect = overlay.bounds;
+    let x = (rect.x - bounds.x).round() as i32;
+    let y = (rect.y - bounds.y).round() as i32;
+    let width = rect.width.round() as i32;
+    let height = rect.height.round() as i32;
+    let radius = overlay.radius;
+    let cap = (radius.round() as i32).min(height / 2);
+    let mut rows = Vec::with_capacity((cap * 2 + 1) as usize);
+    if height > cap * 2 {
+        rows.push(RectangleInt::new(x, y + cap, width, height - cap * 2));
+    }
+    for row in 0..cap {
+        let dy = radius - (f64::from(row) + 0.5);
+        let inset = (radius - (radius * radius - dy * dy).sqrt()).round() as i32;
+        for top in [y + row, y + height - 1 - row] {
+            rows.push(RectangleInt::new(x + inset, top, width - 2 * inset, 1));
+        }
+    }
+    Region::create_rectangles(&rows)
 }
