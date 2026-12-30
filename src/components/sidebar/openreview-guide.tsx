@@ -1,6 +1,7 @@
 import { ChevronRight, Copy, Loader2, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
 import type { OpenReviewForum } from "@/generated/bindings";
@@ -26,6 +27,7 @@ function cite(guide: Guide, url: string, label: string) {
 			<a
 				key={match.index}
 				href={href}
+				onClick={openReviewInSidebar}
 				title={label}
 				target="_blank"
 				rel="noreferrer"

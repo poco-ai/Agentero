@@ -36,6 +36,7 @@ import {
 } from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { MathText } from "@/components/shared/math-text";
+import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import {
 	OpenReviewPanel,
 	useOpenReview,
@@ -182,14 +183,17 @@ function ServiceLinkChip({
 	href,
 	label,
 	icon,
+	onClick,
 }: {
 	href: string;
 	label: string;
 	icon: ReactNode;
+	onClick?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
 	return (
 		<a
 			href={href}
+			onClick={onClick}
 			target="_blank"
 			rel="noreferrer"
 			aria-label={label}
@@ -907,6 +911,7 @@ export function PaperInfoPanel({
 										{openreviewUrl ? (
 											<ServiceLinkChip
 												href={openreviewUrl}
+												onClick={openReviewInSidebar}
 												label={t("paperInfo.openreview")}
 												icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
 											/>

@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenReviewGuide } from "@/components/sidebar/openreview-guide";
+import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { useOpenReviewTask } from "@/components/sidebar/use-openreview-task";
 import { Button } from "@/components/ui/button";
 import {
@@ -108,6 +109,7 @@ function NoteText({
 			<a
 				className="inline-flex w-fit items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
 				href={`${url}&noteId=${encodeURIComponent(note.id)}`}
+				onClick={openReviewInSidebar}
 				target="_blank"
 				rel="noreferrer"
 			>
@@ -281,6 +283,7 @@ export function OpenReviewPanel({
 			<div className="flex shrink-0 items-center gap-2 border-b pb-1 text-xs text-muted-foreground">
 				<a
 					href={url}
+					onClick={openReviewInSidebar}
 					target="_blank"
 					rel="noreferrer"
 					title={t("forum")}
