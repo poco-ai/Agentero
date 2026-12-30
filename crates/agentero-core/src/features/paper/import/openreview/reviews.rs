@@ -299,14 +299,11 @@ fn verification_required() -> AppError {
     )
 }
 
-fn access_denied(verified: bool) -> AppError {
-    if verified {
-        // The website accepted verification but the API still refused
-        // access. Reopening the same challenge won't help the reader.
-        AppError::domain("openreview_access_required", "OpenReview access denied")
-    } else {
-        verification_required()
-    }
+fn denied(response: &reqwest::Response) -> bool {
+    matches!(
+        response.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    )
 }
 
 pub async fn fetch(url: &str, action: OpenReviewAction) -> Result<OpenReviewResult, AppError> {
@@ -334,7 +331,13 @@ async fn public_notes(
         Some(provider) if !verified => provider().await,
         _ => None,
     };
+    let tried_verification = verified || browser.is_some();
     if let Some(cookie) = browser {
+        let fallback = saved.as_deref().is_some_and(|header| {
+            !header
+                .split(';')
+                .any(|pair| pair.trim().as_bytes() == cookie.as_bytes())
+        });
         let response = request
             .try_clone()
             .ok_or_else(unavailable)?
@@ -342,20 +345,33 @@ async fn public_notes(
             .send()
             .await
             .map_err(|_| unavailable())?;
-        if saved.is_none()
-            || !matches!(
-                response.status(),
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-            )
-        {
-            return Ok(response);
+        if !fallback || !denied(&response) {
+            return check_access(response, true);
         }
     }
     let request = match saved {
         Some(cookie) => request.header(COOKIE, cookie),
         None => request,
     };
-    request.send().await.map_err(|_| unavailable())
+    let response = request.send().await.map_err(|_| unavailable())?;
+    check_access(response, tried_verification)
+}
+
+fn check_access(
+    response: reqwest::Response,
+    tried_verification: bool,
+) -> Result<reqwest::Response, AppError> {
+    if !denied(&response) {
+        Ok(response)
+    } else if tried_verification {
+        // Repeating the same website challenge won't grant API access.
+        Err(AppError::domain(
+            "openreview_access_required",
+            "OpenReview access denied",
+        ))
+    } else {
+        Err(verification_required())
+    }
 }
 
 async fn download(id: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
@@ -366,11 +382,10 @@ async fn download(id: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
         .query(&[("id", id), ("details", "replies")])
         .header(reqwest::header::ACCEPT, "application/json");
     let response = match send_with_account(request.try_clone().ok_or_else(unavailable)?).await {
-        Some(r) if !matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => r,
+        Some(r) if !denied(&r) => r,
         _ => public_notes(request, &endpoint, verify).await?,
     };
     match response.status() {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(access_denied(verify)),
         StatusCode::NOT_FOUND | StatusCode::GONE => Err(not_public()),
         StatusCode::TOO_MANY_REQUESTS => Err(AppError::domain(
             "openreview_rate_limited",
