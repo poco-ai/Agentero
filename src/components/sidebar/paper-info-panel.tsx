@@ -563,7 +563,11 @@ export function PaperInfoPanel({
 	const codeRepoUrl = targets.codeRepoUrl;
 	const openreviewUrl = targets.openreviewUrl;
 	const forumUrl = openReviewSourceHref(openreviewUrl);
-	const reviews = useOpenReview(forumUrl);
+	// Two copies of the same submission may share a forum, even across vaults.
+	const reviews = useOpenReview(
+		forumUrl,
+		`${vaultPath ?? ""}\0${meta?.path || meta?.id || ""}`,
+	);
 	const showingReviews = open && !!reviews.current;
 	const reviewAction = t(
 		showingReviews ? "paperInfo.reviews.back" : "paperInfo.reviews.show",

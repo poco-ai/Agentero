@@ -29,7 +29,7 @@ import {
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
 
-type ReviewState = { url: string } & (
+type ReviewState = { url: string; paperKey: string } & (
 	| {
 			status:
 				| "loading"
@@ -54,14 +54,17 @@ function reviewFailure(error: unknown) {
 	}
 }
 
-export function useOpenReview(url: string | null) {
+export function useOpenReview(url: string | null, paperKey: string) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const [state, setState] = useState<ReviewState | null>(null);
-	const current = state?.url === url ? state : null;
+	const current =
+		state?.url === url && state.paperKey === paperKey ? state : null;
 
 	useEffect(() => {
-		setState((previous) => (previous?.url === url ? previous : null));
-	}, [url]);
+		setState((previous) =>
+			previous?.url === url && previous.paperKey === paperKey ? previous : null,
+		);
+	}, [url, paperKey]);
 
 	useEffect(() => {
 		if (current?.status === "failed") notifyError(t("failed"));
@@ -71,16 +74,16 @@ export function useOpenReview(url: string | null) {
 	// or reopen, even if the user has already returned to the same paper.
 	async function load(verify = false) {
 		if (!url || current?.status === "loading") return;
-		const pending: ReviewState = { url, status: "loading" };
+		const pending: ReviewState = { url, paperKey, status: "loading" };
 		setState(pending);
 		let result: ReviewState;
 		try {
 			const forum = await callCommand(() =>
 				commands.paperOpenreviewReviews(url, verify),
 			);
-			result = { url, status: "ready", forum };
+			result = { url, paperKey, status: "ready", forum };
 		} catch (error) {
-			result = { url, status: reviewFailure(error) };
+			result = { url, paperKey, status: reviewFailure(error) };
 		}
 		setState((previous) => (previous === pending ? result : previous));
 	}
