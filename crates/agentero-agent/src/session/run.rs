@@ -1173,6 +1173,13 @@ impl RunOnceContext {
         prompt_images: Vec<PromptImage>,
         has_static_system_prompt: bool,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
+        // Both cold and pooled paths now know the provider id. Preferences
+        // can be cancelled before the first prompt ever reaches the agent.
+        if let (Some(runs), Some(pool)) = (&self.run_controller, &self.warm_pool) {
+            if runs.hides_from_history(&self.session_id) {
+                pool.hide_workflow(&self.agent_id, &session.acp_session_id.to_string());
+            }
+        }
         let Some(config_options) = preferences
             .apply(
                 connection,
@@ -1241,13 +1248,6 @@ impl RunOnceContext {
                 &self.message_id,
             )
             .map_err(|e| PromptPhaseError::pre_prompt(acp_err(e.to_string())))?;
-        }
-        // Both cold and pooled prompts now have the provider's real session
-        // id. Record it before dispatch, including runs cancelled mid-stream.
-        if let (Some(runs), Some(pool)) = (&self.run_controller, &self.warm_pool) {
-            if runs.hides_from_history(&self.session_id) {
-                pool.hide_workflow(&self.agent_id, &session.acp_session_id.to_string());
-            }
         }
         self.live_stream.store(true, Ordering::SeqCst);
         self.prompt_sent.store(true, Ordering::SeqCst);
