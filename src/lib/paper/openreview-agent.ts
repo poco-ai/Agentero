@@ -7,26 +7,30 @@ import {
 } from "@/lib/agent";
 import { loadSettings } from "@/lib/settings";
 import { resolveTranslateAgent } from "@/lib/translate";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
 
 /** A fresh turn, never the live composer or a paper's translation session. */
 export async function runOpenReviewAgent(
-	workflow: "translate" | "qa",
+	seat: "translate" | "qa",
 	prompt: string,
 	signal: AbortSignal,
 ): Promise<string> {
 	signal.throwIfAborted();
 	const settings = loadSettings();
-	const vaultPath = getVaultPath() ?? undefined;
+	// Keep remote routing, but use the agent scratch directory locally.
+	// Neither path needs a hosted vault CLI or personal chat instructions.
+	const vault = getVaultPath();
+	const vaultPath = vault && isRemoteVaultHandle(vault) ? vault : undefined;
 	const { agentId, modelId } = resolveTranslateAgent(
-		workflow === "translate" ? settings.translate : settings.pdfAsk,
+		seat === "translate" ? settings.translate : settings.pdfAsk,
 		await listAgents().catch(() => null),
 	);
 	signal.throwIfAborted();
 	if (!agentId) {
 		throw new Error(
 			i18n.t(
-				workflow === "translate"
+				seat === "translate"
 					? "viewer:selection.translateNoAgent"
 					: "viewer:pdfAsk.noAgent",
 			),
@@ -49,7 +53,9 @@ export async function runOpenReviewAgent(
 					agentId,
 					modelId,
 					vaultPath,
-					workflow,
+					workflow: seat === "translate" ? "translate" : "openreview",
+					personalPrompt: "",
+					responseLanguage: "auto",
 					prompt,
 					permissionMode: "restricted",
 					hideFromChatHistory: true,
