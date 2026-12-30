@@ -38,6 +38,11 @@ import {
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Spinner } from "@/components/ui/spinner";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useComposerQuickActions } from "@/hooks/use-app-stores";
 import type { AgentSkill } from "@/lib/agent";
 import {
@@ -169,7 +174,7 @@ export function ComposerQuickBar({
 			</ContextMenuItem>
 		</>
 	);
-	const addWithLabel = !compact && !showScrollRow;
+	const showEmptyAddButton = !dockToggle && !showScrollRow;
 
 	return (
 		<div
@@ -304,32 +309,37 @@ export function ComposerQuickBar({
 				<ContextMenu>
 					<ContextMenuTrigger asChild>
 						<div className="flex items-center gap-0.5">
-							{!dockToggle && (
+							{showEmptyAddButton ? (
 								<Button
 									type="button"
 									variant="ghost"
-									size={addWithLabel ? "xs" : "icon-xs"}
+									size="xs"
 									disabled={disabled}
-									onClick={() => onOpenCustomize("quickActions", "new")}
-									aria-label={t("composer.quickBar.add")}
+									onClick={() => onOpenCustomize("quickActions", null)}
 									className="rounded-full text-muted-foreground"
 								>
 									<Plus className="size-3.5" />
-									{addWithLabel && t("composer.quickBar.add")}
+									{t("composer.quickBar.add")}
 								</Button>
-							)}
-							{(dockToggle || showScrollRow) && (
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon-xs"
-									disabled={disabled}
-									onClick={() => onOpenCustomize("quickActions", null)}
-									aria-label={t("composer.quickBar.customize")}
-									className="rounded-full text-muted-foreground"
-								>
-									<SlidersHorizontal />
-								</Button>
+							) : (
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-xs"
+											disabled={disabled}
+											onClick={() => onOpenCustomize("quickActions", null)}
+											aria-label={t("composer.quickBar.customize")}
+											className="rounded-full text-muted-foreground"
+										>
+											<SlidersHorizontal />
+										</Button>
+									</TooltipTrigger>
+									<TooltipContent side="top">
+										{t("composer.quickBar.customize")}
+									</TooltipContent>
+								</Tooltip>
 							)}
 						</div>
 					</ContextMenuTrigger>

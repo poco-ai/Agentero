@@ -238,7 +238,7 @@
 			"tabAddMenu": "Add menu",
 			"showQuickBar": "Show quick bar below composer",
 			"insertHint": "Click a quick action to insert its template into the composer for editing.",
-			"addAction": "Add",
+			"addAction": "New",
 			"quickBarEnabledLabel": "In quick bar",
 			"quickBarAvailableLabel": "Available to add",
 			"quickBarToolsLabel": "Input tools (from + menu)",

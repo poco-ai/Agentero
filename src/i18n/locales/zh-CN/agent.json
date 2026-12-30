@@ -238,7 +238,7 @@
 			"tabAddMenu": "添加菜单",
 			"showQuickBar": "在输入框下方显示快捷栏",
 			"insertHint": "点击快捷操作后会将内容插入输入框，方便继续编辑。",
-			"addAction": "添加",
+			"addAction": "新建",
 			"quickBarEnabledLabel": "已显示",
 			"quickBarAvailableLabel": "可添加到快捷栏",
 			"quickBarToolsLabel": "输入框工具（来自 + 菜单）",

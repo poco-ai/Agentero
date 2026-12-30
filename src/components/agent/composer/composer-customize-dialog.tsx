@@ -761,6 +761,8 @@ export function ComposerCustomizeDialog({
 		() => addMenuOrder.filter((id) => !hasPinnedBuiltin(quickActions, id)),
 		[addMenuOrder, quickActions],
 	);
+	const availableQuickBarCount =
+		availableBuiltinQuickActions.length + availableAddMenuTools.length;
 
 	const autoScrollQuickList = useCallback(
 		(event: ReactDragEvent<HTMLElement>) => {
@@ -1397,8 +1399,7 @@ export function ComposerCustomizeDialog({
 													className="shrink-0 text-muted-foreground hover:text-foreground"
 													onClick={() => openDraft(createEmptyDraft())}
 												>
-													<Plus className="size-3.5" />
-													<span>{t("composer.customize.addAction")}</span>
+													{t("composer.customize.addAction")}
 												</Button>
 											</div>
 
@@ -1601,11 +1602,16 @@ export function ComposerCustomizeDialog({
 												)}
 											</div>
 
-											{/* Available built-ins stay collapsed until needed */}
-											<details className="group pt-1">
+											{/* Available built-ins and + menu tools */}
+											<details open className="group pt-1">
 												<summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
 													<span>
 														{t("composer.customize.quickBarAvailableLabel")}
+														{availableQuickBarCount > 0 ? (
+															<span className="ml-1.5 font-normal text-muted-foreground/70 tabular-nums">
+																{availableQuickBarCount}
+															</span>
+														) : null}
 													</span>
 													<ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
 												</summary>
