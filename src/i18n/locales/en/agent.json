@@ -229,6 +229,8 @@
 			"literatureReviewPrompt": "Conduct a systematic literature investigation of the topic “”: first define the questions to answer, then search from different angles and check that each citation is genuine and actually supports the claim it is cited for. Organize the report by the reliability of the evidence, and state which points are established, which remain disputed, and which have not been studied.",
 			"ideaEvaluation": "Evaluate idea",
 			"ideaEvaluationPrompt": "Evaluate this research idea: score it on five aspects — better results, faster, more capable, lower cost, wider applicability — then judge whether it is feasible given the time and effort I can invest, and look for defects that would make it untenable. Conclude with a reviewer's verdict and a recommended next step.",
+			"paperSummary": "Key points",
+			"paperSummaryPrompt": "Provide a structured summary of the current paper covering: (1) research background and core problem, (2) main method and technical approach, (3) experimental setup and key results, (4) primary contributions, and (5) notable limitations and scope boundaries. Cite the corresponding section, page, or figure/table for key claims and numbers, staying strictly faithful to the paper without unsupported extrapolation.",
 			"writingPolish": "Polish writing",
 			"writingPolishPrompt": "Rewrite the selected passage to top-venue standards: first establish the central point of the paragraph, then rewrite it sentence by sentence for clarity and smooth transitions, and finally check that every claim is supported by an experiment or a citation. Preserve the original meaning; do not alter it for the sake of fluent prose."
 		},

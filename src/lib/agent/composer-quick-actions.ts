@@ -89,6 +89,7 @@ export const BUILTIN_QUICK_ACTION_IDS = [
 	"evidenceCheck",
 	"literatureReview",
 	"ideaEvaluation",
+	"paperSummary",
 	"writingPolish",
 ] as const;
 
@@ -98,7 +99,7 @@ export type BuiltinQuickActionDef = {
 	id: BuiltinQuickActionId;
 	labelKey: `composer.builtinQuickActions.${BuiltinQuickActionId}`;
 	promptKey: `composer.builtinQuickActions.${BuiltinQuickActionId}Prompt`;
-	skillId: string;
+	skillId?: string;
 	/** Shipped in the quick bar until the user removes it. */
 	defaultInBar: boolean;
 };
@@ -123,6 +124,12 @@ export const BUILTIN_QUICK_ACTION_DEFS: readonly BuiltinQuickActionDef[] = [
 		labelKey: "composer.builtinQuickActions.ideaEvaluation",
 		promptKey: "composer.builtinQuickActions.ideaEvaluationPrompt",
 		skillId: "idea-evaluator",
+		defaultInBar: true,
+	},
+	{
+		id: "paperSummary",
+		labelKey: "composer.builtinQuickActions.paperSummary",
+		promptKey: "composer.builtinQuickActions.paperSummaryPrompt",
 		defaultInBar: true,
 	},
 	{
@@ -166,10 +173,11 @@ export function builtinQuickActionDef(
 	return BUILTIN_QUICK_ACTION_DEF_BY_ID[id];
 }
 
-/** Default template in the current app language, with the skill token attached. */
+/** Default template in the current app language, with the skill token attached when configured. */
 export function builtinQuickActionPrompt(id: BuiltinQuickActionId): string {
 	const def = builtinQuickActionDef(id);
-	return `${encodeSkillToken(def.skillId)} ${i18n.t(`agent:${def.promptKey}`)}`;
+	const body = i18n.t(`agent:${def.promptKey}`);
+	return def.skillId ? `${encodeSkillToken(def.skillId)} ${body}` : body;
 }
 
 /** Stable entry id for a built-in quick action. */

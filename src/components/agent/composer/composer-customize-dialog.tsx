@@ -1603,7 +1603,7 @@ export function ComposerCustomizeDialog({
 											</div>
 
 											{/* Available built-ins and + menu tools */}
-											<details open className="group pt-1">
+											<details className="group pt-1">
 												<summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-1 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
 													<span>
 														{t("composer.customize.quickBarAvailableLabel")}
