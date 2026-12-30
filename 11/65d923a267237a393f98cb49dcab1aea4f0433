@@ -1,0 +1,26 @@
+test/agent-session-store.test.ts
+  s_d0b54ec794cdfc::t_29505c316b9cd8 1,8,15-23,30,33,40-43,400-589
+  s_d0b54ec794cdfc::t_b1487e5a282c06 590
+src/lib/workspace/workspace-broadcast.ts
+  s_d0b54ec794cdfc::t_5b6d8d44308bf0 274-281,283,286,288,290,294-300,315-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "1165d923a267237a393f98cb49dcab1aea4f0433",
+  "prompts": {},
+  "sessions": {
+    "s_d0b54ec794cdfc": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "539372ff-e31e-416a-80bf-b78036959eb5",
+        "model": "gemini-helium-xhigh"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29505c316b9cd8": 3,
+    "t_5b6d8d44308bf0": 3
+  }
+}
