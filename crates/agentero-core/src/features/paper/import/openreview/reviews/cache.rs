@@ -11,24 +11,50 @@ use std::sync::{LazyLock, Mutex};
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_FILES: usize = 128;
 
-// Atomic replacement leaves the old file intact on failure. If a read-only
-// directory also prevents removal, never serve that file again in this process.
+// If a cache volume becomes read-only, keep an empty marker on the app data
+// volume. The in-memory set covers a failure to write there as well.
 static INVALID: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+fn marker(path: &Path) -> Option<PathBuf> {
+    Some(
+        crate::paths::agentero_data_dir()
+            .join("openreview/invalid-v1")
+            .join(path.file_name()?)
+            .with_extension("invalid"),
+    )
+}
+
+fn clear_invalid(path: &Path) {
+    INVALID
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(path);
+    if let Some(file) = marker(path) {
+        let _ = std::fs::remove_file(file);
+    }
+}
 
 fn invalidate(path: &Path) {
     let failed =
         std::fs::remove_file(path).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
-    let mut invalid = INVALID.lock().unwrap_or_else(|e| e.into_inner());
-    if failed {
-        invalid.insert(path.to_owned());
-    } else {
-        invalid.remove(path);
+    if !failed {
+        clear_invalid(path);
+        return;
+    }
+    INVALID
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path.to_owned());
+    if let Some(file) = marker(path) {
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir)
+                .and_then(|()| atomic_write_with(&file, &[], &AtomicOpts::OWNER_ONLY));
+        }
     }
 }
 
 fn read(path: &Path, id: &str) -> Option<OpenReviewForum> {
-    if INVALID.lock().ok()?.contains(path) {
-        invalidate(path);
+    if INVALID.lock().ok()?.contains(path) || marker(path)?.try_exists().ok()? {
         return None;
     }
     let meta = path.symlink_metadata().ok()?;
@@ -71,7 +97,7 @@ fn save(path: &Path, forum: &OpenReviewForum) -> Option<String> {
         invalidate(path);
         return None;
     }
-    INVALID.lock().ok()?.remove(path);
+    clear_invalid(path);
     prune(dir, path);
     Some(path.to_str()?.to_owned())
 }
@@ -98,7 +124,9 @@ fn prune(dir: &Path, current: &Path) {
         .collect();
     older.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.0));
     for (_, path) in older.into_iter().skip(MAX_FILES - 1) {
-        let _ = std::fs::remove_file(path);
+        if std::fs::remove_file(&path).is_ok() {
+            clear_invalid(&path);
+        }
     }
 }
 
