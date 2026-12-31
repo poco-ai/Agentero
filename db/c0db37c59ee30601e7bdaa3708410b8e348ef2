@@ -1,0 +1,59 @@
+src/lib/writing/method-figure/history.ts
+  s_7b6b3257ebbeb3::t_a26c11ddfe9553 38
+  s_7b6b3257ebbeb3::t_d9847c3ec247af 7-13,27-28,35-37,41-48,50-55,58,63-65
+  s_7b6b3257ebbeb3::t_1273780670e452 39-40,49,56-57,59-62
+  s_7b6b3257ebbeb3::t_76a9f174dbe3b7 66
+src/lib/writing/method-figure/studio.ts
+  s_7b6b3257ebbeb3::t_d9847c3ec247af 29,136-148,207,242-261
+  s_7b6b3257ebbeb3::t_90056dab0a5df4 262-265,285,399,725,741,758-759,764-766
+src/hooks/use-figure-selection.ts
+  s_7b6b3257ebbeb3::t_6ede19fa01836a 62-68,241
+  s_7b6b3257ebbeb3::t_4057385ec15d07 95-99,240
+src/i18n/locales/zh-CN/latexBuild.json
+  s_7b6b3257ebbeb3::t_4057385ec15d07 126
+  s_7b6b3257ebbeb3::t_1273780670e452 167
+  s_7b6b3257ebbeb3::t_c03a77b65ea9a9 105,127,168
+docs/content/docs/usage/writing/method-figure.mdx
+  s_7b6b3257ebbeb3::t_4057385ec15d07 31-32
+  s_7b6b3257ebbeb3::t_c98a0f46a4c59a 34-36
+src/lib/writing/method-figure/selection.ts
+  s_7b6b3257ebbeb3::t_4057385ec15d07 19-30
+src/lib/writing/method-figure/ledger.ts
+  s_7b6b3257ebbeb3::t_d9847c3ec247af 41-47
+src/components/writing/tex-project-view.tsx
+  s_7b6b3257ebbeb3::t_1273780670e452 368-370
+  s_7b6b3257ebbeb3::t_4057385ec15d07 147-150
+  s_7b6b3257ebbeb3::t_f103a8d4deed0f 151,326-327,371-372,1078,1091-1101,1112,1115,1157,1187-1191,1512,1578-1582,1811
+src/lib/platform/storage-registry.ts
+  s_7b6b3257ebbeb3::t_d9847c3ec247af 50
+src/i18n/locales/en/latexBuild.json
+  s_7b6b3257ebbeb3::t_4057385ec15d07 127
+  s_7b6b3257ebbeb3::t_1273780670e452 168
+  s_7b6b3257ebbeb3::t_50d7f7009dce46 106,128,169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "dbc0db37c59ee30601e7bdaa3708410b8e348ef2",
+  "prompts": {},
+  "sessions": {
+    "s_7b6b3257ebbeb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc98-c908-7561-80b7-3c7b3506a259",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1273780670e452": 5,
+    "t_4057385ec15d07": 5,
+    "t_6ede19fa01836a": 5,
+    "t_9fc2c00292da3e": 5,
+    "t_a26c11ddfe9553": 5,
+    "t_c98a0f46a4c59a": 5,
+    "t_d9847c3ec247af": 5,
+    "t_f7759a48bdb88d": 5
+  }
+}
