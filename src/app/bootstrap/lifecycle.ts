@@ -40,6 +40,7 @@ import {
 	clearLibraryVaultState,
 	refreshLibrary,
 } from "@/lib/paper/library-store";
+import { watchOpenReviewImports } from "@/lib/paper/openreview-on-import";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
 import { callCommand } from "@/lib/platform/ipc";
@@ -132,7 +133,12 @@ export function registerLifecycleHandlers(): () => void {
 		lifecycle.on("vault:opened", async ({ vaultId }) => {
 			const session = currentVaultSession();
 			if (session.vaultPath !== vaultId) return;
+			const stopReviewImports =
+				isTauri() && !perfActive() && !isRemoteVaultHandle(vaultId)
+					? watchOpenReviewImports(vaultId)
+					: undefined;
 			const clearState = () => {
+				stopReviewImports?.();
 				dismissPaperBackfill(vaultId);
 				cancelSilentCitationBackfill(vaultId);
 				clearLibraryVaultState();

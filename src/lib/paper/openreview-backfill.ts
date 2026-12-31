@@ -15,6 +15,7 @@ import {
 } from "@/lib/paper/openreview-discovery";
 import { publishPaperReviews, reviewKey } from "@/lib/paper/openreview-index";
 import { reviewFailure, searchOpenReview } from "@/lib/paper/openreview-lookup";
+import { reviewOnImportSince } from "@/lib/paper/openreview-preferences";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
@@ -54,6 +55,7 @@ export async function checkPaperReviews(
 			params: {
 				mode: "openreview",
 				automatic,
+				...(automatic ? { optedInAt: reviewOnImportSince(vaultPath) } : {}),
 				syncPaths: papers.map((p) => p.path),
 				reviewKeys: papers.map((p) => reviewKey(p)),
 			},
@@ -84,6 +86,7 @@ export async function runOpenReviewJob(
 	const params = ctx.params as {
 		reviewKeys?: unknown;
 		automatic?: boolean;
+		optedInAt?: number;
 	} | null;
 	const keys = params?.reviewKeys;
 	if (!paths.length || !Array.isArray(keys) || keys.length !== paths.length)
@@ -92,6 +95,9 @@ export async function runOpenReviewJob(
 		throwIfTaskCancelled(ctx);
 		if (
 			!session.isActive() ||
+			(params?.automatic &&
+				(!params.optedInAt ||
+					params.optedInAt !== reviewOnImportSince(vaultPath))) ||
 			!matchesVault(session.vaultPath, vaultPath) ||
 			isRemoteVaultHandle(vaultPath)
 		)

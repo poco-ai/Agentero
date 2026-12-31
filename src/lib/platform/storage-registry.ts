@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
 	markdownScroll: "agentero-md-scroll",
 	featureTourProgress: "agentero-feature-tour-progress-v2",
 	paperExportPreferences: "agentero-paper-export-prefs.v1",
+	openReviewOnImportPrefix: "agentero.openreview.on-import.v1::",
 	pdfCardWidths: "agentero-pdf-card-widths",
 	pdfMarkupShapes: "agentero-pdf-markup-shapes",
 	pdfReadingPosition: "agentero-pdf-reading-pos",
