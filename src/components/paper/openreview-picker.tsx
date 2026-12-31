@@ -1,6 +1,7 @@
 import { ChevronDown, Link2, Loader2, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -239,7 +240,7 @@ export function OpenReviewPicker({
 							className="line-clamp-2 text-sm font-medium"
 							title={item.title}
 						>
-							{item.title}
+							<PaperTitle text={item.title} title="" />
 						</span>
 						<span
 							className="line-clamp-2 text-xs text-muted-foreground"

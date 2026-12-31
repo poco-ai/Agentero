@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenReviewIcon } from "@/components/icons/paper-service-icons";
 import { OpenReviewPicker } from "@/components/paper/openreview-picker";
+import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	OpenReviewPanel,
 	useOpenReview,
@@ -122,7 +123,7 @@ export function OpenReviewDialog({
 						className="line-clamp-2 text-left"
 						title={hints.title}
 					>
-						{hints.title}
+						<PaperTitle text={hints.title} title="" />
 					</DialogDescription>
 				</DialogHeader>
 				{!target.url && (
@@ -257,7 +258,7 @@ function ReviewPreview({
 						{t("sourceLabel")}
 					</p>
 					<p className="line-clamp-2 font-medium break-words">
-						{forum?.title || choice.title}
+						<PaperTitle text={forum?.title || choice.title} title="" />
 					</p>
 					<p className="line-clamp-2 text-muted-foreground">
 						{[choice.authors.join(", "), forum?.venue || choice.venue]

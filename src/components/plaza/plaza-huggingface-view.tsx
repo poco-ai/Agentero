@@ -27,7 +27,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { SiGithub } from "react-icons/si";
-import { usePlazaFeedReviews } from "@/components/plaza/plaza-feed-reviews";
 import { SelectionSurface } from "@/components/selection/selection-surface";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SegmentedControl } from "@/components/shared/segmented-control";
@@ -76,6 +75,7 @@ import { importPlazaPaper } from "@/lib/plaza/import";
 import { matchingImportedIds } from "@/lib/plaza/imported";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
+import { usePlazaFeedReviews } from "./plaza-feed-reviews";
 
 type FeedState =
 	| { status: "loading" | "error" }

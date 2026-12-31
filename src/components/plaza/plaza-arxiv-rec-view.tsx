@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { usePlazaFeedReviews } from "@/components/plaza/plaza-feed-reviews";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import {
@@ -72,6 +71,7 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { runTranslate } from "@/lib/translate";
 import { getVaultPath } from "@/lib/vault/store";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
+import { usePlazaFeedReviews } from "./plaza-feed-reviews";
 
 const CATEGORIES_STORAGE_KEY = "plaza:arxiv-rec:categories";
 

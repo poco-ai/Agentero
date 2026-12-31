@@ -13,6 +13,7 @@ import {
 	ReviewSearchBar,
 	useReviewSearch,
 } from "@/components/paper/openreview-picker";
+import { PaperTitle } from "@/components/paper/paper-title";
 import { useReviewImports } from "@/components/plaza/plaza-openreview-import";
 import { Button } from "@/components/ui/button";
 import { useLibraryStore, useVaultStore } from "@/hooks/use-app-stores";
@@ -212,7 +213,7 @@ function Results({
 									className="text-left text-sm font-semibold break-words hover:underline"
 									onClick={() => preview(item)}
 								>
-									{item.title}
+									<PaperTitle text={item.title} title="" />
 								</button>
 							</h2>
 							<p
