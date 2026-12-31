@@ -8508,6 +8508,7 @@ export type SwarmAddMemberRequest = SwarmAddMemberRequest_Serialize | SwarmAddMe
 
 /**  Request to manually add a worker member to a Swarm. */
 export type SwarmAddMemberRequest_Deserialize = {
+	turn?: SwarmTurnInput_Deserialize | null,
 	swarmId: string,
 	name: string,
 	agentId?: string | null,
@@ -8521,6 +8522,7 @@ export type SwarmAddMemberRequest_Deserialize = {
 
 /**  Request to manually add a worker member to a Swarm. */
 export type SwarmAddMemberRequest_Serialize = {
+	turn?: SwarmTurnInput_Serialize,
 	swarmId: string,
 	name: string,
 	agentId?: string,
@@ -8717,6 +8719,8 @@ export type SwarmStartRequest = SwarmStartRequest_Serialize | SwarmStartRequest_
 
 /**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
 export type SwarmStartRequest_Deserialize = {
+	/**  When present the caller schedules each member explicitly, without model directives. */
+	turn?: SwarmTurnInput_Deserialize | null,
 	title?: string | null,
 	goal: string,
 	coordinatorAgentId?: string | null,
@@ -8734,6 +8738,8 @@ export type SwarmStartRequest_Deserialize = {
 
 /**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
 export type SwarmStartRequest_Serialize = {
+	/**  When present the caller schedules each member explicitly, without model directives. */
+	turn?: SwarmTurnInput_Serialize,
 	title?: string,
 	goal: string,
 	coordinatorAgentId?: string,
@@ -8775,6 +8781,32 @@ export type SwarmStreamEvent_Serialize = {
 	delta: string,
 	toolTitle?: string,
 	toolStatus?: string,
+};
+
+/**
+ *  Private input for a caller-directed turn. Only the goal and member briefs
+ *  belong on the board. Results go to the calling window's normal ACP events.
+ */
+export type SwarmTurnInput = SwarmTurnInput_Serialize | SwarmTurnInput_Deserialize;
+
+/**
+ *  Private input for a caller-directed turn. Only the goal and member briefs
+ *  belong on the board. Results go to the calling window's normal ACP events.
+ */
+export type SwarmTurnInput_Deserialize = {
+	prompt: string,
+	images?: PromptImage[],
+	skillIds?: string[],
+};
+
+/**
+ *  Private input for a caller-directed turn. Only the goal and member briefs
+ *  belong on the board. Results go to the calling window's normal ACP events.
+ */
+export type SwarmTurnInput_Serialize = {
+	prompt: string,
+	images: PromptImage[],
+	skillIds: string[],
 };
 
 /**  Payload for `agent:swarm-updated`. */

@@ -18,7 +18,7 @@ use crate::swarm::protocol::{
 use crate::swarm::types::{
     SwarmAccessMode, SwarmAddMemberRequest, SwarmMemberSnapshot, SwarmMemberStatus, SwarmPost,
     SwarmPostEvent, SwarmPostKind, SwarmRoleHint, SwarmSendRequest, SwarmSnapshot,
-    SwarmStartRequest, SwarmStatus, SwarmStreamEvent, SwarmUpdatedEvent,
+    SwarmStartRequest, SwarmStatus, SwarmStreamEvent, SwarmTurnInput, SwarmUpdatedEvent,
 };
 use crate::AgentRegistry;
 use agentero_core::error::AppError;
@@ -67,6 +67,9 @@ pub struct SwarmRuntimeDeps {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemberRecord {
+    // Consumed by the scheduler before persistence. Never replay image bytes.
+    #[serde(skip)]
+    pending_turn: Option<SwarmTurnInput>,
     pub snapshot: SwarmMemberSnapshot,
     #[serde(default)]
     pub role_instructions: Option<String>,
@@ -84,6 +87,9 @@ struct MemberRecord {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SwarmRecord {
+    // A directed run is transient. The caller owns history and cleanup.
+    #[serde(skip)]
+    caller_directed: bool,
     pub swarm_id: String,
     pub title: String,
     pub goal: String,
@@ -237,7 +243,7 @@ struct TurnLaunchPlan {
     vault_path: Option<String>,
     permission_policy: PermissionPolicy,
     turn_timeout_secs: u64,
-    prompt: String,
+    input: SwarmTurnInput,
     provider_session_id: Option<String>,
     delivered_up_to: u64,
     cancel_rx: watch::Receiver<bool>,
@@ -365,6 +371,7 @@ impl SwarmManager {
             .map_err(|_| AppError::message("swarm manager lock poisoned"))?;
         let mut list: Vec<SwarmSnapshot> = guard
             .values()
+            .filter(|entry| !entry.record.caller_directed)
             .map(|entry| entry.record.to_snapshot())
             .collect();
         list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -474,7 +481,9 @@ impl SwarmManager {
             &coordinator,
         );
 
+        let caller_directed = request.turn.is_some();
         let coordinator_member = MemberRecord {
+            pending_turn: request.turn,
             snapshot: SwarmMemberSnapshot {
                 name: "coordinator".to_string(),
                 is_coordinator: true,
@@ -505,6 +514,7 @@ impl SwarmManager {
         };
 
         let mut record = SwarmRecord {
+            caller_directed,
             swarm_id: swarm_id.clone(),
             title,
             goal: goal.clone(),
@@ -520,7 +530,7 @@ impl SwarmManager {
             max_turns,
             max_workers,
             turn_timeout_secs,
-            unattended: request.unattended,
+            unattended: !caller_directed && request.unattended,
             allowed_agent_ids,
             default_models,
             role_presets: request.role_presets,
@@ -656,6 +666,11 @@ impl SwarmManager {
             if entry.record.status.is_terminal() {
                 return Err(AppError::message(
                     "swarm has already ended; start a new swarm to continue",
+                ));
+            }
+            if entry.record.caller_directed {
+                return Err(AppError::message(
+                    "caller-directed swarms require an explicit member turn",
                 ));
             }
             if !allowed_agents.is_empty() {
@@ -820,6 +835,21 @@ impl SwarmManager {
                     "swarm has already ended; cannot add members",
                 ));
             }
+            if entry.record.caller_directed != request.turn.is_some() {
+                return Err(AppError::message(
+                    "member turn must match the swarm's scheduling mode",
+                ));
+            }
+            if entry.record.caller_directed
+                && entry
+                    .runtime_deps
+                    .as_ref()
+                    .is_none_or(|current| current.window_label != deps.window_label)
+            {
+                return Err(AppError::message(
+                    "member turn belongs to a different window",
+                ));
+            }
             if !allowed_agents.is_empty() {
                 entry.cached_agents = allowed_agents.clone();
             }
@@ -892,6 +922,9 @@ impl SwarmManager {
                 brief,
                 &mut effects,
             )?;
+            if let Some(member) = entry.record.member_mut(&name) {
+                member.pending_turn = request.turn;
+            }
 
             entry.wakeups_suppressed = false;
             entry.record.unattended_nudge_sent = false;
@@ -1093,7 +1126,14 @@ impl SwarmManager {
 
     /// Apply side effects collected under lock: cancel handles, persist JSON,
     /// emit Tauri events, and spawn newly scheduled member turns.
-    fn apply_effects(self: &Arc<Self>, effects: StateEffects) {
+    fn apply_effects(self: &Arc<Self>, mut effects: StateEffects) {
+        // Directed runs use the same locks, cancellation, budgets and ACP events,
+        // but do not publish a second conversation in the chat sidebar.
+        if effects.persist.as_ref().is_some_and(|r| r.caller_directed) {
+            effects.persist = None;
+            effects.updated_snapshot = None;
+            effects.new_posts.clear();
+        }
         for cancel in effects.cancels {
             cancel.cancel();
         }
@@ -1200,7 +1240,9 @@ impl SwarmManager {
                         {
                             m.snapshot.status = SwarmMemberStatus::Running;
                             m.snapshot.updated_at = now_rfc3339_millis();
-                            effects.updated_snapshot = Some(entry.record.to_snapshot());
+                            if !entry.record.caller_directed {
+                                effects.updated_snapshot = Some(entry.record.to_snapshot());
+                            }
                         }
                     }
                 }
@@ -1214,13 +1256,13 @@ impl SwarmManager {
             &plan.session_id,
         );
         let run_params = RunOnceParams {
-            app: emitter,
+            app: emitter.clone(),
             desc: plan.agent_desc.clone(),
             session_id: plan.session_id.clone(),
             message_id: Uuid::new_v4().to_string(),
-            prompt: plan.prompt,
+            prompt: plan.input.prompt,
             is_acp_command: false,
-            images: Vec::new(),
+            images: plan.input.images,
             workflow: Some("free".to_string()),
             target: None,
             vault_path: plan.vault_path.clone(),
@@ -1229,7 +1271,7 @@ impl SwarmManager {
             preferred_reasoning_effort: None,
             prefer_highest_reasoning_effort: false,
             fast_mode: None,
-            skill_ids: Vec::new(),
+            skill_ids: plan.input.skill_ids,
             permission_policy: plan.permission_policy,
             permission_gate: plan.deps.permission_gate.clone(),
             elicitation_gate: plan.deps.elicitation_gate.clone(),
@@ -1294,11 +1336,19 @@ impl SwarmManager {
                 }
             }
             Err(_) => {
+                let error = format!("Turn timed out after {}s", plan.turn_timeout_secs);
+                // A timeout drops run_once before it can emit its terminal event.
+                emitter.emit(crate::host::AgentWindowEvent::Failed(
+                    crate::models::AgentFailedEvent {
+                        session_id: plan.session_id.clone(),
+                        error: error.clone(),
+                    },
+                ));
                 self.finish_member_turn_failed(
                     &plan.swarm_id,
                     &plan.member_name,
                     &plan.session_id,
-                    format!("Turn timed out after {}s", plan.turn_timeout_secs),
+                    error,
                 );
             }
         }
@@ -1793,6 +1843,7 @@ fn insert_worker_locked(
         });
 
     let new_member = MemberRecord {
+        pending_turn: None,
         snapshot: SwarmMemberSnapshot {
             name: name.to_string(),
             is_coordinator: false,
@@ -1889,6 +1940,15 @@ fn apply_turn_success_locked(
 
     // Ignore directives if the swarm stopped or this member was killed mid-turn.
     if was_stopped || entry.record.status.is_terminal() {
+        return;
+    }
+
+    // A programmatic caller consumes the full, window-scoped result. Treat
+    // returned source as data even if it contains literal Swarm directives.
+    if entry.record.caller_directed {
+        if entry.record.total_turns >= entry.record.max_turns {
+            entry.record.status = SwarmStatus::Done;
+        }
         return;
     }
 
@@ -2295,6 +2355,11 @@ fn apply_turn_failure_locked(
         return;
     }
 
+    if entry.record.caller_directed {
+        entry.record.status = SwarmStatus::Failed;
+        return;
+    }
+
     if failures >= CIRCUIT_BREAKER_FAILURE_LIMIT {
         if is_coordinator {
             entry.record.status = SwarmStatus::Failed;
@@ -2493,6 +2558,7 @@ fn schedule_woken_members_locked(entry: &mut SwarmEntry, effects: &mut StateEffe
         let swarm_id_str = entry.record.swarm_id.clone();
         let (
             session_id,
+            directed_turn,
             first_turn_done,
             is_coordinator,
             member_brief,
@@ -2512,6 +2578,7 @@ fn schedule_woken_members_locked(entry: &mut SwarmEntry, effects: &mut StateEffe
             m.pending_wakeup = false;
             (
                 sid,
+                m.pending_turn.take(),
                 m.first_turn_done,
                 m.snapshot.is_coordinator,
                 m.snapshot.brief.clone(),
@@ -2535,7 +2602,13 @@ fn schedule_woken_members_locked(entry: &mut SwarmEntry, effects: &mut StateEffe
             .cloned()
             .collect();
 
-        let prompt = if !first_turn_done {
+        let mut input = directed_turn.unwrap_or_default();
+        input.prompt = if entry.record.caller_directed {
+            match member_role_instructions {
+                Some(role) => format!("{role}\n\n{}", input.prompt),
+                None => input.prompt,
+            }
+        } else if !first_turn_done {
             if is_coordinator {
                 build_coordinator_first_turn_prompt(
                     &entry.record.goal,
@@ -2582,9 +2655,15 @@ fn schedule_woken_members_locked(entry: &mut SwarmEntry, effects: &mut StateEffe
             model_id,
             access_mode,
             vault_path: entry.record.vault_path.clone(),
-            permission_policy: permission_policy_from_mode(&entry.record.permission_mode),
+            permission_policy: if entry.record.caller_directed
+                && access_mode == SwarmAccessMode::ReadOnly
+            {
+                PermissionPolicy::Restricted
+            } else {
+                permission_policy_from_mode(&entry.record.permission_mode)
+            },
             turn_timeout_secs: entry.record.turn_timeout_secs,
-            prompt,
+            input,
             provider_session_id,
             delivered_up_to,
             cancel_rx,
@@ -2638,6 +2717,7 @@ mod tests {
         );
 
         let coord = MemberRecord {
+            pending_turn: None,
             snapshot: SwarmMemberSnapshot {
                 name: "coordinator".to_string(),
                 is_coordinator: true,
@@ -2668,6 +2748,7 @@ mod tests {
         };
 
         let record = SwarmRecord {
+            caller_directed: false,
             swarm_id: "s1".to_string(),
             title: "Initial".to_string(),
             goal: "Build feature".to_string(),

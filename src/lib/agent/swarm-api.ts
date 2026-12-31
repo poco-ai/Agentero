@@ -10,6 +10,7 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { commands, events } from "@/generated/bindings";
 import type {
+	SwarmAddMemberRequest,
 	SwarmPostEvent,
 	SwarmSendRequest,
 	SwarmSnapshot,
@@ -30,6 +31,15 @@ const SWARM_CALL_OPTS = {
 export function startSwarm(request: SwarmStartRequest): Promise<SwarmSnapshot> {
 	return callCommand<SwarmSnapshot>(
 		() => commands.agentSwarmStart(request),
+		SWARM_CALL_OPTS,
+	);
+}
+
+export function addSwarmMember(
+	request: SwarmAddMemberRequest,
+): Promise<SwarmSnapshot> {
+	return callCommand<SwarmSnapshot>(
+		() => commands.agentSwarmAddMember(request),
 		SWARM_CALL_OPTS,
 	);
 }
