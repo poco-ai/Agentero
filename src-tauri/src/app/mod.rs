@@ -8,6 +8,7 @@ pub(crate) mod events_contract;
 mod handlers;
 mod logging;
 pub mod menu;
+mod navigation_guard;
 mod services;
 mod sidebar_browser;
 pub mod vault_session;
@@ -116,6 +117,7 @@ pub fn run() {
             );
         })
         .plugin(tauri_plugin_opener::init())
+        .plugin(navigation_guard::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
