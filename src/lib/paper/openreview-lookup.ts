@@ -27,6 +27,7 @@ export async function readReviewSummaries(
 	vaultPath: string | null,
 	papers: readonly PaperMetadata[],
 	signal: AbortSignal,
+	refresh = false,
 ) {
 	const session = currentVaultSession();
 	if (
@@ -39,6 +40,7 @@ export async function readReviewSummaries(
 	const linked = papers.filter((paper) => {
 		const url = paperForum(paper);
 		if (!paper.path || !url) return false;
+		if (refresh) return true;
 		const previous = matchesVault(vaultPath, before.vaultPath)
 			? before.rows.get(paper.path)
 			: undefined;
@@ -51,8 +53,7 @@ export async function readReviewSummaries(
 			const summaries = await callCommand(() =>
 				commands.paperOpenreviewSummaries(vaultPath, [...pending.keys()]),
 			);
-			if (!stale() && summaries.length)
-				publishCachedReviews(vaultPath, pending, summaries, before);
+			if (!stale()) publishCachedReviews(vaultPath, pending, summaries, before);
 		} catch {
 			// Optional, local-only hint. The explicit reader still reports errors.
 		}

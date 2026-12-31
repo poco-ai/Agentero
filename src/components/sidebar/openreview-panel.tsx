@@ -129,6 +129,7 @@ export function useOpenReview(
 		) {
 			publishPaperReviews(vaultPath, meta, {
 				summary: summarizeForum(result.forum),
+				persisted: !!result.cachePath,
 			});
 		} else if (
 			result.status === "notPublic" ||

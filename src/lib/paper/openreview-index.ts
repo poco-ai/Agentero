@@ -13,6 +13,7 @@ import type { PaperMetadata } from "@/lib/paper/types";
 type Entry = {
 	key: string;
 	summary?: ReviewSummary;
+	persisted?: boolean;
 	candidates?: ReviewCandidate[];
 };
 type Index = { vaultPath: string | null; rows: ReadonlyMap<string, Entry> };
@@ -48,7 +49,7 @@ export function paperReviewListing(
 export function publishPaperReviews(
 	vaultPath: string,
 	paper: PaperMetadata,
-	data: Pick<Entry, "summary" | "candidates">,
+	data: Omit<Entry, "key">,
 ) {
 	const url = paperForum(paper);
 	if (
@@ -76,23 +77,34 @@ export function publishCachedReviews(
 	const rows = new Map(
 		matchesVault(vaultPath, index.vaultPath) ? index.rows : [],
 	);
+	const found = new Map(
+		summaries.map(({ path, ...summary }) => [path, summary]),
+	);
 	let changed = false;
-	for (const { path, ...summary } of summaries) {
-		const paper = pending.get(path);
-		if (
-			!paper ||
-			paperForum(paper) !== summary.url ||
-			rows.get(path) !== before.rows.get(path)
-		)
-			continue;
-		const key = reviewKey(paper, summary.url);
+	for (const [path, paper] of pending) {
 		const previous = rows.get(path);
-		if (
-			previous?.key === key &&
-			(previous.summary?.fetchedAt ?? "") >= summary.fetchedAt
-		)
+		if (previous !== before.rows.get(path)) continue;
+		const url = paperForum(paper);
+		const key = reviewKey(paper, url);
+		const summary = found.get(path);
+		if (!summary || summary.url !== url) {
+			// An expired or revoked file must disappear on the next read.
+			// Leave live results alone when the paper was read-only.
+			if (previous?.key === key && previous.persisted) {
+				rows.delete(path);
+				changed = true;
+			}
 			continue;
-		rows.set(path, { key, summary });
+		}
+		if (previous?.key === key && previous.summary) {
+			if (previous.summary.fetchedAt > summary.fetchedAt) continue;
+			if (
+				previous.persisted &&
+				previous.summary.fetchedAt === summary.fetchedAt
+			)
+				continue;
+		}
+		rows.set(path, { key, summary, persisted: true });
 		changed = true;
 	}
 	if (changed) openReviewIndex.setState({ vaultPath, rows });

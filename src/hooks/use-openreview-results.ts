@@ -73,7 +73,10 @@ export function useOpenReviewResults(
 					if (stale()) return;
 					const summary = summarizeForum(snapshot.forum);
 					if (vaultPath && paper)
-						publishPaperReviews(vaultPath, paper, { summary });
+						publishPaperReviews(vaultPath, paper, {
+							summary,
+							persisted: !!snapshot.cachePath,
+						});
 					record(url, summary, snapshot);
 				} catch (e) {
 					if (stale()) return;

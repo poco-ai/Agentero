@@ -128,13 +128,14 @@ export async function runOpenReviewJob(
 			const url = paperForum(paper);
 			try {
 				if (url) {
-					const { forum } = await callCommand(() =>
+					const { forum, cachePath } = await callCommand(() =>
 						commands.paperOpenreviewReviews(url, "open", { vaultPath, path }),
 					);
 					guard();
 					if (currentPaper(path, keys[i])) {
 						publishPaperReviews(vaultPath, paper, {
 							summary: summarizeForum(forum),
+							persisted: !!cachePath,
 						});
 						stats.linked++;
 					}
