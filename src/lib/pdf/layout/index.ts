@@ -152,8 +152,10 @@ export {
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout/layout-translate-reliable";
 export {
+	adjacentContinuationContextRegions,
 	buildLayoutTranslateChains,
 	isLayoutParagraphContinuation,
+	isPageMarginHeader,
 	joinContinuationSources,
 	LAYOUT_TRANSLATE_CHAIN_MAX_CHARS,
 	LAYOUT_TRANSLATE_CHAIN_MAX_MEMBERS,

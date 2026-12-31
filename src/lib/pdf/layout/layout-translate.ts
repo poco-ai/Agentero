@@ -18,12 +18,13 @@ import {
 } from "@/lib/pdf/layout/index-translate-echo";
 import { parseBbox } from "@/lib/pdf/layout/layout-index";
 import {
-	draftChainSentences,
+	draftChainLayoutSentences,
 	draftReflowSentences,
 	joinTranslatedDisplays,
 	type LayoutSentenceDraft,
 	paintSentenceTranslations,
 	reflowSentenceValidator,
+	splitMergedReflowTranslation,
 } from "@/lib/pdf/layout/layout-sentences";
 import {
 	buildLayoutTranslateChains,
@@ -533,7 +534,10 @@ export async function readLayoutTranslateSidecar(
 export function applyLayoutTranslateSidecar(
 	items: readonly LayoutTranslateItem[],
 	sidecar: LayoutTranslateSidecar | null,
-	options?: { requireReflowSentencePairs?: boolean },
+	options?: {
+		requireReflowSentencePairs?: boolean;
+		contextItems?: readonly LayoutTranslateItem[];
+	},
 ): LayoutTranslateItem[] {
 	if (!sidecar?.items.length) return items.map((it) => ({ ...it }));
 	const byId = new Map(sidecar.items.map((item) => [item.id, item]));
@@ -554,16 +558,6 @@ export function applyLayoutTranslateSidecar(
 			!validReflowTranslation(item.reflow, cached.translated.trim())
 		)
 			return pendingLayoutTranslateItem(item);
-		if (
-			options?.requireReflowSentencePairs &&
-			item.reflow &&
-			reflowSentencePairsStale(
-				draftReflowSentences(item.reflow),
-				cached.sentences,
-			)
-		) {
-			return pendingLayoutTranslateItem(item);
-		}
 		return {
 			...item,
 			status: "done" as const,
@@ -574,7 +568,7 @@ export function applyLayoutTranslateSidecar(
 		};
 	});
 	if (!options?.requireReflowSentencePairs) return applied;
-	return invalidateStaleChainSentencePairs(applied);
+	return invalidateStaleChainSentencePairs(applied, options.contextItems);
 }
 
 function pendingLayoutTranslateItem(
@@ -618,31 +612,92 @@ function cachedChainQuotes(members: readonly LayoutTranslateItem[]): string[] {
 }
 
 /**
- * Chain blocks do not go through the reflow pair check. A cached split that no
- * longer matches `draftChainSentences` (an abbreviation that used to cut the
- * sentence, or a clipped quote) is translated again as one chain.
+ * Order items + optional read-only context items in reading order, keeping a
+ * WeakSet marking which cloned entries are context-only.
+ */
+function combineWithContext(
+	items: readonly LayoutTranslateItem[],
+	contextItems?: readonly LayoutTranslateItem[],
+): {
+	combined: LayoutTranslateItem[];
+	contextSet: WeakSet<LayoutTranslateItem>;
+} {
+	const contextSet = new WeakSet<LayoutTranslateItem>();
+	if (!contextItems?.length) return { combined: [...items], contextSet };
+	const existingIds = new Set(items.map((item) => item.id));
+	const clones: LayoutTranslateItem[] = [];
+	for (const ctx of contextItems) {
+		if (existingIds.has(ctx.id)) continue;
+		const clone = { ...ctx };
+		contextSet.add(clone);
+		clones.push(clone);
+	}
+	if (clones.length === 0) return { combined: [...items], contextSet };
+	const combined = [...items, ...clones].sort(
+		(a, b) =>
+			a.pageIndex - b.pageIndex ||
+			a.readingOrder - b.readingOrder ||
+			a.bbox.y - b.bbox.y ||
+			a.bbox.x - b.bbox.x,
+	);
+	return { combined, contextSet };
+}
+
+/**
+ * Invalidate stale cached sentence splits for every chain (both reflow and
+ * non-reflow). A single whole-block reflow translation with no pairs stays
+ * cached; multi-sentence reflow blocks and cross-page continuation chains
+ * whose stored quotes no longer match `draftChainLayoutSentences` re-run.
  */
 function invalidateStaleChainSentencePairs(
 	items: readonly LayoutTranslateItem[],
+	contextItems?: readonly LayoutTranslateItem[],
 ): LayoutTranslateItem[] {
+	const { combined, contextSet } = combineWithContext(items, contextItems);
 	const stale = new Set<string>();
-	for (const chain of buildLayoutTranslateChains(items)) {
-		if (chain.members.some((member) => member.reflow)) continue;
-		if (chain.members.every((member) => member.status !== "done")) continue;
-		const drafts = draftChainSentences(
-			chain.members.map((member) => ({
-				raw: member.raw,
-				source: member.source,
-				kind: member.kind,
-			})),
+	for (const chain of buildLayoutTranslateChains(combined)) {
+		const realMembers = chain.members.filter(
+			(member) => !contextSet.has(member),
 		);
-		const cached = cachedChainQuotes(chain.members);
-		if (cached.length === 0) continue;
+		if (realMembers.length === 0) continue;
+		if (realMembers.every((member) => member.status !== "done")) continue;
+		const drafts = draftChainLayoutSentences(chain.members);
+		const isSingleReflow =
+			chain.members.length === 1 && Boolean(chain.members[0]?.reflow);
+		if (isSingleReflow) {
+			const member = chain.members[0] as LayoutTranslateItem;
+			if (reflowSentencePairsStale(drafts, member.sentences)) {
+				stale.add(member.id);
+			}
+			continue;
+		}
+		// Only inspect drafts that overlap at least one real member (context-only
+		// neighbors may not be hydrated in single-page mode).
+		const relevantDrafts = drafts.filter((draft) =>
+			draft.spans.some((span) => {
+				const member = chain.members[span.memberIndex];
+				return member !== undefined && !contextSet.has(member);
+			}),
+		);
+		const cached = cachedChainQuotes(realMembers);
+		if (cached.length === 0) {
+			if (
+				realMembers.some(
+					(member) =>
+						member.status === "done" &&
+						member.reflow &&
+						draftReflowSentences(member.reflow).length > 1,
+				)
+			) {
+				for (const member of realMembers) stale.add(member.id);
+			}
+			continue;
+		}
 		const mismatch =
-			drafts.length !== cached.length ||
-			drafts.some((draft, index) => draft.quote !== cached[index]);
+			relevantDrafts.length !== cached.length ||
+			relevantDrafts.some((draft, index) => draft.quote !== cached[index]);
 		if (!mismatch) continue;
-		for (const member of chain.members) stale.add(member.id);
+		for (const member of realMembers) stale.add(member.id);
 	}
 	if (stale.size === 0) return [...items];
 	return items.map((item) =>
@@ -673,7 +728,10 @@ export type LayoutTranslateCacheHydration = {
 export function hydrateLayoutTranslateItems(
 	items: readonly LayoutTranslateItem[],
 	sidecar: LayoutTranslateSidecar | null,
-	options?: { requireReflowSentencePairs?: boolean },
+	options?: {
+		requireReflowSentencePairs?: boolean;
+		contextItems?: readonly LayoutTranslateItem[];
+	},
 ): LayoutTranslateCacheHydration {
 	const hydrated = applyLayoutTranslateSidecar(items, sidecar, options);
 	let cachedCount = 0;
@@ -818,11 +876,6 @@ export function hasPendingLayoutTranslateItems(
 	return items.some(
 		(item) => item.status !== "done" || !item.translated?.trim(),
 	);
-}
-
-/** Chains translate as one unit, so one stale fragment re-runs all of them. */
-function chainNeedsTranslate(chain: LayoutTranslateChain): boolean {
-	return hasPendingLayoutTranslateItems(chain.members);
 }
 
 const pendingSidecarWrites = new Map<
@@ -1155,6 +1208,12 @@ export function parseNumberedTranslation(
  */
 export async function runLayoutRegionTranslate(options: {
 	items: LayoutTranslateItem[];
+	/**
+	 * Optional read-only neighbor blocks used solely to keep cross-page
+	 * continuation sentences intact during single-page translation runs.
+	 * Context items are never mutated, returned, or published via `onUpdate`.
+	 */
+	contextItems?: readonly LayoutTranslateItem[];
 	signal?: AbortSignal;
 	concurrency?: number;
 	onUpdate: (items: LayoutTranslateItem[]) => void;
@@ -1176,6 +1235,12 @@ export async function runLayoutRegionTranslate(options: {
 			: (options.concurrency ?? layoutTranslateConcurrency(translateSettings)),
 	);
 	const items = options.items.map((it) => ({ ...it }));
+	const { combined, contextSet } = combineWithContext(
+		items,
+		options.contextItems,
+	);
+	const isContext = (member: LayoutTranslateItem | undefined): boolean =>
+		member !== undefined && contextSet.has(member);
 	const signal = options.signal;
 	const targetLang = langsFromSettings(
 		translateSettings,
@@ -1187,7 +1252,12 @@ export async function runLayoutRegionTranslate(options: {
 	);
 	const streamBatch = batchChars === LAYOUT_TRANSLATE_STREAM_BATCH_CHARS;
 
-	type SentenceSlot = { state: "pending" | "ok" | "fail"; text: string };
+	type SentenceSlot = {
+		state: "pending" | "ok" | "fail" | "fallback";
+		text: string;
+		/** Per-span translated slices when a merged reflow draft fell back. */
+		fallbackSlices?: Map<number, string>;
+	};
 	type ChainJob = {
 		chain: LayoutTranslateChain;
 		drafts: LayoutSentenceDraft[];
@@ -1202,17 +1272,22 @@ export async function runLayoutRegionTranslate(options: {
 		draftIndex: number;
 	};
 
+	const draftTouchesRealMember = (
+		chain: LayoutTranslateChain,
+		draft: LayoutSentenceDraft,
+	) => draft.spans.some((span) => !isContext(chain.members[span.memberIndex]));
+	const realMembersOf = (chain: LayoutTranslateChain) =>
+		chain.members.filter((member) => !isContext(member));
+
 	const units: SentenceUnit[] = [];
 	const readyJobs: ChainJob[] = [];
-	for (const chain of buildLayoutTranslateChains(items).filter(
-		chainNeedsTranslate,
-	)) {
-		const structural = chain.members[0]?.reflow;
-		const drafts: LayoutSentenceDraft[] = structural
-			? draftReflowSentences(structural)
-			: draftChainSentences(chain.members);
+	for (const chain of buildLayoutTranslateChains(combined).filter((chain) => {
+		const real = realMembersOf(chain);
+		return real.length > 0 && hasPendingLayoutTranslateItems(real);
+	})) {
+		const drafts = draftChainLayoutSentences(chain.members);
 		if (drafts.length === 0) {
-			for (const member of chain.members) {
+			for (const member of realMembersOf(chain)) {
 				member.status = "error";
 				member.error = "Empty translation result";
 				member.sentences = undefined;
@@ -1222,9 +1297,14 @@ export async function runLayoutRegionTranslate(options: {
 		const job: ChainJob = {
 			chain,
 			drafts,
-			slots: drafts.map(() => ({ state: "pending", text: "" })),
+			slots: drafts.map((draft) =>
+				draftTouchesRealMember(chain, draft)
+					? { state: "pending", text: "" }
+					: { state: "ok", text: "" },
+			),
 		};
 		drafts.forEach((draft, draftIndex) => {
+			if (!draftTouchesRealMember(chain, draft)) return;
 			const tocParts = splitTocTranslationParts(draft.source, {
 				allowDotless: draft.tocEntry,
 			});
@@ -1244,9 +1324,19 @@ export async function runLayoutRegionTranslate(options: {
 					return;
 				}
 			}
-			const validateBase = structural
-				? reflowSentenceValidator(structural, draft)
-				: undefined;
+			let validateBase: ((text: string) => boolean) | undefined;
+			if (draft.reflowMerge) {
+				validateBase = reflowSentenceValidator(
+					draft.reflowMerge.structure,
+					draft,
+				);
+			} else {
+				const ownerMember =
+					chain.members[draft.spans[0]?.memberIndex ?? 0] ?? chain.members[0];
+				if (ownerMember?.reflow) {
+					validateBase = reflowSentenceValidator(ownerMember.reflow, draft);
+				}
+			}
 			units.push({
 				source: masked.text,
 				tokens: masked.tokens,
@@ -1263,9 +1353,11 @@ export async function runLayoutRegionTranslate(options: {
 			readyJobs.push(job);
 		}
 	}
+	const anchorOf = (unit: SentenceUnit) =>
+		realMembersOf(unit.job.chain)[0] ?? unit.job.chain.members[0];
 	const compareUnits = (a: SentenceUnit, b: SentenceUnit) =>
-		a.job.chain.members[0].pageIndex - b.job.chain.members[0].pageIndex ||
-		a.job.chain.members[0].readingOrder - b.job.chain.members[0].readingOrder;
+		anchorOf(a).pageIndex - anchorOf(b).pageIndex ||
+		anchorOf(a).readingOrder - anchorOf(b).readingOrder;
 	// Keep payloads intact so page priority cannot increase request count.
 	// A batch can straddle late detected blocks and early-page IR backfills.
 	const batches = buildTranslateBatches(units, batchChars)
@@ -1344,7 +1436,13 @@ export async function runLayoutRegionTranslate(options: {
 		return joinTranslatedDisplays(parts, targetLang);
 	};
 
-	const pageOf = (unit: SentenceUnit) => unit.job.chain.members[0]?.pageIndex;
+	const pageOf = (unit: SentenceUnit) => anchorOf(unit)?.pageIndex;
+	const ownerFallbackTarget = (unit: SentenceUnit) => {
+		const draft = unit.job.drafts[unit.draftIndex];
+		if (!draft) return anchorOf(unit);
+		const member = unit.job.chain.members[draft.spans[0]?.memberIndex ?? 0];
+		return isContext(member) ? anchorOf(unit) : (member ?? anchorOf(unit));
+	};
 	const formatUnitText = (unit: SentenceUnit, text: string) =>
 		unit.formatTranslated ? unit.formatTranslated(text) : text;
 
@@ -1411,8 +1509,11 @@ export async function runLayoutRegionTranslate(options: {
 			!segmented.invalid &&
 			(!unit.validateReflow || unit.validateReflow(segmented.text))
 		) {
-			if (unit.validateReflow)
-				unit.job.chain.members[0].reflowFallback = "protected-spans";
+			if (unit.validateReflow) {
+				const target = ownerFallbackTarget(unit);
+				if (target && !isContext(target))
+					target.reflowFallback = "protected-spans";
+			}
 			return formatUnitText(unit, segmented.text);
 		}
 		throw new Error(i18n.t("viewer:pdf.layoutTranslate.invalidTokens"));
@@ -1487,21 +1588,85 @@ export async function runLayoutRegionTranslate(options: {
 	const failUnit = (unit: SentenceUnit, error?: unknown) => {
 		if (signal?.aborted) return;
 		const slot = unit.job.slots[unit.draftIndex];
-		if (!slot || slot.state === "ok") return;
+		if (!slot || slot.state === "ok" || slot.state === "fallback") return;
 		slot.state = "fail";
 		slot.text = "";
 		if (!error) return;
 		const message = errorText(error);
-		for (const member of unit.job.chain.members) {
+		for (const member of realMembersOf(unit.job.chain)) {
 			if (!member.error) member.error = message;
 		}
 	};
 
-	const succeedUnit = (unit: SentenceUnit, text: string) => {
+	const translateMergedReflowFallback = async (
+		unit: SentenceUnit,
+	): Promise<Map<number, string> | null> => {
+		const draft = unit.job.drafts[unit.draftIndex];
+		const meta = draft?.reflowMerge;
+		if (!draft || !meta) return null;
+		const slices = new Map<number, string>();
+		for (let s = 0; s < meta.fallbackDrafts.length; s++) {
+			if (signal?.aborted) return null;
+			const info = meta.memberMeta[s];
+			const fb = meta.fallbackDrafts[s];
+			if (!info || !fb) return null;
+			const member = unit.job.chain.members[info.memberIndex];
+			if (!member || isContext(member)) continue;
+			const masked = maskInlineTokens(fb.source);
+			if (masked.tokens.length === 0 && !/\p{L}/u.test(masked.text)) {
+				slices.set(info.memberIndex, fb.source.trim());
+				continue;
+			}
+			const subUnit: SentenceUnit = {
+				source: masked.text,
+				tokens: masked.tokens,
+				validateReflow: info.paragraph
+					? reflowSentenceValidator(info.paragraph, fb)
+					: undefined,
+				job: unit.job,
+				draftIndex: unit.draftIndex,
+			};
+			try {
+				let raw: string | null;
+				try {
+					raw = await translateText(subUnit.source, member.pageIndex);
+				} catch (error) {
+					if (!canRecoverProtectedResponse(subUnit, error)) throw error;
+					raw = null;
+				}
+				if (signal?.aborted) return null;
+				const text =
+					raw === null
+						? await translateProtectedSpans(subUnit, subUnit.tokens)
+						: await finalizeSentence(subUnit, raw, subUnit.tokens);
+				if (!text.trim()) return null;
+				slices.set(info.memberIndex, text.trim());
+			} catch {
+				return null;
+			}
+		}
+		return slices.size > 0 ? slices : null;
+	};
+
+	const succeedUnit = async (unit: SentenceUnit, text: string) => {
 		const slot = unit.job.slots[unit.draftIndex];
 		if (!slot) return;
+		const trimmed = text.trim();
+		const draft = unit.job.drafts[unit.draftIndex];
+		if (draft?.reflowMerge && !splitMergedReflowTranslation(draft, trimmed)) {
+			const fallbackSlices = await translateMergedReflowFallback(unit);
+			if (signal?.aborted) return;
+			if (!fallbackSlices) {
+				failUnit(unit, i18n.t("viewer:pdf.layoutTranslate.invalidTokens"));
+				return;
+			}
+			slot.state = "fallback";
+			slot.text = trimmed;
+			slot.fallbackSlices = fallbackSlices;
+			return;
+		}
 		slot.state = "ok";
-		slot.text = text.trim();
+		slot.text = trimmed;
 	};
 
 	const paintJob = (job: ChainJob) => {
@@ -1510,17 +1675,51 @@ export async function runLayoutRegionTranslate(options: {
 			const progress =
 				job.slots.filter((slot) => slot.state !== "pending").length /
 				job.slots.length;
-			for (const member of job.chain.members) member.progress = progress;
+			for (const member of realMembersOf(job.chain)) member.progress = progress;
 			return;
 		}
-		const failed = job.slots.some((slot) => slot.state !== "ok");
-		const painted = paintSentenceTranslations(
-			job.drafts,
-			job.slots.map((slot) => slot.text),
-			job.chain.members.length,
-			targetLang,
-		);
+		const failed = job.slots.some((slot) => slot.state === "fail");
+		const hasFallback = job.slots.some((slot) => slot.state === "fallback");
+		const painted = hasFallback
+			? (() => {
+					const expandedDrafts: LayoutSentenceDraft[] = [];
+					const expandedTexts: string[] = [];
+					job.drafts.forEach((draft, idx) => {
+						const slot = job.slots[idx];
+						if (
+							slot?.state === "fallback" &&
+							slot.fallbackSlices &&
+							draft.reflowMerge
+						) {
+							draft.reflowMerge.fallbackDrafts.forEach((fb, s) => {
+								const info = draft.reflowMerge?.memberMeta[s];
+								const fbText = info
+									? slot.fallbackSlices?.get(info.memberIndex)
+									: undefined;
+								if (!info || !fbText) return;
+								expandedDrafts.push(fb);
+								expandedTexts.push(fbText);
+							});
+							return;
+						}
+						expandedDrafts.push(draft);
+						expandedTexts.push(slot?.text ?? "");
+					});
+					return paintSentenceTranslations(
+						expandedDrafts,
+						expandedTexts,
+						job.chain.members.length,
+						targetLang,
+					);
+				})()
+			: paintSentenceTranslations(
+					job.drafts,
+					job.slots.map((slot) => slot.text),
+					job.chain.members.length,
+					targetLang,
+				);
 		job.chain.members.forEach((member, index) => {
+			if (isContext(member)) return;
 			const paint = painted[index];
 			if (!failed && paint?.translated) {
 				member.translated = paint.translated;
@@ -1551,7 +1750,7 @@ export async function runLayoutRegionTranslate(options: {
 				? await translateProtectedSpans(unit, unit.tokens)
 				: await finalizeSentence(unit, raw, unit.tokens);
 		if (signal?.aborted) return;
-		if (text) succeedUnit(unit, text);
+		if (text) await succeedUnit(unit, text);
 		else failUnit(unit);
 		paintJob(unit.job);
 		publish();
@@ -1613,7 +1812,10 @@ export async function runLayoutRegionTranslate(options: {
 				retries.push({ ...masked, segment });
 				continue;
 			}
-			succeedUnit(masked.unit, formatUnitText(masked.unit, restored.text));
+			await succeedUnit(
+				masked.unit,
+				formatUnitText(masked.unit, restored.text),
+			);
 			paintJob(masked.unit.job);
 			publish();
 		}
@@ -1626,7 +1828,7 @@ export async function runLayoutRegionTranslate(options: {
 					masked.segment,
 					masked.tokens,
 				);
-				if (text) succeedUnit(masked.unit, text);
+				if (text) await succeedUnit(masked.unit, text);
 				else failUnit(masked.unit);
 			} catch (error) {
 				failUnit(masked.unit, error);
@@ -1658,7 +1860,7 @@ export async function runLayoutRegionTranslate(options: {
 			const batch = batches[b];
 			if (!batch || batch.length === 0) continue;
 			for (const unit of batch) {
-				for (const member of unit.job.chain.members) {
+				for (const member of realMembersOf(unit.job.chain)) {
 					if (member.status !== "done") member.status = "running";
 				}
 			}

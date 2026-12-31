@@ -10,6 +10,7 @@
 
 import type {
 	LayoutTranslateItem,
+	LayoutTranslateRegion,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
 
@@ -113,6 +114,37 @@ type ContinuationSide = {
 	source: string;
 };
 
+const REFLOW_STYLE_TAG = /⟪\/?S\d+⟫/gu;
+
+function stripReflowStyleTags(text: string): string {
+	return text.replace(REFLOW_STYLE_TAG, "");
+}
+
+/**
+ * Running headers sit in a page-margin band. When a header appears on only one
+ * page (so `marginHeaderIds` leaves it translatable), it still must not break
+ * a cross-page continuation sentence between page `n` and page `n + 1`.
+ */
+export function isPageMarginHeader(
+	item: Pick<LayoutTranslateRegion, "kind" | "bbox">,
+): boolean {
+	if (item.kind !== "header") return false;
+	const marginDistance = Math.min(item.bbox.y, 1 - item.bbox.y - item.bbox.h);
+	return marginDistance <= 0.12;
+}
+
+const TRAILING_ABBREVIATION =
+	/(?:^|[\s([(])(?:secs?|figs?|tabs?|eqs?|algs?|refs?|nos?|vs|dr|prof|cf|approx|e\.g|i\.e|w\.r\.t|et\s+al)\.$/iu;
+
+function hasUnclosedParen(text: string): boolean {
+	let depth = 0;
+	for (const ch of text) {
+		if (ch === "(") depth += 1;
+		else if (ch === ")" && depth > 0) depth -= 1;
+	}
+	return depth > 0;
+}
+
 /** True when `next` continues the paragraph started by `prev`. */
 export function isLayoutParagraphContinuation(
 	prev: ContinuationSide,
@@ -122,30 +154,96 @@ export function isLayoutParagraphContinuation(
 	if (!isLayoutContinuationKind(next.kind)) return false;
 	const pageGap = next.pageIndex - prev.pageIndex;
 	if (pageGap < 0 || pageGap > 1) return false;
-	const head = prev.source.trim();
-	const tail = next.source.trim();
+	const head = stripReflowStyleTags(prev.source).trim();
+	const tail = stripReflowStyleTags(next.source).trim();
 	if (!head || !tail) return false;
 	// An explicit source ellipsis cannot establish a continuation.
 	if (head.endsWith("…")) return false;
 	if (/[-\u2010\u2011]$/.test(head)) return true;
+	if (TRAILING_ABBREVIATION.test(head)) {
+		return /^[\p{Ll}\p{N}([,]/u.test(tail);
+	}
 	if (SENTENCE_END.test(head)) return false;
-	return /^[\p{Ll}(,]/u.test(tail);
+	if (head.endsWith("(")) return /^[\p{L}\p{N}]/u.test(tail);
+	if (hasUnclosedParen(head) && /[,，]$/.test(head)) {
+		return /^[\p{L}\p{N}(]/u.test(tail);
+	}
+	return /^(?:[\p{Ll}(,]|["'“‘]\p{Ll})/u.test(tail);
 }
 
 /** Join two fragments, healing a hyphen left at the column/page break. */
 export function joinContinuationSources(head: string, tail: string): string {
 	const left = head.trimEnd();
 	const right = tail.trimStart();
-	if (/[-\u2010\u2011]$/.test(left) && /^\p{Ll}/u.test(right)) {
+	const bareTail = stripReflowStyleTags(right);
+	if (/[-\u2010\u2011]$/.test(left) && /^\p{Ll}/u.test(bareTail)) {
 		return `${left.slice(0, -1)}${right}`;
 	}
 	return `${left} ${right}`;
 }
 
 /**
- * Group reading-order items into translation units. Captions between two body
- * fragments are their own unit and do not break the chain (a figure often
- * interrupts a paragraph); a header does break it.
+ * Find up to two adjacent-page boundary regions (previous page's trailing body
+ * block and next page's leading body block) that continue across `pageIndex`.
+ * Used as read-only context for single-page translation runs so cross-page
+ * sentences are not severed at the page boundary.
+ */
+export function adjacentContinuationContextRegions(
+	regions: readonly LayoutTranslateRegion[],
+	pageIndex: number,
+): LayoutTranslateRegion[] {
+	const pageIndices = regions
+		.map((region, index) => (region.pageIndex === pageIndex ? index : -1))
+		.filter((index) => index >= 0);
+	if (pageIndices.length === 0) return [];
+	const firstIdx = pageIndices[0] as number;
+	const lastIdx = pageIndices[pageIndices.length - 1] as number;
+	const pageBody = regions
+		.slice(firstIdx, lastIdx + 1)
+		.filter((region) => isLayoutContinuationKind(region.kind));
+	if (pageBody.length === 0) return [];
+	const firstBody = pageBody[0] as LayoutTranslateRegion;
+	const lastBody = pageBody[pageBody.length - 1] as LayoutTranslateRegion;
+
+	const context: LayoutTranslateRegion[] = [];
+	for (let i = firstIdx - 1; i >= 0; i--) {
+		const candidate = regions[i];
+		if (!candidate) break;
+		if (candidate.pageIndex < pageIndex - 1) break;
+		if (candidate.kind === "figure_title" || isPageMarginHeader(candidate)) {
+			continue;
+		}
+		if (
+			candidate.pageIndex === pageIndex - 1 &&
+			isLayoutParagraphContinuation(candidate, firstBody)
+		) {
+			context.push(candidate);
+		}
+		break;
+	}
+	for (let i = lastIdx + 1; i < regions.length; i++) {
+		const candidate = regions[i];
+		if (!candidate) break;
+		if (candidate.pageIndex > pageIndex + 1) break;
+		if (candidate.kind === "figure_title" || isPageMarginHeader(candidate)) {
+			continue;
+		}
+		if (
+			candidate.pageIndex === pageIndex + 1 &&
+			isLayoutParagraphContinuation(lastBody, candidate)
+		) {
+			context.push(candidate);
+		}
+		break;
+	}
+	return context;
+}
+
+/**
+ * Group reading-order items into translation units. Captions and page-margin
+ * running headers between two body fragments stay their own unit and do not
+ * break the chain; mid-page headers do break it. Reflow items chain too, and
+ * their boundary-sentence length cap is enforced in `draftChainLayoutSentences`.
  */
 export function buildLayoutTranslateChains(
 	items: readonly LayoutTranslateItem[],
@@ -153,18 +251,30 @@ export function buildLayoutTranslateChains(
 	const chains: LayoutTranslateChain[] = [];
 	let open: LayoutTranslateChain | null = null;
 	for (const item of items) {
-		if (item.reflow || !isLayoutContinuationKind(item.kind)) {
+		if (!isLayoutContinuationKind(item.kind)) {
 			chains.push({ members: [item], source: item.source });
-			// figure/table captions interrupt the layout, not the paragraph.
-			if (item.kind !== "figure_title") open = null;
+			const openLastPage = open?.members.at(-1)?.pageIndex;
+			const keepOpenForMarginHeader =
+				openLastPage !== undefined &&
+				isPageMarginHeader(item) &&
+				((item.pageIndex === openLastPage &&
+					1 - item.bbox.y - item.bbox.h <= 0.12) ||
+					(item.pageIndex === openLastPage + 1 && item.bbox.y <= 0.12));
+			// Captions and adjacent-page running headers interrupt the layout, not the paragraph.
+			if (item.kind !== "figure_title" && !keepOpenForMarginHeader) {
+				open = null;
+			}
 			continue;
 		}
 		const last = open?.members.at(-1);
 		if (open && last && isLayoutParagraphContinuation(last, item)) {
 			const joined = joinContinuationSources(open.source, item.source);
+			const usesReflow =
+				Boolean(item.reflow) ||
+				open.members.some((member) => Boolean(member.reflow));
 			if (
 				open.members.length < LAYOUT_TRANSLATE_CHAIN_MAX_MEMBERS &&
-				joined.length <= LAYOUT_TRANSLATE_CHAIN_MAX_CHARS
+				(usesReflow || joined.length <= LAYOUT_TRANSLATE_CHAIN_MAX_CHARS)
 			) {
 				open.members.push(item);
 				open.source = joined;
@@ -189,11 +299,16 @@ function isBoundaryAt(text: string, pos: number, matcher: RegExp): boolean {
 	return next === undefined || /\s/.test(next);
 }
 
-function findCut(text: string, target: number, min: number): number {
+function findCut(
+	text: string,
+	target: number,
+	min: number,
+	max = text.length - 1,
+): number {
 	const window = Math.max(12, Math.round(text.length * 0.15));
-	const lo = Math.max(min + 1, 1);
-	const hi = text.length - 1;
-	if (lo > hi) return hi;
+	const lo = Math.max(min, 0);
+	const hi = Math.min(max, text.length);
+	if (lo >= hi) return lo;
 	const start = Math.min(Math.max(target, lo), hi);
 	for (const matcher of [STRONG_BOUNDARY, WEAK_BOUNDARY]) {
 		for (let d = 0; d <= window; d++) {
@@ -202,27 +317,35 @@ function findCut(text: string, target: number, min: number): number {
 				if (!isBoundaryAt(text, pos, matcher)) continue;
 				let cut = pos;
 				while (cut < hi && /\s/.test(text[cut] ?? "")) cut += 1;
-				if (cut > min && cut < text.length) return cut;
+				if (cut >= lo && cut <= hi && cut > 0 && cut < text.length) return cut;
 			}
 		}
 	}
 	for (let d = 0; d <= window; d++) {
 		for (const pos of d === 0 ? [start] : [start - d, start + d]) {
 			if (pos < lo || pos > hi) continue;
-			if (/\s/.test(text[pos] ?? "")) return pos + 1;
+			if (/\s/.test(text[pos] ?? "")) {
+				const cut = pos + 1;
+				if (cut >= lo && cut <= hi) return cut;
+			}
 		}
 	}
 	return start;
 }
 
+export type ChainSplitBound = { min: number; max: number };
+
 /**
  * Split one chain's translation back across its members, weighted by each
  * member's source length (a proxy for the box's capacity). Cuts land on
  * sentence, then clause, then word boundaries near the proportional target.
+ * Optional per-boundary `bounds` restrict cuts (e.g. to keep reflow tokens
+ * inside their owning member).
  */
 export function splitChainTranslation(
 	translated: string,
 	weights: readonly number[],
+	bounds?: readonly ChainSplitBound[],
 ): string[] {
 	const text = translated.trim();
 	if (weights.length <= 1) return [text];
@@ -234,7 +357,14 @@ export function splitChainTranslation(
 	for (let i = 0; i < safeWeights.length - 1; i++) {
 		acc += safeWeights[i] ?? 1;
 		const target = Math.round((acc / total) * text.length);
-		const cut = findCut(text, target, prev);
+		const bound = bounds?.[i];
+		const minCut = bound
+			? Math.max(prev, Math.min(bound.min, text.length))
+			: Math.max(prev + 1, 1);
+		const maxCut = bound
+			? Math.max(minCut, Math.min(bound.max, text.length))
+			: text.length - 1;
+		const cut = findCut(text, target, minCut, maxCut);
 		cuts.push(cut);
 		prev = cut;
 	}
@@ -250,6 +380,7 @@ export function splitChainTranslation(
 	};
 	const segments = slice(cuts);
 	if (segments.every((seg) => seg.length > 0)) return segments;
+	if (bounds) return segments;
 	// Boundary search collapsed a segment — fall back to proportional cuts.
 	const evenCuts: number[] = [];
 	let evenAcc = 0;
