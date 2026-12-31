@@ -120,6 +120,15 @@ export type PaperLinkTargets = {
 	openreviewUrl: string | null;
 };
 
+export function paperOpenReviewUrl(meta: PaperMetadata | null | undefined) {
+	return (
+		openreviewHref(meta?.openreview_url) ??
+		openReviewDiscussionHref(meta?.source_url) ??
+		openReviewDiscussionHref(meta?.html_url) ??
+		openReviewDiscussionHref(meta?.pdf_url)
+	);
+}
+
 export function paperLinkTargets(
 	meta: PaperMetadata | null | undefined,
 ): PaperLinkTargets {
@@ -148,10 +157,6 @@ export function paperLinkTargets(
 			: null,
 		huggingFaceUrl: arxivId ? `https://huggingface.co/papers/${arxivId}` : null,
 		codeRepoUrl: codeRepo ? repoHref(codeRepo) : null,
-		openreviewUrl:
-			openreviewHref(meta?.openreview_url) ??
-			openReviewDiscussionHref(meta?.source_url) ??
-			openReviewDiscussionHref(meta?.html_url) ??
-			openReviewDiscussionHref(meta?.pdf_url),
+		openreviewUrl: paperOpenReviewUrl(meta),
 	};
 }
