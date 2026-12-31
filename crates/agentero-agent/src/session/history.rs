@@ -65,6 +65,19 @@ pub async fn list_acp_sessions(
     cursor: Option<String>,
     remote: Option<&Arc<dyn RemoteAgentLaunch>>,
 ) -> Result<AcpListSessionsResult, AppError> {
+    list_visible_sessions(queries, desc, cwd, cursor, remote, |_, _| false).await
+}
+
+// A page of background translations must not consume the visible-session
+// limit and crowd out earlier chats.
+pub(crate) async fn list_visible_sessions(
+    queries: &Arc<AgentQueryPool>,
+    desc: &AgentDescriptor,
+    cwd: PathBuf,
+    cursor: Option<String>,
+    remote: Option<&Arc<dyn RemoteAgentLaunch>>,
+    hidden: impl Fn(&str, &std::path::Path) -> bool,
+) -> Result<AcpListSessionsResult, AppError> {
     let conn = queries.acquire(desc, cwd.clone(), remote).await?;
     if !conn.caps.list {
         return Ok(AcpListSessionsResult {
@@ -76,7 +89,7 @@ pub async fn list_acp_sessions(
 
     let started = std::time::Instant::now();
     let mut sessions: Vec<AcpSessionInfo> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen = HashSet::new();
     let mut cursor = cursor;
     let mut pages = 0usize;
 
@@ -95,15 +108,15 @@ pub async fn list_acp_sessions(
         pages += 1;
 
         for s in resp.sessions {
-            let session_id = s.session_id.to_string();
-            if !seen.insert(session_id.clone()) {
-                continue;
-            }
             // Some ACP agents (e.g. codex-acp) return sessions whose cwd is a
             // parent or sibling of the requested vault. Filter to the requested
             // cwd and its subdirectories so history only shows this vault.
             let session_cwd = PathBuf::from(s.cwd.to_string_lossy().as_ref());
             if session_cwd != cwd && !session_cwd.starts_with(&cwd) {
+                continue;
+            }
+            let session_id = s.session_id.to_string();
+            if hidden(&session_id, &session_cwd) || !seen.insert(session_id.clone()) {
                 continue;
             }
             let parent_session_id = s.meta.as_ref().and_then(|meta| {

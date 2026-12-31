@@ -363,8 +363,7 @@ export { errorText } from "@/lib/core/error";
 /**
  * Background workflows (paper-reader, visual pin chat, etc.) must not appear
  * in Agent chat history as separate ACP sessions. Matches titles already
- * indexed before hideFromChatHistory existed; visual prompts are filtered
- * because hideFromChatHistory is not yet enforced on the host list path.
+ * indexed before the host started filtering hideFromChatHistory sessions.
  */
 export function isBackgroundWorkflowHistoryTitle(title: string): boolean {
 	const t = stripPromptEnvelopeForDisplay(title).toLowerCase();

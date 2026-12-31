@@ -18,11 +18,12 @@ use crate::remote_host::RemoteAgentHosts;
 use crate::runtime::gates::{
     AskUserAnswer, AskUserGate, ElicitationAnswer, ElicitationGate, PermissionGate,
 };
+use crate::session::history::list_visible_sessions;
+use crate::session::pool::command_scope_key;
 use crate::{
-    delete_acp_session, fork_acp_session, list_acp_sessions, load_acp_session, new_ids,
-    probe_agent, run_once, warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry,
-    AgentRunController, AgentWarmGate, AgentWarmPool, PermissionPolicy, RunOnceParams,
-    WarmPromptConfig,
+    delete_acp_session, fork_acp_session, load_acp_session, new_ids, probe_agent, run_once,
+    warm_agent, AgentEventEmitter, AgentQueryPool, AgentRegistry, AgentRunController,
+    AgentWarmGate, AgentWarmPool, PermissionPolicy, RunOnceParams, WarmPromptConfig,
 };
 use agentero_core::error::AppError;
 use agentero_core::log_util::{trunc, OpTimer};
@@ -215,7 +216,9 @@ pub async fn accept_run_once(
         }
     };
 
-    let events = AgentEventEmitter::for_run(host.clone(), window_label, &session_id);
+    let mut events = AgentEventEmitter::for_run(host.clone(), window_label, &session_id);
+    // Resumed translation batches must not change the chat's model either.
+    events.background = request.hide_from_chat_history;
     // `starting` lands before the accepted ids return, so the webview can paint
     // a loading state for the placeholder line at t=0 (before any stream event).
     events.emit(AgentWindowEvent::Status(AgentStatusEvent::starting(
@@ -333,16 +336,23 @@ pub async fn list_sessions(
             return Err(error);
         }
     };
-    match list_acp_sessions(queries, &desc, cwd, cursor, remote_target.as_ref()).await {
+    let scope = command_scope_key(&desc.id, &cwd, remote_target.as_ref());
+    match list_visible_sessions(
+        queries,
+        &desc,
+        cwd,
+        cursor,
+        remote_target.as_ref(),
+        pool.hidden_sessions(&scope),
+    )
+    .await
+    {
         Ok(mut result) => {
-            let hidden = pool.unprompted_ids();
-            let dismissed = pool.dismissed_ids();
-            if !hidden.is_empty() || !dismissed.is_empty() {
-                result.sessions.retain(|session| {
-                    !hidden.contains(&session.session_id)
-                        && !dismissed.contains(&session.session_id)
-                });
-            }
+            // A workflow could start while the provider is paging.
+            let hidden = pool.hidden_sessions(&scope);
+            result
+                .sessions
+                .retain(|session| !hidden(&session.session_id, std::path::Path::new(&session.cwd)));
             warm_gate.clear(&desc.id);
             op.finish_ok_extra(format!(
                 "agent_id={} supported={} sessions={} truncated={}",

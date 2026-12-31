@@ -542,6 +542,8 @@ fn format_acp_command_prompt(
 #[derive(Clone)]
 pub(crate) struct RunOnceContext {
     pub(crate) app: AgentEventEmitter,
+    // A background turn must never hide a pre-existing user conversation.
+    hide_new_workflow: bool,
     pub(crate) session_id: String,
     message_id: String,
     agent_id: String,
@@ -732,6 +734,7 @@ impl RunOnceContext {
         let command_scope = command_scope_key(&params.desc.id, &cwd, params.remote.as_ref());
         Self {
             app: params.app.clone(),
+            hide_new_workflow: params.app.background && params.resume_session_id.is_none(),
             session_id: params.session_id.clone(),
             message_id: params.message_id.clone(),
             agent_id: params.desc.id.clone(),
@@ -808,6 +811,11 @@ impl RunOnceContext {
     /// forward rich updates (tool/plan/usage/config/commands) to the webview.
     pub(crate) fn relay_session_notification(&self, notification: &SessionNotification) {
         if let SessionUpdate::AvailableCommandsUpdate(upd) = &notification.update {
+            // A background workflow can share a remote working directory with Chat.
+            // Its commands must not replace the ones offered to the user there.
+            if self.app.background {
+                return;
+            }
             if let Some(pool) = self.warm_pool.as_ref() {
                 pool.record_available_commands(
                     self.command_scope.clone(),
@@ -1173,6 +1181,13 @@ impl RunOnceContext {
         prompt_images: Vec<PromptImage>,
         has_static_system_prompt: bool,
     ) -> Result<AgentResultPayload, PromptPhaseError> {
+        // Both cold and pooled paths now know the provider id. Preferences
+        // can be cancelled before the first prompt ever reaches the agent.
+        if self.hide_new_workflow {
+            if let Some(pool) = &self.warm_pool {
+                pool.hide_workflow(&self.command_scope, &session.acp_session_id.to_string());
+            }
+        }
         let Some(config_options) = preferences
             .apply(
                 connection,
