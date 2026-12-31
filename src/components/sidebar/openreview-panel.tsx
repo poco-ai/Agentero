@@ -191,7 +191,7 @@ export function OpenReviewPanel({
 			</div>
 			<div
 				data-review-scroll
-				className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+				className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
 			>
 				{status === "ready" ? (
 					<ReviewList forum={state.forum} url={url} />
