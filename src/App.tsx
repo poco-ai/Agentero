@@ -356,6 +356,9 @@ export default function App() {
 		collapseTreeDefault: () => {
 			fileTreeHandle()?.collapseToDefault();
 		},
+		copyTreeItem: () => {
+			fileTreeHandle()?.copySelected();
+		},
 		cutTreeItem: () => {
 			fileTreeHandle()?.cutSelected();
 		},

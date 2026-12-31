@@ -1,6 +1,6 @@
 /**
  * Right-click menu state for the vault tree: which row is targeted, the derived
- * menu capabilities, and every menu action (create, rename, cut/paste, move,
+ * menu capabilities, and every menu action (create, rename, copy/cut/paste, move,
  * delete, library export, empty trash).
  */
 import {
@@ -40,7 +40,12 @@ import {
 import { removeZoteroReference } from "@/lib/workspace/papers/actions";
 import { isTexPath } from "@/lib/workspace/viewer";
 import type { TreeContextMenuPortalProps } from "../tree-context-menu";
-import { pathKey, VAULT_ROOT_LABEL_KEY, vaultRootFace } from "../tree-helpers";
+import {
+	canCopyTreePaths,
+	pathKey,
+	VAULT_ROOT_LABEL_KEY,
+	vaultRootFace,
+} from "../tree-helpers";
 import type {
 	TreeContextMenu,
 	TreeCreateDraft,
@@ -146,6 +151,7 @@ export function useTreeContextMenu({
 	onStartRename,
 	onDeletePath,
 	onDeletePaths,
+	onCopyPaths,
 	onCutPaths,
 	onPasteInto,
 	onMoveTo,
@@ -186,6 +192,7 @@ export function useTreeContextMenu({
 	onStartRename?: (path: string) => void;
 	onDeletePath?: (path: string) => void | Promise<void>;
 	onDeletePaths?: (paths: string[]) => void | Promise<void>;
+	onCopyPaths?: (paths: string[]) => void;
 	onCutPaths?: (paths: string[]) => void;
 	onPasteInto?: (targetPath: string) => void;
 	onMoveTo?: (paths: string[], destParentRel: string) => void;
@@ -433,6 +440,13 @@ export function useTreeContextMenu({
 					}
 				: undefined,
 		onCopyPath: () => copyPath(menu.path),
+		onCopy:
+			onCopyPaths && canCopyTreePaths(targets, byPath)
+				? () => {
+						close();
+						onCopyPaths(targets);
+					}
+				: undefined,
 		onCut:
 			onCutPaths && !targetIsVirtual
 				? () => {

@@ -4,20 +4,10 @@
  * tree updates no longer re-render the whole App.
  */
 
-import {
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { registerFileTreeHandle } from "@/components/shell/file-tree-registry";
-import {
-	FileTree,
-	type FileTreeHandle,
-	VaultSidebarHeader,
-} from "@/components/sidebar/file-tree";
+import { FileTree, VaultSidebarHeader } from "@/components/sidebar/file-tree";
 import { PaperInfoPanel } from "@/components/sidebar/paper-info-panel";
 import { useTexProject } from "@/components/sidebar/use-tex-project";
 import { WritingOutline } from "@/components/writing/writing-outline";
@@ -52,6 +42,7 @@ import {
 	rescanLibraryPapers,
 } from "@/lib/paper/library-actions";
 import { notifyError } from "@/lib/platform/notify";
+import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
@@ -85,6 +76,7 @@ import {
 	cancelRenamePath,
 	confirmCreate,
 	confirmRenamePath,
+	copySelectedFiles,
 	createNewVault,
 	cutSelectedPaths,
 	dropMovePaths,
@@ -152,11 +144,6 @@ function normalizePaperRelPath(path: string | null | undefined): string | null {
 }
 
 export function VaultSidebar() {
-	const fileTreeRef = useRef<FileTreeHandle>(null);
-	useEffect(() => {
-		registerFileTreeHandle(fileTreeRef.current);
-		return () => registerFileTreeHandle(null);
-	});
 	const { t } = useTranslation(["app", "sidebar"]);
 	const vaultPath = useVaultStore((s) => s.vaultPath);
 	const tree = useVaultStore((s) => s.tree);
@@ -192,6 +179,7 @@ export function VaultSidebar() {
 							path,
 							name,
 							kind: "directory" as const,
+							placeholder: true,
 							children: [],
 						},
 					];
@@ -357,7 +345,7 @@ export function VaultSidebar() {
 			<div className="flex min-h-0 flex-1 flex-col">
 				<div className="flex min-h-0 flex-1 flex-col pl-1">
 					<FileTree
-						ref={fileTreeRef}
+						ref={registerFileTreeHandle}
 						nodes={treeWithWriting}
 						loading={treeLoading}
 						selectedPath={treeSelectedPath}
@@ -373,6 +361,14 @@ export function VaultSidebar() {
 						onDeletePaths={onDeletePaths}
 						onMoveTo={onMoveTo}
 						onDropMove={onDropMove}
+						onCopyPaths={
+							vaultPath &&
+							isTauri() &&
+							!isMobileApp() &&
+							!isRemoteVaultHandle(vaultPath)
+								? copySelectedFiles
+								: undefined
+						}
 						onCutPaths={cutSelectedPaths}
 						onPasteInto={onPasteInto}
 						cutPaths={cutPaths}

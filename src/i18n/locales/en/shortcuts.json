@@ -23,6 +23,7 @@
 		"revealInFinder": "Reveal in Finder",
 		"openInTerminal": "Open in Terminal",
 		"deleteTreeItem": "Delete selected item",
+		"copyTreeItem": "Copy selected files or folders",
 		"cutTreeItem": "Cut selected item",
 		"pasteTreeItem": "Paste cut items",
 		"collapseTreeCurrent": "Collapse selected folder",

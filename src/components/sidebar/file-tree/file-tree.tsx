@@ -43,7 +43,7 @@ import { useTreeReveal } from "./hooks/use-tree-reveal";
 import { useTreeSelection } from "./hooks/use-tree-selection";
 import { MovePickerPopover } from "./move-picker-popover";
 import { TreeContextMenuPortal } from "./tree-context-menu";
-import { isVirtualTreePath, pathKey } from "./tree-helpers";
+import { canCopyTreePaths, isVirtualTreePath, pathKey } from "./tree-helpers";
 import { TreeCreateInput } from "./tree-inputs";
 import {
 	LoadingRows,
@@ -140,6 +140,7 @@ type FileTreeProps = {
 	onMoveTo?: (paths: string[], destParentRel: string) => void;
 	/** Move paths to the destination implied by a drag-and-drop target. */
 	onDropMove?: (paths: string[], targetPath: string) => void;
+	onCopyPaths?: (paths: string[]) => void;
 	onCutPaths?: (paths: string[]) => void;
 	onPasteInto?: (targetPath: string) => void;
 	/** Absolute paths currently staged by Cut (for row dimming). */
@@ -184,6 +185,8 @@ export type FileTreeHandle = {
 	collapseSelected: () => void;
 	/** Only expand papers/ (list direct children; do not expand subfolders). */
 	collapseToDefault: () => void;
+	/** Copy the selected files and folders to the system clipboard. */
+	copySelected: () => void;
 	/** Cut the current multi-selection (or selected path if no multi-selection). */
 	cutSelected: () => void;
 	/** Paste cut items into the currently selected path. */
@@ -241,6 +244,7 @@ export const FileTree = memo(
 			onDeletePaths,
 			onMoveTo,
 			onDropMove,
+			onCopyPaths,
 			onCutPaths,
 			onPasteInto,
 			cutPaths = [],
@@ -450,11 +454,35 @@ export const FileTree = memo(
 			onStartRename,
 			onDeletePath,
 			onDeletePaths,
+			onCopyPaths,
 			onCutPaths,
 			onPasteInto,
 			onMoveTo,
 			skillLabels,
 		});
+
+		const copySelected = useCallback(() => {
+			// An open menu targets the right-clicked row, even if another tab is active.
+			if (menuProps) return menuProps.onCopy?.();
+			if (!onCopyPaths) return;
+			// Arrow keys can focus a row without opening it in the editor.
+			const path =
+				containerRef.current?.querySelector<HTMLElement>("[data-path]:focus")
+					?.dataset.path ?? treeSelectedPath;
+			const targets = selection.selected.size
+				? selection.orderedSelected()
+				: path
+					? [path]
+					: [];
+			if (canCopyTreePaths(targets, byPath)) onCopyPaths(targets);
+		}, [
+			menuProps,
+			onCopyPaths,
+			selection.selected.size,
+			selection.orderedSelected,
+			treeSelectedPath,
+			byPath,
+		]);
 
 		const { collapsePaths, collapseToDefault } = expansion;
 		const collapseSelected = useCallback(() => {
@@ -478,6 +506,7 @@ export const FileTree = memo(
 			() => ({
 				collapseSelected,
 				collapseToDefault,
+				copySelected,
 				cutSelected: selection.cutSelected,
 				pasteIntoSelected: selection.pasteIntoSelected,
 				clearSelection: selection.clearSelection,
@@ -488,6 +517,7 @@ export const FileTree = memo(
 			[
 				collapseSelected,
 				collapseToDefault,
+				copySelected,
 				selection.cutSelected,
 				selection.pasteIntoSelected,
 				selection.clearSelection,
@@ -541,8 +571,8 @@ export const FileTree = memo(
 			<TooltipProvider delayDuration={300}>
 				<div
 					ref={containerRef}
-					// Scopes the global ⌘X / ⌘V tree shortcuts to this surface
-					// (see use-app-shortcuts) so viewers keep native cut/paste.
+					// Scope tree clipboard shortcuts to this surface so viewers
+					// keep native copy, cut and paste (see use-app-shortcuts).
 					{...(!picker ? { "data-file-tree": "" } : {})}
 					className={cn(
 						"relative flex min-h-0 flex-1 flex-col select-none text-sm",

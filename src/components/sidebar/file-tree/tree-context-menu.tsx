@@ -109,6 +109,7 @@ export type TreeContextMenuPortalProps = {
 	onAddToChat?: () => void;
 	onCreate?: (kind: TreeCreateKind) => void;
 	onCopyPath?: () => void;
+	onCopy?: () => void;
 	onCut?: () => void;
 	onPaste?: () => void;
 	onMove?: () => void;
@@ -145,6 +146,7 @@ export function TreeContextMenuPortal({
 	onAddToChat,
 	onCreate,
 	onCopyPath,
+	onCopy,
 	onCut,
 	onPaste,
 	onMove,
@@ -229,6 +231,7 @@ export function TreeContextMenuPortal({
 
 	const splitPaneShortcut = formatShortcutById("splitPane");
 	const deleteShortcut = formatShortcutById("deleteTreeItem");
+	const copyShortcut = formatShortcutById("copyTreeItem");
 	const cutShortcut = formatShortcutById("cutTreeItem");
 	const pasteShortcut = formatShortcutById("pasteTreeItem");
 	const createItems = menuCount === 1 && onCreate ? createKinds : [];
@@ -243,6 +246,7 @@ export function TreeContextMenuPortal({
 	const hasBottomActions =
 		(menuCount === 1 && isPaperMenu && Boolean(onEditMeta)) ||
 		Boolean(onCopyPath) ||
+		Boolean(onCopy) ||
 		Boolean(onCut) ||
 		(canPasteAtTarget && Boolean(onPaste)) ||
 		Boolean(onMove) ||
@@ -376,6 +380,16 @@ export function TreeContextMenuPortal({
 					{menuCount === 1 && onCopyPath ? (
 						<FloatingMenuItem onClick={onCopyPath}>
 							<span>{t("fileTree.copyPath")}</span>
+						</FloatingMenuItem>
+					) : null}
+					{onCopy ? (
+						<FloatingMenuItem onClick={onCopy}>
+							<span>
+								{menuCount > 1
+									? t("fileTree.copySelected", { count: menuCount })
+									: t("fileTree.copy")}
+							</span>
+							<FloatingMenuShortcut>{copyShortcut}</FloatingMenuShortcut>
 						</FloatingMenuItem>
 					) : null}
 					{onCut ? (

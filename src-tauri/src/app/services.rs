@@ -274,6 +274,7 @@ pub fn register_services(
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         builder = builder
+            .manage(crate::features::vault::file_clipboard::FileClipboard::default())
             .manage(Arc::new(crate::core::telemetry::Telemetry::new()))
             .manage(crate::features::rtex::RtexSessions::new());
     }

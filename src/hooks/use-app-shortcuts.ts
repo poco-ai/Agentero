@@ -19,12 +19,13 @@ export type ShortcutHandlers = Record<
 /**
  * Shortcuts that act on the vault file tree and make no sense anywhere else.
  * They fire only while the tree is the surface the user last touched, so the
- * keystroke can fall through to native cut/paste on other surfaces.
+ * keystroke can fall through to native clipboard actions on other surfaces.
  */
 const TREE_SURFACE_SHORTCUTS: ReadonlySet<ShortcutId> = new Set([
 	"deleteTreeItem",
 	"collapseTreeCurrent",
 	"collapseTreeDefault",
+	"copyTreeItem",
 	"cutTreeItem",
 	"pasteTreeItem",
 ]);
@@ -49,7 +50,7 @@ export function useAppShortcuts(
 	handlersRef.current = handlers;
 
 	// Whether the vault file tree was the surface the user last interacted
-	// with. Its clipboard shortcuts (⌘X / ⌘V) may only claim the keystroke on
+	// with. Its clipboard shortcuts (⌘C / ⌘X / ⌘V) may only claim the keystroke on
 	// its own surface: everywhere else the event must fall through so the
 	// platform emits the native cut/paste — canvases and other viewers paste
 	// clipboard content only from a real `paste` event, and preventing the
@@ -104,7 +105,7 @@ export function useAppShortcuts(
 			}
 
 			// Text fields keep their editor-native combos — ⌘⌫ delete-to-line,
-			// ⌘← / ⇧⌘← line jumps, ⌘X/⌘V native cut/paste, ⌥A composed chars,
+			// ⌘← / ⇧⌘← line jumps, ⌘C/⌘X/⌘V native clipboard, ⌥A composed chars,
 			// ⌘B bold. The shared helper owns that id/target decision.
 			if (shortcutBelongsToTextField(id, event)) return;
 
@@ -141,7 +142,8 @@ export function useAppShortcuts(
 			}
 
 			event.preventDefault();
-			if (id === "toggleMarkdownSource") {
+			// A PDF with a selection also listens for ⌘C on window in the bubble phase.
+			if (id === "toggleMarkdownSource" || id === "copyTreeItem") {
 				event.stopPropagation();
 				if (event.repeat) return;
 			}
