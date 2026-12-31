@@ -16,6 +16,8 @@ import {
 import { openReviewPostHref } from "@/lib/paper/external-links";
 import {
 	openReviewThreads,
+	REVIEW_BODY_FIELDS,
+	REVIEW_FIELDS,
 	shortOpenReviewScore,
 } from "@/lib/paper/openreview";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
@@ -84,21 +86,19 @@ export function useOpenReview(url: string | null, paperKey: string) {
 	return { current, load, close: () => setState(null) };
 }
 
-function NoteText({ note, url }: { note: OpenReviewNote; url: string }) {
+function NoteText({
+	note,
+	url,
+	isReply = false,
+}: {
+	note: OpenReviewNote;
+	url: string;
+	isReply?: boolean;
+}) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	return (
 		<div className="flex select-text flex-col gap-2 text-xs leading-relaxed [overflow-wrap:anywhere]">
-			{(
-				[
-					"rating",
-					"confidence",
-					"decision",
-					"summary",
-					"strengths",
-					"weaknesses",
-					"questions",
-				] as const
-			).map((key) =>
+			{(isReply ? REVIEW_FIELDS : REVIEW_BODY_FIELDS).map((key) =>
 				note[key] ? (
 					<div key={key}>
 						<div className="font-medium text-muted-foreground">{t(key)}</div>
@@ -155,8 +155,8 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 									className="min-w-0 truncate text-caption text-muted-foreground"
 									title={value}
 								>
-									{t(key)}{" "}
-									<strong className="text-foreground tabular-nums">
+									{t(key)} <span className="sr-only">{value}</span>
+									<strong aria-hidden className="text-foreground tabular-nums">
 										{shortOpenReviewScore(value)}
 									</strong>
 								</span>
@@ -180,7 +180,7 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 						{replies.map((reply) => (
 							<div key={reply.id} className="border-l-2 pl-2">
 								<p className="mb-1 text-xs font-medium">{t(reply.kind)}</p>
-								<NoteText note={reply} url={url} />
+								<NoteText note={reply} url={url} isReply />
 							</div>
 						))}
 					</div>

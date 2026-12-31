@@ -10,6 +10,19 @@ const order: Record<OpenReviewKind, number> = {
 
 type ReviewThread = { note: OpenReviewNote; replies: OpenReviewNote[] };
 
+export const REVIEW_BODY_FIELDS = [
+	"summary",
+	"strengths",
+	"weaknesses",
+	"questions",
+] as const;
+export const REVIEW_FIELDS = [
+	"rating",
+	"confidence",
+	"decision",
+	...REVIEW_BODY_FIELDS,
+] as const;
+
 /** Keep the original discussion order under each review. General responses
  * and replies with no visible parent stay separate from the reviewers. */
 export function openReviewThreads(notes: OpenReviewNote[]): ReviewThread[] {
