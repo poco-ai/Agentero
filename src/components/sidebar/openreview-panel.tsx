@@ -15,6 +15,7 @@ import {
 } from "@/generated/bindings";
 import { openReviewPostHref } from "@/lib/paper/external-links";
 import {
+	openReviewSpeaker,
 	openReviewThreads,
 	REVIEW_BODY_FIELDS,
 	REVIEW_FIELDS,
@@ -124,13 +125,12 @@ function NoteText({
 function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const threads = openReviewThreads(forum.notes);
-	let number = 0;
 	return (
 		<div className="@container/reviews divide-y">
 			{!threads.some(({ note }) => note.kind === "review") && (
 				<p className="py-2 text-xs text-muted-foreground">{t("empty")}</p>
 			)}
-			{threads.map(({ note, replies }) => (
+			{threads.map(({ note, replies, reviewNumber }) => (
 				<details key={note.id} className="group/review">
 					<summary className="sticky top-0 z-10 flex cursor-pointer list-none flex-wrap items-center gap-1 rounded-sm bg-sidebar py-2 text-xs hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring @[13rem]/reviews:gap-x-2 [&::-webkit-details-marker]:hidden">
 						<span className="inline-flex items-center gap-1 font-medium">
@@ -138,9 +138,11 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 								className="size-3.5 text-muted-foreground group-open/review:rotate-90"
 								aria-hidden
 							/>
-							{note.kind === "review"
-								? t("review", { number: ++number })
-								: t(note.kind)}
+							{reviewNumber
+								? t("review", { number: reviewNumber })
+								: note.kind === "reviewerComment"
+									? openReviewSpeaker(note, t)
+									: t(note.kind)}
 						</span>
 						{note.decision && (
 							<span className="font-medium [overflow-wrap:anywhere]">
@@ -179,7 +181,9 @@ function ReviewList({ forum, url }: { forum: OpenReviewForum; url: string }) {
 						<NoteText note={note} url={url} />
 						{replies.map((reply) => (
 							<div key={reply.id} className="border-l-2 pl-2">
-								<p className="mb-1 text-xs font-medium">{t(reply.kind)}</p>
+								<p className="mb-1 text-xs font-medium">
+									{openReviewSpeaker(reply, t)}
+								</p>
 								<NoteText note={reply} url={url} isReply />
 							</div>
 						))}

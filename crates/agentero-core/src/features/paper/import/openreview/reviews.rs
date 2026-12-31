@@ -9,7 +9,7 @@ use crate::features::paper::import::{
 use reqwest::StatusCode;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +28,7 @@ pub enum OpenReviewKind {
     MetaReview,
     Decision,
     AuthorResponse,
+    ReviewerComment,
     Comment,
 }
 
@@ -37,6 +38,9 @@ pub struct OpenReviewNote {
     pub id: String,
     pub reply_to: Option<String>,
     pub kind: OpenReviewKind,
+    /// Local number of the matching public review. Never expose a signature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewer_number: Option<u32>,
     pub rating: Option<String>,
     pub confidence: Option<String>,
     pub decision: Option<String>,
@@ -116,6 +120,28 @@ fn venue_label(paper: &Value) -> Option<String> {
     }
 }
 
+fn signature(note: &Value) -> Option<&str> {
+    let [signature] = note["signatures"].as_array()?.as_slice() else {
+        return None;
+    };
+    signature.as_str()
+}
+
+// Keep venue-specific anonymous group names in memory only. A public comment
+// can also come from a chair or reader, regardless of which review it answers.
+fn reviewer_signature(note: &Value) -> Option<&str> {
+    let signature = signature(note)?;
+    let (_, role) = signature.rsplit_once('/')?;
+    let suffix = role
+        .strip_prefix("Reviewer_")
+        .or_else(|| role.strip_prefix("AnonReviewer"))?;
+    (!suffix.is_empty()
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    .then_some(signature)
+}
+
 fn kind(note: &Value) -> Option<OpenReviewKind> {
     use OpenReviewKind::*;
     let invitations = note["invitations"]
@@ -128,15 +154,20 @@ fn kind(note: &Value) -> Option<OpenReviewKind> {
             "Official_Review" | "Review" => return Some(Review),
             "Meta_Review" | "Metareview" => return Some(MetaReview),
             "Decision" | "Paper_Decision" => return Some(Decision),
-            "Rebuttal" | "Author_Response" | "Author_Rebuttal" => return Some(AuthorResponse),
+            "Rebuttal" | "Author_Response" | "Author_Rebuttal" | "Author_Comment" => {
+                return Some(AuthorResponse);
+            }
+            "Reviewer_Comment" | "Reviewer_Response" => return Some(ReviewerComment),
             "Official_Comment" | "Public_Comment" | "Comment" => {
-                let author = note["signatures"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .any(|s| s.ends_with("/Authors"));
-                return Some(if author { AuthorResponse } else { Comment });
+                return Some(
+                    if signature(note).is_some_and(|s| s.ends_with("/Authors")) {
+                        AuthorResponse
+                    } else if reviewer_signature(note).is_some() {
+                        ReviewerComment
+                    } else {
+                        Comment
+                    },
+                );
             }
             _ => {}
         }
@@ -165,6 +196,7 @@ fn review_note(note: &Value, forum: &str) -> Option<OpenReviewNote> {
             .as_str()
             .filter(|&p| p != forum)
             .map(str::to_owned),
+        reviewer_number: None,
         rating: get(&[
             "rating",
             "recommendation",
@@ -193,6 +225,7 @@ fn review_note(note: &Value, forum: &str) -> Option<OpenReviewNote> {
                 "rebuttal",
                 "response",
                 "author_response",
+                "reviewer_response",
             ],
         ),
         kind,
@@ -232,16 +265,36 @@ fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
     let mut replies: Vec<_> = replies.iter().collect();
     replies.sort_by_key(|n| n["cdate"].as_i64());
     let mut ids = HashSet::new();
-    let mut notes: Vec<_> = replies
+    let visible: Vec<_> = replies
         .into_iter()
-        .filter_map(|n| review_note(n, id))
-        .filter(|n| ids.insert(n.id.clone()))
+        .filter_map(|raw| Some((review_note(raw, id)?, reviewer_signature(raw))))
+        .filter(|(note, _)| ids.insert(note.id.clone()))
         .collect();
-    for note in &mut notes {
+    // Match against visible reviews only, in the same order as the sidebar.
+    // Replies may appear before their parent and can cross review threads.
+    let mut reviewers = HashMap::new();
+    for (index, (_, signature)) in visible
+        .iter()
+        .filter(|(note, _)| matches!(note.kind, OpenReviewKind::Review))
+        .enumerate()
+    {
+        if let Some(key) = signature {
+            reviewers
+                .entry(*key)
+                .and_modify(|n| *n = None)
+                .or_insert(Some(index as u32 + 1));
+        }
+    }
+    let mut notes = Vec::with_capacity(visible.len());
+    for (mut note, signature) in visible {
+        if matches!(note.kind, OpenReviewKind::ReviewerComment) {
+            note.reviewer_number = signature.and_then(|key| reviewers.get(key).copied().flatten());
+        }
         note.reply_to = note
             .reply_to
             .take()
             .filter(|p| ids.contains(p) && p != &note.id);
+        notes.push(note);
     }
     Ok(OpenReviewForum {
         url: format!("https://openreview.net/forum?id={id}"),
