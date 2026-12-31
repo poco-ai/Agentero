@@ -18,6 +18,8 @@ export type TexNavigateOptions = {
 	projectRoot?: string;
 	/** When jumping into a `.bib` file, flash the full entry matching this key. */
 	flashBibKey?: string;
+	/** Select only if the source still contains this excerpt at the jump. */
+	selectText?: string;
 };
 
 type EditorRegistration = {
@@ -28,7 +30,8 @@ type EditorRegistration = {
 	owner: "reading" | "writing";
 	lastFocused: number;
 };
-type PendingJump = { line: number; column: number; flashBibKey?: string };
+type PendingJump = TexSourcePoint &
+	Pick<TexNavigateOptions, "flashBibKey" | "selectText">;
 const editors = new Map<string, Set<EditorRegistration>>();
 const pending = new Map<string, PendingJump>();
 let lastActiveEditor: EditorRegistration | null = null;
@@ -94,6 +97,7 @@ function jump(
 	line: number,
 	column: number,
 	flashBibKey?: string,
+	selectText?: string,
 ): void {
 	const { view } = editor;
 	editor.activate?.();
@@ -112,7 +116,14 @@ function jump(
 		? (bibSpan ?? { from: target.from, to: target.to })
 		: null;
 	view.dispatch({
-		selection: { anchor: pos },
+		selection: {
+			anchor: pos,
+			head:
+				selectText &&
+				view.state.doc.sliceString(pos, pos + selectText.length) === selectText
+					? pos + selectText.length
+					: pos,
+		},
 		effects: flashRange
 			? [
 					EditorView.scrollIntoView(pos, { y: "start", yMargin: 40 }),
@@ -160,7 +171,13 @@ export function registerTexEditor(
 				if (consumed) consumed.live = false;
 			});
 		}
-		jump(owner, request.line, request.column, request.flashBibKey);
+		jump(
+			owner,
+			request.line,
+			request.column,
+			request.flashBibKey,
+			request.selectText,
+		);
 	}
 	return () => {
 		if (frame && typeof cancelAnimationFrame === "function") {
@@ -224,12 +241,17 @@ export function navigateTexSource(
 	if (editor) {
 		const stale = findMapEntryByPath(pending, path);
 		if (stale) pending.delete(stale[0]);
-		jump(editor, line, column, options?.flashBibKey);
+		jump(editor, line, column, options?.flashBibKey, options?.selectText);
 		return;
 	}
 	const stale = findMapEntryByPath(pending, path);
 	if (stale) pending.delete(stale[0]);
-	const request = { line, column, flashBibKey: options?.flashBibKey };
+	const request = {
+		line,
+		column,
+		flashBibKey: options?.flashBibKey,
+		selectText: options?.selectText,
+	};
 	pending.set(key, request);
 	void import("@/lib/workspace/navigation").then((nav) => {
 		if (pending.get(key) !== request) return;
