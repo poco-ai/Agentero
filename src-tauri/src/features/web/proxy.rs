@@ -94,6 +94,10 @@ const WEB_BRIDGE: &str = concat!(
       }
       event.preventDefault();
       event.stopPropagation();
+      if (anchor.hasAttribute("download")) {
+        post({ type: "download", url: url.href });
+        return;
+      }
       if (host && url.hostname === host) {
         location.assign("/" + host + url.pathname + url.search + url.hash);
         return;

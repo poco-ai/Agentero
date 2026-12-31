@@ -33,14 +33,14 @@ document.addEventListener("click", function(event) {
   const link = event.target.closest?.("a[href]");
   const href = link?.getAttribute("href");
   if (!href || href.startsWith("#")) return;
-  if ((link.protocol !== "http:" && link.protocol !== "https:") || link.hasAttribute("download")) {
+  if (link.protocol !== "http:" && link.protocol !== "https:") {
     link.setAttribute("target", "_blank");
     link.setAttribute("rel", "noopener noreferrer");
     return;
   }
   event.preventDefault();
   event.stopPropagation();
-  parent.postMessage({ source: "agentero-web", type: "external", url: link.href,
+  parent.postMessage({ source: "agentero-web", type: link.hasAttribute("download") ? "download" : "external", url: link.href,
     metaKey: event.metaKey, ctrlKey: event.ctrlKey }, "*");
 }, true);
 </script>`;

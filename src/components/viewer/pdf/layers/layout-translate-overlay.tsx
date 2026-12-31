@@ -559,10 +559,7 @@ type ExactFitParagraphProps = {
 	/** Sentence indexes whose translation should show the highlight color. */
 	tintedSentences?: ReadonlyMap<number, TranslateSentenceTint>;
 	linkAssignments?: readonly PreservedLinkAssignment[];
-	onOpenLink?: (
-		assignment: PreservedLinkAssignment,
-		event: LinkModifiers,
-	) => void;
+	onOpenLink?: LayoutTranslateOverlayProps["onOpenLink"];
 	onHoverLink?: LayoutTranslateOverlayProps["onHoverLink"];
 };
 
@@ -661,10 +658,7 @@ function LinkifiedText({
 	text: string;
 	assignments: readonly PreservedLinkAssignment[] | undefined;
 	tone: PdfPaperTone;
-	onOpenLink?: (
-		assignment: PreservedLinkAssignment,
-		event: LinkModifiers,
-	) => void;
+	onOpenLink?: LayoutTranslateOverlayProps["onOpenLink"];
 	onHoverLink?: LayoutTranslateOverlayProps["onHoverLink"];
 }) {
 	if (!assignments?.length) return text;
