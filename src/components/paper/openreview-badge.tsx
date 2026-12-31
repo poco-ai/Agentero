@@ -36,7 +36,7 @@ export function OpenReviewBadge({
 	const scores = summary?.ratings.map(shortOpenReviewScore) ?? [];
 	const outcome = reviewOutcome(summary?.decision);
 	const distinction =
-		outcome === "accepted"
+		outcome === "accepted" || outcome === "unknown"
 			? [summary?.decision, summary?.venue]
 					.join(" ")
 					.match(/\b(oral|spotlight)\b/i)?.[0]

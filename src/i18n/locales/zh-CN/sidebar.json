@@ -802,7 +802,17 @@
 		"importForum": "导入论文",
 		"sourceLabel": "OpenReview 投稿",
 		"linkCompare": "请核对投稿信息与文献库中的论文是否相符。",
-		"reviewDialog": "OpenReview 评审"
+		"reviewDialog": "OpenReview 评审",
+		"checking": "正在查询评审 ({{current}}/{{total}})",
+		"checkNext": "继续查看并查询 {{count}} 篇",
+		"checkedCount": "已查 {{checked}} / {{total}} 篇",
+		"pause": "暂停",
+		"resume": "继续查询",
+		"checkFailed": "暂时无法获取这篇投稿的评审。",
+		"openBlocked": "打开待验证的讨论",
+		"plazaNote": "每次最多查询 8 篇投稿的评审。只展示公开的评审和决定。",
+		"clearResults": "清除筛选",
+		"noPublic": "暂无公开讨论"
 	},
 	"paperInfo": {
 		"info": "信息",

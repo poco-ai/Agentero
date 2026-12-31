@@ -67,12 +67,25 @@ export function useOpenReview(
 	url: string | null,
 	vaultPath: string | null,
 	meta: PaperMetadata | null,
+	preview?: OpenReviewResult,
 ) {
 	// Two papers can share a forum, including across vaults. Never use a
 	// logical paper ID as a filesystem path.
 	const paperKey = `${vaultPath ?? ""}\0${meta?.path || meta?.id || ""}`;
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
-	const [state, setState] = useState<ReviewState | null>(null);
+	const [state, setState] = useState<ReviewState | null>(() =>
+		url && preview?.forum.url === url
+			? {
+					url,
+					paperKey,
+					status: "ready",
+					revision: 1,
+					forum: preview.forum,
+					cached: preview.cached,
+					cachePath: preview.cachePath ?? null,
+				}
+			: null,
+	);
 	const [verification, setVerification] = useState(0);
 	const current =
 		state?.url === url && state.paperKey === paperKey ? state : null;

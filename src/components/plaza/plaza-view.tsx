@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { PlazaArxivRecView } from "@/components/plaza/plaza-arxiv-rec-view";
 import { PlazaCcfDeadlinesView } from "@/components/plaza/plaza-ccf-deadlines-view";
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
+import { PlazaOpenReviewView } from "@/components/plaza/plaza-openreview-view";
 import { PlazaWebFrame } from "@/components/plaza/plaza-web-frame";
 import { EmptyState } from "@/components/shared/empty-state";
 import { plazaSourceForPath, plazaSourceLabel } from "@/lib/plaza";
@@ -34,6 +35,9 @@ export function PlazaView({
 	if (source?.panel === "ccfDeadlines") {
 		return <PlazaCcfDeadlinesView className={className} />;
 	}
+
+	if (source?.panel === "openreview")
+		return <PlazaOpenReviewView className={className} active={active} />;
 
 	if (source?.url) {
 		return (

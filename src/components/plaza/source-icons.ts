@@ -9,6 +9,7 @@ import { CalendarClock, Landmark, Telescope } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { SiHuggingface } from "react-icons/si";
 import { CoolPapersIcon } from "@/components/icons/cool-papers-icon";
+import { OpenReviewIcon } from "@/components/icons/paper-service-icons";
 import type { PlazaSourceIcon } from "@/lib/plaza";
 
 export const PLAZA_SOURCE_ICONS: Record<
@@ -20,4 +21,5 @@ export const PLAZA_SOURCE_ICONS: Record<
 	conference: Landmark,
 	telescope: Telescope,
 	calendarClock: CalendarClock,
+	openReview: OpenReviewIcon,
 };

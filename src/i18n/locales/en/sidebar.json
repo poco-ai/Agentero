@@ -841,7 +841,17 @@
 		"importForum": "Import paper",
 		"sourceLabel": "OpenReview submission",
 		"linkCompare": "Check the submission against your paper before linking.",
-		"reviewDialog": "OpenReview reviews"
+		"reviewDialog": "OpenReview reviews",
+		"checking": "Checking reviews ({{current}}/{{total}})",
+		"checkNext": "Show and check {{count}} more",
+		"checkedCount": "{{checked}} of {{total}} checked",
+		"pause": "Pause",
+		"resume": "Continue checking",
+		"checkFailed": "Could not retrieve reviews for this submission.",
+		"openBlocked": "Open affected discussion",
+		"plazaNote": "Each search checks up to 8 forums at a time. Only public reviews and decisions are shown.",
+		"clearResults": "Clear filters",
+		"noPublic": "No public discussion available"
 	},
 	"paperInfo": {
 		"info": "Info",

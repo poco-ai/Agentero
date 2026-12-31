@@ -17,6 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
+import type { OpenReviewResult } from "@/generated/bindings";
 import { useOverlayRegistration } from "@/hooks/use-overlay-registration";
 import {
 	paperForum,
@@ -36,13 +37,18 @@ export type ReviewTarget = {
 	paper?: PaperMetadata;
 	url: string | null;
 	candidates?: ReviewCandidate[];
+	preview?: OpenReviewResult;
 };
 
 type Props = {
 	target: ReviewTarget;
 	vaultPath: string | null;
 	onClose: () => void;
-	onSummary?: (url: string, summary?: ReviewSummary) => void;
+	onSummary?: (
+		url: string,
+		summary?: ReviewSummary,
+		snapshot?: OpenReviewResult,
+	) => void;
 	renderImport?: (candidate: ReviewCandidate) => ReactNode;
 };
 
@@ -139,9 +145,10 @@ export function OpenReviewDialog({
 							paper={fromLibrary}
 							vaultPath={fromLibrary ? vaultPath : null}
 							choice={choice}
-							onResult={(summary) => {
+							preview={target.preview}
+							onResult={(summary, snapshot) => {
 								latest.current = summary;
-								onSummary?.(url, summary);
+								onSummary?.(url, summary, snapshot);
 							}}
 						/>
 					</div>
@@ -201,18 +208,22 @@ function ReviewPreview({
 	vaultPath,
 	paper,
 	choice,
+	preview,
 	onResult,
 }: {
 	url: string;
 	vaultPath: string | null;
 	paper: PaperMetadata | null;
 	choice: ReviewCandidate | null;
-	onResult: (summary?: ReviewSummary) => void;
+	preview?: OpenReviewResult;
+	onResult: (summary?: ReviewSummary, snapshot?: OpenReviewResult) => void;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "openReviewDiscovery" });
-	const { current, load } = useOpenReview(url, vaultPath, paper);
+	const { current, load } = useOpenReview(url, vaultPath, paper, preview);
 	const started = useRef(false);
-	const start = useEffectEvent(() => void load());
+	const start = useEffectEvent(() => {
+		if (!current) void load();
+	});
 	const report = useEffectEvent(onResult);
 	useEffect(() => {
 		if (started.current) return;
@@ -225,7 +236,11 @@ function ReviewPreview({
 			!current.refreshing &&
 			!current.refreshError
 		)
-			report(summarizeForum(current.forum));
+			report(summarizeForum(current.forum), {
+				forum: current.forum,
+				cached: current.cached,
+				cachePath: current.cachePath ?? null,
+			});
 		else if (
 			current?.status === "notPublic" ||
 			current?.status === "verification" ||

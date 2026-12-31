@@ -21,7 +21,8 @@ export type PlazaSourceIcon =
 	| "huggingFace"
 	| "conference"
 	| "telescope"
-	| "calendarClock";
+	| "calendarClock"
+	| "openReview";
 
 export type PlazaSource = {
 	id: string;
@@ -36,7 +37,7 @@ export type PlazaSource = {
 	/** Minimum virtual viewport for a fixed desktop layout; other sites reflow normally. */
 	desktopWidth?: number;
 	/** Native plaza panel (not an iframe). */
-	panel?: "arxivRec" | "ccfDeadlines" | "huggingface";
+	panel?: "arxivRec" | "ccfDeadlines" | "huggingface" | "openreview";
 	/**
 	 * Host proxy scheme origin used for embedding. A cross-origin frame cannot
 	 * retarget the site's `target="_blank"` links or report its navigations, so
@@ -104,6 +105,15 @@ export const PLAZA_SOURCES: readonly PlazaSource[] = [
 		embedOrigin: null,
 		panel: "ccfDeadlines",
 		icon: "calendarClock",
+	},
+	{
+		id: "openreview",
+		path: sourcePath("openreview"),
+		label: "OpenReview",
+		url: "https://openreview.net/",
+		embedOrigin: null,
+		panel: "openreview",
+		icon: "openReview",
 	},
 ];
 
