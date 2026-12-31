@@ -1,0 +1,37 @@
+src/components/writing/tex-project-view.tsx
+  s_7b6b3257ebbeb3::t_2365a7eca673e9 493-496,580-583,856-861,865-870,902-918,932-936,958-962
+  s_7b6b3257ebbeb3::t_4c60c44f724d11 308-342,344,346-366
+  s_7b6b3257ebbeb3::t_956acab834759c 2-16,18-75,81-99,105,109,111-116,144,155,157-173,269-276,278-307,367-397,399-406,445-492,497-579,584-855,862-864,871-891,893-900,919-931,937-953,955-957,963-965,967,969-976,1014,1021-1027,1034,1046
+  s_7b6b3257ebbeb3::t_5bdc302fff2ba0 343
+  s_7b6b3257ebbeb3::t_f302a60931effa 226,398
+  s_7b6b3257ebbeb3::t_21cedd9b394ef1 175-193,199-203,407-444
+  s_7b6b3257ebbeb3::t_a4353451c45cde 156,194-198,204-225,227-268
+  s_7b6b3257ebbeb3::t_7f7fa1ee414529 345
+  s_7b6b3257ebbeb3::t_f6e16f6c44e39f 174,892,954,966,968
+  s_7b6b3257ebbeb3::t_f12a37d227cef3 277,901
+src/hooks/use-method-figure.ts
+  s_7b6b3257ebbeb3::t_956acab834759c 2-4,6-9,11-30,40,53-77,79-81,86-95,98
+  s_7b6b3257ebbeb3::t_4c60c44f724d11 5,31-39,82-85
+  s_7b6b3257ebbeb3::t_2365a7eca673e9 41-52,96-97
+  s_7b6b3257ebbeb3::t_2c903d0b00147f 1,10,78,99-100
+src/components/writing/writing-pdf-bar.tsx
+  s_7b6b3257ebbeb3::t_956acab834759c 486-489,494-495
+  s_7b6b3257ebbeb3::t_ae93f04c7e7222 16,101-102,110-111,478-485,490-492,496-497
+  s_7b6b3257ebbeb3::t_f21a4c4ede3b80 321,341-345,493,532-534,544-545,555,579
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "6396236da0e179d014548af7a9c3592cf5cadb63",
+  "prompts": {},
+  "sessions": {
+    "s_7b6b3257ebbeb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc98-c908-7561-80b7-3c7b3506a259",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
