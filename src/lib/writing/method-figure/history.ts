@@ -4,7 +4,13 @@ import {
 	promptImageToFile,
 	readBlobAsDataUrl,
 } from "@/lib/agent/prompt-image";
-import { dirnameOf, matchesVault } from "@/lib/core/path";
+import { dirnameOf, matchesVault, vaultPathKey } from "@/lib/core/path";
+import {
+	readJsonStorage,
+	removeStorageKey,
+	writeJsonStorage,
+} from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	commitVaultText,
 	createVaultDirectory,
@@ -18,11 +24,45 @@ import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
 import { historyProjectKey, safeProjectRel } from "@/lib/writing/history";
 import {
+	draftSchema,
+	type FigureDraft,
 	type FigureVersion,
 	formats,
 	type Ledger,
 	ledgerSchema,
 } from "./ledger";
+
+/** Keep unsubmitted notes in the current window only. A new branch must
+ * never inherit the previous image's coordinates, prompt or model. */
+export function figureDraft(root: string) {
+	const prefix = `${STORAGE_KEYS.figureDraftPrefix}${vaultPathKey(root)}::`;
+	// Keep switches between versions lossless even when the storage quota is full.
+	const pending = new Map<string, FigureDraft>();
+	let storage: Storage | null = null;
+	try {
+		storage = window.sessionStorage;
+	} catch {
+		// Editing still works if this WebView does not allow session storage.
+	}
+	return {
+		read(id: string) {
+			if (pending.has(id)) return pending.get(id);
+			const draft = draftSchema.safeParse(
+				readJsonStorage(prefix + id, null, storage),
+			);
+			return draft.success ? draft.data : undefined;
+		},
+		save(id: string, draft?: FigureDraft) {
+			pending.delete(id);
+			if (!draft || (!draft.regions.length && !draft.request.trim())) {
+				removeStorageKey(prefix + id, storage);
+			} else if (!writeJsonStorage(prefix + id, draft, storage)) {
+				removeStorageKey(prefix + id, storage);
+				pending.set(id, draft);
+			}
+		},
+	};
+}
 
 const conflict = () => new Error(i18n.t("latexBuild:figure.conflict"));
 

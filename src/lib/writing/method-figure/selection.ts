@@ -16,6 +16,18 @@ export function center(region: Region): Point {
 	return { x: x + width / 2, y: y + height / 2 };
 }
 
+/** Show the real pixels in a square attachment without encoding a new image
+ * on every drag. The clipped preview uses the original image aspect ratio. */
+export function regionThumbnail(region: Region, ratio: number) {
+	const { x, y, width, height } = bounds(region.points);
+	const scale = Math.min(48, 0.86 / Math.max(width, height / ratio));
+	return {
+		width: `${scale * 100}%`,
+		left: `${50 - (x + width / 2) * scale * 100}%`,
+		top: `${50 - ((y + height / 2) * scale * 100) / ratio}%`,
+	};
+}
+
 /** Normalize against the displayed image rectangle, including after zoom or resize. */
 export function relativePoint(
 	point: { clientX: number; clientY: number },

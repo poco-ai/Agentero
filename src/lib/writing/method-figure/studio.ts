@@ -26,7 +26,7 @@ import {
 	importBitmap,
 	siliconFlow,
 } from "./bitmap";
-import { openFigureHistory } from "./history";
+import { figureDraft, openFigureHistory } from "./history";
 import {
 	type FigureFormat,
 	type FigureVersion,
@@ -133,6 +133,19 @@ export function createFigureStudio(vault: string, root: string) {
 		permissions: [],
 	}));
 	const { getState: get, setState: set } = store;
+	const drafts = figureDraft(root);
+	function resume(version?: FigureVersion) {
+		const draft = version && drafts.read(version.id);
+		return {
+			format:
+				draft || version?.format === "external"
+					? ("image" as const)
+					: (version?.format ?? "image"),
+			model: draft?.model ?? editModel(version),
+			regions: draft?.regions ?? [],
+			request: draft?.request ?? "",
+		};
+	}
 	let history: Awaited<ReturnType<typeof openFigureHistory>> | undefined;
 	let lifetime: AbortSignal;
 	let cancel: AbortController | undefined;
@@ -191,10 +204,7 @@ export function createFigureStudio(vault: string, root: string) {
 				method: ledger.method,
 				caption: ledger.caption ?? "",
 				target: ledger.target,
-				format:
-					shown?.format === "external" ? "image" : (shown?.format ?? "image"),
-				model: editModel(shown),
-				regions: view === get().view ? get().regions : [],
+				...resume(shown),
 				credential,
 				autoReview: !!agents,
 				plan: !!agents,
@@ -229,6 +239,30 @@ export function createFigureStudio(vault: string, root: string) {
 		const { signal, controller } = linked;
 		lifetime = signal;
 		if (!matchesVault(vault, session.vaultPath)) return linked.dispose;
+		// Only committed gestures enter the store. Do not serialize the live
+		// pointer path, rendered images, manuscript, or any credentials.
+		const unsubscribe = store.subscribe((s, prior) => {
+			if (
+				!s.view ||
+				s.stage === "loading" ||
+				s.fresh ||
+				s.format !== "image" ||
+				s.model === "moss"
+			)
+				return;
+			if (
+				prior.view === s.view &&
+				prior.request === s.request &&
+				prior.regions === s.regions &&
+				prior.model === s.model
+			)
+				return;
+			drafts.save(s.view, {
+				model: s.model,
+				regions: s.regions,
+				request: s.request,
+			});
+		});
 		void initialize(signal);
 		let timer: ReturnType<typeof setTimeout>;
 		const refresh = () => {
@@ -248,6 +282,7 @@ export function createFigureStudio(vault: string, root: string) {
 		return () => {
 			abort();
 			linked.dispose();
+			unsubscribe();
 			buffers();
 			files();
 			clearTimeout(timer);
@@ -361,6 +396,7 @@ export function createFigureStudio(vault: string, root: string) {
 			method: s.method,
 		};
 		await save(current, signal, preview);
+		if (parent && generated && !s.fresh) drafts.save(parent.id);
 		if (lifetime.aborted) return;
 		set({
 			view: version.id,
@@ -686,6 +722,7 @@ export function createFigureStudio(vault: string, root: string) {
 				await selectRefs(keys, signal);
 				await save({ ...ledger, references: keys }, signal);
 			}),
+		hasDraft: (id: string) => !!drafts.read(id),
 		restore: (id: string, approve = false) =>
 			perform("saving", async (ledger, signal) => {
 				const version = ledger.versions.find((v) => v.id === id);
@@ -701,9 +738,7 @@ export function createFigureStudio(vault: string, root: string) {
 				set({
 					view: id,
 					fresh: false,
-					format: version.format === "external" ? "image" : version.format,
-					model: editModel(version),
-					regions: get().view === id ? get().regions : [],
+					...(get().view === id && !get().fresh ? {} : resume(version)),
 					reviewError: undefined,
 				});
 			}),
@@ -720,13 +755,15 @@ export function createFigureStudio(vault: string, root: string) {
 				if (!parent) return;
 				await save({ ...ledger, base: parent.id }, signal);
 				signal.throwIfAborted();
+				// A return to the parent must not overwrite work left on that branch.
+				const draft = drafts.read(parent.id);
 				set({
 					view: parent.id,
 					format: "image",
 					fresh: false,
-					regions: version.regions,
-					request: version.request,
-					model: editModel(version),
+					regions: draft?.regions ?? version.regions,
+					request: draft?.request ?? version.request,
+					model: draft?.model ?? editModel(version),
 					reviewError: undefined,
 				});
 			}),

@@ -144,7 +144,11 @@ import {
 	passesReview,
 	versionDescription,
 } from "@/lib/writing/method-figure/ledger";
-import { bounds, outline } from "@/lib/writing/method-figure/selection";
+import {
+	bounds,
+	outline,
+	regionThumbnail,
+} from "@/lib/writing/method-figure/selection";
 import { ProjectPdf } from "./project-pdf";
 import { WritingCloudBuildPreview } from "./writing-cloud-build";
 import {
@@ -319,8 +323,8 @@ export function TexProjectView({
 					variant="ghost"
 					size="sm"
 					aria-label={t("versions")}
-					disabled={busy || !!regions.length}
-					title={regions.length ? t("finishEdits") : t("versions")}
+					disabled={busy}
+					title={t("versions")}
 				>
 					<History />
 					{versionName(version.id)}
@@ -361,6 +365,11 @@ export function TexProjectView({
 								<ItemContent>
 									<ItemTitle>
 										{versionName(v.id)}
+										{fig.historyOpen && studio.hasDraft(v.id) && (
+											<span className="text-xs text-muted-foreground">
+												{t("unsent")}
+											</span>
+										)}
 										{v.model && (
 											<span className="text-xs text-muted-foreground">
 												{t(v.model)}
@@ -1066,6 +1075,7 @@ export function TexProjectView({
 						{selectedReferences}
 						{regions.length > 0 && (
 							<InputGroupAddon
+								ref={editor.tray}
 								align="block-start"
 								className="gap-1 overflow-x-auto pb-0 [&>*]:shrink-0"
 							>
@@ -1078,6 +1088,17 @@ export function TexProjectView({
 											editor.active === i && "border-primary/50 bg-accent",
 										)}
 									>
+										{fig.preview && (
+											<AttachmentMedia className="bg-white">
+												<img
+													src={fig.preview}
+													alt=""
+													draggable={false}
+													className="absolute max-w-none"
+													style={regionThumbnail(r, fig.ratio)}
+												/>
+											</AttachmentMedia>
+										)}
 										<AttachmentContent>
 											<AttachmentTitle>
 												{editor.active === i
@@ -1088,9 +1109,10 @@ export function TexProjectView({
 										<AttachmentTrigger
 											aria-label={t("region", { number: i + 1 })}
 											title={r.note}
+											aria-pressed={editor.active === i}
 											onClick={() => {
 												if (!editor.open) openEditor();
-												editor.focus(i);
+												editor.visit(i);
 											}}
 										/>
 										<AttachmentAction
@@ -1132,7 +1154,7 @@ export function TexProjectView({
 								activeRegion
 									? t("notePrompt", { number: (editor.active ?? 0) + 1 })
 									: regions.length
-										? t("sharedNote")
+										? t("moreNotes")
 										: create
 											? t("firstPrompt")
 											: t(editor.open ? "editHint" : "editPrompt")
@@ -1162,8 +1184,11 @@ export function TexProjectView({
 									e.keyCode !== 229
 								) {
 									e.preventDefault();
-									if (!fig.canGenerate && regions.length)
-										editor.focus(regions.findIndex((r) => !r.note.trim()));
+									if (busy || e.repeat) return;
+									const empty = regions.findIndex((r) => !r.note.trim());
+									if (empty !== -1 && !fig.request.trim()) editor.visit(empty);
+									else if (activeRegion && !e.metaKey && !e.ctrlKey)
+										editor.focus();
 									else send();
 								}
 							}}
@@ -1484,7 +1509,7 @@ export function TexProjectView({
 														left: `clamp(0px, ${b.x * 100}% + 16px, 100%)`,
 														top: `max(0px, ${b.y * 100}% - 11px)`,
 													}}
-													onClick={() => editor.focus(i)}
+													onClick={() => editor.visit(i)}
 												>
 													{i + 1}
 												</Button>
@@ -1550,7 +1575,11 @@ export function TexProjectView({
 										onClick={() => void studio.retry()}
 									>
 										<RotateCcw />
-										{t("retry")}
+										{t(
+											studio.hasDraft(version.parent)
+												? "resumeParent"
+												: "retry",
+										)}
 									</Button>
 								) : null}
 								<Button size="sm" onClick={() => editor.setCompare(false)}>
@@ -1779,7 +1808,7 @@ export function TexProjectView({
 													className="self-start"
 													size="xs"
 													variant="ghost"
-													disabled={busy || !!regions.length}
+													disabled={busy}
 													onClick={() => studio.restore(best)}
 												>
 													<RotateCcw />

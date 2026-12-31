@@ -59,6 +59,13 @@ export function useFigureSelection(
 	const [undo, setUndo] = useState<Region[][]>([]);
 	const [redo, setRedo] = useState<Region[][]>([]);
 	const input = useRef<HTMLTextAreaElement>(null);
+	const tray = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		if (active == null || !open || compare) return;
+		tray.current?.children
+			.item(active)
+			?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}, [active, open, compare]);
 	const gesture = useRef<{
 		id: number;
 		start: Point;
@@ -84,6 +91,11 @@ export function useFigureSelection(
 		select(index);
 		setCompare(false);
 		requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+	};
+	const visit = (index: number) => {
+		focus(index);
+		if (zoom > 1 && regions[index])
+			recenter(viewport.current, center(regions[index]));
 	};
 	const commit = (next: Region[], index?: number) => {
 		setUndo((stack) => [...stack.slice(-29), regions]);
@@ -225,6 +237,8 @@ export function useFigureSelection(
 		},
 		active,
 		focus,
+		visit,
+		tray,
 		input,
 		drawing,
 		marks: draft

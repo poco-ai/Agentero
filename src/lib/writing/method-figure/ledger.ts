@@ -38,6 +38,13 @@ const mark = z.object({
 	note: z.string().max(2000),
 });
 export type Region = z.infer<typeof mark>;
+// Unsent annotations are separate from the shared history of published turns.
+export const draftSchema = z.object({
+	request: z.string().max(5000),
+	regions: z.array(mark).max(8),
+	model: z.enum(["senseNova", "qwenEdit", "external"]),
+});
+export type FigureDraft = z.infer<typeof draftSchema>;
 const versionSchema = z.object({
 	brief: z.string().max(3000).optional(),
 	model: z.enum(["senseNova", "moss", "qwenEdit", "external"]).optional(),
