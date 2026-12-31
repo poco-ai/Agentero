@@ -28,7 +28,6 @@ import { errorText } from "@/lib/core/error";
 import type { PaperMetadata } from "@/lib/paper";
 import {
 	openReviewDiscussionHref,
-	openReviewSourceHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { notifyError } from "@/lib/platform/notify";
@@ -164,7 +163,9 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 				: "";
 
 	const targets = paperLinkTargets(meta);
-	const discussion = openReviewDiscussionHref(targets.openreviewUrl);
+	const resolvedForum = openReviewDiscussionHref(htmlUrl);
+	const openreviewUrl = targets.openreviewUrl ?? resolvedForum;
+	const discussion = openReviewDiscussionHref(openreviewUrl);
 	const links: LinkRow[] = [];
 	const pushLink = (
 		id: string,
@@ -181,7 +182,7 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		"html",
 		"HTML",
 		<FileCode2 className="size-4 shrink-0 text-[#E34F26]" aria-hidden />,
-		targets.htmlUrl ?? (openReviewSourceHref(htmlUrl) ? null : htmlUrl),
+		targets.htmlUrl ?? (resolvedForum ? null : htmlUrl),
 	);
 	pushLink(
 		"arxiv",
@@ -234,7 +235,7 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		"openreview",
 		tSidebar("paperInfo.openreview"),
 		<OpenReviewIcon className="size-4 shrink-0" />,
-		targets.openreviewUrl,
+		openreviewUrl,
 	);
 
 	return (
