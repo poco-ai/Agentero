@@ -179,6 +179,7 @@ import {
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
+import type { JumpDestPoint } from "@/lib/pdf/jump-highlight";
 import {
 	buildLayoutRegionMarkdownMap,
 	getPdfAiRuntime,
@@ -1313,11 +1314,25 @@ function PdfViewerInner({
 		goBack: goBackToJumpOrigin,
 	} = usePdfJumpBack({ docId });
 
-	const flashJumpTarget = usePdfJumpFlash({ docId, hostRef, docCapRef });
+	const pageTextRectsRef = useRef(pageTextRects);
+	pageTextRectsRef.current = pageTextRects;
+	const getPageCitationDestPointsRef = useRef<
+		((pageIndex: number) => readonly JumpDestPoint[]) | null
+	>(null);
+
+	const flashJumpTarget = usePdfJumpFlash({
+		docId,
+		hostRef,
+		docCapRef,
+		engineRef,
+		pageTextRectsRef,
+		getPageCitationDestPointsRef,
+	});
 
 	const {
 		citationLinks,
 		pageOrigins,
+		getPageCitationDestPoints,
 		handleCitationLinkActivate,
 		handleLinkHover,
 		handleLinkUrlHover,
@@ -1354,6 +1369,7 @@ function PdfViewerInner({
 			flashJumpTarget(target);
 		},
 	});
+	getPageCitationDestPointsRef.current = getPageCitationDestPoints;
 
 	// Fingerprint computed only when `visibleTranslates` changes identity: streamed
 	// chunks replace the array, but hover / page turns re-render the viewer

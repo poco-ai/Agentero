@@ -12,11 +12,18 @@ import {
 	type PageTextRect,
 } from "@/lib/pdf/link-text";
 
+export type AuthorYearRef = {
+	author: string;
+	year: string;
+	secondAuthor?: string;
+	authorForm?: "single" | "pair" | "etAl";
+};
+
 export type TextReference = {
 	text: string;
 	rect: Rect;
 	numbers?: number[];
-	authorYears?: { author: string; year: string }[];
+	authorYears?: AuthorYearRef[];
 	label?: CrossrefLabel;
 };
 
@@ -47,20 +54,86 @@ function normalize(text: string): string {
 	return text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-export function citationAuthors(
-	text: string,
-): NonNullable<TextReference["authorYears"]> {
-	const result: NonNullable<TextReference["authorYears"]> = [];
+const SURNAME_SOURCE =
+	"[\\p{L}][\\p{L}'’‐–-]*(?:\\s+(?:de|van|von|der)\\s+[\\p{L}'’‐–-]+)?";
+const FIRST_AUTHOR_RE = new RegExp(`^(${SURNAME_SOURCE})`, "u");
+const SECOND_AUTHOR_RE = new RegExp(
+	`(?:\\band\\b|&)\\s*(${SURNAME_SOURCE})`,
+	"iu",
+);
+
+export function citationAuthors(text: string): AuthorYearRef[] {
+	const result: AuthorYearRef[] = [];
 	for (const part of text.replace(/^[（(]|[）)]$/g, "").split(";")) {
 		const year = [...part.matchAll(YEAR)][0];
 		if (!year) continue;
 		const before = part.slice(0, year.index).trim();
-		const author = before.match(
-			/^([\p{L}][\p{L}'’‐–-]*(?:\s+(?:de|van|von|der)\s+[\p{L}'’‐–-]+)?)/u,
-		)?.[1];
-		if (author) result.push({ author, year: year[0] });
+		const first = before.match(FIRST_AUTHOR_RE);
+		const author = first?.[1];
+		if (!author) continue;
+		const rest = before.slice(author.length).trim();
+		if (/\bet\s+al\.?/i.test(rest)) {
+			result.push({ author, year: year[0], authorForm: "etAl" });
+			continue;
+		}
+		const second = rest.match(SECOND_AUTHOR_RE)?.[1];
+		if (second) {
+			result.push({
+				author,
+				secondAuthor: second,
+				year: year[0],
+				authorForm: "pair",
+			});
+			continue;
+		}
+		if (/^[,.\s]*$/.test(rest)) {
+			result.push({ author, year: year[0], authorForm: "single" });
+			continue;
+		}
+		result.push({ author, year: year[0] });
 	}
 	return result;
+}
+
+function surnameTokens(name: string): string[] {
+	return normalize(name)
+		.split(/[^\p{L}'’-]+/u)
+		.filter(Boolean);
+}
+
+function matchesSurname(name: string | undefined, target: string): boolean {
+	if (!name) return false;
+	const tokens = surnameTokens(name);
+	const expected = surnameTokens(target);
+	if (!expected.length) return false;
+	if (expected.length === 1) return tokens.includes(expected[0]);
+	for (let i = 0; i <= tokens.length - expected.length; i++) {
+		if (expected.every((tok, idx) => tokens[i + idx] === tok)) return true;
+	}
+	return false;
+}
+
+function inferAuthorCount(citation: Citation): number | null {
+	const structuredCount = citation.metadata.authors?.length ?? 0;
+	const raw = citation.raw ?? "";
+	const stripped = raw.replace(/^\s*(?:\[\d+\]|\d+\.)\s*/, "");
+	const yearMatch = [...stripped.matchAll(YEAR)][0];
+	const authorSeg =
+		yearMatch?.index != null
+			? stripped.slice(0, yearMatch.index).trim()
+			: (stripped.split(/[.(]/)[0]?.trim() ?? "");
+
+	if (authorSeg) {
+		if (/\bet\s+al\.?/i.test(authorSeg) || /\band\b|&/i.test(authorSeg)) {
+			return Math.max(structuredCount, 2);
+		}
+		const commaCount = (authorSeg.match(/,/g) ?? []).length;
+		// `Last, First.` has one comma; two or more commas indicate multiple authors.
+		if (commaCount >= 2) return Math.max(structuredCount, 2);
+	}
+	if (structuredCount > 0) return structuredCount;
+	if (authorSeg) return 1;
+	return null;
 }
 
 /** Every candidate is retained when author/year alone cannot disambiguate. */
@@ -77,32 +150,46 @@ export function matchTextReference(
 					c.id === `ref${n}`,
 			),
 		);
-	return (reference.authorYears ?? []).flatMap(({ author, year }) =>
-		citations.filter((c) => {
-			const raw = c.raw ?? "";
-			const years = [...raw.matchAll(YEAR)].map((m) => m[0]);
-			if (
-				String(c.metadata.year) !== year.replace(/[a-z]$/, "") &&
-				!years.includes(year)
-			)
-				return false;
-			if (/[a-z]$/.test(year) && years.length && !years.includes(year))
-				return false;
-			// Enrichment can prepend a consortium / organization to the authors.
-			// The original bibliography's first author remains a valid identity;
-			// arbitrary later coauthors do not establish an author-year citation.
-			const names = [
-				c.metadata.authors?.[0],
-				raw.replace(/^\s*(?:\[\d+\]|\d+\.)\s*/, "").split(/[,.(]/)[0],
-			];
-			return names.some(
-				(name) =>
-					name &&
-					normalize(name)
-						.split(/[^\p{L}'’-]+/u)
-						.includes(normalize(author)),
-			);
-		}),
+	return (reference.authorYears ?? []).flatMap(
+		({ author, secondAuthor, authorForm, year }) =>
+			citations.filter((c) => {
+				const raw = c.raw ?? "";
+				const years = [...raw.matchAll(YEAR)].map((m) => m[0]);
+				if (
+					String(c.metadata.year) !== year.replace(/[a-z]$/, "") &&
+					!years.includes(year)
+				)
+					return false;
+				if (/[a-z]$/.test(year) && years.length && !years.includes(year))
+					return false;
+				// Enrichment can prepend a consortium / organization to the authors.
+				// The original bibliography's first author remains a valid identity;
+				// arbitrary later coauthors do not establish an author-year citation.
+				const names = [
+					c.metadata.authors?.[0],
+					raw.replace(/^\s*(?:\[\d+\]|\d+\.)\s*/, "").split(/[,.(]/)[0],
+				];
+				if (!names.some((name) => matchesSurname(name, author))) return false;
+				const authorCount = inferAuthorCount(c);
+				if (authorForm === "single" && authorCount != null && authorCount > 1)
+					return false;
+				if (
+					(authorForm === "etAl" || authorForm === "pair") &&
+					authorCount != null &&
+					authorCount < 2
+				)
+					return false;
+				if (authorForm === "pair" && secondAuthor) {
+					const secondCandidate =
+						c.metadata.authors?.[1] ??
+						raw
+							.replace(/^\s*(?:\[\d+\]|\d+\.)\s*/, "")
+							.split(/\b(?:18|19|20)\d{2}\b/)[0];
+					if (secondCandidate && !matchesSurname(secondCandidate, secondAuthor))
+						return false;
+				}
+				return true;
+			}),
 	);
 }
 
@@ -166,7 +253,73 @@ function lineText(line: LineSegment): string {
 	return line.glyphs.map((g) => g.ch).join("");
 }
 
-/** Wrapped groups produce one hit rectangle per line, all sharing the full group. */
+function splitDelimitedSpans(
+	raw: string,
+	offset: number,
+	delimiter: string,
+	stripOuter: RegExp,
+): { text: string; start: number; end: number }[] {
+	const leadMatch = stripOuter.exec(raw);
+	const bodyStart = leadMatch ? leadMatch[0].length : 0;
+	let bodyEnd = raw.length;
+	while (bodyEnd > bodyStart && /^[\s\]］)）]$/.test(raw[bodyEnd - 1] ?? "")) {
+		bodyEnd--;
+	}
+	const body = raw.slice(bodyStart, bodyEnd);
+	const parts: { text: string; start: number; end: number }[] = [];
+	let cursor = 0;
+	while (cursor <= body.length) {
+		const sep = body.indexOf(delimiter, cursor);
+		const segEnd = sep < 0 ? body.length : sep;
+		let s = cursor;
+		let e = segEnd;
+		while (s < e && /\s/.test(body[s] ?? "")) s++;
+		while (e > s && /\s/.test(body[e - 1] ?? "")) e--;
+		if (e > s) {
+			parts.push({
+				text: body.slice(s, e),
+				start: offset + bodyStart + s,
+				end: offset + bodyStart + e,
+			});
+		}
+		if (sep < 0) break;
+		cursor = sep + 1;
+	}
+	return parts;
+}
+
+function pushSpanRefs(
+	output: TextReference[],
+	spans: readonly { line: LineSegment; start: number; end: number }[],
+	fromIndex: number,
+	toIndex: number,
+	payload: Omit<TextReference, "rect">,
+): void {
+	for (const { line, start, end } of spans) {
+		const from = Math.max(fromIndex, start);
+		const to = Math.min(toIndex, end);
+		if (from >= to) continue;
+		const glyphs = line.glyphs.slice(from - start, to - start);
+		const first = glyphs[0];
+		const last = glyphs.at(-1);
+		if (!first || !last) continue;
+		output.push({
+			...payload,
+			rect: {
+				origin: { x: first.x0, y: line.coreTop },
+				size: {
+					width: last.x1 - first.x0,
+					height: line.height,
+				},
+			},
+		});
+	}
+}
+
+/**
+ * Emit per-item hit rectangles so multi-citation groups split at `,` / `;`;
+ * only contiguous numeric ranges like `1-4` stay grouped (#1536).
+ */
 export function detectTextReferences(
 	rects: readonly PageTextRect[],
 ): TextReference[] {
@@ -199,69 +352,86 @@ export function detectTextReferences(
 			/[[［][\d\s,‐‑‒–—−-]+[\]］]|[（(][^()（）]{0,600}?(?:18|19|20)\d{2}[^()（）]{0,300}?[）)]|\bSupplementa(?:ry|l)\s+(?:Fig(?:ure)?s?\.?)\s*\d+|\b(?:Fig(?:ure)?s?\.?)\s*S\d+\b|\bS\d+\s*(?:Fig(?:ure)?s?\.?)\b|\b(?:Fig(?:ure)?s?\.?)\s*\d+\s*(?:[—–‐‑-]\s*)?(?:Figure\s+)?Supplement\s*\d+|\b(?:Fig(?:ure)?s?\.?|Tables?|Tbl\.?)\s*\d+[a-z]?(?:\s*[,–-]\s*[a-z](?![\p{L}\p{N}]))*/giu;
 		for (const match of text.matchAll(pattern)) {
 			const numbers = citationNumbers(match[0]);
-			const authorYears = numbers.length ? [] : citationAuthors(match[0]);
-			const label =
-				numbers.length || authorYears.length
-					? null
-					: extractCrossrefLabel(match[0]);
-			if (!numbers.length && !authorYears.length && !label) continue;
-			for (const { line, start, end } of spans) {
-				const from = Math.max(match.index, start),
-					to = Math.min(match.index + match[0].length, end);
-				if (from >= to) continue;
-				const glyphs = line.glyphs.slice(from - start, to - start);
-				const first = glyphs[0],
-					last = glyphs.at(-1);
-				if (!first || !last) continue;
-				output.push({
-					text: match[0],
-					rect: {
-						origin: { x: first.x0, y: line.coreTop },
-						size: {
-							width: last.x1 - first.x0,
-							height: line.height,
-						},
-					},
-					...(numbers.length
-						? { numbers }
-						: authorYears.length
-							? { authorYears }
-							: label
-								? { label }
-								: {}),
-				});
+			if (numbers.length) {
+				const items = splitDelimitedSpans(
+					match[0],
+					match.index,
+					",",
+					/^[[［\s]*/,
+				);
+				for (const item of items) {
+					const itemNumbers = citationNumbers(item.text);
+					if (!itemNumbers.length) continue;
+					pushSpanRefs(output, spans, item.start, item.end, {
+						text: item.text,
+						numbers: itemNumbers,
+					});
+				}
+				continue;
 			}
+			const authorYears = citationAuthors(match[0]);
+			if (authorYears.length) {
+				const items = splitDelimitedSpans(
+					match[0],
+					match.index,
+					";",
+					/^[（(\s]*/,
+				);
+				for (const item of items) {
+					const itemAuthors = citationAuthors(item.text);
+					if (!itemAuthors.length) continue;
+					pushSpanRefs(output, spans, item.start, item.end, {
+						text: item.text,
+						authorYears: itemAuthors,
+					});
+				}
+				continue;
+			}
+			const label = extractCrossrefLabel(match[0]);
+			if (!label) continue;
+			pushSpanRefs(output, spans, match.index, match.index + match[0].length, {
+				text: match[0],
+				label,
+			});
 		}
 	}
 	// Raised numeric runs: require a larger body run immediately to their left.
 	// This excludes ordinary years, numbered lists, dimensions and page numbers.
-	const numericRuns = groupLineSegments(
+	const numericLines = groupLineSegments(
 		rects.filter((r) => /^[\d\s,‐‑‒–—−-]+$/.test(r.content)),
-	).map((line) => ({
-		content: lineText(line),
-		rect: {
+	);
+	for (const line of numericLines) {
+		const content = lineText(line);
+		const runRect = {
 			origin: { x: line.left, y: line.coreTop },
 			size: { width: line.right - line.left, height: line.height },
-		},
-	}));
-	for (const run of numericRuns) {
-		const numbers = citationNumbers(run.content);
+		};
+		const numbers = citationNumbers(content);
 		if (
 			!numbers.length ||
-			output.some((r) => referenceRectsOverlap(r.rect, run.rect))
+			output.some((r) => referenceRectsOverlap(r.rect, runRect))
 		)
 			continue;
-		const { origin: p, size: s } = run.rect;
+		const { origin: p, size: s } = runRect;
 		const raised = rects.some(
-			({ rect: b, content }) =>
-				/\p{L}/u.test(content) &&
+			({ rect: b, content: word }) =>
+				/\p{L}/u.test(word) &&
 				s.height < b.size.height * 0.86 &&
 				p.x >= b.origin.x + b.size.width - 1 &&
 				p.x - b.origin.x - b.size.width < b.size.height &&
 				p.y + s.height < b.origin.y + b.size.height * 0.9 &&
 				p.y > b.origin.y - b.size.height * 0.5,
 		);
-		if (raised) output.push({ text: run.content, rect: run.rect, numbers });
+		if (!raised) continue;
+		const span = [{ line, start: 0, end: content.length }];
+		for (const item of splitDelimitedSpans(content, 0, ",", /^\s*/)) {
+			const itemNumbers = citationNumbers(item.text);
+			if (!itemNumbers.length) continue;
+			pushSpanRefs(output, span, item.start, item.end, {
+				text: item.text,
+				numbers: itemNumbers,
+			});
+		}
 	}
 	return output;
 }

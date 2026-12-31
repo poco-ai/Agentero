@@ -3,10 +3,11 @@
  * zoom helper, and jump-destination attention flash for `PdfViewerInner`.
  */
 
+import type { PdfEngine } from "@embedpdf/models";
 import type { DocumentManagerCapability } from "@embedpdf/plugin-document-manager";
 import { ZoomMode, type ZoomScope } from "@embedpdf/plugin-zoom/react";
 import type { MutableRefObject, RefObject } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CitationPreviewImportMenu } from "@/components/viewer/pdf/cards/citation-preview";
 import type { PdfBookmarkEditor } from "@/components/viewer/pdf/hooks/use-pdf-bookmark-editor";
@@ -21,9 +22,15 @@ import type { PdfAskThread } from "@/lib/pdf/ask/types";
 import type { HighlightColor } from "@/lib/pdf/highlight/palette";
 import type { PdfTextMarkupKind } from "@/lib/pdf/highlight/types";
 import {
+	computeJumpHighlightBbox,
+	type JumpDestPoint,
+} from "@/lib/pdf/jump-highlight";
+import {
 	dismissLayoutFocusFlash,
+	layoutAnalysisStore,
 	setFocusedLayoutRegion,
 } from "@/lib/pdf/layout";
+import type { PageTextRect } from "@/lib/pdf/link-text";
 import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
 import type { MenuContext } from "@/lib/shell/commands/menu-contributions";
 import { layout } from "@/lib/shell/ui-store";
@@ -55,45 +62,176 @@ function pdfSelectionMenuContext(input: {
 	};
 }
 
+const JUMP_SCROLL_SETTLE_IDLE_MS = 120;
+const JUMP_SCROLL_START_TIMEOUT_MS = 150;
+const JUMP_SCROLL_MAX_WAIT_MS = 3000;
+
+/**
+ * Wait for a smooth viewport scroll to finish before triggering the callback,
+ * so the flash hold timer does not burn while scrolling across distant pages.
+ */
+function waitForViewportScrollSettle(
+	viewport: HTMLElement | null,
+	onSettled: () => void,
+): () => void {
+	if (!viewport) {
+		onSettled();
+		return () => {};
+	}
+	let done = false;
+	let sawScroll = false;
+	let idleTimer: ReturnType<typeof setTimeout> | null = null;
+	let noScrollTimer: ReturnType<typeof setTimeout> | null = null;
+	let maxTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const cleanup = () => {
+		if (idleTimer != null) clearTimeout(idleTimer);
+		if (noScrollTimer != null) clearTimeout(noScrollTimer);
+		if (maxTimer != null) clearTimeout(maxTimer);
+		viewport.removeEventListener("scroll", onScroll);
+		viewport.removeEventListener("scrollend", finish);
+	};
+
+	const finish = () => {
+		if (done) return;
+		done = true;
+		cleanup();
+		onSettled();
+	};
+
+	const onScroll = () => {
+		sawScroll = true;
+		if (noScrollTimer != null) {
+			clearTimeout(noScrollTimer);
+			noScrollTimer = null;
+		}
+		if (idleTimer != null) clearTimeout(idleTimer);
+		idleTimer = setTimeout(finish, JUMP_SCROLL_SETTLE_IDLE_MS);
+	};
+
+	viewport.addEventListener("scroll", onScroll, { passive: true });
+	viewport.addEventListener("scrollend", finish, { passive: true });
+	noScrollTimer = setTimeout(() => {
+		if (!sawScroll) finish();
+	}, JUMP_SCROLL_START_TIMEOUT_MS);
+	maxTimer = setTimeout(finish, JUMP_SCROLL_MAX_WAIT_MS);
+
+	return () => {
+		if (done) return;
+		done = true;
+		cleanup();
+	};
+}
+
 export function usePdfJumpFlash({
 	docId,
 	hostRef,
 	docCapRef,
+	engineRef,
+	pageTextRectsRef,
+	getPageCitationDestPointsRef,
 }: {
 	docId: string;
 	hostRef: RefObject<HTMLDivElement | null>;
 	docCapRef: MutableRefObject<DocumentManagerCapability | null>;
+	engineRef?: RefObject<PdfEngine | null>;
+	pageTextRectsRef?: RefObject<ReadonlyMap<number, readonly PageTextRect[]>>;
+	getPageCitationDestPointsRef?: RefObject<
+		((pageIndex: number) => readonly JumpDestPoint[]) | null
+	>;
 }) {
+	const cancelPendingRef = useRef<(() => void) | null>(null);
+	const jumpSeqRef = useRef(0);
+
+	const cancelPending = useCallback(() => {
+		jumpSeqRef.current++;
+		cancelPendingRef.current?.();
+		cancelPendingRef.current = null;
+	}, []);
+
 	const flashJumpTarget = useCallback(
-		(target: { pageIndex: number; pdfX: number | null; pdfY: number }) => {
-			const page =
-				docCapRef.current?.getDocument(docId)?.pages[target.pageIndex];
-			if (!page) return;
-			const yTop = 1 - target.pdfY / page.size.height;
-			const anchorX =
-				target.pdfX != null && Number.isFinite(target.pdfX)
-					? Math.min(Math.max(target.pdfX / page.size.width - 0.005, 0.02), 0.9)
-					: 0.05;
-			const h = 0.022;
-			const y = Math.min(Math.max(yTop - h / 2, 0), 1 - h);
-			setFocusedLayoutRegion(
-				docId,
-				`jump:${target.pageIndex}:${target.pdfY.toFixed(1)}`,
-				{
-					pageIndex: target.pageIndex,
-					bbox: { x: anchorX, y, w: Math.max(0.06, 0.95 - anchorX), h },
-					kind: "text",
-				},
-				{ flash: true },
-			);
+		(target: {
+			pageIndex: number;
+			pdfX: number | null;
+			pdfY: number;
+			isCitation?: boolean;
+		}) => {
+			cancelPending();
+			const seq = jumpSeqRef.current;
+			const doc = docCapRef.current?.getDocument(docId);
+			const page = doc?.pages[target.pageIndex];
+			if (!doc || !page) return;
+
+			// Clear any previous transient flash immediately so it does not linger
+			// on the origin page during a long smooth scroll.
+			const current = layoutAnalysisStore.getState().focused;
+			if (current?.documentId === docId && current.flash) {
+				setFocusedLayoutRegion(docId, null);
+			}
+
+			// Prefetch destination page text rects while the smooth scroll runs so
+			// multi-line bibliography bounds are ready as soon as scrolling settles.
+			let prefetchedRects: readonly PageTextRect[] | null =
+				pageTextRectsRef?.current?.get(target.pageIndex) ?? null;
+			if (!prefetchedRects && engineRef?.current) {
+				void engineRef.current
+					.getPageTextRects(doc, page)
+					.toPromise()
+					.then((rects) => {
+						if (jumpSeqRef.current === seq) prefetchedRects = rects;
+					})
+					.catch(() => {});
+			}
+
+			const viewport =
+				hostRef.current?.querySelector<HTMLElement>("[data-pdf-viewport]") ??
+				null;
+			cancelPendingRef.current = waitForViewportScrollSettle(viewport, () => {
+				cancelPendingRef.current = null;
+				if (jumpSeqRef.current !== seq) return;
+				const latestRects =
+					pageTextRectsRef?.current?.get(target.pageIndex) ?? prefetchedRects;
+				const bbox = computeJumpHighlightBbox({
+					pageWidth: page.size.width,
+					pageHeight: page.size.height,
+					pdfX: target.pdfX,
+					pdfY: target.pdfY,
+					textRects: latestRects,
+					citationDestPoints: getPageCitationDestPointsRef?.current?.(
+						target.pageIndex,
+					),
+					expandMultiLine: Boolean(target.isCitation),
+				});
+				setFocusedLayoutRegion(
+					docId,
+					`jump:${target.pageIndex}:${target.pdfY.toFixed(1)}`,
+					{
+						pageIndex: target.pageIndex,
+						bbox,
+						kind: "text",
+					},
+					{ flash: true },
+				);
+			});
 		},
-		[docId, docCapRef],
+		[
+			docId,
+			hostRef,
+			docCapRef,
+			engineRef,
+			pageTextRectsRef,
+			getPageCitationDestPointsRef,
+			cancelPending,
+		],
 	);
 
 	useEffect(() => {
 		const host = hostRef.current;
-		if (!host) return;
-		const dismiss = () => dismissLayoutFocusFlash(docId);
+		if (!host) return () => cancelPending();
+		const dismiss = () => {
+			cancelPending();
+			dismissLayoutFocusFlash(docId);
+		};
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === "Escape") dismiss();
 		};
@@ -101,11 +239,12 @@ export function usePdfJumpFlash({
 		host.addEventListener("wheel", dismiss, { capture: true, passive: true });
 		host.addEventListener("keydown", onKeyDown, true);
 		return () => {
+			cancelPending();
 			host.removeEventListener("pointerdown", dismiss, true);
 			host.removeEventListener("wheel", dismiss, true);
 			host.removeEventListener("keydown", onKeyDown, true);
 		};
-	}, [docId, hostRef]);
+	}, [docId, hostRef, cancelPending]);
 
 	return flashJumpTarget;
 }
