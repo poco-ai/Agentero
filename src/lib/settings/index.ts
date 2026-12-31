@@ -35,6 +35,7 @@ export {
 } from "@/lib/settings/fonts";
 export {
 	ensureSettingsLoaded,
+	flushPendingSettings,
 	getSettings,
 	initSettingsStore,
 	initSettingsSync,

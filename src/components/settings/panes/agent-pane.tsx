@@ -296,7 +296,7 @@ export function AgentPane({
 				onCommitted={patchUserAgent}
 			/>
 
-			<AgentEmbeddingBlock settings={settings} patch={patch} />
+			<AgentEmbeddingBlock settings={settings} />
 
 			<AgentUninstallDialog
 				open={uninstallTarget !== null}

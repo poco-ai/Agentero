@@ -314,6 +314,11 @@ function queueSave(
 	return run;
 }
 
+/** Wait until all currently queued settings saves have settled. */
+export function flushPendingSettings(): Promise<void> {
+	return saveQueue.then(() => undefined);
+}
+
 type SettingsListener = (settings: AppSettings) => void;
 
 /** Subscribe to local saves and cross-window settings. Returns unsubscribe. */
