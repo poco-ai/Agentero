@@ -4,6 +4,7 @@ Create Vault seeds these when missing. Pick with `$` in Composer.
 
 | Skill | Role |
 | --- | --- |
+| `paper-review` | 独立预审、原文证据、逐条修订与复核 |
 | `paper-reader` | 精读 → `{paper}/NOTES.md`，只创建可解析双链 |
 | `paper-html-explainer` | 论文交互式单文件 HTML 讲解 → `{paper}/explainer.html`，含 7 组离线组件参考 |
 | `agentero-cli` | headless `agentero` CLI，含只读双链检查；跨平台入口 |
@@ -32,4 +33,4 @@ Agentero compares complete packages, including references and scripts. Existing 
 **License: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**  
 Full text lives in each vendored skill package's `LICENSE` file.
 
-`paper-reader` / `paper-html-explainer` / `agentero-cli` / `vault-normalizer` are first-party (Agentero license).
+`paper-review` / `paper-reader` / `paper-html-explainer` / `agentero-cli` / `vault-normalizer` are first-party (Agentero license).
