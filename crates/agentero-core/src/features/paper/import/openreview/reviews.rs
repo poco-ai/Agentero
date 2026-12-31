@@ -1,0 +1,308 @@
+//! Read-only, on-demand view of a submission's public reviews and discussion.
+
+use super::{cookie_header_for, send_with_account, API_ORIGIN};
+use crate::error::AppError;
+use crate::features::paper::import::{
+    sources::openreview::{forum_url, venue_year},
+    web_verify,
+};
+use reqwest::StatusCode;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashSet;
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenReviewForum {
+    pub url: String,
+    pub fetched_at: String,
+    pub title: Option<String>,
+    pub venue: Option<String>,
+    pub notes: Vec<OpenReviewNote>,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenReviewKind {
+    Review,
+    MetaReview,
+    Decision,
+    AuthorResponse,
+    Comment,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenReviewNote {
+    pub id: String,
+    pub reply_to: Option<String>,
+    pub kind: OpenReviewKind,
+    pub rating: Option<String>,
+    pub confidence: Option<String>,
+    pub decision: Option<String>,
+    pub summary: Option<String>,
+    pub strengths: Option<String>,
+    pub weaknesses: Option<String>,
+    pub questions: Option<String>,
+    pub text: Option<String>,
+}
+
+// Signed-in readers may see more than the public. Require explicit public
+// visibility on every note. A field with no ACL inherits its note's readers.
+fn public(value: &Value, inherit: bool) -> bool {
+    let everyone = match value.get("readers") {
+        Some(readers) => readers
+            .as_array()
+            .is_some_and(|r| r.iter().any(|v| v == "everyone")),
+        None => inherit,
+    };
+    everyone
+        && value["ddate"].is_null()
+        && value
+            .get("nonreaders")
+            .is_none_or(|n| n.as_array().is_some_and(Vec::is_empty))
+}
+
+fn field(note: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        let field = note["content"].get(*key)?;
+        if !public(field, true) {
+            return None;
+        }
+        match field.get("value").unwrap_or(field) {
+            Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        }
+    })
+}
+
+// Venues may publish multiple sections on the same note. Apply the field
+// visibility check to each section independently, preserving display order.
+fn prose(note: &Value, keys: &[&str]) -> Option<String> {
+    let mut parts = Vec::new();
+    for key in keys {
+        if let Some(text) = field(note, &[key]) {
+            if !parts.contains(&text) {
+                parts.push(text);
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+fn venue_label(paper: &Value) -> Option<String> {
+    let venue = field(paper, &["venue"]);
+    let year = field(paper, &["year"])
+        .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
+        .or_else(|| {
+            field(paper, &["venueid"])
+                .as_deref()
+                .and_then(venue_year)
+                .map(str::to_owned)
+        });
+    match (venue, year) {
+        // A venue label may already include the conference year, which
+        // can differ from the submission year. Keep that label verbatim.
+        (Some(label), Some(year))
+            if !label
+                .as_bytes()
+                .windows(4)
+                .any(|part| part.iter().all(u8::is_ascii_digit)) =>
+        {
+            Some(format!("{label} {year}"))
+        }
+        (label, year) => label.or(year),
+    }
+}
+
+fn kind(note: &Value) -> Option<OpenReviewKind> {
+    use OpenReviewKind::*;
+    let invitations = note["invitations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(note.get("invitation"));
+    for invitation in invitations.filter_map(Value::as_str) {
+        match invitation.rsplit('/').next()? {
+            "Official_Review" | "Review" => return Some(Review),
+            "Meta_Review" | "Metareview" => return Some(MetaReview),
+            "Decision" | "Paper_Decision" => return Some(Decision),
+            "Rebuttal" | "Author_Response" | "Author_Rebuttal" => return Some(AuthorResponse),
+            "Official_Comment" | "Public_Comment" | "Comment" => {
+                let author = note["signatures"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .any(|s| s.ends_with("/Authors"));
+                return Some(if author { AuthorResponse } else { Comment });
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn review_note(note: &Value, forum: &str) -> Option<OpenReviewNote> {
+    if note["forum"] != forum || !public(note, false) {
+        return None;
+    }
+    let id = note["id"].as_str()?;
+    if id.is_empty()
+        || id == forum
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return None;
+    }
+    let kind = kind(note)?;
+    let get = |keys: &[&str]| field(note, keys);
+    let result = OpenReviewNote {
+        id: id.into(),
+        reply_to: note["replyto"]
+            .as_str()
+            .filter(|&p| p != forum)
+            .map(str::to_owned),
+        rating: get(&[
+            "rating",
+            "recommendation",
+            "overall_assessment",
+            "overall_rating",
+        ]),
+        confidence: get(&["confidence", "reviewer_confidence"]),
+        decision: if matches!(kind, OpenReviewKind::Decision) {
+            get(&["decision"])
+        } else {
+            None
+        },
+        summary: prose(note, &["summary", "paper_summary", "summary_of_the_paper"]),
+        strengths: get(&["strengths"]),
+        weaknesses: get(&["weaknesses"]),
+        questions: prose(note, &["questions", "questions_for_authors"]),
+        text: prose(
+            note,
+            &[
+                "review",
+                "main_review",
+                "strengths_and_weaknesses",
+                "metareview",
+                "meta_review",
+                "comment",
+                "rebuttal",
+                "response",
+                "author_response",
+            ],
+        ),
+        kind,
+    };
+    // Some venues expose the note but restrict all of its review fields.
+    [
+        &result.rating,
+        &result.confidence,
+        &result.decision,
+        &result.summary,
+        &result.strengths,
+        &result.weaknesses,
+        &result.questions,
+        &result.text,
+    ]
+    .iter()
+    .any(|field| field.is_some())
+    .then_some(result)
+}
+
+fn unavailable() -> AppError {
+    AppError::domain("openreview_unavailable", "OpenReview forum unavailable")
+}
+
+fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
+    let paper = data["notes"]
+        .as_array()
+        .and_then(|notes| {
+            notes
+                .iter()
+                .find(|n| n["id"] == id && n["forum"] == id && public(n, false))
+        })
+        .ok_or_else(unavailable)?;
+    let replies = paper["details"]["replies"]
+        .as_array()
+        .ok_or_else(unavailable)?;
+    let mut replies: Vec<_> = replies.iter().collect();
+    replies.sort_by_key(|n| n["cdate"].as_i64());
+    let mut ids = HashSet::new();
+    let mut notes: Vec<_> = replies
+        .into_iter()
+        .filter_map(|n| review_note(n, id))
+        .filter(|n| ids.insert(n.id.clone()))
+        .collect();
+    for note in &mut notes {
+        note.reply_to = note
+            .reply_to
+            .take()
+            .filter(|p| ids.contains(p) && p != &note.id);
+    }
+    Ok(OpenReviewForum {
+        url: format!("https://openreview.net/forum?id={id}"),
+        fetched_at: crate::time::now_rfc3339_millis(),
+        title: field(paper, &["title"]),
+        venue: venue_label(paper),
+        notes,
+    })
+}
+
+fn verification_required() -> AppError {
+    AppError::domain(
+        "openreview_verification_required",
+        "OpenReview verification required",
+    )
+}
+
+fn access_denied(verified: bool) -> AppError {
+    if verified {
+        // The website accepted verification but the API still refused
+        // access. Reopening the same challenge won't help the reader.
+        AppError::domain("openreview_access_required", "OpenReview access denied")
+    } else {
+        verification_required()
+    }
+}
+
+pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
+    let (id, _) = forum_url(url).ok_or_else(unavailable)?;
+    if verify {
+        // Only the explicit Verify action can open a window. Never navigate
+        // that window to a user-supplied host or an API response URL.
+        web_verify::request_auth(format!("https://openreview.net/forum?id={id}"))
+            .await
+            .ok_or_else(verification_required)?;
+    }
+    let endpoint = format!("{API_ORIGIN}/notes");
+    let request = super::api_client()
+        .map_err(|_| unavailable())?
+        .get(&endpoint)
+        .query(&[("id", id.as_str()), ("details", "replies")])
+        .header(reqwest::header::ACCEPT, "application/json");
+    let response = match send_with_account(request.try_clone().ok_or_else(unavailable)?).await {
+        Some(r) if !matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => r,
+        _ => {
+            let request = match cookie_header_for(&endpoint) {
+                Some(cookie) => request.header(reqwest::header::COOKIE, cookie),
+                None => request,
+            };
+            request.send().await.map_err(|_| unavailable())?
+        }
+    };
+    match response.status() {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(access_denied(verify)),
+        StatusCode::TOO_MANY_REQUESTS => Err(AppError::domain(
+            "openreview_rate_limited",
+            "OpenReview rate limit reached",
+        )),
+        status if status.is_success() => {
+            parse(&response.json().await.map_err(|_| unavailable())?, &id)
+        }
+        _ => Err(unavailable()),
+    }
+}

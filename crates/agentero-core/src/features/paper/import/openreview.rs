@@ -22,6 +22,8 @@ use futures_util::future::BoxFuture;
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub mod reviews;
+
 /// OpenReview's registrable host; subdomains (`api2.…`) share the cookie jar.
 const OPENREVIEW_HOST: &str = "openreview.net";
 /// Public forum page used to tell a working credential from the challenge
@@ -134,16 +136,19 @@ async fn send_with_account(request: reqwest::RequestBuilder) -> Option<reqwest::
     Some(response)
 }
 
-/// Read one submission through the official API. The session that can
-/// download an attachment can also supply its bibliographic fields.
-pub(crate) async fn submission(id: &str) -> Option<serde_json::Value> {
-    let url = format!("{API_ORIGIN}/notes");
-    let client = crate::http::client_builder()
+fn api_client() -> Result<reqwest::Client, reqwest::Error> {
+    crate::http::client_builder()
         .timeout(Duration::from_secs(10))
         .user_agent(crate::http::BROWSER_USER_AGENT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .ok()?;
+}
+
+/// Read one submission through the official API. The session that can
+/// download an attachment can also supply its bibliographic fields.
+pub(crate) async fn submission(id: &str) -> Option<serde_json::Value> {
+    let url = format!("{API_ORIGIN}/notes");
+    let client = api_client().ok()?;
     let request = client
         .get(&url)
         .query(&[("id", id)])
