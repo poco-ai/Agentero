@@ -773,6 +773,15 @@
 		"fileMissing": "Could not find {{name}}.",
 		"emptyStructure": "No sections in this project."
 	},
+	"openReviewDiscovery": {
+		"batchTitle": "Check OpenReview",
+		"batchProgress": "{{current}}/{{total}} · {{linked}} checked · {{matches}} to confirm · {{failed}} failed",
+		"batchFailed": "Could not check {{count}} papers. Previous results were kept.",
+		"batchAccess": "Open a discussion and complete verification in OpenReview, then retry.",
+		"batchRateLimited": "OpenReview is limiting requests. Try again later.",
+		"batchFound": "Found OpenReview candidates for {{count}} papers. Filter by “To confirm” in the library.",
+		"batchUnavailable": "Could not start the OpenReview check."
+	},
 	"paperInfo": {
 		"info": "Info",
 

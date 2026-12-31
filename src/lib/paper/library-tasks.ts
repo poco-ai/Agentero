@@ -34,6 +34,7 @@ import {
 	resolvedMetaPatch,
 } from "@/lib/paper/library-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
+import { runOpenReviewJob } from "@/lib/paper/openreview-backfill";
 import { libraryCitingScan } from "@/lib/paper/refs";
 import { logger } from "@/lib/platform/logger";
 import { notifyWarning } from "@/lib/platform/notify";
@@ -232,6 +233,8 @@ async function runCitationRefreshJob(
 
 async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 	const syncPaths = metadataSyncPaths(ctx.params);
+	if (metadataRefreshMode(ctx.params) === "openreview")
+		return runOpenReviewJob(ctx, syncPaths);
 	if (metadataRefreshMode(ctx.params) === "citations") {
 		await runCitationRefreshJob(ctx, syncPaths);
 		return;

@@ -376,6 +376,8 @@ function jobPanelTitle(job: JobChangedSnapshot): string {
 				? i18n.t("app:tasks.layoutTranslateComplete")
 				: i18n.t(JOB_UI_META.layoutTranslate.titleKey);
 		case "metadataRefresh":
+			if (jobParams(job.params).mode === "openreview")
+				return i18n.t("sidebar:openReviewDiscovery.batchTitle");
 			return jobParams(job.params).mode === "citations"
 				? i18n.t("sidebar:papersLibrary.refreshCitationsTaskTitle")
 				: i18n.t(JOB_UI_META.metadataRefresh.titleKey);
@@ -505,6 +507,14 @@ function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 	if (job.kind === "metadataRefresh") {
 		const params = jobParams(job.params);
 		// Covers only the queued window: the executor reports real counts as soon as it starts.
+		if (params.mode === "openreview")
+			return i18n.t("sidebar:openReviewDiscovery.batchProgress", {
+				current: 0,
+				total: params.syncPathsCount ?? 0,
+				linked: 0,
+				matches: 0,
+				failed: 0,
+			});
 		if (params.mode === "citations") {
 			return i18n.t("sidebar:papersLibrary.refreshCitationsTaskDetail", {
 				current: 0,

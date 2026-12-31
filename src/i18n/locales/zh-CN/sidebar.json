@@ -734,6 +734,15 @@
 		"fileMissing": "找不到「{{name}}」。",
 		"emptyStructure": "这个项目里没有章节。"
 	},
+	"openReviewDiscovery": {
+		"batchTitle": "查找 OpenReview 评审",
+		"batchProgress": "{{current}}/{{total}} · 已查评审 {{linked}} 篇 · 待确认 {{matches}} 篇 · 失败 {{failed}} 篇",
+		"batchFailed": "{{count}} 篇查询失败，已保留之前的结果。",
+		"batchAccess": "请打开讨论并在 OpenReview 完成验证后重试。",
+		"batchRateLimited": "OpenReview 请求频率受限，请稍后重试。",
+		"batchFound": "已为 {{count}} 篇论文找到候选论坛。在文献库筛选「待确认」即可查看。",
+		"batchUnavailable": "无法启动 OpenReview 查询。"
+	},
 	"paperInfo": {
 		"info": "信息",
 
