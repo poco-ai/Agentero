@@ -819,10 +819,11 @@ function PaperCard({
 							}}
 							className={cn(
 								"whitespace-pre-wrap break-words select-text text-caption text-muted-foreground leading-relaxed",
-								!expanded && "line-clamp-3 h-[3.75rem]",
+								!expanded && "min-h-[3.75rem]",
 							)}
 						>
 							<MathText
+								className={expanded ? undefined : "line-clamp-3"}
 								prose
 								text={
 									showTranslation && translation !== null
