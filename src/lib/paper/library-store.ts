@@ -16,6 +16,7 @@ import type {
 	PaperSearchGroup,
 	SkillDiscovery,
 } from "@/lib/paper/lookup";
+import { clearOpenReviewIndex } from "@/lib/paper/openreview-index";
 import type { PaperTagInput } from "@/lib/paper/tags";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper/types";
 import { perfWait } from "@/lib/platform/perf";
@@ -121,11 +122,16 @@ function samePapers(a: PaperLibraryRow[], b: PaperLibraryRow[]): boolean {
 		if (x === y) continue;
 		if (
 			x.path !== y.path ||
+			x.id !== y.id ||
+			x.added_at !== y.added_at ||
+			x.status !== y.status ||
+			x.meta_source !== y.meta_source ||
 			x.updated_at !== y.updated_at ||
 			x.is_read !== y.is_read ||
 			x.has_pdf !== y.has_pdf ||
 			x.title !== y.title ||
 			(x.code_repo ?? "") !== (y.code_repo ?? "") ||
+			(x.openreview_url ?? "") !== (y.openreview_url ?? "") ||
 			tagsFingerprint(x.tags) !== tagsFingerprint(y.tags) ||
 			JSON.stringify(x.custom_props ?? {}) !==
 				JSON.stringify(y.custom_props ?? {})
@@ -314,6 +320,7 @@ export function scheduleLibraryRefresh(): void {
  * `trashReloadSignal`, whose monotonic value subscribers compare against.
  */
 export function clearLibraryVaultState(): void {
+	clearOpenReviewIndex();
 	visibleRefresh++;
 	invalidateCatalogRefresh();
 	if (libraryRefreshTimer) {

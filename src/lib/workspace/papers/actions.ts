@@ -1,3 +1,4 @@
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { track } from "@/lib/activity";
 import { errorText } from "@/lib/core/error";
@@ -33,6 +34,8 @@ import {
 	ZOTERO_COLLECTION_TAG_PREFIX,
 	zoteroCollectionRoot,
 } from "@/lib/paper/tags";
+import { paperFromWire } from "@/lib/paper/wire";
+import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import {
 	notifyError,
@@ -265,6 +268,35 @@ export async function paperMetaChange(
 		notifyError(errorText(e));
 		return null;
 	}
+}
+
+/** Save only the selected forum. The host checks the catalog identity
+ * under the write lock, without taking ownership of Zotero metadata. */
+export async function linkPaperToOpenReview(
+	vaultPath: string,
+	paper: PaperMetadata,
+	forumUrl: string,
+) {
+	const session = currentVaultSession();
+	if (
+		!matchesVault(session.vaultPath, vaultPath) ||
+		isRemoteVaultHandle(vaultPath)
+	)
+		return null;
+	const saved = await callCommand(() =>
+		commands.paperOpenreviewLink(vaultPath, {
+			path: paper.path,
+			paperId: paper.id,
+			title: paper.title,
+			addedAt: paper.added_at,
+			forumUrl,
+		}),
+	);
+	if (!session.isActive()) return null;
+	const updated = paperFromWire(saved);
+	replaceLibraryPaper(paper.path, updated);
+	syncUpdatedPaperTabs(vaultPath, paper.path, updated, paper.id);
+	return updated;
 }
 
 /**

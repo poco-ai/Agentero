@@ -31,11 +31,14 @@ import {
 	REVIEW_FIELDS,
 	shortOpenReviewScore,
 } from "@/lib/paper/openreview";
+import { summarizeForum } from "@/lib/paper/openreview-discovery";
+import { publishPaperReviews } from "@/lib/paper/openreview-index";
+import { reviewFailure } from "@/lib/paper/openreview-lookup";
 import {
 	reviewPassages,
 	translateReviewPassages,
 } from "@/lib/paper/openreview-translation";
-import { type ApiError, callCommand } from "@/lib/platform/ipc";
+import { callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
@@ -59,21 +62,6 @@ type ReviewState = { url: string; paperKey: string } & (
 			refreshError?: "failed" | "rateLimited";
 	  } & OpenReviewResult)
 );
-
-function reviewFailure(error: unknown) {
-	switch ((error as ApiError)?.code) {
-		case "openreview_verification_required":
-			return "verification";
-		case "openreview_access_required":
-			return "accessRequired";
-		case "openreview_not_public":
-			return "notPublic";
-		case "openreview_rate_limited":
-			return "rateLimited";
-		default:
-			return "failed";
-	}
-}
 
 export function useOpenReview(
 	url: string | null,
@@ -112,6 +100,25 @@ export function useOpenReview(
 		);
 	}, [url, paperKey]);
 
+	const indexResult = useEffectEvent((result: ReviewState | null) => {
+		if (!vaultPath || !meta || !result || isRemoteVaultHandle(vaultPath))
+			return;
+		if (
+			result.status === "ready" &&
+			!result.refreshing &&
+			!result.refreshError
+		) {
+			publishPaperReviews(vaultPath, meta, {
+				summary: summarizeForum(result.forum),
+			});
+		} else if (
+			result.status === "notPublic" ||
+			result.status === "accessRequired" ||
+			result.status === "verification"
+		) {
+			publishPaperReviews(vaultPath, meta, {});
+		}
+	});
 	const reportFailure = useEffectEvent((state: ReviewState | null) => {
 		if (state?.status === "failed") notifyError(t("failed"));
 		if (state?.status === "ready" && state.refreshError) {
@@ -122,6 +129,7 @@ export function useOpenReview(
 	});
 	useEffect(() => {
 		reportFailure(current);
+		indexResult(current);
 	}, [current]);
 
 	// Fetch only on a user action. Ignore a late result after a switch, close

@@ -7,8 +7,8 @@
  */
 
 import { normalizeDoi } from "@/lib/bibtex";
-import type { PaperMetadata } from "@/lib/paper";
 import { arxivUrls, isArxivHostedUrl } from "@/lib/paper/arxiv";
+import type { PaperMetadata } from "@/lib/paper/types";
 
 /** `github.com/x/y` form is common when pasted; bare hosts need a scheme. */
 export function repoHref(value: string): string {
