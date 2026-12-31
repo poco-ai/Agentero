@@ -306,7 +306,7 @@
 		],
 		"about_en": "Inspect a paper, its assets and its current revision",
 		"behavior": "返回 DOI、arXiv ID、作者、状态、标签和实际存在的 PDF、TeX、正文、笔记、批注位置，所有路径均相对于知识库根目录。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper import",
@@ -381,7 +381,7 @@
 			}
 		],
 		"about_en": "Import one or more local PDF files",
-		"behavior": "按文件报告。默认尝试联网识别题录；--no-recognize 仅用文件名建立题录，可离线入库。--analyze 入库后另行调用已配置的远程版面分析服务。",
+		"behavior": "按文件报告。默认尝试联网识别题录；--no-recognize 仅用文件名建立题录，可离线入库。--analyze 入库后按桌面版 settings.json 生成正文与版面索引（默认 local ONNX 需桌面端已运行并打开当前知识库）。",
 		"returns": "Import · items"
 	},
 	{
@@ -464,97 +464,7 @@
 			}
 		],
 		"about_en": "Search papers across scholarly databases",
-		"behavior": "并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed（scope 控制范围：scholarly 只查综合库，open-access 偏 arXiv，biomedical 偏 PubMed），去重融合排序后返回带标识符的候选。把 identifier 交给 paper import id 即可入库。只查询，不入库。",
-		"returns": "Candidates · items"
-	},
-	{
-		"path": "paper discover",
-		"sideEffects": "read",
-		"permission": "none",
-		"stability": "stable",
-		"online": true,
-		"about": "从 arXiv 检索和排序候选论文",
-		"example": "agentero paper discover --category cs.CL --keyword retrieval",
-		"tool": "paper_discover",
-		"result": "Candidates",
-		"args": [
-			{
-				"name": "keyword",
-				"help": "主题检索词，可重复",
-				"many": true,
-				"help_en": "Search keyword"
-			},
-			{
-				"name": "category",
-				"help": "arXiv 学科分类，可重复",
-				"many": true,
-				"help_en": "Research category"
-			},
-			{
-				"name": "match",
-				"help": "多个词的匹配策略",
-				"default": "all",
-				"choices": ["all", "any"],
-				"help_en": "Combine search terms"
-			},
-			{
-				"name": "since",
-				"help": "最早提交日期，含当天",
-				"help_en": "Earliest publication date"
-			},
-			{
-				"name": "until",
-				"help": "最晚提交日期，含当天",
-				"help_en": "Latest publication date"
-			},
-			{
-				"name": "limit",
-				"help": "本次返回的最大条目数",
-				"kind": "integer",
-				"default": "20",
-				"min": 1.0,
-				"max": 200.0,
-				"help_en": "Maximum items to return"
-			},
-			{
-				"name": "candidates",
-				"help": "排序前最多取多少候选",
-				"kind": "integer",
-				"default": "100",
-				"min": 1.0,
-				"max": 2000.0,
-				"help_en": "Maximum candidate papers to evaluate"
-			},
-			{
-				"name": "include-known",
-				"help": "保留已经入库的候选",
-				"kind": "bool",
-				"help_en": "Include papers already in the current vault"
-			},
-			{
-				"name": "rank",
-				"help": "词法排序或混合语义排序",
-				"default": "lexical",
-				"choices": ["lexical", "hybrid"],
-				"help_en": "Ranking method"
-			},
-			{
-				"name": "embedding-profile",
-				"help": "本机预配置的嵌入服务与模型",
-				"help_en": "Name of a configured embedding profile"
-			},
-			{
-				"name": "semantic-weight",
-				"help": "语义相似度的加权系数，仅 hybrid 使用",
-				"kind": "number",
-				"default": "1",
-				"min": 0.0,
-				"max": 10.0,
-				"help_en": "Weight applied to the semantic ranking"
-			}
-		],
-		"about_en": "Discover papers online with keywords or categories",
-		"behavior": "至少指定一个 keyword 或 category。since 不能晚于 until，limit 不能超过 candidates。使用 hybrid 前，请先在本机配置嵌入模型。选择知识库后会排除已收录的论文。只查询，不入库。",
+		"behavior": "并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed 和 alphaXiv（scope 控制范围：scholarly 只查综合库，open-access 偏 arXiv，biomedical 偏 PubMed），去重融合排序后返回带标识符的候选。把 identifier 交给 paper import id 即可入库。只查询，不入库。",
 		"returns": "Candidates · items"
 	},
 	{
@@ -700,7 +610,7 @@
 		],
 		"about_en": "Edit paper metadata or reading state",
 		"behavior": "至少一项修改。author 按输入顺序整体替换；clear 显式清空可空字段，与同字段赋值互斥。title 不可清空。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper tag",
@@ -772,7 +682,7 @@
 		],
 		"about_en": "Add tags to a paper",
 		"behavior": "忽略大小写去重；允许 name:color，颜色写入标签元数据。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper tag remove",
@@ -802,7 +712,7 @@
 		],
 		"about_en": "Remove tags from a paper",
 		"behavior": "按名称移除，重复调用返回当前集合。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper tag set",
@@ -843,7 +753,7 @@
 		],
 		"about_en": "Replace the user tags of a paper",
 		"behavior": "提供非空标签或 --clear，二选一；只操作用户标签。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper property",
@@ -1323,39 +1233,13 @@
 		"returns": "Assets · paper, assets"
 	},
 	{
-		"path": "paper extract",
-		"sideEffects": "write",
-		"permission": "vault:write",
-		"stability": "internal",
-		"about": "将 PDF 文本提取成可搜索的正文",
-		"example": "agentero paper extract papers/atlas",
-		"result": "Assets",
-		"args": [
-			{
-				"name": "paper",
-				"help": "论文 ID 或论文在知识库中的目录",
-				"positional": true,
-				"required": true,
-				"help_en": "Paper ID or vault-relative paper folder"
-			},
-			{
-				"name": "refresh",
-				"help": "重新生成或下载受管理的缓存",
-				"kind": "bool",
-				"help_en": "Refresh derived results"
-			}
-		],
-		"about_en": "Extract a searchable body from a local PDF",
-		"behavior": "生成 PAPER.md；已有有效结果默认复用。已有人工编辑的结果返回冲突。",
-		"returns": "Assets · paper, assets"
-	},
-	{
 		"path": "paper analyze",
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "生成 PDF 的页、图表与段落索引",
-		"example": "agentero paper analyze papers/atlas --provider mineru --page 1-4,7",
+		"about": "按桌面配置解析论文正文（PAPER.md）与版面索引（layout.json）",
+		"example": "agentero paper analyze papers/atlas\nagentero paper analyze papers/atlas --target layout --provider mineru --page 1-4,7",
+		"tool": "paper_analyze",
 		"result": "Assets",
 		"args": [
 			{
@@ -1366,20 +1250,34 @@
 				"help_en": "Paper ID or vault-relative paper folder"
 			},
 			{
+				"name": "target",
+				"help": "要解析的产物：all（默认，正文+版面）、body（仅 PAPER.md）、layout（仅版面索引）",
+				"default": "all",
+				"choices": ["all", "body", "layout"],
+				"help_en": "What to analyze: all (default: body and layout), body (PAPER.md only), or layout (layout.json and regions only)"
+			},
+			{
 				"name": "provider",
-				"help": "指定提供方",
+				"help": "覆盖桌面 settings.json 的版面解析提供方",
 				"choices": ["paddle", "mineru", "llamaparse"],
-				"help_en": "Analysis provider"
+				"help_en": "Override the layout analysis provider from desktop settings.json"
 			},
 			{
 				"name": "page",
+				"binding": {
+					"field": "pages",
+					"decode": "pages"
+				},
 				"help": "PDF 页码从 1 开始，例如 8 或 1-3,7，最多 200 个不同页",
 				"help_en": "Physical page selection, for example 1-3,7"
 			},
 			{
 				"name": "profile",
-				"help": "已配置的服务、端点与认证组合",
-				"help_en": "Name of a locally configured profile"
+				"binding": {
+					"decode": "omit"
+				},
+				"help": "已配置的服务、端点与认证组合（CLI 覆盖）",
+				"help_en": "Name of a locally configured CLI layout profile"
 			},
 			{
 				"name": "refresh",
@@ -1388,45 +1286,17 @@
 				"help_en": "Refresh derived results"
 			}
 		],
-		"about_en": "Analyze the layout of a local PDF",
-		"behavior": "默认使用配置的服务；profile 选择已配置的 endpoint 与凭据。--page 仅筛选保留的结果，提供方可能收到整个 PDF。",
-		"returns": "Assets · paper, assets"
-	},
-	{
-		"path": "paper link",
-		"sideEffects": "write",
-		"permission": "vault:write",
-		"stability": "internal",
-		"about": "将同一篇论文添加到当前知识库的另一个文件夹",
-		"example": "agentero paper link papers/atlas papers/reading",
-		"result": "Receipt",
-		"args": [
-			{
-				"name": "paper",
-				"help": "论文 ID 或论文在知识库中的目录",
-				"positional": true,
-				"required": true,
-				"help_en": "Paper ID or vault-relative paper folder"
-			},
-			{
-				"name": "into",
-				"help": "目标论文父目录",
-				"positional": true,
-				"required": true,
-				"help_en": "Destination collection in the vault"
-			}
-		],
-		"about_en": "Link a paper into another collection in this vault",
-		"behavior": "创建目录链接并保持同一份题录，已存在的相同链接返回原结果。",
-		"returns": "Receipt · changed, items, preview"
+		"about_en": "Analyze a local PDF body (PAPER.md) and layout index using desktop settings",
+		"behavior": "默认读取桌面版 settings.json（正文用 layout.parserBackend，版面用 layout.backend）。body 生成 PAPER.md（有 TeX 源码时跳过；--refresh 遇未跟踪人工改动报冲突）；layout 生成 source/layout.json 与 layout-index.json（默认 local ONNX 在桌面端运行，远程提供方直接运行）。--page 仅筛选保留的版面结果，提供方可能收到整个 PDF。",
+		"returns": "Assets · paper, assets, partial, layout"
 	},
 	{
 		"path": "paper copy",
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "将论文复制到另一个知识库",
-		"example": "agentero paper copy papers/atlas --to-vault lab",
+		"about": "将论文复制到另一个知识库，或通过 --link 链接到当前知识库的另一个文件夹",
+		"example": "agentero paper copy papers/atlas --to-vault lab\nagentero paper copy papers/atlas --into papers/reading --link",
 		"result": "Receipt",
 		"args": [
 			{
@@ -1438,19 +1308,24 @@
 			},
 			{
 				"name": "to-vault",
-				"help": "目标知识库。源知识库由 --vault 或当前目录确定",
-				"required": true,
-				"help_en": "Destination vault ID or directory"
+				"help": "目标知识库。源知识库由 --vault 或当前目录确定（与跨库 --link 互斥）",
+				"help_en": "Destination vault ID or directory (required when copying without --link)"
 			},
 			{
 				"name": "into",
 				"help": "目标论文父目录",
 				"default": "papers",
 				"help_en": "Destination collection in the vault"
+			},
+			{
+				"name": "link",
+				"help": "在当前知识库内创建目录链接并共享同一份题录（替代旧的 paper link）",
+				"kind": "bool",
+				"help_en": "Create a directory link inside the current vault sharing the same catalog record"
 			}
 		],
-		"about_en": "Copy a paper and its catalog record to another vault",
-		"behavior": "复制资产并创建目标题录；标识已存在时返回冲突及目标引用。",
+		"about_en": "Copy a paper to another vault, or link it within this vault with --link",
+		"behavior": "跨库复制时必需 --to-vault，复制资产并创建目标题录，标识已存在时返回冲突及目标引用。传 --link 时仅限当前知识库内，创建目录链接并保持同一份题录。",
 		"returns": "Receipt · changed, items, preview"
 	},
 	{

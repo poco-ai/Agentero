@@ -24,6 +24,8 @@ type PdfFiguresPanelProps = {
 		mimeType: string;
 		data: string;
 	} | null>;
+	markdownByRegionId?: ReadonlyMap<string, string>;
+	onEnsureImages?: () => void;
 };
 
 /** Left-side layout analysis panel. The overlay Eye toggle sits top-right,
@@ -38,6 +40,8 @@ export const PdfFiguresPanel = memo(function PdfFiguresPanel({
 	onAnalyze,
 	onJump,
 	onRenderThumb,
+	markdownByRegionId,
+	onEnsureImages,
 }: PdfFiguresPanelProps) {
 	return (
 		<aside data-pdf-chrome className={cn("overflow-hidden", PDF_SIDE_PANEL)}>
@@ -70,6 +74,8 @@ export const PdfFiguresPanel = memo(function PdfFiguresPanel({
 				onAnalyze={onAnalyze}
 				onJump={onJump}
 				onRenderThumb={onRenderThumb}
+				markdownByRegionId={markdownByRegionId}
+				onEnsureImages={onEnsureImages}
 				className="h-full"
 				compact
 			/>

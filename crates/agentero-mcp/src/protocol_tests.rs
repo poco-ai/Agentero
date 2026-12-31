@@ -89,7 +89,6 @@ fn tool_schemas_match_the_grants_and_annotate_read_effects() {
         assert!(listed("paper_property_list"));
         assert_eq!(listed("paper_property_create"), grants.write);
         assert_eq!(listed("paper_property_set"), grants.write);
-        assert_eq!(listed("paper_discover"), grants.online);
         assert_eq!(listed("paper_search"), grants.online);
         assert_eq!(listed("paper_import"), grants.write && grants.online);
     }

@@ -5,7 +5,7 @@
  * Items match the Figures rail: post-merge hosts + score/NMS gates.
  */
 import { LAYOUT_SIDEBAR_MIN_SCORE } from "@/lib/pdf/layout/constants";
-import { dedupeLayoutRegions } from "@/lib/pdf/layout/dedupe";
+import { bboxIoU, dedupeLayoutRegions } from "@/lib/pdf/layout/dedupe";
 import {
 	isAlgorithmLayoutKind,
 	isFigureLayoutKind,
@@ -207,6 +207,175 @@ export function buildLayoutIndexSidecar(
 		},
 		items: buildLayoutIndexItems(mergedRegions, minScore),
 	};
+}
+
+const REGION_IMAGE_SUBDIR: Record<LayoutIndexSection, string> = {
+	figure: "figures",
+	table: "tables",
+	algorithm: "algorithms",
+	formula: "formulas",
+};
+
+const VALID_REGION_IMAGE_SUBDIRS = new Set(Object.values(REGION_IMAGE_SUBDIR));
+
+function sanitizeImageStem(id: string): string {
+	const out = id
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9_-]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+	return out || "region";
+}
+
+/** Paper-relative PNG path matching Rust `layout_images::region_image_rel`. */
+export function regionImageRelPath(
+	section: LayoutIndexSection,
+	id: string,
+): string {
+	return `images/${REGION_IMAGE_SUBDIR[section]}/${sanitizeImageStem(id)}.png`;
+}
+
+/** True when `rel` stays strictly inside `images/{figures,tables,algorithms,formulas}/*.png`. */
+export function isValidRegionImageRel(rel: string): boolean {
+	if (rel.includes("\\") || rel.includes("\0") || rel.includes(":")) {
+		return false;
+	}
+	const parts = rel.split("/");
+	if (parts.length !== 3) return false;
+	const [root, subdir, file] = parts;
+	return (
+		root === "images" &&
+		VALID_REGION_IMAGE_SUBDIRS.has(subdir) &&
+		file.length > 0 &&
+		file !== "." &&
+		file !== ".." &&
+		file.endsWith(".png")
+	);
+}
+
+function escapeMarkdownImageAlt(alt: string): string {
+	return alt
+		.replace(/\s+/g, " ")
+		.trim()
+		.replace(/([\\[\]])/g, "\\$1");
+}
+
+function formatMarkdownImageDestination(url: string): string {
+	if (/[\s()<>]/.test(url)) {
+		return `<${url.replace(/([\\<>])/g, "\\$1")}>`;
+	}
+	return url;
+}
+
+/** Format a vault-relative paper layout image as Markdown image syntax. */
+export function formatLayoutRegionMarkdownImage({
+	paperRelPath,
+	imageRel,
+	alt,
+}: {
+	paperRelPath: string | null | undefined;
+	imageRel: string;
+	alt: string;
+}): string | null {
+	const cleanPaper = paperRelPath
+		?.replace(/\\/g, "/")
+		.replace(/^\/+|\/+$/g, "")
+		.trim();
+	const cleanImage = imageRel.replace(/\\/g, "/").replace(/^\/+/, "").trim();
+	if (!cleanPaper || !isValidRegionImageRel(cleanImage)) return null;
+	const url = `${cleanPaper}/${cleanImage}`;
+	return `![${escapeMarkdownImageAlt(alt)}](${formatMarkdownImageDestination(url)})`;
+}
+
+/**
+ * Map post-merge `PdfLayoutRegion.id` to a copyable Markdown image link.
+ * Prefers the materialized `image` path in `source/layout-index.json` when
+ * present (matching by `layoutRegionId`, then same-page/section IoU fallback),
+ * and falls back to the deterministic path from `buildLayoutIndexItems`.
+ */
+export function buildLayoutRegionMarkdownMap({
+	paperRelPath,
+	regions,
+	layoutIndex,
+	fallbackAlt,
+	minScore = LAYOUT_SIDEBAR_MIN_SCORE,
+}: {
+	paperRelPath: string | null | undefined;
+	regions: readonly PdfLayoutRegion[];
+	layoutIndex?: LayoutIndexSidecar | null;
+	fallbackAlt?: (item: LayoutIndexItem, sectionIndex: number) => string;
+	minScore?: number;
+}): Map<string, string> {
+	const out = new Map<string, string>();
+	const cleanPaper = paperRelPath
+		?.replace(/\\/g, "/")
+		.replace(/^\/+|\/+$/g, "")
+		.trim();
+	if (!cleanPaper || regions.length === 0) return out;
+
+	const indexByRegionId = new Map<string, LayoutIndexItem>();
+	const indexByPageSection = new Map<string, LayoutIndexItem[]>();
+	if (layoutIndex) {
+		for (const entry of layoutIndex.items) {
+			if (!indexByRegionId.has(entry.layoutRegionId)) {
+				indexByRegionId.set(entry.layoutRegionId, entry);
+			}
+			const bucketKey = `${entry.pageIndex}:${entry.section}`;
+			const bucket = indexByPageSection.get(bucketKey);
+			if (bucket) bucket.push(entry);
+			else indexByPageSection.set(bucketKey, [entry]);
+		}
+	}
+
+	const usedIndexIds = new Set<string>();
+	const sectionCounts: Record<LayoutIndexSection, number> = {
+		figure: 0,
+		table: 0,
+		algorithm: 0,
+		formula: 0,
+	};
+
+	for (const item of buildLayoutIndexItems(regions, minScore)) {
+		sectionCounts[item.section] += 1;
+		const sectionIndex = sectionCounts[item.section];
+
+		let matched = indexByRegionId.get(item.layoutRegionId);
+		if (matched && usedIndexIds.has(matched.id)) {
+			matched = undefined;
+		}
+		if (!matched) {
+			const candidates =
+				indexByPageSection.get(`${item.pageIndex}:${item.section}`) ?? [];
+			let bestScore = 0.45;
+			for (const candidate of candidates) {
+				if (usedIndexIds.has(candidate.id)) continue;
+				const score = bboxIoU(item.bbox, candidate.bbox);
+				if (score >= bestScore) {
+					bestScore = score;
+					matched = candidate;
+				}
+			}
+		}
+		if (matched) usedIndexIds.add(matched.id);
+
+		const imageRel =
+			matched?.image && isValidRegionImageRel(matched.image)
+				? matched.image
+				: regionImageRelPath(item.section, item.id);
+		const alt =
+			item.title?.trim() ||
+			matched?.title?.trim() ||
+			fallbackAlt?.(item, sectionIndex) ||
+			item.id;
+		const markdown = formatLayoutRegionMarkdownImage({
+			paperRelPath: cleanPaper,
+			imageRel,
+			alt,
+		});
+		if (markdown) out.set(item.layoutRegionId, markdown);
+	}
+
+	return out;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

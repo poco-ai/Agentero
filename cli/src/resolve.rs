@@ -145,14 +145,6 @@ pub fn resolve_paper(
     }
 }
 
-pub fn paper_dir(vault: &Path, path_rel: &str) -> PathBuf {
-    let mut p = vault.to_path_buf();
-    for part in path_rel.split('/').filter(|s| !s.is_empty()) {
-        p.push(part);
-    }
-    p
-}
-
 pub fn named_vault(value: &Path) -> Result<PathBuf, CliError> {
     if value.is_dir() {
         let p = canonicalize_existing(value)?;

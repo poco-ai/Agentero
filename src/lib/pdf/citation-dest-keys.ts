@@ -211,9 +211,9 @@ const CITATION_RANGE_MIN_GAP_PT = 3.5;
 const CITATION_RANGE_MAX_SPAN = 30;
 
 /**
- * Expand a hovered citation link into the full set of dest keys for its
- * in-text cluster. ACS often only links range endpoints (`14` and `18` in
- * `14-18`); comma-separated neighbours stay as singletons (`7,9`).
+ * Expand a hovered citation link into a contiguous hyphen range (e.g. `14-18`).
+ * Comma-separated neighbours (`7,9`) stay as singletons so hovering one only
+ * previews that entry (#1536).
  *
  * Returns at least the hovered key when it can be identified; empty when the
  * hover rect matches nothing.
@@ -226,6 +226,9 @@ export function expandCitationLinkCluster(
 	if (!links || links.length === 0) return [];
 	const hovered = matchLinkByRect(links, pageIndex, rect);
 	if (!hovered) return [];
+
+	const hoveredNum = citationRefNumber(hovered.key);
+	if (hoveredNum == null) return [hovered.key];
 
 	const sameLine = links
 		.filter(
@@ -244,65 +247,41 @@ export function expandCitationLinkCluster(
 			l.h === hovered.h &&
 			l.key === hovered.key,
 	);
-	const seed = hoveredIdx >= 0 ? hoveredIdx : 0;
+	if (hoveredIdx < 0) return [hovered.key];
 
-	let left = seed;
-	while (left > 0) {
-		const prev = sameLine[left - 1];
-		const cur = sameLine[left];
-		if (!prev || !cur) break;
-		const gap = cur.x - (prev.x + prev.w);
-		if (gap > CITATION_CLUSTER_MAX_GAP_PT) break;
-		left--;
-	}
-	let right = seed;
-	while (right < sameLine.length - 1) {
-		const cur = sameLine[right];
-		const next = sameLine[right + 1];
-		if (!cur || !next) break;
-		const gap = next.x - (cur.x + cur.w);
-		if (gap > CITATION_CLUSTER_MAX_GAP_PT) break;
-		right++;
-	}
-
-	const cluster = sameLine.slice(left, right + 1);
-	const numbers = new Set<number>();
-	const passthrough: string[] = [];
-
-	for (let i = 0; i < cluster.length; i++) {
-		const cur = cluster[i];
-		if (!cur) continue;
-		const n = citationRefNumber(cur.key);
-		if (n == null) {
-			passthrough.push(cur.key);
-			continue;
-		}
-		numbers.add(n);
-		const next = cluster[i + 1];
-		if (!next) continue;
-		const m = citationRefNumber(next.key);
-		if (m == null) continue;
-		const gap = next.x - (cur.x + cur.w);
-		const lo = Math.min(n, m);
-		const hi = Math.max(n, m);
+	const isRangePair = (
+		leftLink: CitationLinkKey,
+		rightLink: CitationLinkKey,
+	) => {
+		const leftNum = citationRefNumber(leftLink.key);
+		const rightNum = citationRefNumber(rightLink.key);
+		if (leftNum == null || rightNum == null || rightNum <= leftNum) return null;
+		const gap = rightLink.x - (leftLink.x + leftLink.w);
 		if (
-			hi - lo > 1 &&
-			gap >= CITATION_RANGE_MIN_GAP_PT &&
-			hi - lo <= CITATION_RANGE_MAX_SPAN
+			gap < CITATION_RANGE_MIN_GAP_PT ||
+			gap > CITATION_CLUSTER_MAX_GAP_PT ||
+			rightNum - leftNum > CITATION_RANGE_MAX_SPAN
 		) {
-			for (let k = lo; k <= hi; k++) numbers.add(k);
+			return null;
 		}
+		return [leftNum, rightNum] as const;
+	};
+
+	const numbers = new Set<number>([hoveredNum]);
+	const prev = sameLine[hoveredIdx - 1];
+	const leftRange = prev ? isRangePair(prev, hovered) : null;
+	if (leftRange) {
+		for (let k = leftRange[0]; k <= leftRange[1]; k++) numbers.add(k);
+	}
+	const next = sameLine[hoveredIdx + 1];
+	const rightRange = next ? isRangePair(hovered, next) : null;
+	if (rightRange) {
+		for (let k = rightRange[0]; k <= rightRange[1]; k++) numbers.add(k);
 	}
 
-	const keys = [
-		...passthrough,
-		...[...numbers]
-			.sort((a, b) => a - b)
-			.map((n) => citationDestKeyForRefNumber(n)),
-	];
-	// Always keep the hovered key even if number parsing failed.
-	if (!keys.includes(hovered.key)) keys.unshift(hovered.key);
-	return keys;
+	return [...numbers]
+		.sort((a, b) => a - b)
+		.map((n) => citationDestKeyForRefNumber(n));
 }
 
 /** `pageIndex:pdfY` → BibTeX key of the bibliography entry at that destination. */
@@ -382,10 +361,19 @@ export type CitationLinkKey = {
 /** All citation link annotations found while walking the PDF. */
 export type CitationLinkKeyList = readonly CitationLinkKey[];
 
+/** Raw PDF user-space anchor point of a named citation destination. */
+export type CitationDestPoint = {
+	pageIndex: number;
+	pdfX: number | null;
+	pdfY: number;
+};
+
 /** Both destination indexes parsed from one PDF in a single object-tree walk. */
 export type PdfDestMaps = {
 	/** In-text citation destinations. */
 	cites: CitationDestKeyMap;
+	/** Raw anchor points for bibliography entries, used to bound jump highlights. */
+	citationDestPoints: readonly CitationDestPoint[];
 	/**
 	 * Best unambiguous cross-reference kind at each coordinate. Coordinates
 	 * shared by different kinds are omitted; callers can fall back to
@@ -754,6 +742,30 @@ function collectNameTree(
 	}
 }
 
+function destCoordAnchor(
+	dest: PDFArray,
+	context: PDFContext,
+	pageRefs: string[],
+	resolvers: DestinationCoordResolver[],
+): CitationDestPoint | null {
+	for (const resolve of resolvers) {
+		const coord = resolve(dest, context, pageRefs);
+		if (!coord) continue;
+		const arr = dest.asArray();
+		const mode = arr[1]?.toString();
+		let pdfX: number | null = null;
+		if (mode === "/XYZ" && arr.length >= 3) {
+			const x = context.lookup(arr[2]);
+			if (x instanceof PDFNumber) pdfX = x.asNumber();
+		} else if (mode === "/FitR" && arr.length >= 3) {
+			const left = context.lookup(arr[2]);
+			if (left instanceof PDFNumber) pdfX = left.asNumber();
+		}
+		return { pageIndex: coord.pageIndex, pdfX, pdfY: coord.pdfY };
+	}
+	return null;
+}
+
 /**
  * Resolve a named-destination array to its coordinate key using the provided
  * resolvers. Returns null when no resolver can extract a usable page + y.
@@ -764,11 +776,8 @@ function destCoordKey(
 	pageRefs: string[],
 	resolvers: DestinationCoordResolver[],
 ): string | null {
-	for (const resolve of resolvers) {
-		const coord = resolve(dest, context, pageRefs);
-		if (coord) return citationDestKey(coord.pageIndex, coord.pdfY);
-	}
-	return null;
+	const anchor = destCoordAnchor(dest, context, pageRefs, resolvers);
+	return anchor ? citationDestKey(anchor.pageIndex, anchor.pdfY) : null;
 }
 
 /**
@@ -869,6 +878,7 @@ export async function buildPdfDestMaps(
 ): Promise<PdfDestMaps> {
 	const empty: PdfDestMaps = {
 		cites: new Map(),
+		citationDestPoints: [],
 		crossrefs: new Map(),
 		crossrefKinds: new Map(),
 		crossrefLabels: new Map(),
@@ -892,6 +902,7 @@ export async function buildPdfDestMaps(
 	const pages = doc.getPages();
 	const pageRefs = pages.map((page) => page.ref.toString());
 	const citeByCoord = new Map<string, string | null>();
+	const citationDestPoints: CitationDestPoint[] = [];
 	const crossByCoord = new Map<string, CrossrefKind | null>();
 	const crossKindsByCoord = new Map<string, CrossrefKind[]>();
 	const crossLabelsByCoord = new Map<string, CrossrefDestLabel[]>();
@@ -961,8 +972,15 @@ export async function buildPdfDestMaps(
 	for (const [name, dest] of namedDests) {
 		const citationKey = parseCitationKey(name);
 		if (citationKey) {
-			const coord = destCoordKey(dest, context, pageRefs, coordResolvers);
-			if (coord) stash(citeByCoord, coord, citationKey);
+			const anchor = destCoordAnchor(dest, context, pageRefs, coordResolvers);
+			if (anchor) {
+				stash(
+					citeByCoord,
+					citationDestKey(anchor.pageIndex, anchor.pdfY),
+					citationKey,
+				);
+				citationDestPoints.push(anchor);
+			}
 			continue;
 		}
 
@@ -1064,6 +1082,7 @@ export async function buildPdfDestMaps(
 
 	return {
 		cites: resolveUnambiguous(citeByCoord),
+		citationDestPoints,
 		crossrefs: resolveUnambiguous(crossByCoord),
 		crossrefKinds: crossKindsByCoord,
 		crossrefLabels: crossLabelsByCoord,

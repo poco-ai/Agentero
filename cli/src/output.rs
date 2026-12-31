@@ -113,14 +113,14 @@ pub fn print(
     }
     if plain {
         // `search` and `paper regions` print a turn `read_ref` when hosted or
-        // the durable `cite` otherwise; `paper search`/`discover` print the
+        // the durable `cite` otherwise; `paper search` prints the
         // importable identifier for piping into `paper import id`.
         for item in data["items"].as_array().into_iter().flatten() {
             let value = match path {
                 "search" | "paper regions" => {
                     item["read_ref"].as_str().or_else(|| item["cite"].as_str())
                 }
-                "paper search" | "paper discover" => item["identifier"].as_str(),
+                "paper search" => item["identifier"].as_str(),
                 _ => item["id"].as_str(),
             };
             if let Some(id) = value {

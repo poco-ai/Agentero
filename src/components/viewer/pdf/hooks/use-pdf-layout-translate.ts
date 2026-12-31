@@ -14,6 +14,7 @@ import { errorText } from "@/lib/core/error";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
 import {
+	adjacentContinuationContextRegions,
 	countPendingLayoutTranslateItems,
 	currentLayoutTranslateCacheKey,
 	enqueuePaperLayoutAnalysis,
@@ -646,6 +647,7 @@ export function usePdfLayoutTranslate({
 			cacheKey: LayoutTranslateCacheKey,
 			seed: LayoutTranslateItem[],
 			run: InitialRun,
+			contextItems?: readonly LayoutTranslateItem[],
 		) => {
 			const sidecar = await readLayoutTranslateSidecar(paperAbsPath, cacheKey, {
 				matchLanguageOnly: true,
@@ -664,7 +666,7 @@ export function usePdfLayoutTranslate({
 					sameProvider ? run.previous : [],
 				),
 				sidecar,
-				{ requireReflowSentencePairs: true },
+				{ requireReflowSentencePairs: true, contextItems },
 			);
 			const { items, fromCache, pendingRequired } = hydration;
 			if (run.mode === "page") {
@@ -713,6 +715,7 @@ export function usePdfLayoutTranslate({
 			cacheKey: LayoutTranslateCacheKey,
 			seed: LayoutTranslateItem[],
 			run: InitialRun | RetryRun,
+			contextItems?: readonly LayoutTranslateItem[],
 		) => {
 			const current = () =>
 				!ac.signal.aborted && layoutTranslateAbortRef.current === ac;
@@ -779,7 +782,13 @@ export function usePdfLayoutTranslate({
 				if (!current()) return;
 				let items: LayoutTranslateItem[] | null;
 				if (run.mode !== "retry") {
-					const prepared = await prepareLocalRun(ac, cacheKey, seed, run);
+					const prepared = await prepareLocalRun(
+						ac,
+						cacheKey,
+						seed,
+						run,
+						contextItems,
+					);
 					items = prepared?.items ?? null;
 					if (prepared) {
 						effectiveWriteKey = prepared.writeKey;
@@ -791,6 +800,7 @@ export function usePdfLayoutTranslate({
 				if (!items || !current()) return;
 				const final = await runLayoutRegionTranslate({
 					items,
+					contextItems,
 					signal: ac.signal,
 					paperKey,
 					vaultPath,
@@ -1024,11 +1034,23 @@ export function usePdfLayoutTranslate({
 					seed,
 				),
 			}));
-			void runLocalTranslate(ac, cacheKey, seed, {
-				mode: "page",
-				pageIndex,
-				previous,
-			});
+			const contextItems =
+				pageIndex === undefined
+					? undefined
+					: toLayoutTranslateItems(
+							adjacentContinuationContextRegions(regions, pageIndex),
+						);
+			void runLocalTranslate(
+				ac,
+				cacheKey,
+				seed,
+				{
+					mode: "page",
+					pageIndex,
+					previous,
+				},
+				contextItems,
+			);
 		},
 		[
 			beginRun,

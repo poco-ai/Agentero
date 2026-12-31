@@ -326,6 +326,9 @@ pub struct LayoutIndexItem {
 pub struct LayoutSidecarSource {
     /// Producer: `embedpdf-layout` | `paddle-layout` | `mineru-layout` | `llamaparse-layout`.
     pub mode: String,
+    /// Optional model / tier id reported by the provider (e.g. LlamaParse tier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// ISO-8601 UTC timestamp (`2026-11-18T15:25:11.213Z`).
     pub generated_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -442,4 +445,135 @@ pub fn assess_readiness(completeness: Option<&LayoutCompleteness>) -> LayoutRead
     } else {
         LayoutReadiness::Ready
     }
+}
+
+/// Map a sidecar `source.mode` to its short provider id.
+pub fn provider_id_for_mode(mode: &str) -> Option<&'static str> {
+    match mode {
+        "paddle-layout" => Some("paddle"),
+        "mineru-layout" => Some("mineru"),
+        "llamaparse-layout" => Some("llamaparse"),
+        "embedpdf-layout" => Some("local"),
+        _ => None,
+    }
+}
+
+/// Unified per-paper layout status shared by CLI, MCP, and desktop queries.
+///
+/// File truth (`source/layout.json` + local PDF existence) defines `no_pdf`,
+/// `missing`, `ready`, `warning`, and `incomplete`. The catalog side table
+/// `paper_layout_status` overlays transient states (`queued`, `running`) and
+/// the most recent failure (`failed` + `error`) across restarts.
+pub fn inspect_layout_status(vault: &std::path::Path, paper_rel: &str) -> serde_json::Value {
+    let dir = vault.join(paper_rel);
+    let has_pdf = crate::features::paper::capabilities::probe_paper_caps(&dir)
+        .pdf_path
+        .is_some();
+    if !has_pdf {
+        return serde_json::json!({ "status": "no_pdf" });
+    }
+
+    let sidecar_rel = format!("{paper_rel}/source/{LAYOUT_SIDECAR_FILE}");
+    let sidecar_abs = dir.join("source").join(LAYOUT_SIDECAR_FILE);
+    let mut status = "missing";
+    let mut mode: Option<String> = None;
+    let mut provider: Option<String> = None;
+    let mut model: Option<String> = None;
+    let mut generated_at: Option<String> = None;
+    let mut warning_pages: Vec<u32> = Vec::new();
+    let mut has_sidecar = false;
+
+    if sidecar_abs.is_file() {
+        has_sidecar = true;
+        match std::fs::read_to_string(&sidecar_abs)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<LayoutSidecar>(&raw).ok())
+        {
+            Some(sidecar) if sidecar.schema_version == LAYOUT_SIDECAR_SCHEMA_VERSION => {
+                provider = provider_id_for_mode(&sidecar.source.mode).map(str::to_owned);
+                mode = Some(sidecar.source.mode.clone());
+                model = sidecar.source.model.clone();
+                generated_at = Some(sidecar.source.generated_at.clone());
+                match assess_readiness(sidecar.source.completeness.as_ref()) {
+                    LayoutReadiness::Ready => status = "ready",
+                    LayoutReadiness::Warning { .. } => {
+                        status = "warning";
+                        if let Some(comp) = sidecar.source.completeness.as_ref() {
+                            for w in &comp.warnings {
+                                warning_pages.extend(w.pages.iter().map(|p| p + 1));
+                            }
+                            warning_pages.sort_unstable();
+                            warning_pages.dedup();
+                        }
+                    }
+                    LayoutReadiness::Incomplete | LayoutReadiness::Unknown => {
+                        status = "incomplete";
+                    }
+                }
+            }
+            _ => {
+                status = "incomplete";
+            }
+        }
+    }
+
+    let mut error: Option<String> = None;
+    if let Ok(Some(stored)) =
+        crate::features::paper::catalog::layout_status::get_layout_status(vault, paper_rel)
+    {
+        let sidecar_is_newer = generated_at
+            .as_deref()
+            .is_some_and(|gen| gen > stored.updated_at.as_str());
+        match stored.status.as_str() {
+            "queued" | "running" if !sidecar_is_newer => {
+                status = if stored.status == "queued" {
+                    "queued"
+                } else {
+                    "running"
+                };
+                if stored.provider.is_some() {
+                    provider = stored.provider;
+                }
+                if stored.model.is_some() {
+                    model = stored.model;
+                }
+            }
+            "failed" if !sidecar_is_newer => {
+                status = "failed";
+                error = stored.error;
+                if stored.provider.is_some() {
+                    provider = stored.provider;
+                }
+                if stored.model.is_some() {
+                    model = stored.model;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut obj = serde_json::Map::new();
+    obj.insert("status".into(), serde_json::json!(status));
+    if has_sidecar {
+        obj.insert("path".into(), serde_json::json!(sidecar_rel));
+    }
+    if let Some(p) = provider {
+        obj.insert("provider".into(), serde_json::json!(p));
+    }
+    if let Some(m) = model {
+        obj.insert("model".into(), serde_json::json!(m));
+    }
+    if let Some(m) = mode {
+        obj.insert("mode".into(), serde_json::json!(m));
+    }
+    if let Some(ts) = generated_at {
+        obj.insert("generated_at".into(), serde_json::json!(ts));
+    }
+    if !warning_pages.is_empty() {
+        obj.insert("warning_pages".into(), serde_json::json!(warning_pages));
+    }
+    if let Some(err) = error {
+        obj.insert("error".into(), serde_json::json!(err));
+    }
+    serde_json::Value::Object(obj)
 }

@@ -13,8 +13,8 @@ export type JumpOrigin = {
 	page: number;
 };
 
-/** Max remembered origins per document; further jumps drop the oldest. */
-export const JUMP_BACK_STACK_MAX = 20;
+/** Keep only the latest pre-jump origin per document instead of accumulating. */
+export const JUMP_BACK_STACK_MAX = 1;
 
 /**
  * Push an origin unless it is a near-duplicate of the current top (same page,
@@ -35,7 +35,7 @@ function distance(a: JumpOrigin, b: JumpOrigin): number {
 	return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-/** Push, deduping against the top and capping the depth. Returns the stack. */
+/** Record the latest origin, deduping near-duplicates and keeping at most one. */
 export function pushJumpOrigin(
 	stack: JumpBackStack,
 	origin: JumpOrigin,
@@ -49,7 +49,9 @@ export function pushJumpOrigin(
 		return stack;
 	}
 	const entries = [...stack.entries, origin];
-	if (entries.length > JUMP_BACK_STACK_MAX) entries.shift();
+	if (entries.length > JUMP_BACK_STACK_MAX) {
+		return { entries: entries.slice(-JUMP_BACK_STACK_MAX) };
+	}
 	return { entries };
 }
 

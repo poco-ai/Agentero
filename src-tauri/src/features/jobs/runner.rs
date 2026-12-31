@@ -2,8 +2,8 @@
 
 use super::scheduler::JobCenter;
 use super::types::{
-    JobChangedPayload, JobId, JobOfferPayload, JobSnapshot, JobState, RunOutcome, StartOutcome,
-    StartedJob, RENDERER_JOB_TIMEOUT,
+    JobChangedPayload, JobId, JobKind, JobOfferPayload, JobSnapshot, JobState, RunOutcome,
+    StartOutcome, StartedJob, RENDERER_JOB_TIMEOUT,
 };
 use tauri::Manager;
 
@@ -85,12 +85,78 @@ pub(super) fn renderer_offer_runner(
 }
 
 pub fn emit_job_changed(app: &tauri::AppHandle, job: JobSnapshot) {
+    if job.kind == JobKind::LayoutAnalyze {
+        record_layout_job_status(app, &job);
+    }
     let payload = JobChangedPayload { job };
     let _ = crate::features::events_contract::emit_global(
         app,
         &crate::features::events_contract::JobChangedEvent(payload.clone()),
     );
     crate::features::lifecycle::emit_job_terminal(app, &payload.job);
+}
+
+fn record_layout_job_status(app: &tauri::AppHandle, job: &JobSnapshot) {
+    let Some(paper_rel) = job.paper_path.as_deref() else {
+        return;
+    };
+    let vault = std::path::Path::new(&job.vault_path);
+    if !vault.join(".agentero/catalog.sqlite").is_file() {
+        return;
+    }
+    let settings = app.try_state::<crate::features::system::settings::AppSettingsStore>();
+    let provider = settings.as_ref().map(|s| s.layout_backend());
+    let model = settings
+        .as_ref()
+        .zip(provider.as_deref())
+        .and_then(|(s, p)| s.layout_model(p));
+    match job.state {
+        JobState::Queued => {
+            let _ = agentero_core::features::paper::catalog::layout_status::set_layout_status(
+                vault,
+                paper_rel,
+                "queued",
+                provider.as_deref(),
+                model.as_deref(),
+                None,
+            );
+        }
+        JobState::Running => {
+            let _ = agentero_core::features::paper::catalog::layout_status::set_layout_status(
+                vault,
+                paper_rel,
+                "running",
+                provider.as_deref(),
+                model.as_deref(),
+                None,
+            );
+        }
+        JobState::Failed => {
+            let _ = agentero_core::features::paper::catalog::layout_status::set_layout_status(
+                vault,
+                paper_rel,
+                "failed",
+                provider.as_deref(),
+                model.as_deref(),
+                job.error.as_deref(),
+            );
+        }
+        JobState::Succeeded | JobState::Skipped => {
+            let _ = agentero_core::features::paper::catalog::layout_status::clear_layout_status(
+                vault, paper_rel,
+            );
+        }
+        JobState::Cancelled => {
+            let _ = agentero_core::features::paper::catalog::layout_status::set_layout_status(
+                vault,
+                paper_rel,
+                "failed",
+                provider.as_deref(),
+                model.as_deref(),
+                Some(job.error.as_deref().unwrap_or("cancelled")),
+            );
+        }
+    }
 }
 
 /// Byte/count progress for a projected job row. Host-side emitters (model

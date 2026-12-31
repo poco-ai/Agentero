@@ -778,24 +778,34 @@ describe("expandCitationLinkCluster", () => {
 		},
 	];
 
-	it("expands hyphen ranges but keeps comma-separated neighbours", () => {
+	it("expands only contiguous hyphen ranges, not comma-separated neighbours", () => {
 		expect(
 			expandCitationLinkCluster(cluster, 0, {
 				origin: { x: 408.6, y: 565.3 },
 				size: { width: 7.4, height: 9 },
 			}),
-		).toEqual([
-			"mk:ref7",
-			"mk:ref9",
-			"mk:ref14",
-			"mk:ref15",
-			"mk:ref16",
-			"mk:ref17",
-			"mk:ref18",
-		]);
+		).toEqual(["mk:ref14", "mk:ref15", "mk:ref16", "mk:ref17", "mk:ref18"]);
+		expect(
+			expandCitationLinkCluster(cluster, 0, {
+				origin: { x: 421.4, y: 565.3 },
+				size: { width: 7.4, height: 9 },
+			}),
+		).toEqual(["mk:ref14", "mk:ref15", "mk:ref16", "mk:ref17", "mk:ref18"]);
+		expect(
+			expandCitationLinkCluster(cluster, 0, {
+				origin: { x: 397.9, y: 565.3 },
+				size: { width: 3.7, height: 9 },
+			}),
+		).toEqual(["mk:ref7"]);
+		expect(
+			expandCitationLinkCluster(cluster, 0, {
+				origin: { x: 403.3, y: 565.3 },
+				size: { width: 3.7, height: 9 },
+			}),
+		).toEqual(["mk:ref9"]);
 	});
 
-	it("does not fill a comma-separated pair with a large numeric gap", () => {
+	it("keeps comma-separated links as singletons", () => {
 		const commaOnly = [
 			{
 				pageIndex: 0,
@@ -819,7 +829,7 @@ describe("expandCitationLinkCluster", () => {
 				origin: { x: 346.7, y: 577.4 },
 				size: { width: 7.3, height: 9 },
 			}),
-		).toEqual(["mk:ref11", "mk:ref19"]);
+		).toEqual(["mk:ref11"]);
 	});
 
 	it("returns a singleton for an isolated link", () => {

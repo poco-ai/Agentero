@@ -179,4 +179,46 @@ describe("normalizeMarkdownMath", () => {
 	it("does not wrap plain commands without scripts or braces", () => {
 		expect(normalizeMarkdownMath("just \\pi alone")).toBe("just \\pi alone");
 	});
+
+	it("keeps environments wrapped in \\[ \\] intact without leaking placeholders (#1509)", () => {
+		const eq52 = String.raw`\[\begin{aligned} \mathbb E_0 e^{Y_i} &=\mathbb E_0\left[\mathbb E_i e^{Y_i}\right]\\ &\le \mathbb E_0[e]\\ &=e. \end{aligned} \tag{5.2}\]`;
+		const eq53 = String.raw`\[\begin{aligned} \mathbb E_0\exp\!\left(\sum_{i<k}\alpha_iY_i\right) &\le \sum_{i<k}\alpha_i\mathbb E_0 e^{Y_i}\\ &\le \sum_{i<k}\alpha_i e\\ &=e. \end{aligned} \tag{5.3}\]`;
+		const out = normalizeMarkdownMath(`${eq52}\n\n${eq53}`);
+		expect(out).not.toContain("\uE000");
+		expect(out).not.toContain("$$$$");
+		expect(out).toContain("$$\n\\begin{aligned}");
+		expect(out).toContain("\\tag{5.2}\n$$");
+		expect(out).toContain("\\tag{5.3}\n$$");
+		expect(() => renderAll(out)).not.toThrow();
+	});
+
+	it("unwraps unsupported environments inside \\[ \\] and handles \\( \\) (#1509)", () => {
+		const displayOut = normalizeMarkdownMath(
+			String.raw`\[\begin{equation} c_i = x \end{equation} \tag{A8}\]`,
+		);
+		expect(displayOut).toBe("$$\nc_i = x \\tag{A8}\n$$");
+		expect(displayOut).not.toContain("\uE000");
+		expect(() => renderAll(displayOut)).not.toThrow();
+
+		const inlineOut = normalizeMarkdownMath(
+			String.raw`see \(\begin{aligned} a &= b \end{aligned}\) here`,
+		);
+		expect(inlineOut).toBe("see $\\begin{aligned} a &= b \\end{aligned}$ here");
+		expect(inlineOut).not.toContain("\uE000");
+		expect(() => renderAll(inlineOut)).not.toThrow();
+	});
+
+	it("preserves bare environments containing \\[spacing] before later \\[ \\] math", () => {
+		const out = normalizeMarkdownMath(
+			String.raw`\begin{aligned} a &= b \\[4pt] c &= d \end{aligned}` +
+				"\n\n" +
+				String.raw`\[x = 1\]`,
+		);
+		expect(out).not.toContain("\uE000");
+		expect(out).toContain(
+			"$$\n\\begin{aligned} a &= b \\\\[4pt] c &= d \\end{aligned}\n$$",
+		);
+		expect(out).toContain("$$\nx = 1\n$$");
+		expect(() => renderAll(out)).not.toThrow();
+	});
 });

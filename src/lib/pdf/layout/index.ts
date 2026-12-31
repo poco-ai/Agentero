@@ -113,6 +113,9 @@ export {
 export {
 	buildLayoutIndexItems,
 	buildLayoutIndexSidecar,
+	buildLayoutRegionMarkdownMap,
+	formatLayoutRegionMarkdownImage,
+	isValidRegionImageRel,
 	LAYOUT_INDEX_SCHEMA_VERSION,
 	type LayoutIndexBbox,
 	type LayoutIndexItem,
@@ -120,6 +123,7 @@ export {
 	type LayoutIndexSection,
 	type LayoutIndexSidecar,
 	parseLayoutIndexSidecar,
+	regionImageRelPath,
 	slugFromTitle,
 } from "@/lib/pdf/layout/layout-index";
 export {
@@ -148,8 +152,10 @@ export {
 	toLayoutTranslateItems,
 } from "@/lib/pdf/layout/layout-translate-reliable";
 export {
+	adjacentContinuationContextRegions,
 	buildLayoutTranslateChains,
 	isLayoutParagraphContinuation,
+	isPageMarginHeader,
 	joinContinuationSources,
 	LAYOUT_TRANSLATE_CHAIN_MAX_CHARS,
 	LAYOUT_TRANSLATE_CHAIN_MAX_MEMBERS,

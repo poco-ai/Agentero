@@ -10,6 +10,10 @@
 
 import { proseMathMatches } from "@/lib/math/title-math";
 import {
+	type ChainSplitBound,
+	isLayoutParagraphContinuation,
+	joinContinuationSources,
+	LAYOUT_TRANSLATE_CHAIN_MAX_CHARS,
 	normalizeLayoutSourceText,
 	splitChainTranslation,
 } from "@/lib/pdf/layout/layout-translate-source";
@@ -19,7 +23,10 @@ import type {
 	PdfLayoutKind,
 } from "@/lib/pdf/layout/types";
 import {
+	type CharacterStyle,
+	type Formula,
 	type Paragraph,
+	type ReflowStructure,
 	reflowDisplayText,
 	reflowStructureForText,
 	validReflowTranslation,
@@ -393,6 +400,38 @@ export type LayoutSentenceSpan = {
 	rawLength: number;
 };
 
+export type ChainMemberInput = {
+	raw?: string;
+	source: string;
+	kind: PdfLayoutKind;
+	pageIndex?: number;
+	reflow?: Paragraph;
+};
+
+export type ReflowTokenOrigin = {
+	spanIndex: number;
+	memberIndex: number;
+	kind: "F" | "S";
+	mergedId: string;
+	originalId: string;
+};
+
+export type ReflowMergeMeta = {
+	/** Combined formula & style contract in temporary merged ID space. */
+	structure: ReflowStructure;
+	/** Maps every remapped `⟪F*⟫` / `⟪S*⟫` token back to its owning member. */
+	tokenOrigins: ReflowTokenOrigin[];
+	/** Per-span standalone drafts in each member's local ID space (fallback). */
+	fallbackDrafts: LayoutSentenceDraft[];
+	/** Member paragraph references (when present) for per-slice validation. */
+	memberMeta: {
+		memberIndex: number;
+		paragraph?: Paragraph;
+		openStyleBefore?: string;
+		closeStyleAfter?: string;
+	}[];
+};
+
 /** One sentence cut from a chain, before it is translated. */
 export type LayoutSentenceDraft = {
 	quote: string;
@@ -403,20 +442,27 @@ export type LayoutSentenceDraft = {
 	closeStyleAfter?: string;
 	/** True when this draft came from a recognized table-of-contents block. */
 	tocEntry?: boolean;
+	/** Present when a cross-block sentence merges at least one reflow member. */
+	reflowMerge?: ReflowMergeMeta;
 };
 
 export function reflowSentenceValidator(
-	p: Paragraph,
-	draft: LayoutSentenceDraft,
+	p: Paragraph | ReflowStructure,
+	draft: Pick<
+		LayoutSentenceDraft,
+		"source" | "openStyleBefore" | "closeStyleAfter"
+	>,
 ) {
 	const prefix =
 		draft.openStyleBefore === undefined ? "" : `⟪S${draft.openStyleBefore}⟫`;
 	const suffix =
 		draft.closeStyleAfter === undefined ? "" : `⟪/S${draft.closeStyleAfter}⟫`;
 	const structure =
-		draft.source === p.protectedText
-			? p
-			: reflowStructureForText(p, prefix + draft.source + suffix);
+		"protectedText" in p
+			? draft.source === p.protectedText
+				? p
+				: reflowStructureForText(p, prefix + draft.source + suffix)
+			: p;
 	// Supply missing neighbors for validation only. The assembled paragraph
 	// still has exactly one open/close pair for each original style.
 	return (text: string) =>
@@ -595,6 +641,328 @@ export function draftChainSentences(
 	return drafts;
 }
 
+const REFLOW_TAG_PATTERN = /⟪(F|S|\/S)(\d+)⟫/gu;
+
+type BoundaryEntry = {
+	memberIndex: number;
+	draft: LayoutSentenceDraft;
+};
+
+function mergeBoundaryDrafts(
+	group: readonly BoundaryEntry[],
+	members: readonly ChainMemberInput[],
+): LayoutSentenceDraft {
+	if (group.length === 1) return group[0]?.draft as LayoutSentenceDraft;
+	const { text: quote } = joinMemberQuotes(group.map((e) => e.draft.quote));
+	const formulas: Formula[] = [];
+	const styles: Record<string, CharacterStyle> = {};
+	const tokenOrigins: ReflowTokenOrigin[] = [];
+	const fallbackDrafts: LayoutSentenceDraft[] = [];
+	const memberMeta: ReflowMergeMeta["memberMeta"] = [];
+	let nextFormulaId = 0;
+	let nextStyleId = 0;
+	let joinedSource = "";
+	let mergedOpenStyle: string | undefined;
+	let mergedCloseStyle: string | undefined;
+
+	group.forEach((entry, spanIndex) => {
+		const member = members[entry.memberIndex];
+		const paragraph = member?.reflow;
+		const draft = entry.draft;
+		fallbackDrafts.push(draft);
+		memberMeta.push({
+			memberIndex: entry.memberIndex,
+			paragraph,
+			openStyleBefore: draft.openStyleBefore,
+			closeStyleAfter: draft.closeStyleAfter,
+		});
+		let pieceSource = draft.source;
+		if (paragraph) {
+			const formulaMap = new Map<string, string>();
+			const styleMap = new Map<string, string>();
+			const mapFormula = (originalId: string): string => {
+				const existing = formulaMap.get(originalId);
+				if (existing !== undefined) return existing;
+				const mergedId = String(nextFormulaId++);
+				formulaMap.set(originalId, mergedId);
+				const formula = paragraph.formulas.find((f) => f.id === originalId);
+				if (formula) formulas.push({ ...formula, id: mergedId });
+				tokenOrigins.push({
+					spanIndex,
+					memberIndex: entry.memberIndex,
+					kind: "F",
+					mergedId,
+					originalId,
+				});
+				return mergedId;
+			};
+			const mapStyle = (originalId: string): string => {
+				const existing = styleMap.get(originalId);
+				if (existing !== undefined) return existing;
+				const mergedId = String(nextStyleId++);
+				styleMap.set(originalId, mergedId);
+				const style = paragraph.styles[originalId];
+				if (style) styles[mergedId] = style;
+				tokenOrigins.push({
+					spanIndex,
+					memberIndex: entry.memberIndex,
+					kind: "S",
+					mergedId,
+					originalId,
+				});
+				return mergedId;
+			};
+			const mappedOpen =
+				draft.openStyleBefore !== undefined
+					? mapStyle(draft.openStyleBefore)
+					: undefined;
+			const mappedClose =
+				draft.closeStyleAfter !== undefined
+					? mapStyle(draft.closeStyleAfter)
+					: undefined;
+			pieceSource = draft.source.replace(
+				REFLOW_TAG_PATTERN,
+				(_full, kind: string, id: string) => {
+					if (kind === "F") return `⟪F${mapFormula(id)}⟫`;
+					const mapped = mapStyle(id);
+					return kind === "S" ? `⟪S${mapped}⟫` : `⟪/S${mapped}⟫`;
+				},
+			);
+			if (spanIndex === 0) mergedOpenStyle = mappedOpen;
+			if (spanIndex === group.length - 1) mergedCloseStyle = mappedClose;
+		}
+		joinedSource = joinedSource
+			? joinContinuationSources(joinedSource, pieceSource)
+			: pieceSource;
+	});
+
+	return {
+		quote,
+		source: joinedSource,
+		spans: group.map((entry) => ({
+			memberIndex: entry.memberIndex,
+			rawLength: entry.draft.quote.length,
+		})),
+		openStyleBefore: mergedOpenStyle,
+		closeStyleAfter: mergedCloseStyle,
+		reflowMerge: {
+			structure: { formulas, styles },
+			tokenOrigins,
+			fallbackDrafts,
+			memberMeta,
+		},
+	};
+}
+
+function canMergeBoundaryDrafts(
+	prevMember: ChainMemberInput,
+	prevDraft: LayoutSentenceDraft,
+	nextMember: ChainMemberInput,
+	nextDraft: LayoutSentenceDraft,
+	currentJoinedLength: number,
+): boolean {
+	if (prevDraft.tocEntry || nextDraft.tocEntry) return false;
+	const prevSide = {
+		kind: prevMember.kind,
+		pageIndex: prevMember.pageIndex ?? 0,
+		source: prevDraft.source,
+	};
+	const nextSide = {
+		kind: nextMember.kind,
+		pageIndex: nextMember.pageIndex ?? prevSide.pageIndex + 1,
+		source: nextDraft.source,
+	};
+	if (!isLayoutParagraphContinuation(prevSide, nextSide)) return false;
+	return (
+		currentJoinedLength + 1 + nextDraft.source.length <=
+		LAYOUT_TRANSLATE_CHAIN_MAX_CHARS
+	);
+}
+
+/**
+ * Draft sentences for any chain (pure non-reflow, single reflow, or multi-block
+ * chain containing reflow paragraphs). For multi-block reflow chains, complete
+ * intra-block sentences stay isolated with their own local contracts and only
+ * unfinished boundary sentences are merged across adjacent blocks.
+ */
+export function draftChainLayoutSentences(
+	members: readonly ChainMemberInput[],
+): LayoutSentenceDraft[] {
+	if (members.length === 0) return [];
+	if (!members.some((member) => Boolean(member.reflow))) {
+		return draftChainSentences(members);
+	}
+	if (members.length === 1 && members[0]?.reflow) {
+		return draftReflowSentences(members[0].reflow);
+	}
+
+	const draftsByMember = members.map((member, memberIndex) => {
+		const raw = member.reflow
+			? draftReflowSentences(member.reflow)
+			: draftChainSentences([member]);
+		return raw.map((draft) => ({
+			...draft,
+			spans: [{ memberIndex, rawLength: draft.quote.length }],
+		}));
+	});
+
+	const out: LayoutSentenceDraft[] = [];
+	let pendingGroup: BoundaryEntry[] = [];
+	let pendingJoinedLength = 0;
+
+	const flushPending = () => {
+		if (pendingGroup.length === 0) return;
+		out.push(mergeBoundaryDrafts(pendingGroup, members));
+		pendingGroup = [];
+		pendingJoinedLength = 0;
+	};
+
+	for (let memberIndex = 0; memberIndex < members.length; memberIndex++) {
+		const member = members[memberIndex] as ChainMemberInput;
+		const memberDrafts = draftsByMember[memberIndex] ?? [];
+		if (memberDrafts.length === 0) {
+			flushPending();
+			continue;
+		}
+		const first = memberDrafts[0] as LayoutSentenceDraft;
+		const prevEntry = pendingGroup.at(-1);
+		if (
+			prevEntry &&
+			canMergeBoundaryDrafts(
+				members[prevEntry.memberIndex] as ChainMemberInput,
+				prevEntry.draft,
+				member,
+				first,
+				pendingJoinedLength,
+			)
+		) {
+			pendingGroup.push({ memberIndex, draft: first });
+			pendingJoinedLength += 1 + first.source.length;
+			if (memberDrafts.length > 1) {
+				flushPending();
+				for (let j = 1; j < memberDrafts.length - 1; j++) {
+					out.push(memberDrafts[j] as LayoutSentenceDraft);
+				}
+				const last = memberDrafts[
+					memberDrafts.length - 1
+				] as LayoutSentenceDraft;
+				pendingGroup = [{ memberIndex, draft: last }];
+				pendingJoinedLength = last.source.length;
+			}
+			continue;
+		}
+		flushPending();
+		for (let j = 0; j < memberDrafts.length - 1; j++) {
+			out.push(memberDrafts[j] as LayoutSentenceDraft);
+		}
+		const last = memberDrafts[memberDrafts.length - 1] as LayoutSentenceDraft;
+		pendingGroup = [{ memberIndex, draft: last }];
+		pendingJoinedLength = last.source.length;
+	}
+	flushPending();
+	return out;
+}
+
+/**
+ * Split a merged reflow sentence translation back across its spans while
+ * keeping every formula and style token inside its owning member and restoring
+ * original local IDs. Returns null if token order broke or any reflow member
+ * slice fails structural validation.
+ */
+export function splitMergedReflowTranslation(
+	draft: LayoutSentenceDraft,
+	translated: string,
+): string[] | null {
+	const meta = draft.reflowMerge;
+	if (!meta) return null;
+	const text = translated.trim();
+	const spanCount = draft.spans.length;
+	if (spanCount <= 1) return [text];
+
+	const originsByKey = new Map<string, ReflowTokenOrigin>();
+	for (const origin of meta.tokenOrigins) {
+		originsByKey.set(`${origin.kind}${origin.mergedId}`, origin);
+	}
+
+	const matches: {
+		start: number;
+		end: number;
+		spanIndex: number;
+	}[] = [];
+	for (const match of text.matchAll(REFLOW_TAG_PATTERN)) {
+		const rawKind = match[1] === "F" ? "F" : "S";
+		const origin = originsByKey.get(`${rawKind}${match[2]}`);
+		if (!origin) return null;
+		matches.push({
+			start: match.index,
+			end: match.index + match[0].length,
+			spanIndex: origin.spanIndex,
+		});
+	}
+
+	const bounds: ChainSplitBound[] = [];
+	for (let b = 0; b < spanCount - 1; b++) {
+		let min = 0;
+		let max = text.length;
+		for (const m of matches) {
+			if (m.spanIndex <= b) min = Math.max(min, m.end);
+			else max = Math.min(max, m.start);
+		}
+		if (min > max) return null;
+		bounds.push({ min, max });
+	}
+
+	const rawSlices = splitChainTranslation(
+		text,
+		draft.spans.map((span) => span.rawLength),
+		bounds,
+	);
+	if (rawSlices.length !== spanCount) return null;
+
+	const restoredSlices: string[] = [];
+	for (let s = 0; s < spanCount; s++) {
+		const slice = (rawSlices[s] ?? "").trim();
+		if (!slice) return null;
+		let badToken = false;
+		const local = slice.replace(
+			REFLOW_TAG_PATTERN,
+			(_full, kind: string, mergedId: string) => {
+				const rawKind = kind === "F" ? "F" : "S";
+				const origin = originsByKey.get(`${rawKind}${mergedId}`);
+				if (!origin || origin.spanIndex !== s) {
+					badToken = true;
+					return "";
+				}
+				return kind === "F"
+					? `⟪F${origin.originalId}⟫`
+					: kind === "S"
+						? `⟪S${origin.originalId}⟫`
+						: `⟪/S${origin.originalId}⟫`;
+			},
+		);
+		if (badToken || !local.trim()) return null;
+		const memberInfo = meta.memberMeta[s];
+		const fallback = meta.fallbackDrafts[s];
+		if (memberInfo?.paragraph && fallback) {
+			if (!reflowSentenceValidator(memberInfo.paragraph, fallback)(local)) {
+				return null;
+			}
+		}
+		restoredSlices.push(local);
+	}
+	return restoredSlices;
+}
+
+function reflowMergeDisplayText(meta: ReflowMergeMeta, text: string): string {
+	return text
+		.replace(
+			/⟪F(\d+)⟫/gu,
+			(_, id: string) =>
+				meta.structure.formulas.find((f) => f.id === id)?.text ?? "",
+		)
+		.replace(/⟪\/?S\d+⟫/gu, "");
+}
+
 /**
  * Paint each sentence's translation into the chain members that contain it.
  * A sentence that spans boxes is split only within itself. `display` is omitted
@@ -621,23 +989,33 @@ export function paintSentenceTranslations(
 				span.memberIndex < memberCount,
 		);
 		if (spans.length === 0) return;
+		const mergedSlices = draft.reflowMerge
+			? splitMergedReflowTranslation(draft, translated)
+			: null;
+		if (draft.reflowMerge && !mergedSlices) return;
 		const parts =
-			spans.length === 1
+			mergedSlices ??
+			(spans.length === 1
 				? [translated]
 				: splitChainTranslation(
 						translated,
 						spans.map((span) => span.rawLength),
-					);
+					));
+		const wholeDisplay = draft.reflowMerge
+			? reflowMergeDisplayText(draft.reflowMerge, translated).trim()
+			: translated;
 		spans.forEach((span, spanIndex) => {
 			const display = (parts[spanIndex] ?? "").trim();
 			if (!display) return;
 			slices[span.memberIndex]?.push(display);
+			const localSource =
+				draft.reflowMerge?.fallbackDrafts[spanIndex]?.source ?? draft.source;
 			const sentence: LayoutTranslateSentence = {
 				quote: draft.quote,
-				source: draft.source,
-				translated,
+				source: localSource,
+				translated: wholeDisplay || translated,
 			};
-			if (display !== translated) sentence.display = display;
+			if (display !== sentence.translated) sentence.display = display;
 			sentences[span.memberIndex]?.push(sentence);
 		});
 	});

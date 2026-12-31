@@ -55,6 +55,7 @@ import { lookupSubmit } from "@/lib/paper/import-actions";
 import type { Citation } from "@/lib/paper/refs";
 import {
 	type CitationDestKeyMap,
+	type CitationDestPoint,
 	type CitationLinkKeyList,
 	citationDestKey,
 	citationRefNumber,
@@ -65,6 +66,7 @@ import {
 	type PageOrigin,
 } from "@/lib/pdf/citation-dest-keys";
 import { schedulePdfDestMapsBuild } from "@/lib/pdf/citation-dest-map";
+import type { JumpDestPoint } from "@/lib/pdf/jump-highlight";
 import type { PageTextRect } from "@/lib/pdf/link-text";
 import {
 	textReferenceForLink,
@@ -141,6 +143,7 @@ export type UsePdfCitationsOptions = {
 		pageIndex: number;
 		pdfX: number | null;
 		pdfY: number;
+		isCitation?: boolean;
 	}) => void;
 };
 
@@ -172,6 +175,8 @@ export type PdfCitations = {
 	} | null;
 	/** Visible-box origins. Empty until the destination map has been parsed. */
 	pageOrigins: readonly PageOrigin[];
+	/** Citation destination anchors on a page, shifted into visible-box space. */
+	getPageCitationDestPoints: (pageIndex: number) => readonly JumpDestPoint[];
 };
 
 /**
@@ -190,58 +195,117 @@ function findCitationByDestKey(
 	);
 }
 
-/**
- * Which reference(s) a citation link points at. Prefers unambiguous dest-coord
- * keys (hyperref `/XYZ`); falls back to the link-annotation dest name when ACS
- * `/FitR` bibliography entries collide. Nearby ACS superscripts are clustered
- * so `14-18` expands to refs 14…18 (comma-separated neighbours stay separate).
- * Returns an empty list when nothing resolves, so the card does not appear.
- */
-function resolveCitations(
-	link: PdfLinkAnnoObject,
-	destKeys: CitationDestKeyMap | null,
-	citationLinks: CitationLinkKeyList | null,
+function resolveDestKeys(
+	keys: readonly string[],
 	citations: Citation[],
 ): Citation[] {
-	const textReference = textReferenceForLink(link);
-	const group = textReference && matchTextReference(textReference, citations);
-	if (group?.length) return [...new Map(group.map((c) => [c.id, c])).values()];
-	const destination = getLinkDestination(link.target);
-	if (destination) {
-		const byCoord = destKeys?.get(
-			citationDestKey(destination.pageIndex, destination.pdfY),
-		);
-		if (byCoord) {
-			const matched = findCitationByDestKey(byCoord, citations);
-			if (matched) return [matched];
-		}
-	}
-
-	const clusterKeys = expandCitationLinkCluster(
-		citationLinks,
-		link.pageIndex,
-		link.rect,
-	);
-	if (clusterKeys.length === 0) {
-		const byLink = matchCitationLinkKey(
-			citationLinks,
-			link.pageIndex,
-			link.rect,
-		);
-		if (!byLink) return [];
-		const matched = findCitationByDestKey(byLink, citations);
-		return matched ? [matched] : [];
-	}
-
 	const out: Citation[] = [];
 	const seen = new Set<string>();
-	for (const key of clusterKeys) {
+	for (const key of keys) {
 		const matched = findCitationByDestKey(key, citations);
 		if (!matched || seen.has(matched.id)) continue;
 		seen.add(matched.id);
 		out.push(matched);
 	}
 	return out;
+}
+
+function dedupeCitations(citations: Citation[]): Citation[] {
+	return [...new Map(citations.map((c) => [c.id, c])).values()];
+}
+
+function isTextRangeRef(link: PdfLinkAnnoObject): boolean {
+	const textReference = textReferenceForLink(link);
+	return Boolean(textReference?.numbers && textReference.numbers.length > 1);
+}
+
+function overlapArea(
+	a: PdfLinkAnnoObject["rect"],
+	b: PdfLinkAnnoObject["rect"],
+): number {
+	const w =
+		Math.min(a.origin.x + a.size.width, b.origin.x + b.size.width) -
+		Math.max(a.origin.x, b.origin.x);
+	const h =
+		Math.min(a.origin.y + a.size.height, b.origin.y + b.size.height) -
+		Math.max(a.origin.y, b.origin.y);
+	return w > 0 && h > 0 ? w * h : 0;
+}
+
+type CitationResolution = {
+	matched: Citation[];
+	resolvedByPdf: boolean;
+};
+
+/**
+ * Which reference(s) a citation link points at.
+ * Contiguous numeric ranges (`[1-4]`, ACS `14-18`) expand to the whole range.
+ * Non-range links prefer the PDF's own exact GoTo destination / link-rect key
+ * before falling back to text heuristics (#1536).
+ */
+function resolveCitationDetails(
+	link: PdfLinkAnnoObject,
+	destKeys: CitationDestKeyMap | null,
+	citationLinks: CitationLinkKeyList | null,
+	citations: Citation[],
+): CitationResolution {
+	const textReference = textReferenceForLink(link);
+	if (textReference && isTextRangeRef(link)) {
+		const group = matchTextReference(textReference, citations);
+		if (group.length > 0) {
+			return { matched: dedupeCitations(group), resolvedByPdf: false };
+		}
+	}
+
+	const destination = getLinkDestination(link.target);
+	const exactDestKey = destination
+		? destKeys?.get(citationDestKey(destination.pageIndex, destination.pdfY))
+		: undefined;
+	const clusterKeys = expandCitationLinkCluster(
+		citationLinks,
+		link.pageIndex,
+		link.rect,
+	);
+	if (clusterKeys.length > 1) {
+		const out = resolveDestKeys(clusterKeys, citations);
+		if (out.length > 0) return { matched: out, resolvedByPdf: true };
+	}
+	if (exactDestKey) {
+		const matched = findCitationByDestKey(exactDestKey, citations);
+		if (matched) return { matched: [matched], resolvedByPdf: true };
+	}
+	if (clusterKeys.length > 0) {
+		const out = resolveDestKeys(clusterKeys, citations);
+		if (out.length > 0) return { matched: out, resolvedByPdf: true };
+	} else {
+		const byLink = matchCitationLinkKey(
+			citationLinks,
+			link.pageIndex,
+			link.rect,
+		);
+		if (byLink) {
+			const matched = findCitationByDestKey(byLink, citations);
+			if (matched) return { matched: [matched], resolvedByPdf: true };
+		}
+	}
+
+	if (textReference) {
+		const group = matchTextReference(textReference, citations);
+		if (group.length > 0) {
+			return { matched: dedupeCitations(group), resolvedByPdf: false };
+		}
+	}
+	return { matched: [], resolvedByPdf: false };
+}
+
+function resolveCitations(
+	link: PdfLinkAnnoObject,
+	destKeys: CitationDestKeyMap | null,
+	citationLinks: CitationLinkKeyList | null,
+	citations: Citation[],
+): Citation[] {
+	return resolveCitationDetails(link, destKeys, citationLinks, citations)
+		.matched;
 }
 
 /** Build a minimal read-only Citation from a PDF destination key. */
@@ -306,13 +370,19 @@ export function usePdfCitations({
 		for (const [page, rects] of pageTextRects ?? []) {
 			const native = nativeCitationLinks?.get(page) ?? [];
 			const detected = detectTextReferences(rects);
-			// Native targets retain navigation. Add the complete group for matching;
-			// only uncovered parts get new hit areas (including wrapped lines).
+			// Native targets retain navigation. Attach only the best-overlapping
+			// single item or contiguous range; uncovered parts get new hit areas.
 			const annotated = native.map((link) => {
-				const reference = detected.find((r) =>
-					referenceRectsOverlap(r.rect, link.rect),
-				);
-				return reference ? { ...link, textReference: reference } : link;
+				let best = null as (typeof detected)[number] | null;
+				let bestArea = 0;
+				for (const candidate of detected) {
+					const area = overlapArea(candidate.rect, link.rect);
+					if (area > bestArea) {
+						bestArea = area;
+						best = candidate;
+					}
+				}
+				return best ? { ...link, textReference: best } : link;
 			});
 			result.set(page, [
 				...annotated,
@@ -472,6 +542,8 @@ export function usePdfCitations({
 	 * bibliography destinations collide and the coord map is empty.
 	 */
 	const citationLinksRef = useRef<CitationLinkKeyList | null>(null);
+	/** Raw PDF anchor points for bibliography entries on each page. */
+	const citationDestPointsRef = useRef<readonly CitationDestPoint[]>([]);
 	/** Visible page box origins; the jump flash is drawn in page space. */
 	const pageOriginsRef = useRef<readonly PageOrigin[] | null>(null);
 	const [pageOrigins, setPageOrigins] =
@@ -482,6 +554,7 @@ export function usePdfCitations({
 	useEffect(() => {
 		destKeyMapRef.current = null;
 		citationLinksRef.current = null;
+		citationDestPointsRef.current = [];
 		pageOriginsRef.current = null;
 		setPageOrigins(EMPTY_PAGE_ORIGINS);
 		const canBuildLocal = Boolean(paperAbsPath);
@@ -498,6 +571,7 @@ export function usePdfCitations({
 			onMaps: (maps) => {
 				destKeyMapRef.current = maps.cites;
 				citationLinksRef.current = maps.citationLinks;
+				citationDestPointsRef.current = maps.citationDestPoints;
 				pageOriginsRef.current = maps.pageOrigins;
 				setPageOrigins(maps.pageOrigins);
 				if (isRemotePaper) {
@@ -509,6 +583,20 @@ export function usePdfCitations({
 			},
 		});
 	}, [paperAbsPath, isRemotePaper, docId]);
+
+	const getPageCitationDestPoints = useCallback(
+		(pageIndex: number): readonly JumpDestPoint[] => {
+			const origins = pageOriginsRef.current;
+			const out: JumpDestPoint[] = [];
+			for (const point of citationDestPointsRef.current) {
+				if (point.pageIndex !== pageIndex) continue;
+				const shifted = destinationInPageBox(point, origins);
+				out.push({ pdfX: shifted.pdfX, pdfY: shifted.pdfY });
+			}
+			return out;
+		},
+		[],
+	);
 
 	// Reset the hover preview when the active PDF document changes.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: docId is the effect trigger, not a value read inside the effect.
@@ -570,6 +658,7 @@ export function usePdfCitations({
 										pageIndex: entry.pageIndex,
 										pdfX: entry.rect.origin.x,
 										pdfY,
+										isCitation: true,
 									});
 								})
 								.catch(() => {});
@@ -596,9 +685,21 @@ export function usePdfCitations({
 						// here or it lingers over the destination (#528).
 						clearCitationPreview();
 						if (destination) {
-							onInternalJumpRef.current?.(
-								destinationInPageBox(destination, pageOriginsRef.current),
+							const isCitation = Boolean(
+								destKeyMapRef.current?.has(
+									citationDestKey(destination.pageIndex, destination.pdfY),
+								) ||
+									matchCitationLinkKey(
+										citationLinksRef.current,
+										link.pageIndex,
+										link.rect,
+									) ||
+									(reference && !reference.label),
 							);
+							onInternalJumpRef.current?.({
+								...destinationInPageBox(destination, pageOriginsRef.current),
+								isCitation,
+							});
 						}
 					}
 				})
@@ -617,24 +718,34 @@ export function usePdfCitations({
 				return;
 			}
 			const reference = textReferenceForLink(link);
-			// Two ambiguous matches for one member cannot stand in for a missing
-			// second member of the group. Check coverage, rather than row count.
-			const hasMissingMember = reference?.numbers
-				? reference.numbers.some(
+			const details = resolveCitationDetails(
+				link,
+				destKeyMapRef.current,
+				citationLinksRef.current,
+				citationsRef.current,
+			);
+			const { matched, resolvedByPdf } = details;
+			const isRange = isTextRangeRef(link);
+			const hasMissingMember =
+				isRange &&
+				Boolean(
+					reference?.numbers?.some(
 						(number) =>
 							!matchTextReference(
 								{ ...reference, numbers: [number] },
 								citationsRef.current,
 							).length,
-					)
-				: reference?.authorYears?.some(
-						(authorYear) =>
-							!matchTextReference(
-								{ ...reference, authorYears: [authorYear] },
-								citationsRef.current,
-							).length,
-					);
-			if (reference && !reference.label && !isRemotePaper && hasMissingMember) {
+					),
+				);
+			// Skip bibliography text fallback when the PDF's own destination already
+			// resolved unambiguously (#1536).
+			const needsFallback =
+				Boolean(reference) &&
+				!reference?.label &&
+				!isRemotePaper &&
+				((isRange && hasMissingMember) ||
+					(!resolvedByPdf && matched.length === 0));
+			if (needsFallback && reference) {
 				void loadBibliography()
 					.then((entries) => {
 						if (hoverRequestRef.current !== request) return;
@@ -650,11 +761,7 @@ export function usePdfCitations({
 										: known.raw === c.raw,
 								),
 						);
-						const complete = [
-							...new Map(
-								[...local, ...fallback].map((c) => [c.id, c]),
-							).values(),
-						];
+						const complete = dedupeCitations([...local, ...fallback]);
 						if (!complete.length) return;
 						const pageEl = pageElByIndex(hostRef.current, link.pageIndex);
 						if (!pageEl) return;
@@ -670,12 +777,6 @@ export function usePdfCitations({
 					})
 					.catch(() => {});
 			}
-			const matched = resolveCitations(
-				link,
-				destKeyMapRef.current,
-				citationLinksRef.current,
-				citationsRef.current,
-			);
 			if (matched.length === 0) {
 				scheduleCitationHide();
 				return;
@@ -738,5 +839,6 @@ export function usePdfCitations({
 		hasCitationMatch,
 		citationImport,
 		pageOrigins,
+		getPageCitationDestPoints,
 	};
 }
