@@ -52,6 +52,10 @@ import {
 	paperIsInLibraryFolder,
 	papersUnderLibraryFolders,
 } from "@/components/library/library-folders";
+import {
+	LibraryReviews,
+	useLibraryReviews,
+} from "@/components/library/library-openreview";
 import { LibraryPaperRow } from "@/components/library/library-paper-row";
 import { LibraryPdfDropSurface } from "@/components/library/library-pdf-drop-surface";
 import { LibraryRowMenu } from "@/components/library/library-row-menu";
@@ -547,7 +551,10 @@ export function PapersLibrary({
 	const normalizedQuery = (inputValue ?? "").trim().toLocaleLowerCase();
 	const tagFilterSet = useMemo(() => new Set(tagFilter), [tagFilter]);
 	const tagFilterActive = tagFilterSet.size > 0;
-	const filtering = normalizedQuery.length > 0 || tagFilterActive;
+	const reviews = useLibraryReviews(vaultPath, scopedPapers);
+	const reviewMatch = reviews.active ? reviews.matches : null;
+	const filtering =
+		normalizedQuery.length > 0 || tagFilterActive || reviews.active;
 	const folders = useMemo(
 		() =>
 			tree && vaultPath && !filtering && onNavigateFolder
@@ -612,6 +619,8 @@ export function PapersLibrary({
 					readingFilter,
 			);
 		}
+		if (reviewMatch)
+			filtered = filtered.filter(({ paper }) => reviewMatch(paper));
 		if (showCards && !filtering) {
 			filtered = filtered.filter(({ paper }) =>
 				paperIsInLibraryFolder(paper.path, scopePath),
@@ -645,6 +654,7 @@ export function PapersLibrary({
 		return copy;
 	}, [
 		indexedRows,
+		reviewMatch,
 		normalizedQuery,
 		tagFilterSet,
 		readingFilter,
@@ -1819,6 +1829,15 @@ export function PapersLibrary({
 				onNavigateFolder={handleNavigateFolder}
 				drag={cardDrag}
 			>
+				{reviews.toolbar(
+					() =>
+						selectedCount > 0
+							? collectActionPapers()
+							: filtering || readingFilter !== "all"
+								? rows.map((row) => row.paper)
+								: scopedPapers,
+					selectedCount > 0,
+				)}
 				{showCards && cardBackFields.hasAvailable ? (
 					<CardFieldsConfigurator fields={cardBackFields} />
 				) : null}
@@ -1916,6 +1935,7 @@ export function PapersLibrary({
 					canEditMeta={canEditMeta}
 					selectedKeys={selectedKeys}
 					onOpenPaper={openPaperFromRow}
+					onOpenReview={reviews.open}
 					onRefreshMetadata={handleRefreshPaperMetadata}
 					onCopyCitation={
 						vaultPath && isTauri()
@@ -1942,10 +1962,13 @@ export function PapersLibrary({
 					t={t}
 				>
 					<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-						{body}
+						<LibraryReviews.Provider value={reviews.context}>
+							{body}
+						</LibraryReviews.Provider>
 					</div>
 				</LibraryRowMenu>
 			)}
+			{active && reviews.dialog}
 			{active && folderDraft && folderDraft.vaultPath === vaultPath ? (
 				<LibraryFolderNameDialog
 					draft={folderDraft}

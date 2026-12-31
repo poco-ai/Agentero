@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { createContext, useContext, useState } from "react";
+import { OpenReviewIcon } from "@/components/icons/paper-service-icons";
 import {
 	type CellT,
 	isMissingLocalPdf,
@@ -129,6 +130,7 @@ export type LibraryRowMenuProps = {
 	canEditMeta: boolean;
 	selectedKeys: ReadonlySet<string>;
 	onOpenPaper: (paper: PaperMetadata) => void;
+	onOpenReview?: (paper: PaperMetadata) => void;
 	onRefreshMetadata?: (paper: PaperMetadata) => void;
 	onReanalyzeLayout?: (papers: PaperLibraryRow[]) => void;
 	/** Batch actions shared with the floating selection bar. */
@@ -264,6 +266,7 @@ export function LibraryPaperMenuItems({
 		canEditMeta,
 		selectedKeys,
 		onOpenPaper,
+		onOpenReview,
 		onRefreshMetadata,
 		onReanalyzeLayout,
 		onAddToChat,
@@ -372,6 +375,11 @@ export function LibraryPaperMenuItems({
 				<Item onSelect={() => setEditMetaDraft(p)}>
 					<Pencil className="size-3.5" />
 					{t("papersLibrary.rowEditMeta")}
+				</Item>
+			) : null}
+			{canEditMeta && onOpenReview ? (
+				<Item onSelect={() => onOpenReview(p)}>
+					<OpenReviewIcon className="size-3.5" /> OpenReview
 				</Item>
 			) : null}
 			{canEditMeta &&

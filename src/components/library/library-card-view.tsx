@@ -27,6 +27,7 @@ import { useStore } from "zustand";
 import { CardBackInspector } from "@/components/library/card-back-inspector";
 import type { LibraryCardDrag } from "@/components/library/hooks/use-library-card-drag";
 import type { LibraryFolder } from "@/components/library/library-folders";
+import { LibraryReviewBadge } from "@/components/library/library-openreview";
 import { LibraryPaperMenuItems } from "@/components/library/library-row-menu";
 import {
 	addedDate,
@@ -840,6 +841,7 @@ const PaperCard = memo(function PaperCard({
 					className={cn(cardTitleClass, "line-clamp-2")}
 				/>
 			</button>
+			<LibraryReviewBadge paper={paper} card />
 			<div className="mt-1 flex min-w-0 items-center justify-between gap-2">
 				{onToggleFinished ? (
 					<button

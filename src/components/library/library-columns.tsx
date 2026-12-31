@@ -10,6 +10,7 @@ import {
 	FileExclamationPoint,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { LibraryReviewBadge } from "@/components/library/library-openreview";
 import { LibraryPaperTag } from "@/components/library/library-paper-tag";
 import {
 	addedDate,
@@ -276,34 +277,37 @@ export const COLUMN_META = {
 		headerClassName: "min-w-[240px]",
 		render: (p, ctx) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
-				<CopyCellButton
-					copyText={p.title}
-					labelKey="papersLibrary.colTitle"
-					ctx={ctx}
-					className="block w-full text-left font-medium"
-				>
-					<ReadingTitleHeat heatmap={ctx.heat} className="line-clamp-1">
-						<span className="flex min-w-0 items-center gap-1">
-							<PaperTitle text={p.title} className="block min-w-0 truncate" />
-							{isMissingLocalPdf(p) ? (
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<span
-											role="img"
-											className="shrink-0 cursor-help text-muted-foreground"
-											aria-label={ctx.t("papersLibrary.noLocalPdf")}
-										>
-											<FileExclamationPoint className="size-3" aria-hidden />
-										</span>
-									</TooltipTrigger>
-									<TooltipContent>
-										{ctx.t("papersLibrary.noLocalPdf")}
-									</TooltipContent>
-								</Tooltip>
-							) : null}
-						</span>
-					</ReadingTitleHeat>
-				</CopyCellButton>
+				<div className="flex min-w-0 items-center gap-1">
+					<CopyCellButton
+						copyText={p.title}
+						labelKey="papersLibrary.colTitle"
+						ctx={ctx}
+						className="block min-w-0 flex-1 text-left font-medium"
+					>
+						<ReadingTitleHeat heatmap={ctx.heat} className="line-clamp-1">
+							<span className="flex min-w-0 items-center gap-1">
+								<PaperTitle text={p.title} className="block min-w-0 truncate" />
+								{isMissingLocalPdf(p) ? (
+									<Tooltip>
+										<TooltipTrigger asChild>
+											<span
+												role="img"
+												className="shrink-0 cursor-help text-muted-foreground"
+												aria-label={ctx.t("papersLibrary.noLocalPdf")}
+											>
+												<FileExclamationPoint className="size-3" aria-hidden />
+											</span>
+										</TooltipTrigger>
+										<TooltipContent>
+											{ctx.t("papersLibrary.noLocalPdf")}
+										</TooltipContent>
+									</Tooltip>
+								) : null}
+							</span>
+						</ReadingTitleHeat>
+					</CopyCellButton>
+					<LibraryReviewBadge paper={p} />
+				</div>
 			</td>
 		),
 	},
