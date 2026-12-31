@@ -124,16 +124,25 @@ fn prose(note: &Value, keys: &[&str]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
+// Some submissions publish only a group ID, e.g. ICLR.cc/2025/Conference
+// or thecvf.com/CVPR/2025/Conference. Do not turn arbitrary hosts into venues.
+fn venue_from_group(group: &str) -> Option<String> {
+    let year = venue_year(group)?;
+    let (prefix, _) = group.split_once(&format!("/{year}/"))?;
+    let name = match prefix.rsplit_once('/') {
+        Some((_, event)) => event,
+        None => prefix.strip_suffix(".cc")?,
+    };
+    (!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'))
+        .then(|| name.to_owned())
+}
+
 fn venue_label(paper: &Value) -> Option<String> {
-    let venue = field(paper, &["venue"]);
+    let group = field(paper, &["venueid"]);
+    let venue = field(paper, &["venue"]).or_else(|| group.as_deref().and_then(venue_from_group));
     let year = field(paper, &["year"])
         .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
-        .or_else(|| {
-            field(paper, &["venueid"])
-                .as_deref()
-                .and_then(venue_year)
-                .map(str::to_owned)
-        });
+        .or_else(|| group.as_deref().and_then(venue_year).map(str::to_owned));
     match (venue, year) {
         // A venue label may already include the conference year, which
         // can differ from the submission year. Keep that label verbatim.

@@ -80,10 +80,13 @@ export function reviewListing(
 	year?: number | null,
 ): ReviewListing {
 	const checked = url && summary?.url === url ? summary : undefined;
+	const details = conference(checked?.venue);
+	const fallback = conference(venue, year);
 	return {
 		url,
 		summary: checked,
-		...conference(checked?.venue ?? venue, year),
+		venue: details.venue || fallback.venue,
+		year: details.year || fallback.year,
 	};
 }
 
