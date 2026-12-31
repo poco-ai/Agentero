@@ -1,4 +1,5 @@
-import { ArrowLeft, Download, Link2 } from "lucide-react";
+import { ArrowLeft, Link2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenReviewIcon } from "@/components/icons/paper-service-icons";
@@ -42,7 +43,7 @@ type Props = {
 	vaultPath: string | null;
 	onClose: () => void;
 	onSummary?: (url: string, summary?: ReviewSummary) => void;
-	onImport?: (candidate: ReviewCandidate) => void;
+	renderImport?: (candidate: ReviewCandidate) => ReactNode;
 };
 
 export function OpenReviewDialog({
@@ -50,7 +51,7 @@ export function OpenReviewDialog({
 	vaultPath,
 	onClose,
 	onSummary,
-	onImport,
+	renderImport,
 }: Props) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "openReviewDiscovery" });
 	const { hints, paper } = target;
@@ -150,7 +151,7 @@ export function OpenReviewDialog({
 						{t(error)}
 					</p>
 				)}
-				{url && (choice || onImport) && (
+				{url && (choice || renderImport) && (
 					<DialogFooter className="shrink-0 gap-2">
 						{choice && (
 							<Button
@@ -179,25 +180,15 @@ export function OpenReviewDialog({
 								{t(saving ? "linking" : "link")}
 							</Button>
 						)}
-						{!paper && onImport && (
-							<Button
-								size="sm"
-								type="button"
-								onClick={() =>
-									onImport(
-										choice ?? {
-											url,
-											title: hints.title,
-											authors: hints.authors,
-											venue: hints.publication ?? null,
-										},
-									)
-								}
-							>
-								<Download aria-hidden />
-								{t("importForum")}
-							</Button>
-						)}
+						{!paper &&
+							renderImport?.(
+								choice ?? {
+									url,
+									title: hints.title,
+									authors: hints.authors,
+									venue: hints.publication ?? null,
+								},
+							)}
 					</DialogFooter>
 				)}
 			</DialogContent>
