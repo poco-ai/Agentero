@@ -27,6 +27,7 @@ import {
 	setBottomAgentView,
 } from "@/lib/layout";
 import { isPaperNoteDocPath } from "@/lib/paper/children";
+import { openReviewBrowserUrl } from "@/lib/paper/external-links";
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
@@ -194,11 +195,11 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 		);
 	}
 	if (left.kind === "browser" || right.kind === "browser") {
+		if (left.kind !== "browser" || right.kind !== "browser") return false;
+		if (!left.url || !right.url) return false;
 		return (
-			left.kind === "browser" &&
-			right.kind === "browser" &&
-			left.url !== null &&
-			left.url === right.url
+			left.url === right.url ||
+			openReviewBrowserUrl(left.url) === openReviewBrowserUrl(right.url)
 		);
 	}
 	if (left.kind === "files" || right.kind === "files") {
@@ -495,8 +496,28 @@ function createSidebarDock(
 		api.layout(width, api.height, true);
 		return true;
 	};
+	// Blank pages keep their last address for recovery, but cannot display it.
+	const blankBrowsers = new WeakSet<IDockviewPanel>();
 	const find = (target: SidebarPanelTarget) =>
-		panels().find((panel) => sameTarget(targetOf(panel), target));
+		panels().find(
+			(panel) =>
+				!blankBrowsers.has(panel) && sameTarget(targetOf(panel), target),
+		);
+	// Prefer an open discussion over a pending sign-in. Never collapse
+	// the two views when restoring a saved layout.
+	const findSignIn = (target: SidebarPanelTarget) => {
+		if (target.kind !== "browser" || !target.url) return;
+		const requested = openReviewBrowserUrl(target.url);
+		return panels().find((panel) => {
+			const tab = targetOf(panel);
+			return (
+				tab.kind === "browser" &&
+				tab.url &&
+				!blankBrowsers.has(panel) &&
+				openReviewBrowserUrl(tab.url, "match") === requested
+			);
+		});
+	};
 	const translationFor = (sourceViewId: string) =>
 		panels().find((panel) => {
 			const target = targetOf(panel);
@@ -924,6 +945,11 @@ function createSidebarDock(
 			if (!panel) return;
 			const target = targetOf(panel);
 			if (target.kind !== "browser") return;
+			if (!url) {
+				blankBrowsers.add(panel);
+				return;
+			}
+			blankBrowsers.delete(panel);
 			if (target.url !== url)
 				panel.api.updateParameters({
 					target: { kind: "browser", url } satisfies SidebarBrowserTarget,
@@ -1020,7 +1046,7 @@ function createSidebarDock(
 			{ replace, file, onOpen }: OpenOptions,
 		) {
 			const replaced = replace ? api.getPanel(replace) : undefined;
-			const existing = find(target);
+			const existing = find(target) ?? findSignIn(target);
 			const replacedGroup = replaced?.api.group;
 			const panel =
 				existing ??
