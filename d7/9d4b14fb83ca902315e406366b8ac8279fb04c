@@ -1,0 +1,14 @@
+cli/tests/cli_mvp.rs
+  h_9c6f47a8199ae5 360-363,377-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d79d4b14fb83ca902315e406366b8ac8279fb04c",
+  "prompts": {},
+  "humans": {
+    "h_9c6f47a8199ae5": {
+      "author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
