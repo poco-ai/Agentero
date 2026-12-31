@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 
 mod cache;
 pub mod discovery;
+pub mod library;
 
 // Read on demand so clearing the browser session immediately revokes it.
 // The Host restricts this header to the public notes endpoint below.
