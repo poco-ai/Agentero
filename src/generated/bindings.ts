@@ -362,7 +362,7 @@ export const commands = {
 	 */
 	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
 	/** Read public notes. Only a local paper in this window's vault can own a cache. */
-	paperOpenreviewReviews: (forumUrl: string, action: OpenReviewAction, paper: PaperOpenBundleArgs | null, options?: InvokeOptions) => typedError<OpenReviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, action, paper }, options)),
+	paperOpenreviewReviews: (forumUrl: string, action: OpenReviewAction, paper: OpenReviewReadArgs_Deserialize | null, options?: InvokeOptions) => typedError<OpenReviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, action, paper }, options)),
 	paperOpenreviewSearch: (term: string, byAuthor: boolean, group: string, offset: number, options?: InvokeOptions) => typedError<OpenReviewSearchPage_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_search", { term, byAuthor, group, offset }, options)),
 	paperOpenreviewLink: (vaultPath: string, choice: OpenReviewLink, options?: InvokeOptions) => typedError<PaperRecord_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_link", { vaultPath, choice }, options)),
 	paperOpenreviewSummaries: (vaultPath: string, paths: string[], options?: InvokeOptions) => typedError<OpenReviewSummary_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_summaries", { vaultPath, paths }, options)),
@@ -6380,6 +6380,20 @@ export type OpenReviewPdfIssue = "verificationRequired" | "rateLimited" | "netwo
 export type OpenReviewPdfVerification = {
 	verified: boolean,
 	url: string,
+};
+
+export type OpenReviewReadArgs = OpenReviewReadArgs_Serialize | OpenReviewReadArgs_Deserialize;
+
+export type OpenReviewReadArgs_Deserialize = {
+	vaultPath: string,
+	/**  No file destination until an unowned submission is imported. */
+	path?: string | null,
+};
+
+export type OpenReviewReadArgs_Serialize = {
+	vaultPath: string,
+	/**  No file destination until an unowned submission is imported. */
+	path: string | null,
 };
 
 export type OpenReviewResult = OpenReviewResult_Serialize | OpenReviewResult_Deserialize;

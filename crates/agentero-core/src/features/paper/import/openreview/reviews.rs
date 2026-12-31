@@ -19,6 +19,16 @@ mod cache;
 pub mod discovery;
 pub mod library;
 
+pub(crate) use cache::preview::attach_import;
+
+/// A verified local vault. A missing path is a preview before import and
+/// may not create files until the importer has committed a new paper.
+#[derive(PartialEq, Eq)]
+pub struct ReviewLocation {
+    pub vault: PathBuf,
+    pub path: Option<String>,
+}
+
 // Read on demand so clearing the browser session immediately revokes it.
 // The Host restricts this header to the public notes endpoint below.
 type BrowserVerification = fn() -> BoxFuture<'static, Option<HeaderValue>>;
@@ -325,12 +335,15 @@ fn denied(response: &reqwest::Response) -> bool {
 pub async fn fetch(
     url: &str,
     action: OpenReviewAction,
-    paper: Option<(PathBuf, String)>,
+    paper: Option<ReviewLocation>,
 ) -> Result<OpenReviewResult, AppError> {
     let (id, _) = forum_url(url).ok_or_else(unavailable)?;
     // Bind the destination before a network request or verification window can
     // outlive the original paper. Neither operation holds a filesystem guard.
-    let cache = cache::PaperCache::capture(paper.clone(), &id).await;
+    let owner = paper
+        .as_ref()
+        .and_then(|p| Some((p.vault.clone(), p.path.clone()?)));
+    let cache = cache::PaperCache::capture(owner, &id).await;
     let preview = paper.filter(|_| cache.is_none());
     let verify = action == OpenReviewAction::Verify;
     if verify {

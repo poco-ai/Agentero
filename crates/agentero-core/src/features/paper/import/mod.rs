@@ -380,7 +380,11 @@ pub async fn import_by_identifier_with_progress(
     )
     .await?;
     check_task_not_cancelled(args.task_id.as_deref())?;
-    let is_openreview = sources::openreview::forum_url(text).is_some();
+    let forum = sources::openreview::forum_url(text);
+    if let (paper_import::CommitStatus::Created, Some((id, _))) = (commit.status, &forum) {
+        openreview::reviews::attach_import(&vault, &commit.path, id).await;
+    }
+    let is_openreview = forum.is_some();
     if commit.status == paper_import::CommitStatus::Deduped && commit.pdf && is_openreview {
         let pdf = crate::features::paper::capabilities::probe_paper_caps(&vault.join(&commit.path))
             .pdf_path;
