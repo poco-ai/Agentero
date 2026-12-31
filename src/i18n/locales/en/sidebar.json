@@ -831,7 +831,17 @@
 		"batchHint": "Read linked forums and search OpenReview for other papers by title.",
 		"saveFailed": "Could not save this setting.",
 		"ratings": "Scores",
-		"noMatches": "No matches"
+		"noMatches": "No matches",
+		"link": "Confirm link",
+		"linking": "Linking…",
+		"linkedSuccess": "OpenReview forum linked",
+		"linkError": "Could not save the link. Try again.",
+		"paperChanged": "The paper or its link has changed. Reopen this paper to check it.",
+		"chooseOther": "Back to results",
+		"importForum": "Import paper",
+		"sourceLabel": "OpenReview submission",
+		"linkCompare": "Check the submission against your paper before linking.",
+		"reviewDialog": "OpenReview reviews"
 	},
 	"paperInfo": {
 		"info": "Info",

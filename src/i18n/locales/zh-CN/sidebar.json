@@ -792,7 +792,17 @@
 		"batchHint": "读取已关联的论坛，其他论文按标题在 OpenReview 搜索。",
 		"saveFailed": "未能保存设置。",
 		"ratings": "评分",
-		"noMatches": "没有匹配项"
+		"noMatches": "没有匹配项",
+		"link": "确认关联",
+		"linking": "正在关联…",
+		"linkedSuccess": "已关联 OpenReview 论坛",
+		"linkError": "无法保存关联，请重试。",
+		"paperChanged": "论文或关联已变更，请重新打开论文核对。",
+		"chooseOther": "返回候选",
+		"importForum": "导入论文",
+		"sourceLabel": "OpenReview 投稿",
+		"linkCompare": "请核对投稿信息与文献库中的论文是否相符。",
+		"reviewDialog": "OpenReview 评审"
 	},
 	"paperInfo": {
 		"info": "信息",

@@ -18,6 +18,7 @@ export function OpenReviewChatButton({
 	return (
 		<Button
 			type="button"
+			data-review-chat=""
 			variant="ghost"
 			size="xs"
 			title={t(thread ? "addThread" : "addDiscussion")}
