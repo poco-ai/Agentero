@@ -494,6 +494,32 @@ pub(crate) async fn run_desktop_layout_analyze(
         ));
     }
 
+    let backend = app
+        .try_state::<crate::features::system::settings::AppSettingsStore>()
+        .map(|s| s.layout_backend())
+        .unwrap_or_else(|| "local".to_string());
+    if !backend.eq_ignore_ascii_case("local") {
+        let mut args =
+            agentero_core::features::pdf::layout_analyze::AnalyzeLayoutArgs::new(vault, paper_rel);
+        args.force = force;
+        return agentero_core::features::pdf::layout_analyze::analyze_paper_layout(args).await;
+    }
+
+    let canonical_vault = agentero_core::fs::canonicalize_best_effort(vault)
+        .to_string_lossy()
+        .into_owned();
+    let holders = app.state::<VaultHolders>();
+    if holders
+        .ready_workspace_holders(&canonical_vault)
+        .await
+        .is_empty()
+    {
+        return Err(AppError::domain(
+            "vault_not_open",
+            "local ONNX layout analysis requires this vault to be open in Agentero desktop; run `agentero app open` first or pass --provider paddle|mineru|llamaparse",
+        ));
+    }
+
     let center = app.state::<JobCenter>();
     center.refresh_layout_backend().await;
     let (layout, _) = center
@@ -503,10 +529,6 @@ pub(crate) async fn run_desktop_layout_analyze(
     let started = center.announce_and_start(app, layout).await;
     let sidecar_rel = format!("{paper_rel}/source/{LAYOUT_SIDECAR_FILE}");
     let index_rel = format!("{paper_rel}/source/{LAYOUT_INDEX_FILE}");
-    let backend = app
-        .try_state::<crate::features::system::settings::AppSettingsStore>()
-        .map(|s| s.layout_backend())
-        .unwrap_or_else(|| "local".to_string());
 
     let mut current = started;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
