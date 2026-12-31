@@ -6,6 +6,7 @@ use crate::core::log_util::{trunc, OpTimer};
 use crate::core::remote::parse_remote_handle;
 use crate::features::paper::catalog::papers::PaperRecord;
 use crate::features::paper::catalog::CapsCache;
+use crate::features::paper::import::openreview::reviews;
 use crate::features::paper::import::search_router::needs_s2_venue_enrichment;
 use crate::features::paper::import::RemoteImportOps;
 use crate::features::paper::import::{
@@ -18,6 +19,15 @@ use crate::features::paper::scholar_api::sources::semantic_scholar::{
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::State;
+
+/// Read public OpenReview notes. Only the explicit verification action opens a window.
+#[tauri::command]
+pub async fn paper_openreview_reviews(
+    forum_url: String,
+    verify: bool,
+) -> Result<reviews::OpenReviewForum, CommandError> {
+    reviews::fetch(&forum_url, verify).await.map_err(Into::into)
+}
 
 #[derive(serde::Serialize, specta::Type)]
 pub struct OpenReviewPdfVerification {
