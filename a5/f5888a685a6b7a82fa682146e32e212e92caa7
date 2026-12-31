@@ -1,0 +1,24 @@
+docs/content/docs/usage/agents/paper-review.mdx
+  s_dcde790fdeca05::t_d0e12670a1352d 3,6,8,12,15,18,23,26-31,33-39,41-43
+  s_dcde790fdeca05::t_23f1812788f823 32,40
+  s_dcde790fdeca05::t_b143e505503125 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a5f5888a685a6b7a82fa682146e32e212e92caa7",
+  "prompts": {},
+  "sessions": {
+    "s_dcde790fdeca05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc97-161b-79e2-a4f3-98ecf23c870a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_23f1812788f823": 5
+  }
+}
