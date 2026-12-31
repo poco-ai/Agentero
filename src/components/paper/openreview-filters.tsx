@@ -92,6 +92,9 @@ function Facets({ rows, filter, onChange, onlyLinked }: Props) {
 		"reviews",
 		"empty",
 		"unchecked",
+		"blocked",
+		"noPublic",
+		"failed",
 	];
 	if (!onlyLinked) statuses.push("linked", "unlinked", "candidates");
 	return (

@@ -155,20 +155,14 @@ export async function runOpenReviewJob(
 			} catch (error) {
 				guard();
 				const reason = reviewFailure(error);
+				if (url && currentPaper(path, keys[i]))
+					publishPaperReviews(vaultPath, paper, { problem: reason });
 				if (reason === "rateLimited")
 					throw new Error(
 						i18n.t("sidebar:openReviewDiscovery.batchRateLimited"),
 					);
-				if (
-					reason === "notPublic" ||
-					reason === "verification" ||
-					reason === "accessRequired"
-				) {
-					if (url && currentPaper(path, keys[i]))
-						publishPaperReviews(vaultPath, paper, {});
-					if (reason !== "notPublic")
-						throw new Error(i18n.t("sidebar:openReviewDiscovery.batchAccess"));
-				}
+				if (reason === "verification" || reason === "accessRequired")
+					throw new Error(i18n.t("sidebar:openReviewDiscovery.batchAccess"));
 				stats.failed++;
 			}
 		}

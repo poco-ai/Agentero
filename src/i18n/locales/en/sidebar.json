@@ -855,7 +855,9 @@
 		"showOnCard": "Show on this card",
 		"removeOnCard": "Remove the preview from this card",
 		"cardHint": "Only affects this tab. To save the link, import the paper into your library.",
-		"ambiguous": "There are several copies of this paper. Link each copy in the library."
+		"ambiguous": "There are several copies of this paper. Link each copy in the library.",
+		"blocked": "Sign-in or verification required",
+		"failed": "Check failed"
 	},
 	"paperInfo": {
 		"info": "Info",

@@ -6,6 +6,7 @@ import { shortOpenReviewScore } from "@/lib/paper/openreview";
 import {
 	type ReviewListing,
 	reviewOutcome,
+	reviewProblemStatus,
 } from "@/lib/paper/openreview-discovery";
 
 export function OpenReviewBadge({
@@ -20,7 +21,7 @@ export function OpenReviewBadge({
 	className?: string;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "openReviewDiscovery" });
-	const { summary, url, candidates } = listing;
+	const { summary, url, candidates, problem } = listing;
 	const count = candidates?.length ?? 0;
 	const status = summary
 		? summary.reviewCount === 0
@@ -28,11 +29,13 @@ export function OpenReviewBadge({
 			: summary.reviewCount === 1
 				? t("oneReview")
 				: t("reviewCount", { count: summary.reviewCount })
-		: url
-			? t("unchecked")
-			: count
-				? t("suggested", { count })
-				: t("find");
+		: problem
+			? t(reviewProblemStatus(problem))
+			: url
+				? t("unchecked")
+				: count
+					? t("suggested", { count })
+					: t("find");
 	const scores = summary?.ratings.map(shortOpenReviewScore) ?? [];
 	const outcome = reviewOutcome(summary?.decision);
 	const distinction =
@@ -50,7 +53,7 @@ export function OpenReviewBadge({
 				: outcome === "unknown" || outcome === "other"
 					? null
 					: t(outcome);
-	const find = !url && !count;
+	const find = !url && !count && !problem;
 	const label = find
 		? status
 		: [
@@ -88,7 +91,7 @@ export function OpenReviewBadge({
 				<span className="min-w-0 truncate tabular-nums">
 					{scores.length
 						? scores.join(" · ")
-						: url && !summary
+						: url && !summary && !problem
 							? "OpenReview"
 							: status}
 				</span>

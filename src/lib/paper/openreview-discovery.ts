@@ -65,7 +65,28 @@ export function summarizeForum(forum: OpenReviewForum): ReviewSummary {
 	};
 }
 
+export type ReviewProblem =
+	| "verification"
+	| "accessRequired"
+	| "notPublic"
+	| "failed"
+	| "rateLimited";
+
+export function reviewProblemStatus(problem: ReviewProblem) {
+	switch (problem) {
+		case "accessRequired":
+		case "verification":
+			return "blocked";
+		case "notPublic":
+			return "noPublic";
+		case "failed":
+		case "rateLimited":
+			return "failed";
+	}
+}
+
 export type ReviewListing = {
+	problem?: ReviewProblem;
 	url: string | null;
 	summary?: ReviewSummary;
 	venue: string;
@@ -98,7 +119,8 @@ export type ReviewFilter = {
 		| "linked"
 		| "unlinked"
 		| "candidates"
-		| "unchecked";
+		| "unchecked"
+		| ReturnType<typeof reviewProblemStatus>;
 	outcome: "all" | ReturnType<typeof reviewOutcome>;
 	venue: string;
 	year: string;
@@ -140,7 +162,13 @@ export function matchesReviewFilter(row: ReviewListing, filter: ReviewFilter) {
 		case "candidates":
 			return !!row.candidates?.length;
 		case "unchecked":
-			return !!row.url && !row.summary;
+			return !!row.url && !row.summary && !row.problem;
+		case "noPublic":
+		case "blocked":
+		case "failed":
+			return (
+				!!row.problem && reviewProblemStatus(row.problem) === filter.status
+			);
 		case "all":
 			return true;
 	}

@@ -816,7 +816,9 @@
 		"showOnCard": "在此卡片显示评审",
 		"removeOnCard": "移除本卡片上的评审预览",
 		"cardHint": "仅对当前标签页生效。导入文献库后可保存关联。",
-		"ambiguous": "文献库中有多份论文，请在文献库中分别关联。"
+		"ambiguous": "文献库中有多份论文，请在文献库中分别关联。",
+		"blocked": "需登录或验证",
+		"failed": "查询失败"
 	},
 	"paperInfo": {
 		"info": "信息",

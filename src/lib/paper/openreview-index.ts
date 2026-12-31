@@ -3,6 +3,7 @@ import { matchesVault } from "@/lib/core/path";
 import {
 	paperForum,
 	type ReviewCandidate,
+	type ReviewProblem,
 	type ReviewSummary,
 	reviewListing,
 } from "@/lib/paper/openreview-discovery";
@@ -14,6 +15,7 @@ type Entry = {
 	key: string;
 	summary?: ReviewSummary;
 	persisted?: boolean;
+	problem?: ReviewProblem;
 	candidates?: ReviewCandidate[];
 };
 type Index = { vaultPath: string | null; rows: ReadonlyMap<string, Entry> };
@@ -43,6 +45,7 @@ export function paperReviewListing(
 	return {
 		...reviewListing(url, same?.summary, paper.publication, paper.year),
 		candidates: url ? undefined : same?.candidates,
+		problem: same?.problem,
 	};
 }
 
@@ -62,7 +65,16 @@ export function publishPaperReviews(
 	const rows = new Map(
 		matchesVault(vaultPath, index.vaultPath) ? index.rows : [],
 	);
-	rows.set(paper.path, { key: reviewKey(paper, url), ...data });
+	const key = reviewKey(paper, url);
+	const previous = rows.get(paper.path);
+	// A transient network failure does not invalidate a prior public answer.
+	if (
+		(data.problem === "failed" || data.problem === "rateLimited") &&
+		previous?.key === key &&
+		previous.summary
+	)
+		return;
+	rows.set(paper.path, { key, ...data });
 	openReviewIndex.setState({ vaultPath, rows });
 }
 

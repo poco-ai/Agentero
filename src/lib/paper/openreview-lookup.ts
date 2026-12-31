@@ -1,6 +1,9 @@
 import { commands } from "@/generated/bindings";
 import { matchesVault } from "@/lib/core/path";
-import { paperForum } from "@/lib/paper/openreview-discovery";
+import {
+	paperForum,
+	type ReviewProblem,
+} from "@/lib/paper/openreview-discovery";
 import {
 	openReviewIndex,
 	publishCachedReviews,
@@ -60,7 +63,7 @@ export async function readReviewSummaries(
 	}
 }
 
-export function reviewFailure(error: unknown) {
+export function reviewFailure(error: unknown): ReviewProblem {
 	switch ((error as ApiError)?.code) {
 		case "openreview_verification_required":
 			return "verification";
