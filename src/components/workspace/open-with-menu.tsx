@@ -4,6 +4,7 @@ import {
 	FileCode2,
 	FileText,
 	FolderOpen,
+	PanelRightOpen,
 	SquareTerminal,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import type { PaperMetadata } from "@/lib/paper";
 import {
+	openReviewDiscussionHref,
 	openReviewSourceHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
@@ -37,11 +39,13 @@ import {
 	openPaperFolderWith,
 	probeOpenWithApps,
 } from "@/lib/system/open-with";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import {
 	openFilePathInTerminal,
 	revealFilePath,
 } from "@/lib/workspace/file-path-actions";
 import { openWebLink } from "@/lib/workspace/open-web-link";
+import { canOpenSidebarTab } from "@/lib/workspace/sidebar-tabs";
 
 type OpenWithMenuProps = {
 	/** Paper body path; the Host opens its containing folder. */
@@ -160,6 +164,7 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 				: "";
 
 	const targets = paperLinkTargets(meta);
+	const discussion = openReviewDiscussionHref(targets.openreviewUrl);
 	const links: LinkRow[] = [];
 	const pushLink = (
 		id: string,
@@ -304,10 +309,23 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 							{links.map((link) => (
 								<DropdownMenuItem
 									key={link.id}
-									onClick={(event) => openWebLink(link.href, event)}
+									onClick={(event) => {
+										if (link.id === "openreview" && discussion)
+											openWebLink(discussion, event, "sidebar");
+										else openWebLink(link.href, event);
+									}}
 								>
 									{link.icon}
 									<span className="min-w-0 flex-1 truncate">{link.label}</span>
+									{link.id === "openreview" &&
+										discussion &&
+										supportsSidebarBrowser() &&
+										canOpenSidebarTab() && (
+											<PanelRightOpen
+												className="size-3.5 text-muted-foreground"
+												aria-hidden
+											/>
+										)}
 								</DropdownMenuItem>
 							))}
 						</>

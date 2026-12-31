@@ -13,9 +13,13 @@ import {
 export type LinkModifiers = Pick<MouseEvent, "metaKey" | "ctrlKey">;
 
 /** Use the activating gesture only. Explicit system-browser actions bypass this. */
-export function openWebLink(url: string, event?: LinkModifiers): void {
+export function openWebLink(
+	url: string,
+	event?: LinkModifiers,
+	preferredTarget = getSettings().browserLinkTarget,
+): void {
 	const reverse = isMacOS() ? event?.metaKey : event?.ctrlKey;
-	const defaultSidebar = getSettings().browserLinkTarget === "sidebar";
+	const defaultSidebar = preferredTarget === "sidebar";
 	const useSidebar = reverse ? !defaultSidebar : defaultSidebar;
 	if (
 		useSidebar &&
