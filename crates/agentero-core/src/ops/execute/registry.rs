@@ -24,6 +24,7 @@ research_tools! {
     PaperImport => "paper_import",
     PaperSearch => "paper_search",
     PaperExport => "paper_export",
+    PaperAnalyze => "paper_analyze",
     PaperRegions => "paper_regions",
     PaperRender => "paper_render",
     PaperRelations => "paper_relations",

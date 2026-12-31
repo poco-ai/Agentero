@@ -41,6 +41,17 @@ pub trait McpHost: Send + Sync + 'static {
     async fn after_delete(&self, _vault: &Path, _rels: &[String]) {}
 
     fn on_status(&self, _status: &McpStatus) {}
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    async fn analyze_layout(
+        &self,
+        args: agentero_core::features::pdf::layout_analyze::AnalyzeLayoutArgs,
+    ) -> Result<
+        agentero_core::features::pdf::layout_analyze::AnalyzeLayoutOutcome,
+        agentero_core::error::AppError,
+    > {
+        agentero_core::features::pdf::layout_analyze::analyze_paper_layout(args).await
+    }
 }
 
 /// Headless host: every hook keeps its default.
@@ -74,5 +85,15 @@ impl agentero_core::ops::execute::OperationHost for crate::McpController {
     }
     async fn after_delete(&self, vault: &Path, paths: &[String]) {
         self.host().after_delete(vault, paths).await;
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    async fn analyze_layout(
+        &self,
+        args: agentero_core::features::pdf::layout_analyze::AnalyzeLayoutArgs,
+    ) -> Result<
+        agentero_core::features::pdf::layout_analyze::AnalyzeLayoutOutcome,
+        agentero_core::error::AppError,
+    > {
+        self.host().analyze_layout(args).await
     }
 }

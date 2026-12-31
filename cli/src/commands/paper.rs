@@ -1,10 +1,7 @@
 //! Terminal-only paper preparation and cross-vault organization.
 use crate::error::CliError;
-use crate::resolve::{paper_dir, resolve_paper, resolve_vault, GlobalOpts};
-use agentero_core::features::import::{
-    self,
-    pdf_parse::{self, PaperParseBodyArgs},
-};
+use crate::resolve::{resolve_paper, resolve_vault, GlobalOpts};
+use agentero_core::features::import;
 use agentero_core::features::paper::discovery::coolpapers::{self, FetchNotesRequest};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -42,55 +39,6 @@ pub fn organize(
     )?;
     Ok(
         json!({"changed":true,"preview":false,"items":[{"id":paper.id,"path":added.new_rel,"outcome":added.mode}]}),
-    )
-}
-pub async fn parse(globals: &GlobalOpts, ref_: &str, force: bool) -> Result<Value, CliError> {
-    let vault = resolve_vault(globals)?;
-    let paper = resolve_paper(&vault, ref_, globals)?;
-    let dir = paper_dir(&vault, &paper.path);
-    if import::has_local_tex(&dir) {
-        return Err(CliError::message(
-            "paper has TeX source; PAPER.md is optional — not forcing liteparse",
-        ));
-    }
-    if !import::has_local_pdf(&dir) {
-        return Err(CliError::new(
-            "asset_missing",
-            "no local PDF to parse; run paper download first",
-            crate::error::ExitCode::Vault,
-        ));
-    }
-    if force && dir.join("PAPER.md").is_file() {
-        let generated = std::fs::read_to_string(dir.join("source/.paper-md-revision")).ok();
-        let current = agentero_core::features::evidence::content_revision(&std::fs::read(
-            dir.join("PAPER.md"),
-        )?);
-        if generated.as_deref() != Some(current.as_str()) {
-            return Err(CliError::new(
-                "revision_conflict",
-                "PAPER.md contains untracked edits; preserve it before extracting a new body",
-                crate::error::ExitCode::Conflict,
-            ));
-        }
-    }
-    let result = pdf_parse::parse_paper_body(
-        PaperParseBodyArgs {
-            vault_path: vault.to_string_lossy().to_string(),
-            path: paper.path.clone(),
-            force,
-            task_id: Some(crate::CLI_TASK_ID.into()),
-        },
-        None,
-    )
-    .await?;
-    if let Some(message) = result.error {
-        return Err(CliError::message(message));
-    }
-    if !dir.join("PAPER.md").is_file() {
-        return Err(CliError::message(result.messages.join("\n")));
-    }
-    Ok(
-        json!({"paper":paper.path,"assets":[{"id":"body","path":format!("{}/PAPER.md",paper.path),"outcome":"available"}]}),
     )
 }
 pub async fn download_selected(a: &Value, g: &GlobalOpts) -> Result<Value, CliError> {

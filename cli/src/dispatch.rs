@@ -227,6 +227,9 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
             let output = string(&a, "output").unwrap_or("-").to_owned();
             return export::run(&vault, normalize(op, a)?, &output, g).await;
         }
+        if tool == "paper_analyze" {
+            return layout::dispatch(&vault, normalize(op, a.clone())?, &a, g).await;
+        }
         let mut normalized = normalize(op, a)?;
         if let Some(target) = string(&normalized, "to_vault") {
             normalized["to_vault"] = json!(crate::resolve::named_vault(Path::new(target))?);
@@ -305,8 +308,6 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         }
         NativeCommand::PaperNoteFetch => paper::fetch_notes(g, &p()?).await,
         NativeCommand::PaperDownload => paper::download_selected(&a, g).await,
-        NativeCommand::PaperExtract => paper::parse(g, &p()?, a["refresh"] == true).await,
-        NativeCommand::PaperAnalyze => layout::dispatch(&a, g).await,
         NativeCommand::PaperLink | NativeCommand::PaperCopy => {
             let dest = agentero_core::fs::sanitize_vault_rel(required(&a, "into")?)
                 .map_err(CliError::usage)?;

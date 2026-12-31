@@ -1353,6 +1353,9 @@
 								},
 								"message": {
 									"type": "string"
+								},
+								"layout_status": {
+									"type": "string"
 								}
 							},
 							"required": ["outcome"],
@@ -1361,6 +1364,132 @@
 					}
 				},
 				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "paper_analyze",
+			"title": "Analyze a paper PDF",
+			"description": "Parse a paper's Markdown body (PAPER.md) and/or PDF layout index (source/layout.json and source/layout-index.json) using desktop settings.json. Local ONNX layout runs on the desktop host; remote providers run directly.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Unique paper ID or Vault-relative paper directory."
+					},
+					"target": {
+						"type": "string",
+						"enum": ["all", "body", "layout"],
+						"default": "all"
+					},
+					"provider": {
+						"type": "string",
+						"enum": ["paddle", "mineru", "llamaparse"]
+					},
+					"pages": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"minItems": 1
+					},
+					"refresh": {
+						"type": "boolean",
+						"default": false
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["paper"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string"
+					},
+					"assets": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"path": {
+									"type": "string"
+								},
+								"outcome": {
+									"type": "string"
+								},
+								"message": {
+									"type": "string"
+								}
+							},
+							"required": ["id", "outcome"],
+							"additionalProperties": false
+						}
+					},
+					"partial": {
+						"type": "boolean"
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["paper", "assets"],
 				"additionalProperties": false
 			},
 			"annotations": {

@@ -77,8 +77,6 @@ pub enum NativeCommand {
     PaperImportBib,
     PaperNoteFetch,
     PaperDownload,
-    PaperExtract,
-    PaperAnalyze,
     PaperLink,
     PaperCopy,
     FileTrashPurge,
