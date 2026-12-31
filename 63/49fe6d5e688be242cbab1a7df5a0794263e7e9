@@ -1,0 +1,76 @@
+src-tauri/src/features/writing/image_commands.rs
+  s_7b6b3257ebbeb3::t_9a481779f7d799 29,31,48-49,53-57,108,110
+  s_7b6b3257ebbeb3::t_5beca5adddaa0c 50-52
+  s_7b6b3257ebbeb3::t_942d7481ef380e 1-28,30,32-47,58-107,109,111-135
+crates/agentero-core/src/features/writing/image.rs
+  s_7b6b3257ebbeb3::t_4b36ab5077d4cc 1-157
+crates/agentero-core/src/features/writing/mod.rs
+  s_7b6b3257ebbeb3::t_ea0a0ebed18bd7 5
+src-tauri/src/app/handlers.rs
+  s_7b6b3257ebbeb3::t_23a972c22754eb 143-145
+src-tauri/src/features/jobs/types.rs
+  s_7b6b3257ebbeb3::t_d6dca35332412e 132
+src-tauri/src/features/writing/mod.rs
+  s_7b6b3257ebbeb3::t_c83fa23db7155f 8
+src/generated/bindings.ts
+  s_7b6b3257ebbeb3::t_3dd59ec661f528 392-395,4923,10726-10737
+src/lib/jobs/job-meta.ts
+  s_7b6b3257ebbeb3::t_f36b16e9c9f0d8 104-107
+src/lib/jobs/tasks.ts
+  s_7b6b3257ebbeb3::t_6fe0cc7d05befe 263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "6349fe6d5e688be242cbab1a7df5a0794263e7e9",
+  "prompts": {},
+  "sessions": {
+    "s_7b6b3257ebbeb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc98-c908-7561-80b7-3c7b3506a259",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0e06b15c4fd11c": 5,
+    "t_107a5e83685d61": 5,
+    "t_19ca0d11884b19": 5,
+    "t_1d59717e04a840": 5,
+    "t_23f545344b7963": 5,
+    "t_24e50069d0c086": 5,
+    "t_26e05fbd80a25a": 5,
+    "t_2d40355b2e322e": 5,
+    "t_30f20f2469cf71": 5,
+    "t_34354a6d1defb1": 5,
+    "t_3613be5a0e7acd": 5,
+    "t_377f931b065d5e": 5,
+    "t_46fcc115d7c192": 5,
+    "t_48856ff3dd99b1": 5,
+    "t_4e0a546e31e680": 5,
+    "t_57172d5d2fa405": 5,
+    "t_5beca5adddaa0c": 5,
+    "t_5cc2b1477d09fe": 5,
+    "t_5d5b50c228dced": 5,
+    "t_78f685a67fcb8d": 5,
+    "t_8b07459b1f947a": 5,
+    "t_943a48117f6afd": 5,
+    "t_9a481779f7d799": 5,
+    "t_ac538c5964f713": 5,
+    "t_ae8a0cc006f0c6": 5,
+    "t_b28df0f8c37ba3": 5,
+    "t_b4b8afef1851fd": 5,
+    "t_c2d01ba37b5283": 5,
+    "t_c47a84214e6042": 5,
+    "t_c72d9d823e2db8": 5,
+    "t_d49e1138e46d91": 5,
+    "t_da4be6a80f7bde": 5,
+    "t_e16cba408033ea": 5,
+    "t_e9cdab305e058f": 5,
+    "t_f0c54cd3dd7144": 5,
+    "t_f303e0cb980729": 5,
+    "t_fa6909e1cc7982": 5
+  }
+}
