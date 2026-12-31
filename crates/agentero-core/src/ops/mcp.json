@@ -881,6 +881,50 @@
 						},
 						"required": ["folder"],
 						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
 					}
 				},
 				"required": [
@@ -1102,6 +1146,50 @@
 							}
 						},
 						"required": ["folder"],
+						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
 						"additionalProperties": false
 					},
 					"preview": {
@@ -1973,6 +2061,50 @@
 						},
 						"required": ["folder"],
 						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
 					}
 				},
 				"required": [
@@ -2109,6 +2241,50 @@
 							}
 						},
 						"required": ["folder"],
+						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
 						"additionalProperties": false
 					}
 				},
@@ -2280,6 +2456,50 @@
 							}
 						},
 						"required": ["folder"],
+						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
 						"additionalProperties": false
 					}
 				},

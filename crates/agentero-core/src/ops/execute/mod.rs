@@ -190,6 +190,18 @@ pub trait OperationHost: Send + Sync + 'static {
         }
     }
     async fn after_delete(&self, _vault: &Path, _rels: &[String]) {}
+    /// Analyze a paper's layout (`source/layout.json` + `source/layout-index.json`).
+    ///
+    /// Headless hosts execute remote providers directly and return
+    /// `layout_provider_local` when `settings.json` selects `local` ONNX; the
+    /// desktop host overrides this to enqueue and wait on `JobCenter`.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    async fn analyze_layout(
+        &self,
+        args: crate::features::pdf::layout_analyze::AnalyzeLayoutArgs,
+    ) -> Result<crate::features::pdf::layout_analyze::AnalyzeLayoutOutcome> {
+        crate::features::pdf::layout_analyze::analyze_paper_layout(args).await
+    }
 }
 
 struct LocalHost {
@@ -380,8 +392,19 @@ async fn dispatch(
         None
     };
     let result = match op.id {
-        PaperImport | PaperSearch => {
-            catalog::network(host.as_ref(), &vault, name, &args).await?
+        PaperImport | PaperSearch => catalog::network(host.as_ref(), &vault, name, &args).await?,
+        PaperAnalyze => {
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                catalog::analyze(host.as_ref(), &vault, &args).await?
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            {
+                return Err(AppError::domain(
+                    "host_unavailable",
+                    "PDF analysis requires a desktop host",
+                ));
+            }
         }
         PaperExport => catalog::export(host.as_ref(), &vault, &args).await?,
         AnnotationList | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
@@ -463,7 +486,7 @@ impl OperationEffects {
             | PaperPropertyCreate | PaperPropertySet => {
                 catalog::execute(vault, name, &args, &mut self.changed_fields)
             }
-            PaperImport | PaperSearch | PaperExport | AnnotationList
+            PaperImport | PaperSearch | PaperAnalyze | PaperExport | AnnotationList
             | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
                 unreachable!("asynchronous operation handled above")
             }

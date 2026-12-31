@@ -4,6 +4,7 @@
 
 pub mod add_paper;
 pub mod copy_paper;
+pub mod layout_status;
 pub mod move_paper;
 pub mod papers;
 pub mod properties;
@@ -16,6 +17,9 @@ mod transfer;
 pub use crate::features::paper::capabilities::{
     find_local_pdf, has_local_pdf, has_local_tex, has_paper_md, probe_paper_caps, CapsCache,
     PaperCaps,
+};
+pub use layout_status::{
+    clear_layout_status, get_layout_status, set_layout_status, StoredLayoutStatus,
 };
 pub use reading_progress::{
     get_reading_progress, list_reading_progress, record_reading_progress, ReadingProgress,

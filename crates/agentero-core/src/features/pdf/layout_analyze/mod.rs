@@ -157,6 +157,10 @@ pub async fn analyze_paper_layout(
                         .as_ref()
                         .map(|completeness| sorted_pages(&completeness.processed_pages))
                         .unwrap_or_else(|| sorted_pages(&pages_from_region_list(&cached.regions)));
+                    let _ = crate::features::paper::catalog::layout_status::clear_layout_status(
+                        &args.vault,
+                        paper_label,
+                    );
                     return Ok(AnalyzeLayoutOutcome {
                         provider: provider_for_mode(&cached.source.mode).to_string(),
                         sidecar_mode: cached.source.mode.clone(),
@@ -265,16 +269,48 @@ pub async fn analyze_paper_layout(
             page_count: Some(page_count),
         },
     };
-    let result = engine.analyze_pdf(context).await?;
+    let provider_id = provider_settings.provider.clone();
+    let model_id = provider_settings.model.clone();
+    let _ = crate::features::paper::catalog::layout_status::set_layout_status(
+        &args.vault,
+        paper_label,
+        "running",
+        Some(&provider_id),
+        model_id.as_deref(),
+        None,
+    );
+    let result = match engine.analyze_pdf(context).await {
+        Ok(res) => res,
+        Err(err) => {
+            let _ = crate::features::paper::catalog::layout_status::set_layout_status(
+                &args.vault,
+                paper_label,
+                "failed",
+                Some(&provider_id),
+                model_id.as_deref(),
+                Some(&err.to_string()),
+            );
+            return Err(err);
+        }
+    };
     if result.pages.len() as u32 != page_count {
-        return Err(AppError::domain(
+        let err = AppError::domain(
             "layout_provider_pages",
             format!(
                 "layout provider returned {}/{} pages",
                 result.pages.len(),
                 page_count
             ),
-        ));
+        );
+        let _ = crate::features::paper::catalog::layout_status::set_layout_status(
+            &args.vault,
+            paper_label,
+            "failed",
+            Some(&provider_id),
+            model_id.as_deref(),
+            Some(&err.to_string()),
+        );
+        return Err(err);
     }
 
     // Page sizes in PDF points for the provider→region coordinate conversion.
@@ -312,9 +348,14 @@ pub async fn analyze_paper_layout(
         &paper_dir,
         &regions,
         &provider_settings.sidecar_mode,
+        model_id.as_deref(),
         &generated_at,
         &completeness,
     )?;
+    let _ = crate::features::paper::catalog::layout_status::clear_layout_status(
+        &args.vault,
+        paper_label,
+    );
     // The CLI contract is both artifacts; an index failure must surface.
     let index_count = crate::features::pdf::layout_sidebar::write_layout_index(
         &paper_dir,
