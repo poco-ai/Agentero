@@ -180,6 +180,7 @@ import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
 import {
+	buildLayoutRegionMarkdownMap,
 	getPdfAiRuntime,
 	layoutAnalysisStore,
 	layoutDocumentKey,
@@ -1425,6 +1426,9 @@ function PdfViewerInner({
 		layoutRawRegions,
 		layoutDocRegions,
 		selectableRegionsByPage,
+		figureCopyRegionsByPage,
+		layoutIndex,
+		handleEnsureLayoutImages,
 		rawRegionsByPage,
 		startLayoutAnalysisRef,
 		layoutTaskRef,
@@ -1926,6 +1930,30 @@ function PdfViewerInner({
 			),
 		[layoutRawRegions, layoutDocRegions],
 	);
+	const layoutMarkdownByRegionId = useMemo(
+		() =>
+			buildLayoutRegionMarkdownMap({
+				paperRelPath: layoutPaperRelPath,
+				regions: layoutDocRegions ?? [],
+				layoutIndex,
+				fallbackAlt: (item, sectionIndex) => {
+					if (item.kind === "table") {
+						return t("figures.tableItem", { n: sectionIndex });
+					}
+					if (item.kind === "algorithm") {
+						return t("figures.algorithmItem", { n: sectionIndex });
+					}
+					if (item.kind === "formula") {
+						return t("figures.formulaItem", { n: sectionIndex });
+					}
+					if (item.kind === "chart") {
+						return t("figures.chartItem", { n: sectionIndex });
+					}
+					return t("figures.figureItem", { n: sectionIndex });
+				},
+			}),
+		[layoutPaperRelPath, layoutDocRegions, layoutIndex, t],
+	);
 	const pageLayout = useMemo<PdfPageLayoutSlice>(
 		() => ({
 			selectionInsertionRegions,
@@ -1933,6 +1961,9 @@ function PdfViewerInner({
 			selectionStartCharIndex,
 			selectionTextExclusionsByPage,
 			selectableRegionsByPage,
+			figureCopyRegionsByPage,
+			layoutMarkdownByRegionId,
+			onEnsureLayoutImages: handleEnsureLayoutImages,
 			rawRegionsByPage,
 			layoutOverlayVisible,
 			layoutTranslateItemsByPage: showTranslatedPages
@@ -1947,6 +1978,9 @@ function PdfViewerInner({
 		}),
 		[
 			selectableRegionsByPage,
+			figureCopyRegionsByPage,
+			layoutMarkdownByRegionId,
+			handleEnsureLayoutImages,
 			rawRegionsByPage,
 			selectionTextExclusionsByPage,
 			selectionInsertionRegions,
@@ -2554,6 +2588,8 @@ function PdfViewerInner({
 						onAnalyze={handleAnalyzeLayout}
 						onJump={handleFiguresJump}
 						onRenderThumb={handleRenderLayoutThumb}
+						markdownByRegionId={layoutMarkdownByRegionId}
+						onEnsureImages={handleEnsureLayoutImages}
 					/>
 				)}
 		</div>

@@ -113,6 +113,9 @@ export {
 export {
 	buildLayoutIndexItems,
 	buildLayoutIndexSidecar,
+	buildLayoutRegionMarkdownMap,
+	formatLayoutRegionMarkdownImage,
+	isValidRegionImageRel,
 	LAYOUT_INDEX_SCHEMA_VERSION,
 	type LayoutIndexBbox,
 	type LayoutIndexItem,
@@ -120,6 +123,7 @@ export {
 	type LayoutIndexSection,
 	type LayoutIndexSidecar,
 	parseLayoutIndexSidecar,
+	regionImageRelPath,
 	slugFromTitle,
 } from "@/lib/pdf/layout/layout-index";
 export {

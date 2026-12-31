@@ -328,6 +328,8 @@
 		"kindText": "正文",
 		"overlayLabel": "{{kind}} {{pct}}%",
 		"page": "第 {{page}} 页",
+		"copyMarkdown": "复制为 Markdown 图片",
+		"markdownCopied": "已复制 Markdown 图片",
 		"thumbPending": "加载中…",
 		"toggleOverlay": "切换 PDF 上置信度 ≥30% 的原始检测框（调试）",
 		"showOverlay": "在 PDF 上显示置信度 ≥30% 的原始检测框（调试）",

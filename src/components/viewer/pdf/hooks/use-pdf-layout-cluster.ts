@@ -15,14 +15,31 @@ import type { PdfEngine } from "@embedpdf/models";
 import type { useDocumentManagerCapability } from "@embedpdf/plugin-document-manager/react";
 import type { useLayoutAnalysisCapability } from "@embedpdf/plugin-layout-analysis/react";
 import type { useScroll } from "@embedpdf/plugin-scroll/react";
-import { type RefObject, useCallback } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { EMPTY_LAYOUT_REGIONS_BY_PAGE } from "@/components/viewer/pdf/constants";
 import type { PdfLayoutRegions } from "@/components/viewer/pdf/hooks/use-pdf-layout-regions";
 import { usePdfLayoutRegions } from "@/components/viewer/pdf/hooks/use-pdf-layout-regions";
 import { usePdfLayoutRun } from "@/components/viewer/pdf/hooks/use-pdf-layout-run";
 import { usePdfLayoutTranslate } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
+import { commands } from "@/generated/bindings";
 import type { PromptImage } from "@/lib/agent/api";
-import { type PdfLayoutRegion, setFocusedLayoutRegion } from "@/lib/pdf/layout";
+import {
+	hoverableLayoutRegionsByPage,
+	type LayoutIndexSidecar,
+	type PdfLayoutRegion,
+	readLayoutIndex,
+	setFocusedLayoutRegion,
+} from "@/lib/pdf/layout";
+import { callCommand } from "@/lib/platform/ipc";
+import { isTauri } from "@/lib/platform/tauri";
 
 type LayoutCapability = ReturnType<
 	typeof useLayoutAnalysisCapability
@@ -78,6 +95,12 @@ export type PdfLayoutCluster = PdfLayoutRegions &
 		handleRenderLayoutThumb: (
 			region: PdfLayoutRegion,
 		) => Promise<PromptImage | null>;
+		/** Loaded `source/layout-index.json` sidecar (null when unavailable). */
+		layoutIndex: LayoutIndexSidecar | null;
+		/** Sidebar visual regions (figures, tables, algorithms, numbered formulas) by page. */
+		figureCopyRegionsByPage: ReadonlyMap<number, PdfLayoutRegion[]>;
+		/** Best-effort backfill of derived layout PNG crops on disk. */
+		handleEnsureLayoutImages: () => void;
 	};
 
 export function usePdfLayoutCluster({
@@ -109,6 +132,56 @@ export function usePdfLayoutCluster({
 		selectableRegionsByPage,
 		rawRegionsByPage,
 	} = usePdfLayoutRegions(docId);
+
+	const figureCopyRegionsByPage = useMemo(
+		() =>
+			layoutDocRegions && !plainViewer && !isRemotePaper
+				? hoverableLayoutRegionsByPage(layoutDocRegions)
+				: EMPTY_LAYOUT_REGIONS_BY_PAGE,
+		[layoutDocRegions, plainViewer, isRemotePaper],
+	);
+
+	const [layoutIndex, setLayoutIndex] = useState<LayoutIndexSidecar | null>(
+		null,
+	);
+	const ensuringImagesRef = useRef(false);
+
+	useEffect(() => {
+		if (!paperAbsPath || plainViewer || isRemotePaper || !layoutDocRegions) {
+			setLayoutIndex(null);
+			return;
+		}
+		let cancelled = false;
+		void readLayoutIndex(paperAbsPath).then((next) => {
+			if (!cancelled) setLayoutIndex(next);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [paperAbsPath, plainViewer, isRemotePaper, layoutDocRegions]);
+
+	const handleEnsureLayoutImages = useCallback(() => {
+		if (
+			!isTauri() ||
+			!paperAbsPath ||
+			plainViewer ||
+			isRemotePaper ||
+			paperAbsPath.startsWith("remote:") ||
+			ensuringImagesRef.current
+		) {
+			return;
+		}
+		ensuringImagesRef.current = true;
+		void callCommand(() => commands.layoutEnsureImages(paperAbsPath, null))
+			.then(() => readLayoutIndex(paperAbsPath))
+			.then((next) => {
+				if (next) setLayoutIndex(next);
+			})
+			.catch(() => {})
+			.finally(() => {
+				ensuringImagesRef.current = false;
+			});
+	}, [paperAbsPath, plainViewer, isRemotePaper]);
 
 	const { startLayoutAnalysisRef, layoutTaskRef } = usePdfLayoutRun({
 		docId,
@@ -250,6 +323,9 @@ export function usePdfLayoutCluster({
 		handleAnalyzeLayout,
 		handleJumpToLayoutRegion,
 		handleRenderLayoutThumb,
+		layoutIndex,
+		figureCopyRegionsByPage,
+		handleEnsureLayoutImages,
 		layoutTranslateItemsByPage,
 		layoutTranslatePageStateByPage,
 		layoutTranslateRunning,

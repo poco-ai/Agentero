@@ -919,17 +919,53 @@
  * block" never look the same.
  */
 .pdf-layout-element-frame,
-.pdf-layout-element-chip {
+.pdf-layout-element-chip,
+.pdf-layout-element-copy-anchor > button,
+.pdf-figure-copy-frame,
+.pdf-figure-copy-anchor > button {
 	opacity: 0;
 	transition: opacity 80ms var(--motion-ease-out);
 }
 [data-layout-element].is-hot > .pdf-layout-element-frame,
 [data-layout-element].is-hot > .pdf-layout-element-chip,
+[data-layout-element].is-hot > .pdf-layout-element-copy-anchor > button,
 [data-layout-element].is-pinned > .pdf-layout-element-chip,
+[data-layout-element].is-pinned > .pdf-layout-element-copy-anchor > button,
 [data-layout-element]:focus-within > .pdf-layout-element-frame,
-[data-layout-element]:focus-within > .pdf-layout-element-chip {
+[data-layout-element]:focus-within > .pdf-layout-element-chip,
+[data-layout-element]:focus-within > .pdf-layout-element-copy-anchor > button,
+[data-layout-figure-copy].is-hot > .pdf-figure-copy-frame,
+[data-layout-figure-copy].is-hot > .pdf-figure-copy-anchor > button,
+[data-layout-figure-copy]:focus-within > .pdf-figure-copy-frame,
+[data-layout-figure-copy]:focus-within > .pdf-figure-copy-anchor > button {
 	opacity: 1;
 	transition: none;
+}
+.pdf-figure-copy-frame {
+	position: absolute;
+	z-index: 7;
+	box-sizing: border-box;
+	border-radius: 2px;
+	border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+	pointer-events: none;
+}
+.pdf-layout-element-copy-anchor,
+.pdf-figure-copy-anchor {
+	position: absolute;
+	z-index: 8;
+	pointer-events: none;
+}
+.pdf-layout-element-copy-anchor > button,
+.pdf-figure-copy-anchor > button {
+	position: absolute;
+	pointer-events: none;
+}
+[data-layout-element].is-hot > .pdf-layout-element-copy-anchor > button,
+[data-layout-element].is-pinned > .pdf-layout-element-copy-anchor > button,
+[data-layout-element]:focus-within > .pdf-layout-element-copy-anchor > button,
+[data-layout-figure-copy].is-hot > .pdf-figure-copy-anchor > button,
+[data-layout-figure-copy]:focus-within > .pdf-figure-copy-anchor > button {
+	pointer-events: auto;
 }
 .pdf-layout-element-frame {
 	position: absolute;
@@ -1066,7 +1102,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.pdf-layout-element-frame,
-	.pdf-layout-element-chip {
+	.pdf-layout-element-chip,
+	.pdf-layout-element-copy-anchor > button,
+	.pdf-figure-copy-frame,
+	.pdf-figure-copy-anchor > button {
 		transition: none;
 	}
 }
