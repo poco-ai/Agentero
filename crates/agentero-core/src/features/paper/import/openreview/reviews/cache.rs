@@ -11,6 +11,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
+mod legacy;
+
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 const CACHE_FILE: &str = "openreview/reviews.json";
 
@@ -103,10 +105,18 @@ impl PaperCache {
 static INVALID: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
 
 fn marker(path: &Path) -> PathBuf {
+    let dir = crate::paths::agentero_data_dir().join("openreview/invalid-v1");
+    if let Some(file) = path.file_name().filter(|file| *file != "reviews.json") {
+        // The v1 cache used unique filenames as the invalidation key.
+        return dir.join(file).with_extension("invalid");
+    }
     let key = hex::encode(Sha256::digest(path.as_os_str().as_encoded_bytes()));
-    crate::paths::agentero_data_dir()
-        .join("openreview/invalid-v1")
-        .join(format!("paper-{key}.invalid"))
+    dir.join(format!("paper-{key}.invalid"))
+}
+
+fn blocked(path: &Path) -> bool {
+    INVALID.lock().map_or(true, |set| set.contains(path))
+        || marker(path).try_exists().unwrap_or(true)
 }
 
 fn clear_invalid(path: &Path) {
@@ -147,7 +157,7 @@ fn snapshot(path: &Path) -> Option<OpenReviewForum> {
 }
 
 fn read(path: &Path, id: &str) -> Option<OpenReviewForum> {
-    if INVALID.lock().ok()?.contains(path) || marker(path).try_exists().ok()? {
+    if blocked(path) {
         return None;
     }
     let forum = snapshot(path)?;
@@ -165,6 +175,11 @@ fn read(path: &Path, id: &str) -> Option<OpenReviewForum> {
     {
         return None;
     }
+    let (age, ttl) = age_and_ttl(&forum)?;
+    (Duration::zero()..ttl).contains(&age).then_some(forum)
+}
+
+fn age_and_ttl(forum: &OpenReviewForum) -> Option<(Duration, Duration)> {
     let fetched = DateTime::parse_from_rfc3339(&forum.fetched_at).ok()?;
     let age = Utc::now().signed_duration_since(fetched);
     // New reviews can arrive while the reader waits for a conference release.
@@ -173,7 +188,7 @@ fn read(path: &Path, id: &str) -> Option<OpenReviewForum> {
     } else {
         Duration::hours(24)
     };
-    (Duration::zero()..ttl).contains(&age).then_some(forum)
+    Some((age, ttl))
 }
 
 fn save(path: &Path, forum: &OpenReviewForum) -> Option<String> {
@@ -210,13 +225,14 @@ pub(super) async fn load(
     if reuse {
         let local = cache.clone();
         let hit = tokio::task::spawn_blocking(move || {
-            local.with_file(false, |path| {
+            let hit = local.with_file(false, |path| {
                 Some(OpenReviewResult {
                     forum: read(path, &local.id)?,
                     cached: true,
                     cache_path: Some(path.to_str()?.to_owned()),
                 })
-            })
+            });
+            hit.or_else(|| legacy::migrate(&local))
         })
         .await;
         if let Ok(Some(hit)) = hit {
@@ -233,6 +249,7 @@ pub(super) async fn load(
                     | "openreview_verification_required"
             ) {
                 let _ = tokio::task::spawn_blocking(move || {
+                    legacy::retire(&cache.id);
                     cache.with_file(false, |path| {
                         if snapshot(path)?.url
                             == format!("https://openreview.net/forum?id={}", cache.id)
@@ -247,10 +264,16 @@ pub(super) async fn load(
             return Err(error);
         }
     };
-    tokio::task::spawn_blocking(move || OpenReviewResult {
-        cache_path: cache.with_file(true, |path| save(path, &forum)),
-        forum,
-        cached: false,
+    tokio::task::spawn_blocking(move || {
+        let cache_path = cache.with_file(true, |path| save(path, &forum));
+        if cache_path.is_some() {
+            legacy::retire(&cache.id);
+        }
+        OpenReviewResult {
+            cache_path,
+            forum,
+            cached: false,
+        }
     })
     .await
     .map_err(|_| super::unavailable())
