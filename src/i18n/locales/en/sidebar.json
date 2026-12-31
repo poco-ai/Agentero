@@ -809,6 +809,7 @@
 		"huggingface": "Hugging Face",
 
 		"openInBrowser": "View {{label}} in your browser",
+		"openInSidebar": "View {{label}} in the right sidebar",
 		"openreview": "OpenReview",
 		"arxivId": "arXiv ID",
 		"copyHint": "Click to copy {{label}}",

@@ -770,6 +770,7 @@
 		"huggingface": "Hugging Face",
 
 		"openInBrowser": "在浏览器中打开 {{label}}",
+		"openInSidebar": "在右侧栏打开 {{label}}",
 		"openreview": "OpenReview",
 		"arxivId": "arXiv 编号",
 		"copyHint": "单击复制 {{label}}",

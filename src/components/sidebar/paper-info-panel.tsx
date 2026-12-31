@@ -6,6 +6,7 @@ import {
 	FileCode2,
 	FileText,
 	Library,
+	PanelRightOpen,
 	Pencil,
 	Quote,
 	Tag,
@@ -36,6 +37,7 @@ import {
 } from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { MathText } from "@/components/shared/math-text";
+import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -57,7 +59,10 @@ import {
 	setPaperInfoLayout,
 } from "@/lib/layout";
 import type { PaperMetadata } from "@/lib/paper";
-import { paperLinkTargets } from "@/lib/paper/external-links";
+import {
+	openReviewSourceHref,
+	paperLinkTargets,
+} from "@/lib/paper/external-links";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import { publicationDateText } from "@/lib/paper/publication-date";
 import { paperHasTag, resolveTagForPaper } from "@/lib/paper/tag-catalog";
@@ -74,6 +79,8 @@ import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
+
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 
 type PaperInfoPanelProps = {
 	meta: PaperMetadata | null;
@@ -140,12 +147,19 @@ function LinkChip({
 	href,
 	label,
 	icon,
+	onOpenInSidebar,
 }: {
 	href: string;
 	label: string;
 	icon: ReactNode;
+	onOpenInSidebar?: React.MouseEventHandler<HTMLAnchorElement>;
 }) {
 	const { t } = useTranslation("sidebar");
+	const Destination = onOpenInSidebar ? PanelRightOpen : ExternalLink;
+	const hint = t(
+		onOpenInSidebar ? "paperInfo.openInSidebar" : "paperInfo.openInBrowser",
+		{ label },
+	);
 	return (
 		<Button
 			asChild
@@ -155,14 +169,15 @@ function LinkChip({
 		>
 			<a
 				href={href}
+				onClick={onOpenInSidebar}
 				target="_blank"
 				rel="noreferrer"
 				aria-label={label}
-				title={t("paperInfo.openInBrowser", { label })}
+				title={hint}
 			>
 				{icon}
 				<span className="truncate">{label}</span>
-				<ExternalLink
+				<Destination
 					className="size-3 text-muted-foreground @max-[7rem]/paper-link:hidden"
 					aria-hidden
 				/>
@@ -543,6 +558,7 @@ export function PaperInfoPanel({
 	const huggingFaceUrl = targets.huggingFaceUrl;
 	const codeRepoUrl = targets.codeRepoUrl;
 	const openreviewUrl = targets.openreviewUrl;
+	const forumUrl = openReviewSourceHref(openreviewUrl);
 	const showPdf =
 		(!targets.arxivUrl && !targets.doiUrl) ||
 		(openreviewUrl && targets.pdfUrl !== targets.arxivUrl);
@@ -811,6 +827,11 @@ export function PaperInfoPanel({
 								{openreviewUrl ? (
 									<LinkChip
 										href={openreviewUrl}
+										onOpenInSidebar={
+											forumUrl && supportsSidebarBrowser()
+												? openReviewInSidebar
+												: undefined
+										}
 										label={t("paperInfo.openreview")}
 										icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
 									/>
