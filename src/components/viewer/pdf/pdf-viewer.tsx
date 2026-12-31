@@ -2201,6 +2201,7 @@ function PdfViewerInner({
 				!renderReadingControls &&
 				syncTexScope !== "writing" && (
 					<PdfLeftToolbar
+						reviewPath={pdfPath}
 						canEditBookmarks={bookmarkEditor.canEdit}
 						outline={outline}
 						activePanel={activePanel}

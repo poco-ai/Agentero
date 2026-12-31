@@ -30,6 +30,7 @@ import {
 import { useSessionComposerState } from "@/hooks/use-session-composer-state";
 import {
 	cancelAgentRun,
+	createPaperReviewSlashCommand,
 	createSwarmSlashCommand,
 	ensureCatalogAgent,
 	mergeBuiltInSlashCommands,
@@ -825,6 +826,7 @@ export function useAgentPanel({
 				description: t("swarm.slashDescription"),
 				inputHint: t("swarm.slashHint"),
 			}),
+			createPaperReviewSlashCommand(t("paperReview.command")),
 		]);
 	}, [acpCommandsByAgent, selectedAgentId, t]);
 

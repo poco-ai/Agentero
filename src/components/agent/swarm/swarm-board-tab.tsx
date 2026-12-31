@@ -1,12 +1,3 @@
-/**
- * Board tab of the right-side Swarm panel (modeled after Antigravity's
- * Swarm Board):
- * - Top Search input + participant filter icon dropdown
- * - Hairline-separated chronological feed with avatar, `@from → @to`,
- *   `#id · elapsed`, and overflow-safe Markdown body with Show more/less
- * - Compact bottom quick-reply input when the swarm is active
- */
-
 import {
 	ArrowRight,
 	ArrowUp,
@@ -17,16 +8,17 @@ import {
 	Search,
 	X,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageResponse } from "@/components/agent/message";
 import {
 	formatRelativePostTime,
 	SWARM_MARKDOWN_SAFE_CLASS,
-	SwarmMemberAvatar,
 	SwarmMemberStatusDot,
 	SwarmSemanticTagBadge,
 } from "@/components/agent/swarm/swarm-primitives";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -34,6 +26,29 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+	InputGroupTextarea,
+} from "@/components/ui/input-group";
+import { Marker, MarkerContent } from "@/components/ui/marker";
+import {
+	Message,
+	MessageContent,
+	MessageFooter,
+	MessageHeader,
+} from "@/components/ui/message";
+import {
+	MessageScroller,
+	MessageScrollerButton,
+	MessageScrollerContent,
+	MessageScrollerItem,
+	MessageScrollerProvider,
+	MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import { isPaperReview, reviewPostText } from "@/lib/agent/paper-review";
 import {
 	isTerminalSwarmStatus,
 	parsePostSemanticTag,
@@ -96,113 +111,82 @@ const BoardPostRow = memo(function BoardPostRow({
 
 	const collapsed = isLong && !expanded;
 
+	const me = post.from === "user";
 	return (
-		<article
+		<MessageScrollerItem
+			messageId={String(post.id)}
 			data-swarm-board-post={post.id}
-			className="flex min-w-0 items-start gap-2.5 px-3.5 py-3"
 		>
-			{sender ? (
-				<button
-					type="button"
-					onClick={() => onSelectMember(sender.name)}
-					className="apple-press mt-0.5 shrink-0 rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-ring"
-					aria-label={`@${sender.name}`}
-				>
-					<SwarmMemberAvatar member={sender} size="sm" />
-				</button>
-			) : (
-				<span className="mt-0.5 shrink-0">
-					<SwarmMemberAvatar fallbackAuthor={post.from} size="sm" />
-				</span>
-			)}
-
-			<div className="min-w-0 flex-1">
-				{/* Header row: @from → @to   #id · 0:17 */}
-				<div className="flex min-w-0 items-baseline justify-between gap-2">
-					<div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-xs">
+			<Message align={me ? "end" : "start"}>
+				<MessageContent className="gap-1">
+					<MessageHeader className="flex-wrap gap-1 px-0">
 						{sender ? (
-							<button
-								type="button"
+							<Button
+								variant="link"
+								size="xs"
+								className="h-auto min-w-0 truncate px-0 font-medium text-foreground"
 								onClick={() => onSelectMember(sender.name)}
-								className="min-w-0 truncate font-semibold text-foreground hover:underline outline-none focus-visible:underline"
 							>
 								@{sender.name}
-							</button>
+							</Button>
 						) : (
-							<span className="min-w-0 truncate font-semibold text-foreground">
-								@{post.from}
-							</span>
+							<span>@{post.from}</span>
 						)}
-
-						{post.to.length > 0 ? (
-							<span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 text-muted-foreground">
-								<ArrowRight
-									className="size-2.5 shrink-0 opacity-65"
-									aria-hidden
-								/>
-								{post.to.map((recipient) => {
-									const targetMember = memberByName.get(recipient);
-									if (targetMember) {
-										return (
-											<button
-												key={recipient}
-												type="button"
-												onClick={() => onSelectMember(targetMember.name)}
-												className="truncate hover:text-foreground outline-none focus-visible:underline"
-											>
-												@{recipient}
-											</button>
-										);
-									}
-									return (
-										<span key={recipient} className="truncate">
-											@{recipient}
-										</span>
-									);
-								})}
-							</span>
-						) : null}
-
-						{parsed.tag ? <SwarmSemanticTagBadge tag={parsed.tag} /> : null}
-					</div>
-
-					<span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground/70">
-						#{post.id}
-						{relTime ? ` · ${relTime}` : ""}
-					</span>
-				</div>
-
-				{/* Markdown body (overflow-safe, collapsible if long) */}
-				<div className="relative mt-1 min-w-0">
-					<div
-						className={cn("min-w-0", collapsed && "max-h-36 overflow-hidden")}
-					>
-						<MessageResponse
-							className={SWARM_MARKDOWN_SAFE_CLASS}
-							onOpenSource={onOpenSource}
+						{post.to.length > 0 && <ArrowRight className="size-3" />}
+						{post.to.map((recipient) =>
+							memberByName.has(recipient) ? (
+								<Button
+									key={recipient}
+									variant="link"
+									size="xs"
+									className="h-auto min-w-0 truncate px-0 text-muted-foreground"
+									onClick={() => onSelectMember(recipient)}
+								>
+									@{recipient}
+								</Button>
+							) : (
+								<span key={recipient}>@{recipient}</span>
+							),
+						)}
+						{parsed.tag && <SwarmSemanticTagBadge tag={parsed.tag} />}
+						<span className="ml-auto text-[11px] tabular-nums">
+							#{post.id}
+							{relTime && ` · ${relTime}`}
+						</span>
+					</MessageHeader>
+					<Bubble variant={me ? "user" : "ghost"} className="max-w-full">
+						<BubbleContent
+							className={cn(
+								"min-w-0 select-text",
+								collapsed && "max-h-36 overflow-hidden",
+							)}
 						>
-							{displayBody}
-						</MessageResponse>
-					</div>
-					{collapsed ? (
-						<div
-							aria-hidden
-							className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-sidebar via-sidebar/80 to-transparent"
-						/>
-					) : null}
-				</div>
-
-				{isLong ? (
-					<button
-						type="button"
-						onClick={() => onToggleExpand(post.id)}
-						className="mt-1 text-caption font-medium text-muted-foreground hover:text-foreground hover:underline outline-none focus-visible:underline"
-					>
-						{expanded ? t("swarm.board.showLess") : t("swarm.board.showMore")}
-					</button>
-				) : null}
-			</div>
-		</article>
+							<MessageResponse
+								className={SWARM_MARKDOWN_SAFE_CLASS}
+								onOpenSource={onOpenSource}
+							>
+								{displayBody}
+							</MessageResponse>
+						</BubbleContent>
+					</Bubble>
+					{isLong && (
+						<MessageFooter>
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								aria-expanded={expanded}
+								onClick={() => onToggleExpand(post.id)}
+							>
+								{expanded
+									? t("swarm.board.showLess")
+									: t("swarm.board.showMore")}
+							</Button>
+						</MessageFooter>
+					)}
+				</MessageContent>
+			</Message>
+		</MessageScrollerItem>
 	);
 });
 
@@ -215,11 +199,9 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 	className,
 }: SwarmBoardTabProps) {
 	const { t } = useTranslation("agent");
-	const scrollerRef = useRef<HTMLDivElement>(null);
 	const [query, setQuery] = useState("");
 	const [memberFilter, setMemberFilter] = useState<string>("all");
 	const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>({});
-	const [pinnedBottom, setPinnedBottom] = useState(true);
 	const [draft, setDraft] = useState("");
 
 	const terminal = isTerminalSwarmStatus(swarm.status);
@@ -258,11 +240,11 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 
 	const selectableTargets = useMemo(() => {
 		const coordinator = swarm.members.find((m) => m.isCoordinator);
-		const activeWorkers = swarm.members.filter(
-			(m) => !m.isCoordinator && m.status !== "stopped",
-		);
+		const activeWorkers = isPaperReview(swarm)
+			? []
+			: swarm.members.filter((m) => !m.isCoordinator && m.status !== "stopped");
 		return coordinator ? [coordinator, ...activeWorkers] : activeWorkers;
-	}, [swarm.members]);
+	}, [swarm]);
 
 	const defaultTarget =
 		selectableTargets[0]?.name ?? swarm.members[0]?.name ?? "coordinator";
@@ -283,41 +265,29 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 	}, [swarm.swarmId]);
 
 	const filteredPosts = useMemo(() => {
+		const review = isPaperReview(swarm);
 		const q = query.trim().toLowerCase();
-		return swarm.posts.filter((post) => {
-			if (
-				memberFilter !== "all" &&
-				post.from !== memberFilter &&
-				!post.to.includes(memberFilter)
-			) {
-				return false;
-			}
-			if (!q) return true;
-			return (
-				post.content.toLowerCase().includes(q) ||
-				post.from.toLowerCase().includes(q) ||
-				post.to.some((recipient) => recipient.toLowerCase().includes(q)) ||
-				`#${post.id}`.includes(q)
-			);
-		});
-	}, [memberFilter, query, swarm.posts]);
-
-	const lastFilteredPostId = filteredPosts[filteredPosts.length - 1]?.id ?? 0;
-
-	// Auto-follow newest posts while pinned to bottom and not actively searching.
-	useEffect(() => {
-		if (!pinnedBottom || query.trim() || lastFilteredPostId === 0) return;
-		const el = scrollerRef.current;
-		if (!el) return;
-		el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-	}, [lastFilteredPostId, pinnedBottom, query]);
-
-	const handleScroll = useCallback(() => {
-		const el = scrollerRef.current;
-		if (!el) return;
-		const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-		setPinnedBottom(distanceFromBottom < 48);
-	}, []);
+		return swarm.posts
+			.map((post) =>
+				review ? { ...post, content: reviewPostText(post) } : post,
+			)
+			.filter((post) => {
+				if (
+					memberFilter !== "all" &&
+					post.from !== memberFilter &&
+					!post.to.includes(memberFilter)
+				) {
+					return false;
+				}
+				if (!q) return true;
+				return (
+					post.content.toLowerCase().includes(q) ||
+					post.from.toLowerCase().includes(q) ||
+					post.to.some((recipient) => recipient.toLowerCase().includes(q)) ||
+					`#${post.id}`.includes(q)
+				);
+			});
+	}, [memberFilter, query, swarm]);
 
 	const handleToggleExpand = useCallback((postId: number) => {
 		setExpandedIds((prev) => ({ ...prev, [postId]: !prev[postId] }));
@@ -346,49 +316,40 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 				className,
 			)}
 		>
-			{/* Search + Filter bar */}
-			<div className="flex shrink-0 items-center gap-1.5 border-b border-foreground/[0.06] px-3.5 pt-2.5 pb-2 min-w-0">
-				<div className="relative flex min-w-0 flex-1 items-center">
-					<Search
-						className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground/70"
-						aria-hidden
-					/>
-					<input
-						type="text"
+			<div className="flex min-w-0 shrink-0 items-center gap-1 border-b p-2">
+				<InputGroup className="h-8">
+					<InputGroupInput
+						type="search"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
 						placeholder={t("swarm.board.searchPlaceholder")}
-						className="h-8 w-full min-w-0 rounded-lg border border-foreground/[0.08] bg-background/60 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors focus:border-foreground/25 focus:bg-background/90 dark:bg-card/55"
+						aria-label={t("swarm.board.searchPlaceholder")}
+						className="text-xs"
 					/>
-					{query ? (
-						<button
-							type="button"
-							aria-label={t("swarm.close")}
-							onClick={() => setQuery("")}
-							className="apple-press absolute right-1.5 flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground"
-						>
-							<X className="size-3" aria-hidden />
-						</button>
-					) : null}
-				</div>
-
+					<InputGroupAddon>
+						<Search />
+					</InputGroupAddon>
+					{query && (
+						<InputGroupAddon align="inline-end">
+							<InputGroupButton
+								size="icon-xs"
+								aria-label={t("swarm.close")}
+								onClick={() => setQuery("")}
+							>
+								<X />
+							</InputGroupButton>
+						</InputGroupAddon>
+					)}
+				</InputGroup>
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<button
-							type="button"
+						<Button
+							variant={memberFilter !== "all" ? "secondary" : "ghost"}
+							size="icon-sm"
 							aria-label={t("swarm.board.filterAll")}
-							className={cn(
-								"apple-press relative flex size-8 shrink-0 items-center justify-center rounded-lg border border-foreground/[0.08] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-								memberFilter !== "all"
-									? "border-foreground/20 bg-foreground/[0.08] text-foreground"
-									: "bg-background/50 text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:bg-card/45",
-							)}
 						>
-							<ListFilter className="size-3.5" aria-hidden />
-							{memberFilter !== "all" ? (
-								<span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground" />
-							) : null}
-						</button>
+							<ListFilter />
+						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
 						align="end"
@@ -427,80 +388,75 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 				</DropdownMenu>
 			</div>
 
-			{/* Chronological Hairline-Separated Feed */}
-			<div
-				ref={scrollerRef}
-				onScroll={handleScroll}
-				className="agentero-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
+			<MessageScrollerProvider
+				autoScroll={!query.trim()}
+				defaultScrollPosition="end"
 			>
-				{filteredPosts.length === 0 ? (
-					<div className="flex flex-col items-center justify-center px-6 py-12 text-center text-xs text-muted-foreground">
-						<span>{t("swarm.board.empty")}</span>
-					</div>
-				) : (
-					<div className="divide-y divide-foreground/[0.07]">
-						{filteredPosts.map((post) => (
-							<BoardPostRow
-								key={post.id}
-								post={post}
-								swarmStartIso={swarmStartIso}
-								memberByName={memberByName}
-								expanded={Boolean(expandedIds[post.id])}
-								onToggleExpand={handleToggleExpand}
-								onSelectMember={onSelectMember}
-								onOpenSource={onOpenSource}
-							/>
-						))}
-					</div>
-				)}
-			</div>
-
-			{/* Subtle Bottom Quick-Reply Input when Active */}
+				<MessageScroller className="min-w-0 flex-1">
+					<MessageScrollerViewport className="agentero-scroll overflow-x-hidden">
+						<MessageScrollerContent className="gap-4 p-3">
+							{!filteredPosts.length && (
+								<Marker className="justify-center py-8 text-xs">
+									<MarkerContent>{t("swarm.board.empty")}</MarkerContent>
+								</Marker>
+							)}
+							{filteredPosts.map((post) => (
+								<BoardPostRow
+									key={post.id}
+									post={post}
+									swarmStartIso={swarmStartIso}
+									memberByName={memberByName}
+									expanded={Boolean(expandedIds[post.id])}
+									onToggleExpand={handleToggleExpand}
+									onSelectMember={onSelectMember}
+									onOpenSource={onOpenSource}
+								/>
+							))}
+						</MessageScrollerContent>
+					</MessageScrollerViewport>
+					<MessageScrollerButton className="absolute right-3 bottom-3" />
+				</MessageScroller>
+			</MessageScrollerProvider>
 			{!terminal && onSend ? (
-				<div className="apple-glass-footer shrink-0 px-3 py-2 min-w-0">
-					<div className="flex min-w-0 items-end gap-1.5 rounded-xl border border-foreground/[0.09] bg-background/85 px-2 py-1.5 transition-colors focus-within:border-foreground/25 dark:bg-card/65">
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<button
-									type="button"
-									className="apple-press inline-flex h-6 max-w-28 shrink-0 items-center gap-0.5 rounded-md bg-foreground/[0.055] px-1.5 text-[11px] font-medium text-foreground/85 outline-none hover:bg-foreground/[0.09] focus-visible:ring-1 focus-visible:ring-ring"
+				<div className="shrink-0 p-2">
+					<InputGroup>
+						<InputGroupAddon>
+							<DropdownMenu>
+								<DropdownMenuTrigger asChild>
+									<InputGroupButton className="max-w-24 gap-1">
+										<span className="truncate">@{target}</span>
+										<ChevronDown />
+									</InputGroupButton>
+								</DropdownMenuTrigger>
+								<DropdownMenuContent
+									align="start"
+									side="top"
+									className="apple-glass-popover min-w-44 rounded-xl border-foreground/[0.08] p-1"
 								>
-									<span className="truncate">@{target}</span>
-									<ChevronDown
-										className="size-2.5 shrink-0 opacity-65"
-										aria-hidden
-									/>
-								</button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent
-								align="start"
-								side="top"
-								className="apple-glass-popover min-w-44 rounded-xl border-foreground/[0.08] p-1"
-							>
-								{selectableTargets.map((member) => (
-									<DropdownMenuItem
-										key={member.name}
-										onSelect={() => setTarget(member.name)}
-										className="flex items-center justify-between gap-2 rounded-lg text-xs"
-									>
-										<span className="flex min-w-0 items-center gap-1.5">
-											<SwarmMemberStatusDot status={member.status} />
-											<span className="truncate font-medium">
-												@{member.name}
+									{selectableTargets.map((member) => (
+										<DropdownMenuItem
+											key={member.name}
+											onSelect={() => setTarget(member.name)}
+											className="flex items-center justify-between gap-2 rounded-lg text-xs"
+										>
+											<span className="flex min-w-0 items-center gap-1.5">
+												<SwarmMemberStatusDot status={member.status} />
+												<span className="truncate font-medium">
+													@{member.name}
+												</span>
 											</span>
-										</span>
-										{member.name === target ? (
-											<Check
-												className="size-3 shrink-0 text-foreground"
-												aria-hidden
-											/>
-										) : null}
-									</DropdownMenuItem>
-								))}
-							</DropdownMenuContent>
-						</DropdownMenu>
-
-						<textarea
+											{member.name === target ? (
+												<Check
+													className="size-3 shrink-0 text-foreground"
+													aria-hidden
+												/>
+											) : null}
+										</DropdownMenuItem>
+									))}
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</InputGroupAddon>
+						<InputGroupTextarea
 							value={draft}
 							onChange={(e) => setDraft(e.target.value)}
 							onKeyDown={(e) => {
@@ -515,23 +471,24 @@ export const SwarmBoardTab = memo(function SwarmBoardTab({
 							}}
 							rows={1}
 							placeholder={t("swarm.board.replyPlaceholder", { target })}
-							className="max-h-24 min-h-6 min-w-0 flex-1 resize-none bg-transparent py-0.5 text-xs leading-snug text-foreground placeholder:text-muted-foreground/70 outline-none"
+							className="max-h-24 min-h-8 min-w-0 text-xs"
 						/>
-
-						<button
-							type="button"
-							disabled={!canSend}
-							aria-label={t("swarm.board.replyPlaceholder", { target })}
-							onClick={() => void handleSubmit()}
-							className="apple-press flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground outline-none transition-opacity hover:bg-primary/90 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
-						>
-							{sending ? (
-								<LoaderCircle className="size-3 animate-spin" aria-hidden />
-							) : (
-								<ArrowUp className="size-3.5" aria-hidden />
-							)}
-						</button>
-					</div>
+						<InputGroupAddon align="inline-end">
+							<InputGroupButton
+								variant="default"
+								size="icon-xs"
+								disabled={!canSend}
+								aria-label={t("swarm.board.replyPlaceholder", { target })}
+								onClick={() => void handleSubmit()}
+							>
+								{sending ? (
+									<LoaderCircle className="size-3 animate-spin" aria-hidden />
+								) : (
+									<ArrowUp className="size-3.5" aria-hidden />
+								)}
+							</InputGroupButton>
+						</InputGroupAddon>
+					</InputGroup>
 				</div>
 			) : null}
 		</div>

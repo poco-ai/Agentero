@@ -76,6 +76,7 @@ import {
 	type AcpCommand,
 	acpCommandInvocation,
 	buildSlashOptions,
+	createPaperReviewSlashCommand,
 	createSwarmSlashCommand,
 } from "@/lib/agent/slash-commands";
 import {
@@ -624,6 +625,7 @@ export function useAgentComposer({
 				description: t("swarm.slashDescription"),
 				inputHint: t("swarm.slashHint"),
 			}),
+			createPaperReviewSlashCommand(t("paperReview.command")),
 		];
 	}, [t]);
 	const slashOptions = useMemo(() => {

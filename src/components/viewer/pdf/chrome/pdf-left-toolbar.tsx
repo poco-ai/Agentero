@@ -1,5 +1,5 @@
 import type { PdfBookmarkObject } from "@embedpdf/models";
-import { BookMarked, Boxes, List } from "lucide-react";
+import { BookMarked, Boxes, List, ScanEye } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/components/viewer/pdf/chrome/pdf-chrome-surface";
 import type { PdfLeftPanel } from "@/components/viewer/pdf/hooks/use-pdf-left-panels";
 import { cn } from "@/lib/core/utils";
+import { preparePaperReview } from "@/lib/workspace/agent/paper-review";
 
 type PdfLeftToolbarProps = {
 	outline: PdfBookmarkObject[];
@@ -24,6 +25,7 @@ type PdfLeftToolbarProps = {
 	activePanel: PdfLeftPanel | null;
 	onTogglePanel: (panel: PdfLeftPanel) => void;
 	paperPath: string | null;
+	reviewPath?: string | null;
 	analyzing?: boolean;
 	/** Auto show/hide driven by scroll + pointer proximity (issue #400). */
 	visible: boolean;
@@ -42,11 +44,13 @@ export function PdfLeftToolbar({
 	activePanel,
 	onTogglePanel,
 	paperPath,
+	reviewPath,
 	analyzing,
 	visible,
 	isRemotePaper = false,
 	plainViewer = false,
 }: PdfLeftToolbarProps) {
+	const { t: reviewText } = useTranslation("agent");
 	const { t } = useTranslation("viewer");
 	const hasOutline = outline.length > 0 || canEditBookmarks;
 
@@ -103,6 +107,23 @@ export function PdfLeftToolbar({
 							</TooltipContent>
 						</Tooltip>
 					) : null}
+					{reviewPath && !isRemotePaper && (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button
+									size="icon-xs"
+									variant="ghost"
+									aria-label={reviewText("paperReview.title")}
+									onClick={() => void preparePaperReview({ path: reviewPath })}
+								>
+									<ScanEye className="size-3.5" />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent side="bottom">
+								{reviewText("paperReview.title")}
+							</TooltipContent>
+						</Tooltip>
+					)}
 					{!plainViewer ? (
 						<Tooltip>
 							<TooltipTrigger asChild>

@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 /**
  * Inline text-only Swarm trigger (`SwarmChatTrigger`) rendered right at the
  * bottom of the conversation reply inside `ChatTranscript`, styled to match
@@ -44,12 +45,14 @@ export const SwarmChatTrigger = memo(function SwarmChatTrigger({
 
 	return (
 		<Trace className={cn("not-prose pt-1", className)}>
-			<button
+			<Button
+				variant="ghost"
+				size="xs"
 				type="button"
 				aria-expanded={isOpen}
 				data-swarm-chat-trigger
 				onClick={onToggle}
-				className="group/swarm-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center rounded-md py-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+				className="group/swarm-trigger h-auto px-0 flex w-fit max-w-full min-w-0 cursor-pointer items-center rounded-md py-1 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
 			>
 				<TraceLine
 					status={isRunning ? "running" : isFailed ? "error" : undefined}
@@ -71,7 +74,7 @@ export const SwarmChatTrigger = memo(function SwarmChatTrigger({
 						/>
 					</TraceIcon>
 				</TraceLine>
-			</button>
+			</Button>
 		</Trace>
 	);
 });

@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import { isPaperReview, reviewPostText } from "@/lib/agent/paper-review";
 /**
  * Graph tab of the right-side Swarm panel (modeled after Antigravity's
  * Swarm Graph):
@@ -701,13 +703,16 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 
 	const activePostParsed = useMemo(() => {
 		if (!activePost) return null;
-		const parsed = parsePostSemanticTag(activePost.content);
+		const content = isPaperReview(swarm)
+			? reviewPostText(activePost)
+			: activePost.content;
+		const parsed = parsePostSemanticTag(content);
 		return {
 			post: activePost,
 			tag: parsed.tag,
-			body: parsed.body || activePost.content,
+			body: parsed.body || content,
 		};
-	}, [activePost]);
+	}, [activePost, swarm]);
 
 	const memberSet = useMemo(
 		() => new Set(swarm.members.map((m) => m.name)),
@@ -872,7 +877,9 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 				{/* Row 1: Transport + Pointer-Draggable Timeline + Live Snap */}
 				<div className="flex min-w-0 items-center gap-1.5">
 					<div className="flex shrink-0 items-center gap-0.5">
-						<button
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={totalPosts <= 1 || (!isLive && clampedStep <= 1)}
 							aria-label={t("swarm.graph.reset")}
@@ -880,8 +887,10 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							className="apple-press flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							<SkipBack className="size-3.5" aria-hidden />
-						</button>
-						<button
+						</Button>
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={totalPosts <= 1 || (!isLive && clampedStep <= 1)}
 							aria-label={t("swarm.graph.stepBack")}
@@ -889,8 +898,10 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							className="apple-press flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							<ChevronLeft className="size-3.5" aria-hidden />
-						</button>
-						<button
+						</Button>
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={totalPosts <= 1}
 							aria-label={
@@ -907,8 +918,10 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 									aria-hidden
 								/>
 							)}
-						</button>
-						<button
+						</Button>
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={totalPosts <= 1 || clampedStep >= totalPosts}
 							aria-label={t("swarm.graph.stepForward")}
@@ -916,7 +929,7 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							className="apple-press flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							<ChevronRight className="size-3.5" aria-hidden />
-						</button>
+						</Button>
 					</div>
 
 					{/* Direct Pointer-Draggable Timeline Scrubber */}
@@ -968,7 +981,9 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 					</div>
 
 					{/* Live Snap Pill */}
-					<button
+					<Button
+						variant="ghost"
+						size="xs"
 						type="button"
 						onClick={handleSnapLive}
 						className={cn(
@@ -986,7 +1001,7 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							)}
 						/>
 						<span>{t("swarm.live")}</span>
-					</button>
+					</Button>
 				</div>
 
 				{/* Row 2: Step Counter / Timestamp + Hive/Mentions Segmented Control */}
@@ -1021,7 +1036,9 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 						role="tablist"
 						className="inline-flex shrink-0 items-center rounded-lg bg-foreground/[0.055] p-0.5 ring-1 ring-inset ring-foreground/[0.07]"
 					>
-						<button
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							role="tab"
 							aria-selected={mode === "hive"}
@@ -1034,8 +1051,10 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							)}
 						>
 							{t("swarm.graph.hive")}
-						</button>
-						<button
+						</Button>
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							role="tab"
 							aria-selected={mode === "mentions"}
@@ -1048,13 +1067,15 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							)}
 						>
 							{t("swarm.graph.mentions")}
-						</button>
+						</Button>
 					</div>
 				</div>
 
 				{/* Row 3: Pacing & Speed */}
 				<div className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
-					<button
+					<Button
+						variant="ghost"
+						size="xs"
 						type="button"
 						onClick={() =>
 							setPacing((p) => (p === "even" ? "realtime" : "even"))
@@ -1064,14 +1085,16 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 						{pacing === "even"
 							? t("swarm.graph.evenPacing")
 							: t("swarm.graph.realTimePacing")}
-					</button>
-					<button
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
 						type="button"
 						onClick={cycleSpeed}
 						className="apple-press inline-flex h-5 shrink-0 items-center rounded-md px-1.5 font-mono text-caption font-medium tabular-nums text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 					>
 						{speed}×
-					</button>
+					</Button>
 				</div>
 			</div>
 
@@ -1081,7 +1104,9 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 				<div className="relative flex shrink-0 flex-col items-center justify-center overflow-hidden px-3 pt-2 pb-2">
 					{/* Floating Zoom Controls */}
 					<div className="absolute top-2 right-3 z-10 flex items-center gap-0.5 rounded-lg bg-sidebar/80 p-0.5 backdrop-blur-xs">
-						<button
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={zoom <= ZOOM_MIN}
 							aria-label={t("swarm.graph.zoomOut")}
@@ -1093,8 +1118,10 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							className="apple-press flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							<Minus className="size-3.5" aria-hidden />
-						</button>
-						<button
+						</Button>
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={zoom >= ZOOM_MAX}
 							aria-label={t("swarm.graph.zoomIn")}
@@ -1106,8 +1133,10 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							className="apple-press flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							<Plus className="size-3.5" aria-hidden />
-						</button>
-						<button
+						</Button>
+						<Button
+							variant="ghost"
+							size="xs"
 							type="button"
 							disabled={zoom === 1}
 							aria-label={t("swarm.graph.resetZoom")}
@@ -1115,7 +1144,7 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							className="apple-press flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-35"
 						>
 							<Maximize2 className="size-3" aria-hidden />
-						</button>
+						</Button>
 					</div>
 
 					{/* 1:1 Aspect-Square Stage: Pure SVG + Exact %-Positioned HTML Logo Overlay */}
@@ -1637,13 +1666,15 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 							<div className="flex shrink-0 items-baseline justify-between gap-2 border-b border-foreground/[0.06] px-3 py-2 text-xs min-w-0">
 								<div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
 									{memberSet.has(activePostParsed.post.from) ? (
-										<button
+										<Button
+											variant="ghost"
+											size="xs"
 											type="button"
 											onClick={() => onSelectMember(activePostParsed.post.from)}
 											className="min-w-0 truncate font-semibold text-foreground hover:underline outline-none focus-visible:underline"
 										>
 											{activePostParsed.post.from}
-										</button>
+										</Button>
 									) : (
 										<span className="min-w-0 truncate font-semibold text-foreground">
 											{activePostParsed.post.from}
@@ -1658,14 +1689,16 @@ export const SwarmGraphTab = memo(function SwarmGraphTab({
 											/>
 											{activePostParsed.post.to.map((recipient) =>
 												memberSet.has(recipient) ? (
-													<button
+													<Button
+														variant="ghost"
+														size="xs"
 														key={recipient}
 														type="button"
 														onClick={() => onSelectMember(recipient)}
 														className="truncate hover:text-foreground outline-none focus-visible:underline"
 													>
 														@{recipient}
-													</button>
+													</Button>
 												) : (
 													<span key={recipient} className="truncate">
 														@{recipient}
