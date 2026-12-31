@@ -229,6 +229,25 @@ export function getTexEditor(path: string): EditorView | null {
 	return editorForPath(path)?.view ?? null;
 }
 
+/** Preview a passage in a visible editor without taking focus, moving
+ * the selection or opening another file. Explicit jumps still select it. */
+export function previewTexRange(path: string, from: number, text: string) {
+	const view = getTexEditor(path);
+	if (
+		!view?.dom.getClientRects().length ||
+		!text ||
+		view.state.doc.sliceString(from, from + text.length) !== text
+	)
+		return;
+	view.dispatch({
+		effects: [
+			EditorView.scrollIntoView(from, { y: "nearest", yMargin: 64 }),
+			createBibFlashEffect(from, from + text.length),
+		],
+	});
+	scheduleBibFlashClear(view);
+}
+
 /** Reuse the selected source pane; new opens wait specifically for its canonical view. */
 export function navigateTexSource(
 	path: string,
@@ -273,7 +292,7 @@ export function navigateTexSource(
 		);
 		if (canonical && pending.get(key) === request) {
 			pending.delete(key);
-			jump(canonical, line, column, request.flashBibKey);
+			jump(canonical, line, column, request.flashBibKey, request.selectText);
 		}
 	});
 }

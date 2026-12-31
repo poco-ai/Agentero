@@ -11,7 +11,7 @@ import {
  * chat store the English sentences. Copy keeps the visible translation.
  */
 
-import type { Rect } from "@embedpdf/models";
+import type { PdfDocumentObject, PdfEngine, Rect } from "@embedpdf/models";
 import {
 	joinTranslatedDisplays,
 	normalizeSentenceKey,
@@ -257,6 +257,38 @@ function glyphRectsForParts(
 		});
 	}
 	return uniqueMatches;
+}
+
+/** Map raw PDFium characters to the corresponding glyphs in one batch.
+ * A page can be available as plain text even when it has no usable boxes. */
+export async function readSelectionGlyphs(
+	engine: PdfEngine,
+	doc: PdfDocumentObject,
+	pageIndex: number,
+	isCurrent: () => boolean,
+): Promise<TextPiece[]> {
+	const page = doc.pages[pageIndex];
+	if (!page) return [];
+	const raw = await engine.getPageGlyphs(doc, page).toPromise();
+	if (!isCurrent()) return [];
+	const text = await engine
+		.getTextSlices(
+			doc,
+			raw.map((_, charIndex) => ({
+				pageIndex,
+				charIndex,
+				charCount: 1,
+				rawCharacters: true,
+			})),
+		)
+		.toPromise();
+	return raw.map((glyph, index) => ({
+		text: text[index] ?? "",
+		rect: {
+			origin: glyph.tightOrigin ?? glyph.origin,
+			size: glyph.tightSize ?? glyph.size,
+		},
+	}));
 }
 
 /** Locate a selected sentence from exact PDFium glyphs, never a fraction of a run. */

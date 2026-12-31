@@ -11,6 +11,8 @@ import type { SwarmSnapshot } from "@/lib/agent/swarm-types";
 import { matchesVault, normalizePath } from "@/lib/core/path";
 import { localFileToArrayBuffer } from "@/lib/paper/media";
 import { withBackgroundPdfDocument } from "@/lib/pdf/background-engine";
+import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
+import { unionNormalizedRegions } from "@/lib/pdf/region";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import {
 	addTexComment,
@@ -39,6 +41,7 @@ import { persistTextFile } from "@/lib/workspace/persistence";
 import {
 	getTexEditor,
 	navigateTexSource,
+	previewTexRange,
 } from "@/lib/workspace/tex/editor-navigation";
 import { flushTextEditorFor } from "@/lib/workspace/text-editor-flush";
 import { readWritingAudit } from "@/lib/writing/citation-audit";
@@ -128,23 +131,75 @@ export function blindTex(
 	);
 }
 
-async function pdfText(path: string, signal: AbortSignal) {
+// The preview needs every page. Ledger refreshes only need the cited pages,
+// and glyphs are read only for the one passage the author explicitly opens.
+type ReviewText = { texts: string[]; region?: PdfNavigationRegion };
+async function pdfText(
+	path: string,
+	signal: AbortSignal,
+	pages?: Set<number>,
+	quote?: string,
+): Promise<ReviewText> {
 	const content = await localFileToArrayBuffer(path);
 	if (!content) throw invalid();
 	return withBackgroundPdfDocument(
 		{ id: crypto.randomUUID(), content },
 		signal,
 		async (engine, doc) => {
-			const result: string[] = [];
+			const texts: string[] = [];
 			for (const { index } of doc.pages) {
+				if (pages && !pages.has(index)) continue;
 				signal.throwIfAborted();
 				const text = await engine.extractText(doc, [index]).toPromise();
 				// PDFium uses U+FFFE for a discretionary line-break hyphen.
-				result.push(
-					text.replace(/[\ufffe\u00ad]/gu, "").replace(/\r\n?/g, "\n"),
-				);
+				texts[index] = text
+					.replace(/[\ufffe\u00ad]/gu, "")
+					.replace(/\r\n?/g, "\n");
+				const anchor = quote && locateReviewQuote(texts[index], quote);
+				if (!anchor || !quote) continue;
+				try {
+					const { locateSelectionGlyphs, readSelectionGlyphs } = await import(
+						"@/lib/pdf/layout/layout-sentence-selection"
+					);
+					const { width, height } = doc.pages[index].size;
+					const glyphs = await readSelectionGlyphs(
+						engine,
+						doc,
+						index,
+						() => !signal.aborted,
+					);
+					const rects = locateSelectionGlyphs(
+						{
+							pageIndex: index,
+							bbox: { x: 0, y: 0, w: 1, h: 1 },
+							locateText: quote,
+							blockText: texts[index],
+							precedingParts: [texts[index].slice(0, anchor.from)],
+							wholeBlock: false,
+						},
+						glyphs.map((g) => ({ ...g, text: g.text.replace(/\ufffe/gu, "") })),
+						width,
+						height,
+					);
+					const bbox = unionNormalizedRegions(
+						rects.map(({ origin, size }) => ({
+							x: origin.x / width,
+							y: origin.y / height,
+							w: size.width / width,
+							h: size.height / height,
+						})),
+					);
+					if (bbox?.w && bbox.h)
+						return {
+							texts,
+							region: { id: crypto.randomUUID(), pageIndex: index, bbox },
+						};
+				} catch {
+					// A verified page remains navigable without glyph geometry.
+					signal.throwIfAborted();
+				}
 			}
-			return result;
+			return { texts };
 		},
 	);
 }
@@ -164,7 +219,7 @@ export async function reviewSource(
 	let skipped = 0;
 	if (pdf) {
 		paths.push(relative);
-		const pages = await pdfText(absolute, signal);
+		const { texts: pages } = await pdfText(absolute, signal);
 		pages.forEach((raw, i) => {
 			let body = raw;
 			if (!i) body = body.replace(/^[\s\S]*?(?=\babstract\b|摘\s*要)/i, "");
@@ -267,23 +322,45 @@ export function reviewSelection(swarm: SwarmSnapshot, item: ReviewFinding) {
 export async function readReviewAnchor(
 	swarm: SwarmSnapshot,
 	item: ReviewFinding,
-	cache = new Map<string, Promise<string[]>>(),
+	options?: {
+		cache?: Map<string, Promise<ReviewText>>;
+		pages?: Set<number>;
+		highlight?: boolean;
+	},
 ) {
 	const { path, session, vault, index, pdf } = resolveReviewFile(swarm, item);
-	let files = cache.get(path);
+	let files = options?.cache?.get(path);
 	if (!files) {
 		files = pdf
-			? pdfText(path, session.signal)
+			? pdfText(
+					path,
+					session.signal,
+					options?.pages ?? new Set([index - 1]),
+					options?.highlight ? reviewQuote(item) : undefined,
+				)
 			: Promise.resolve(
 					getTexEditor(path)?.state.doc.toString() ?? readVaultFile(path),
-				).then((text) => [text]);
-		cache.set(path, files);
+				).then((text) => ({ texts: [text] }));
+		options?.cache?.set(path, files);
 	}
-	const doc = (await files)[pdf ? index - 1 : 0];
+	const { texts, region } = await files;
+	const doc = texts[pdf ? index - 1 : 0];
 	session.signal.throwIfAborted();
 	const anchor = doc && locateReviewQuote(doc, reviewQuote(item));
 	if (!anchor) throw changed();
-	return { ...anchor, doc, path, vault, page: pdf ? index : null };
+	return { ...anchor, doc, path, vault, region, page: pdf ? index : null };
+}
+
+export function previewReviewEvidence(
+	swarm: SwarmSnapshot,
+	item: ReviewFinding,
+) {
+	const { path, pdf } = resolveReviewFile(swarm, item);
+	const doc = !pdf && getTexEditor(path)?.state.doc;
+	if (!doc) return;
+	const match = locateReviewQuote(doc.toString(), reviewQuote(item));
+	if (match)
+		previewTexRange(path, match.from, doc.sliceString(match.from, match.to));
 }
 
 export async function inspectReviewEvidence(
@@ -292,14 +369,14 @@ export async function inspectReviewEvidence(
 	annotate = false,
 ) {
 	const session = currentVaultSession();
-	const anchor = await readReviewAnchor(swarm, item);
+	const anchor = await readReviewAnchor(swarm, item, { highlight: true });
 	const { path, doc, from, to, page, line, column } = anchor;
 	if (page) {
 		const { openCitation } = await import(
 			"@/lib/workspace/actions/citation-actions"
 		);
 		session.signal.throwIfAborted();
-		openCitation(`${swarm.sourcePaths?.[0]}#page=${page}`);
+		openCitation(`${swarm.sourcePaths?.[0]}#page=${page}`, anchor.region);
 		return;
 	}
 	if (annotate) {
@@ -339,6 +416,7 @@ export function reviewEditText(
 	doc: string,
 	from: number,
 	to: number,
+	trees?: Map<string, ReturnType<typeof latexLanguage.parser.parse>>,
 ) {
 	if (
 		!canApplyReviewEdit(item) ||
@@ -348,7 +426,10 @@ export function reviewEditText(
 		return null;
 	const begin = /\\begin\s*\{document\}/.exec(doc);
 	if (begin && from < begin.index) return null;
-	const tree = latexLanguage.parser.parse(doc);
+	// Several findings commonly refer to the same manuscript. Only share a
+	// parse within this refresh. The write path always reads and parses afresh.
+	const tree = trees?.get(doc) ?? latexLanguage.parser.parse(doc);
+	trees?.set(doc, tree);
 	for (const pos of [from, to - 1]) {
 		let node = tree.resolveInner(pos, 1);
 		if (node.name !== "Normal") return null;
@@ -413,19 +494,25 @@ export async function reviewLocations(
 	items: ReviewFinding[],
 ) {
 	const results: Record<string, ReviewLocation | null> = {};
-	const cache = new Map<string, Promise<string[]>>();
+	const cache = new Map<string, Promise<ReviewText>>();
+	const pages = new Set(items.map((f) => Number(f.source.slice(1)) - 1));
+	const trees = new Map<
+		string,
+		ReturnType<typeof latexLanguage.parser.parse>
+	>();
 	await Promise.all(
 		items.map(async (item) => {
 			try {
 				const { line, page, exact, doc, from, to } = await readReviewAnchor(
 					swarm,
 					item,
-					cache,
+					{ cache, pages },
 				);
 				results[item.id] = {
 					line,
 					page,
-					editable: !page && exact && !!reviewEditText(item, doc, from, to),
+					editable:
+						!page && exact && !!reviewEditText(item, doc, from, to, trees),
 					stale: !!item.passage && !exact,
 				};
 			} catch {
