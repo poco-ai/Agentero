@@ -25,6 +25,17 @@ export function searchOpenReview(
 	);
 }
 
+// Only a held local vault may retain a preview until a folder is chosen.
+// A null path gives the request no write destination.
+export function reviewReadTarget(
+	vaultPath: string | null,
+	paper?: PaperMetadata | null,
+) {
+	if (!vaultPath || isRemoteVaultHandle(vaultPath) || (paper && !paper.path))
+		return null;
+	return { vaultPath, path: paper?.path ?? null };
+}
+
 // Listing or switching folders must never initiate a network request.
 export async function readReviewSummaries(
 	vaultPath: string | null,

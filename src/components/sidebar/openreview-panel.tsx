@@ -38,7 +38,7 @@ import {
 	summarizeForum,
 } from "@/lib/paper/openreview-discovery";
 import { publishPaperReviews } from "@/lib/paper/openreview-index";
-import { reviewFailure } from "@/lib/paper/openreview-lookup";
+import { reviewFailure, reviewReadTarget } from "@/lib/paper/openreview-lookup";
 import {
 	reviewPassages,
 	translateReviewPassages,
@@ -169,9 +169,7 @@ export function useOpenReview(
 				commands.paperOpenreviewReviews(
 					url,
 					action,
-					vaultPath && meta?.path && !isRemoteVaultHandle(vaultPath)
-						? { vaultPath, path: meta.path }
-						: null,
+					reviewReadTarget(vaultPath, meta),
 				),
 			);
 			result = {

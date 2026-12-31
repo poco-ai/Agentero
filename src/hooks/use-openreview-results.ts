@@ -7,7 +7,7 @@ import {
 	summarizeForum,
 } from "@/lib/paper/openreview-discovery";
 import { publishPaperReviews } from "@/lib/paper/openreview-index";
-import { reviewFailure } from "@/lib/paper/openreview-lookup";
+import { reviewFailure, reviewReadTarget } from "@/lib/paper/openreview-lookup";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
@@ -73,8 +73,7 @@ export function useOpenReviewResults(
 				if (stale()) return;
 				if (checked(url)) continue;
 				const paper = owner(url);
-				const target =
-					vaultPath && paper ? { vaultPath, path: paper.path } : null;
+				const target = reviewReadTarget(vaultPath, paper);
 				setPending(url);
 				try {
 					const snapshot = await callCommand(() =>

@@ -148,7 +148,7 @@ export function OpenReviewDialog({
 							key={url}
 							url={url}
 							paper={fromLibrary}
-							vaultPath={fromLibrary ? vaultPath : null}
+							vaultPath={vaultPath}
 							choice={choice}
 							preview={target.preview}
 							onResult={(summary, snapshot, problem) => {
