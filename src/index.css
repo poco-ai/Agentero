@@ -108,6 +108,43 @@
 	}
 }
 
+/* Bib entry jump flash: highlight the entire entry once, then fade out. */
+@keyframes bib-entry-flash {
+	0%,
+	45% {
+		background-color: color-mix(in oklch, var(--brand) 22%, transparent);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+@keyframes bib-entry-flash-alt {
+	0%,
+	45% {
+		background-color: color-mix(in oklch, var(--brand) 22%, transparent);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+.cm-editor .cm-line.cm-bib-entry-flash {
+	animation: bib-entry-flash 1.4s var(--motion-ease-out) forwards;
+}
+
+.cm-editor .cm-line.cm-bib-entry-flash-alt {
+	animation: bib-entry-flash-alt 1.4s var(--motion-ease-out) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cm-editor .cm-line.cm-bib-entry-flash,
+	.cm-editor .cm-line.cm-bib-entry-flash-alt {
+		animation: none;
+		background-color: color-mix(in oklch, var(--brand) 22%, transparent);
+	}
+}
+
 /*
  * Recessive skeleton gleam. The bar keeps its own background (so a placeholder
  * can sit on a muted bubble); the highlight travels on top and stays slow.

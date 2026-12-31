@@ -19,6 +19,7 @@ import { texCommentEnter } from "@/lib/tex/comment-continuation";
 import { type TexItemTiming, texItemEnter } from "@/lib/tex/item-continuation";
 import { type FileNode, listVaultDirChildren } from "@/lib/vault";
 import { vaultStore } from "@/lib/vault/store";
+import { bibEntryFlashExtension } from "@/lib/workspace/tex/bib-entry-flash";
 import { citationAuditLintSource } from "@/lib/workspace/tex/citation-audit-lint";
 import {
 	texIntelligenceExtensions,
@@ -457,6 +458,7 @@ export function textLanguageExtensions(path: string): Extension[] {
 				bibtexLanguage,
 				bibtexLanguage.data.of({ autocomplete: bibtexCompletion }),
 				bibtexScholarExtension(),
+				bibEntryFlashExtension(),
 				linter(citationAuditLintSource(path), { delay: 300 }),
 			];
 		default:

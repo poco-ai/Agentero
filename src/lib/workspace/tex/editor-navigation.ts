@@ -2,6 +2,11 @@ import { EditorView } from "@codemirror/view";
 import { normalizePath } from "@/lib/core/path";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
+import {
+	createBibFlashEffect,
+	findBibEntrySpan,
+	scheduleBibFlashClear,
+} from "@/lib/workspace/tex/bib-entry-flash";
 import { writingStore } from "@/lib/writing/store";
 
 export type TexSourcePoint = { line: number; column: number };
@@ -11,6 +16,8 @@ export type TexNavigateOptions = {
 	panelId?: string;
 	/** Resolved root `.tex` file for keeping multi-file navigation inside the project. */
 	projectRoot?: string;
+	/** When jumping into a `.bib` file, flash the full entry matching this key. */
+	flashBibKey?: string;
 };
 
 type EditorRegistration = {
@@ -21,8 +28,9 @@ type EditorRegistration = {
 	owner: "reading" | "writing";
 	lastFocused: number;
 };
+type PendingJump = { line: number; column: number; flashBibKey?: string };
 const editors = new Map<string, Set<EditorRegistration>>();
-const pending = new Map<string, { line: number; column: number }>();
+const pending = new Map<string, PendingJump>();
 let lastActiveEditor: EditorRegistration | null = null;
 let focusOrder = 0;
 
@@ -81,17 +89,38 @@ export function markTexEditorActive(path: string, view?: EditorView): void {
 	if (editor) remember(editor);
 }
 
-function jump(editor: EditorRegistration, line: number, column: number): void {
+function jump(
+	editor: EditorRegistration,
+	line: number,
+	column: number,
+	flashBibKey?: string,
+): void {
 	const { view } = editor;
 	editor.activate?.();
-	const target = view.state.doc.line(
-		Math.min(Math.max(1, line), view.state.doc.lines),
-	);
-	const pos = Math.min(target.to, target.from + Math.max(0, column - 1));
+	const clampedLine = Math.min(Math.max(1, line), view.state.doc.lines);
+	const isBib = Boolean(flashBibKey && /\.bib$/i.test(editor.path));
+	const bibSpan = isBib
+		? findBibEntrySpan(view.state.doc, clampedLine, flashBibKey)
+		: null;
+	const target = bibSpan
+		? view.state.doc.lineAt(bibSpan.from)
+		: view.state.doc.line(clampedLine);
+	const pos = bibSpan
+		? bibSpan.from
+		: Math.min(target.to, target.from + Math.max(0, column - 1));
+	const flashRange = isBib
+		? (bibSpan ?? { from: target.from, to: target.to })
+		: null;
 	view.dispatch({
 		selection: { anchor: pos },
-		effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 40 }),
+		effects: flashRange
+			? [
+					EditorView.scrollIntoView(pos, { y: "start", yMargin: 40 }),
+					createBibFlashEffect(flashRange.from, flashRange.to),
+				]
+			: EditorView.scrollIntoView(pos, { y: "start", yMargin: 40 }),
 	});
+	if (flashRange) scheduleBibFlashClear(view);
 	view.focus();
 	remember(editor);
 }
@@ -118,12 +147,35 @@ export function registerTexEditor(
 	entries.add(owner);
 	editors.set(key, entries);
 	if (view.hasFocus) remember(owner);
+	let consumed: { key: string; request: PendingJump; live: boolean } | null =
+		null;
+	let frame = 0;
 	const pendingEntry = findMapEntryByPath(pending, path);
 	if (pendingEntry && owner.canonical) {
-		pending.delete(pendingEntry[0]);
-		jump(owner, pendingEntry[1].line, pendingEntry[1].column);
+		const [pendingKey, request] = pendingEntry;
+		pending.delete(pendingKey);
+		consumed = { key: pendingKey, request, live: true };
+		if (typeof requestAnimationFrame === "function") {
+			frame = requestAnimationFrame(() => {
+				if (consumed) consumed.live = false;
+			});
+		}
+		jump(owner, request.line, request.column, request.flashBibKey);
 	}
 	return () => {
+		if (frame && typeof cancelAnimationFrame === "function") {
+			cancelAnimationFrame(frame);
+		}
+		// React StrictMode destroys and remounts a freshly opened editor before
+		// the first frame paints; restore the jump for the surviving instance.
+		if (
+			consumed?.live &&
+			view.dom &&
+			!view.dom.isConnected &&
+			!findMapEntryByPath(pending, path)
+		) {
+			pending.set(consumed.key, consumed.request);
+		}
 		entries.delete(owner);
 		if (!entries.size && editors.get(key) === entries) editors.delete(key);
 		if (lastActiveEditor === owner) {
@@ -172,12 +224,12 @@ export function navigateTexSource(
 	if (editor) {
 		const stale = findMapEntryByPath(pending, path);
 		if (stale) pending.delete(stale[0]);
-		jump(editor, line, column);
+		jump(editor, line, column, options?.flashBibKey);
 		return;
 	}
 	const stale = findMapEntryByPath(pending, path);
 	if (stale) pending.delete(stale[0]);
-	const request = { line, column };
+	const request = { line, column, flashBibKey: options?.flashBibKey };
 	pending.set(key, request);
 	void import("@/lib/workspace/navigation").then((nav) => {
 		if (pending.get(key) !== request) return;
@@ -199,7 +251,7 @@ export function navigateTexSource(
 		);
 		if (canonical && pending.get(key) === request) {
 			pending.delete(key);
-			jump(canonical, line, column);
+			jump(canonical, line, column, request.flashBibKey);
 		}
 	});
 }
