@@ -1,0 +1,24 @@
+templates/vault/.agents/skills/README.md
+  s_dcde790fdeca05::t_bcbd0041332217 7,36
+templates/vault/.agents/skills/paper-review/SKILL.md
+  s_dcde790fdeca05::t_26da6dd35229a3 32,35,39,44
+  s_dcde790fdeca05::t_684c25bd102a22 13,17,21,38,50
+  s_dcde790fdeca05::t_7c366b260ee4d9 9
+  s_dcde790fdeca05::t_9d7df9ab7e81d3 1-8,10-12,14-16,18-20,22-31,33-34,36-37,40-43,45-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e889083b3ad6c23124f65cddd767abe7dbe509c8",
+  "prompts": {},
+  "sessions": {
+    "s_dcde790fdeca05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc97-161b-79e2-a4f3-98ecf23c870a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
