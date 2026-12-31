@@ -1,0 +1,26 @@
+docs/content/docs/usage/writing/meta.json
+  s_7b6b3257ebbeb3::t_37fd1450088b50 5
+docs/content/docs/usage/writing/index.mdx
+  s_7b6b3257ebbeb3::t_37fd1450088b50 34
+docs/content/docs/usage/writing/method-figure.mdx
+  s_7b6b3257ebbeb3::t_f302a60931effa 31
+  s_7b6b3257ebbeb3::t_cbcbaebb7c51d0 1-28,30,32,35-45
+  s_7b6b3257ebbeb3::t_37fd1450088b50 29
+  s_7b6b3257ebbeb3::t_f6e16f6c44e39f 33-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0e5796525e37a846ea7c310877509cca360412b3",
+  "prompts": {},
+  "sessions": {
+    "s_7b6b3257ebbeb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc98-c908-7561-80b7-3c7b3506a259",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
