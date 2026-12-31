@@ -12,6 +12,7 @@ Create Vault seeds these when missing. Pick with `$` in Composer.
 | `idea-evaluator` | 研究 idea 评审 |
 | `deep-research` | 综述级文献调研 |
 | `research-paper-writing` | 论文写作与审稿前自查 |
+| `method-figure` | 论文方法图的可编辑初稿、局部修改与独立视觉审查 |
 
 ## Versioning & upgrades
 
@@ -32,4 +33,4 @@ Agentero compares complete packages, including references and scripts. Existing 
 **License: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)**  
 Full text lives in each vendored skill package's `LICENSE` file.
 
-`paper-reader` / `paper-html-explainer` / `agentero-cli` / `vault-normalizer` are first-party (Agentero license).
+`paper-reader` / `paper-html-explainer` / `agentero-cli` / `vault-normalizer` / `method-figure` are first-party (Agentero license).
