@@ -254,10 +254,11 @@ export function SidebarBrowserPanel({
 		};
 	}, [active, api.id, applyPage, submit]);
 
-	const current = page?.url || url;
+	// Native blank documents have no address. Never offer the previous URL as their destination.
+	const current = page?.url ?? url;
 	const title = page?.title || (current ? new URL(current).hostname : "");
 	useEffect(() => {
-		if (current && title) updateSidebarBrowser(api.id, current, title);
+		updateSidebarBrowser(api.id, current, title);
 	}, [api.id, current, title]);
 
 	const send = (command: SidebarBrowserCommand) => {
