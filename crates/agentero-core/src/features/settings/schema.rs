@@ -199,6 +199,9 @@ pub struct AppSettings {
     pub replace_current_tab_on_open_paper: bool,
     #[serde(default = "default_auto_update_internal_links")]
     pub auto_update_internal_links: String,
+    /// Default destination for web links: `external` or `sidebar`.
+    #[serde(default = "default_browser_link_target")]
+    pub browser_link_target: String,
     /// Preferred terminal for "Open in Terminal". Empty = system default.
     /// Unknown or uninstalled ids fall back at launch time.
     #[serde(default)]
@@ -686,6 +689,7 @@ impl Default for AppSettings {
             auto_ingest: default_true(),
             replace_current_tab_on_open_paper: false,
             auto_update_internal_links: default_auto_update_internal_links(),
+            browser_link_target: default_browser_link_target(),
             terminal_app: String::new(),
             pdf_scroll_strategy: default_pdf_scroll_strategy(),
             sound_enabled: true,
@@ -815,6 +819,9 @@ pub(super) fn default_paper_note_mode() -> String {
 }
 pub(super) fn default_auto_update_internal_links() -> String {
     "ask".into()
+}
+pub(super) fn default_browser_link_target() -> String {
+    "external".into()
 }
 pub(super) fn default_pdf_scroll_strategy() -> String {
     "vertical".into()

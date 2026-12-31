@@ -7,12 +7,12 @@ import {
 	type PropertyOption,
 	propertyType,
 } from "@/lib/paper/custom-properties-store";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type TagColorId,
 	tagChipStyle,
 	tagSwatchStyle,
 } from "@/lib/ui/tag-colors";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 function parseStandaloneHttpUrl(value: string): string | null {
 	const trimmed = value.trim();
@@ -53,7 +53,7 @@ function TextFieldDisplay({ value }: { value: string }) {
 				type="button"
 				onClick={(e) => {
 					e.stopPropagation();
-					openExternalUrl(href);
+					openWebLink(href, e);
 				}}
 				className="inline-flex max-w-full items-center gap-1 text-left font-medium text-primary text-xs hover:underline"
 			>

@@ -5,6 +5,7 @@ import type { ElementNode } from "@openuidev/lang-core";
 import { useTranslation } from "react-i18next";
 import { isOpenUiSourceTarget } from "@/lib/agent/openui/source";
 import { cn } from "@/lib/core/utils";
+import { openAgentSource } from "@/lib/workspace/agent/open-source";
 import { useOpenUiSource } from "../source-context";
 import { BLOCK_TITLE_CLASS, ROW_LINK_CLASS } from "../styles";
 import { stringProp } from "./shared";
@@ -61,7 +62,9 @@ export function OutlineNode({ node }: { node: ElementNode }) {
 								<button
 									type="button"
 									className={cn(rowClass, ROW_LINK_CLASS)}
-									onClick={() => onOpenSource?.(source)}
+									onClick={(event) =>
+										openAgentSource(source, event, onOpenSource)
+									}
 								>
 									{label}
 								</button>

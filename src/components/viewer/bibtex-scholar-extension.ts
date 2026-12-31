@@ -18,7 +18,7 @@ import {
 	buildScholarSearchUrl,
 	parseBibEntries,
 } from "@/lib/bibtex";
-import { openExternalUrl } from "@/lib/platform/open-external";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 /** Pointer-driven entry range (`from`), or null when the pointer left the buffer. */
 const setBibHover = StateEffect.define<number | null>();
@@ -48,7 +48,7 @@ class ScholarButtonWidget extends WidgetType {
 		btn.addEventListener("click", (e) => {
 			e.preventDefault();
 			e.stopPropagation();
-			openExternalUrl(this.url);
+			openWebLink(this.url, e);
 		});
 		return btn;
 	}

@@ -447,6 +447,9 @@ pub(super) fn normalize(s: &mut AppSettings) {
     if !AUTO_UPDATE_INTERNAL_LINKS.contains(&s.auto_update_internal_links.as_str()) {
         s.auto_update_internal_links = default_auto_update_internal_links();
     }
+    if !matches!(s.browser_link_target.as_str(), "external" | "sidebar") {
+        s.browser_link_target = default_browser_link_target();
+    }
     // Unknown ids are kept: the launch path falls back to the system default,
     // and the settings pane can still show the saved app as unavailable.
     s.terminal_app = s.terminal_app.trim().to_ascii_lowercase();

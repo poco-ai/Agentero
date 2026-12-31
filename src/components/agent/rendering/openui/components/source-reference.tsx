@@ -3,6 +3,7 @@
 import { ArrowUpRight } from "lucide-react";
 import { isOpenUiSourceTarget } from "@/lib/agent/openui/source";
 import { cn } from "@/lib/core/utils";
+import { openAgentSource } from "@/lib/workspace/agent/open-source";
 import { useOpenUiSource } from "../source-context";
 import { BLOCK_CAPTION_CLASS, SOURCE_LINK_CLASS } from "../styles";
 
@@ -37,7 +38,7 @@ export function SourceReference({
 		<button
 			type="button"
 			className={cn(SOURCE_LINK_CLASS, className)}
-			onClick={() => onOpenSource(source)}
+			onClick={(event) => openAgentSource(source, event, onOpenSource)}
 		>
 			{actionLabel}
 			<ArrowUpRight className="size-3" aria-hidden />

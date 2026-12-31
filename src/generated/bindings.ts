@@ -2117,6 +2117,8 @@ export type AppSettings_Deserialize = {
 	 */
 	replaceCurrentTabOnOpenPaper?: boolean,
 	autoUpdateInternalLinks?: string,
+	/**  Default destination for web links: `external` or `sidebar`. */
+	browserLinkTarget?: string,
 	/**
 	 *  Preferred terminal for "Open in Terminal". Empty = system default.
 	 *  Unknown or uninstalled ids fall back at launch time.
@@ -2306,6 +2308,8 @@ export type AppSettings_Serialize = {
 	 */
 	replaceCurrentTabOnOpenPaper: boolean,
 	autoUpdateInternalLinks: string,
+	/**  Default destination for web links: `external` or `sidebar`. */
+	browserLinkTarget: string,
 	/**
 	 *  Preferred terminal for "Open in Terminal". Empty = system default.
 	 *  Unknown or uninstalled ids fall back at launch time.

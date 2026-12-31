@@ -38,7 +38,7 @@ import {
 } from "@/lib/paper";
 import { callCommand, callCommandResult } from "@/lib/platform/ipc";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
-import { isTauri } from "@/lib/platform/tauri";
+import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import {
 	type AppSettings,
 	AUTO_UPDATE_INTERNAL_LINKS,
@@ -640,6 +640,37 @@ export function GeneralPane({
 						{t("general.browser.section")}
 					</SettingsSectionLabel>
 					<SettingsGroup>
+						<SettingsRow
+							htmlFor="browser-link-target"
+							label={t("general.browser.linkTarget")}
+							description={t("general.browser.linkTargetHint", {
+								key: isMacOS() ? "⌘" : "Ctrl",
+							})}
+						>
+							<Select
+								value={settings.browserLinkTarget}
+								onValueChange={(value) => {
+									if (value === "external" || value === "sidebar")
+										patch({ browserLinkTarget: value });
+								}}
+							>
+								<SelectTrigger
+									id="browser-link-target"
+									size="sm"
+									className="min-w-[180px]"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="external">
+										{t("general.browser.external")}
+									</SelectItem>
+									<SelectItem value="sidebar">
+										{t("general.browser.sidebar")}
+									</SelectItem>
+								</SelectContent>
+							</Select>
+						</SettingsRow>
 						<SidebarBrowserCookies presentation="settings" />
 					</SettingsGroup>
 				</>

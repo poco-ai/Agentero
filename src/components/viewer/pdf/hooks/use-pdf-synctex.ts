@@ -165,6 +165,14 @@ export function usePdfSyncTex(options: {
 			// In the reading viewer a modified click is the explicit reverse-sync
 			// request, because double-click there selects text for the toolbar.
 			if (writing || !(event.ctrlKey || event.metaKey)) return;
+			// Web links own the modified click, even when this PDF has SyncTeX.
+			if (
+				event.target instanceof Element &&
+				event.target.closest(
+					'.pdf-link-hit[data-url^="http" i], [data-translated-link][href^="http" i]',
+				)
+			)
+				return;
 			event.preventDefault();
 			event.stopPropagation();
 			syncBackward(index, point);

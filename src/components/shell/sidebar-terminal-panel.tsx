@@ -15,7 +15,6 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { useEffect, useRef } from "react";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { uiStore } from "@/lib/shell/ui-store";
 import {
 	decodeTerminalData,
@@ -30,6 +29,7 @@ import {
 	terminalTheme,
 	watchTerminalTheme,
 } from "@/lib/terminal/theme";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 import {
 	closeSidebarTab,
 	type SidebarPanelParams,
@@ -125,7 +125,7 @@ function SidebarTerminal(props: IDockviewPanelProps<SidebarPanelParams>) {
 		term.loadAddon(
 			new WebLinksAddon((event, uri) => {
 				event.preventDefault();
-				openExternalUrl(uri);
+				openWebLink(uri, event);
 			}),
 		);
 		term.open(host);

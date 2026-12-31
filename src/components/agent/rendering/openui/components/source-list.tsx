@@ -6,6 +6,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isOpenUiSourceTarget } from "@/lib/agent/openui/source";
 import { cn } from "@/lib/core/utils";
+import { openAgentSource } from "@/lib/workspace/agent/open-source";
 import { useOpenUiSource } from "../source-context";
 import { ROW_LINK_CLASS } from "../styles";
 
@@ -37,7 +38,7 @@ export function SourceListNode({ node }: { node: ElementNode }) {
 								type="button"
 								className={cn(ROW_CLASS, ROW_LINK_CLASS)}
 								aria-label={`${t("uiBlock.openSource")}: ${label}`}
-								onClick={() => onOpenSource?.(path)}
+								onClick={(event) => openAgentSource(path, event, onOpenSource)}
 							>
 								<span className="inline-flex min-w-0 items-center gap-0.5 font-medium text-primary">
 									<span className="truncate">{label}</span>

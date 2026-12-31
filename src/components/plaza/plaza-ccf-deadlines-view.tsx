@@ -40,7 +40,6 @@ import { useCcfStarredStore } from "@/hooks/use-ccf-starred";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	type CcfCategory,
 	type CcfDeadlineItem,
@@ -48,6 +47,7 @@ import {
 	ccfCategoriesOf,
 	loadCcfDeadlines,
 } from "@/lib/plaza/ccf-deadlines";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 const RANKS: readonly CcfRank[] = ["A", "B", "C", "N"];
 type RankFilterValue = "all" | CcfRank;
@@ -402,7 +402,7 @@ function DeadlineRow({
 								variant="ghost"
 								size="icon-sm"
 								aria-label={t("plaza.ccfDeadlines.openOfficial")}
-								onClick={() => openExternalUrl(item.link)}
+								onClick={(event) => openWebLink(item.link, event)}
 							>
 								<ExternalLink className="size-3.5" aria-hidden />
 							</Button>

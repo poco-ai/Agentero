@@ -21,7 +21,7 @@ const ORIGIN: &str = "https://paperswithcode.co";
 const USER_AGENT: &str = "agentero/0.6 (+https://github.com/poco-ai/agentero)";
 
 /// Reports in-site navigation, keeps clicks in the frame, hands every
-/// third-party link (GitHub, Hugging Face, arXiv, …) to the system browser,
+/// third-party link (GitHub, Hugging Face, arXiv, …) to the host,
 /// decorates paper cards with an import action, and keeps login-gated surfaces
 /// (the assistant, sign-in) out of the embedded frame.
 ///
@@ -205,6 +205,11 @@ const NAV_BRIDGE: &str = r##"<style>
           return;
         }
         event.preventDefault();
+        if (/^https?:$/.test(url.protocol) && !anchor.hasAttribute("download")) {
+          parent.postMessage({ source: "agentero-web", type: "external", url: url.href,
+            metaKey: event.metaKey, ctrlKey: event.ctrlKey }, "*");
+          return;
+        }
         external(url.href);
       },
       true

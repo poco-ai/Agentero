@@ -73,7 +73,7 @@ const CATALOG = {
 		},
 		{
 			group: "general.browser.section",
-			labels: ["general.browser.importLabel"],
+			labels: ["general.browser.linkTarget", "general.browser.importLabel"],
 		},
 		{
 			group: "general.privacy.section",

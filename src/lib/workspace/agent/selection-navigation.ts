@@ -11,9 +11,9 @@ import {
 import type { SelectionContext } from "@/lib/agent/selection-store";
 import { toVaultRelative } from "@/lib/core/path";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { currentVaultSession } from "@/lib/vault/store";
+import { type LinkModifiers, openWebLink } from "@/lib/workspace/open-web-link";
 
 let navigation = 0;
 let clearFlash: (() => void) | undefined;
@@ -38,6 +38,7 @@ function reveal(range: Range) {
 export async function navigateToSelection(
 	selection: SelectionContext,
 	store = agentSessionStore,
+	event?: LinkModifiers,
 ): Promise<void> {
 	const nonce = ++navigation;
 	const { vaultPath, isActive } = currentVaultSession();
@@ -53,7 +54,7 @@ export async function navigateToSelection(
 			return;
 		}
 		if (selection.sourceUrl && /^https?:\/\//i.test(selection.sourceUrl)) {
-			openExternalUrl(selection.sourceUrl);
+			openWebLink(selection.sourceUrl, event);
 			return;
 		}
 		const { openVaultRel, openPaper, openPath, scheduleCitationJump } =

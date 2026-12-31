@@ -41,9 +41,9 @@ import {
 	paperRefsParse,
 } from "@/lib/paper/refs";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 type ReferencesPanelProps = {
 	vaultPath: string | null;
@@ -188,7 +188,7 @@ function ReferenceRowCard({
 								<TooltipTrigger asChild>
 									<QuietIconButton
 										aria-label={t("references.openLink")}
-										onClick={() => openExternalUrl(link)}
+										onClick={(event) => openWebLink(link, event)}
 									>
 										<ArrowUpRight className="size-3.5" />
 									</QuietIconButton>

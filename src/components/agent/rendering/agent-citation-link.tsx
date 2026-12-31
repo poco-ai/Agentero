@@ -16,6 +16,7 @@ import {
 	rewriteCitationHrefToPdf,
 } from "@/lib/agent/citation-href";
 import { cn } from "@/lib/core/utils";
+import { openAgentSource } from "@/lib/workspace/agent/open-source";
 
 type AgentCitationLinkProps = ComponentPropsWithoutRef<"a"> & {
 	node?: {
@@ -24,10 +25,6 @@ type AgentCitationLinkProps = ComponentPropsWithoutRef<"a"> & {
 	children?: ReactNode;
 	onOpenSource?: (source: string) => void;
 };
-
-function isHttpUrl(href: string): boolean {
-	return /^https?:\/\//i.test(href);
-}
 
 function hrefFromProps(
 	href: string | undefined,
@@ -74,15 +71,7 @@ export function AgentCitationLink({
 		(event: React.MouseEvent<HTMLAnchorElement>) => {
 			event.preventDefault();
 			if (!resolvedHref || incomplete) return;
-			if (isHttpUrl(resolvedHref)) {
-				void import("@tauri-apps/plugin-opener")
-					.then(({ openUrl }) => openUrl(resolvedHref))
-					.catch(() => {
-						window.open(resolvedHref, "_blank", "noopener,noreferrer");
-					});
-				return;
-			}
-			onOpenSource?.(resolvedHref);
+			openAgentSource(resolvedHref, event, onOpenSource);
 		},
 		[resolvedHref, incomplete, onOpenSource],
 	);
