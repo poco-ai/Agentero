@@ -70,10 +70,25 @@ agentero paper render papers/demo --page 3 --box 0.08,0.12,0.84,0.36 --output no
 
 已有版面分析时，先查看第一条命令返回的图片路径。图、表、算法与编号公式缺失的 PNG 会自动补齐。需要重新裁剪或缺少版面分析时，再用第二条命令指定输出文件。未指定路径的文本结果会提示如何保存。显式使用 `--json` 且不指定 `--output` 会返回较大的 Base64 图片数据。
 
+## 解析正文与版面
+
+`paper analyze` 统一替代了旧版的 `paper extract`，默认读取桌面版 `settings.json` 中的解析配置（正文 `PAPER.md` 用 `layout.parserBackend`，版面索引 `source/layout.json` 与 `source/layout-index.json` 用 `layout.backend`）：
+
+```sh
+agentero paper analyze papers/demo
+agentero paper analyze papers/demo --target body
+agentero paper analyze papers/demo --target layout --provider mineru --page 1-4,7
+```
+
+- `--target` 支持 `all`（默认，同时解析正文和版面）、`body`（仅生成 `PAPER.md`）与 `layout`（仅生成版面索引）。已有 TeX 源码时正文解析会跳过；传 `--refresh` 重新生成时，若 `PAPER.md` 存在未跟踪的人工修改会报 `revision_conflict`。
+- 远程版面服务（`mineru`、`paddle`、`llamaparse`）和正文解析可直接在 CLI 离线/无头运行。默认版面后端为 `local`（ONNX）时，需要桌面端处于运行状态且已打开目标知识库；桌面端未就绪时，`--target all` 会先完成正文解析并返回 `partial: true`，`--target layout` 会返回 `layout_provider_local`。
+- `--provider` 和 `--profile` 仅在本次调用中覆盖桌面配置；`--page` 仅筛选保留的版面结果，远程服务仍可能收到整个 PDF。
+- `paper get papers/demo` 会在返回的 `layout` 字段中汇报当前版面状态（`no_pdf`、`missing`、`queued`、`running`、`ready`、`warning`、`incomplete`、`failed`）及对应的 `provider`、`model`、`mode`、`warning_pages` 或 `error`。
+
 ## 预览和保存
 
 ```sh
-agentero paper get papers/demo --json --fields path,state,revision
+agentero paper get papers/demo --json --fields path,state,revision,layout
 agentero paper update papers/demo --state read --if-revision "$revision" --dry-run
 ```
 
@@ -81,16 +96,18 @@ agentero paper update papers/demo --state read --if-revision "$revision" --dry-r
 
 写入内容可用 `--input` 读取文件或通过 `--content`、`--json-input` 传入。批量操作请检查退出码和各条结果，只重试失败项。
 
-## 联网查找与导入
+## 联网查找、导入与整理
 
-`paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成；`--analyze` 单独开启远程版面分析。
+`paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成；`--analyze` 入库后按桌面版 `settings.json` 生成正文与版面索引（默认 `local` ONNX 需桌面端已运行并打开当前知识库）。
 
-`paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv 和 PubMed，去重后返回带标识符的候选；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
+`paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed 和 alphaXiv（无需指定知识库），去重后返回带标识符的候选；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。旧版 `paper discover` 已移除。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
 
 ```sh
 agentero paper search "retrieval augmented generation" --plain | head -3 |
   xargs -I{} agentero paper import id {}
 ```
+
+旧版 `paper link` 已并入 `paper copy`：同一知识库内创建目录链接并共享同一份题录用 `agentero paper copy papers/demo --into papers/reading --link`；跨库复制资产并新建目标题录用 `agentero paper copy papers/demo --to-vault lab`（两者互斥）。
 
 `paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果里附核查报告（`report`），其余格式走联网转换。
 

@@ -306,7 +306,7 @@
 		],
 		"about_en": "Inspect a paper, its assets and its current revision",
 		"behavior": "返回 DOI、arXiv ID、作者、状态、标签和实际存在的 PDF、TeX、正文、笔记、批注位置，所有路径均相对于知识库根目录。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper import",
@@ -381,7 +381,7 @@
 			}
 		],
 		"about_en": "Import one or more local PDF files",
-		"behavior": "按文件报告。默认尝试联网识别题录；--no-recognize 仅用文件名建立题录，可离线入库。--analyze 入库后另行调用已配置的远程版面分析服务。",
+		"behavior": "按文件报告。默认尝试联网识别题录；--no-recognize 仅用文件名建立题录，可离线入库。--analyze 入库后按桌面版 settings.json 生成正文与版面索引（默认 local ONNX 需桌面端已运行并打开当前知识库）。",
 		"returns": "Import · items"
 	},
 	{
@@ -464,7 +464,7 @@
 			}
 		],
 		"about_en": "Search papers across scholarly databases",
-		"behavior": "并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed（scope 控制范围：scholarly 只查综合库，open-access 偏 arXiv，biomedical 偏 PubMed），去重融合排序后返回带标识符的候选。把 identifier 交给 paper import id 即可入库。只查询，不入库。",
+		"behavior": "并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed 和 alphaXiv（scope 控制范围：scholarly 只查综合库，open-access 偏 arXiv，biomedical 偏 PubMed），去重融合排序后返回带标识符的候选。把 identifier 交给 paper import id 即可入库。只查询，不入库。",
 		"returns": "Candidates · items"
 	},
 	{
@@ -610,7 +610,7 @@
 		],
 		"about_en": "Edit paper metadata or reading state",
 		"behavior": "至少一项修改。author 按输入顺序整体替换；clear 显式清空可空字段，与同字段赋值互斥。title 不可清空。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper tag",
@@ -682,7 +682,7 @@
 		],
 		"about_en": "Add tags to a paper",
 		"behavior": "忽略大小写去重；允许 name:color，颜色写入标签元数据。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper tag remove",
@@ -712,7 +712,7 @@
 		],
 		"about_en": "Remove tags from a paper",
 		"behavior": "按名称移除，重复调用返回当前集合。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper tag set",
@@ -753,7 +753,7 @@
 		],
 		"about_en": "Replace the user tags of a paper",
 		"behavior": "提供非空标签或 --clear，二选一；只操作用户标签。",
-		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets"
+		"returns": "PaperDetail · id, path, title, state, tags, revision, authors, venue, date, doi, arxiv, status, abstract, assets, layout"
 	},
 	{
 		"path": "paper property",

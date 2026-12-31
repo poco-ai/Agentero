@@ -1223,7 +1223,7 @@
 		{
 			"name": "paper_search",
 			"title": "Search papers",
-			"description": "Search papers by title or keyword across Semantic Scholar, Crossref, OpenAlex, arXiv and PubMed concurrently (scope narrows the source set). Results are deduplicated, fused and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI). Search only: import the chosen identifier with paper_import.",
+			"description": "Search papers by title or keyword across Semantic Scholar, Crossref, OpenAlex, arXiv, PubMed and alphaXiv concurrently (scope narrows the source set). Results are deduplicated, fused and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI). Search only: import the chosen identifier with paper_import.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
