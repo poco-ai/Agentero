@@ -321,7 +321,8 @@ pub async fn fetch(
     let (id, _) = forum_url(url).ok_or_else(unavailable)?;
     // Bind the destination before a network request or verification window can
     // outlive the original paper. Neither operation holds a filesystem guard.
-    let cache = cache::PaperCache::capture(paper, &id).await;
+    let cache = cache::PaperCache::capture(paper.clone(), &id).await;
+    let preview = paper.filter(|_| cache.is_none());
     let verify = action == OpenReviewAction::Verify;
     if verify {
         // Only the explicit Verify action can open a window. Never navigate
@@ -330,12 +331,27 @@ pub async fn fetch(
             .await
             .ok_or_else(verification_required)?;
     }
-    cache::load(
+    let result = cache::load(
         cache,
         action == OpenReviewAction::Open,
         download(&id, verify),
     )
-    .await
+    .await;
+    match (&result, preview) {
+        (Ok(snapshot), Some(target)) => cache::preview::remember(target, &snapshot.forum),
+        (Err(error), _)
+            if matches!(
+                error.code(),
+                "openreview_not_public"
+                    | "openreview_access_required"
+                    | "openreview_verification_required"
+            ) =>
+        {
+            cache::preview::forget(&format!("https://openreview.net/forum?id={id}"))
+        }
+        _ => {}
+    }
+    result
 }
 
 async fn public_notes(

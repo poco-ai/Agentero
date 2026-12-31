@@ -27,7 +27,7 @@ pub fn link(vault: &Path, choice: OpenReviewLink) -> Result<PaperRecord, AppErro
     // Check the identity inside the transaction. A rename, a second window,
     // or a Zotero refresh may have won the race with the picker. Never mark
     // the rest of the bibliographic fields as manually edited.
-    papers::mutate_paper(&vault, &rel, |paper| {
+    let updated = papers::mutate_paper(&vault, &rel, |paper| {
         if paper.id != choice.paper_id
             || paper.title != choice.title
             || paper.added_at != choice.added_at
@@ -41,7 +41,9 @@ pub fn link(vault: &Path, choice: OpenReviewLink) -> Result<PaperRecord, AppErro
         }
         paper.openreview_url = Some(format!("https://openreview.net/forum?id={id}"));
         Ok(())
-    })
+    })?;
+    cache::preview::commit(&vault, &rel, &target, &id);
+    Ok(updated)
 }
 
 #[derive(Debug, Serialize, specta::Type)]

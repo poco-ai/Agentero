@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 mod legacy;
+pub(super) mod preview;
 
 const MAX_BYTES: u64 = 2 * 1024 * 1024;
 const CACHE_FILE: &str = "openreview/reviews.json";
@@ -96,16 +97,20 @@ impl PaperCache {
         if !self.linked() {
             return None;
         }
-        let path = self.target.dir().join(CACHE_FILE);
-        let dir = path.parent()?;
-        if create && fs::create_dir(dir).is_err_and(|e| e.kind() != ErrorKind::AlreadyExists) {
-            return None;
-        }
-        if !valid_dir(dir) {
-            return None;
-        }
-        op(&path)
+        op(&file_for(&self.target, create)?)
     }
+}
+
+fn file_for(target: &PaperTarget, create: bool) -> Option<PathBuf> {
+    let path = target.dir().join(CACHE_FILE);
+    let dir = path.parent()?;
+    if create && fs::create_dir(dir).is_err_and(|e| e.kind() != ErrorKind::AlreadyExists) {
+        return None;
+    }
+    if !valid_dir(dir) {
+        return None;
+    }
+    Some(path)
 }
 
 fn valid_dir(dir: &Path) -> bool {

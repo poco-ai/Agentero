@@ -31,7 +31,7 @@ import {
 	REVIEW_FIELDS,
 	shortOpenReviewScore,
 } from "@/lib/paper/openreview";
-import { summarizeForum } from "@/lib/paper/openreview-discovery";
+import { paperForum, summarizeForum } from "@/lib/paper/openreview-discovery";
 import { publishPaperReviews } from "@/lib/paper/openreview-index";
 import { reviewFailure } from "@/lib/paper/openreview-lookup";
 import {
@@ -114,7 +114,13 @@ export function useOpenReview(
 	}, [url, paperKey]);
 
 	const indexResult = useEffectEvent((result: ReviewState | null) => {
-		if (!vaultPath || !meta || !result || isRemoteVaultHandle(vaultPath))
+		if (
+			!vaultPath ||
+			!meta ||
+			!result ||
+			isRemoteVaultHandle(vaultPath) ||
+			paperForum(meta) !== result.url
+		)
 			return;
 		if (
 			result.status === "ready" &&

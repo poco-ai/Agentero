@@ -94,7 +94,8 @@ export function OpenReviewDialog({
 		}
 	}
 
-	const fromLibrary = paper && url && paperForum(paper) === url ? paper : null;
+	const fromLibrary =
+		paper && (choice || paperForum(paper) === url) ? paper : null;
 	return (
 		<Dialog
 			open
