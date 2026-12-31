@@ -141,7 +141,6 @@ import { insertMethodFigure } from "@/lib/workspace/tex/method-figure";
 import {
 	type FigureFormat,
 	formats,
-	passesReview,
 	versionDescription,
 } from "@/lib/writing/method-figure/ledger";
 import {
@@ -204,7 +203,7 @@ export function TexProjectView({
 	const review = version?.review;
 	const rules = ledger?.requirements ?? [];
 	const best = ledger?.best;
-	const approved = !!version && (version.id === best || passesReview(version));
+	const { approved } = fig;
 	const versionName = (id: string | null | undefined) => `v${fig.number(id)}`;
 	const [authorizeSend, setAuthorizeSend] = useState(false);
 	const activeRegion =
@@ -405,7 +404,7 @@ export function TexProjectView({
 						{t("rollback", { version: versionName(best) })}
 					</Button>
 				)}
-				{version.id !== best && (
+				{(version.id !== best || !approved) && (
 					<Button
 						size="sm"
 						variant="ghost"
@@ -501,7 +500,12 @@ export function TexProjectView({
 	);
 	const contextDialog = (
 		<Dialog open={fig.contextOpen} onOpenChange={fig.setContextOpen}>
-			<DialogContent className="max-h-[86vh] overflow-auto sm:max-w-xl">
+			<DialogContent
+				className={cn(
+					"max-h-[86vh] overflow-auto",
+					fig.stale && fig.preview ? "sm:max-w-5xl" : "sm:max-w-xl",
+				)}
+			>
 				<DialogTitle>{t("context")}</DialogTitle>
 				<DialogDescription>
 					{fig.method !== undefined
@@ -509,55 +513,93 @@ export function TexProjectView({
 						: fig.manuscript &&
 							`${basenameOf(fig.manuscript.path)} · L${fig.manuscript.line}`}
 				</DialogDescription>
-				<Select
-					value={fig.target?.key ?? "new"}
-					disabled={busy}
-					onValueChange={(key) => fig.set({ target: key === "new" ? "" : key })}
+				<div
+					className={cn(
+						"grid gap-4",
+						fig.stale && fig.preview && "md:grid-cols-2",
+					)}
 				>
-					<SelectTrigger className="w-full" aria-label={t("caption")}>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent className="max-w-lg">
-						<SelectItem value="new">{t("new")}</SelectItem>
-						{fig.manuscript?.targets
-							.filter((row) => row.graphic)
-							.map((row) => (
-								<SelectItem key={row.key} value={row.key}>
-									{t("replace", { file: basenameOf(row.path), line: row.line })}{" "}
-									· {row.caption.slice(0, 60)}
-								</SelectItem>
-							))}
-					</SelectContent>
-				</Select>
-				{fig.target ? (
-					<ItemDescription className="line-clamp-none select-text">
-						{context.caption}
-					</ItemDescription>
-				) : (
-					captionInput
-				)}
-				<Textarea
-					aria-label={t("method")}
-					placeholder={t("method")}
-					value={context.method}
-					disabled={busy}
-					onChange={(e) => fig.set({ method: e.target.value })}
-					className="max-h-64 min-h-32 resize-y text-xs"
-				/>
-				<div className="flex items-center justify-end gap-2">
+					{fig.stale && fig.preview && (
+						<img
+							alt={t("title")}
+							className="my-auto max-h-[45vh] w-full rounded-md bg-white object-contain ring-1 ring-border"
+							src={fig.preview}
+						/>
+					)}
+					<div className="flex min-w-0 flex-col gap-3">
+						<Select
+							value={fig.missingTarget ? "" : (fig.target?.key ?? "new")}
+							disabled={busy}
+							onValueChange={(key) =>
+								fig.set({ target: key === "new" ? "" : key })
+							}
+						>
+							<SelectTrigger className="w-full" aria-label={t("caption")}>
+								<SelectValue placeholder={t("chooseTarget")} />
+							</SelectTrigger>
+							<SelectContent className="max-w-lg">
+								<SelectItem value="new">{t("new")}</SelectItem>
+								{fig.manuscript?.targets
+									.filter((row) => row.graphic)
+									.map((row) => (
+										<SelectItem key={row.key} value={row.key}>
+											{t("replace", {
+												file: basenameOf(row.path),
+												line: row.line,
+											})}{" "}
+											· {row.caption.slice(0, 60)}
+										</SelectItem>
+									))}
+							</SelectContent>
+						</Select>
+						{fig.target ? (
+							<ItemDescription className="line-clamp-none select-text">
+								{context.caption}
+							</ItemDescription>
+						) : (
+							captionInput
+						)}
+						<Textarea
+							aria-label={t("method")}
+							placeholder={t("method")}
+							value={context.method}
+							disabled={busy}
+							onChange={(e) => fig.set({ method: e.target.value })}
+							className="max-h-64 min-h-32 resize-y text-xs"
+						/>
+					</div>
+				</div>
+				<div className="flex flex-wrap items-center justify-end gap-2">
 					{fig.method !== undefined && (
 						<Button
 							size="sm"
 							variant="ghost"
-							onClick={() => fig.set({ method: undefined })}
+							onClick={studio.followManuscript}
 							disabled={busy}
 						>
 							{t("useLive")}
 						</Button>
 					)}
-					<Button size="sm" onClick={() => fig.setContextOpen(false)}>
+					<Button
+						size="sm"
+						variant={fig.stale ? "outline" : "default"}
+						onClick={() => fig.setContextOpen(false)}
+					>
 						{t("done")}
 					</Button>
+					{fig.stale && fig.preview && !fig.missingTarget && (
+						<Button
+							size="sm"
+							disabled={busy || !context.caption.trim()}
+							onClick={() => {
+								fig.setContextOpen(false);
+								void studio.verifyContext();
+							}}
+						>
+							<Check />
+							{t("keepImage")}
+						</Button>
+					)}
 				</div>
 			</DialogContent>
 		</Dialog>
@@ -572,13 +614,15 @@ export function TexProjectView({
 		>
 			{approved ? <Check /> : review ? <CircleAlert /> : <ScanEye />}
 			<span className="truncate">
-				{approved
-					? ledger?.authorChoice === version.id
-						? t("best")
-						: t("reviewed")
-					: review
-						? t("checkIssues")
-						: t("review")}
+				{fig.verified && approved
+					? t("verified")
+					: approved
+						? ledger?.authorChoice === version.id
+							? t("best")
+							: t("reviewed")
+						: review
+							? t("checkIssues")
+							: t("review")}
 			</span>
 		</Button>
 	);
@@ -589,6 +633,7 @@ export function TexProjectView({
 					{t("review")} · {versionName(version.id)}
 				</DialogTitle>
 				<DialogDescription>
+					{review && (fig.verified || fig.stale) && t("priorScores")}
 					{review ? t("scores", review) : t("unreviewed")}
 				</DialogDescription>
 				{fig.reviewError && (
@@ -1033,9 +1078,19 @@ export function TexProjectView({
 		<div className="flex w-full min-w-0 flex-col gap-2">
 			{issue}
 			{fig.stale && (
-				<Alert>
+				<Alert className="flex flex-wrap items-center gap-2">
 					<CircleAlert />
-					<AlertDescription>{t("stale")}</AlertDescription>
+					<AlertDescription className="min-w-28 flex-1 text-xs">
+						{t(fig.missingTarget ? "chooseTarget" : "stale")}
+					</AlertDescription>
+					<Button
+						size="xs"
+						variant="outline"
+						disabled={busy}
+						onClick={() => fig.setContextOpen(true)}
+					>
+						{t("checkContext")}
+					</Button>
 				</Alert>
 			)}
 			{permission ? (

@@ -73,6 +73,7 @@ export function useMethodFigure(
 	const create = !version || state.fresh;
 	const canGenerate =
 		!!state.ledger &&
+		!selection.missingTarget &&
 		!editor.compare &&
 		!working &&
 		(image

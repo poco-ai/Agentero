@@ -63,6 +63,8 @@ const versionSchema = z.object({
 	source: z.string().min(1).max(sourceLimit),
 	plan: z.string().max(sourceLimit).optional(),
 	context: z.string(),
+	// A manuscript-only revision the author checked against the existing PNG.
+	verifiedContext: z.string().optional(),
 	references: z.array(z.string()),
 	requirements: z.array(z.number()),
 	request: z.string(),

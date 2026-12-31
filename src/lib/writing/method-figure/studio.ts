@@ -100,7 +100,7 @@ export function figureSelection(s: State) {
 	const target =
 		s.target === undefined
 			? s.manuscript?.suggested
-			: s.manuscript?.targets.find((t) => t.key === s.target);
+			: s.manuscript?.targets.find((t) => t.key === s.target && t.graphic);
 	const context = {
 		method: s.method ?? s.manuscript?.method ?? "",
 		caption: target?.caption ?? s.caption,
@@ -109,10 +109,29 @@ export function figureSelection(s: State) {
 		!target &&
 		version?.format === "image" &&
 		version.context === contextKey({ ...context, caption: "" });
+	const key = contextKey(context);
+	const verified = version?.verifiedContext === key && version.context !== key;
+	const missingTarget = !!s.target && !target;
 	const stale =
-		!!(s.target && !target) ||
-		(!!version && !canAddCaption && version.context !== contextKey(context));
-	return { version, base, target, context, stale, canAddCaption };
+		missingTarget ||
+		(!!version && !verified && !canAddCaption && version.context !== key);
+	// Rechecking the prose does not resolve a failed visual review.
+	const approved =
+		!!version &&
+		!stale &&
+		((s.ledger?.best === version.id && s.ledger.authorChoice === version.id) ||
+			passesReview(version));
+	return {
+		version,
+		approved,
+		base,
+		target,
+		context,
+		stale,
+		canAddCaption,
+		verified,
+		missingTarget,
+	};
 }
 
 export function createFigureStudio(vault: string, root: string) {
@@ -337,6 +356,7 @@ export function createFigureStudio(vault: string, root: string) {
 		if (contextKey(figureSelection(get()).context) !== contextKey(context))
 			throw new Error(i18n.t("latexBuild:figure.targetChanged"));
 		checked.context = contextKey(context);
+		delete checked.verifiedContext;
 		checked.requirements = ledger.requirements
 			.filter((r) => r.active)
 			.map((r) => r.id);
@@ -698,6 +718,46 @@ export function createFigureStudio(vault: string, root: string) {
 				return false;
 			}
 		},
+		followManuscript() {
+			set({ method: undefined });
+			if (get().ledger?.method !== undefined)
+				void perform("saving", (ledger, signal) =>
+					save({ ...ledger, method: undefined }, signal),
+				);
+		},
+		verifyContext: () =>
+			perform("saving", async (ledger, signal) => {
+				const s = get();
+				const { version, context, target, missingTarget } = figureSelection(s);
+				if (!version || missingTarget || !context.caption.trim()) return;
+				const { manuscript } = await loadManuscript(root, activePath);
+				signal.throwIfAborted();
+				const latest = figureSelection({ ...s, manuscript });
+				const verifiedContext = contextKey(context);
+				if (
+					latest.missingTarget ||
+					latest.target?.key !== target?.key ||
+					latest.target?.graphic?.path !== target?.graphic?.path ||
+					contextKey(latest.context) !== verifiedContext
+				) {
+					set({ manuscript });
+					throw new Error(i18n.t("latexBuild:figure.targetChanged"));
+				}
+				// The human checked the same pixels against updated prose. Keep the
+				// original critique, version number and designated best intact.
+				await save(
+					{
+						...ledger,
+						method: s.method,
+						caption: s.caption,
+						target: target?.key ?? s.target,
+						versions: ledger.versions.map((v) =>
+							v.id === version.id ? { ...v, verifiedContext } : v,
+						),
+					},
+					signal,
+				);
+			}),
 		proofread: (labels: string[]) =>
 			perform("rendering", (ledger, signal) =>
 				generate(ledger, signal, labels),
@@ -787,13 +847,13 @@ export function createFigureStudio(vault: string, root: string) {
 		) =>
 			perform("inserting", async (_, signal) => {
 				const s = get();
-				const { version, target, context } = figureSelection(s);
+				const { version, target, context, verified, approved, stale } =
+					figureSelection(s);
 				if (
 					!history ||
 					!version ||
-					(!passesReview(version) &&
-						version.id !== s.ledger?.best &&
-						version.id !== confirmedId)
+					stale ||
+					(!approved && version.id !== confirmedId)
 				)
 					return;
 				const { index, manuscript } = await loadManuscript(root, activePath);
@@ -801,9 +861,10 @@ export function createFigureStudio(vault: string, root: string) {
 				const current = figureSelection({ ...s, manuscript });
 				if (
 					current.stale ||
-					(s.target && !target) ||
 					!context.caption.trim() ||
-					current.target?.key !== target?.key
+					contextKey(current.context) !== contextKey(context) ||
+					current.target?.key !== target?.key ||
+					current.target?.graphic?.path !== target?.graphic?.path
 				)
 					throw new Error(i18n.t("latexBuild:figure.targetChanged"));
 				const asset = await history.publish(version);
@@ -830,7 +891,7 @@ export function createFigureStudio(vault: string, root: string) {
 									v.id === version.id
 										? {
 												...v,
-												context: contextKey({
+												[verified ? "verifiedContext" : "context"]: contextKey({
 													...context,
 													caption: inserted.caption,
 												}),
