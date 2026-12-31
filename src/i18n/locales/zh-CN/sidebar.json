@@ -769,6 +769,7 @@
 		"codeRepo": "GitHub",
 		"huggingface": "Hugging Face",
 
+		"openInBrowser": "在浏览器中打开 {{label}}",
 		"openreview": "OpenReview",
 		"arxivId": "arXiv 编号",
 		"copyHint": "单击复制 {{label}}",
