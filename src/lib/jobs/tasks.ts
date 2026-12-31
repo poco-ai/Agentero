@@ -260,6 +260,7 @@ export type HostOnlyJobKind =
 	| "recognizeMetadata"
 	| "nodeInstall"
 	| "latexInstall"
+	| "writingImage"
 	| "zoteroMigrate";
 
 export type TaskSpec =

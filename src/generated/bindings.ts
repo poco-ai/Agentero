@@ -389,6 +389,10 @@ export const commands = {
 	paperRefsParse: (args: PaperRefsParseArgs_Deserialize, options?: InvokeOptions) => typedError<CiteSidecar_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_parse", { args }, options)),
 	/** Read the existing reference sidecar; `None` when it has not been parsed yet. */
 	paperRefsList: (args: PaperRefsListArgs, options?: InvokeOptions) => typedError<CiteSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_list", { args }, options)),
+	/** None queries status, an empty string forgets the saved token. Never return the token. */
+	writingImageCredential: (apiKey: string | null, remember: boolean, options?: InvokeOptions) => typedError<WritingImageCredential, ErrorBody_Serialize>(__TAURI_INVOKE("writing_image_credential", { apiKey, remember }, options)),
+	writingImageGenerate: (vaultPath: string, requestId: string, request: WritingImageRequest, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("writing_image_generate", { vaultPath, requestId, request }, options)),
+	writingImageCancel: (requestId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("writing_image_cancel", { requestId }, options)),
 	/**
 	 * Complete snapshot for the writing citation-audit panel: bibliography
 	 * entries, persisted verdicts, local hygiene findings, and `.bib` entry line
@@ -4916,7 +4920,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "writingImage" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -10717,6 +10721,18 @@ export type WritingGitFile = {
 export type WritingGitLog = {
 	code: string,
 	commits: WritingGitCommit[],
+};
+
+export type WritingImageCredential = "missing" | "session" | "stored";
+
+export type WritingImageModel = "senseNova" | "moss" | "qwenEdit";
+
+export type WritingImageRequest = {
+	model: WritingImageModel,
+	prompt: string,
+	images: string[],
+	width: number,
+	height: number,
 };
 
 export type WritingSyncReport = {

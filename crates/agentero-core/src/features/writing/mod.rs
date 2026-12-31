@@ -2,6 +2,7 @@
 
 pub mod audit;
 pub mod cloud;
+pub mod image;
 pub mod manifest;
 pub mod sync;
 
