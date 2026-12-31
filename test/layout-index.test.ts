@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	buildLayoutIndexItems,
 	buildLayoutIndexSidecar,
+	buildLayoutRegionMarkdownMap,
+	formatLayoutRegionMarkdownImage,
+	isValidRegionImageRel,
 	parseLayoutIndexSidecar,
+	regionImageRelPath,
 	slugFromTitle,
 } from "@/lib/pdf/layout/layout-index";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
@@ -168,5 +172,100 @@ describe("writeLayoutIndex skip-if-unchanged", () => {
 		await writeLayoutIndex("/vault/paper", regions);
 
 		expect(vault.writeVaultFile).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("layout region markdown image helpers", () => {
+	it("mirrors Rust region_image_rel and path validation", () => {
+		expect(regionImageRelPath("figure", "Figure-1")).toBe(
+			"images/figures/figure-1.png",
+		);
+		expect(regionImageRelPath("table", "Table 2")).toBe(
+			"images/tables/table-2.png",
+		);
+		expect(regionImageRelPath("algorithm", "alg_1")).toBe(
+			"images/algorithms/alg_1.png",
+		);
+		expect(regionImageRelPath("formula", "formula-p3-0100_0200")).toBe(
+			"images/formulas/formula-p3-0100_0200.png",
+		);
+		expect(isValidRegionImageRel("images/figures/figure-1.png")).toBe(true);
+		expect(isValidRegionImageRel("images/figures/../secret.png")).toBe(false);
+		expect(isValidRegionImageRel("images/figures/figure-1.jpg")).toBe(false);
+		expect(isValidRegionImageRel("images/other/figure-1.png")).toBe(false);
+	});
+
+	it("escapes alt text brackets and wraps destinations with spaces or parens", () => {
+		expect(
+			formatLayoutRegionMarkdownImage({
+				paperRelPath: "papers/demo/",
+				imageRel: "images/figures/figure-1.png",
+				alt: "Figure 1:\n[a] overview",
+			}),
+		).toBe(
+			"![Figure 1: \\[a\\] overview](papers/demo/images/figures/figure-1.png)",
+		);
+		expect(
+			formatLayoutRegionMarkdownImage({
+				paperRelPath: "papers/My Paper (2026)",
+				imageRel: "images/tables/table-1.png",
+				alt: "Table 1",
+			}),
+		).toBe("![Table 1](<papers/My Paper (2026)/images/tables/table-1.png>)");
+		expect(
+			formatLayoutRegionMarkdownImage({
+				paperRelPath: null,
+				imageRel: "images/figures/figure-1.png",
+				alt: "Figure 1",
+			}),
+		).toBeNull();
+	});
+
+	it("maps regions preferring layout-index image paths with IoU fallback", () => {
+		const r1 = region({
+			id: "r1",
+			pageIndex: 1,
+			kind: "image",
+			title: "Figure 1: Overview",
+			bbox: { x: 0.1, y: 0.2, w: 0.6, h: 0.3 },
+		});
+		const r2 = region({
+			id: "r2",
+			pageIndex: 2,
+			kind: "formula",
+			bbox: { x: 0.2, y: 0.4, w: 0.5, h: 0.05 },
+		});
+		const text = region({ id: "t1", pageIndex: 0, kind: "text" });
+		const index = buildLayoutIndexSidecar([
+			{
+				...r1,
+				id: "other-merged-id",
+				bbox: { x: 0.1, y: 0.2, w: 0.6, h: 0.28 },
+			},
+		]);
+		if (index.items[0]) {
+			index.items[0].image = "images/figures/figure-1-custom.png";
+		}
+
+		const map = buildLayoutRegionMarkdownMap({
+			paperRelPath: "papers/dlite",
+			regions: [r1, r2, text],
+			layoutIndex: index,
+			fallbackAlt: (item, n) => `${item.section} ${n}`,
+		});
+
+		expect(map.get("r1")).toBe(
+			"![Figure 1: Overview](papers/dlite/images/figures/figure-1-custom.png)",
+		);
+		expect(map.get("r2")).toMatch(
+			/^!\[formula 1\]\(papers\/dlite\/images\/formulas\/formula-p3-.*\.png\)$/,
+		);
+		expect(map.has("t1")).toBe(false);
+		expect(
+			buildLayoutRegionMarkdownMap({
+				paperRelPath: null,
+				regions: [r1],
+			}).size,
+		).toBe(0);
 	});
 });

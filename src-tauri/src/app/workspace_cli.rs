@@ -334,6 +334,26 @@ async fn dispatch_app(app: &AppHandle, mut request: WorkspaceRequest) -> Result<
         }
         request.args["window"] = matches[0]["window"].clone();
     }
+    if request.route == "paper analyze" {
+        let vault_str = request.vault.as_deref().ok_or("select a vault")?;
+        let vault = Path::new(vault_str);
+        let paper_ref = request.args["paper"]
+            .as_str()
+            .ok_or("missing paper argument")?;
+        let paper = agentero_core::features::catalog::papers::resolve_paper(vault, paper_ref)
+            .map_err(|e| e.to_string())?;
+        let refresh = request.args["refresh"] == true;
+        return match run_desktop_layout_analyze(app, vault, &paper.path, refresh).await {
+            Ok(outcome) => Ok(json!({
+                "paper": paper.path,
+                "assets": [
+                    {"id": "layout", "path": outcome.sidecar_path, "outcome": "available"},
+                    {"id": "regions", "path": outcome.index_path, "outcome": "available"},
+                ]
+            })),
+            Err(err) => Ok(host_error(err)),
+        };
+    }
     if !matches!(
         request.route.as_str(),
         "app open" | "app split" | "app close" | "app window"
@@ -446,4 +466,115 @@ async fn ask_window(
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id);
     result
+}
+
+/// Enqueue `JobKind::LayoutAnalyze` on the desktop `JobCenter` and wait until
+/// it settles (up to 300s). Shared by desktop MCP `paper_analyze` and the
+/// local-ONNX CLI forwarder (`agentero paper analyze`).
+pub(crate) async fn run_desktop_layout_analyze(
+    app: &AppHandle,
+    vault: &Path,
+    paper_rel: &str,
+    force: bool,
+) -> Result<
+    agentero_core::features::pdf::layout_analyze::AnalyzeLayoutOutcome,
+    agentero_core::error::AppError,
+> {
+    use crate::features::jobs::{JobCenter, JobLane, JobState};
+    use agentero_core::error::AppError;
+    use agentero_core::features::pdf::layout_analyze::AnalyzeLayoutOutcome;
+    use agentero_core::features::pdf::layout_region::{LAYOUT_INDEX_FILE, LAYOUT_SIDECAR_FILE};
+
+    let paper_rel = paper_rel.trim_matches(['/', '\\']);
+    let paper_dir = vault.join(paper_rel);
+    if !agentero_core::features::paper::capabilities::has_local_pdf(&paper_dir) {
+        return Err(AppError::domain(
+            "layout_pdf_missing",
+            format!("{paper_rel} has no local PDF; import one first"),
+        ));
+    }
+
+    let backend = app
+        .try_state::<crate::features::system::settings::AppSettingsStore>()
+        .map(|s| s.layout_backend())
+        .unwrap_or_else(|| "local".to_string());
+    if !backend.eq_ignore_ascii_case("local") {
+        let mut args =
+            agentero_core::features::pdf::layout_analyze::AnalyzeLayoutArgs::new(vault, paper_rel);
+        args.force = force;
+        return agentero_core::features::pdf::layout_analyze::analyze_paper_layout(args).await;
+    }
+
+    let canonical_vault = agentero_core::fs::canonicalize_best_effort(vault)
+        .to_string_lossy()
+        .into_owned();
+    let holders = app.state::<VaultHolders>();
+    if holders
+        .ready_workspace_holders(&canonical_vault)
+        .await
+        .is_empty()
+    {
+        return Err(AppError::domain(
+            "vault_not_open",
+            "local ONNX layout analysis requires this vault to be open in Agentero desktop; run `agentero app open` first or pass --provider paddle|mineru|llamaparse",
+        ));
+    }
+
+    let center = app.state::<JobCenter>();
+    center.refresh_layout_backend().await;
+    let (layout, _) = center
+        .enqueue_layout_analysis_with_translate(vault, paper_rel, JobLane::Normal, force, false)
+        .await;
+    let job_id = layout.id.clone();
+    let started = center.announce_and_start(app, layout).await;
+    let sidecar_rel = format!("{paper_rel}/source/{LAYOUT_SIDECAR_FILE}");
+    let index_rel = format!("{paper_rel}/source/{LAYOUT_INDEX_FILE}");
+
+    let mut current = started;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
+    while matches!(current.state, JobState::Queued | JobState::Running) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(AppError::domain(
+                "layout_analysis_timeout",
+                "layout analysis is still running in desktop; poll paper_get to check status",
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let jobs = center.list(Some(vault), Some(paper_rel)).await;
+        let Some(found) = jobs.into_iter().find(|j| j.id == job_id) else {
+            break;
+        };
+        current = found;
+    }
+
+    match current.state {
+        JobState::Succeeded | JobState::Skipped => Ok(AnalyzeLayoutOutcome {
+            provider: backend,
+            sidecar_mode: String::new(),
+            from_cache: current.state == JobState::Skipped,
+            region_count: 0,
+            index_count: 0,
+            page_count: 0,
+            analyzed_pages: Vec::new(),
+            elapsed_ms: 0,
+            sidecar_path: sidecar_rel,
+            index_path: index_rel,
+        }),
+        JobState::Failed => Err(AppError::domain(
+            "layout_analysis_failed",
+            current
+                .error
+                .unwrap_or_else(|| "desktop layout analysis failed".to_string()),
+        )),
+        JobState::Cancelled => Err(AppError::domain(
+            "layout_analysis_cancelled",
+            current
+                .error
+                .unwrap_or_else(|| "desktop layout analysis cancelled".to_string()),
+        )),
+        JobState::Queued | JobState::Running => Err(AppError::domain(
+            "layout_analysis_timeout",
+            "layout analysis is still running in desktop; poll paper_get to check status",
+        )),
+    }
 }

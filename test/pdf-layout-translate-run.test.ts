@@ -591,6 +591,269 @@ describe("runLayoutRegionTranslate paragraph chains", () => {
 		expect(leader).toMatchObject({ status: "done", translated: ". . . . ." });
 	});
 
+	it("invalidates stale cross-page reflow caches and preserves fresh merged caches", () => {
+		const p0 = paragraphFromCharacters(
+			"mineru-4-4",
+			4,
+			{ x: 0, y: 0, w: 300, h: 120 },
+			[],
+			[],
+			false,
+		);
+		p0.source = "First sentence. Nonlinear optical communications (optical";
+		p0.protectedText = p0.source;
+		const p1 = paragraphFromCharacters(
+			"mineru-5-0",
+			5,
+			{ x: 0, y: 0, w: 300, h: 120 },
+			[],
+			[],
+			false,
+		);
+		p1.source = "soliton communication, etc.); complete here.";
+		p1.protectedText = p1.source;
+		const untouched = {
+			...item("p0", "Standalone sentence.", 0),
+			raw: "Standalone sentence.",
+		};
+		const i0 = {
+			...item("mineru-4-4", p0.protectedText, 4),
+			raw: p0.source,
+			reflow: p0,
+		};
+		const i1 = {
+			...item("mineru-5-0", p1.protectedText, 5),
+			raw: p1.source,
+			reflow: p1,
+		};
+		const staleSidecar: LayoutTranslateSidecar = {
+			schemaVersion: 2,
+			source: {
+				mode: "pdf-layout-translate",
+				generatedAt: "",
+				providerId: "tencenttransmart",
+				sourceLang: "auto",
+				targetLang: "zh-CN",
+				serviceKey: "",
+			},
+			items: [
+				{
+					...untouched,
+					translated: "独立句子。",
+					sentences: [
+						{
+							quote: untouched.source,
+							source: untouched.source,
+							translated: "独立句子。",
+						},
+					],
+				},
+				{
+					...i0,
+					translated: "第一句。非线性光通信",
+					sentences: [
+						{
+							quote: "First sentence.",
+							source: "First sentence.",
+							translated: "第一句。",
+						},
+						{
+							quote: "Nonlinear optical communications (optical",
+							source: "Nonlinear optical communications (optical",
+							translated: "非线性光通信",
+						},
+					],
+				},
+				{
+					...i1,
+					translated: "孤子通信等）；完成。",
+					sentences: [
+						{
+							quote: "soliton communication, etc.); complete here.",
+							source: "soliton communication, etc.); complete here.",
+							translated: "孤子通信等）；完成。",
+						},
+					],
+				},
+			],
+		};
+		const afterStale = applyLayoutTranslateSidecar(
+			[untouched, i0, i1],
+			staleSidecar,
+			{
+				requireReflowSentencePairs: true,
+			},
+		);
+		expect(afterStale.map((x) => x.status)).toEqual([
+			"done",
+			"pending",
+			"pending",
+		]);
+
+		const joinedQuote =
+			"Nonlinear optical communications (optical soliton communication, etc.); complete here.";
+		const firstCached = staleSidecar.items[0];
+		if (!firstCached) throw new Error("expected first cached item");
+		const freshSidecar: LayoutTranslateSidecar = {
+			...staleSidecar,
+			items: [
+				firstCached,
+				{
+					...i0,
+					translated: "第一句。非线性光通信（光孤子通信",
+					sentences: [
+						{
+							quote: "First sentence.",
+							source: "First sentence.",
+							translated: "第一句。",
+						},
+						{
+							quote: joinedQuote,
+							source: "Nonlinear optical communications (optical",
+							translated: "非线性光通信（光孤子通信等）；完成。",
+							display: "非线性光通信（光孤子通信",
+						},
+					],
+				},
+				{
+					...i1,
+					translated: "等）；完成。",
+					sentences: [
+						{
+							quote: joinedQuote,
+							source: "soliton communication, etc.); complete here.",
+							translated: "非线性光通信（光孤子通信等）；完成。",
+							display: "等）；完成。",
+						},
+					],
+				},
+			],
+		};
+		expect(
+			applyLayoutTranslateSidecar([untouched, i0, i1], freshSidecar, {
+				requireReflowSentencePairs: true,
+			}).map((x) => x.status),
+		).toEqual(["done", "done", "done"]);
+		// Single-page hydrate with contextItems also keeps fresh merged cache and invalidates stale one.
+		expect(
+			applyLayoutTranslateSidecar([i0], freshSidecar, {
+				requireReflowSentencePairs: true,
+				contextItems: [item("mineru-5-0", p1.protectedText, 5)],
+			})[0]?.status,
+		).toBe("done");
+		expect(
+			applyLayoutTranslateSidecar([i0], staleSidecar, {
+				requireReflowSentencePairs: true,
+				contextItems: [item("mineru-5-0", p1.protectedText, 5)],
+			})[0]?.status,
+		).toBe("pending");
+	});
+
+	it("translates single-page runs with read-only neighbor context without wasting requests or leaking context items", async () => {
+		const p4 = paragraphFromCharacters(
+			"p4",
+			4,
+			{ x: 0, y: 0, w: 300, h: 120 },
+			[],
+			[],
+			false,
+		);
+		p4.source = "Page 4 complete. Communications (optical";
+		p4.protectedText = p4.source;
+		const p5Context = {
+			...item(
+				"p5",
+				"soliton communication, etc.); done. Extra page 5 sentence.",
+				5,
+			),
+			raw: "soliton communication, etc.); done. Extra page 5 sentence.",
+		};
+		const updates: LayoutTranslateItem[][] = [];
+		runTranslate.mockResolvedValueOnce(
+			"[[1]] 第4页完成。\n\n[[2]] 通信（光孤子通信等）；完成。",
+		);
+		const out = await runLayoutRegionTranslate({
+			items: [
+				{ ...item("p4", p4.protectedText, 4), raw: p4.source, reflow: p4 },
+			],
+			contextItems: [p5Context],
+			onUpdate: (next) => updates.push(next),
+		});
+		expect(runTranslate).toHaveBeenCalledTimes(1);
+		const payload =
+			(runTranslate.mock.calls[0]?.[0] as { text: string } | undefined)?.text ??
+			"";
+		expect(payload).toContain(
+			"Communications (optical soliton communication, etc.); done.",
+		);
+		expect(payload).not.toContain("Extra page 5 sentence.");
+		expect(out.map((i) => i.id)).toEqual(["p4"]);
+		expect(updates.every((list) => list.every((i) => i.id === "p4"))).toBe(
+			true,
+		);
+		expect(out[0]?.status).toBe("done");
+		expect(out[0]?.translated).toContain("光孤子通信");
+	});
+
+	it("falls back to per-member reflow translation when MT reorders tokens across merged boundary", async () => {
+		const p4 = paragraphFromCharacters(
+			"p4",
+			4,
+			{ x: 0, y: 0, w: 300, h: 60 },
+			[],
+			[],
+			false,
+		);
+		p4.source = "Given x and";
+		p4.protectedText = "Given ⟪F0⟫ and";
+		p4.formulas = [
+			{
+				id: "0",
+				text: "x",
+				box: { x: 0, y: 0, w: 5, h: 10 },
+				characterIndexes: [],
+				baselineOffset: 0,
+			},
+		];
+		const p5 = paragraphFromCharacters(
+			"p5",
+			5,
+			{ x: 0, y: 0, w: 300, h: 60 },
+			[],
+			[],
+			false,
+		);
+		p5.source = "parameter y holds.";
+		p5.protectedText = "parameter ⟪F0⟫ holds.";
+		p5.formulas = [
+			{
+				id: "0",
+				text: "y",
+				box: { x: 0, y: 0, w: 5, h: 10 },
+				characterIndexes: [],
+				baselineOffset: 0,
+			},
+		];
+		runTranslate
+			// Merged request returns swapped token order (⟦1⟧ before ⟦0⟧)
+			.mockResolvedValueOnce("满足 ⟦1⟧ 以及 ⟦0⟧。")
+			// Fallback translates each member independently in local ID space
+			.mockResolvedValueOnce("给定 ⟦0⟧ 以及")
+			.mockResolvedValueOnce("参数 ⟦0⟧ 成立。");
+		const out = await runLayoutRegionTranslate({
+			items: [
+				{ ...item("p4", p4.protectedText, 4), raw: p4.source, reflow: p4 },
+				{ ...item("p5", p5.protectedText, 5), raw: p5.source, reflow: p5 },
+			],
+			onUpdate: () => {},
+		});
+		expect(out.map((i) => i.status)).toEqual(["done", "done"]);
+		expect(out[0]?.translated).toBe("给定 ⟪F0⟫ 以及");
+		expect(out[1]?.translated).toBe("参数 ⟪F0⟫ 成立。");
+		expect(validReflowTranslation(p4, out[0]?.translated ?? "")).toBe(true);
+		expect(validReflowTranslation(p5, out[1]?.translated ?? "")).toBe(true);
+	});
+
 	it("invalidates stale sidecar caches whose TOC block was split into dot fragments", () => {
 		const tocText =
 			"1 Introduction. . . . . . 1 1.1 Importance of Nonlinear Optics . . . . . 1";

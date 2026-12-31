@@ -76,6 +76,7 @@ function ensureWorker(): Worker | null {
 		if (event.data.ok) {
 			request.resolve({
 				cites: new Map(event.data.cites),
+				citationDestPoints: event.data.citationDestPoints ?? [],
 				crossrefs: new Map(event.data.crossrefs),
 				crossrefKinds: new Map(event.data.crossrefKinds),
 				crossrefLabels: new Map(event.data.crossrefLabels),

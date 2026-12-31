@@ -1,8 +1,8 @@
 /**
  * "Jump back" for internal PDF link jumps (issue #505): clicking an in-text
  * reference (Appendix, figure, citation …) scrolls the reader far away with no
- * way back. Every accepted jump pushes the pre-jump viewport position onto a
- * stack; a floating chip restores it.
+ * way back. Only the latest accepted jump's pre-jump viewport position is kept;
+ * a floating chip restores it and then hides.
  *
  * Own hook because it is one self-contained state machine around the viewport
  * capability: capture → commit (only when the link actually navigated) → pop.

@@ -183,6 +183,85 @@ mod tests {
         evict_catalog_conn(root.path());
     }
 
+    #[test]
+    fn move_immediately_flushes_metadata_sidecar_for_single_and_nested_papers() {
+        let root = tempfile::tempdir().unwrap();
+        let vault = root.path();
+        for (rel, id, title) in [
+            ("papers/inbox/single", "single", "Single Paper"),
+            ("papers/group/alpha", "alpha", "Alpha Paper"),
+            ("papers/group/sub/beta", "beta", "Beta Paper"),
+            ("papers/other/untouched", "untouched", "Untouched Paper"),
+        ] {
+            fs::create_dir_all(vault.join(rel)).unwrap();
+            fs::write(vault.join(rel).join("NOTES.md"), format!("# {title}\n")).unwrap();
+            papers::upsert_paper(
+                vault,
+                &papers::PaperRecord::local_pdf(id.into(), title.into()).at_path(rel),
+            )
+            .unwrap();
+        }
+
+        let pending = || -> Vec<String> {
+            crate::features::paper::catalog::with_catalog(vault, |conn| {
+                Ok(conn
+                    .prepare("SELECT path FROM pending_sidecars ORDER BY path")?
+                    .query_map([], |r| r.get::<_, String>(0))?
+                    .collect::<Result<Vec<_>, _>>()?)
+            })
+            .unwrap()
+        };
+        let raw_sidecar_path = |rel: &str| -> String {
+            let raw: serde_json::Value =
+                serde_json::from_slice(&fs::read(vault.join(rel).join("metadata.json")).unwrap())
+                    .unwrap();
+            raw["path"].as_str().unwrap().to_string()
+        };
+
+        // 1. Single paper moved into a 2-level nested destination.
+        let mut index = WikiIndex::default();
+        let moved_single = move_with_index(
+            vault,
+            "papers/inbox/single",
+            "papers/topic/subtopic/review",
+            &[],
+            &mut index,
+        )
+        .unwrap();
+        assert_eq!(moved_single.new_rel, "papers/topic/subtopic/review/single");
+        assert_eq!(
+            raw_sidecar_path("papers/topic/subtopic/review/single"),
+            "papers/topic/subtopic/review/single"
+        );
+        assert!(pending().is_empty());
+
+        // 2. Organization folder move containing nested papers at two depths.
+        let moved_group = move_with_index(
+            vault,
+            "papers/group",
+            "papers/archive/nested",
+            &[],
+            &mut index,
+        )
+        .unwrap();
+        assert_eq!(moved_group.new_rel, "papers/archive/nested/group");
+        assert_eq!(
+            raw_sidecar_path("papers/archive/nested/group/alpha"),
+            "papers/archive/nested/group/alpha"
+        );
+        assert_eq!(
+            raw_sidecar_path("papers/archive/nested/group/sub/beta"),
+            "papers/archive/nested/group/sub/beta"
+        );
+        assert_eq!(
+            raw_sidecar_path("papers/other/untouched"),
+            "papers/other/untouched"
+        );
+        assert!(pending().is_empty());
+
+        evict_catalog_conn(vault);
+    }
+
     fn assert_rolled_back(vault: &Path) {
         assert!(vault.join("papers/inbox/demo/NOTES.md").is_file());
         assert!(!vault.join("papers/archive/demo").exists());

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { LayoutTranslateItem } from "@/lib/pdf/layout/layout-translate";
 import {
+	adjacentContinuationContextRegions,
 	buildLayoutTranslateChains,
 	isLayoutParagraphContinuation,
+	isPageMarginHeader,
 	joinContinuationSources,
 	normalizeLayoutSourceText,
 	splitChainTranslation,
 } from "@/lib/pdf/layout/layout-translate-source";
+import { paragraphFromCharacters } from "@/lib/pdf/reflow/extract";
 import { maskInlineTokens, restoreInlineTokens } from "@/lib/translate/mask";
 
 describe("normalizeLayoutSourceText", () => {
@@ -205,6 +208,177 @@ describe("buildLayoutTranslateChains", () => {
 		for (const chain of chains) {
 			expect(chain.members.length).toBeLessThanOrEqual(4);
 		}
+	});
+
+	it("chains reflow items and ignores adjacent-page margin headers while breaking on mid-page headers", () => {
+		const reflowOf = (id: string, pageIndex: number, text: string) => {
+			const p = paragraphFromCharacters(
+				id,
+				pageIndex,
+				{ x: 10, y: 10, w: 200, h: 40 },
+				[],
+				[],
+				false,
+			);
+			p.source = text;
+			p.protectedText = text;
+			return p;
+		};
+		const a = {
+			...item("a", "nonlinear optical communications (optical", 4),
+			bbox: { x: 0.11, y: 0.68, w: 0.77, h: 0.2 },
+			reflow: reflowOf("a", 4, "nonlinear optical communications (optical"),
+		};
+		const marginHdr = {
+			...item("hdr", "Preface", 5, "header"),
+			bbox: { x: 0.78, y: 0.04, w: 0.1, h: 0.02 },
+		};
+		const midHdr = {
+			...item("mid", "2 Methods", 5, "header"),
+			bbox: { x: 0.11, y: 0.45, w: 0.3, h: 0.04 },
+		};
+		const b = {
+			...item("b", "soliton communication, etc.); next clause.", 5),
+			bbox: { x: 0.11, y: 0.08, w: 0.77, h: 0.37 },
+			reflow: reflowOf("b", 5, "soliton communication, etc.); next clause."),
+		};
+		const withMargin = buildLayoutTranslateChains([a, marginHdr, b]);
+		expect(withMargin.map((c) => c.members.map((m) => m.id))).toEqual([
+			["a", "b"],
+			["hdr"],
+		]);
+		const withMid = buildLayoutTranslateChains([a, midHdr, b]);
+		expect(withMid.map((c) => c.members.map((m) => m.id))).toEqual([
+			["a"],
+			["mid"],
+			["b"],
+		]);
+		expect(isPageMarginHeader(marginHdr)).toBe(true);
+		expect(isPageMarginHeader(midHdr)).toBe(false);
+	});
+
+	it("keeps reflow chains open past 4000 total chars so short boundary sentences can still merge", () => {
+		const pad = "Complete sentence. ".repeat(140);
+		const aText = `${pad}Trailing fragment`;
+		const bText = `continues here. ${pad}`;
+		const reflowOf = (id: string, pageIndex: number, text: string) => {
+			const p = paragraphFromCharacters(
+				id,
+				pageIndex,
+				{ x: 10, y: 10, w: 200, h: 40 },
+				[],
+				[],
+				false,
+			);
+			p.source = text;
+			p.protectedText = text;
+			return p;
+		};
+		const chains = buildLayoutTranslateChains([
+			{ ...item("a", aText, 0), reflow: reflowOf("a", 0, aText) },
+			{ ...item("b", bText, 1), reflow: reflowOf("b", 1, bText) },
+		]);
+		expect(chains).toHaveLength(1);
+		expect(chains[0]?.members.map((m) => m.id)).toEqual(["a", "b"]);
+	});
+
+	it("detects continuations across style tags, trailing abbreviations, open parens, and hyphen breaks", () => {
+		const side = (source: string, pageIndex = 0) => ({
+			source,
+			pageIndex,
+			kind: "text" as const,
+		});
+		expect(
+			isLayoutParagraphContinuation(
+				side("communications (optical"),
+				side("⟪S0⟫soliton⟪/S0⟫ communication, etc.);", 1),
+			),
+		).toBe(true);
+		expect(
+			isLayoutParagraphContinuation(
+				side("finished sentence.⟪/S0⟫"),
+				side("lowercase start.", 1),
+			),
+		).toBe(false);
+		expect(
+			isLayoutParagraphContinuation(
+				side("As shown in Fig."),
+				side("2 for details.", 1),
+			),
+		).toBe(true);
+		expect(
+			isLayoutParagraphContinuation(
+				side("Smith et al."),
+				side("(2024) proved this.", 1),
+			),
+		).toBe(true);
+		expect(
+			isLayoutParagraphContinuation(
+				side("nonlinear communications ("),
+				side("Optical soliton communication).", 1),
+			),
+		).toBe(true);
+		expect(
+			isLayoutParagraphContinuation(
+				side("recent models (e.g.,"),
+				side("BERT) perform well.", 1),
+			),
+		).toBe(true);
+		expect(
+			isLayoutParagraphContinuation(
+				side("This is described in Table 2."),
+				side("We next analyze errors.", 1),
+			),
+		).toBe(false);
+		expect(
+			isLayoutParagraphContinuation(
+				side("optical communica-"),
+				side("⟪S0⟫tion⟪/S0⟫ is fast.", 1),
+			),
+		).toBe(true);
+		expect(joinContinuationSources("communica-", "⟪S0⟫tion")).toBe(
+			"communica⟪S0⟫tion",
+		);
+	});
+
+	it("selects only adjacent continuation neighbors while skipping captions and margin headers", () => {
+		const regions = [
+			item("p3-done", "Finished page 3.", 3),
+			item("p4-tail", "unfinished clause (", 4),
+			{
+				...item("p5-hdr", "Preface", 5, "header"),
+				bbox: { x: 0.78, y: 0.04, w: 0.1, h: 0.02 },
+			},
+			item("p5-body", "continued here). Next sentence ends", 5),
+			item("p6-cap", "Figure 3: Curves.", 6, "figure_title"),
+			item("p6-head", "with a final phrase.", 6),
+		];
+		expect(
+			adjacentContinuationContextRegions(regions, 4).map((r) => r.id),
+		).toEqual(["p5-body"]);
+		expect(
+			adjacentContinuationContextRegions(regions, 5).map((r) => r.id),
+		).toEqual(["p4-tail", "p6-head"]);
+		expect(adjacentContinuationContextRegions(regions, 3)).toEqual([]);
+	});
+
+	it("supports bounded chain splits without crossing token boundaries", () => {
+		const text = "当输入场 ⟪F0⟫ 被应用。⟪S1⟫光学介质⟪/S1⟫ 系数 ⟪F1⟫。";
+		const min = text.indexOf("⟪F0⟫") + "⟪F0⟫".length;
+		const max = text.indexOf("⟪S1⟫");
+		const parts = splitChainTranslation(text, [10, 100], [{ min, max }]);
+		expect(parts).toEqual([
+			"当输入场 ⟪F0⟫ 被应用。",
+			"⟪S1⟫光学介质⟪/S1⟫ 系数 ⟪F1⟫。",
+		]);
+		const tight = "⟪/S0⟫⟪S1⟫光学介质⟪/S1⟫";
+		expect(
+			splitChainTranslation(
+				tight,
+				[1, 1],
+				[{ min: "⟪/S0⟫".length, max: "⟪/S0⟫".length }],
+			),
+		).toEqual(["⟪/S0⟫", "⟪S1⟫光学介质⟪/S1⟫"]);
 	});
 });
 

@@ -215,7 +215,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         return vault::inventory(g);
     }
     if let Some(tool) = op.tool {
-        let vault = if matches!(tool, "paper_discover" | "paper_search")
+        let vault = if tool == "paper_search"
             && g.vault_flag.is_none()
             && std::env::var_os("AGENTERO_VAULT").is_none()
         {
@@ -226,6 +226,9 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         if tool == "paper_export" {
             let output = string(&a, "output").unwrap_or("-").to_owned();
             return export::run(&vault, normalize(op, a)?, &output, g).await;
+        }
+        if tool == "paper_analyze" {
+            return layout::dispatch(&vault, normalize(op, a.clone())?, &a, g).await;
         }
         let mut normalized = normalize(op, a)?;
         if let Some(target) = string(&normalized, "to_vault") {
@@ -305,20 +308,36 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         }
         NativeCommand::PaperNoteFetch => paper::fetch_notes(g, &p()?).await,
         NativeCommand::PaperDownload => paper::download_selected(&a, g).await,
-        NativeCommand::PaperExtract => paper::parse(g, &p()?, a["refresh"] == true).await,
-        NativeCommand::PaperAnalyze => layout::dispatch(&a, g).await,
-        NativeCommand::PaperLink | NativeCommand::PaperCopy => {
+        NativeCommand::PaperCopy => {
             let dest = agentero_core::fs::sanitize_vault_rel(required(&a, "into")?)
                 .map_err(CliError::usage)?;
             let vault = resolve_vault(g)?;
-            let target = if op.path == "paper copy" {
-                let dst = crate::resolve::named_vault(Path::new(required(&a, "to_vault")?))?;
-                if dst == vault {
-                    return Err(CliError::usage("paper copy requires another vault"));
+            let link = a["link"] == true;
+            let target = match (link, string(&a, "to_vault")) {
+                (true, Some(to)) => {
+                    let dst = crate::resolve::named_vault(Path::new(to))?;
+                    if dst != vault {
+                        return Err(CliError::usage(
+                            "--link only supports linking within the current vault",
+                        ));
+                    }
+                    vault
                 }
-                dst
-            } else {
-                vault
+                (true, None) => vault,
+                (false, Some(to)) => {
+                    let dst = crate::resolve::named_vault(Path::new(to))?;
+                    if dst == vault {
+                        return Err(CliError::usage(
+                            "paper copy requires another vault; pass --link to link within this vault",
+                        ));
+                    }
+                    dst
+                }
+                (false, None) => {
+                    return Err(CliError::usage(
+                        "pass --to-vault to copy to another vault, or --link to link within this vault",
+                    ));
+                }
             };
             paper::organize(g, &p()?, &target, &dest)
         }

@@ -1816,6 +1816,9 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
         )
         .map_err(AppError::from)?;
         tx.commit()?;
+        if n > 0 {
+            super::sidecar::retry_pending_under(vault_root, conn, &to);
+        }
         Ok(n)
     })
 }

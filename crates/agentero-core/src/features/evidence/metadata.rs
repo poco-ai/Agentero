@@ -54,7 +54,8 @@ pub fn paper_detail(vault: &Path, r: &PaperRecord, internal: bool) -> Result<Val
             assets["attachment_pdfs"] = json!(attachment_pdfs);
         }
     }
-    let extra = json!({"authors":r.authors,"venue":r.publication,"date":r.date,"doi":r.doi,"arxiv":r.arxiv_id,"status":r.status,"abstract":r.abstract_text,"assets":assets});
+    let layout = crate::features::pdf::layout_region::inspect_layout_status(vault, &r.path);
+    let extra = json!({"authors":r.authors,"venue":r.publication,"date":r.date,"doi":r.doi,"arxiv":r.arxiv_id,"status":r.status,"abstract":r.abstract_text,"assets":assets,"layout":layout});
     v.as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());

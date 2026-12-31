@@ -331,6 +331,8 @@
 		"kindText": "Text",
 		"overlayLabel": "{{kind}} {{pct}}%",
 		"page": "p.{{page}}",
+		"copyMarkdown": "Copy as Markdown image",
+		"markdownCopied": "Markdown image copied",
 		"thumbPending": "Loading…",
 		"toggleOverlay": "Toggle raw layout detections ≥30% on PDF (debug)",
 		"showOverlay": "Show raw layout detections ≥30% on PDF (debug)",

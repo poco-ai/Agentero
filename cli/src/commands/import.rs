@@ -107,7 +107,7 @@ pub async fn import_pdf(
         items.push(json!({"outcome":"failed","message":error}));
     }
     if layout && !result.papers.is_empty() {
-        match analyze_imported_papers(&vault, &result.papers).await {
+        match analyze_imported_papers(&vault, &result.papers, globals).await {
             Ok((out, _)) => {
                 for row in out {
                     if row["ok"] == false {
@@ -123,22 +123,30 @@ pub async fn import_pdf(
     Ok(json!({"items":items}))
 }
 
-/// Run `layout analyze` for every freshly imported paper that has a local PDF.
+/// Run `paper analyze` for every freshly imported paper that has a local PDF.
 ///
-/// Returns `(per-paper JSON results, human lines)`. When no remote provider is
-/// configured this is a single `Err(message)` so the caller prints one warning
-/// line instead of one error per paper; individual paper failures only warn.
+/// Mirrors desktop `settings.json` for both body parsing (`PAPER.md`) and
+/// layout analysis; when `layout.backend` is `local`, forwards to the running
+/// desktop app.
 async fn analyze_imported_papers(
     vault: &Path,
     papers: &[LookupImportResult],
+    globals: &GlobalOpts,
 ) -> Result<(Vec<Value>, Vec<String>), String> {
-    // Preflight the shared desktop settings once. `layout.backend = local`
-    // (ONNX in the WebView) and a missing provider card both land here.
-    if let Err(err) = layout_analyze::settings::resolve_provider_settings(None, None, None, None) {
-        return Err(format!(
-            "layout analysis skipped — {err}; configure a remote provider in \
-             Settings → Layout, or run `agentero paper analyze <ref> --provider paddle|mineru|llamaparse`"
-        ));
+    let settings_store = agentero_core::features::settings::AppSettingsStore::load();
+    agentero_core::features::paper::analyze::body_engines::refresh_parser_config(&settings_store);
+    let is_local_layout =
+        layout_analyze::settings::default_layout_backend().eq_ignore_ascii_case("local");
+    // Preflight remote settings once when not delegating to the desktop app.
+    if !is_local_layout {
+        if let Err(err) =
+            layout_analyze::settings::resolve_provider_settings(None, None, None, None)
+        {
+            return Err(format!(
+                "layout analysis skipped — {err}; configure a remote provider in \
+                 Settings → Layout, or run `agentero paper analyze <ref> --provider paddle|mineru|llamaparse`"
+            ));
+        }
     }
 
     let mut results = Vec::new();
@@ -148,6 +156,32 @@ async fn analyze_imported_papers(
             break;
         }
         if !paper.pdf {
+            continue;
+        }
+        if is_local_layout {
+            match crate::commands::layout::run_local_via_desktop(&paper.path, false, globals).await
+            {
+                Ok(_) => {
+                    results.push(json!({
+                        "path": paper.path,
+                        "ok": true,
+                        "provider": "local",
+                    }));
+                    lines.push(format!("layout: analyzed {} (local)", paper.path));
+                }
+                Err(err) => {
+                    let message = err.message;
+                    results.push(json!({
+                        "path": paper.path,
+                        "ok": false,
+                        "error": message,
+                    }));
+                    lines.push(format!(
+                        "warning: layout analysis failed for {}: {message}",
+                        paper.path
+                    ));
+                }
+            }
             continue;
         }
         let args = AnalyzeLayoutArgs::new(vault.to_path_buf(), paper.path.clone());

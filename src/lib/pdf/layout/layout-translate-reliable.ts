@@ -103,6 +103,7 @@ function mergePass(
 /** Retry terminal errors individually without changing paragraph identity. */
 export async function runLayoutRegionTranslate(options: {
 	items: LayoutTranslateItem[];
+	contextItems?: readonly LayoutTranslateItem[];
 	signal?: AbortSignal;
 	concurrency?: number;
 	onUpdate: (items: LayoutTranslateItem[]) => void;
@@ -118,6 +119,7 @@ export async function runLayoutRegionTranslate(options: {
 	): Promise<LayoutTranslateItem[]> => {
 		const result = await runCoreLayoutRegionTranslate({
 			items: seed.map((item) => ({ ...item })),
+			contextItems: options.contextItems,
 			signal: options.signal,
 			concurrency,
 			paperKey: options.paperKey,
