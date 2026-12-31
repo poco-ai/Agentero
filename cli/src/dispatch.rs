@@ -308,18 +308,36 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         }
         NativeCommand::PaperNoteFetch => paper::fetch_notes(g, &p()?).await,
         NativeCommand::PaperDownload => paper::download_selected(&a, g).await,
-        NativeCommand::PaperLink | NativeCommand::PaperCopy => {
+        NativeCommand::PaperCopy => {
             let dest = agentero_core::fs::sanitize_vault_rel(required(&a, "into")?)
                 .map_err(CliError::usage)?;
             let vault = resolve_vault(g)?;
-            let target = if op.path == "paper copy" {
-                let dst = crate::resolve::named_vault(Path::new(required(&a, "to_vault")?))?;
-                if dst == vault {
-                    return Err(CliError::usage("paper copy requires another vault"));
+            let link = a["link"] == true;
+            let target = match (link, string(&a, "to_vault")) {
+                (true, Some(to)) => {
+                    let dst = crate::resolve::named_vault(Path::new(to))?;
+                    if dst != vault {
+                        return Err(CliError::usage(
+                            "--link only supports linking within the current vault",
+                        ));
+                    }
+                    vault
                 }
-                dst
-            } else {
-                vault
+                (true, None) => vault,
+                (false, Some(to)) => {
+                    let dst = crate::resolve::named_vault(Path::new(to))?;
+                    if dst == vault {
+                        return Err(CliError::usage(
+                            "paper copy requires another vault; pass --link to link within this vault",
+                        ));
+                    }
+                    dst
+                }
+                (false, None) => {
+                    return Err(CliError::usage(
+                        "pass --to-vault to copy to another vault, or --link to link within this vault",
+                    ));
+                }
             };
             paper::organize(g, &p()?, &target, &dest)
         }

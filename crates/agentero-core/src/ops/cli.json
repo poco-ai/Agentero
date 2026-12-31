@@ -1291,40 +1291,12 @@
 		"returns": "Assets · paper, assets, partial, layout"
 	},
 	{
-		"path": "paper link",
-		"sideEffects": "write",
-		"permission": "vault:write",
-		"stability": "internal",
-		"about": "将同一篇论文添加到当前知识库的另一个文件夹",
-		"example": "agentero paper link papers/atlas papers/reading",
-		"result": "Receipt",
-		"args": [
-			{
-				"name": "paper",
-				"help": "论文 ID 或论文在知识库中的目录",
-				"positional": true,
-				"required": true,
-				"help_en": "Paper ID or vault-relative paper folder"
-			},
-			{
-				"name": "into",
-				"help": "目标论文父目录",
-				"positional": true,
-				"required": true,
-				"help_en": "Destination collection in the vault"
-			}
-		],
-		"about_en": "Link a paper into another collection in this vault",
-		"behavior": "创建目录链接并保持同一份题录，已存在的相同链接返回原结果。",
-		"returns": "Receipt · changed, items, preview"
-	},
-	{
 		"path": "paper copy",
 		"sideEffects": "write",
 		"permission": "vault:write",
 		"stability": "internal",
-		"about": "将论文复制到另一个知识库",
-		"example": "agentero paper copy papers/atlas --to-vault lab",
+		"about": "将论文复制到另一个知识库，或通过 --link 链接到当前知识库的另一个文件夹",
+		"example": "agentero paper copy papers/atlas --to-vault lab\nagentero paper copy papers/atlas --into papers/reading --link",
 		"result": "Receipt",
 		"args": [
 			{
@@ -1336,19 +1308,24 @@
 			},
 			{
 				"name": "to-vault",
-				"help": "目标知识库。源知识库由 --vault 或当前目录确定",
-				"required": true,
-				"help_en": "Destination vault ID or directory"
+				"help": "目标知识库。源知识库由 --vault 或当前目录确定（与跨库 --link 互斥）",
+				"help_en": "Destination vault ID or directory (required when copying without --link)"
 			},
 			{
 				"name": "into",
 				"help": "目标论文父目录",
 				"default": "papers",
 				"help_en": "Destination collection in the vault"
+			},
+			{
+				"name": "link",
+				"help": "在当前知识库内创建目录链接并共享同一份题录（替代旧的 paper link）",
+				"kind": "bool",
+				"help_en": "Create a directory link inside the current vault sharing the same catalog record"
 			}
 		],
-		"about_en": "Copy a paper and its catalog record to another vault",
-		"behavior": "复制资产并创建目标题录；标识已存在时返回冲突及目标引用。",
+		"about_en": "Copy a paper to another vault, or link it within this vault with --link",
+		"behavior": "跨库复制时必需 --to-vault，复制资产并创建目标题录，标识已存在时返回冲突及目标引用。传 --link 时仅限当前知识库内，创建目录链接并保持同一份题录。",
 		"returns": "Receipt · changed, items, preview"
 	},
 	{

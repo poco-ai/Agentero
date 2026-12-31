@@ -337,7 +337,23 @@ fn paper_cross_vault_organize_preserves_records_and_files() {
     create_vault(&dst);
     paper(&src);
     fs::write(src.join("papers/demo/NOTES.md"), "# demo").unwrap();
-    ok(&src, &["paper", "link", "demo", "papers/collection"]);
+    fail(&src, &["paper", "link", "demo", "papers/collection"]);
+    fail(&src, &["paper", "copy", "demo", "--into", "papers/collection"]);
+    fail(
+        &src,
+        &[
+            "paper",
+            "copy",
+            "demo",
+            "--to-vault",
+            dst.to_str().unwrap(),
+            "--link",
+        ],
+    );
+    ok(
+        &src,
+        &["paper", "copy", "demo", "--into", "papers/collection", "--link"],
+    );
     assert!(src.join("papers/collection/demo/NOTES.md").is_file());
     ok(
         &src,
