@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 mod cache;
+pub mod discovery;
 
 // Read on demand so clearing the browser session immediately revokes it.
 // The Host restricts this header to the public notes endpoint below.
@@ -251,6 +252,10 @@ fn unavailable() -> AppError {
     AppError::domain("openreview_unavailable", "OpenReview forum unavailable")
 }
 
+fn rate_limited() -> AppError {
+    AppError::domain("openreview_rate_limited", "OpenReview rate limit reached")
+}
+
 fn not_public() -> AppError {
     AppError::domain(
         "openreview_not_public",
@@ -400,10 +405,7 @@ async fn download(id: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
     };
     match response.status() {
         StatusCode::NOT_FOUND | StatusCode::GONE => Err(not_public()),
-        StatusCode::TOO_MANY_REQUESTS => Err(AppError::domain(
-            "openreview_rate_limited",
-            "OpenReview rate limit reached",
-        )),
+        StatusCode::TOO_MANY_REQUESTS => Err(rate_limited()),
         status if status.is_success() => {
             parse(&response.json().await.map_err(|_| unavailable())?, id)
         }
