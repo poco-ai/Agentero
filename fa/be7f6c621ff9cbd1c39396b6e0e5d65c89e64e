@@ -1,0 +1,65 @@
+src/lib/workspace/tex/editor-navigation.ts
+  s_dcde790fdeca05::t_d3f967fa84dc61 235-248
+  s_dcde790fdeca05::t_cd426189001313 232-234,249-250,295
+src/components/viewer/text-editor-language.ts
+  s_dcde790fdeca05::t_cd426189001313 446
+src/components/viewer/pdf/hooks/use-pdf-translation-selection.ts
+  s_dcde790fdeca05::t_24466b3afadbd3 53,156
+src/lib/workspace/actions/citation-actions.ts
+  s_dcde790fdeca05::t_24466b3afadbd3 36,280,318
+  s_dcde790fdeca05::t_fac80ade388a2f 319-324,346-349,421-424,508,515,536,544-548
+src/lib/pdf/layout/layout-sentence-selection.ts
+  s_dcde790fdeca05::t_24466b3afadbd3 14,262-288
+  s_dcde790fdeca05::t_751ac558aac30a 289-293
+src/lib/workspace/agent/review-source.ts
+  s_dcde790fdeca05::t_4703fa39213294 354-363,419,429-432
+  s_dcde790fdeca05::t_cd426189001313 44,352-353
+  s_dcde790fdeca05::t_ce1d5e780008f9 137-142,155-159,161-163,165-191,193-196,202,222,325-329,335-340,343,346,372,379,498
+  s_dcde790fdeca05::t_a5d286ac1f1164 14-15,134-136,149,151,160,164,192,197-200,332,344,347,351,497,499-502,509,514-515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "fabe7f6c621ff9cbd1c39396b6e0e5d65c89e64e",
+  "prompts": {},
+  "sessions": {
+    "s_dcde790fdeca05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc97-161b-79e2-a4f3-98ecf23c870a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0bffadad16ae92": 5,
+    "t_24466b3afadbd3": 5,
+    "t_2734c9eaee8134": 5,
+    "t_33d5bf2ad8cf53": 5,
+    "t_3762520fef122e": 5,
+    "t_3c232c1996822c": 5,
+    "t_4134fb58197b0a": 5,
+    "t_4703fa39213294": 5,
+    "t_4d7488a3ee4517": 5,
+    "t_5c1a32d94a797a": 5,
+    "t_6329def7899548": 5,
+    "t_65aa31eedcfb55": 5,
+    "t_7da0414a038060": 5,
+    "t_9e1f7a3e961258": 5,
+    "t_a180717771d67d": 5,
+    "t_a31b65b6795788": 5,
+    "t_a5d286ac1f1164": 5,
+    "t_cd10ccdb912cc3": 5,
+    "t_cd426189001313": 5,
+    "t_ce1d5e780008f9": 5,
+    "t_cff11efb39a7af": 5,
+    "t_d0e12670a1352d": 5,
+    "t_d3f967fa84dc61": 5,
+    "t_d55bbaf17a6f1c": 5,
+    "t_ec4ab40cbb877e": 5,
+    "t_f006f4f84ca08b": 5,
+    "t_f27bc77a2cfdff": 5,
+    "t_f5458465ed7f98": 5
+  }
+}
