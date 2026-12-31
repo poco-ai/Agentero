@@ -16,6 +16,7 @@ import {
 	rewriteCitationHrefToPdf,
 } from "@/lib/agent/citation-href";
 import { cn } from "@/lib/core/utils";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { openAgentSource } from "@/lib/workspace/agent/open-source";
 
 type AgentCitationLinkProps = ComponentPropsWithoutRef<"a"> & {
@@ -67,6 +68,9 @@ export function AgentCitationLink({
 		return rewriteCitationHrefToPdf(rawHref);
 	}, [rawHref, incomplete]);
 
+	const isExternal = Boolean(
+		resolvedHref && !incomplete && /^https?:\/\//i.test(resolvedHref),
+	);
 	const handleClick = useCallback(
 		(event: React.MouseEvent<HTMLAnchorElement>) => {
 			event.preventDefault();
@@ -75,6 +79,23 @@ export function AgentCitationLink({
 		},
 		[resolvedHref, incomplete, onOpenSource],
 	);
+	const handleAuxClick = useCallback(
+		(event: React.MouseEvent<HTMLAnchorElement>) => {
+			if (event.button !== 1 || !isExternal || !resolvedHref) return;
+			event.preventDefault();
+			openExternalUrl(resolvedHref);
+		},
+		[isExternal, resolvedHref],
+	);
+	const handleDragStart = useCallback(
+		(event: React.DragEvent<HTMLAnchorElement>) => {
+			event.preventDefault();
+		},
+		[],
+	);
+	const externalLinkProps = isExternal
+		? { target: "_blank", rel: "noopener noreferrer" }
+		: {};
 
 	const rawLabel = labelFromChildren(children);
 	const label = useMemo(() => {
@@ -100,8 +121,12 @@ export function AgentCitationLink({
 			<a
 				href={incomplete ? undefined : resolvedHref || undefined}
 				data-incomplete={incomplete || undefined}
+				draggable={false}
 				{...props}
+				{...externalLinkProps}
 				onClick={handleClick}
+				onAuxClick={handleAuxClick}
+				onDragStart={handleDragStart}
 			>
 				<span className="block min-w-0 truncate">{label}</span>
 			</a>
@@ -115,7 +140,11 @@ export function AgentCitationLink({
 				<span className="font-medium">{label}</span>
 				<a
 					href={resolvedHref}
+					draggable={false}
+					{...externalLinkProps}
 					onClick={handleClick}
+					onAuxClick={handleAuxClick}
+					onDragStart={handleDragStart}
 					className="break-all text-xs text-muted-foreground hover:text-foreground"
 				>
 					{evidenceCitationLabel(resolvedHref) ?? resolvedHref}
