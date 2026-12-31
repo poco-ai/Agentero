@@ -11,6 +11,7 @@ import { useReviewImports } from "@/components/plaza/plaza-openreview-import";
 import { Button } from "@/components/ui/button";
 import { useLibraryStore, useVaultStore } from "@/hooks/use-app-stores";
 import { useOpenReviewIndex } from "@/hooks/use-openreview-index";
+import { matchesVault } from "@/lib/core/path";
 
 import {
 	matchesReviewFilter,
@@ -51,7 +52,7 @@ export function usePlazaFeedReviews<T extends Card>(
 	const [selected, setSelected] = useState(() => new Map<string, Selection>());
 	const [current, setCurrent] = useState<ReviewSummary>();
 	const [scope, setScope] = useState(vault);
-	if (scope !== vault) {
+	if ((scope || vault) && !matchesVault(scope, vault)) {
 		setScope(vault);
 		setPreview(null);
 		setSelected(new Map());

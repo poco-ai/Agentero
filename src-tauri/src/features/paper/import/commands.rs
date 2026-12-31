@@ -5,7 +5,9 @@ use crate::core::fs::resolve_vault;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::core::remote::parse_remote_handle;
 use crate::core::vault_session::{holder_key, VaultHolders};
-use crate::features::paper::catalog::commands::PaperOpenBundleArgs;
+use crate::features::paper::catalog::commands::{
+    emit_catalog_changed, CatalogChangeKind, PaperOpenBundleArgs,
+};
 use crate::features::paper::catalog::papers::PaperRecord;
 use crate::features::paper::catalog::CapsCache;
 use crate::features::paper::import::openreview::reviews;
@@ -20,7 +22,7 @@ use crate::features::paper::scholar_api::sources::semantic_scholar::{
 };
 use serde::Deserialize;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{Manager, State};
 
 async fn held_local_vault(
     window: &tauri::Window,
@@ -57,7 +59,14 @@ pub async fn paper_openreview_link(
         .await
         .ok_or("This window no longer holds the local library")?;
     crate::core::blocking::run_blocking(move || {
-        reviews::library::link(&vault, choice).map_err(Into::into)
+        let result = reviews::library::link(&vault, choice).map_err(Into::into);
+        emit_catalog_changed(
+            window.app_handle(),
+            &vault_path,
+            CatalogChangeKind::Papers,
+            result.is_ok().then(|| window.label()),
+        );
+        result
     })
     .await
 }

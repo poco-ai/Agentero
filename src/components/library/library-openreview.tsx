@@ -12,6 +12,7 @@ import { OpenReviewFilters } from "@/components/paper/openreview-filters";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useOpenReviewIndex } from "@/hooks/use-openreview-index";
+import { matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import {
@@ -128,7 +129,9 @@ export function useLibraryReviews(
 		vault: string | null;
 		filter: ReviewFilter;
 	}>({ vault: local, filter: NO_REVIEW_FILTER });
-	const filter = state.vault === local ? state.filter : NO_REVIEW_FILTER;
+	const filter = matchesVault(local, state.vault)
+		? state.filter
+		: NO_REVIEW_FILTER;
 	const [target, setTarget] = useState<{
 		vault: string;
 		paper: PaperMetadata;
@@ -179,7 +182,7 @@ export function useLibraryReviews(
 					/>
 				</OpenReviewFilters>
 			),
-		dialog: target && local === target.vault && listing && (
+		dialog: target && matchesVault(local, target.vault) && listing && (
 			<OpenReviewDialog
 				target={{
 					paper: target.paper,

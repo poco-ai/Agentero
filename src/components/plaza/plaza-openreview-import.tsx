@@ -5,6 +5,7 @@ import { MoveDestinationPicker } from "@/components/sidebar/file-tree/move-desti
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import { useVaultStore } from "@/hooks/use-app-stores";
+import { matchesVault } from "@/lib/core/path";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import type { ReviewCandidate } from "@/lib/paper/openreview-discovery";
 import { importOpenReviewPaper } from "@/lib/plaza/import";
@@ -16,7 +17,7 @@ export function useReviewImports(vaultPath: string | null) {
 	const [state, setState] = useState(() => new Map<string, ImportState>());
 	const [lastFolder, setLastFolder] = useState<string | null>(null);
 	const [scope, setScope] = useState(vaultPath);
-	if (scope !== vaultPath) {
+	if ((scope || vaultPath) && !matchesVault(scope, vaultPath)) {
 		setScope(vaultPath);
 		setState(new Map());
 		setLastFolder(null);
