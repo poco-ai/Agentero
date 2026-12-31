@@ -91,7 +91,9 @@ function LibraryReviewActions({
 				disabled={queued || !papers.length}
 				onClick={() => {
 					setQueued(true);
-					void checkPaperReviews(vaultPath, papers);
+					void checkPaperReviews(vaultPath, papers).then((ok) => {
+						if (!ok) setQueued(false);
+					});
 				}}
 			>
 				{t(selection ? "checkSelection" : "checkScope", {

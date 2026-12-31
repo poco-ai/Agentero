@@ -17,7 +17,7 @@ import { publishPaperReviews, reviewKey } from "@/lib/paper/openreview-index";
 import { reviewFailure, searchOpenReview } from "@/lib/paper/openreview-lookup";
 import { reviewOnImportSince } from "@/lib/paper/openreview-preferences";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { callCommand } from "@/lib/platform/ipc";
+import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { notifyError, notifyInfo } from "@/lib/platform/notify";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
@@ -45,9 +45,9 @@ export async function checkPaperReviews(
 		!matchesVault(session.vaultPath, vaultPath) ||
 		isRemoteVaultHandle(vaultPath)
 	)
-		return;
+		return false;
 	const papers = targets.filter(canCheckOpenReview);
-	if (!papers.length) return;
+	if (!papers.length) return false;
 	try {
 		await enqueueTask({
 			kind: "metadataRefresh",
@@ -56,17 +56,19 @@ export async function checkPaperReviews(
 				mode: "openreview",
 				automatic,
 				...(automatic ? { optedInAt: reviewOnImportSince(vaultPath) } : {}),
-				syncPaths: papers.map((p) => p.path),
-				reviewKeys: papers.map((p) => reviewKey(p)),
+				papers: papers.map((p) => ({ path: p.path, key: reviewKey(p) })),
 			},
 		});
-	} catch {
+		return true;
+	} catch (error) {
+		if (automatic && (error as ApiError)?.code === "job_owner") return true;
 		if (session.isActive())
 			notifyError(i18n.t("sidebar:openReviewDiscovery.batchUnavailable"));
+		return false;
 	}
 }
 
-function currentPaper(path: string, key: unknown) {
+function currentPaper(path: string, key: string) {
 	const paper = libraryStore
 		.getState()
 		.paperMetaByRelPath.get(normalizeRelPaperPath(path));
@@ -77,20 +79,23 @@ function currentPaper(path: string, key: unknown) {
 
 // One sequential, cancellable batch. Lookups can only suggest a forum.
 // The explicit picker is the sole writer of new associations.
-export async function runOpenReviewJob(
-	ctx: TaskExecutorContext,
-	paths: string[],
-) {
+export async function runOpenReviewJob(ctx: TaskExecutorContext) {
 	const session = currentVaultSession();
 	const { vaultPath } = ctx;
 	const params = ctx.params as {
-		reviewKeys?: unknown;
+		papers?: unknown;
 		automatic?: boolean;
 		optedInAt?: number;
 	} | null;
-	const keys = params?.reviewKeys;
-	if (!paths.length || !Array.isArray(keys) || keys.length !== paths.length)
-		return;
+	if (!Array.isArray(params?.papers)) return;
+	const papers = params.papers.flatMap((item) => {
+		if (!item || typeof item !== "object") return [];
+		const { path, key } = item as { path?: unknown; key?: unknown };
+		return typeof path === "string" && path.trim() && typeof key === "string"
+			? [{ path, key }]
+			: [];
+	});
+	if (!papers.length) return;
 	const guard = () => {
 		throwIfTaskCancelled(ctx);
 		if (
@@ -105,7 +110,7 @@ export async function runOpenReviewJob(
 	};
 	const stats = {
 		current: 0,
-		total: paths.length,
+		total: papers.length,
 		linked: 0,
 		matches: 0,
 		failed: 0,
@@ -121,9 +126,9 @@ export async function runOpenReviewJob(
 			);
 	guard();
 	await report();
-	for (const [i, path] of paths.entries()) {
+	for (const { path, key } of papers) {
 		guard();
-		const paper = currentPaper(path, keys[i]);
+		const paper = currentPaper(path, key);
 		if (paper) {
 			const url = paperForum(paper);
 			try {
@@ -132,7 +137,7 @@ export async function runOpenReviewJob(
 						commands.paperOpenreviewReviews(url, "open", { vaultPath, path }),
 					);
 					guard();
-					if (currentPaper(path, keys[i])) {
+					if (currentPaper(path, key)) {
 						publishPaperReviews(vaultPath, paper, {
 							summary: summarizeForum(forum),
 							persisted: !!cachePath,
@@ -146,7 +151,7 @@ export async function runOpenReviewJob(
 						group: "",
 					});
 					guard();
-					if (currentPaper(path, keys[i])) {
+					if (currentPaper(path, key)) {
 						const candidates = rankCandidates(paper, page.candidates, true);
 						publishPaperReviews(vaultPath, paper, { candidates });
 						if (candidates.length) stats.matches++;
@@ -155,7 +160,7 @@ export async function runOpenReviewJob(
 			} catch (error) {
 				guard();
 				const reason = reviewFailure(error);
-				if (url && currentPaper(path, keys[i]))
+				if (url && currentPaper(path, key))
 					publishPaperReviews(vaultPath, paper, { problem: reason });
 				if (reason === "rateLimited")
 					throw new Error(

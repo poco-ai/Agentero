@@ -232,9 +232,9 @@ async function runCitationRefreshJob(
 }
 
 async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
-	const syncPaths = metadataSyncPaths(ctx.params);
 	if (metadataRefreshMode(ctx.params) === "openreview")
-		return runOpenReviewJob(ctx, syncPaths);
+		return runOpenReviewJob(ctx);
+	const syncPaths = metadataSyncPaths(ctx.params);
 	if (metadataRefreshMode(ctx.params) === "citations") {
 		await runCitationRefreshJob(ctx, syncPaths);
 		return;

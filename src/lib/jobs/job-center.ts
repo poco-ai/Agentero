@@ -510,7 +510,7 @@ function jobPanelDetail(job: JobChangedSnapshot): string | undefined {
 		if (params.mode === "openreview")
 			return i18n.t("sidebar:openReviewDiscovery.batchProgress", {
 				current: 0,
-				total: params.syncPathsCount ?? 0,
+				total: params.papersCount ?? 0,
 				linked: 0,
 				matches: 0,
 				failed: 0,

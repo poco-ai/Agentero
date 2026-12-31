@@ -41,18 +41,23 @@ function watchCatalog(vaultPath: string) {
 	const opened = Date.now();
 	const seen = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	const identity = (paper: PaperMetadata) => `${paper.added_at}\0${paper.id}`;
 	function flush() {
 		timer = undefined;
 		const enabled = reviewOnImportSince(vaultPath);
 		if (!session.isActive() || !enabled) return;
 		const since = Math.max(opened, enabled);
 		const targets = libraryStore.getState().papers.filter((paper) => {
-			const key = `${paper.added_at}\0${paper.id}`;
+			const key = identity(paper);
 			if (seen.has(key) || !eligible(paper, since)) return false;
 			seen.add(key);
 			return true;
 		});
-		if (targets.length) void checkPaperReviews(vaultPath, targets, true);
+		if (!targets.length) return;
+		void checkPaperReviews(vaultPath, targets, true).then((queued) => {
+			// A temporary queue failure can be retried on a later catalog change.
+			if (!queued) for (const paper of targets) seen.delete(identity(paper));
+		});
 	}
 	const unsubscribe = libraryStore.subscribe((next, prev) => {
 		if (next.papers === prev.papers || !reviewOnImportSince(vaultPath)) return;
