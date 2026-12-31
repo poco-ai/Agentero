@@ -77,6 +77,32 @@ export function openReviewDiscussionHref(value?: string | null): string | null {
 	return openReviewDestination(value)?.discussion ?? null;
 }
 
+/** Keep a forum's identity across verification. A sign-in page may already
+ * be handling that discussion, but an explicit request to sign in must stay
+ * on the form. Only canonical forum and note links can replace an address. */
+export function openReviewBrowserUrl(
+	current: string,
+	purpose: "open" | "match" = "open",
+): string {
+	const origin = "https://openreview.net";
+	if (!current.startsWith(`${origin}/`)) return current;
+	let url = new URL(current);
+	if (
+		url.pathname === "/challenge" ||
+		(purpose === "match" && url.pathname === "/login")
+	) {
+		const redirects = url.searchParams.getAll("redirect");
+		if (redirects.length !== 1) return current;
+		const [target] = redirects;
+		if (!target.startsWith("/forum?") && !target.startsWith(`${origin}/forum?`))
+			return current;
+		url = new URL(target, origin);
+	}
+	if (url.pathname !== "/forum") return current;
+	url.searchParams.sort();
+	return openReviewDiscussionHref(url.href) === url.href ? url.href : current;
+}
+
 export type PaperLinkTargets = {
 	/** Normalized arXiv id, when known. */
 	arxivId: string | null;
