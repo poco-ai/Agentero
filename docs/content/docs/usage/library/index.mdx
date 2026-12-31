@@ -1,15 +1,17 @@
 ---
 title: 认识论文库
-description: 论文库的卡片、表格与图谱视图、文件夹导航和搜索筛选，快速找到要的论文。
+description: 用卡片、表格和图谱浏览论文，按标签、阅读状态或 OpenReview 公开评审、会议、年份和录用结果筛选。
 ---
 
-论文库列出知识库里所有论文，默认用卡片视图展示。
+论文库默认用卡片展示所有论文。
 
 [![论文库卡片视图：文件夹叠放论文首页，下方是论文卡片](/assets/screenshots/library-cards.png)](/assets/screenshots/library-cards.png)
 
+文件夹封面叠放最多三张论文首页，并显示论文总数。
+
 ## 三种视图
 
-用右上角按钮切换 **表格视图**、**卡片视图** 和 **图谱视图**，应用会记住你的选择。论文卡片显示 PDF 首页、标题和添加日期；文件夹卡片叠放最多三张首页，并显示论文总数。
+用右上角按钮切换 **表格视图**、**卡片视图** 和 **图谱视图**。应用会记住选择。论文卡片显示 PDF 首页、标题和添加日期。
 
 在 **图谱视图** 中，可以[查看论文之间的相似关系并探索库外文献](/usage/library/graph/)。
 
@@ -23,6 +25,18 @@ description: 论文库的卡片、表格与图谱视图、文件夹导航和搜�
 
 <Callout type="info">
   找已入库的论文用论文库搜索框；找知识库里的笔记用 **快速打开**（`⌘P` / `Ctrl+P`）；找正在读的 PDF 里的一句话用阅读器查找（`⌘F` / `Ctrl+F`）。
+</Callout>
+
+## 筛选 OpenReview 评审
+
+在本地论文库的卡片或表格里，点 **筛选 OpenReview**，按会议、年份和录用结果筛选。**已关联** 表示有论坛链接。**有公开评审** 表示已查到评审。
+
+[![在论文库筛选 OpenReview 评审](/assets/screenshots/openreview-library.webp)](/assets/screenshots/openreview-library.webp)
+
+点评分读评审。点 **待确认** [核对候选投稿](/usage/import-papers/fix-metadata/)。
+
+<Callout type="info">
+  **查询当前范围** 或 **查询所选论文** 会读取已关联的评审，并把未关联论文的标题发给 OpenReview 查找。**入库后自动查找** 默认关闭，仅对当前库的新论文生效。
 </Callout>
 
 <Cards>
