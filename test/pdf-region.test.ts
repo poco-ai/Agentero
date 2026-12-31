@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-
-import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import {
 	expandNormalizedRegion,
 	normalizedRegionFromPoints,
 	normalizedRegionToPdfRect,
 	unionNormalizedRegions,
 } from "@/lib/pdf/region";
+import { renderPdfRegionPromptImage } from "@/lib/pdf/region-crop";
 
 describe("PDF visual regions", () => {
 	it("normalizes a drag in either direction", () => {

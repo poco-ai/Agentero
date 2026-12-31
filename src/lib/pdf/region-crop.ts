@@ -4,7 +4,7 @@ import type {
 	PdfPageObject,
 } from "@embedpdf/models";
 
-import type { PromptImage } from "@/lib/agent";
+import type { PromptImage } from "@/lib/agent/api";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import { normalizedRegionToPdfRect } from "@/lib/pdf/region";
 

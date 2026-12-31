@@ -1,6 +1,5 @@
 import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
-import { renderPdfRegionBlob } from "@/components/viewer/pdf/region-crop";
 import { getKatexHtml } from "@/lib/math/katex-cache";
 import { proseMathMatches } from "@/lib/math/title-math";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
@@ -13,6 +12,7 @@ import type {
 	ReaderSentenceSpan,
 } from "@/lib/pdf/highlight/reader-anchors";
 import type { Paragraph } from "@/lib/pdf/reflow/types";
+import { renderPdfRegionBlob } from "@/lib/pdf/region-crop";
 
 export type ReaderSource = {
 	engine: PdfEngine;

@@ -25,7 +25,6 @@ import type {
 	LayoutAnalysisTask,
 	StartLayoutAnalysisOptions,
 } from "@/components/viewer/pdf/hooks/use-pdf-layout-run";
-import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PdfViewerHandle,
 	PdfViewerProps,
@@ -39,6 +38,7 @@ import {
 } from "@/lib/pdf/highlight/annotation-store";
 import type { PdfHighlight } from "@/lib/pdf/highlight/types";
 import { setFocusedLayoutRegion } from "@/lib/pdf/layout";
+import { renderPdfRegionPromptImage } from "@/lib/pdf/region-crop";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { planVisualTraceJump } from "@/lib/pdf/visual-trace-jump";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
