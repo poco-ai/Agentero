@@ -15,6 +15,12 @@ type ImportState = "pending" | "done";
 export function useReviewImports(vaultPath: string | null) {
 	const [state, setState] = useState(() => new Map<string, ImportState>());
 	const [lastFolder, setLastFolder] = useState<string | null>(null);
+	const [scope, setScope] = useState(vaultPath);
+	if (scope !== vaultPath) {
+		setScope(vaultPath);
+		setState(new Map());
+		setLastFolder(null);
+	}
 	function update(url: string, value?: ImportState) {
 		setState((prev) => {
 			const next = new Map(prev);

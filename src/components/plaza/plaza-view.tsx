@@ -25,7 +25,7 @@ export function PlazaView({
 	const source = plazaSourceForPath(path);
 
 	if (source?.panel === "arxivRec") {
-		return <PlazaArxivRecView className={className} />;
+		return <PlazaArxivRecView className={className} active={active} />;
 	}
 
 	if (source?.panel === "huggingface") {

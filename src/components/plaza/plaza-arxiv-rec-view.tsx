@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { usePlazaFeedReviews } from "@/components/plaza/plaza-feed-reviews";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
 import {
@@ -104,7 +105,13 @@ function readEmbeddingKey(): string {
 	return embeddingProbeKey(loadSettings().embedding);
 }
 
-export function PlazaArxivRecView({ className }: { className?: string }) {
+export function PlazaArxivRecView({
+	className,
+	active = true,
+}: {
+	className?: string;
+	active?: boolean;
+}) {
 	const { t } = useTranslation("sidebar");
 	const [items, setItems] = useState<RecommendItem[]>([]);
 	const [categories, setCategories] = useState<string[]>(loadCategories);
@@ -308,9 +315,11 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 	const probeOk = probeStatus === "ok";
 	const probePending = probeStatus === "pending";
 	const showEmpty = items.length === 0 || !probeOk;
+	const reviews = usePlazaFeedReviews(items, active);
 
 	return (
 		<div className={cn("flex h-full min-h-0 flex-col", className)}>
+			{reviews.dialog}
 			<div className="flex shrink-0 flex-wrap items-center gap-1.5 border-(--hairline) border-b bg-(--surface-header) px-2.5 py-2 backdrop-blur-xl">
 				{categories.map((category) => (
 					<span
@@ -341,6 +350,7 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 					onSelect={addCategory}
 				/>
 				<span className="ml-auto flex items-center gap-1.5">
+					{!showEmpty && reviews.filters}
 					{computedAt && probeOk ? (
 						<span className="text-muted-foreground text-caption">
 							{formatLocaleTimestamp(computedAt)}
@@ -406,8 +416,16 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 					/>
 				) : (
 					<div className="grid gap-2">
-						{items.map((item) => (
+						{!reviews.visible.length && (
+							<EmptyState>
+								<Button size="sm" variant="outline" onClick={reviews.reset}>
+									{t("openReviewDiscovery.clearResults")}
+								</Button>
+							</EmptyState>
+						)}
+						{reviews.visible.map((item) => (
 							<RecommendCard
+								reviewBadge={reviews.badge(item)}
 								key={item.arxivId}
 								item={item}
 								translation={translations[item.arxivId]}
@@ -517,9 +535,11 @@ function ArxivEmptyState({
 }
 
 function RecommendCard({
+	reviewBadge,
 	item,
 	translation,
 }: {
+	reviewBadge: React.ReactNode;
 	item: RecommendItem;
 	translation?: string;
 }) {
@@ -621,6 +641,7 @@ function RecommendCard({
 					)}
 				</div>
 			</div>
+			{reviewBadge}
 			<SelectionSurface
 				source={{
 					sourcePath: item.url,

@@ -27,6 +27,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { SiGithub } from "react-icons/si";
+import { usePlazaFeedReviews } from "@/components/plaza/plaza-feed-reviews";
 import { SelectionSurface } from "@/components/selection/selection-surface";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SegmentedControl } from "@/components/shared/segmented-control";
@@ -123,11 +124,13 @@ export function PlazaHuggingFaceView({
 	const library = useLibraryStore((state) => state.papers);
 	const mode = request.mode;
 	const papers = feed.status === "ready" ? feed.papers : null;
-	const visiblePapers = useMemo(
+	const filteredPapers = useMemo(
 		() =>
 			filterAndSortHuggingFacePapers(papers ?? [], { sort, query, codeOnly }),
 		[papers, sort, query, codeOnly],
 	);
+	const reviews = usePlazaFeedReviews(filteredPapers, active);
+	const visiblePapers = reviews.visible;
 	const importedIds = useMemo(
 		() =>
 			new Set(
@@ -237,6 +240,7 @@ export function PlazaHuggingFaceView({
 
 	return (
 		<div className={cn("flex h-full min-h-0 flex-col", className)}>
+			{reviews.dialog}
 			<div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-(--hairline) border-b bg-(--surface-header) px-3 py-2 backdrop-blur-xl">
 				<SegmentedControl<HuggingFaceFeedMode>
 					size="xs"
@@ -277,6 +281,7 @@ export function PlazaHuggingFaceView({
 							</ActionButton>
 						)}
 					</div>
+					{reviews.filters}
 					<ActionButton
 						label={t("plaza.huggingfacePage.codeOnly")}
 						aria-pressed={codeOnly}
@@ -353,6 +358,7 @@ export function PlazaHuggingFaceView({
 										onClick={() => {
 											setQuery("");
 											setCodeOnly(false);
+											reviews.reset();
 										}}
 									>
 										{t("plaza.huggingfacePage.clearFilters")}
@@ -366,6 +372,7 @@ export function PlazaHuggingFaceView({
 									<PaperCard
 										key={`${vaultPath ?? ""}:${paper.arxivId}`}
 										paper={paper}
+										reviewBadge={reviews.badge(paper)}
 										imported={importedIds.has(paper.arxivId)}
 										vaultPath={vaultPath}
 										lastFolder={
@@ -525,12 +532,14 @@ function ActionButton({
 }
 
 function PaperCard({
+	reviewBadge,
 	paper,
 	imported,
 	vaultPath,
 	lastFolder,
 	rememberFolder,
 }: {
+	reviewBadge: React.ReactNode;
 	paper: HuggingFacePaper;
 	imported: boolean;
 	vaultPath: string | null;
@@ -745,6 +754,7 @@ function PaperCard({
 				</div>
 			</PaperCover>
 			<div className="flex flex-1 flex-col gap-2.5 p-3.5">
+				{reviewBadge}
 				{(paper.organization || authors) && (
 					<p
 						className="line-clamp-2 text-muted-foreground text-xs leading-relaxed"

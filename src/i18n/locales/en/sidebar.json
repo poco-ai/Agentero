@@ -851,7 +851,11 @@
 		"openBlocked": "Open affected discussion",
 		"plazaNote": "Each search checks up to 8 forums at a time. Only public reviews and decisions are shown.",
 		"clearResults": "Clear filters",
-		"noPublic": "No public discussion available"
+		"noPublic": "No public discussion available",
+		"showOnCard": "Show on this card",
+		"removeOnCard": "Remove the preview from this card",
+		"cardHint": "Only affects this tab. To save the link, import the paper into your library.",
+		"ambiguous": "There are several copies of this paper. Link each copy in the library."
 	},
 	"paperInfo": {
 		"info": "Info",
