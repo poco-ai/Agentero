@@ -4,6 +4,7 @@ import {
 	FileCode2,
 	FileText,
 	FolderOpen,
+	PanelRightOpen,
 	SquareTerminal,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -26,7 +27,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import type { PaperMetadata } from "@/lib/paper";
 import {
-	openReviewSourceHref,
+	openReviewDiscussionHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { notifyError } from "@/lib/platform/notify";
@@ -38,10 +39,12 @@ import {
 	openPaperFolderWith,
 	probeOpenWithApps,
 } from "@/lib/system/open-with";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import {
 	openFilePathInTerminal,
 	revealFilePath,
 } from "@/lib/workspace/file-path-actions";
+import { openOrActivateSidebarTarget } from "@/lib/workspace/sidebar-tabs";
 
 type OpenWithMenuProps = {
 	/** Paper body path; the Host opens its containing folder. */
@@ -74,6 +77,7 @@ type LinkRow = {
 	id: string;
 	label: string;
 	icon: ReactNode;
+	sidebar?: boolean;
 	onSelect: () => void;
 };
 
@@ -172,11 +176,12 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 	};
 	// Same chips as Paper Info; HTML comes first because it is a version of the
 	// paper itself rather than an external service page.
+	const resolvedForum = openReviewDiscussionHref(htmlUrl);
 	pushLink(
 		"html",
 		"HTML",
 		<FileCode2 className="size-4 shrink-0 text-[#E34F26]" aria-hidden />,
-		targets.htmlUrl ?? (openReviewSourceHref(htmlUrl) ? null : htmlUrl),
+		targets.htmlUrl ?? (resolvedForum ? null : htmlUrl),
 	);
 	pushLink(
 		"arxiv",
@@ -225,12 +230,27 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		<SiHuggingface className="size-4 shrink-0 text-[#FF9D00]" aria-hidden />,
 		targets.huggingFaceUrl,
 	);
-	pushLink(
-		"openreview",
-		tSidebar("paperInfo.openreview"),
-		<OpenReviewIcon className="size-4 shrink-0" />,
-		targets.openreviewUrl,
-	);
+	const openreviewUrl = targets.openreviewUrl ?? resolvedForum;
+	if (openreviewUrl) {
+		// Match PDF and attachment links to the same forum tab. Keep manually
+		// entered non-forum links and unsupported platforms in the system browser.
+		const forumUrl = supportsSidebarBrowser()
+			? openReviewDiscussionHref(openreviewUrl)
+			: null;
+		links.push({
+			id: "openreview",
+			label: tSidebar("paperInfo.openreview"),
+			icon: <OpenReviewIcon className="size-4 shrink-0" />,
+			sidebar: Boolean(forumUrl),
+			onSelect: () => {
+				if (forumUrl) {
+					void openOrActivateSidebarTarget({ kind: "browser", url: forumUrl });
+				} else {
+					openExternalUrl(openreviewUrl);
+				}
+			},
+		});
+	}
 
 	return (
 		<div className="flex h-7 shrink-0 items-stretch overflow-hidden rounded-md bg-background/70 ring-1 ring-foreground/10">
@@ -305,6 +325,12 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 								<DropdownMenuItem key={link.id} onSelect={link.onSelect}>
 									{link.icon}
 									<span className="min-w-0 flex-1 truncate">{link.label}</span>
+									{link.sidebar ? (
+										<PanelRightOpen
+											className="size-3.5 text-muted-foreground"
+											aria-hidden
+										/>
+									) : null}
 								</DropdownMenuItem>
 							))}
 						</>

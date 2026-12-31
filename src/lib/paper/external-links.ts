@@ -7,8 +7,8 @@
  */
 
 import { normalizeDoi } from "@/lib/bibtex";
-import type { PaperMetadata } from "@/lib/paper";
 import { arxivUrls, isArxivHostedUrl } from "@/lib/paper/arxiv";
+import type { PaperMetadata } from "@/lib/paper/types";
 
 /** `github.com/x/y` form is common when pasted; bare hosts need a scheme. */
 export function repoHref(value: string): string {
@@ -32,8 +32,7 @@ export function openreviewHref(
 	}
 }
 
-/** Recover the forum link from a paper's OpenReview landing page or PDF. */
-export function openReviewSourceHref(value?: string | null): string | null {
+function openReviewDestination(value?: string | null) {
 	const href = openreviewHref(value);
 	if (!href) return null;
 	const url = new URL(href);
@@ -52,7 +51,30 @@ export function openReviewSourceHref(value?: string | null): string | null {
 	) {
 		return null;
 	}
-	return `https://openreview.net/forum?id=${id}`;
+	const note = url.searchParams.get("noteId");
+	const forum = `https://openreview.net/forum?id=${id}`;
+	return {
+		forum,
+		discussion:
+			note && /^[a-zA-Z0-9_-]+$/.test(note)
+				? openReviewPostHref(forum, note)
+				: forum,
+	};
+}
+
+/** Build post links from the canonical forum and the public note id only. */
+export function openReviewPostHref(forum: string, noteId: string): string {
+	return `${forum}&noteId=${encodeURIComponent(noteId)}`;
+}
+
+/** Reviews are fetched for the whole paper, even for a per-note link. */
+export function openReviewSourceHref(value?: string | null): string | null {
+	return openReviewDestination(value)?.forum ?? null;
+}
+
+/** Both paper actions and citations should open the same individual post. */
+export function openReviewDiscussionHref(value?: string | null): string | null {
+	return openReviewDestination(value)?.discussion ?? null;
 }
 
 export type PaperLinkTargets = {
@@ -71,6 +93,15 @@ export type PaperLinkTargets = {
 	codeRepoUrl: string | null;
 	openreviewUrl: string | null;
 };
+
+export function paperOpenReviewUrl(meta: PaperMetadata | null | undefined) {
+	return (
+		openreviewHref(meta?.openreview_url) ??
+		openReviewDiscussionHref(meta?.source_url) ??
+		openReviewDiscussionHref(meta?.html_url) ??
+		openReviewDiscussionHref(meta?.pdf_url)
+	);
+}
 
 export function paperLinkTargets(
 	meta: PaperMetadata | null | undefined,
@@ -100,10 +131,6 @@ export function paperLinkTargets(
 			: null,
 		huggingFaceUrl: arxivId ? `https://huggingface.co/papers/${arxivId}` : null,
 		codeRepoUrl: codeRepo ? repoHref(codeRepo) : null,
-		openreviewUrl:
-			openreviewHref(meta?.openreview_url) ??
-			openReviewSourceHref(meta?.source_url) ??
-			openReviewSourceHref(meta?.html_url) ??
-			openReviewSourceHref(meta?.pdf_url),
+		openreviewUrl: paperOpenReviewUrl(meta),
 	};
 }
