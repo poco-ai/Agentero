@@ -53,6 +53,7 @@ import {
 	treeFindNode,
 	vaultRelativePath,
 } from "@/lib/vault/path";
+import { isPdfPath } from "@/lib/vault/path-kinds";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { readSeedCached } from "@/lib/vault/seed-cache";
 import { currentVaultSession } from "@/lib/vault/store";
@@ -325,6 +326,15 @@ export async function loadTabResources(
 		}
 	} else {
 		paperDir = paperDirFromPath(path, paperFolders);
+		// A filename alone must not start paper analysis in a loose PDF's folder.
+		if (
+			paperDir &&
+			!paperFolders.length &&
+			isPdfPath(path) &&
+			!(await detectPaperDirectory(paperDir))
+		) {
+			paperDir = null;
+		}
 		if (!paperDir && entryKind === null && (await detectPaperDirectory(path))) {
 			paperDir = trimmedPath;
 		}

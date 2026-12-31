@@ -3349,8 +3349,8 @@ export type CitationRefreshReport = {
 export type CitationTarget = CitationTarget_Serialize | CitationTarget_Deserialize;
 
 export type CitationTarget_Deserialize = {
-	/**  Vault-relative paper folder path (`papers/<id>`). */
-	paperPath: string,
+	/**  Vault-relative paper folder path, or None for a standalone PDF. */
+	paperPath?: string | null,
 	/**  Vault-relative path from the citation link. */
 	path: string,
 	/**  Raw fragment (e.g. `figure=1`). */
@@ -3366,8 +3366,8 @@ export type CitationTarget_Deserialize = {
 };
 
 export type CitationTarget_Serialize = {
-	/**  Vault-relative paper folder path (`papers/<id>`). */
-	paperPath: string,
+	/**  Vault-relative paper folder path, or None for a standalone PDF. */
+	paperPath: string | null,
 	/**  Vault-relative path from the citation link. */
 	path: string,
 	/**  Raw fragment (e.g. `figure=1`). */

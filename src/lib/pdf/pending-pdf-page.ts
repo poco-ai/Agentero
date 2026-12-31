@@ -23,9 +23,12 @@ const owners = new Map<string, () => void>();
 const normalizeKey = (key: string) =>
 	key.replace(/\\/g, "/").replace(/\/+$/, "");
 
+export function isCurrentPdfNavigation(intent: PdfNavigationIntent): boolean {
+	return pending.get(intent.key)?.token === intent.token;
+}
+
 function clearIntent(intent: PdfNavigationIntent): void {
-	if (pending.get(intent.key)?.token === intent.token)
-		pending.delete(intent.key);
+	if (isCurrentPdfNavigation(intent)) pending.delete(intent.key);
 }
 
 /** Reserve the latest request before asynchronous citation resolution starts. */
@@ -43,7 +46,7 @@ export function completePdfNavigation(
 	intent: PdfNavigationIntent,
 	target: PdfNavigationTarget,
 ): void {
-	if (pending.get(intent.key)?.token !== intent.token) return;
+	if (!isCurrentPdfNavigation(intent)) return;
 	intent.target = target;
 	owners.get(intent.key)?.();
 }
@@ -60,7 +63,7 @@ export function adoptPdfNavigationKey(
 ): PdfNavigationIntent {
 	const normalized = normalizeKey(key);
 	if (normalized === intent.key) return intent;
-	if (pending.get(intent.key)?.token !== intent.token) return intent;
+	if (!isCurrentPdfNavigation(intent)) return intent;
 	pending.delete(intent.key);
 	const next: PdfNavigationIntent = {
 		token: intent.token,

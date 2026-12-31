@@ -5,10 +5,12 @@
 import i18n from "@/i18n";
 import { citationHrefFromWikiParts } from "@/lib/agent/citation-href";
 import { errorText } from "@/lib/core/error";
+import { basenameOf } from "@/lib/core/path";
 import { paperDirFromPath } from "@/lib/paper";
 import { lookupAnnotationRef } from "@/lib/pdf/annotation-ref";
 import { notifyError } from "@/lib/platform/notify";
 import { createVaultFile, joinVaultPath, vaultPathExists } from "@/lib/vault";
+import { isPdfPath } from "@/lib/vault/path-kinds";
 import { getVaultPath, refreshTree, vaultStore } from "@/lib/vault/store";
 import {
 	missingNotePath,
@@ -19,7 +21,10 @@ import {
 } from "@/lib/wiki";
 import { paperAbsFromWikiTarget } from "@/lib/wiki/annotation-link";
 import { rebuildWikiAndNotify, trackSelfWrittenPath } from "@/lib/wiki/store";
-import { tryOpenCitationHref } from "@/lib/workspace/actions/citation-actions";
+import {
+	citationResolveFailedMessage,
+	tryOpenCitationHref,
+} from "@/lib/workspace/actions/citation-actions";
 import { openPaper, openPath, openTab } from "@/lib/workspace/navigation";
 import { getTabs, setTabs } from "@/lib/workspace/store";
 import { findCanonicalTab, patchTab } from "@/lib/workspace/tabs";
@@ -101,9 +106,14 @@ async function wikiCreateTargetExists(rel: string): Promise<boolean> {
 export async function navigateWiki(nav: WikiNavTarget): Promise<void> {
 	const vaultPath = getVaultPath();
 	// Invalid PDF anchors fail before opening/restoring an unrelated location.
-	if (nav.status === "invalidFragment" && /\.pdf$/i.test(nav.path ?? "")) {
+	if (nav.status === "invalidFragment" && isPdfPath(nav.path ?? "")) {
+		const href = citationHrefFromWikiParts(nav.path, nav.fragment);
 		notifyError(
-			i18n.t("app:errors.wikiLinkInvalidFragment", { target: nav.targetRaw }),
+			href
+				? citationResolveFailedMessage(href)
+				: i18n.t("app:errors.wikiLinkInvalidFragment", {
+						target: nav.targetRaw,
+					}),
 		);
 		return;
 	}
@@ -197,9 +207,9 @@ export async function navigateWiki(nav: WikiNavTarget): Promise<void> {
 		notifyError(i18n.t("app:errors.openVaultForCreate"));
 		return;
 	}
-	if (/\.pdf$/i.test(nav.targetRaw)) {
+	if (isPdfPath(nav.targetRaw)) {
 		notifyError(
-			i18n.t("app:errors.wikiLinkInvalidFragment", { target: nav.targetRaw }),
+			i18n.t("agent:citation.pdfNotFound", { name: basenameOf(nav.targetRaw) }),
 		);
 		return;
 	}
