@@ -76,7 +76,7 @@ describe("probeErrorDetail", () => {
 		const detail = probeErrorDetail(longMsg);
 		expect(detail).not.toBeNull();
 		expect(detail).not.toContain("\n");
-		expect(detail?.length).toBeLessThanOrEqual(180);
+		expect(detail?.length).toBeLessThanOrEqual(320);
 		expect(detail?.endsWith("…")).toBe(true);
 	});
 });

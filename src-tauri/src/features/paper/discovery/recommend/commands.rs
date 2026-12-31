@@ -1,8 +1,9 @@
 //! Tauri commands for arXiv daily recommendation.
 
 use super::{
-    last_result, probe_embedding_endpoint, recommend, resolve_probe_config, ProbeEmbeddingResult,
-    RecommendResult,
+    last_result, list_embedding_models as fetch_embedding_models, probe_embedding_endpoint,
+    recommend, resolve_models_config, resolve_probe_config, ListEmbeddingModelsResult,
+    ProbeEmbeddingResult, RecommendResult,
 };
 use crate::core::blocking::run_blocking;
 use crate::core::command_util::try_vault;
@@ -111,6 +112,53 @@ pub async fn probe_embedding(
     )
     .map_err(CommandError::from)?;
     match probe_embedding_endpoint(&resolved_base, resolved_key.as_deref(), &resolved_model).await {
+        Ok(result) => Ok(result),
+        Err(e) => Err(CommandError::from(e)),
+    }
+}
+
+#[derive(Debug, Default, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ListEmbeddingModelsArgs {
+    /// Override the stored base URL. Empty / missing keeps the stored value.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// Override the stored API key. Empty / missing keeps the stored value.
+    /// The Host's `*` mask is also treated as "use the stored secret".
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
+/// Fetch available models from an OpenAI-compatible embedding endpoint's
+/// `/models` route (auto-handling optional `/v1`).
+///
+/// Mirrors `probe_embedding`'s credential resolution: built-in endpoints ignore
+/// caller overrides, and custom drafts fall back to stored secrets when masked.
+#[tauri::command]
+pub async fn list_embedding_models(
+    app: AppHandle,
+    args: ListEmbeddingModelsArgs,
+) -> Result<ListEmbeddingModelsResult, CommandError> {
+    // Read managed state before awaiting: the guard must not cross an await.
+    let settings = app.state::<AppSettingsStore>();
+    let uses_builtin = settings.embedding_is_builtin();
+    let (builtin_config, stored_custom) = if uses_builtin {
+        (
+            settings.embedding_config(),
+            (String::new(), None, String::new()),
+        )
+    } else {
+        (None, settings.embedding_custom_fields())
+    };
+    let (resolved_base, resolved_key) = resolve_models_config(
+        uses_builtin,
+        builtin_config,
+        stored_custom,
+        args.base_url.as_deref(),
+        args.api_key.as_deref(),
+    )
+    .map_err(CommandError::from)?;
+    match fetch_embedding_models(&resolved_base, resolved_key.as_deref()).await {
         Ok(result) => Ok(result),
         Err(e) => Err(CommandError::from(e)),
     }

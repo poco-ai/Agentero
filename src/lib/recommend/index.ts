@@ -8,6 +8,7 @@
 
 import {
 	commands,
+	type ListEmbeddingModelsResult,
 	type ProbeEmbeddingResult,
 	type RecommendItem,
 	type RecommendResult,
@@ -17,7 +18,12 @@ import { isSecretMask } from "@/lib/core/secret-mask";
 import { callCommand } from "@/lib/platform/ipc";
 
 /** Read models come straight from the generated wire contract. */
-export type { ProbeEmbeddingResult, RecommendItem, RecommendResult };
+export type {
+	ListEmbeddingModelsResult,
+	ProbeEmbeddingResult,
+	RecommendItem,
+	RecommendResult,
+};
 
 /** Host marker for "no embedding endpoint configured" (Settings → Agent). */
 export const ERR_NO_EMBEDDING = "recommend.no_embedding";
@@ -45,7 +51,7 @@ export function isProbeFailedError(error: unknown): boolean {
 	return msg === ERR_PROBE_FAILED || msg.startsWith(`${ERR_PROBE_FAILED}:`);
 }
 
-const MAX_PROBE_DETAIL_CHARS = 180;
+const MAX_PROBE_DETAIL_CHARS = 320;
 
 /**
  * Extract a concise, sanitized failure reason from a `probeEmbedding` error
@@ -96,6 +102,24 @@ export async function probeEmbedding(opts?: {
 				baseUrl: opts?.baseUrl ?? null,
 				apiKey: opts?.apiKey ?? null,
 				model: opts?.model ?? null,
+			}),
+		{ fallback: "recommend.probe_failed" },
+	);
+}
+
+/**
+ * Fetch available model ids from an OpenAI-compatible embedding endpoint's
+ * `/models` route (the Host auto-handles optional `/v1` and `/embeddings`).
+ */
+export async function listEmbeddingModels(opts?: {
+	baseUrl?: string;
+	apiKey?: string;
+}): Promise<ListEmbeddingModelsResult> {
+	return callCommand(
+		() =>
+			commands.listEmbeddingModels({
+				baseUrl: opts?.baseUrl ?? null,
+				apiKey: opts?.apiKey ?? null,
 			}),
 		{ fallback: "recommend.probe_failed" },
 	);

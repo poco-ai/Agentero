@@ -552,6 +552,14 @@ export const commands = {
 	 * the UI can route the user to the settings page.
 	 */
 	probeEmbedding: (args: ProbeEmbeddingArgs_Deserialize, options?: InvokeOptions) => typedError<ProbeEmbeddingResult, ErrorBody_Serialize>(__TAURI_INVOKE("probe_embedding", { args }, options)),
+	/**
+	 * Fetch available models from an OpenAI-compatible embedding endpoint's
+	 * `/models` route (auto-handling optional `/v1`).
+	 *
+	 * Mirrors `probe_embedding`'s credential resolution: built-in endpoints ignore
+	 * caller overrides, and custom drafts fall back to stored secrets when masked.
+	 */
+	listEmbeddingModels: (args: ListEmbeddingModelsArgs_Deserialize, options?: InvokeOptions) => typedError<ListEmbeddingModelsResult, ErrorBody_Serialize>(__TAURI_INVOKE("list_embedding_models", { args }, options)),
 	/** Rebuild the menu with the renderer-resolved locale, including system language. */
 	setLocale: (locale: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("set_locale", { locale }, options)),
 	/**
@@ -5862,6 +5870,35 @@ export type LinkFragment = { kind: "heading"; path: string[] } | { kind: "block"
 
 export type LinkResolutionStatus = "resolved" | "missing" | "ambiguous" | "invalidFragment";
 
+export type ListEmbeddingModelsArgs = ListEmbeddingModelsArgs_Serialize | ListEmbeddingModelsArgs_Deserialize;
+
+export type ListEmbeddingModelsArgs_Deserialize = {
+	/**  Override the stored base URL. Empty / missing keeps the stored value. */
+	baseUrl?: string | null,
+	/**
+	 *  Override the stored API key. Empty / missing keeps the stored value.
+	 *  The Host's `*` mask is also treated as "use the stored secret".
+	 */
+	apiKey?: string | null,
+};
+
+export type ListEmbeddingModelsArgs_Serialize = {
+	/**  Override the stored base URL. Empty / missing keeps the stored value. */
+	baseUrl: string | null,
+	/**
+	 *  Override the stored API key. Empty / missing keeps the stored value.
+	 *  The Host's `*` mask is also treated as "use the stored secret".
+	 */
+	apiKey: string | null,
+};
+
+export type ListEmbeddingModelsResult = {
+	/**  Available model ids, with embedding-like models sorted first. */
+	models: string[],
+	/**  Resolved `/models` URL that answered. */
+	endpoint: string,
+};
+
 export type LocalMatch = {
 	/**  Vault-relative path of the matched library paper. */
 	paperPath: string,
@@ -7402,6 +7439,8 @@ export type ProbeEmbeddingResult = {
 	dim: number,
 	/**  Wall-clock latency of the probe request in milliseconds. */
 	latencyMs: number,
+	/**  Resolved `/embeddings` URL that answered. */
+	endpoint: string,
 };
 
 export type ProbeResult = ProbeResult_Serialize | ProbeResult_Deserialize;

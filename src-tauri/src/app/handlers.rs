@@ -190,6 +190,7 @@ macro_rules! command_list {
             crate::features::paper::discovery::recommend::commands::recommend_arxiv,
             crate::features::paper::discovery::recommend::commands::recommend_arxiv_last,
             crate::features::paper::discovery::recommend::commands::probe_embedding,
+            crate::features::paper::discovery::recommend::commands::list_embedding_models,
             crate::app::menu::set_locale,
             crate::app::menu::set_menu_shortcut_recording,
             $($extra)*

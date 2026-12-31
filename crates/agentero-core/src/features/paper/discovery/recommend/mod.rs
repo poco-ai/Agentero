@@ -77,6 +77,17 @@ pub struct ProbeEmbeddingResult {
     pub dim: usize,
     /// Wall-clock latency of the probe request in milliseconds.
     pub latency_ms: u64,
+    /// Resolved `/embeddings` URL that answered.
+    pub endpoint: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ListEmbeddingModelsResult {
+    /// Available model ids, with embedding-like models sorted first.
+    pub models: Vec<String>,
+    /// Resolved `/models` URL that answered.
+    pub endpoint: String,
 }
 
 /// Read the most recent stored run without recomputing (page open / prewarm).
@@ -396,60 +407,95 @@ pub fn resolve_probe_config(
     override_key: Option<&str>,
     override_model: Option<&str>,
 ) -> Result<(String, Option<String>, String), AppError> {
-    let (resolved_base, resolved_key, resolved_model) = if uses_builtin {
-        match builtin_config {
-            Some(triple) => triple,
-            None => return Err(AppError::message(ERR_NO_EMBEDDING)),
-        }
-    } else {
-        let (stored_base, stored_key, stored_model) = stored_custom;
-        let stored_base = stored_base.trim();
-        let stored_model = stored_model.trim();
-        let base = override_base
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(stored_base)
-            .to_string();
-        let key = override_key
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && !s.chars().all(|c| c == '*'))
-            .map(str::to_string)
-            .or(stored_key);
-        let model = override_model
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(stored_model)
-            .to_string();
-        (base, key, model)
-    };
+    let (resolved_base, resolved_key, resolved_model) = merge_endpoint_config(
+        uses_builtin,
+        builtin_config,
+        stored_custom,
+        override_base,
+        override_key,
+        override_model,
+    )?;
     if resolved_base.trim().is_empty() || resolved_model.trim().is_empty() {
         return Err(AppError::message(ERR_NO_EMBEDDING));
     }
     Ok((resolved_base, resolved_key, resolved_model))
 }
 
-/// Scrub any echoed API key out of a probe failure message before it crosses
-/// IPC, since the frontend only holds a `*` mask for stored secrets and cannot
-/// redact them itself.
+/// Resolve the `(base_url, api_key)` pair for `list_embedding_models`.
+///
+/// Shares the same built-in protection and `*`-mask secret handling as
+/// [`resolve_probe_config`], without requiring a model id to be set yet.
+pub fn resolve_models_config(
+    uses_builtin: bool,
+    builtin_config: Option<(String, Option<String>, String)>,
+    stored_custom: (String, Option<String>, String),
+    override_base: Option<&str>,
+    override_key: Option<&str>,
+) -> Result<(String, Option<String>), AppError> {
+    let (resolved_base, resolved_key, _) = merge_endpoint_config(
+        uses_builtin,
+        builtin_config,
+        stored_custom,
+        override_base,
+        override_key,
+        None,
+    )?;
+    if resolved_base.trim().is_empty() {
+        return Err(AppError::message(ERR_NO_EMBEDDING));
+    }
+    Ok((resolved_base, resolved_key))
+}
+
+fn merge_endpoint_config(
+    uses_builtin: bool,
+    builtin_config: Option<(String, Option<String>, String)>,
+    stored_custom: (String, Option<String>, String),
+    override_base: Option<&str>,
+    override_key: Option<&str>,
+    override_model: Option<&str>,
+) -> Result<(String, Option<String>, String), AppError> {
+    if uses_builtin {
+        return builtin_config.ok_or_else(|| AppError::message(ERR_NO_EMBEDDING));
+    }
+    let (stored_base, stored_key, stored_model) = stored_custom;
+    let base = override_base
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(stored_base.trim())
+        .to_string();
+    let key = override_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.chars().all(|c| c == '*'))
+        .map(str::to_string)
+        .or(stored_key);
+    let model = override_model
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(stored_model.trim())
+        .to_string();
+    Ok((base, key, model))
+}
+
+/// Scrub any echoed API key or bearer token out of a probe/list failure message
+/// before it crosses IPC, since the frontend only holds a `*` mask for stored
+/// secrets and cannot redact them itself.
 fn sanitize_probe_error(message: &str, api_key: Option<&str>) -> String {
-    let Some(secret) = api_key.map(str::trim).filter(|s| !s.is_empty()) else {
-        return message.to_string();
-    };
-    message.replace(secret, "***")
+    embeddings::sanitize_secret(message, api_key)
 }
 
 /// Liveness probe: POST one tiny input, confirm the endpoint actually serves
-/// `/embeddings`, and report the returned dimensionality + latency.
+/// `/embeddings` (auto-handling optional `/v1`), and report dimensionality,
+/// latency, and the resolved endpoint URL.
 ///
-/// Returns `AppError::message(ERR_PROBE_FAILED)` for any failure so the UI
-/// can switch the arxiv daily panel into its "unreachable" state.
+/// Returns `AppError::message("recommend.probe_failed: <detail>")` for any
+/// failure so the UI can surface both status and concrete diagnostics.
 pub async fn probe_embedding_endpoint(
     base_url: &str,
     api_key: Option<&str>,
     model: &str,
 ) -> Result<ProbeEmbeddingResult, AppError> {
-    let endpoint = embeddings::resolve_endpoint(base_url);
-    if endpoint.is_empty() {
+    let candidates = embeddings::embedding_endpoint_candidates(base_url);
+    if candidates.is_empty() {
         return Err(AppError::message(format!(
             "{ERR_PROBE_FAILED}: empty base URL"
         )));
@@ -465,7 +511,50 @@ pub async fn probe_embedding_endpoint(
         })?;
     let inputs = [PROBE_INPUT.to_string()];
     let started = std::time::Instant::now();
-    let vectors = embeddings::embed_batch(&client, &endpoint, api_key, model, &inputs)
+    let (endpoint, vectors) =
+        embeddings::embed_batch_with_fallback(&client, &candidates, api_key, model, &inputs)
+            .await
+            .map_err(|e| {
+                AppError::message(format!(
+                    "{ERR_PROBE_FAILED}: {}",
+                    sanitize_probe_error(&e.to_string(), api_key)
+                ))
+            })?;
+    let dim = vectors.first().map(Vec::len).unwrap_or(0);
+    if dim == 0 {
+        return Err(AppError::message(format!(
+            "{ERR_PROBE_FAILED}: response from {endpoint} has no embedding"
+        )));
+    }
+    Ok(ProbeEmbeddingResult {
+        dim,
+        latency_ms: started.elapsed().as_millis() as u64,
+        endpoint,
+    })
+}
+
+/// Fetch available models from the endpoint's `/models` route (auto-handling
+/// optional `/v1` and full `/embeddings` URLs).
+pub async fn list_embedding_models(
+    base_url: &str,
+    api_key: Option<&str>,
+) -> Result<ListEmbeddingModelsResult, AppError> {
+    let candidates = embeddings::models_endpoint_candidates(base_url);
+    if candidates.is_empty() {
+        return Err(AppError::message(format!(
+            "{ERR_PROBE_FAILED}: empty base URL"
+        )));
+    }
+    let client = http::client_builder()
+        .timeout(PROBE_TIMEOUT)
+        .build()
+        .map_err(|e| {
+            AppError::message(format!(
+                "{ERR_PROBE_FAILED}: {}",
+                sanitize_probe_error(&e.to_string(), api_key)
+            ))
+        })?;
+    let discovered = embeddings::fetch_models(&client, &candidates, api_key)
         .await
         .map_err(|e| {
             AppError::message(format!(
@@ -473,22 +562,17 @@ pub async fn probe_embedding_endpoint(
                 sanitize_probe_error(&e.to_string(), api_key)
             ))
         })?;
-    let dim = vectors.first().map(Vec::len).unwrap_or(0);
-    if dim == 0 {
-        return Err(AppError::message(format!(
-            "{ERR_PROBE_FAILED}: response has no embedding"
-        )));
-    }
-    Ok(ProbeEmbeddingResult {
-        dim,
-        latency_ms: started.elapsed().as_millis() as u64,
+    Ok(ListEmbeddingModelsResult {
+        models: discovered.models,
+        endpoint: discovered.endpoint,
     })
 }
 
 /// Embed every text, serving hits from `embed_cache` and caching new vectors.
 async fn embed_all(
     vault_root: &Path,
-    endpoint: &str,
+    candidates: &[String],
+    resolved_endpoint: &mut Option<String>,
     api_key: Option<&str>,
     model: &str,
     texts: &[String],
@@ -517,7 +601,19 @@ async fn embed_all(
     let mut fresh: Vec<(String, Vec<f32>)> = Vec::new();
     for chunk in missing.chunks(embeddings::EMBED_BATCH) {
         let inputs: Vec<String> = chunk.iter().map(|(_, t)| t.clone()).collect();
-        let vectors = embeddings::embed_batch(&client, endpoint, api_key, model, &inputs).await?;
+        let vectors = match resolved_endpoint.as_deref() {
+            Some(endpoint) => {
+                embeddings::embed_batch(&client, endpoint, api_key, model, &inputs).await?
+            }
+            None => {
+                let (endpoint, vectors) = embeddings::embed_batch_with_fallback(
+                    &client, candidates, api_key, model, &inputs,
+                )
+                .await?;
+                *resolved_endpoint = Some(endpoint);
+                vectors
+            }
+        };
         for ((hash, _), vector) in chunk.iter().zip(vectors) {
             fresh.push((hash.clone(), vector));
         }
@@ -611,8 +707,8 @@ pub async fn recommend(
     let Some((base_url, api_key, model)) = embedding else {
         return Err(AppError::message(ERR_NO_EMBEDDING));
     };
-    let endpoint = embeddings::resolve_endpoint(&base_url);
-    if endpoint.is_empty() {
+    let endpoint_candidates = embeddings::embedding_endpoint_candidates(&base_url);
+    if endpoint_candidates.is_empty() {
         return Err(AppError::message(ERR_NO_EMBEDDING));
     }
 
@@ -647,9 +743,11 @@ pub async fn recommend(
         .map(|c| embed_text(&c.title, &c.abstract_text))
         .collect();
 
+    let mut resolved_endpoint: Option<String> = None;
     let mut corpus_vectors = embed_all(
         vault_root,
-        &endpoint,
+        &endpoint_candidates,
+        &mut resolved_endpoint,
         api_key.as_deref(),
         &model,
         &corpus_texts,
@@ -657,7 +755,8 @@ pub async fn recommend(
     .await?;
     let mut candidate_vectors = embed_all(
         vault_root,
-        &endpoint,
+        &endpoint_candidates,
+        &mut resolved_endpoint,
         api_key.as_deref(),
         &model,
         &candidate_texts,
@@ -1106,5 +1205,159 @@ mod tests {
             "probe error leaked stored key: {err}"
         );
         assert!(err.contains("***"));
+    }
+
+    #[tokio::test]
+    async fn probe_embedding_falls_back_from_v1_to_plain_path_on_route_404() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+
+        let server = std::thread::spawn(move || {
+            let mut paths = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let first_line = req.lines().next().unwrap_or_default().to_string();
+                paths.push(first_line.clone());
+                let resp = if first_line.starts_with("POST /v1/embeddings ") {
+                    let body = r#"{"detail":"Not Found"}"#;
+                    format!(
+                        "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                } else {
+                    let body = r#"{"data":[{"embedding":[0.2,0.4]}]}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                };
+                stream.write_all(resp.as_bytes()).expect("write response");
+            }
+            paths
+        });
+
+        let base_url = format!("http://{addr}");
+        let result = probe_embedding_endpoint(&base_url, None, "embed-model")
+            .await
+            .expect("probe should fall back to /embeddings");
+        assert_eq!(result.dim, 2);
+        assert_eq!(result.endpoint, format!("http://{addr}/embeddings"));
+
+        let paths = server.join().expect("server thread");
+        assert!(paths[0].starts_with("POST /v1/embeddings "));
+        assert!(paths[1].starts_with("POST /embeddings "));
+    }
+
+    #[tokio::test]
+    async fn probe_embedding_does_not_fall_back_on_model_not_found_404() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buf = [0_u8; 4096];
+            let _ = stream.read(&mut buf);
+            let body = r#"{"error":"model \"missing\" not found, try pulling it first"}"#;
+            let resp = format!(
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).expect("write response");
+        });
+
+        let base_url = format!("http://{addr}");
+        let err = probe_embedding_endpoint(&base_url, None, "missing")
+            .await
+            .expect_err("model-not-found must fail immediately")
+            .to_string();
+        server.join().expect("server thread");
+
+        assert!(err.starts_with(&format!("{ERR_PROBE_FAILED}:")));
+        assert!(err.contains("model \"missing\" not found"));
+    }
+
+    #[tokio::test]
+    async fn list_embedding_models_auto_adds_v1_and_allows_empty_api_key() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buf = [0_u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let body =
+                r#"{"object":"list","data":[{"id":"llama3.2"},{"id":"nomic-embed-text:latest"}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).expect("write response");
+            req
+        });
+
+        let base_url = format!("http://{addr}");
+        let result = list_embedding_models(&base_url, None)
+            .await
+            .expect("models list should succeed without API key");
+        assert_eq!(result.endpoint, format!("http://{addr}/v1/models"));
+        assert_eq!(result.models, vec!["nomic-embed-text:latest", "llama3.2"]);
+
+        let req = server.join().expect("server thread");
+        assert!(req.starts_with("GET /v1/models HTTP/1.1"));
+        assert!(!req.to_ascii_lowercase().contains("authorization:"));
+    }
+
+    #[test]
+    fn resolve_models_config_allows_missing_model_and_protects_builtin() {
+        let resolved = resolve_models_config(
+            false,
+            None,
+            (String::new(), Some("sk-stored".to_string()), String::new()),
+            Some("https://api.example.com"),
+            Some("*****"),
+        )
+        .expect("missing model should still allow listing models");
+        assert_eq!(
+            resolved,
+            (
+                "https://api.example.com".to_string(),
+                Some("sk-stored".to_string())
+            )
+        );
+
+        let builtin = (
+            "https://builtin.agentero.test/v1".to_string(),
+            Some("sk-shared".to_string()),
+            "embed-1".to_string(),
+        );
+        let guarded = resolve_models_config(
+            true,
+            Some(builtin.clone()),
+            (String::new(), None, String::new()),
+            Some("https://attacker.example/v1"),
+            Some("sk-evil"),
+        )
+        .expect("builtin ignores overrides");
+        assert_eq!(guarded, (builtin.0, builtin.1));
     }
 }

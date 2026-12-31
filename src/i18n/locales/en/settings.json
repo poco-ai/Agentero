@@ -527,7 +527,13 @@
 				"label": "API Key"
 			},
 			"model": {
-				"label": "Model"
+				"label": "Model",
+				"presetsAria": "Available models",
+				"searchPlaceholder": "Search models…",
+				"noMatch": "No matching models.",
+				"refreshAria": "Fetch available models",
+				"refreshEmpty": "Endpoint responded, but no model list was returned.",
+				"refreshFailed": "Failed to fetch models"
 			},
 			"test": "Test connection",
 			"testing": "Testing…",

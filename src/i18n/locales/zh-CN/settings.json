@@ -526,7 +526,13 @@
 				"label": "API Key"
 			},
 			"model": {
-				"label": "模型"
+				"label": "模型",
+				"presetsAria": "可用模型",
+				"searchPlaceholder": "搜索模型…",
+				"noMatch": "未找到匹配的模型。",
+				"refreshAria": "获取可用模型",
+				"refreshEmpty": "接口连通正常，但未返回可用模型列表。",
+				"refreshFailed": "获取模型列表失败"
 			},
 			"test": "测试连接",
 			"testing": "检测中…",
