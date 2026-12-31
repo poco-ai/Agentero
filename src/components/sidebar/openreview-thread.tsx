@@ -47,6 +47,21 @@ function NoteText({
 	);
 }
 
+// Scrolling all ancestors with scrollIntoView can hide the panel's Back
+// button. Only move the discussion, allowing for a wrapped sticky summary.
+function showParent(button: HTMLButtonElement, id: string) {
+	const target = button.ownerDocument.getElementById(id);
+	const viewport = target?.closest<HTMLElement>("[data-review-scroll]");
+	if (!target || !viewport) return;
+	target.focus({ preventScroll: true });
+	const summary = target.closest("details")?.querySelector("summary");
+	const bounds = viewport.getBoundingClientRect();
+	const start = bounds.top + (summary?.getBoundingClientRect().height ?? 0);
+	const { top, bottom } = target.getBoundingClientRect();
+	if (top < start || bottom > bounds.bottom)
+		viewport.scrollTop += top - start - 4;
+}
+
 /** A single indentation level leaves room for the actual discussion at narrow
  * widths. Each link addresses its immediate parent, not the previous row. */
 export function OpenReviewPosts({
@@ -88,7 +103,7 @@ export function OpenReviewPosts({
 				id={id}
 				tabIndex={-1}
 				className={cn(
-					"min-w-0 scroll-mt-14 rounded-sm outline-none focus:bg-primary/5 focus:ring-1 focus:ring-inset focus:ring-primary/40",
+					"min-w-0 rounded-sm outline-none focus:bg-primary/5 focus:ring-1 focus:ring-inset focus:ring-primary/40",
 					index > 0 && "border-l-2 pl-2",
 				)}
 			>
@@ -98,13 +113,7 @@ export function OpenReviewPosts({
 						aria-controls={parent.id}
 						title={t("jumpToPost", { target })}
 						className="group/reply mb-1 block w-full min-w-0 cursor-pointer rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
-						onClick={(e) => {
-							const el = e.currentTarget.ownerDocument.getElementById(
-								parent.id,
-							);
-							el?.focus({ preventScroll: true });
-							el?.scrollIntoView({ block: "start", inline: "nearest" });
-						}}
+						onClick={(e) => showParent(e.currentTarget, parent.id)}
 					>
 						<span className="flex flex-wrap items-baseline gap-x-1 text-xs [overflow-wrap:anywhere]">
 							<span className="font-medium">{speaker}</span>
