@@ -47,23 +47,33 @@ export const REVIEW_FIELDS = [
 export function openReviewThreads(notes: OpenReviewNote[]): ReviewThread[] {
 	const byId = new Map(notes.map((note) => [note.id, note]));
 	const threads = new Map<string, ReviewThread>();
+	// Resolve each path once, including when children arrive first. A cycle
+	// has no reliable root, so its notes stay separate.
+	const roots = new Map<string, OpenReviewNote | null>();
 	for (const note of notes) {
-		let root = note;
-		const seen = new Set<string>();
+		let root: OpenReviewNote | null = note;
+		const path = new Set<string>();
 		while (
 			root.replyTo &&
 			(root.kind === "comment" ||
 				root.kind === "authorResponse" ||
 				root.kind === "reviewerComment")
 		) {
-			seen.add(root.id);
-			const parent = byId.get(root.replyTo);
-			if (!parent || seen.has(parent.id)) {
-				root = note;
+			if (roots.has(root.id)) {
+				root = roots.get(root.id) ?? null;
 				break;
 			}
+			if (path.has(root.id)) {
+				root = null;
+				break;
+			}
+			path.add(root.id);
+			const parent: OpenReviewNote | undefined = byId.get(root.replyTo);
+			if (!parent) break;
 			root = parent;
 		}
+		for (const id of path) roots.set(id, root);
+		root ??= note;
 		const thread = threads.get(root.id) ?? { note: root, replies: [] };
 		if (note !== root) thread.replies.push(note);
 		threads.set(root.id, thread);
