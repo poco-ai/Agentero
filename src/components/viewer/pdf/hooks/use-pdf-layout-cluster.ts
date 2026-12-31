@@ -20,9 +20,9 @@ import type { PdfLayoutRegions } from "@/components/viewer/pdf/hooks/use-pdf-lay
 import { usePdfLayoutRegions } from "@/components/viewer/pdf/hooks/use-pdf-layout-regions";
 import { usePdfLayoutRun } from "@/components/viewer/pdf/hooks/use-pdf-layout-run";
 import { usePdfLayoutTranslate } from "@/components/viewer/pdf/hooks/use-pdf-layout-translate";
+import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type { PromptImage } from "@/lib/agent/api";
 import { type PdfLayoutRegion, setFocusedLayoutRegion } from "@/lib/pdf/layout";
-import { renderPdfRegionPromptImage } from "@/lib/pdf/region-crop";
 
 type LayoutCapability = ReturnType<
 	typeof useLayoutAnalysisCapability

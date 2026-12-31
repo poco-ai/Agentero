@@ -143,6 +143,7 @@ import { buildMarksIndex } from "@/components/viewer/pdf/marks-index";
 import { PdfTranslationViewerInner } from "@/components/viewer/pdf/pdf-translation-viewer-inner";
 import { BilingualReader } from "@/components/viewer/pdf/reader/bilingual-reader";
 import { readerFindText } from "@/components/viewer/pdf/reader/reader-selection";
+import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PdfDocumentLoadResult,
 	PdfViewerInnerProps,
@@ -190,7 +191,6 @@ import {
 	publishTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
 import { withOcrIndex } from "@/lib/pdf/ocr-engine";
-import { renderPdfRegionPromptImage } from "@/lib/pdf/region-crop";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import type { ActiveSelectionCard } from "@/lib/pdf/selection";

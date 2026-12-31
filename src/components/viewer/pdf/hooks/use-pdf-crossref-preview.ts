@@ -45,6 +45,7 @@ import {
 import { EPHEMERAL_PREVIEW_HIDE_MS } from "@/components/viewer/pdf/floating-hover";
 import { useStickyHoverHide } from "@/components/viewer/pdf/hooks/use-sticky-hover-hide";
 import { getLinkDestination } from "@/components/viewer/pdf/layers/citation-links";
+import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	CrossrefPreviewState,
 	ScreenPoint,
@@ -83,7 +84,6 @@ import {
 	type PageTextRect,
 	parseBracketCitation,
 } from "@/lib/pdf/link-text";
-import { renderPdfRegionPromptImage } from "@/lib/pdf/region-crop";
 import { textReferenceForLink } from "@/lib/pdf/text-reference-link";
 
 /**

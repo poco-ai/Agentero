@@ -4,26 +4,10 @@ import type {
 	PdfPageObject,
 } from "@embedpdf/models";
 
-import type { PromptImage } from "@/lib/agent/api";
 import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
 import { normalizedRegionToPdfRect } from "@/lib/pdf/region";
 
 const MAX_CROP_EDGE_PX = 1600;
-
-async function blobToPromptImage(blob: Blob): Promise<PromptImage> {
-	const buffer = new Uint8Array(await blob.arrayBuffer());
-	let binary = "";
-	const chunkSize = 0x8000;
-	for (let offset = 0; offset < buffer.length; offset += chunkSize) {
-		binary += String.fromCharCode(
-			...buffer.subarray(offset, offset + chunkSize),
-		);
-	}
-	return {
-		data: btoa(binary),
-		mimeType: blob.type || "image/png",
-	};
-}
 
 function cropScaleFactor(
 	page: PdfPageObject,
@@ -82,10 +66,4 @@ export async function renderPdfRegionBlob({
 			withForms: false,
 		})
 		.toPromise();
-}
-
-export async function renderPdfRegionPromptImage(
-	options: Parameters<typeof renderPdfRegionBlob>[0],
-): Promise<PromptImage> {
-	return blobToPromptImage(await renderPdfRegionBlob(options));
 }
