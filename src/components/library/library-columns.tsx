@@ -277,14 +277,17 @@ export const COLUMN_META = {
 		headerClassName: "min-w-[240px]",
 		render: (p, ctx) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
-				<div className="flex min-w-0 items-center gap-1">
+				<div className="relative flex min-w-0 items-center gap-1">
 					<CopyCellButton
 						copyText={p.title}
 						labelKey="papersLibrary.colTitle"
 						ctx={ctx}
 						className="block min-w-0 flex-1 text-left font-medium"
 					>
-						<ReadingTitleHeat heatmap={ctx.heat} className="line-clamp-1">
+						<ReadingTitleHeat
+							heatmap={ctx.heat}
+							className="line-clamp-none block"
+						>
 							<span className="flex min-w-0 items-center gap-1">
 								<PaperTitle text={p.title} className="block min-w-0 truncate" />
 								{isMissingLocalPdf(p) ? (

@@ -171,7 +171,7 @@ export function OpenReviewFilters(props: Props) {
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1rem)] gap-2.5 overflow-y-auto"
+				className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1rem)] gap-2.5 overflow-y-auto bg-popover"
 			>
 				<div className="flex items-center justify-between gap-2">
 					<span className="font-semibold">OpenReview</span>

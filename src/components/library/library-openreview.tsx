@@ -60,7 +60,7 @@ export function LibraryReviewBadge({
 			className={cn(
 				card ? "mt-1" : "max-w-[48%]",
 				find &&
-					"[@media(hover:hover)]:opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
+					"right-0 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:absolute [@media(hover:hover)]:opacity-0 group-hover/row:pointer-events-auto group-hover/row:static group-hover/row:opacity-100 focus-visible:pointer-events-auto focus-visible:static focus-visible:opacity-100",
 			)}
 		/>
 	);
