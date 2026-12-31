@@ -46,6 +46,7 @@ const EXCLUDE_LINES: &[&str] = &[
     ".DS_Store",
     "*.tmp",
     "node_modules/",
+    "/papers/*/**/openreview/reviews.json",
 ];
 
 const SYNC_IGNORE_START: &str = "# agentero-sync-start";
@@ -798,19 +799,6 @@ impl Git {
     /// Remove excluded index entries after staging, even if a nested
     /// .gitignore negates a managed rule. Leave the working files in place.
     async fn unstage_new_exclusions(&self, scope: &SyncScope) -> Result<(), AppError> {
-        // `is_all()` skips ignore rules for the original three categories.
-        // A closed translation directory still has to be unstaged, or
-        // `git add -A` commits it while PDF, source, and attachments are on.
-        if !scope.has_exclusions() {
-            return Ok(());
-        }
-        let listed = checked(
-            self.run(["ls-files", "-z", "--", "papers/"], LOCAL_TIMEOUT)
-                .await?,
-            "git ls-files",
-        )?;
-        let paths: Vec<_> = listed_paths(&listed.stdout).collect();
-        let roots = scope::paper_roots(paths.iter().copied());
         let additions = checked(
             self.run(
                 [
@@ -828,6 +816,21 @@ impl Git {
             .await?,
             "git diff",
         )?;
+        if additions.stdout.is_empty() {
+            return Ok(());
+        }
+        // Device-local caches stay excluded even if all asset categories
+        // are enabled. Only category rules need a full paper inventory.
+        let roots = if scope.has_exclusions() {
+            let listed = checked(
+                self.run(["ls-files", "-z", "--", "papers/"], LOCAL_TIMEOUT)
+                    .await?,
+                "git ls-files",
+            )?;
+            scope::paper_roots(listed_paths(&listed.stdout))
+        } else {
+            Default::default()
+        };
         let excluded =
             listed_paths(&additions.stdout).filter(|rel| scope::excluded(scope, rel, &roots));
         let mut entries = Vec::new();

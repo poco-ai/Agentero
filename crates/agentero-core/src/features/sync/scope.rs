@@ -113,6 +113,14 @@ pub(super) fn classify<'a>(path: &'a str, roots: &PaperRoots) -> Option<(Categor
 }
 
 pub(super) fn excluded(scope: &SyncScope, path: &str, roots: &PaperRoots) -> bool {
+    // Refreshing public reviews must not change a vault snapshot. Other
+    // files alongside the cache (including the reader's notes) still sync.
+    if path
+        .strip_prefix("papers/")
+        .is_some_and(|rel| rel.ends_with("/openreview/reviews.json"))
+    {
+        return true;
+    }
     let Some((category, _)) = classify(path, roots) else {
         return false;
     };
