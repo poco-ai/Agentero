@@ -101,6 +101,10 @@ export const JOB_UI_META = {
 		titleKey: "app:tasks.citationCheck",
 		notifyTitleKey: "app:tasks.citationCheck",
 	},
+	writingImage: {
+		surface: "editor",
+		titleKey: "latexBuild:figure.title",
+	},
 	latexCompile: {
 		surface: "editor",
 		titleKey: "app:tasks.latexCompile",

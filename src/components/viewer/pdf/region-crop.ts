@@ -1,14 +1,5 @@
-import type {
-	PdfDocumentObject,
-	PdfEngine,
-	PdfPageObject,
-} from "@embedpdf/models";
-
-import type { PromptImage } from "@/lib/agent";
-import type { PdfAskNormalizedRect } from "@/lib/pdf/ask/types";
-import { normalizedRegionToPdfRect } from "@/lib/pdf/region";
-
-const MAX_CROP_EDGE_PX = 1600;
+import type { PromptImage } from "@/lib/agent/api";
+import { renderPdfRegionBlob } from "@/lib/pdf/region-crop";
 
 async function blobToPromptImage(blob: Blob): Promise<PromptImage> {
 	const buffer = new Uint8Array(await blob.arrayBuffer());
@@ -23,65 +14,6 @@ async function blobToPromptImage(blob: Blob): Promise<PromptImage> {
 		data: btoa(binary),
 		mimeType: blob.type || "image/png",
 	};
-}
-
-function cropScaleFactor(
-	page: PdfPageObject,
-	region: PdfAskNormalizedRect,
-	maxEdgePx: number,
-) {
-	const cropWidth = page.size.width * region.w;
-	const cropHeight = page.size.height * region.h;
-	const longestEdge = Math.max(cropWidth, cropHeight, 1);
-	return Math.max(0.25, Math.min(2, maxEdgePx / longestEdge));
-}
-
-export async function renderPdfRegionBlob({
-	engine,
-	document,
-	pageIndex,
-	region,
-	maxEdgePx = MAX_CROP_EDGE_PX,
-	scaleFactor,
-}: {
-	engine: PdfEngine;
-	document: PdfDocumentObject;
-	pageIndex: number;
-	region: PdfAskNormalizedRect;
-	/** Longest edge of the crop output in CSS pixels (default 1600). */
-	maxEdgePx?: number;
-	/**
-	 * Preferred render scale (e.g. zoom × devicePixelRatio for a 1:1 preview).
-	 * Still capped so the longest edge stays within `maxEdgePx`.
-	 */
-	scaleFactor?: number;
-}): Promise<Blob> {
-	const page = document.pages[pageIndex];
-	if (!page) throw new Error("PDF page is unavailable");
-	const rect = normalizedRegionToPdfRect(region, page.size);
-	if (!rect) throw new Error("PDF crop region is empty");
-	const edge =
-		Number.isFinite(maxEdgePx) && maxEdgePx > 0 ? maxEdgePx : MAX_CROP_EDGE_PX;
-	const computedScale =
-		scaleFactor != null && Number.isFinite(scaleFactor) && scaleFactor > 0
-			? Math.min(
-					scaleFactor,
-					edge /
-						Math.max(
-							page.size.width * region.w,
-							page.size.height * region.h,
-							1,
-						),
-				)
-			: cropScaleFactor(page, region, edge);
-	return engine
-		.renderPageRect(document, page, rect, {
-			scaleFactor: computedScale,
-			imageType: "image/png",
-			withAnnotations: false,
-			withForms: false,
-		})
-		.toPromise();
 }
 
 export async function renderPdfRegionPromptImage(

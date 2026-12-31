@@ -129,6 +129,7 @@ define_job_kinds!(
         (ZoteroMigrate, "zoteroMigrate"),
         (NodeInstall, "nodeInstall"),
         (LatexInstall, "latexInstall"),
+        (WritingImage, "writingImage"),
     ],
     renderer: [
         (LayoutAnalyze, "layoutAnalyze", 1, false),

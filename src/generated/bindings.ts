@@ -389,6 +389,10 @@ export const commands = {
 	paperRefsParse: (args: PaperRefsParseArgs_Deserialize, options?: InvokeOptions) => typedError<CiteSidecar_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_parse", { args }, options)),
 	/** Read the existing reference sidecar; `None` when it has not been parsed yet. */
 	paperRefsList: (args: PaperRefsListArgs, options?: InvokeOptions) => typedError<CiteSidecar_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("paper_refs_list", { args }, options)),
+	/** None queries status, an empty string forgets the saved token. Never return the token. */
+	writingImageCredential: (apiKey: string | null, remember: boolean, options?: InvokeOptions) => typedError<WritingImageCredential, ErrorBody_Serialize>(__TAURI_INVOKE("writing_image_credential", { apiKey, remember }, options)),
+	writingImageGenerate: (vaultPath: string, requestId: string, request: WritingImageRequest, options?: InvokeOptions) => typedError<string, ErrorBody_Serialize>(__TAURI_INVOKE("writing_image_generate", { vaultPath, requestId, request }, options)),
+	writingImageCancel: (requestId: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("writing_image_cancel", { requestId }, options)),
 	/**
 	 * Complete snapshot for the writing citation-audit panel: bibliography
 	 * entries, persisted verdicts, local hygiene findings, and `.bib` entry line
@@ -4916,7 +4920,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "writingImage" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -8508,6 +8512,7 @@ export type SwarmAddMemberRequest = SwarmAddMemberRequest_Serialize | SwarmAddMe
 
 /**  Request to manually add a worker member to a Swarm. */
 export type SwarmAddMemberRequest_Deserialize = {
+	turn?: SwarmTurnInput_Deserialize | null,
 	swarmId: string,
 	name: string,
 	agentId?: string | null,
@@ -8521,6 +8526,7 @@ export type SwarmAddMemberRequest_Deserialize = {
 
 /**  Request to manually add a worker member to a Swarm. */
 export type SwarmAddMemberRequest_Serialize = {
+	turn?: SwarmTurnInput_Serialize,
 	swarmId: string,
 	name: string,
 	agentId?: string,
@@ -8717,6 +8723,8 @@ export type SwarmStartRequest = SwarmStartRequest_Serialize | SwarmStartRequest_
 
 /**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
 export type SwarmStartRequest_Deserialize = {
+	/**  When present the caller schedules each member explicitly, without model directives. */
+	turn?: SwarmTurnInput_Deserialize | null,
 	title?: string | null,
 	goal: string,
 	coordinatorAgentId?: string | null,
@@ -8734,6 +8742,8 @@ export type SwarmStartRequest_Deserialize = {
 
 /**  Request to launch a new Swarm with a coordinator and optional role/harness hints. */
 export type SwarmStartRequest_Serialize = {
+	/**  When present the caller schedules each member explicitly, without model directives. */
+	turn?: SwarmTurnInput_Serialize,
 	title?: string,
 	goal: string,
 	coordinatorAgentId?: string,
@@ -8775,6 +8785,32 @@ export type SwarmStreamEvent_Serialize = {
 	delta: string,
 	toolTitle?: string,
 	toolStatus?: string,
+};
+
+/**
+ *  Private input for a caller-directed turn. Only the goal and member briefs
+ *  belong on the board. Results go to the calling window's normal ACP events.
+ */
+export type SwarmTurnInput = SwarmTurnInput_Serialize | SwarmTurnInput_Deserialize;
+
+/**
+ *  Private input for a caller-directed turn. Only the goal and member briefs
+ *  belong on the board. Results go to the calling window's normal ACP events.
+ */
+export type SwarmTurnInput_Deserialize = {
+	prompt: string,
+	images?: PromptImage[],
+	skillIds?: string[],
+};
+
+/**
+ *  Private input for a caller-directed turn. Only the goal and member briefs
+ *  belong on the board. Results go to the calling window's normal ACP events.
+ */
+export type SwarmTurnInput_Serialize = {
+	prompt: string,
+	images: PromptImage[],
+	skillIds: string[],
 };
 
 /**  Payload for `agent:swarm-updated`. */
@@ -10685,6 +10721,18 @@ export type WritingGitFile = {
 export type WritingGitLog = {
 	code: string,
 	commits: WritingGitCommit[],
+};
+
+export type WritingImageCredential = "missing" | "session" | "stored";
+
+export type WritingImageModel = "senseNova" | "moss" | "qwenEdit";
+
+export type WritingImageRequest = {
+	model: WritingImageModel,
+	prompt: string,
+	images: string[],
+	width: number,
+	height: number,
 };
 
 export type WritingSyncReport = {

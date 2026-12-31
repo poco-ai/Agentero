@@ -3,7 +3,7 @@
 //! All IPC payload shapes are frozen against the frontend (`swarm-types.ts`)
 //! and exported via `tauri-specta` into `src/lib/core/bindings.ts`.
 
-use crate::models::AgentTemplate;
+use crate::models::{AgentTemplate, PromptImage};
 use serde::{Deserialize, Serialize};
 
 /// Overall lifecycle state of a Swarm.
@@ -130,10 +130,25 @@ pub struct SwarmRoleHint {
     pub read_only: bool,
 }
 
+/// Private input for a caller-directed turn. Only the goal and member briefs
+/// belong on the board. Results go to the calling window's normal ACP events.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwarmTurnInput {
+    pub prompt: String,
+    #[serde(default)]
+    pub images: Vec<PromptImage>,
+    #[serde(default)]
+    pub skill_ids: Vec<String>,
+}
+
 /// Request to launch a new Swarm with a coordinator and optional role/harness hints.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwarmStartRequest {
+    /// When present the caller schedules each member explicitly, without model directives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<SwarmTurnInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub goal: String,
@@ -175,6 +190,8 @@ pub struct SwarmSendRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwarmAddMemberRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<SwarmTurnInput>,
     pub swarm_id: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

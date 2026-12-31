@@ -5,7 +5,7 @@
 
 const ESCAPE = /[\\{}$&#%_^~]/g;
 
-function escapeLatex(text: string): string {
+export function escapeLatex(text: string): string {
 	return text.replace(ESCAPE, (character) => {
 		if (character === "\\") return "\\textbackslash{}";
 		if (character === "^") return "\\textasciicircum{}";

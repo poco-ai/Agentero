@@ -13,6 +13,7 @@ import {
 	Play,
 	ShieldCheck,
 	Square,
+	Workflow,
 } from "lucide-react";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -97,6 +98,8 @@ export function WritingPdfBar({
 	onLivePreviewChange,
 	auditOpen = false,
 	onToggleAudit,
+	figureOpen = false,
+	onToggleFigure,
 	manageSync = true,
 }: {
 	rootFile: string;
@@ -104,6 +107,8 @@ export function WritingPdfBar({
 	onLivePreviewChange: (live: boolean) => void;
 	auditOpen?: boolean;
 	onToggleAudit?: () => void;
+	figureOpen?: boolean;
+	onToggleFigure?: () => void;
 	manageSync?: boolean;
 }) {
 	const { t } = useTranslation(["sidebar", "latexBuild", "citationAudit"]);
@@ -298,7 +303,7 @@ export function WritingPdfBar({
 	}
 
 	return (
-		<div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden pr-2 pl-1">
+		<div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden pr-2 pl-1 @max-[228px]:overflow-x-auto @max-[228px]:[scrollbar-width:none]">
 			<div
 				className="inline-flex items-stretch"
 				data-compile-state={display}
@@ -313,7 +318,7 @@ export function WritingPdfBar({
 					)}
 					disabled={!ready || running}
 					aria-disabled={!ready || running || undefined}
-					aria-label={running ? t("writing.compiling") : undefined}
+					aria-label={running ? t("writing.compiling") : t("writing.recompile")}
 					onClick={() => {
 						if (!ready || running) return;
 						void compileTexProject(rootFile);
@@ -333,9 +338,11 @@ export function WritingPdfBar({
 						) : (
 							<Play aria-hidden />
 						)}
-						{display === "succeeded"
-							? t("fileTree.compileSuccess")
-							: t("writing.recompile")}
+						<span className="hidden @[400px]:inline">
+							{display === "succeeded"
+								? t("fileTree.compileSuccess")
+								: t("writing.recompile")}
+						</span>
 					</span>
 					{running ? (
 						<LoaderCircle
@@ -468,6 +475,26 @@ export function WritingPdfBar({
 				</DropdownMenu>
 			</div>
 			<WritingProblems rootFile={rootFile} />
+			{onToggleFigure && (
+				<Button
+					type="button"
+					variant={figureOpen ? "secondary" : "ghost"}
+					size="sm"
+					aria-pressed={figureOpen}
+					title={t("latexBuild:figure.title")}
+					aria-label={t("latexBuild:figure.title")}
+					className={cn(
+						"shrink-0 px-2 @max-[200px]:-order-1",
+						!figureOpen && "text-muted-foreground",
+					)}
+					onClick={onToggleFigure}
+				>
+					<Workflow aria-hidden />
+					<span className="hidden @[360px]:inline">
+						{t("latexBuild:figure.title")}
+					</span>
+				</Button>
+			)}
 			{onToggleAudit ? (
 				<Button
 					type="button"
@@ -502,7 +529,9 @@ export function WritingPdfBar({
 							</span>
 						) : null}
 					</span>
-					<span>{t("citationAudit:auditTitle")}</span>
+					<span className="hidden @[515px]:inline">
+						{t("citationAudit:auditTitle")}
+					</span>
 				</Button>
 			) : null}
 			<span className="min-w-0 flex-1" />
@@ -512,6 +541,8 @@ export function WritingPdfBar({
 					variant="ghost"
 					size="sm"
 					aria-pressed={historyActive}
+					aria-label={t("writing.history")}
+					title={t("writing.history")}
 					className={cn(
 						"shrink-0 text-muted-foreground",
 						historyActive && "bg-muted text-foreground",
@@ -521,7 +552,7 @@ export function WritingPdfBar({
 					}
 				>
 					<History aria-hidden />
-					{t("writing.history")}
+					<span className="hidden @[580px]:inline">{t("writing.history")}</span>
 				</Button>
 				{!cloud.session && (
 					<Button
@@ -545,7 +576,7 @@ export function WritingPdfBar({
 						) : (
 							<SiGithub aria-hidden />
 						)}
-						{t("writing.sync")}
+						<span className="hidden @[660px]:inline">{t("writing.sync")}</span>
 					</Button>
 				)}
 				{accountSurfaceEnabled && vault && writingProject ? (
