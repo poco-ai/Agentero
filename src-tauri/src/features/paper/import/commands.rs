@@ -22,6 +22,62 @@ use serde::Deserialize;
 use std::sync::Arc;
 use tauri::State;
 
+async fn held_local_vault(
+    window: &tauri::Window,
+    holders: &VaultHolders,
+    vault_path: &str,
+) -> Option<std::path::PathBuf> {
+    if parse_remote_handle(vault_path).is_some() {
+        return None;
+    }
+    let key = holder_key(vault_path).await;
+    holders.holds(&key, window.label()).then(|| key.into())
+}
+
+#[tauri::command]
+pub async fn paper_openreview_search(
+    term: String,
+    by_author: bool,
+    group: String,
+    offset: u32,
+) -> Result<reviews::discovery::OpenReviewSearchPage, CommandError> {
+    reviews::discovery::search(&term, by_author, &group, offset)
+        .await
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn paper_openreview_link(
+    window: tauri::Window,
+    holders: State<'_, VaultHolders>,
+    vault_path: String,
+    choice: reviews::library::OpenReviewLink,
+) -> Result<PaperRecord, CommandError> {
+    let vault = held_local_vault(&window, &holders, &vault_path)
+        .await
+        .ok_or("This window no longer holds the local library")?;
+    crate::core::blocking::run_blocking(move || {
+        reviews::library::link(&vault, choice).map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn paper_openreview_summaries(
+    window: tauri::Window,
+    holders: State<'_, VaultHolders>,
+    vault_path: String,
+    paths: Vec<String>,
+) -> Result<Vec<reviews::library::OpenReviewSummary>, CommandError> {
+    let Some(vault) = held_local_vault(&window, &holders, &vault_path).await else {
+        return Ok(Vec::new());
+    };
+    crate::core::blocking::run_blocking(move || {
+        reviews::library::cached_summaries(&vault, paths).map_err(Into::into)
+    })
+    .await
+}
+
 /// Read public notes. Only a local paper in this window's vault can own a cache.
 #[tauri::command]
 pub async fn paper_openreview_reviews(
@@ -32,12 +88,9 @@ pub async fn paper_openreview_reviews(
     paper: Option<PaperOpenBundleArgs>,
 ) -> Result<reviews::OpenReviewResult, CommandError> {
     let location = match paper {
-        Some(paper) if parse_remote_handle(&paper.vault_path).is_none() => {
-            let key = holder_key(&paper.vault_path).await;
-            holders
-                .holds(&key, window.label())
-                .then(|| (key.into(), paper.path))
-        }
+        Some(paper) => held_local_vault(&window, &holders, &paper.vault_path)
+            .await
+            .map(|vault| (vault, paper.path)),
         _ => None,
     };
     reviews::fetch(&forum_url, action, location)
