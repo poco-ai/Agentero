@@ -3,7 +3,10 @@ import {
 	canCheckOpenReview,
 	checkPaperReviews,
 } from "@/lib/paper/openreview-backfill";
-import { reviewOnImportSince } from "@/lib/paper/openreview-preferences";
+import {
+	onReviewImportPreference,
+	reviewOnImportSince,
+} from "@/lib/paper/openreview-preferences";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { currentVaultSession } from "@/lib/vault/store";
 
@@ -20,6 +23,20 @@ function eligible(paper: PaperMetadata, since: number) {
 }
 
 export function watchOpenReviewImports(vaultPath: string) {
+	let stop: (() => void) | undefined;
+	const sync = () => {
+		stop?.();
+		stop = reviewOnImportSince(vaultPath) ? watchCatalog(vaultPath) : undefined;
+	};
+	const off = onReviewImportPreference(vaultPath, sync);
+	sync();
+	return () => {
+		off();
+		stop?.();
+	};
+}
+
+function watchCatalog(vaultPath: string) {
 	const session = currentVaultSession();
 	const opened = Date.now();
 	const seen = new Set<string>();

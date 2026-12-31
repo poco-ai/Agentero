@@ -16,7 +16,27 @@ export function reviewOnImportSince(vaultPath: string) {
 	}
 }
 
+const changes = new EventTarget();
+
+export function onReviewImportPreference(
+	vaultPath: string,
+	listener: () => void,
+) {
+	const name = key(vaultPath);
+	changes.addEventListener(name, listener);
+	const sync = (event: StorageEvent) => {
+		if (event.key === name || event.key === null) listener();
+	};
+	if (typeof window !== "undefined") window.addEventListener("storage", sync);
+	return () => {
+		changes.removeEventListener(name, listener);
+		if (typeof window !== "undefined")
+			window.removeEventListener("storage", sync);
+	};
+}
+
 export function setReviewOnImport(vaultPath: string, enabled: boolean) {
 	if (enabled) localStorage.setItem(key(vaultPath), String(Date.now()));
 	else localStorage.removeItem(key(vaultPath));
+	changes.dispatchEvent(new Event(key(vaultPath)));
 }
