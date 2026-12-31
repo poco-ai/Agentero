@@ -21,7 +21,6 @@ research_tools! {
     PaperList => "paper_list",
     PaperGet => "paper_get",
     PaperUpdate => "paper_update",
-    PaperDiscover => "paper_discover",
     PaperImport => "paper_import",
     PaperSearch => "paper_search",
     PaperExport => "paper_export",

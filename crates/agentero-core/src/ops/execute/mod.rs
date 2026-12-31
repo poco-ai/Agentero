@@ -322,7 +322,7 @@ async fn dispatch(
         ..Default::default()
     };
     let name = op.id.as_str();
-    if matches!(op.id, PaperDiscover | PaperSearch) && vault.as_os_str().is_empty() {
+    if op.id == PaperSearch && vault.as_os_str().is_empty() {
         return Ok((
             catalog::network(host.as_ref(), &vault, name, &args).await?,
             effects,
@@ -380,7 +380,7 @@ async fn dispatch(
         None
     };
     let result = match op.id {
-        PaperDiscover | PaperImport | PaperSearch => {
+        PaperImport | PaperSearch => {
             catalog::network(host.as_ref(), &vault, name, &args).await?
         }
         PaperExport => catalog::export(host.as_ref(), &vault, &args).await?,
@@ -463,7 +463,7 @@ impl OperationEffects {
             | PaperPropertyCreate | PaperPropertySet => {
                 catalog::execute(vault, name, &args, &mut self.changed_fields)
             }
-            PaperDiscover | PaperImport | PaperSearch | PaperExport | AnnotationList
+            PaperImport | PaperSearch | PaperExport | AnnotationList
             | AnnotationGet | AnnotationAdd | AnnotationUpdate | AnnotationRemove => {
                 unreachable!("asynchronous operation handled above")
             }

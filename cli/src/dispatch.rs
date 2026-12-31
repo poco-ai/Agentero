@@ -215,7 +215,7 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         return vault::inventory(g);
     }
     if let Some(tool) = op.tool {
-        let vault = if matches!(tool, "paper_discover" | "paper_search")
+        let vault = if tool == "paper_search"
             && g.vault_flag.is_none()
             && std::env::var_os("AGENTERO_VAULT").is_none()
         {

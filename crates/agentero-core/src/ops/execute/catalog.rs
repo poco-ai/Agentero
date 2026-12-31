@@ -5,7 +5,6 @@ use crate::features::paper::{
         papers::{self, PaperMetaPatch, PaperRecord},
         properties::{self, PropertyOption},
     },
-    discovery::{discover, embeddings::EmbeddingConfig},
     import::{self, LookupImportArgs, NoteShellMode},
 };
 use crate::features::pdf::layout_index;
@@ -632,53 +631,7 @@ pub(super) async fn network(
             .collect::<Vec<_>>();
         return Ok(json!({"items":items}));
     }
-    let query = discover::DiscoverQuery {
-        keywords: strings(a, "keyword"),
-        keyword_match: serde_json::from_value(a.get("match").cloned().unwrap_or(json!("all")))?,
-        categories: strings(a, "category"),
-        since: a["since"].as_str().map(str::to_owned),
-        until: a["until"].as_str().map(str::to_owned),
-        top: Some(a["limit"].as_u64().unwrap_or(20) as usize),
-        max_candidates: Some(a["candidates"].as_u64().unwrap_or(100) as usize),
-        semantic_weight: a["semantic_weight"].as_f64().map(|w| w as f32),
-    };
-    if query.top > query.max_candidates
-        || query
-            .since
-            .as_ref()
-            .zip(query.until.as_ref())
-            .is_some_and(|(s, u)| s > u)
-    {
-        return Err(usage("Check the date range and candidate limits"));
-    }
-    let embeddings = if a["rank"] == "hybrid" {
-        let profiles: Value = serde_json::from_reader(
-            fs::File::open(crate::paths::agentero_config_dir().join("embedding-profiles.json"))
-                .map_err(|_| {
-                    AppError::domain(
-                        "profile_not_found",
-                        "Configure embedding-profiles.json in the Agentero config directory",
-                    )
-                })?,
-        )?;
-        let profile = &profiles[text(a, "embedding_profile")?];
-        Some(EmbeddingConfig {
-            base_url: text(profile, "base_url")?.into(),
-            model: text(profile, "model")?.into(),
-            api_key: profile["api_key"].as_str().map(str::to_owned),
-        })
-    } else {
-        None
-    };
-    let excluded = if flag(a, "include_known") || vault.as_os_str().is_empty() {
-        Default::default()
-    } else {
-        discover::known_arxiv_ids(vault)?
-    };
-    let result = discover::discover_arxiv(&query, &excluded, embeddings.as_ref()).await?;
-    Ok(
-        json!({"items":result.items.into_iter().map(|i|json!({"identifier":i.arxiv_id,"title":i.title,"authors":i.authors,"abstract":i.abstract_text,"url":i.url,"score":i.score})).collect::<Vec<_>>()}),
-    )
+    Err(AppError::domain("unknown_tool", "Unknown network tool"))
 }
 
 /// Map the `paper search --scope` value onto the source set. Pure so the
