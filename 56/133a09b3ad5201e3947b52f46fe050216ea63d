@@ -1,0 +1,91 @@
+src/components/agent/hooks/use-agent-composer.ts
+  s_dcde790fdeca05::t_1f0a8d44a48975 79,628
+src/components/viewer/text-editor.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 1051-1054
+src/lib/agent/slash-commands.ts
+  s_dcde790fdeca05::t_1f0a8d44a48975 201-207
+  s_dcde790fdeca05::t_b3c0ae0c23534a 208-209
+src/components/viewer/pdf/plain-pdf-viewer.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 228
+  s_dcde790fdeca05::t_684c25bd102a22 225
+src/components/agent/swarm/swarm-overview-tab.tsx
+  s_dcde790fdeca05::t_a383569a990156 144,808,815
+  s_dcde790fdeca05::t_cc50596fb19c40 148,163,165,210-211,255
+  s_dcde790fdeca05::t_1f0a8d44a48975 2-3,6-11,13,18,21-74,77,82,84-102,112,122-123,125-131,133-143,145-147,149-156,159-162,164,166-209,217,221-254,256-258,260-289,291-306,308-344,346,348-407,409-423,425-431,433-447,450-453,455-457,459-465,468-570,572-625,627-654,656-693,695-743,745-807,809-814,816-823
+  s_dcde790fdeca05::t_7a651b92243aad 212
+src/components/agent/use-agent-panel.ts
+  s_dcde790fdeca05::t_1f0a8d44a48975 33,829
+src/components/agent/swarm/swarm-graph-tab.tsx
+  s_dcde790fdeca05::t_24e443cb7abcca 890,901,921,932,1004,1054,1070,1088,1097,1121,1136,1147,1677,1701
+  s_dcde790fdeca05::t_d32027b31721da 2,709,713
+  s_dcde790fdeca05::t_1f0a8d44a48975 1,706-708,715,880-882,891-893,902-904,922-924,984-986,1039-1041,1055-1057,1076-1078,1089-1091,1107-1109,1122-1124,1137-1139,1669-1671,1692-1694
+src/i18n/locales/zh-CN/agent.json
+  s_dcde790fdeca05::t_610cc2174499e7 754,807,812-823
+  s_dcde790fdeca05::t_35b1643fbccdca 824-825
+  s_dcde790fdeca05::t_a383569a990156 756,769
+  s_dcde790fdeca05::t_792d543dc6fd2a 741-753,755,757-762
+  s_dcde790fdeca05::t_e85b4456c7528a 763-768,770-806,808-811
+src/components/agent/swarm/swarm-primitives.tsx
+  s_dcde790fdeca05::t_a383569a990156 166-171
+  s_dcde790fdeca05::t_d32027b31721da 255
+  s_dcde790fdeca05::t_1f0a8d44a48975 6,9-15,164-165,260-263,280-281,283-284,286-293,296,309-310,312,316-323,326,350-352,355,368
+  s_dcde790fdeca05::t_448c0977895e7c 264
+src/components/agent/swarm/swarm-board-tab.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 20-21,29-51,114,116-117,120-122,124-127,131,133,135-162,164-189,243-245,268,270-289,320-322,326-327,329-343,346-348,351-352,391-393,395-419,421-434,436-446,448-458,476-482,484-491
+  s_dcde790fdeca05::t_e9912bc1fdedc6 11,247,319,459,474,483
+  s_dcde790fdeca05::t_448c0977895e7c 290
+src/components/agent/swarm/swarm-chat-trigger.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 1,48-50
+  s_dcde790fdeca05::t_24e443cb7abcca 55,77
+src/components/viewer/pdf/chrome/pdf-left-toolbar.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 19,28,47,53,111-126
+  s_dcde790fdeca05::t_b3c0ae0c23534a 2,110
+src/components/agent/swarm/swarm-side-pane.tsx
+  s_dcde790fdeca05::t_d32027b31721da 84
+  s_dcde790fdeca05::t_a383569a990156 268-270
+  s_dcde790fdeca05::t_1f0a8d44a48975 23,31,34,43-44,85-97,278-280,299-301,320-322,354-356,365-366,369-373,393
+  s_dcde790fdeca05::t_10dee60a2143fe 266,288,309,329,343,379
+src/components/agent/agent-panel.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 60,70,525,923-934
+  s_dcde790fdeca05::t_381439b9a24535 935-936
+src/i18n/locales/en/agent.json
+  s_dcde790fdeca05::t_a383569a990156 756,769
+  s_dcde790fdeca05::t_35b1643fbccdca 824-825
+  s_dcde790fdeca05::t_e85b4456c7528a 763-768,770-806,808-811
+  s_dcde790fdeca05::t_610cc2174499e7 754,807,812-823
+  s_dcde790fdeca05::t_792d543dc6fd2a 741-753,755,757-762
+src/components/agent/hooks/use-swarm-chat-bridge.ts
+  s_dcde790fdeca05::t_bd945e8f2c0a16 549
+  s_dcde790fdeca05::t_1f0a8d44a48975 18,24-32,41,91-94,142-143,436-442,444,510-512,533-538,542
+  s_dcde790fdeca05::t_448c0977895e7c 88,215
+src/lib/agent/swarm-types.ts
+  s_dcde790fdeca05::t_d32027b31721da 214-229
+src/components/viewer/pdf/pdf-viewer.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 2204
+src/components/agent/swarm/swarm-members-tab.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 12-31,94,96-106,108-115,117-146,148-162,164-194,276-277,281-282,284-298,345-385
+  s_dcde790fdeca05::t_24e443cb7abcca 1,275
+src/components/shell/app-dialogs.tsx
+  s_dcde790fdeca05::t_a383569a990156 226-229
+  s_dcde790fdeca05::t_b3c0ae0c23534a 8-9
+  s_dcde790fdeca05::t_1f0a8d44a48975 7,18-25,27-62,85-87,101-195,205-225,230-268
+  s_dcde790fdeca05::t_ad33a6480fa4f2 26,196-204
+src/components/writing/tex-review-panel.tsx
+  s_dcde790fdeca05::t_1f0a8d44a48975 10,19,24-25,40-41,56,63-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "56133a09b3ad5201e3947b52f46fe050216ea63d",
+  "prompts": {},
+  "sessions": {
+    "s_dcde790fdeca05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc97-161b-79e2-a4f3-98ecf23c870a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
