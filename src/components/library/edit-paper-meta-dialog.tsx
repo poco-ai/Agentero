@@ -1,6 +1,7 @@
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { OpenReviewPicker } from "@/components/paper/openreview-picker";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -112,6 +113,7 @@ export function EditPaperMetaDialog({
 	const [initial, setInitial] = useState<Draft | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [moreOpen, setMoreOpen] = useState(false);
+	const [findReviews, setFindReviews] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [refreshing, setRefreshing] = useState(false);
 	const [refreshError, setRefreshError] = useState(false);
@@ -124,6 +126,7 @@ export function EditPaperMetaDialog({
 		setInitial(next);
 		setDraft(next);
 		setMoreOpen(false);
+		setFindReviews(false);
 		setSaving(false);
 		setRefreshing(false);
 		setRefreshError(false);
@@ -349,6 +352,37 @@ export function EditPaperMetaDialog({
 									inputMode: "url",
 									placeholder: "https://openreview.net/forum?id=…",
 								},
+							)}
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={saving}
+								aria-expanded={findReviews}
+								onClick={() => setFindReviews(!findReviews)}
+							>
+								{t(
+									findReviews
+										? "openReviewDiscovery.hideSearch"
+										: "openReviewDiscovery.find",
+								)}
+							</Button>
+							{findReviews && !saving && (
+								<div className="flex max-h-80 flex-col">
+									<OpenReviewPicker
+										draft
+										hints={{
+											title: draft.title,
+											authors: draft.authors.split("\n"),
+											publication: draft.publication,
+											year: Number(draft.date.slice(0, 4)) || null,
+										}}
+										onSelect={({ url }) => {
+											set("openreviewUrl", url);
+											setFindReviews(false);
+										}}
+									/>
+								</div>
 							)}
 						</CollapsibleContent>
 					</Collapsible>
