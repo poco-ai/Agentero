@@ -779,7 +779,7 @@
 			"refresh": "刷新评审",
 			"cached": "本机缓存 · {{time}}",
 			"updated": "获取于 {{time}}",
-			"showCache": "在文件夹中显示公开讨论文件",
+			"showCache": "在论文文件夹中显示评审原文",
 			"addDiscussion": "将公开讨论原文加入对话草稿，不会自动发送",
 			"quoteThread": "引用本组",
 			"addThread": "仅将这条原文和对应回复加入对话草稿",

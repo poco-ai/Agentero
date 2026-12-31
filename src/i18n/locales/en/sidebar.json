@@ -818,7 +818,7 @@
 			"refresh": "Refresh reviews",
 			"cached": "Cached {{time}}",
 			"updated": "Updated {{time}}",
-			"showCache": "Show public discussion file in folder",
+			"showCache": "Show reviews in paper folder",
 			"addDiscussion": "Attach the public discussion to your draft without sending",
 			"quoteThread": "Quote thread",
 			"addThread": "Attach only this post and its replies to your draft",
