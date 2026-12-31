@@ -647,6 +647,7 @@ function RecommendCard({
 					)}
 				</div>
 			</div>
+			<RecommendMetaRow item={item} />
 			<SelectionSurface
 				source={{
 					sourcePath: item.url,
@@ -659,6 +660,48 @@ function RecommendCard({
 			>
 				<MathText prose text={translation ?? item.abstract} title="" />
 			</SelectionSurface>
+		</div>
+	);
+}
+
+const MAX_VISIBLE_SUBJECTS = 4;
+
+function RecommendMetaRow({ item }: { item: RecommendItem }) {
+	const subjects = item.subjects ?? [];
+	const visibleSubjects = subjects.slice(0, MAX_VISIBLE_SUBJECTS);
+	const hiddenSubjectCount = subjects.length - visibleSubjects.length;
+	const authorsText = (item.authors ?? []).join(", ");
+	const idLabel = item.version
+		? `${item.arxivId}${item.version}`
+		: item.arxivId;
+	const hasAnyMeta =
+		idLabel || item.announceType || subjects.length > 0 || authorsText;
+	if (!hasAnyMeta) return null;
+
+	return (
+		<div className="mt-1 flex flex-col gap-1 text-caption text-muted-foreground">
+			<div className="flex flex-wrap items-center gap-1">
+				<span className="font-mono">{idLabel}</span>
+				{item.announceType ? (
+					<span className="rounded bg-muted/80 px-1.5 py-0 font-mono uppercase ring-1 ring-(--hairline-ring)">
+						{item.announceType}
+					</span>
+				) : null}
+				{visibleSubjects.map((subject) => (
+					<span
+						key={subject}
+						className="rounded-full bg-muted/60 px-1.5 py-0 font-mono ring-1 ring-(--hairline-ring)"
+					>
+						{subject}
+					</span>
+				))}
+				{hiddenSubjectCount > 0 ? (
+					<span className="font-mono">+{hiddenSubjectCount}</span>
+				) : null}
+			</div>
+			{authorsText ? (
+				<p className="line-clamp-1 text-muted-foreground/85">{authorsText}</p>
+			) : null}
 		</div>
 	);
 }

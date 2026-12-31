@@ -7599,6 +7599,10 @@ export type RecommendItem_Deserialize = {
 	url: string,
 	publishedAt?: string | null,
 	score: number | null,
+	subjects?: string[],
+	announceType?: string | null,
+	version?: string | null,
+	authors?: string[],
 };
 
 export type RecommendItem_Serialize = {
@@ -7608,6 +7612,10 @@ export type RecommendItem_Serialize = {
 	url: string,
 	publishedAt: string | null,
 	score: number | null,
+	subjects: string[],
+	announceType: string | null,
+	version: string | null,
+	authors: string[],
 };
 
 export type RecommendResult = RecommendResult_Serialize | RecommendResult_Deserialize;
