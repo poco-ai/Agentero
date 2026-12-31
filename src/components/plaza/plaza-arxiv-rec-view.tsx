@@ -50,7 +50,7 @@ import { formatLocaleTimestamp } from "@/i18n";
 import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { lookupSubmit } from "@/lib/paper/import-actions";
-import { notifyError } from "@/lib/platform/notify";
+import { dismissNotify, notifyError } from "@/lib/platform/notify";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import {
 	ARXIV_ALL_CATEGORIES,
@@ -76,6 +76,7 @@ import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 import { openWebLink } from "@/lib/workspace/open-web-link";
 
 const CATEGORIES_STORAGE_KEY = "plaza:arxiv-rec:categories";
+const PROBE_FAILED_TOAST_ID = "plaza-arxiv-rec-probe-failed";
 
 function loadCategories(): string[] {
 	const parsed = readJsonStorage<unknown>(CATEGORIES_STORAGE_KEY, null);
@@ -124,30 +125,51 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 	const lastEmbeddingKeyRef = useRef<string>("");
 	const loadedRef = useRef(false);
 
-	const handleError = useCallback((error: unknown) => {
-		if (isNoEmbeddingError(error)) {
-			setEmptyReason("noEmbedding");
-			return;
-		}
-		if (isProbeFailedError(error)) {
+	const reportProbeFailure = useCallback(
+		(error: unknown) => {
+			const detail = probeErrorDetail(error, [loadSettings().embedding.apiKey]);
+			setProbeStatus("failed");
+			setProbeError(detail);
 			setEmptyReason("probeFailed");
-			return;
-		}
-		if (isEmptyCorpusError(error)) {
-			setEmptyReason("emptyCorpus");
-			return;
-		}
-		if (isNoCandidatesError(error)) {
-			setEmptyReason("noCandidates");
-			return;
-		}
-		notifyError(errorText(error));
-	}, []);
+			notifyError(t("plaza.arxivRec.probeFailed"), {
+				id: PROBE_FAILED_TOAST_ID,
+				description: detail ?? undefined,
+				action: {
+					label: t("plaza.arxivRec.openSettings"),
+					onClick: () => openSettingsWindow("agent"),
+				},
+			});
+		},
+		[t],
+	);
+
+	const handleError = useCallback(
+		(error: unknown) => {
+			if (isNoEmbeddingError(error)) {
+				setEmptyReason("noEmbedding");
+				return;
+			}
+			if (isProbeFailedError(error)) {
+				reportProbeFailure(error);
+				return;
+			}
+			if (isEmptyCorpusError(error)) {
+				setEmptyReason("emptyCorpus");
+				return;
+			}
+			if (isNoCandidatesError(error)) {
+				setEmptyReason("noCandidates");
+				return;
+			}
+			notifyError(errorText(error));
+		},
+		[reportProbeFailure],
+	);
 
 	/**
 	 * Probe the embedding endpoint. On success returns true; on failure updates
-	 * `probeStatus`/`emptyReason` and the caller should bail. Stale results
-	 * from earlier probes (token bumped underneath) are dropped.
+	 * `probeStatus`/`emptyReason` and notifies via toast. Stale results from
+	 * earlier probes (token bumped underneath) are dropped.
 	 */
 	const runProbe = useCallback(async (): Promise<boolean> => {
 		const token = ++probeTokenRef.current;
@@ -158,24 +180,27 @@ export function PlazaArxivRecView({ className }: { className?: string }) {
 		try {
 			await probeEmbedding();
 			if (token !== probeTokenRef.current) return false;
+			dismissNotify(PROBE_FAILED_TOAST_ID);
 			setProbeStatus("ok");
 			return true;
 		} catch (error) {
 			if (token !== probeTokenRef.current) return false;
-			const message = errorText(error);
-			const probeFailed = isProbeFailedError(error);
-			setProbeError(probeFailed ? probeErrorDetail(error) : message);
 			if (isNoEmbeddingError(error)) {
+				dismissNotify(PROBE_FAILED_TOAST_ID);
 				setProbeStatus("unconfigured");
 				setEmptyReason("noEmbedding");
+			} else if (isProbeFailedError(error)) {
+				reportProbeFailure(error);
 			} else {
+				const message = errorText(error);
+				setProbeError(message);
 				setProbeStatus("failed");
 				setEmptyReason("probeFailed");
-				if (!probeFailed) notifyError(message);
+				notifyError(message);
 			}
 			return false;
 		}
-	}, []);
+	}, [reportProbeFailure]);
 
 	/** After a successful probe, pull the same-day stored run. */
 	const loadStored = useCallback(async () => {
