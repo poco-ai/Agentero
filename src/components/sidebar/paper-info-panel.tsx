@@ -1,10 +1,14 @@
 import {
+	ArrowLeft,
 	BookOpen,
 	Calendar,
+	ChevronDown,
 	ChevronRight,
 	ExternalLink,
 	FileCode2,
+	FileText,
 	Library,
+	PanelRightOpen,
 	Pencil,
 	Quote,
 	Tag,
@@ -17,6 +21,7 @@ import {
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
@@ -35,6 +40,11 @@ import {
 } from "@/components/paper/paper-tag-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { MathText } from "@/components/shared/math-text";
+import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
+import {
+	OpenReviewPanel,
+	useOpenReview,
+} from "@/components/sidebar/openreview-panel";
 import { Button } from "@/components/ui/button";
 import {
 	Collapsible,
@@ -56,7 +66,10 @@ import {
 	setPaperInfoLayout,
 } from "@/lib/layout";
 import type { PaperMetadata } from "@/lib/paper";
-import { paperLinkTargets } from "@/lib/paper/external-links";
+import {
+	openReviewSourceHref,
+	paperLinkTargets,
+} from "@/lib/paper/external-links";
 import { setEditMetaDraft } from "@/lib/paper/library-store";
 import { publicationDateText } from "@/lib/paper/publication-date";
 import { paperHasTag, resolveTagForPaper } from "@/lib/paper/tag-catalog";
@@ -73,7 +86,9 @@ import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { openWebLink } from "@/lib/workspace/open-web-link";
+import { canOpenSidebarTab } from "@/lib/workspace/sidebar-tabs";
 
 type PaperInfoPanelProps = {
 	meta: PaperMetadata | null;
@@ -140,38 +155,65 @@ function LinkChip({
 	href,
 	label,
 	icon,
+	onOpenInSidebar,
+	trailing,
 }: {
 	href: string;
 	label: string;
-	icon?: ReactNode;
+	icon: ReactNode;
+	onOpenInSidebar?: React.MouseEventHandler<HTMLAnchorElement>;
+	trailing?: ReactNode;
 }) {
-	return (
-		<a
-			href={href}
-			onClick={(event) => {
-				event.preventDefault();
-				openWebLink(href, event);
-			}}
-			target="_blank"
-			rel="noreferrer"
-			aria-label={label}
-			title={label}
+	const { t } = useTranslation("sidebar");
+	const sidebarDefault = useSettings((s) => s.browserLinkTarget === "sidebar");
+	const sidebar =
+		(onOpenInSidebar || sidebarDefault) &&
+		supportsSidebarBrowser() &&
+		canOpenSidebarTab();
+	const Destination = sidebar ? PanelRightOpen : ExternalLink;
+	const hint = t(
+		sidebar ? "paperInfo.openInSidebar" : "paperInfo.openInBrowser",
+		{ label },
+	);
+	const link = (
+		<Button
+			asChild
+			variant="outline"
+			size="sm"
 			className={cn(
-				"inline-flex items-center gap-1 rounded-md border bg-background px-1.5 py-0.5",
-				"h-6 min-w-0 flex-1 justify-center text-caption leading-none text-muted-foreground transition-colors",
-				"hover:bg-muted hover:text-foreground",
-				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+				"@container/paper-link min-w-0 px-1 text-caption",
+				trailing && "flex-1 rounded-r-none focus-visible:z-10",
 			)}
 		>
-			{icon}
-			<span className="min-w-0 truncate @max-[18rem]/paper-links:hidden">
-				{label}
-			</span>
-			<ExternalLink
-				className="size-2.5 shrink-0 opacity-70 @max-[18rem]/paper-links:hidden"
-				aria-hidden
-			/>
-		</a>
+			<a
+				href={href}
+				onClick={
+					onOpenInSidebar ??
+					((event) => {
+						event.preventDefault();
+						openWebLink(href, event);
+					})
+				}
+				target="_blank"
+				rel="noreferrer"
+				aria-label={label}
+				title={hint}
+			>
+				{icon}
+				<span className="truncate">{label}</span>
+				<Destination
+					className="size-3 text-muted-foreground @max-[7rem]/paper-link:hidden"
+					aria-hidden
+				/>
+			</a>
+		</Button>
+	);
+	if (!trailing) return link;
+	return (
+		<div className="flex min-w-0 flex-[1_1_8.5rem]">
+			{link}
+			{trailing}
+		</div>
 	);
 }
 
@@ -547,6 +589,27 @@ export function PaperInfoPanel({
 	const huggingFaceUrl = targets.huggingFaceUrl;
 	const codeRepoUrl = targets.codeRepoUrl;
 	const openreviewUrl = targets.openreviewUrl;
+	const forumUrl = openReviewSourceHref(openreviewUrl);
+	const reviews = useOpenReview(
+		forumUrl,
+		`${vaultPath ?? ""}\0${meta?.path || meta?.id || ""}`,
+	);
+	const showingReviews = open && !!reviews.current;
+	const infoBody = useRef<HTMLDivElement>(null);
+	const reviewButton = useRef<HTMLButtonElement>(null);
+	const scrollBeforeReviews = useRef(0);
+	const switchingViews = useRef(false);
+
+	// Keep keyboard focus and the source row in place when returning from a discussion.
+	useLayoutEffect(() => {
+		if (!switchingViews.current) return;
+		switchingViews.current = false;
+		if (!showingReviews && infoBody.current) {
+			infoBody.current.scrollTop = scrollBeforeReviews.current;
+		}
+		reviewButton.current?.focus({ preventScroll: true });
+	}, [showingReviews]);
+
 	const showPdf =
 		(!targets.arxivUrl && !targets.doiUrl) ||
 		(openreviewUrl && targets.pdfUrl !== targets.arxivUrl);
@@ -628,16 +691,18 @@ export function PaperInfoPanel({
 							)}
 							aria-hidden
 						/>
-						<span className="truncate">{t("paperInfo.info")}</span>
+						<span className="truncate">
+							{t(showingReviews ? "paperInfo.openreview" : "paperInfo.info")}
+						</span>
 					</CollapsibleTrigger>
-					{paperId ? (
+					{paperId && !showingReviews ? (
 						<button
 							type="button"
 							title={t("paperInfo.copyHint", { label: paperIdLabel })}
 							aria-label={t("paperInfo.copyHint", { label: paperIdLabel })}
 							onClick={() => void copyField(paperId, paperIdLabel)}
 							className={cn(
-								"min-w-0 max-w-[55%] shrink truncate px-1",
+								"max-w-[55%] min-w-0 shrink truncate px-1",
 								"text-caption text-muted-foreground tabular-nums transition-colors",
 								"hover:text-foreground",
 								"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
@@ -646,6 +711,21 @@ export function PaperInfoPanel({
 							{paperId}
 						</button>
 					) : null}
+					{showingReviews && (
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							ref={reviewButton}
+							onClick={() => {
+								switchingViews.current = true;
+								reviews.close();
+							}}
+						>
+							<ArrowLeft aria-hidden />
+							{t("paperInfo.reviews.back")}
+						</Button>
+					)}
 				</div>
 				{/* forceMount: keep body mounted so the outer height transition
 				    can clip it closed instead of unmounting on the first frame. */}
@@ -656,13 +736,19 @@ export function PaperInfoPanel({
 						!open && "pointer-events-none",
 					)}
 					aria-hidden={!open}
+					inert={!open}
 				>
-					{!meta ? (
+					{reviews.current ? (
+						<OpenReviewPanel state={reviews.current} load={reviews.load} />
+					) : !meta ? (
 						<p className="px-3 pb-3 text-muted-foreground text-xs leading-snug">
 							{t("paperInfo.selectPrompt")}
 						</p>
 					) : (
-						<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+						<div
+							ref={infoBody}
+							className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+						>
 							<MetaRow icon={BookOpen} label={t("paperInfo.title")}>
 								<CopyValue
 									text={meta.title}
@@ -739,106 +825,114 @@ export function PaperInfoPanel({
 									}}
 								/>
 							</MetaRow>
-							<div className="@container/paper-links flex flex-col gap-1.5 px-3 pt-1.5">
-								<div
-									className={cn(
-										"flex items-center gap-1.5",
-										openreviewUrl ? "flex-wrap" : "flex-nowrap overflow-hidden",
-									)}
-								>
-									{targets.arxivUrl ? (
-										<LinkChip
-											href={targets.arxivUrl}
-											label={t("paperInfo.arxiv")}
-											icon={
-												<SiArxiv
-													className="size-3.5 shrink-0 text-[#B31B1B]"
-													aria-hidden
-												/>
-											}
-										/>
-									) : null}
-									{targets.doiUrl ? (
-										<LinkChip
-											href={targets.doiUrl}
-											label={t("paperInfo.doi")}
-											icon={
-												<SiDoi
-													className="size-3.5 shrink-0 text-[#FCA2BD]"
-													aria-hidden
-												/>
-											}
-										/>
-									) : null}
-									{showPdf && targets.pdfUrl ? (
-										<LinkChip
-											href={targets.pdfUrl}
-											label={t("paperInfo.pdf")}
-										/>
-									) : null}
-									{alphaXivUrl ? (
-										<LinkChip
-											href={alphaXivUrl}
-											label={t("paperInfo.alphaXiv")}
-											icon={
-												<AlphaXivIcon className="size-3.5 shrink-0 text-[#B33131]" />
-											}
-										/>
-									) : null}
-								</div>
-								{codeRepoUrl ||
-								huggingFaceUrl ||
-								openreviewUrl ||
-								targets.htmlUrl ? (
-									<div
-										className={cn(
-											"flex items-center gap-1.5",
-											openreviewUrl
-												? "flex-wrap"
-												: "flex-nowrap overflow-hidden",
-										)}
-									>
-										{targets.htmlUrl ? (
-											<LinkChip
-												href={targets.htmlUrl}
-												label="HTML"
-												icon={
-													<FileCode2
-														className="size-3.5 shrink-0"
-														aria-hidden
-													/>
-												}
+							<div
+								className={cn(
+									"gap-1.5 px-3 pt-1.5 empty:hidden",
+									forumUrl
+										? "flex flex-wrap [&>a]:flex-[1_1_6.5rem]"
+										: "grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))]",
+								)}
+							>
+								{targets.arxivUrl ? (
+									<LinkChip
+										href={targets.arxivUrl}
+										label={t("paperInfo.arxiv")}
+										icon={
+											<SiArxiv
+												className="size-3.5 shrink-0 text-[#B31B1B]"
+												aria-hidden
 											/>
-										) : null}
-										{codeRepoUrl ? (
-											<LinkChip
-												href={codeRepoUrl}
-												label={t("paperInfo.codeRepo")}
-												icon={
-													<SiGithub className="size-3.5 shrink-0" aria-hidden />
-												}
+										}
+									/>
+								) : null}
+								{targets.doiUrl ? (
+									<LinkChip
+										href={targets.doiUrl}
+										label={t("paperInfo.doi")}
+										icon={
+											<SiDoi
+												className="size-3.5 shrink-0 text-[#FCA2BD]"
+												aria-hidden
 											/>
-										) : null}
-										{huggingFaceUrl ? (
-											<LinkChip
-												href={huggingFaceUrl}
-												label={t("paperInfo.huggingface")}
-												icon={
-													<SiHuggingface
-														className="size-3.5 shrink-0 text-[#FF9D00]"
-														aria-hidden
-													/>
-												}
+										}
+									/>
+								) : null}
+								{showPdf && targets.pdfUrl ? (
+									<LinkChip
+										href={targets.pdfUrl}
+										label={t("paperInfo.pdf")}
+										icon={
+											<FileText className="size-3.5 shrink-0" aria-hidden />
+										}
+									/>
+								) : null}
+								{alphaXivUrl ? (
+									<LinkChip
+										href={alphaXivUrl}
+										label={t("paperInfo.alphaXiv")}
+										icon={
+											<AlphaXivIcon className="size-3.5 shrink-0 text-[#B33131]" />
+										}
+									/>
+								) : null}
+								{targets.htmlUrl ? (
+									<LinkChip
+										href={targets.htmlUrl}
+										label="HTML"
+										icon={
+											<FileCode2 className="size-3.5 shrink-0" aria-hidden />
+										}
+									/>
+								) : null}
+								{codeRepoUrl ? (
+									<LinkChip
+										href={codeRepoUrl}
+										label={t("paperInfo.codeRepo")}
+										icon={
+											<SiGithub className="size-3.5 shrink-0" aria-hidden />
+										}
+									/>
+								) : null}
+								{huggingFaceUrl ? (
+									<LinkChip
+										href={huggingFaceUrl}
+										label={t("paperInfo.huggingface")}
+										icon={
+											<SiHuggingface
+												className="size-3.5 shrink-0 text-[#FF9D00]"
+												aria-hidden
 											/>
-										) : null}
-										{openreviewUrl ? (
-											<LinkChip
-												href={openreviewUrl}
-												label={t("paperInfo.openreview")}
-												icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
-											/>
-										) : null}
-									</div>
+										}
+									/>
+								) : null}
+								{openreviewUrl ? (
+									<LinkChip
+										href={openreviewUrl}
+										onOpenInSidebar={forumUrl ? openReviewInSidebar : undefined}
+										label={t("paperInfo.openreview")}
+										icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
+										trailing={
+											forumUrl && (
+												<Button
+													ref={reviewButton}
+													type="button"
+													variant="outline"
+													size="icon-sm"
+													className="-ml-px rounded-l-none"
+													title={t("paperInfo.reviews.show")}
+													aria-label={t("paperInfo.reviews.show")}
+													onClick={() => {
+														scrollBeforeReviews.current =
+															infoBody.current?.scrollTop ?? 0;
+														switchingViews.current = true;
+														void reviews.load();
+													}}
+												>
+													<ChevronDown aria-hidden />
+												</Button>
+											)
+										}
+									/>
 								) : null}
 							</div>
 							{canEditMeta ? (
