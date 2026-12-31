@@ -445,8 +445,11 @@ export function upsertTreeChild(
 					(existing) => normalizePathKey(existing.path) !== childKey,
 				);
 				children.push(child);
-				sortNodes(children);
-				return { ...node, children, childrenPending: false };
+				return {
+					...node,
+					children: sortNodes(children),
+					childrenPending: false,
+				};
 			}
 			if (node.children?.length) {
 				return { ...node, children: walk(node.children) };

@@ -75,6 +75,14 @@ export function useFileDragOverlay({
 				setIsDragOver(false);
 				return;
 			}
+			// A nested folder card owns its own drop highlight and destination.
+			if (
+				event.target instanceof Element &&
+				event.target.closest("[data-library-drop-path]")
+			) {
+				setIsDragOver(false);
+				return;
+			}
 			if (!optionsRef.current.looksLikeDrag(event.dataTransfer)) {
 				setIsDragOver(false);
 				return;

@@ -753,8 +753,7 @@ export async function movePathsTo(
 				notifyMoveTargetExists(e, basenameOf(rel));
 			}
 		}
-		await refreshTree(vaultPath);
-		await refreshLibrary();
+		await Promise.all([refreshTree(vaultPath), refreshLibrary()]);
 		if (failed > 0) {
 			notifyWarning(
 				i18n.t("sidebar:fileTree.movedWithErrors", { count: failed }),
@@ -854,6 +853,32 @@ export function cutSelectedPaths(rawPaths: string[]): void {
 }
 
 /**
+ * Resolve an already-validated destination directory (such as a folder card or
+ * resolved tree-drop target) without demoting missing or overview-note folders
+ * via `dirnameOf`.
+ */
+export function resolveExplicitDirectoryDestination(
+	vaultPath: string,
+	targetPath: string | null | undefined,
+): PasteDestination | null {
+	if (
+		!targetPath ||
+		isLibraryVirtualPath(targetPath) ||
+		isTrashVirtualPath(targetPath)
+	) {
+		return { abs: vaultPath, rel: "" };
+	}
+	const norm = displayPath(targetPath).replace(/\\/g, "/").replace(/\/+$/, "");
+	const rootKey = pathKey(vaultPath);
+	if (!norm || pathKey(norm) === rootKey) {
+		return { abs: vaultPath, rel: "" };
+	}
+	const rel = vaultRelativePath(vaultPath, norm);
+	if (rel === null) return null;
+	return { abs: rel ? joinVaultPath(vaultPath, rel) : vaultPath, rel };
+}
+
+/**
  * Destination parent folder for a paste or drop target. Files land in their
  * parent folder, and so does a paper unit — unless every source is a note the
  * paper can take, then the notes land in the paper root.
@@ -872,7 +897,7 @@ export function resolvePasteDestination(
 		// No selection / virtual target → paste at vault root.
 		return { abs: vaultPath, rel: "" };
 	}
-	const norm = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+	const norm = displayPath(targetPath).replace(/\\/g, "/").replace(/\/+$/, "");
 	const rootKey = pathKey(vaultPath);
 	if (pathKey(norm) === rootKey) {
 		return { abs: vaultPath, rel: "" };
@@ -992,13 +1017,23 @@ export function pasteCutPaths(targetPath: string | null | undefined) {
 export function dropMovePaths(
 	rawPaths: string[],
 	targetPath: string | null | undefined,
+	options?: { targetIsDirectory?: boolean },
 ) {
-	return moveTreeSelection(targetPath, rawPaths);
+	return moveTreeSelection(targetPath, rawPaths, options);
+}
+
+/** Move items directly into an already-resolved destination directory. */
+export function movePathsToDirectory(
+	rawPaths: string[],
+	destAbsDir: string | null | undefined,
+) {
+	return moveTreeSelection(destAbsDir, rawPaths, { targetIsDirectory: true });
 }
 
 async function moveTreeSelection(
 	targetPath: string | null | undefined,
 	source: "paste" | string[],
+	options?: { targetIsDirectory?: boolean },
 ): Promise<MovedPathPair[]> {
 	const paste = source === "paste";
 	const vaultPath = getVaultPath();
@@ -1023,7 +1058,9 @@ async function moveTreeSelection(
 	const { tree, cutPaths } = vaultStore.getState();
 	if (paste && !cutPaths.length) return [];
 	const sources = paste ? cutPaths : source;
-	const dest = resolvePasteDestination(vaultPath, tree, targetPath, sources);
+	const dest = options?.targetIsDirectory
+		? resolveExplicitDirectoryDestination(vaultPath, targetPath)
+		: resolvePasteDestination(vaultPath, tree, targetPath, sources);
 	if (!dest) {
 		notifyError(i18n.t("sidebar:fileTree.pasteNeedsSelection"));
 		return [];
@@ -1035,8 +1072,7 @@ async function moveTreeSelection(
 		moved = result.moved;
 		const remaining = [...result.failed, ...result.blocked];
 		if (paste) setCutPaths(remaining);
-		await refreshTree(vaultPath);
-		await refreshLibrary();
+		await Promise.all([refreshTree(vaultPath), refreshLibrary()]);
 		await rebuildWikiAndNotify(vaultPath);
 		if (remaining.length)
 			notifyWarning(

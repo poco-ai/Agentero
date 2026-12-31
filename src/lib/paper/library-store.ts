@@ -5,7 +5,11 @@
  */
 
 import { createStore } from "zustand/vanilla";
-import { matchesVault, sameRelPaperPath } from "@/lib/core/path";
+import {
+	matchesVault,
+	normalizeRelPaperPath,
+	sameRelPaperPath,
+} from "@/lib/core/path";
 import { setPaperIsRead, setPaperTags } from "@/lib/paper/api";
 import {
 	invalidateCatalogRefresh,
@@ -176,6 +180,37 @@ export function replaceLibraryPaper(
 				: row,
 		),
 	);
+}
+
+/**
+ * Optimistically rewrite moved paper paths before the next catalog reload
+ * lands, preventing moved entries from transiently disappearing from scoped
+ * Library views.
+ */
+export function remapLibraryPaperPaths(fromRel: string, toRel: string): void {
+	const oldRoot = normalizeRelPaperPath(fromRel);
+	const newRoot = normalizeRelPaperPath(toRel);
+	if (!oldRoot || !newRoot || oldRoot === newRoot) return;
+	setLibraryPapers((prev) => {
+		let changed = false;
+		const next = prev.map((row) => {
+			if (!row.path) return row;
+			const current = normalizeRelPaperPath(row.path);
+			if (current === oldRoot) {
+				changed = true;
+				return { ...row, path: newRoot };
+			}
+			if (current.startsWith(`${oldRoot}/`)) {
+				changed = true;
+				return {
+					...row,
+					path: `${newRoot}${current.slice(oldRoot.length)}`,
+				};
+			}
+			return row;
+		});
+		return changed ? next : prev;
+	});
 }
 
 export function setLibraryQuery(query: string): void {

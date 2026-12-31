@@ -4,7 +4,10 @@ import {
 	type PaperMetadata,
 	retainViewerSource,
 } from "@/lib/paper";
-import { setLibraryScopePath } from "@/lib/paper/library-store";
+import {
+	remapLibraryPaperPaths,
+	setLibraryScopePath,
+} from "@/lib/paper/library-store";
 import { remapTabAnnotations } from "@/lib/pdf/annotations-store";
 import { joinVaultPath } from "@/lib/vault";
 import {
@@ -104,6 +107,7 @@ export function remapWorkspacePaths(
 	setTreeSelectedPath((path) =>
 		path ? remapPathUnder(path, fromAbs, toAbs) : path,
 	);
+	remapLibraryPaperPaths(fromRel, toRel);
 	setLibraryScopePath((scope) =>
 		scope ? remapPathUnder(scope, fromRel, toRel) : scope,
 	);

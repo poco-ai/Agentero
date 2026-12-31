@@ -9,17 +9,34 @@
  */
 import type { DragEvent as ReactDragEvent } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { LibraryFolder } from "@/components/library/library-folders";
 import type { PaperRow } from "@/components/library/library-row-utils";
 import {
 	folderSelectionKey,
 	paperSelectionKey,
 } from "@/components/library/library-selection";
-import { subscribeTauriFileDrop } from "@/lib/agent/tauri-file-drop";
+import {
+	subscribeTauriFileDrop,
+	tauriDropPointToClient,
+} from "@/lib/agent/tauri-file-drop";
+import { errorText } from "@/lib/core/error";
 import { dirnameOf, normalizePath } from "@/lib/core/path";
-import { isWindows } from "@/lib/platform/tauri";
+import { notifyError } from "@/lib/platform/notify";
 import { joinVaultPath } from "@/lib/vault";
-import { dataTransferTypes } from "@/lib/vault/file-accept";
+import {
+	pdfsFromPaths,
+	type ResolvedDropPdf,
+	resolveDroppedPdfPaths,
+	snapshotDataTransfer,
+} from "@/lib/vault/external-file-drop";
+import {
+	dataTransferLooksLikeOsFiles,
+	dataTransferLooksLikePdfs,
+	dataTransferTypes,
+	hasPdfExtension,
+	isPdfMimeOrUti,
+} from "@/lib/vault/file-accept";
 import {
 	beginVaultFileDrag,
 	clearVaultFileDragPaths,
@@ -29,6 +46,18 @@ import {
 	vaultFileDragGeneration,
 	vaultFileDragPaths,
 } from "@/lib/vault/vault-file-drag";
+
+function snapshotLooksLikePdf(
+	snap: ReturnType<typeof snapshotDataTransfer>,
+): boolean {
+	if (snap.paths.some((path) => hasPdfExtension(path))) return true;
+	return snap.files.some(
+		(file) =>
+			isPdfMimeOrUti(file.type) ||
+			hasPdfExtension(file.name) ||
+			(file.path != null && hasPdfExtension(file.path)),
+	);
+}
 
 function isSelfOrDescendant(target: string, sources: string[]): boolean {
 	const norm = normalizePath(target);
@@ -104,6 +133,7 @@ export function useLibraryCardDrag({
 	folders = [],
 	selectedKeys,
 	onDropMove,
+	onDropLocalPdfs,
 }: {
 	enabled: boolean;
 	vaultPath: string | null;
@@ -111,7 +141,9 @@ export function useLibraryCardDrag({
 	folders?: LibraryFolder[];
 	selectedKeys: ReadonlySet<string>;
 	onDropMove: (paths: string[], destAbsDir: string) => void;
+	onDropLocalPdfs?: (items: ResolvedDropPdf[], parentDir: string) => void;
 }) {
+	const { t } = useTranslation("sidebar");
 	const dropOwner = useId();
 	const [dropTarget, setDropTarget] = useState<string | null>(null);
 	const [isDraggingPaper, setIsDraggingPaper] = useState(false);
@@ -122,8 +154,11 @@ export function useLibraryCardDrag({
 	const selectedKeysRef = useRef(selectedKeys);
 	selectedKeysRef.current = selectedKeys;
 	const claimedGenerationRef = useRef(-1);
+	const nativeDropPathsRef = useRef<string[]>([]);
 	const enabledRef = useRef(enabled);
 	enabledRef.current = enabled;
+	const onDropLocalPdfsRef = useRef(onDropLocalPdfs);
+	onDropLocalPdfsRef.current = onDropLocalPdfs;
 	/** A card drag just ran: the click WebKit synthesizes after it must not open. */
 	const draggedRef = useRef(false);
 	const didJustDrag = useCallback(() => draggedRef.current, []);
@@ -247,14 +282,32 @@ export function useLibraryCardDrag({
 	const onTargetDragOver = useCallback(
 		(absPath: string, event: ReactDragEvent) => {
 			const paths = sessionPaths(event);
-			if (!paths?.length || movingPathsTo(paths, absPath).length === 0) {
-				setDropTarget(null);
+			if (paths?.length) {
+				if (movingPathsTo(paths, absPath).length === 0) {
+					setDropTarget(null);
+					return;
+				}
+				event.preventDefault();
+				event.stopPropagation();
+				event.dataTransfer.dropEffect = "move";
+				setDropTarget(absPath);
 				return;
 			}
-			event.preventDefault();
-			event.stopPropagation();
-			event.dataTransfer.dropEffect = "move";
-			setDropTarget(absPath);
+			const dt =
+				(event.nativeEvent as DragEvent | undefined)?.dataTransfer ??
+				event.dataTransfer;
+			if (
+				onDropLocalPdfsRef.current &&
+				dataTransferLooksLikeOsFiles(dt) &&
+				dataTransferLooksLikePdfs(dt)
+			) {
+				event.preventDefault();
+				event.stopPropagation();
+				event.dataTransfer.dropEffect = "copy";
+				setDropTarget(absPath);
+				return;
+			}
+			setDropTarget(null);
 		},
 		[],
 	);
@@ -270,61 +323,121 @@ export function useLibraryCardDrag({
 	);
 
 	const onTargetDrop = useCallback(
-		(absPath: string, event: ReactDragEvent) => {
+		(absPath: string, relPath: string, event: ReactDragEvent) => {
 			const paths = sessionPaths(event);
-			if (!paths?.length) return;
+			if (paths?.length) {
+				event.preventDefault();
+				event.stopPropagation();
+				finishMove(paths, absPath);
+				return;
+			}
+			const dropPdfs = onDropLocalPdfsRef.current;
+			if (!dropPdfs) return;
+			const dt =
+				(event.nativeEvent as DragEvent | undefined)?.dataTransfer ??
+				event.dataTransfer;
+			if (!dataTransferLooksLikeOsFiles(dt) && !dataTransferLooksLikePdfs(dt)) {
+				return;
+			}
+			const snap = snapshotDataTransfer(dt);
+			if (!snapshotLooksLikePdf(snap)) return;
 			event.preventDefault();
 			event.stopPropagation();
-			finishMove(paths, absPath);
+			setDropTarget(null);
+			void resolveDroppedPdfPaths(snap)
+				.then((pdfs) => {
+					if (!pdfs.length) {
+						notifyError(t("importLocalPdf.dropNoPath"));
+						return;
+					}
+					dropPdfs(pdfs, relPath || "papers");
+				})
+				.catch((error) => {
+					notifyError(errorText(error));
+				});
 		},
-		[finishMove],
+		[finishMove, t],
 	);
 
-	const dropPathAtPoint = useCallback(
-		(position: { x: number; y: number }): string | null => {
-			const scale = isWindows() ? window.devicePixelRatio || 1 : 1;
+	const dropTargetAtPoint = useCallback(
+		(position: {
+			x: number;
+			y: number;
+		}): { absPath: string; relPath: string } | null => {
+			const { x, y } = tauriDropPointToClient(position);
 			const target = document
-				.elementFromPoint(position.x / scale, position.y / scale)
+				.elementFromPoint(x, y)
 				?.closest<HTMLElement>("[data-library-drop-owner]");
-			return target?.dataset.libraryDropOwner === dropOwner
-				? (target.dataset.libraryDropPath ?? null)
-				: null;
+			if (target?.dataset.libraryDropOwner !== dropOwner) return null;
+			const absPath = target.dataset.libraryDropPath;
+			const relPath = target.dataset.libraryDropRel;
+			return absPath ? { absPath, relPath: relPath || "papers" } : null;
 		},
 		[dropOwner],
 	);
 
-	// macOS route: wry consumes the DOM dragover/drop, so resolve the folder
-	// or breadcrumb from the native event position. Runs only while this view is live.
-	// Higher priority than the tree handler: each Library target owns its position,
-	// while drops elsewhere fall through to the tree (or cancel there).
+	// macOS / native-drop route: wry consumes DOM dragover/drop on macOS, so
+	// resolve the folder or breadcrumb from the native event position. Higher
+	// priority than both the Library shell and the tree handler so drops onto
+	// a specific subfolder card land there instead of bubbling to scopePath.
 	useEffect(() => {
 		return subscribeTauriFileDrop(
 			(payload) => {
 				if (!enabledRef.current) return false;
 				const paths = vaultFileDragPaths();
-				if (!paths?.length) return false;
+				if (paths?.length) {
+					if (payload.type === "leave") {
+						nativeDropPathsRef.current = [];
+						setDropTarget(null);
+						return false;
+					}
+					const target = dropTargetAtPoint(payload.position);
+					if (payload.type === "enter" || payload.type === "over") {
+						setDropTarget(
+							target && movingPathsTo(paths, target.absPath).length > 0
+								? target.absPath
+								: null,
+						);
+						return false;
+					}
+					if (!target) {
+						setDropTarget(null);
+						return false;
+					}
+					finishMove(paths, target.absPath);
+					// Never let an internal vault move fall through to the PDF importer.
+					return true;
+				}
+				const dropPdfs = onDropLocalPdfsRef.current;
+				if (!dropPdfs) return false;
 				if (payload.type === "leave") {
+					nativeDropPathsRef.current = [];
 					setDropTarget(null);
 					return false;
 				}
-				const target = dropPathAtPoint(payload.position);
+				if (payload.type === "enter") {
+					nativeDropPathsRef.current = payload.paths;
+				}
+				const nativePaths =
+					payload.type === "drop" ? payload.paths : nativeDropPathsRef.current;
+				const pdfs = pdfsFromPaths(nativePaths);
+				const target = dropTargetAtPoint(payload.position);
 				if (payload.type === "enter" || payload.type === "over") {
-					setDropTarget(
-						target && movingPathsTo(paths, target).length > 0 ? target : null,
-					);
+					setDropTarget(target && pdfs.length > 0 ? target.absPath : null);
 					return false;
 				}
-				if (!target) {
+				nativeDropPathsRef.current = [];
+				if (!target || !pdfs.length) {
 					setDropTarget(null);
 					return false;
 				}
-				finishMove(paths, target);
-				// Never let an internal vault move fall through to the PDF importer.
+				setDropTarget(null);
+				dropPdfs(pdfs, target.relPath);
 				return true;
 			},
 			{ priority: 1 },
 		);
-	}, [dropPathAtPoint, finishMove]);
+	}, [dropTargetAtPoint, finishMove]);
 
 	if (!enabled || !vaultPath) return undefined;
 	return {
@@ -341,12 +454,13 @@ export function useLibraryCardDrag({
 			return {
 				"data-library-drop-owner": dropOwner,
 				"data-library-drop-path": absPath,
+				"data-library-drop-rel": path,
 				"data-drop-active": dropTarget === absPath || undefined,
 				onDragEnter: onDragOver,
 				onDragOver,
 				onDragLeave: (event: ReactDragEvent) =>
 					onTargetDragLeave(absPath, event),
-				onDrop: (event: ReactDragEvent) => onTargetDrop(absPath, event),
+				onDrop: (event: ReactDragEvent) => onTargetDrop(absPath, path, event),
 			};
 		},
 	};

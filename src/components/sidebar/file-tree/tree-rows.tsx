@@ -527,10 +527,14 @@ export function EmptyAddPaperRow({
 	depth: number;
 }) {
 	const { t } = useTranslation("sidebar");
+	const { onRowDragOver, onRowDrop } = useFileTree();
 	return (
 		<EmptyRowButton
 			depth={depth}
+			data-drop-parent={parentPath}
 			label={t("papersLibrary.addPaper")}
+			onDragOver={(e) => onRowDragOver?.(parentPath, e)}
+			onDrop={(e) => onRowDrop?.(parentPath, e)}
 			onClick={() => {
 				setTreeSelectedPath(parentPath);
 				openMagicWand();

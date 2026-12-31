@@ -79,9 +79,9 @@ import {
 	copySelectedFiles,
 	createNewVault,
 	cutSelectedPaths,
-	dropMovePaths,
 	emptyTrash,
 	movePathsTo,
+	movePathsToDirectory,
 	openRecentVault,
 	openRemoteVault,
 	openVault,
@@ -130,7 +130,7 @@ const onDeletePaths = (paths: string[]) => void trashPathsAndNotify(paths);
 const onMoveTo = (paths: string[], dest: string) =>
 	void movePathsTo(paths, dest);
 const onDropMove = (paths: string[], targetPath: string) =>
-	void dropMovePaths(paths, targetPath);
+	void movePathsToDirectory(paths, targetPath);
 const onPasteInto = (targetPath: string) => void pasteCutPaths(targetPath);
 const onEmptyTrash = () => void emptyTrash();
 const onExportLibrary = () => void libraryExport();

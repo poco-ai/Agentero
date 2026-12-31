@@ -107,10 +107,10 @@ pub async fn window_new(app: AppHandle) -> Result<(), crate::core::error::Comman
     // DnD (vault moves, tab reorder, Library/composer file drops). Linux
     // enables native GTK file paths as a fallback for empty WebKit FileLists.
     // On Windows, Tauri native drag-drop swallows HTML5 dragover/drop.
-    // Frontend preventDefaults leftover file drops so the webview never
-    // navigates to a dropped PDF.
-    // Secondary windows inherit platform defaults — frontend still preventDefaults.
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    // Secondary windows must match the main window so HTML5 DnD works there
+    // too; frontend still preventDefaults leftover file drops so the webview
+    // never navigates to a dropped PDF.
+    #[cfg_attr(target_os = "linux", allow(unused_mut))]
     let mut builder = with_platform_chrome(
         WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?fresh=1".into()))
             .title("Agentero")
@@ -118,6 +118,10 @@ pub async fn window_new(app: AppHandle) -> Result<(), crate::core::error::Comman
             .min_inner_size(700.0, 520.0)
             .resizable(true),
     );
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder = builder.disable_drag_drop_handler();
+    }
 
     #[cfg(target_os = "macos")]
     {

@@ -117,7 +117,11 @@ import {
 	restoreTrashItem,
 } from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
-import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
+import {
+	dropLocalPdfs,
+	importLocalPdf,
+	openMagicWand,
+} from "@/lib/paper/import-actions";
 import {
 	copyPaperCitation,
 	libraryExportSelection,
@@ -175,10 +179,10 @@ import {
 	refreshPaperMetadata,
 } from "@/lib/workspace/papers/actions";
 import {
-	dropMovePaths,
 	handleTrashChanged,
 	type MovedPathPair,
 	movePathsTo,
+	movePathsToDirectory,
 	trashPathsAndNotify,
 } from "@/lib/workspace/vault-actions";
 
@@ -260,7 +264,7 @@ function offerMoveUndo(
 		t("papersLibrary.undo.moved", { count: moved.length, folder: destDisplay }),
 		async () => {
 			for (const { from, to } of moved) {
-				await dropMovePaths([to], dirnameOf(from));
+				await movePathsToDirectory([to], dirnameOf(from));
 			}
 		},
 	);
@@ -997,7 +1001,7 @@ export function PapersLibrary({
 
 	const handleCardDropMove = useCallback(
 		(paths: string[], destAbsDir: string) => {
-			void dropMovePaths(paths, destAbsDir).then((moved) => {
+			void movePathsToDirectory(paths, destAbsDir).then((moved) => {
 				clearSelection();
 				const destDisplay = vaultPath
 					? (vaultRelativePath(vaultPath, destAbsDir) ?? destAbsDir)
@@ -1014,6 +1018,7 @@ export function PapersLibrary({
 		folders,
 		selectedKeys,
 		onDropMove: handleCardDropMove,
+		onDropLocalPdfs: dropLocalPdfs,
 	});
 	const crumbs = [
 		{ name: t("papersLibrary.title"), path: null },
