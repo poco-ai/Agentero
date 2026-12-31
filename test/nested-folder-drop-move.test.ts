@@ -32,6 +32,7 @@ import {
 	type TreeDragDrop,
 	useTreeDragDrop,
 } from "@/components/sidebar/file-tree/hooks/use-tree-drag-drop";
+import { useFileDragOverlay } from "@/hooks/use-file-drag-overlay";
 import {
 	isPhysicalPointInRect,
 	tauriDropPointToClient,
@@ -47,6 +48,10 @@ import {
 	setLibraryPapers,
 } from "@/lib/paper/library-store";
 import type { PaperLibraryRow } from "@/lib/paper/types";
+import {
+	dataTransferLooksLikePdfs,
+	hasPdfExtension,
+} from "@/lib/vault/file-accept";
 import { resolvePapersParentDir } from "@/lib/vault/paper-folders";
 import { normalizePathKey, vaultRelativePath } from "@/lib/vault/path";
 import { vaultStore } from "@/lib/vault/store";
@@ -150,6 +155,7 @@ afterEach(async () => {
 	endVaultFileDrag();
 	libraryStore.setState({ papers: [], paperMetaByRelPath: new Map() });
 	invalidateCatalogRefresh();
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -381,6 +387,155 @@ describe("useLibraryCardDrag nested folder card drops", () => {
 			[{ path: "D:/Downloads/incoming.pdf", sourceName: "incoming.pdf" }],
 			"papers/topic/methods/review",
 		);
+	});
+
+	it("clears the parent full-panel overlay when an HTML5 PDF drag crosses from Library background onto a nested folder card", async () => {
+		// Advance past the 1s vault-drag grace window left by earlier tests' `endVaultFileDrag()`.
+		const baseNow = Date.now();
+		vi.spyOn(Date, "now").mockReturnValue(baseNow + 2000);
+
+		const onDropMove = vi.fn();
+		const onDropLocalPdfs = vi.fn();
+		const onShellDrop = vi.fn();
+
+		function Harness() {
+			const overlay = useFileDragOverlay({
+				looksLikeDrag: dataTransferLooksLikePdfs,
+				pathsMatch: (paths) => paths.some((p) => hasPdfExtension(p)),
+			});
+			const dragApi = useLibraryCardDrag({
+				enabled: true,
+				vaultPath: "D:\\Vault",
+				rows: [],
+				folders: [
+					{
+						name: "review",
+						path: "papers/topic/methods/review",
+						paperCount: 0,
+						previews: [],
+					},
+				],
+				selectedKeys: new Set(),
+				onDropMove,
+				onDropLocalPdfs,
+			});
+			const folderProps = dragApi?.dropTargetProps(
+				"papers/topic/methods/review",
+			);
+			return createElement(
+				"div",
+				{
+					ref: overlay.shellRef,
+					"data-testid": "library-shell",
+					"data-overlay-active": String(overlay.isDragOver),
+					onDragEnter: overlay.onDragEnter,
+					onDragLeave: overlay.onDragLeave,
+					onDragOver: overlay.onDragOver,
+					onDrop: onShellDrop,
+				},
+				createElement("div", { "data-testid": "library-bg" }),
+				createElement("div", {
+					"data-testid": "nested-folder-card",
+					...folderProps,
+				}),
+			);
+		}
+
+		await act(() => root.render(createElement(Harness)));
+
+		const shell = container.querySelector<HTMLDivElement>(
+			'[data-testid="library-shell"]',
+		);
+		const bg = container.querySelector<HTMLDivElement>(
+			'[data-testid="library-bg"]',
+		);
+		const folderCard = container.querySelector<HTMLDivElement>(
+			'[data-testid="nested-folder-card"]',
+		);
+		if (!shell || !bg || !folderCard) {
+			throw new Error("Expected Library drop test elements to mount");
+		}
+		shell.getBoundingClientRect = () =>
+			({
+				left: 0,
+				top: 0,
+				right: 800,
+				bottom: 600,
+				width: 800,
+				height: 600,
+				x: 0,
+				y: 0,
+				toJSON: () => ({}),
+			}) as DOMRect;
+
+		const makeDomPdfDragEvent = (
+			type: string,
+			opts?: { relatedTarget?: EventTarget | null },
+		) => {
+			const f = {
+				name: "incoming.pdf",
+				type: "application/pdf",
+				path: "D:\\Downloads\\incoming.pdf",
+				size: 4,
+				lastModified: 1,
+				arrayBuffer: async () => new ArrayBuffer(4),
+			} as unknown as File;
+			const dt = {
+				types: ["Files"],
+				dropEffect: "none",
+				effectAllowed: "all",
+				items: { length: 0 },
+				files: {
+					length: 1,
+					item: (i: number) => (i === 0 ? f : null),
+					*[Symbol.iterator]() {
+						yield f;
+					},
+				},
+				getData: () => "",
+				setData: vi.fn(),
+			} as unknown as DataTransfer;
+			const ev = new Event(type, { bubbles: true, cancelable: true });
+			Object.defineProperties(ev, {
+				clientX: { value: 200 },
+				clientY: { value: 200 },
+				dataTransfer: { value: dt },
+				relatedTarget: { value: opts?.relatedTarget ?? null },
+			});
+			return ev;
+		};
+
+		// 1. Drag enters and hovers over the Library background: full-panel overlay activates.
+		await act(() => {
+			bg.dispatchEvent(makeDomPdfDragEvent("dragenter"));
+			bg.dispatchEvent(makeDomPdfDragEvent("dragover"));
+		});
+		expect(shell.dataset.overlayActive).toBe("true");
+		expect(folderCard.dataset.dropActive).toBeUndefined();
+
+		// 2. Drag moves onto the nested folder card inside the shell (relatedTarget stays inside shell,
+		// and folder card calls stopPropagation()). Parent overlay must clear while folder card activates.
+		await act(() => {
+			bg.dispatchEvent(
+				makeDomPdfDragEvent("dragleave", { relatedTarget: folderCard }),
+			);
+			folderCard.dispatchEvent(makeDomPdfDragEvent("dragenter"));
+			folderCard.dispatchEvent(makeDomPdfDragEvent("dragover"));
+		});
+		expect(shell.dataset.overlayActive).toBe("false");
+		expect(folderCard.dataset.dropActive).toBe("true");
+
+		// 3. Dropping on the folder card routes to the nested folder without bubbling to shell.
+		await act(async () => {
+			folderCard.dispatchEvent(makeDomPdfDragEvent("drop"));
+			await Promise.resolve();
+		});
+		expect(onShellDrop).not.toHaveBeenCalled();
+		expect(onDropLocalPdfs).toHaveBeenCalledWith(
+			[{ path: "D:/Downloads/incoming.pdf", sourceName: "incoming.pdf" }],
+			"papers/topic/methods/review",
+		);
+		expect(shell.dataset.overlayActive).toBe("false");
 	});
 });
 
