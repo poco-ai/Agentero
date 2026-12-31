@@ -361,8 +361,8 @@ export const commands = {
 	 * origin was unreachable or behind a WAF.
 	 */
 	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
-	/** Read public OpenReview notes. Only the explicit verification action opens a window. */
-	paperOpenreviewReviews: (forumUrl: string, action: OpenReviewAction, options?: InvokeOptions) => typedError<OpenReviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, action }, options)),
+	/** Read public notes. Only a local paper in this window's vault can own a cache. */
+	paperOpenreviewReviews: (forumUrl: string, action: OpenReviewAction, paper: PaperOpenBundleArgs | null, options?: InvokeOptions) => typedError<OpenReviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, action, paper }, options)),
 	/** Verify access to a PDF on the catalog entry the user chose to retry. */
 	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, ErrorBody_Serialize>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
 	/**

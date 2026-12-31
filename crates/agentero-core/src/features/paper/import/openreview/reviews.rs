@@ -12,6 +12,7 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 mod cache;
@@ -306,8 +307,15 @@ fn denied(response: &reqwest::Response) -> bool {
     )
 }
 
-pub async fn fetch(url: &str, action: OpenReviewAction) -> Result<OpenReviewResult, AppError> {
+pub async fn fetch(
+    url: &str,
+    action: OpenReviewAction,
+    paper: Option<(PathBuf, String)>,
+) -> Result<OpenReviewResult, AppError> {
     let (id, _) = forum_url(url).ok_or_else(unavailable)?;
+    // Bind the destination before a network request or verification window can
+    // outlive the original paper. Neither operation holds a filesystem guard.
+    let cache = cache::PaperCache::capture(paper, &id).await;
     let verify = action == OpenReviewAction::Verify;
     if verify {
         // Only the explicit Verify action can open a window. Never navigate
@@ -316,7 +324,12 @@ pub async fn fetch(url: &str, action: OpenReviewAction) -> Result<OpenReviewResu
             .await
             .ok_or_else(verification_required)?;
     }
-    cache::load(&id, action == OpenReviewAction::Open, download(&id, verify)).await
+    cache::load(
+        cache,
+        action == OpenReviewAction::Open,
+        download(&id, verify),
+    )
+    .await
 }
 
 async fn public_notes(

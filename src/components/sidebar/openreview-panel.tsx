@@ -24,6 +24,7 @@ import {
 } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
+import type { PaperMetadata } from "@/lib/paper";
 import { openReviewPostHref } from "@/lib/paper/external-links";
 import {
 	openReviewThreads,
@@ -36,6 +37,7 @@ import {
 } from "@/lib/paper/openreview-translation";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import { revealFilePath } from "@/lib/workspace/file-path-actions";
 
@@ -73,7 +75,14 @@ function reviewFailure(error: unknown) {
 	}
 }
 
-export function useOpenReview(url: string | null, paperKey: string) {
+export function useOpenReview(
+	url: string | null,
+	vaultPath: string | null,
+	meta: PaperMetadata | null,
+) {
+	// Two papers can share a forum, including across vaults. Never use a
+	// logical paper ID as a filesystem path.
+	const paperKey = `${vaultPath ?? ""}\0${meta?.path || meta?.id || ""}`;
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const [state, setState] = useState<ReviewState | null>(null);
 	const [verification, setVerification] = useState(0);
@@ -128,7 +137,13 @@ export function useOpenReview(url: string | null, paperKey: string) {
 		let result: ReviewState;
 		try {
 			const snapshot = await callCommand(() =>
-				commands.paperOpenreviewReviews(url, action),
+				commands.paperOpenreviewReviews(
+					url,
+					action,
+					vaultPath && meta?.path && !isRemoteVaultHandle(vaultPath)
+						? { vaultPath, path: meta.path }
+						: null,
+				),
 			);
 			result = {
 				url,
