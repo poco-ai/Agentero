@@ -14,7 +14,14 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { BottomMode } from "@/components/agent/bottom-chat";
-import { ComposerAddMenu } from "@/components/agent/composer/composer-add-menu";
+import {
+	formatWorkingElapsed,
+	useRunElapsedSeconds,
+} from "@/components/agent/bottom-chat";
+import {
+	type ComposerAddExtraSection,
+	ComposerAddMenu,
+} from "@/components/agent/composer/composer-add-menu";
 import {
 	ComposerAnnotations,
 	type SelectionHoverAnchor,
@@ -265,8 +272,8 @@ export type AgentComposerProps = {
 	autoFocus: boolean;
 	heightPx?: number;
 	bottomMode?: BottomMode;
-	dockActions?: ReactNode;
-	dockToggle?: ReactNode;
+	dockRightControls?: ReactNode;
+	dockMenuSections?: readonly ComposerAddExtraSection[];
 	onEdit?: () => void;
 	/** Full-page surface: extra horizontal inset around the input shell. */
 	wide?: boolean;
@@ -365,6 +372,13 @@ export function AgentComposer(props: AgentComposerProps) {
 	const manualHeight = heightPx != null && !bottomDock && !wide;
 	const compact = bottomMode === "compact";
 	const expandedDock = bottomMode === "conversation";
+	const elapsedSeconds = useRunElapsedSeconds(bottomDock && activeTabIsRunning);
+	const workingPlaceholder =
+		bottomDock && activeTabIsRunning
+			? t("dock.workingElapsed", {
+					duration: formatWorkingElapsed(elapsedSeconds, t),
+				})
+			: null;
 	const baseId = useId();
 	const skillInfo = (skillId: string) =>
 		props.selectedSkills.find((skill) => skill.id === skillId) ??
@@ -391,7 +405,7 @@ export function AgentComposer(props: AgentComposerProps) {
 	);
 	const submitControls = (
 		<div className="ml-auto flex shrink-0 items-center gap-1">
-			{props.dockActions}
+			{bottomDock ? props.dockRightControls : null}
 			{props.onSteer ? (
 				<ComposerSteerControl
 					canSteerRun={Boolean(props.canSteerCurrentRun)}
@@ -483,6 +497,7 @@ export function AgentComposer(props: AgentComposerProps) {
 			onAttachCommand={props.onAttachSlashCommand}
 			onRunQuickAction={handleRunQuickAction}
 			onOpenCustomize={openCustomizeDialog}
+			extraSections={bottomDock ? props.dockMenuSections : undefined}
 		/>
 	);
 	const [referenceHover, setReferenceHover] = useState<ReferenceHover | null>(
@@ -583,6 +598,24 @@ export function AgentComposer(props: AgentComposerProps) {
 	} = useComposerFileDrag();
 	const shellRadiusClass = seamless ? "rounded-2xl" : "rounded-xl";
 
+	const quickBar = (
+		<ComposerQuickBar
+			className={bottomMode === "compact" ? "hidden" : undefined}
+			disabled={switching}
+			compact
+			data={addMenuData}
+			directoryPaths={props.directoryPathSet}
+			paperPaths={props.paperPathSet}
+			imagePicking={imagePicking}
+			onAttachImage={handleQuickBarAttachImage}
+			onAttachPath={props.onAttachMention}
+			onAttachSkill={props.onAttachSkill}
+			onAttachCommand={props.onAttachSlashCommand}
+			onRunQuickAction={handleRunQuickAction}
+			onOpenCustomize={openCustomizeDialog}
+		/>
+	);
+
 	return (
 		<div
 			className={cn(
@@ -609,6 +642,7 @@ export function AgentComposer(props: AgentComposerProps) {
 					passiveFilePath={props.currentFilePath}
 				/>
 			) : null}
+			{bottomDock ? quickBar : null}
 			<div
 				ref={shellRef}
 				data-composer-drop-shell
@@ -636,10 +670,11 @@ export function AgentComposer(props: AgentComposerProps) {
 					<PromptInput
 						className={cn("w-full", manualHeight && "h-full")}
 						inputGroupClassName={cn(
-							"@container/composer h-auto min-h-0 flex-col border-border bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 dark:bg-card dark:has-disabled:bg-card",
+							"@container/composer h-auto min-h-0 flex-col border-border bg-card shadow-xs has-disabled:bg-card has-disabled:opacity-100 has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0 dark:bg-card dark:has-disabled:bg-card",
 							shellRadiusClass,
 							manualHeight && "h-full!",
-							bottomDock && "border-0 shadow-none",
+							bottomDock &&
+								"border-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-transparent",
 							isFileDragOver &&
 								"border-transparent bg-accent/40 ring-1 ring-ring/50",
 						)}
@@ -701,16 +736,14 @@ export function AgentComposer(props: AgentComposerProps) {
 									<ComposerDropTarget
 										className={cn(
 											"relative flex w-full overflow-hidden *:min-w-0",
-											compact
-												? "min-h-0 flex-row items-end gap-1 px-2 py-1.5"
+											bottomDock
+												? "min-h-8 flex-row items-end gap-1.5 px-2 py-1.5"
 												: "min-h-0 flex-auto flex-col px-3 pt-2.5 pb-1",
-											expandedDock &&
-												"pt-1 @min-[30rem]/composer:flex-row @min-[30rem]/composer:items-baseline @min-[30rem]/composer:gap-2",
 										)}
 										onVaultPathDragOver={onComposerDragOver}
 										onVaultPathDrop={onComposerDrop}
 									>
-										{compact ? addMenu : null}
+										{bottomDock ? addMenu : null}
 										{/* The three menus stay in this Popover subtree on purpose — PopoverContent needs its context. */}
 										{showMentionMenu ? (
 											<ComposerMentionMenu
@@ -756,8 +789,13 @@ export function AgentComposer(props: AgentComposerProps) {
 											onFocus={props.onEdit}
 											className={cn(
 												"wrap-anywhere",
-												compact
-													? "mb-1 h-auto max-h-[1lh] flex-none"
+												bottomDock
+													? cn(
+															"mb-0.5 h-auto min-h-6 flex-1 py-0.5 text-sm leading-5",
+															compact
+																? "max-h-[1lh]"
+																: "max-h-[min(7lh,24dvh)] scroll-pb-1",
+														)
 													: cn(
 															"min-h-8 scroll-pb-2 pt-0.5 pb-2 text-sm leading-6",
 															!manualHeight &&
@@ -766,12 +804,12 @@ export function AgentComposer(props: AgentComposerProps) {
 											)}
 											aria-label={t("composer.label")}
 											placeholderClassName={
-												compact
-													? "truncate"
+												bottomDock
+													? "truncate py-0.5 text-sm leading-5"
 													: "truncate pt-0.5 pb-2 text-sm leading-6"
 											}
 											autoFocus={Boolean(autoFocus)}
-											compact={compact}
+											compact={bottomDock}
 											value={composerText}
 											onValueChange={onComposerTextChange}
 											onCaretChange={props.onComposerCaretChange}
@@ -821,23 +859,20 @@ export function AgentComposer(props: AgentComposerProps) {
 															: undefined
 											}
 											placeholder={
-												activeTabIsRunning || hasQueuedMessages
-													? t("composer.followUpPlaceholder")
-													: t("composer.placeholder")
+												workingPlaceholder
+													? workingPlaceholder
+													: activeTabIsRunning || hasQueuedMessages
+														? t("composer.followUpPlaceholder")
+														: t("composer.placeholder")
 											}
 										/>
-										{compact ? submitControls : null}
+										{bottomDock ? submitControls : null}
 									</ComposerDropTarget>
 								</PopoverAnchor>
 							</Popover>
 						</PromptInputBody>
-						{!compact && (
-							<PromptInputFooter
-								className={cn(
-									"flex-nowrap gap-1 px-2 pt-2 pb-2",
-									expandedDock && "py-1",
-								)}
-							>
+						{!bottomDock && (
+							<PromptInputFooter className="flex-nowrap gap-1 px-2 pt-2 pb-2">
 								<PromptInputTools className="flex-nowrap">
 									{addMenu}
 									{props.config}
@@ -863,22 +898,7 @@ export function AgentComposer(props: AgentComposerProps) {
 					) : null}
 				</div>
 			</div>
-			<ComposerQuickBar
-				className={bottomMode === "compact" ? "hidden" : undefined}
-				dockToggle={props.dockToggle}
-				disabled={switching}
-				compact
-				data={addMenuData}
-				directoryPaths={props.directoryPathSet}
-				paperPaths={props.paperPathSet}
-				imagePicking={imagePicking}
-				onAttachImage={handleQuickBarAttachImage}
-				onAttachPath={props.onAttachMention}
-				onAttachSkill={props.onAttachSkill}
-				onAttachCommand={props.onAttachSlashCommand}
-				onRunQuickAction={handleRunQuickAction}
-				onOpenCustomize={openCustomizeDialog}
-			/>
+			{!bottomDock ? quickBar : null}
 			{customizeOpen ? (
 				<ComposerCustomizeDialog
 					open={customizeOpen}

@@ -2,9 +2,12 @@
 	"dock": {
 		"expand": "展开对话",
 		"collapse": "收起对话",
-		"dismiss": "隐藏最近回复",
 		"toSide": "切换到左右分栏",
-		"toBottom": "切换到底部内嵌"
+		"toBottom": "切换到底部内嵌",
+		"workingElapsed": "处理中，已用时 {{duration}}",
+		"durationSeconds": "{{seconds}}秒",
+		"durationMinutesSeconds": "{{minutes}}分钟 {{seconds}}秒",
+		"durationHoursMinutes": "{{hours}}小时 {{minutes}}分钟"
 	},
 	"sessionReplaced": "Agent 无法恢复原会话，已在新会话中接续当前对话的历史。",
 	"promptOnlySources": "当前回合未连接 Agentero CLI，已随消息提供可用资料。",

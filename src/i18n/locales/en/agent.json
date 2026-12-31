@@ -2,9 +2,12 @@
 	"dock": {
 		"expand": "Show conversation",
 		"collapse": "Collapse conversation",
-		"dismiss": "Hide latest reply",
 		"toSide": "Move chat to right sidebar",
-		"toBottom": "Move chat to bottom"
+		"toBottom": "Move chat to bottom",
+		"workingElapsed": "Working, {{duration}} elapsed",
+		"durationSeconds": "{{seconds}}s",
+		"durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
+		"durationHoursMinutes": "{{hours}}h {{minutes}}m"
 	},
 	"sessionReplaced": "The agent could not resume its previous session. A new session is using this conversation’s history.",
 	"promptOnlySources": "Agentero CLI is unavailable for this turn. Available context is included in the message.",
