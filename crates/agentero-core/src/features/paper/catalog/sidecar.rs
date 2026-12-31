@@ -20,8 +20,24 @@ pub fn flush_pending(vault_root: &Path) -> Result<(), crate::error::AppError> {
     })
 }
 
+enum PendingScope<'a> {
+    All,
+    Exact(&'a str),
+    Prefix(&'a str),
+}
+
 pub(crate) fn retry_pending(vault_root: &Path, conn: &rusqlite::Connection, path: Option<&str>) {
-    if let Err(error) = flush_pending_conn(vault_root, conn, path) {
+    let scope = match path {
+        Some(path) => PendingScope::Exact(path),
+        None => PendingScope::All,
+    };
+    if let Err(error) = flush_pending_scope(vault_root, conn, scope) {
+        log::warn!(target: "agentero::catalog", "sidecar projection remains pending: {error}");
+    }
+}
+
+pub(crate) fn retry_pending_under(vault_root: &Path, conn: &rusqlite::Connection, prefix: &str) {
+    if let Err(error) = flush_pending_scope(vault_root, conn, PendingScope::Prefix(prefix)) {
         log::warn!(target: "agentero::catalog", "sidecar projection remains pending: {error}");
     }
 }
@@ -31,17 +47,38 @@ pub(crate) fn flush_pending_conn(
     conn: &rusqlite::Connection,
     path: Option<&str>,
 ) -> Result<(), crate::error::AppError> {
+    let scope = match path {
+        Some(path) => PendingScope::Exact(path),
+        None => PendingScope::All,
+    };
+    flush_pending_scope(vault_root, conn, scope)
+}
+
+fn flush_pending_scope(
+    vault_root: &Path,
+    conn: &rusqlite::Connection,
+    scope: PendingScope<'_>,
+) -> Result<(), crate::error::AppError> {
     // The write reservation covers re-reading the row through the atomic file
     // replacement. Another process cannot commit a newer row halfway through.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-    let paths = if let Some(path) = path {
-        tx.prepare("SELECT path FROM pending_sidecars WHERE path = ?1")?
+    let paths = match scope {
+        PendingScope::Exact(path) => tx
+            .prepare("SELECT path FROM pending_sidecars WHERE path = ?1")?
             .query_map([path], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?
-    } else {
-        tx.prepare("SELECT path FROM pending_sidecars ORDER BY path")?
+            .collect::<Result<Vec<_>, _>>()?,
+        PendingScope::Prefix(prefix) => tx
+            .prepare(
+                "SELECT path FROM pending_sidecars \
+                 WHERE path = ?1 OR instr(path, ?1 || '/') = 1 \
+                 ORDER BY path",
+            )?
+            .query_map([prefix], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?,
+        PendingScope::All => tx
+            .prepare("SELECT path FROM pending_sidecars ORDER BY path")?
             .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?
+            .collect::<Result<Vec<_>, _>>()?,
     };
     for path in paths {
         let Some(record) = super::papers::get_conn(&tx, &path)? else {

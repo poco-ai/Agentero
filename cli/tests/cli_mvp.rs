@@ -329,6 +329,25 @@ fn paper_move_updates_filesystem_catalog_and_wiki() {
     fail(&vault, &["file", "move", to, from]);
 }
 #[test]
+fn paper_file_move_immediately_updates_metadata_sidecar_path() {
+    let tmp = tempdir().unwrap();
+    let vault = tmp.path().join("v");
+    create_vault(&vault);
+    let from = "papers/topic/demo";
+    let to = "papers/topic/subtopic/nested/demo";
+    fs::create_dir_all(vault.join(from)).unwrap();
+    fs::create_dir_all(vault.join("papers/topic/subtopic/nested")).unwrap();
+    seed_paper(&vault, from, "demo", "Demo");
+
+    ok(&vault, &["file", "move", from, to]);
+
+    // Check raw metadata.json immediately after the single CLI move without
+    // invoking another catalog-opening command first.
+    let sidecar: Value =
+        serde_json::from_slice(&fs::read(vault.join(to).join("metadata.json")).unwrap()).unwrap();
+    assert_eq!(sidecar["path"], to);
+}
+#[test]
 fn paper_cross_vault_organize_preserves_records_and_files() {
     let tmp = tempdir().unwrap();
     let src = tmp.path().join("src");
