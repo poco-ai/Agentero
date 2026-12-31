@@ -33,7 +33,6 @@ export const AUDIT_FOCUS_RING =
 
 export type CheckStatusFilter =
 	| "all"
-	| "verified"
 	| "minor"
 	| "major"
 	| "error"
@@ -196,8 +195,8 @@ export function AuditProgressStrip({
 	);
 }
 
-/** Bibliography health dashboard + verdict filter pills. */
-export function ReferenceAuditSummaryCard({
+/** Unified panel header with audit stats, health bar, actions, and issue filters. */
+export function ReferenceAuditSummaryHeader({
 	summary,
 	totalCitations,
 	visibleCount,
@@ -240,6 +239,7 @@ export function ReferenceAuditSummaryCard({
 		iconClass: string;
 		activeClass: string;
 		label: string;
+		tooltip?: string;
 	}[] = [
 		{
 			id: "major",
@@ -249,6 +249,7 @@ export function ReferenceAuditSummaryCard({
 			activeClass:
 				"border-destructive-border bg-destructive-surface text-destructive-ink",
 			label: t("checkStatus.major", { count: summary.major }),
+			tooltip: t("checkFlag.major"),
 		},
 		{
 			id: "minor",
@@ -257,6 +258,7 @@ export function ReferenceAuditSummaryCard({
 			iconClass: "text-warning-ink",
 			activeClass: "border-warning-border bg-warning-surface text-warning-ink",
 			label: t("checkStatus.minor", { count: summary.minor }),
+			tooltip: t("checkFlag.minor"),
 		},
 		{
 			id: "error",
@@ -265,14 +267,6 @@ export function ReferenceAuditSummaryCard({
 			iconClass: "text-warning-ink",
 			activeClass: "border-warning-border bg-warning-surface text-warning-ink",
 			label: t("checkFailedCount", { count: summary.failed }),
-		},
-		{
-			id: "verified",
-			count: summary.verified,
-			icon: CircleCheck,
-			iconClass: "text-success-ink",
-			activeClass: "border-success-border bg-success-surface text-success-ink",
-			label: t("checkStatus.verified", { count: summary.verified }),
 		},
 		{
 			id: "unchecked",
@@ -284,41 +278,96 @@ export function ReferenceAuditSummaryCard({
 		},
 	];
 	const filterable = chips.filter((chip) => chip.count > 0);
+	const activeHidden =
+		active !== "all" && !filterable.some((chip) => chip.id === active);
 
 	return (
-		<div className="apple-card-surface mx-2 mt-2 p-2.5">
-			<div className="flex items-center gap-1.5">
-				{allVerified ? (
-					<CircleCheck
-						className="size-3.5 shrink-0 text-success-ink"
-						aria-hidden
-					/>
-				) : summary.major > 0 ? (
-					<CircleSlash
-						className="size-3.5 shrink-0 text-destructive-ink"
-						aria-hidden
-					/>
-				) : (
-					<ShieldCheck
-						className="size-3.5 shrink-0 text-warning-ink"
-						aria-hidden
-					/>
-				)}
-				<span className="truncate font-medium text-xs tabular-nums text-foreground">
-					{allVerified
-						? t("checkAllVerified", { count: total })
-						: t("checkVerifiedRatio", {
-								verified: summary.verified,
-								total,
-							})}
-				</span>
-				{checkedAt ? (
-					<span className="shrink-0 text-micro text-muted-foreground">
-						· {checkedAt}
-					</span>
-				) : null}
-				<span className="ml-auto flex shrink-0 items-center gap-0.5">
-					<TooltipProvider delayDuration={250}>
+		<div className="shrink-0 border-b border-border">
+			<TooltipProvider delayDuration={250}>
+				<div className="flex min-h-9 items-center gap-1.5 px-2.5 py-1.5">
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-caption leading-4">
+						{filterable.length > 0 || active !== "all" ? (
+							<>
+								{filterable.map(
+									({
+										id,
+										icon: Icon,
+										iconClass,
+										activeClass,
+										label,
+										tooltip,
+									}) => {
+										const isActive = active === id;
+										const button = (
+											<button
+												key={id}
+												type="button"
+												aria-pressed={isActive}
+												className={cn(
+													AUDIT_FOCUS_RING,
+													"inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors duration-(--motion-duration-micro)",
+													isActive
+														? activeClass
+														: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
+												)}
+												onClick={() => onSelect(isActive ? "all" : id)}
+											>
+												<Icon
+													className={cn(
+														"size-3 shrink-0",
+														!isActive && iconClass,
+													)}
+													aria-hidden
+												/>
+												{label}
+											</button>
+										);
+										if (!tooltip) return button;
+										return (
+											<Tooltip key={id}>
+												<TooltipTrigger asChild>{button}</TooltipTrigger>
+												<TooltipContent side="bottom">{tooltip}</TooltipContent>
+											</Tooltip>
+										);
+									},
+								)}
+								{activeHidden ? (
+									<button
+										type="button"
+										className={cn(
+											AUDIT_FOCUS_RING,
+											"inline-flex items-center gap-0.5 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground",
+										)}
+										onClick={() => onSelect("all")}
+									>
+										<span className="tabular-nums">
+											{t("checkVisible", {
+												count: visibleCount,
+												total,
+											})}
+										</span>
+										<X className="size-3" aria-hidden />
+									</button>
+								) : null}
+							</>
+						) : allVerified ? (
+							<span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium tabular-nums text-foreground">
+								<CircleCheck
+									className="size-3.5 shrink-0 text-success-ink"
+									aria-hidden
+								/>
+								<span className="truncate">
+									{t("checkAllVerified", { count: total })}
+								</span>
+							</span>
+						) : null}
+					</div>
+					<span className="ml-auto flex shrink-0 items-center gap-0.5">
+						{checkedAt ? (
+							<span className="mr-1 whitespace-nowrap text-micro text-muted-foreground">
+								{checkedAt}
+							</span>
+						) : null}
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<QuietIconButton
@@ -330,9 +379,9 @@ export function ReferenceAuditSummaryCard({
 									}}
 								>
 									{exported ? (
-										<Check className="size-3 text-success-ink" aria-hidden />
+										<Check className="size-3.5 text-success-ink" aria-hidden />
 									) : (
-										<Copy className="size-3" aria-hidden />
+										<Copy className="size-3.5" aria-hidden />
 									)}
 								</QuietIconButton>
 							</TooltipTrigger>
@@ -340,8 +389,6 @@ export function ReferenceAuditSummaryCard({
 								{exported ? t("auditExportDone") : t("auditExport")}
 							</TooltipContent>
 						</Tooltip>
-					</TooltipProvider>
-					<TooltipProvider delayDuration={250}>
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<QuietIconButton
@@ -350,18 +397,20 @@ export function ReferenceAuditSummaryCard({
 									onClick={onRecheck}
 								>
 									<RotateCcw
-										className={cn("size-3", running && "animate-spin")}
+										className={cn("size-3.5", running && "animate-spin")}
 										aria-hidden
 									/>
 								</QuietIconButton>
 							</TooltipTrigger>
-							<TooltipContent side="bottom">{t("check")}</TooltipContent>
+							<TooltipContent side="bottom" className="max-w-64 text-xs">
+								{t("checkTooltip")}
+							</TooltipContent>
 						</Tooltip>
-					</TooltipProvider>
-				</span>
-			</div>
+					</span>
+				</div>
+			</TooltipProvider>
 
-			<div className="mt-2">
+			<div className="px-2.5 pb-2">
 				<SegmentedHealthBar
 					total={total}
 					segments={[
@@ -389,53 +438,8 @@ export function ReferenceAuditSummaryCard({
 				/>
 			</div>
 
-			<div className="mt-2 flex flex-wrap items-center gap-1 text-caption leading-4">
-				{filterable.map(({ id, icon: Icon, iconClass, activeClass, label }) => {
-					const isActive = active === id;
-					return (
-						<button
-							key={id}
-							type="button"
-							aria-pressed={isActive}
-							className={cn(
-								AUDIT_FOCUS_RING,
-								"inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium tabular-nums transition-colors duration-(--motion-duration-micro)",
-								isActive
-									? activeClass
-									: "border-(--hairline) bg-background/50 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
-							)}
-							onClick={() => onSelect(isActive ? "all" : id)}
-						>
-							<Icon
-								className={cn("size-3 shrink-0", !isActive && iconClass)}
-								aria-hidden
-							/>
-							{label}
-						</button>
-					);
-				})}
-				{active !== "all" ? (
-					<button
-						type="button"
-						className={cn(
-							AUDIT_FOCUS_RING,
-							"ml-auto inline-flex items-center gap-0.5 px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground",
-						)}
-						onClick={() => onSelect("all")}
-					>
-						<span className="tabular-nums">
-							{t("checkVisible", {
-								count: visibleCount,
-								total,
-							})}
-						</span>
-						<X className="size-3" aria-hidden />
-					</button>
-				) : null}
-			</div>
-
 			{retryableFailedCount > 0 ? (
-				<div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-surface px-2 py-1.5 text-caption leading-4 text-warning-ink">
+				<div className="mx-2.5 mb-2 flex items-center justify-between gap-2 rounded-lg border border-warning-border bg-warning-surface px-2 py-1.5 text-caption leading-4 text-warning-ink">
 					<span className="truncate">{t("checkRetryHint")}</span>
 					<button
 						type="button"

@@ -1,34 +1,21 @@
 import {
-	ArrowUpDown,
 	BookMarked,
 	ChevronDown,
 	ChevronRight,
 	CircleAlert,
 	LoaderCircle,
-	RefreshCw,
-	Search,
-	ShieldCheck,
 	TriangleAlert,
-	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { QuietIconButton } from "@/components/shared/quiet-icon-button";
-import { Input } from "@/components/ui/input";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { PanelEmptyState } from "@/components/viewer/panels/panel-primitives";
 import {
 	AUDIT_FOCUS_RING,
 	AuditLauncherCard,
 	AuditProgressStrip,
 	type CheckStatusFilter,
-	ReferenceAuditSummaryCard,
+	ReferenceAuditSummaryHeader,
 } from "@/components/writing/audit/audit-summary";
 import { CitationCard } from "@/components/writing/audit/citation-card";
 import { useVaultStore } from "@/hooks/use-app-stores";
@@ -47,7 +34,7 @@ import {
 	notifyTexProjectFilesChanged,
 } from "@/lib/tex/project-index";
 import { joinVaultPath } from "@/lib/vault/path";
-import { openPaper } from "@/lib/workspace/actions";
+import { openPaper } from "@/lib/workspace/navigation";
 import { applyDiskChange } from "@/lib/workspace/persistence";
 import { navigateTexSource } from "@/lib/workspace/tex/editor-navigation";
 import { flushAllTextEditors } from "@/lib/workspace/text-editor-flush";
@@ -65,31 +52,11 @@ import {
 	structureFindingMessage,
 } from "@/lib/writing/citation-audit";
 
-const REF_SEVERITY_RANK: Record<string, number> = {
+const REF_ISSUE_RANK: Record<string, number> = {
 	major: 0,
 	minor: 1,
 	error: 2,
-	unchecked: 3,
-	verified: 4,
 };
-
-function citationFilterHaystack(citation: Citation): string {
-	const m = citation.metadata;
-	return [
-		citation.rawKey,
-		citation.display,
-		citation.raw,
-		m.title,
-		m.venue,
-		m.doi,
-		m.arxivId,
-		m.year != null ? String(m.year) : undefined,
-		...(m.authors ?? []),
-	]
-		.filter(Boolean)
-		.join(" ")
-		.toLowerCase();
-}
 
 /** Lightweight collapsible banner rendered only when missing/duplicate keys exist. */
 function KeyIssuesBanner({
@@ -178,10 +145,12 @@ function KeyIssuesBanner({
 }
 
 export function CitationAuditPanel({
-	onClose,
+	panelId,
+	projectRoot,
 	className,
 }: {
-	onClose?: () => void;
+	panelId?: string;
+	projectRoot?: string;
 	className?: string;
 }) {
 	const { t, i18n } = useTranslation("citationAudit");
@@ -200,17 +169,13 @@ export function CitationAuditPanel({
 	const [importingId, setImportingId] = useState<string | null>(null);
 	const [applyingId, setApplyingId] = useState<string | null>(null);
 
-	const [filter, setFilter] = useState("");
 	const [statusFilter, setStatusFilter] = useState<CheckStatusFilter>("all");
-	const [issuesFirst, setIssuesFirst] = useState(false);
 
 	const standaloneBib = Boolean(audit?.standaloneBib);
 
 	useEffect(() => {
 		void texPath;
-		setFilter("");
 		setStatusFilter("all");
-		setIssuesFirst(false);
 		setApplyingId(null);
 		setImportingId(null);
 	}, [texPath]);
@@ -266,11 +231,6 @@ export function CitationAuditPanel({
 			notifyError(t("checkFailed"), { description: errorText(error) });
 		}
 	}, [vaultPath, texPath, t]);
-
-	const handleRefresh = useCallback(async () => {
-		await flushAllTextEditors();
-		await refreshCitationAudit();
-	}, []);
 
 	const handleApply = useCallback(
 		async (citation: Citation, content: string) => {
@@ -331,17 +291,13 @@ export function CitationAuditPanel({
 	const locateBib = useCallback(
 		(site: BibEntrySite) => {
 			if (!vaultPath) return;
-			navigateTexSource(joinVaultPath(vaultPath, site.path), site.line);
+			navigateTexSource(joinVaultPath(vaultPath, site.path), site.line, 1, {
+				...(panelId ? { panelId } : {}),
+				...(projectRoot ? { projectRoot } : {}),
+				flashBibKey: site.key,
+			});
 		},
-		[vaultPath],
-	);
-
-	const jumpStructure = useCallback(
-		(finding: StructureFinding) => {
-			if (!vaultPath) return;
-			navigateTexSource(joinVaultPath(vaultPath, finding.path), finding.line);
-		},
-		[vaultPath],
+		[vaultPath, panelId, projectRoot],
 	);
 
 	const openMatched = useCallback(
@@ -350,6 +306,19 @@ export function CitationAuditPanel({
 			openPaper(joinVaultPath(vaultPath, citation.localMatch.paperPath));
 		},
 		[vaultPath],
+	);
+
+	const jumpStructure = useCallback(
+		(finding: StructureFinding) => {
+			if (!vaultPath) return;
+			navigateTexSource(
+				joinVaultPath(vaultPath, finding.path),
+				finding.line,
+				1,
+				panelId || projectRoot ? { panelId, projectRoot } : undefined,
+			);
+		},
+		[vaultPath, panelId, projectRoot],
 	);
 
 	const exportReport = useCallback(async (): Promise<boolean> => {
@@ -364,11 +333,6 @@ export function CitationAuditPanel({
 		}
 	}, [audit, t]);
 
-	const needle = filter.trim().toLowerCase();
-	const haystacks = useMemo(
-		() => citations.map(citationFilterHaystack),
-		[citations],
-	);
 	const rows = useMemo(
 		() =>
 			citations.map((citation, index) => ({ citation, ordinal: index + 1 })),
@@ -376,26 +340,22 @@ export function CitationAuditPanel({
 	);
 
 	const visible = useMemo(() => {
-		let list = needle
-			? rows.filter((_, index) => haystacks[index].includes(needle))
-			: rows;
+		let list = rows;
 		if (statusFilter !== "all" && check) {
 			list = list.filter(({ citation }) => {
 				const status = checkById.get(citation.id)?.status ?? "unchecked";
 				return status === statusFilter;
 			});
 		}
-		if (issuesFirst && check) {
-			return [...list].sort((a, b) => {
-				const statusA = checkById.get(a.citation.id)?.status ?? "unchecked";
-				const statusB = checkById.get(b.citation.id)?.status ?? "unchecked";
-				const diff =
-					(REF_SEVERITY_RANK[statusA] ?? 9) - (REF_SEVERITY_RANK[statusB] ?? 9);
-				return diff !== 0 ? diff : a.ordinal - b.ordinal;
-			});
-		}
-		return list;
-	}, [rows, haystacks, needle, statusFilter, check, checkById, issuesFirst]);
+		if (!check) return list;
+		return [...list].sort((a, b) => {
+			const statusA = checkById.get(a.citation.id)?.status ?? "unchecked";
+			const statusB = checkById.get(b.citation.id)?.status ?? "unchecked";
+			const diff =
+				(REF_ISSUE_RANK[statusA] ?? 3) - (REF_ISSUE_RANK[statusB] ?? 3);
+			return diff !== 0 ? diff : a.ordinal - b.ordinal;
+		});
+	}, [rows, statusFilter, check, checkById]);
 
 	const hasSummary = Boolean(check && check.summary.total > 0);
 
@@ -407,73 +367,6 @@ export function CitationAuditPanel({
 			)}
 			aria-label={t("panelAria")}
 		>
-			<div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border px-2.5">
-				<span className="flex min-w-0 items-center gap-1.5">
-					<ShieldCheck
-						className="size-3.5 shrink-0 text-muted-foreground"
-						aria-hidden
-					/>
-					<span className="truncate font-medium text-xs text-foreground">
-						{t("auditTitle")}
-					</span>
-					{citations.length > 0 ? (
-						<span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-micro font-medium text-muted-foreground tabular-nums">
-							{citations.length}
-						</span>
-					) : null}
-				</span>
-				<span className="flex shrink-0 items-center gap-0.5">
-					{texPath ? (
-						<>
-							<TooltipProvider delayDuration={250}>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<QuietIconButton
-											aria-label={t("check")}
-											disabled={checkRunning || citations.length === 0}
-											onClick={() => void runCheck()}
-										>
-											<ShieldCheck
-												className={cn(
-													"size-3.5",
-													checkRunning && "animate-pulse",
-												)}
-												aria-hidden
-											/>
-										</QuietIconButton>
-									</TooltipTrigger>
-									<TooltipContent side="bottom" className="max-w-64 text-xs">
-										{t("checkTooltip")}
-									</TooltipContent>
-								</Tooltip>
-							</TooltipProvider>
-							<TooltipProvider delayDuration={250}>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<QuietIconButton
-											aria-label={t("refresh")}
-											disabled={loading}
-											onClick={() => void handleRefresh()}
-										>
-											<RefreshCw
-												className={cn("size-3.5", loading && "animate-spin")}
-												aria-hidden
-											/>
-										</QuietIconButton>
-									</TooltipTrigger>
-									<TooltipContent side="bottom">{t("refresh")}</TooltipContent>
-								</Tooltip>
-							</TooltipProvider>
-						</>
-					) : null}
-					{onClose ? (
-						<QuietIconButton aria-label={t("close")} onClick={onClose}>
-							<X className="size-3.5" aria-hidden />
-						</QuietIconButton>
-					) : null}
-				</span>
-			</div>
-
 			{!texPath ? (
 				<PanelEmptyState
 					icon={<BookMarked className="size-5" aria-hidden />}
@@ -504,74 +397,8 @@ export function CitationAuditPanel({
 				</div>
 			) : (
 				<div className="flex min-h-0 flex-1 flex-col">
-					<div className="flex items-center gap-1.5 border-b border-border/60 px-2 py-1.5">
-						<div className="relative min-w-0 flex-1">
-							<Search
-								className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground/75"
-								aria-hidden
-							/>
-							<Input
-								value={filter}
-								onChange={(e) => setFilter(e.target.value)}
-								placeholder={t("filterPlaceholder")}
-								className="h-7 pr-6 pl-7 text-xs"
-								spellCheck={false}
-							/>
-							{filter ? (
-								<button
-									type="button"
-									aria-label={t("clearFilter")}
-									className={cn(
-										AUDIT_FOCUS_RING,
-										"absolute top-1/2 right-1.5 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-foreground",
-									)}
-									onClick={() => setFilter("")}
-								>
-									<X className="size-3" aria-hidden />
-								</button>
-							) : null}
-						</div>
-						{hasSummary ? (
-							<TooltipProvider delayDuration={250}>
-								<Tooltip>
-									<TooltipTrigger asChild>
-										<button
-											type="button"
-											aria-pressed={issuesFirst}
-											aria-label={
-												issuesFirst ? t("sortIssuesFirst") : t("sortDocOrder")
-											}
-											className={cn(
-												AUDIT_FOCUS_RING,
-												"flex size-7 shrink-0 items-center justify-center rounded-md border transition-colors duration-(--motion-duration-micro)",
-												issuesFirst
-													? "border-brand-border bg-brand-surface text-brand-ink"
-													: "border-(--hairline) bg-background/60 text-muted-foreground hover:border-(--hairline-strong) hover:text-foreground",
-											)}
-											onClick={() => setIssuesFirst((prev) => !prev)}
-										>
-											<ArrowUpDown className="size-3.5" aria-hidden />
-										</button>
-									</TooltipTrigger>
-									<TooltipContent side="bottom">
-										{issuesFirst ? t("sortIssuesFirst") : t("sortDocOrder")}
-									</TooltipContent>
-								</Tooltip>
-							</TooltipProvider>
-						) : null}
-					</div>
-
-					{checkJob ? (
-						<AuditProgressStrip job={checkJob} label={t("checkRunning")} />
-					) : null}
-
-					<KeyIssuesBanner
-						findings={actionableKeyFindings}
-						onJump={jumpStructure}
-					/>
-
 					{hasSummary && check ? (
-						<ReferenceAuditSummaryCard
+						<ReferenceAuditSummaryHeader
 							summary={check.summary}
 							totalCitations={citations.length}
 							visibleCount={visible.length}
@@ -584,7 +411,18 @@ export function CitationAuditPanel({
 							onRetryFailed={() => void runRetryFailed()}
 							onExportReport={exportReport}
 						/>
-					) : !checkRunning && citations.length > 0 ? (
+					) : null}
+
+					{checkJob ? (
+						<AuditProgressStrip job={checkJob} label={t("checkRunning")} />
+					) : null}
+
+					<KeyIssuesBanner
+						findings={actionableKeyFindings}
+						onJump={jumpStructure}
+					/>
+
+					{!hasSummary && !checkRunning && citations.length > 0 ? (
 						<AuditLauncherCard
 							checking={checkRunning}
 							standaloneBib={standaloneBib}
@@ -614,8 +452,8 @@ export function CitationAuditPanel({
 												applying={applyingId === citation.id}
 												folders={folders}
 												lastImportParentDir={lastImportParentDir}
-												onOpenMatched={openMatched}
 												onLocateBib={locateBib}
+												onOpenMatched={openMatched}
 												onImport={handleImport}
 												onApply={handleApply}
 											/>

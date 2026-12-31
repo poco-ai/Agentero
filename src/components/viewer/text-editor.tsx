@@ -1033,7 +1033,7 @@ function TexEditorResizableSplit({
 						groupResizeBehavior="preserve-pixel-size"
 						className="min-h-0 min-w-0"
 					>
-						<CitationAuditPanel onClose={audit.onToggle} />
+						<CitationAuditPanel />
 					</ResizablePanel>
 				) : null}
 				{reviewOpen && isCommentableTexPath(path) ? <ResizableHandle /> : null}

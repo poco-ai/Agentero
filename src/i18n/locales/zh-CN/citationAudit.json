@@ -72,8 +72,8 @@
 	},
 	"checkStatus": {
 		"verified": "已核验 {{count}}",
-		"minor": "轻微不一致 {{count}}",
-		"major": "疑似无效 {{count}}"
+		"minor": "轻微 {{count}}",
+		"major": "疑似 {{count}}"
 	},
 	"checkTooltip": "逐条比对 Crossref / OpenAlex / arXiv / Semantic Scholar，核验 .bib 条目",
 	"checkUnchecked": "未查 {{count}}",

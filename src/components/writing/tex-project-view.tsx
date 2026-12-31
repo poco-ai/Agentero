@@ -122,7 +122,8 @@ export function TexProjectView({
 												)}
 											>
 												<CitationAuditPanel
-													onClose={() => setRightPane("pdf")}
+													panelId={panelId}
+													projectRoot={root}
 												/>
 											</div>
 										) : null}
